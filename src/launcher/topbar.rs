@@ -88,6 +88,7 @@ pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
     );
     view()
         .test_id("launcher-topbar")
+        .window_drag(cfg!(target_os = "windows"))
         .h(px(46.0))
         .flex_shrink(0.0)
         .flex_row()
