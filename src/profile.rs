@@ -2,7 +2,7 @@
 use crate::keyboard::{
     FocusHandle, current_focus, register_input, restore_focus, restore_focus_with,
 };
-use crate::launcher::{LauncherEnvironment, button, focusable_button};
+use crate::launcher::{LauncherEnvironment, button, focusable_button, selectable_button};
 use nsh_base::{alert_dialog, theme};
 use nsh_core::prelude::*;
 use std::rc::Rc;
@@ -41,6 +41,44 @@ pub(crate) fn validate_uid(uid: &str) -> Result<(), String> {
     }
 }
 
+/// Supplies lazily built views for each tab inside the profile workspace.
+pub(crate) struct ProfilePanels {
+    pub(crate) roster: Box<dyn FnOnce() -> View>,
+    pub(crate) growth: Box<dyn FnOnce() -> View>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProfileTab {
+    Roster,
+    Growth,
+}
+
+#[derive(Clone, Copy)]
+struct ProfileTabMeta {
+    test_id: &'static str,
+    panel_test_id: &'static str,
+    label: &'static str,
+}
+
+impl ProfileTab {
+    const ALL: [Self; 2] = [Self::Roster, Self::Growth];
+
+    fn meta(self) -> ProfileTabMeta {
+        match self {
+            Self::Roster => ProfileTabMeta {
+                test_id: "profile-tab-roster",
+                panel_test_id: "profile-roster-panel",
+                label: "已拥有角色",
+            },
+            Self::Growth => ProfileTabMeta {
+                test_id: "profile-tab-growth",
+                panel_test_id: "profile-growth-panel",
+                label: "养成计划",
+            },
+        }
+    }
+}
+
 /// Renders the local UID data spaces backed by the launcher's shared profile.
 pub(crate) fn spaces(
     environment: Rc<dyn LauncherEnvironment>,
@@ -48,8 +86,7 @@ pub(crate) fn spaces(
     history_revision: Signal<u64>,
     growth_revision: Signal<u64>,
     load_error: Option<String>,
-    roster: Option<impl IntoElement>,
-    growth: Option<View>,
+    panels: Option<ProfilePanels>,
 ) -> impl IntoElement {
     let message = signal(String::new());
     let managing = signal(false);
@@ -107,8 +144,47 @@ pub(crate) fn spaces(
             growth_revision,
         ))
         .child(text(move || message.get()))
-        .child(roster)
-        .child(growth)
+        .child(panels.map(profile_tabs))
+}
+
+fn profile_tabs(panels: ProfilePanels) -> View {
+    let tab = signal(ProfileTab::Roster);
+    let tabs = view()
+        .test_id("profile-tabs")
+        .flex_row()
+        .flex_wrap()
+        .gap_2()
+        .children(ProfileTab::ALL.map(|target| {
+            let meta = target.meta();
+            selectable_button(
+                meta.test_id,
+                meta.label,
+                move || tab.get() == target,
+                move || tab.set(target),
+            )
+            .into_element()
+        }));
+    view()
+        .gap_3()
+        .child(tabs)
+        .child(tab_panel(tab, ProfileTab::Roster, panels.roster))
+        .child(tab_panel(tab, ProfileTab::Growth, panels.growth))
+}
+
+fn tab_panel(
+    tab: Signal<ProfileTab>,
+    target: ProfileTab,
+    build: Box<dyn FnOnce() -> View>,
+) -> View {
+    crate::keyboard::with_scope(
+        move || tab.get_untracked() == target,
+        || {
+            view()
+                .test_id(target.meta().panel_test_id)
+                .style_when(move || tab.get() != target, Styled::hidden)
+                .child(build())
+        },
+    )
 }
 
 fn uid_creation(

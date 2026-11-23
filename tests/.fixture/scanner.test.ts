@@ -3,7 +3,7 @@ import { platform } from "process";
 
 const windowsTest = platform === "windows" ? test : test.skip;
 
-async function configuredScanner(scenario = "模拟扫描服务") {
+async function openScannerSettings(scenario = "模拟扫描服务") {
   const app = await open(".", { width: 1100, height: 1000 });
   await app.press(scenario);
   const setting = (prefix: string) => {
@@ -14,9 +14,22 @@ async function configuredScanner(scenario = "模拟扫描服务") {
   const program = setting("模拟程序：");
   const port = setting("模拟端口：");
   await app.press("游戏管理");
+  return { app, setting, program, port };
+}
+
+async function fillScannerSettings(
+  app: Awaited<ReturnType<typeof open>>,
+  program: string,
+  port: string,
+) {
   await app.type("scanner-program", program);
   await app.clear("scanner-port");
   await app.type("scanner-port", port);
+}
+
+async function configuredScanner(scenario = "模拟扫描服务") {
+  const { app, setting, program, port } = await openScannerSettings(scenario);
+  await fillScannerSettings(app, program, port);
   await app.press("保存扫描设置");
   await app.waitFor("已保存扫描设置");
   return { app, setting };
@@ -231,6 +244,7 @@ windowsTest("syncs growth materials from MiYouShe for the authorized UID while p
   expect(app.texts().join("\n")).toContain("DullBlade · 等级 20");
 
   await app.press("角色资料");
+  await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
   await app.press("规划安柏");
@@ -272,3 +286,83 @@ windowsTest("syncs growth materials from MiYouShe for the authorized UID while p
   await app.press("武器");
   expect(app.texts().join("\n")).toContain("DullBlade · 等级 20");
 }, 90000);
+
+windowsTest("saves and disables scanner sync in Game Management and routes login B without changing browsed UID A or tab", async () => {
+  const { app, setting, program, port } = await openScannerSettings();
+  expect(app.texts()).toContain("启动同步状态：未启用");
+  await fillScannerSettings(app, program, port);
+  await app.press("检查扫描连接");
+  await app.waitFor("已连接原神持续同步服务");
+  await app.press("保存扫描设置");
+  await app.waitFor("已保存扫描设置");
+  expect(app.texts()).toContain("启动同步状态：已启用");
+
+  await app.press("角色资料");
+  await app.type("game-uid", "123450531");
+  await app.press("创建 UID 数据空间");
+  expect(app.texts()).toContain("UID 123450531 的已拥有角色");
+  expect(app.texts()).toContain("已拥有角色尚未同步");
+  expect(app.texts().some(t => t.startsWith("UID 123450531 暂无已拥有角色记录。下一步："))).toBe(true);
+
+  await app.press("养成计划");
+  await selectInstallation(app);
+  await app.press("普通启动");
+  await app.waitFor("已请求启动游戏");
+  await app.waitFor("等待本次登录的角色数据");
+
+  await app.press("准备新登录快照");
+  await app.wait(150);
+  const published = Date.now();
+  await app.press("发布新登录快照");
+  await app.waitFor("已同步 UID 987650042 的 2 条已拥有角色记录");
+  const completed = Date.now();
+
+  await app.press("角色资料");
+  expect(app.texts()).toContain("当前游戏 UID：123450531");
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
+  expect(app.texts()).toContain("UID 123450531 的角色养成计划");
+  expect(app.texts()).toContain("切换至 UID：987650042");
+
+  await app.press("已拥有角色");
+  expect(app.texts()).toContain("UID 123450531 的已拥有角色");
+  expect(app.texts().some(t => t.startsWith("UID 123450531 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).not.toContain("角色记录：2 条");
+
+  await app.press("切换至 UID：987650042");
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.texts()).toContain("UID 987650042 的已拥有角色");
+  expect(app.texts()).toContain("角色记录：2 条");
+  expect(app.texts()).toContain("Traveler（Anemo） · 等级 80 · 突破 5 · 命座 4 · 天赋 6/7/8");
+  expect(app.texts()).toContain("Traveler（Geo） · 等级 80 · 突破 5 · 命座 2 · 天赋 5/6/7");
+  const source = new Date(Number(setting("模拟来源毫秒："))).toISOString().replace("T", " ").replace("Z", " UTC");
+  expect(app.texts()).toContain("来源时间：" + source);
+  const received = setting("本机接收时间：");
+  const receivedMs = Date.parse(received.replace(" ", "T").replace(" UTC", "Z"));
+  expect(receivedMs).toBeGreaterThan(Number(setting("模拟来源毫秒：")));
+  expect(receivedMs).toBeGreaterThanOrEqual(published);
+  expect(receivedMs).toBeLessThanOrEqual(completed);
+
+  await app.press("切换至 UID：123450531");
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.texts()).toContain("UID 123450531 的已拥有角色");
+  expect(app.texts().some(t => t.startsWith("UID 123450531 暂无已拥有角色记录。下一步："))).toBe(true);
+
+  await app.press("前往游戏管理");
+  expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
+  await app.press("停用下次启动同步");
+  await app.waitFor("已停用下次启动同步");
+  expect(app.texts()).toContain("启动同步状态：未启用");
+
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  expect(app.texts()).toContain("启动同步状态：未启用");
+  await app.press("首页");
+  await app.press("普通启动");
+  await app.waitFor("已请求启动游戏");
+  expect(app.texts()).toContain("游戏启动次数：2");
+  expect(app.texts()).toContain("扫描器启动请求：0");
+  expect(app.texts()).not.toContain("等待本次登录的角色数据");
+
+  await app.press("角色资料");
+  expect(app.texts()).toContain("当前游戏 UID：123450531");
+}, 60000);

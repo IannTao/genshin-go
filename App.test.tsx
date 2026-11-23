@@ -107,6 +107,133 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(700);
 });
 
+windowsTest("keeps the active profile tab and refreshes data when switching between 9- and 10-digit UIDs", async () => {
+  const app = await open(".", { width: 1024, height: 1000 });
+  await app.press("米游社");
+  expect(app.texts()).toContain("尚未保存米哈游账号");
+
+  await app.press("角色资料");
+  expect(app.texts()).toContain("尚未选择游戏 UID，暂无已拥有角色记录");
+  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("已拥有角色"))).toBe(true);
+  await app.press("id:profile-tab-growth");
+  expect(app.texts()).toContain("尚未选择游戏 UID，暂无角色养成计划");
+  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("角色养成计划"))).toBe(true);
+  await app.press("id:profile-tab-roster");
+
+  await app.type("game-uid", "12345678");
+  await app.press("创建 UID 数据空间");
+  expect(app.texts()).toContain("请输入 9 或 10 位有效游戏 UID");
+  await app.clear("game-uid");
+
+  await app.type("game-uid", "123450531");
+  await app.press("创建 UID 数据空间");
+  await app.type("game-uid", "1234505320");
+  await app.press("创建 UID 数据空间");
+
+  expect(app.texts()).toContain("当前游戏 UID：1234505320");
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
+  expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
+  expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).toContain("前往游戏管理");
+  expect(app.texts()).not.toContain("暂无角色养成计划");
+
+  await app.press("切换至 UID：123450531");
+  expect(app.texts()).toContain("当前游戏 UID：123450531");
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.texts()).toContain("UID 123450531 的已拥有角色");
+  expect(app.texts().some(t => t.startsWith("UID 123450531 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
+
+  await app.press("切换至 UID：1234505320");
+  expect(app.texts()).toContain("当前游戏 UID：1234505320");
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
+
+  await app.press("背包仓库");
+  await app.type("inventory-file", "tests/data/inventory-good-growth.json");
+  await app.press("读取 GOOD 文件");
+  await app.press("预览背包导入至 UID 123450531");
+  await app.press("备份并确认完整导入");
+
+  await app.press("角色资料");
+  await app.press("养成计划");
+  expect(app.texts()).toContain("当前游戏 UID：1234505320");
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
+  expect(app.texts()).not.toContain("已拥有角色尚未同步");
+  expect(app.texts()).toContain("UID 1234505320 的角色养成计划");
+  expect(app.texts()).toContain("暂无角色养成计划");
+  expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无角色养成计划。下一步："))).toBe(true);
+
+  await app.press("切换至 UID：123450531");
+  expect(app.texts()).toContain("当前游戏 UID：123450531");
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
+  expect(app.texts()).toContain("UID 123450531 的角色养成计划");
+
+  await app.type("growth-search", "安柏");
+  await app.press("规划安柏");
+  await app.clear("growth-target-level");
+  await app.type("growth-target-level", "21");
+  await app.waitFor("目标状态：此突破阶段的等级须为 1 至 20");
+  await app.clear("growth-current-level");
+  await app.type("growth-current-level", "40");
+  await app.clear("growth-current-phase");
+  await app.type("growth-current-phase", "1");
+  await app.clear("growth-target-level");
+  await app.type("growth-target-level", "41");
+  await app.clear("growth-target-phase");
+  await app.type("growth-target-phase", "2");
+  await app.clear("growth-target-normal");
+  await app.type("growth-target-normal", "2");
+  expect(app.texts()).toContain("小灯草 · 需求 10 · 缺口 10");
+  await app.type("growth-stock-100055", "2");
+  expect(app.texts()).toContain("小灯草 · 需求 10 · 缺口 8");
+  await app.press("保存养成计划");
+  await app.waitFor("已保存安柏的养成计划");
+  await app.press("使用导入库存");
+  await app.waitFor("导入库存采集时间：2026-10-11T08:00:00+08:00");
+  expect(app.texts()).toContain("小灯草 · 需求 10 · 导入库存 9 · 缺口 1");
+  await app.press("使用手填库存");
+  await app.waitFor("小灯草 · 需求 10 · 缺口 8");
+
+  await app.press("武器养成计划");
+  await app.type("weapon-growth-search", "13301");
+  await app.press("规划白缨枪");
+  await app.clear("weapon-growth-target-level");
+  await app.type("weapon-growth-target-level", "21");
+  await app.clear("weapon-growth-target-phase");
+  await app.type("weapon-growth-target-phase", "1");
+  await app.press("保存养成计划");
+  await app.waitFor("已保存白缨枪的养成计划");
+
+  await app.press("切换至 UID：1234505320");
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(700);
+  expect(app.texts()).toContain("UID 1234505320 的武器养成计划");
+  expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无武器养成计划。下一步："))).toBe(true);
+  expect(app.texts()).not.toContain("查看白缨枪的计划（等级 1 → 21）");
+
+  await app.press("切换至 UID：123450531");
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(700);
+  expect(app.texts()).toContain("查看白缨枪的计划（等级 1 → 21）");
+  await app.press("角色养成计划");
+  expect(app.texts()).toContain("查看安柏的计划（等级 40 → 41）");
+
+  await app.press("切换至 UID：1234505320");
+
+  const reopened = await open(".", { width: 1024, height: 1000 });
+  await reopened.press("角色资料");
+  expect(reopened.texts()).toContain("当前游戏 UID：1234505320");
+  expect(reopened.texts()).toContain("切换至 UID：123450531");
+  await reopened.press("养成计划");
+  await reopened.press("切换至 UID：123450531");
+  await reopened.press("查看安柏的计划（等级 40 → 41）");
+  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 缺口 8");
+  await reopened.press("武器养成计划");
+  expect(reopened.texts()).toContain("查看白缨枪的计划（等级 1 → 21）");
+}, 60000);
+
 windowsTest("uses the selected UID's imported stock for character growth", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await app.press("角色资料");
@@ -118,6 +245,7 @@ windowsTest("uses the selected UID's imported stock for character growth", async
   await app.press("预览背包导入至 UID 123450231");
   await app.press("备份并确认完整导入");
   await app.press("角色资料");
+  await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
   await app.press("规划安柏");
@@ -155,6 +283,7 @@ windowsTest("uses the latest complete imported stock for weapon growth", async (
   await app.press("角色资料");
   await app.type("game-uid", "123450233");
   await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "13301");
   await app.press("规划白缨枪");
@@ -203,6 +332,7 @@ windowsTest("saves weapon growth and shares manual stock within the selected UID
   await app.press("角色资料");
   await app.type("game-uid", "123450224");
   await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "13301");
   await app.press("规划白缨枪");
@@ -243,6 +373,7 @@ windowsTest("saves weapon growth and shares manual stock within the selected UID
 
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("角色资料");
+  await reopened.press("养成计划");
   await reopened.press("武器养成计划");
   await reopened.press("查看白缨枪的计划（等级 1 → 2）");
   expect(reopened.texts()).toContain("强化矿折算 · 需求 400 · 缺口 400");
@@ -275,6 +406,7 @@ windowsTest("applies the four ascension phases of a one-star weapon", async () =
   await app.press("角色资料");
   await app.type("game-uid", "123450226");
   await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "无锋剑");
   await app.press("规划无锋剑");
@@ -301,6 +433,7 @@ windowsTest("plans the Exaiphanes Blade's quest levels without enhancement mater
   await app.press("角色资料");
   await app.type("game-uid", "123450227");
   await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "星锋剑");
   await app.press("规划星锋剑");
@@ -319,6 +452,7 @@ windowsTest("counts experience-book rounding at ascension caps", async () => {
   await app.press("角色资料");
   await app.type("game-uid", "123450223");
   await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
   await app.press("规划安柏");
@@ -345,6 +479,7 @@ windowsTest("saves a character plan and manual material stock for the selected U
   await app.press("角色资料");
   await app.type("game-uid", "123450221");
   await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
   await app.press("规划安柏");
@@ -373,6 +508,7 @@ windowsTest("saves a character plan and manual material stock for the selected U
 
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("角色资料");
+  await reopened.press("养成计划");
   await reopened.press("角色养成计划");
   await reopened.press("查看安柏的计划（等级 1 → 2）");
   expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 0");
@@ -645,6 +781,7 @@ windowsTest("restores all portable UID data from an overall backup", async () =>
   await app.press("标记完成：风与异乡人（80001）");
 
   await app.press("角色资料");
+  await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
   await app.press("规划安柏");
@@ -742,6 +879,7 @@ windowsTest("requires an explicit version for each conflicting growth plan or ma
   await app.press("角色资料");
   await app.type("game-uid", "123450024");
   await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
   await app.press("规划安柏");

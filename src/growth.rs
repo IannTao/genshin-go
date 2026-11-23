@@ -11,6 +11,7 @@ use std::{
     collections::BTreeMap,
     ops::RangeInclusive,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::OnceLock,
 };
 
@@ -20,14 +21,19 @@ pub(crate) const SCHEMA: &str = store::SCHEMA;
 /// Creates UID-owned weapon growth plans.
 pub(crate) const WEAPON_SCHEMA: &str = store::WEAPON_SCHEMA;
 
+/// Bundles shared database, profile, and navigation handles for the growth planners.
+#[derive(Clone)]
+pub(crate) struct GrowthContext {
+    pub(crate) database: Result<PathBuf, String>,
+    pub(crate) profile: Signal<Profile>,
+    pub(crate) plan_revision: Signal<u64>,
+    pub(crate) inventory_revision: Signal<u64>,
+    pub(crate) open_inventory: Rc<dyn Fn()>,
+}
+
 /// Renders the character and weapon growth planners on the UID page.
-pub(crate) fn section(
-    path: Result<PathBuf, String>,
-    profile: Signal<Profile>,
-    plan_revision: Signal<u64>,
-    inventory_revision: Signal<u64>,
-) -> View {
-    ui::section(path, profile, plan_revision, inventory_revision)
+pub(crate) fn section(context: GrowthContext) -> View {
+    ui::section(context)
 }
 
 const LEVEL_CAPS: [u8; 7] = [20, 40, 50, 60, 70, 80, 90];

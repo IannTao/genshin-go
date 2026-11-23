@@ -404,6 +404,24 @@ pub(crate) fn focusable_button(
     crate::keyboard::register_button_with_handle(base, action, None)
 }
 
+/// Renders a selectable option or tab button with the launcher's shared active styling.
+pub(crate) fn selectable_button(
+    test_id: &'static str,
+    label: impl Into<String>,
+    selected: impl Fn() -> bool + Copy + 'static,
+    action: impl Fn() + 'static,
+) -> View {
+    action_button(label, action)
+        .test_id(test_id)
+        .accessibility_state(move || AccessibilityState {
+            selected: selected(),
+            ..Default::default()
+        })
+        .bg(move || if selected() { ACCENT } else { CONTROL })
+        .text_color(move || if selected() { white().into() } else { INK })
+        .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
@@ -644,23 +662,29 @@ fn workbench_content(
         }))
         .child(panel(page, Page::Profile, appearance, || {
             #[cfg(target_os = "windows")]
-            let roster = scanner.as_ref().map(crate::scanner::Sync::roster);
-            #[cfg(not(target_os = "windows"))]
-            let roster = None::<View>;
-            #[cfg(target_os = "windows")]
-            let growth = profile_database.map(|path| {
-                crate::growth::section(path, profile, growth_revision, history_revision)
+            let panels = scanner.zip(profile_database).map(|(scanner, path)| {
+                crate::profile::ProfilePanels {
+                    roster: Box::new(move || scanner.roster(move || page.set(Page::Game))),
+                    growth: Box::new(move || {
+                        crate::growth::section(crate::growth::GrowthContext {
+                            database: path,
+                            profile,
+                            plan_revision: growth_revision,
+                            inventory_revision: history_revision,
+                            open_inventory: Rc::new(move || page.set(Page::Inventory)),
+                        })
+                    }),
+                }
             });
             #[cfg(not(target_os = "windows"))]
-            let growth = None::<View>;
+            let panels = None::<crate::profile::ProfilePanels>;
             crate::profile::spaces(
                 profile_env,
                 profile,
                 history_revision,
                 growth_revision,
                 profile_error,
-                roster,
-                growth,
+                panels,
             )
         }))
         .child(panel(page, Page::Extensions, appearance, || {

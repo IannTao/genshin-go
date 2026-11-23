@@ -1,8 +1,8 @@
 use super::{
-    Catalog, Experience, Growth, ImportedStock, Item, Kind, MaterialCounts, Plan, Progress,
-    Requirements, requirements, store, weapon,
+    Catalog, Experience, Growth, GrowthContext, ImportedStock, Item, Kind, MaterialCounts, Plan,
+    Progress, Requirements, requirements, store, weapon,
 };
-use crate::{launcher::button, profile::Profile};
+use crate::launcher::{button, selectable_button};
 use nsh_base::theme;
 use nsh_core::{element::input, prelude::*};
 use std::{collections::BTreeMap, path::PathBuf, rc::Rc};
@@ -17,62 +17,80 @@ const PROGRESS_FIELDS: [(&str, &str); 5] = [
 ];
 
 /// Adds a planner that reloads when the active UID or its history changes.
-pub(super) fn section(
-    database: Result<PathBuf, String>,
-    profile: Signal<Profile>,
-    plan_revision: Signal<u64>,
-    inventory_revision: Signal<u64>,
-) -> View {
-    let expanded = signal(None);
+pub(super) fn section(context: GrowthContext) -> View {
+    let selected_kind = signal(Kind::Character);
     let character_query = signal(String::new());
     let weapon_query = signal(String::new());
-    let active_uid = computed(move || profile.get().active_uid);
+    let active_uid = computed(move || context.profile.get().active_uid);
     view()
         .gap_2()
-        .child(
-            button_row().children([Kind::Character, Kind::Weapon].map(|kind| {
-                button(format!("{}养成计划", kind.subject()), move || {
-                    expanded.update(|open| *open = (*open != Some(kind)).then_some(kind));
-                })
-                .into_element()
-            })),
-        )
+        .child(button_row().children(Kind::ALL.map(|kind| {
+            let meta = kind.meta();
+            selectable_button(
+                meta.tab_test_id,
+                format!("{}养成计划", kind.subject()),
+                move || selected_kind.get() == kind,
+                move || selected_kind.set(kind),
+            )
+            .into_element()
+        })))
         .child(dynamic(move || {
-            expanded.get().map(|kind| {
-                let Some(uid) = active_uid.get() else {
-                    return view().child(text("请先创建或选择游戏 UID"));
-                };
-                plan_revision.get();
-                let query = match kind {
-                    Kind::Character => character_query,
-                    Kind::Weapon => weapon_query,
-                };
-                let data = database.as_ref().map_err(Clone::clone).and_then(|path| {
-                    Ok((Catalog::load(kind)?, store::load(path, &uid, kind)?, path))
-                });
-                match data {
-                    Ok((catalog, saved, path)) => {
-                        planner(kind, catalog, saved, path, &uid, query, inventory_revision)
-                    }
-                    Err(error) => view().child(text(error)),
-                }
-            })
+            let kind = selected_kind.get();
+            let subject = kind.subject();
+            let Some(uid) = active_uid.get() else {
+                return view()
+                    .gap_2()
+                    .child(
+                        text(format!("尚未选择游戏 UID，暂无{subject}养成计划"))
+                            .font_weight(FontWeight::BOLD),
+                    )
+                    .child(text(format!(
+                        "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，即可为该 UID 创建{subject}养成计划。"
+                    )));
+            };
+            context.plan_revision.get();
+            let query = match kind {
+                Kind::Character => character_query,
+                Kind::Weapon => weapon_query,
+            };
+            planner(kind, &uid, query, &context)
         }))
 }
 
+#[derive(Clone, Copy)]
+struct KindMeta {
+    field_prefix: &'static str,
+    tab_test_id: &'static str,
+    empty_step: &'static str,
+    progress_fields: &'static [(&'static str, &'static str)],
+}
+
 impl Kind {
-    fn field_prefix(self) -> &'static str {
+    const ALL: [Self; 2] = [Self::Character, Self::Weapon];
+
+    fn meta(self) -> KindMeta {
         match self {
-            Self::Character => "growth",
-            Self::Weapon => "weapon-growth",
+            Self::Character => KindMeta {
+                field_prefix: "growth",
+                tab_test_id: "growth-tab-character",
+                empty_step: "在下方搜索角色名称或 ID，点击「规划」填写等级、突破与天赋后保存。",
+                progress_fields: &PROGRESS_FIELDS,
+            },
+            Self::Weapon => KindMeta {
+                field_prefix: "weapon-growth",
+                tab_test_id: "growth-tab-weapon",
+                empty_step: "在下方搜索武器名称或 ID，点击「规划」填写等级与突破阶段后保存。",
+                progress_fields: &PROGRESS_FIELDS[..2],
+            },
         }
     }
 
+    fn field_prefix(self) -> &'static str {
+        self.meta().field_prefix
+    }
+
     fn progress_fields(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Self::Character => &PROGRESS_FIELDS,
-            Self::Weapon => &PROGRESS_FIELDS[..2],
-        }
+        self.meta().progress_fields
     }
 }
 
@@ -86,17 +104,19 @@ struct Planner {
     stock: Signal<MaterialCounts>,
     selected: Signal<Option<usize>>,
     inventory_revision: Signal<u64>,
+    open_inventory: Rc<dyn Fn()>,
 }
 
-fn planner(
-    kind: Kind,
-    catalog: &'static Catalog,
-    saved: store::Saved,
-    path: &std::path::Path,
-    uid: &str,
-    query: Signal<String>,
-    inventory_revision: Signal<u64>,
-) -> View {
+fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext) -> View {
+    let data = context
+        .database
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|path| Ok((Catalog::load(kind)?, store::load(path, uid, kind)?, path)));
+    let (catalog, saved, path) = match data {
+        Ok(loaded) => loaded,
+        Err(error) => return view().child(text(error)),
+    };
     let planner = Planner {
         kind,
         catalog,
@@ -105,7 +125,8 @@ fn planner(
         plans: signal(saved.plans),
         stock: signal(saved.stock),
         selected: signal(None),
-        inventory_revision,
+        inventory_revision: context.inventory_revision,
+        open_inventory: context.open_inventory.clone(),
     };
     let edit = planner.clone();
     view()
@@ -129,6 +150,8 @@ impl Planner {
         let selected = self.selected;
         let catalog = self.catalog;
         let subject = self.kind.subject();
+        let meta = self.kind.meta();
+        let uid = self.uid.clone();
         dynamic(move || {
             plans.with(|plans| {
                 let buttons = catalog
@@ -150,7 +173,14 @@ impl Planner {
                     })
                     .collect::<Vec<_>>();
                 view().gap_2().child(if buttons.is_empty() {
-                    text(format!("暂无{subject}养成计划")).into_element()
+                    view()
+                        .gap_1()
+                        .child(text(format!("暂无{subject}养成计划")))
+                        .child(text(format!(
+                            "UID {uid} 暂无{subject}养成计划。下一步：{}",
+                            meta.empty_step
+                        )))
+                        .into_element()
                 } else {
                     button_row().children(buttons).into_element()
                 })
@@ -250,6 +280,7 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
         message: signal(String::new()),
     };
     let preview = planner.clone();
+    let stock_planner = planner.clone();
     let selected = planner.selected;
     let imported = computed({
         let path = planner.path.clone();
@@ -291,7 +322,9 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
         }))
         .child(progress_fields("current", "当前", draft.current, draft))
         .child(progress_fields("target", "目标", draft.target, draft))
-        .child(dynamic(move || stock_source(draft, &imported.get())))
+        .child(dynamic(move || {
+            stock_source(&stock_planner, draft, &imported.get())
+        }))
         .child(dynamic(move || {
             let stock = if draft.uses_imported.get() {
                 let Ok(Some(imported)) = imported.get() else {
@@ -322,7 +355,11 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
         .child(text(move || draft.message.get()))
 }
 
-fn stock_source(draft: Draft, imported: &Result<Option<Rc<ImportedStock>>, String>) -> View {
+fn stock_source(
+    planner: &Planner,
+    draft: Draft,
+    imported: &Result<Option<Rc<ImportedStock>>, String>,
+) -> View {
     let active = draft.uses_imported.get();
     let status = if active {
         "库存来源：导入库存"
@@ -337,21 +374,32 @@ fn stock_source(draft: Draft, imported: &Result<Option<Rc<ImportedStock>>, Strin
         };
         button(label, move || draft.uses_imported.set(!active))
     });
-    let detail = match imported {
-        Ok(Some(stock)) if active => Some(format!("导入库存采集时间：{}", stock.captured_at)),
-        Ok(None) => Some("当前 UID 暂无可用的背包快照".into()),
-        Err(error) => Some(format!("无法读取导入库存：{error}")),
-        Ok(Some(_)) => None,
-    };
-    view()
-        .gap_1()
-        .child(
-            button_row()
-                .items_center()
-                .child(text(status))
-                .child(toggle),
-        )
-        .child(detail.map(text))
+    let mut column = view().gap_1().child(
+        button_row()
+            .items_center()
+            .child(text(status))
+            .child(toggle),
+    );
+    match imported {
+        Ok(Some(stock)) if active => {
+            column = column.child(text(format!("导入库存采集时间：{}", stock.captured_at)));
+        }
+        Ok(None) => {
+            let open_inventory = planner.open_inventory.clone();
+            column = column
+                .child(text("当前 UID 暂无可用的背包快照"))
+                .child(text(format!(
+                    "UID {} 暂无可用的材料背包快照。下一步：前往「背包仓库」导入含材料的 GOOD 快照，或继续使用手填库存。",
+                    planner.uid
+                )))
+                .child(button("前往背包仓库", move || open_inventory()));
+        }
+        Err(error) => {
+            column = column.child(text(format!("无法读取导入库存：{error}")));
+        }
+        Ok(Some(_)) => {}
+    }
+    column
 }
 
 impl Draft {

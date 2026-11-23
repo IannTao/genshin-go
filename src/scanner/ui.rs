@@ -36,6 +36,7 @@ impl Sync {
         let settings = self.path().and_then(Settings::load);
         let message = signal(settings.as_ref().err().cloned().unwrap_or_default());
         let saved = settings.ok().flatten();
+        let enabled = signal(saved.is_some());
         let program = signal(
             saved
                 .as_ref()
@@ -47,6 +48,13 @@ impl Sync {
         let owner = Owner::current();
         view().gap_2()
             .child(text("已拥有角色同步").font_weight(FontWeight::BOLD))
+            .child(text(move || {
+                if enabled.get() {
+                    "启动同步状态：已启用"
+                } else {
+                    "启动同步状态：未启用"
+                }
+            }))
             .child(text("兼容 GGScanner v2026.11.15 Windows 抓包版。扫描器需要管理员权限，第三方采集工具可能带来游戏账号风险。"))
             .child(text("在 GGScanner 中选择原神并开启「持续同步（抓包）」。保存设置后，普通启动会复用已有服务，或尝试打开扫描器并等待服务就绪。"))
             .child(field("scanner-program", "GGScanner.exe 路径", program))
@@ -67,6 +75,9 @@ impl Sync {
                     let result = port(&port_text.get_untracked()).and_then(|port| {
                         Settings { program: PathBuf::from(program.get_untracked().trim().trim_matches('"')), port }.save(save.path()?)
                     });
+                    if result.is_ok() {
+                        enabled.set(true);
+                    }
                     message.set(result.map_or_else(|e| e, |()| "已保存扫描设置".into()));
                 }))
                 .child(button("检查扫描连接", move || {
@@ -82,26 +93,45 @@ impl Sync {
                 }))
                 .child(button("停用下次启动同步", move || {
                     let result = disable.path().and_then(Settings::disable);
+                    if result.is_ok() {
+                        enabled.set(false);
+                    }
                     message.set(result.map_or_else(|e| e, |()| "已停用下次启动同步".into()));
                 })))
             .child(text(move || message.get()))
     }
 
     /// Shows the saved roster and both timestamps for the currently browsed UID.
-    pub(crate) fn roster(self: &Rc<Self>) -> impl IntoElement {
+    pub(crate) fn roster(self: &Rc<Self>, open_game: impl Fn() + Copy + 'static) -> View {
         let sync = self.clone();
-        dynamic(move || {
+        view().child(dynamic(move || {
             sync.revision.get();
-            let uid = sync.profile.with(|p| p.active_uid.clone())?;
+            let Some(uid) = sync.profile.with(|p| p.active_uid.clone()) else {
+                return view()
+                    .gap_2()
+                    .child(
+                        text("尚未选择游戏 UID，暂无已拥有角色记录").font_weight(FontWeight::BOLD),
+                    )
+                    .child(text(
+                        "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，再前往「游戏管理」配置扫描设置并通过「首页」普通启动同步已拥有角色。",
+                    ))
+                    .child(button("前往游戏管理", open_game));
+            };
             let mut section = view()
                 .gap_2()
-                .child(text("已拥有角色").font_weight(FontWeight::BOLD));
+                .child(text(format!("UID {uid} 的已拥有角色")).font_weight(FontWeight::BOLD));
             match sync.path().and_then(|p| store::roster(p, &uid)) {
                 Ok(Some(roster)) => {
+                    let count = roster.characters.len();
                     section = section
-                        .child(text(format!("角色记录：{} 条", roster.characters.len())))
+                        .child(text(format!("角色记录：{count} 条")))
                         .child(text(format!("来源时间：{}", time(roster.source))))
                         .child(text(format!("本机接收时间：{}", time(roster.received))));
+                    if count == 0 {
+                        section = section.child(text(format!(
+                            "UID {uid} 当前同步的已拥有角色为空。下一步：确认游戏内已进入大世界后重新通过「首页」普通启动同步。"
+                        )));
+                    }
                     for character in roster.characters {
                         let element = character
                             .element
@@ -117,12 +147,17 @@ impl Sync {
                             character.talent.burst
                         )));
                     }
-                    Some(section)
+                    section
                 }
-                Ok(None) => Some(section.child(text("已拥有角色尚未同步"))),
-                Err(error) => Some(section.child(text(error))),
+                Ok(None) => section
+                    .child(text("已拥有角色尚未同步"))
+                    .child(text(format!(
+                        "UID {uid} 暂无已拥有角色记录。下一步：前往「游戏管理」检查并保存扫描设置，再通过「首页」普通启动并登录游戏完成同步。"
+                    )))
+                    .child(button("前往游戏管理", open_game)),
+                Err(error) => section.child(text(error)),
             }
-        })
+        }))
     }
 }
 

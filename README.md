@@ -132,7 +132,7 @@ planners.
 
 ## Windows character growth plans
 
-Open **角色资料 → 角色养成计划**, choose a UID, and search for a character. Enter
+Open **角色资料 → 养成计划 → 角色养成计划**, choose a UID, and search for a character. Enter
 the current and target level, completed ascension phase (0–6), and base levels
 for normal attack, elemental skill and elemental burst. A character at 20/20
 has phase 0, and a character at 20/40 has phase 1. The panel shows the required
@@ -159,7 +159,7 @@ for levels above 90.
 
 ## Windows weapon growth plans
 
-Open **角色资料 → 武器养成计划**, select a UID, and search by weapon name or ID.
+Open **角色资料 → 养成计划 → 武器养成计划**, select a UID, and search by weapon name or ID.
 Enter the current and target level and completed ascension phase. For example,
 20/20 is phase 0 and 20/40 is phase 1. One- and two-star weapons cap at level 70
 and phase 4. Standard three- to five-star weapons cap at level 90 and phase 6.

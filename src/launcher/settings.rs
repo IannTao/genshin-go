@@ -1,4 +1,4 @@
-use super::{ACCENT, CARD, CONTROL, INK, MUTED_INK, WorkbenchAppearance, action_button};
+use super::{CARD, MUTED_INK, WorkbenchAppearance, selectable_button};
 use nsh_core::prelude::*;
 
 pub(super) type BackupSectionBuilder = Box<dyn FnOnce() -> View>;
@@ -8,23 +8,6 @@ enum SettingsTab {
     Appearance,
     #[cfg(target_os = "windows")]
     Backup,
-}
-
-fn settings_option_button(
-    test_id: &'static str,
-    label: &'static str,
-    selected: impl Fn() -> bool + Copy + 'static,
-    action: impl Fn() + 'static,
-) -> View {
-    action_button(label, action)
-        .test_id(test_id)
-        .accessibility_state(move || AccessibilityState {
-            selected: selected(),
-            ..Default::default()
-        })
-        .bg(move || if selected() { ACCENT } else { CONTROL })
-        .text_color(move || if selected() { white().into() } else { INK })
-        .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
 }
 
 fn settings_card(title: &'static str, description: &'static str, controls: View) -> View {
@@ -53,13 +36,13 @@ fn appearance_settings(appearance: WorkbenchAppearance) -> View {
                 .flex_row()
                 .flex_wrap()
                 .gap_2()
-                .child(settings_option_button(
+                .child(selectable_button(
                     "theme-option-light",
                     "浅色",
                     move || !WorkbenchAppearance::is_dark(),
                     move || WorkbenchAppearance::set_dark(false),
                 ))
-                .child(settings_option_button(
+                .child(selectable_button(
                     "theme-option-dark",
                     "深色",
                     WorkbenchAppearance::is_dark,
@@ -73,13 +56,13 @@ fn appearance_settings(appearance: WorkbenchAppearance) -> View {
                 .flex_row()
                 .flex_wrap()
                 .gap_2()
-                .child(settings_option_button(
+                .child(selectable_button(
                     "sidebar-option-expanded",
                     "展开",
                     move || !appearance.is_collapsed(),
                     move || appearance.set_sidebar_collapsed(false),
                 ))
-                .child(settings_option_button(
+                .child(selectable_button(
                     "sidebar-option-collapsed",
                     "仅图标",
                     move || appearance.is_collapsed(),
@@ -98,7 +81,7 @@ pub(super) fn settings_page(
         .flex_row()
         .flex_wrap()
         .gap_2()
-        .child(settings_option_button(
+        .child(selectable_button(
             "settings-tab-appearance",
             "外观",
             move || tab.get() == SettingsTab::Appearance,
@@ -106,7 +89,7 @@ pub(super) fn settings_page(
         ));
     #[cfg(target_os = "windows")]
     {
-        tabs = tabs.child(settings_option_button(
+        tabs = tabs.child(selectable_button(
             "settings-tab-backup",
             "备份与恢复",
             move || tab.get() == SettingsTab::Backup,
