@@ -1,4 +1,4 @@
-use super::archive::{Archive, Record, encode};
+use super::archive::{Archive, ArchiveKind, Record, encode};
 use crate::account_store::{database_error, open};
 use crate::native_environment::atomic_write;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -38,7 +38,7 @@ impl Preview {
     /// Reports matching and conflicting rows from the source file and saved progress.
     pub(super) fn overlap(&self) -> String {
         format!(
-            "重复 {}，冲突 {}（冲突按状态与进度自动合并）",
+            "重复 {}，冲突 {}（冲突按状态、进度与完成时间自动合并）",
             self.duplicates, self.conflicts
         )
     }
@@ -67,7 +67,7 @@ pub(super) fn preview(path: &Path, uid: &str, archive: &Archive) -> Result<Previ
 
 /// Compares validated incoming progress with the saved records for the same UID.
 pub(crate) fn plan(uid: &str, archive: &Archive, before: Vec<Record>) -> Preview {
-    let existing: BTreeMap<_, _> = before.iter().map(|record| (record.id, *record)).collect();
+    let existing: BTreeMap<_, _> = before.iter().map(|record| (record.id(), *record)).collect();
     let mut result = Preview {
         uid: uid.to_owned(),
         before,
@@ -79,7 +79,7 @@ pub(crate) fn plan(uid: &str, archive: &Archive, before: Vec<Record>) -> Preview
     };
     for (&id, &incoming) in &archive.records {
         if let Some(&saved) = existing.get(&id) {
-            if incoming == saved {
+            if incoming.same_progress(saved) {
                 result.duplicates += 1;
             } else {
                 result.conflicts += 1;
@@ -115,6 +115,7 @@ pub(super) fn import(path: &Path, preview: &Preview) -> Result<PathBuf, String> 
         &path.with_file_name("achievement-backups"),
         uid,
         &preview.before,
+        ArchiveKind::Backup,
     )
     .map_err(|error| format!("导入前备份失败：{error}"))?;
     apply(&write, preview)?;
@@ -168,7 +169,7 @@ fn upsert_records(db: &Connection, uid: &str, records: &[Record]) -> Result<(), 
     for record in records {
         let json = serde_json::to_string(record).map_err(|error| error.to_string())?;
         upsert
-            .execute(params![uid, record.id, json])
+            .execute(params![uid, record.id(), json])
             .map_err(|error| database_error(&error))?;
     }
     Ok(())
@@ -213,13 +214,18 @@ pub(super) fn records(path: &Path, uid: &str) -> Result<Vec<Record>, String> {
 
 /// Exports the selected UID's achievement progress to a fresh UIAF file.
 pub(super) fn export(path: &Path, uid: &str, folder: &Path) -> Result<PathBuf, String> {
-    write_archive(folder, uid, &records(path, uid)?)
+    write_archive(folder, uid, &records(path, uid)?, ArchiveKind::Export)
 }
 
-fn write_archive(folder: &Path, uid: &str, records: &[Record]) -> Result<PathBuf, String> {
+fn write_archive(
+    folder: &Path,
+    uid: &str,
+    records: &[Record],
+    kind: ArchiveKind,
+) -> Result<PathBuf, String> {
     let unique = windows::core::GUID::new().map_err(|_| "无法生成成就档案文件名")?;
     let file = folder.join(format!("UIAF-{uid}-{unique:?}.json"));
-    atomic_write(&file, &encode(uid, records)?)?;
+    atomic_write(&file, &encode(uid, records, kind)?)?;
     Ok(file)
 }
 
@@ -258,6 +264,7 @@ mod tests {
 
         let mut incoming: Value = serde_json::from_str(FIXTURE)?;
         incoming["info"]["uid"] = json!(123_450_018);
+        incoming["info"]["genshin_go_completion_sources"] = json!("unrecognized metadata");
         incoming["list"] = json!([
             { "id": 80001.0, "current": 2.0, "status": 1.0, "timestamp": 0.0 },
             { "id": 80001, "current": 2, "status": 1, "timestamp": 0 },
@@ -275,7 +282,7 @@ mod tests {
         );
         assert_eq!(
             merge.overlap(),
-            "重复 1，冲突 3（冲突按状态与进度自动合并）"
+            "重复 1，冲突 3（冲突按状态、进度与完成时间自动合并）"
         );
 
         let backup = import(&path, &merge)?;
@@ -304,6 +311,44 @@ mod tests {
         let archive = Archive::read(&export_path)?;
         import(&path, &preview(&path, UID, &archive)?)?;
         assert_eq!(records(&path, UID)?, saved);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn restores_completion_sources_from_uiaf_backups() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = test_directory()?;
+        let path = directory.join("launcher.sqlite3");
+        select_uid(&path, UID, true)?;
+        set_completion(&path, UID, 80003, true)?;
+        let file = directory.join("input.json");
+        fs::write(&file, FIXTURE)?;
+        let archive = Archive::read(&file)?;
+        let backup = import(&path, &preview(&path, UID, &archive)?)?;
+        let exported = export(&path, UID, &directory)?;
+        let exported: Value = serde_json::from_slice(&fs::read(exported)?)?;
+        assert!(
+            exported["info"]
+                .get("genshin_go_completion_sources")
+                .is_none()
+        );
+
+        delete_uid_history(&path, UID)?;
+        let archive = Archive::read(&backup)?;
+        import(&path, &preview(&path, UID, &archive)?)?;
+        let restored = records(&path, UID)?;
+        assert_eq!(restored.len(), 1);
+        assert_eq!(
+            restored[0].completion_details().as_deref(),
+            Some("完成时间未知 · 来源：手动标记")
+        );
+        let backup = serde_json::from_slice::<Value>(&fs::read(backup)?)?;
+        assert_eq!(
+            backup["list"][0],
+            json!({
+                "id": 80003, "current": 0, "status": 2, "timestamp": 253_402_271_999_i64
+            })
+        );
         fs::remove_dir_all(directory)?;
         Ok(())
     }

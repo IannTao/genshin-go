@@ -29,14 +29,21 @@ struct ImportControls {
 impl ImportControls {
     fn set_path(&self, path: String) {
         self.path.set(path);
-        self.archive.set(None);
-        self.preview.set(None);
+        self.clear_loaded_file();
         self.message.set(String::new());
     }
 
+    fn clear_loaded_file(&self) {
+        if self.archive.get_untracked().is_some() {
+            self.archive.set(None);
+        }
+        if self.preview.get_untracked().is_some() {
+            self.preview.set(None);
+        }
+    }
+
     fn load(&self) {
-        self.archive.set(None);
-        self.preview.set(None);
+        self.clear_loaded_file();
         let path = self.path.get_untracked();
         let path = path.trim().trim_matches('"');
         if path.is_empty() {
@@ -78,9 +85,11 @@ impl ImportControls {
             Ok(backup) => {
                 self.revision.update(|revision| *revision += 1);
                 self.message.set(format!(
-                    "已导入 UID {} 的成就进度。导入前备份：{}",
+                    "已导入 UID {} 的成就进度。导入前备份：{}\n{}\n{}",
                     preview.uid,
-                    backup.display()
+                    backup.display(),
+                    preview.summary(),
+                    preview.overlap(),
                 ));
             }
             Err(error) => self.message.set(format!("导入失败：{error}")),
@@ -126,9 +135,13 @@ impl ImportControls {
         dynamic(move || {
             let archive = controls.archive.get()?;
             let uids = profile.get().uids;
+            let cancel = controls.clone();
             let mut content = view()
                 .gap_2()
-                .child(text(format!("已读取 {} 项成就", archive.records.len())));
+                .child(text(format!("已读取 {} 项成就", archive.records.len())))
+                .child(button("取消导入 UIAF", move || {
+                    cancel.set_path(String::new());
+                }));
             let targets = match &archive.uid {
                 Some(uid) if uids.contains(uid) => vec![uid.clone()],
                 Some(uid) => {

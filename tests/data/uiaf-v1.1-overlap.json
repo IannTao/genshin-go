@@ -1,0 +1,12 @@
+{
+  "info": {
+    "export_app": "UIAF v1.1 overlap fixture",
+    "uiaf_version": "v1.1",
+    "uid": 123450018
+  },
+  "list": [
+    { "id": 80001, "current": 40, "status": 2, "timestamp": 1600876800 },
+    { "id": 80002, "current": 30, "status": 1, "timestamp": 253402271999 },
+    { "id": 999999, "current": 2, "status": 2, "timestamp": 253402271999 }
+  ]
+}
