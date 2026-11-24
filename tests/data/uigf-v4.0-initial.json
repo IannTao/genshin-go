@@ -1,0 +1,124 @@
+{
+  "info": {
+    "version": "v4.0",
+    "export_timestamp": "1760000000",
+    "export_app": "Genshin-Go tests",
+    "export_app_version": "1"
+  },
+  "hk4e": [
+    {
+      "uid": "123450541",
+      "timezone": 8,
+      "list": [
+        {
+          "id": "1001",
+          "item_id": "11301",
+          "name": "冷刃",
+          "time": "2025-10-01 08:00:00",
+          "gacha_type": "301",
+          "uigf_gacha_type": "301",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "1002",
+          "item_id": "10000002",
+          "name": "神里绫华",
+          "time": "2025-10-01 08:01:00",
+          "gacha_type": "301",
+          "uigf_gacha_type": "301",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "1003",
+          "item_id": "10000034",
+          "name": "诺艾尔",
+          "time": "2025-10-01 08:02:00",
+          "gacha_type": "400",
+          "uigf_gacha_type": "301",
+          "rank_type": "4",
+          "item_type": "角色"
+        },
+        {
+          "id": "1004",
+          "item_id": "10000042",
+          "name": "刻晴",
+          "time": "2025-10-01 08:03:00",
+          "gacha_type": "400",
+          "uigf_gacha_type": "301",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "1005",
+          "item_id": "11302",
+          "name": "黎明神剑",
+          "time": "2025-10-01 08:04:00",
+          "gacha_type": "301",
+          "uigf_gacha_type": "301",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "2001",
+          "item_id": "11401",
+          "name": "西风剑",
+          "time": "2025-10-02 08:00:00",
+          "gacha_type": "302",
+          "uigf_gacha_type": "302",
+          "rank_type": "4",
+          "item_type": "武器"
+        },
+        {
+          "id": "2002",
+          "item_id": "11301",
+          "name": "冷刃",
+          "time": "2025-10-02 08:01:00",
+          "gacha_type": "302",
+          "uigf_gacha_type": "302",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "3001",
+          "item_id": "10000016",
+          "name": "迪卢克",
+          "time": "2025-10-03 08:00:00",
+          "gacha_type": "500",
+          "uigf_gacha_type": "500",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "3002",
+          "item_id": "11301",
+          "name": "无名短剑",
+          "time": "2025-10-03 08:01:00",
+          "gacha_type": "500",
+          "uigf_gacha_type": "500"
+        },
+        {
+          "id": "3003",
+          "item_id": "11302",
+          "name": "黎明神剑",
+          "time": "2025-10-03 08:02:00",
+          "gacha_type": "500",
+          "uigf_gacha_type": "500",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "4001",
+          "item_id": "10000021",
+          "name": "安柏",
+          "time": "2025-10-04 08:00:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "4",
+          "item_type": "角色"
+        }
+      ]
+    }
+  ]
+}

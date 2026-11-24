@@ -1,0 +1,83 @@
+{
+  "info": {
+    "version": "v4.1",
+    "export_timestamp": 1760100000,
+    "export_app": "Genshin-Go tests",
+    "export_app_version": "1"
+  },
+  "hkrpg": [],
+  "nap": [],
+  "hk4e": [
+    {
+      "uid": "123450541",
+      "timezone": 8,
+      "list": [
+        {
+          "id": "1005",
+          "item_id": "11302",
+          "name": "黎明神剑",
+          "time": "2025-10-01 08:04:00",
+          "gacha_type": "301",
+          "uigf_gacha_type": "301",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "1004",
+          "item_id": "10000003",
+          "name": "琴",
+          "time": "2025-10-01 08:03:00",
+          "gacha_type": "400",
+          "uigf_gacha_type": "301",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "1006",
+          "item_id": "10000022",
+          "name": "温迪",
+          "time": "2025-10-05 08:00:00",
+          "gacha_type": "301",
+          "uigf_gacha_type": "301",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "2003",
+          "item_id": "15501",
+          "name": "天空之翼",
+          "time": "2025-10-05 08:01:00",
+          "gacha_type": "302",
+          "uigf_gacha_type": "302",
+          "rank_type": "5",
+          "item_type": "武器"
+        }
+      ]
+    },
+    {
+      "timezone": 8,
+      "list": [
+        {
+          "id": "9001",
+          "item_id": "10000046",
+          "name": "胡桃",
+          "time": "2025-10-06 08:00:00",
+          "gacha_type": "301",
+          "uigf_gacha_type": "301",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "9002",
+          "item_id": "13401",
+          "name": "匣里灭辰",
+          "time": "2025-10-06 08:01:00",
+          "gacha_type": "302",
+          "uigf_gacha_type": "302",
+          "rank_type": "4",
+          "item_type": "武器"
+        }
+      ]
+    }
+  ]
+}

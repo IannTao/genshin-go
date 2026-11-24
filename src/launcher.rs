@@ -271,10 +271,10 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
 const ACCENT: AdaptiveColor = AdaptiveColor::rgb(0x0021_5b49, 0x002f_7d65);
 const PAPER: AdaptiveColor = AdaptiveColor::rgb(0x00f4_f5ef, 0x0017_2420);
 const SURFACE: AdaptiveColor = AdaptiveColor::rgb(0x00f5_f8f7, 0x0012_1d1a);
-const CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_fef8, 0x001d_2d28);
-const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00dc_e4ea, 0x0029_4038);
+pub(crate) const CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_fef8, 0x001d_2d28);
+pub(crate) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00dc_e4ea, 0x0029_4038);
 const INK: AdaptiveColor = AdaptiveColor::rgb(0x0020_3832, 0x00f4_f5ef);
-const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0058_6e65, 0x009d_b5ac);
+pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0058_6e65, 0x009d_b5ac);
 const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d);
 const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e1_efea, 0x0021_4439);
 const NAV_ACTIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0013_6658, 0x008b_e0c5);
@@ -729,7 +729,13 @@ fn record_pages(
     (
         [
             panel(page, Page::Wishes, appearance, move || {
-                crate::wishes::section(wishes_database, profile, history_revision)
+                crate::wishes::section(crate::wishes::WishesContext {
+                    database: wishes_database,
+                    profile,
+                    revision: history_revision,
+                    open_profile: Rc::new(move || page.set(Page::Profile)),
+                    is_narrow: Rc::new(move || appearance.narrow_content()),
+                })
             }),
             panel(page, Page::Inventory, appearance, move || {
                 when(

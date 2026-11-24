@@ -1,13 +1,9 @@
-use super::archive::{Group, Pool, Wish, encode};
-use super::statistics::{self, PoolStatistics};
+use super::archive::{Group, Wish, encode};
 use crate::account_store::{database_error, open};
 use crate::native_environment::atomic_write;
 use rusqlite::{Connection, TransactionBehavior, params};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-/// Limits the number of wish rows rendered on a page.
-pub(super) const PAGE_SIZE: i64 = 30;
 
 /// Records the target, additions and skipped records approved in an import preview.
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +25,18 @@ impl ImportPlan {
             self.additions.len(),
             self.duplicates,
             self.conflicts
+        )
+    }
+
+    /// Formats the completed write counts and pre-import backup location.
+    pub(super) fn result_summary(&self, backup: &Path) -> String {
+        format!(
+            "已导入 UID {} 的祈愿记录：新增 {}，重复 {}，冲突 {}。导入前备份：{}",
+            self.uid,
+            self.additions.len(),
+            self.duplicates,
+            self.conflicts,
+            backup.display()
         )
     }
 
@@ -170,29 +178,14 @@ fn merge<'a>(base: &Wish, entries: impl Iterator<Item = &'a Wish>) -> Option<Wis
     Some(merged)
 }
 
-/// Loads the total and visible page of wish records for one UID.
-pub(super) fn page(path: &Path, uid: &str, index: i64) -> Result<(i64, Vec<Wish>), String> {
-    let mut db = open(path)?;
-    let read = db.transaction().map_err(|error| database_error(&error))?;
-    let total = read
-        .query_row(
-            "SELECT count(*) FROM wish_records WHERE uid = ?1",
-            [uid],
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(|error| database_error(&error))?;
-    let index = index.min((total - 1).max(0) / PAGE_SIZE);
-    Ok((total, records(&read, uid, PAGE_SIZE, index * PAGE_SIZE)?))
-}
-
 /// Reads all stored draws for a UID from the caller's database view.
 pub(crate) fn all(db: &Connection, uid: &str) -> Result<Vec<Wish>, String> {
     records(db, uid, -1, 0)
 }
 
-/// Reads and summarizes every saved draw for the selected UID.
-pub(super) fn statistics(path: &Path, uid: &str) -> Result<BTreeMap<Pool, PoolStatistics>, String> {
-    statistics::summarize(&all(&open(path)?, uid)?)
+/// Reads all stored draws for a UID in newest-first order.
+pub(super) fn load_uid(path: &Path, uid: &str) -> Result<Vec<Wish>, String> {
+    all(&open(path)?, uid)
 }
 
 fn records(db: &Connection, uid: &str, limit: i64, offset: i64) -> Result<Vec<Wish>, String> {
@@ -223,4 +216,171 @@ fn write_archive(folder: &Path, uid: &str, list: &[Wish]) -> Result<PathBuf, Str
     let file = folder.join(format!("UIGF-{uid}-{unique:?}.json"));
     atomic_write(&file, &encode(uid, list)?)?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::account_store::select_uid;
+    use crate::wishes::archive::Archive;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Result<Self, String> {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let dir = std::env::temp_dir().join(format!(
+                "genshin-go-wish-store-{name}-{}-{nanos}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+            Ok(Self(dir))
+        }
+
+        fn db(&self) -> PathBuf {
+            self.0.join("launcher.sqlite3")
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn sample_wish(id: &str, time: &str, item_id: &str, name: &str) -> Result<Wish, String> {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "time": time,
+            "item_id": item_id,
+            "name": name,
+            "gacha_type": "301",
+            "uigf_gacha_type": "301",
+            "rank_type": "5",
+            "item_type": "角色"
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn previews_backs_up_deduplicates_keeps_local_on_conflict_and_exports_v4_2()
+    -> Result<(), String> {
+        let dir = TempDir::new("exchange")?;
+        let db = dir.db();
+        let uid1 = "100000001";
+        let uid2 = "100000002";
+        select_uid(&db, uid1, true)?;
+        select_uid(&db, uid2, true)?;
+
+        let first = sample_wish("10", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
+        let second = sample_wish("2", "2025-10-09 08:00:00", "10000042", "刻晴")?;
+        let initial = Group {
+            uid: Some(uid1.to_owned()),
+            timezone: 0,
+            list: vec![second.clone(), first.clone()],
+        };
+        let initial_preview = preview(&db, uid1, &initial)?;
+        assert_eq!(
+            initial_preview.summary(),
+            "导入至 UID 100000001：新增 2，重复 0，冲突 0"
+        );
+        let first_backup = import(&db, &initial, &initial_preview)?;
+        assert!(first_backup.exists());
+        assert_eq!(
+            initial_preview.result_summary(&first_backup),
+            format!(
+                "已导入 UID 100000001 的祈愿记录：新增 2，重复 0，冲突 0。导入前备份：{}",
+                first_backup.display()
+            )
+        );
+
+        let loaded = load_uid(&db, uid1)?;
+        assert_eq!(loaded, vec![first.clone(), second.clone()]);
+        assert_eq!(load_uid(&db, uid2)?, []);
+
+        let conflict = sample_wish("10", "2025-10-09 08:00:00", "10000003", "琴")?;
+        let added = sample_wish("11", "2025-10-10 08:00:00", "10000022", "温迪")?;
+        let incoming = Group {
+            uid: Some(uid1.to_owned()),
+            timezone: 0,
+            list: vec![second, conflict, added.clone()],
+        };
+        let merge_preview = preview(&db, uid1, &incoming)?;
+        assert_eq!(
+            merge_preview.summary(),
+            "导入至 UID 100000001：新增 1，重复 1，冲突 1"
+        );
+        assert!(merge_preview.has_conflicts());
+        let second_backup = import(&db, &incoming, &merge_preview)?;
+        assert_eq!(
+            merge_preview.result_summary(&second_backup),
+            format!(
+                "已导入 UID 100000001 的祈愿记录：新增 1，重复 1，冲突 1。导入前备份：{}",
+                second_backup.display()
+            )
+        );
+        let after_merge = load_uid(&db, uid1)?;
+        assert_eq!(after_merge.len(), 3);
+        assert_eq!(after_merge[0], added);
+        assert_eq!(after_merge[1], first);
+
+        let export_dir = dir.0.join("wish-exports");
+        let exported = export(&db, uid1, &export_dir)?;
+        let round_tripped = Archive::read(&exported)?;
+        assert_eq!(round_tripped.version, "v4.2");
+        let reimport = preview(&db, uid1, &round_tripped.groups[0])?;
+        assert_eq!(
+            reimport.summary(),
+            "导入至 UID 100000001：新增 0，重复 3，冲突 0"
+        );
+        assert!(!reimport.has_changes());
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_stale_preview_and_rolls_back_when_backup_fails() -> Result<(), String> {
+        let dir = TempDir::new("rollback")?;
+        let db = dir.db();
+        let uid = "100000001";
+        select_uid(&db, uid, true)?;
+
+        let first = sample_wish("100", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
+        let second = sample_wish("101", "2025-10-09 09:00:00", "10000042", "刻晴")?;
+        let group_a = Group {
+            uid: Some(uid.to_owned()),
+            timezone: 0,
+            list: vec![first.clone()],
+        };
+        let group_b = Group {
+            uid: Some(uid.to_owned()),
+            timezone: 0,
+            list: vec![first, second],
+        };
+
+        // Block wish-backups by creating a file at its path.
+        fs::write(dir.0.join("wish-backups"), "blocked").map_err(|error| error.to_string())?;
+        let plan_a = preview(&db, uid, &group_a)?;
+        let err = import(&db, &group_a, &plan_a)
+            .err()
+            .ok_or("expected backup failure")?;
+        assert!(
+            err.starts_with("导入前备份失败："),
+            "unexpected error: {err}"
+        );
+        assert_eq!(load_uid(&db, uid)?, []);
+
+        fs::remove_file(dir.0.join("wish-backups")).map_err(|error| error.to_string())?;
+        let plan_b = preview(&db, uid, &group_b)?;
+        let _ = import(&db, &group_a, &plan_a)?;
+        let stale = import(&db, &group_b, &plan_b)
+            .err()
+            .ok_or("expected stale preview error")?;
+        assert_eq!(stale, "本机祈愿记录已变更，请重新预览");
+        assert_eq!(load_uid(&db, uid)?.len(), 1);
+        Ok(())
+    }
 }

@@ -19,11 +19,21 @@ pub(crate) const SCHEMA: &str = "
         ON wish_records (uid, drawn_at DESC, length(record_id) DESC, record_id DESC);
 ";
 
-/// Renders wish import, browsing and export for the Windows launcher.
-pub(crate) fn section(
-    path: Result<std::path::PathBuf, String>,
-    profile: nsh_core::prelude::Signal<crate::profile::Profile>,
-    revision: nsh_core::prelude::Signal<u64>,
-) -> nsh_core::prelude::View {
-    ui::section(path, profile, revision)
+use crate::profile::Profile;
+use nsh_core::prelude::*;
+use std::{path::PathBuf, rc::Rc};
+
+/// Bundles shared database, profile, navigation, and layout state for the Wishes page.
+#[derive(Clone)]
+pub(crate) struct WishesContext {
+    pub(crate) database: Result<PathBuf, String>,
+    pub(crate) profile: Signal<Profile>,
+    pub(crate) revision: Signal<u64>,
+    pub(crate) open_profile: Rc<dyn Fn()>,
+    pub(crate) is_narrow: Rc<dyn Fn() -> bool>,
+}
+
+/// Renders wish import, overview statistics, filtered browsing and export for the Windows launcher.
+pub(crate) fn section(context: WishesContext) -> View {
+    ui::section(context)
 }

@@ -75,8 +75,17 @@ struct RawGroup {
     list: Vec<Object<Wish>>,
 }
 
+/// Describes display metadata and guarantee limits for a wish pool.
+#[derive(Clone, Copy)]
+pub(super) struct PoolMeta {
+    pub(super) label: &'static str,
+    pub(super) card_test_id: &'static str,
+    pub(super) filter_test_id: &'static str,
+    pub(super) five_star_limit: Option<usize>,
+}
+
 /// Identifies wish pools that accumulate separate guarantee counts.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Pool {
     Character,
     Weapon,
@@ -86,20 +95,77 @@ pub(super) enum Pool {
 }
 
 impl Pool {
+    /// Lists all wish pools in display order.
+    pub(super) const ALL: [Self; 5] = [
+        Self::Character,
+        Self::Weapon,
+        Self::ChronicledAndLightrace,
+        Self::Standard,
+        Self::Beginner,
+    ];
+
+    /// Returns metadata and guarantee rules for this pool.
+    pub(super) fn meta(self) -> PoolMeta {
+        match self {
+            Self::Character => PoolMeta {
+                label: "角色活动祈愿",
+                card_test_id: "wish-pool-character",
+                filter_test_id: "wish-filter-pool-character",
+                five_star_limit: Some(90),
+            },
+            Self::Weapon => PoolMeta {
+                label: "武器活动祈愿",
+                card_test_id: "wish-pool-weapon",
+                filter_test_id: "wish-filter-pool-weapon",
+                five_star_limit: Some(80),
+            },
+            Self::ChronicledAndLightrace => PoolMeta {
+                label: "集录／溯光祈愿",
+                card_test_id: "wish-pool-chronicled",
+                filter_test_id: "wish-filter-pool-chronicled",
+                five_star_limit: Some(90),
+            },
+            Self::Standard => PoolMeta {
+                label: "常驻祈愿",
+                card_test_id: "wish-pool-standard",
+                filter_test_id: "wish-filter-pool-standard",
+                five_star_limit: Some(90),
+            },
+            Self::Beginner => PoolMeta {
+                label: "新手祈愿",
+                card_test_id: "wish-pool-beginner",
+                filter_test_id: "wish-filter-pool-beginner",
+                five_star_limit: None,
+            },
+        }
+    }
+
     /// Returns the display name for the shared pool.
     pub(super) fn label(self) -> &'static str {
+        self.meta().label
+    }
+}
+
+/// Classifies a wish result as a character, weapon, or unknown category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ItemKind {
+    Character,
+    Weapon,
+    Unknown,
+}
+
+impl ItemKind {
+    fn label(self) -> &'static str {
         match self {
-            Self::Character => "角色活动祈愿",
-            Self::Weapon => "武器活动祈愿",
-            Self::ChronicledAndLightrace => "集录／溯光祈愿",
-            Self::Standard => "常驻祈愿",
-            Self::Beginner => "新手祈愿",
+            Self::Character => "角色",
+            Self::Weapon => "武器",
+            Self::Unknown => "未分类",
         }
     }
 }
 
 /// Represents the rarity explicitly recorded by the UIGF archive.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Rarity {
     Three,
     Four,
@@ -233,17 +299,75 @@ impl Wish {
         }
     }
 
-    /// Formats the draw for browsing, using the item ID when the name is absent.
-    pub(super) fn label(&self) -> String {
-        let pool = match self.pool() {
+    /// Classifies the item as a character or weapon from `item_type` or its `item_id` range.
+    pub(super) fn item_kind(&self) -> ItemKind {
+        if let Some(kind) = self.item_type.as_deref().map(str::trim) {
+            match kind.to_lowercase().as_str() {
+                "角色"
+                | "character"
+                | "キャラクター"
+                | "캐릭터"
+                | "personnage"
+                | "personaje"
+                | "figur"
+                | "nhân vật"
+                | "ตัวละคร"
+                | "karakter"
+                | "персонаж"
+                | "personaggio" => {
+                    return ItemKind::Character;
+                }
+                "武器" | "weapon" | "arme" | "arma" | "armas" | "waffe" | "무기" | "vũ khí"
+                | "อาวุธ" | "senjata" | "оружие" | "silah" => {
+                    return ItemKind::Weapon;
+                }
+                _ => {}
+            }
+        }
+        match self.item_id.parse::<u32>() {
+            Ok(10_000_000..20_000_000) => ItemKind::Character,
+            Ok(10_000..20_000) => ItemKind::Weapon,
+            _ => ItemKind::Unknown,
+        }
+    }
+
+    /// Returns the display name for this item, falling back to `物品 <item_id>`.
+    pub(super) fn display_name(&self) -> String {
+        self.name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map_or_else(|| format!("物品 {}", self.item_id), str::to_owned)
+    }
+
+    fn pool_label(&self) -> &str {
+        match self.pool() {
             Some(pool) => pool.label(),
             None => self.gacha_type.as_str(),
-        };
-        let name = self
-            .name
-            .as_deref()
-            .filter(|name| !name.is_empty())
-            .map_or_else(|| format!("物品 {}", self.item_id), str::to_owned);
+        }
+    }
+
+    /// Checks whether this wish matches a keyword query across item, pool, or ID fields.
+    pub(super) fn matches_query(&self, query: &str) -> bool {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return true;
+        }
+        self.display_name().to_lowercase().contains(&needle)
+            || self.item_id.to_lowercase().contains(&needle)
+            || self.pool_label().to_lowercase().contains(&needle)
+            || self.id.to_lowercase().contains(&needle)
+            || self
+                .item_type
+                .as_deref()
+                .is_some_and(|item_type| item_type.to_lowercase().contains(&needle))
+            || self.item_kind().label().contains(&needle)
+    }
+
+    /// Formats the draw for browsing, using the item ID when the name is absent.
+    pub(super) fn label(&self) -> String {
+        let pool = self.pool_label();
+        let name = self.display_name();
         let rank = self
             .rank_type
             .as_deref()
@@ -258,13 +382,25 @@ impl Wish {
 pub(super) struct Group {
     /// Identifies the source UID when its syntax is recognized.
     pub(super) uid: Option<String>,
+    /// Records the whole-hour timezone offset declared for this group.
+    pub(super) timezone: i32,
     /// Contains the normalized wish records in the group.
     pub(super) list: Vec<Wish>,
+}
+
+impl Group {
+    /// Formats the declared whole-hour timezone offset for display.
+    pub(super) fn timezone_label(&self) -> String {
+        let sign = if self.timezone >= 0 { '+' } else { '-' };
+        format!("UTC{sign}{:02}:00", self.timezone.unsigned_abs())
+    }
 }
 
 /// Contains the original game wish groups and summaries of skipped data.
 #[derive(PartialEq, Eq)]
 pub(super) struct Archive {
+    /// Records the validated UIGF archive version.
+    pub(super) version: String,
     /// Lists the original game wish groups available for import.
     pub(super) groups: Vec<Group>,
     /// Names the unsupported data sections present in the file.
@@ -323,7 +459,11 @@ impl Archive {
                 read_group(group).map_err(|error| format!("原神记录组 {} 无效：{error}", index + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { groups, skipped })
+        Ok(Self {
+            version: version.to_owned(),
+            groups,
+            skipped,
+        })
     }
 }
 
@@ -367,7 +507,11 @@ fn read_group(group: RawGroup) -> Result<Group, String> {
             Ok(wish)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(Group { uid, list })
+    Ok(Group {
+        uid,
+        timezone: group.timezone,
+        list,
+    })
 }
 
 fn is_decimal(value: &str) -> bool {
@@ -390,4 +534,185 @@ pub(super) fn encode(uid: &str, list: &[Wish]) -> Result<Vec<u8>, String> {
         "hk4e": [{ "uid": uid, "timezone": 0, "list": list }],
     }))
     .map_err(|error| format!("无法生成 UIGF 文件：{error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempJson(std::path::PathBuf);
+
+    impl TempJson {
+        fn new(name: &str, content: &str) -> Result<Self, String> {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let path = std::env::temp_dir().join(format!(
+                "genshin-go-wish-archive-{name}-{}-{nanos}.json",
+                std::process::id()
+            ));
+            fs::write(&path, content).map_err(|error| error.to_string())?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for TempJson {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    fn sample_wish(id: &str, item_id: &str, item_type: Option<&str>, name: Option<&str>) -> Wish {
+        Wish {
+            id: id.to_owned(),
+            time: "2025-10-09 08:00:00".to_owned(),
+            item_id: item_id.to_owned(),
+            gacha_type: "301".to_owned(),
+            uigf_gacha_type: "301".to_owned(),
+            name: name.map(str::to_owned),
+            rank_type: Some("5".to_owned()),
+            item_type: item_type.map(str::to_owned),
+            count: None,
+        }
+    }
+
+    #[test]
+    fn reads_uigf_v4_0_through_v4_2_and_preserves_version_timezone_and_skipped_games()
+    -> Result<(), String> {
+        for version in ["v4.0", "v4.1", "v4.2"] {
+            let file = TempJson::new(
+                version,
+                &format!(
+                    r#"{{
+                        "info": {{
+                            "version": "{version}",
+                            "export_timestamp": 1760000000,
+                            "export_app": "test",
+                            "export_app_version": "1"
+                        }},
+                        "hk4e": [
+                            {{
+                                "uid": "123456789",
+                                "timezone": 8,
+                                "list": [
+                                    {{
+                                        "id": "1000000000000000001",
+                                        "item_id": "10000002",
+                                        "name": "神里绫华",
+                                        "time": "2025-10-09 16:00:00",
+                                        "gacha_type": "400",
+                                        "uigf_gacha_type": "301",
+                                        "rank_type": "5"
+                                    }}
+                                ]
+                            }},
+                            {{
+                                "timezone": -5,
+                                "list": [
+                                    {{
+                                        "id": "1000000000000000002",
+                                        "item_id": "11401",
+                                        "time": "2025-10-09 03:00:00",
+                                        "gacha_type": "302",
+                                        "uigf_gacha_type": "302",
+                                        "rank_type": "4"
+                                    }}
+                                ]
+                            }}
+                        ],
+                        "hkrpg": [],
+                        "nap": [],
+                        "hk4e_ugc": []
+                    }}"#
+                ),
+            )?;
+            let archive = Archive::read(&file.0)?;
+            assert_eq!(archive.version, version);
+            assert_eq!(
+                archive.skipped,
+                vec!["崩坏：星穹铁道", "绝区零", "千星奇域"]
+            );
+            assert_eq!(archive.groups.len(), 2);
+            assert_eq!(archive.groups[0].uid.as_deref(), Some("123456789"));
+            assert_eq!(archive.groups[0].timezone, 8);
+            assert_eq!(archive.groups[0].timezone_label(), "UTC+08:00");
+            assert_eq!(archive.groups[0].list[0].time, "2025-10-09 08:00:00");
+            assert_eq!(archive.groups[1].uid, None);
+            assert_eq!(archive.groups[1].timezone, -5);
+            assert_eq!(archive.groups[1].timezone_label(), "UTC-05:00");
+            assert_eq!(archive.groups[1].list[0].time, "2025-10-09 08:00:00");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_item_kind_from_explicit_type_or_item_id_fallback() {
+        assert_eq!(
+            sample_wish("1", "999", Some("角色"), None).item_kind(),
+            ItemKind::Character
+        );
+        assert_eq!(
+            sample_wish("2", "999", Some("Character"), None).item_kind(),
+            ItemKind::Character
+        );
+        assert_eq!(
+            sample_wish("3", "999", Some("武器"), None).item_kind(),
+            ItemKind::Weapon
+        );
+        assert_eq!(
+            sample_wish("4", "999", Some("Weapon"), None).item_kind(),
+            ItemKind::Weapon
+        );
+        assert_eq!(
+            sample_wish("5", "10000002", None, None).item_kind(),
+            ItemKind::Character
+        );
+        assert_eq!(
+            sample_wish("6", "11401", None, None).item_kind(),
+            ItemKind::Weapon
+        );
+        assert_eq!(
+            sample_wish("7", "999", None, None).item_kind(),
+            ItemKind::Unknown
+        );
+        assert_eq!(ItemKind::Character.label(), "角色");
+        assert_eq!(ItemKind::Weapon.label(), "武器");
+        assert_eq!(ItemKind::Unknown.label(), "未分类");
+    }
+
+    #[test]
+    fn matches_queries_and_round_trips_v4_2_encoding() -> Result<(), String> {
+        let ayaka = sample_wish(
+            "1000000000000000001",
+            "10000002",
+            Some("Character"),
+            Some("神里绫华"),
+        );
+        assert_eq!(ayaka.display_name(), "神里绫华");
+        assert_eq!(ayaka.pool_label(), "角色活动祈愿");
+        assert!(ayaka.matches_query("绫华"));
+        assert!(ayaka.matches_query("10000002"));
+        assert!(ayaka.matches_query("角色活动"));
+        assert!(ayaka.matches_query("character"));
+        assert!(ayaka.matches_query("1000000000000000001"));
+        assert!(!ayaka.matches_query("西风剑"));
+
+        let nameless = sample_wish("1000000000000000002", "11401", None, Some("   "));
+        assert_eq!(nameless.display_name(), "物品 11401");
+
+        assert_eq!(Pool::ALL.len(), 5);
+        assert_eq!(Pool::Weapon.meta().five_star_limit, Some(80));
+        assert_eq!(Pool::Beginner.meta().five_star_limit, None);
+
+        let encoded = encode("123456789", std::slice::from_ref(&ayaka))?;
+        let text = String::from_utf8(encoded).map_err(|error| error.to_string())?;
+        let file = TempJson::new("roundtrip", &text)?;
+        let decoded = Archive::read(&file.0)?;
+        assert_eq!(decoded.version, "v4.2");
+        assert_eq!(decoded.groups.len(), 1);
+        assert_eq!(decoded.groups[0].uid.as_deref(), Some("123456789"));
+        assert_eq!(decoded.groups[0].timezone, 0);
+        assert_eq!(decoded.groups[0].list, vec![ayaka]);
+        Ok(())
+    }
 }

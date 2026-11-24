@@ -357,3 +357,71 @@ fn data_pages_reflow_controls_when_window_narrows() -> Result<(), String> {
     let _ = std::fs::remove_file(temp.with_extension("sqlite3-shm"));
     Ok(())
 }
+
+#[cfg(target_os = "windows")]
+#[test]
+fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result<(), String> {
+    let temp = std::env::temp_dir().join(format!(
+        "genshin-go-wish-layout-{}-{}.sqlite3",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos())
+    ));
+    crate::account_store::select_uid(&temp, "100000001", true)?;
+    let wishes: Vec<crate::wishes::archive::Wish> = serde_json::from_str(
+        r#"[
+            {"id":"1","time":"2025-10-09 08:00:00","item_id":"10000002","name":"神里绫华","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"角色"},
+            {"id":"2","time":"2025-10-09 08:01:00","item_id":"11401","name":"西风剑","gacha_type":"302","uigf_gacha_type":"302","rank_type":"4","item_type":"武器"},
+            {"id":"3","time":"2025-10-09 08:02:00","item_id":"10000021","name":"安柏","gacha_type":"200","uigf_gacha_type":"200","rank_type":"4","item_type":"角色"}
+        ]"#,
+    )
+    .map_err(|error| error.to_string())?;
+    let db = crate::account_store::open(&temp)?;
+    let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
+    crate::wishes::store::insert(&db, &plan)?;
+    drop(db);
+
+    let mut app = LayoutHarness::open_with_database(
+        1040.0,
+        720.0,
+        Vec::new(),
+        None,
+        vec!["100000001".to_owned()],
+        Some(temp.clone()),
+    );
+    app.press("nav-wishes");
+
+    let character = app.frame("wish-pool-character");
+    let weapon = app.frame("wish-pool-weapon");
+    let standard = app.frame("wish-pool-standard");
+    assert!(character.size.width.0 > 0.0 && character.size.height.0 > 0.0);
+    assert!(weapon.size.width.0 > 0.0 && weapon.size.height.0 > 0.0);
+    assert!(standard.size.width.0 > 0.0 && standard.size.height.0 > 0.0);
+    assert!(
+        weapon.origin.x.0 > character.origin.x.0
+            && standard.origin.x.0 > weapon.origin.x.0
+            && (weapon.origin.y.0 - character.origin.y.0).abs() < 1.0
+            && (standard.origin.y.0 - character.origin.y.0).abs() < 1.0,
+        "expected side-by-side pool cards at 1040x720: character={character:?}, weapon={weapon:?}, standard={standard:?}"
+    );
+
+    app.set_viewport(480.0, 640.0);
+    let content = app.frame("launcher-content");
+    let narrow_char = app.frame("wish-pool-character");
+    let narrow_weapon = app.frame("wish-pool-weapon");
+    let narrow_standard = app.frame("wish-pool-standard");
+    assert!(narrow_char.size.width.0 <= content.size.width.0 + 1.0);
+    assert!(narrow_weapon.size.width.0 <= content.size.width.0 + 1.0);
+    assert!(narrow_standard.size.width.0 <= content.size.width.0 + 1.0);
+    assert!(
+        narrow_weapon.origin.y.0 > narrow_char.origin.y.0
+            && narrow_standard.origin.y.0 > narrow_weapon.origin.y.0,
+        "expected vertical reflow at 480x640: character={narrow_char:?}, weapon={narrow_weapon:?}, standard={narrow_standard:?}"
+    );
+
+    let _ = std::fs::remove_file(&temp);
+    let _ = std::fs::remove_file(temp.with_extension("sqlite3-wal"));
+    let _ = std::fs::remove_file(temp.with_extension("sqlite3-shm"));
+    Ok(())
+}
