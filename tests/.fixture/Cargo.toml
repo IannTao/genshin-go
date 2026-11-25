@@ -10,7 +10,7 @@ publish = false
 path = "lib.rs"
 
 [dependencies]
-nsh-core = "0.4.0"
+nsh-core = "=0.6.1"
 nsh-app-genshin-go = { path = "../.." }
 
 [target.'cfg(target_os = "windows")'.dependencies]

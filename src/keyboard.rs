@@ -98,6 +98,7 @@ impl KeyboardFocus {
             KeyOptions {
                 when: When::Always,
                 repeat: true,
+                ..KeyOptions::default()
             },
             move |_| forward.step(false),
         );
@@ -107,15 +108,18 @@ impl KeyboardFocus {
             KeyOptions {
                 when: When::Always,
                 repeat: true,
+                ..KeyOptions::default()
             },
             move |_| backward.step(true),
         );
         let enter = manager.clone();
+        // Enter and Space activate the control selected by the launcher's focus chain.
         on_key_with(
             "enter",
             KeyOptions {
                 when: When::NotEditing,
-                repeat: false,
+                for_focus: true,
+                ..KeyOptions::default()
             },
             move |_| enter.activate(),
         );
@@ -124,7 +128,8 @@ impl KeyboardFocus {
             "space",
             KeyOptions {
                 when: When::NotEditing,
-                repeat: false,
+                for_focus: true,
+                ..KeyOptions::default()
             },
             move |_| space.activate(),
         );

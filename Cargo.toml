@@ -10,8 +10,8 @@ publish = false
 workspace = true
 
 [dependencies]
-nsh-core = "0.4.0"
-nsh-base = "0.4.0"
+nsh-core = { version = "=0.6.1", features = ["svg"] }
+nsh-base = "=0.6.1"
 base64 = "0.22"
 env_logger = "0.11"
 serde = { version = "1", features = ["derive"] }
@@ -20,13 +20,13 @@ qrcodegen = "1.8"
 chrono = { version = "0.4", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nsh-platform-linux = { version = "0.4.0", default-features = false }
+nsh-platform-linux = { version = "=0.6.1", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "0.4.0", default-features = false }
+nsh-platform-macos = { version = "=0.6.1", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "0.4.0", default-features = false }
+nsh-platform-windows = { version = "=0.6.1", default-features = false }
 windows = { version = "0.62.2", features = [
     "Win32_System_Registry",
     "Win32_UI_Shell",
