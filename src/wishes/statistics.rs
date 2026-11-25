@@ -98,7 +98,7 @@ impl PoolStatistics {
     }
 
     /// Returns `(five, four, three, unknown)` draw counts in this pool.
-    pub(super) fn counts(&self) -> (usize, usize, usize, usize) {
+    fn counts(&self) -> (usize, usize, usize, usize) {
         (self.five, self.four, self.three, self.unknown)
     }
 

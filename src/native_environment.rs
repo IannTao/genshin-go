@@ -9,7 +9,7 @@ use std::{
 mod process;
 
 /// Provides native settings, account storage, and game launch operations.
-pub struct NativeEnvironment {
+pub(crate) struct NativeEnvironment {
     settings: Result<PathBuf, String>,
 }
 
@@ -22,7 +22,7 @@ impl NativeEnvironment {
     }
 
     /// Creates the native environment for the current user.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             settings: settings_path(),
         }
@@ -579,7 +579,7 @@ mod windows_environment {
         unsafe_code,
         reason = "Enumerates registry names into a fixed Windows key-name buffer"
     )]
-    pub fn registry_directories() -> Vec<PathBuf> {
+    pub(super) fn registry_directories() -> Vec<PathBuf> {
         let mut result = Vec::new();
         for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
             for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
@@ -645,7 +645,7 @@ mod windows_environment {
         unsafe_code,
         reason = "Windows atomically replaces the file using two live UTF-16 paths"
     )]
-    pub fn replace_settings(from: &Path, to: &Path) -> Result<(), String> {
+    pub(super) fn replace_settings(from: &Path, to: &Path) -> Result<(), String> {
         let from = wide(from.as_os_str());
         let to = wide(to.as_os_str());
         // Both terminated paths stay alive for this atomic replacement call.

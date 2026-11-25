@@ -123,8 +123,11 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
     }))
 }
 
+const SHARED_TEST_IDS: &[&str] = &["launcher-page-title"];
+
 struct LayoutHarness {
     core: Core<ApproxTextEngine>,
+    node_test_ids: HashMap<NodeId, String>,
     ids: HashMap<String, NodeId>,
     frames: HashMap<NodeId, Bounds<Points>>,
 }
@@ -163,6 +166,7 @@ impl LayoutHarness {
         }));
         let mut harness = Self {
             core,
+            node_test_ids: HashMap::new(),
             ids: HashMap::new(),
             frames: HashMap::new(),
         };
@@ -181,7 +185,7 @@ impl LayoutHarness {
             match item {
                 MountItem::ViewProps { id, props } => {
                     if let Some(test_id) = props.test_id {
-                        self.ids.insert(test_id.to_string(), id);
+                        self.node_test_ids.insert(id, test_id.to_string());
                     }
                 }
                 MountItem::Frame { id, frame } => {
@@ -189,9 +193,18 @@ impl LayoutHarness {
                 }
                 MountItem::Delete { id } => {
                     self.frames.remove(&id);
-                    self.ids.retain(|_, value| *value != id);
+                    self.node_test_ids.remove(&id);
                 }
                 _ => {}
+            }
+        }
+        self.ids.clear();
+        for (&id, test_id) in &self.node_test_ids {
+            if let Some(previous) = self.ids.insert(test_id.clone(), id)
+                && previous != id
+                && !SHARED_TEST_IDS.contains(&test_id.as_str())
+            {
+                panic!("duplicate mounted test_id {test_id:?} on nodes {previous:?} and {id:?}");
             }
         }
     }
@@ -424,4 +437,28 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
     let _ = std::fs::remove_file(temp.with_extension("sqlite3-wal"));
     let _ = std::fs::remove_file(temp.with_extension("sqlite3-shm"));
     Ok(())
+}
+
+#[test]
+fn mounted_pages_keep_unique_test_ids() {
+    let mut app = LayoutHarness::open(
+        1040.0,
+        720.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        vec!["100000001".to_owned()],
+    );
+    for nav_id in [
+        "nav-game",
+        "nav-community",
+        "nav-profile",
+        "nav-wishes",
+        "nav-inventory",
+        "nav-achievements",
+        "nav-extensions",
+        "nav-settings",
+        "nav-home",
+    ] {
+        app.press(nav_id);
+    }
 }
