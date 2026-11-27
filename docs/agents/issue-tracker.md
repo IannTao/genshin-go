@@ -4,7 +4,9 @@
 使用 gh CLI；命令显式指定 --repo IannTao/genshin-go，
 不依赖当前目录的 Git remote。
 
+- Windows 默认沙盒下 `gh` 需读取 `%APPDATA%\GitHub CLI` 与网络，直接以 `BypassSandbox: true` 执行（保持字面量参数与固定 `gh issue` / `gh api` 前缀以便授权复用）；查询公开 GitHub 仓库或 Release 资产时直接使用已认证的 `gh api` / `gh release`，替代易触发共享 IP 403 限流的未认证 `curl`。
 - 读取 Issue 时使用 `--json number,title,state,url,labels,body,comments`，避免 Windows 非 TTY 下 `gh issue view` 返回空输出。
+- 新规格拆分子任务时，用 `./scripts/publish-subissues.ps1 -Parent <父Issue号> -PlanPath <plan.json>` 预览，确认后加 `-Apply` 单次完成查重恢复、拓扑建票、`sub_issues` 挂载、`blocked_by` 原生依赖与全量回读核验（临时 `plan.json` 与票稿存放在会话 `scratch/` 目录）。
 - 推送分支时若 SSH 22 端口受限，改用 `git -c credential.helper= -c "credential.helper=!gh auth git-credential" push https://github.com/IannTao/genshin-go.git <branch>`。
 - 多 Issue 并行开发时，每个 Issue 在独立 `git worktree` 中修改与验证，合并后及时清理失效 worktree（`git worktree prune`）。
 - 发布规格或任务：创建 GitHub issue。

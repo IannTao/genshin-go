@@ -1,4 +1,3 @@
 #!/bin/sh
 set -e
-
-cargo fmt --check
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/check-static.ps1

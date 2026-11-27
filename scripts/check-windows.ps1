@@ -13,18 +13,7 @@ $previousDataDir = $env:GENSHIN_GO_DATA_DIR
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     if (-not $OnlyNsh) {
-        Write-Host 'Rust 格式检查'
-        cargo fmt --check
-        if ($LASTEXITCODE -ne 0) { throw "cargo fmt --check 失败（退出码 $LASTEXITCODE）" }
-
-        Write-Host '零宽字符检查'
-        $zeroWidthPattern = '\\u\{200[BbCcDd]\}|[\u200B\u200C\u200D]'
-        $zeroWidthHits = Get-ChildItem src -Recurse -File -Filter '*.rs' |
-            Select-String -Pattern $zeroWidthPattern
-        if ($zeroWidthHits) {
-            $zeroWidthHits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
-            throw '检测到源码包含零宽字符（\u{200B}-\u{200D}）'
-        }
+        & "$PSScriptRoot/check-static.ps1"
 
         Write-Host 'Rust Clippy 检查'
         cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -34,6 +23,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib 失败（退出码 $LASTEXITCODE）" }
         Write-Host 'Issue 同步脚本离线测试'
         ./docs/specs/test-launcher-ticket-sync.ps1
+        Write-Host '通用子任务发布脚本离线测试'
+        ./scripts/test-publish-subissues.ps1
     }
 
     if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {
