@@ -6,7 +6,7 @@
 
 - **权威规格与评审稿**：
   - [docs/specs/launcher-workbench.md](../specs/launcher-workbench.md)：九入口桌面工作台、用户故事与验收行为。
-  - [docs/launcher-workbench-review.html](../launcher-workbench-review.html)：最新可点击桌面评审稿（27 张画板）。
+  - [docs/genshin-go.fig](../genshin-go.fig)：桌面工作台各页面与交互状态权威设计稿（通过 `figcraft` MCP 查看与编辑）。
   - [docs/specs/ggscanner-launch-sync.md](../specs/ggscanner-launch-sync.md) 与 [docs/specs/single-account-authorization.md](../specs/single-account-authorization.md)：专项行为规格。
 - **阶段快照与验证记录**（以当前源码及 `docs/specs/` 为准）：
   - [docs/launcher-workbench.md](../launcher-workbench.md)：功能清单与工作区接入状态快照。
