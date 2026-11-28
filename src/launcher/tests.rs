@@ -527,11 +527,77 @@ fn assert_setting_grid(app: &LayoutHarness, label: &str) {
             );
         }
     }
+    if panel.size.width.0 >= 2.0 * 320.0 + 8.0 + 20.0 {
+        assert!(
+            (frames[0].origin.y.0 - frames[1].origin.y.0).abs() < 1.0,
+            "{label}: expected a wide settings grid to place the first two settings side by side: {:?} / {:?}",
+            frames[0],
+            frames[1]
+        );
+    }
+}
+
+fn assert_plugin_controls_match_design(app: &LayoutHarness, label: &str) {
+    let get = app.frame("plugins-get");
+    let folder = app.frame("plugins-open-folder");
     assert!(
-        (frames[0].origin.y.0 - frames[1].origin.y.0).abs() < 1.0,
-        "{label}: expected the compact grid to place the first two settings side by side: {:?} / {:?}",
+        get.origin.x.0 < folder.origin.x.0
+            && (get.origin.y.0 - folder.origin.y.0).abs() < 1.0
+            && (get.size.height.0 - 36.0).abs() < 1.0
+            && (folder.size.height.0 - 36.0).abs() < 1.0,
+        "{label}: expected the primary 获取插件 button before 打开文件夹: get={get:?}, folder={folder:?}"
+    );
+
+    let settings = app.frame("plugin-settings-toggle-AlphaTool");
+    let delete = app.frame("plugin-delete-AlphaTool");
+    assert!(
+        settings.origin.x.0 < delete.origin.x.0
+            && (settings.origin.y.0 - delete.origin.y.0).abs() < 1.0
+            && (settings.size.height.0 - 32.0).abs() < 1.0
+            && (delete.size.height.0 - 32.0).abs() < 1.0,
+        "{label}: expected 插件设置 before 删除 at 32px: settings={settings:?}, delete={delete:?}"
+    );
+
+    let cell = app.frame("plugin-setting-AlphaTool-0");
+    let numeric = app.frame("plugin-setting-input-AlphaTool-0");
+    let boolean = app.frame("plugin-setting-switch-AlphaTool-1");
+    let enum_field = app.frame("plugin-setting-select-AlphaTool-3");
+    assert!(
+        (cell.size.height.0 - 36.0).abs() < 1.0,
+        "{label}: expected 36px setting rows: cell={cell:?}"
+    );
+    assert!(
+        (numeric.size.width.0 - 68.0).abs() < 1.0 && (numeric.size.height.0 - 26.0).abs() < 1.0,
+        "{label}: expected a 68x26 numeric field: field={numeric:?}"
+    );
+    assert!(
+        (boolean.size.width.0 - 36.0).abs() < 1.0 && (boolean.size.height.0 - 20.0).abs() < 1.0,
+        "{label}: expected a 36x20 setting switch: switch={boolean:?}"
+    );
+    assert!(
+        (enum_field.size.width.0 - 84.0).abs() < 1.0
+            && (enum_field.size.height.0 - 26.0).abs() < 1.0,
+        "{label}: expected an 84x26 enum field: field={enum_field:?}"
+    );
+}
+
+fn assert_three_setting_columns(app: &LayoutHarness, label: &str) {
+    let frames: Vec<Bounds<Points>> = (0..4)
+        .map(|index| app.frame(&format!("plugin-setting-AlphaTool-{index}")))
+        .collect();
+    assert!(
+        (frames[0].origin.y.0 - frames[1].origin.y.0).abs() < 1.0
+            && (frames[1].origin.y.0 - frames[2].origin.y.0).abs() < 1.0,
+        "{label}: expected the first three settings on one row: {:?} / {:?} / {:?}",
         frames[0],
-        frames[1]
+        frames[1],
+        frames[2]
+    );
+    assert!(
+        frames[3].origin.y.0 >= frames[0].origin.y.0 + frames[0].size.height.0 - 1.0,
+        "{label}: expected the fourth setting on the next row: {:?} / {:?}",
+        frames[0],
+        frames[3]
     );
 }
 
@@ -661,6 +727,12 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
         );
     };
     assert_non_overlapping(&app, "expanded 1040x720");
+    assert_plugin_controls_match_design(&app, "expanded 1040x720");
+
+    app.set_viewport(1320.0, 870.0);
+    assert_non_overlapping(&app, "expanded 1320x870");
+    assert_three_setting_columns(&app, "expanded 1320x870");
+    app.set_viewport(1040.0, 720.0);
 
     app.press("launcher-sidebar-toggle");
     assert_non_overlapping(&app, "collapsed 1040x720");

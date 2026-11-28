@@ -8,7 +8,10 @@ mod store;
 use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
-use crate::launcher::{BORDER, CARD, INK, LauncherEnvironment, MUTED_INK};
+use crate::launcher::{
+    ACCENT, BORDER, CARD, INK, LauncherEnvironment, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
+    SURFACE,
+};
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
@@ -72,6 +75,7 @@ const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e
 
 const SETTING_CELL_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_faf7, 0x001f_2b35);
 const SETTING_CELL_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00de_e7e1, 0x0034_4652);
+const PRIMARY_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00ff_ffff);
 
 /// The loaded settings of one plugin whose inline panel is expanded.
 struct SettingsPanel {
@@ -678,22 +682,20 @@ fn risk_card(controller: &PluginsSession) -> View {
 
 fn management_area(controller: PluginsSession) -> View {
     let folder_controller = controller.clone();
-    let open_folder_btn = card_button(
+    let open_folder_btn = toolbar_button(
         "plugins-open-folder",
         "打开文件夹",
         "打开文件夹",
-        false,
         move || {
             folder_controller.open_folder();
         },
     );
 
     let get_controller = controller.clone();
-    let (get_btn, get_handle) = card_button_with_handle(
+    let (get_btn, get_handle) = toolbar_primary_button_with_handle(
         "plugins-get",
         "获取插件",
         "获取插件",
-        false,
         move |_| get_controller.open_get_plugins(),
     );
     controller.get_handle.set(get_handle);
@@ -706,8 +708,8 @@ fn management_area(controller: PluginsSession) -> View {
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(open_folder_btn)
-        .child(get_btn);
+        .child(get_btn)
+        .child(open_folder_btn);
 
     let list_controller = controller;
     let list = view()
@@ -817,7 +819,7 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
         .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_3()
+        .gap(px(16.0))
         .child(plugin_info(meta))
         .child(
             view()
@@ -825,8 +827,8 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
                 .items_center()
                 .gap_2()
                 .flex_shrink_0()
-                .child(delete_btn)
                 .child(settings_btn)
+                .child(delete_btn)
                 .child(switch_view),
         );
 
@@ -910,26 +912,54 @@ fn plugin_settings_button(
     expanded: impl Fn() -> bool + 'static,
     action: impl Fn() + 'static,
 ) -> View {
+    let expanded: Rc<dyn Fn() -> bool> = Rc::new(expanded);
+    let expanded_state = expanded.clone();
+    let expanded_bg = expanded.clone();
+    let expanded_border = expanded.clone();
+    let expanded_label = expanded.clone();
+    let collapsed_label = expanded.clone();
     let frame = view()
         .test_id(test_id)
-        .px(px(12.0))
-        .py(px(6.0))
+        .h(px(32.0))
+        .px(px(11.0))
         .rounded(px(7.0))
-        .bg(CARD)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .bg(move || if expanded_bg() { NAV_ACTIVE_BG } else { CARD })
         .border_1()
-        .border_color(BORDER)
+        .border_color(move || {
+            if expanded_border() {
+                NAV_ACTIVE_BG
+            } else {
+                BORDER
+            }
+        })
         .role(AccessibilityRole::Button)
         .label(label.to_owned())
         .accessibility_state(move || AccessibilityState {
-            expanded: Some(expanded()),
+            expanded: Some(expanded_state()),
             ..Default::default()
         })
-        .child(
-            text(label.to_owned())
-                .text_size(px(13.0))
-                .text_color(INK)
-                .min_w(px(0.0)),
-        );
+        .child(when(
+            move || expanded_label(),
+            || {
+                text("插件设置 ▴")
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(NAV_ACTIVE_INK)
+                    .min_w(px(0.0))
+            },
+        ))
+        .child(when(
+            move || !collapsed_label(),
+            || {
+                text("插件设置 ▾")
+                    .text_size(px(12.5))
+                    .text_color(INK)
+                    .min_w(px(0.0))
+            },
+        ));
     register_button_with_handle(frame, move |_| action(), None).0
 }
 
@@ -939,8 +969,8 @@ fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel)
         .w_full()
         .min_w(px(0.0))
         .grid()
-        .grid_template_columns("repeat(auto-fit, minmax(150px, 1fr))")
-        .gap_2();
+        .grid_template_columns("repeat(auto-fit, minmax(320px, 1fr))")
+        .gap(px(8.0));
     if panel.entries.is_empty() {
         grid = grid.child(
             text("暂无可调整的参数")
@@ -952,36 +982,17 @@ fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel)
             grid = grid.child(setting_cell(controller, dir, index, entry));
         }
     }
-    view()
+    let inner = view()
         .test_id(&format!("plugin-settings-panel-{dir}"))
         .w_full()
         .min_w(px(0.0))
-        .pt(px(12.0))
-        .border_t_1()
+        .p(px(10.0))
+        .rounded(px(8.0))
+        .bg(SURFACE)
+        .border_1()
         .border_color(BORDER)
-        .gap_2()
-        .child(
-            view()
-                .w_full()
-                .min_w(px(0.0))
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    text("参数设置")
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(INK),
-                )
-                .child(
-                    text("修改后自动保存")
-                        .text_size(px(11.5))
-                        .text_color(MUTED_INK),
-                ),
-        )
-        .child(grid)
+        .child(grid);
+    view().w_full().min_w(px(0.0)).pt(px(12.0)).child(inner)
 }
 
 fn setting_cell(
@@ -990,55 +1001,39 @@ fn setting_cell(
     index: usize,
     entry: &SettingControl,
 ) -> View {
-    let cell = view()
+    view()
         .test_id(&format!("plugin-setting-{dir}-{index}"))
         .w_full()
         .min_w(px(0.0))
+        .min_h(px(36.0))
         .px(px(10.0))
-        .py(px(8.0))
-        .rounded(px(8.0))
-        .bg(SETTING_CELL_BG)
+        .rounded(px(6.0))
+        .bg(CARD)
         .border_1()
-        .border_color(SETTING_CELL_BORDER)
-        .gap(px(3.0));
-    if matches!(&entry.kind, SettingKind::Bool) {
-        let mut cell = cell.child(
-            view()
-                .w_full()
-                .min_w(px(0.0))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(setting_name(entry))
-                .child(setting_control(controller, dir, index, entry)),
-        );
-        if let Some(description) = &entry.description {
-            cell = cell.child(setting_description(description));
-        }
-        return cell;
-    }
-    let mut cell = cell.child(setting_name(entry));
-    if let Some(description) = &entry.description {
-        cell = cell.child(setting_description(description));
-    }
-    cell.child(setting_control(controller, dir, index, entry))
+        .border_color(BORDER)
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .child(setting_name(entry))
+        .child(setting_control(controller, dir, index, entry))
 }
 
 fn setting_name(entry: &SettingControl) -> nsh_core::element::Text {
     text(entry.name.clone())
+        .flex_1()
         .min_w(px(0.0))
         .text_size(px(12.5))
-        .font_weight(FontWeight::BOLD)
         .text_color(INK)
 }
 
-fn setting_description(description: &str) -> nsh_core::element::Text {
-    text(description.to_owned())
-        .w_full()
-        .min_w(px(0.0))
-        .text_size(px(11.5))
-        .text_color(MUTED_INK)
+fn setting_accessibility_label(entry: &SettingControl) -> String {
+    match &entry.description {
+        Some(description) if !description.is_empty() => {
+            format!("{}：{description}", entry.name)
+        }
+        _ => entry.name.clone(),
+    }
 }
 
 fn setting_control(
@@ -1065,13 +1060,14 @@ fn setting_field(
     input
         .test_id(id)
         .label(label)
-        .h_9()
+        .h(px(26.0))
         .w_full()
         .px(px(8.0))
-        .rounded(px(7.0))
-        .bg(CARD)
+        .rounded(px(5.0))
+        .bg(SETTING_CELL_BG)
         .border_1()
-        .border_color(BORDER)
+        .border_color(SETTING_CELL_BORDER)
+        .text_size(px(12.5))
 }
 
 fn text_setting_input(
@@ -1087,8 +1083,9 @@ fn text_setting_input(
     let change_section = entry.section.clone();
     let id = format!("plugin-setting-input-{dir}-{index}");
     view()
-        .w_full()
+        .w(px(96.0))
         .min_w(px(0.0))
+        .flex_shrink_0()
         .child(register_input(setting_field(
             input()
                 .placeholder(placeholder)
@@ -1097,7 +1094,7 @@ fn text_setting_input(
                     change_controller.update_plugin_setting(&change_dir, &change_section, text);
                 }),
             &id,
-            entry.name.clone(),
+            setting_accessibility_label(entry),
         )))
 }
 
@@ -1114,8 +1111,9 @@ fn numeric_setting_input(
     let change_section = entry.section.clone();
     let id = format!("plugin-setting-input-{dir}-{index}");
     view()
-        .w_full()
+        .w(px(68.0))
         .min_w(px(0.0))
+        .flex_shrink_0()
         .child(register_input(setting_field(
             input()
                 .placeholder(if integer { "整数" } else { "数值" })
@@ -1141,7 +1139,7 @@ fn numeric_setting_input(
                     }
                 }),
             &id,
-            entry.name.clone(),
+            setting_accessibility_label(entry),
         )))
 }
 
@@ -1156,16 +1154,17 @@ fn bool_setting_switch(
     let change_controller = controller.clone();
     let change_dir = dir.to_owned();
     let change_section = entry.section.clone();
-    let (view, _) = toggle_switch(
+    let (view, _) = toggle_switch_sized(
         &format!("plugin-setting-switch-{dir}-{index}"),
-        entry.name.clone(),
+        setting_accessibility_label(entry),
         move || bool_value(&checked.get()),
         move || {
             let next = bool_text(!bool_value(&value.get_untracked()));
             change_controller.update_plugin_setting(&change_dir, &change_section, next);
         },
+        (36.0, 20.0, 2.0, 16.0),
     );
-    view
+    view.flex_shrink_0()
 }
 
 fn enum_setting_control(
@@ -1177,8 +1176,9 @@ fn enum_setting_control(
 ) -> View {
     let open = signal(false);
     view()
-        .w_full()
+        .w(px(84.0))
         .min_w(px(0.0))
+        .flex_shrink_0()
         .gap(px(4.0))
         .child(enum_trigger(dir, index, entry, options, open))
         .child(enum_option_list(
@@ -1206,18 +1206,18 @@ fn enum_trigger(
         .test_id(&format!("plugin-setting-select-{dir}-{index}"))
         .w_full()
         .min_w(px(0.0))
-        .h_9()
+        .h(px(26.0))
         .px(px(8.0))
         .flex_row()
         .items_center()
         .justify_between()
         .gap_2()
-        .rounded(px(7.0))
-        .bg(CARD)
+        .rounded(px(5.0))
+        .bg(SETTING_CELL_BG)
         .border_1()
-        .border_color(BORDER)
+        .border_color(SETTING_CELL_BORDER)
         .role(AccessibilityRole::Button)
-        .label(entry.name.clone())
+        .label(setting_accessibility_label(entry))
         .accessibility_state(move || AccessibilityState {
             expanded: Some(trigger_open.get()),
             has_popup: true,
@@ -1233,7 +1233,8 @@ fn enum_trigger(
             })
             .min_w(px(0.0))
             .text_size(px(12.5))
-            .text_color(INK),
+            .text_color(INK)
+            .text_overflow(nsh_core::EllipsizeMode::Tail),
         )
         .child(
             text("▾")
@@ -1777,6 +1778,22 @@ fn toggle_switch(
     checked: impl Fn() -> bool + 'static,
     on_toggle: impl Fn() + 'static,
 ) -> (View, Option<FocusHandle>) {
+    toggle_switch_sized(
+        test_id,
+        accessibility_label,
+        checked,
+        on_toggle,
+        (44.0, 24.0, 3.0, 18.0),
+    )
+}
+
+fn toggle_switch_sized(
+    test_id: &str,
+    accessibility_label: impl Into<String>,
+    checked: impl Fn() -> bool + 'static,
+    on_toggle: impl Fn() + 'static,
+    (width, height, padding, thumb): (f32, f32, f32, f32),
+) -> (View, Option<FocusHandle>) {
     let checked: Rc<dyn Fn() -> bool> = Rc::new(checked);
     let checked_state = checked.clone();
     let checked_bg = checked.clone();
@@ -1785,9 +1802,9 @@ fn toggle_switch(
     let checked_thumb = checked;
     let track = view()
         .test_id(test_id)
-        .w(px(44.0))
-        .h(px(24.0))
-        .p(px(3.0))
+        .w(px(width))
+        .h(px(height))
+        .p(px(padding))
         .rounded_full()
         .flex_row()
         .items_center()
@@ -1810,7 +1827,7 @@ fn toggle_switch(
         })
         .style_when(move || checked_end(), Styled::justify_end)
         .style_when(move || !checked_start(), Styled::justify_start)
-        .child(view().w(px(18.0)).h(px(18.0)).rounded_full().bg(move || {
+        .child(view().w(px(thumb)).h(px(thumb)).rounded_full().bg(move || {
             if checked_thumb() {
                 SWITCH_ON_THUMB
             } else {
@@ -1846,9 +1863,12 @@ fn card_button_with_handle(
 ) -> (View, Option<FocusHandle>) {
     let frame = view()
         .test_id(test_id)
-        .px(px(12.0))
-        .py(px(6.0))
+        .h(px(32.0))
+        .px(px(11.0))
         .rounded(px(7.0))
+        .flex_row()
+        .items_center()
+        .justify_center()
         .bg(CARD)
         .border_1()
         .border_color(if destructive { DANGER_BORDER } else { BORDER })
@@ -1856,10 +1876,70 @@ fn card_button_with_handle(
         .label(accessibility_label.into())
         .child(
             text(visible_label.into())
-                .text_size(px(13.0))
+                .text_size(px(12.5))
                 .text_color(if destructive { DANGER_INK } else { INK })
                 .min_w(px(0.0)),
         );
+    register_button_with_handle(frame, action, None)
+}
+
+fn toolbar_button(
+    test_id: &str,
+    visible_label: impl Into<String>,
+    accessibility_label: impl Into<String>,
+    action: impl Fn() + 'static,
+) -> View {
+    toolbar_button_with_handle(
+        test_id,
+        visible_label,
+        accessibility_label,
+        false,
+        move |_| action(),
+    )
+    .0
+}
+
+fn toolbar_primary_button_with_handle(
+    test_id: &str,
+    visible_label: impl Into<String>,
+    accessibility_label: impl Into<String>,
+    action: impl Fn(Option<FocusHandle>) + 'static,
+) -> (View, Option<FocusHandle>) {
+    toolbar_button_with_handle(test_id, visible_label, accessibility_label, true, action)
+}
+
+fn toolbar_button_with_handle(
+    test_id: &str,
+    visible_label: impl Into<String>,
+    accessibility_label: impl Into<String>,
+    primary: bool,
+    action: impl Fn(Option<FocusHandle>) + 'static,
+) -> (View, Option<FocusHandle>) {
+    let mut frame = view()
+        .test_id(test_id)
+        .h(px(36.0))
+        .px(px(15.0))
+        .rounded(px(7.0))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .bg(if primary { ACCENT } else { CARD })
+        .role(AccessibilityRole::Button)
+        .label(accessibility_label.into())
+        .child(
+            text(visible_label.into())
+                .text_size(px(13.5))
+                .font_weight(if primary {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if primary { PRIMARY_INK } else { INK })
+                .min_w(px(0.0)),
+        );
+    if !primary {
+        frame = frame.border_1().border_color(BORDER);
+    }
     register_button_with_handle(frame, action, None)
 }
 
