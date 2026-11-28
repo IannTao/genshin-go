@@ -15,6 +15,8 @@ const RELEASE_API_URL: &str =
     "https://api.github.com/repos/FufuLauncher/FufuLauncher--Plugins/releases/tags/Plugins";
 const RELEASE_PAGE_URL: &str =
     "https://github.com/FufuLauncher/FufuLauncher--Plugins/releases/tag/Plugins";
+const RELEASE_EXPANDED_ASSETS_URL: &str =
+    "https://github.com/FufuLauncher/FufuLauncher--Plugins/releases/expanded_assets/Plugins";
 const DOWNLOAD_MARKER: &str = "/releases/download/Plugins/";
 const USER_AGENT: &str = "Genshin-Go";
 const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
@@ -29,7 +31,7 @@ pub(crate) async fn fetch_catalog() -> Result<Vec<PluginAsset>, String> {
         Ok(_) => "GitHub Release 未提供 .zip 资产".to_owned(),
         Err(error) => error,
     };
-    match fetch_page_assets().await {
+    match fetch_html_assets().await {
         Ok(assets) if !assets.is_empty() => Ok(assets),
         Ok(_) => Err(format!(
             "预置插件仓库未提供可下载的 .zip 压缩包（{api_error}）"
@@ -50,29 +52,51 @@ pub(crate) async fn download_archive(source: String) -> Result<PathBuf, String> 
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos())
     ));
-    if let Ok(parsed) = url::Url::parse(&source) {
-        match parsed.scheme() {
-            "http" | "https" => http_download(&parsed, &destination).await?,
-            "file" => {
-                let path = parsed
-                    .to_file_path()
-                    .map_err(|()| format!("file 直链路径无效：{source}"))?;
-                if !path.is_file() {
-                    return Err(format!("未找到插件压缩包：{}", path.to_string_lossy()));
-                }
-                fs::copy(&path, &destination)
-                    .map_err(|error| format!("读取本地压缩包失败：{error}"))?;
+    match classify_source(&source)? {
+        ArchiveSource::Remote(url) => http_download(&url, &destination).await?,
+        ArchiveSource::Local(path) => {
+            if !path.is_file() {
+                return Err(format!("未找到插件压缩包：{}", path.to_string_lossy()));
             }
-            scheme => return Err(format!("不支持的直链类型：{scheme}")),
+            fs::copy(&path, &destination)
+                .map_err(|error| format!("读取本地压缩包失败：{error}"))?;
         }
-    } else {
-        let path = Path::new(&source);
-        if !path.is_file() {
-            return Err(format!("未找到插件压缩包：{source}"));
-        }
-        fs::copy(path, &destination).map_err(|error| format!("读取本地压缩包失败：{error}"))?;
     }
     Ok(destination)
+}
+
+/// One plugin archive source supported by [`download_archive`].
+enum ArchiveSource {
+    /// A remote archive fetched over `http(s)`.
+    Remote(url::Url),
+    /// A local archive path, whether written directly or as a `file` URL.
+    Local(PathBuf),
+}
+
+/// Decides whether a source string is a remote URL or a local archive path.
+fn classify_source(source: &str) -> Result<ArchiveSource, String> {
+    if looks_like_windows_path(source) {
+        return Ok(ArchiveSource::Local(PathBuf::from(source)));
+    }
+    let Ok(parsed) = url::Url::parse(source) else {
+        return Ok(ArchiveSource::Local(PathBuf::from(source)));
+    };
+    match parsed.scheme() {
+        "http" | "https" => Ok(ArchiveSource::Remote(parsed)),
+        "file" => parsed
+            .to_file_path()
+            .map(ArchiveSource::Local)
+            .map_err(|()| format!("file 直链路径无效：{source}")),
+        scheme => Err(format!("不支持的直链类型：{scheme}")),
+    }
+}
+
+/// Reports drive-letter and UNC paths, which URL parsers otherwise read as a
+/// one-letter scheme such as `C:\plugins\a.zip`.
+fn looks_like_windows_path(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let has_drive_letter = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    has_drive_letter || source.starts_with(r"\\")
 }
 
 /// Installs one plugin archive off the async executor.
@@ -137,28 +161,45 @@ async fn fetch_release_assets() -> Result<Vec<PluginAsset>, String> {
         .collect())
 }
 
-async fn fetch_page_assets() -> Result<Vec<PluginAsset>, String> {
-    let response = client()?
-        .get(RELEASE_PAGE_URL)
-        .send()
-        .await
-        .map_err(|error| format!("访问 GitHub 页面失败：{error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("GitHub 页面返回 {status}"));
+async fn fetch_html_assets() -> Result<Vec<PluginAsset>, String> {
+    let mut errors = Vec::new();
+    for (label, url) in [
+        ("资产列表", RELEASE_EXPANDED_ASSETS_URL),
+        ("发布页", RELEASE_PAGE_URL),
+    ] {
+        let html = match fetch_html(label, url).await {
+            Ok(html) => html,
+            Err(error) => {
+                errors.push(error);
+                continue;
+            }
+        };
+        let assets = parse_release_page_assets(&html);
+        if !assets.is_empty() {
+            return Ok(assets);
+        }
+        errors.push(format!("{label}解析未找到 .zip 资产"));
     }
-    let html = response
-        .text()
-        .await
-        .map_err(|error| format!("读取 GitHub 页面失败：{error}"))?;
-    let assets = parse_release_page_assets(&html);
-    if assets.is_empty() {
-        return Err("页面解析未找到 .zip 资产".into());
-    }
-    Ok(assets)
+    Err(errors.join("；"))
 }
 
-/// Extracts the `.zip` asset links from a release page's HTML markup.
+async fn fetch_html(label: &str, url: &str) -> Result<String, String> {
+    let response = client()?
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| format!("访问 GitHub {label}失败：{error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("GitHub {label}返回 {status}"));
+    }
+    response
+        .text()
+        .await
+        .map_err(|error| format!("读取 GitHub {label}失败：{error}"))
+}
+
+/// Extracts the `.zip` asset links from a release page or its expanded asset list.
 fn parse_release_page_assets(html: &str) -> Vec<PluginAsset> {
     let mut assets: Vec<PluginAsset> = Vec::new();
     let mut cursor = 0;
@@ -289,5 +330,74 @@ mod tests {
             "https://github.com/FufuLauncher/FufuLauncher--Plugins/releases/download/Plugins/FufuUnlockerIsland.zip"
         );
         assert_eq!(assets[1].name, "插件.zip");
+    }
+
+    #[test]
+    fn asset_links_are_extracted_from_the_expanded_assets_fragment() {
+        let html = concat!(
+            "<a href=\"/FufuLauncher/FufuLauncher--Plugins/releases/download/Plugins/FPS.zip\" rel=\"nofollow\">",
+            "<a href=\"/FufuLauncher/FufuLauncher--Plugins/releases/download/Plugins/FSR-Bridge-Plugin.zip\" rel=\"nofollow\">",
+        );
+        let assets = parse_release_page_assets(html);
+        assert_eq!(assets.len(), 2);
+        assert_eq!(assets[0].name, "FPS.zip");
+        assert_eq!(
+            assets[1].download_url,
+            "https://github.com/FufuLauncher/FufuLauncher--Plugins/releases/download/Plugins/FSR-Bridge-Plugin.zip"
+        );
+    }
+
+    fn local_source(source: &str) -> Result<PathBuf, String> {
+        match classify_source(source)? {
+            ArchiveSource::Local(path) => Ok(path),
+            ArchiveSource::Remote(url) => Err(format!("{url} 被判为远端地址")),
+        }
+    }
+
+    #[test]
+    fn drive_letter_paths_stay_local_instead_of_being_read_as_a_url_scheme() -> Result<(), String> {
+        let source = r"C:\Users\tyc\Downloads\Compressed\FuFuPlugin.zip";
+        assert_eq!(local_source(source)?, PathBuf::from(source));
+        Ok(())
+    }
+
+    #[test]
+    fn remote_and_unsupported_schemes_are_classified_by_scheme() -> Result<(), String> {
+        match classify_source("https://example.com/FPS.zip")? {
+            ArchiveSource::Remote(url) => assert_eq!(url.scheme(), "https"),
+            ArchiveSource::Local(path) => return Err(format!("{} 被判为本地路径", path.display())),
+        }
+        assert_eq!(
+            local_source("file:///C:/Users/tyc/FPS.zip")?,
+            PathBuf::from(r"C:\Users\tyc\FPS.zip")
+        );
+        assert_eq!(
+            local_source("Plugins\\FPS.zip")?,
+            PathBuf::from(r"Plugins\FPS.zip")
+        );
+        let Err(error) = classify_source("ftp://example.com/FPS.zip") else {
+            return Err("ftp 直链未被拒绝".into());
+        };
+        assert!(error.contains("不支持的直链类型：ftp"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn local_archive_is_copied_for_installation() -> Result<(), String> {
+        let workspace = std::env::temp_dir().join(format!(
+            "genshin-go-plugin-remote-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&workspace).map_err(|error| error.to_string())?;
+        let archive = workspace.join("FuFuPlugin.zip");
+        fs::write(&archive, b"plugin-archive").map_err(|error| error.to_string())?;
+
+        let copied = download_archive(archive.to_string_lossy().into_owned()).await?;
+        let bytes = fs::read(&copied).map_err(|error| error.to_string())?;
+
+        let _ = fs::remove_file(&copied);
+        let _ = fs::remove_dir_all(&workspace);
+        assert_eq!(bytes, b"plugin-archive");
+        Ok(())
     }
 }
