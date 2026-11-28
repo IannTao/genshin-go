@@ -692,7 +692,7 @@ struct WorkbenchSession {
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let _keyboard = crate::keyboard::KeyboardFocus::install();
     let WorkbenchRuntime {
-        app_data,
+        app_data: _,
         local_db,
         miyoushe,
         desktop,
@@ -713,7 +713,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let growth_revision = signal(0_u64);
     let desktop_ui = desktop.map(|host| {
         let state = signal(find_installations(host.as_ref()));
-        let plugins = crate::plugins::PluginsSession::new(app_data.as_ref().ok(), host.clone());
+        let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
         let scanner =
             crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, history_revision);

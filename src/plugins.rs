@@ -3,6 +3,7 @@
 mod config;
 #[cfg(target_os = "windows")]
 pub(crate) mod remote;
+pub(crate) mod state;
 mod store;
 
 use crate::keyboard::{
@@ -11,7 +12,7 @@ use crate::keyboard::{
 use crate::launcher::{
     ACCENT, BORDER, CARD, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, SURFACE,
 };
-use crate::local_db::AppDataDir;
+use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
@@ -19,6 +20,7 @@ use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
 use nsh_core::{AccessibilityState, Checked, prelude::*};
+use state::PluginState;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -27,7 +29,7 @@ use std::{
     pin::Pin,
     rc::Rc,
 };
-use store::{InstalledPlugin, PluginMeta, PluginState};
+use store::{InstalledPlugin, PluginMeta};
 
 /// Narrow seam used by the game launch orchestrator to read the current injection plan.
 pub(crate) trait PluginInjection {
@@ -111,7 +113,7 @@ struct SettingControl {
 pub(crate) struct PluginsSession {
     desktop: Rc<dyn DesktopHost>,
     plugins_root: Option<PathBuf>,
-    state_path: Option<PathBuf>,
+    db: Option<LocalDb>,
     owner: Owner,
     plugin_state: Signal<PluginState>,
     plugins: Signal<Vec<PluginMeta>>,
@@ -131,11 +133,11 @@ pub(crate) struct PluginsSession {
 }
 
 impl PluginsSession {
-    pub(crate) fn new(app_data: Option<&AppDataDir>, desktop: Rc<dyn DesktopHost>) -> Self {
-        let plugins_root = app_data.map(AppDataDir::plugins_root);
-        let state_path = app_data.map(AppDataDir::plugin_state_path);
-        let (initial_state, mut initial_error) = match state_path.as_deref() {
-            Some(path) => match PluginState::load(path) {
+    pub(crate) fn new(local_db: Option<&LocalDb>, desktop: Rc<dyn DesktopHost>) -> Self {
+        let db = local_db.cloned();
+        let plugins_root = db.as_ref().map(|db| db.app_data().plugins_root());
+        let (initial_state, mut initial_error) = match db.as_ref() {
+            Some(db) => match PluginState::load(db, &db.app_data().legacy_plugin_state_path()) {
                 Ok(state) => (state, String::new()),
                 Err(error) => (PluginState::default(), error),
             },
@@ -161,7 +163,7 @@ impl PluginsSession {
         Self {
             desktop,
             plugins_root,
-            state_path,
+            db,
             owner: Owner::current(),
             plugin_state: signal(initial_state),
             plugins: signal(initial_plugins),
@@ -199,13 +201,13 @@ impl PluginsSession {
     }
 
     fn persist_state(&self, update: impl FnOnce(&mut PluginState)) -> bool {
-        let Some(state_path) = self.state_path.as_deref() else {
+        let Some(db) = self.db.as_ref() else {
             self.status_message.set("当前环境不可保存插件设置".into());
             return false;
         };
         let mut next = self.plugin_state.get_untracked();
         update(&mut next);
-        match next.save(state_path) {
+        match next.save(db) {
             Ok(()) => {
                 self.plugin_state.set(next);
                 self.status_message.set(String::new());
@@ -368,15 +370,13 @@ impl PluginsSession {
     }
 
     fn delete_plugin(&self, dir_name: &str) {
-        let (Some(root), Some(state_path)) =
-            (self.plugins_root.as_deref(), self.state_path.as_deref())
-        else {
+        let (Some(root), Some(db)) = (self.plugins_root.as_deref(), self.db.as_ref()) else {
             self.status_message
                 .set("当前环境不可管理本机插件目录".into());
             return;
         };
         let mut next = self.plugin_state.get_untracked();
-        match store::delete_plugin(root, state_path, &mut next, dir_name) {
+        match store::delete_plugin(root, db, &mut next, dir_name) {
             Ok(()) => {
                 self.plugin_state.set(next);
                 self.status_message.set(String::new());

@@ -5,7 +5,7 @@
 ## 目录与状态隔离
 
 - `scripts/check-windows.ps1` 每次运行前新建临时 `GENSHIN_GO_DATA_DIR`，运行后整体删除。单独运行 `nsh test` 时同样必须先设置该变量（见 `README.md` 的测试说明）。
-- 应用数据目录决定 `settings.json`、`launcher.sqlite3`、`Plugins/` 与 `plugins-state.json` 的位置；测试断言不会触碰用户本机状态。
+- 应用数据目录决定 `settings.json`、`launcher.sqlite3`（含插件注入开关）、`Plugins/` 的位置；旧版 `plugins-state.json` 仅在首次打开时迁移进数据库，测试断言不会触碰用户本机状态。
 
 ## 外部来源离线化
 

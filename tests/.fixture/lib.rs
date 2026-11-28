@@ -421,6 +421,7 @@ pub fn Fixture() -> impl IntoElement {
     };
     let db = LocalDb::open(app_data.clone());
     let plugins_dir = app_data.plugins_root();
+    let database_file = app_data.database_path();
     let environment = Rc::new(Environment {
         #[cfg(target_os = "windows")]
         scanner: Rc::default(),
@@ -482,7 +483,7 @@ pub fn Fixture() -> impl IntoElement {
     let plugins_dir_alpha = environment.plugins_dir.clone();
     let plugins_dir_beta = environment.plugins_dir.clone();
     let plugins_dir_verify = environment.plugins_dir.clone();
-    let state_file_verify = plugins_root_parent.join("plugins-state.json");
+    let database_file_verify = database_file;
     let qr_status = environment.qr_status;
     let uid_lookup = environment.uid_lookup;
     let slow_qr_creation = environment.slow_qr_creation;
@@ -765,9 +766,9 @@ pub fn Fixture() -> impl IntoElement {
                         std::fs::read(plugins_dir_verify.join("ZedPlugin").join("Entry.DLL"))
                             .is_ok_and(|bytes| bytes == b"entry-bytes");
                     let alpha_exists = plugins_dir_verify.join("AlphaTool").exists();
-                    let state_exists = state_file_verify.is_file();
+                    let db_exists = database_file_verify.is_file();
                     status_verify.set(format!(
-                        "磁盘校验：plugins_dir={plugins_dir_ok} zed_dll={zed_ok} alpha_exists={alpha_exists} state_exists={state_exists}"
+                        "磁盘校验：plugins_dir={plugins_dir_ok} zed_dll={zed_ok} alpha_exists={alpha_exists} db_exists={db_exists}"
                     ));
                 })
                 .child(text("验插件盘")),

@@ -1212,7 +1212,11 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   expect(app.texts()).toContain("2.0.0");
   expect(app.texts()).not.toContain("1.0.0");
 
+  // 升级由单元测试覆盖配置值、追加节与淘汰节；此处仅验证端到端版本替换。
+  await app.press("id:plugins-get-close");
+
   // 本地导入：单层外置目录压缩包安装为独立插件。
+  await app.press("id:plugins-get");
   await app.type("plugins-local-input", "tests/data/plugin-fufu-wrapped.zip");
   await app.press("id:plugins-local-install");
   await app.waitUntil(() => app.texts().some(t => t.startsWith("已安装「WrappedTool」")));

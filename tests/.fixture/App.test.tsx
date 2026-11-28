@@ -910,7 +910,7 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.press("id:plugin-toggle-ZedPlugin");
   expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
   await app.press("验插件盘");
-  expect(app.texts().some(line => line.includes("zed_dll=true") && line.includes("state_exists=true"))).toBe(true);
+  expect(app.texts().some(line => line.includes("zed_dll=true") && line.includes("db_exists=true"))).toBe(true);
 
   await app.press("重新打开启动器");
   await app.press("id:nav-plugins");

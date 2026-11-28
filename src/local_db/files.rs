@@ -70,9 +70,9 @@ impl AppDataDir {
         self.root.join("Plugins")
     }
 
-    /// Returns `<root>/plugins-state.json`.
+    /// Returns the legacy `<root>/plugins-state.json` imported once into SQLite.
     #[must_use]
-    pub fn plugin_state_path(&self) -> PathBuf {
+    pub fn legacy_plugin_state_path(&self) -> PathBuf {
         self.root.join("plugins-state.json")
     }
 

@@ -1,90 +1,12 @@
-use super::config::decode_ini_text;
-use serde::{Deserialize, Serialize};
+use super::{
+    config::{merge_upgrade_config, read_metadata},
+    state::PluginState,
+};
 use std::{
-    collections::BTreeMap,
     fs,
     io::{self, Read},
     path::{Component, Path, PathBuf},
 };
-
-const STATE_VERSION: u32 = 1;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct PluginState {
-    version: u32,
-    pub(super) injection_enabled: bool,
-    #[serde(default)]
-    plugins: BTreeMap<String, bool>,
-}
-
-impl Default for PluginState {
-    fn default() -> Self {
-        Self {
-            version: STATE_VERSION,
-            injection_enabled: false,
-            plugins: BTreeMap::new(),
-        }
-    }
-}
-
-impl PluginState {
-    pub(super) fn load(state_path: &Path) -> Result<Self, String> {
-        let bytes = match fs::read(state_path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::default());
-            }
-            Err(error) => return Err(format!("读取插件状态失败：{error}")),
-        };
-        let state: Self =
-            serde_json::from_slice(&bytes).map_err(|error| format!("插件状态文件损坏：{error}"))?;
-        if state.version != STATE_VERSION {
-            return Err(format!("不支持的插件状态版本：{}", state.version));
-        }
-        Ok(state)
-    }
-
-    pub(super) fn save(&self, state_path: &Path) -> Result<(), String> {
-        let bytes = serde_json::to_vec_pretty(self)
-            .map_err(|error| format!("序列化插件状态失败：{error}"))?;
-        crate::local_db::atomic_write(state_path, &bytes)
-    }
-
-    fn find_plugin_key(&self, dir_name: &str) -> Option<String> {
-        if self.plugins.contains_key(dir_name) {
-            return Some(dir_name.to_owned());
-        }
-        self.plugins
-            .keys()
-            .find(|key| key.eq_ignore_ascii_case(dir_name))
-            .cloned()
-    }
-
-    pub(super) fn is_plugin_enabled(&self, dir_name: &str) -> bool {
-        self.plugins
-            .get(dir_name)
-            .or_else(|| {
-                self.plugins
-                    .iter()
-                    .find(|(key, _)| key.eq_ignore_ascii_case(dir_name))
-                    .map(|(_, enabled)| enabled)
-            })
-            .copied()
-            .unwrap_or(true)
-    }
-
-    pub(super) fn set_plugin_enabled(&mut self, dir_name: &str, enabled: bool) {
-        let key = self
-            .find_plugin_key(dir_name)
-            .unwrap_or_else(|| dir_name.to_owned());
-        self.plugins.insert(key, enabled);
-    }
-
-    fn remove_plugin(&mut self, dir_name: &str) {
-        self.plugins
-            .retain(|key, _| !key.eq_ignore_ascii_case(dir_name));
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PluginMeta {
@@ -94,15 +16,6 @@ pub(super) struct PluginMeta {
     pub(super) developer: Option<String>,
     pub(super) description: Option<String>,
     pub(super) entry_dll: PathBuf,
-}
-
-#[derive(Default)]
-struct GeneralSection {
-    name: Option<String>,
-    version: Option<String>,
-    developer: Option<String>,
-    description: Option<String>,
-    file: Option<String>,
 }
 
 pub(super) fn ensure_plugins_root(plugins_root: &Path) -> Result<(), String> {
@@ -147,9 +60,9 @@ pub(super) fn discover_plugins(plugins_root: &Path) -> Result<Vec<PluginMeta>, S
 #[cfg(test)]
 pub(super) fn resolve_enabled_plugin_dlls(
     plugins_root: &Path,
-    state_path: &Path,
+    db: &crate::local_db::LocalDb,
 ) -> Result<Vec<PathBuf>, String> {
-    let state = PluginState::load(state_path)?;
+    let state = PluginState::load(db, &db.app_data().legacy_plugin_state_path())?;
     if !state.injection_enabled {
         return Ok(Vec::new());
     }
@@ -162,7 +75,7 @@ pub(super) fn resolve_enabled_plugin_dlls(
 
 pub(super) fn delete_plugin(
     plugins_root: &Path,
-    state_path: &Path,
+    db: &crate::local_db::LocalDb,
     state: &mut PluginState,
     dir_name: &str,
 ) -> Result<(), String> {
@@ -172,7 +85,7 @@ pub(super) fn delete_plugin(
         fs::remove_dir_all(&plugin_dir).map_err(|error| format!("删除插件目录失败：{error}"))?;
     }
     state.remove_plugin(dir_name);
-    state.save(state_path)
+    state.save(db)
 }
 
 fn validate_dir_name(dir_name: &str) -> Result<(), String> {
@@ -255,7 +168,7 @@ fn install_from_staging(
     let payload = staging.join("payload");
     copy_dir(&source_dir, &payload)?;
     if updated {
-        merge_config_into_payload(&target, &payload)?;
+        merge_upgrade_config(&target, &payload)?;
     }
     if inspect_plugin_dir(&payload, dir_name.clone()).is_none() {
         return Err("安装包校验未通过：合并配置后无法定位入口 .dll".into());
@@ -392,195 +305,17 @@ fn copy_dir(source: &Path, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Default)]
-pub(super) struct IniSection {
-    pub(super) name: String,
-    entries: Vec<(String, String)>,
-}
-
-impl IniSection {
-    pub(super) fn matches(&self, name: &str) -> bool {
-        self.name.eq_ignore_ascii_case(name)
-    }
-
-    pub(super) fn get(&self, key: &str) -> Option<&str> {
-        self.entries
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(key))
-            .map(|(_, value)| value.as_str())
-    }
-
-    fn set(&mut self, key: &str, value: String) {
-        if let Some(existing) = self
-            .entries
-            .iter_mut()
-            .find(|(name, _)| name.eq_ignore_ascii_case(key))
-        {
-            existing.1 = value;
-        } else {
-            self.entries.push((key.to_owned(), value));
-        }
-    }
-}
-
-pub(super) fn parse_ini_sections(contents: &str) -> Vec<IniSection> {
-    let mut sections: Vec<IniSection> = Vec::new();
-    for line in contents
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .map(str::trim)
-    {
-        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            let name = line[1..line.len() - 1].trim().to_owned();
-            if !name.is_empty() && !sections.iter().any(|section| section.matches(&name)) {
-                sections.push(IniSection {
-                    name,
-                    entries: Vec::new(),
-                });
-            }
-            continue;
-        }
-        let Some(section) = sections.last_mut() else {
-            continue;
-        };
-        if let Some((raw_key, raw_value)) = line.split_once('=') {
-            let key = raw_key.trim().to_owned();
-            if !key.is_empty() {
-                section.set(&key, raw_value.trim().to_owned());
-            }
-        }
-    }
-    sections
-}
-
-/// Merges an incoming plugin config into the user's stored config.
-///
-/// `[General]` metadata follows the incoming file, shared non-`General`
-/// sections keep the user's values verbatim, brand-new sections keep the
-/// incoming defaults, and sections removed upstream disappear.
-fn merge_config_ini(existing: &str, incoming: &str) -> String {
-    let user_sections = parse_ini_sections(existing);
-    let incoming_sections = parse_ini_sections(incoming);
-    let mut output = String::new();
-    for section in &incoming_sections {
-        let source = if section.matches("General") {
-            section
-        } else if let Some(user) = user_sections
-            .iter()
-            .find(|user| user.matches(&section.name))
-        {
-            user
-        } else {
-            section
-        };
-        if !output.is_empty() {
-            output.push_str("\r\n");
-        }
-        output.push('[');
-        output.push_str(&source.name);
-        output.push_str("]\r\n");
-        for (key, value) in &source.entries {
-            output.push_str(key);
-            output.push_str(" = ");
-            output.push_str(value);
-            output.push_str("\r\n");
-        }
-    }
-    output
-}
-
-fn merge_config_into_payload(existing_dir: &Path, payload: &Path) -> Result<(), String> {
-    let Some(incoming_config) = find_config_ini(payload) else {
-        return Ok(());
-    };
-    let Some(user_config) = find_config_ini(existing_dir) else {
-        return Ok(());
-    };
-    let existing = read_ini_text(&user_config).unwrap_or_default();
-    let incoming = read_ini_text(&incoming_config)?;
-    let merged = merge_config_ini(&existing, &incoming);
-    crate::local_db::atomic_write(&incoming_config, merged.as_bytes())
-}
-
-fn read_ini_text(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|error| format!("读取配置失败：{error}"))?;
-    decode_ini_text(&bytes)
-}
-
 fn inspect_plugin_dir(plugin_dir: &Path, dir_name: String) -> Option<PluginMeta> {
-    let config_path = find_config_ini(plugin_dir)?;
-    let bytes = fs::read(&config_path).ok()?;
-    let contents = decode_ini_text(&bytes).ok()?;
-    let general = parse_general_section(&contents);
-    let entry_dll = resolve_entry_dll(plugin_dir, general.file.as_deref())?;
+    let metadata = read_metadata(plugin_dir)?;
+    let entry_dll = resolve_entry_dll(plugin_dir, metadata.file.as_deref())?;
     Some(PluginMeta {
-        name: general.name.unwrap_or_else(|| dir_name.clone()),
+        name: metadata.name.unwrap_or_else(|| dir_name.clone()),
         dir_name,
-        version: general.version,
-        developer: general.developer,
-        description: general.description,
+        version: metadata.version,
+        developer: metadata.developer,
+        description: metadata.description,
         entry_dll,
     })
-}
-
-pub(super) fn find_config_ini(plugin_dir: &Path) -> Option<PathBuf> {
-    let entries = fs::read_dir(plugin_dir).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_file()
-            && entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.eq_ignore_ascii_case("config.ini"))
-        {
-            return Some(path);
-        }
-    }
-    None
-}
-
-fn non_empty(value: &str) -> Option<String> {
-    let trimmed = value.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
-}
-
-fn parse_general_section(contents: &str) -> GeneralSection {
-    let mut general = GeneralSection::default();
-    let mut current_section = "";
-    for line in contents
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .map(str::trim)
-    {
-        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            current_section = line[1..line.len() - 1].trim();
-            continue;
-        }
-        if current_section.eq_ignore_ascii_case("General")
-            && let Some((raw_key, raw_value)) = line.split_once('=')
-        {
-            let key = raw_key.trim();
-            let value = non_empty(raw_value);
-            if key.eq_ignore_ascii_case("Name") {
-                general.name = value;
-            } else if key.eq_ignore_ascii_case("Version") {
-                general.version = value;
-            } else if key.eq_ignore_ascii_case("Developer") {
-                general.developer = value;
-            } else if key.eq_ignore_ascii_case("Description") {
-                general.description = value;
-            } else if key.eq_ignore_ascii_case("File") {
-                general.file = value;
-            }
-        }
-    }
-    general
 }
 
 fn resolve_entry_dll(plugin_dir: &Path, configured_file: Option<&str>) -> Option<PathBuf> {
@@ -674,36 +409,6 @@ mod tests {
             out.extend_from_slice(&bytes);
         }
         out
-    }
-
-    #[test]
-    fn state_defaults_off_persists_across_reloads_and_defaults_new_plugins_on() -> Result<(), String>
-    {
-        let root = temp_workspace("state")?;
-        let state_path = root.join("plugins-state.json");
-
-        let initial = PluginState::load(&state_path)?;
-        assert!(!initial.injection_enabled);
-        assert!(initial.is_plugin_enabled("alpha"));
-
-        let mut updated = initial;
-        updated.injection_enabled = true;
-        updated.set_plugin_enabled("alpha", false);
-        updated.set_plugin_enabled("beta", true);
-        updated.save(&state_path)?;
-
-        let reloaded = PluginState::load(&state_path)?;
-        assert!(reloaded.injection_enabled);
-        assert!(!reloaded.is_plugin_enabled("alpha"));
-        assert!(!reloaded.is_plugin_enabled("ALPHA"));
-        assert!(reloaded.is_plugin_enabled("beta"));
-        assert!(reloaded.is_plugin_enabled("gamma"));
-
-        fs::write(&state_path, b"{broken").map_err(|e| e.to_string())?;
-        assert!(PluginState::load(&state_path).is_err());
-
-        let _ = fs::remove_dir_all(&root);
-        Ok(())
     }
 
     #[test]
@@ -813,7 +518,7 @@ mod tests {
     fn toggle_preserves_dll_bytes_and_delete_clears_dir_and_state() -> Result<(), String> {
         let root = temp_workspace("delete")?;
         let plugins_root = root.join("Plugins");
-        let state_path = root.join("plugins-state.json");
+        let db = crate::local_db::TempDb::open("plugin-delete")?;
         let plugin_dir = plugins_root.join("fps_plugin");
         fs::create_dir_all(&plugin_dir).map_err(|e| e.to_string())?;
         let dll_path = plugin_dir.join("fps.dll");
@@ -821,10 +526,11 @@ mod tests {
         fs::write(plugin_dir.join("config.ini"), b"[General]\nName=FPS\n")
             .map_err(|e| e.to_string())?;
 
-        let mut state = PluginState::load(&state_path)?;
+        let legacy = db.app_data().legacy_plugin_state_path();
+        let mut state = PluginState::load(&db, &legacy)?;
         state.injection_enabled = true;
         state.set_plugin_enabled("fps_plugin", false);
-        state.save(&state_path)?;
+        state.save(&db)?;
 
         assert_eq!(
             fs::read(&dll_path).map_err(|e| e.to_string())?,
@@ -832,9 +538,9 @@ mod tests {
         );
         assert!(dll_path.is_file());
 
-        delete_plugin(&plugins_root, &state_path, &mut state, "fps_plugin")?;
+        delete_plugin(&plugins_root, &db, &mut state, "fps_plugin")?;
         assert!(!plugin_dir.exists());
-        let reloaded = PluginState::load(&state_path)?;
+        let reloaded = PluginState::load(&db, &legacy)?;
         assert!(reloaded.injection_enabled);
         assert!(reloaded.is_plugin_enabled("fps_plugin"));
 
@@ -906,8 +612,8 @@ mod tests {
             fs::read(installed.join("assets").join("ui.png")).map_err(|e| e.to_string())?,
             b"png-bytes"
         );
-        // 新装插件的独立开关缺省开启，无需写入状态文件。
-        let state = PluginState::load(&root.join("plugins-state.json"))?;
+        // 新装插件的独立开关缺省开启，无需写入状态记录。
+        let state = PluginState::default();
         assert!(state.is_plugin_enabled("FufuUnlockerIsland"));
         assert_no_staging_residue(&plugins_root);
 
@@ -985,11 +691,13 @@ mod tests {
         );
         // [General] 采用新包元数据，共有的 [Settings] 保留用户值，
         // 新增的 [Shortcuts] 保留插件默认值，淘汰的 [Legacy] 随新包移除。
+        let metadata = read_metadata(&installed).ok_or("updated metadata missing")?;
+        assert_eq!(metadata.version.as_deref(), Some("2.0.0"));
         let merged = fs::read_to_string(installed.join("config.ini")).map_err(|e| e.to_string())?;
-        assert!(merged.contains("Version = 2.0.0"), "merged: {merged}");
-        assert!(merged.contains("fps = 120"), "merged: {merged}");
-        assert!(merged.contains("show_map = F2"), "merged: {merged}");
+        assert!(merged.contains("fps=120"), "merged: {merged}");
+        assert!(merged.contains("show_map=F2"), "merged: {merged}");
         assert!(!merged.contains("hide_watermark"), "merged: {merged}");
+        assert!(!merged.contains("[Legacy]"), "merged: {merged}");
         assert_eq!(discover_plugins(&plugins_root)?.len(), 1);
         assert_no_staging_residue(&plugins_root);
 
@@ -1088,7 +796,8 @@ mod tests {
     fn resolves_enabled_plugin_entry_dlls_in_case_insensitive_dir_order() -> Result<(), String> {
         let root = temp_workspace("resolve-dlls")?;
         let plugins_root = root.join("Plugins");
-        let state_path = root.join("plugins-state.json");
+        let db = crate::local_db::TempDb::open("plugin-resolve-dlls")?;
+        let legacy = db.app_data().legacy_plugin_state_path();
 
         let zed = plugins_root.join("ZedPlugin");
         fs::create_dir_all(&zed).map_err(|e| e.to_string())?;
@@ -1125,17 +834,17 @@ mod tests {
 
         // 总开关关闭时即使存在合规且默认开启的插件，也返回空列表。
         assert_eq!(
-            resolve_enabled_plugin_dlls(&plugins_root, &state_path)?,
+            resolve_enabled_plugin_dlls(&plugins_root, &db)?,
             Vec::<PathBuf>::new()
         );
 
-        let mut state = PluginState::load(&state_path)?;
+        let mut state = PluginState::load(&db, &legacy)?;
         state.injection_enabled = true;
         state.set_plugin_enabled("gamma_disabled", false);
-        state.save(&state_path)?;
+        state.save(&db)?;
 
         assert_eq!(
-            resolve_enabled_plugin_dlls(&plugins_root, &state_path)?,
+            resolve_enabled_plugin_dlls(&plugins_root, &db)?,
             vec![
                 alpha.join("only.dll"),
                 beta.join("bin").join("main.dll"),
@@ -1147,9 +856,9 @@ mod tests {
         state.set_plugin_enabled("alpha_tool", false);
         state.set_plugin_enabled("Beta_Sub", false);
         state.set_plugin_enabled("ZedPlugin", false);
-        state.save(&state_path)?;
+        state.save(&db)?;
         assert_eq!(
-            resolve_enabled_plugin_dlls(&plugins_root, &state_path)?,
+            resolve_enabled_plugin_dlls(&plugins_root, &db)?,
             Vec::<PathBuf>::new()
         );
 

@@ -1,8 +1,9 @@
-//! Typed view over one plugin's `config.ini` settings and in-place value writes.
+//! Single `config.ini` engine for plugin metadata, typed settings, in-place value writes, and
+//! format-preserving upgrades.
 
-use super::store::{IniSection, find_config_ini, parse_ini_sections};
 use serde_json::{Map, Value};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -42,15 +43,26 @@ pub(super) struct EnumOption {
     pub(super) label: String,
 }
 
+/// Plugin identity and entry metadata declared by the `[General]` section.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct PluginMetadata {
+    pub(super) name: Option<String>,
+    pub(super) version: Option<String>,
+    pub(super) developer: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) file: Option<String>,
+}
+
 impl PluginSettings {
     /// Reads the plugin's configuration and its editable sections.
     pub(super) fn load(plugin_dir: &Path) -> Result<Self, String> {
         let config_path = find_config_ini(plugin_dir).ok_or_else(|| "未找到插件配置".to_owned())?;
         let bytes = fs::read(&config_path).map_err(|error| format!("读取插件配置失败：{error}"))?;
         let text = decode_ini_text(&bytes)?;
+        let document = Document::parse(&text);
         Ok(Self {
             config_path,
-            entries: parse_settings(&text),
+            entries: parse_settings(&document),
         })
     }
 
@@ -71,6 +83,44 @@ impl PluginSettings {
     }
 }
 
+/// Reads the `[General]` metadata of one plugin directory, if it is well-formed.
+pub(super) fn read_metadata(plugin_dir: &Path) -> Option<PluginMetadata> {
+    let config_path = find_config_ini(plugin_dir)?;
+    let bytes = fs::read(&config_path).ok()?;
+    let text = decode_ini_text(&bytes).ok()?;
+    Some(metadata(&Document::parse(&text)))
+}
+
+/// Merges an incoming plugin configuration into the user's existing file.
+///
+/// The user's encoding, BOM, line endings, comments, blank lines, and section
+/// order are preserved. `[General]` follows the incoming file; shared sections
+/// keep each user value, drop keys removed upstream, and append keys added
+/// upstream with their new defaults; new sections are appended; removed
+/// sections disappear.
+pub(super) fn merge_upgrade_config(existing_dir: &Path, incoming_dir: &Path) -> Result<(), String> {
+    let Some(incoming_config) = find_config_ini(incoming_dir) else {
+        return Ok(());
+    };
+    let Some(user_config) = find_config_ini(existing_dir) else {
+        return Ok(());
+    };
+    let Ok(user_bytes) = fs::read(&user_config) else {
+        return Ok(());
+    };
+    let Ok((user_text, encoding)) = decode_ini(&user_bytes) else {
+        return Ok(());
+    };
+    let incoming_bytes =
+        fs::read(&incoming_config).map_err(|error| format!("读取配置失败：{error}"))?;
+    let incoming_text = decode_ini_text(&incoming_bytes)?;
+    let merged = merge_documents(
+        &Document::parse(&user_text),
+        &Document::parse(&incoming_text),
+    );
+    crate::local_db::atomic_write(&incoming_config, &encode_ini(&merged.render(), encoding))
+}
+
 /// Reports the boolean form requested by the plugin configuration.
 pub(super) fn bool_value(raw: &str) -> bool {
     matches!(
@@ -84,29 +134,124 @@ pub(super) fn bool_text(value: bool) -> &'static str {
     if value { "1" } else { "0" }
 }
 
-fn parse_settings(text: &str) -> Vec<SettingEntry> {
-    parse_ini_sections(text)
-        .into_iter()
-        .filter(|section| !section.matches("General"))
+/// Looks up the case-insensitive `config.ini` file inside one plugin directory.
+pub(super) fn find_config_ini(plugin_dir: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(plugin_dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("config.ini"))
+        {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// One parsed `config.ini` document that keeps every line verbatim.
+#[derive(Clone, Debug)]
+struct Document {
+    line_ending: &'static str,
+    preamble: Vec<String>,
+    sections: Vec<SectionBlock>,
+}
+
+impl Document {
+    fn parse(text: &str) -> Self {
+        let mut preamble = Vec::new();
+        let mut sections: Vec<SectionBlock> = Vec::new();
+        for line in text.split_inclusive('\n') {
+            if let Some(name) = section_header_name(line) {
+                sections.push(SectionBlock {
+                    name,
+                    lines: vec![line.to_owned()],
+                });
+            } else if let Some(section) = sections.last_mut() {
+                section.lines.push(line.to_owned());
+            } else {
+                preamble.push(line.to_owned());
+            }
+        }
+        Self {
+            line_ending: dominant_line_ending(text),
+            preamble,
+            sections,
+        }
+    }
+
+    fn render(&self) -> String {
+        let mut output = String::new();
+        for line in self.preamble.iter().chain(
+            self.sections
+                .iter()
+                .flat_map(|section| section.lines.iter()),
+        ) {
+            output.push_str(line);
+            if !output.ends_with('\n') {
+                output.push_str(self.line_ending);
+            }
+        }
+        output
+    }
+}
+
+/// One section header followed by its raw body lines.
+#[derive(Clone, Debug)]
+struct SectionBlock {
+    name: String,
+    lines: Vec<String>,
+}
+
+impl SectionBlock {
+    fn body(&self) -> &[String] {
+        &self.lines[1..]
+    }
+
+    fn entry_keys(&self) -> BTreeSet<String> {
+        self.body()
+            .iter()
+            .filter_map(|line| entry(line))
+            .map(|(key, _)| key.to_ascii_lowercase())
+            .collect()
+    }
+
+    fn last_value(&self, key: &str) -> Option<&str> {
+        self.body().iter().rev().find_map(|line| {
+            let (candidate, value) = entry(line)?;
+            candidate.eq_ignore_ascii_case(key).then_some(value)
+        })
+    }
+}
+
+fn parse_settings(document: &Document) -> Vec<SettingEntry> {
+    let mut seen = BTreeSet::new();
+    document
+        .sections
+        .iter()
+        .filter(|section| !section.name.eq_ignore_ascii_case("General"))
+        .filter(|section| seen.insert(section.name.to_ascii_lowercase()))
         .map(|section| SettingEntry {
             section: section.name.clone(),
             name: section
-                .get("Name")
+                .last_value("Name")
                 .filter(|name| !name.is_empty())
                 .map_or_else(|| section.name.clone(), str::to_owned),
             description: section
-                .get("Description")
+                .last_value("Description")
                 .filter(|description| !description.is_empty())
                 .map(str::to_owned),
-            kind: parse_kind(&section),
-            value: section.get("Value").unwrap_or_default().to_owned(),
+            kind: parse_kind(section),
+            value: section.last_value("Value").unwrap_or_default().to_owned(),
         })
         .collect()
 }
 
-fn parse_kind(section: &IniSection) -> SettingKind {
+fn parse_kind(section: &SectionBlock) -> SettingKind {
     match section
-        .get("Type")
+        .last_value("Type")
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase()
@@ -121,12 +266,12 @@ fn parse_kind(section: &IniSection) -> SettingKind {
     }
 }
 
-fn enum_options(section: &IniSection) -> Option<Vec<EnumOption>> {
-    if let Some(options) = section.get("Options").and_then(parse_options) {
+fn enum_options(section: &SectionBlock) -> Option<Vec<EnumOption>> {
+    if let Some(options) = section.last_value("Options").and_then(parse_options) {
         return Some(options);
     }
     section
-        .get("OptionsSource")
+        .last_value("OptionsSource")
         .is_some_and(|source| source.trim().eq_ignore_ascii_case("gamepad"))
         .then(gamepad_options)
 }
@@ -188,6 +333,173 @@ fn gamepad_options() -> Vec<EnumOption> {
         label: label.to_owned(),
     })
     .collect()
+}
+
+fn metadata(document: &Document) -> PluginMetadata {
+    let mut metadata = PluginMetadata::default();
+    let Some(general) = document
+        .sections
+        .iter()
+        .find(|section| section.name.eq_ignore_ascii_case("General"))
+    else {
+        return metadata;
+    };
+    for (key, value) in general.body().iter().filter_map(|line| entry(line)) {
+        let value = non_empty(value);
+        if key.eq_ignore_ascii_case("Name") {
+            metadata.name = value;
+        } else if key.eq_ignore_ascii_case("Version") {
+            metadata.version = value;
+        } else if key.eq_ignore_ascii_case("Developer") {
+            metadata.developer = value;
+        } else if key.eq_ignore_ascii_case("Description") {
+            metadata.description = value;
+        } else if key.eq_ignore_ascii_case("File") {
+            metadata.file = value;
+        }
+    }
+    metadata
+}
+
+fn merge_documents(existing: &Document, incoming: &Document) -> Document {
+    let line_ending = existing.line_ending;
+    let mut incoming_by_name: BTreeMap<String, &SectionBlock> = BTreeMap::new();
+    for section in &incoming.sections {
+        incoming_by_name
+            .entry(section.name.to_ascii_lowercase())
+            .or_insert(section);
+    }
+    let mut existing_names = BTreeSet::new();
+    let mut general_replaced = false;
+    let mut sections = Vec::new();
+    for section in &existing.sections {
+        let name = section.name.to_ascii_lowercase();
+        if name == "general" {
+            if general_replaced {
+                continue;
+            }
+            general_replaced = true;
+            if let Some(incoming_general) = incoming_by_name.get("general") {
+                sections.push(normalize_block(incoming_general, line_ending));
+            }
+            continue;
+        }
+        let Some(incoming_section) = incoming_by_name.get(&name) else {
+            continue;
+        };
+        existing_names.insert(name);
+        sections.push(merge_section(section, incoming_section, line_ending));
+    }
+    for section in &incoming.sections {
+        let name = section.name.to_ascii_lowercase();
+        if existing_names.contains(&name) {
+            continue;
+        }
+        if name == "general" {
+            if general_replaced {
+                continue;
+            }
+            general_replaced = true;
+        }
+        existing_names.insert(name);
+        sections.push(normalize_block(section, line_ending));
+    }
+    Document {
+        line_ending,
+        preamble: existing.preamble.clone(),
+        sections,
+    }
+}
+
+fn merge_section(user: &SectionBlock, incoming: &SectionBlock, line_ending: &str) -> SectionBlock {
+    let incoming_keys = incoming.entry_keys();
+    let mut lines = Vec::with_capacity(user.lines.len());
+    lines.push(user.lines[0].clone());
+    let mut kept_keys = BTreeSet::new();
+    let mut last_entry = 0;
+    for line in user.body() {
+        if let Some((key, _)) = entry(line) {
+            let key = key.to_ascii_lowercase();
+            if !incoming_keys.contains(&key) {
+                continue;
+            }
+            kept_keys.insert(key);
+            lines.push(line.clone());
+            last_entry = lines.len() - 1;
+        } else {
+            lines.push(line.clone());
+        }
+    }
+    let insert_at = last_entry.saturating_add(1);
+    let mut additions = Vec::new();
+    let mut added_keys = BTreeSet::new();
+    for line in incoming.body() {
+        let Some((key, _)) = entry(line) else {
+            continue;
+        };
+        let key = key.to_ascii_lowercase();
+        if kept_keys.contains(&key) || !added_keys.insert(key) {
+            continue;
+        }
+        additions.push(normalize_line(line, line_ending));
+    }
+    for (offset, line) in additions.into_iter().enumerate() {
+        lines.insert(insert_at + offset, line);
+    }
+    SectionBlock {
+        name: user.name.clone(),
+        lines,
+    }
+}
+
+fn normalize_block(section: &SectionBlock, line_ending: &str) -> SectionBlock {
+    SectionBlock {
+        name: section.name.clone(),
+        lines: section
+            .lines
+            .iter()
+            .map(|line| normalize_line(line, line_ending))
+            .collect(),
+    }
+}
+
+fn normalize_line(line: &str, line_ending: &str) -> String {
+    format!("{}{line_ending}", line_content(line))
+}
+
+fn section_header_name(line: &str) -> Option<String> {
+    let content = line_content(line).trim();
+    if content.len() < 2 || !content.starts_with('[') || !content.ends_with(']') {
+        return None;
+    }
+    let name = content[1..content.len() - 1].trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+fn entry(line: &str) -> Option<(&str, &str)> {
+    let content = line_content(line).trim();
+    if content.is_empty() || content.starts_with(';') || content.starts_with('#') {
+        return None;
+    }
+    let (key, value) = content.split_once('=')?;
+    let key = key.trim();
+    (!key.is_empty()).then_some((key, value.trim()))
+}
+
+fn line_content(line: &str) -> &str {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    line.strip_suffix('\r').unwrap_or(line)
+}
+
+fn dominant_line_ending(text: &str) -> &'static str {
+    let crlf = text.matches("\r\n").count();
+    let lf = text.matches('\n').count().saturating_sub(crlf);
+    if crlf == 0 && lf > 0 { "\n" } else { "\r\n" }
+}
+
+fn non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -348,6 +660,27 @@ mod tests {
         decode_utf16(rest, big_endian)
     }
 
+    fn utf16_bom(text: &str, big_endian: bool) -> Vec<u8> {
+        let mut bytes = if big_endian {
+            vec![0xFE, 0xFF]
+        } else {
+            vec![0xFF, 0xFE]
+        };
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&if big_endian {
+                unit.to_be_bytes()
+            } else {
+                unit.to_le_bytes()
+            });
+        }
+        bytes
+    }
+
+    fn write_config(directory: &Path, bytes: &[u8]) -> Result<(), String> {
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        fs::write(directory.join("config.ini"), bytes).map_err(|error| error.to_string())
+    }
+
     const TYPED_CONFIG: &str = concat!(
         "; 顶部注释\r\n",
         "[general]\r\n",
@@ -456,6 +789,25 @@ mod tests {
     }
 
     #[test]
+    fn reads_general_metadata_case_insensitively() -> Result<(), String> {
+        let root = temp_workspace("metadata")?;
+        write_config(
+            &root,
+            b"; header\r\n[GENERAL]\r\nNAME=AlphaTool\r\nversion=2.0\r\ndeveloper=Dev\r\ndescription=Tool\r\nfile=bin\\Alpha.dll\r\n[Other]\r\nName=Other\r\n",
+        )?;
+
+        let metadata = read_metadata(&root).ok_or("metadata missing")?;
+        assert_eq!(metadata.name.as_deref(), Some("AlphaTool"));
+        assert_eq!(metadata.version.as_deref(), Some("2.0"));
+        assert_eq!(metadata.developer.as_deref(), Some("Dev"));
+        assert_eq!(metadata.description.as_deref(), Some("Tool"));
+        assert_eq!(metadata.file.as_deref(), Some(r"bin\Alpha.dll"));
+
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
     fn saves_only_the_target_value_and_keeps_utf8_bom_comments_and_crlf() -> Result<(), String> {
         let root = temp_workspace("utf8")?;
         let path = root.join("config.ini");
@@ -491,18 +843,7 @@ mod tests {
     fn saves_utf16_le_and_be_without_changing_their_encoding() -> Result<(), String> {
         for (name, big_endian) in [("le", false), ("be", true)] {
             let root = temp_workspace(name)?;
-            let mut bytes = if big_endian {
-                vec![0xFE, 0xFF]
-            } else {
-                vec![0xFF, 0xFE]
-            };
-            for unit in TYPED_CONFIG.encode_utf16() {
-                bytes.extend_from_slice(&if big_endian {
-                    unit.to_be_bytes()
-                } else {
-                    unit.to_le_bytes()
-                });
-            }
+            let bytes = utf16_bom(TYPED_CONFIG, big_endian);
             fs::write(root.join("config.ini"), &bytes).map_err(|error| error.to_string())?;
 
             let settings = PluginSettings::load(&root)?;
@@ -555,6 +896,88 @@ mod tests {
             return Err("multiline value must be rejected".into());
         };
         assert!(error.contains("不能包含换行"));
+
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_merges_keys_and_preserves_utf16_comments_and_crlf() -> Result<(), String> {
+        let root = temp_workspace("upgrade-utf16")?;
+        let user_dir = root.join("user");
+        let incoming_dir = root.join("incoming");
+        let user = concat!(
+            "; 用户注释\r\n",
+            "[General]\r\n",
+            "Name=UnlockerIsland\r\n",
+            "Version=1.0.0\r\n",
+            "File=Unlocker.dll\r\n",
+            "[Settings]\r\n",
+            "fps=120\r\n",
+            "custom=keep-me\r\n",
+            "[Legacy]\r\n",
+            "hide_watermark=1\r\n",
+        );
+        write_config(&user_dir, &utf16_bom(user, false))?;
+        write_config(
+            &incoming_dir,
+            b"[General]\r\nName=UnlockerIsland\r\nVersion=2.0.0\r\nFile=Unlocker.dll\r\n[Settings]\r\nfps=240\r\nscale=2\r\n[Shortcuts]\r\nshow_map=F2\r\n",
+        )?;
+
+        merge_upgrade_config(&user_dir, &incoming_dir)?;
+
+        let bytes = fs::read(incoming_dir.join("config.ini")).map_err(|error| error.to_string())?;
+        assert!(bytes.starts_with(&[0xFF, 0xFE]));
+        let text = decode_utf16_bytes(&bytes, false)?;
+        assert!(text.contains("; 用户注释"));
+        assert!(text.contains("Version=2.0.0"));
+        assert!(text.contains("fps=120"));
+        assert!(text.contains("scale=2"));
+        assert!(text.contains("show_map=F2"));
+        assert!(!text.contains("custom=keep-me"));
+        assert!(!text.contains("hide_watermark"));
+        assert!(!text.contains("[Legacy]"));
+        assert!(text.contains("\r\n"));
+        assert!(!text.contains("\n\n"));
+
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_preserves_utf8_bom_and_user_section_order() -> Result<(), String> {
+        let root = temp_workspace("upgrade-utf8")?;
+        let user_dir = root.join("user");
+        let incoming_dir = root.join("incoming");
+        let user = concat!(
+            "\u{feff}; 用户注释\r\n",
+            "[General]\r\n",
+            "Name=Tool\r\n",
+            "Version=1.0\r\n",
+            "[First]\r\n",
+            "Value=1\r\n",
+            "[Second]\r\n",
+            "Value=2\r\n",
+        );
+        write_config(&user_dir, user.as_bytes())?;
+        write_config(
+            &incoming_dir,
+            b"[General]\nName=Tool\nVersion=2.0\n[Second]\nValue=20\n[First]\nValue=10\n[Third]\nValue=3\n",
+        )?;
+
+        merge_upgrade_config(&user_dir, &incoming_dir)?;
+
+        let bytes = fs::read(incoming_dir.join("config.ini")).map_err(|error| error.to_string())?;
+        assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
+        let text = decode_ini_text(&bytes)?;
+        let first = text.find("[First]").ok_or("missing First")?;
+        let second = text.find("[Second]").ok_or("missing Second")?;
+        let third = text.find("[Third]").ok_or("missing Third")?;
+        assert!(first < second && second < third, "order: {text}");
+        assert!(text.contains("; 用户注释"));
+        assert!(text.contains("Value=1"));
+        assert!(text.contains("Value=2"));
+        assert!(text.contains("Value=3"));
 
         let _ = fs::remove_dir_all(&root);
         Ok(())

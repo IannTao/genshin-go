@@ -639,7 +639,7 @@ fn home_launch_button_shows_injection_state_without_overflow_across_viewports_an
         |db| {
             seed_layout_plugins(&db.app_data().plugins_root())?;
             std::fs::write(
-                db.app_data().plugin_state_path(),
+                db.app_data().legacy_plugin_state_path(),
                 r#"{"version":1,"injection_enabled":true,"plugins":{}}"#,
             )
             .map_err(|error| error.to_string())
