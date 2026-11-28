@@ -836,29 +836,131 @@ test("rejects an invalid manual directory without replacing the saved default", 
   expect(app.texts()).toContain("默认目录：C:/原神");
 });
 
-test("browses the curated plugin catalog and reports load failures clearly", async () => {
+test("confirms plugin injection, opens folder, discovers plugins, persists toggles, and deletes plugins", async () => {
   const app = await open(".", { width: 1040, height: 800 });
-  await app.press("扩展");
-  expect(app.texts()).toContain("精选目录（共 1 项）");
-  expect(app.texts()).toContain("条目详情：FufuLauncher.UnlockerIsland");
-  expect(app.texts()).toContain("类型：游戏注入模块");
-  expect(app.texts()).toContain("版本：1830f9d7（2026-11-18 固定提交）");
-  expect(app.texts()).toContain("来源：https://github.com/FufuLauncher/FufuLauncher.UnlockerIsland");
+  await app.press("id:nav-plugins");
+  expect(app.shows("id:launcher-page-title >> text:插件管理")).toBe(true);
+  expect(app.shows("id:plugins-risk-card")).toBe(true);
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+
+  const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  expect(offSwitchColor).toBeTruthy();
+  const initialCopy = app.texts().join("\n");
+  for (const forbidden of ["跨重启保持", "[General]", "plugins-state.json", "扩展", "获取插件", "插件设置"]) {
+    expect(initialCopy).not.toContain(forbidden);
+  }
+
+  // Master toggle OFF -> ON requires secondary confirmation; default focus stays on Cancel.
+  await app.press("id:plugins-injection-switch");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
+  expect(app.texts()).toContain("开启插件注入？");
+
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
+
+  // Focus restored to the master switch; Enter re-opens confirmation, Esc cancels.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+
+  // Re-open with Enter, verify Tab loop between Cancel and Accept, then confirm.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-open-folder")).toBe(true);
+  expect(app.texts()).toContain("暂未发现游戏插件");
+
+  const onSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  expect(onSwitchColor).toBeTruthy();
+  expect(onSwitchColor).not.toBe(offSwitchColor);
+
+  // Open folder creates Plugins dir and invokes open_directory, surfacing open errors clearly.
+  await app.press("id:plugins-open-folder");
   expect(
     app.texts()
-      .map(text => text.replaceAll("\\", "/"))
-      .some(line => line.startsWith("安装位置：") && line.endsWith("/fufu-unlocker-island")),
+      .map(line => line.replaceAll("\\", "/"))
+      .some(line => line.startsWith("已请求打开插件目录：") && line.endsWith("/Plugins")),
   ).toBe(true);
+  await app.press("验插件盘");
+  expect(app.texts().some(line => line.includes("plugins_dir=true"))).toBe(true);
 
-  await app.press("模拟插件目录加载失败");
-  await app.press("重新加载目录");
-  expect(app.texts()).toContain("目录加载失败：精选插件目录清单已损坏");
-  expect(app.texts()).not.toContain("条目详情：FufuLauncher.UnlockerIsland");
+  await app.press("切开目错");
+  await app.press("id:plugins-open-folder");
+  expect(app.texts()).toContain("模拟打开插件目录失败");
+  await app.press("切开目错");
 
-  await app.press("恢复插件目录加载");
-  await app.press("重新加载目录");
-  expect(app.texts()).toContain("条目详情：FufuLauncher.UnlockerIsland");
-  expect(app.texts()).not.toContain("目录加载失败：精选插件目录清单已损坏");
+  // Discover compliant plugins on foreground return while skipping invalid folders.
+  await app.setLifecycle("background");
+  await app.press("放插件");
+  await app.setLifecycle("active");
+
+  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
+  expect(app.shows("id:plugin-card-ZedPlugin")).toBe(true);
+  expect(app.texts()).toContain("AlphaTool");
+  expect(app.texts()).toContain("2.0");
+  expect(app.texts()).toContain("主界面UI自定义");
+  expect(app.texts()).toContain("v1.2.0");
+  expect(app.texts()).toContain("风间千雪");
+  expect(app.texts()).toContain("隐藏界面元素");
+  for (const invalid of ["MissingIni", "MissingDll", "TwoDlls", "UnsafeFile"]) {
+    expect(app.shows(`id:plugin-card-${invalid}`)).toBe(false);
+  }
+
+  // Newly discovered plugins default ON; toggling preserves DLL bytes on disk and persists.
+  expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
+  expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(onSwitchColor);
+
+  await app.press("id:plugin-toggle-ZedPlugin");
+  expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
+  await app.press("验插件盘");
+  expect(app.texts().some(line => line.includes("zed_dll=true") && line.includes("state_exists=true"))).toBe(true);
+
+  await app.press("重新打开启动器");
+  await app.press("id:nav-plugins");
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(onSwitchColor);
+  expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
+  expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
+
+  // Toggling master OFF hides area immediately without confirmation and persists across restarts.
+  await app.press("id:plugins-injection-switch");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+
+  await app.press("重新打开启动器");
+  await app.press("id:nav-plugins");
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
+
+  // Re-enabling master via confirmation keeps prior per-plugin toggle states.
+  await app.press("id:plugins-injection-switch");
+  await app.press("id:plugins-confirm-accept");
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
+  expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
+
+  // Deleting removes folder and clears prior OFF toggle state if plugin dir is added again later.
+  await app.press("id:plugin-toggle-AlphaTool");
+  expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(offSwitchColor);
+  await app.press("id:plugin-delete-AlphaTool");
+  expect(app.shows("id:plugin-card-AlphaTool")).toBe(false);
+  await app.press("验插件盘");
+  expect(app.texts().some(line => line.includes("alpha_exists=false"))).toBe(true);
+
+  await app.press("补Alpha");
+  await app.press("id:nav-home");
+  await app.press("id:nav-plugins");
+  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
+  expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
 });
 
 test("shows all seven Beijing dates including unchecked days on the sign-in calendar", async () => {

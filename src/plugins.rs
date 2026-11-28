@@ -1,609 +1,692 @@
-//! Curated plugin catalog model, validation, and Extensions page UI.
+//! Plugin management page UI, injection confirmation dialog, and local plugin controls.
 
 mod store;
 
-use crate::launcher::{LauncherEnvironment, button};
-use nsh_core::element::input;
-use nsh_core::prelude::*;
-use serde::Deserialize;
-use std::{
-    collections::HashSet,
-    path::{Component, Path, PathBuf},
-    rc::Rc,
+use crate::keyboard::{
+    FocusHandle, register_button, register_button_with_handle, restore_focus, with_modal_scope,
 };
-use store::{InstallStatus, UpdateOutcome};
+use crate::launcher::{BORDER, CARD, INK, LauncherEnvironment, MUTED_INK};
+use nsh_core::element::{KeyOptions, on_key_with};
+use nsh_core::keymap::When;
+use nsh_core::platform::Lifecycle;
+use nsh_core::{AccessibilityState, Checked, prelude::*};
+use std::{path::PathBuf, rc::Rc};
+use store::{PluginMeta, PluginState};
 
-const SUPPORTED_CATALOG_VERSION: u32 = 1;
-const BUNDLED_CATALOG_JSON: &str = include_str!("../assets/plugin-catalog.json");
+const RISK_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_f7ec, 0x002a_2216);
+const RISK_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00e9_c992, 0x005c_4626);
+const RISK_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f5_e2bf, 0x003d_301c);
+const RISK_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0086_5715, 0x00f1_c580);
+const RISK_INK: AdaptiveColor = AdaptiveColor::rgb(0x006e_4811, 0x00e8_cfa3);
 
-/// Represents the curated plugin catalog maintained by Genshin-Go.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PluginCatalog {
-    entries: Vec<PluginEntry>,
-}
+const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00cb_d5e1, 0x0033_4656);
+const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0012_6650, 0x0083_dfc3);
+const SWITCH_OFF_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00e6_f0f5);
+const SWITCH_ON_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0014_2821);
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-struct PluginEntry {
-    id: String,
-    name: String,
-    kind: String,
-    version: String,
-    commit: String,
-    source_url: String,
-    install_subpath: String,
-    default_local_source: String,
-    required_files: Vec<String>,
-    permissions: String,
-    compatible_format: String,
-    license: String,
-    notes: String,
-}
+const VERSION_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ee_f3f1, 0x0024_3440);
+const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00e8_c5c6, 0x005c_2b2e);
+const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00a6_262a, 0x00f2_8b8e);
+const DANGER_BTN_BG: AdaptiveColor = AdaptiveColor::rgb(0x00a6_262a, 0x0084_373a);
+const DANGER_BTN_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f0ee, 0x00ff_f0ee);
+const DIALOG_CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x001b_2733);
+const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
 
-#[derive(Deserialize)]
-struct RawCatalog {
-    version: u32,
-    entries: Vec<PluginEntry>,
-}
-
-fn parse_catalog(raw: &str) -> Result<PluginCatalog, String> {
-    let parsed: RawCatalog =
-        serde_json::from_str(raw).map_err(|error| format!("插件目录 JSON 格式无效：{error}"))?;
-    if parsed.version != SUPPORTED_CATALOG_VERSION {
-        return Err(format!("不支持的插件目录版本：{}", parsed.version));
-    }
-    if parsed.entries.is_empty() {
-        return Err("精选插件目录为空".into());
-    }
-
-    let mut seen_ids = HashSet::new();
-    let mut entries = Vec::with_capacity(parsed.entries.len());
-    for raw_entry in parsed.entries {
-        let entry = validate_entry(raw_entry)?;
-        if !seen_ids.insert(entry.id.clone()) {
-            return Err(format!("插件目录存在重复标识：{}", entry.id));
-        }
-        entries.push(entry);
-    }
-    Ok(PluginCatalog { entries })
-}
-
-/// Loads the curated plugin catalog bundled with the launcher.
-pub fn bundled_catalog() -> Result<PluginCatalog, String> {
-    parse_catalog(BUNDLED_CATALOG_JSON)
-}
-
-fn install_location(plugins_root: Option<&Path>, entry: &PluginEntry) -> String {
-    match plugins_root {
-        Some(root) => root.join(&entry.install_subpath).display().to_string(),
-        None => format!(
-            r"%LOCALAPPDATA%\Genshin-Go\plugins\{}",
-            entry.install_subpath
-        ),
-    }
-}
-
-fn validate_entry(mut entry: PluginEntry) -> Result<PluginEntry, String> {
-    entry.id = require_non_empty("id", &entry.id)?;
-    entry.name = require_non_empty("name", &entry.name)?;
-    entry.kind = require_non_empty("kind", &entry.kind)?;
-    entry.version = require_non_empty("version", &entry.version)?;
-    entry.commit = require_non_empty("commit", &entry.commit)?;
-    entry.source_url = require_non_empty("source_url", &entry.source_url)?;
-    if !entry.source_url.starts_with("https://") {
-        return Err(format!("插件 {} 的来源地址必须使用 https://", entry.id));
-    }
-    entry.install_subpath = require_non_empty("install_subpath", &entry.install_subpath)?;
-    validate_install_subpath(&entry.id, &entry.install_subpath)?;
-    entry.default_local_source =
-        require_non_empty("default_local_source", &entry.default_local_source)?;
-    if entry.required_files.is_empty() {
-        return Err(format!("插件 {} 缺少必需文件列表", entry.id));
-    }
-    for file in &mut entry.required_files {
-        *file = require_non_empty("required_files", file)?;
-        store::validate_file_name(file)?;
-    }
-    entry.permissions = require_non_empty("permissions", &entry.permissions)?;
-    entry.compatible_format = require_non_empty("compatible_format", &entry.compatible_format)?;
-    entry.license = require_non_empty("license", &entry.license)?;
-    entry.notes = require_non_empty("notes", &entry.notes)?;
-    Ok(entry)
-}
-
-fn require_non_empty(field: &str, value: &str) -> Result<String, String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err(format!("插件目录缺少必填字段：{field}"));
-    }
-    Ok(trimmed.to_owned())
-}
-
-fn validate_install_subpath(id: &str, subpath: &str) -> Result<(), String> {
-    let mut components = Path::new(subpath).components();
-    let valid = !subpath.contains('\\')
-        && !subpath.contains(':')
-        && components.clone().next().is_some()
-        && components.all(|component| matches!(component, Component::Normal(_)));
-    if !valid {
-        return Err(format!("插件 {id} 的安装子路径不合法：{subpath}"));
-    }
-    Ok(())
-}
-
-#[derive(Clone, PartialEq, Eq)]
-enum CatalogState {
-    Loaded {
-        catalog: PluginCatalog,
-        selected_id: Option<String>,
-    },
-    Failed(String),
-}
-
-fn load_state(environment: &dyn LauncherEnvironment) -> CatalogState {
-    match environment.load_plugin_catalog() {
-        Ok(catalog) => {
-            let selected_id = catalog.entries.first().map(|entry| entry.id.clone());
-            CatalogState::Loaded {
-                catalog,
-                selected_id,
-            }
-        }
-        Err(error) => CatalogState::Failed(error),
-    }
-}
-
-/// Renders the Extensions page for browsing and managing the curated plugin catalog.
-pub(crate) fn section(environment: Rc<dyn LauncherEnvironment>) -> View {
-    let state = signal(load_state(environment.as_ref()));
-    let plugins_root: Option<PathBuf> = environment.plugins_root();
-    let source_input = signal(initial_source_path(&state.get_untracked()));
-    let action_message = signal(String::new());
-    let status_revision = signal(0_u64);
-    let reload_env = environment;
-
-    view()
-        .gap_3()
-        .child(text(
-            "本项目维护的精选插件目录，仅展示已核实条目，不开放任意第三方商店源。",
-        ))
-        .child(view().flex_row().flex_wrap().gap_2().child(button(
-            "重新加载目录",
-            move || {
-                let next = load_state(reload_env.as_ref());
-                if source_input.get_untracked().is_empty() {
-                    source_input.set(initial_source_path(&next));
-                }
-                state.set(next);
-                status_revision.update(|rev| *rev += 1);
-            },
-        )))
-        .child(dynamic(move || {
-            let _ = status_revision.get();
-            let root = plugins_root.clone();
-            match state.get() {
-                CatalogState::Failed(error) => vec![load_failure_card(&error).into_element()],
-                CatalogState::Loaded {
-                    catalog,
-                    selected_id,
-                } => {
-                    let selected_entry = selected_id
-                        .as_deref()
-                        .and_then(|id| catalog.entries.iter().find(|entry| entry.id == id))
-                        .or_else(|| catalog.entries.first())
-                        .cloned();
-                    let mut elements = vec![
-                        catalog_list(&catalog, selected_entry.as_ref(), state, source_input)
-                            .into_element(),
-                    ];
-                    if let Some(entry) = selected_entry {
-                        elements.push(
-                            entry_details(
-                                root,
-                                &entry,
-                                source_input,
-                                action_message,
-                                status_revision,
-                            )
-                            .into_element(),
-                        );
-                    }
-                    elements
-                }
-            }
-        }))
-}
-
-fn initial_source_path(state: &CatalogState) -> String {
-    match state {
-        CatalogState::Loaded { catalog, .. } => catalog
-            .entries
-            .first()
-            .map(|entry| entry.default_local_source.clone())
-            .unwrap_or_default(),
-        CatalogState::Failed(_) => String::new(),
-    }
-}
-
-fn load_failure_card(error: &str) -> View {
-    view()
-        .gap_2()
-        .p_3()
-        .rounded(px(8.0))
-        .bg(AdaptiveColor::rgb(0x00f7_e7e4, 0x003f_2320))
-        .child(text(format!("目录加载失败：{error}")).font_weight(FontWeight::BOLD))
-        .child(text(
-            "未能读取精选插件目录，请稍后点击「重新加载目录」重试。",
-        ))
-}
-
-fn catalog_list(
-    catalog: &PluginCatalog,
-    selected_entry: Option<&PluginEntry>,
-    state: Signal<CatalogState>,
-    source_input: Signal<String>,
-) -> View {
-    view()
-        .gap_2()
-        .child(
-            text(format!("精选目录（共 {} 项）", catalog.entries.len()))
-                .text_size(px(16.0))
-                .font_weight(FontWeight::BOLD),
-        )
-        .children(catalog.entries.iter().map(|entry| {
-            let entry_id = entry.id.clone();
-            let default_source = entry.default_local_source.clone();
-            let is_selected = selected_entry.is_some_and(|selected| selected.id == entry.id);
-            let label = format!("{} · {} · {}", entry.name, entry.kind, entry.version);
-            view()
-                .px_3()
-                .py_2()
-                .rounded(px(8.0))
-                .role(AccessibilityRole::Button)
-                .accessibility_state(move || AccessibilityState {
-                    selected: is_selected,
-                    ..Default::default()
-                })
-                .bg(if is_selected {
-                    AdaptiveColor::rgb(0x0021_5b49, 0x0021_5b49)
-                } else {
-                    AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d)
-                })
-                .text_color(if is_selected {
-                    AdaptiveColor::rgb(0x00ff_ffff, 0x00ff_ffff)
-                } else {
-                    AdaptiveColor::rgb(0x0020_3832, 0x00f4_f5ef)
-                })
-                .on_press(move || {
-                    source_input.set(default_source.clone());
-                    state.update(|current| {
-                        if let CatalogState::Loaded { selected_id, .. } = current {
-                            *selected_id = Some(entry_id.clone());
-                        }
-                    });
-                })
-                .child(text(label))
-                .into_element()
-        }))
-}
-
-fn entry_details(
+#[derive(Clone)]
+struct PluginsController {
+    environment: Rc<dyn LauncherEnvironment>,
     plugins_root: Option<PathBuf>,
-    entry: &PluginEntry,
-    source_input: Signal<String>,
-    action_message: Signal<String>,
-    status_revision: Signal<u64>,
+    state_path: Option<PathBuf>,
+    plugin_state: Signal<PluginState>,
+    plugins: Signal<Vec<PluginMeta>>,
+    confirming_enable: Signal<bool>,
+    status_message: Signal<String>,
+    master_switch_handle: Signal<Option<FocusHandle>>,
+}
+
+impl PluginsController {
+    fn new(environment: Rc<dyn LauncherEnvironment>) -> Self {
+        let plugins_root = environment.plugins_root();
+        let state_path = environment.plugin_state_path();
+        let (initial_state, mut initial_error) = match state_path.as_deref() {
+            Some(path) => match PluginState::load(path) {
+                Ok(state) => (state, String::new()),
+                Err(error) => (PluginState::default(), error),
+            },
+            None => (
+                PluginState::default(),
+                "当前环境不可管理本机插件状态".into(),
+            ),
+        };
+        let initial_plugins = if initial_state.injection_enabled {
+            match plugins_root.as_deref() {
+                Some(root) => match store::discover_plugins(root) {
+                    Ok(list) => list,
+                    Err(error) => {
+                        initial_error = error;
+                        Vec::new()
+                    }
+                },
+                None => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
+        Self {
+            environment,
+            plugins_root,
+            state_path,
+            plugin_state: signal(initial_state),
+            plugins: signal(initial_plugins),
+            confirming_enable: signal(false),
+            status_message: signal(initial_error),
+            master_switch_handle: signal(None),
+        }
+    }
+
+    fn is_injection_enabled(&self) -> bool {
+        self.plugin_state.get().injection_enabled
+    }
+
+    fn is_plugin_enabled(&self, dir_name: &str) -> bool {
+        self.plugin_state.get().is_plugin_enabled(dir_name)
+    }
+
+    fn persist_state(&self, update: impl FnOnce(&mut PluginState)) -> bool {
+        let Some(state_path) = self.state_path.as_deref() else {
+            self.status_message.set("当前环境不可保存插件设置".into());
+            return false;
+        };
+        let mut next = self.plugin_state.get_untracked();
+        update(&mut next);
+        match next.save(state_path) {
+            Ok(()) => {
+                self.plugin_state.set(next);
+                self.status_message.set(String::new());
+                true
+            }
+            Err(error) => {
+                self.status_message.set(error);
+                false
+            }
+        }
+    }
+
+    fn refresh(&self) {
+        if !self.plugin_state.get_untracked().injection_enabled {
+            if !self.plugins.get_untracked().is_empty() {
+                self.plugins.set(Vec::new());
+            }
+            return;
+        }
+        let Some(root) = self.plugins_root.as_deref() else {
+            self.status_message
+                .set("当前环境不可管理本机插件目录".into());
+            return;
+        };
+        match store::discover_plugins(root) {
+            Ok(discovered) => {
+                if self.plugins.get_untracked() != discovered {
+                    self.plugins.set(discovered);
+                }
+                if !self.status_message.get_untracked().is_empty() {
+                    self.status_message.set(String::new());
+                }
+            }
+            Err(error) => self.status_message.set(error),
+        }
+    }
+
+    fn toggle_master(&self) {
+        if self.plugin_state.get_untracked().injection_enabled {
+            if self.persist_state(|state| state.injection_enabled = false) {
+                self.plugins.set(Vec::new());
+            }
+        } else {
+            self.status_message.set(String::new());
+            self.confirming_enable.set(true);
+        }
+    }
+
+    fn cancel_enable(&self) {
+        if self.confirming_enable.get_untracked() {
+            self.confirming_enable.set(false);
+        }
+    }
+
+    fn confirm_enable(&self) {
+        self.confirming_enable.set(false);
+        if self.persist_state(|state| state.injection_enabled = true) {
+            self.refresh();
+        }
+    }
+
+    fn open_folder(&self) {
+        let Some(root) = self.plugins_root.as_deref() else {
+            self.status_message
+                .set("当前环境不可管理本机插件目录".into());
+            return;
+        };
+        match store::ensure_plugins_root(root).and_then(|()| self.environment.open_directory(root))
+        {
+            Ok(()) => {
+                self.status_message.set(String::new());
+                self.refresh();
+            }
+            Err(error) => self.status_message.set(error),
+        }
+    }
+
+    fn toggle_plugin(&self, dir_name: &str) {
+        let next_enabled = !self
+            .plugin_state
+            .get_untracked()
+            .is_plugin_enabled(dir_name);
+        self.persist_state(|state| state.set_plugin_enabled(dir_name, next_enabled));
+    }
+
+    fn delete_plugin(&self, dir_name: &str) {
+        let (Some(root), Some(state_path)) =
+            (self.plugins_root.as_deref(), self.state_path.as_deref())
+        else {
+            self.status_message
+                .set("当前环境不可管理本机插件目录".into());
+            return;
+        };
+        let mut next = self.plugin_state.get_untracked();
+        match store::delete_plugin(root, state_path, &mut next, dir_name) {
+            Ok(()) => {
+                self.plugin_state.set(next);
+                self.status_message.set(String::new());
+                self.refresh();
+            }
+            Err(error) => {
+                self.refresh();
+                self.status_message.set(error);
+            }
+        }
+    }
+}
+
+pub(crate) fn section(
+    environment: Rc<dyn LauncherEnvironment>,
+    active: impl Fn() -> bool + Copy + 'static,
 ) -> View {
-    let location = install_location(plugins_root.as_deref(), entry);
-    let inspect_result = plugins_root.as_deref().map(|root| {
-        store::inspect(
-            root,
-            &entry.install_subpath,
-            &entry.id,
-            &entry.required_files,
-        )
+    let controller = PluginsController::new(environment);
+    let sync = controller.clone();
+    effect(move || {
+        let on_page = active();
+        let app_active = lifecycle() == Lifecycle::Active;
+        let enabled = sync.is_injection_enabled();
+        if on_page && app_active && enabled {
+            sync.refresh();
+        }
     });
 
-    let (status_line, version_line) = status_summary(inspect_result.as_ref());
-    let controls = management_controls(
-        plugins_root,
-        entry,
-        inspect_result.as_ref(),
-        source_input,
-        action_message,
-        status_revision,
+    let manage_check = controller.clone();
+    let manage_controller = controller.clone();
+    let dialog_controller = controller.clone();
+    let status = controller.status_message;
+
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .gap_3()
+        .child(risk_card(&controller))
+        .child(
+            text(move || status.get())
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(DANGER_INK)
+                .style_when(move || status.get().is_empty(), Styled::hidden),
+        )
+        .child(when(
+            move || manage_check.is_injection_enabled(),
+            move || management_area(manage_controller.clone()),
+        ))
+        .child(when(
+            move || dialog_controller.confirming_enable.get(),
+            move || confirm_dialog(dialog_controller.clone()),
+        ))
+}
+
+fn risk_card(controller: &PluginsController) -> View {
+    let checked_controller = controller.clone();
+    let toggle_controller = controller.clone();
+    let (switch_view, switch_handle) = toggle_switch(
+        "plugins-injection-switch",
+        "启用注入",
+        move || checked_controller.is_injection_enabled(),
+        move || toggle_controller.toggle_master(),
+    );
+    controller.master_switch_handle.set(switch_handle);
+
+    let badge = view()
+        .px(px(9.0))
+        .py(px(3.0))
+        .rounded_full()
+        .bg(RISK_BADGE_BG)
+        .flex_shrink_0()
+        .child(
+            text("风险提示")
+                .text_size(px(11.5))
+                .font_weight(FontWeight::BOLD)
+                .text_color(RISK_BADGE_INK),
+        );
+
+    let notice = view()
+        .flex_1()
+        .min_w(px(160.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(10.0))
+        .child(badge)
+        .child(
+            text(
+                "在游戏启动时注入插件需管理员权限，可能存在反作弊拦截或账号封禁风险，请谨慎开启。",
+            )
+            .flex_1()
+            .min_w(px(120.0))
+            .text_size(px(13.0))
+            .text_color(RISK_INK),
+        );
+
+    let switch_group = view()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .flex_shrink_0()
+        .child(
+            text("启用注入")
+                .text_size(px(13.5))
+                .font_weight(FontWeight::BOLD)
+                .text_color(INK),
+        )
+        .child(switch_view);
+
+    view()
+        .test_id("plugins-risk-card")
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(11.0))
+        .bg(RISK_BG)
+        .border_1()
+        .border_color(RISK_BORDER)
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(notice)
+        .child(switch_group)
+}
+
+fn management_area(controller: PluginsController) -> View {
+    let folder_controller = controller.clone();
+    let open_folder_btn = card_button(
+        "plugins-open-folder",
+        "打开文件夹",
+        "打开文件夹",
+        false,
+        move || {
+            folder_controller.open_folder();
+        },
     );
 
-    view()
+    let toolbar = view()
+        .test_id("plugins-toolbar")
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
         .gap_2()
-        .p_3()
-        .rounded(px(8.0))
-        .bg(AdaptiveColor::rgb(0x00e5_ecdb, 0x0025_3b32))
+        .child(open_folder_btn);
+
+    let list_controller = controller;
+    let list = view()
+        .test_id("plugins-list")
+        .w_full()
+        .min_w(px(0.0))
+        .gap(px(10.0))
+        .child(dynamic(move || {
+            let items = list_controller.plugins.get();
+            if items.is_empty() {
+                vec![empty_state_card().into_element()]
+            } else {
+                items
+                    .into_iter()
+                    .map(|meta| plugin_card(list_controller.clone(), meta).into_element())
+                    .collect()
+            }
+        }));
+
+    view()
+        .test_id("plugins-management-area")
+        .w_full()
+        .min_w(px(0.0))
+        .gap_3()
+        .child(toolbar)
+        .child(list)
+}
+
+fn empty_state_card() -> View {
+    view()
+        .test_id("plugins-empty-state")
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(11.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .gap_1()
         .child(
-            text(format!("条目详情：{}", entry.name))
-                .text_size(px(18.0))
-                .font_weight(FontWeight::BOLD),
+            text("暂未发现游戏插件")
+                .text_size(px(15.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(INK),
         )
-        .child(text(format!("类型：{}", entry.kind)))
-        .child(text(format!("版本：{}", entry.version)))
-        .child(text(format!("核实提交：{}", entry.commit)))
-        .child(text(format!("来源：{}", entry.source_url)))
-        .child(text(format!("安装位置：{location}")))
-        .child(text(status_line).font_weight(FontWeight::BOLD))
-        .child(text(version_line))
-        .child(text(format!("权限与风险：{}", entry.permissions)))
-        .child(text(format!("兼容格式：{}", entry.compatible_format)))
-        .child(text(format!("许可证：{}", entry.license)))
-        .child(text(format!("说明：{}", entry.notes)))
-        .child(controls)
-        .child(text(move || action_message.get()))
+        .child(
+            text("点击「打开文件夹」将游戏插件放入 Plugins 目录即可自动识别。")
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+        )
 }
 
-fn format_install_record(record: &store::InstalledPlugin) -> String {
-    format!(
-        "安装时目录版本：{}（安装时内容摘要：{}）",
-        record.version,
-        record.short_hash()
-    )
-}
+fn plugin_card(controller: PluginsController, meta: PluginMeta) -> View {
+    let dir_name = meta.dir_name.clone();
+    let toggle_dir = dir_name.clone();
+    let delete_dir = dir_name.clone();
 
-fn status_summary(inspect_result: Option<&Result<InstallStatus, String>>) -> (String, String) {
-    match inspect_result {
-        None => (
-            "安装状态：当前环境不可管理本机插件目录".into(),
-            "安装时目录版本：未安装".into(),
-        ),
-        Some(Err(error)) => (
-            format!("安装状态：校验失败（{error}）"),
-            "安装时目录版本：未知".into(),
-        ),
-        Some(Ok(InstallStatus::NotInstalled)) => {
-            ("安装状态：未安装".into(), "安装时目录版本：未安装".into())
-        }
-        Some(Ok(InstallStatus::Installed(record))) => {
-            ("安装状态：已安装".into(), format_install_record(record))
-        }
-        Some(Ok(InstallStatus::Corrupted { record, reason })) => (
-            format!("安装状态：损坏（{reason}）"),
-            format_install_record(record),
-        ),
+    let checked_controller = controller.clone();
+    let toggle_controller = controller.clone();
+    let toggle_id = format!("plugin-toggle-{dir_name}");
+    let (switch_view, _) = toggle_switch(
+        &toggle_id,
+        format!("启用插件：{}", meta.name),
+        move || checked_controller.is_plugin_enabled(&toggle_dir),
+        move || toggle_controller.toggle_plugin(&dir_name),
+    );
+
+    let delete_id = format!("plugin-delete-{}", meta.dir_name);
+    let delete_label = format!("删除插件：{}", meta.name);
+    let delete_controller = controller;
+    let delete_btn = card_button(&delete_id, "删除", delete_label, true, move || {
+        delete_controller.delete_plugin(&delete_dir);
+    });
+
+    let mut title_row = view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(
+            text(meta.name.clone())
+                .min_w(px(0.0))
+                .text_size(px(15.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(INK),
+        );
+    if let Some(version) = meta.version {
+        title_row = title_row.child(
+            view()
+                .px(px(8.0))
+                .py(px(2.0))
+                .rounded_full()
+                .bg(VERSION_BG)
+                .child(
+                    text(version)
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(MUTED_INK),
+                ),
+        );
     }
+    if let Some(developer) = meta.developer {
+        title_row = title_row.child(
+            text(developer)
+                .min_w(px(0.0))
+                .text_size(px(12.5))
+                .text_color(MUTED_INK),
+        );
+    }
+
+    let mut info = view().flex_1().min_w(px(160.0)).gap_1().child(title_row);
+    if let Some(description) = meta.description {
+        info = info.child(
+            text(description)
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+        );
+    }
+
+    let actions = view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .flex_shrink_0()
+        .child(delete_btn)
+        .child(switch_view);
+
+    let card_id = format!("plugin-card-{}", meta.dir_name);
+    view()
+        .test_id(&card_id)
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(11.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(info)
+        .child(actions)
 }
 
-fn management_controls(
-    plugins_root: Option<PathBuf>,
-    entry: &PluginEntry,
-    inspect_result: Option<&Result<InstallStatus, String>>,
-    source_input: Signal<String>,
-    action_message: Signal<String>,
-    status_revision: Signal<u64>,
+fn confirm_dialog(controller: PluginsController) -> nsh_core::element::Modal {
+    with_modal_scope(controller.master_switch_handle.get_untracked(), move || {
+        let escape_controller = controller.clone();
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: When::Always,
+                ..KeyOptions::default()
+            },
+            move |_| escape_controller.cancel_enable(),
+        );
+
+        let cancel_controller = controller.clone();
+        let (cancel_btn, cancel_handle) =
+            dialog_button("plugins-confirm-cancel", "取消", false, move || {
+                cancel_controller.cancel_enable();
+            });
+        restore_focus(cancel_handle);
+
+        let accept_controller = controller.clone();
+        let (accept_btn, _) =
+            dialog_button("plugins-confirm-accept", "开启注入", true, move || {
+                accept_controller.confirm_enable();
+            });
+
+        let backdrop_color = DIALOG_BACKDROP.opacity(0.45);
+        let cancel_modal = controller;
+        nsh_base::dialog()
+            .test_id("plugins-confirm-dialog")
+            .role(AccessibilityRole::AlertDialog)
+            .label("开启插件注入？")
+            .close_on_escape(true)
+            .close_on_backdrop_press(false)
+            .on_cancel(move || cancel_modal.cancel_enable())
+            .flex_1()
+            .w_full()
+            .h_full()
+            .bg(backdrop_color)
+            .items_center()
+            .justify_center()
+            .p_4()
+            .child(
+                view()
+                    .test_id("plugins-confirm-card")
+                    .w_full()
+                    .max_w(px(440.0))
+                    .p(px(24.0))
+                    .gap(px(14.0))
+                    .rounded(px(12.0))
+                    .bg(DIALOG_CARD)
+                    .border_1()
+                    .border_color(BORDER)
+                    .child(
+                        text("开启插件注入？")
+                            .w_full()
+                            .min_w(px(0.0))
+                            .text_size(px(19.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(INK),
+                    )
+                    .child(
+                        text("注入第三方插件需要管理员权限，可能触发反作弊检测或带来账号风险。确认在游戏启动时注入插件吗？")
+                            .w_full()
+                            .min_w(px(0.0))
+                            .text_size(px(13.5))
+                            .text_color(MUTED_INK),
+                    )
+                    .child(
+                        view()
+                            .w_full()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(10.0))
+                            .child(cancel_btn)
+                            .child(accept_btn),
+                    ),
+            )
+    })
+}
+
+fn toggle_switch(
+    test_id: &str,
+    accessibility_label: impl Into<String>,
+    checked: impl Fn() -> bool + 'static,
+    on_toggle: impl Fn() + 'static,
+) -> (View, Option<FocusHandle>) {
+    let checked: Rc<dyn Fn() -> bool> = Rc::new(checked);
+    let checked_state = checked.clone();
+    let checked_bg = checked.clone();
+    let checked_end = checked.clone();
+    let checked_start = checked.clone();
+    let checked_thumb = checked;
+    let track = view()
+        .test_id(test_id)
+        .w(px(44.0))
+        .h(px(24.0))
+        .p(px(3.0))
+        .rounded_full()
+        .flex_row()
+        .items_center()
+        .role(AccessibilityRole::Switch)
+        .label(accessibility_label.into())
+        .accessibility_state(move || AccessibilityState {
+            checked: Some(if checked_state() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .bg(move || {
+            if checked_bg() {
+                SWITCH_ON_TRACK
+            } else {
+                SWITCH_OFF_TRACK
+            }
+        })
+        .style_when(move || checked_end(), Styled::justify_end)
+        .style_when(move || !checked_start(), Styled::justify_start)
+        .child(view().w(px(18.0)).h(px(18.0)).rounded_full().bg(move || {
+            if checked_thumb() {
+                SWITCH_ON_THUMB
+            } else {
+                SWITCH_OFF_THUMB
+            }
+        }));
+    register_button_with_handle(track, move |_| on_toggle(), None)
+}
+
+fn card_button(
+    test_id: &str,
+    visible_label: impl Into<String>,
+    accessibility_label: impl Into<String>,
+    destructive: bool,
+    action: impl Fn() + 'static,
 ) -> View {
-    let Some(root) = plugins_root else {
-        return view();
-    };
-    let is_installed = matches!(inspect_result, Some(Ok(InstallStatus::Installed(_))));
-    let is_corrupted = matches!(inspect_result, Some(Ok(InstallStatus::Corrupted { .. })));
-    let can_uninstall = !matches!(inspect_result, Some(Ok(InstallStatus::NotInstalled)));
-
-    let mut row = view().flex_row().flex_wrap().gap_2();
-    if is_installed {
-        row = row.child(update_button(
-            root.clone(),
-            entry.clone(),
-            source_input,
-            action_message,
-            status_revision,
-        ));
-    } else {
-        row = row.child(install_button(
-            root.clone(),
-            entry.clone(),
-            is_corrupted,
-            source_input,
-            action_message,
-            status_revision,
-        ));
-    }
-    if can_uninstall {
-        row = row.child(uninstall_button(
-            root,
-            entry.clone(),
-            action_message,
-            status_revision,
-        ));
-    }
-
-    view()
-        .gap_2()
-        .child(text("本地插件来源目录（手动安装与更新）："))
+    let frame = view()
+        .test_id(test_id)
+        .px(px(12.0))
+        .py(px(6.0))
+        .rounded(px(7.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(if destructive { DANGER_BORDER } else { BORDER })
+        .role(AccessibilityRole::Button)
+        .label(accessibility_label.into())
         .child(
-            input()
-                .test_id("plugin-source-dir")
-                .label("本地插件来源目录")
-                .h_10()
-                .px_3()
-                .bg(AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d))
-                .placeholder(r"例如 C:\softwares\FufuLauncher\Plugins\FuFuPlugin")
-                .value(move || source_input.get())
-                .on_change(move |value: &str| source_input.set(value.to_owned())),
-        )
-        .child(row)
+            text(visible_label.into())
+                .text_size(px(13.0))
+                .text_color(if destructive { DANGER_INK } else { INK })
+                .min_w(px(0.0)),
+        );
+    register_button(frame, Rc::new(action), None).0
 }
 
-fn install_button(
-    root: PathBuf,
-    entry: PluginEntry,
-    is_corrupted: bool,
-    source_input: Signal<String>,
-    action_message: Signal<String>,
-    status_revision: Signal<u64>,
-) -> impl IntoElement {
-    let label = if is_corrupted {
-        "重新安装"
+fn dialog_button(
+    test_id: &str,
+    label: impl Into<String>,
+    destructive: bool,
+    action: impl Fn() + 'static,
+) -> (View, Option<FocusHandle>) {
+    let label = label.into();
+    let bg = if destructive {
+        DANGER_BTN_BG
     } else {
-        "安装插件"
+        DIALOG_CARD
     };
-    button(label, move || {
-        let source_text = source_input.get_untracked();
-        let source = Path::new(source_text.trim().trim_matches('"'));
-        match store::install(
-            &root,
-            &entry.install_subpath,
-            &entry.id,
-            &entry.version,
-            source,
-            &entry.required_files,
-        ) {
-            Ok(record) => {
-                action_message.set(format!(
-                    "已安装 {}（内容校验：{}）",
-                    entry.name,
-                    record.short_hash()
-                ));
-                status_revision.update(|rev| *rev += 1);
-            }
-            Err(error) => action_message.set(format!("安装失败：{error}")),
-        }
-    })
-}
-
-fn update_button(
-    root: PathBuf,
-    entry: PluginEntry,
-    source_input: Signal<String>,
-    action_message: Signal<String>,
-    status_revision: Signal<u64>,
-) -> impl IntoElement {
-    button("检查并更新", move || {
-        let source_text = source_input.get_untracked();
-        let source = Path::new(source_text.trim().trim_matches('"'));
-        match store::update(
-            &root,
-            &entry.install_subpath,
-            &entry.id,
-            &entry.version,
-            source,
-            &entry.required_files,
-        ) {
-            Ok(UpdateOutcome::UpToDate(record)) => {
-                action_message.set(format!(
-                    "与所选来源的内容相同，无需更新（内容摘要：{}）",
-                    record.short_hash()
-                ));
-            }
-            Ok(UpdateOutcome::Updated(record)) => {
-                action_message.set(format!(
-                    "已更新 {}（内容校验：{}）",
-                    entry.name,
-                    record.short_hash()
-                ));
-                status_revision.update(|rev| *rev += 1);
-            }
-            Err(error) => action_message.set(format!("更新失败：{error}")),
-        }
-    })
-}
-
-fn uninstall_button(
-    root: PathBuf,
-    entry: PluginEntry,
-    action_message: Signal<String>,
-    status_revision: Signal<u64>,
-) -> impl IntoElement {
-    button("卸载插件", move || {
-        match store::uninstall(
-            &root,
-            &entry.install_subpath,
-            &entry.id,
-            &entry.required_files,
-        ) {
-            Ok(()) => {
-                action_message.set(format!("已卸载 {}", entry.name));
-                status_revision.update(|rev| *rev += 1);
-            }
-            Err(error) => action_message.set(format!("卸载失败：{error}")),
-        }
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bundled_catalog_contains_only_confirmed_fufu_unlocker_island() -> Result<(), String> {
-        let catalog = bundled_catalog()?;
-        assert_eq!(catalog.entries.len(), 1);
-        let entry = &catalog.entries[0];
-        assert_eq!(entry.id, "fufu-unlocker-island");
-        assert_eq!(entry.name, "FufuLauncher.UnlockerIsland");
-        assert_eq!(entry.kind, "游戏注入模块");
-        assert_eq!(
-            entry.source_url,
-            "https://github.com/FufuLauncher/FufuLauncher.UnlockerIsland"
+    let ink = if destructive { DANGER_BTN_INK } else { INK };
+    let mut frame = view()
+        .test_id(test_id)
+        .px(px(16.0))
+        .py(px(7.0))
+        .rounded(px(7.0))
+        .bg(bg)
+        .role(AccessibilityRole::Button)
+        .label(label.clone())
+        .child(
+            text(label)
+                .text_size(px(13.5))
+                .font_weight(FontWeight::BOLD)
+                .text_color(ink)
+                .min_w(px(0.0)),
         );
-        assert_eq!(entry.commit, "1830f9d770ecb9c895ba98b9a933973eabe36e7a");
-        assert_eq!(entry.install_subpath, "fufu-unlocker-island");
-        assert_eq!(
-            entry.default_local_source,
-            r"C:\softwares\FufuLauncher\Plugins\FuFuPlugin"
-        );
-        assert_eq!(
-            entry.required_files,
-            vec![
-                "FufuLauncher.UnlockerIsland.dll".to_owned(),
-                "config.ini".to_owned()
-            ]
-        );
-        assert!(entry.permissions.contains("管理员权限"));
-        assert!(
-            entry
-                .compatible_format
-                .contains("FufuLauncher.UnlockerIsland.dll")
-        );
-        assert!(entry.license.contains("AGPL-3.0"));
-        Ok(())
+    if !destructive {
+        frame = frame.border_1().border_color(BORDER);
     }
-
-    #[test]
-    fn rejects_invalid_json_or_unsupported_version() {
-        assert!(parse_catalog("{invalid").is_err());
-        let wrong_version = r#"{"version": 2, "entries": []}"#;
-        assert_eq!(
-            parse_catalog(wrong_version),
-            Err("不支持的插件目录版本：2".into())
-        );
-        let empty = r#"{"version": 1, "entries": []}"#;
-        assert_eq!(parse_catalog(empty), Err("精选插件目录为空".into()));
-    }
-
-    #[test]
-    fn rejects_non_https_source_and_path_traversal() {
-        let non_https = BUNDLED_CATALOG_JSON.replace("https://github.com", "http://github.com");
-        assert!(matches!(
-            parse_catalog(&non_https),
-            Err(error) if error.contains("必须使用 https://")
-        ));
-
-        let traversal =
-            BUNDLED_CATALOG_JSON.replace("\"fufu-unlocker-island\"", "\"../outside-plugins\"");
-        assert!(matches!(
-            parse_catalog(&traversal),
-            Err(error) if error.contains("安装子路径不合法")
-        ));
-    }
-
-    #[test]
-    fn computes_install_location_from_plugins_root_or_fallback() -> Result<(), String> {
-        let catalog = bundled_catalog()?;
-        let entry = &catalog.entries[0];
-        assert_eq!(
-            install_location(Some(Path::new(r"C:\Genshin-Go\plugins")), entry),
-            r"C:\Genshin-Go\plugins\fufu-unlocker-island"
-        );
-        assert_eq!(
-            install_location(None, entry),
-            r"%LOCALAPPDATA%\Genshin-Go\plugins\fufu-unlocker-island"
-        );
-        Ok(())
-    }
+    register_button_with_handle(frame, move |_| action(), None)
 }

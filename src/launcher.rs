@@ -164,12 +164,21 @@ pub trait LauncherEnvironment {
         Box::pin(async { Err("本期仅支持 Windows 下载游戏".into()) })
     }
     /// Loads the curated plugin catalog for the Extensions page.
-    fn load_plugin_catalog(&self) -> Result<crate::plugins::PluginCatalog, String> {
-        crate::plugins::bundled_catalog()
-    }
     /// Resolves the root directory where managed plugins are installed.
+    /// Resolves the root directory where managed plugins are stored.
     fn plugins_root(&self) -> Option<PathBuf> {
         None
+    }
+    /// Resolves the local state file used to persist plugin injection toggles.
+    fn plugin_state_path(&self) -> Option<PathBuf> {
+        self.plugins_root().and_then(|root| {
+            root.parent()
+                .map(|parent| parent.join("plugins-state.json"))
+        })
+    }
+    /// Opens a local directory in the system file manager.
+    fn open_directory(&self, _directory: &Path) -> Result<(), String> {
+        Err("当前环境不支持打开系统文件夹".into())
     }
 }
 
@@ -273,7 +282,7 @@ const PAPER: AdaptiveColor = AdaptiveColor::rgb(0x00f4_f5ef, 0x0017_2420);
 const SURFACE: AdaptiveColor = AdaptiveColor::rgb(0x00f5_f8f7, 0x0012_1d1a);
 pub(crate) const CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_fef8, 0x001d_2d28);
 pub(crate) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00dc_e4ea, 0x0029_4038);
-const INK: AdaptiveColor = AdaptiveColor::rgb(0x0020_3832, 0x00f4_f5ef);
+pub(crate) const INK: AdaptiveColor = AdaptiveColor::rgb(0x0020_3832, 0x00f4_f5ef);
 pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0058_6e65, 0x009d_b5ac);
 const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d);
 const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e1_efea, 0x0021_4439);
@@ -434,7 +443,7 @@ enum Page {
     Inventory,
     #[cfg(target_os = "windows")]
     Achievements,
-    Extensions,
+    Plugins,
     Settings,
 }
 
@@ -457,7 +466,7 @@ impl Page {
         Self::Inventory,
         #[cfg(target_os = "windows")]
         Self::Achievements,
-        Self::Extensions,
+        Self::Plugins,
     ];
 
     fn meta(self) -> PageMeta {
@@ -500,10 +509,10 @@ impl Page {
                 icon: icons::TROPHY,
                 label: "成就管理",
             },
-            Self::Extensions => PageMeta {
-                test_id: "nav-extensions",
+            Self::Plugins => PageMeta {
+                test_id: "nav-plugins",
                 icon: icons::PUZZLE,
-                label: "扩展",
+                label: "插件管理",
             },
             Self::Settings => PageMeta {
                 test_id: "nav-settings",
@@ -620,7 +629,7 @@ fn workbench_content(
     #[cfg(target_os = "windows")]
     let profile_database = database.clone();
     let profile_env = environment.clone();
-    let extensions_env = environment.clone();
+    let plugins_env = environment.clone();
     #[cfg(target_os = "windows")]
     let (records, backup_section) = record_pages(
         page,
@@ -687,8 +696,8 @@ fn workbench_content(
                 panels,
             )
         }))
-        .child(panel(page, Page::Extensions, appearance, || {
-            crate::plugins::section(extensions_env)
+        .child(panel(page, Page::Plugins, appearance, || {
+            crate::plugins::section(plugins_env, move || page.get() == Page::Plugins)
         }))
         .children(records.into_iter().map(IntoElement::into_element))
         .child(settings)

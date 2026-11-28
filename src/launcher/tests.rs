@@ -19,6 +19,7 @@ struct LayoutEnvironment {
     discovered: Vec<PathBuf>,
     saved: Option<PathBuf>,
     uids: Vec<String>,
+    plugins_dir: Option<PathBuf>,
     #[cfg(target_os = "windows")]
     database: Option<PathBuf>,
 }
@@ -27,6 +28,10 @@ impl LauncherEnvironment for LayoutEnvironment {
     #[cfg(target_os = "windows")]
     fn uid_database_path(&self) -> Option<Result<PathBuf, String>> {
         self.database.clone().map(Ok)
+    }
+
+    fn plugins_root(&self) -> Option<PathBuf> {
+        self.plugins_dir.clone()
     }
 
     fn check_authorization(&self, _account_id: String) -> AccountOperation<bool> {
@@ -105,6 +110,7 @@ struct TestLauncherProps {
     saved: Prop<Option<String>>,
     uids: Prop<Vec<String>>,
     database: Prop<Option<String>>,
+    plugins_dir: Prop<Option<String>>,
 }
 
 #[component]
@@ -118,6 +124,7 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .collect(),
         saved: props.saved.get_untracked().map(PathBuf::from),
         uids: props.uids.get_untracked(),
+        plugins_dir: props.plugins_dir.get_untracked().map(PathBuf::from),
         #[cfg(target_os = "windows")]
         database: props.database.get_untracked().map(PathBuf::from),
     }))
@@ -151,18 +158,63 @@ impl LayoutHarness {
         uids: Vec<String>,
         database: Option<PathBuf>,
     ) -> Self {
-        let discovered: Vec<String> = discovered
+        #[cfg(not(target_os = "windows"))]
+        let _ = database;
+        Self::open_with(
+            width,
+            height,
+            LayoutEnvironment {
+                discovered,
+                saved,
+                uids,
+                plugins_dir: None,
+                #[cfg(target_os = "windows")]
+                database,
+            },
+        )
+    }
+
+    fn open_with_plugins(width: f32, height: f32, plugins_dir: Option<PathBuf>) -> Self {
+        Self::open_with(
+            width,
+            height,
+            LayoutEnvironment {
+                discovered: Vec::new(),
+                saved: None,
+                uids: Vec::new(),
+                plugins_dir,
+                #[cfg(target_os = "windows")]
+                database: None,
+            },
+        )
+    }
+
+    fn open_with(width: f32, height: f32, environment: LayoutEnvironment) -> Self {
+        let discovered: Vec<String> = environment
+            .discovered
             .into_iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
-        let saved = saved.map(|path| path.to_string_lossy().into_owned());
-        let database = database.map(|path| path.to_string_lossy().into_owned());
+        let saved = environment
+            .saved
+            .map(|path| path.to_string_lossy().into_owned());
+        #[cfg(target_os = "windows")]
+        let database = environment
+            .database
+            .map(|path| path.to_string_lossy().into_owned());
+        #[cfg(not(target_os = "windows"))]
+        let database: Option<String> = None;
+        let plugins_dir = environment
+            .plugins_dir
+            .map(|path| path.to_string_lossy().into_owned());
+        let uids = environment.uids;
         let mut core = Core::new(ApproxTextEngine, size(px(width), px(height)));
         core.mount_root(&Root::new::<TestLauncher>(move || TestLauncherProps {
             discovered: Prop::new(discovered.clone()),
             saved: Prop::new(saved.clone()),
             uids: Prop::new(uids.clone()),
             database: Prop::new(database.clone()),
+            plugins_dir: Prop::new(plugins_dir.clone()),
         }));
         let mut harness = Self {
             core,
@@ -439,6 +491,113 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
     Ok(())
 }
 
+fn assert_plugin_nodes_fit_content(app: &LayoutHarness, ids: &[&str]) {
+    let content = app.frame("launcher-content");
+    for test_id in ids {
+        let frame = app.frame(test_id);
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0,
+            "expected positive bounds for {test_id}: {frame:?}"
+        );
+        assert!(
+            frame.origin.x.0 >= -1.0 && frame.size.width.0 <= content.size.width.0 + 1.0,
+            "{test_id} overflows content bounds: frame={frame:?}, content={content:?}"
+        );
+    }
+}
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), String> {
+    static LAYOUT_TEST_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = LAYOUT_TEST_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = TempDirGuard(std::env::temp_dir().join(format!(
+        "genshin-go-layout-plugins-{}-{}-{seq}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    )));
+    let plugins_dir = root.0.join("Plugins");
+    let alpha = plugins_dir.join("AlphaTool");
+    let zed = plugins_dir.join("ZedPlugin");
+    std::fs::create_dir_all(&alpha).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&zed).map_err(|e| e.to_string())?;
+    std::fs::write(alpha.join("config.ini"), b"[General]\r\nVersion=2.0\r\n")
+        .map_err(|e| e.to_string())?;
+    std::fs::write(alpha.join("alpha.dll"), b"a").map_err(|e| e.to_string())?;
+    std::fs::write(
+        zed.join("Config.ini"),
+        "[general]\r\nName=主界面UI自定义\r\nVersion=v1.2.0\r\nDeveloper=风间千雪\r\nDescription=隐藏界面元素\r\nFile=entry.dll\r\n",
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(zed.join("entry.dll"), b"z").map_err(|e| e.to_string())?;
+
+    let mut app = LayoutHarness::open_with_plugins(1040.0, 720.0, Some(plugins_dir));
+    app.press("nav-plugins");
+
+    // OFF state hides management area.
+    assert!(!app.ids.contains_key("plugins-management-area"));
+    assert_plugin_nodes_fit_content(&app, &["plugins-risk-card", "plugins-injection-switch"]);
+
+    // Confirm modal opens with positive bounds.
+    app.press("plugins-injection-switch");
+    let dialog_card = app.frame("plugins-confirm-card");
+    let cancel_btn = app.frame("plugins-confirm-cancel");
+    let accept_btn = app.frame("plugins-confirm-accept");
+    assert!(
+        dialog_card.size.width.0 > 0.0
+            && dialog_card.size.height.0 > 0.0
+            && cancel_btn.size.width.0 > 0.0
+            && accept_btn.size.width.0 > 0.0,
+        "expected positive dialog bounds: card={dialog_card:?}, cancel={cancel_btn:?}, accept={accept_btn:?}"
+    );
+
+    // Confirming enables management area and plugin cards across sidebar/viewport/theme changes.
+    app.press("plugins-confirm-accept");
+    let on_ids = [
+        "plugins-risk-card",
+        "plugins-injection-switch",
+        "plugins-management-area",
+        "plugins-toolbar",
+        "plugins-open-folder",
+        "plugin-card-AlphaTool",
+        "plugin-delete-AlphaTool",
+        "plugin-toggle-AlphaTool",
+        "plugin-card-ZedPlugin",
+        "plugin-delete-ZedPlugin",
+        "plugin-toggle-ZedPlugin",
+    ];
+    let assert_non_overlapping = |app: &LayoutHarness, label: &str| {
+        assert_plugin_nodes_fit_content(app, &on_ids);
+        let alpha_card = app.frame("plugin-card-AlphaTool");
+        let zed_card = app.frame("plugin-card-ZedPlugin");
+        assert!(
+            zed_card.origin.y.0 >= alpha_card.origin.y.0 + alpha_card.size.height.0 - 1.0,
+            "{label}: plugin cards overlapped: alpha={alpha_card:?}, zed={zed_card:?}"
+        );
+    };
+    assert_non_overlapping(&app, "expanded 1040x720");
+
+    app.press("launcher-sidebar-toggle");
+    assert_non_overlapping(&app, "collapsed 1040x720");
+
+    app.set_viewport(520.0, 640.0);
+    assert_non_overlapping(&app, "narrow 520x640");
+
+    app.press("launcher-theme-toggle");
+    assert_non_overlapping(&app, "dark theme 520x640");
+
+    Ok(())
+}
+
 #[test]
 fn mounted_pages_keep_unique_test_ids() {
     let mut app = LayoutHarness::open(
@@ -455,7 +614,7 @@ fn mounted_pages_keep_unique_test_ids() {
         "nav-wishes",
         "nav-inventory",
         "nav-achievements",
-        "nav-extensions",
+        "nav-plugins",
         "nav-settings",
         "nav-home",
     ] {

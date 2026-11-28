@@ -8,7 +8,7 @@ const windowsTest = platform === "windows" ? test : test.skip;
 
 windowsTest("navigates the nine workbench pages from the sidebar", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  const pages = ["首页", "游戏管理", "米游社", "角色资料", "祈愿分析", "背包仓库", "成就管理", "扩展", "系统设置"];
+  const pages = ["首页", "游戏管理", "米游社", "角色资料", "祈愿分析", "背包仓库", "成就管理", "插件管理", "系统设置"];
   expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页"]);
   for (const page of pages) {
     await app.press(`id:launcher-sidebar >> text:${page}`);
@@ -83,6 +83,10 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
   await app.wait(200);
   expect(app.texts()).toContain("游戏管理");
 
+  await app.hover("id:nav-plugins");
+  await app.wait(200);
+  expect(app.texts()).toContain("插件管理");
+
   await app.hover("id:nav-settings");
   await app.wait(200);
   expect(app.texts()).toContain("系统设置");
@@ -94,6 +98,7 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
     ["nav-wishes", "祈愿分析"],
     ["nav-inventory", "背包仓库"],
     ["nav-achievements", "成就管理"],
+    ["nav-plugins", "插件管理"],
     ["nav-settings", "系统设置"],
   ] as const) {
     await app.press(`id:${id}`);
@@ -1123,77 +1128,59 @@ windowsTest("previews and imports UIAF into an explicitly selected UID", async (
   expect(reopened.texts()).toContain("重复 3，冲突 0（冲突按状态、进度与完成时间自动合并）");
 });
 
-windowsTest("browses the curated plugin catalog from the Extensions page", async () => {
-  const app = await open(".", { width: 1024, height: 900 });
-  await app.press("扩展");
-  const texts = app.texts();
-  expect(texts).toContain("本项目维护的精选插件目录，仅展示已核实条目，不开放任意第三方商店源。");
-  expect(texts).toContain("精选目录（共 1 项）");
-  expect(texts).toContain("条目详情：FufuLauncher.UnlockerIsland");
-  expect(texts).toContain("类型：游戏注入模块");
-  expect(texts).toContain("版本：1830f9d7（2026-11-18 固定提交）");
-  expect(texts).toContain("来源：https://github.com/FufuLauncher/FufuLauncher.UnlockerIsland");
-  expect(texts.some(line => line.startsWith("安装位置：") && line.endsWith("fufu-unlocker-island"))).toBe(true);
-  expect(texts.some(line => line.startsWith("权限与风险：") && line.includes("管理员权限"))).toBe(true);
-  expect(texts.some(line => line.startsWith("兼容格式：") && line.includes("FufuLauncher.UnlockerIsland.dll"))).toBe(true);
-  expect(texts.some(line => line.startsWith("许可证：") && line.includes("AGPL-3.0"))).toBe(true);
+windowsTest("confirms plugin injection toggle and persists master switch across restarts", async () => {
+  const app = await open(".", { width: 1040, height: 800 });
+  await app.press("id:nav-plugins");
+  expect(app.shows("id:launcher-page-title >> text:插件管理")).toBe(true);
+  expect(app.shows("id:plugins-risk-card")).toBe(true);
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.texts()).toContain("在游戏启动时注入插件需管理员权限，可能存在反作弊拦截或账号封禁风险，请谨慎开启。");
+
+  const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  expect(offSwitchColor).toBeTruthy();
+  const copy = app.texts().join("\n");
+  for (const forbidden of ["跨重启保持", "[General]", "plugins-state.json", "扩展", "获取插件", "插件设置"]) {
+    expect(copy).not.toContain(forbidden);
+  }
+
+  await app.press("id:plugins-injection-switch");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
+  expect(app.texts()).toContain("开启插件注入？");
+
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
+
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-open-folder")).toBe(true);
+  expect(app.texts()).toContain("暂未发现游戏插件");
+
+  const reopenedOn = await open(".", { width: 1040, height: 800 });
+  await reopenedOn.press("id:nav-plugins");
+  expect(reopenedOn.shows("id:plugins-management-area")).toBe(true);
+
+  await reopenedOn.press("id:plugins-injection-switch");
+  expect(reopenedOn.shows("id:plugins-confirm-dialog")).toBe(false);
+  expect(reopenedOn.shows("id:plugins-management-area")).toBe(false);
+
+  const reopenedOff = await open(".", { width: 1040, height: 800 });
+  await reopenedOff.press("id:nav-plugins");
+  expect(reopenedOff.shows("id:plugins-management-area")).toBe(false);
 });
-
-windowsTest("installs, manually updates, verifies after reopen, and uninstalls a curated plugin", async () => {
-  const sourceV1 = "tests/data/plugin-fufu-v1";
-  const sourceV2 = "tests/data/plugin-fufu-v2";
-  const brokenDir = "tests/data/plugin-fufu-broken";
-
-  const app = await open(".", { width: 1024, height: 960 });
-  await app.press("扩展");
-  expect(app.texts()).toContain("安装状态：未安装");
-  expect(app.texts()).toContain("安装时目录版本：未安装");
-
-  await app.clear("plugin-source-dir");
-  await app.type("plugin-source-dir", brokenDir);
-  await app.press("安装插件");
-  expect(app.texts()).toContain("安装失败：来源目录缺少必需文件：FufuLauncher.UnlockerIsland.dll");
-  expect(app.texts()).toContain("安装状态：未安装");
-
-  await app.clear("plugin-source-dir");
-  await app.type("plugin-source-dir", sourceV1);
-  await app.press("安装插件");
-  expect(app.texts()).toContain("安装状态：已安装");
-  const v1Version = app.texts().find(line => line.startsWith("安装时目录版本：1830f9d7"));
-  expect(v1Version).toBeTruthy();
-
-  const reopened = await open(".", { width: 1024, height: 960 });
-  await reopened.press("扩展");
-  expect(reopened.texts()).toContain("安装状态：已安装");
-  expect(reopened.texts()).toContain(v1Version);
-
-  await reopened.clear("plugin-source-dir");
-  await reopened.type("plugin-source-dir", sourceV1);
-  await reopened.press("检查并更新");
-  expect(reopened.texts().some(line => line.startsWith("与所选来源的内容相同，无需更新"))).toBe(true);
-
-  await reopened.clear("plugin-source-dir");
-  await reopened.type("plugin-source-dir", sourceV2);
-  await reopened.press("检查并更新");
-  expect(reopened.texts().some(line => line.startsWith("已更新 FufuLauncher.UnlockerIsland"))).toBe(true);
-  const v2Version = reopened.texts().find(line => line.startsWith("安装时目录版本：1830f9d7"));
-  expect(v2Version).toBeTruthy();
-  expect(v2Version).not.toBe(v1Version);
-
-  await reopened.clear("plugin-source-dir");
-  await reopened.type("plugin-source-dir", brokenDir);
-  await reopened.press("检查并更新");
-  expect(reopened.texts()).toContain("更新失败：来源目录缺少必需文件：FufuLauncher.UnlockerIsland.dll");
-  expect(reopened.texts()).toContain(v2Version);
-
-  await reopened.press("卸载插件");
-  expect(reopened.texts()).toContain("已卸载 FufuLauncher.UnlockerIsland");
-  expect(reopened.texts()).toContain("安装状态：未安装");
-
-  const afterUninstall = await open(".", { width: 1024, height: 960 });
-  await afterUninstall.press("扩展");
-  expect(afterUninstall.texts()).toContain("安装状态：未安装");
-}, 60000);
 
 windowsTest("clears only the chosen UID history via keyboard while preserving other UIDs and export/backup files", async () => {
   const app = await open(".", { width: 1024, height: 1000 });

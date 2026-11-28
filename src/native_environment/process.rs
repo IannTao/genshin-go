@@ -1,5 +1,4 @@
 //! Launches Windows game and scanner processes with scoped lifetime tracking.
-
 use crate::launcher::{GameProcess, ScannerInstance};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
@@ -98,6 +97,12 @@ pub(super) fn launch_game(directory: &Path) -> Result<Option<GameProcess>, Strin
     )
     .map(|process| process.map(|handle| Box::new(move || running(&handle)) as GameProcess))
     .map_err(|error| format!("Windows 未能启动游戏（{error}），请检查权限或在系统提示中允许启动"))
+}
+
+pub(super) fn open_directory(directory: &Path) -> Result<(), String> {
+    execute(directory, directory, "open", None, SW_SHOWNORMAL)
+        .map(drop)
+        .map_err(|error| format!("无法打开插件文件夹（{error}）"))
 }
 
 #[expect(

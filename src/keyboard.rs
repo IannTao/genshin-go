@@ -29,8 +29,12 @@ struct FocusStop {
     id: u64,
     element: ElementRef,
     visible: Rc<dyn Fn() -> bool>,
+    modal_layer: Option<u64>,
     kind: StopKind,
 }
+
+#[derive(Clone, Copy)]
+struct ModalLayer(u64);
 
 #[derive(Clone, Copy)]
 struct FocusTarget {
@@ -55,6 +59,8 @@ struct FocusInner {
     focused: Signal<Option<u64>>,
     keyboard_visible: Signal<bool>,
     order: OrderWatch,
+    modal_stack: RefCell<Vec<u64>>,
+    next_modal: Cell<u64>,
 }
 
 /// Manages keyboard reading-order focus within one launcher instance.
@@ -90,6 +96,8 @@ impl KeyboardFocus {
             focused,
             keyboard_visible,
             order,
+            modal_stack: RefCell::new(Vec::new()),
+            next_modal: Cell::new(1),
         }));
         provide_context(manager.clone());
         let forward = manager.clone();
@@ -143,6 +151,7 @@ impl KeyboardFocus {
         kind: StopKind,
     ) -> FocusHandle {
         let scope = use_context::<FocusScope>();
+        let modal_layer = use_context::<ModalLayer>().map(|layer| layer.0);
         let visible: Rc<dyn Fn() -> bool> = match (scope, extra_visible) {
             (Some(scope), Some(extra)) => Rc::new(move || (scope.0)() && extra()),
             (Some(scope), None) => scope.0,
@@ -155,6 +164,7 @@ impl KeyboardFocus {
             id,
             element,
             visible,
+            modal_layer,
             kind,
         });
         self.0.order.invalidate();
@@ -224,13 +234,17 @@ impl KeyboardFocus {
         }
     }
 
+    fn is_active_stop(&self, stop: &FocusStop) -> bool {
+        stop.modal_layer == self.0.modal_stack.borrow().last().copied() && (stop.visible)()
+    }
+
     fn step(&self, backward: bool) {
         let current = self.0.focused.get_untracked();
         let target = {
             let stops = self.0.stops.borrow();
             let active: Vec<FocusTarget> = stops
                 .iter()
-                .filter(|stop| (stop.visible)())
+                .filter(|stop| self.is_active_stop(stop))
                 .map(FocusStop::target)
                 .collect();
             if active.is_empty() {
@@ -253,7 +267,7 @@ impl KeyboardFocus {
         let action = current.and_then(|id| {
             self.0.stops.borrow().iter().find_map(|stop| {
                 if stop.id == id
-                    && (stop.visible)()
+                    && self.is_active_stop(stop)
                     && let StopKind::Button(action) = &stop.kind
                 {
                     Some(action.clone())
@@ -269,12 +283,15 @@ impl KeyboardFocus {
     }
 
     fn focus_handle(&self, handle: FocusHandle) {
+        if self.0.focused.try_get().is_none() {
+            return;
+        }
         let target = self
             .0
             .stops
             .borrow()
             .iter()
-            .find(|stop| stop.id == handle.id && (stop.visible)())
+            .find(|stop| stop.id == handle.id && self.is_active_stop(stop))
             .map(FocusStop::target);
         if let Some(target) = target {
             self.apply_focus(target, true, true);
@@ -283,6 +300,35 @@ impl KeyboardFocus {
 }
 
 /// Evaluates `render` under a child visibility scope so hidden panels are skipped by Tab.
+pub(crate) fn with_modal_scope<R>(
+    restore_to: Option<FocusHandle>,
+    render: impl FnOnce() -> R,
+) -> R {
+    let Some(focus) = use_context::<KeyboardFocus>() else {
+        return render();
+    };
+    let modal_id = focus.0.next_modal.get();
+    focus.0.next_modal.set(modal_id + 1);
+    focus.0.modal_stack.borrow_mut().push(modal_id);
+    let (owner, result) = create_root(move || {
+        provide_context(ModalLayer(modal_id));
+        provide_context(FocusScope(Rc::new(|| true)));
+        render()
+    });
+    cleanup(move || {
+        owner.dispose();
+        focus
+            .0
+            .modal_stack
+            .borrow_mut()
+            .retain(|id| *id != modal_id);
+        if let Some(handle) = restore_to {
+            focus.focus_handle(handle);
+        }
+    });
+    result
+}
+
 pub(crate) fn with_scope<R>(visible: impl Fn() -> bool + 'static, render: impl FnOnce() -> R) -> R {
     let parent = use_context::<FocusScope>();
     let combined: Rc<dyn Fn() -> bool> = match parent {

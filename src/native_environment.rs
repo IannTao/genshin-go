@@ -70,13 +70,18 @@ fn settings_path() -> Result<PathBuf, String> {
 
 /// Writes bytes through a temporary file and atomically replaces the destination.
 pub(crate) fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), String> {
+    static WRITE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let parent = destination.parent().ok_or("配置路径无效")?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_nanos();
-    let temporary = parent.join(format!("settings-{}-{unique}.tmp", std::process::id()));
+    let sequence = WRITE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = parent.join(format!(
+        "settings-{}-{unique}-{sequence}.tmp",
+        std::process::id()
+    ));
     let result = (|| {
         use std::io::Write;
         let mut file = fs::OpenOptions::new()
@@ -187,7 +192,19 @@ impl LauncherEnvironment for NativeEnvironment {
             .as_ref()
             .ok()
             .and_then(|path| path.parent())
-            .map(|directory| directory.join("plugins"))
+            .map(|directory| directory.join("Plugins"))
+    }
+
+    fn open_directory(&self, directory: &Path) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            process::open_directory(directory)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = directory;
+            Err("本期仅支持在 Windows 打开插件文件夹".into())
+        }
     }
 
     #[cfg(target_os = "windows")]

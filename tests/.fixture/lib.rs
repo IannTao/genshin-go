@@ -54,8 +54,11 @@ struct Environment {
     fail_save: Signal<bool>,
     fail_authorization_save: Signal<bool>,
     fail_launch: Signal<bool>,
-    fail_plugin_catalog: Signal<bool>,
+    fail_open_directory: Signal<bool>,
     plugins_dir: PathBuf,
+    _plugins_temp_guard: TempDirGuard,
+    opened_directory: Signal<String>,
+    plugin_fixture_status: Signal<String>,
     launched: Signal<String>,
     install_target: Rc<RefCell<Option<PathBuf>>>,
     install_progress: Rc<Cell<u64>>,
@@ -327,16 +330,16 @@ impl LauncherEnvironment for Environment {
     fn pending_install(&self) -> Result<Option<PathBuf>, String> {
         Ok(self.install_target.borrow().clone())
     }
-    fn load_plugin_catalog(
-        &self,
-    ) -> Result<nsh_app_genshin_go::plugins::PluginCatalog, String> {
-        if self.fail_plugin_catalog.get_untracked() {
-            return Err("精选插件目录清单已损坏".into());
-        }
-        nsh_app_genshin_go::plugins::bundled_catalog()
-    }
     fn plugins_root(&self) -> Option<PathBuf> {
         Some(self.plugins_dir.clone())
+    }
+    fn open_directory(&self, directory: &Path) -> Result<(), String> {
+        if self.fail_open_directory.get_untracked() {
+            return Err("模拟打开插件目录失败".into());
+        }
+        self.opened_directory
+            .set(format!("已请求打开插件目录：{}", directory.display()));
+        Ok(())
     }
     fn install_game(&self, parent: Option<PathBuf>, control: InstallControl) -> InstallOperation {
         if self
@@ -388,6 +391,16 @@ fn native(registry: &mut Registry) {
 /// The isolated application environment for launcher interaction tests.
 #[component]
 pub fn Fixture() -> impl IntoElement {
+    static FIXTURE_TEMP_COUNTER: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+    let seq = FIXTURE_TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let plugins_root_parent = std::env::temp_dir().join(format!(
+        "genshin-go-fixture-plugins-{}-{}-{seq}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
     let environment = Rc::new(Environment {
         #[cfg(target_os = "windows")]
         scanner: Rc::default(),
@@ -416,14 +429,11 @@ pub fn Fixture() -> impl IntoElement {
         fail_save: signal(false),
         fail_authorization_save: signal(false),
         fail_launch: signal(false),
-        fail_plugin_catalog: signal(false),
-        plugins_dir: std::env::temp_dir().join(format!(
-            "genshin-go-fixture-plugins-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        )),
+        fail_open_directory: signal(false),
+        plugins_dir: plugins_root_parent.join("Plugins"),
+        _plugins_temp_guard: TempDirGuard(plugins_root_parent.clone()),
+        opened_directory: signal(String::new()),
+        plugin_fixture_status: signal(String::new()),
         launched: signal(String::new()),
         install_target: Rc::default(),
         install_progress: Rc::default(),
@@ -436,6 +446,10 @@ pub fn Fixture() -> impl IntoElement {
     let single_environment = environment.clone();
     let move_environment = environment.clone();
     let other_launcher = environment.clone();
+    let plugins_dir_populate = environment.plugins_dir.clone();
+    let plugins_dir_alpha = environment.plugins_dir.clone();
+    let plugins_dir_verify = environment.plugins_dir.clone();
+    let state_file_verify = plugins_root_parent.join("plugins-state.json");
     let qr_status = environment.qr_status;
     let uid_lookup = environment.uid_lookup;
     let slow_qr_creation = environment.slow_qr_creation;
@@ -443,7 +457,12 @@ pub fn Fixture() -> impl IntoElement {
     let fail_save = environment.fail_save;
     let fail_authorization_save = environment.fail_authorization_save;
     let fail_launch = environment.fail_launch;
-    let fail_plugin_catalog = environment.fail_plugin_catalog;
+    let fail_open_directory = environment.fail_open_directory;
+    let opened_directory = environment.opened_directory;
+    let plugin_fixture_status = environment.plugin_fixture_status;
+    let status_populate = plugin_fixture_status;
+    let status_alpha = plugin_fixture_status;
+    let status_verify = plugin_fixture_status;
     let launched = environment.launched;
     #[cfg(target_os = "windows")]
     let material_sync_mode = environment.material_sync_mode;
@@ -673,13 +692,40 @@ pub fn Fixture() -> impl IntoElement {
         )
         .child(
             view()
-                .on_press(move || fail_plugin_catalog.set(true))
-                .child(text("模拟插件目录加载失败")),
+                .on_press(move || {
+                    let result = populate_fixture_plugins(&plugins_dir_populate);
+                    status_populate.set(result.err().unwrap_or_else(|| "已放入测试插件".into()));
+                })
+                .child(text("放插件")),
         )
         .child(
             view()
-                .on_press(move || fail_plugin_catalog.set(false))
-                .child(text("恢复插件目录加载")),
+                .on_press(move || {
+                    let result = write_alpha_tool(&plugins_dir_alpha);
+                    status_alpha
+                        .set(result.err().unwrap_or_else(|| "已重新放入AlphaTool".into()));
+                })
+                .child(text("补Alpha")),
+        )
+        .child(
+            view()
+                .on_press(move || {
+                    let plugins_dir_ok = plugins_dir_verify.is_dir();
+                    let zed_ok =
+                        std::fs::read(plugins_dir_verify.join("ZedPlugin").join("Entry.DLL"))
+                            .is_ok_and(|bytes| bytes == b"entry-bytes");
+                    let alpha_exists = plugins_dir_verify.join("AlphaTool").exists();
+                    let state_exists = state_file_verify.is_file();
+                    status_verify.set(format!(
+                        "磁盘校验：plugins_dir={plugins_dir_ok} zed_dll={zed_ok} alpha_exists={alpha_exists} state_exists={state_exists}"
+                    ));
+                })
+                .child(text("验插件盘")),
+        )
+        .child(
+            view()
+                .on_press(move || fail_open_directory.update(|flag| *flag = !*flag))
+                .child(text("切开目错")),
         )
         .child({
             #[cfg(target_os = "windows")]
@@ -707,10 +753,87 @@ pub fn Fixture() -> impl IntoElement {
         })
         )
         .child(text(move || launched.get()))
+        .child(when(
+            move || !opened_directory.get().is_empty(),
+            move || text(move || opened_directory.get()),
+        ))
+        .child(when(
+            move || !plugin_fixture_status.get().is_empty(),
+            move || text(move || plugin_fixture_status.get()),
+        ))
         .child(dynamic(move || {
             view()
                 .key(format!("session-{}", generation.get()))
                 .flex_1()
                 .child(launcher(environment.clone()))
         }))
+}
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write_fixture_file(path: &Path, contents: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(path, contents).map_err(|error| error.to_string())
+}
+
+fn utf16_le_bom(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+fn write_alpha_tool(plugins_dir: &Path) -> Result<(), String> {
+    let alpha = plugins_dir.join("AlphaTool");
+    write_fixture_file(
+        &alpha.join("config.ini"),
+        &utf16_le_bom("[General]\r\nVersion=2.0\r\n"),
+    )?;
+    write_fixture_file(&alpha.join("only.dll"), b"only-bytes")
+}
+
+fn populate_fixture_plugins(plugins_dir: &Path) -> Result<(), String> {
+    let zed = plugins_dir.join("ZedPlugin");
+    let mut zed_ini = vec![0xEF, 0xBB, 0xBF];
+    zed_ini.extend_from_slice(
+        "[general]\r\nname=主界面UI自定义\r\nversion=v1.2.0\r\ndeveloper=风间千雪\r\ndescription=隐藏界面元素\r\nfile=Entry.DLL\r\n".as_bytes(),
+    );
+    write_fixture_file(&zed.join("Config.ini"), &zed_ini)?;
+    write_fixture_file(&zed.join("Entry.DLL"), b"entry-bytes")?;
+    write_fixture_file(&zed.join("helper.dll"), b"helper-bytes")?;
+
+    write_alpha_tool(plugins_dir)?;
+
+    let missing_ini = plugins_dir.join("MissingIni");
+    write_fixture_file(&missing_ini.join("only.dll"), b"no-ini")?;
+
+    let missing_dll = plugins_dir.join("MissingDll");
+    write_fixture_file(
+        &missing_dll.join("config.ini"),
+        b"[General]\r\nName=MissingDll\r\n",
+    )?;
+
+    let two_dlls = plugins_dir.join("TwoDlls");
+    write_fixture_file(
+        &two_dlls.join("config.ini"),
+        b"[General]\r\nName=TwoDlls\r\n",
+    )?;
+    write_fixture_file(&two_dlls.join("a.dll"), b"a")?;
+    write_fixture_file(&two_dlls.join("b.dll"), b"b")?;
+
+    let unsafe_file = plugins_dir.join("UnsafeFile");
+    write_fixture_file(
+        &unsafe_file.join("config.ini"),
+        b"[General]\r\nName=UnsafeFile\r\nFile=../evil.dll\r\n",
+    )?;
+    write_fixture_file(&unsafe_file.join("ok.dll"), b"ok")
 }
