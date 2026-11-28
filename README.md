@@ -5,20 +5,34 @@ On Windows, use **首页** to confirm an existing installation and launch the ga
 Open **祈愿分析**, **背包仓库**, or **成就管理** from the sidebar to work with data for the
 selected UID. Open **系统设置 → 备份与恢复** to move data across installations.
 
-## Windows curated plugin catalog
+## Windows plugin management
 
-Open **扩展** to browse and manage the curated plugin catalog maintained by Genshin-Go.
-The launcher does not connect to arbitrary third-party store sources. The initial confirmed
-entry is [FufuLauncher.UnlockerIsland](https://github.com/FufuLauncher/FufuLauncher.UnlockerIsland)
-(pinned commit `1830f9d7`, 2026-11-18). The panel displays its verified type, version,
-upstream source, managed install location under `plugins/fufu-unlocker-island`, required
-administrator privileges and risk notice, compatible local module files
-(`FufuLauncher.UnlockerIsland.dll` and `config.ini`), and AGPL-3.0 license notice.
-Use **安装插件**, **检查并更新** (manual only; no automatic updates), and **卸载插件**
-against the configured local source directory (default
-`C:\softwares\FufuLauncher\Plugins\FuFuPlugin`). Installed state and content SHA-256
-digest are saved in the managed plugin directory and verified on reopen. If catalog
-loading fails, the page reports the error and offers **重新加载目录** to retry.
+Open **插件管理** and enable **启用注入** to manage local game plugins under the
+launcher data directory's `Plugins` folder. Each plugin lives in its own
+sub-directory with an entry `.dll` and a `config.ini` describing its name,
+version, developer and entry file. Use each card's switch to enable or disable
+one plugin independently (newly installed plugins default to enabled), and
+**删除** to remove it.
+
+Use **获取插件** in the toolbar to install plugins without manual copying. The
+dialog lists the latest `.zip` assets of the preset release
+[FufuLauncher--Plugins](https://github.com/FufuLauncher/FufuLauncher--Plugins/releases/tag/Plugins)
+with one-click download; if the GitHub API is rate limited or unreachable, the
+launcher falls back to parsing the release page, and reports a clear error
+without blocking the other import paths. Enter a custom HTTP(S) `.zip` URL or a
+local `.zip` path in **直链导入**, or pick a local `.zip` archive in **本地导入**.
+Archives are unpacked in a temporary staging directory that supports both a
+single wrapper folder and a flat root layout; entries with path traversal are
+rejected, and packages without an entry `.dll` or `config.ini` are reported and
+cleaned up without touching installed plugins.
+
+Reinstalling or updating a plugin with the same directory name replaces its
+program files and merges `config.ini`: `[General]` metadata follows the new
+package, sections shared with the previous install keep your stored values,
+brand-new sections keep the plugin defaults, and sections removed upstream
+disappear. Setting the `GENSHIN_GO_PLUGIN_CATALOG` environment variable to an
+absolute catalog JSON file (with `name` plus `path` or `url` entries) pins the
+preset repository to that file instead of GitHub.
 
 ## Windows owned character sync
 
@@ -269,9 +283,12 @@ On Windows, run the local checks in PowerShell 7.2 or later:
 The script runs formatting, Clippy, the offline ticket synchronization tests,
 and the NSH checks and tests for both the root project and the interaction fixture.
 Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR`
-that the script removes after the run. NSH keeps its normal cache location.
-When running `nsh test` or `nsh test nsh.json` directly against the Rust root, set
-`GENSHIN_GO_DATA_DIR` to an absolute path to an isolated directory first.
+that the script removes after the run, and point `GENSHIN_GO_PLUGIN_CATALOG` at
+`tests/data/plugin-catalog.json` so the preset plugin repository stays offline
+and reproducible. NSH keeps its normal cache location. When running `nsh test`
+or `nsh test nsh.json` directly against the Rust root, set both environment
+variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory and
+`GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above.
 From `tests/.fixture`, run `nsh test .windows/authorization.test.ts --target windows`
 to verify that Enter cancels account removal in the Windows window.
 Run `nsh test .windows/history.test.ts --target windows` to verify that Enter

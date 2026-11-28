@@ -9,6 +9,7 @@ mod tests;
 mod topbar;
 
 use crate::game_install::{InstallControl, InstallOperation, InstallSession};
+use crate::plugins::{PluginArchiveOperation, PluginCatalogOperation};
 use home::{DirectoryControls, game_management, home};
 use nsh_base::tooltip;
 use nsh_core::element::{ImageSrc, svg};
@@ -179,6 +180,14 @@ pub trait LauncherEnvironment {
     /// Opens a local directory in the system file manager.
     fn open_directory(&self, _directory: &Path) -> Result<(), String> {
         Err("当前环境不支持打开系统文件夹".into())
+    }
+    /// Fetches the downloadable plugin archives of the preset release catalog.
+    fn fetch_plugin_catalog(&self) -> PluginCatalogOperation {
+        Box::pin(async { Err("本期仅支持 Windows 获取预置插件仓库".into()) })
+    }
+    /// Fetches one plugin archive from an http(s) or file URL into a temporary file.
+    fn download_plugin_archive(&self, _url: &str) -> PluginArchiveOperation {
+        Box::pin(async { Err("本期仅支持 Windows 下载插件压缩包".into()) })
     }
 }
 

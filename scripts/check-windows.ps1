@@ -9,6 +9,11 @@ $ErrorActionPreference = 'Stop'
 $tempRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
 $testData = Join-Path $tempRoot ('genshin-go-check-' + [guid]::NewGuid())
 $previousDataDir = $env:GENSHIN_GO_DATA_DIR
+$previousPluginCatalog = $env:GENSHIN_GO_PLUGIN_CATALOG
+$pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
+if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
+    throw "未找到插件仓库测试目录：$pluginCatalog"
+}
 
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -37,6 +42,8 @@ try {
     $createdDirectory = New-Item -ItemType Directory -Path $testData
     try {
         $env:GENSHIN_GO_DATA_DIR = $createdDirectory.FullName
+        # 预置插件仓库指向本地夹具，保持根组件测试离线且可复现。
+        $env:GENSHIN_GO_PLUGIN_CATALOG = [IO.Path]::GetFullPath($pluginCatalog)
         if ([string]::IsNullOrWhiteSpace($Filter)) {
             nsh test
             if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
@@ -49,6 +56,7 @@ try {
         }
     } finally {
         $env:GENSHIN_GO_DATA_DIR = $previousDataDir
+        $env:GENSHIN_GO_PLUGIN_CATALOG = $previousPluginCatalog
         $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force
         if (-not $resolvedTestData.PSIsContainer -or
             $resolvedTestData.FullName -ne $testData -or

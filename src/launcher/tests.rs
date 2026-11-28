@@ -568,6 +568,7 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
         "plugins-management-area",
         "plugins-toolbar",
         "plugins-open-folder",
+        "plugins-get",
         "plugin-card-AlphaTool",
         "plugin-delete-AlphaTool",
         "plugin-toggle-AlphaTool",

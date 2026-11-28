@@ -24,7 +24,7 @@ mod inventory;
 mod keyboard;
 pub mod launcher;
 mod native_environment;
-mod plugins;
+pub mod plugins;
 pub mod profile;
 #[cfg(target_os = "windows")]
 mod scanner;

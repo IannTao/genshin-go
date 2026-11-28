@@ -200,6 +200,30 @@ impl LauncherEnvironment for NativeEnvironment {
         }
     }
 
+    fn fetch_plugin_catalog(&self) -> crate::plugins::PluginCatalogOperation {
+        #[cfg(target_os = "windows")]
+        {
+            Box::pin(crate::plugins::remote::fetch_catalog())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Box::pin(async { Err("本期仅支持 Windows 获取预置插件仓库".into()) })
+        }
+    }
+
+    fn download_plugin_archive(&self, url: &str) -> crate::plugins::PluginArchiveOperation {
+        #[cfg(target_os = "windows")]
+        {
+            let source = url.to_owned();
+            Box::pin(crate::plugins::remote::download_archive(source))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = url;
+            Box::pin(async { Err("本期仅支持 Windows 下载插件压缩包".into()) })
+        }
+    }
+
     #[cfg(target_os = "windows")]
     fn uid_database_path(&self) -> Option<Result<PathBuf, String>> {
         Some(self.database_path())

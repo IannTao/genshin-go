@@ -1139,7 +1139,8 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   expect(offSwitchColor).toBeTruthy();
   const copy = app.texts().join("\n");
-  for (const forbidden of ["跨重启保持", "[General]", "plugins-state.json", "扩展", "获取插件", "插件设置"]) {
+  // 内部实现细节与规格明确禁止的旧文案；产品词由各自功能用例正向覆盖。
+  for (const forbidden of ["[General]", "plugins-state.json", "跨重启保持", "扩展"]) {
     expect(copy).not.toContain(forbidden);
   }
 
@@ -1181,6 +1182,67 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   await reopenedOff.press("id:nav-plugins");
   expect(reopenedOff.shows("id:plugins-management-area")).toBe(false);
 });
+
+windowsTest("installs plugins from the preset catalog, direct link, and local zips with safe rejection", async () => {
+  const app = await open(".", { width: 1040, height: 800 });
+  await app.press("id:nav-plugins");
+  await app.press("id:plugins-injection-switch");
+  await app.press("id:plugins-confirm-accept");
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+
+  // 预置仓库：夹具目录列出 .zip 资产，一键下载安装，独立开关默认开启。
+  await app.press("id:plugins-get");
+  expect(app.shows("id:plugins-get-dialog")).toBe(true);
+  await app.waitUntil(() => app.shows("id:plugins-asset-0"));
+  expect(app.texts()).toContain("FufuUnlockerIsland.zip");
+  expect(app.texts()).toContain("FufuWrappedPlugin.zip");
+  await app.press("id:plugins-asset-install-0");
+  await app.waitUntil(() => app.texts().some(t => t.startsWith("已安装「UnlockerIsland」")));
+  await app.press("id:plugins-get-close");
+  expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
+  expect(app.texts()).toContain("1.0.0");
+  expect(app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor)
+    .toBe(app.viewStyle("id:plugins-injection-switch")?.backgroundColor);
+
+  // 自定义直链：v2 压缩包以同名外置目录更新插件，程序文件替换为 2.0.0。
+  await app.press("id:plugins-get");
+  await app.type("plugins-url-input", "tests/data/plugin-fufu-v2.zip");
+  await app.press("id:plugins-url-install");
+  await app.waitUntil(() => app.texts().some(t => t.startsWith("已更新「UnlockerIsland」")));
+  expect(app.texts()).toContain("2.0.0");
+  expect(app.texts()).not.toContain("1.0.0");
+
+  // 本地导入：单层外置目录压缩包安装为独立插件。
+  await app.type("plugins-local-input", "tests/data/plugin-fufu-wrapped.zip");
+  await app.press("id:plugins-local-install");
+  await app.waitUntil(() => app.texts().some(t => t.startsWith("已安装「WrappedTool」")));
+
+  // 非法包：缺少入口 dll、路径穿越与损坏压缩包均给出明确提示，不污染插件列表。
+  await app.clear("plugins-url-input");
+  await app.type("plugins-url-input", "tests/data/plugin-fufu-broken.zip");
+  await app.press("id:plugins-url-install");
+  await app.waitUntil(() => app.texts().some(t => t.includes("缺少入口 .dll 或 config.ini")));
+  await app.clear("plugins-url-input");
+  await app.type("plugins-url-input", "tests/data/plugin-fufu-traversal.zip");
+  await app.press("id:plugins-url-install");
+  await app.waitUntil(() => app.texts().some(t => t.includes("不安全路径")));
+  await app.clear("plugins-url-input");
+  await app.type("plugins-url-input", "tests/data/plugin-fufu-corrupt.zip");
+  await app.press("id:plugins-url-install");
+  await app.waitUntil(() => app.texts().some(t => t.includes("已损坏")));
+  await app.press("id:plugins-get-close");
+  expect(app.shows("id:plugin-card-FufuWrappedPlugin")).toBe(true);
+  expect(app.texts()).not.toContain("plugin-fufu-broken");
+  expect(app.texts()).not.toContain("CorruptPlugin");
+
+  // 重启后插件列表与默认开启的独立开关保持不变。
+  const reopened = await open(".", { width: 1040, height: 800 });
+  await reopened.press("id:nav-plugins");
+  await reopened.waitUntil(() => reopened.shows("id:plugin-card-FufuUnlockerIsland"));
+  expect(reopened.shows("id:plugin-card-FufuWrappedPlugin")).toBe(true);
+  expect(reopened.viewStyle("id:plugin-toggle-FufuWrappedPlugin")?.backgroundColor)
+    .toBe(reopened.viewStyle("id:plugins-injection-switch")?.backgroundColor);
+}, 60000);
 
 windowsTest("clears only the chosen UID history via keyboard while preserving other UIDs and export/backup files", async () => {
   const app = await open(".", { width: 1024, height: 1000 });

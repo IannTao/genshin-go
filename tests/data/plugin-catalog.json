@@ -1,0 +1,12 @@
+{
+  "assets": [
+    {
+      "name": "FufuUnlockerIsland.zip",
+      "path": "plugin-fufu-v1.zip"
+    },
+    {
+      "name": "FufuWrappedPlugin.zip",
+      "path": "plugin-fufu-wrapped.zip"
+    }
+  ]
+}

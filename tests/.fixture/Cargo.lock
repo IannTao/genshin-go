@@ -2179,6 +2179,7 @@ dependencies = [
  "uigf-mihoyo",
  "url",
  "windows",
+ "zip",
  "zstd",
 ]
 
