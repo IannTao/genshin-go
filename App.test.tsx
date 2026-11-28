@@ -1453,3 +1453,67 @@ windowsTest("analyzes wish overview, filters views by UID, and exchanges UIGF v4
   await reopened.press("祈愿分析");
   expect(reopened.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
 }, 60000);
+
+windowsTest("keeps plugin injection state and Plugins folder independent of UID backups and history deletion", async () => {
+  const app = await open(".", { width: 1040, height: 800 });
+
+  await app.press("id:nav-plugins");
+  if (!app.shows("id:plugins-management-area")) {
+    await app.press("id:plugins-injection-switch");
+    await app.press("id:plugins-confirm-accept");
+  }
+  await app.press("id:plugins-get");
+  await app.waitUntil(() => app.shows("id:plugins-asset-0"));
+  await app.press("id:plugins-asset-install-0");
+  await app.waitUntil(() => app.texts().some(t => t.includes("「UnlockerIsland」")));
+  await app.press("id:plugins-get-close");
+  expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
+  const onColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  if (app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor !== onColor) {
+    await app.press("id:plugin-toggle-FufuUnlockerIsland");
+  }
+
+  await app.press("id:nav-profile");
+  await app.type("game-uid", "123450631");
+  await app.press("创建 UID 数据空间");
+  await app.press("id:nav-achievements");
+  await app.press("标记完成：风与异乡人（80001）");
+
+  await app.press("id:nav-settings");
+  await app.press("备份与恢复");
+  await app.press("创建整体备份");
+  const backupLine = app.texts().find(line => line.startsWith("已创建整体备份："));
+  expect(backupLine).toBeDefined();
+  const backupPath = backupLine!.slice("已创建整体备份：".length);
+
+  // 修改插件开关并删除该 UID 历史后再恢复 UID 整体备份，整体备份仅恢复 UID 业务数据，不回写插件状态或目录。
+  await app.press("id:nav-plugins");
+  await app.press("id:plugin-toggle-FufuUnlockerIsland");
+  await app.press("id:plugins-injection-switch");
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+
+  await app.press("id:nav-profile");
+  await app.press("资料管理");
+  app.onDialog(() => "确认删除 UID：123450631");
+  await app.press("删除历史记录");
+  await app.waitFor("已清除 UID 123450631 的本机历史记录");
+
+  await app.press("id:nav-settings");
+  await app.press("备份与恢复");
+  await app.type("restore-file", backupPath);
+  await app.press("预览恢复");
+  await app.waitFor("备份并确认恢复");
+  await app.press("备份并确认恢复");
+  await app.waitUntil(() => app.texts().some(line => line.startsWith("恢复完成。恢复前备份：")));
+
+  await app.press("id:nav-achievements");
+  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
+
+  await app.press("id:nav-plugins");
+  expect(app.shows("id:plugins-management-area")).toBe(false);
+  await app.press("id:plugins-injection-switch");
+  await app.press("id:plugins-confirm-accept");
+  expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
+  const offColor = app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor;
+  expect(offColor).not.toBe(app.viewStyle("id:plugins-injection-switch")?.backgroundColor);
+}, 60000);

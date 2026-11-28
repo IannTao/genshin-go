@@ -34,6 +34,17 @@ disappear. Setting the `GENSHIN_GO_PLUGIN_CATALOG` environment variable to an
 absolute catalog JSON file (with `name` plus `path` or `url` entries) pins the
 preset repository to that file instead of GitHub.
 
+When **启用注入** is active and at least one valid plugin is enabled, the home
+launch button updates to **启动游戏（已启用注入）**. Clicking it runs any
+configured GGScanner preparation first, creates `YuanShen.exe` suspended with
+administrator privileges, injects each enabled plugin's entry `.dll` in
+case-insensitive directory alphabetical order (skipping individual failures),
+resumes the game, and passes the single process handle to GGScanner when active.
+If elevation is cancelled or suspended injection fails, the launcher silently
+falls back to a single-instance normal launch without blocking dialogs. Both
+`Plugins/` and plugin toggle state remain device-local and are excluded from UID
+backups and MiYouShe authorization.
+
 ## Windows owned character sync
 
 In **游戏管理**, select the Windows capture edition of `GGScanner.exe` (compatibility

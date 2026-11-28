@@ -6,7 +6,14 @@ use std::{
 };
 
 #[cfg(target_os = "windows")]
+mod inject;
+#[cfg(target_os = "windows")]
 mod process;
+
+#[cfg(target_os = "windows")]
+pub(crate) fn prepare_desktop_host() -> Option<i32> {
+    process::prepare_desktop_host()
+}
 
 pub(crate) struct NativeEnvironment {
     settings: Result<PathBuf, String>,
@@ -464,6 +471,17 @@ impl LauncherEnvironment for NativeEnvironment {
         directory: &Path,
     ) -> Result<Option<crate::launcher::GameProcess>, String> {
         process::launch_game(&validate_installation(directory)?)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn launch_with_plugins(
+        &self,
+        directory: &Path,
+        plugins: &[PathBuf],
+    ) -> crate::launcher::PluginLaunch {
+        let directory = directory.to_path_buf();
+        let plugins = plugins.to_vec();
+        Box::pin(process::launch_game_with_plugins(directory, plugins))
     }
 
     #[cfg(target_os = "windows")]

@@ -22,6 +22,16 @@ enum DownloadOutcome {
     Complete,
 }
 
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PluginLaunchOutcome {
+    Succeed,
+    CancelElevation,
+    SuspendFailed,
+    PipelineFailed,
+    Pending,
+}
+
 fn claimed(completion: Completion) -> SignInResult {
     SignInResult {
         completion,
@@ -37,7 +47,16 @@ struct Environment {
     game_running: Signal<bool>,
     #[cfg(target_os = "windows")]
     material_sync_mode: Signal<u8>,
+    #[cfg(target_os = "windows")]
+    plugin_launches: Signal<u32>,
+    #[cfg(target_os = "windows")]
+    plugin_launch_mode: Signal<PluginLaunchOutcome>,
+    #[cfg(target_os = "windows")]
+    plugin_pending_outcome: Rc<Cell<Option<bool>>>,
+    #[cfg(target_os = "windows")]
+    injected_order: Signal<String>,
     launches: Signal<u32>,
+    normal_launches: Signal<u32>,
     profile: RefCell<Profile>,
     revision: Cell<u64>,
     cookie: RefCell<Option<String>>,
@@ -105,6 +124,56 @@ impl LauncherEnvironment for Environment {
         let running = self.game_running;
         running.set(true);
         Ok(Some(Box::new(move || running.get_untracked())))
+    }
+    #[cfg(target_os = "windows")]
+    fn launch_with_plugins(
+        &self,
+        directory: &Path,
+        plugins: &[PathBuf],
+    ) -> nsh_app_genshin_go::launcher::PluginLaunch {
+        self.plugin_launches.update(|n| *n += 1);
+        let order = plugins
+            .iter()
+            .map(|path| {
+                path.strip_prefix(&self.plugins_dir)
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect::<Vec<_>>()
+            .join(" -> ");
+        self.injected_order.set(order);
+
+        let mode = self.plugin_launch_mode.get_untracked();
+        let pending = self.plugin_pending_outcome.clone();
+        let directory = directory.to_path_buf();
+        let launches = self.launches;
+        let launched = self.launched;
+        let running = self.game_running;
+        Box::pin(async move {
+            let outcome = match mode {
+                PluginLaunchOutcome::Succeed => Ok(()),
+                PluginLaunchOutcome::CancelElevation => Err("已取消管理员权限请求".to_owned()),
+                PluginLaunchOutcome::SuspendFailed => Err("挂起创建游戏进程失败".to_owned()),
+                PluginLaunchOutcome::PipelineFailed => Err("插件注入握手通道失败".to_owned()),
+                PluginLaunchOutcome::Pending => {
+                    while pending.get().is_none() {
+                        nsh_core::element::timer(Duration::from_millis(40)).await;
+                    }
+                    if pending.get() == Some(true) {
+                        Ok(())
+                    } else {
+                        Err("已取消管理员权限请求".to_owned())
+                    }
+                }
+            };
+            outcome?;
+            launches.update(|n| *n += 1);
+            launched.set(format!("请求启动：{}", directory.display()));
+            running.set(true);
+            Ok(Some(Box::new(move || running.get_untracked())
+                as nsh_app_genshin_go::launcher::GameProcess))
+        })
     }
     #[cfg(target_os = "windows")]
     fn start_scanner(&self, _program: &Path) -> nsh_app_genshin_go::launcher::ScannerLaunch {
@@ -312,6 +381,7 @@ impl LauncherEnvironment for Environment {
     }
     fn launch(&self, path: &Path) -> Result<(), String> {
         self.launches.update(|n| *n += 1);
+        self.normal_launches.update(|n| *n += 1);
         if self.fail_launch.get_untracked() {
             return Err("系统拒绝启动".into());
         }
@@ -408,7 +478,16 @@ pub fn Fixture() -> impl IntoElement {
         game_running: signal(false),
         #[cfg(target_os = "windows")]
         material_sync_mode: signal(0),
+        #[cfg(target_os = "windows")]
+        plugin_launches: signal(0),
+        #[cfg(target_os = "windows")]
+        plugin_launch_mode: signal(PluginLaunchOutcome::Succeed),
+        #[cfg(target_os = "windows")]
+        plugin_pending_outcome: Rc::default(),
+        #[cfg(target_os = "windows")]
+        injected_order: signal(String::new()),
         launches: signal(0),
+        normal_launches: signal(0),
         profile: RefCell::new(Profile::default()),
         revision: Cell::new(0),
         cookie: RefCell::new(None),
@@ -448,6 +527,7 @@ pub fn Fixture() -> impl IntoElement {
     let other_launcher = environment.clone();
     let plugins_dir_populate = environment.plugins_dir.clone();
     let plugins_dir_alpha = environment.plugins_dir.clone();
+    let plugins_dir_beta = environment.plugins_dir.clone();
     let plugins_dir_verify = environment.plugins_dir.clone();
     let state_file_verify = plugins_root_parent.join("plugins-state.json");
     let qr_status = environment.qr_status;
@@ -465,6 +545,17 @@ pub fn Fixture() -> impl IntoElement {
     let status_verify = plugin_fixture_status;
     let status_config = plugin_fixture_status;
     let launched = environment.launched;
+    let total_launches = environment.launches;
+    let normal_launches = environment.normal_launches;
+    let plugin_launch_controls = signal(false);
+    #[cfg(target_os = "windows")]
+    let plugin_launches = environment.plugin_launches;
+    #[cfg(target_os = "windows")]
+    let plugin_launch_mode = environment.plugin_launch_mode;
+    #[cfg(target_os = "windows")]
+    let plugin_pending_outcome = environment.plugin_pending_outcome.clone();
+    #[cfg(target_os = "windows")]
+    let injected_order = environment.injected_order;
     #[cfg(target_os = "windows")]
     let material_sync_mode = environment.material_sync_mode;
     let generation = signal(0_u32);
@@ -713,6 +804,11 @@ pub fn Fixture() -> impl IntoElement {
         )
         .child(
             view()
+                .on_press(move || plugin_launch_controls.set(true))
+                .child(text("注模")),
+        )
+        .child(
+            view()
                 .on_press(move || {
                     let plugins_dir_ok = plugins_dir_verify.is_dir();
                     let zed_ok =
@@ -767,6 +863,101 @@ pub fn Fixture() -> impl IntoElement {
         })
         )
         .child(text(move || launched.get()))
+        .child(when(
+            move || plugin_launch_controls.get(),
+            move || {
+                #[cfg(target_os = "windows")]
+                let controls = {
+                    let release_allow = plugin_pending_outcome.clone();
+                    let release_deny = plugin_pending_outcome.clone();
+                    let wait_pending = plugin_pending_outcome.clone();
+                    let beta_dir = plugins_dir_beta.clone();
+                    let beta_status = plugin_fixture_status;
+                    Some(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .on_press(move || {
+                                        let result = write_beta_sub(&beta_dir);
+                                        beta_status.set(
+                                            result.err().unwrap_or_else(|| "已放入BetaSub".into()),
+                                        );
+                                    })
+                                    .child(text("加Beta插件")),
+                            )
+                            .child(
+                                view()
+                                    .on_press(move || plugin_launch_mode.set(PluginLaunchOutcome::Succeed))
+                                    .child(text("模拟插件注入成功")),
+                            )
+                            .child(
+                                view()
+                                    .on_press(move || plugin_launch_mode.set(PluginLaunchOutcome::CancelElevation))
+                                    .child(text("模拟插件取消提权")),
+                            )
+                            .child(
+                                view()
+                                    .on_press(move || plugin_launch_mode.set(PluginLaunchOutcome::SuspendFailed))
+                                    .child(text("模拟插件挂起创建失败")),
+                            )
+                            .child(
+                                view()
+                                    .on_press(move || plugin_launch_mode.set(PluginLaunchOutcome::PipelineFailed))
+                                    .child(text("模拟插件注入异常")),
+                            )
+                            .child(
+                                view()
+                                    .on_press(move || {
+                                        wait_pending.set(None);
+                                        plugin_launch_mode.set(PluginLaunchOutcome::Pending);
+                                    })
+                                    .child(text("模拟插件等待提权")),
+                            )
+                            .child(
+                                view()
+                                    .on_press(move || release_allow.set(Some(true)))
+                                    .child(text("放行插件提权")),
+                            )
+                            .child(
+                                view()
+                                    .on_press(move || release_deny.set(Some(false)))
+                                    .child(text("拒绝插件提权")),
+                            )
+                            .child(text(move || format!("总游戏启动次数：{}", total_launches.get())))
+                            .child(text(move || format!("常规启动次数：{}", normal_launches.get())))
+                            .child(text(move || format!("注入启动请求：{}", plugin_launches.get())))
+                            .child(when(
+                                move || !injected_order.get().is_empty(),
+                                move || text(move || format!("注入顺序：{}", injected_order.get())),
+                            )),
+                    )
+                };
+                #[cfg(not(target_os = "windows"))]
+                let controls = None::<View>;
+                view()
+                    .gap_2()
+                    .child(controls)
+                    .child({
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            Some(
+                                view()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(text(move || format!("总游戏启动次数：{}", total_launches.get())))
+                                    .child(text(move || format!("常规启动次数：{}", normal_launches.get()))),
+                            )
+                        }
+                        #[cfg(target_os = "windows")]
+                        {
+                            None::<View>
+                        }
+                    })
+            },
+        ))
         .child(when(
             move || !opened_directory.get().is_empty(),
             move || text(move || opened_directory.get()),
@@ -854,6 +1045,15 @@ fn write_alpha_tool(plugins_dir: &Path) -> Result<(), String> {
         )),
     )?;
     write_fixture_file(&alpha.join("only.dll"), b"only-bytes")
+}
+
+fn write_beta_sub(plugins_dir: &Path) -> Result<(), String> {
+    let beta = plugins_dir.join("BetaSub");
+    write_fixture_file(
+        &beta.join("config.ini"),
+        b"[General]\r\nName=BetaSub\r\nFile=bin\\main.dll\r\n",
+    )?;
+    write_fixture_file(&beta.join("bin").join("main.dll"), b"beta-bytes")
 }
 
 fn ini_value<'a>(text: &'a str, section: &str) -> Option<&'a str> {

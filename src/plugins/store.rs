@@ -93,6 +93,7 @@ pub(super) struct PluginMeta {
     pub(super) version: Option<String>,
     pub(super) developer: Option<String>,
     pub(super) description: Option<String>,
+    entry_dll: PathBuf,
 }
 
 #[derive(Default)]
@@ -141,6 +142,21 @@ pub(super) fn discover_plugins(plugins_root: &Path) -> Result<Vec<PluginMeta>, S
             .then_with(|| left.dir_name.cmp(&right.dir_name))
     });
     Ok(plugins)
+}
+
+pub(super) fn resolve_enabled_plugin_dlls(
+    plugins_root: &Path,
+    state_path: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let state = PluginState::load(state_path)?;
+    if !state.injection_enabled {
+        return Ok(Vec::new());
+    }
+    Ok(discover_plugins(plugins_root)?
+        .into_iter()
+        .filter(|meta| state.is_plugin_enabled(&meta.dir_name))
+        .map(|meta| meta.entry_dll)
+        .collect())
 }
 
 pub(super) fn delete_plugin(
@@ -498,13 +514,14 @@ fn inspect_plugin_dir(plugin_dir: &Path, dir_name: String) -> Option<PluginMeta>
     let bytes = fs::read(&config_path).ok()?;
     let contents = decode_ini_text(&bytes).ok()?;
     let general = parse_general_section(&contents);
-    resolve_entry_dll(plugin_dir, general.file.as_deref())?;
+    let entry_dll = resolve_entry_dll(plugin_dir, general.file.as_deref())?;
     Some(PluginMeta {
         name: general.name.unwrap_or_else(|| dir_name.clone()),
         dir_name,
         version: general.version,
         developer: general.developer,
         description: general.description,
+        entry_dll,
     })
 }
 
@@ -1061,6 +1078,79 @@ mod tests {
             vec!["GoodTool"]
         );
         assert_no_staging_residue(&plugins_root);
+
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_enabled_plugin_entry_dlls_in_case_insensitive_dir_order() -> Result<(), String> {
+        let root = temp_workspace("resolve-dlls")?;
+        let plugins_root = root.join("Plugins");
+        let state_path = root.join("plugins-state.json");
+
+        let zed = plugins_root.join("ZedPlugin");
+        fs::create_dir_all(&zed).map_err(|e| e.to_string())?;
+        fs::write(zed.join("Config.ini"), b"[General]\nFile=Entry.DLL\n")
+            .map_err(|e| e.to_string())?;
+        fs::write(zed.join("Entry.DLL"), b"z").map_err(|e| e.to_string())?;
+        fs::write(zed.join("helper.dll"), b"h").map_err(|e| e.to_string())?;
+
+        let alpha = plugins_root.join("alpha_tool");
+        fs::create_dir_all(&alpha).map_err(|e| e.to_string())?;
+        fs::write(alpha.join("config.ini"), b"[General]\nName=Alpha\n")
+            .map_err(|e| e.to_string())?;
+        fs::write(alpha.join("only.dll"), b"a").map_err(|e| e.to_string())?;
+
+        let beta = plugins_root.join("Beta_Sub");
+        fs::create_dir_all(beta.join("bin")).map_err(|e| e.to_string())?;
+        fs::write(
+            beta.join("config.ini"),
+            b"[General]\nName=Beta\nFile=bin\\main.dll\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(beta.join("bin").join("main.dll"), b"b").map_err(|e| e.to_string())?;
+
+        let gamma = plugins_root.join("gamma_disabled");
+        fs::create_dir_all(&gamma).map_err(|e| e.to_string())?;
+        fs::write(gamma.join("config.ini"), b"[General]\nName=Gamma\n")
+            .map_err(|e| e.to_string())?;
+        fs::write(gamma.join("gamma.dll"), b"g").map_err(|e| e.to_string())?;
+
+        let invalid = plugins_root.join("bad_missing_dll");
+        fs::create_dir_all(&invalid).map_err(|e| e.to_string())?;
+        fs::write(invalid.join("config.ini"), b"[General]\nName=Bad\n")
+            .map_err(|e| e.to_string())?;
+
+        // 总开关关闭时即使存在合规且默认开启的插件，也返回空列表。
+        assert_eq!(
+            resolve_enabled_plugin_dlls(&plugins_root, &state_path)?,
+            Vec::<PathBuf>::new()
+        );
+
+        let mut state = PluginState::load(&state_path)?;
+        state.injection_enabled = true;
+        state.set_plugin_enabled("gamma_disabled", false);
+        state.save(&state_path)?;
+
+        assert_eq!(
+            resolve_enabled_plugin_dlls(&plugins_root, &state_path)?,
+            vec![
+                alpha.join("only.dll"),
+                beta.join("bin").join("main.dll"),
+                zed.join("Entry.DLL"),
+            ]
+        );
+
+        // 所有合规插件全部独立关闭时返回空列表。
+        state.set_plugin_enabled("alpha_tool", false);
+        state.set_plugin_enabled("Beta_Sub", false);
+        state.set_plugin_enabled("ZedPlugin", false);
+        state.save(&state_path)?;
+        assert_eq!(
+            resolve_enabled_plugin_dlls(&plugins_root, &state_path)?,
+            Vec::<PathBuf>::new()
+        );
 
         let _ = fs::remove_dir_all(&root);
         Ok(())

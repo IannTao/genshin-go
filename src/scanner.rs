@@ -10,8 +10,9 @@ use nsh_core::{element::timer, prelude::*};
 use protocol::{ReadError, Service, Snapshot};
 use std::{
     cell::RefCell,
-    future::pending,
+    future::{Future, pending},
     path::{Path, PathBuf},
+    pin::Pin,
     rc::Rc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -53,7 +54,15 @@ pub(crate) struct Sync {
 enum Phase {
     Idle,
     Preparing,
+    Launching,
     Synchronizing,
+}
+
+pub(crate) type PendingGameLaunch = Pin<Box<dyn Future<Output = Result<Option<GameProcess>, ()>>>>;
+
+pub(crate) enum LaunchStart {
+    Ready(Result<Option<GameProcess>, ()>),
+    Pending(PendingGameLaunch),
 }
 
 impl Sync {
@@ -122,10 +131,12 @@ impl Sync {
         self.phase.get_untracked() != Phase::Idle
     }
 
-    pub(crate) fn launch(
-        self: &Rc<Self>,
-        start_game: impl FnOnce() -> Result<Option<GameProcess>, ()> + 'static,
-    ) {
+    fn enter_launching(&self) {
+        self.interrupt.take();
+        self.phase.set(Phase::Launching);
+    }
+
+    pub(crate) fn launch(self: &Rc<Self>, start_game: impl FnOnce() -> LaunchStart + 'static) {
         if self.is_active() {
             return;
         }
@@ -137,7 +148,18 @@ impl Sync {
                         .err()
                         .map_or_else(String::new, |error| format!("扫描失败：{error}")),
                 );
-                let _ = start_game();
+                match start_game() {
+                    LaunchStart::Ready(_) => {}
+                    LaunchStart::Pending(pending_launch) => {
+                        self.enter_launching();
+                        let sync = self.clone();
+                        spawn(async move {
+                            let _ = pending_launch.await;
+                            sync.interrupt.take();
+                            sync.phase.set(Phase::Idle);
+                        });
+                    }
+                }
                 return;
             }
         };
@@ -152,11 +174,22 @@ impl Sync {
         });
     }
 
+    async fn finish_launch(
+        &self,
+        start_game: impl FnOnce() -> LaunchStart,
+    ) -> Result<Option<GameProcess>, ()> {
+        self.enter_launching();
+        match start_game() {
+            LaunchStart::Ready(result) => result,
+            LaunchStart::Pending(pending_launch) => pending_launch.await,
+        }
+    }
+
     async fn run(
         &self,
         settings: &Settings,
         skip: oneshot::Receiver<()>,
-        start_game: impl FnOnce() -> Result<Option<GameProcess>, ()>,
+        start_game: impl FnOnce() -> LaunchStart,
     ) -> String {
         let mut owned = None;
         let preparation = tokio::select! {
@@ -173,12 +206,12 @@ impl Sync {
             Ok(prepared) => prepared,
             Err(message) => {
                 drop(owned);
-                let _ = start_game();
+                let _ = self.finish_launch(start_game).await;
                 return message;
             }
         };
         let started = now_ms();
-        let Ok(game) = start_game() else {
+        let Ok(game) = self.finish_launch(start_game).await else {
             return "游戏启动失败，已结束本次同步".into();
         };
         let started = match started {

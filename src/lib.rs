@@ -36,6 +36,14 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
+/// Handles `--internal-inject-launch` before desktop GUI startup when running
+/// from the native Windows binary entry point.
+#[cfg(target_os = "windows")]
+#[must_use]
+pub fn prepare_desktop_host() -> Option<i32> {
+    native_environment::prepare_desktop_host()
+}
+
 #[component]
 /// Windows launcher for the official mainland-China game.
 pub fn App() -> impl IntoElement {

@@ -106,7 +106,7 @@ struct SettingControl {
 }
 
 #[derive(Clone)]
-struct PluginsController {
+pub(crate) struct PluginsSession {
     environment: Rc<dyn LauncherEnvironment>,
     plugins_root: Option<PathBuf>,
     state_path: Option<PathBuf>,
@@ -128,8 +128,8 @@ struct PluginsController {
     settings_revision: Signal<u64>,
 }
 
-impl PluginsController {
-    fn new(environment: Rc<dyn LauncherEnvironment>) -> Self {
+impl PluginsSession {
+    pub(crate) fn new(environment: Rc<dyn LauncherEnvironment>) -> Self {
         let plugins_root = environment.plugins_root();
         let state_path = environment.plugin_state_path();
         let (initial_state, mut initial_error) = match state_path.as_deref() {
@@ -181,6 +181,30 @@ impl PluginsController {
 
     fn is_injection_enabled(&self) -> bool {
         self.plugin_state.get().injection_enabled
+    }
+
+    pub(crate) fn is_injection_ready(&self) -> bool {
+        let state = self.plugin_state.get();
+        state.injection_enabled
+            && self.plugins.with(|list| {
+                list.iter()
+                    .any(|meta| state.is_plugin_enabled(&meta.dir_name))
+            })
+    }
+
+    pub(crate) fn resolve_injectable_dlls(&self) -> Vec<PathBuf> {
+        let (Some(root), Some(state_path)) =
+            (self.plugins_root.as_deref(), self.state_path.as_deref())
+        else {
+            return Vec::new();
+        };
+        match store::resolve_enabled_plugin_dlls(root, state_path) {
+            Ok(dlls) => dlls,
+            Err(error) => {
+                eprintln!("读取已启用插件列表失败，将直接启动游戏：{error}");
+                Vec::new()
+            }
+        }
     }
 
     fn is_plugin_enabled(&self, dir_name: &str) -> bool {
@@ -532,10 +556,9 @@ impl PluginsController {
 }
 
 pub(crate) fn section(
-    environment: Rc<dyn LauncherEnvironment>,
+    controller: &PluginsSession,
     active: impl Fn() -> bool + Copy + 'static,
 ) -> View {
-    let controller = PluginsController::new(environment);
     let sync = controller.clone();
     effect(move || {
         let on_page = active();
@@ -556,7 +579,7 @@ pub(crate) fn section(
         .w_full()
         .min_w(px(0.0))
         .gap_3()
-        .child(risk_card(&controller))
+        .child(risk_card(controller))
         .child(
             text(move || status.get())
                 .w_full()
@@ -579,7 +602,7 @@ pub(crate) fn section(
         ))
 }
 
-fn risk_card(controller: &PluginsController) -> View {
+fn risk_card(controller: &PluginsSession) -> View {
     let checked_controller = controller.clone();
     let toggle_controller = controller.clone();
     let (switch_view, switch_handle) = toggle_switch(
@@ -653,7 +676,7 @@ fn risk_card(controller: &PluginsController) -> View {
         .child(switch_group)
 }
 
-fn management_area(controller: PluginsController) -> View {
+fn management_area(controller: PluginsSession) -> View {
     let folder_controller = controller.clone();
     let open_folder_btn = card_button(
         "plugins-open-folder",
@@ -740,7 +763,7 @@ fn empty_state_card() -> View {
         )
 }
 
-fn plugin_card(controller: &PluginsController, meta: &PluginMeta) -> View {
+fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
     let dir_name = meta.dir_name.clone();
     let toggle_dir = dir_name.clone();
     let toggle_plugin_dir = dir_name.clone();
@@ -910,7 +933,7 @@ fn plugin_settings_button(
     register_button_with_handle(frame, move |_| action(), None).0
 }
 
-fn settings_panel(controller: &PluginsController, dir: &str, panel: &SettingsPanel) -> View {
+fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel) -> View {
     let mut grid = view()
         .test_id(&format!("plugin-settings-grid-{dir}"))
         .w_full()
@@ -962,7 +985,7 @@ fn settings_panel(controller: &PluginsController, dir: &str, panel: &SettingsPan
 }
 
 fn setting_cell(
-    controller: &PluginsController,
+    controller: &PluginsSession,
     dir: &str,
     index: usize,
     entry: &SettingControl,
@@ -1019,7 +1042,7 @@ fn setting_description(description: &str) -> nsh_core::element::Text {
 }
 
 fn setting_control(
-    controller: &PluginsController,
+    controller: &PluginsSession,
     dir: &str,
     index: usize,
     entry: &SettingControl,
@@ -1052,7 +1075,7 @@ fn setting_field(
 }
 
 fn text_setting_input(
-    controller: &PluginsController,
+    controller: &PluginsSession,
     dir: &str,
     index: usize,
     entry: &SettingControl,
@@ -1079,7 +1102,7 @@ fn text_setting_input(
 }
 
 fn numeric_setting_input(
-    controller: &PluginsController,
+    controller: &PluginsSession,
     dir: &str,
     index: usize,
     entry: &SettingControl,
@@ -1123,7 +1146,7 @@ fn numeric_setting_input(
 }
 
 fn bool_setting_switch(
-    controller: &PluginsController,
+    controller: &PluginsSession,
     dir: &str,
     index: usize,
     entry: &SettingControl,
@@ -1146,7 +1169,7 @@ fn bool_setting_switch(
 }
 
 fn enum_setting_control(
-    controller: &PluginsController,
+    controller: &PluginsSession,
     dir: &str,
     index: usize,
     entry: &SettingControl,
@@ -1228,7 +1251,7 @@ fn enum_trigger(
 }
 
 fn enum_option_list(
-    controller: &PluginsController,
+    controller: &PluginsSession,
     dir: &str,
     index: usize,
     section: &str,
@@ -1325,7 +1348,7 @@ fn sanitize_number(text: &str) -> String {
     output
 }
 
-fn confirm_dialog(controller: PluginsController) -> nsh_core::element::Modal {
+fn confirm_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
     with_modal_scope(controller.master_switch_handle.get_untracked(), move || {
         let escape_controller = controller.clone();
         on_key_with(
@@ -1407,7 +1430,7 @@ fn confirm_dialog(controller: PluginsController) -> nsh_core::element::Modal {
     })
 }
 
-fn get_plugins_dialog(controller: PluginsController) -> nsh_core::element::Modal {
+fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
     with_modal_scope(controller.get_handle.get_untracked(), move || {
         let escape_controller = controller.clone();
         on_key_with(
@@ -1491,7 +1514,7 @@ fn get_plugins_dialog(controller: PluginsController) -> nsh_core::element::Modal
     })
 }
 
-fn catalog_area(controller: &PluginsController) -> View {
+fn catalog_area(controller: &PluginsSession) -> View {
     let retry_controller = controller.clone();
     let title = view().w_full().min_w(px(0.0)).child(
         text("预置插件仓库")
@@ -1547,7 +1570,7 @@ fn catalog_area(controller: &PluginsController) -> View {
         }))
 }
 
-fn catalog_asset_row(controller: &PluginsController, index: usize, asset: PluginAsset) -> View {
+fn catalog_asset_row(controller: &PluginsSession, index: usize, asset: PluginAsset) -> View {
     let name = asset.name.clone();
     let install_controller = controller.clone();
     let install_id = format!("plugins-asset-install-{index}");
@@ -1573,7 +1596,7 @@ fn catalog_asset_row(controller: &PluginsController, index: usize, asset: Plugin
         .child(install_btn)
 }
 
-fn direct_link_area(controller: &PluginsController) -> View {
+fn direct_link_area(controller: &PluginsSession) -> View {
     let value_controller = controller.clone();
     let install_controller = controller.clone();
     let (install_btn, _) = dialog_button(
@@ -1610,7 +1633,7 @@ fn direct_link_area(controller: &PluginsController) -> View {
         .child(install_btn)
 }
 
-fn local_import_area(controller: &PluginsController) -> View {
+fn local_import_area(controller: &PluginsSession) -> View {
     let value_controller = controller.clone();
     let install_controller = controller.clone();
     let pick_controller = controller.clone();
@@ -1672,7 +1695,7 @@ fn local_import_area(controller: &PluginsController) -> View {
         .child(install_btn)
 }
 
-fn acquire_status(controller: &PluginsController) -> View {
+fn acquire_status(controller: &PluginsSession) -> View {
     let notice = controller.acquire_notice;
     let busy = controller.acquire_busy;
     view()

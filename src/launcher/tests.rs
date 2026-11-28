@@ -687,6 +687,82 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
 }
 
 #[test]
+fn home_launch_button_shows_injection_state_without_overflow_across_viewports_and_themes()
+-> Result<(), String> {
+    static HOME_PLUGIN_LAYOUT_COUNTER: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+    let seq = HOME_PLUGIN_LAYOUT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = TempDirGuard(std::env::temp_dir().join(format!(
+        "genshin-go-layout-home-plugins-{}-{}-{seq}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    )));
+    let plugins_dir = root.0.join("Plugins");
+    seed_layout_plugins(&plugins_dir)?;
+    std::fs::write(
+        root.0.join("plugins-state.json"),
+        r#"{"version":1,"injection_enabled":true,"plugins":{}}"#,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut app = LayoutHarness::open_with(
+        1040.0,
+        720.0,
+        LayoutEnvironment {
+            discovered: Vec::new(),
+            saved: Some(PathBuf::from(r"D:\Genshin")),
+            uids: Vec::new(),
+            plugins_dir: Some(plugins_dir),
+            #[cfg(target_os = "windows")]
+            database: None,
+        },
+    );
+
+    let assert_home_button_fits = |app: &LayoutHarness, label: &str| {
+        let copy = app.frame("launcher-home-copy");
+        let launch_btn = app.frame("launcher-ordinary-launch");
+        let landscape = app.frame("launcher-home-landscape");
+        assert!(
+            launch_btn.size.width.0 > 0.0 && launch_btn.size.height.0 > 0.0,
+            "{label}: expected positive home launch button bounds: {launch_btn:?}"
+        );
+        assert!(
+            launch_btn.origin.x.0 >= copy.origin.x.0 - 1.0
+                && launch_btn.origin.x.0 + launch_btn.size.width.0
+                    <= copy.origin.x.0 + copy.size.width.0 + 1.0
+                && launch_btn.origin.y.0 + launch_btn.size.height.0
+                    <= copy.origin.y.0 + copy.size.height.0 + 1.0,
+            "{label}: launch button overflows home copy: btn={launch_btn:?}, copy={copy:?}"
+        );
+        assert!(
+            landscape.size.width.0 <= 1.0
+                || landscape.origin.x.0 >= copy.origin.x.0 + copy.size.width.0 - 1.0,
+            "{label}: copy overlaps landscape: copy={copy:?}, landscape={landscape:?}"
+        );
+    };
+
+    assert_home_button_fits(&app, "expanded 1040x720");
+    app.press("launcher-sidebar-toggle");
+    assert_home_button_fits(&app, "collapsed 1040x720");
+    app.set_viewport(520.0, 640.0);
+    assert_home_button_fits(&app, "collapsed 520x640");
+    app.press("launcher-theme-toggle");
+    assert_home_button_fits(&app, "dark 520x640");
+    app.set_viewport(420.0, 640.0);
+    assert_home_button_fits(&app, "tight 420x640");
+
+    app.press("nav-plugins");
+    app.press("plugin-toggle-AlphaTool");
+    app.press("plugin-toggle-ZedPlugin");
+    app.press("nav-home");
+    assert_home_button_fits(&app, "fallback normal label 420x640");
+
+    Ok(())
+}
+
+#[test]
 fn mounted_pages_keep_unique_test_ids() {
     let mut app = LayoutHarness::open(
         1040.0,

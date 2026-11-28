@@ -2,16 +2,22 @@ use crate::launcher::{GameProcess, ScannerInstance};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     ffi::{OsStr, OsString},
+    future::Future,
     mem::size_of,
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
-    sync::Mutex,
+    pin::Pin,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
     sync::oneshot,
 };
@@ -29,7 +35,7 @@ use windows::{
             },
             RemoteDesktop::ProcessIdToSessionId,
             SystemInformation::GetSystemDirectoryW,
-            Threading::WaitForSingleObject,
+            Threading::{INFINITE, WaitForSingleObject},
         },
         UI::{
             Shell::{
@@ -42,7 +48,55 @@ use windows::{
     core::PCWSTR,
 };
 
-fn wide(value: &OsStr) -> Vec<u16> {
+static SUPPORTS_SELF_ELEVATION: AtomicBool = AtomicBool::new(false);
+static INJECTION_LAUNCH_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+struct InjectionLaunchGuard;
+
+impl InjectionLaunchGuard {
+    fn acquire() -> Result<Self, String> {
+        INJECTION_LAUNCH_ACTIVE
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| Self)
+            .map_err(|_| "已有插件注入启动正在进行".to_owned())
+    }
+}
+
+impl Drop for InjectionLaunchGuard {
+    fn drop(&mut self) {
+        INJECTION_LAUNCH_ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+/// Handles `--internal-inject-launch` before desktop UI initialization or marks
+/// this executable as supporting self-elevated injection helper invocations.
+pub(super) fn prepare_desktop_host() -> Option<i32> {
+    let mut args = std::env::args_os();
+    let _executable = args.next();
+    if args.next().as_deref() == Some(OsStr::new("--internal-inject-launch")) {
+        let code = match (args.next(), args.next(), args.next()) {
+            (Some(port_os), Some(token_os), None) => {
+                let parsed_port = port_os.to_str().and_then(|value| value.parse::<u16>().ok());
+                let parsed_token = token_os.to_str().filter(|value| {
+                    !value.is_empty()
+                        && value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+                });
+                match (parsed_port, parsed_token) {
+                    (Some(port), Some(token)) => super::inject::run_helper_cli(port, token),
+                    _ => 2,
+                }
+            }
+            _ => 2,
+        };
+        return Some(code);
+    }
+    SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
+    None
+}
+
+pub(super) fn wide(value: &OsStr) -> Vec<u16> {
     value.encode_wide().chain(Some(0)).collect()
 }
 
@@ -178,8 +232,170 @@ fn encoded(value: &OsStr) -> String {
 #[expect(unsafe_code, reason = "Asks Windows for a fresh handshake identifier")]
 fn handshake_token() -> Result<String, String> {
     unsafe { CoCreateGuid() }
-        .map(|guid| format!("{guid:?}"))
-        .map_err(|error| format!("无法准备扫描器关闭通道：{error}"))
+        .map(|guid| format!("{guid:?}").trim_matches(['{', '}']).to_owned())
+        .map_err(|error| format!("无法准备进程握手通道：{error}"))
+}
+
+fn runas_powershell(
+    script: &str,
+    cancelled_message: &str,
+    failure_prefix: &str,
+) -> Result<Option<OwnedHandle>, String> {
+    let shell = powershell()?;
+    let directory = shell.parent().ok_or("Windows PowerShell 路径无效")?;
+    let parameters = format!(
+        "-NoLogo -NoProfile -NonInteractive -EncodedCommand {}",
+        encoded(OsStr::new(script))
+    );
+    execute(&shell, directory, "runas", Some(&parameters), SW_HIDE).map_err(|error| {
+        if error.code() == ERROR_CANCELLED.to_hresult() {
+            cancelled_message.to_owned()
+        } else {
+            format!("{failure_prefix}（{error}）")
+        }
+    })
+}
+
+fn elevate_inject_helper(port: u16, token: &str) -> Result<Option<OwnedHandle>, String> {
+    if SUPPORTS_SELF_ELEVATION.load(Ordering::Acquire) {
+        let exe =
+            std::env::current_exe().map_err(|error| format!("无法获取启动器路径：{error}"))?;
+        let directory = exe.parent().unwrap_or_else(|| Path::new("."));
+        let parameters = format!("--internal-inject-launch {port} {token}");
+        return execute(&exe, directory, "runas", Some(&parameters), SW_HIDE).map_err(|error| {
+            if error.code() == ERROR_CANCELLED.to_hresult() {
+                "已取消管理员权限请求".into()
+            } else {
+                format!("无法请求管理员权限启动游戏（{error}）")
+            }
+        });
+    }
+    let script = format!(
+        "$port = {port}\n$token = '{token}'\n{}",
+        include_str!("inject-process.ps1")
+    );
+    runas_powershell(
+        &script,
+        "已取消管理员权限请求",
+        "无法请求管理员权限启动游戏",
+    )
+}
+
+pub(super) async fn launch_game_with_plugins(
+    directory: PathBuf,
+    plugins: Vec<PathBuf>,
+) -> Result<Option<GameProcess>, String> {
+    let _guard = InjectionLaunchGuard::acquire()?;
+    let validated = super::validate_installation(&directory)?;
+    if super::inject::is_process_elevated() {
+        let handle = tokio::task::spawn_blocking(move || {
+            super::inject::launch_suspended_and_inject(&validated, &plugins)
+        })
+        .await
+        .map_err(|_| "插件注入启动任务意外停止".to_owned())??;
+        return Ok(Some(Box::new(move || running(&handle)) as GameProcess));
+    }
+    run_elevated_injection(validated, plugins).await
+}
+
+async fn run_elevated_injection(
+    validated: PathBuf,
+    plugins: Vec<PathBuf>,
+) -> Result<Option<GameProcess>, String> {
+    let channel_error = |error| format!("插件注入握手通道失败：{error}");
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .map_err(channel_error)?;
+    let port = listener.local_addr().map_err(channel_error)?.port();
+    let token = handshake_token()?;
+    let launch_token = token.clone();
+    let (elevation_tx, elevation_rx) = oneshot::channel();
+    std::thread::Builder::new()
+        .name("plugin-inject-elevation".into())
+        .spawn(move || {
+            let _ = elevation_tx.send(elevate_inject_helper(port, &launch_token));
+        })
+        .map_err(|error| format!("无法发起管理员权限请求：{error}"))?;
+
+    let helper_process = elevation_rx.await.map_err(|_| "无法完成管理员权限请求")??;
+
+    let exit_wait: Pin<Box<dyn Future<Output = ()>>> = match helper_process {
+        Some(helper) => {
+            let (exit_tx, exit_rx) = oneshot::channel::<()>();
+            if std::thread::Builder::new()
+                .name("plugin-inject-wait".into())
+                .spawn(move || {
+                    #[expect(
+                        unsafe_code,
+                        reason = "Waits for the elevated helper process to exit in case it fails before connecting"
+                    )]
+                    unsafe {
+                        let _ = WaitForSingleObject(HANDLE(helper.as_raw_handle()), INFINITE);
+                    }
+                    let _ = exit_tx.send(());
+                })
+                .is_ok()
+            {
+                Box::pin(async move {
+                    let _ = exit_rx.await;
+                })
+            } else {
+                Box::pin(std::future::pending())
+            }
+        }
+        None => Box::pin(std::future::pending()),
+    };
+
+    let (mut stream, _) = tokio::select! {
+        accepted = tokio::time::timeout(Duration::from_secs(15), listener.accept()) => {
+            accepted.map_err(|_| "等待提权注入服务响应超时".to_owned())?
+                .map_err(channel_error)?
+        }
+        () = exit_wait => {
+            // Give a brief window in case the helper already connected and exited cleanly.
+            tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                .await
+                .map_err(|_| "提权注入辅助进程在连接前退出".to_owned())?
+                .map_err(channel_error)?
+        }
+    };
+
+    let plugin_count = plugins.len();
+    let request = super::inject::InjectRequest {
+        directory: validated,
+        plugins,
+        parent_pid: std::process::id(),
+    };
+    let payload = format!(
+        "{token}\n{}\n",
+        serde_json::to_string(&request).map_err(|error| error.to_string())?
+    );
+    stream
+        .write_all(payload.as_bytes())
+        .await
+        .map_err(channel_error)?;
+    stream.flush().await.map_err(channel_error)?;
+
+    let mut reader = BufReader::new(stream);
+    let mut response_line = String::new();
+    let response_timeout = Duration::from_secs(
+        30_u64.saturating_add(u64::try_from(plugin_count).unwrap_or(1).saturating_mul(45)),
+    );
+    let read_bytes = tokio::time::timeout(response_timeout, reader.read_line(&mut response_line))
+        .await
+        .map_err(|_| "等待插件注入结果超时".to_owned())?
+        .map_err(channel_error)?;
+    if read_bytes == 0 {
+        return Err("提权注入辅助进程未返回结果".into());
+    }
+    let response: super::inject::InjectResponse =
+        serde_json::from_str(response_line.trim_start_matches('\u{feff}'))
+            .map_err(|error| format!("解析插件注入结果失败：{error}"))?;
+    if !response.ok {
+        return Err(response.error.unwrap_or_else(|| "插件注入启动失败".into()));
+    }
+    Ok(super::inject::wrap_raw_process_handle(response.handle)
+        .map(|handle| Box::new(move || running(&handle)) as GameProcess))
 }
 
 fn elevate(program: &Path, port: u16, token: &str) -> Result<(), String> {
@@ -190,26 +406,17 @@ fn elevate(program: &Path, port: u16, token: &str) -> Result<(), String> {
     if scanner_running().map_err(|error| format!("无法检查 GGScanner 进程：{error}"))? {
         return Err("GGScanner 已运行，请在其中启动原神管理服务并检查本机端口".into());
     }
-    let shell = powershell()?;
-    let directory = shell.parent().ok_or("Windows PowerShell 路径无效")?;
     let script = format!(
         "$program64 = '{}'\n$port = {port}\n$token = '{token}'\n{}",
         encoded(program.as_os_str()),
         include_str!("scanner-process.ps1")
     );
-    let parameters = format!(
-        "-NoLogo -NoProfile -NonInteractive -EncodedCommand {}",
-        encoded(OsStr::new(&script))
-    );
-    execute(&shell, directory, "runas", Some(&parameters), SW_HIDE)
-        .map(drop)
-        .map_err(|error| {
-            if error.code() == ERROR_CANCELLED.to_hresult() {
-                "已取消 GGScanner 管理员权限请求".into()
-            } else {
-                format!("无法启动 GGScanner（{error}）")
-            }
-        })
+    runas_powershell(
+        &script,
+        "已取消 GGScanner 管理员权限请求",
+        "无法启动 GGScanner",
+    )
+    .map(drop)
 }
 
 pub(super) async fn start_scanner(program: PathBuf) -> Result<ScannerInstance, String> {

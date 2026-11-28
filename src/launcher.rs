@@ -56,6 +56,10 @@ impl Drop for ScannerInstance {
 #[cfg(target_os = "windows")]
 pub type ScannerLaunch = Pin<Box<dyn Future<Output = Result<ScannerInstance, String>>>>;
 
+/// Starts the game with enabled plugins and reports the resulting process handle.
+#[cfg(target_os = "windows")]
+pub type PluginLaunch = Pin<Box<dyn Future<Output = Result<Option<GameProcess>, String>>>>;
+
 /// Provides native launcher operations backed by the specified application data directory.
 #[must_use]
 pub fn environment_in(directory: &Path) -> impl LauncherEnvironment + use<> {
@@ -140,6 +144,11 @@ pub trait LauncherEnvironment {
     #[cfg(target_os = "windows")]
     fn launch_with_process(&self, directory: &Path) -> Result<Option<GameProcess>, String> {
         self.launch(directory).map(|()| None)
+    }
+    /// Launches the game suspended, injects the ordered plugin DLLs, and resumes it.
+    #[cfg(target_os = "windows")]
+    fn launch_with_plugins(&self, _directory: &Path, _plugins: &[PathBuf]) -> PluginLaunch {
+        Box::pin(async { Err("当前环境不支持插件注入启动".into()) })
     }
     /// Starts the selected capture scanner when its manager is unavailable.
     #[cfg(target_os = "windows")]
@@ -398,6 +407,19 @@ fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View 
     action_button_with(label, action, None).0
 }
 
+fn reactive_action_button(
+    label: impl IntoReactive<SharedString>,
+    action: impl Fn() + 'static,
+) -> View {
+    let base = view()
+        .px_3()
+        .py_2()
+        .rounded(px(8.0))
+        .role(AccessibilityRole::Button)
+        .child(text(label).min_w(px(0.0)));
+    crate::keyboard::register_button(base, Rc::new(action), None).0
+}
+
 fn action_button_with(
     label: impl Into<String>,
     action: impl Fn() + 'static,
@@ -535,6 +557,7 @@ struct WorkbenchSession {
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
     environment: Rc<dyn LauncherEnvironment>,
+    plugins: crate::plugins::PluginsSession,
     profile: Signal<crate::profile::Profile>,
     profile_error: Option<String>,
     history_revision: Signal<u64>,
@@ -559,6 +582,7 @@ pub fn launcher(environment: Rc<dyn LauncherEnvironment>) -> impl IntoElement {
     let (profile, profile_error) = load_profile(environment.as_ref());
     let history_revision = signal(0_u64);
     let growth_revision = signal(0_u64);
+    let plugins = crate::plugins::PluginsSession::new(environment.clone());
     #[cfg(target_os = "windows")]
     let database = environment.uid_database_path();
     #[cfg(target_os = "windows")]
@@ -568,6 +592,7 @@ pub fn launcher(environment: Rc<dyn LauncherEnvironment>) -> impl IntoElement {
     let directory = DirectoryControls::new(
         environment.clone(),
         state,
+        plugins.clone(),
         #[cfg(target_os = "windows")]
         scanner.clone(),
     );
@@ -576,6 +601,7 @@ pub fn launcher(environment: Rc<dyn LauncherEnvironment>) -> impl IntoElement {
         page,
         appearance,
         environment,
+        plugins,
         profile,
         profile_error,
         history_revision,
@@ -619,6 +645,7 @@ fn workbench_content(
         page,
         appearance,
         environment,
+        plugins,
         profile,
         profile_error,
         history_revision,
@@ -633,7 +660,6 @@ fn workbench_content(
     #[cfg(target_os = "windows")]
     let profile_database = database.clone();
     let profile_env = environment.clone();
-    let plugins_env = environment.clone();
     #[cfg(target_os = "windows")]
     let (records, backup_section) = record_pages(
         page,
@@ -700,7 +726,9 @@ fn workbench_content(
             )
         }))
         .child(panel(page, Page::Plugins, appearance, || {
-            crate::plugins::section(plugins_env, move || page.get() == Page::Plugins)
+            crate::plugins::section(&plugins, move || {
+                matches!(page.get(), Page::Plugins | Page::Home)
+            })
         }))
         .children(records.into_iter().map(IntoElement::into_element))
         .child(settings)

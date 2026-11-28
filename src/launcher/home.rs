@@ -1,6 +1,7 @@
 use super::{
     ACCENT, CONTROL, INK, InstallationState, LauncherEnvironment, Page, SavedDirectory,
-    WorkbenchAppearance, action_button, action_button_with, button, find_installations, select,
+    WorkbenchAppearance, action_button, action_button_with, button, find_installations,
+    reactive_action_button, select,
 };
 use crate::game_install::InstallSession;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -132,11 +133,64 @@ fn report_launch<T>(state: Signal<InstallationState>, result: Result<T, String>)
     result.map_err(|_| ())
 }
 
+#[cfg(target_os = "windows")]
+struct LaunchingGuard(Signal<bool>);
+
+#[cfg(target_os = "windows")]
+impl Drop for LaunchingGuard {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn start_game_launch(
+    environment: &Rc<dyn LauncherEnvironment>,
+    state: Signal<InstallationState>,
+    plugins: &crate::plugins::PluginsSession,
+    launching: Signal<bool>,
+    expected_directory: &Path,
+) -> crate::scanner::LaunchStart {
+    use crate::scanner::LaunchStart;
+
+    let Some(path) = launch_directory(environment.as_ref(), state) else {
+        return LaunchStart::Ready(Err(()));
+    };
+    if path != expected_directory {
+        return LaunchStart::Ready(report_launch(
+            state,
+            Err("等待期间游戏目录已更换，请重新启动".into()),
+        ));
+    }
+    let dlls = plugins.resolve_injectable_dlls();
+    if dlls.is_empty() {
+        return LaunchStart::Ready(report_launch(state, environment.launch_with_process(&path)));
+    }
+    launching.set(true);
+    let guard = LaunchingGuard(launching);
+    let environment = environment.clone();
+    state.update(|state| state.message = "正在启动游戏".into());
+    LaunchStart::Pending(Box::pin(async move {
+        let _guard = guard;
+        let result = match environment.launch_with_plugins(&path, &dlls).await {
+            Ok(process) => Ok(process),
+            Err(error) => {
+                eprintln!("插件注入启动失败，静默回退常规启动：{error}");
+                environment.launch_with_process(&path)
+            }
+        };
+        report_launch(state, result)
+    }))
+}
+
 #[derive(Clone)]
 pub(super) struct DirectoryControls {
     environment: Rc<dyn LauncherEnvironment>,
     state: Signal<InstallationState>,
     picking: Signal<bool>,
+    #[cfg(target_os = "windows")]
+    launching: Signal<bool>,
+    plugins: crate::plugins::PluginsSession,
     #[cfg(target_os = "windows")]
     scanner: Option<Rc<crate::scanner::Sync>>,
 }
@@ -145,12 +199,16 @@ impl DirectoryControls {
     pub(super) fn new(
         environment: Rc<dyn LauncherEnvironment>,
         state: Signal<InstallationState>,
+        plugins: crate::plugins::PluginsSession,
         #[cfg(target_os = "windows")] scanner: Option<Rc<crate::scanner::Sync>>,
     ) -> Self {
         Self {
             environment,
             state,
             picking: signal(false),
+            #[cfg(target_os = "windows")]
+            launching: signal(false),
+            plugins,
             #[cfg(target_os = "windows")]
             scanner,
         }
@@ -165,6 +223,14 @@ impl DirectoryControls {
         let controls = self.clone();
         let ready = move || state.with(|s| s.launch_directory().is_some());
         let ready_untracked = move || state.with_untracked(|s| s.launch_directory().is_some());
+        let injection_plugins = self.plugins.clone();
+        let launch_label = move || {
+            if injection_plugins.is_injection_ready() {
+                "启动游戏（已启用注入）"
+            } else {
+                "普通启动"
+            }
+        };
         let picker = install.clone();
         let supports_install = self.environment.supports_install();
         let empty_home =
@@ -174,8 +240,9 @@ impl DirectoryControls {
             .min_w(px(0.0))
             .items_start()
             .child(crate::keyboard::with_scope(ready_untracked, move || {
-                action_button("普通启动", move || controls.launch())
+                reactive_action_button(launch_label, move || controls.launch())
                     .test_id("launcher-ordinary-launch")
+                    .max_w(relative(1.0))
                     .bg(ACCENT)
                     .text_color(white())
                     .px_4()
@@ -222,10 +289,11 @@ impl DirectoryControls {
 
     fn launch(&self) {
         #[cfg(target_os = "windows")]
-        if self
-            .scanner
-            .as_ref()
-            .is_some_and(|scanner| scanner.is_active())
+        if self.launching.get_untracked()
+            || self
+                .scanner
+                .as_ref()
+                .is_some_and(|scanner| scanner.is_active())
         {
             return;
         }
@@ -235,20 +303,29 @@ impl DirectoryControls {
             return;
         };
         #[cfg(target_os = "windows")]
-        if let Some(scanner) = &self.scanner {
-            state.update(|state| state.message = "正在准备启动游戏".into());
-            scanner.launch(move || {
-                let path = launch_directory(environment.as_ref(), state).ok_or(())?;
-                let result = if path == directory {
-                    environment.launch_with_process(&path)
-                } else {
-                    Err("等待期间游戏目录已更换，请重新启动".into())
-                };
-                report_launch(state, result)
-            });
-            return;
+        {
+            let plugins = self.plugins.clone();
+            let launching = self.launching;
+            let start_game =
+                move || start_game_launch(&environment, state, &plugins, launching, &directory);
+            if let Some(scanner) = &self.scanner {
+                state.update(|state| state.message = "正在准备启动游戏".into());
+                scanner.launch(start_game);
+                return;
+            }
+            match start_game() {
+                crate::scanner::LaunchStart::Ready(_) => {}
+                crate::scanner::LaunchStart::Pending(pending_launch) => {
+                    spawn(async move {
+                        let _ = pending_launch.await;
+                    });
+                }
+            }
         }
-        let _ = report_launch(state, environment.launch(&directory));
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = report_launch(state, environment.launch(&directory));
+        }
     }
 
     fn candidates(&self, path_test_id: Option<&'static str>) -> View {
