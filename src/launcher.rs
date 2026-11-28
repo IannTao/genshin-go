@@ -164,8 +164,6 @@ pub trait LauncherEnvironment {
     fn install_game(&self, _parent: Option<PathBuf>, _control: InstallControl) -> InstallOperation {
         Box::pin(async { Err("本期仅支持 Windows 下载游戏".into()) })
     }
-    /// Loads the curated plugin catalog for the Extensions page.
-    /// Resolves the root directory where managed plugins are installed.
     /// Resolves the root directory where managed plugins are stored.
     fn plugins_root(&self) -> Option<PathBuf> {
         None

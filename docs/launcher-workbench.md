@@ -4,13 +4,12 @@
 
 ## 设计稿与评审入口
 
-- 浏览器可点击评审稿用于评审桌面交互。顶栏「⋯」菜单可切换 27 个画板或重置演示，其中的画板跳转、模拟任务栏、演示数据与样例文件路径仅用于设计评审（`#48`）。[可点击评审稿](launcher-workbench-review.html)
-- OpenPencil 可编辑稿保留此前的布局。26 个页面各有浅色／深色与展开／图标侧栏四种组合，共 104 张画板。从「启动器 · 首页」开始，图标可在「shadcn/ui · 引用组件」页编辑。[OpenPencil 可编辑稿](genshin-go-workbench-appearance.fig)
-- 正式 UI 由 Rust 根组件挂载。当前已接入 Windows 九入口工作台导航（`#49`）、46 px 顶栏与深浅主题／212 px 与 72 px 侧栏切换（`#50`）、Windows 原生窗口控件与双击顶栏留白切换（`#51`）以及键盘阅读顺序与确认框焦点管理（`#58`）。「祈愿分析」「背包仓库」「成就管理」均为独立侧栏入口；「角色资料」保留「已拥有角色」与「养成计划」双页签（`#53`）；跨 UID 整体备份与恢复已归入「系统设置 → 备份与恢复」（`#49`、`#50`）。[Rust 根组件](../src/lib.rs) · [工作台导航](../src/launcher.rs) · [顶栏](../src/launcher/topbar.rs) · [侧栏](../src/launcher/sidebar.rs) · [系统设置](../src/launcher/settings.rs) · [角色资料](../src/profile.rs)
+- 桌面工作台视觉与交互统一以权威设计稿作为评审入口（原独立 HTML 评审稿与分拆 `.fig` 稿已合并移除；`src/` 下早期 HTML 原型仅供历史留档，不作评审或实现基准）。全稿按九入口划分为「启动器 · 首页」至「启动器 · 系统设置」9 个业务页（含「启动器 · 插件管理」）及「shadcn/ui · 引用组件」页；39 个交互状态各有浅色／深色与展开／图标侧栏四种组合，共 156 张工作台画板，共享图标在「shadcn/ui · 引用组件」页集中维护。可通过 `figcraft` 查看、编辑或导出关键画板截图评审；画板内的模拟窗口控制、演示数据与样例文件路径仅用于设计评审。[权威设计稿](genshin-go.fig)
+- 正式 UI 由 Rust 根组件挂载（`cargo run` 或 `nsh run` 启动原生窗口评审实际交互；无头布局与端到端交互核验见 `LayoutHarness` 与 NSH 测试套件）。当前已接入 Windows 九入口工作台导航（`#49`）、46 px 顶栏与深浅主题／212 px 与 72 px 侧栏切换（`#50`）、Windows 原生窗口控件与双击顶栏留白切换（`#51`）以及键盘阅读顺序与确认框焦点管理（`#58`）。「祈愿分析」「背包仓库」「成就管理」均为独立侧栏入口；「角色资料」保留「已拥有角色」与「养成计划」双页签（`#53`）；跨 UID 整体备份与恢复已归入「系统设置 → 备份与恢复」（`#49`、`#50`）。[Rust 根组件](../src/lib.rs) · [工作台导航](../src/launcher.rs) · [顶栏](../src/launcher/topbar.rs) · [侧栏](../src/launcher/sidebar.rs) · [系统设置](../src/launcher/settings.rs) · [角色资料](../src/profile.rs) · [布局验证](../src/launcher/tests.rs) · [交互测试](../App.test.tsx)
 
 ## 桌面窗口与导航
 
-Windows 原生启动器沿用 Windows 原生标题栏与窗口控件，工作台 46 px 顶栏左侧放侧栏开关与 `Genshin Go` 名称，右侧放深浅主题切换，支持双击原生标题栏或工作台顶栏留白处切换最大化／还原；各页标题在内容区显示。HTML 评审稿中的「⋯」原型工具和浏览器内模拟窗口控制仅用于设计评审。
+Windows 原生启动器沿用 Windows 原生标题栏与窗口控件，工作台 46 px 顶栏左侧放侧栏开关与 `Genshin Go` 名称，右侧放深浅主题切换，支持双击原生标题栏或工作台顶栏留白处切换最大化／还原；各页标题在内容区显示。设计稿画板顶栏右侧的模拟窗口控制仅作视觉示意，原生运行以系统标题栏控件为准。
 
 | 窗口操作 | Windows 原生启动器行为（#51 已实机验收） |
 | --- | --- |
@@ -103,6 +102,6 @@ Windows 原生启动器沿用 Windows 原生标题栏与窗口控件，工作台
 
 ## 范围决策及来源
 
-- 游戏签到 T10（`#11`）与云游戏签到 T12（`#13`）已在本地发布计划取消并标记为 `wontfix`；社区签到和近七日奖励日历仍属一期。Android 为后续伴随端。首期没有云同步、批量签到、镜像加速或任意第三方商店源；HTML 评审稿的演示工具仅作评审基准。
+- 游戏签到 T10（`#11`）与云游戏签到 T12（`#13`）已在本地发布计划取消并标记为 `wontfix`；社区签到和近七日奖励日历仍属一期。Android 为后续伴随端。首期没有云同步、批量签到、镜像加速或任意第三方商店源；设计稿中的演示数据与样例路径仅作设计评审基准。
 - 生命周期及边界依据 [术语表](../GLOSSARY.md)、[平台边界](adr/0001-local-data-and-platform-boundary.md)、[SQLite、单账号与分类快照决策](adr/0002-local-sqlite.md)、[GGScanner 分类同步决策](adr/0003-ggscanner-category-sync.md)。
 - 规格、核查与验证记录依据 [一期发布计划](specs/launcher-tickets/publication-plan.json)、[九入口工作台规格](specs/launcher-workbench.md)、[原生交互规格](specs/launcher-ui-design.md)、[单账号授权修订](specs/single-account-authorization.md)、[GGScanner 专项](specs/ggscanner-launch-sync.md)、[T19 背包与米游社材料同步验证](validation/t19.md)、[T26 插件完整性验证](validation/t26.md)、[#51 窗口实机验收](validation/issue-51.md)、[#58 键盘实机验收](validation/issue-58.md)、[GGScanner 集成研究](research/ggscanner-integration.md) 及 [UnlockerIsland 选型对比](research/island-integration-comparison.md)。当前入口与代码核对见 [README](../README.md)、[工作台导航](../src/launcher.rs)、[工作台顶栏](../src/launcher/topbar.rs)、[工作台侧栏](../src/launcher/sidebar.rs)、[下载安装](../src/game_install.rs)、[米游社与签到](../src/accounts.rs)、[祈愿](../src/wishes/ui.rs)、[成就](../src/achievements.rs)、[背包](../src/inventory/ui.rs)、[养成计划](../src/growth/ui.rs)、[整体备份](../src/backup/ui.rs)、[启动同步](../src/scanner/ui.rs)、[键盘焦点](../src/keyboard.rs) 与 [扩展插件](../src/plugins.rs)。
