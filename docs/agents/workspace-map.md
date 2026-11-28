@@ -19,4 +19,12 @@
 - **工作台壳层**：[src/launcher.rs](../../src/launcher.rs) 与 `src/launcher/{home,sidebar,topbar,settings,tests}.rs`（含无头布局验证工具 `LayoutHarness`）。
 - **业务模块**：`src/` 下的 `game_install`、`accounts`、`community_sign_in`、`profile`、`wishes`、`inventory`、`achievements`、`growth`、`backup`、`plugins`、`scanner`。
 - **基础设施**：`account_store.rs`、`native_environment.rs`、`archive_json.rs`、`keyboard.rs`。
-- **端到端交互测试**：[App.test.tsx](../../App.test.tsx) 与 `tests/.fixture/`（隔离夹具、`scanner.test.ts` 与 `.windows/`）。
+- **端到端交互测试**：[App.test.tsx](../../App.test.tsx) 与 `tests/.fixture/`（隔离夹具、`scanner.test.ts` 与 `.windows/`）。隔离数据目录、离线外部来源、路径输入与异步等待的接缝见 [nsh-test-seams.md](nsh-test-seams.md)。
+
+## NSH UI 约定（Clippy 会拦截，先写对更省时）
+
+- `Signal<T>` 与 `Owner` 实现 `Copy`，不要 `.clone()`。
+- UI 装配函数按值接收控制器参数时，需在函数尾部移动该参数，或改为接收 `&` 引用，否则 `needless_pass_by_value` 报错。
+- 测试断言错误用 `let Err(error) = expr else { panic!(...) };`（`expect_used` / `expect_err` 被 deny）。
+- 测试函数超过 100 行会被 `too_many_lines` 拦截，按场景拆分。
+- 数据页与弹窗的布局断言沿用 `LayoutHarness`：新增 `test_id` 同步加入对应 `on_ids` 清单。
