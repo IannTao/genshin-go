@@ -1,21 +1,17 @@
 use super::{Cost, Experience, ExperienceMaterial, LEVEL_CAPS, MORA, Plan, Progress, Requirements};
 
-/// Lists the enhancement ores that can cover weapon EXP requirements.
 pub(super) const ORES: [ExperienceMaterial; 3] = [
     (104_013, "精锻用魔矿", 10_000),
     (104_012, "精锻用良矿", 2_000),
     (104_011, "精锻用杂矿", 400),
 ];
 
-/// Gives the smallest unit of EXP available from enhancement ores.
 pub(super) const ORE_EXP_UNIT: u32 = ORES[2].2;
 
-/// Lists the maximum level at each standard ascension phase for the given rarity.
 pub(super) fn level_caps(rarity: u8) -> &'static [u8] {
     &LEVEL_CAPS[..if rarity <= 2 { 5 } else { 7 }]
 }
 
-/// Calculates weapon enhancement and ascension costs between two valid states.
 pub(super) fn requirements(
     curves: &[Vec<u32>; 5],
     rarity: u8,

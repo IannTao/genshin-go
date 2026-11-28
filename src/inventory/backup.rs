@@ -1,5 +1,3 @@
-//! Portable history of inventory snapshots for one game UID.
-
 use super::{
     archive::{CaptureTime, Inventory, valid_good_source},
     store,
@@ -32,7 +30,6 @@ fn is_complete(coverage: &u8) -> bool {
     *coverage == complete()
 }
 
-/// Holds the inventory snapshot history keyed by the instant each snapshot was collected.
 #[derive(Default, Deserialize)]
 #[serde(try_from = "Vec<Object<Snapshot>>")]
 pub(crate) struct Data(BTreeMap<i64, Snapshot>);
@@ -72,7 +69,6 @@ impl TryFrom<Vec<Object<Snapshot>>> for Data {
 }
 
 impl Data {
-    /// Captures all inventory snapshots from the caller's database snapshot.
     pub(crate) fn capture(db: &Connection, uid: &str) -> Result<Self, String> {
         store::headers(db, uid)?
             .into_iter()
@@ -92,12 +88,10 @@ impl Data {
             .map(Self)
     }
 
-    /// Reports whether the backup carries any snapshots for this UID.
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    /// Checks that each restored snapshot can be backed up by the GOOD importer.
     pub(crate) fn validate(&self, uid: &str) -> Result<(), String> {
         for snapshot in self.0.values() {
             snapshot.inventory.0.encode(
@@ -111,7 +105,6 @@ impl Data {
         Ok(())
     }
 
-    /// Plans a union by collection time, keeping local contents when the same instant conflicts.
     pub(crate) fn plan(&self, before: &Self) -> Restore {
         let mut restore = Restore::default();
         for (&instant, snapshot) in &self.0 {
@@ -136,7 +129,6 @@ impl Data {
         restore
     }
 
-    /// Writes each reviewed addition as a whole snapshot in the caller's transaction.
     pub(crate) fn apply(
         &self,
         db: &Connection,
@@ -163,7 +155,6 @@ impl Data {
     }
 }
 
-/// Describes the observable result of merging the inventory histories.
 #[derive(Default, Eq, PartialEq)]
 pub(crate) struct Restore {
     additions: Vec<i64>,
@@ -173,12 +164,10 @@ pub(crate) struct Restore {
 }
 
 impl Restore {
-    /// Reports whether the restore adds any snapshots.
     pub(crate) fn has_additions(&self) -> bool {
         !self.additions.is_empty()
     }
 
-    /// Summarizes the history merge and the resulting default collection time.
     pub(crate) fn summaries(&self, uid: &str) -> impl Iterator<Item = String> + '_ {
         let summary = format!(
             "UID {uid} · 背包快照新增 {}，重复 {}，冲突 {}",

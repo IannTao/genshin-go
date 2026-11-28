@@ -44,7 +44,6 @@ struct Branch {
 }
 
 #[derive(Deserialize, Serialize)]
-/// Identifies the official build and its selected resource categories.
 pub(super) struct Build {
     pub(super) tag: String,
     #[serde(rename = "build_id")]
@@ -53,7 +52,6 @@ pub(super) struct Build {
 }
 
 #[derive(Deserialize, Serialize)]
-/// Describes the manifest and download locations for one resource category.
 pub(super) struct Category {
     pub(super) matching_field: String,
     manifest: ManifestId,
@@ -102,14 +100,12 @@ struct ManifestId {
 }
 
 #[derive(Message)]
-/// Lists the assets in one Sophon full-install manifest.
 pub(super) struct Manifest {
     #[prost(message, repeated, tag = "1")]
     pub(super) assets: Vec<Asset>,
 }
 
 #[derive(Message)]
-/// Describes the official path and complete contents of an asset.
 pub(super) struct Asset {
     #[prost(string, tag = "1")]
     pub(super) path: String,
@@ -124,7 +120,6 @@ pub(super) struct Asset {
 }
 
 #[derive(Message)]
-/// Describes a compressed chunk and its position in an asset.
 pub(super) struct Chunk {
     #[prost(string, tag = "1")]
     id: String,
@@ -138,7 +133,6 @@ pub(super) struct Chunk {
     pub(super) size: u64,
 }
 
-/// Creates the HTTP client used for the official Sophon distribution.
 pub(super) fn client() -> Result<Client, String> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -202,7 +196,6 @@ async fn api<T: DeserializeOwned>(client: &Client, url: &Url) -> Result<T, Strin
         .ok_or_else(|| "官方清单服务没有返回数据".into())
 }
 
-/// Resolves the current mainland-China production build.
 pub(super) async fn latest(client: &Client) -> Result<Build, String> {
     let url = Url::parse(BRANCHES).map_err(|error| error.to_string())?;
     let branches: Branches = api(client, &url).await?;
@@ -238,7 +231,6 @@ pub(super) async fn latest(client: &Client) -> Result<Build, String> {
 }
 
 impl Build {
-    /// Checks the saved build's version and required categories.
     pub(super) fn validate(&self) -> Result<(), String> {
         if self.id.is_empty()
             || self.tag.split('.').count() != 3
@@ -260,14 +252,12 @@ impl Build {
 }
 
 impl Category {
-    /// Fetches this category's compressed file manifest.
     pub(super) async fn fetch_manifest(&self, client: &Client) -> Result<Vec<u8>, String> {
         let url = self.manifest_download.url(&self.manifest.id)?;
         let limit = declared_size(&self.manifest.compressed_size, MANIFEST_LIMIT)?;
         get(client, &url, limit).await
     }
 
-    /// Verifies and decodes a category's compressed file manifest.
     pub(super) fn decode_manifest(&self, compressed: &[u8]) -> Result<Manifest, String> {
         let compressed_size = declared_size(&self.manifest.compressed_size, MANIFEST_LIMIT)?;
         let size = declared_size(&self.manifest.uncompressed_size, MANIFEST_LIMIT)?;
@@ -275,7 +265,6 @@ impl Category {
         Manifest::decode(bytes.as_slice()).map_err(|error| error.to_string())
     }
 
-    /// Downloads verified chunks in parallel and yields them in file order.
     pub(super) fn download_chunks<'a>(
         &'a self,
         client: &'a Client,
@@ -293,7 +282,6 @@ impl Category {
 }
 
 impl Asset {
-    /// Orders the chunks and validates that they exactly cover the file.
     pub(super) fn validate_chunks(&mut self) -> Result<(), String> {
         self.chunks.sort_unstable_by_key(|chunk| chunk.offset);
         let mut end = 0;

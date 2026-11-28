@@ -1,4 +1,4 @@
-#requires -Version 7.2
+﻿#requires -Version 7.2
 param(
     [string]$DatabasePath,
 
@@ -37,7 +37,26 @@ namespace GenshinGo {
         private static extern int sqlite3_exec(IntPtr db,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string sql, Callback callback, IntPtr context, IntPtr error);
 
+        [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_prepare_v2(
+            IntPtr db, [MarshalAs(UnmanagedType.LPUTF8Str)] string sql, int byteCount, out IntPtr statement, IntPtr tail);
+
+        [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_bind_text(
+            IntPtr statement, int index, [MarshalAs(UnmanagedType.LPUTF8Str)] string value, int byteCount, IntPtr destructor);
+
+        [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_step(IntPtr statement);
+
+        [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_column_int(IntPtr statement, int column);
+
+        [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_finalize(IntPtr statement);
+
         private const int OpenReadOnly = 0x01;
+        private const int RowReady = 100;
+        private static readonly IntPtr Transient = new IntPtr(-1);
         private IntPtr db;
 
         public SqliteInspection(string path) {
@@ -60,6 +79,22 @@ namespace GenshinGo {
             }, IntPtr.Zero, IntPtr.Zero);
             if (status != 0) throw new InvalidOperationException("SQLite read failed (" + status + ")");
             return rows.ToArray();
+        }
+
+        public bool UidSpaceExists(string uid) {
+            IntPtr statement;
+            int status = sqlite3_prepare_v2(
+                db, "SELECT EXISTS(SELECT 1 FROM uid_spaces WHERE uid = ?1);", -1, out statement, IntPtr.Zero);
+            if (status != 0) throw new InvalidOperationException("SQLite prepare failed (" + status + ")");
+            try {
+                status = sqlite3_bind_text(statement, 1, uid, -1, Transient);
+                if (status != 0) throw new InvalidOperationException("SQLite bind failed (" + status + ")");
+                status = sqlite3_step(statement);
+                if (status != RowReady) throw new InvalidOperationException("SQLite step failed (" + status + ")");
+                return sqlite3_column_int(statement, 0) != 0;
+            } finally {
+                sqlite3_finalize(statement);
+            }
         }
 
         public void Dispose() {
@@ -96,9 +131,7 @@ ORDER BY schema.name, info.cid;
     if ($Uid) {
         $result.UidSpaceExists = $false
         if ($tables['uid_spaces'] -ccontains 'uid') {
-            # ValidatePattern restricts Uid to ASCII decimal digits before it reaches SQL.
-            $match = $reader.Read("SELECT EXISTS(SELECT 1 FROM uid_spaces WHERE uid = '$Uid');")
-            $result.UidSpaceExists = $match[0][0] -eq '1'
+            $result.UidSpaceExists = $reader.UidSpaceExists($Uid)
         }
     }
     [pscustomobject]$result

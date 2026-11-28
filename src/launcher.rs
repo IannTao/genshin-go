@@ -399,12 +399,10 @@ fn action_button_with(
     crate::keyboard::register_button(button_frame(label), Rc::new(action), enabled)
 }
 
-/// Renders an accessible button with the launcher's shared styling.
 pub(crate) fn button(label: impl Into<String>, action: impl Fn() + 'static) -> impl IntoElement {
     action_button(label, action).bg(CONTROL).text_color(INK)
 }
 
-/// Renders a shared button whose handler receives its keyboard focus handle.
 pub(crate) fn focusable_button(
     label: impl Into<String>,
     action: impl Fn(Option<crate::keyboard::FocusHandle>) + 'static,
@@ -413,7 +411,6 @@ pub(crate) fn focusable_button(
     crate::keyboard::register_button_with_handle(base, action, None)
 }
 
-/// Renders a selectable option or tab button with the launcher's shared active styling.
 pub(crate) fn selectable_button(
     test_id: &'static str,
     label: impl Into<String>,
@@ -649,7 +646,6 @@ fn workbench_content(
         .test_id("launcher-content")
         .flex_1()
         .min_w(px(0.0))
-        // Hiding a page keeps its controls and pending work alive for this session.
         .child(panel(page, Page::Home, appearance, || {
             home(page, appearance, directory, install, open_install)
         }))

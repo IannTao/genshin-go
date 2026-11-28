@@ -4,7 +4,7 @@ use crate::launcher::{LauncherEnvironment, button, focusable_button};
 use crate::profile::{Profile, VerifiedAccount};
 use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
-use std::{future::Future, pin::Pin, rc::Rc};
+use std::{fmt, future::Future, pin::Pin, rc::Rc};
 
 /// Represents an asynchronous account operation at the application boundary.
 pub type AccountOperation<T> = Pin<Box<dyn Future<Output = Result<T, String>>>>;
@@ -20,7 +20,6 @@ pub struct QrSession {
     pub device: String,
 }
 
-// Never derive Debug: this value contains an authorization secret.
 /// Contains a `MiHoYo` account identifier and its in-memory session cookies.
 #[derive(Clone)]
 pub struct Authorization {
@@ -30,6 +29,19 @@ pub struct Authorization {
     pub cookie_header: String,
     /// Contains the optional session Cookie used for community sign-in submissions.
     pub community_cookie: Option<String>,
+}
+
+impl fmt::Debug for Authorization {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Authorization")
+            .field("account_id", &self.account_id)
+            .field("cookie_header", &"[REDACTED]")
+            .field(
+                "community_cookie",
+                &self.community_cookie.as_ref().map(|_| "[REDACTED]"),
+            )
+            .finish()
+    }
 }
 
 impl Authorization {
@@ -113,7 +125,7 @@ enum AuthorizationEntry {
 
 #[derive(Clone, Copy)]
 struct AccountControls {
-    owner: Owner,
+    page_owner: Owner,
     profile: Signal<Profile>,
     message: Signal<String>,
     scan: Signal<Scan>,
@@ -125,13 +137,12 @@ struct AccountControls {
     focus_add_button: Signal<bool>,
 }
 
-/// Renders daily community sign-in and account authorization on the community page.
 pub(crate) fn community_page(
     environment: Rc<dyn LauncherEnvironment>,
     profile: Signal<Profile>,
 ) -> impl IntoElement {
     let controls = AccountControls {
-        owner: Owner::current(),
+        page_owner: Owner::current(),
         profile,
         message: signal(String::new()),
         scan: signal(Scan::Idle),
@@ -256,6 +267,12 @@ impl AccountControls {
             ))
     }
 
+    fn spawn_on_page(self, task: impl Future<Output = ()> + 'static) {
+        self.page_owner.run(|| {
+            spawn(task);
+        });
+    }
+
     fn start(self, environment: Rc<dyn LauncherEnvironment>) {
         if self.scan.get_untracked() == Scan::Idle {
             self.target.set(self.profile.get_untracked().account);
@@ -264,10 +281,7 @@ impl AccountControls {
         let current = self.generation.get_untracked();
         self.scan.set(Scan::Creating);
         self.message.set("正在获取二维码…".into());
-        // Scan and management buttons can unmount while their operations are still running.
-        self.owner.run(|| {
-            spawn(self.authorize(environment, current, self.target.get_untracked()));
-        });
+        self.spawn_on_page(self.authorize(environment, current, self.target.get_untracked()));
     }
 
     fn cancel_scan(self) {
@@ -305,18 +319,16 @@ impl AccountControls {
         self.checking.set(true);
         let current = self.generation.get_untracked();
         self.message.set(format!("正在检查账号 {id} 授权…"));
-        self.owner.run(|| {
-            spawn(async move {
-                let result = environment.check_authorization(id.clone()).await;
-                self.checking.set(false);
-                if self.generation.get_untracked() == current {
-                    self.message.set(match result {
-                        Ok(true) => format!("账号 {id} 米游社授权有效"),
-                        Ok(false) => format!("账号 {id} 授权已失效，请重新扫码"),
-                        Err(error) => error,
-                    });
-                }
-            });
+        self.spawn_on_page(async move {
+            let result = environment.check_authorization(id.clone()).await;
+            self.checking.set(false);
+            if self.generation.get_untracked() == current {
+                self.message.set(match result {
+                    Ok(true) => format!("账号 {id} 米游社授权有效"),
+                    Ok(false) => format!("账号 {id} 授权已失效，请重新扫码"),
+                    Err(error) => error,
+                });
+            }
         });
     }
 
@@ -327,7 +339,7 @@ impl AccountControls {
         trigger: Option<FocusHandle>,
     ) {
         let focus = current_focus();
-        self.owner.run(|| {
+        self.page_owner.run(|| {
             let answer = alert_dialog()
                 .title(format!("移除米哈游账号 {}？", account.account_id))
                 .description(format!(
@@ -480,4 +492,23 @@ async fn verify_authorization(
         return Err("验证所得游戏 UID 与原授权不一致，已保留原授权".into());
     }
     Ok(uid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_redacts_cookie_secrets() {
+        let authorization = Authorization {
+            account_id: "10001".into(),
+            cookie_header: "cookie_token=secret-web-token".into(),
+            community_cookie: Some("stoken=secret-community-token".into()),
+        };
+        let formatted = format!("{authorization:?}");
+        assert!(formatted.contains("10001"));
+        assert!(formatted.contains("[REDACTED]"));
+        assert!(!formatted.contains("secret-web-token"));
+        assert!(!formatted.contains("secret-community-token"));
+    }
 }

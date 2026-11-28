@@ -1,4 +1,3 @@
-//! Keyboard Tab reading-order focus and post-dialog focus restoration.
 use nsh_core::{
     element::{Input, OrderWatch, create_root, watch_order},
     keymap::When,
@@ -11,7 +10,6 @@ use std::{
 
 const FOCUS_RING: AdaptiveColor = AdaptiveColor::rgb(0x0013_6658, 0x007e_e0c5);
 
-/// Identifies a registered keyboard-focusable control so focus can be restored to it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FocusHandle {
     id: u64,
@@ -63,12 +61,10 @@ struct FocusInner {
     next_modal: Cell<u64>,
 }
 
-/// Manages keyboard reading-order focus within one launcher instance.
 #[derive(Clone)]
 pub(crate) struct KeyboardFocus(Rc<FocusInner>);
 
 impl KeyboardFocus {
-    /// Installs reading-order Tab, Shift+Tab, Enter, and Space bindings in the current context.
     pub(crate) fn install() -> Self {
         let stops = Rc::new(RefCell::new(Vec::<FocusStop>::new()));
         let focused = signal(None::<u64>);
@@ -121,7 +117,6 @@ impl KeyboardFocus {
             move |_| backward.step(true),
         );
         let enter = manager.clone();
-        // Enter and Space activate the control selected by the launcher's focus chain.
         on_key_with(
             "enter",
             KeyOptions {
@@ -299,7 +294,6 @@ impl KeyboardFocus {
     }
 }
 
-/// Evaluates `render` under a child visibility scope so hidden panels are skipped by Tab.
 pub(crate) fn with_modal_scope<R>(
     restore_to: Option<FocusHandle>,
     render: impl FnOnce() -> R,
@@ -343,7 +337,6 @@ pub(crate) fn with_scope<R>(visible: impl Fn() -> bool + 'static, render: impl F
     result
 }
 
-/// Registers a button view whose action receives its own focus handle for post-dialog restoration.
 pub(crate) fn register_button_with_handle(
     button: View,
     action: impl Fn(Option<FocusHandle>) + 'static,
@@ -357,7 +350,6 @@ pub(crate) fn register_button_with_handle(
     (view, handle)
 }
 
-/// Registers a button view in the active reading-order focus chain and returns its focus handle.
 pub(crate) fn register_button(
     button: View,
     action: Rc<dyn Fn()>,
@@ -388,7 +380,6 @@ pub(crate) fn register_button(
     (view, Some(handle))
 }
 
-/// Registers a text input in the active reading-order focus chain.
 pub(crate) fn register_input(field: Input) -> Input {
     let Some(focus) = use_context::<KeyboardFocus>() else {
         return field;
@@ -403,19 +394,16 @@ pub(crate) fn register_input(field: Input) -> Input {
         .on_blur(move || on_blur.mark_input_blurred(handle))
 }
 
-/// Restores keyboard focus and accessibility focus to a previously registered control.
 pub(crate) fn restore_focus(handle: Option<FocusHandle>) {
     if let (Some(focus), Some(handle)) = (use_context::<KeyboardFocus>(), handle) {
         focus.focus_handle(handle);
     }
 }
 
-/// Captures the current keyboard focus context for restoration inside an async task.
 pub(crate) fn current_focus() -> Option<KeyboardFocus> {
     use_context::<KeyboardFocus>()
 }
 
-/// Restores keyboard focus using a previously captured focus context.
 pub(crate) fn restore_focus_with(focus: Option<&KeyboardFocus>, handle: Option<FocusHandle>) {
     if let (Some(focus), Some(handle)) = (focus, handle) {
         focus.focus_handle(handle);

@@ -5,19 +5,15 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Records the target, additions and skipped records approved in an import preview.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ImportPlan {
-    /// Identifies the destination UID.
     pub(super) uid: String,
-    /// Holds the validated records ready to insert.
     pub(super) additions: Vec<Wish>,
     duplicates: usize,
     conflicts: usize,
 }
 
 impl ImportPlan {
-    /// Formats the target and import counts for confirmation.
     pub(super) fn summary(&self) -> String {
         format!(
             "导入至 UID {}：新增 {}，重复 {}，冲突 {}",
@@ -28,7 +24,6 @@ impl ImportPlan {
         )
     }
 
-    /// Formats the completed write counts and pre-import backup location.
     pub(super) fn result_summary(&self, backup: &Path) -> String {
         format!(
             "已导入 UID {} 的祈愿记录：新增 {}，重复 {}，冲突 {}。导入前备份：{}",
@@ -40,17 +35,14 @@ impl ImportPlan {
         )
     }
 
-    /// Indicates whether any incoming records conflict and will be skipped.
     pub(super) fn has_conflicts(&self) -> bool {
         self.conflicts > 0
     }
 
-    /// Indicates whether the merge would add any wish records.
     pub(crate) fn has_changes(&self) -> bool {
         !self.additions.is_empty()
     }
 
-    /// Describes the effects of restoring wishes for this UID.
     pub(crate) fn restore_summary(&self) -> String {
         format!(
             "UID {} · 祈愿新增 {}，重复 {}，冲突 {}",
@@ -62,7 +54,6 @@ impl ImportPlan {
     }
 }
 
-/// Classifies the selected source group against a consistent view of the target UID.
 pub(super) fn preview(path: &Path, uid: &str, group: &Group) -> Result<ImportPlan, String> {
     let mut db = open(path)?;
     let read = db.transaction().map_err(|error| database_error(&error))?;
@@ -70,7 +61,6 @@ pub(super) fn preview(path: &Path, uid: &str, group: &Group) -> Result<ImportPla
     Ok(plan(uid, &group.list, &all(&read, uid)?))
 }
 
-/// Rechecks the preview, backs up the target history, and inserts all additions atomically.
 pub(super) fn import(path: &Path, group: &Group, preview: &ImportPlan) -> Result<PathBuf, String> {
     let mut db = open(path)?;
     let write = db
@@ -93,7 +83,6 @@ pub(super) fn import(path: &Path, group: &Group, preview: &ImportPlan) -> Result
     Ok(backup)
 }
 
-/// Inserts the additions from the merge into the caller's transaction.
 pub(crate) fn insert(db: &Connection, plan: &ImportPlan) -> Result<(), String> {
     let mut insert = db
         .prepare(
@@ -127,7 +116,6 @@ fn check_target(db: &Connection, uid: &str, group: &Group) -> Result<(), String>
     Ok(())
 }
 
-/// Classifies incoming wishes by ID using the existing records for the same UID.
 pub(crate) fn plan(uid: &str, incoming: &[Wish], before: &[Wish]) -> ImportPlan {
     let existing: BTreeMap<&str, &Wish> =
         before.iter().map(|wish| (wish.id.as_str(), wish)).collect();
@@ -178,12 +166,10 @@ fn merge<'a>(base: &Wish, entries: impl Iterator<Item = &'a Wish>) -> Option<Wis
     Some(merged)
 }
 
-/// Reads all stored draws for a UID from the caller's database view.
 pub(crate) fn all(db: &Connection, uid: &str) -> Result<Vec<Wish>, String> {
     records(db, uid, -1, 0)
 }
 
-/// Reads all stored draws for a UID in newest-first order.
 pub(super) fn load_uid(path: &Path, uid: &str) -> Result<Vec<Wish>, String> {
     all(&open(path)?, uid)
 }
@@ -205,7 +191,6 @@ fn records(db: &Connection, uid: &str, limit: i64, offset: i64) -> Result<Vec<Wi
         .collect()
 }
 
-/// Writes the selected UID's complete wish history to a new UIGF archive.
 pub(super) fn export(path: &Path, uid: &str, folder: &Path) -> Result<PathBuf, String> {
     let list = all(&open(path)?, uid)?;
     write_archive(folder, uid, &list)
@@ -361,7 +346,6 @@ mod tests {
             list: vec![first, second],
         };
 
-        // Block wish-backups by creating a file at its path.
         fs::write(dir.0.join("wish-backups"), "blocked").map_err(|error| error.to_string())?;
         let plan_a = preview(&db, uid, &group_a)?;
         let err = import(&db, &group_a, &plan_a)

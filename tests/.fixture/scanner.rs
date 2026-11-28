@@ -15,7 +15,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// Hosts the local HTTP fixture and an isolated launcher database.
 pub(super) struct Scanner {
     directory: PathBuf,
     pub(super) local: Box<dyn LauncherEnvironment>,
@@ -78,7 +77,6 @@ impl Scanner {
         }
     }
 
-    /// Opens the simulated process without starting the manager until the test makes it ready.
     pub(super) fn launch(&self) -> ScannerLaunch {
         self.starts.update(|n| *n += 1);
         let mode = self.mode.get();
@@ -141,7 +139,6 @@ fn wake_server(port: u16) {
     let _ = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(100));
 }
 
-/// Renders controls for starting the service and publishing simulated game responses.
 pub(super) fn controls(
     scanner: Rc<RefCell<Option<Scanner>>>,
     generation: Signal<u32>,

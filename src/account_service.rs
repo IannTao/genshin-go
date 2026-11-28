@@ -1,4 +1,3 @@
-//! Windows adapter for the UIGF Passport SDK.
 use crate::accounts::{Authorization, QrSession, QrStatus};
 use azure_core::http::{
     Context, Method, Request, Response, new_http_client,
@@ -17,7 +16,6 @@ use uigf_mihoyo::{
 };
 
 const PASSPORT: &str = "https://passport-api.mihoyo.com";
-/// Identifies the community Passport App used to obtain the launcher session.
 pub(crate) const APP_ID: &str = "bll8iq97cem8";
 const ROLE_ORIGIN: &str = "https://api-takumi.mihoyo.com";
 const ROLE_QUERY: &str = "game_biz=hk4e_cn";
@@ -105,7 +103,6 @@ fn deadline(url: &str) -> Result<u64, String> {
         })
         .ok_or_else(|| "二维码缺少有效期".into())
 }
-/// Creates an App QR login ticket.
 pub(crate) fn create(device: &str) -> Result<QrSession, String> {
     run(async {
         let client = client(device)?.get_passport_qr_login_api_client();
@@ -140,7 +137,6 @@ pub(crate) fn create(device: &str) -> Result<QrSession, String> {
     })
 }
 
-/// Polls the App ticket and exchanges its confirmed session for account cookies.
 pub(crate) fn poll(qr: &QrSession) -> Result<QrStatus, String> {
     run(async {
         if SystemTime::now()
@@ -236,7 +232,6 @@ fn authorization_from_exchange(
     Ok(authorization)
 }
 
-/// Resolves the sole official mainland-China Genshin UID for a fresh Cookie.
 pub(crate) fn verify_uid(authorization: &Authorization, device: &str) -> Result<String, String> {
     authorization.validate()?;
     run(async {
@@ -314,7 +309,6 @@ fn unique_official_uid(value: &Value) -> Result<String, String> {
         .ok_or_else(|| "未查到该米哈游账号的游戏 UID".into())
 }
 
-/// Checks both saved cookies with the SDK session clients.
 pub(crate) fn check(authorization: &Authorization, device: &str) -> Result<bool, String> {
     authorization.validate()?;
     run(async {

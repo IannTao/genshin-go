@@ -6,7 +6,13 @@ use chrono::{DateTime, NaiveDateTime, SecondsFormat};
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, fmt, fs::File, io::Read, path::Path};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    fs::File,
+    io::{self, Read, Write},
+    path::Path,
+};
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -73,19 +79,16 @@ struct Metadata {
     captured_at: Option<String>,
 }
 
-/// Holds the original GOOD source, destination metadata and supplied inventory.
 pub(super) struct Archive {
     pub version: u8,
     pub source: String,
     pub uid: Option<String>,
     pub captured_at: Option<String>,
     pub inventory: Inventory,
-    /// Identifies the categories present in the file.
     pub coverage: u8,
     pub omitted_categories: Vec<&'static str>,
 }
 
-/// Preserves equipment instances and the quantities of a single snapshot.
 #[derive(Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Inventory {
@@ -103,7 +106,6 @@ fn material_map<'de, D: serde::Deserializer<'de>>(
     MaterialCounts::deserialize(decoder).map(|counts| counts.0)
 }
 
-/// Describes a weapon instance in a GOOD file.
 #[derive(Deserialize, PartialEq, Serialize)]
 pub(super) struct Weapon {
     key: String,
@@ -116,7 +118,6 @@ pub(super) struct Weapon {
     extra: BTreeMap<String, Value>,
 }
 
-/// Describes an artifact instance in a GOOD file.
 #[derive(Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Artifact {
@@ -141,14 +142,12 @@ struct Substat {
     extra: BTreeMap<String, Value>,
 }
 
-/// Keeps the supplied time and its timezone-independent sort value.
 pub(super) struct CaptureTime {
     pub original: String,
     pub nanos: i64,
 }
 
 impl CaptureTime {
-    /// Converts Unix milliseconds while preserving millisecond precision.
     pub(super) fn from_millis(millis: i64) -> Result<Self, String> {
         let time = DateTime::from_timestamp_millis(millis)
             .ok_or("GOOD 文件中的采集时间无效")?
@@ -156,7 +155,6 @@ impl CaptureTime {
         Self::parse(&time)
     }
 
-    /// Parses a timestamp with an explicit UTC offset.
     pub(super) fn parse(original: &str) -> Result<Self, String> {
         let original = original.trim();
         let nanos = DateTime::parse_from_rfc3339(original)
@@ -171,7 +169,6 @@ impl CaptureTime {
 }
 
 impl Archive {
-    /// Reads and validates the supplied GOOD inventory without writing to SQLite.
     pub(super) fn read(path: &Path) -> Result<Self, String> {
         let mut bytes = Vec::new();
         File::open(path)
@@ -243,7 +240,6 @@ impl Archive {
         })
     }
 
-    /// Suggests the local time embedded by Inventory Kamera or `GGScanner` in its original filename.
     pub(super) fn suggested_time(&self, path: &Path) -> String {
         if let Some(time) = &self.captured_at {
             return time.clone();
@@ -263,7 +259,6 @@ impl Archive {
     }
 }
 
-/// Checks the GOOD versions and source metadata accepted by the inventory importer.
 pub(super) fn valid_good_source(version: u8, source: &str) -> bool {
     matches!(version, 1..=3) && !source.trim().is_empty()
 }
@@ -302,7 +297,6 @@ impl Good {
 }
 
 impl Inventory {
-    /// Checks that no category absent from the snapshot carries records.
     pub(super) fn validate_coverage(&self, coverage: u8) -> Result<(), String> {
         if !(1..=super::ALL).contains(&coverage)
             || (coverage & super::WEAPONS == 0 && !self.weapons.is_empty())
@@ -314,7 +308,6 @@ impl Inventory {
         self.validate()
     }
 
-    /// Checks whether each equipment entry and material key represents valid inventory.
     pub(super) fn validate(&self) -> Result<(), String> {
         for (index, weapon) in self.weapons.iter().enumerate() {
             if weapon.key.trim().is_empty()
@@ -344,7 +337,6 @@ impl Inventory {
         Ok(())
     }
 
-    /// Encodes the previous inventory as a GOOD file that can be imported again.
     pub(super) fn encode(
         &self,
         version: u8,
@@ -353,6 +345,32 @@ impl Inventory {
         captured_at: &str,
         coverage: u8,
     ) -> Result<Vec<u8>, String> {
+        let mut writer = LimitedWriter::new(Vec::new());
+        self.write_good(&mut writer, version, source, uid, captured_at, coverage)?;
+        Ok(writer.inner)
+    }
+
+    pub(super) fn ensure_encoded_within_limit(
+        &self,
+        version: u8,
+        source: &str,
+        uid: &str,
+        captured_at: &str,
+        coverage: u8,
+    ) -> Result<(), String> {
+        let mut writer = LimitedWriter::new(io::sink());
+        self.write_good(&mut writer, version, source, uid, captured_at, coverage)
+    }
+
+    fn write_good<W: Write>(
+        &self,
+        writer: &mut LimitedWriter<W>,
+        version: u8,
+        source: &str,
+        uid: &str,
+        captured_at: &str,
+        coverage: u8,
+    ) -> Result<(), String> {
         #[derive(Serialize)]
         struct Export<'a> {
             format: &'static str,
@@ -366,28 +384,63 @@ impl Inventory {
             #[serde(skip_serializing_if = "Option::is_none")]
             materials: Option<&'a BTreeMap<String, u32>>,
         }
-        let bytes = serde_json::to_vec(&Export {
-            format: "GOOD",
-            version,
-            source,
-            metadata: Metadata {
-                uid: Some(uid.to_owned()),
-                captured_at: Some(captured_at.to_owned()),
+        serde_json::to_writer(
+            &mut *writer,
+            &Export {
+                format: "GOOD",
+                version,
+                source,
+                metadata: Metadata {
+                    uid: Some(uid.to_owned()),
+                    captured_at: Some(captured_at.to_owned()),
+                },
+                weapons: (coverage & super::WEAPONS != 0).then_some(&self.weapons),
+                artifacts: (coverage & super::ARTIFACTS != 0).then_some(&self.artifacts),
+                materials: (coverage & super::MATERIALS != 0).then_some(&self.materials),
             },
-            weapons: (coverage & super::WEAPONS != 0).then_some(&self.weapons),
-            artifacts: (coverage & super::ARTIFACTS != 0).then_some(&self.artifacts),
-            materials: (coverage & super::MATERIALS != 0).then_some(&self.materials),
+        )
+        .map_err(|error| {
+            if writer.exceeded {
+                "背包记录编码后超过 16 MB".into()
+            } else {
+                format!("无法编码背包备份：{error}")
+            }
         })
-        .map_err(|error| format!("无法编码背包备份：{error}"))?;
-        if bytes.len() as u64 > MAX_BYTES {
-            return Err("背包记录编码后超过 16 MB".into());
+    }
+}
+
+struct LimitedWriter<W> {
+    inner: W,
+    written: u64,
+    exceeded: bool,
+}
+
+impl<W> LimitedWriter<W> {
+    fn new(inner: W) -> Self {
+        Self {
+            inner,
+            written: 0,
+            exceeded: false,
         }
-        Ok(bytes)
+    }
+}
+
+impl<W: Write> Write for LimitedWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.written = self.written.saturating_add(buf.len() as u64);
+        if self.written > MAX_BYTES {
+            self.exceeded = true;
+            return Err(io::Error::other("背包记录编码后超过 16 MB"));
+        }
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
     }
 }
 
 impl Weapon {
-    /// Formats the weapon's level, ascension, refinement and equipment status.
     pub(super) fn label(&self) -> String {
         format!(
             "{} · 等级 {} · 突破 {} · 精炼 {}{}",
@@ -401,7 +454,6 @@ impl Weapon {
 }
 
 impl Artifact {
-    /// Formats the artifact's slot, progression, properties and equipment status.
     pub(super) fn label(&self) -> String {
         let slot = match self.slot_key.as_str() {
             "flower" => "生之花",

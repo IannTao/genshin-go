@@ -36,7 +36,6 @@ enum FiveStarCost {
     AtLeast(usize),
 }
 
-/// Describes one 5-star pull recorded in a pool's history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RecentFiveStar {
     name: String,
@@ -44,7 +43,6 @@ pub(super) struct RecentFiveStar {
 }
 
 impl RecentFiveStar {
-    /// Formats the 5-star item name and its exact or minimum pull cost.
     pub(super) fn label(&self) -> String {
         match self.cost {
             FiveStarCost::Exact(draws) => format!("{}（{draws} 抽）", self.name),
@@ -53,7 +51,6 @@ impl RecentFiveStar {
     }
 }
 
-/// Summarizes the saved records and the observed end of one wish pool's history.
 #[derive(Default)]
 pub(super) struct PoolStatistics {
     three: usize,
@@ -92,22 +89,18 @@ impl PoolStatistics {
         self.recent_five_stars.reverse();
     }
 
-    /// Returns the total imported draws in this pool.
     pub(super) fn total(&self) -> usize {
         self.five + self.four + self.three + self.unknown
     }
 
-    /// Returns `(five, four, three, unknown)` draw counts in this pool.
     fn counts(&self) -> (usize, usize, usize, usize) {
         (self.five, self.four, self.three, self.unknown)
     }
 
-    /// Returns the 5-star records in this pool, newest first.
     pub(super) fn recent_five_stars(&self) -> &[RecentFiveStar] {
         &self.recent_five_stars
     }
 
-    /// Formats the counts of distinct imported draws by rarity.
     pub(super) fn rarity_label(&self, pool: Pool) -> String {
         let (five, four, three, unknown) = self.counts();
         let total = self.total();
@@ -117,7 +110,6 @@ impl PoolStatistics {
         )
     }
 
-    /// Formats the rarity percentage breakdown for this pool.
     pub(super) fn distribution_label(&self) -> String {
         let (five, four, three, unknown) = self.counts();
         let total = self.total();
@@ -139,7 +131,6 @@ impl PoolStatistics {
         }
     }
 
-    /// Describes an estimate or the observed limit of the available 5-star guarantee history.
     pub(super) fn five_pity_label(&self, pool: Pool) -> String {
         let Some(limit) = pool.meta().five_star_limit else {
             return "新手祈愿最多 20 抽，两次十连各有角色保底".into();
@@ -162,13 +153,11 @@ impl PoolStatistics {
         )
     }
 
-    /// Returns proportional widths in `0.0..=1.0` for `[five, four, three, unknown]` rarities.
     pub(super) fn rarity_ratios(&self) -> [f32; 4] {
         let total = self.total();
         [self.five, self.four, self.three, self.unknown].map(|count| ratio_width(count, total))
     }
 
-    /// Describes an estimate or observed limit of the 10-pull 4-star guarantee.
     pub(super) fn four_pity_label(&self) -> String {
         const LIMIT: usize = 10;
         if self.four_plus_pity.draws >= LIMIT {
@@ -235,7 +224,6 @@ struct FiveStarTracker {
     known_draws: usize,
 }
 
-/// Summarizes all saved wishes for one UID in newest-first order.
 pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistics>, String> {
     let mut pools = BTreeMap::<Pool, PoolStatistics>::new();
     for wish in records {
@@ -274,7 +262,6 @@ pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistic
     Ok(pools)
 }
 
-/// Identifies the record browsing view inside the Wishes module.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RecordView {
     History,
@@ -282,14 +269,12 @@ pub(super) enum RecordView {
     Weapons,
 }
 
-/// Filters saved wish records by item view, pool, and keyword query.
 pub(super) struct RecordFilter {
     pub(super) view: RecordView,
     pub(super) pool: Option<Pool>,
     pub(super) query: String,
 }
 
-/// Returns records matching the active view, optional pool filter, and search query.
 pub(super) fn filter_records<'a>(records: &'a [Wish], filter: &RecordFilter) -> Vec<&'a Wish> {
     records
         .iter()
@@ -340,7 +325,6 @@ mod tests {
 
     #[test]
     fn computes_shared_pity_rarity_counts_and_recent_five_stars() -> Result<(), String> {
-        // Newest-first: 3★ (301), 4★ (400), 5★ Keqing (400), 3★ (301), 5★ Ayaka (301), 3★ (301)
         let records = vec![
             wish_json("6", "11301", Some("冷刃"), "301", Some("3"), Some("武器"))?,
             wish_json(
@@ -401,7 +385,6 @@ mod tests {
     #[test]
     fn handles_missing_history_unknown_ranks_and_four_star_pity_delayed_by_five_star()
     -> Result<(), String> {
-        // Case A: [5★, 3★ x 9, 4★] (newest-first) -> 5★ delayed 4★ to 10 draws, not a rule violation!
         let mut delayed_four = vec![wish_json(
             "11",
             "10000002",
@@ -434,7 +417,6 @@ mod tests {
             "距上次四星：10 抽（期间含五星）"
         );
 
-        // Case B: Chronicled/Lightrace (500) with unknown rank between two 5★s and trailing 3★
         let chronicled = vec![
             wish_json("5", "11301", Some("冷刃"), "500", Some("3"), None)?,
             wish_json("4", "10000002", Some("神里绫华"), "500", Some("5"), None)?,
@@ -455,7 +437,6 @@ mod tests {
         assert_eq!(chron_recent[0].label(), "神里绫华（至少 2 抽）");
         assert_eq!(chron_recent[1].label(), "刻晴（至少 1 抽）");
 
-        // Case C: Missing 5★ & 10 consecutive 3★ draws in Standard pool
         let mut standard = Vec::new();
         for i in (1..=10).rev() {
             standard.push(wish_json(
@@ -478,7 +459,6 @@ mod tests {
         );
         assert_eq!(std_stats.recent_five_stars(), []);
 
-        // Case D: Beginner pool and rule violation for 5★ limit
         let beginner = vec![wish_json(
             "1",
             "10000034",

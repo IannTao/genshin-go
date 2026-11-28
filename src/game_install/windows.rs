@@ -98,12 +98,10 @@ impl Job {
     }
 }
 
-/// Returns the saved destination without starting any download.
 pub(crate) fn pending(settings: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Job::load(&settings.with_file_name(JOURNAL))?.map(|job| job.destination()))
 }
 
-/// Creates or resumes a Windows installation and publishes verified files.
 pub(crate) fn install(
     settings: &Path,
     parent: Option<&Path>,
@@ -281,6 +279,42 @@ async fn load_manifest(
     Ok(manifest)
 }
 
+struct StagedAsset {
+    partial: PathBuf,
+    file: File,
+    finished_chunks: usize,
+    verified_len: u64,
+    digest: md5::Context,
+}
+
+impl StagedAsset {
+    fn append_chunk(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.file.write_all(bytes).map_err(io_error)?;
+        self.digest.consume(bytes);
+        Ok(())
+    }
+
+    fn sync(&self) -> Result<(), String> {
+        self.file.sync_all().map_err(io_error)
+    }
+
+    fn publish(self, asset: &sophon::Asset, destination: &Path) -> Result<(), String> {
+        self.sync()?;
+        let Self {
+            partial,
+            file,
+            digest,
+            ..
+        } = self;
+        drop(file);
+        if !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&asset.md5) {
+            return Err(format!("文件 MD5 与官方清单不符：{}", asset.path));
+        }
+        require_absent(destination)?;
+        fs::rename(partial, destination).map_err(io_error)
+    }
+}
+
 struct Transfer<'a> {
     client: &'a Client,
     category: &'a sophon::Category,
@@ -289,15 +323,11 @@ struct Transfer<'a> {
 }
 
 impl Transfer<'_> {
-    async fn file(
+    fn open_staged_asset(
         &self,
         stage: &Path,
         asset: &sophon::Asset,
-        path: &Path,
-        written: &mut u64,
-    ) -> Result<bool, String> {
-        // A dedicated file per asset keeps progress even if the process ends
-        // between publishing a completed file and starting the next one.
+    ) -> Result<Option<StagedAsset>, String> {
         let parts = stage.join("parts");
         ensure_directory(&parts)?;
         let partial = parts.join(format!("{:x}.part", md5::compute(asset.path.as_bytes())));
@@ -309,20 +339,39 @@ impl Transfer<'_> {
             .truncate(false)
             .open(&partial)
             .map_err(io_error)?;
-        let Some((finished, length, mut digest)) =
+        let Some((finished_chunks, verified_len, digest)) =
             self.verified_prefix(&mut file, &asset.chunks)?
         else {
+            return Ok(None);
+        };
+        file.set_len(verified_len)
+            .and_then(|()| file.seek(SeekFrom::Start(verified_len)))
+            .map_err(io_error)?;
+        Ok(Some(StagedAsset {
+            partial,
+            file,
+            finished_chunks,
+            verified_len,
+            digest,
+        }))
+    }
+
+    async fn file(
+        &self,
+        stage: &Path,
+        asset: &sophon::Asset,
+        path: &Path,
+        written: &mut u64,
+    ) -> Result<bool, String> {
+        let Some(mut staged) = self.open_staged_asset(stage, asset)? else {
             return Ok(false);
         };
-        file.set_len(length)
-            .and_then(|()| file.seek(SeekFrom::Start(length)))
-            .map_err(io_error)?;
-        *written += length;
+        *written += staged.verified_len;
         self.control.report(*written, self.total);
 
         let pending = self
             .category
-            .download_chunks(self.client, &asset.chunks[finished..]);
+            .download_chunks(self.client, &asset.chunks[staged.finished_chunks..]);
         pin_mut!(pending);
         while !self.control.is_paused() {
             let outcome = tokio::select! {
@@ -331,27 +380,21 @@ impl Transfer<'_> {
             };
             let Some(bytes) = outcome else { break };
             let result = bytes.and_then(|bytes| {
-                file.write_all(&bytes).map_err(io_error)?;
-                digest.consume(&bytes);
+                staged.append_chunk(&bytes)?;
                 *written += bytes.len() as u64;
                 self.control.report(*written, self.total);
                 Ok(())
             });
             if let Err(error) = result {
-                file.sync_all().map_err(io_error)?;
+                staged.sync()?;
                 return Err(format!("{}：{error}", asset.path));
             }
         }
-        file.sync_all().map_err(io_error)?;
-        drop(file);
         if self.control.is_paused() {
+            staged.sync()?;
             return Ok(false);
         }
-        if !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&asset.md5) {
-            return Err(format!("文件 MD5 与官方清单不符：{}", asset.path));
-        }
-        require_absent(path)?;
-        fs::rename(partial, path).map_err(io_error)?;
+        staged.publish(asset, path)?;
         Ok(true)
     }
 

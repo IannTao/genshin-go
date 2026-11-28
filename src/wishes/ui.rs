@@ -461,7 +461,6 @@ fn target_options(
     )
 }
 
-/// Renders file selection, focused import preview, overview statistics, and filtered wish history.
 pub(super) fn section(context: WishesContext) -> View {
     let database = match context.database {
         Ok(path) => Rc::new(path),

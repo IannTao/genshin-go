@@ -140,7 +140,6 @@ impl UidProgress {
     }
 }
 
-/// Renders the offline catalog and its saved progress for the selected UID.
 pub(super) fn section(
     database: Rc<PathBuf>,
     profile: Signal<Profile>,

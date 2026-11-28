@@ -75,7 +75,6 @@ struct RawGroup {
     list: Vec<Object<Wish>>,
 }
 
-/// Describes display metadata and guarantee limits for a wish pool.
 #[derive(Clone, Copy)]
 pub(super) struct PoolMeta {
     pub(super) label: &'static str,
@@ -84,7 +83,6 @@ pub(super) struct PoolMeta {
     pub(super) five_star_limit: Option<usize>,
 }
 
-/// Identifies wish pools that accumulate separate guarantee counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Pool {
     Character,
@@ -95,7 +93,6 @@ pub(super) enum Pool {
 }
 
 impl Pool {
-    /// Lists all wish pools in display order.
     pub(super) const ALL: [Self; 5] = [
         Self::Character,
         Self::Weapon,
@@ -104,7 +101,6 @@ impl Pool {
         Self::Beginner,
     ];
 
-    /// Returns metadata and guarantee rules for this pool.
     pub(super) fn meta(self) -> PoolMeta {
         match self {
             Self::Character => PoolMeta {
@@ -140,13 +136,11 @@ impl Pool {
         }
     }
 
-    /// Returns the display name for the shared pool.
     pub(super) fn label(self) -> &'static str {
         self.meta().label
     }
 }
 
-/// Classifies a wish result as a character, weapon, or unknown category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ItemKind {
     Character,
@@ -164,7 +158,6 @@ impl ItemKind {
     }
 }
 
-/// Represents the rarity explicitly recorded by the UIGF archive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Rarity {
     Three,
@@ -173,12 +166,9 @@ pub(super) enum Rarity {
     Unknown,
 }
 
-/// Represents a single original game wish with its time normalized to UTC.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub(crate) struct Wish {
-    /// Identifies the draw within its UID.
     pub(super) id: String,
-    /// Records the UTC date and time of the draw.
     pub(super) time: String,
     item_id: String,
     gacha_type: String,
@@ -217,7 +207,6 @@ impl Wish {
         }
     }
 
-    /// Returns the shared pool for the raw game banner code.
     pub(super) fn pool(&self) -> Option<Pool> {
         Some(match self.pool_code() {
             "100" => Pool::Beginner,
@@ -229,7 +218,6 @@ impl Wish {
         })
     }
 
-    /// Interprets the archived star rating, preserving missing or invalid values as unknown.
     pub(super) fn rarity(&self) -> Rarity {
         match self.rank_type.as_deref() {
             Some("3") => Rarity::Three,
@@ -239,7 +227,6 @@ impl Wish {
         }
     }
 
-    /// Validates a draw and normalizes its ID and timestamp to local storage format.
     pub(crate) fn normalize(&mut self, timezone: i32) -> Result<(), String> {
         if self.id.len() > 19 || !is_decimal(&self.id) {
             return Err("id 必须是 1–19 位数字字符串".into());
@@ -271,7 +258,6 @@ impl Wish {
         Ok(())
     }
 
-    /// Checks whether another copy represents the same draw with compatible facts.
     pub(super) fn agrees_with(&self, other: &Self) -> bool {
         fn compatible(left: Option<&str>, right: Option<&str>) -> bool {
             left.zip(right).is_none_or(|(left, right)| left == right)
@@ -283,7 +269,6 @@ impl Wish {
             && compatible(self.rank_type.as_deref(), other.rank_type.as_deref())
     }
 
-    /// Fills omitted optional fields from another compatible copy of this draw.
     pub(super) fn fill_missing_fields(&mut self, other: &Self) {
         if self.count.is_none() {
             self.count.clone_from(&other.count);
@@ -299,7 +284,6 @@ impl Wish {
         }
     }
 
-    /// Classifies the item as a character or weapon from `item_type` or its `item_id` range.
     pub(super) fn item_kind(&self) -> ItemKind {
         if let Some(kind) = self.item_type.as_deref().map(str::trim) {
             match kind.to_lowercase().as_str() {
@@ -331,7 +315,6 @@ impl Wish {
         }
     }
 
-    /// Returns the display name for this item, falling back to `物品 <item_id>`.
     pub(super) fn display_name(&self) -> String {
         self.name
             .as_deref()
@@ -347,7 +330,6 @@ impl Wish {
         }
     }
 
-    /// Checks whether this wish matches a keyword query across item, pool, or ID fields.
     pub(super) fn matches_query(&self, query: &str) -> bool {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
@@ -364,7 +346,6 @@ impl Wish {
             || self.item_kind().label().contains(&needle)
     }
 
-    /// Formats the draw for browsing, using the item ID when the name is absent.
     pub(super) fn label(&self) -> String {
         let pool = self.pool_label();
         let name = self.display_name();
@@ -377,38 +358,28 @@ impl Wish {
     }
 }
 
-/// Holds one source UID's records from a UIGF archive.
 #[derive(PartialEq, Eq)]
 pub(super) struct Group {
-    /// Identifies the source UID when its syntax is recognized.
     pub(super) uid: Option<String>,
-    /// Records the whole-hour timezone offset declared for this group.
     pub(super) timezone: i32,
-    /// Contains the normalized wish records in the group.
     pub(super) list: Vec<Wish>,
 }
 
 impl Group {
-    /// Formats the declared whole-hour timezone offset for display.
     pub(super) fn timezone_label(&self) -> String {
         let sign = if self.timezone >= 0 { '+' } else { '-' };
         format!("UTC{sign}{:02}:00", self.timezone.unsigned_abs())
     }
 }
 
-/// Contains the original game wish groups and summaries of skipped data.
 #[derive(PartialEq, Eq)]
 pub(super) struct Archive {
-    /// Records the validated UIGF archive version.
     pub(super) version: String,
-    /// Lists the original game wish groups available for import.
     pub(super) groups: Vec<Group>,
-    /// Names the unsupported data sections present in the file.
     pub(super) skipped: Vec<&'static str>,
 }
 
 impl Archive {
-    /// Reads and validates a local UIGF v4.0–v4.2 file.
     pub(super) fn read(path: &Path) -> Result<Self, String> {
         let bytes = fs::read(path).map_err(|error| format!("无法读取 UIGF 文件：{error}"))?;
         let json = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
@@ -518,7 +489,6 @@ fn is_decimal(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// Encodes one UID's wishes as a standalone UIGF v4.2 archive.
 pub(super) fn encode(uid: &str, list: &[Wish]) -> Result<Vec<u8>, String> {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)

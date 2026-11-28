@@ -1,4 +1,3 @@
-//! Coordinates Windows game launch and owned character synchronization.
 mod protocol;
 mod store;
 mod ui;
@@ -21,7 +20,6 @@ use tokio::sync::oneshot;
 
 const PREPARATION_LIMIT: Duration = Duration::from_secs(15);
 
-/// Defines the local scanner settings and UID-owned roster tables.
 pub(crate) const SCHEMA: &str = "
     CREATE TABLE scanner_settings (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1),
@@ -41,7 +39,6 @@ fn now_ms() -> Result<i64, String> {
         .ok_or_else(|| "本机时间无效".into())
 }
 
-/// Coordinates one ordinary launch with the scanner and the currently browsed profile.
 pub(crate) struct Sync {
     database: Result<PathBuf, String>,
     environment: Rc<dyn LauncherEnvironment>,
@@ -60,7 +57,6 @@ enum Phase {
 }
 
 impl Sync {
-    /// Creates the session state shared by the home, game and profile pages.
     pub(crate) fn new(
         database: Result<PathBuf, String>,
         environment: Rc<dyn LauncherEnvironment>,
@@ -82,7 +78,6 @@ impl Sync {
         self.database.as_deref().map_err(Clone::clone)
     }
 
-    /// Displays the scanner result independently of the game's launch result.
     pub(crate) fn status(self: &Rc<Self>) -> impl IntoElement {
         let message = self.message;
         let phase = self.phase;
@@ -123,12 +118,10 @@ impl Sync {
         receiver
     }
 
-    /// Reports whether a launch or synchronization is already in progress.
     pub(crate) fn is_active(&self) -> bool {
         self.phase.get_untracked() != Phase::Idle
     }
 
-    /// Starts the game after sampling the current session, then waits for the new login.
     pub(crate) fn launch(
         self: &Rc<Self>,
         start_game: impl FnOnce() -> Result<Option<GameProcess>, ()> + 'static,

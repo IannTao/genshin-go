@@ -88,7 +88,12 @@ enum CompletionSource {
     Uiaf,
 }
 
-/// Stores UIAF progress and the local provenance of its completion.
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+enum CompletionTimeOrder {
+    Known(i64),
+    Unknown(i64),
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub(crate) struct Record {
     #[serde(flatten)]
@@ -121,17 +126,22 @@ where
 }
 
 impl Record {
-    /// Identifies the achievement in the game.
+    fn effective_completion_source(self) -> Option<CompletionSource> {
+        self.completion_source.or_else(|| {
+            self.fields
+                .completion_time()
+                .map(|_| CompletionSource::Uiaf)
+        })
+    }
+
     pub(super) fn id(self) -> u32 {
         self.fields.id
     }
 
-    /// Compares progress as represented in the UIAF exchange format.
     pub(super) fn same_progress(self, other: Self) -> bool {
         self.fields == other.fields
     }
 
-    /// Represents progress with no observed count or completion time.
     pub(super) fn unfinished(id: u32) -> Self {
         Self {
             fields: UiafRecord {
@@ -144,7 +154,6 @@ impl Record {
         }
     }
 
-    /// Applies a manual completion change while preserving the observed count.
     pub(super) fn with_completion(self, completed: bool) -> Self {
         if self.completed() == completed {
             return self;
@@ -163,12 +172,10 @@ impl Record {
         }
     }
 
-    /// Indicates whether the achievement is finished or its reward is claimed.
     pub(super) fn completed(self) -> bool {
         self.fields.status >= Status::Finished
     }
 
-    /// Describes the completion time and its source for a finished achievement.
     pub(super) fn completion_details(self) -> Option<String> {
         if !self.completed() {
             return None;
@@ -178,17 +185,14 @@ impl Record {
             Some(time) => format!("完成时间：{} (UTC+8)", time.format("%Y-%m-%d %H:%M:%S")),
             None => "完成时间未知".into(),
         };
-        let source = match self.completion_source {
+        let source = match self.effective_completion_source() {
             Some(CompletionSource::Manual) => "手动标记",
             Some(CompletionSource::Uiaf) => "UIAF 导入",
-            // Before sources were saved, only UIAF imports supplied completion dates.
-            None if time.is_some() => "UIAF 导入",
             None => "未知",
         };
         Some(format!("{label} · 来源：{source}"))
     }
 
-    /// Formats the saved achievement status and current progress.
     pub(super) fn label(self) -> String {
         let status = match self.fields.status {
             Status::Invalid => "无效",
@@ -204,19 +208,12 @@ impl Record {
         format!("成就 {} · {status} · {progress}", self.id())
     }
 
-    /// Preserves stronger status, known completion time, and the greatest progress.
     pub(super) fn merge(self, other: Self) -> Self {
         let status = self.fields.status.max(other.fields.status);
         let time_record = if (self.completed() && other.completed())
             || self.fields.status == other.fields.status
         {
-            // Prefer a known time, then the earliest one, regardless of import order.
-            std::cmp::min_by_key(self, other, |record| {
-                (
-                    record.fields.completion_time().is_none(),
-                    record.fields.timestamp,
-                )
-            })
+            std::cmp::min_by_key(self, other, |record| record.fields.completion_time_order())
         } else if self.fields.status == status {
             self
         } else {
@@ -235,6 +232,14 @@ impl Record {
 }
 
 impl UiafRecord {
+    fn completion_time_order(self) -> CompletionTimeOrder {
+        if self.completion_time().is_some() {
+            CompletionTimeOrder::Known(self.timestamp)
+        } else {
+            CompletionTimeOrder::Unknown(self.timestamp)
+        }
+    }
+
     fn completion_time(self) -> Option<NaiveDateTime> {
         if matches!(self.timestamp, 0 | UNKNOWN_TIME) {
             return None;
@@ -246,21 +251,15 @@ impl UiafRecord {
     }
 }
 
-/// Holds validated UIAF records grouped by achievement ID.
 #[derive(PartialEq, Eq)]
 pub(crate) struct Archive {
-    /// Identifies the source UID when the exporter supplies the optional extension.
     pub(super) uid: Option<String>,
-    /// Contains one merged record per achievement.
     pub(super) records: BTreeMap<u32, Record>,
-    /// Counts additional identical rows in the input file.
     pub(super) duplicates: usize,
-    /// Counts additional differing rows for the same achievement in the input file.
     pub(super) conflicts: usize,
 }
 
 impl Archive {
-    /// Reads a UIAF v1.1 JSON file and combines repeated achievement IDs.
     pub(super) fn read(path: &Path) -> Result<Self, String> {
         let bytes = fs::read(path).map_err(|error| format!("无法读取 UIAF 文件：{error}"))?;
         let Object(RawArchive { info, list }) =
@@ -301,7 +300,6 @@ impl Archive {
         ))
     }
 
-    /// Combines achievement progress and counts repeated or conflicting source rows.
     pub(crate) fn from_records(
         uid: Option<String>,
         list: impl IntoIterator<Item = Record>,
@@ -332,16 +330,12 @@ impl Archive {
     }
 }
 
-/// Distinguishes portable exports from local backups that preserve completion sources.
 #[derive(Clone, Copy)]
 pub(super) enum ArchiveKind {
-    /// Writes the UIAF exchange fields and UID for reimport.
     Export,
-    /// Adds local completion sources to the UIAF metadata.
     Backup,
 }
 
-/// Encodes UIAF v1.1 with UID metadata for unambiguous reimport.
 pub(super) fn encode(uid: &str, records: &[Record], kind: ArchiveKind) -> Result<Vec<u8>, String> {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)

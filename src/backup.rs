@@ -1,4 +1,3 @@
-//! Portable backups of the Windows launcher's UID data.
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -19,7 +18,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Renders the overall backup and restore controls in System Settings.
 pub(crate) fn section(
     path: Result<PathBuf, String>,
     profile: nsh_core::prelude::Signal<Profile>,

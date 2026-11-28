@@ -1,8 +1,5 @@
-//! Provides the Windows launcher's achievement progress and UIAF file exchange.
-/// Defines the achievement records shared by standard exchange and overall backups.
 pub(crate) mod archive;
 mod progress;
-/// Stores and merges UID-owned achievement progress.
 pub(crate) mod store;
 
 use crate::archive_json::file_button;
@@ -188,7 +185,6 @@ impl ImportControls {
     }
 }
 
-/// Renders the achievement tab for the launcher's UID data spaces.
 pub(crate) fn section(
     database: Result<PathBuf, String>,
     profile: Signal<Profile>,

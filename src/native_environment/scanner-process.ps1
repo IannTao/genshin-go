@@ -24,7 +24,6 @@ try {
 } finally {
     $connection.Dispose()
     if ($null -ne $scanner) {
-        # A skip during startup can arrive before the scanner creates its main window.
         try {
             for ($attempt = 0; $attempt -lt 40 -and !$scanner.HasExited; $attempt++) {
                 $scanner.Refresh()

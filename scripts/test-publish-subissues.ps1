@@ -1,5 +1,4 @@
 #requires -Version 7.2
-# Offline verification for publish-subissues.ps1 without GitHub credentials or network.
 $ErrorActionPreference = 'Stop'
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('genshin-go-subissues-' + [guid]::NewGuid())
@@ -161,11 +160,9 @@ try {
     )
     [IO.File]::WriteAllText($planPath, (ConvertTo-Json -InputObject $plan -Depth 4), [Text.UTF8Encoding]::new($false))
 
-    # 1. Preview creates nothing
     & "$PSScriptRoot/publish-subissues.ps1" -Parent 59 -PlanPath $planPath
     Assert-Equal $mock.issues.Count 1 'Preview should not create issues'
 
-    # 2. Interrupted -Apply creates #60 and aborts
     try {
         & "$PSScriptRoot/publish-subissues.ps1" -Parent 59 -PlanPath $planPath -Apply
         throw 'Expected simulated interruption'
@@ -174,10 +171,8 @@ try {
     }
     Assert-Equal $mock.issues.Count 2 'First issue should have been created before interruption'
 
-    # Simulate user checking Step A on remote before retry
     $mock.issues[60].body = $mock.issues[60].body.Replace('- [ ] Step A', '- [x] Step A')
 
-    # 3. Retry recovers #60 without duplicate, creates #61 blocked by #60, preserves Step A [x], and passes read-back
     & "$PSScriptRoot/publish-subissues.ps1" -Parent 59 -PlanPath $planPath -Apply
     Assert-Equal $mock.issues.Count 3 'Retry should reuse #60 and create #61'
     Assert-Equal ($mock.issues[60].body -match '- \[x\] Step A') $true 'Retry should preserve checked items'

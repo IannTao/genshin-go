@@ -177,7 +177,6 @@ impl InstallView {
     }
 }
 
-/// Owns the installation task shared across the launcher pages.
 pub(crate) struct InstallSession {
     owner: Owner,
     state: Signal<InstallView>,
@@ -187,7 +186,6 @@ pub(crate) struct InstallSession {
 }
 
 impl InstallSession {
-    /// Loads any saved task and pauses a running worker when the launcher closes.
     pub(crate) fn new(
         environment: Rc<dyn LauncherEnvironment>,
         on_installed: impl Fn(PathBuf) + 'static,
@@ -221,7 +219,6 @@ impl InstallSession {
         session
     }
 
-    /// Shows the download status link at the bottom of the sidebar.
     pub(crate) fn sidebar_status(&self, open_task: impl Fn() + 'static) -> View {
         let state = self.state;
         view()
@@ -239,7 +236,6 @@ impl InstallSession {
             .child(text(move || state.with(InstallView::sidebar_label)))
     }
 
-    /// Shows download progress and available actions on the home page.
     pub(crate) fn home_status(self: &Rc<Self>) -> If {
         let state = self.state;
         let session = self.clone();
@@ -251,7 +247,6 @@ impl InstallSession {
         )
     }
 
-    /// Indicates whether the home page can open the installation picker.
     pub(crate) fn can_offer_install(&self) -> bool {
         self.environment.supports_install()
             && self
@@ -259,7 +254,6 @@ impl InstallSession {
                 .with(|view| view.can_pick() && !view.phase.has_task())
     }
 
-    /// Shows the selected installation destination or current task at the top of the page.
     pub(crate) fn details(self: &Rc<Self>) -> If {
         let state = self.state;
         let session = self.clone();
@@ -269,7 +263,6 @@ impl InstallSession {
         )
     }
 
-    /// Offers installation setup below the game directory controls when there is no task or destination.
     pub(crate) fn setup(self: &Rc<Self>) -> If {
         let state = self.state;
         let enabled = self.environment.supports_install();
@@ -426,7 +419,6 @@ impl InstallSession {
         }
     }
 
-    /// Opens the installation picker when a new location can be chosen.
     pub(crate) fn pick(&self) {
         let state = self.state;
         if !state.with_untracked(InstallView::can_pick) {

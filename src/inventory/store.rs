@@ -13,7 +13,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Creates inventory history and a single catalog of GOOD material keys.
 pub(super) const SCHEMA: &str = "
     CREATE TABLE inventory_snapshots (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,31 +33,23 @@ pub(super) const SCHEMA: &str = "
         PRIMARY KEY (snapshot_id, good_key)
     );";
 
-/// Describes the saved snapshot and its original collection time.
 #[derive(PartialEq, Eq)]
 pub(super) struct Header {
     pub id: i64,
     pub captured_at: String,
     pub source: String,
     pub version: u8,
-    /// Identifies the saved categories.
     pub coverage: u8,
-    /// Contains the time used to sort snapshots across time zones.
     pub(super) captured_nanos: i64,
 }
 
-/// Describes the visible effect of confirming a reviewed import.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ImportEffect {
-    /// Makes the incoming snapshot the default inventory.
     Latest,
-    /// Saves the incoming snapshot for explicit historical browsing.
     Historical,
-    /// Leaves the existing history unchanged.
     Duplicate,
 }
 
-/// Identifies the import destination and evidence used to recheck confirmation.
 #[derive(PartialEq, Eq)]
 pub(super) struct Preview {
     pub uid: String,
@@ -68,12 +59,10 @@ pub(super) struct Preview {
     last_inserted: Option<i64>,
 }
 
-/// Lists a UID's snapshots in descending order of collection time.
 pub(super) fn list(path: &Path, uid: &str) -> Result<Vec<Header>, String> {
     headers(&open(path)?, uid)
 }
 
-/// Lists snapshot headers from the caller's database snapshot.
 pub(super) fn headers(db: &Connection, uid: &str) -> Result<Vec<Header>, String> {
     let mut query = db
         .prepare(
@@ -96,14 +85,12 @@ pub(super) fn headers(db: &Connection, uid: &str) -> Result<Vec<Header>, String>
         .map_err(|error| database_error(&error))
 }
 
-/// Loads equipment and materials for one snapshot from a consistent database view.
 pub(super) fn read(path: &Path, uid: &str, id: i64) -> Result<Inventory, String> {
     let mut db = open(path)?;
     let read = db.transaction().map_err(|error| database_error(&error))?;
     inventory(&read, uid, id)
 }
 
-/// Reads the latest snapshot's material quantities and collection time in one transaction.
 pub(super) fn latest_materials(path: &Path, uid: &str) -> Result<Option<MaterialSnapshot>, String> {
     let mut db = open(path)?;
     let read = db.transaction().map_err(|error| database_error(&error))?;
@@ -126,7 +113,6 @@ pub(super) fn latest_materials(path: &Path, uid: &str) -> Result<Option<Material
         .transpose()
 }
 
-/// Reads a saved inventory from the caller's database snapshot.
 pub(super) fn inventory(db: &Connection, uid: &str, id: i64) -> Result<Inventory, String> {
     let (weapons, artifacts) = db
         .query_row(
@@ -153,7 +139,6 @@ fn materials(db: &Connection, id: i64) -> Result<BTreeMap<String, u32>, String> 
         .map_err(|error| database_error(&error))
 }
 
-/// Reads the current inventory and determines how the incoming snapshot would be stored.
 pub(super) fn preview(
     path: &Path,
     uid: &str,
@@ -229,7 +214,6 @@ fn plan(
     })
 }
 
-/// Rechecks the preview, backs up the affected categories and saves the snapshot.
 pub(super) fn import(
     path: &Path,
     archive: &Archive,
@@ -256,7 +240,6 @@ pub(super) fn import(
     Ok(backups)
 }
 
-/// Backs up the latest material snapshot and saves materials synchronized from `MiYouShe`.
 pub(super) fn save_synced_materials(
     path: &Path,
     account: &VerifiedAccount,
@@ -329,8 +312,7 @@ fn commit_snapshot(
     if actual.effect == ImportEffect::Duplicate {
         return Err("这份背包快照已保存".into());
     }
-    // Ensure the new snapshot fits the same file limit when backed up later.
-    archive.inventory.encode(
+    archive.inventory.ensure_encoded_within_limit(
         archive.version,
         &archive.source,
         &actual.uid,
@@ -351,7 +333,6 @@ fn commit_snapshot(
     Ok(backups)
 }
 
-/// Saves the supplied categories as a snapshot in the caller's transaction.
 pub(super) fn insert(
     db: &Connection,
     uid: &str,

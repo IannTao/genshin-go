@@ -5,10 +5,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Represents the destination and changes authorized by an import preview.
 #[derive(PartialEq, Eq)]
 pub(crate) struct Preview {
-    /// Identifies the destination UID.
     pub(super) uid: String,
     before: Vec<Record>,
     changes: Vec<Record>,
@@ -19,7 +17,6 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    /// Describes the scope and effects of the pending merge.
     pub(super) fn summary(&self) -> String {
         format!(
             "导入至 UID {}：新增 {}，更新 {}，无变化 {}",
@@ -30,12 +27,10 @@ impl Preview {
         )
     }
 
-    /// Indicates whether committing the preview would change saved progress.
     pub(crate) fn has_changes(&self) -> bool {
         !self.changes.is_empty()
     }
 
-    /// Reports matching and conflicting rows from the source file and saved progress.
     pub(super) fn overlap(&self) -> String {
         format!(
             "重复 {}，冲突 {}（冲突按状态、进度与完成时间自动合并）",
@@ -43,7 +38,6 @@ impl Preview {
         )
     }
 
-    /// Describes the effects of restoring achievement progress for this UID.
     pub(crate) fn restore_summary(&self) -> String {
         format!(
             "UID {} · 成就新增 {}，更新 {}，重复 {}，冲突 {}",
@@ -56,7 +50,6 @@ impl Preview {
     }
 }
 
-/// Prepares a merge for one existing UID without writing any achievement progress.
 pub(super) fn preview(path: &Path, uid: &str, archive: &Archive) -> Result<Preview, String> {
     if archive.uid.as_deref().is_some_and(|source| source != uid) {
         return Err("必须导入文件声明的 UID 数据空间".into());
@@ -65,7 +58,6 @@ pub(super) fn preview(path: &Path, uid: &str, archive: &Archive) -> Result<Previ
     Ok(plan(uid, archive, load_records(&db, uid)?))
 }
 
-/// Compares validated incoming progress with the saved records for the same UID.
 pub(crate) fn plan(uid: &str, archive: &Archive, before: Vec<Record>) -> Preview {
     let existing: BTreeMap<_, _> = before.iter().map(|record| (record.id(), *record)).collect();
     let mut result = Preview {
@@ -98,7 +90,6 @@ pub(crate) fn plan(uid: &str, archive: &Archive, before: Vec<Record>) -> Preview
     result
 }
 
-/// Backs up the current progress and applies the confirmed merge in one SQLite transaction.
 pub(super) fn import(path: &Path, preview: &Preview) -> Result<PathBuf, String> {
     if !preview.has_changes() {
         return Err("没有需要导入的成就变更".into());
@@ -123,12 +114,10 @@ pub(super) fn import(path: &Path, preview: &Preview) -> Result<PathBuf, String> 
     Ok(backup)
 }
 
-/// Writes the planned achievement changes into the caller's transaction.
 pub(crate) fn apply(db: &Connection, preview: &Preview) -> Result<(), String> {
     upsert_records(db, &preview.uid, &preview.changes)
 }
 
-/// Saves a manual completion change against the latest record for this UID.
 pub(super) fn set_completion(
     path: &Path,
     uid: &str,
@@ -179,7 +168,6 @@ fn decode_record(json: &str) -> Result<Record, String> {
     serde_json::from_str(json).map_err(|error| format!("读取成就进度失败：{error}"))
 }
 
-/// Reads all stored progress for a UID from the caller's database view.
 pub(crate) fn load_records(db: &Connection, uid: &str) -> Result<Vec<Record>, String> {
     let exists: bool = db
         .query_row(
@@ -207,12 +195,10 @@ pub(crate) fn load_records(db: &Connection, uid: &str) -> Result<Vec<Record>, St
         .collect()
 }
 
-/// Loads the saved achievement progress for one UID.
 pub(super) fn records(path: &Path, uid: &str) -> Result<Vec<Record>, String> {
     load_records(&open(path)?, uid)
 }
 
-/// Exports the selected UID's achievement progress to a fresh UIAF file.
 pub(super) fn export(path: &Path, uid: &str, folder: &Path) -> Result<PathBuf, String> {
     write_archive(folder, uid, &records(path, uid)?, ArchiveKind::Export)
 }
@@ -341,6 +327,12 @@ mod tests {
         assert_eq!(
             restored[0].completion_details().as_deref(),
             Some("完成时间未知 · 来源：手动标记")
+        );
+        let legacy =
+            decode_record(r#"{"id":80001,"current":1,"status":2,"timestamp":1600963200}"#)?;
+        assert_eq!(
+            legacy.completion_details().as_deref(),
+            Some("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入")
         );
         let backup = serde_json::from_slice::<Value>(&fs::read(backup)?)?;
         assert_eq!(

@@ -1,5 +1,4 @@
 "use strict";
-// Local interaction prototype. All accounts, paths and records live in this tab.
 const $ = selector => document.querySelector(selector);
 const pathA = "D:\\Games\\Genshin Impact Game";
 const pathB = "E:\\原神\\Genshin Impact Game";

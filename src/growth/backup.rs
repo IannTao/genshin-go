@@ -1,11 +1,8 @@
-//! Portable growth plans and manual stock for one game UID.
-
 use super::{Catalog, Kind, MaterialCounts, Plan, Progress, requirements, store};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Holds both kinds of saved plans and the UID's shared manual stock.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Data {
@@ -15,7 +12,6 @@ pub(crate) struct Data {
 }
 
 impl Data {
-    /// Captures the UID's planning data from the caller's database snapshot.
     pub(crate) fn capture(db: &Connection, uid: &str) -> Result<Self, String> {
         Ok(Self {
             characters: store::plans(db, uid, Kind::Character)?,
@@ -24,7 +20,6 @@ impl Data {
         })
     }
 
-    /// Checks that the plans can be opened by the planners.
     pub(crate) fn validate(&self) -> Result<(), String> {
         for (kind, plans) in [
             (Kind::Character, &self.characters),
@@ -50,12 +45,10 @@ impl Data {
         Ok(())
     }
 
-    /// Reports whether the backup carries planning data for this UID.
     pub(crate) fn is_empty(&self) -> bool {
         self.characters.is_empty() && self.weapons.is_empty() && self.stock.is_empty()
     }
 
-    /// Compares the incoming values with the corresponding local values.
     pub(crate) fn plan(&self, before: &Self) -> Restore {
         Restore {
             characters: Changes::new(&self.characters, &before.characters),
@@ -65,27 +58,19 @@ impl Data {
     }
 }
 
-/// Identifies the user-selected version of a conflicting value.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum Version {
-    /// Keeps the locally saved value.
     Local,
-    /// Restores the value in the backup.
     Backup,
 }
 
-/// Identifies a conflicting plan or manual quantity within one UID.
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Target {
-    /// Identifies a character by its catalog key.
     Character(String),
-    /// Identifies a weapon by its catalog key.
     Weapon(String),
-    /// Identifies a manual quantity by material ID.
     Stock(i32),
 }
 
-/// Holds the versions selected for one UID's conflicts.
 pub(crate) type Choices = BTreeMap<Target, Version>;
 
 #[derive(Eq, PartialEq)]
@@ -146,7 +131,6 @@ impl<K: Ord + Clone, V: Copy + Eq> Changes<K, V> {
     }
 }
 
-/// Describes the additions, duplicates and conflicts of one UID's planning data.
 #[derive(Eq, PartialEq)]
 pub(crate) struct Restore {
     characters: Changes<String, Plan>,
@@ -155,7 +139,6 @@ pub(crate) struct Restore {
 }
 
 impl Restore {
-    /// Reports whether the restore adds or replaces planning data.
     pub(crate) fn has_changes(&self, choices: Option<&Choices>) -> bool {
         !self.characters.additions.is_empty()
             || !self.weapons.additions.is_empty()
@@ -163,7 +146,6 @@ impl Restore {
             || self.targets().any(|target| uses_backup(choices, &target))
     }
 
-    /// Checks whether every conflict has an explicit choice.
     pub(crate) fn choices_complete(&self, choices: Option<&Choices>) -> bool {
         self.targets()
             .all(|target| choices.is_some_and(|choices| choices.contains_key(&target)))
@@ -188,7 +170,6 @@ impl Restore {
             )
     }
 
-    /// Summarizes the changes for each kind of plan and the manual stock.
     pub(crate) fn summaries(&self, uid: &str) -> [String; 3] {
         [
             self.characters.summary(uid, "角色计划"),
@@ -197,7 +178,6 @@ impl Restore {
         ]
     }
 
-    /// Lists the key, subject, local value and backup value for each conflict.
     pub(crate) fn conflicts(&self) -> impl Iterator<Item = (Target, String, String, String)> {
         [
             (Kind::Character, &self.characters),
@@ -228,7 +208,6 @@ impl Restore {
         }))
     }
 
-    /// Writes additions and the backup versions chosen for individual records.
     pub(crate) fn apply(
         &self,
         db: &Connection,

@@ -1,4 +1,3 @@
-//! Windows client for synchronizing material counts via the `MiYouShe` calculator API.
 use crate::{account_store, profile::VerifiedAccount};
 use reqwest::{Client, StatusCode, header, redirect::Policy};
 use serde::Deserialize;
@@ -83,7 +82,6 @@ struct AvailableEntry {
     num: u32,
 }
 
-/// Holds parsed material counts returned by the `MiYouShe` calculator.
 struct SyncedMaterials {
     good_materials: BTreeMap<String, u32>,
     #[cfg(test)]
@@ -322,7 +320,6 @@ async fn fetch_compute_data(
     .map_err(|_| "米游社养成计算结果格式异常".into())
 }
 
-/// Fetches owned growth materials for the verified account's official CN UID.
 pub(super) async fn fetch_materials(
     database: PathBuf,
     account: VerifiedAccount,

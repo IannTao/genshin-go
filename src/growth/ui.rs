@@ -16,7 +16,6 @@ const PROGRESS_FIELDS: [(&str, &str); 5] = [
     ("burst", "元素爆发"),
 ];
 
-/// Adds a planner that reloads when the active UID or its history changes.
 pub(super) fn section(context: GrowthContext) -> View {
     let selected_kind = signal(Kind::Character);
     let character_query = signal(String::new());

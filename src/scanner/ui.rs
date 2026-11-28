@@ -31,7 +31,6 @@ fn field(id: &'static str, label: &'static str, value: Signal<String>) -> impl I
 }
 
 impl Sync {
-    /// Renders the local service configuration and connection check.
     pub(crate) fn settings(self: &Rc<Self>) -> View {
         let settings = self.path().and_then(Settings::load);
         let message = signal(settings.as_ref().err().cloned().unwrap_or_default());
@@ -101,7 +100,6 @@ impl Sync {
             .child(text(move || message.get()))
     }
 
-    /// Shows the saved roster and both timestamps for the currently browsed UID.
     pub(crate) fn roster(self: &Rc<Self>, open_game: impl Fn() + Copy + 'static) -> View {
         let sync = self.clone();
         view().child(dynamic(move || {

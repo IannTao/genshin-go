@@ -165,7 +165,6 @@ fn calendar_row(day: u64, status: &Status) -> Option<String> {
     Some(format!("{date} · {}", status.reward_label()))
 }
 
-/// Starts community sign-in and returns today's controls, history and renewal state.
 pub(crate) fn controls(
     environment: Rc<dyn LauncherEnvironment>,
     profile: Signal<Profile>,
@@ -335,10 +334,16 @@ mod tests {
         }
     }
 
+    fn beijing_epoch_day(year: i32, month: u32, day: u32) -> u64 {
+        let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap_or_default();
+        let date = chrono::NaiveDate::from_ymd_opt(year, month, day).unwrap_or(epoch);
+        u64::try_from(date.signed_duration_since(epoch).num_days()).unwrap_or_default()
+    }
+
     #[test]
     fn calendar_lists_all_six_previous_beijing_dates_and_marks_unchecked_days() {
         let mut calendar = Calendar {
-            day: 20_779, // 2026-11-22
+            day: beijing_epoch_day(2026, 11, 22),
             ..Calendar::default()
         };
         calendar.record(Status::Complete(claimed_result(Some(30))));
@@ -360,14 +365,13 @@ mod tests {
     #[test]
     fn calendar_keeps_checked_results_alongside_skipped_unchecked_dates_within_seven_days() {
         let mut calendar = Calendar {
-            day: 20_776, // 2026-11-19
+            day: beijing_epoch_day(2026, 11, 19),
             ..Calendar::default()
         };
         calendar.record(Status::Complete(claimed_result(Some(30))));
-        calendar.advance(20_777); // 2026-11-20
+        calendar.advance(beijing_epoch_day(2026, 11, 20));
         calendar.record(Status::Failed(Failure::Timeout));
-        // Skip 2026-11-21 completely, advance straight to 2026-11-22.
-        calendar.advance(20_779);
+        calendar.advance(beijing_epoch_day(2026, 11, 22));
         calendar.record(Status::Complete(SignInResult {
             completion: Completion::AlreadySigned,
             reward_claimed: false,

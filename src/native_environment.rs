@@ -8,20 +8,17 @@ use std::{
 #[cfg(target_os = "windows")]
 mod process;
 
-/// Provides native settings, account storage, and game launch operations.
 pub(crate) struct NativeEnvironment {
     settings: Result<PathBuf, String>,
 }
 
 impl NativeEnvironment {
-    /// Uses an explicit directory for the launcher's local application data.
     pub(crate) fn in_directory(directory: &Path) -> Self {
         Self {
             settings: Ok(directory.join("settings.json")),
         }
     }
 
-    /// Creates the native environment for the current user.
     pub(crate) fn new() -> Self {
         Self {
             settings: settings_path(),
@@ -68,7 +65,6 @@ fn settings_path() -> Result<PathBuf, String> {
         .ok_or_else(|| "无法确定本机配置目录".into())
 }
 
-/// Writes bytes through a temporary file and atomically replaces the destination.
 pub(crate) fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), String> {
     static WRITE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let parent = destination.parent().ok_or("配置路径无效")?;
@@ -124,7 +120,6 @@ fn ini_value<'a>(contents: &'a str, section: &str, key: &str) -> Option<&'a str>
     None
 }
 
-/// Normalize a game directory or a legacy launcher's parent directory.
 pub(crate) fn validate_installation(path: &Path) -> Result<PathBuf, String> {
     let mut candidates = vec![path.to_path_buf()];
     if let Ok(config) = fs::read_to_string(path.join("config.ini"))
@@ -159,7 +154,6 @@ pub(crate) fn validate_installation(path: &Path) -> Result<PathBuf, String> {
     )
 }
 
-/// Returns the canonical directory path in the format used by the UI and shell.
 pub(crate) fn normalize_directory(directory: &Path) -> Result<PathBuf, String> {
     let canonical = directory
         .canonicalize()
@@ -176,7 +170,6 @@ pub(crate) fn normalize_directory(directory: &Path) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-/// Stores the game directory in the specified launcher settings file.
 pub(crate) fn save_default_at(destination: &Path, directory: &Path) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(&Settings {
         version: 1,
@@ -542,7 +535,6 @@ mod windows_environment {
     fn open(root: HKEY, path: &str, view: REG_SAM_FLAGS) -> Option<Key> {
         let name = wide(std::ffi::OsStr::new(path));
         let mut handle = HKEY::default();
-        // The name is NUL-terminated and the output handle is owned by Key.
         (unsafe {
             RegOpenKeyExW(
                 root,
@@ -559,7 +551,6 @@ mod windows_environment {
     fn value(key: &Key, name: &str) -> Option<String> {
         let name = wide(std::ffi::OsStr::new(name));
         let mut bytes = 0;
-        // Query size before allocating, and accept string values only.
         unsafe {
             if RegGetValueW(
                 key.0,
@@ -665,7 +656,6 @@ mod windows_environment {
     pub(super) fn replace_settings(from: &Path, to: &Path) -> Result<(), String> {
         let from = wide(from.as_os_str());
         let to = wide(to.as_os_str());
-        // Both terminated paths stay alive for this atomic replacement call.
         unsafe {
             MoveFileExW(
                 PCWSTR(from.as_ptr()),

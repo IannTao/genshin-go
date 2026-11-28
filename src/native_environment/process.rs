@@ -1,4 +1,3 @@
-//! Launches Windows game and scanner processes with scoped lifetime tracking.
 use crate::launcher::{GameProcess, ScannerInstance};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
@@ -86,7 +85,6 @@ fn execute(
     }
 }
 
-/// Launches the game with its usual shell verb and watches the returned process.
 pub(super) fn launch_game(directory: &Path) -> Result<Option<GameProcess>, String> {
     execute(
         &directory.join("YuanShen.exe"),
@@ -194,7 +192,6 @@ fn elevate(program: &Path, port: u16, token: &str) -> Result<(), String> {
     }
     let shell = powershell()?;
     let directory = shell.parent().ok_or("Windows PowerShell 路径无效")?;
-    // The file path is data encoded as Base64. The elevated script is fixed at build time.
     let script = format!(
         "$program64 = '{}'\n$port = {port}\n$token = '{token}'\n{}",
         encoded(program.as_os_str()),
@@ -215,7 +212,6 @@ fn elevate(program: &Path, port: u16, token: &str) -> Result<(), String> {
         })
 }
 
-/// Opens an elevated scanner with a close channel tied to this launch's lifetime.
 pub(super) async fn start_scanner(program: PathBuf) -> Result<ScannerInstance, String> {
     let channel_error = |error| format!("GGScanner 关闭通道不可用：{error}");
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -226,7 +222,6 @@ pub(super) async fn start_scanner(program: PathBuf) -> Result<ScannerInstance, S
     let launch_token = token.clone();
     let (result, launched) = oneshot::channel();
     // Windows can keep runas pending after the launcher stops waiting for approval.
-    // This worker may outlive the async task. A dropped listener prevents a late start.
     std::thread::Builder::new()
         .name("ggscanner-elevation".into())
         .spawn(move || {

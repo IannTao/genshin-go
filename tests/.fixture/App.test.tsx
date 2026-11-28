@@ -983,7 +983,6 @@ test("shows all seven Beijing dates including unchecked days on the sign-in cale
   await app.press("模拟签到网络失败");
   await app.press("模拟签到跨日");
   await app.waitFor("1970-01-03 · 失败");
-  // Skip 1970-01-04 by advancing two days before the next check runs.
   await app.press("模拟签到已完成但奖励未确认");
   await app.press("模拟签到跨日");
   await app.press("模拟签到跨日");
@@ -1010,7 +1009,6 @@ test("navigates removal and history dialogs in reading order and restores focus 
   expect(app.texts()).toContain("签到请求次数：1");
 
   await app.press("管理授权");
-  // Tab in reading order from 管理授权 -> 检查授权：10001 -> 移除账号：10001.
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   app.onDialog(() => "取消");
@@ -1022,19 +1020,16 @@ test("navigates removal and history dialogs in reading order and restores focus 
   });
   expect(app.texts()).toContain("米哈游账号：10001");
 
-  // Focus returns to 移除账号：10001, so Enter opens the same confirmation again.
   app.onDialog(() => "确认移除账号：10001");
   await app.keyboard.press("enter");
   await app.waitFor("尚未保存米哈游账号");
   expect(app.dialogs()).toHaveLength(2);
 
-  // Automatic sign-in remains paused after removal even across new days and resume.
   await app.press("模拟签到跨日");
   await app.press("模拟休眠恢复");
   await app.wait(3000);
   expect(app.texts()).toContain("签到请求次数：1");
 
-  // Role profile reading order: game-uid -> 创建 UID 数据空间 -> 资料管理 -> 删除历史记录.
   await app.press("角色资料");
   expect(app.texts()).toContain("当前游戏 UID：123456789");
   await app.type("game-uid", "987654321");
@@ -1054,12 +1049,10 @@ test("navigates removal and history dialogs in reading order and restores focus 
   });
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
 
-  // Focus returns to 删除历史记录, so Enter opens the same confirmation again.
   app.onDialog(() => "确认删除 UID：987654321");
   await app.keyboard.press("enter");
   await app.waitFor("已清除 UID 987654321 的本机历史记录");
   expect(app.dialogs()).toHaveLength(4);
-  // After confirmed deletion collapses 资料管理, focus returns to 资料管理 so Enter reopens it.
   expect(app.texts()).not.toContain("删除历史记录");
   await app.keyboard.press("enter");
   await app.waitFor("删除历史记录");

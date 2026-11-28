@@ -14,7 +14,6 @@ use std::{path::PathBuf, rc::Rc};
 
 const PAGE_SIZE: usize = 30;
 
-/// Renders the inventory browser and import controls for the selected UID.
 pub(super) fn section(
     environment: Rc<dyn LauncherEnvironment>,
     database: Result<PathBuf, String>,

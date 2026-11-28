@@ -1,4 +1,3 @@
-//! JSON decoding shared by the launcher's exchange formats.
 use crate::launcher::button;
 use nsh_core::element::pick_paths;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
@@ -34,7 +33,6 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
     }
 }
 
-/// Decodes an array whose entries must be JSON objects.
 pub(crate) fn object_list<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     decoder: D,
 ) -> Result<Vec<T>, D::Error> {
@@ -44,7 +42,6 @@ pub(crate) fn object_list<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
         .collect())
 }
 
-/// Opens a JSON file picker and reports the selected path or a picker error.
 pub(crate) fn file_button(
     format: &'static str,
     on_pick: impl Fn(Result<PathBuf, String>) + 'static,

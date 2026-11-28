@@ -1,4 +1,3 @@
-//! Windows SQLite storage for UID data spaces and DPAPI-protected authorization.
 use crate::accounts::Authorization;
 use crate::profile::{Profile, VerifiedAccount, validate_uid};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -22,7 +21,6 @@ const ACHIEVEMENT_SCHEMA: &str = "
         PRIMARY KEY (uid, achievement_id)
     );";
 
-/// Formats an error encountered while accessing the launcher database.
 pub(crate) fn database_error(error: &rusqlite::Error) -> String {
     format!("本机 SQLite 操作失败：{error}")
 }
@@ -37,19 +35,21 @@ fn schema_version(db: &Connection) -> Result<u32, String> {
     Ok(version)
 }
 
-/// Opens and migrates the launcher database with foreign keys enabled.
-pub(crate) fn open(path: &Path) -> Result<Connection, String> {
-    fs::create_dir_all(path.parent().ok_or("本机数据目录无效")?)
-        .map_err(|error| format!("无法创建本机数据目录：{error}"))?;
-    // Multi-account releases stored all grants in separate DPAPI files. Their
-    // absence completes cleanup without a marker or a change to SQLite data.
+fn remove_legacy_multi_account_dpapi_files(database_path: &Path) -> Result<(), String> {
     for filename in ["accounts.dpapi", "accounts-passport.dpapi"] {
-        match fs::remove_file(path.with_file_name(filename)) {
+        match fs::remove_file(database_path.with_file_name(filename)) {
             Ok(()) => (),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
             Err(error) => return Err(format!("无法清除旧版米游社授权（{filename}）：{error}")),
         }
     }
+    Ok(())
+}
+
+pub(crate) fn open(path: &Path) -> Result<Connection, String> {
+    fs::create_dir_all(path.parent().ok_or("本机数据目录无效")?)
+        .map_err(|error| format!("无法创建本机数据目录：{error}"))?;
+    remove_legacy_multi_account_dpapi_files(path)?;
     let mut db = Connection::open(path).map_err(|error| database_error(&error))?;
     db.pragma_update(None, "foreign_keys", true)
         .map_err(|error| database_error(&error))?;
@@ -94,8 +94,6 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
             .map_err(|error| database_error(&error))?;
     }
     if version < 3 {
-        // UID-owned business tables reference uid_history(uid) ON DELETE CASCADE.
-        // Account authorization and the current selection reference uid_spaces.
         migration
             .execute_batch(
                 "
@@ -163,7 +161,6 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
 }
 
 fn ensure_authorization_revision(db: &Connection) -> rusqlite::Result<()> {
-    // Some databases reached version 6 without the authorization revision column.
     let has_revision = db.query_row(
         "SELECT EXISTS(
             SELECT 1 FROM pragma_table_info('account_authorization')
@@ -181,7 +178,6 @@ fn ensure_authorization_revision(db: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Reads the device identifier assigned to this local database.
 pub(crate) fn device_id(path: &Path) -> Result<String, String> {
     open(path)?
         .query_row(
@@ -192,13 +188,11 @@ pub(crate) fn device_id(path: &Path) -> Result<String, String> {
         .map_err(|error| database_error(&error))
 }
 
-/// Lists every local UID data space, including spaces without records.
 pub(crate) fn list_uids(db: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut query = db.prepare("SELECT uid FROM uid_spaces ORDER BY uid")?;
     query.query_map([], |row| row.get(0))?.collect()
 }
 
-/// Reads UID selection and account metadata from the supplied database view.
 pub(crate) fn snapshot(db: &Connection) -> rusqlite::Result<Profile> {
     let uids = list_uids(db)?;
     let active_uid = db
@@ -230,7 +224,6 @@ fn current_account(db: &Connection) -> rusqlite::Result<Option<VerifiedAccount>>
     .optional()
 }
 
-/// Checks whether the specified authorization still matches the saved revision.
 pub(crate) fn is_current_authorization(
     path: &Path,
     account: &VerifiedAccount,
@@ -241,14 +234,12 @@ pub(crate) fn is_current_authorization(
         == Some(account))
 }
 
-/// Reads a consistent snapshot of the local UID spaces and account metadata.
 pub(crate) fn load(path: &Path) -> Result<Profile, String> {
     let mut db = open(path)?;
     let read = db.transaction().map_err(|error| database_error(&error))?;
     snapshot(&read).map_err(|error| database_error(&error))
 }
 
-/// Creates a UID data space if it does not already exist.
 pub(crate) fn ensure_uid_space(db: &Connection, uid: &str) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO uid_spaces (uid) VALUES (?1) ON CONFLICT(uid) DO NOTHING",
@@ -257,7 +248,6 @@ pub(crate) fn ensure_uid_space(db: &Connection, uid: &str) -> rusqlite::Result<(
     Ok(())
 }
 
-/// Sets the active UID only if no UID has been selected yet.
 pub(crate) fn ensure_active_uid(db: &Connection, uid: &str) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO active_uid (singleton, uid) VALUES (1, ?1) ON CONFLICT(singleton) DO NOTHING",
@@ -266,7 +256,6 @@ pub(crate) fn ensure_active_uid(db: &Connection, uid: &str) -> rusqlite::Result<
     Ok(())
 }
 
-/// Sets the active UID and optionally creates its data space in the same transaction.
 pub(crate) fn select_uid(path: &Path, uid: &str, create: bool) -> Result<Profile, String> {
     validate_uid(uid)?;
     let mut db = open(path)?;
@@ -293,7 +282,6 @@ pub(crate) fn select_uid(path: &Path, uid: &str, create: bool) -> Result<Profile
     Ok(state)
 }
 
-/// Loads and decrypts the web Cookie for the specified saved account.
 pub(crate) fn load_authorization(path: &Path, account_id: &str) -> Result<Authorization, String> {
     let encrypted: Vec<u8> = open(path)?
         .query_row(
@@ -313,17 +301,12 @@ pub(crate) fn load_authorization(path: &Path, account_id: &str) -> Result<Author
     Ok(authorization)
 }
 
-/// Holds the credential material needed for community sign-in.
 pub(crate) struct CommunityGrant {
-    /// Contains the web session used to read the day's task state.
     pub(crate) web_cookie: String,
-    /// Contains the optional App session used to submit sign-in.
     pub(crate) community_cookie: Option<String>,
-    /// Identifies the local Passport device used to obtain the session.
     pub(crate) device: String,
 }
 
-/// Loads the web and community Cookies and device ID for the exact saved authorization.
 pub(crate) fn load_community_grant(
     path: &Path,
     account: &VerifiedAccount,
@@ -368,7 +351,6 @@ fn encrypt_cookie(cookie: String) -> Result<Vec<u8>, String> {
     encrypted
 }
 
-/// Clears the business records for one UID and keeps its history available for future writes.
 pub(crate) fn delete_uid_history(path: &Path, uid: &str) -> Result<Profile, String> {
     validate_uid(uid)?;
     let mut db = open(path)?;
@@ -389,7 +371,6 @@ pub(crate) fn delete_uid_history(path: &Path, uid: &str) -> Result<Profile, Stri
     Ok(state)
 }
 
-/// Atomically saves one verified account and creates its UID space if needed.
 pub(crate) fn save(
     path: &Path,
     authorization: Authorization,
@@ -440,7 +421,6 @@ pub(crate) fn save(
     Ok(state)
 }
 
-/// Deletes the matching protected authorization without changing any UID data.
 pub(crate) fn remove_authorization(
     path: &Path,
     account: &VerifiedAccount,
@@ -474,7 +454,6 @@ fn crypt(bytes: &mut [u8], protect: bool) -> Result<Vec<u8>, String> {
         pbData: bytes.as_mut_ptr(),
     };
     let mut output = CRYPT_INTEGER_BLOB::default();
-    // DPAPI owns the returned allocation. Copy it, clear it, then LocalFree it.
     unsafe {
         let result = if protect {
             CryptProtectData(

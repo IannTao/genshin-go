@@ -1,4 +1,3 @@
-//! Local character and weapon growth plans and their material requirements.
 pub(crate) mod backup;
 mod store;
 mod ui;
@@ -15,13 +14,10 @@ use std::{
     sync::OnceLock,
 };
 
-/// Creates UID-owned growth plans and manually entered material quantities.
 pub(crate) const SCHEMA: &str = store::SCHEMA;
 
-/// Creates UID-owned weapon growth plans.
 pub(crate) const WEAPON_SCHEMA: &str = store::WEAPON_SCHEMA;
 
-/// Bundles shared database, profile, and navigation handles for the growth planners.
 #[derive(Clone)]
 pub(crate) struct GrowthContext {
     pub(crate) database: Result<PathBuf, String>,
@@ -31,7 +27,6 @@ pub(crate) struct GrowthContext {
     pub(crate) open_inventory: Rc<dyn Fn()>,
 }
 
-/// Renders the character and weapon growth planners on the UID page.
 pub(crate) fn section(context: GrowthContext) -> View {
     ui::section(context)
 }

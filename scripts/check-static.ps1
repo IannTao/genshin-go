@@ -1,5 +1,4 @@
 ﻿#requires -Version 7.2
-# Optional local hook setup: git config core.hooksPath .githooks
 $ErrorActionPreference = 'Stop'
 
 Push-Location (Join-Path $PSScriptRoot '..')

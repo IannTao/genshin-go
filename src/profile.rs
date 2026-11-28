@@ -29,7 +29,6 @@ pub struct Profile {
     pub account: Option<VerifiedAccount>,
 }
 
-/// Checks the syntax of a game UID before using it as a local key.
 pub(crate) fn validate_uid(uid: &str) -> Result<(), String> {
     if matches!(uid.len(), 9 | 10)
         && !uid.starts_with('0')
@@ -41,7 +40,6 @@ pub(crate) fn validate_uid(uid: &str) -> Result<(), String> {
     }
 }
 
-/// Supplies lazily built views for each tab inside the profile workspace.
 pub(crate) struct ProfilePanels {
     pub(crate) roster: Box<dyn FnOnce() -> View>,
     pub(crate) growth: Box<dyn FnOnce() -> View>,
@@ -79,7 +77,6 @@ impl ProfileTab {
     }
 }
 
-/// Renders the local UID data spaces backed by the launcher's shared profile.
 pub(crate) fn spaces(
     environment: Rc<dyn LauncherEnvironment>,
     profile: Signal<Profile>,

@@ -284,7 +284,6 @@ try {
         Save-PlanAtomic -Items $serializable -Path $resolvedPlanPath
     }
 
-    # Read-back verification
     $verifiedParent = Read-IssueDetail -Number $Parent
     if ($verifiedParent.state -ine 'OPEN') {
         throw "Verification failed: parent #$Parent state is $($verifiedParent.state)"

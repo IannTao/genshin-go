@@ -6,14 +6,12 @@ use crate::{
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use std::path::{Path, PathBuf};
 
-/// Identifies the selected capture program and its local management port.
 pub(super) struct Settings {
     pub program: PathBuf,
     pub port: u16,
 }
 
 impl Settings {
-    /// Loads the current configuration when synchronization is enabled.
     pub(super) fn load(path: &Path) -> Result<Option<Self>, String> {
         account_store::open(path)?
             .query_row(
@@ -30,7 +28,6 @@ impl Settings {
             .map_err(|e| database_error(&e))
     }
 
-    /// Checks that the selected capture program can still be started.
     pub(super) fn validate_program(&self) -> Result<(), String> {
         if !self.program.is_absolute()
             || !self.program.is_file()
@@ -44,7 +41,6 @@ impl Settings {
         Ok(())
     }
 
-    /// Enables synchronization with the selected Windows capture program.
     pub(super) fn save(&self, path: &Path) -> Result<(), String> {
         self.validate_program()?;
         account_store::open(path)?
@@ -57,7 +53,6 @@ impl Settings {
         Ok(())
     }
 
-    /// Disables synchronization for subsequent launches.
     pub(super) fn disable(path: &Path) -> Result<(), String> {
         account_store::open(path)?
             .execute("DELETE FROM scanner_settings WHERE singleton=1", [])
@@ -66,7 +61,6 @@ impl Settings {
     }
 }
 
-/// Commits a newer complete roster and its timestamps to the verified UID.
 pub(super) fn save_roster(
     path: &Path,
     snapshot: &Snapshot,
@@ -98,14 +92,12 @@ pub(super) fn save_roster(
     Ok(Some(profile))
 }
 
-/// Contains the saved character records and their source and receipt times.
 pub(super) struct Roster {
     pub source: i64,
     pub received: i64,
     pub characters: Vec<Character>,
 }
 
-/// Loads the latest saved roster for one UID.
 pub(super) fn roster(path: &Path, uid: &str) -> Result<Option<Roster>, String> {
     let row = account_store::open(path)?
         .query_row(

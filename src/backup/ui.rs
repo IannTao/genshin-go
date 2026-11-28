@@ -221,7 +221,6 @@ impl Controls {
     }
 }
 
-/// Renders backup controls and their preview in System Settings.
 pub(super) fn section(
     path: Result<PathBuf, String>,
     profile: Signal<Profile>,

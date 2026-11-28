@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashSet, time::Duration};
 
-/// Describes one revision of the inventory for a verified login.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Snapshot {
@@ -28,7 +27,6 @@ struct Metadata {
     uid: String,
 }
 
-/// Contains one owned character in a specific elemental form.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Character {
     pub key: String,
@@ -39,7 +37,6 @@ pub(super) struct Character {
     pub talent: Talent,
 }
 
-/// Records the normal attack, skill and burst levels of one character.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Talent {
     pub auto: u8,
@@ -48,12 +45,10 @@ pub(super) struct Talent {
 }
 
 impl Snapshot {
-    /// Returns the UID reported for this login by the scanner.
     pub(super) fn uid(&self) -> &str {
         &self.data.0.metadata.0.uid
     }
 
-    /// Takes the complete roster after validating every character in the array.
     pub(super) fn characters(&mut self) -> Result<Option<Vec<Character>>, String> {
         let Some(value) = self.data.0.characters.take() else {
             return Ok(None);
@@ -94,13 +89,11 @@ impl Snapshot {
     }
 }
 
-/// Reads the continuous capture endpoint on the configured loopback port.
 pub(super) struct Service {
     client: Client,
     endpoint: String,
 }
 
-/// Distinguishes a missing listener from an unusable continuous capture response.
 pub(super) enum ReadError {
     Unavailable,
     Failed(String),
@@ -113,7 +106,6 @@ impl From<&str> for ReadError {
 }
 
 impl ReadError {
-    /// Returns the reason presented by the launcher or connection check.
     pub(super) fn message(self) -> String {
         match self {
             Self::Unavailable => "无法连接 GGScanner，请检查原神管理服务和本机端口".into(),
@@ -123,7 +115,6 @@ impl ReadError {
 }
 
 impl Service {
-    /// Creates a local client with a bounded request timeout.
     pub(super) fn new(port: u16) -> Result<Self, String> {
         let client = Client::builder()
             .no_proxy()
@@ -137,7 +128,6 @@ impl Service {
         })
     }
 
-    /// Returns the current snapshot or an empty result while login is pending.
     pub(super) async fn read(&self) -> Result<Option<Snapshot>, ReadError> {
         let mut response = self
             .client

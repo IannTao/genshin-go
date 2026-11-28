@@ -1,4 +1,3 @@
-//! Windows client for the `MiYouShe` community sign-in service.
 use crate::{
     account_service::APP_ID,
     account_store::{self, CommunityGrant},
@@ -33,7 +32,6 @@ fn service_day(seconds: u64) -> u64 {
     (seconds + 8 * 3600) / 86_400
 }
 
-/// Samples Beijing time and Windows suspend time without using the user's time zone.
 #[expect(
     unsafe_code,
     reason = "Windows clock queries take no arguments and return counts by value"
@@ -130,7 +128,6 @@ fn mission_state(reply: &Value) -> Result<MissionState, Failure> {
         .as_array()
         .ok_or_else(invalid_reply)?;
     let Some(mission) = states.iter().find(|mission| {
-        // The existing state lookup accepts either task identifier.
         mission["mission_id"].as_u64() == Some(SIGN_MISSION_ID)
             || mission["mission_key"].as_str() == Some(SIGN_MISSION_KEY)
     }) else {
@@ -209,7 +206,6 @@ async fn read_account<T: Send + 'static>(
         .map_err(Failure::Other)
 }
 
-/// Checks the remote task state and submits when needed and permitted.
 pub(crate) async fn sign_in(
     path: PathBuf,
     account: VerifiedAccount,

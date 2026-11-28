@@ -3,7 +3,6 @@ use crate::account_store::{database_error, open};
 use rusqlite::{Connection, params};
 use std::{collections::BTreeMap, path::Path};
 
-/// Creates the per-UID character plans and shared manual stock tables.
 pub(super) const SCHEMA: &str = "
     CREATE TABLE character_growth_plans (
         uid TEXT NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
@@ -18,7 +17,6 @@ pub(super) const SCHEMA: &str = "
         PRIMARY KEY (uid, material_id)
     );";
 
-/// Creates the weapon plans table under the UID history deletion boundary.
 pub(super) const WEAPON_SCHEMA: &str = "
     CREATE TABLE weapon_growth_plans (
         uid TEXT NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
@@ -27,15 +25,11 @@ pub(super) const WEAPON_SCHEMA: &str = "
         PRIMARY KEY (uid, weapon_key)
     );";
 
-/// Holds the saved plans and manual quantities for one UID.
 pub(super) struct Saved {
-    /// Contains the plans of the requested kind.
     pub(super) plans: BTreeMap<String, Plan>,
-    /// Contains the manual material quantities shared by both planners.
     pub(super) stock: MaterialCounts,
 }
 
-/// Reads the saved planning data from one snapshot of the UID's history.
 pub(super) fn load(path: &Path, uid: &str, kind: Kind) -> Result<Saved, String> {
     let mut db = open(path)?;
     let read = db.transaction().map_err(|error| database_error(&error))?;
@@ -45,7 +39,6 @@ pub(super) fn load(path: &Path, uid: &str, kind: Kind) -> Result<Saved, String> 
     })
 }
 
-/// Reads the specified kind of growth plan from the caller's database snapshot.
 pub(super) fn plans(
     db: &Connection,
     uid: &str,
@@ -72,7 +65,6 @@ pub(super) fn plans(
         .collect()
 }
 
-/// Reads the shared manual material quantities from the caller's database snapshot.
 pub(super) fn stock(db: &Connection, uid: &str) -> Result<MaterialCounts, String> {
     let mut stock = db
         .prepare("SELECT material_id, quantity FROM growth_material_stock WHERE uid = ?1")
@@ -84,7 +76,6 @@ pub(super) fn stock(db: &Connection, uid: &str) -> Result<MaterialCounts, String
         .map_err(|error| database_error(&error))
 }
 
-/// Saves the plan and updates only the quantities edited with it, atomically.
 pub(super) fn save(
     path: &Path,
     uid: &str,
@@ -100,7 +91,6 @@ pub(super) fn save(
     write.commit().map_err(|error| database_error(&error))
 }
 
-/// Writes one growth plan inside the caller's transaction.
 pub(super) fn save_plan(
     db: &Connection,
     uid: &str,
@@ -125,7 +115,6 @@ pub(super) fn save_plan(
     Ok(())
 }
 
-/// Upserts the supplied manual quantities inside the caller's transaction.
 pub(super) fn save_stock(
     db: &Connection,
     uid: &str,
