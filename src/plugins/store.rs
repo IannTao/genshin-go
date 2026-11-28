@@ -1,3 +1,4 @@
+use super::config::decode_ini_text;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -375,14 +376,21 @@ fn copy_dir(source: &Path, destination: &Path) -> Result<(), String> {
 }
 
 #[derive(Default)]
-struct IniSection {
-    name: String,
+pub(super) struct IniSection {
+    pub(super) name: String,
     entries: Vec<(String, String)>,
 }
 
 impl IniSection {
-    fn matches(&self, name: &str) -> bool {
+    pub(super) fn matches(&self, name: &str) -> bool {
         self.name.eq_ignore_ascii_case(name)
+    }
+
+    pub(super) fn get(&self, key: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .map(|(_, value)| value.as_str())
     }
 
     fn set(&mut self, key: &str, value: String) {
@@ -398,7 +406,7 @@ impl IniSection {
     }
 }
 
-fn parse_ini_sections(contents: &str) -> Vec<IniSection> {
+pub(super) fn parse_ini_sections(contents: &str) -> Vec<IniSection> {
     let mut sections: Vec<IniSection> = Vec::new();
     for line in contents
         .trim_start_matches('\u{feff}')
@@ -500,7 +508,7 @@ fn inspect_plugin_dir(plugin_dir: &Path, dir_name: String) -> Option<PluginMeta>
     })
 }
 
-fn find_config_ini(plugin_dir: &Path) -> Option<PathBuf> {
+pub(super) fn find_config_ini(plugin_dir: &Path) -> Option<PathBuf> {
     let entries = fs::read_dir(plugin_dir).ok()?;
     for entry in entries.flatten() {
         let path = entry.path();
@@ -514,41 +522,6 @@ fn find_config_ini(plugin_dir: &Path) -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn decode_ini_text(bytes: &[u8]) -> Result<String, String> {
-    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return std::str::from_utf8(rest)
-            .map(str::to_owned)
-            .map_err(|error| error.to_string());
-    }
-    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        return decode_utf16(rest, false);
-    }
-    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        return decode_utf16(rest, true);
-    }
-    std::str::from_utf8(bytes)
-        .map(str::to_owned)
-        .map_err(|error| error.to_string())
-}
-
-fn decode_utf16(bytes: &[u8], big_endian: bool) -> Result<String, String> {
-    let (chunks, remainder) = bytes.as_chunks::<2>();
-    if !remainder.is_empty() {
-        return Err("UTF-16 配置文件字节长度无效".into());
-    }
-    let units: Vec<u16> = chunks
-        .iter()
-        .map(|&pair| {
-            if big_endian {
-                u16::from_be_bytes(pair)
-            } else {
-                u16::from_le_bytes(pair)
-            }
-        })
-        .collect();
-    String::from_utf16(&units).map_err(|error| error.to_string())
 }
 
 fn non_empty(value: &str) -> Option<String> {

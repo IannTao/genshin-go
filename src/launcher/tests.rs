@@ -491,6 +491,50 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
     Ok(())
 }
 
+fn assert_setting_grid(app: &LayoutHarness, label: &str) {
+    let content = app.frame("launcher-content");
+    let panel = app.frame("plugin-settings-panel-AlphaTool");
+    assert!(
+        panel.size.width.0 > 0.0
+            && panel.size.height.0 > 0.0
+            && panel.size.width.0 <= content.size.width.0 + 1.0,
+        "{label}: settings panel overflows: panel={panel:?}, content={content:?}"
+    );
+    let frames: Vec<Bounds<Points>> = (0..4)
+        .map(|index| app.frame(&format!("plugin-setting-AlphaTool-{index}")))
+        .collect();
+    for (index, frame) in frames.iter().enumerate() {
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0,
+            "{label}: setting cell {index} has no bounds: {frame:?}"
+        );
+        assert!(
+            frame.origin.x.0 >= panel.origin.x.0 - 1.0
+                && frame.origin.x.0 + frame.size.width.0
+                    <= panel.origin.x.0 + panel.size.width.0 + 1.0,
+            "{label}: setting cell {index} overflows the panel: frame={frame:?}, panel={panel:?}"
+        );
+    }
+    for (index, first) in frames.iter().enumerate() {
+        for second in &frames[index + 1..] {
+            let apart_x = first.origin.x.0 + first.size.width.0 <= second.origin.x.0 + 1.0
+                || second.origin.x.0 + second.size.width.0 <= first.origin.x.0 + 1.0;
+            let apart_y = first.origin.y.0 + first.size.height.0 <= second.origin.y.0 + 1.0
+                || second.origin.y.0 + second.size.height.0 <= first.origin.y.0 + 1.0;
+            assert!(
+                apart_x || apart_y,
+                "{label}: setting cells overlap: first={first:?}, second={second:?}"
+            );
+        }
+    }
+    assert!(
+        (frames[0].origin.y.0 - frames[1].origin.y.0).abs() < 1.0,
+        "{label}: expected the compact grid to place the first two settings side by side: {:?} / {:?}",
+        frames[0],
+        frames[1]
+    );
+}
+
 fn assert_plugin_nodes_fit_content(app: &LayoutHarness, ids: &[&str]) {
     let content = app.frame("launcher-content");
     for test_id in ids {
@@ -514,6 +558,45 @@ impl Drop for TempDirGuard {
     }
 }
 
+fn seed_layout_plugins(plugins_dir: &Path) -> Result<(), String> {
+    let alpha = plugins_dir.join("AlphaTool");
+    let zed = plugins_dir.join("ZedPlugin");
+    std::fs::create_dir_all(&alpha).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&zed).map_err(|e| e.to_string())?;
+    std::fs::write(
+        alpha.join("config.ini"),
+        concat!(
+            "[General]\r\n",
+            "Version=2.0\r\n",
+            "[Fps]\r\n",
+            "Name=帧率上限\r\n",
+            "Type=int\r\n",
+            "Value=60\r\n",
+            "[Boost]\r\n",
+            "Name=性能模式\r\n",
+            "Type=bool\r\n",
+            "Value=1\r\n",
+            "[Rate]\r\n",
+            "Name=渲染倍率\r\n",
+            "Type=float\r\n",
+            "Value=1.5\r\n",
+            "[Mode]\r\n",
+            "Name=运行模式\r\n",
+            "Type=enum\r\n",
+            "Options=[{\"Value\":\"fast\",\"Label\":\"极速\"},{\"Value\":\"stable\",\"Label\":\"稳定\"}]\r\n",
+            "Value=fast\r\n",
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(alpha.join("alpha.dll"), b"a").map_err(|e| e.to_string())?;
+    std::fs::write(
+        zed.join("Config.ini"),
+        "[general]\r\nName=主界面UI自定义\r\nVersion=v1.2.0\r\nDeveloper=风间千雪\r\nDescription=隐藏界面元素\r\nFile=entry.dll\r\n",
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(zed.join("entry.dll"), b"z").map_err(|e| e.to_string())
+}
+
 #[test]
 fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), String> {
     static LAYOUT_TEST_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -526,19 +609,7 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
             .map_or(0, |d| d.as_nanos())
     )));
     let plugins_dir = root.0.join("Plugins");
-    let alpha = plugins_dir.join("AlphaTool");
-    let zed = plugins_dir.join("ZedPlugin");
-    std::fs::create_dir_all(&alpha).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&zed).map_err(|e| e.to_string())?;
-    std::fs::write(alpha.join("config.ini"), b"[General]\r\nVersion=2.0\r\n")
-        .map_err(|e| e.to_string())?;
-    std::fs::write(alpha.join("alpha.dll"), b"a").map_err(|e| e.to_string())?;
-    std::fs::write(
-        zed.join("Config.ini"),
-        "[general]\r\nName=主界面UI自定义\r\nVersion=v1.2.0\r\nDeveloper=风间千雪\r\nDescription=隐藏界面元素\r\nFile=entry.dll\r\n",
-    )
-    .map_err(|e| e.to_string())?;
-    std::fs::write(zed.join("entry.dll"), b"z").map_err(|e| e.to_string())?;
+    seed_layout_plugins(&plugins_dir)?;
 
     let mut app = LayoutHarness::open_with_plugins(1040.0, 720.0, Some(plugins_dir));
     app.press("nav-plugins");
@@ -562,6 +633,7 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
 
     // Confirming enables management area and plugin cards across sidebar/viewport/theme changes.
     app.press("plugins-confirm-accept");
+    app.press("plugin-settings-toggle-AlphaTool");
     let on_ids = [
         "plugins-risk-card",
         "plugins-injection-switch",
@@ -571,6 +643,8 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
         "plugins-get",
         "plugin-card-AlphaTool",
         "plugin-delete-AlphaTool",
+        "plugin-settings-toggle-AlphaTool",
+        "plugin-settings-panel-AlphaTool",
         "plugin-toggle-AlphaTool",
         "plugin-card-ZedPlugin",
         "plugin-delete-ZedPlugin",
@@ -578,6 +652,7 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
     ];
     let assert_non_overlapping = |app: &LayoutHarness, label: &str| {
         assert_plugin_nodes_fit_content(app, &on_ids);
+        assert_setting_grid(app, label);
         let alpha_card = app.frame("plugin-card-AlphaTool");
         let zed_card = app.frame("plugin-card-ZedPlugin");
         assert!(
@@ -592,6 +667,18 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
 
     app.set_viewport(520.0, 640.0);
     assert_non_overlapping(&app, "narrow 520x640");
+
+    app.press("plugin-setting-select-AlphaTool-3");
+    let options = app.frame("plugin-setting-option-AlphaTool-3-1");
+    let content = app.frame("launcher-content");
+    assert!(
+        options.size.width.0 > 0.0
+            && options.origin.x.0 >= -1.0
+            && options.size.width.0 <= content.size.width.0 + 1.0,
+        "narrow 520x640: enum options overflow: options={options:?}, content={content:?}"
+    );
+    app.press("plugin-setting-option-AlphaTool-3-1");
+    assert_non_overlapping(&app, "narrow 520x640 enum selected");
 
     app.press("launcher-theme-toggle");
     assert_non_overlapping(&app, "dark theme 520x640");

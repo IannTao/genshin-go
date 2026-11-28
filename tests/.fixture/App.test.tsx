@@ -963,6 +963,69 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
 });
 
+test("edits plugin settings inline and saves each control to config.ini without losing its format", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await app.press("id:nav-plugins");
+  await app.press("id:plugins-injection-switch");
+  await app.press("id:plugins-confirm-accept");
+  await app.setLifecycle("background");
+  await app.press("放插件");
+  await app.setLifecycle("active");
+
+  await app.press("id:plugin-settings-toggle-AlphaTool");
+  expect(app.shows("id:plugin-settings-panel-AlphaTool")).toBe(true);
+  const panelCopy = app.texts().join("\n");
+  for (const technical of ["[Fps]", "[General]", "Type=", "Value=", "Options=", "boolean", "integer"]) {
+    expect(panelCopy).not.toContain(technical);
+  }
+  expect(panelCopy).toContain("帧率上限");
+  expect(panelCopy).toContain("极速");
+  expect(panelCopy).toContain("A 键");
+
+  // Every control writes its own section immediately, with no save button.
+  await app.clear("id:plugin-setting-input-AlphaTool-0");
+  await app.type("id:plugin-setting-input-AlphaTool-0", "144");
+  await app.press("id:plugin-setting-switch-AlphaTool-1");
+  await app.clear("id:plugin-setting-input-AlphaTool-2");
+  await app.type("id:plugin-setting-input-AlphaTool-2", "2.5");
+  await app.clear("id:plugin-setting-input-AlphaTool-3");
+  await app.type("id:plugin-setting-input-AlphaTool-3", "F9");
+  await app.press("id:plugin-setting-select-AlphaTool-4");
+  await app.press("id:plugin-setting-option-AlphaTool-4-1");
+  expect(app.texts()).toContain("稳定");
+  await app.press("id:plugin-setting-select-AlphaTool-5");
+  await app.press("id:plugin-setting-option-AlphaTool-5-1");
+  expect(app.texts()).toContain("B 键");
+  await app.clear("id:plugin-setting-input-AlphaTool-6");
+  await app.type("id:plugin-setting-input-AlphaTool-6", "更新文本");
+  // Broken enum metadata falls back to a text input.
+  expect(app.shows("id:plugin-setting-input-AlphaTool-7")).toBe(true);
+  await app.clear("id:plugin-setting-input-AlphaTool-7");
+  await app.type("id:plugin-setting-input-AlphaTool-7", "覆盖");
+
+  await app.press("验配置");
+  expect(app.texts()).toContain(
+    "插件配置：bom=true crlf=true comment=true fps=144 boost=0 rate=2.5 hotkey=F9 mode=stable pad=B note=更新文本 broken=覆盖",
+  );
+
+  // Collapsing and reopening reloads the updated values from disk.
+  await app.press("id:plugin-settings-toggle-AlphaTool");
+  expect(app.shows("id:plugin-settings-panel-AlphaTool")).toBe(false);
+  await app.press("id:plugin-settings-toggle-AlphaTool");
+  expect(app.value("id:plugin-setting-input-AlphaTool-0")).toBe("144");
+  expect(app.value("id:plugin-setting-input-AlphaTool-2")).toBe("2.5");
+  expect(app.value("id:plugin-setting-input-AlphaTool-6")).toBe("更新文本");
+
+  // Restarting the launcher keeps reading the same saved configuration.
+  await app.press("重新打开启动器");
+  await app.press("id:nav-plugins");
+  await app.press("id:plugin-settings-toggle-AlphaTool");
+  expect(app.value("id:plugin-setting-input-AlphaTool-0")).toBe("144");
+  expect(app.value("id:plugin-setting-input-AlphaTool-6")).toBe("更新文本");
+  expect(app.texts()).toContain("稳定");
+  expect(app.texts()).toContain("B 键");
+});
+
 test("shows all seven Beijing dates including unchecked days on the sign-in calendar", async () => {
   const app = await open(".", { clock: {} });
   await app.press("米游社");

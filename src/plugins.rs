@@ -1,5 +1,6 @@
 //! Plugin management page UI, acquisition dialog, and local plugin controls.
 
+mod config;
 #[cfg(target_os = "windows")]
 pub(crate) mod remote;
 mod store;
@@ -8,12 +9,16 @@ use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
 use crate::launcher::{BORDER, CARD, INK, LauncherEnvironment, MUTED_INK};
+use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
+use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
 use nsh_core::{AccessibilityState, Checked, prelude::*};
 use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
@@ -65,6 +70,41 @@ const DANGER_BTN_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f0ee, 0x00ff_f0e
 const DIALOG_CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x001b_2733);
 const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
 
+const SETTING_CELL_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_faf7, 0x001f_2b35);
+const SETTING_CELL_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00de_e7e1, 0x0034_4652);
+
+/// The loaded settings of one plugin whose inline panel is expanded.
+struct SettingsPanel {
+    settings: PluginSettings,
+    entries: Vec<SettingControl>,
+}
+
+impl SettingsPanel {
+    fn new(settings: PluginSettings) -> Self {
+        let entries = settings
+            .entries
+            .iter()
+            .map(|entry| SettingControl {
+                section: entry.section.clone(),
+                name: entry.name.clone(),
+                description: entry.description.clone(),
+                kind: entry.kind.clone(),
+                value: signal(entry.value.clone()),
+            })
+            .collect();
+        Self { settings, entries }
+    }
+}
+
+/// One editable setting with the value shown by its control.
+struct SettingControl {
+    section: String,
+    name: String,
+    description: Option<String>,
+    kind: SettingKind,
+    value: Signal<String>,
+}
+
 #[derive(Clone)]
 struct PluginsController {
     environment: Rc<dyn LauncherEnvironment>,
@@ -83,6 +123,9 @@ struct PluginsController {
     acquire_busy: Signal<bool>,
     acquire_notice: Signal<String>,
     get_handle: Signal<Option<FocusHandle>>,
+    settings_open: Signal<BTreeSet<String>>,
+    settings_panels: Rc<RefCell<BTreeMap<String, Rc<SettingsPanel>>>>,
+    settings_revision: Signal<u64>,
 }
 
 impl PluginsController {
@@ -130,6 +173,9 @@ impl PluginsController {
             acquire_busy: signal(false),
             acquire_notice: signal(String::new()),
             get_handle: signal(None),
+            settings_open: signal(BTreeSet::new()),
+            settings_panels: Rc::new(RefCell::new(BTreeMap::new())),
+            settings_revision: signal(0),
         }
     }
 
@@ -166,6 +212,7 @@ impl PluginsController {
             if !self.plugins.get_untracked().is_empty() {
                 self.plugins.set(Vec::new());
             }
+            self.clear_plugin_settings();
             return;
         }
         let Some(root) = self.plugins_root.as_deref() else {
@@ -175,6 +222,7 @@ impl PluginsController {
         };
         match store::discover_plugins(root) {
             Ok(discovered) => {
+                self.prune_plugin_settings(&discovered);
                 if self.plugins.get_untracked() != discovered {
                     self.plugins.set(discovered);
                 }
@@ -184,6 +232,81 @@ impl PluginsController {
             }
             Err(error) => self.status_message.set(error),
         }
+    }
+
+    fn toggle_plugin_settings(&self, dir_name: &str) {
+        let mut open = self.settings_open.get_untracked();
+        if open.remove(dir_name) {
+            self.settings_open.set(open);
+            return;
+        }
+        let Some(root) = self.plugins_root.as_deref() else {
+            self.status_message
+                .set("当前环境不可管理本机插件目录".into());
+            return;
+        };
+        match PluginSettings::load(&root.join(dir_name)) {
+            Ok(settings) => {
+                self.settings_panels
+                    .borrow_mut()
+                    .insert(dir_name.to_owned(), Rc::new(SettingsPanel::new(settings)));
+                open.insert(dir_name.to_owned());
+                self.settings_open.set(open);
+                self.settings_revision
+                    .update(|revision| *revision = revision.wrapping_add(1));
+                self.status_message.set(String::new());
+            }
+            Err(error) => self.status_message.set(error),
+        }
+    }
+
+    fn update_plugin_setting(&self, dir_name: &str, section: &str, value: &str) {
+        let panel = self.settings_panels.borrow().get(dir_name).map(Rc::clone);
+        let Some(panel) = panel else {
+            return;
+        };
+        match panel.settings.update_value(section, value) {
+            Ok(()) => {
+                if let Some(entry) = panel
+                    .entries
+                    .iter()
+                    .find(|entry| entry.section.eq_ignore_ascii_case(section))
+                {
+                    entry.value.set(value.to_owned());
+                }
+                self.status_message.set(String::new());
+            }
+            Err(error) => self.status_message.set(error),
+        }
+    }
+
+    fn plugin_settings_panel(&self, dir_name: &str) -> Option<Rc<SettingsPanel>> {
+        self.settings_panels.borrow().get(dir_name).map(Rc::clone)
+    }
+
+    fn clear_plugin_settings(&self) {
+        if !self.settings_open.get_untracked().is_empty() {
+            self.settings_open.set(BTreeSet::new());
+        }
+        self.settings_panels.borrow_mut().clear();
+    }
+
+    fn prune_plugin_settings(&self, plugins: &[PluginMeta]) {
+        let mut open = self.settings_open.get_untracked();
+        let before = open.len();
+        open.retain(|dir_name| {
+            plugins
+                .iter()
+                .any(|plugin| plugin.dir_name.eq_ignore_ascii_case(dir_name))
+        });
+        if open.len() != before {
+            self.settings_open.set(open);
+        }
+        self.settings_panels.borrow_mut().retain(|dir_name, _| {
+            plugins
+                .iter()
+                .any(|plugin| plugin.dir_name.eq_ignore_ascii_case(dir_name))
+        });
     }
 
     fn toggle_master(&self) {
@@ -576,7 +699,7 @@ fn management_area(controller: PluginsController) -> View {
             } else {
                 items
                     .into_iter()
-                    .map(|meta| plugin_card(list_controller.clone(), meta).into_element())
+                    .map(|meta| plugin_card(&list_controller, &meta).into_element())
                     .collect()
             }
         }));
@@ -617,10 +740,12 @@ fn empty_state_card() -> View {
         )
 }
 
-fn plugin_card(controller: PluginsController, meta: PluginMeta) -> View {
+fn plugin_card(controller: &PluginsController, meta: &PluginMeta) -> View {
     let dir_name = meta.dir_name.clone();
     let toggle_dir = dir_name.clone();
+    let toggle_plugin_dir = dir_name.clone();
     let delete_dir = dir_name.clone();
+    let settings_dir = dir_name.clone();
 
     let checked_controller = controller.clone();
     let toggle_controller = controller.clone();
@@ -629,16 +754,82 @@ fn plugin_card(controller: PluginsController, meta: PluginMeta) -> View {
         &toggle_id,
         format!("启用插件：{}", meta.name),
         move || checked_controller.is_plugin_enabled(&toggle_dir),
-        move || toggle_controller.toggle_plugin(&dir_name),
+        move || toggle_controller.toggle_plugin(&toggle_plugin_dir),
     );
 
     let delete_id = format!("plugin-delete-{}", meta.dir_name);
     let delete_label = format!("删除插件：{}", meta.name);
-    let delete_controller = controller;
+    let delete_controller = controller.clone();
     let delete_btn = card_button(&delete_id, "删除", delete_label, true, move || {
         delete_controller.delete_plugin(&delete_dir);
     });
 
+    let button_open = controller.settings_open;
+    let button_dir = dir_name.clone();
+    let settings_controller = controller.clone();
+    let settings_btn = plugin_settings_button(
+        &format!("plugin-settings-toggle-{dir_name}"),
+        "插件设置",
+        move || button_open.get().contains(&button_dir),
+        move || settings_controller.toggle_plugin_settings(&settings_dir),
+    );
+
+    let panel_open = controller.settings_open;
+    let panel_open_dir = dir_name.clone();
+    let panel_controller = controller.clone();
+    let panel_content_dir = dir_name.clone();
+    let panel_content = dynamic(move || {
+        let _ = panel_controller.settings_revision.get();
+        panel_controller
+            .plugin_settings_panel(&panel_content_dir)
+            .map_or_else(view, |panel| {
+                settings_panel(&panel_controller, &panel_content_dir, &panel)
+            })
+    });
+
+    let header = view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(plugin_info(meta))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .flex_shrink_0()
+                .child(delete_btn)
+                .child(settings_btn)
+                .child(switch_view),
+        );
+
+    let card_id = format!("plugin-card-{}", meta.dir_name);
+    view()
+        .test_id(&card_id)
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(11.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .flex_col()
+        .child(header)
+        .child(
+            collapsible()
+                .open(move || panel_open.get().contains(&panel_open_dir))
+                .content(panel_content)
+                .w_full()
+                .min_w(px(0.0)),
+        )
+}
+
+fn plugin_info(meta: &PluginMeta) -> View {
     let mut title_row = view()
         .w_full()
         .min_w(px(0.0))
@@ -653,7 +844,7 @@ fn plugin_card(controller: PluginsController, meta: PluginMeta) -> View {
                 .font_weight(FontWeight::BOLD)
                 .text_color(INK),
         );
-    if let Some(version) = meta.version {
+    if let Some(version) = &meta.version {
         title_row = title_row.child(
             view()
                 .px(px(8.0))
@@ -661,16 +852,16 @@ fn plugin_card(controller: PluginsController, meta: PluginMeta) -> View {
                 .rounded_full()
                 .bg(VERSION_BG)
                 .child(
-                    text(version)
+                    text(version.clone())
                         .text_size(px(11.5))
                         .font_weight(FontWeight::BOLD)
                         .text_color(MUTED_INK),
                 ),
         );
     }
-    if let Some(developer) = meta.developer {
+    if let Some(developer) = &meta.developer {
         title_row = title_row.child(
-            text(developer)
+            text(developer.clone())
                 .min_w(px(0.0))
                 .text_size(px(12.5))
                 .text_color(MUTED_INK),
@@ -678,42 +869,460 @@ fn plugin_card(controller: PluginsController, meta: PluginMeta) -> View {
     }
 
     let mut info = view().flex_1().min_w(px(160.0)).gap_1().child(title_row);
-    if let Some(description) = meta.description {
+    if let Some(description) = &meta.description {
         info = info.child(
-            text(description)
+            text(description.clone())
                 .w_full()
                 .min_w(px(0.0))
                 .text_size(px(13.0))
                 .text_color(MUTED_INK),
         );
     }
+    info
+}
 
-    let actions = view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .flex_shrink_0()
-        .child(delete_btn)
-        .child(switch_view);
-
-    let card_id = format!("plugin-card-{}", meta.dir_name);
-    view()
-        .test_id(&card_id)
-        .w_full()
-        .min_w(px(0.0))
-        .px(px(16.0))
-        .py(px(14.0))
-        .rounded(px(11.0))
+fn plugin_settings_button(
+    test_id: &str,
+    label: &str,
+    expanded: impl Fn() -> bool + 'static,
+    action: impl Fn() + 'static,
+) -> View {
+    let frame = view()
+        .test_id(test_id)
+        .px(px(12.0))
+        .py(px(6.0))
+        .rounded(px(7.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
+        .role(AccessibilityRole::Button)
+        .label(label.to_owned())
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(expanded()),
+            ..Default::default()
+        })
+        .child(
+            text(label.to_owned())
+                .text_size(px(13.0))
+                .text_color(INK)
+                .min_w(px(0.0)),
+        );
+    register_button_with_handle(frame, move |_| action(), None).0
+}
+
+fn settings_panel(controller: &PluginsController, dir: &str, panel: &SettingsPanel) -> View {
+    let mut grid = view()
+        .test_id(&format!("plugin-settings-grid-{dir}"))
+        .w_full()
+        .min_w(px(0.0))
+        .grid()
+        .grid_template_columns("repeat(auto-fit, minmax(150px, 1fr))")
+        .gap_2();
+    if panel.entries.is_empty() {
+        grid = grid.child(
+            text("暂无可调整的参数")
+                .text_size(px(12.5))
+                .text_color(MUTED_INK),
+        );
+    } else {
+        for (index, entry) in panel.entries.iter().enumerate() {
+            grid = grid.child(setting_cell(controller, dir, index, entry));
+        }
+    }
+    view()
+        .test_id(&format!("plugin-settings-panel-{dir}"))
+        .w_full()
+        .min_w(px(0.0))
+        .pt(px(12.0))
+        .border_t_1()
+        .border_color(BORDER)
+        .gap_2()
+        .child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text("参数设置")
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(INK),
+                )
+                .child(
+                    text("修改后自动保存")
+                        .text_size(px(11.5))
+                        .text_color(MUTED_INK),
+                ),
+        )
+        .child(grid)
+}
+
+fn setting_cell(
+    controller: &PluginsController,
+    dir: &str,
+    index: usize,
+    entry: &SettingControl,
+) -> View {
+    let cell = view()
+        .test_id(&format!("plugin-setting-{dir}-{index}"))
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(10.0))
+        .py(px(8.0))
+        .rounded(px(8.0))
+        .bg(SETTING_CELL_BG)
+        .border_1()
+        .border_color(SETTING_CELL_BORDER)
+        .gap(px(3.0));
+    if matches!(&entry.kind, SettingKind::Bool) {
+        let mut cell = cell.child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(setting_name(entry))
+                .child(setting_control(controller, dir, index, entry)),
+        );
+        if let Some(description) = &entry.description {
+            cell = cell.child(setting_description(description));
+        }
+        return cell;
+    }
+    let mut cell = cell.child(setting_name(entry));
+    if let Some(description) = &entry.description {
+        cell = cell.child(setting_description(description));
+    }
+    cell.child(setting_control(controller, dir, index, entry))
+}
+
+fn setting_name(entry: &SettingControl) -> nsh_core::element::Text {
+    text(entry.name.clone())
+        .min_w(px(0.0))
+        .text_size(px(12.5))
+        .font_weight(FontWeight::BOLD)
+        .text_color(INK)
+}
+
+fn setting_description(description: &str) -> nsh_core::element::Text {
+    text(description.to_owned())
+        .w_full()
+        .min_w(px(0.0))
+        .text_size(px(11.5))
+        .text_color(MUTED_INK)
+}
+
+fn setting_control(
+    controller: &PluginsController,
+    dir: &str,
+    index: usize,
+    entry: &SettingControl,
+) -> View {
+    match &entry.kind {
+        SettingKind::Bool => bool_setting_switch(controller, dir, index, entry),
+        SettingKind::Integer => numeric_setting_input(controller, dir, index, entry, true),
+        SettingKind::Number => numeric_setting_input(controller, dir, index, entry, false),
+        SettingKind::Enum(options) => enum_setting_control(controller, dir, index, entry, options),
+        SettingKind::Key => text_setting_input(controller, dir, index, entry, "如 F1、Space、Num0"),
+        SettingKind::Text => text_setting_input(controller, dir, index, entry, "文本"),
+    }
+}
+
+fn setting_field(
+    input: nsh_core::element::Input,
+    id: &str,
+    label: String,
+) -> nsh_core::element::Input {
+    input
+        .test_id(id)
+        .label(label)
+        .h_9()
+        .w_full()
+        .px(px(8.0))
+        .rounded(px(7.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+}
+
+fn text_setting_input(
+    controller: &PluginsController,
+    dir: &str,
+    index: usize,
+    entry: &SettingControl,
+    placeholder: &str,
+) -> View {
+    let value = entry.value;
+    let change_controller = controller.clone();
+    let change_dir = dir.to_owned();
+    let change_section = entry.section.clone();
+    let id = format!("plugin-setting-input-{dir}-{index}");
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .child(register_input(setting_field(
+            input()
+                .placeholder(placeholder)
+                .value(move || value.get())
+                .on_change(move |text: &str| {
+                    change_controller.update_plugin_setting(&change_dir, &change_section, text);
+                }),
+            &id,
+            entry.name.clone(),
+        )))
+}
+
+fn numeric_setting_input(
+    controller: &PluginsController,
+    dir: &str,
+    index: usize,
+    entry: &SettingControl,
+    integer: bool,
+) -> View {
+    let value = entry.value;
+    let change_controller = controller.clone();
+    let change_dir = dir.to_owned();
+    let change_section = entry.section.clone();
+    let id = format!("plugin-setting-input-{dir}-{index}");
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .child(register_input(setting_field(
+            input()
+                .placeholder(if integer { "整数" } else { "数值" })
+                .value(move || value.get())
+                .on_change(move |text: &str| {
+                    let next = if integer {
+                        sanitize_integer(text)
+                    } else {
+                        sanitize_number(text)
+                    };
+                    value.set(next.clone());
+                    let valid = if integer {
+                        next.parse::<i64>().is_ok()
+                    } else {
+                        next.parse::<f64>().is_ok()
+                    };
+                    if valid {
+                        change_controller.update_plugin_setting(
+                            &change_dir,
+                            &change_section,
+                            &next,
+                        );
+                    }
+                }),
+            &id,
+            entry.name.clone(),
+        )))
+}
+
+fn bool_setting_switch(
+    controller: &PluginsController,
+    dir: &str,
+    index: usize,
+    entry: &SettingControl,
+) -> View {
+    let value = entry.value;
+    let checked = value;
+    let change_controller = controller.clone();
+    let change_dir = dir.to_owned();
+    let change_section = entry.section.clone();
+    let (view, _) = toggle_switch(
+        &format!("plugin-setting-switch-{dir}-{index}"),
+        entry.name.clone(),
+        move || bool_value(&checked.get()),
+        move || {
+            let next = bool_text(!bool_value(&value.get_untracked()));
+            change_controller.update_plugin_setting(&change_dir, &change_section, next);
+        },
+    );
+    view
+}
+
+fn enum_setting_control(
+    controller: &PluginsController,
+    dir: &str,
+    index: usize,
+    entry: &SettingControl,
+    options: &[EnumOption],
+) -> View {
+    let open = signal(false);
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .gap(px(4.0))
+        .child(enum_trigger(dir, index, entry, options, open))
+        .child(enum_option_list(
+            controller,
+            dir,
+            index,
+            &entry.section,
+            options,
+            entry.value,
+            open,
+        ))
+}
+
+fn enum_trigger(
+    dir: &str,
+    index: usize,
+    entry: &SettingControl,
+    options: &[EnumOption],
+    open: Signal<bool>,
+) -> View {
+    let selected = entry.value;
+    let trigger_open = open;
+    let trigger_options = options.to_vec();
+    let trigger = view()
+        .test_id(&format!("plugin-setting-select-{dir}-{index}"))
+        .w_full()
+        .min_w(px(0.0))
+        .h_9()
+        .px(px(8.0))
         .flex_row()
-        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_3()
-        .child(info)
-        .child(actions)
+        .gap_2()
+        .rounded(px(7.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .role(AccessibilityRole::Button)
+        .label(entry.name.clone())
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(trigger_open.get()),
+            has_popup: true,
+            ..Default::default()
+        })
+        .child(
+            text(move || {
+                let current = selected.get();
+                trigger_options
+                    .iter()
+                    .find(|option| option.value == current)
+                    .map_or_else(|| current.clone(), |option| option.label.clone())
+            })
+            .min_w(px(0.0))
+            .text_size(px(12.5))
+            .text_color(INK),
+        )
+        .child(
+            text("▾")
+                .text_size(px(11.0))
+                .text_color(MUTED_INK)
+                .flex_shrink_0(),
+        );
+    let press_open = open;
+    register_button_with_handle(
+        trigger,
+        move |_| press_open.update(|open| *open = !*open),
+        None,
+    )
+    .0
+}
+
+fn enum_option_list(
+    controller: &PluginsController,
+    dir: &str,
+    index: usize,
+    section: &str,
+    options: &[EnumOption],
+    selected: Signal<String>,
+    open: Signal<bool>,
+) -> View {
+    let list_controller = controller.clone();
+    let list_dir = dir.to_owned();
+    let list_section = section.to_owned();
+    let list_options = options.to_vec();
+    let option_id_prefix = format!("plugin-setting-option-{dir}-{index}-");
+    let list = dynamic(move || {
+        if !open.get() {
+            return Vec::new();
+        }
+        list_options
+            .iter()
+            .enumerate()
+            .map(|(option_index, option)| {
+                let selected_value = option.value.clone();
+                let row = view()
+                    .test_id(&format!("{option_id_prefix}{option_index}"))
+                    .w_full()
+                    .min_w(px(0.0))
+                    .px(px(8.0))
+                    .py(px(5.0))
+                    .rounded(px(6.0))
+                    .bg(move || {
+                        if selected.get() == selected_value {
+                            VERSION_BG
+                        } else {
+                            CARD
+                        }
+                    })
+                    .border_1()
+                    .border_color(BORDER)
+                    .role(AccessibilityRole::Button)
+                    .label(option.label.clone())
+                    .child(
+                        text(option.label.clone())
+                            .min_w(px(0.0))
+                            .text_size(px(12.0))
+                            .text_color(INK),
+                    );
+                let select_controller = list_controller.clone();
+                let select_dir = list_dir.clone();
+                let select_section = list_section.clone();
+                let select_open = open;
+                let option_value = option.value.clone();
+                let (row, _) = register_button_with_handle(
+                    row,
+                    move |_| {
+                        select_open.set(false);
+                        select_controller.update_plugin_setting(
+                            &select_dir,
+                            &select_section,
+                            &option_value,
+                        );
+                    },
+                    None,
+                );
+                row.into_element()
+            })
+            .collect()
+    });
+    view().w_full().min_w(px(0.0)).child(list)
+}
+
+fn sanitize_integer(text: &str) -> String {
+    let mut output = String::new();
+    for character in text.chars() {
+        if character.is_ascii_digit() || (character == '-' && output.is_empty()) {
+            output.push(character);
+        }
+    }
+    output
+}
+
+fn sanitize_number(text: &str) -> String {
+    let mut output = String::new();
+    let mut seen_dot = false;
+    for character in text.chars() {
+        match character {
+            '-' if output.is_empty() => output.push('-'),
+            '.' if !seen_dot => {
+                seen_dot = true;
+                output.push('.');
+            }
+            '0'..='9' => output.push(character),
+            _ => {}
+        }
+    }
+    output
 }
 
 fn confirm_dialog(controller: PluginsController) -> nsh_core::element::Modal {
@@ -1263,4 +1872,18 @@ fn dialog_button(
         frame = frame.border_1().border_color(BORDER);
     }
     register_button_with_handle(frame, move |_| action(), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sanitize_integer, sanitize_number};
+
+    #[test]
+    fn numeric_inputs_keep_only_their_own_characters() {
+        assert_eq!(sanitize_integer("-12x3"), "-123");
+        assert_eq!(sanitize_integer("12-3"), "123");
+        assert_eq!(sanitize_number("-1.2.3x"), "-1.23");
+        assert_eq!(sanitize_number("4"), "4");
+        assert_eq!(sanitize_integer(""), "");
+    }
 }

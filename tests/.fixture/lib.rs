@@ -463,6 +463,7 @@ pub fn Fixture() -> impl IntoElement {
     let status_populate = plugin_fixture_status;
     let status_alpha = plugin_fixture_status;
     let status_verify = plugin_fixture_status;
+    let status_config = plugin_fixture_status;
     let launched = environment.launched;
     #[cfg(target_os = "windows")]
     let material_sync_mode = environment.material_sync_mode;
@@ -700,10 +701,13 @@ pub fn Fixture() -> impl IntoElement {
         )
         .child(
             view()
-                .on_press(move || {
-                    let result = write_alpha_tool(&plugins_dir_alpha);
-                    status_alpha
-                        .set(result.err().unwrap_or_else(|| "已重新放入AlphaTool".into()));
+                .on_press({
+                    let plugins_dir_alpha = plugins_dir_alpha.clone();
+                    move || {
+                        let result = write_alpha_tool(&plugins_dir_alpha);
+                        status_alpha
+                            .set(result.err().unwrap_or_else(|| "已重新放入AlphaTool".into()));
+                    }
                 })
                 .child(text("补Alpha")),
         )
@@ -721,6 +725,16 @@ pub fn Fixture() -> impl IntoElement {
                     ));
                 })
                 .child(text("验插件盘")),
+        )
+        .child(
+            view()
+                .on_press(move || {
+                    status_config.set(
+                        verify_alpha_config(&plugins_dir_alpha)
+                            .unwrap_or_else(|error| format!("插件配置读取失败：{error}")),
+                    );
+                })
+                .child(text("验配置")),
         )
         .child(
             view()
@@ -796,9 +810,98 @@ fn write_alpha_tool(plugins_dir: &Path) -> Result<(), String> {
     let alpha = plugins_dir.join("AlphaTool");
     write_fixture_file(
         &alpha.join("config.ini"),
-        &utf16_le_bom("[General]\r\nVersion=2.0\r\n"),
+        &utf16_le_bom(concat!(
+            "; AlphaTool 用户配置\r\n",
+            "[General]\r\n",
+            "Name=AlphaTool\r\n",
+            "Version=2.0\r\n",
+            "[Fps]\r\n",
+            "Name=帧率上限\r\n",
+            "Description=解锁后的最高帧率\r\n",
+            "Type=int\r\n",
+            "Value=60\r\n",
+            "[Boost]\r\n",
+            "Name=性能模式\r\n",
+            "Type=bool\r\n",
+            "Value=true\r\n",
+            "[Rate]\r\n",
+            "Name=渲染倍率\r\n",
+            "Type=float\r\n",
+            "Value=1.5\r\n",
+            "[Hotkey]\r\n",
+            "Name=快捷按键\r\n",
+            "Type=key\r\n",
+            "Value=F8\r\n",
+            "[Mode]\r\n",
+            "Name=运行模式\r\n",
+            "Type=enum\r\n",
+            "Options=[{\"Value\":\"fast\",\"Label\":\"极速\"},{\"Value\":\"stable\",\"Label\":\"稳定\"}]\r\n",
+            "Value=fast\r\n",
+            "[Pad]\r\n",
+            "Name=手柄按键\r\n",
+            "Type=enum\r\n",
+            "OptionsSource=gamepad\r\n",
+            "Value=A\r\n",
+            "[Note]\r\n",
+            "Name=备注\r\n",
+            "Type=string\r\n",
+            "Value=默认文本\r\n",
+            "[Broken]\r\n",
+            "Name=损坏选项\r\n",
+            "Type=enum\r\n",
+            "Options=[not-json]\r\n",
+            "Value=x\r\n",
+        )),
     )?;
     write_fixture_file(&alpha.join("only.dll"), b"only-bytes")
+}
+
+fn ini_value<'a>(text: &'a str, section: &str) -> Option<&'a str> {
+    let mut current = "";
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            current = &trimmed[1..trimmed.len() - 1];
+        } else if current.eq_ignore_ascii_case(section)
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("Value")
+        {
+            return Some(value.trim());
+        }
+    }
+    None
+}
+
+fn verify_alpha_config(plugins_dir: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(plugins_dir.join("AlphaTool").join("config.ini"))
+        .map_err(|error| error.to_string())?;
+    let bom = bytes.starts_with(&[0xFF, 0xFE]);
+    let rest = bytes
+        .strip_prefix(&[0xFF, 0xFE])
+        .ok_or_else(|| "AlphaTool 配置缺少 UTF-16 LE BOM".to_owned())?;
+    let (chunks, remainder) = rest.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err("AlphaTool 配置字节长度无效".into());
+    }
+    let units: Vec<u16> = chunks
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect();
+    let text = String::from_utf16(&units).map_err(|error| error.to_string())?;
+    let value = |section| ini_value(&text, section).unwrap_or("missing");
+    Ok(format!(
+        "插件配置：bom={bom} crlf={} comment={} fps={} boost={} rate={} hotkey={} mode={} pad={} note={} broken={}",
+        text.contains("\r\n"),
+        text.contains("; AlphaTool 用户配置"),
+        value("Fps"),
+        value("Boost"),
+        value("Rate"),
+        value("Hotkey"),
+        value("Mode"),
+        value("Pad"),
+        value("Note"),
+        value("Broken"),
+    ))
 }
 
 fn populate_fixture_plugins(plugins_dir: &Path) -> Result<(), String> {
