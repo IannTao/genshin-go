@@ -1,6 +1,6 @@
 //! Connects the launcher UI to resumable installation operations.
 
-use crate::launcher::{LauncherEnvironment, button};
+use crate::launcher::{DesktopHost, DirectoryPurpose, button};
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -181,18 +181,18 @@ pub(crate) struct InstallSession {
     owner: Owner,
     state: Signal<InstallView>,
     active: RefCell<Option<InstallControl>>,
-    environment: Rc<dyn LauncherEnvironment>,
+    desktop: Rc<dyn DesktopHost>,
     on_installed: Box<dyn Fn(PathBuf)>,
 }
 
 impl InstallSession {
     pub(crate) fn new(
-        environment: Rc<dyn LauncherEnvironment>,
+        desktop: Rc<dyn DesktopHost>,
         on_installed: impl Fn(PathBuf) + 'static,
     ) -> Rc<Self> {
         let mut initial = InstallView::default();
-        if environment.supports_install() {
-            match environment.pending_install() {
+        if let Some(installer) = desktop.installer() {
+            match installer.pending_install() {
                 Ok(Some(path)) => {
                     initial.pending = Some(path);
                     initial.phase = InstallPhase::Restored;
@@ -207,7 +207,7 @@ impl InstallSession {
             owner: Owner::current(),
             state: signal(initial),
             active: RefCell::default(),
-            environment,
+            desktop,
             on_installed: Box::new(on_installed),
         });
         let cleanup_session = session.clone();
@@ -248,7 +248,7 @@ impl InstallSession {
     }
 
     pub(crate) fn can_offer_install(&self) -> bool {
-        self.environment.supports_install()
+        self.desktop.installer().is_some()
             && self
                 .state
                 .with(|view| view.can_pick() && !view.phase.has_task())
@@ -265,7 +265,7 @@ impl InstallSession {
 
     pub(crate) fn setup(self: &Rc<Self>) -> If {
         let state = self.state;
-        let enabled = self.environment.supports_install();
+        let enabled = self.desktop.installer().is_some();
         let session = self.clone();
         when(
             move || enabled && !state.with(InstallView::show_at_top),
@@ -356,6 +356,9 @@ impl InstallSession {
     }
 
     fn start(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
         let state = self.state;
         let current = state.get_untracked();
         if current.phase.in_progress() || current.picking {
@@ -374,7 +377,7 @@ impl InstallSession {
             view.phase = InstallPhase::Downloading;
             view.notice = None;
         });
-        let operation = self.environment.install_game(parent, control.clone());
+        let operation = installer.install_game(parent, control.clone());
         let session = self.clone();
         self.owner.run(|| {
             let progress_control = control.clone();
@@ -396,7 +399,10 @@ impl InstallSession {
     }
 
     fn finish(&self, control: &InstallControl, result: Result<Option<PathBuf>, String>) {
-        let pending = self.environment.pending_install();
+        let pending = self
+            .desktop
+            .installer()
+            .map_or(Ok(None), crate::launcher::GameInstaller::pending_install);
         self.active.replace(None);
         self.state.update(|view| {
             if let Ok(pending) = pending {
@@ -425,7 +431,7 @@ impl InstallSession {
             return;
         }
         state.update(|view| view.picking = true);
-        let choice = self.environment.choose_install_parent();
+        let choice = self.desktop.pick_directory(DirectoryPurpose::InstallParent);
         self.owner.run(|| {
             spawn(async move {
                 let result = choice.await;

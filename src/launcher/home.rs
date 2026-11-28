@@ -1,7 +1,7 @@
 use super::{
-    ACCENT, CONTROL, INK, InstallationState, LauncherEnvironment, Page, SavedDirectory,
-    WorkbenchAppearance, action_button, action_button_with, button, find_installations,
-    reactive_action_button, select,
+    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, GameLaunch, INK, InstallationState, Page,
+    SavedDirectory, WorkbenchAppearance, action_button, action_button_with, button,
+    find_installations, reactive_action_button, select,
 };
 use crate::game_install::InstallSession;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -106,11 +106,11 @@ pub(super) fn home(
 }
 
 fn launch_directory(
-    environment: &dyn LauncherEnvironment,
+    desktop: &dyn DesktopHost,
     state: Signal<InstallationState>,
 ) -> Option<PathBuf> {
     let path = state.with_untracked(|state| state.launch_directory().map(Path::to_path_buf))?;
-    match environment.validate(&path) {
+    match desktop.validate(&path) {
         Ok(directory) => Some(directory),
         Err(error) => {
             state.update(|state| {
@@ -133,6 +133,13 @@ fn report_launch<T>(state: Signal<InstallationState>, result: Result<T, String>)
     result.map_err(|_| ())
 }
 
+async fn resolve_launch(launch: GameLaunch) -> Result<Option<super::GameProcess>, String> {
+    match launch {
+        GameLaunch::Ready(result) => result,
+        GameLaunch::Pending(pending) => pending.await,
+    }
+}
+
 #[cfg(target_os = "windows")]
 struct LaunchingGuard(Signal<bool>);
 
@@ -145,7 +152,7 @@ impl Drop for LaunchingGuard {
 
 #[cfg(target_os = "windows")]
 fn start_game_launch(
-    environment: &Rc<dyn LauncherEnvironment>,
+    desktop: &Rc<dyn DesktopHost>,
     state: Signal<InstallationState>,
     plugins: &crate::plugins::PluginsSession,
     launching: Signal<bool>,
@@ -153,7 +160,7 @@ fn start_game_launch(
 ) -> crate::scanner::LaunchStart {
     use crate::scanner::LaunchStart;
 
-    let Some(path) = launch_directory(environment.as_ref(), state) else {
+    let Some(path) = launch_directory(desktop.as_ref(), state) else {
         return LaunchStart::Ready(Err(()));
     };
     if path != expected_directory {
@@ -164,19 +171,24 @@ fn start_game_launch(
     }
     let dlls = plugins.resolve_injectable_dlls();
     if dlls.is_empty() {
-        return LaunchStart::Ready(report_launch(state, environment.launch_with_process(&path)));
+        return match desktop.launch_game(&path, &[]) {
+            GameLaunch::Ready(result) => LaunchStart::Ready(report_launch(state, result)),
+            GameLaunch::Pending(pending) => {
+                LaunchStart::Pending(Box::pin(async move { report_launch(state, pending.await) }))
+            }
+        };
     }
     launching.set(true);
     let guard = LaunchingGuard(launching);
-    let environment = environment.clone();
+    let desktop = desktop.clone();
     state.update(|state| state.message = "正在启动游戏".into());
     LaunchStart::Pending(Box::pin(async move {
         let _guard = guard;
-        let result = match environment.launch_with_plugins(&path, &dlls).await {
+        let result = match resolve_launch(desktop.launch_game(&path, &dlls)).await {
             Ok(process) => Ok(process),
             Err(error) => {
                 eprintln!("插件注入启动失败，静默回退常规启动：{error}");
-                environment.launch_with_process(&path)
+                resolve_launch(desktop.launch_game(&path, &[])).await
             }
         };
         report_launch(state, result)
@@ -185,7 +197,7 @@ fn start_game_launch(
 
 #[derive(Clone)]
 pub(super) struct DirectoryControls {
-    environment: Rc<dyn LauncherEnvironment>,
+    desktop: Rc<dyn DesktopHost>,
     state: Signal<InstallationState>,
     picking: Signal<bool>,
     #[cfg(target_os = "windows")]
@@ -197,13 +209,13 @@ pub(super) struct DirectoryControls {
 
 impl DirectoryControls {
     pub(super) fn new(
-        environment: Rc<dyn LauncherEnvironment>,
+        desktop: Rc<dyn DesktopHost>,
         state: Signal<InstallationState>,
         plugins: crate::plugins::PluginsSession,
         #[cfg(target_os = "windows")] scanner: Option<Rc<crate::scanner::Sync>>,
     ) -> Self {
         Self {
-            environment,
+            desktop,
             state,
             picking: signal(false),
             #[cfg(target_os = "windows")]
@@ -232,7 +244,7 @@ impl DirectoryControls {
             }
         };
         let picker = install.clone();
-        let supports_install = self.environment.supports_install();
+        let supports_install = self.desktop.installer().is_some();
         let empty_home =
             move || !ready_untracked() && state.with_untracked(|s| s.directories.is_empty());
         view()
@@ -297,9 +309,9 @@ impl DirectoryControls {
         {
             return;
         }
-        let environment = self.environment.clone();
+        let desktop = self.desktop.clone();
         let state = self.state;
-        let Some(directory) = launch_directory(environment.as_ref(), state) else {
+        let Some(directory) = launch_directory(desktop.as_ref(), state) else {
             return;
         };
         #[cfg(target_os = "windows")]
@@ -307,7 +319,7 @@ impl DirectoryControls {
             let plugins = self.plugins.clone();
             let launching = self.launching;
             let start_game =
-                move || start_game_launch(&environment, state, &plugins, launching, &directory);
+                move || start_game_launch(&desktop, state, &plugins, launching, &directory);
             if let Some(scanner) = &self.scanner {
                 state.update(|state| state.message = "正在准备启动游戏".into());
                 scanner.launch(start_game);
@@ -324,13 +336,22 @@ impl DirectoryControls {
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = report_launch(state, environment.launch(&directory));
+            match desktop.launch_game(&directory, &[]) {
+                GameLaunch::Ready(result) => {
+                    let _ = report_launch(state, result);
+                }
+                GameLaunch::Pending(pending) => {
+                    spawn(async move {
+                        let _ = report_launch(state, pending.await);
+                    });
+                }
+            }
         }
     }
 
     fn candidates(&self, path_test_id: Option<&'static str>) -> View {
         let state = self.state;
-        let environment = self.environment.clone();
+        let desktop = self.desktop.clone();
         view()
             .w_full()
             .min_w(px(0.0))
@@ -376,7 +397,7 @@ impl DirectoryControls {
                         if let Some(path) =
                             state.with_untracked(|s| s.chosen_candidate().map(Path::to_path_buf))
                         {
-                            select(environment.as_ref(), state, &path);
+                            select(desktop.as_ref(), state, &path);
                         }
                     },
                     Some(Rc::new(move || {
@@ -394,8 +415,8 @@ impl DirectoryControls {
     fn management(&self) -> View {
         let state = self.state;
         let manual = signal(String::new());
-        let refresh_environment = self.environment.clone();
-        let path_environment = self.environment.clone();
+        let refresh_desktop = self.desktop.clone();
+        let path_desktop = self.desktop.clone();
         view()
             .gap_2()
             .child(
@@ -433,7 +454,7 @@ impl DirectoryControls {
                         .gap_2()
                         .style_when(move || state.with(|s| !s.editing), Styled::hidden)
                         .child(button("重新查找", move || {
-                            let mut refreshed = find_installations(refresh_environment.as_ref());
+                            let mut refreshed = find_installations(refresh_desktop.as_ref());
                             refreshed.editing = true;
                             state.set(refreshed);
                         }))
@@ -452,7 +473,7 @@ impl DirectoryControls {
                         ))
                         .child(button("使用此目录", move || {
                             select(
-                                path_environment.as_ref(),
+                                path_desktop.as_ref(),
                                 state,
                                 Path::new(manual.get().trim().trim_matches('"')),
                             );
@@ -463,7 +484,7 @@ impl DirectoryControls {
 
     fn directory_picker(&self, label: &'static str) -> impl IntoElement {
         let Self {
-            environment,
+            desktop,
             state,
             picking,
             ..
@@ -475,10 +496,13 @@ impl DirectoryControls {
                     return;
                 }
                 picking.set(true);
-                let environment = environment.clone();
+                let desktop = desktop.clone();
                 spawn(async move {
-                    match environment.choose_directory().await {
-                        Ok(Some(path)) => select(environment.as_ref(), state, &path),
+                    match desktop
+                        .pick_directory(DirectoryPurpose::GameInstallation)
+                        .await
+                    {
+                        Ok(Some(path)) => select(desktop.as_ref(), state, &path),
                         Ok(None) => {}
                         Err(error) => state.update(|s| {
                             s.message =

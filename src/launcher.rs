@@ -9,7 +9,8 @@ mod tests;
 mod topbar;
 
 use crate::game_install::{InstallControl, InstallOperation, InstallSession};
-use crate::plugins::{PluginArchiveOperation, PluginCatalogOperation};
+use crate::local_db::{AppDataDir, LocalDb};
+use crate::profile::VerifiedAccount;
 use home::{DirectoryControls, game_management, home};
 use nsh_base::tooltip;
 use nsh_core::element::{ImageSrc, svg};
@@ -17,6 +18,7 @@ use nsh_core::prelude::*;
 use settings::{BackupSectionBuilder, settings_page};
 use sidebar::{panel, sidebar};
 use std::{
+    fmt,
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
@@ -28,8 +30,45 @@ use topbar::topbar;
 pub type DirectoryChoice = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
 
 /// Reports whether the game process created by this launch is still running.
-#[cfg(target_os = "windows")]
 pub type GameProcess = Box<dyn Fn() -> bool>;
+
+/// Starts the game with enabled plugins and reports the resulting process handle.
+pub type PluginLaunch = Pin<Box<dyn Future<Output = Result<Option<GameProcess>, String>>>>;
+
+/// Represents the synchronous or asynchronous launch outcome from [`DesktopHost::launch_game`].
+pub enum GameLaunch {
+    /// Launch completed synchronously without deferred plugin injection.
+    Ready(Result<Option<GameProcess>, String>),
+    /// Launch requires asynchronous plugin injection on Windows.
+    Pending(PluginLaunch),
+}
+
+/// Identifies why the workbench requests a native directory picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectoryPurpose {
+    /// Selects an existing official `YuanShen.exe` game installation directory.
+    GameInstallation,
+    /// Selects a parent directory under which a new official installation is placed.
+    InstallParent,
+}
+
+/// Credentials passed across [`MiyoushePort::sync_mihoyo_materials`] without database access.
+#[derive(Clone)]
+pub struct MaterialSyncRequest {
+    /// Verified account whose material quantities should be synchronized.
+    pub account: VerifiedAccount,
+    /// Decrypted web Cookie header loaded from [`LocalDb`].
+    pub web_cookie: String,
+}
+
+impl fmt::Debug for MaterialSyncRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MaterialSyncRequest")
+            .field("account", &self.account)
+            .field("web_cookie", &"[REDACTED]")
+            .finish()
+    }
+}
 
 /// Owns the normal close request for a scanner started by the launcher.
 #[cfg(target_os = "windows")]
@@ -56,28 +95,51 @@ impl Drop for ScannerInstance {
 #[cfg(target_os = "windows")]
 pub type ScannerLaunch = Pin<Box<dyn Future<Output = Result<ScannerInstance, String>>>>;
 
-/// Starts the game with enabled plugins and reports the resulting process handle.
-#[cfg(target_os = "windows")]
-pub type PluginLaunch = Pin<Box<dyn Future<Output = Result<Option<GameProcess>, String>>>>;
+/// Narrow remote `MiYouShe` port used for account authorization, sign-in, and calculator sync.
+pub trait MiyoushePort {
+    /// Creates a new QR authorization session for the given local device identifier.
+    fn create_qr(
+        &self,
+        _device_id: String,
+    ) -> crate::accounts::AccountOperation<crate::accounts::QrSession> {
+        Box::pin(async { Err("本期仅支持 Windows 扫码授权".into()) })
+    }
 
-/// Provides native launcher operations backed by the specified application data directory.
-#[must_use]
-pub fn environment_in(directory: &Path) -> impl LauncherEnvironment + use<> {
-    crate::native_environment::NativeEnvironment::in_directory(directory)
-}
+    /// Retrieves the current state of a QR authorization session.
+    fn poll_qr(
+        &self,
+        _qr: crate::accounts::QrSession,
+    ) -> crate::accounts::AccountOperation<crate::accounts::QrStatus> {
+        Box::pin(async { Err("本期仅支持 Windows 扫码授权".into()) })
+    }
 
-/// External operations used by the launcher's Windows and test environments.
-pub trait LauncherEnvironment {
+    /// Resolves the unique game `UID` associated with the scanned authorization.
+    fn verify_uid(
+        &self,
+        _authorization: crate::accounts::Authorization,
+        _device_id: String,
+    ) -> crate::accounts::AccountOperation<String> {
+        Box::pin(async { Err("本期仅支持 Windows 账号归属验证".into()) })
+    }
+
+    /// Checks a saved account authorization with the remote `MiYouShe` service.
+    fn check_authorization(
+        &self,
+        _authorization: crate::accounts::Authorization,
+        _device_id: String,
+    ) -> crate::accounts::AccountOperation<bool> {
+        Box::pin(async { Err("本期仅支持 Windows 授权验证".into()) })
+    }
+
     /// Samples the community service date and cumulative system suspend time.
     fn community_clock(&self) -> Option<crate::community_sign_in::Clock> {
         None
     }
-    /// Checks the saved account's community sign-in and submits when needed and permitted.
+
+    /// Checks or submits today's community sign-in using preloaded credentials and guard.
     fn community_sign_in(
         &self,
-        _account: crate::profile::VerifiedAccount,
-        _day: u64,
-        _allow_submission: bool,
+        _request: crate::community_sign_in::SignInRequest,
     ) -> crate::community_sign_in::Operation {
         Box::pin(async {
             Err(crate::community_sign_in::Failure::Other(
@@ -85,116 +147,162 @@ pub trait LauncherEnvironment {
             ))
         })
     }
-    /// Checks a saved account authorization with the remote service.
-    fn check_authorization(&self, account_id: String) -> crate::accounts::AccountOperation<bool>;
-    /// Creates a new QR authorization session.
-    fn create_qr(&self) -> crate::accounts::AccountOperation<crate::accounts::QrSession>;
-    /// Retrieves the current state of a QR authorization session.
-    fn poll_qr(
-        &self,
-        qr: crate::accounts::QrSession,
-    ) -> crate::accounts::AccountOperation<crate::accounts::QrStatus>;
-    /// Loads the local UID spaces and current verified account.
-    fn load_profile(&self) -> Result<crate::profile::Profile, String>;
-    /// Selects a UID space, creating it if requested.
-    fn select_uid(&self, uid: &str, create: bool) -> Result<crate::profile::Profile, String>;
-    /// Clears the local business records of one UID while preserving its data space.
-    fn delete_uid_history(&self, uid: &str) -> Result<crate::profile::Profile, String>;
-    /// Identifies the local database used for Windows UID history, when available.
-    #[cfg(target_os = "windows")]
-    fn uid_database_path(&self) -> Option<Result<PathBuf, String>> {
-        None
-    }
-    /// Synchronizes growth material counts for the verified account via `MiYouShe`.
-    #[cfg(target_os = "windows")]
+
+    /// Synchronizes growth material counts from the `MiYouShe` calculator API.
     fn sync_mihoyo_materials(
         &self,
-        _account: crate::profile::VerifiedAccount,
+        _request: MaterialSyncRequest,
     ) -> crate::accounts::AccountOperation<std::collections::BTreeMap<String, u32>> {
         Box::pin(async { Err("本期仅支持 Windows 米游社材料同步".into()) })
     }
-    /// Resolves the unique game UID associated with the scanned authorization.
-    fn verify_uid(
-        &self,
-        authorization: crate::accounts::Authorization,
-    ) -> crate::accounts::AccountOperation<String>;
-    /// Saves verified credentials if the expected account still matches.
-    fn save_authorization(
-        &self,
-        authorization: crate::accounts::Authorization,
-        uid: &str,
-        expected: Option<&crate::profile::VerifiedAccount>,
-    ) -> Result<crate::profile::Profile, String>;
-    /// Removes the matching saved authorization and preserves all UID data.
-    fn remove_authorization(
-        &self,
-        account: &crate::profile::VerifiedAccount,
-    ) -> Result<crate::profile::Profile, String>;
-    /// Discovers supported game installations.
-    fn discover(&self) -> Result<Vec<PathBuf>, String>;
+}
+
+/// Default [`MiyoushePort`] adapter returning unsupported errors for all remote actions.
+#[derive(Clone, Copy, Default)]
+pub struct NoopMiyoushePort;
+
+impl MiyoushePort for NoopMiyoushePort {}
+
+/// Optional official game installation capability exposed by Windows [`DesktopHost`] adapters.
+pub trait GameInstaller {
+    /// Reads the destination of an unfinished installation, if present.
+    fn pending_install(&self) -> Result<Option<PathBuf>, String>;
+
+    /// Starts an installation under the given parent or resumes the saved task.
+    fn install_game(&self, parent: Option<PathBuf>, control: InstallControl) -> InstallOperation;
+}
+
+/// Narrow desktop environment seam for game directories, launching, folders, and `GGScanner`.
+pub trait DesktopHost {
+    /// Discovers supported official game installations on the local machine.
+    fn discover(&self) -> Result<Vec<PathBuf>, String> {
+        Ok(Vec::new())
+    }
+
     /// Loads the saved default game directory.
-    fn load_default(&self) -> Result<Option<PathBuf>, String>;
-    /// Saves a default game directory.
-    fn save_default(&self, directory: &Path) -> Result<(), String>;
-    /// Validates and normalizes a game installation directory.
-    fn validate(&self, directory: &Path) -> Result<PathBuf, String>;
-    /// Requests a native launch from a validated directory.
-    fn launch(&self, directory: &Path) -> Result<(), String>;
-    /// Requests a game launch and tracks its lifetime when Windows returns a process handle.
-    #[cfg(target_os = "windows")]
-    fn launch_with_process(&self, directory: &Path) -> Result<Option<GameProcess>, String> {
-        self.launch(directory).map(|()| None)
-    }
-    /// Launches the game suspended, injects the ordered plugin DLLs, and resumes it.
-    #[cfg(target_os = "windows")]
-    fn launch_with_plugins(&self, _directory: &Path, _plugins: &[PathBuf]) -> PluginLaunch {
-        Box::pin(async { Err("当前环境不支持插件注入启动".into()) })
-    }
-    /// Starts the selected capture scanner when its manager is unavailable.
-    #[cfg(target_os = "windows")]
-    fn start_scanner(&self, _program: &Path) -> ScannerLaunch {
-        Box::pin(async { Err("无法启动 GGScanner".into()) })
-    }
-    /// Opens the platform's game directory picker.
-    fn choose_directory(&self) -> DirectoryChoice;
-    /// Opens the picker for the parent directory of a new installation.
-    fn choose_install_parent(&self) -> DirectoryChoice {
-        self.choose_directory()
-    }
-    /// Indicates whether the environment can install the Windows game.
-    fn supports_install(&self) -> bool {
-        false
-    }
-    /// Reads the destination of an unfinished installation.
-    fn pending_install(&self) -> Result<Option<PathBuf>, String> {
+    fn load_default(&self) -> Result<Option<PathBuf>, String> {
         Ok(None)
     }
-    /// Starts an installation under the given parent or resumes the saved task.
-    fn install_game(&self, _parent: Option<PathBuf>, _control: InstallControl) -> InstallOperation {
-        Box::pin(async { Err("本期仅支持 Windows 下载游戏".into()) })
+
+    /// Saves a default game directory.
+    fn save_default(&self, _directory: &Path) -> Result<(), String> {
+        Err("当前环境不支持保存默认游戏目录".into())
     }
-    /// Resolves the root directory where managed plugins are stored.
-    fn plugins_root(&self) -> Option<PathBuf> {
-        None
+
+    /// Validates and normalizes a candidate game installation directory.
+    fn validate(&self, _directory: &Path) -> Result<PathBuf, String> {
+        Err("当前环境不支持校验游戏目录".into())
     }
-    /// Resolves the local state file used to persist plugin injection toggles.
-    fn plugin_state_path(&self) -> Option<PathBuf> {
-        self.plugins_root().and_then(|root| {
-            root.parent()
-                .map(|parent| parent.join("plugins-state.json"))
-        })
+
+    /// Opens the platform directory picker for the specified [`DirectoryPurpose`].
+    fn pick_directory(&self, _purpose: DirectoryPurpose) -> DirectoryChoice {
+        Box::pin(async { Err("当前环境不支持选择本地目录".into()) })
     }
+
+    /// Requests a game launch from a validated directory, optionally with ordered plugin DLLs.
+    fn launch_game(&self, _directory: &Path, _plugins: &[PathBuf]) -> GameLaunch {
+        GameLaunch::Ready(Err("本期仅支持 Windows 启动游戏".into()))
+    }
+
     /// Opens a local directory in the system file manager.
     fn open_directory(&self, _directory: &Path) -> Result<(), String> {
         Err("当前环境不支持打开系统文件夹".into())
     }
-    /// Fetches the downloadable plugin archives of the preset release catalog.
-    fn fetch_plugin_catalog(&self) -> PluginCatalogOperation {
-        Box::pin(async { Err("本期仅支持 Windows 获取预置插件仓库".into()) })
+
+    /// Starts the selected `GGScanner` instance when its manager is unavailable.
+    #[cfg(target_os = "windows")]
+    fn start_scanner(&self, _program: &Path) -> ScannerLaunch {
+        Box::pin(async { Err("无法启动 GGScanner".into()) })
     }
-    /// Fetches one plugin archive from an http(s) or file URL into a temporary file.
-    fn download_plugin_archive(&self, _url: &str) -> PluginArchiveOperation {
-        Box::pin(async { Err("本期仅支持 Windows 下载插件压缩包".into()) })
+
+    /// Returns the optional [`GameInstaller`] adapter supported by this desktop host.
+    fn installer(&self) -> Option<&dyn GameInstaller> {
+        None
+    }
+}
+
+/// Default [`DesktopHost`] adapter returning empty discovery state and unsupported write errors.
+#[derive(Clone, Copy, Default)]
+pub struct NoopDesktopHost;
+
+impl DesktopHost for NoopDesktopHost {}
+
+/// Composable runtime dependencies supplied to [`launcher`].
+#[derive(Clone)]
+pub struct WorkbenchRuntime {
+    /// Resolved local application data directory, or resolution error.
+    pub app_data: Result<AppDataDir, String>,
+    /// Handle to the local `SQLite` store, or initialization error.
+    pub local_db: Result<LocalDb, String>,
+    /// Remote `MiYouShe` port adapter used for account, sign-in, and sync calls.
+    pub miyoushe: Rc<dyn MiyoushePort>,
+    /// Optional desktop host adapter enabling home, game install, plugin, and scanner panels.
+    pub desktop: Option<Rc<dyn DesktopHost>>,
+}
+
+impl WorkbenchRuntime {
+    /// Builds the default native runtime backed by the platform `AppDataDir` and adapters.
+    #[must_use]
+    pub fn native() -> Self {
+        let app_data = AppDataDir::resolve_default();
+        let local_db = app_data
+            .as_ref()
+            .map(|dir| LocalDb::open_deferred(dir.clone()))
+            .map_err(Clone::clone);
+        #[cfg(target_os = "windows")]
+        let miyoushe: Rc<dyn MiyoushePort> =
+            Rc::new(crate::native_environment::NativeMiyousheAdapter);
+        #[cfg(not(target_os = "windows"))]
+        let miyoushe: Rc<dyn MiyoushePort> = Rc::new(NoopMiyoushePort);
+        let desktop: Option<Rc<dyn DesktopHost>> = Some(Rc::new(
+            crate::native_environment::NativeDesktopHost::new(app_data.clone()),
+        ));
+        Self {
+            app_data,
+            local_db,
+            miyoushe,
+            desktop,
+        }
+    }
+
+    /// Builds a minimal companion runtime from an open [`LocalDb`] with no [`DesktopHost`].
+    #[must_use]
+    pub fn with_local_db(db: LocalDb) -> Self {
+        Self {
+            app_data: Ok(db.app_data().clone()),
+            local_db: Ok(db),
+            miyoushe: Rc::new(NoopMiyoushePort),
+            desktop: None,
+        }
+    }
+
+    /// Builds a headless companion runtime with deferred database initialization from `app_data`.
+    #[must_use]
+    pub fn headless(app_data: Result<AppDataDir, String>) -> Self {
+        let local_db = app_data
+            .as_ref()
+            .map(|dir| LocalDb::open_deferred(dir.clone()))
+            .map_err(Clone::clone);
+        Self {
+            app_data,
+            local_db,
+            miyoushe: Rc::new(NoopMiyoushePort),
+            desktop: None,
+        }
+    }
+
+    /// Replaces the [`MiyoushePort`] adapter on this runtime.
+    #[must_use]
+    pub fn with_miyoushe(mut self, miyoushe: Rc<dyn MiyoushePort>) -> Self {
+        self.miyoushe = miyoushe;
+        self
+    }
+
+    /// Attaches a [`DesktopHost`] adapter to enable desktop management pages.
+    #[must_use]
+    pub fn with_desktop(mut self, desktop: Rc<dyn DesktopHost>) -> Self {
+        self.desktop = Some(desktop);
+        self
     }
 }
 
@@ -230,7 +338,7 @@ impl InstallationState {
     }
 }
 
-fn find_installations(environment: &dyn LauncherEnvironment) -> InstallationState {
+fn find_installations(desktop: &dyn DesktopHost) -> InstallationState {
     let mut state = InstallationState {
         directories: Vec::new(),
         candidate: None,
@@ -238,12 +346,12 @@ fn find_installations(environment: &dyn LauncherEnvironment) -> InstallationStat
         message: String::new(),
         editing: false,
     };
-    match environment.discover() {
+    match desktop.discover() {
         Ok(paths) => state.directories = paths,
         Err(error) => state.message = format!("自动查找失败：{error}。请选择游戏目录。"),
     }
-    match environment.load_default() {
-        Ok(Some(directory)) => match environment.validate(&directory) {
+    match desktop.load_default() {
+        Ok(Some(directory)) => match desktop.validate(&directory) {
             Ok(directory) => state.saved = Some(SavedDirectory::Valid(directory)),
             Err(error) => {
                 state.saved = Some(SavedDirectory::Invalid(directory));
@@ -257,7 +365,7 @@ fn find_installations(environment: &dyn LauncherEnvironment) -> InstallationStat
         state.message = if state.launch_directory().is_some() {
             "默认目录已载入"
         } else if state.directories.is_empty() {
-            if environment.supports_install() {
+            if desktop.installer().is_some() {
                 "未找到游戏。可选择已有游戏目录，或下载国服官服。"
             } else {
                 "未找到游戏，请先安装国服官服，再选择游戏目录。"
@@ -270,15 +378,15 @@ fn find_installations(environment: &dyn LauncherEnvironment) -> InstallationStat
     state
 }
 
-fn select(environment: &dyn LauncherEnvironment, state: Signal<InstallationState>, path: &Path) {
-    let directory = match environment.validate(path) {
+fn select(desktop: &dyn DesktopHost, state: Signal<InstallationState>, path: &Path) {
+    let directory = match desktop.validate(path) {
         Ok(directory) => directory,
         Err(error) => {
             state.update(|s| s.message = format!("无法选择目录：{error}"));
             return;
         }
     };
-    match environment.save_default(&directory) {
+    match desktop.save_default(&directory) {
         Ok(()) => set_default(state, directory),
         Err(error) => state.update(|s| s.message = format!("无法保存默认目录：{error}")),
     }
@@ -548,70 +656,97 @@ impl Page {
         }
     }
 
+    fn requires_desktop(self) -> bool {
+        matches!(self, Self::Home | Self::Game | Self::Plugins)
+    }
+
     fn label(self) -> &'static str {
         self.meta().label
     }
 }
 
+struct DesktopUi {
+    plugins: crate::plugins::PluginsSession,
+    directory: DirectoryControls,
+    install: Rc<InstallSession>,
+    #[cfg(target_os = "windows")]
+    scanner: Rc<crate::scanner::Sync>,
+}
+
 struct WorkbenchSession {
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
-    environment: Rc<dyn LauncherEnvironment>,
-    plugins: crate::plugins::PluginsSession,
+    local_db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
     profile_error: Option<String>,
     history_revision: Signal<u64>,
     growth_revision: Signal<u64>,
-    #[cfg(target_os = "windows")]
-    database: Option<Result<PathBuf, String>>,
-    #[cfg(target_os = "windows")]
-    scanner: Option<Rc<crate::scanner::Sync>>,
+    desktop: Option<DesktopUi>,
 }
 
-/// Renders the same launcher with either the Windows environment or a test host.
-pub fn launcher(environment: Rc<dyn LauncherEnvironment>) -> impl IntoElement {
+/// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
+#[must_use]
+pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let _keyboard = crate::keyboard::KeyboardFocus::install();
-    let page = signal(Page::Home);
+    let WorkbenchRuntime {
+        app_data,
+        local_db,
+        miyoushe,
+        desktop,
+    } = runtime;
+    let page = signal(if desktop.is_some() {
+        Page::Home
+    } else {
+        Page::Community
+    });
     let appearance = WorkbenchAppearance::new();
     let game_panel = element_ref();
     let open_install = move || {
         page.set(Page::Game);
         game_panel.scroll_to_offset(px(0.0), false);
     };
-    let state = signal(find_installations(environment.as_ref()));
-    let (profile, profile_error) = load_profile(environment.as_ref());
+    let (profile, profile_error) = load_profile(local_db.as_ref());
     let history_revision = signal(0_u64);
     let growth_revision = signal(0_u64);
-    let plugins = crate::plugins::PluginsSession::new(environment.clone());
-    #[cfg(target_os = "windows")]
-    let database = environment.uid_database_path();
-    #[cfg(target_os = "windows")]
-    let scanner = database.clone().map(|path| {
-        crate::scanner::Sync::new(path, environment.clone(), profile, history_revision)
-    });
-    let directory = DirectoryControls::new(
-        environment.clone(),
-        state,
-        plugins.clone(),
+    let desktop_ui = desktop.map(|host| {
+        let state = signal(find_installations(host.as_ref()));
+        let plugins = crate::plugins::PluginsSession::new(app_data.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
-        scanner.clone(),
-    );
-    let install = InstallSession::new(environment.clone(), move |path| set_default(state, path));
+        let scanner =
+            crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, history_revision);
+        let directory = DirectoryControls::new(
+            host.clone(),
+            state,
+            plugins.clone(),
+            #[cfg(target_os = "windows")]
+            Some(scanner.clone()),
+        );
+        let install = InstallSession::new(host, move |path| set_default(state, path));
+        DesktopUi {
+            plugins,
+            directory,
+            install,
+            #[cfg(target_os = "windows")]
+            scanner,
+        }
+    });
+    let has_desktop = desktop_ui.is_some();
+    let download_status = desktop_ui
+        .as_ref()
+        .map(|ui| ui.install.sidebar_status(open_install));
     let session = WorkbenchSession {
         page,
         appearance,
-        environment,
-        plugins,
+        local_db,
+        miyoushe,
         profile,
         profile_error,
         history_revision,
         growth_revision,
-        #[cfg(target_os = "windows")]
-        database,
-        #[cfg(target_os = "windows")]
-        scanner,
+        desktop: desktop_ui,
     };
-    let content = workbench_content(session, game_panel, open_install, &directory, &install);
+    let content = workbench_content(session, game_panel, open_install);
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -624,11 +759,7 @@ pub fn launcher(environment: Rc<dyn LauncherEnvironment>) -> impl IntoElement {
                 .flex_1()
                 .min_h(px(0.0))
                 .flex_row()
-                .child(sidebar(
-                    page,
-                    appearance,
-                    install.sidebar_status(open_install),
-                ))
+                .child(sidebar(page, appearance, has_desktop, download_status))
                 .child(view().w(px(1.0)).bg(BORDER))
                 .child(content),
         )
@@ -638,106 +769,151 @@ fn workbench_content(
     session: WorkbenchSession,
     game_panel: ElementRef,
     open_install: impl Fn() + Copy + 'static,
-    directory: &DirectoryControls,
-    install: &Rc<InstallSession>,
 ) -> View {
     let WorkbenchSession {
         page,
         appearance,
-        environment,
-        plugins,
+        local_db,
+        miyoushe,
         profile,
         profile_error,
         history_revision,
         growth_revision,
-        #[cfg(target_os = "windows")]
-        database,
-        #[cfg(target_os = "windows")]
-        scanner,
+        desktop,
     } = session;
-    let community_env = environment.clone();
+    let community_db = local_db.clone();
+    let community_miyoushe = miyoushe.clone();
     let community_error = profile_error.clone();
-    #[cfg(target_os = "windows")]
-    let profile_database = database.clone();
-    let profile_env = environment.clone();
+    let profile_db = local_db.clone();
     #[cfg(target_os = "windows")]
     let (records, backup_section) = record_pages(
         page,
         appearance,
-        environment,
-        database,
+        local_db,
+        miyoushe,
         profile,
         history_revision,
         growth_revision,
     );
     #[cfg(not(target_os = "windows"))]
-    let (records, backup_section): ([Scroll; 0], Option<BackupSectionBuilder>) = ([], None);
+    let (records, backup_section): ([Scroll; 0], Option<BackupSectionBuilder>) = {
+        let _ = (local_db, miyoushe);
+        ([], None)
+    };
     let settings = panel(page, Page::Settings, appearance, move || {
         settings_page(appearance, backup_section)
     });
-    view()
-        .test_id("launcher-content")
-        .flex_1()
-        .min_w(px(0.0))
-        .child(panel(page, Page::Home, appearance, || {
-            home(page, appearance, directory, install, open_install)
-        }))
-        .child(
-            panel(page, Page::Game, appearance, || {
-                #[cfg(target_os = "windows")]
-                let scanner_settings = scanner.as_ref().map(crate::scanner::Sync::settings);
-                #[cfg(not(target_os = "windows"))]
-                let scanner_settings = None::<View>;
-                game_management(directory, install, scanner_settings)
-            })
-            .element_ref(&game_panel),
-        )
+    let mut root = view().test_id("launcher-content").flex_1().min_w(px(0.0));
+    if let Some(ui) = &desktop {
+        #[cfg(target_os = "windows")]
+        let scanner_ref = Some(ui.scanner.clone());
+        root = root
+            .child(panel(page, Page::Home, appearance, || {
+                home(page, appearance, &ui.directory, &ui.install, open_install)
+            }))
+            .child(
+                panel(page, Page::Game, appearance, || {
+                    #[cfg(target_os = "windows")]
+                    let scanner_settings = scanner_ref.as_ref().map(crate::scanner::Sync::settings);
+                    #[cfg(not(target_os = "windows"))]
+                    let scanner_settings = None::<View>;
+                    game_management(&ui.directory, &ui.install, scanner_settings)
+                })
+                .element_ref(&game_panel),
+            );
+    } else {
+        let _ = (game_panel, open_install);
+    }
+    #[cfg(target_os = "windows")]
+    let roster = desktop.as_ref().map(|ui| ui.scanner.clone());
+    root = root
         .child(panel(page, Page::Community, appearance, || {
             view()
                 .gap_4()
                 .child(community_error.map(text))
-                .child(crate::accounts::community_page(community_env, profile))
+                .child(crate::accounts::community_page(
+                    community_db,
+                    community_miyoushe,
+                    profile,
+                ))
         }))
-        .child(panel(page, Page::Profile, appearance, || {
+        .child(profile_panel(
+            page,
+            appearance,
+            profile_db,
+            profile,
+            history_revision,
+            growth_revision,
+            profile_error,
             #[cfg(target_os = "windows")]
-            let panels = scanner.zip(profile_database).map(|(scanner, path)| {
-                crate::profile::ProfilePanels {
-                    roster: Box::new(move || scanner.roster(move || page.set(Page::Game))),
-                    growth: Box::new(move || {
-                        crate::growth::section(crate::growth::GrowthContext {
-                            database: path,
-                            profile,
-                            plan_revision: growth_revision,
-                            inventory_revision: history_revision,
-                            open_inventory: Rc::new(move || page.set(Page::Inventory)),
-                        })
-                    }),
-                }
-            });
-            #[cfg(not(target_os = "windows"))]
-            let panels = None::<crate::profile::ProfilePanels>;
-            crate::profile::spaces(
-                profile_env,
-                profile,
-                history_revision,
-                growth_revision,
-                profile_error,
-                panels,
-            )
-        }))
-        .child(panel(page, Page::Plugins, appearance, || {
-            crate::plugins::section(&plugins, move || {
+            roster,
+        ));
+    if let Some(ui) = desktop {
+        root = root.child(panel(page, Page::Plugins, appearance, || {
+            crate::plugins::section(&ui.plugins, move || {
                 matches!(page.get(), Page::Plugins | Page::Home)
             })
-        }))
-        .children(records.into_iter().map(IntoElement::into_element))
+        }));
+    }
+    root.children(records.into_iter().map(IntoElement::into_element))
         .child(settings)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "keeps the workbench session signals explicit at the single render site"
+)]
+fn profile_panel(
+    page: Signal<Page>,
+    appearance: WorkbenchAppearance,
+    profile_db: Result<LocalDb, String>,
+    profile: Signal<crate::profile::Profile>,
+    history_revision: Signal<u64>,
+    growth_revision: Signal<u64>,
+    profile_error: Option<String>,
+    #[cfg(target_os = "windows")] roster: Option<Rc<crate::scanner::Sync>>,
+) -> impl IntoElement {
+    #[cfg(target_os = "windows")]
+    let growth_db = profile_db.clone();
+    #[cfg(not(target_os = "windows"))]
+    let _ = &page;
+    panel(page, Page::Profile, appearance, || {
+        #[cfg(target_os = "windows")]
+        let panels = Some(crate::profile::ProfilePanels {
+            roster: roster.map(|scanner| {
+                Box::new(move || scanner.roster(move || page.set(Page::Game)))
+                    as Box<dyn FnOnce() -> View>
+            }),
+            growth: Box::new(move || {
+                crate::growth::section(crate::growth::GrowthContext {
+                    db: growth_db,
+                    profile,
+                    plan_revision: growth_revision,
+                    inventory_revision: history_revision,
+                    open_inventory: Rc::new(move || page.set(Page::Inventory)),
+                })
+            }),
+        });
+        #[cfg(not(target_os = "windows"))]
+        let panels = None::<crate::profile::ProfilePanels>;
+        crate::profile::spaces(
+            profile_db,
+            profile,
+            history_revision,
+            growth_revision,
+            profile_error,
+            panels,
+        )
+    })
+}
+
 fn load_profile(
-    environment: &dyn LauncherEnvironment,
+    local_db: Result<&LocalDb, &String>,
 ) -> (Signal<crate::profile::Profile>, Option<String>) {
-    match environment.load_profile() {
+    match local_db
+        .map_err(Clone::clone)
+        .and_then(LocalDb::load_profile)
+    {
         Ok(profile) => (signal(profile), None),
         Err(error) => (
             signal(crate::profile::Profile::default()),
@@ -750,27 +926,26 @@ fn load_profile(
 fn record_pages(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
-    environment: Rc<dyn LauncherEnvironment>,
-    database: Option<Result<PathBuf, String>>,
+    local_db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
     history_revision: Signal<u64>,
     growth_revision: Signal<u64>,
 ) -> ([Scroll; 3], Option<BackupSectionBuilder>) {
-    let database = database.unwrap_or_else(|| Err("当前环境无法读取本机 UID 数据".into()));
-    let inventory_database = database.clone();
+    let inventory_db = local_db.clone();
     let inventory_opened = signal(false);
     effect(move || {
         if page.get() == Page::Inventory {
             inventory_opened.set(true);
         }
     });
-    let wishes_database = database.clone();
-    let achievements_database = database.clone();
+    let wishes_db = local_db.clone();
+    let achievements_db = local_db.clone();
     (
         [
             panel(page, Page::Wishes, appearance, move || {
                 crate::wishes::section(crate::wishes::WishesContext {
-                    database: wishes_database,
+                    db: wishes_db,
                     profile,
                     revision: history_revision,
                     open_profile: Rc::new(move || page.set(Page::Profile)),
@@ -782,8 +957,8 @@ fn record_pages(
                     move || inventory_opened.get(),
                     move || {
                         crate::inventory::section(
-                            environment.clone(),
-                            inventory_database.clone(),
+                            miyoushe.clone(),
+                            inventory_db.clone(),
                             profile,
                             history_revision,
                         )
@@ -791,11 +966,11 @@ fn record_pages(
                 )
             }),
             panel(page, Page::Achievements, appearance, move || {
-                crate::achievements::section(achievements_database, profile, history_revision)
+                crate::achievements::section(achievements_db, profile, history_revision)
             }),
         ],
         Some(Box::new(move || {
-            crate::backup::section(database, profile, history_revision, growth_revision)
+            crate::backup::section(local_db, profile, history_revision, growth_revision)
         })),
     )
 }

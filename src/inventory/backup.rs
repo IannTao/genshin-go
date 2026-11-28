@@ -3,7 +3,7 @@ use super::{
     store,
 };
 use crate::archive_json::Object;
-use rusqlite::Connection;
+use crate::local_db::{DbError, ReadTx, WriteTx};
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::{BTreeMap, btree_map::Entry};
 
@@ -69,8 +69,8 @@ impl TryFrom<Vec<Object<Snapshot>>> for Data {
 }
 
 impl Data {
-    pub(crate) fn capture(db: &Connection, uid: &str) -> Result<Self, String> {
-        store::headers(db, uid)?
+    pub(crate) fn capture(tx: &ReadTx<'_>, uid: &str) -> Result<Self, DbError> {
+        store::headers(tx, uid)?
             .into_iter()
             .map(|header| {
                 Ok((
@@ -80,7 +80,7 @@ impl Data {
                         source: header.source,
                         good_version: header.version,
                         coverage: header.coverage,
-                        inventory: Object(store::inventory(db, uid, header.id)?),
+                        inventory: Object(store::inventory(tx, uid, header.id)?),
                     },
                 ))
             })
@@ -131,10 +131,10 @@ impl Data {
 
     pub(crate) fn apply(
         &self,
-        db: &Connection,
+        tx: &WriteTx<'_>,
         uid: &str,
         restore: &Restore,
-    ) -> Result<(), String> {
+    ) -> Result<(), DbError> {
         for instant in &restore.additions {
             let snapshot = &self.0[instant];
             let time = CaptureTime {
@@ -142,7 +142,7 @@ impl Data {
                 nanos: *instant,
             };
             store::insert(
-                db,
+                tx,
                 uid,
                 &time,
                 snapshot.good_version,

@@ -235,12 +235,12 @@ fn authorization_from_exchange(
 pub(crate) fn verify_uid(authorization: &Authorization, device: &str) -> Result<String, String> {
     authorization.validate()?;
     run(async {
-        let random = windows::core::GUID::new().map_err(|_| "无法生成 UID 查询随机数")?;
+        let random = crate::local_db::random_u32();
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "系统时间异常")?
             .as_secs();
-        let nonce = 100_001 + random.data1 % 100_000;
+        let nonce = 100_001 + random % 100_000;
         // DS2 (client type 5 and 4X salt), as documented for the binding endpoint.
         let digest = md5::compute(format!(
             "salt=xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs&t={timestamp}&r={nonce}&b=&q={ROLE_QUERY}"
@@ -372,8 +372,8 @@ fn trace_session_response(action: &str, status: u16, value: &Value) {
 mod tests {
     use serde_json::json;
 
-    fn probe_device() -> Result<String, windows::core::Error> {
-        Ok(format!("{:?}", windows::core::GUID::new()?))
+    fn probe_device() -> String {
+        crate::local_db::random_uuid()
     }
 
     #[test]
@@ -420,7 +420,7 @@ mod tests {
     #[test]
     #[ignore = "requires live Mihoyo service"]
     fn live_unconfirmed_qr() -> Result<(), Box<dyn std::error::Error>> {
-        let device = probe_device()?;
+        let device = probe_device();
         for _ in 0..2 {
             let qr = super::create(&device)?;
             assert_eq!(qr.device, device);
@@ -431,31 +431,29 @@ mod tests {
 
     #[test]
     #[ignore = "requires the live MiYouShe role service"]
-    fn live_role_lookup_rejects_invalid_cookies() -> Result<(), windows::core::Error> {
+    fn live_role_lookup_rejects_invalid_cookies() {
         let authorization = super::Authorization {
             account_id: "0".into(),
             cookie_header: "account_id=0; cookie_token=invalid; ltuid=0; ltoken=invalid".into(),
             community_cookie: None,
         };
         assert_eq!(
-            super::verify_uid(&authorization, &probe_device()?),
+            super::verify_uid(&authorization, &probe_device()),
             Err("米游社服务失败（服务代码 -100）".into())
         );
-        Ok(())
     }
 
     #[test]
     #[ignore = "requires the live passport service"]
-    fn live_passport_rejects_invalid_tokens() -> Result<(), windows::core::Error> {
+    fn live_passport_rejects_invalid_tokens() {
         let authorization = super::Authorization {
             account_id: "0".into(),
             cookie_header: "account_id_v2=0; ltoken_v2=invalid; cookie_token_v2=invalid".into(),
             community_cookie: None,
         };
         assert_eq!(
-            super::check(&authorization, &probe_device()?),
+            super::check(&authorization, &probe_device()),
             Err("暂时无法验证授权（服务代码 -100）；可重试或重新扫码".into())
         );
-        Ok(())
     }
 }

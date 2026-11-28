@@ -5,15 +5,12 @@ mod store;
 mod ui;
 
 use crate::{
-    launcher::LauncherEnvironment,
-    profile::{Profile, VerifiedAccount},
+    launcher::{MaterialSyncRequest, MiyoushePort},
+    local_db::LocalDb,
+    profile::Profile,
 };
 use nsh_core::prelude::*;
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    rc::Rc,
-};
+use std::{collections::BTreeMap, rc::Rc};
 
 const WEAPONS: u8 = 1;
 const ARTIFACTS: u8 = 2;
@@ -22,31 +19,31 @@ const ALL: u8 = WEAPONS | ARTIFACTS | MATERIALS;
 
 pub(crate) const SCHEMA: &str = store::SCHEMA;
 
-pub(crate) const COVERAGE_SCHEMA: &str =
-    "ALTER TABLE inventory_snapshots ADD COLUMN coverage INTEGER NOT NULL DEFAULT 7
-         CHECK (coverage BETWEEN 1 AND 7);";
+pub(crate) const COVERAGE_SCHEMA: &str = store::COVERAGE_SCHEMA;
 
 pub(crate) struct MaterialSnapshot {
     pub(crate) captured_at: String,
     pub(crate) quantities: BTreeMap<String, u32>,
 }
 
-pub(crate) fn latest_materials(path: &Path, uid: &str) -> Result<Option<MaterialSnapshot>, String> {
-    store::latest_materials(path, uid)
+pub(crate) fn latest_materials(
+    db: &LocalDb,
+    uid: &str,
+) -> Result<Option<MaterialSnapshot>, String> {
+    store::latest_materials(db, uid)
 }
 
 pub(crate) async fn sync_mihoyo_materials(
-    path: PathBuf,
-    account: VerifiedAccount,
+    request: MaterialSyncRequest,
 ) -> Result<BTreeMap<String, u32>, String> {
-    mihoyo::fetch_materials(path, account).await
+    mihoyo::fetch_materials(request).await
 }
 
 pub(crate) fn section(
-    environment: Rc<dyn LauncherEnvironment>,
-    path: Result<PathBuf, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     revision: Signal<u64>,
 ) -> View {
-    ui::section(environment, path, profile, revision)
+    ui::section(miyoushe, db, profile, revision)
 }

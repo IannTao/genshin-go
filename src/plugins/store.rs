@@ -47,7 +47,7 @@ impl PluginState {
     pub(super) fn save(&self, state_path: &Path) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|error| format!("序列化插件状态失败：{error}"))?;
-        crate::native_environment::atomic_write(state_path, &bytes)
+        crate::local_db::atomic_write(state_path, &bytes)
     }
 
     fn find_plugin_key(&self, dir_name: &str) -> Option<String> {
@@ -501,7 +501,7 @@ fn merge_config_into_payload(existing_dir: &Path, payload: &Path) -> Result<(), 
     let existing = read_ini_text(&user_config).unwrap_or_default();
     let incoming = read_ini_text(&incoming_config)?;
     let merged = merge_config_ini(&existing, &incoming);
-    crate::native_environment::atomic_write(&incoming_config, merged.as_bytes())
+    crate::local_db::atomic_write(&incoming_config, merged.as_bytes())
 }
 
 fn read_ini_text(path: &Path) -> Result<String, String> {

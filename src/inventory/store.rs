@@ -3,15 +3,11 @@ use super::{
     archive::{Archive, CaptureTime, Inventory},
 };
 use crate::{
-    account_store::{database_error, open},
-    native_environment::atomic_write,
+    local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx},
     profile::VerifiedAccount,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-};
+use rusqlite::params;
+use std::{collections::BTreeMap, path::PathBuf};
 
 pub(super) const SCHEMA: &str = "
     CREATE TABLE inventory_snapshots (
@@ -32,6 +28,10 @@ pub(super) const SCHEMA: &str = "
         quantity INTEGER NOT NULL CHECK (quantity >= 0),
         PRIMARY KEY (snapshot_id, good_key)
     );";
+
+pub(super) const COVERAGE_SCHEMA: &str =
+    "ALTER TABLE inventory_snapshots ADD COLUMN coverage INTEGER NOT NULL DEFAULT 7
+         CHECK (coverage BETWEEN 1 AND 7);";
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Header {
@@ -59,19 +59,16 @@ pub(super) struct Preview {
     last_inserted: Option<i64>,
 }
 
-pub(super) fn list(path: &Path, uid: &str) -> Result<Vec<Header>, String> {
-    headers(&open(path)?, uid)
+pub(super) fn list(db: &LocalDb, uid: &str) -> Result<Vec<Header>, String> {
+    db.read(|tx| headers(tx, uid))
 }
 
-pub(super) fn headers(db: &Connection, uid: &str) -> Result<Vec<Header>, String> {
-    let mut query = db
-        .prepare(
-            "SELECT id, captured_at, source, good_version, captured_nanos, coverage
-             FROM inventory_snapshots WHERE uid = ?1 ORDER BY captured_nanos DESC",
-        )
-        .map_err(|error| database_error(&error))?;
-    query
-        .query_map([uid], |row| {
+pub(super) fn headers(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Header>, DbError> {
+    tx.query_vec(
+        "SELECT id, captured_at, source, good_version, captured_nanos, coverage
+         FROM inventory_snapshots WHERE uid = ?1 ORDER BY captured_nanos DESC",
+        [uid],
+        |row| {
             Ok(Header {
                 id: row.get(0)?,
                 captured_at: row.get(1)?,
@@ -80,84 +77,75 @@ pub(super) fn headers(db: &Connection, uid: &str) -> Result<Vec<Header>, String>
                 captured_nanos: row.get(4)?,
                 coverage: row.get(5)?,
             })
-        })
-        .and_then(Iterator::collect)
-        .map_err(|error| database_error(&error))
+        },
+    )
 }
 
-pub(super) fn read(path: &Path, uid: &str, id: i64) -> Result<Inventory, String> {
-    let mut db = open(path)?;
-    let read = db.transaction().map_err(|error| database_error(&error))?;
-    inventory(&read, uid, id)
+pub(super) fn read(db: &LocalDb, uid: &str, id: i64) -> Result<Inventory, String> {
+    db.read(|tx| inventory(tx, uid, id))
 }
 
-pub(super) fn latest_materials(path: &Path, uid: &str) -> Result<Option<MaterialSnapshot>, String> {
-    let mut db = open(path)?;
-    let read = db.transaction().map_err(|error| database_error(&error))?;
-    let snapshot = read
-        .query_row(
+pub(super) fn latest_materials(
+    db: &LocalDb,
+    uid: &str,
+) -> Result<Option<MaterialSnapshot>, String> {
+    db.read(|tx| {
+        let snapshot = tx.query_optional(
             "SELECT id, captured_at FROM inventory_snapshots
              WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
             params![uid, super::MATERIALS],
             |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(|error| database_error(&error))?;
-    snapshot
-        .map(|(id, captured_at)| {
-            Ok(MaterialSnapshot {
-                captured_at,
-                quantities: materials(&read, id)?,
+        )?;
+        snapshot
+            .map(|(id, captured_at)| {
+                Ok(MaterialSnapshot {
+                    captured_at,
+                    quantities: materials(tx, id)?,
+                })
             })
-        })
-        .transpose()
-}
-
-pub(super) fn inventory(db: &Connection, uid: &str, id: i64) -> Result<Inventory, String> {
-    let (weapons, artifacts) = db
-        .query_row(
-            "SELECT weapons_json, artifacts_json FROM inventory_snapshots WHERE uid = ?1 AND id = ?2",
-            params![uid, id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .map_err(|error| database_error(&error))?;
-    let decode_error = |error| format!("无法读取已保存的背包记录：{error}");
-    Ok(Inventory {
-        weapons: serde_json::from_str(&weapons).map_err(decode_error)?,
-        artifacts: serde_json::from_str(&artifacts).map_err(decode_error)?,
-        materials: materials(db, id)?,
+            .transpose()
     })
 }
 
-fn materials(db: &Connection, id: i64) -> Result<BTreeMap<String, u32>, String> {
-    let mut query = db
-        .prepare("SELECT good_key, quantity FROM inventory_materials WHERE snapshot_id = ?1")
-        .map_err(|error| database_error(&error))?;
-    query
-        .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .and_then(Iterator::collect)
-        .map_err(|error| database_error(&error))
+pub(super) fn inventory(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<Inventory, DbError> {
+    let (weapons, artifacts) = tx.query_row(
+        "SELECT weapons_json, artifacts_json FROM inventory_snapshots WHERE uid = ?1 AND id = ?2",
+        params![uid, id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let decode_error = |error| DbError::from(format!("无法读取已保存的背包记录：{error}"));
+    Ok(Inventory {
+        weapons: serde_json::from_str(&weapons).map_err(decode_error)?,
+        artifacts: serde_json::from_str(&artifacts).map_err(decode_error)?,
+        materials: materials(tx, id)?,
+    })
+}
+
+fn materials(tx: &ReadTx<'_>, id: i64) -> Result<BTreeMap<String, u32>, DbError> {
+    tx.query_collect(
+        "SELECT good_key, quantity FROM inventory_materials WHERE snapshot_id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
 }
 
 pub(super) fn preview(
-    path: &Path,
+    db: &LocalDb,
     uid: &str,
     archive: &Archive,
     captured_at: &CaptureTime,
     coverage: u8,
 ) -> Result<Preview, String> {
-    let mut db = open(path)?;
-    let read = db.transaction().map_err(|error| database_error(&error))?;
-    plan(&read, uid, archive, captured_at, coverage)
+    db.read(|tx| plan(tx, uid, archive, captured_at, coverage))
 }
 
 fn plan(
-    db: &Connection,
+    tx: &ReadTx<'_>,
     uid: &str,
     archive: &Archive,
     captured_at: &CaptureTime,
     coverage: u8,
-) -> Result<Preview, String> {
+) -> Result<Preview, DbError> {
     if archive
         .uid
         .as_deref()
@@ -165,23 +153,16 @@ fn plan(
     {
         return Err("请使用文件所声明的 UID 数据空间".into());
     }
-    let exists: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM uid_history WHERE uid = ?1)",
-            [uid],
-            |row| row.get(0),
-        )
-        .map_err(|error| database_error(&error))?;
-    if !exists {
+    if !tx.uid_exists(uid)? {
         return Err("请先创建导入目标的 UID 数据空间".into());
     }
-    let history = headers(db, uid)?;
+    let history = headers(tx, uid)?;
     let last_inserted = history.iter().map(|header| header.id).max();
     let effect = if let Some(existing) = history
         .iter()
         .find(|entry| entry.captured_nanos == captured_at.nanos)
     {
-        if existing.coverage != coverage || inventory(db, uid, existing.id)? != archive.inventory {
+        if existing.coverage != coverage || inventory(tx, uid, existing.id)? != archive.inventory {
             return Err("已有采集时间相同但内容不同的快照，请核对原始采集时间".into());
         }
         ImportEffect::Duplicate
@@ -215,33 +196,22 @@ fn plan(
 }
 
 pub(super) fn import(
-    path: &Path,
+    db: &LocalDb,
     archive: &Archive,
     captured_at: &CaptureTime,
     preview: &Preview,
 ) -> Result<Vec<PathBuf>, String> {
-    let mut db = open(path)?;
-    let write = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| database_error(&error))?;
-    let actual = plan(&write, &preview.uid, archive, captured_at, preview.coverage)?;
-    if &actual != preview {
-        return Err("背包快照已变化，请重新预览".into());
-    }
-    let backups = commit_snapshot(
-        path,
-        &write,
-        archive,
-        captured_at,
-        &actual,
-        "导入前备份失败",
-    )?;
-    write.commit().map_err(|error| database_error(&error))?;
-    Ok(backups)
+    db.write(|tx| {
+        let actual = plan(tx, &preview.uid, archive, captured_at, preview.coverage)?;
+        if &actual != preview {
+            return Err(DbError::from("背包快照已变化，请重新预览"));
+        }
+        commit_snapshot(tx, archive, captured_at, &actual, "导入前备份失败")
+    })
 }
 
 pub(super) fn save_synced_materials(
-    path: &Path,
+    db: &LocalDb,
     account: &VerifiedAccount,
     captured_at: &CaptureTime,
     source: &str,
@@ -265,50 +235,25 @@ pub(super) fn save_synced_materials(
         coverage: super::MATERIALS,
         omitted_categories: Vec::new(),
     };
-    let mut db = open(path)?;
-    let write = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| database_error(&error))?;
-    let authorized: bool = write
-        .query_row(
-            "SELECT EXISTS(
-                SELECT 1 FROM account_authorization
-                WHERE singleton = 1 AND account_id = ?1 AND uid = ?2 AND revision = ?3
-             )",
-            params![account.account_id, account.uid, account.revision],
-            |row| row.get(0),
-        )
-        .map_err(|error| database_error(&error))?;
-    if !authorized {
-        return Err("米游社授权已变化或移除，本次材料同步结果未写入".into());
-    }
-    let actual = plan(
-        &write,
-        &account.uid,
-        &archive,
-        captured_at,
-        super::MATERIALS,
-    )?;
-    let backups = commit_snapshot(
-        path,
-        &write,
-        &archive,
-        captured_at,
-        &actual,
-        "同步前备份失败",
-    )?;
-    write.commit().map_err(|error| database_error(&error))?;
-    Ok((actual.effect, backups))
+    db.write(|tx| {
+        if !tx.is_current_authorization(account)? {
+            return Err(DbError::from(
+                "米游社授权已变化或移除，本次材料同步结果未写入",
+            ));
+        }
+        let actual = plan(tx, &account.uid, &archive, captured_at, super::MATERIALS)?;
+        let backups = commit_snapshot(tx, &archive, captured_at, &actual, "同步前备份失败")?;
+        Ok((actual.effect, backups))
+    })
 }
 
 fn commit_snapshot(
-    path: &Path,
-    write: &Connection,
+    tx: &WriteTx<'_>,
     archive: &Archive,
     captured_at: &CaptureTime,
     actual: &Preview,
     backup_error_prefix: &str,
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<Vec<PathBuf>, DbError> {
     if actual.effect == ImportEffect::Duplicate {
         return Err("这份背包快照已保存".into());
     }
@@ -319,10 +264,10 @@ fn commit_snapshot(
         &captured_at.original,
         actual.coverage,
     )?;
-    let backups =
-        backup(path, write, actual).map_err(|error| format!("{backup_error_prefix}：{error}"))?;
+    let backups = backup(tx, actual)
+        .map_err(|error| DbError::from(format!("{backup_error_prefix}：{error}")))?;
     insert(
-        write,
+        tx,
         &actual.uid,
         captured_at,
         archive.version,
@@ -334,15 +279,15 @@ fn commit_snapshot(
 }
 
 pub(super) fn insert(
-    db: &Connection,
+    tx: &WriteTx<'_>,
     uid: &str,
     captured_at: &CaptureTime,
     version: u8,
     source: &str,
     inventory: &Inventory,
     coverage: u8,
-) -> Result<(), String> {
-    let encode_error = |error| format!("无法编码背包记录：{error}");
+) -> Result<(), DbError> {
+    let encode_error = |error| DbError::from(format!("无法编码背包记录：{error}"));
     let weapons = if coverage & super::WEAPONS != 0 {
         serde_json::to_string(&inventory.weapons).map_err(encode_error)?
     } else {
@@ -353,7 +298,7 @@ pub(super) fn insert(
     } else {
         "[]".into()
     };
-    db.execute(
+    tx.execute(
         "INSERT INTO inventory_snapshots
              (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -367,37 +312,29 @@ pub(super) fn insert(
             artifacts,
             coverage,
         ],
-    )
-    .map_err(|error| database_error(&error))?;
+    )?;
     if coverage & super::MATERIALS != 0 {
-        save_materials(db, db.last_insert_rowid(), inventory)?;
+        save_materials(tx, tx.last_insert_rowid(), inventory)?;
     }
     Ok(())
 }
 
-fn save_materials(db: &Connection, id: i64, inventory: &Inventory) -> Result<(), String> {
-    let save = || -> rusqlite::Result<()> {
-        let mut catalog = db.prepare(
-            "INSERT INTO material_catalog (good_key) VALUES (?1) ON CONFLICT(good_key) DO NOTHING",
-        )?;
-        let mut amount = db.prepare(
-            "INSERT INTO inventory_materials (snapshot_id, good_key, quantity) VALUES (?1, ?2, ?3)",
-        )?;
-        for (key, quantity) in &inventory.materials {
-            catalog.execute([key])?;
-            amount.execute(params![id, key, quantity])?;
-        }
-        Ok(())
-    };
-    save().map_err(|error| database_error(&error))
+fn save_materials(tx: &WriteTx<'_>, id: i64, inventory: &Inventory) -> Result<(), DbError> {
+    let mut catalog = tx.prepare(
+        "INSERT INTO material_catalog (good_key) VALUES (?1) ON CONFLICT(good_key) DO NOTHING",
+    )?;
+    let mut amount = tx.prepare(
+        "INSERT INTO inventory_materials (snapshot_id, good_key, quantity) VALUES (?1, ?2, ?3)",
+    )?;
+    for (key, quantity) in &inventory.materials {
+        catalog.execute([key])?;
+        amount.execute(params![id, key, quantity])?;
+    }
+    Ok(())
 }
 
-fn backup(path: &Path, db: &Connection, preview: &Preview) -> Result<Vec<PathBuf>, String> {
+fn backup(tx: &WriteTx<'_>, preview: &Preview) -> Result<Vec<PathBuf>, String> {
     let uid = &preview.uid;
-    let unique = windows::core::GUID::new().map_err(|_| "无法生成背包备份文件名")?;
-    let destination = path
-        .with_file_name("inventory-backups")
-        .join(format!("{uid}-{unique:?}.json"));
     if preview.replaced.is_empty() {
         let bytes = serde_json::to_vec(&serde_json::json!({
             "format": "genshin-go-inventory-backup",
@@ -406,47 +343,40 @@ fn backup(path: &Path, db: &Connection, preview: &Preview) -> Result<Vec<PathBuf
             "snapshot": null
         }))
         .map_err(|error| format!("无法编码背包备份：{error}"))?;
-        atomic_write(&destination, &bytes)?;
-        return Ok(vec![destination]);
+        return tx
+            .write_backup(ArchiveBucket::InventoryBackups, uid, "json", &bytes)
+            .map(|path| vec![path])
+            .map_err(DbError::into_message);
     }
-    let mut written = Vec::with_capacity(preview.replaced.len());
-    for (index, header) in preview.replaced.iter().enumerate() {
-        let bytes = inventory(db, uid, header.id)?.encode(
-            header.version,
-            &header.source,
-            uid,
-            &header.captured_at,
-            header.coverage,
-        )?;
-        let file = if index == 0 {
-            destination.clone()
-        } else {
-            destination.with_file_name(format!("{uid}-{unique:?}-{}.json", index + 1))
-        };
-        atomic_write(&file, &bytes)?;
-        written.push(file);
-    }
-    Ok(written)
+    let payloads = preview
+        .replaced
+        .iter()
+        .map(|header| {
+            inventory(tx, uid, header.id)
+                .map_err(DbError::into_message)?
+                .encode(
+                    header.version,
+                    &header.source,
+                    uid,
+                    &header.captured_at,
+                    header.coverage,
+                )
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    tx.write_backup_series(ArchiveBucket::InventoryBackups, uid, "json", &payloads)
+        .map_err(DbError::into_message)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{account_store, accounts::Authorization};
-    use std::fs;
+    use crate::{accounts::Authorization, local_db::TempDb};
 
     #[test]
     fn synced_materials_check_authorization_reject_empty_and_flag_historical_writes()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "genshin-go-inv-sync-{}-{}",
-            std::process::id(),
-            windows::core::GUID::new()?.data1
-        ));
-        fs::create_dir_all(&dir)?;
-        let path = dir.join("launcher.sqlite3");
-        let saved = account_store::save(
-            &path,
+        let db = TempDb::open("genshin-go-inventory-sync")?;
+        let saved = db.save_authorization(
             Authorization {
                 account_id: "10001".into(),
                 cookie_header: "account_id=10001; cookie_token=t; ltuid=10001; ltoken=l".into(),
@@ -459,12 +389,12 @@ mod tests {
 
         let t2 = CaptureTime::parse("2026-11-22T12:00:00Z")?;
         assert!(
-            save_synced_materials(&path, &account, &t2, "MiYouShe-Calculator", BTreeMap::new())
+            save_synced_materials(&db, &account, &t2, "MiYouShe-Calculator", BTreeMap::new())
                 .is_err()
         );
 
         let (effect, backups) = save_synced_materials(
-            &path,
+            &db,
             &account,
             &t2,
             "MiYouShe-Calculator",
@@ -476,14 +406,14 @@ mod tests {
 
         let t1 = CaptureTime::parse("2026-11-21T12:00:00Z")?;
         let (older_effect, _) = save_synced_materials(
-            &path,
+            &db,
             &account,
             &t1,
             "MiYouShe-Calculator",
             BTreeMap::from([("Mora".into(), 100)]),
         )?;
         assert_eq!(older_effect, ImportEffect::Historical);
-        let latest = latest_materials(&path, &account.uid)?.ok_or("missing latest materials")?;
+        let latest = latest_materials(&db, &account.uid)?.ok_or("missing latest materials")?;
         assert_eq!(latest.quantities.get("Mora"), Some(&500));
 
         let stale = VerifiedAccount {
@@ -493,7 +423,7 @@ mod tests {
         let t3 = CaptureTime::parse("2026-11-23T12:00:00Z")?;
         assert!(
             save_synced_materials(
-                &path,
+                &db,
                 &stale,
                 &t3,
                 "MiYouShe-Calculator",
@@ -502,7 +432,6 @@ mod tests {
             .is_err()
         );
 
-        let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
 }

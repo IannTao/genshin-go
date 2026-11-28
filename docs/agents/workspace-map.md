@@ -18,7 +18,7 @@
 
 - **工作台壳层**：[src/launcher.rs](../../src/launcher.rs) 与 `src/launcher/{home,sidebar,topbar,settings,tests}.rs`（含无头布局验证工具 `LayoutHarness`）。
 - **业务模块**：`src/` 下的 `game_install`、`accounts`、`community_sign_in`、`profile`、`wishes`、`inventory`、`achievements`、`growth`、`backup`、`plugins`、`scanner`。
-- **基础设施**：`account_store.rs`、`native_environment.rs`、`archive_json.rs`、`keyboard.rs`。
+- **基础设施**：`local_db.rs`（本机 SQLite 库、迁移、凭据保护与归档写盘）、`native_environment.rs`、`archive_json.rs`、`keyboard.rs`。
 - **端到端交互测试**：[App.test.tsx](../../App.test.tsx) 与 `tests/.fixture/`（隔离夹具、`scanner.test.ts` 与 `.windows/`）。隔离数据目录、离线外部来源、路径输入与异步等待的接缝见 [nsh-test-seams.md](nsh-test-seams.md)。
 
 ## NSH UI 约定（Clippy 会拦截，先写对更省时）

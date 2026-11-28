@@ -5,35 +5,36 @@ use super::{
 };
 use crate::{
     archive_json::file_button,
-    launcher::{LauncherEnvironment, button},
+    launcher::{MaterialSyncRequest, MiyoushePort, button},
+    local_db::{GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
 use nsh_base::theme;
 use nsh_core::{element::input, prelude::*};
-use std::{path::PathBuf, rc::Rc};
+use std::rc::Rc;
 
 const PAGE_SIZE: usize = 30;
 
 pub(super) fn section(
-    environment: Rc<dyn LauncherEnvironment>,
-    database: Result<PathBuf, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     revision: Signal<u64>,
 ) -> View {
-    match database {
-        Ok(path) => warehouse(environment, Rc::new(path), profile, revision),
+    match db {
+        Ok(db) => warehouse(miyoushe, db, profile, revision),
         Err(error) => view().child(text(error)),
     }
 }
 
 fn warehouse(
-    environment: Rc<dyn LauncherEnvironment>,
-    database: Rc<PathBuf>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    db: LocalDb,
     profile: Signal<Profile>,
     revision: Signal<u64>,
 ) -> View {
     let controls = ImportControls {
-        database: database.clone(),
+        db: db.clone(),
         path: signal(String::new()),
         timestamp: signal(String::new()),
         archive: signal_with(None, SignalEquals::Never),
@@ -44,8 +45,8 @@ fn warehouse(
     };
     view()
         .gap_2()
-        .child(browser(database.clone(), profile, revision))
-        .child(mihoyo_sync(environment, database, profile, revision))
+        .child(browser(db.clone(), profile, revision))
+        .child(mihoyo_sync(miyoushe, db, profile, revision))
         .child(text("导入 GOOD 背包快照").font_weight(FontWeight::BOLD))
         .child(controls.file_input())
         .child(controls.target_options(profile))
@@ -54,8 +55,8 @@ fn warehouse(
 }
 
 fn mihoyo_sync(
-    environment: Rc<dyn LauncherEnvironment>,
-    database: Rc<PathBuf>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    db: LocalDb,
     profile: Signal<Profile>,
     revision: Signal<u64>,
 ) -> View {
@@ -79,8 +80,8 @@ fn mihoyo_sync(
                 ));
             };
             let busy = syncing.get();
-            let environment = environment.clone();
-            let database = database.clone();
+            let miyoushe = miyoushe.clone();
+            let db = db.clone();
             let status = message
                 .get()
                 .filter(|(uid, _)| *uid == account.uid)
@@ -99,12 +100,12 @@ fn mihoyo_sync(
                             return;
                         }
                         let account = account.clone();
-                        let environment = environment.clone();
-                        let database = database.clone();
+                        let miyoushe = miyoushe.clone();
+                        let db = db.clone();
                         owner.run(move || {
                             run_mihoyo_sync(
-                                environment.as_ref(),
-                                database,
+                                miyoushe.as_ref(),
+                                db,
                                 account,
                                 profile,
                                 revision,
@@ -120,8 +121,8 @@ fn mihoyo_sync(
 }
 
 fn run_mihoyo_sync(
-    environment: &dyn LauncherEnvironment,
-    database: Rc<PathBuf>,
+    miyoushe: &dyn MiyoushePort,
+    db: LocalDb,
     account: VerifiedAccount,
     profile: Signal<Profile>,
     revision: Signal<u64>,
@@ -130,9 +131,29 @@ fn run_mihoyo_sync(
 ) {
     let starting_revision = revision.get_untracked();
     let uid = account.uid.clone();
+    let request = {
+        let grant = match db.grant(GrantScope::VerifiedWeb(&account)) {
+            Ok(grant) => grant,
+            Err(error) => {
+                message.set(Some((uid, format!("米游社材料同步失败：{error}"))));
+                return;
+            }
+        };
+        let Some(auth) = grant.authorization else {
+            message.set(Some((
+                uid,
+                "米游社材料同步失败：米游社授权已变化或移除，请先重新检查授权".into(),
+            )));
+            return;
+        };
+        MaterialSyncRequest {
+            account: account.clone(),
+            web_cookie: auth.cookie_header,
+        }
+    };
     syncing.set(true);
     message.set(None);
-    let operation = environment.sync_mihoyo_materials(account.clone());
+    let operation = miyoushe.sync_mihoyo_materials(request);
     spawn(async move {
         let result = operation.await;
         syncing.set(false);
@@ -156,7 +177,7 @@ fn run_mihoyo_sync(
                 let saved = CaptureTime::from_millis(chrono::Utc::now().timestamp_millis())
                     .and_then(|captured| {
                         store::save_synced_materials(
-                            &database,
+                            &db,
                             &account,
                             &captured,
                             "MiYouShe-Calculator",
@@ -196,7 +217,7 @@ fn run_mihoyo_sync(
 
 #[derive(Clone)]
 struct ImportControls {
-    database: Rc<PathBuf>,
+    db: LocalDb,
     path: Signal<String>,
     timestamp: Signal<String>,
     archive: Signal<Option<Rc<Archive>>>,
@@ -372,7 +393,7 @@ impl ImportControls {
         };
         let result = CaptureTime::parse(archive.captured_at.as_deref().unwrap_or(&time)).and_then(
             |captured_at| {
-                let plan = store::preview(&self.database, uid, &archive, &captured_at, coverage)?;
+                let plan = store::preview(&self.db, uid, &archive, &captured_at, coverage)?;
                 Ok(PendingImport {
                     archive,
                     captured_at,
@@ -477,7 +498,7 @@ impl ImportControls {
         }
         self.preview.set(None);
         match store::import(
-            &self.database,
+            &self.db,
             &pending.archive,
             &pending.captured_at,
             &pending.plan,
@@ -499,26 +520,22 @@ impl ImportControls {
     }
 }
 
-fn browser(
-    database: Rc<PathBuf>,
-    profile: Signal<Profile>,
-    revision: Signal<u64>,
-) -> impl IntoElement {
+fn browser(db: LocalDb, profile: Signal<Profile>, revision: Signal<u64>) -> impl IntoElement {
     dynamic(move || {
         revision.get();
         let Some(uid) = profile.get().active_uid else {
             return view().child(text("请在角色资料中选择游戏 UID"));
         };
         let heading = view().gap_2().child(text(format!("UID {uid} 的背包仓库")));
-        match store::list(&database, &uid) {
+        match store::list(&db, &uid) {
             Ok(history) if history.is_empty() => heading.child(text("暂无背包快照")),
-            Ok(history) => heading.child(snapshot_browser(database.clone(), uid, history)),
+            Ok(history) => heading.child(snapshot_browser(db.clone(), uid, history)),
             Err(error) => heading.child(text(error)),
         }
     })
 }
 
-fn snapshot_browser(database: Rc<PathBuf>, uid: String, history: Vec<Header>) -> View {
+fn snapshot_browser(db: LocalDb, uid: String, history: Vec<Header>) -> View {
     let selected = signal(0);
     let position = signal((Category::Weapons, 0_usize));
     let history_open = signal(false);
@@ -573,7 +590,7 @@ fn snapshot_browser(database: Rc<PathBuf>, uid: String, history: Vec<Header>) ->
             let content = if header.coverage & bit == 0 {
                 view().child(text(format!("此旧快照未包含{}记录", category.label())))
             } else {
-                match store::read(&database, &uid, header.id) {
+                match store::read(&db, &uid, header.id) {
                     Ok(inventory) => inventory_rows(&inventory, category, page, position),
                     Err(error) => view().child(text(error)),
                 }

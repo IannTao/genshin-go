@@ -1,10 +1,7 @@
 use super::{
-    DirectoryChoice, LauncherEnvironment, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, launcher,
+    DesktopHost, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, WorkbenchRuntime, launcher,
 };
-use crate::{
-    accounts::{AccountOperation, Authorization, QrSession, QrStatus},
-    profile::{Profile, VerifiedAccount},
-};
+use crate::local_db::{AppDataDir, LocalDb};
 use nsh_core::{
     ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId, Points,
     element::Root, prelude::*,
@@ -15,70 +12,12 @@ use std::{
     rc::Rc,
 };
 
-struct LayoutEnvironment {
+struct LayoutDesktop {
     discovered: Vec<PathBuf>,
     saved: Option<PathBuf>,
-    uids: Vec<String>,
-    plugins_dir: Option<PathBuf>,
-    #[cfg(target_os = "windows")]
-    database: Option<PathBuf>,
 }
 
-impl LauncherEnvironment for LayoutEnvironment {
-    #[cfg(target_os = "windows")]
-    fn uid_database_path(&self) -> Option<Result<PathBuf, String>> {
-        self.database.clone().map(Ok)
-    }
-
-    fn plugins_root(&self) -> Option<PathBuf> {
-        self.plugins_dir.clone()
-    }
-
-    fn check_authorization(&self, _account_id: String) -> AccountOperation<bool> {
-        Box::pin(async { Ok(false) })
-    }
-
-    fn create_qr(&self) -> AccountOperation<QrSession> {
-        Box::pin(async { Err("unused".into()) })
-    }
-
-    fn poll_qr(&self, _qr: QrSession) -> AccountOperation<QrStatus> {
-        Box::pin(async { Ok(QrStatus::Waiting) })
-    }
-
-    fn load_profile(&self) -> Result<Profile, String> {
-        Ok(Profile {
-            active_uid: self.uids.first().cloned(),
-            uids: self.uids.clone(),
-            account: None,
-        })
-    }
-
-    fn select_uid(&self, _uid: &str, _create: bool) -> Result<Profile, String> {
-        self.load_profile()
-    }
-
-    fn delete_uid_history(&self, _uid: &str) -> Result<Profile, String> {
-        self.load_profile()
-    }
-
-    fn verify_uid(&self, _authorization: Authorization) -> AccountOperation<String> {
-        Box::pin(async { Err("unused".into()) })
-    }
-
-    fn save_authorization(
-        &self,
-        _authorization: Authorization,
-        _uid: &str,
-        _expected: Option<&VerifiedAccount>,
-    ) -> Result<Profile, String> {
-        self.load_profile()
-    }
-
-    fn remove_authorization(&self, _account: &VerifiedAccount) -> Result<Profile, String> {
-        self.load_profile()
-    }
-
+impl DesktopHost for LayoutDesktop {
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
         Ok(self.discovered.clone())
     }
@@ -94,28 +33,18 @@ impl LauncherEnvironment for LayoutEnvironment {
     fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
         Ok(directory.to_path_buf())
     }
-
-    fn launch(&self, _directory: &Path) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn choose_directory(&self) -> DirectoryChoice {
-        Box::pin(async { Ok(None) })
-    }
 }
 
 #[derive(Clone, PartialEq, Props)]
 struct TestLauncherProps {
+    data_dir: Prop<String>,
     discovered: Prop<Vec<String>>,
     saved: Prop<Option<String>>,
-    uids: Prop<Vec<String>>,
-    database: Prop<Option<String>>,
-    plugins_dir: Prop<Option<String>>,
 }
 
 #[component]
 fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
-    launcher(Rc::new(LayoutEnvironment {
+    let desktop: Rc<dyn DesktopHost> = Rc::new(LayoutDesktop {
         discovered: props
             .discovered
             .get_untracked()
@@ -123,11 +52,12 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .map(PathBuf::from)
             .collect(),
         saved: props.saved.get_untracked().map(PathBuf::from),
-        uids: props.uids.get_untracked(),
-        plugins_dir: props.plugins_dir.get_untracked().map(PathBuf::from),
-        #[cfg(target_os = "windows")]
-        database: props.database.get_untracked().map(PathBuf::from),
-    }))
+    });
+    let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
+        Ok(directory) => WorkbenchRuntime::headless(Ok(directory)).with_desktop(desktop),
+        Err(error) => WorkbenchRuntime::headless(Err(error)),
+    };
+    launcher(runtime)
 }
 
 const SHARED_TEST_IDS: &[&str] = &["launcher-page-title"];
@@ -137,6 +67,7 @@ struct LayoutHarness {
     node_test_ids: HashMap<NodeId, String>,
     ids: HashMap<String, NodeId>,
     frames: HashMap<NodeId, Bounds<Points>>,
+    _root: TempDirGuard,
 }
 
 impl LayoutHarness {
@@ -145,85 +76,50 @@ impl LayoutHarness {
         height: f32,
         discovered: Vec<PathBuf>,
         saved: Option<PathBuf>,
-        uids: Vec<String>,
-    ) -> Self {
-        Self::open_with_database(width, height, discovered, saved, uids, None)
+        uids: &[String],
+    ) -> Result<Self, String> {
+        Self::open_prepared(width, height, discovered, saved, |db| {
+            for uid in uids {
+                db.select_uid(uid, true)?;
+            }
+            Ok(())
+        })
     }
 
-    fn open_with_database(
+    fn open_prepared(
         width: f32,
         height: f32,
         discovered: Vec<PathBuf>,
         saved: Option<PathBuf>,
-        uids: Vec<String>,
-        database: Option<PathBuf>,
-    ) -> Self {
-        #[cfg(not(target_os = "windows"))]
-        let _ = database;
-        Self::open_with(
-            width,
-            height,
-            LayoutEnvironment {
-                discovered,
-                saved,
-                uids,
-                plugins_dir: None,
-                #[cfg(target_os = "windows")]
-                database,
-            },
-        )
-    }
-
-    fn open_with_plugins(width: f32, height: f32, plugins_dir: Option<PathBuf>) -> Self {
-        Self::open_with(
-            width,
-            height,
-            LayoutEnvironment {
-                discovered: Vec::new(),
-                saved: None,
-                uids: Vec::new(),
-                plugins_dir,
-                #[cfg(target_os = "windows")]
-                database: None,
-            },
-        )
-    }
-
-    fn open_with(width: f32, height: f32, environment: LayoutEnvironment) -> Self {
-        let discovered: Vec<String> = environment
-            .discovered
+        prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        let root = TempDirGuard::new("layout")?;
+        let app_data = AppDataDir::new(&root.0)?;
+        {
+            let db = LocalDb::open(app_data)?;
+            prepare(&db)?;
+        }
+        let data_dir = root.0.to_string_lossy().into_owned();
+        let discovered: Vec<String> = discovered
             .into_iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
-        let saved = environment
-            .saved
-            .map(|path| path.to_string_lossy().into_owned());
-        #[cfg(target_os = "windows")]
-        let database = environment
-            .database
-            .map(|path| path.to_string_lossy().into_owned());
-        #[cfg(not(target_os = "windows"))]
-        let database: Option<String> = None;
-        let plugins_dir = environment
-            .plugins_dir
-            .map(|path| path.to_string_lossy().into_owned());
-        let uids = environment.uids;
+        let saved = saved.map(|path| path.to_string_lossy().into_owned());
         let mut core = Core::new(ApproxTextEngine, size(px(width), px(height)));
         core.mount_root(&Root::new::<TestLauncher>(move || TestLauncherProps {
+            data_dir: Prop::new(data_dir.clone()),
             discovered: Prop::new(discovered.clone()),
             saved: Prop::new(saved.clone()),
-            uids: Prop::new(uids.clone()),
-            database: Prop::new(database.clone()),
-            plugins_dir: Prop::new(plugins_dir.clone()),
         }));
         let mut harness = Self {
             core,
             node_test_ids: HashMap::new(),
             ids: HashMap::new(),
             frames: HashMap::new(),
+            _root: root,
         };
         harness.sync();
-        harness
+        Ok(harness)
     }
 
     fn sync(&mut self) {
@@ -290,14 +186,14 @@ impl LayoutHarness {
 }
 
 #[test]
-fn sidebar_toggles_between_212_and_72_px_and_widens_content() {
+fn sidebar_toggles_between_212_and_72_px_and_widens_content() -> Result<(), String> {
     let mut app = LayoutHarness::open(
         1040.0,
         720.0,
         Vec::new(),
         Some(PathBuf::from(r"D:\Genshin")),
-        Vec::new(),
-    );
+        &[],
+    )?;
 
     let expanded_sidebar = app.frame("launcher-sidebar");
     let expanded_content = app.frame("launcher-content");
@@ -327,17 +223,19 @@ fn sidebar_toggles_between_212_and_72_px_and_widens_content() {
     );
     assert!(collapsed_settings.size.height.0 > 0.0);
     assert!(collapsed_settings.origin.y.0 > 500.0);
+    Ok(())
 }
 
 #[test]
-fn narrow_window_crops_home_landscape_first_and_keeps_ordinary_launch_usable() {
+fn narrow_window_crops_home_landscape_first_and_keeps_ordinary_launch_usable() -> Result<(), String>
+{
     let mut app = LayoutHarness::open(
         1040.0,
         720.0,
         Vec::new(),
         Some(PathBuf::from(r"D:\Genshin")),
-        Vec::new(),
-    );
+        &[],
+    )?;
     let wide_copy = app.frame("launcher-home-copy");
     let wide_landscape = app.frame("launcher-home-landscape");
     assert!(wide_landscape.size.width.0 > 400.0);
@@ -363,14 +261,15 @@ fn narrow_window_crops_home_landscape_first_and_keeps_ordinary_launch_usable() {
     assert!(tight_copy.size.width.0 > 150.0);
     assert!(tight_launch.size.width.0 > 0.0);
     assert!(tight_launch.origin.x.0 + tight_launch.size.width.0 <= tight_copy.size.width.0 + 1.0);
+    Ok(())
 }
 
 #[test]
-fn narrow_window_wraps_long_directory_path_without_horizontal_overflow() {
+fn narrow_window_wraps_long_directory_path_without_horizontal_overflow() -> Result<(), String> {
     let long_path = PathBuf::from(
         r"D:\Games\原神中文目录\GenshinImpactInstallationWithALongFolderName\Genshin Impact Game",
     );
-    let app = LayoutHarness::open(520.0, 640.0, vec![long_path], None, Vec::new());
+    let app = LayoutHarness::open(520.0, 640.0, vec![long_path], None, &[])?;
 
     let copy = app.frame("launcher-home-copy");
     let path_frame = app.frame("launcher-home-candidate-path");
@@ -378,27 +277,13 @@ fn narrow_window_wraps_long_directory_path_without_horizontal_overflow() {
     assert!(path_frame.size.width.0 > 0.0);
     assert!(path_frame.size.width.0 <= copy.size.width.0 + 1.0);
     assert!(path_frame.size.height.0 > 28.0);
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
 #[test]
 fn data_pages_reflow_controls_when_window_narrows() -> Result<(), String> {
-    let temp = std::env::temp_dir().join(format!(
-        "genshin-go-layout-{}-{}.sqlite3",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |duration| duration.as_nanos())
-    ));
-    crate::account_store::select_uid(&temp, "100000001", true)?;
-    let mut app = LayoutHarness::open_with_database(
-        1040.0,
-        720.0,
-        Vec::new(),
-        None,
-        vec!["100000001".to_owned()],
-        Some(temp.clone()),
-    );
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["100000001".to_owned()])?;
     app.press("nav-achievements");
 
     let wide_row = app.frame("achievement-row-80001");
@@ -417,23 +302,12 @@ fn data_pages_reflow_controls_when_window_narrows() -> Result<(), String> {
         narrow_row.size.height.0
     );
 
-    let _ = std::fs::remove_file(&temp);
-    let _ = std::fs::remove_file(temp.with_extension("sqlite3-wal"));
-    let _ = std::fs::remove_file(temp.with_extension("sqlite3-shm"));
     Ok(())
 }
 
 #[cfg(target_os = "windows")]
 #[test]
 fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result<(), String> {
-    let temp = std::env::temp_dir().join(format!(
-        "genshin-go-wish-layout-{}-{}.sqlite3",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |duration| duration.as_nanos())
-    ));
-    crate::account_store::select_uid(&temp, "100000001", true)?;
     let wishes: Vec<crate::wishes::archive::Wish> = serde_json::from_str(
         r#"[
             {"id":"1","time":"2025-10-09 08:00:00","item_id":"10000002","name":"神里绫华","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"角色"},
@@ -442,19 +316,11 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
         ]"#,
     )
     .map_err(|error| error.to_string())?;
-    let db = crate::account_store::open(&temp)?;
-    let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
-    crate::wishes::store::insert(&db, &plan)?;
-    drop(db);
-
-    let mut app = LayoutHarness::open_with_database(
-        1040.0,
-        720.0,
-        Vec::new(),
-        None,
-        vec!["100000001".to_owned()],
-        Some(temp.clone()),
-    );
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, move |db| {
+        db.select_uid("100000001", true)?;
+        let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
+        db.write(|tx| crate::wishes::store::insert(tx, &plan))
+    })?;
     app.press("nav-wishes");
 
     let character = app.frame("wish-pool-character");
@@ -485,9 +351,6 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
         "expected vertical reflow at 480x640: character={narrow_char:?}, weapon={narrow_weapon:?}, standard={narrow_standard:?}"
     );
 
-    let _ = std::fs::remove_file(&temp);
-    let _ = std::fs::remove_file(temp.with_extension("sqlite3-wal"));
-    let _ = std::fs::remove_file(temp.with_extension("sqlite3-shm"));
     Ok(())
 }
 
@@ -618,6 +481,23 @@ fn assert_plugin_nodes_fit_content(app: &LayoutHarness, ids: &[&str]) {
 
 struct TempDirGuard(PathBuf);
 
+impl TempDirGuard {
+    fn new(prefix: &str) -> Result<Self, String> {
+        static LAYOUT_TEST_COUNTER: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
+        let seq = LAYOUT_TEST_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "genshin-go-{prefix}-{}-{}-{seq}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        Ok(Self(root))
+    }
+}
+
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -665,19 +545,9 @@ fn seed_layout_plugins(plugins_dir: &Path) -> Result<(), String> {
 
 #[test]
 fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), String> {
-    static LAYOUT_TEST_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = LAYOUT_TEST_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let root = TempDirGuard(std::env::temp_dir().join(format!(
-        "genshin-go-layout-plugins-{}-{}-{seq}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    )));
-    let plugins_dir = root.0.join("Plugins");
-    seed_layout_plugins(&plugins_dir)?;
-
-    let mut app = LayoutHarness::open_with_plugins(1040.0, 720.0, Some(plugins_dir));
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+        seed_layout_plugins(&db.app_data().plugins_root())
+    })?;
     app.press("nav-plugins");
 
     // OFF state hides management area.
@@ -761,36 +631,20 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
 #[test]
 fn home_launch_button_shows_injection_state_without_overflow_across_viewports_and_themes()
 -> Result<(), String> {
-    static HOME_PLUGIN_LAYOUT_COUNTER: std::sync::atomic::AtomicU64 =
-        std::sync::atomic::AtomicU64::new(0);
-    let seq = HOME_PLUGIN_LAYOUT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let root = TempDirGuard(std::env::temp_dir().join(format!(
-        "genshin-go-layout-home-plugins-{}-{}-{seq}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    )));
-    let plugins_dir = root.0.join("Plugins");
-    seed_layout_plugins(&plugins_dir)?;
-    std::fs::write(
-        root.0.join("plugins-state.json"),
-        r#"{"version":1,"injection_enabled":true,"plugins":{}}"#,
-    )
-    .map_err(|e| e.to_string())?;
-
-    let mut app = LayoutHarness::open_with(
+    let mut app = LayoutHarness::open_prepared(
         1040.0,
         720.0,
-        LayoutEnvironment {
-            discovered: Vec::new(),
-            saved: Some(PathBuf::from(r"D:\Genshin")),
-            uids: Vec::new(),
-            plugins_dir: Some(plugins_dir),
-            #[cfg(target_os = "windows")]
-            database: None,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            seed_layout_plugins(&db.app_data().plugins_root())?;
+            std::fs::write(
+                db.app_data().plugin_state_path(),
+                r#"{"version":1,"injection_enabled":true,"plugins":{}}"#,
+            )
+            .map_err(|error| error.to_string())
         },
-    );
+    )?;
 
     let assert_home_button_fits = |app: &LayoutHarness, label: &str| {
         let copy = app.frame("launcher-home-copy");
@@ -835,14 +689,14 @@ fn home_launch_button_shows_injection_state_without_overflow_across_viewports_an
 }
 
 #[test]
-fn mounted_pages_keep_unique_test_ids() {
+fn mounted_pages_keep_unique_test_ids() -> Result<(), String> {
     let mut app = LayoutHarness::open(
         1040.0,
         720.0,
         Vec::new(),
         Some(PathBuf::from(r"D:\Genshin")),
-        vec!["100000001".to_owned()],
-    );
+        &["100000001".to_owned()],
+    )?;
     for nav_id in [
         "nav-game",
         "nav-community",
@@ -856,4 +710,5 @@ fn mounted_pages_keep_unique_test_ids() {
     ] {
         app.press(nav_id);
     }
+    Ok(())
 }

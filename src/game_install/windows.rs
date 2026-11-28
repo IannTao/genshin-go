@@ -1,5 +1,6 @@
 use super::{DIRECTORY_NAME, InstallControl};
-use crate::native_environment::{atomic_write, validate_installation};
+use crate::local_db::{AppDataDir, atomic_write};
+use crate::native_environment::validate_installation;
 use futures_util::{StreamExt, pin_mut};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -15,7 +16,6 @@ use std::{
 #[path = "sophon.rs"]
 mod sophon;
 
-const JOURNAL: &str = "game-install.json";
 const MARKER: &str = ".genshin-go-install-id";
 
 #[derive(Deserialize, Serialize)]
@@ -98,17 +98,17 @@ impl Job {
     }
 }
 
-pub(crate) fn pending(settings: &Path) -> Result<Option<PathBuf>, String> {
-    Ok(Job::load(&settings.with_file_name(JOURNAL))?.map(|job| job.destination()))
+pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> {
+    Ok(Job::load(&app_data.install_journal_path())?.map(|job| job.destination()))
 }
 
 pub(crate) fn install(
-    settings: &Path,
+    app_data: &AppDataDir,
     parent: Option<&Path>,
     control: &InstallControl,
     set_default: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<Option<PathBuf>, String> {
-    let journal = settings.with_file_name(JOURNAL);
+    let journal = app_data.install_journal_path();
     if let Some(directory) = journal.parent() {
         fs::create_dir_all(directory).map_err(io_error)?;
     }
@@ -546,8 +546,9 @@ mod tests {
             .as_nanos();
         let root = std::env::temp_dir().join(format!("genshin-go-install-test-{seed}"));
         fs::create_dir(&root).map_err(io_error)?;
-        let settings = root.join("settings.json");
-        let journal = settings.with_file_name(JOURNAL);
+        let app_data = AppDataDir::new(&root)?;
+        let settings = app_data.settings_path();
+        let journal = app_data.install_journal_path();
         let mut job = Job::new(&root)?;
         let destination = job.destination();
         let stage = job.staging();
@@ -605,19 +606,19 @@ mod tests {
         );
         job.save(&journal)?;
 
-        let outcome = install(&settings, None, &InstallControl::default(), |_| {
+        let outcome = install(&app_data, None, &InstallControl::default(), |_| {
             Err("配置不可写".into())
         });
         assert_eq!(outcome, Err("配置不可写".into()));
-        assert_eq!(pending(&settings)?, Some(destination.clone()));
+        assert_eq!(pending(&app_data)?, Some(destination.clone()));
         assert!(destination.join("YuanShen_Data/Chinese").is_dir());
         assert_eq!(validate_installation(&destination)?, destination);
 
-        let outcome = install(&settings, None, &InstallControl::default(), |directory| {
+        let outcome = install(&app_data, None, &InstallControl::default(), |directory| {
             crate::native_environment::save_default_at(&settings, directory)
         })?;
         assert_eq!(outcome, Some(destination.clone()));
-        assert_eq!(pending(&settings)?, None);
+        assert_eq!(pending(&app_data)?, None);
         assert!(!stage.exists());
         assert!(!destination.join(MARKER).exists());
         fs::remove_file(destination.join("config.ini")).map_err(io_error)?;
@@ -647,9 +648,10 @@ mod tests {
         let mode =
             std::env::var("GENSHIN_GO_INSTALL_PROBE_STEP").map_err(|error| error.to_string())?;
         let target = root.join("games");
-        let settings = root.join("profile/settings.json");
+        let app_data = AppDataDir::new(root.join("profile"))?;
+        let settings = app_data.settings_path();
         fs::create_dir_all(&target).map_err(io_error)?;
-        let saved = pending(&settings)?;
+        let saved = pending(&app_data)?;
         let parent = match mode.as_str() {
             "pause" if saved.is_none() => Some(target),
             "resume" | "finish" if saved.is_some() => None,
@@ -658,7 +660,7 @@ mod tests {
         let control = InstallControl::default();
         thread::scope(|scope| {
             let task = scope.spawn(|| {
-                install(&settings, parent.as_deref(), &control, |directory| {
+                install(&app_data, parent.as_deref(), &control, |directory| {
                     crate::native_environment::save_default_at(&settings, directory)
                 })
             });
@@ -683,13 +685,13 @@ mod tests {
             let result = task.join().map_err(|_| "安装线程失败")??;
             if mode == "finish" {
                 let path = result.ok_or("安装未完成")?;
-                if pending(&settings)?.is_some() {
+                if pending(&app_data)?.is_some() {
                     return Err("安装完成后仍有待处理的任务".into());
                 }
                 eprintln!("已安装到 {}", path.display());
             } else {
                 let Progress { written, total } = control.progress().ok_or("未收到下载进度")?;
-                if result.is_some() || written < stop_after || pending(&settings)?.is_none() {
+                if result.is_some() || written < stop_after || pending(&app_data)?.is_none() {
                     return Err("未保存暂停的安装记录".into());
                 }
                 eprintln!("暂停后已保存 {written} / {total} 字节");

@@ -2,20 +2,23 @@ pub(crate) mod archive;
 mod progress;
 pub(crate) mod store;
 
+pub(crate) const SCHEMA: &str = store::SCHEMA;
+
 use crate::archive_json::file_button;
 use crate::launcher::button;
+use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
 use nsh_base::theme;
 use nsh_core::element::{input, open_url};
 use nsh_core::prelude::*;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use store::Preview;
 
 #[derive(Clone)]
 struct ImportControls {
-    database: Rc<PathBuf>,
+    db: LocalDb,
     path: Signal<String>,
     archive: Signal<Option<Rc<Archive>>>,
     preview: Signal<Option<Rc<Preview>>>,
@@ -57,7 +60,7 @@ impl ImportControls {
     }
 
     fn preview(&self, uid: &str, archive: &Archive) {
-        match store::preview(&self.database, uid, archive) {
+        match store::preview(&self.db, uid, archive) {
             Ok(preview) => {
                 self.preview.set(Some(Rc::new(preview)));
                 self.message.set(String::new());
@@ -78,7 +81,7 @@ impl ImportControls {
             return;
         }
         self.preview.set(None);
-        match store::import(&self.database, preview) {
+        match store::import(&self.db, preview) {
             Ok(backup) => {
                 self.revision.update(|revision| *revision += 1);
                 self.message.set(format!(
@@ -186,23 +189,27 @@ impl ImportControls {
 }
 
 pub(crate) fn section(
-    database: Result<PathBuf, String>,
+    db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     revision: Signal<u64>,
 ) -> View {
     let content = view().gap_4();
-    let database = match database {
-        Ok(path) => Rc::new(path),
+    let db = match db {
+        Ok(db) => db,
         Err(error) => return content.child(text(error)),
     };
     let controls = ImportControls {
-        database: database.clone(),
+        db: db.clone(),
         path: signal(String::new()),
         archive: signal(None),
         preview: signal(None),
         message: signal(String::new()),
         revision,
     };
+    let export_db = db.clone();
+    let export_uid = profile;
+    let export_notice = controls.message;
+    let _ = (export_db, export_uid, export_notice);
     content
         .child(button("UIAF v1.1 格式规范", || {
             drop(open_url("https://uigf.org/zh/standards/uiaf.html"));
@@ -210,5 +217,5 @@ pub(crate) fn section(
         .child(controls.file_input())
         .child(controls.loaded(profile))
         .child(text(move || controls.message.get()))
-        .child(progress::section(database, profile, revision))
+        .child(progress::section(db, profile, revision))
 }

@@ -1,10 +1,9 @@
-use crate::{account_store, profile::VerifiedAccount};
+use crate::launcher::MaterialSyncRequest;
 use reqwest::{Client, StatusCode, header, redirect::Policy};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
-    path::PathBuf,
     sync::OnceLock,
     time::Duration,
 };
@@ -321,18 +320,11 @@ async fn fetch_compute_data(
 }
 
 pub(super) async fn fetch_materials(
-    database: PathBuf,
-    account: VerifiedAccount,
+    request: MaterialSyncRequest,
 ) -> Result<BTreeMap<String, u32>, String> {
-    let expected = account.clone();
-    let grant = tokio::task::spawn_blocking(move || {
-        account_store::load_community_grant(&database, &expected)
-    })
-    .await
-    .map_err(|_| "无法读取本机米游社授权".to_owned())??
-    .ok_or("米游社授权已变化或移除，请先重新检查授权")?;
     let client = build_client()?;
-    let compute_data = fetch_compute_data(&client, &grant.web_cookie, &account.uid).await?;
+    let compute_data =
+        fetch_compute_data(&client, &request.web_cookie, &request.account.uid).await?;
     Ok(parse_compute_materials(&compute_data)?.good_materials)
 }
 
@@ -469,11 +461,11 @@ mod tests {
         Ok(())
     }
 
-    struct TempFile(PathBuf);
+    struct TempDir(std::path::PathBuf);
 
-    impl Drop for TempFile {
+    impl Drop for TempDir {
         fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
+            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
@@ -481,27 +473,33 @@ mod tests {
     #[ignore = "probes the live MiYouShe calculator API using the local saved authorization"]
     fn live_probe_mihoyo_materials() -> Result<(), Box<dyn std::error::Error>> {
         let root = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA missing")?;
-        let source_db = PathBuf::from(root)
+        let source_db = std::path::PathBuf::from(root)
             .join("Genshin-Go")
             .join("launcher.sqlite3");
-        let db = TempFile(std::env::temp_dir().join(format!(
-            "genshin-go-mihoyo-probe-{}.sqlite3",
-            std::process::id()
-        )));
-        std::fs::copy(&source_db, &db.0)?;
-        let profile = account_store::load(&db.0)?;
+        let temp = TempDir(
+            std::env::temp_dir().join(format!("genshin-go-mihoyo-probe-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(&temp.0)?;
+        let app_data = crate::local_db::AppDataDir::new(&temp.0)?;
+        std::fs::copy(&source_db, app_data.database_path())?;
+        let db = crate::local_db::LocalDb::open(app_data)?;
+        let profile = db.load_profile()?;
         let account = profile
             .account
             .ok_or("No saved MiYouShe authorization in local launcher.sqlite3")?;
-        let grant = account_store::load_community_grant(&db.0, &account)?
+        let grant = db.grant(crate::local_db::GrantScope::VerifiedWeb(&account))?;
+        let auth = grant
+            .authorization
             .ok_or("Failed to load community grant")?;
         drop(db);
+        drop(temp);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         runtime.block_on(async {
             let client = build_client()?;
-            let compute_data = fetch_compute_data(&client, &grant.web_cookie, &account.uid).await?;
+            let compute_data =
+                fetch_compute_data(&client, &auth.cookie_header, &account.uid).await?;
             let synced = parse_compute_materials(&compute_data)?;
             eprintln!(
                 "[probe] uid={} has_user_info={} overall_consume={} available_material={} mapped_good={} unmapped={}",

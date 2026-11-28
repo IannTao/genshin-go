@@ -3,16 +3,10 @@ mod store;
 mod ui;
 mod weapon;
 
-use crate::{inventory, profile::Profile};
+use crate::{inventory, local_db::LocalDb, profile::Profile};
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::BTreeMap,
-    ops::RangeInclusive,
-    path::{Path, PathBuf},
-    rc::Rc,
-    sync::OnceLock,
-};
+use std::{collections::BTreeMap, ops::RangeInclusive, rc::Rc, sync::OnceLock};
 
 pub(crate) const SCHEMA: &str = store::SCHEMA;
 
@@ -20,7 +14,7 @@ pub(crate) const WEAPON_SCHEMA: &str = store::WEAPON_SCHEMA;
 
 #[derive(Clone)]
 pub(crate) struct GrowthContext {
-    pub(crate) database: Result<PathBuf, String>,
+    pub(crate) db: Result<LocalDb, String>,
     pub(crate) profile: Signal<Profile>,
     pub(crate) plan_revision: Signal<u64>,
     pub(crate) inventory_revision: Signal<u64>,
@@ -52,10 +46,10 @@ struct ImportedStock {
 }
 
 impl ImportedStock {
-    fn load(path: &Path, uid: &str) -> Result<Option<Self>, String> {
+    fn load(db: &LocalDb, uid: &str) -> Result<Option<Self>, String> {
         static KEYS: OnceLock<Result<BTreeMap<i32, String>, serde_json::Error>> = OnceLock::new();
 
-        let Some(snapshot) = inventory::latest_materials(path, uid)? else {
+        let Some(snapshot) = inventory::latest_materials(db, uid)? else {
             return Ok(None);
         };
         let keys = KEYS

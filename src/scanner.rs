@@ -3,7 +3,8 @@ mod store;
 mod ui;
 
 use crate::{
-    launcher::{GameProcess, LauncherEnvironment, ScannerInstance, button},
+    launcher::{DesktopHost, GameProcess, ScannerInstance, button},
+    local_db::LocalDb,
     profile::Profile,
 };
 use nsh_core::{element::timer, prelude::*};
@@ -11,7 +12,6 @@ use protocol::{ReadError, Service, Snapshot};
 use std::{
     cell::RefCell,
     future::{Future, pending},
-    path::{Path, PathBuf},
     pin::Pin,
     rc::Rc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -41,8 +41,8 @@ fn now_ms() -> Result<i64, String> {
 }
 
 pub(crate) struct Sync {
-    database: Result<PathBuf, String>,
-    environment: Rc<dyn LauncherEnvironment>,
+    db: Result<LocalDb, String>,
+    desktop: Rc<dyn DesktopHost>,
     profile: Signal<Profile>,
     revision: Signal<u64>,
     phase: Signal<Phase>,
@@ -67,14 +67,14 @@ pub(crate) enum LaunchStart {
 
 impl Sync {
     pub(crate) fn new(
-        database: Result<PathBuf, String>,
-        environment: Rc<dyn LauncherEnvironment>,
+        db: Result<LocalDb, String>,
+        desktop: Rc<dyn DesktopHost>,
         profile: Signal<Profile>,
         revision: Signal<u64>,
     ) -> Rc<Self> {
         Rc::new(Self {
-            database,
-            environment,
+            db,
+            desktop,
             profile,
             revision,
             phase: signal(Phase::Idle),
@@ -83,8 +83,8 @@ impl Sync {
         })
     }
 
-    fn path(&self) -> Result<&Path, String> {
-        self.database.as_deref().map_err(Clone::clone)
+    fn db(&self) -> Result<&LocalDb, String> {
+        self.db.as_ref().map_err(Clone::clone)
     }
 
     pub(crate) fn status(self: &Rc<Self>) -> impl IntoElement {
@@ -140,7 +140,7 @@ impl Sync {
         if self.is_active() {
             return;
         }
-        let settings = match self.path().and_then(Settings::load) {
+        let settings = match self.db().and_then(Settings::load) {
             Ok(Some(settings)) => settings,
             result => {
                 self.message.set(
@@ -242,7 +242,7 @@ impl Sync {
         }
         settings.validate_program()?;
         self.message.set("正在准备 GGScanner".into());
-        *owned = Some(self.environment.start_scanner(&settings.program).await?);
+        *owned = Some(self.desktop.start_scanner(&settings.program).await?);
         loop {
             match service.read().await {
                 Ok(baseline) => return Ok((service, baseline)),
@@ -287,8 +287,7 @@ impl Sync {
                 self.message.set("等待本次登录的完整角色列表".into());
                 continue;
             };
-            if let Some(profile) =
-                store::save_roster(self.path()?, &snapshot, &characters, received)?
+            if let Some(profile) = store::save_roster(self.db()?, &snapshot, &characters, received)?
             {
                 self.profile.set(profile);
                 self.revision.update(|revision| *revision += 1);

@@ -3,9 +3,10 @@ use super::{
     Progress, Requirements, requirements, store, weapon,
 };
 use crate::launcher::{button, selectable_button};
+use crate::local_db::LocalDb;
 use nsh_base::theme;
 use nsh_core::{element::input, prelude::*};
-use std::{collections::BTreeMap, path::PathBuf, rc::Rc};
+use std::{collections::BTreeMap, rc::Rc};
 
 const PAGE_SIZE: usize = 8;
 const PROGRESS_FIELDS: [(&str, &str); 5] = [
@@ -97,7 +98,7 @@ impl Kind {
 struct Planner {
     kind: Kind,
     catalog: &'static Catalog,
-    path: Rc<PathBuf>,
+    db: LocalDb,
     uid: Rc<str>,
     plans: Signal<BTreeMap<String, Plan>>,
     stock: Signal<MaterialCounts>,
@@ -107,19 +108,21 @@ struct Planner {
 }
 
 fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext) -> View {
-    let data = context
-        .database
-        .as_ref()
-        .map_err(Clone::clone)
-        .and_then(|path| Ok((Catalog::load(kind)?, store::load(path, uid, kind)?, path)));
-    let (catalog, saved, path) = match data {
+    let data = context.db.as_ref().map_err(Clone::clone).and_then(|db| {
+        Ok((
+            Catalog::load(kind)?,
+            store::load(db, uid, kind)?,
+            db.clone(),
+        ))
+    });
+    let (catalog, saved, db) = match data {
         Ok(loaded) => loaded,
         Err(error) => return view().child(text(error)),
     };
     let planner = Planner {
         kind,
         catalog,
-        path: Rc::new(path.to_owned()),
+        db,
         uid: Rc::from(uid),
         plans: signal(saved.plans),
         stock: signal(saved.stock),
@@ -282,12 +285,12 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
     let stock_planner = planner.clone();
     let selected = planner.selected;
     let imported = computed({
-        let path = planner.path.clone();
+        let db = planner.db.clone();
         let uid = planner.uid.clone();
         let revision = planner.inventory_revision;
         move || {
             revision.get();
-            ImportedStock::load(&path, &uid).map(|stock| stock.map(Rc::new))
+            ImportedStock::load(&db, &uid).map(|stock| stock.map(Rc::new))
         }
     });
     view()
@@ -475,7 +478,7 @@ fn save(planner: &Planner, item: &Item, draft: Draft) {
             })?
         };
         store::save(
-            &planner.path,
+            &planner.db,
             &planner.uid,
             planner.kind,
             &item.key,

@@ -1,9 +1,16 @@
 use super::archive::{Archive, ArchiveKind, Record, encode};
-use crate::account_store::{database_error, open};
-use crate::native_environment::atomic_write;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx, write_unique_in};
+use rusqlite::params;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+pub(super) const SCHEMA: &str = "
+    CREATE TABLE achievement_records (
+        uid TEXT NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
+        achievement_id INTEGER NOT NULL,
+        record_json TEXT NOT NULL,
+        PRIMARY KEY (uid, achievement_id)
+    );";
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct Preview {
@@ -50,12 +57,11 @@ impl Preview {
     }
 }
 
-pub(super) fn preview(path: &Path, uid: &str, archive: &Archive) -> Result<Preview, String> {
+pub(super) fn preview(db: &LocalDb, uid: &str, archive: &Archive) -> Result<Preview, String> {
     if archive.uid.as_deref().is_some_and(|source| source != uid) {
         return Err("必须导入文件声明的 UID 数据空间".into());
     }
-    let db = open(path)?;
-    Ok(plan(uid, archive, load_records(&db, uid)?))
+    db.read(|tx| Ok(plan(uid, archive, load_records(tx, uid)?)))
 }
 
 pub(crate) fn plan(uid: &str, archive: &Archive, before: Vec<Record>) -> Preview {
@@ -90,135 +96,101 @@ pub(crate) fn plan(uid: &str, archive: &Archive, before: Vec<Record>) -> Preview
     result
 }
 
-pub(super) fn import(path: &Path, preview: &Preview) -> Result<PathBuf, String> {
+pub(super) fn import(db: &LocalDb, preview: &Preview) -> Result<PathBuf, String> {
     if !preview.has_changes() {
         return Err("没有需要导入的成就变更".into());
     }
-    let mut db = open(path)?;
-    let write = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| database_error(&error))?;
-    let uid = &preview.uid;
-    if load_records(&write, uid)? != preview.before {
-        return Err("本机成就进度已变更，请重新预览".into());
-    }
-    let backup = write_archive(
-        &path.with_file_name("achievement-backups"),
-        uid,
-        &preview.before,
-        ArchiveKind::Backup,
-    )
-    .map_err(|error| format!("导入前备份失败：{error}"))?;
-    apply(&write, preview)?;
-    write.commit().map_err(|error| database_error(&error))?;
-    Ok(backup)
+    db.write(|tx| {
+        let uid = &preview.uid;
+        if load_records(tx, uid)? != preview.before {
+            return Err(DbError::from("本机成就进度已变更，请重新预览"));
+        }
+        let bytes = encode(uid, &preview.before, ArchiveKind::Backup)?;
+        let backup = tx
+            .write_backup(
+                ArchiveBucket::AchievementBackups,
+                &format!("UIAF-{uid}"),
+                "json",
+                &bytes,
+            )
+            .map_err(|error| format!("导入前备份失败：{error}"))?;
+        apply(tx, preview)?;
+        Ok(backup)
+    })
 }
 
-pub(crate) fn apply(db: &Connection, preview: &Preview) -> Result<(), String> {
-    upsert_records(db, &preview.uid, &preview.changes)
+pub(crate) fn apply(tx: &WriteTx<'_>, preview: &Preview) -> Result<(), DbError> {
+    upsert_records(tx, &preview.uid, &preview.changes)
 }
 
 pub(super) fn set_completion(
-    path: &Path,
+    db: &LocalDb,
     uid: &str,
     id: u32,
     completed: bool,
 ) -> Result<(), String> {
-    let mut db = open(path)?;
-    let write = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| database_error(&error))?;
-    let saved = write
-        .query_row(
+    db.write(|tx| {
+        let saved = tx.query_optional(
             "SELECT record_json FROM achievement_records WHERE uid = ?1 AND achievement_id = ?2",
             params![uid, id],
             |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(|error| database_error(&error))?;
-    let record = saved
-        .as_deref()
-        .map_or_else(|| Ok(Record::unfinished(id)), decode_record)?;
-    let updated = record.with_completion(completed);
-    if record != updated {
-        upsert_records(&write, uid, &[updated])?;
-    }
-    write.commit().map_err(|error| database_error(&error))
+        )?;
+        let record = saved
+            .as_deref()
+            .map_or_else(|| Ok(Record::unfinished(id)), decode_record)?;
+        let updated = record.with_completion(completed);
+        if record != updated {
+            upsert_records(tx, uid, &[updated])?;
+        }
+        Ok(())
+    })
 }
 
-fn upsert_records(db: &Connection, uid: &str, records: &[Record]) -> Result<(), String> {
-    let mut upsert = db
-        .prepare(
-            "INSERT INTO achievement_records (uid, achievement_id, record_json)
-             VALUES (?1, ?2, ?3)
-             ON CONFLICT (uid, achievement_id)
-             DO UPDATE SET record_json = excluded.record_json",
-        )
-        .map_err(|error| database_error(&error))?;
+fn upsert_records(tx: &WriteTx<'_>, uid: &str, records: &[Record]) -> Result<(), DbError> {
+    let mut upsert = tx.prepare(
+        "INSERT INTO achievement_records (uid, achievement_id, record_json)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT (uid, achievement_id)
+         DO UPDATE SET record_json = excluded.record_json",
+    )?;
     for record in records {
         let json = serde_json::to_string(record).map_err(|error| error.to_string())?;
-        upsert
-            .execute(params![uid, record.id(), json])
-            .map_err(|error| database_error(&error))?;
+        upsert.execute(params![uid, record.id(), json])?;
     }
     Ok(())
 }
 
-fn decode_record(json: &str) -> Result<Record, String> {
-    serde_json::from_str(json).map_err(|error| format!("读取成就进度失败：{error}"))
+fn decode_record(json: &str) -> Result<Record, DbError> {
+    serde_json::from_str(json).map_err(|error| DbError::from(format!("读取成就进度失败：{error}")))
 }
 
-pub(crate) fn load_records(db: &Connection, uid: &str) -> Result<Vec<Record>, String> {
-    let exists: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM uid_history WHERE uid = ?1)",
-            [uid],
-            |row| row.get(0),
-        )
-        .map_err(|error| database_error(&error))?;
-    if !exists {
+pub(crate) fn load_records(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Record>, DbError> {
+    if !tx.uid_exists(uid)? {
         return Err("该 UID 数据空间不存在，请先在角色资料中创建".into());
     }
-    let mut select = db
-        .prepare(
-            "SELECT record_json FROM achievement_records
-             WHERE uid = ?1 ORDER BY achievement_id",
-        )
-        .map_err(|error| database_error(&error))?;
-    select
-        .query_map([uid], |row| row.get::<_, String>(0))
-        .map_err(|error| database_error(&error))?
-        .map(|json| {
-            let json = json.map_err(|error| database_error(&error))?;
-            decode_record(&json)
-        })
-        .collect()
+    tx.query_try_collect(
+        "SELECT record_json FROM achievement_records
+         WHERE uid = ?1 ORDER BY achievement_id",
+        [uid],
+        |row| row.get::<_, String>(0),
+        |json| decode_record(&json),
+    )
 }
 
-pub(super) fn records(path: &Path, uid: &str) -> Result<Vec<Record>, String> {
-    load_records(&open(path)?, uid)
+pub(super) fn records(db: &LocalDb, uid: &str) -> Result<Vec<Record>, String> {
+    db.read(|tx| load_records(tx, uid))
 }
 
-pub(super) fn export(path: &Path, uid: &str, folder: &Path) -> Result<PathBuf, String> {
-    write_archive(folder, uid, &records(path, uid)?, ArchiveKind::Export)
-}
-
-fn write_archive(
-    folder: &Path,
-    uid: &str,
-    records: &[Record],
-    kind: ArchiveKind,
-) -> Result<PathBuf, String> {
-    let unique = windows::core::GUID::new().map_err(|_| "无法生成成就档案文件名")?;
-    let file = folder.join(format!("UIAF-{uid}-{unique:?}.json"));
-    atomic_write(&file, &encode(uid, records, kind)?)?;
-    Ok(file)
+pub(super) fn export(db: &LocalDb, uid: &str, folder: &Path) -> Result<PathBuf, String> {
+    let list = records(db, uid)?;
+    let bytes = encode(uid, &list, ArchiveKind::Export)?;
+    write_unique_in(folder, &format!("UIAF-{uid}"), "json", &bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::account_store::{delete_uid_history, select_uid};
+    use crate::local_db::TempDb;
     use serde_json::{Value, json};
     use std::fs;
 
@@ -226,27 +198,16 @@ mod tests {
     const OTHER_UID: &str = "123450019";
     const FIXTURE: &str = include_str!("../../tests/data/uiaf-v1.1.json");
 
-    fn test_directory() -> Result<PathBuf, std::io::Error> {
-        let directory = std::env::temp_dir().join(format!(
-            "genshin-go-achievements-{:?}",
-            windows::core::GUID::new().map_err(std::io::Error::other)?
-        ));
-        fs::create_dir(&directory)?;
-        Ok(directory)
-    }
-
     #[test]
     fn backs_up_then_merges_and_round_trips_uiaf_progress() -> Result<(), Box<dyn std::error::Error>>
     {
-        let directory = test_directory()?;
-        let path = directory.join("launcher.sqlite3");
-        select_uid(&path, UID, true)?;
-        select_uid(&path, OTHER_UID, true)?;
+        let db = TempDb::with_uids("genshin-go-achievements-roundtrip", &[UID, OTHER_UID])?;
+        let directory = db.app_data().root();
         let file = directory.join("input.json");
         fs::write(&file, FIXTURE)?;
         let original = Archive::read(&file)?;
-        import(&path, &preview(&path, UID, &original)?)?;
-        import(&path, &preview(&path, OTHER_UID, &original)?)?;
+        import(&db, &preview(&db, UID, &original)?)?;
+        import(&db, &preview(&db, OTHER_UID, &original)?)?;
 
         let mut incoming: Value = serde_json::from_str(FIXTURE)?;
         incoming["info"]["uid"] = json!(123_450_018);
@@ -260,8 +221,8 @@ mod tests {
         ]);
         fs::write(&file, serde_json::to_vec(&incoming)?)?;
         let incoming = Archive::read(&file)?;
-        assert!(preview(&path, OTHER_UID, &incoming).is_err());
-        let merge = preview(&path, UID, &incoming)?;
+        assert!(preview(&db, OTHER_UID, &incoming).is_err());
+        let merge = preview(&db, UID, &incoming)?;
         assert_eq!(
             merge.summary(),
             "导入至 UID 123450018：新增 1，更新 2，无变化 0"
@@ -271,12 +232,12 @@ mod tests {
             "重复 1，冲突 3（冲突按状态、进度与完成时间自动合并）"
         );
 
-        let backup = import(&path, &merge)?;
+        let backup = import(&db, &merge)?;
         let saved_before = Archive::read(&backup)?;
         assert_eq!(saved_before.uid.as_deref(), Some(UID));
         assert_eq!(saved_before.records, original.records);
-        assert!(!preview(&path, UID, &incoming)?.has_changes());
-        let export_path = export(&path, UID, &directory)?;
+        assert!(!preview(&db, UID, &incoming)?.has_changes());
+        let export_path = export(&db, UID, directory)?;
         let exported: Value = serde_json::from_slice(&fs::read(&export_path)?)?;
         assert_eq!(exported["info"]["uiaf_version"], "v1.1");
         assert_eq!(
@@ -287,31 +248,29 @@ mod tests {
                 { "id": 80003, "current": 0, "status": 0, "timestamp": 253_402_271_999_i64 }
             ])
         );
-        let saved = records(&path, UID)?;
-        delete_uid_history(&path, UID)?;
-        assert_eq!(records(&path, UID)?, []);
+        let saved = records(&db, UID)?;
+        db.delete_uid_history(UID)?;
+        assert_eq!(records(&db, UID)?, []);
         assert_eq!(
-            records(&path, OTHER_UID)?,
+            records(&db, OTHER_UID)?,
             original.records.values().copied().collect::<Vec<_>>()
         );
         let archive = Archive::read(&export_path)?;
-        import(&path, &preview(&path, UID, &archive)?)?;
-        assert_eq!(records(&path, UID)?, saved);
-        fs::remove_dir_all(directory)?;
+        import(&db, &preview(&db, UID, &archive)?)?;
+        assert_eq!(records(&db, UID)?, saved);
         Ok(())
     }
 
     #[test]
     fn restores_completion_sources_from_uiaf_backups() -> Result<(), Box<dyn std::error::Error>> {
-        let directory = test_directory()?;
-        let path = directory.join("launcher.sqlite3");
-        select_uid(&path, UID, true)?;
-        set_completion(&path, UID, 80003, true)?;
+        let db = TempDb::with_uids("genshin-go-achievements", &[UID])?;
+        let directory = db.app_data().root();
+        set_completion(&db, UID, 80003, true)?;
         let file = directory.join("input.json");
         fs::write(&file, FIXTURE)?;
         let archive = Archive::read(&file)?;
-        let backup = import(&path, &preview(&path, UID, &archive)?)?;
-        let exported = export(&path, UID, &directory)?;
+        let backup = import(&db, &preview(&db, UID, &archive)?)?;
+        let exported = export(&db, UID, directory)?;
         let exported: Value = serde_json::from_slice(&fs::read(exported)?)?;
         assert!(
             exported["info"]
@@ -319,17 +278,17 @@ mod tests {
                 .is_none()
         );
 
-        delete_uid_history(&path, UID)?;
+        db.delete_uid_history(UID)?;
         let archive = Archive::read(&backup)?;
-        import(&path, &preview(&path, UID, &archive)?)?;
-        let restored = records(&path, UID)?;
+        import(&db, &preview(&db, UID, &archive)?)?;
+        let restored = records(&db, UID)?;
         assert_eq!(restored.len(), 1);
         assert_eq!(
             restored[0].completion_details().as_deref(),
             Some("完成时间未知 · 来源：手动标记")
         );
-        let legacy =
-            decode_record(r#"{"id":80001,"current":1,"status":2,"timestamp":1600963200}"#)?;
+        let legacy = decode_record(r#"{"id":80001,"current":1,"status":2,"timestamp":1600963200}"#)
+            .map_err(DbError::into_message)?;
         assert_eq!(
             legacy.completion_details().as_deref(),
             Some("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入")
@@ -341,34 +300,30 @@ mod tests {
                 "id": 80003, "current": 0, "status": 2, "timestamp": 253_402_271_999_i64
             })
         );
-        fs::remove_dir_all(directory)?;
         Ok(())
     }
 
     #[test]
     fn refuses_stale_previews_and_keeps_progress_when_backup_fails()
     -> Result<(), Box<dyn std::error::Error>> {
-        let directory = test_directory()?;
-        let path = directory.join("launcher.sqlite3");
-        select_uid(&path, UID, true)?;
-        let file = directory.join("input.json");
+        let db = TempDb::with_uids("genshin-go-achievements", &[UID])?;
+        let file = db.app_data().root().join("input.json");
         fs::write(&file, FIXTURE)?;
         let archive = Archive::read(&file)?;
-        let initial = preview(&path, UID, &archive)?;
-        let backup_folder = directory.join("achievement-backups");
+        let initial = preview(&db, UID, &archive)?;
+        let backup_folder = db.app_data().bucket_dir(ArchiveBucket::AchievementBackups);
         fs::write(&backup_folder, "blocks the backup directory")?;
-        let error = import(&path, &initial).err().ok_or("backup must fail")?;
+        let error = import(&db, &initial).err().ok_or("backup must fail")?;
         assert!(error.contains("导入前备份失败"));
-        assert_eq!(records(&path, UID)?, []);
+        assert_eq!(records(&db, UID)?, []);
 
         fs::remove_file(&backup_folder)?;
-        import(&path, &initial)?;
-        let error = import(&path, &initial)
+        import(&db, &initial)?;
+        let error = import(&db, &initial)
             .err()
             .ok_or("stale preview must fail")?;
         assert!(error.contains("请重新预览"));
-        assert!(!preview(&path, UID, &archive)?.has_changes());
-        fs::remove_dir_all(directory)?;
+        assert!(!preview(&db, UID, &archive)?.has_changes());
         Ok(())
     }
 }

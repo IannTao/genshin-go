@@ -8,7 +8,6 @@ use nsh_core::prelude::*;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
     rc::Rc,
     sync::OnceLock,
 };
@@ -109,7 +108,7 @@ impl Browse {
 }
 
 struct UidProgress {
-    database: Rc<PathBuf>,
+    db: crate::local_db::LocalDb,
     uid: String,
     message: Signal<Option<(String, String)>>,
     revision: Signal<u64>,
@@ -117,7 +116,7 @@ struct UidProgress {
 
 impl UidProgress {
     fn save(&self, id: u32, completed: bool) {
-        match store::set_completion(&self.database, &self.uid, id, completed) {
+        match store::set_completion(&self.db, &self.uid, id, completed) {
             Ok(()) => {
                 self.message.set(None);
                 self.revision.update(|value| *value += 1);
@@ -127,8 +126,11 @@ impl UidProgress {
     }
 
     fn export(&self) {
-        let folder = self.database.with_file_name("achievement-exports");
-        let message = match store::export(&self.database, &self.uid, &folder) {
+        let folder = self
+            .db
+            .app_data()
+            .bucket_dir(crate::local_db::ArchiveBucket::AchievementExports);
+        let message = match store::export(&self.db, &self.uid, &folder) {
             Ok(path) => format!("UID {} 的 UIAF v1.1 已导出：{}", self.uid, path.display()),
             Err(error) => format!("导出失败：{error}"),
         };
@@ -141,7 +143,7 @@ impl UidProgress {
 }
 
 pub(super) fn section(
-    database: Rc<PathBuf>,
+    db: crate::local_db::LocalDb,
     profile: Signal<Profile>,
     revision: Signal<u64>,
 ) -> View {
@@ -173,12 +175,12 @@ pub(super) fn section(
                 Ok(catalog) => catalog,
                 Err(error) => return content.child(text(format!("无法读取成就目录：{error}"))),
             };
-            let records = match store::records(&database, &uid) {
+            let records = match store::records(&db, &uid) {
                 Ok(records) => records,
                 Err(error) => return content.child(text(error)),
             };
             let progress = Rc::new(UidProgress {
-                database: database.clone(),
+                db: db.clone(),
                 uid,
                 message,
                 revision,

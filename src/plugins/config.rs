@@ -67,7 +67,7 @@ impl PluginSettings {
         if updated == text {
             return Ok(());
         }
-        crate::native_environment::atomic_write(&self.config_path, &encode_ini(&updated, encoding))
+        crate::local_db::atomic_write(&self.config_path, &encode_ini(&updated, encoding))
     }
 }
 

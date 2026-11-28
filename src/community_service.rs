@@ -1,15 +1,11 @@
 use crate::{
     account_service::APP_ID,
-    account_store::{self, CommunityGrant},
-    community_sign_in::{Clock, Completion, Failure, SignInResult},
-    profile::VerifiedAccount,
+    community_sign_in::{AuthGuard, Clock, Completion, Failure, SignInRequest, SignInResult},
+    local_db::CommunityGrant,
 };
 use reqwest::{Client, RequestBuilder, StatusCode, header};
 use serde_json::Value;
-use std::{
-    path::PathBuf,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::Win32::System::WindowsProgramming::{
     QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
 };
@@ -197,26 +193,14 @@ fn dynamic_secret(timestamp: u64, nonce: u32) -> String {
     format!("{timestamp},{nonce},{digest:x}")
 }
 
-async fn read_account<T: Send + 'static>(
-    read: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, Failure> {
-    tokio::task::spawn_blocking(read)
-        .await
-        .map_err(|_| Failure::Other("无法读取本机签到授权".into()))?
-        .map_err(Failure::Other)
-}
-
-pub(crate) async fn sign_in(
-    path: PathBuf,
-    account: VerifiedAccount,
-    day: u64,
-    allow_submission: bool,
-) -> Result<SignInResult, Failure> {
-    let grant_path = path.clone();
-    let expected = account.clone();
-    let grant = read_account(move || account_store::load_community_grant(&grant_path, &expected))
-        .await?
-        .ok_or(Failure::Authorization)?;
+pub(crate) async fn sign_in(request: SignInRequest) -> Result<SignInResult, Failure> {
+    let SignInRequest {
+        grant,
+        day,
+        allow_submission,
+        auth_guard,
+        ..
+    } = request;
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
@@ -227,7 +211,7 @@ pub(crate) async fn sign_in(
     let (completion, claimed) = if state.signed {
         (Completion::AlreadySigned, state.claimed)
     } else if allow_submission {
-        let completion = submit(&client, path, account, day, &grant).await?;
+        let completion = submit(&client, day, &grant, &auth_guard).await?;
         // The submit result confirms sign-in. The task state confirms award delivery.
         let claimed = fetch_mission_state(&client, &grant.web_cookie)
             .await
@@ -250,24 +234,26 @@ pub(crate) async fn sign_in(
 
 async fn submit(
     client: &Client,
-    path: PathBuf,
-    account: VerifiedAccount,
     day: u64,
     grant: &CommunityGrant,
+    auth_guard: &AuthGuard,
 ) -> Result<Completion, Failure> {
     let cookie = grant
         .community_cookie
         .as_deref()
         .ok_or(Failure::Authorization)?;
-    if !read_account(move || account_store::is_current_authorization(&path, &account)).await? {
+    if !auth_guard
+        .is_current_async()
+        .await
+        .map_err(Failure::Other)?
+    {
         return Err(Failure::Authorization);
     }
     let timestamp = unix_seconds().ok_or_else(|| Failure::Other("系统时间异常".into()))?;
     if service_day(timestamp) != day {
         return Err(Failure::Other("签到日期已变更".into()));
     }
-    let nonce =
-        windows::core::GUID::new().map_err(|_| Failure::Other("无法生成签到请求随机数".into()))?;
+    let nonce = crate::local_db::random_u32();
     let result = request(
         client
             .post(format!("{HOST}/apihub/app/api/signIn"))
@@ -278,11 +264,8 @@ async fn submit(
             .header("x-rpc-app_version", "2.106.2")
             .header("x-rpc-channel", "miyousheluodi")
             .header("x-rpc-verify_key", APP_ID)
-            .header("x-rpc-device_id", &grant.device)
-            .header(
-                "DS",
-                dynamic_secret(timestamp, 100_001 + nonce.data1 % 100_000),
-            )
+            .header("x-rpc-device_id", &grant.device_id)
+            .header("DS", dynamic_secret(timestamp, 100_001 + nonce % 100_000))
             .body(SIGN_BODY),
         Some(cookie),
     )

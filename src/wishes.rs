@@ -15,13 +15,13 @@ pub(crate) const SCHEMA: &str = "
         ON wish_records (uid, drawn_at DESC, length(record_id) DESC, record_id DESC);
 ";
 
-use crate::profile::Profile;
+use crate::{local_db::LocalDb, profile::Profile};
 use nsh_core::prelude::*;
-use std::{path::PathBuf, rc::Rc};
+use std::rc::Rc;
 
 #[derive(Clone)]
 pub(crate) struct WishesContext {
-    pub(crate) database: Result<PathBuf, String>,
+    pub(crate) db: Result<LocalDb, String>,
     pub(crate) profile: Signal<Profile>,
     pub(crate) revision: Signal<u64>,
     pub(crate) open_profile: Rc<dyn Fn()>,

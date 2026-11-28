@@ -2,16 +2,17 @@ use super::{Choices, RestorePreview, export, preview, restore};
 use crate::archive_json::file_button;
 use crate::growth::backup::{Target, Version};
 use crate::launcher::button;
+use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use nsh_base::theme;
 use nsh_core::element::{SignalEquals, input, signal_with};
 use nsh_core::prelude::*;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 #[derive(Clone)]
 struct Controls {
-    database: Rc<PathBuf>,
+    db: LocalDb,
     file: Signal<String>,
     pending: Signal<Option<Rc<RestorePreview>>>,
     choices: Signal<Choices>,
@@ -29,7 +30,7 @@ impl Controls {
     }
 
     fn export(&self) {
-        self.message.set(match export(&self.database) {
+        self.message.set(match export(&self.db) {
             Ok(path) => format!("已创建整体备份：{}", path.display()),
             Err(error) => format!("创建整体备份失败：{error}"),
         });
@@ -43,7 +44,7 @@ impl Controls {
             self.message.set("请先选择整体备份文件".into());
             return;
         }
-        match preview(&self.database, Path::new(file)) {
+        match preview(&self.db, Path::new(file)) {
             Ok(pending) => {
                 self.choices.set(Choices::new());
                 self.pending.set(Some(Rc::new(pending)));
@@ -68,7 +69,7 @@ impl Controls {
             return;
         }
         self.pending.set(None);
-        match restore(&self.database, confirmed, &choices) {
+        match restore(&self.db, confirmed, &choices) {
             Ok((backup, profile)) => {
                 if profile
                     .active_uid
@@ -222,14 +223,14 @@ impl Controls {
 }
 
 pub(super) fn section(
-    path: Result<PathBuf, String>,
+    db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     revision: Signal<u64>,
     growth_revision: Signal<u64>,
 ) -> View {
-    match path {
-        Ok(database) => Controls {
-            database: Rc::new(database),
+    match db {
+        Ok(db) => Controls {
+            db,
             file: signal(String::new()),
             pending: signal_with(None, SignalEquals::Never),
             choices: signal(Choices::new()),

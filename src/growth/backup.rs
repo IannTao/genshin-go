@@ -1,5 +1,5 @@
 use super::{Catalog, Kind, MaterialCounts, Plan, Progress, requirements, store};
-use rusqlite::Connection;
+use crate::local_db::{DbError, ReadTx, WriteTx};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -12,11 +12,11 @@ pub(crate) struct Data {
 }
 
 impl Data {
-    pub(crate) fn capture(db: &Connection, uid: &str) -> Result<Self, String> {
+    pub(crate) fn capture(tx: &ReadTx<'_>, uid: &str) -> Result<Self, DbError> {
         Ok(Self {
-            characters: store::plans(db, uid, Kind::Character)?,
-            weapons: store::plans(db, uid, Kind::Weapon)?,
-            stock: store::stock(db, uid)?,
+            characters: store::plans(tx, uid, Kind::Character)?,
+            weapons: store::plans(tx, uid, Kind::Weapon)?,
+            stock: store::stock(tx, uid)?,
         })
     }
 
@@ -210,20 +210,20 @@ impl Restore {
 
     pub(crate) fn apply(
         &self,
-        db: &Connection,
+        tx: &WriteTx<'_>,
         uid: &str,
         choices: Option<&Choices>,
-    ) -> Result<(), String> {
+    ) -> Result<(), DbError> {
         for (kind, plans) in [
             (Kind::Character, &self.characters),
             (Kind::Weapon, &self.weapons),
         ] {
             for (key, &plan) in plans.writes(|key| uses_backup(choices, &plan_target(kind, key))) {
-                store::save_plan(db, uid, kind, key, plan)?;
+                store::save_plan(tx, uid, kind, key, plan)?;
             }
         }
         store::save_stock(
-            db,
+            tx,
             uid,
             self.stock
                 .writes(|&id| uses_backup(choices, &Target::Stock(id)))

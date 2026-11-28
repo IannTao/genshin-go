@@ -1,6 +1,7 @@
 //! Account authorization UI; external effects use the application's environment.
 use crate::keyboard::{FocusHandle, current_focus, restore_focus_with};
-use crate::launcher::{LauncherEnvironment, button, focusable_button};
+use crate::launcher::{MiyoushePort, button, focusable_button};
+use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
 use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
@@ -138,7 +139,8 @@ struct AccountControls {
 }
 
 pub(crate) fn community_page(
-    environment: Rc<dyn LauncherEnvironment>,
+    db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<Profile>,
 ) -> impl IntoElement {
     let controls = AccountControls {
@@ -157,20 +159,23 @@ pub(crate) fn community_page(
     let entry = controls.entry;
     let managing = controls.managing;
     let focus_add_button = controls.focus_add_button;
-    let sign_in_environment = environment.clone();
+    let sign_in_db = db.clone();
+    let sign_in_miyoushe = miyoushe.clone();
     let (today, history, needs_renewal) =
-        crate::community_sign_in::controls(environment.clone(), profile, move |id| {
-            let environment = sign_in_environment.clone();
+        crate::community_sign_in::controls(db.clone(), &miyoushe, profile, move |id| {
+            let db = sign_in_db.clone();
+            let miyoushe = sign_in_miyoushe.clone();
             button(format!("重新扫码：{id}"), move || {
                 if scan.get_untracked() == Scan::Idle {
                     entry.set(AuthorizationEntry::SignIn);
-                    controls.start(environment.clone());
+                    controls.start(db.clone(), miyoushe.clone());
                 }
             })
             .into_element()
         });
-    let refresh_environment = environment.clone();
-    let feedback = move || controls.feedback(refresh_environment.clone());
+    let refresh_db = db.clone();
+    let refresh_miyoushe = miyoushe.clone();
+    let feedback = move || controls.feedback(refresh_db.clone(), refresh_miyoushe.clone());
     view()
         .gap_2()
         .child(
@@ -191,55 +196,91 @@ pub(crate) fn community_page(
             feedback.clone(),
         ))
         .child(history)
-        .child(dynamic(move || {
-            let idle = scan.get() == Scan::Idle;
-            let start = environment.clone();
-            let Some(account) = profile.get().account else {
-                return view()
-                    .gap_2()
-                    .child(text("尚未保存米哈游账号"))
-                    .child(idle.then(|| {
-                        let (add_button, handle) =
-                            focusable_button("扫码添加米哈游账号", move |_| {
-                                entry.set(AuthorizationEntry::Account);
-                                controls.start(start.clone());
-                            });
-                        if focus_add_button.get_untracked() {
-                            focus_add_button.set(false);
-                            crate::keyboard::restore_focus(handle);
-                        }
-                        add_button
-                    }));
-            };
-            let id = account.account_id.clone();
-            let environment = environment.clone();
-            view()
-                .gap_2()
-                .child(text(format!("已验证游戏 UID：{}", account.uid)))
-                .child((idle && !needs_renewal.get()).then(|| {
-                    button(format!("重新扫码：{id}"), move || {
-                        entry.set(AuthorizationEntry::Account);
-                        controls.start(start.clone());
-                    })
-                }))
-                .child(idle.then(|| {
-                    button("管理授权", move || {
-                        managing.update(|open| *open = !*open);
-                    })
-                }))
-                .child(when(
-                    move || idle && managing.get(),
-                    move || controls.management(environment.clone(), account.clone()),
-                ))
-        }))
+        .child(saved_account_view(
+            controls,
+            db,
+            miyoushe,
+            profile,
+            scan,
+            entry,
+            managing,
+            focus_add_button,
+            needs_renewal,
+        ))
         .child(when(
             move || entry.get() == AuthorizationEntry::Account,
             feedback,
         ))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "keeps the account state signals explicit at the single render site"
+)]
+fn saved_account_view(
+    controls: AccountControls,
+    db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    profile: Signal<Profile>,
+    scan: Signal<Scan>,
+    entry: Signal<AuthorizationEntry>,
+    managing: Signal<bool>,
+    focus_add_button: Signal<bool>,
+    needs_renewal: Memo<bool>,
+) -> impl IntoElement {
+    dynamic(move || {
+        let idle = scan.get() == Scan::Idle;
+        let start_db = db.clone();
+        let start_miyoushe = miyoushe.clone();
+        let Some(account) = profile.get().account else {
+            return view()
+                .gap_2()
+                .child(text("尚未保存米哈游账号"))
+                .child(idle.then(|| {
+                    let (add_button, handle) =
+                        focusable_button("扫码添加米哈游账号", move |_| {
+                            entry.set(AuthorizationEntry::Account);
+                            controls.start(start_db.clone(), start_miyoushe.clone());
+                        });
+                    if focus_add_button.get_untracked() {
+                        focus_add_button.set(false);
+                        crate::keyboard::restore_focus(handle);
+                    }
+                    add_button
+                }));
+        };
+        let id = account.account_id.clone();
+        let manage_db = db.clone();
+        let manage_miyoushe = miyoushe.clone();
+        view()
+            .gap_2()
+            .child(text(format!("已验证游戏 UID：{}", account.uid)))
+            .child((idle && !needs_renewal.get()).then(|| {
+                button(format!("重新扫码：{id}"), move || {
+                    entry.set(AuthorizationEntry::Account);
+                    controls.start(start_db.clone(), start_miyoushe.clone());
+                })
+            }))
+            .child(idle.then(|| {
+                button("管理授权", move || {
+                    managing.update(|open| *open = !*open);
+                })
+            }))
+            .child(when(
+                move || idle && managing.get(),
+                move || {
+                    controls.management(manage_db.clone(), manage_miyoushe.clone(), account.clone())
+                },
+            ))
+    })
+}
+
 impl AccountControls {
-    fn feedback(self, environment: Rc<dyn LauncherEnvironment>) -> impl IntoElement {
+    fn feedback(
+        self,
+        db: Result<LocalDb, String>,
+        miyoushe: Rc<dyn MiyoushePort>,
+    ) -> impl IntoElement {
         let scan = self.scan;
         view()
             .gap_2()
@@ -257,8 +298,11 @@ impl AccountControls {
             .child(when(
                 move || scan.get() == Scan::Retry,
                 move || {
-                    let environment = environment.clone();
-                    button("刷新二维码", move || self.start(environment.clone()))
+                    let db = db.clone();
+                    let miyoushe = miyoushe.clone();
+                    button("刷新二维码", move || {
+                        self.start(db.clone(), miyoushe.clone());
+                    })
                 },
             ))
             .child(when(
@@ -273,7 +317,7 @@ impl AccountControls {
         });
     }
 
-    fn start(self, environment: Rc<dyn LauncherEnvironment>) {
+    fn start(self, db: Result<LocalDb, String>, miyoushe: Rc<dyn MiyoushePort>) {
         if self.scan.get_untracked() == Scan::Idle {
             self.target.set(self.profile.get_untracked().account);
         }
@@ -281,7 +325,7 @@ impl AccountControls {
         let current = self.generation.get_untracked();
         self.scan.set(Scan::Creating);
         self.message.set("正在获取二维码…".into());
-        self.spawn_on_page(self.authorize(environment, current, self.target.get_untracked()));
+        self.spawn_on_page(self.authorize(db, miyoushe, current, self.target.get_untracked()));
     }
 
     fn cancel_scan(self) {
@@ -292,26 +336,27 @@ impl AccountControls {
 
     fn management(
         self,
-        environment: Rc<dyn LauncherEnvironment>,
+        db: Result<LocalDb, String>,
+        miyoushe: Rc<dyn MiyoushePort>,
         account: VerifiedAccount,
     ) -> impl IntoElement {
-        let check = environment.clone();
+        let check_db = db.clone();
         let id = account.account_id.clone();
         let (remove_button, _) = focusable_button(
             format!("移除账号：{}", account.account_id),
             move |trigger| {
-                self.confirm_removal(environment.clone(), account.clone(), trigger);
+                self.confirm_removal(db.clone(), account.clone(), trigger);
             },
         );
         view()
             .gap_2()
             .child(button(format!("检查授权：{id}"), move || {
-                self.check(check.clone(), id.clone());
+                self.check(check_db.clone(), miyoushe.clone(), id.clone());
             }))
             .child(remove_button)
     }
 
-    fn check(self, environment: Rc<dyn LauncherEnvironment>, id: String) {
+    fn check(self, db: Result<LocalDb, String>, miyoushe: Rc<dyn MiyoushePort>, id: String) {
         if self.checking.get_untracked() {
             return;
         }
@@ -319,8 +364,15 @@ impl AccountControls {
         self.checking.set(true);
         let current = self.generation.get_untracked();
         self.message.set(format!("正在检查账号 {id} 授权…"));
+        let grant = db.and_then(|db| db.grant(GrantScope::WebAccountById(&id)));
         self.spawn_on_page(async move {
-            let result = environment.check_authorization(id.clone()).await;
+            let result = match grant {
+                Ok(grant) => match grant.authorization {
+                    Some(auth) => miyoushe.check_authorization(auth, grant.device_id).await,
+                    None => Err("账号授权不存在，请重新扫码".into()),
+                },
+                Err(error) => Err(error),
+            };
             self.checking.set(false);
             if self.generation.get_untracked() == current {
                 self.message.set(match result {
@@ -334,7 +386,7 @@ impl AccountControls {
 
     fn confirm_removal(
         self,
-        environment: Rc<dyn LauncherEnvironment>,
+        db: Result<LocalDb, String>,
         account: VerifiedAccount,
         trigger: Option<FocusHandle>,
     ) {
@@ -359,7 +411,11 @@ impl AccountControls {
                     return;
                 }
                 self.entry.set(AuthorizationEntry::Account);
-                match environment.remove_authorization(&account) {
+                match db
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|db| db.remove_authorization(&account))
+                {
                     Ok(state) => {
                         self.generation.update(|g| *g += 1);
                         self.focus_add_button.set(true);
@@ -378,7 +434,8 @@ impl AccountControls {
 
     async fn authorize(
         self,
-        environment: Rc<dyn LauncherEnvironment>,
+        db: Result<LocalDb, String>,
+        miyoushe: Rc<dyn MiyoushePort>,
         current: u64,
         expected_account: Option<VerifiedAccount>,
     ) {
@@ -389,7 +446,19 @@ impl AccountControls {
             profile,
             ..
         } = self;
-        let result = environment.create_qr().await;
+        let device_id = match db
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|db| db.grant(GrantScope::DeviceOnly))
+        {
+            Ok(grant) => grant.device_id,
+            Err(error) => {
+                scan.set(Scan::Retry);
+                message.set(error);
+                return;
+            }
+        };
+        let result = miyoushe.create_qr(device_id).await;
         if generation.get_untracked() != current {
             return;
         }
@@ -402,7 +471,7 @@ impl AccountControls {
                     if generation.get_untracked() != current {
                         return;
                     }
-                    let result = environment.poll_qr(qr.clone()).await;
+                    let result = miyoushe.poll_qr(qr.clone()).await;
                     if generation.get_untracked() != current {
                         return;
                     }
@@ -416,8 +485,9 @@ impl AccountControls {
                             scan.set(Scan::Verifying);
                             message.set("正在验证游戏 UID 归属…".into());
                             let result = verify_authorization(
-                                environment.as_ref(),
+                                miyoushe.as_ref(),
                                 &authorization,
+                                &qr.device,
                                 expected_account.as_ref(),
                             )
                             .await;
@@ -432,29 +502,14 @@ impl AccountControls {
                                     break;
                                 }
                             };
-                            match environment.save_authorization(
+                            commit_authorization(
+                                db.as_ref(),
                                 authorization,
                                 &uid,
                                 expected_account.as_ref(),
-                            ) {
-                                Ok(state) => {
-                                    profile.set(state);
-                                    let status = if expected_account.is_some() {
-                                        "米游社授权已续期"
-                                    } else {
-                                        "米游社授权已保存"
-                                    };
-                                    message.set(status.into());
-                                }
-                                Err(error) => {
-                                    let mut status = format!("保存米游社授权失败：{error}");
-                                    match environment.load_profile() {
-                                        Ok(state) => profile.set(state),
-                                        Err(_) => status.push_str("。请重新打开启动器"),
-                                    }
-                                    message.set(status);
-                                }
-                            }
+                                profile,
+                                message,
+                            );
                             break;
                         }
                         Ok(QrStatus::Expired) => {
@@ -478,15 +533,51 @@ impl AccountControls {
     }
 }
 
+fn commit_authorization(
+    db: Result<&LocalDb, &String>,
+    authorization: Authorization,
+    uid: &str,
+    expected_account: Option<&VerifiedAccount>,
+    profile: Signal<Profile>,
+    message: Signal<String>,
+) {
+    let db = db.map_err(Clone::clone);
+    match db
+        .clone()
+        .and_then(|db| db.save_authorization(authorization, uid, expected_account))
+    {
+        Ok(state) => {
+            profile.set(state);
+            let status = if expected_account.is_some() {
+                "米游社授权已续期"
+            } else {
+                "米游社授权已保存"
+            };
+            message.set(status.into());
+        }
+        Err(error) => {
+            let mut status = format!("保存米游社授权失败：{error}");
+            match db.and_then(LocalDb::load_profile) {
+                Ok(state) => profile.set(state),
+                Err(_) => status.push_str("。请重新打开启动器"),
+            }
+            message.set(status);
+        }
+    }
+}
+
 async fn verify_authorization(
-    environment: &dyn LauncherEnvironment,
+    miyoushe: &dyn MiyoushePort,
     authorization: &Authorization,
+    device_id: &str,
     expected: Option<&VerifiedAccount>,
 ) -> Result<String, String> {
     if expected.is_some_and(|account| account.account_id != authorization.account_id) {
         return Err("扫码账号与待更新账号不一致，请使用原账号重新扫码".into());
     }
-    let uid = environment.verify_uid(authorization.clone()).await?;
+    let uid = miyoushe
+        .verify_uid(authorization.clone(), device_id.to_owned())
+        .await?;
     crate::profile::validate_uid(&uid).map_err(|_| "米游社返回的游戏 UID 无效")?;
     if expected.is_some_and(|account| account.uid != uid) {
         return Err("验证所得游戏 UID 与原授权不一致，已保留原授权".into());
@@ -510,5 +601,183 @@ mod tests {
         assert!(formatted.contains("[REDACTED]"));
         assert!(!formatted.contains("secret-web-token"));
         assert!(!formatted.contains("secret-community-token"));
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    use super::*;
+    use crate::local_db::{AppDataDir, ToggleFailingCipher};
+    use nsh_core::{ApproxTextEngine, Core, element::Root};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct DirGuard(std::path::PathBuf);
+
+    impl DirGuard {
+        fn new(tag: &str) -> Result<Self, String> {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let dir = std::env::temp_dir().join(format!(
+                "genshin-go-accounts-{tag}-{}-{nanos}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            Ok(Self(dir))
+        }
+    }
+
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    static RENEWAL_FAILURE_RAN: AtomicBool = AtomicBool::new(false);
+    static CONFLICT_RELOAD_RAN: AtomicBool = AtomicBool::new(false);
+
+    #[derive(Clone, PartialEq, Props)]
+    struct CommitProbeProps {
+        mode: Prop<String>,
+    }
+
+    fn verify_renewal_failure_keeps_old_account() -> Result<(), String> {
+        let dir = DirGuard::new("renewal")?;
+        let (cipher, fail_protect) = ToggleFailingCipher::new();
+        let db = LocalDb::open_with_cipher(AppDataDir::new(&dir.0)?, Arc::new(cipher))?;
+        let initial = db.save_authorization(
+            Authorization {
+                account_id: "10001".into(),
+                cookie_header: "account_id=10001; cookie_token=old".into(),
+                community_cookie: Some("stoken=old-comm".into()),
+            },
+            "100000001",
+            None,
+        )?;
+        let profile = signal(initial.clone());
+        let message = signal(String::new());
+
+        fail_protect.store(true, Ordering::Release);
+        commit_authorization(
+            Ok(&db),
+            Authorization {
+                account_id: "10001".into(),
+                cookie_header: "account_id=10001; cookie_token=new".into(),
+                community_cookie: Some("stoken=new-comm".into()),
+            },
+            "100000001",
+            initial.account.as_ref(),
+            profile,
+            message,
+        );
+        assert!(message.get_untracked().starts_with("保存米游社授权失败："));
+        assert_eq!(profile.get_untracked().account, initial.account);
+        let kept = db
+            .grant(GrantScope::WebAccountById("10001"))?
+            .authorization
+            .ok_or("old authorization missing")?;
+        assert_eq!(kept.cookie_header, "account_id=10001; cookie_token=old");
+
+        fail_protect.store(false, Ordering::Release);
+        commit_authorization(
+            Ok(&db),
+            Authorization {
+                account_id: "10001".into(),
+                cookie_header: "account_id=10001; cookie_token=new".into(),
+                community_cookie: None,
+            },
+            "100000001",
+            initial.account.as_ref(),
+            profile,
+            message,
+        );
+        assert_eq!(message.get_untracked(), "米游社授权已续期");
+        assert_ne!(profile.get_untracked().account, initial.account);
+        let updated = db
+            .grant(GrantScope::WebAccountById("10001"))?
+            .authorization
+            .ok_or("renewed authorization missing")?;
+        assert_eq!(updated.cookie_header, "account_id=10001; cookie_token=new");
+        Ok(())
+    }
+
+    fn verify_conflict_reloads_latest_account() -> Result<(), String> {
+        let dir = DirGuard::new("conflict")?;
+        let (cipher, _) = ToggleFailingCipher::new();
+        let db = LocalDb::open_with_cipher(AppDataDir::new(&dir.0)?, Arc::new(cipher))?;
+        let initial = db.save_authorization(
+            Authorization {
+                account_id: "10001".into(),
+                cookie_header: "account_id=10001; cookie_token=old".into(),
+                community_cookie: None,
+            },
+            "100000001",
+            None,
+        )?;
+        let expected = initial
+            .account
+            .clone()
+            .ok_or("initial authorization missing")?;
+        db.remove_authorization(&expected)?;
+        let other = db.save_authorization(
+            Authorization {
+                account_id: "20002".into(),
+                cookie_header: "account_id=20002; cookie_token=other".into(),
+                community_cookie: None,
+            },
+            "100000002",
+            None,
+        )?;
+        let profile = signal(initial);
+        let message = signal(String::new());
+        commit_authorization(
+            Ok(&db),
+            Authorization {
+                account_id: "10001".into(),
+                cookie_header: "account_id=10001; cookie_token=new".into(),
+                community_cookie: None,
+            },
+            "100000001",
+            Some(&expected),
+            profile,
+            message,
+        );
+        assert!(message.get_untracked().starts_with("保存米游社授权失败："));
+        assert_eq!(profile.get_untracked().account, other.account);
+        Ok(())
+    }
+
+    #[component]
+    fn CommitProbe(props: CommitProbeProps) -> impl IntoElement {
+        let mode = props.mode.get_untracked();
+        if mode == "renewal" {
+            assert_eq!(verify_renewal_failure_keeps_old_account(), Ok(()));
+            RENEWAL_FAILURE_RAN.store(true, Ordering::Release);
+        } else {
+            assert_eq!(verify_conflict_reloads_latest_account(), Ok(()));
+            CONFLICT_RELOAD_RAN.store(true, Ordering::Release);
+        }
+        view()
+    }
+
+    #[test]
+    fn failed_renewal_write_preserves_old_account_and_recovers_on_retry() {
+        let mut core = Core::new(ApproxTextEngine, size(px(200.0), px(200.0)));
+        core.mount_root(&Root::new::<CommitProbe>(|| CommitProbeProps {
+            mode: Prop::new("renewal".to_owned()),
+        }));
+        let _ = core.commit();
+        assert!(RENEWAL_FAILURE_RAN.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn conflicted_save_reloads_latest_account_in_ui_signal() {
+        let mut core = Core::new(ApproxTextEngine, size(px(200.0), px(200.0)));
+        core.mount_root(&Root::new::<CommitProbe>(|| CommitProbeProps {
+            mode: Prop::new("conflict".to_owned()),
+        }));
+        let _ = core.commit();
+        assert!(CONFLICT_RELOAD_RAN.load(Ordering::Acquire));
     }
 }

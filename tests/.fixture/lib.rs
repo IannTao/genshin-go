@@ -1,8 +1,13 @@
 use nsh_app_genshin_go::accounts::{AccountOperation, Authorization, QrSession, QrStatus};
-use nsh_app_genshin_go::community_sign_in::{Clock, Completion, Failure, Operation, SignInResult};
+use nsh_app_genshin_go::community_sign_in::{
+    Clock, Completion, Failure, Operation, SignInRequest, SignInResult,
+};
 use nsh_app_genshin_go::game_install::{InstallControl, InstallOperation};
-use nsh_app_genshin_go::launcher::{DirectoryChoice, LauncherEnvironment, launcher};
-use nsh_app_genshin_go::profile::{Profile, VerifiedAccount};
+use nsh_app_genshin_go::launcher::{
+    DesktopHost, DirectoryChoice, DirectoryPurpose, GameInstaller, GameLaunch, GameProcess,
+    MaterialSyncRequest, MiyoushePort, ScannerLaunch, WorkbenchRuntime, launcher,
+};
+use nsh_app_genshin_go::local_db::{AppDataDir, LocalDb};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -57,9 +62,7 @@ struct Environment {
     injected_order: Signal<String>,
     launches: Signal<u32>,
     normal_launches: Signal<u32>,
-    profile: RefCell<Profile>,
-    revision: Cell<u64>,
-    cookie: RefCell<Option<String>>,
+    db: Result<LocalDb, String>,
     sign_in_day: Signal<u64>,
     suspended_seconds: Signal<u64>,
     sign_in_reply: Signal<Result<SignInResult, Failure>>,
@@ -71,7 +74,6 @@ struct Environment {
     selected: Rc<RefCell<Option<PathBuf>>>,
     directories: RefCell<Vec<PathBuf>>,
     fail_save: Signal<bool>,
-    fail_authorization_save: Signal<bool>,
     fail_launch: Signal<bool>,
     fail_open_directory: Signal<bool>,
     plugins_dir: PathBuf,
@@ -86,18 +88,20 @@ struct Environment {
     installed: Rc<RefCell<Option<PathBuf>>>,
 }
 
-impl LauncherEnvironment for Environment {
-    #[cfg(target_os = "windows")]
-    fn uid_database_path(&self) -> Option<Result<PathBuf, String>> {
-        self.scanner.borrow().as_ref()?.local.uid_database_path()
-    }
+impl MiyoushePort for Environment {
     #[cfg(target_os = "windows")]
     fn sync_mihoyo_materials(
         &self,
-        account: VerifiedAccount,
+        request: MaterialSyncRequest,
     ) -> AccountOperation<std::collections::BTreeMap<String, u32>> {
         let mode = self.material_sync_mode.get_untracked();
-        let current = self.load_profile().ok().and_then(|profile| profile.account);
+        let current = self
+            .db
+            .as_ref()
+            .ok()
+            .and_then(|db| db.load_profile().ok())
+            .and_then(|profile| profile.account);
+        let account = request.account;
         Box::pin(async move {
             if current.as_ref() != Some(&account) {
                 return Err("米游社授权已变化或移除，请先重新检查授权".into());
@@ -115,89 +119,30 @@ impl LauncherEnvironment for Environment {
             }
         })
     }
-    #[cfg(target_os = "windows")]
-    fn launch_with_process(
-        &self,
-        directory: &Path,
-    ) -> Result<Option<nsh_app_genshin_go::launcher::GameProcess>, String> {
-        self.launch(directory)?;
-        let running = self.game_running;
-        running.set(true);
-        Ok(Some(Box::new(move || running.get_untracked())))
-    }
-    #[cfg(target_os = "windows")]
-    fn launch_with_plugins(
-        &self,
-        directory: &Path,
-        plugins: &[PathBuf],
-    ) -> nsh_app_genshin_go::launcher::PluginLaunch {
-        self.plugin_launches.update(|n| *n += 1);
-        let order = plugins
-            .iter()
-            .map(|path| {
-                path.strip_prefix(&self.plugins_dir)
-                    .unwrap_or(path)
-                    .to_string_lossy()
-                    .replace('\\', "/")
-            })
-            .collect::<Vec<_>>()
-            .join(" -> ");
-        self.injected_order.set(order);
 
-        let mode = self.plugin_launch_mode.get_untracked();
-        let pending = self.plugin_pending_outcome.clone();
-        let directory = directory.to_path_buf();
-        let launches = self.launches;
-        let launched = self.launched;
-        let running = self.game_running;
-        Box::pin(async move {
-            let outcome = match mode {
-                PluginLaunchOutcome::Succeed => Ok(()),
-                PluginLaunchOutcome::CancelElevation => Err("已取消管理员权限请求".to_owned()),
-                PluginLaunchOutcome::SuspendFailed => Err("挂起创建游戏进程失败".to_owned()),
-                PluginLaunchOutcome::PipelineFailed => Err("插件注入握手通道失败".to_owned()),
-                PluginLaunchOutcome::Pending => {
-                    while pending.get().is_none() {
-                        nsh_core::element::timer(Duration::from_millis(40)).await;
-                    }
-                    if pending.get() == Some(true) {
-                        Ok(())
-                    } else {
-                        Err("已取消管理员权限请求".to_owned())
-                    }
-                }
-            };
-            outcome?;
-            launches.update(|n| *n += 1);
-            launched.set(format!("请求启动：{}", directory.display()));
-            running.set(true);
-            Ok(Some(Box::new(move || running.get_untracked())
-                as nsh_app_genshin_go::launcher::GameProcess))
-        })
+    #[cfg(not(target_os = "windows"))]
+    fn sync_mihoyo_materials(
+        &self,
+        _request: MaterialSyncRequest,
+    ) -> AccountOperation<std::collections::BTreeMap<String, u32>> {
+        Box::pin(async { Err("本期仅支持 Windows 米游社材料同步".into()) })
     }
-    #[cfg(target_os = "windows")]
-    fn start_scanner(&self, _program: &Path) -> nsh_app_genshin_go::launcher::ScannerLaunch {
-        self.scanner.borrow().as_ref().unwrap().launch()
-    }
+
     fn community_clock(&self) -> Option<Clock> {
         Some(Clock {
             day: self.sign_in_day.get_untracked(),
             suspended: Duration::from_secs(self.suspended_seconds.get_untracked()),
         })
     }
-    fn community_sign_in(
-        &self,
-        account: VerifiedAccount,
-        day: u64,
-        allow_submission: bool,
-    ) -> Operation {
-        let current = self.load_profile().ok().and_then(|profile| profile.account);
+
+    fn community_sign_in(&self, request: SignInRequest) -> Operation {
+        let day = request.day;
+        let allow_submission = request.allow_submission;
         let current_day = self.sign_in_day.get_untracked();
         let result = self.sign_in_reply.get_untracked();
         self.sign_in_attempts.update(|count| *count += 1);
         Box::pin(async move {
             nsh_core::element::timer(Duration::from_secs(1)).await;
-            assert_eq!(current.as_ref(), Some(&account));
             assert_eq!(day, current_day);
             match result {
                 Ok(result) if result.completion == Completion::Signed && !allow_submission => {
@@ -207,52 +152,21 @@ impl LauncherEnvironment for Environment {
             }
         })
     }
-    fn check_authorization(&self, account_id: String) -> AccountOperation<bool> {
-        let matches_account = self
-            .profile
-            .borrow()
-            .account
-            .as_ref()
-            .is_some_and(|account| account.account_id == account_id);
-        let valid = self
-            .cookie
-            .borrow()
-            .as_deref()
-            .filter(|_| matches_account)
-            .map(|cookie| cookie == RENEWED_COOKIE);
-        Box::pin(async move { valid.ok_or_else(|| "账号授权不存在，请重新扫码".into()) })
+
+    fn check_authorization(
+        &self,
+        authorization: Authorization,
+        _device_id: String,
+    ) -> AccountOperation<bool> {
+        let valid = authorization.cookie_header == RENEWED_COOKIE;
+        Box::pin(async move { Ok(valid) })
     }
-    fn load_profile(&self) -> Result<Profile, String> {
-        #[cfg(target_os = "windows")]
-        if let Some(scanner) = self.scanner.borrow().as_ref() {
-            return scanner.local.load_profile();
-        }
-        Ok(self.profile.borrow().clone())
-    }
-    fn select_uid(&self, uid: &str, create: bool) -> Result<Profile, String> {
-        #[cfg(target_os = "windows")]
-        if let Some(scanner) = self.scanner.borrow().as_ref() {
-            return scanner.local.select_uid(uid, create);
-        }
-        let mut profile = self.profile.borrow_mut();
-        if create && !profile.uids.iter().any(|saved| saved == uid) {
-            profile.uids.push(uid.into());
-        }
-        profile.active_uid = Some(uid.into());
-        Ok(profile.clone())
-    }
-    fn delete_uid_history(&self, uid: &str) -> Result<Profile, String> {
-        #[cfg(target_os = "windows")]
-        if let Some(scanner) = self.scanner.borrow().as_ref() {
-            return scanner.local.delete_uid_history(uid);
-        }
-        let profile = self.profile.borrow();
-        if !profile.uids.iter().any(|saved| saved == uid) {
-            return Err("该 UID 数据空间不存在".into());
-        }
-        Ok(profile.clone())
-    }
-    fn verify_uid(&self, authorization: Authorization) -> AccountOperation<String> {
+
+    fn verify_uid(
+        &self,
+        authorization: Authorization,
+        _device_id: String,
+    ) -> AccountOperation<String> {
         let lookup = self.uid_lookup.get_untracked();
         Box::pin(async move {
             match lookup {
@@ -263,53 +177,7 @@ impl LauncherEnvironment for Environment {
             }
         })
     }
-    fn save_authorization(
-        &self,
-        authorization: Authorization,
-        uid: &str,
-        expected: Option<&VerifiedAccount>,
-    ) -> Result<Profile, String> {
-        #[cfg(target_os = "windows")]
-        if let Some(scanner) = self.scanner.borrow().as_ref() {
-            return scanner
-                .local
-                .save_authorization(authorization, uid, expected);
-        }
-        if self.profile.borrow().account.as_ref() != expected {
-            return Err("本机授权已在另一启动器中更改".into());
-        }
-        if self.fail_authorization_save.get_untracked() {
-            self.fail_authorization_save.set(false);
-            return Err("授权数据库不可写".into());
-        }
-        let mut profile = self.profile.borrow_mut();
-        if !profile.uids.iter().any(|saved| saved == uid) {
-            profile.uids.push(uid.into());
-        }
-        profile.active_uid.get_or_insert_with(|| uid.into());
-        let revision = self.revision.get() + 1;
-        self.revision.set(revision);
-        profile.account = Some(VerifiedAccount {
-            account_id: authorization.account_id,
-            uid: uid.into(),
-            revision: revision.to_string(),
-        });
-        self.cookie.replace(Some(authorization.cookie_header));
-        Ok(profile.clone())
-    }
-    fn remove_authorization(&self, account: &VerifiedAccount) -> Result<Profile, String> {
-        #[cfg(target_os = "windows")]
-        if let Some(scanner) = self.scanner.borrow().as_ref() {
-            return scanner.local.remove_authorization(account);
-        }
-        let mut profile = self.profile.borrow_mut();
-        if profile.account.as_ref() != Some(account) {
-            return Err("授权已更改".into());
-        }
-        profile.account = None;
-        self.cookie.replace(None);
-        Ok(profile.clone())
-    }
+
     fn poll_qr(&self, _qr: QrSession) -> AccountOperation<QrStatus> {
         let status = self.qr_status.get_untracked();
         let account = self.next_account.get_untracked();
@@ -334,23 +202,24 @@ impl LauncherEnvironment for Environment {
             }
         })
     }
-    fn create_qr(
-        &self,
-    ) -> nsh_app_genshin_go::accounts::AccountOperation<nsh_app_genshin_go::accounts::QrSession>
-    {
+
+    fn create_qr(&self, _device_id: String) -> AccountOperation<QrSession> {
         self.qr_status.set(0);
         let slow = self.slow_qr_creation.get_untracked();
         Box::pin(async move {
             if slow {
                 nsh_core::element::timer(std::time::Duration::from_secs(1)).await;
             }
-            Ok(nsh_app_genshin_go::accounts::QrSession {
+            Ok(QrSession {
                 url: "https://user.mihoyo.com/fixture".into(),
                 ticket: "fixture".into(),
                 device: "fixture".into(),
             })
         })
     }
+}
+
+impl DesktopHost for Environment {
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
         Ok(self
             .directories
@@ -360,9 +229,11 @@ impl LauncherEnvironment for Environment {
             .cloned()
             .collect())
     }
+
     fn load_default(&self) -> Result<Option<PathBuf>, String> {
         Ok(self.selected.borrow().clone())
     }
+
     fn save_default(&self, path: &Path) -> Result<(), String> {
         if self.fail_save.get_untracked() {
             return Err("配置不可写".into());
@@ -370,6 +241,7 @@ impl LauncherEnvironment for Environment {
         self.selected.replace(Some(path.into()));
         Ok(())
     }
+
     fn validate(&self, path: &Path) -> Result<PathBuf, String> {
         if self.directories.borrow().contains(&path.to_path_buf())
             || self.installed.borrow().as_deref() == Some(path)
@@ -379,30 +251,87 @@ impl LauncherEnvironment for Environment {
             Err("不是国服官服游戏目录".into())
         }
     }
-    fn launch(&self, path: &Path) -> Result<(), String> {
-        self.launches.update(|n| *n += 1);
-        self.normal_launches.update(|n| *n += 1);
-        if self.fail_launch.get_untracked() {
-            return Err("系统拒绝启动".into());
+
+    fn pick_directory(&self, purpose: DirectoryPurpose) -> DirectoryChoice {
+        let path = match purpose {
+            DirectoryPurpose::GameInstallation => "E:/手动目录",
+            DirectoryPurpose::InstallParent => "F:/新安装位置",
+        };
+        Box::pin(async move { Ok(Some(path.into())) })
+    }
+
+    fn launch_game(&self, directory: &Path, plugins: &[PathBuf]) -> GameLaunch {
+        if plugins.is_empty() {
+            self.launches.update(|n| *n += 1);
+            self.normal_launches.update(|n| *n += 1);
+            if self.fail_launch.get_untracked() {
+                return GameLaunch::Ready(Err("系统拒绝启动".into()));
+            }
+            self.launched
+                .set(format!("请求启动：{}", directory.display()));
+            #[cfg(target_os = "windows")]
+            {
+                let running = self.game_running;
+                running.set(true);
+                return GameLaunch::Ready(Ok(Some(
+                    Box::new(move || running.get_untracked()) as GameProcess
+                )));
+            }
+            #[cfg(not(target_os = "windows"))]
+            return GameLaunch::Ready(Ok(None));
         }
-        self.launched.set(format!("请求启动：{}", path.display()));
-        Ok(())
+        #[cfg(target_os = "windows")]
+        {
+            self.plugin_launches.update(|n| *n += 1);
+            let order = plugins
+                .iter()
+                .map(|path| {
+                    path.strip_prefix(&self.plugins_dir)
+                        .unwrap_or(path)
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                })
+                .collect::<Vec<_>>()
+                .join(" -> ");
+            self.injected_order.set(order);
+
+            let mode = self.plugin_launch_mode.get_untracked();
+            let pending = self.plugin_pending_outcome.clone();
+            let directory = directory.to_path_buf();
+            let launches = self.launches;
+            let launched = self.launched;
+            let running = self.game_running;
+            return GameLaunch::Pending(Box::pin(async move {
+                let outcome = match mode {
+                    PluginLaunchOutcome::Succeed => Ok(()),
+                    PluginLaunchOutcome::CancelElevation => Err("已取消管理员权限请求".to_owned()),
+                    PluginLaunchOutcome::SuspendFailed => Err("挂起创建游戏进程失败".to_owned()),
+                    PluginLaunchOutcome::PipelineFailed => Err("插件注入握手通道失败".to_owned()),
+                    PluginLaunchOutcome::Pending => {
+                        while pending.get().is_none() {
+                            nsh_core::element::timer(Duration::from_millis(40)).await;
+                        }
+                        if pending.get() == Some(true) {
+                            Ok(())
+                        } else {
+                            Err("已取消管理员权限请求".to_owned())
+                        }
+                    }
+                };
+                outcome?;
+                launches.update(|n| *n += 1);
+                launched.set(format!("请求启动：{}", directory.display()));
+                running.set(true);
+                Ok(Some(Box::new(move || running.get_untracked()) as GameProcess))
+            }));
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = plugins;
+            GameLaunch::Ready(Err("本期仅支持 Windows 插件注入".into()))
+        }
     }
-    fn choose_directory(&self) -> DirectoryChoice {
-        Box::pin(async { Ok(Some("E:/手动目录".into())) })
-    }
-    fn choose_install_parent(&self) -> DirectoryChoice {
-        Box::pin(async { Ok(Some("F:/新安装位置".into())) })
-    }
-    fn supports_install(&self) -> bool {
-        true
-    }
-    fn pending_install(&self) -> Result<Option<PathBuf>, String> {
-        Ok(self.install_target.borrow().clone())
-    }
-    fn plugins_root(&self) -> Option<PathBuf> {
-        Some(self.plugins_dir.clone())
-    }
+
     fn open_directory(&self, directory: &Path) -> Result<(), String> {
         if self.fail_open_directory.get_untracked() {
             return Err("模拟打开插件目录失败".into());
@@ -411,6 +340,22 @@ impl LauncherEnvironment for Environment {
             .set(format!("已请求打开插件目录：{}", directory.display()));
         Ok(())
     }
+
+    #[cfg(target_os = "windows")]
+    fn start_scanner(&self, _program: &Path) -> ScannerLaunch {
+        self.scanner.borrow().as_ref().unwrap().launch()
+    }
+
+    fn installer(&self) -> Option<&dyn GameInstaller> {
+        Some(self)
+    }
+}
+
+impl GameInstaller for Environment {
+    fn pending_install(&self) -> Result<Option<PathBuf>, String> {
+        Ok(self.install_target.borrow().clone())
+    }
+
     fn install_game(&self, parent: Option<PathBuf>, control: InstallControl) -> InstallOperation {
         if self
             .previous_install
@@ -471,6 +416,11 @@ pub fn Fixture() -> impl IntoElement {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
     ));
+    let Ok(app_data) = AppDataDir::new(plugins_root_parent.clone()) else {
+        return view().child(text("无法初始化测试数据目录"));
+    };
+    let db = LocalDb::open(app_data.clone());
+    let plugins_dir = app_data.plugins_root();
     let environment = Rc::new(Environment {
         #[cfg(target_os = "windows")]
         scanner: Rc::default(),
@@ -488,9 +438,7 @@ pub fn Fixture() -> impl IntoElement {
         injected_order: signal(String::new()),
         launches: signal(0),
         normal_launches: signal(0),
-        profile: RefCell::new(Profile::default()),
-        revision: Cell::new(0),
-        cookie: RefCell::new(None),
+        db: db.clone(),
         sign_in_day: signal(1),
         suspended_seconds: signal(0),
         sign_in_reply: signal(Ok(claimed(Completion::AlreadySigned))),
@@ -506,10 +454,9 @@ pub fn Fixture() -> impl IntoElement {
             "E:/手动目录".into(),
         ]),
         fail_save: signal(false),
-        fail_authorization_save: signal(false),
         fail_launch: signal(false),
         fail_open_directory: signal(false),
-        plugins_dir: plugins_root_parent.join("Plugins"),
+        plugins_dir,
         _plugins_temp_guard: TempDirGuard(plugins_root_parent.clone()),
         opened_directory: signal(String::new()),
         plugin_fixture_status: signal(String::new()),
@@ -520,6 +467,12 @@ pub fn Fixture() -> impl IntoElement {
         previous_install: RefCell::new(None),
         installed: Rc::default(),
     });
+    let runtime = WorkbenchRuntime {
+        app_data: Ok(app_data),
+        local_db: db,
+        miyoushe: environment.clone(),
+        desktop: Some(environment.clone()),
+    };
     let remove_environment = environment.clone();
     let undiscoverable_environment = environment.clone();
     let single_environment = environment.clone();
@@ -535,7 +488,6 @@ pub fn Fixture() -> impl IntoElement {
     let slow_qr_creation = environment.slow_qr_creation;
     let next_account = environment.next_account;
     let fail_save = environment.fail_save;
-    let fail_authorization_save = environment.fail_authorization_save;
     let fail_launch = environment.fail_launch;
     let fail_open_directory = environment.fail_open_directory;
     let opened_directory = environment.opened_directory;
@@ -664,11 +616,6 @@ pub fn Fixture() -> impl IntoElement {
         )
         .child(
             view()
-                .on_press(move || fail_authorization_save.set(true))
-                .child(text("模拟下次授权写入失败")),
-        )
-        .child(
-            view()
                 .on_press(move || qr_status.set(1))
                 .child(text("模拟已扫描")),
         )
@@ -700,9 +647,12 @@ pub fn Fixture() -> impl IntoElement {
         .child(
             view()
                 .on_press(move || {
-                    assert!(
-                        other_launcher
-                            .save_authorization(
+                    let saved = other_launcher
+                        .db
+                        .as_ref()
+                        .map_err(Clone::clone)
+                        .and_then(|db| {
+                            db.save_authorization(
                                 Authorization {
                                     account_id: "10002".into(),
                                     cookie_header: "fixture-cookie".into(),
@@ -711,8 +661,8 @@ pub fn Fixture() -> impl IntoElement {
                                 "987654321",
                                 None,
                             )
-                            .is_ok()
-                    );
+                        });
+                    assert!(saved.is_ok(), "{}", saved.err().unwrap_or_default());
                 })
                 .child(text("模拟另一启动器先保存授权")),
         )
@@ -967,10 +917,11 @@ pub fn Fixture() -> impl IntoElement {
             move || text(move || plugin_fixture_status.get()),
         ))
         .child(dynamic(move || {
+            let runtime = runtime.clone();
             view()
                 .key(format!("session-{}", generation.get()))
                 .flex_1()
-                .child(launcher(environment.clone()))
+                .child(launcher(runtime))
         }))
 }
 

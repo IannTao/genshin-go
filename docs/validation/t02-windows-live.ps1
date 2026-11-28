@@ -21,8 +21,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "nsh test nsh.json --target windows 失败（退出码 $LASTEXITCODE）" }
 
     Write-Host '验证 DPAPI 解密后仍能查询到相同的游戏 UID'
-    cargo test --locked --lib account_store::tests::restored_passport_authorization_has_paired_cookie_fields -- --ignored
-    if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib account_store::tests:: -- --ignored --nocapture 失败（退出码 $LASTEXITCODE）" }
+    cargo test --locked --lib local_db::tests::restored_passport_authorization_has_paired_cookie_fields -- --ignored
+    if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib local_db::tests:: -- --ignored --nocapture 失败（退出码 $LASTEXITCODE）" }
 } finally {
     $env:GENSHIN_GO_DATA_DIR = $previousDataDir
     $env:GENSHIN_GO_VALIDATION_LOCALAPPDATA = $previousValidationLocalAppData

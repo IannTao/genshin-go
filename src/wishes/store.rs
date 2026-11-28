@@ -1,7 +1,6 @@
 use super::archive::{Group, Wish, encode};
-use crate::account_store::{database_error, open};
-use crate::native_environment::atomic_write;
-use rusqlite::{Connection, TransactionBehavior, params};
+use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx, write_unique_in};
+use rusqlite::params;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -54,63 +53,56 @@ impl ImportPlan {
     }
 }
 
-pub(super) fn preview(path: &Path, uid: &str, group: &Group) -> Result<ImportPlan, String> {
-    let mut db = open(path)?;
-    let read = db.transaction().map_err(|error| database_error(&error))?;
-    check_target(&read, uid, group)?;
-    Ok(plan(uid, &group.list, &all(&read, uid)?))
+pub(super) fn preview(db: &LocalDb, uid: &str, group: &Group) -> Result<ImportPlan, String> {
+    db.read(|tx| {
+        check_target(tx, uid, group)?;
+        Ok(plan(uid, &group.list, &all(tx, uid)?))
+    })
 }
 
-pub(super) fn import(path: &Path, group: &Group, preview: &ImportPlan) -> Result<PathBuf, String> {
-    let mut db = open(path)?;
-    let write = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| database_error(&error))?;
-    let uid = &preview.uid;
-    check_target(&write, uid, group)?;
-    let before = all(&write, uid)?;
-    let actual = plan(uid, &group.list, &before);
-    if actual != *preview {
-        return Err("本机祈愿记录已变更，请重新预览".into());
-    }
-    if !actual.has_changes() {
-        return Err("没有可导入的新增记录".into());
-    }
-    let backup = write_archive(&path.with_file_name("wish-backups"), uid, &before)
-        .map_err(|error| format!("导入前备份失败：{error}"))?;
-    insert(&write, &actual)?;
-    write.commit().map_err(|error| database_error(&error))?;
-    Ok(backup)
+pub(super) fn import(db: &LocalDb, group: &Group, preview: &ImportPlan) -> Result<PathBuf, String> {
+    db.write(|tx| {
+        let uid = &preview.uid;
+        check_target(tx, uid, group)?;
+        let before = all(tx, uid)?;
+        let actual = plan(uid, &group.list, &before);
+        if actual != *preview {
+            return Err(DbError::from("本机祈愿记录已变更，请重新预览"));
+        }
+        if !actual.has_changes() {
+            return Err(DbError::from("没有可导入的新增记录"));
+        }
+        let bytes = encode(uid, &before)?;
+        let backup = tx
+            .write_backup(
+                ArchiveBucket::WishBackups,
+                &format!("UIGF-{uid}"),
+                "json",
+                &bytes,
+            )
+            .map_err(|error| format!("导入前备份失败：{error}"))?;
+        insert(tx, &actual)?;
+        Ok(backup)
+    })
 }
 
-pub(crate) fn insert(db: &Connection, plan: &ImportPlan) -> Result<(), String> {
-    let mut insert = db
-        .prepare(
-            "INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
-             VALUES (?1, ?2, ?3, ?4)",
-        )
-        .map_err(|error| database_error(&error))?;
+pub(crate) fn insert(tx: &WriteTx<'_>, plan: &ImportPlan) -> Result<(), DbError> {
+    let mut insert = tx.prepare(
+        "INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
     for wish in &plan.additions {
         let json = serde_json::to_string(wish).map_err(|error| error.to_string())?;
-        insert
-            .execute(params![plan.uid, wish.id, wish.time, json])
-            .map_err(|error| database_error(&error))?;
+        insert.execute(params![plan.uid, wish.id, wish.time, json])?;
     }
     Ok(())
 }
 
-fn check_target(db: &Connection, uid: &str, group: &Group) -> Result<(), String> {
+fn check_target(tx: &ReadTx<'_>, uid: &str, group: &Group) -> Result<(), DbError> {
     if group.uid.as_deref().is_some_and(|source| source != uid) {
         return Err("必须导入文件所声明的 UID 数据空间".into());
     }
-    let found: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM uid_history WHERE uid = ?1)",
-            [uid],
-            |row| row.get(0),
-        )
-        .map_err(|error| database_error(&error))?;
-    if !found {
+    if !tx.uid_exists(uid)? {
         return Err("该 UID 数据空间不存在，请先创建".into());
     }
     Ok(())
@@ -166,76 +158,39 @@ fn merge<'a>(base: &Wish, entries: impl Iterator<Item = &'a Wish>) -> Option<Wis
     Some(merged)
 }
 
-pub(crate) fn all(db: &Connection, uid: &str) -> Result<Vec<Wish>, String> {
-    records(db, uid, -1, 0)
+pub(crate) fn all(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Wish>, DbError> {
+    records(tx, uid, -1, 0)
 }
 
-pub(super) fn load_uid(path: &Path, uid: &str) -> Result<Vec<Wish>, String> {
-    all(&open(path)?, uid)
+pub(super) fn load_uid(db: &LocalDb, uid: &str) -> Result<Vec<Wish>, String> {
+    db.read(|tx| all(tx, uid))
 }
 
-fn records(db: &Connection, uid: &str, limit: i64, offset: i64) -> Result<Vec<Wish>, String> {
-    let mut select = db
-        .prepare(
-            "SELECT record_json FROM wish_records WHERE uid = ?1
+fn records(tx: &ReadTx<'_>, uid: &str, limit: i64, offset: i64) -> Result<Vec<Wish>, DbError> {
+    tx.query_try_collect(
+        "SELECT record_json FROM wish_records WHERE uid = ?1
          ORDER BY drawn_at DESC, length(record_id) DESC, record_id DESC LIMIT ?2 OFFSET ?3",
-        )
-        .map_err(|error| database_error(&error))?;
-    select
-        .query_map(params![uid, limit, offset], |row| row.get::<_, String>(0))
-        .map_err(|error| database_error(&error))?
-        .map(|json| {
-            let json = json.map_err(|error| database_error(&error))?;
-            serde_json::from_str(&json).map_err(|error| format!("读取保存的祈愿记录失败：{error}"))
-        })
-        .collect()
+        params![uid, limit, offset],
+        |row| row.get::<_, String>(0),
+        |json| {
+            serde_json::from_str(&json)
+                .map_err(|error| DbError::from(format!("读取保存的祈愿记录失败：{error}")))
+        },
+    )
 }
 
-pub(super) fn export(path: &Path, uid: &str, folder: &Path) -> Result<PathBuf, String> {
-    let list = all(&open(path)?, uid)?;
-    write_archive(folder, uid, &list)
-}
-
-fn write_archive(folder: &Path, uid: &str, list: &[Wish]) -> Result<PathBuf, String> {
-    let unique = windows::core::GUID::new().map_err(|_| "无法生成祈愿档案文件名")?;
-    let file = folder.join(format!("UIGF-{uid}-{unique:?}.json"));
-    atomic_write(&file, &encode(uid, list)?)?;
-    Ok(file)
+pub(super) fn export(db: &LocalDb, uid: &str, folder: &Path) -> Result<PathBuf, String> {
+    let list = load_uid(db, uid)?;
+    let bytes = encode(uid, &list)?;
+    write_unique_in(folder, &format!("UIGF-{uid}"), "json", &bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::account_store::select_uid;
+    use crate::local_db::TempDb;
     use crate::wishes::archive::Archive;
     use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new(name: &str) -> Result<Self, String> {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |duration| duration.as_nanos());
-            let dir = std::env::temp_dir().join(format!(
-                "genshin-go-wish-store-{name}-{}-{nanos}",
-                std::process::id()
-            ));
-            fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-            Ok(Self(dir))
-        }
-
-        fn db(&self) -> PathBuf {
-            self.0.join("launcher.sqlite3")
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn sample_wish(id: &str, time: &str, item_id: &str, name: &str) -> Result<Wish, String> {
         serde_json::from_value(serde_json::json!({
@@ -254,12 +209,9 @@ mod tests {
     #[test]
     fn previews_backs_up_deduplicates_keeps_local_on_conflict_and_exports_v4_2()
     -> Result<(), String> {
-        let dir = TempDir::new("exchange")?;
-        let db = dir.db();
         let uid1 = "100000001";
         let uid2 = "100000002";
-        select_uid(&db, uid1, true)?;
-        select_uid(&db, uid2, true)?;
+        let db = TempDb::with_uids("genshin-go-wishes-roundtrip", &[uid1, uid2])?;
 
         let first = sample_wish("10", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
         let second = sample_wish("2", "2025-10-09 08:00:00", "10000042", "刻晴")?;
@@ -313,7 +265,7 @@ mod tests {
         assert_eq!(after_merge[0], added);
         assert_eq!(after_merge[1], first);
 
-        let export_dir = dir.0.join("wish-exports");
+        let export_dir = db.app_data().bucket_dir(ArchiveBucket::WishExports);
         let exported = export(&db, uid1, &export_dir)?;
         let round_tripped = Archive::read(&exported)?;
         assert_eq!(round_tripped.version, "v4.2");
@@ -328,10 +280,8 @@ mod tests {
 
     #[test]
     fn refuses_stale_preview_and_rolls_back_when_backup_fails() -> Result<(), String> {
-        let dir = TempDir::new("rollback")?;
-        let db = dir.db();
         let uid = "100000001";
-        select_uid(&db, uid, true)?;
+        let db = TempDb::with_uids("genshin-go-wishes", &[uid])?;
 
         let first = sample_wish("100", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
         let second = sample_wish("101", "2025-10-09 09:00:00", "10000042", "刻晴")?;
@@ -346,7 +296,8 @@ mod tests {
             list: vec![first, second],
         };
 
-        fs::write(dir.0.join("wish-backups"), "blocked").map_err(|error| error.to_string())?;
+        let blocked = db.app_data().bucket_dir(ArchiveBucket::WishBackups);
+        fs::write(&blocked, "blocked").map_err(|error| error.to_string())?;
         let plan_a = preview(&db, uid, &group_a)?;
         let err = import(&db, &group_a, &plan_a)
             .err()
@@ -357,7 +308,7 @@ mod tests {
         );
         assert_eq!(load_uid(&db, uid)?, []);
 
-        fs::remove_file(dir.0.join("wish-backups")).map_err(|error| error.to_string())?;
+        fs::remove_file(&blocked).map_err(|error| error.to_string())?;
         let plan_b = preview(&db, uid, &group_b)?;
         let _ = import(&db, &group_a, &plan_a)?;
         let stale = import(&db, &group_b, &plan_b)

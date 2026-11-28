@@ -1,6 +1,4 @@
-use nsh_app_genshin_go::launcher::{
-    LauncherEnvironment, ScannerInstance, ScannerLaunch, environment_in,
-};
+use nsh_app_genshin_go::launcher::{ScannerInstance, ScannerLaunch};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -17,7 +15,6 @@ use std::{
 
 pub(super) struct Scanner {
     directory: PathBuf,
-    pub(super) local: Box<dyn LauncherEnvironment>,
     port: u16,
     response: Arc<Mutex<Option<(u16, String)>>>,
     mode: Cell<Startup>,
@@ -67,7 +64,6 @@ impl Scanner {
             Self::serve(listener, response.clone());
         }
         Self {
-            local: Box::new(environment_in(&directory)),
             directory,
             port,
             response,

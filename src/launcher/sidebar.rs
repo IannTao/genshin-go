@@ -9,7 +9,8 @@ use std::rc::Rc;
 pub(super) fn sidebar(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
-    download_status: View,
+    has_desktop: bool,
+    download_status: Option<View>,
 ) -> View {
     let settings = view()
         .test_id("launcher-sidebar-bottom")
@@ -29,11 +30,13 @@ pub(super) fn sidebar(
                 view().gap_1().children(
                     Page::MAIN
                         .iter()
-                        .map(|&target| page_button(page, target, appearance).into_element()),
+                        .copied()
+                        .filter(|&target| has_desktop || !target.requires_desktop())
+                        .map(|target| page_button(page, target, appearance).into_element()),
                 ),
             ),
         )
-        .child(download_status.hover(|style| style.bg(NAV_HOVER_BG)))
+        .child(download_status.map(|status| status.hover(|style| style.bg(NAV_HOVER_BG))))
         .child(settings)
 }
 

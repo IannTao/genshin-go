@@ -310,7 +310,7 @@ Windows storage tests create their own temporary databases and use DPAPI under
 the current Windows user. If a sandboxed test reports `Windows 无法保护或解密凭据`,
 rerun the same command from that user's PowerShell session with access to DPAPI.
 To run the isolated storage tests alone, use
-`cargo test --locked --lib account_store::tests::`.
+`cargo test --locked --lib local_db::tests::`.
 For a read-only schema and UID space check, see the
 [SQLite diagnostic commands](docs/validation/t04.md#sqlite-结构检查).
 

@@ -32,7 +32,7 @@ fn field(id: &'static str, label: &'static str, value: Signal<String>) -> impl I
 
 impl Sync {
     pub(crate) fn settings(self: &Rc<Self>) -> View {
-        let settings = self.path().and_then(Settings::load);
+        let settings = self.db().and_then(Settings::load);
         let message = signal(settings.as_ref().err().cloned().unwrap_or_default());
         let saved = settings.ok().flatten();
         let enabled = signal(saved.is_some());
@@ -72,7 +72,7 @@ impl Sync {
             .child(view().flex_row().flex_wrap().gap_2()
                 .child(button("保存扫描设置", move || {
                     let result = port(&port_text.get_untracked()).and_then(|port| {
-                        Settings { program: PathBuf::from(program.get_untracked().trim().trim_matches('"')), port }.save(save.path()?)
+                        Settings { program: PathBuf::from(program.get_untracked().trim().trim_matches('"')), port }.save(save.db()?)
                     });
                     if result.is_ok() {
                         enabled.set(true);
@@ -91,7 +91,7 @@ impl Sync {
                     });
                 }))
                 .child(button("停用下次启动同步", move || {
-                    let result = disable.path().and_then(Settings::disable);
+                    let result = disable.db().and_then(Settings::disable);
                     if result.is_ok() {
                         enabled.set(false);
                     }
@@ -118,7 +118,7 @@ impl Sync {
             let mut section = view()
                 .gap_2()
                 .child(text(format!("UID {uid} 的已拥有角色")).font_weight(FontWeight::BOLD));
-            match sync.path().and_then(|p| store::roster(p, &uid)) {
+            match sync.db().and_then(|db| store::roster(db, &uid)) {
                 Ok(Some(roster)) => {
                     let count = roster.characters.len();
                     section = section

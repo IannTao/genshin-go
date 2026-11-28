@@ -1,4 +1,6 @@
-use crate::launcher::{DirectoryChoice, LauncherEnvironment};
+use crate::launcher::{DesktopHost, DirectoryChoice, DirectoryPurpose, GameLaunch};
+#[cfg(target_os = "windows")]
+use crate::launcher::{MaterialSyncRequest, MiyoushePort};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -15,30 +17,74 @@ pub(crate) fn prepare_desktop_host() -> Option<i32> {
     process::prepare_desktop_host()
 }
 
-pub(crate) struct NativeEnvironment {
-    settings: Result<PathBuf, String>,
+#[cfg(target_os = "windows")]
+pub(crate) struct NativeMiyousheAdapter;
+
+#[cfg(target_os = "windows")]
+impl MiyoushePort for NativeMiyousheAdapter {
+    fn create_qr(
+        &self,
+        device_id: String,
+    ) -> crate::accounts::AccountOperation<crate::accounts::QrSession> {
+        account_work(move || crate::account_service::create(&device_id))
+    }
+
+    fn poll_qr(
+        &self,
+        qr: crate::accounts::QrSession,
+    ) -> crate::accounts::AccountOperation<crate::accounts::QrStatus> {
+        account_work(move || crate::account_service::poll(&qr))
+    }
+
+    fn verify_uid(
+        &self,
+        authorization: crate::accounts::Authorization,
+        device_id: String,
+    ) -> crate::accounts::AccountOperation<String> {
+        account_work(move || crate::account_service::verify_uid(&authorization, &device_id))
+    }
+
+    fn check_authorization(
+        &self,
+        authorization: crate::accounts::Authorization,
+        device_id: String,
+    ) -> crate::accounts::AccountOperation<bool> {
+        account_work(move || crate::account_service::check(&authorization, &device_id))
+    }
+
+    fn community_clock(&self) -> Option<crate::community_sign_in::Clock> {
+        crate::community_service::clock()
+    }
+
+    fn community_sign_in(
+        &self,
+        request: crate::community_sign_in::SignInRequest,
+    ) -> crate::community_sign_in::Operation {
+        Box::pin(crate::community_service::sign_in(request))
+    }
+
+    fn sync_mihoyo_materials(
+        &self,
+        request: MaterialSyncRequest,
+    ) -> crate::accounts::AccountOperation<std::collections::BTreeMap<String, u32>> {
+        Box::pin(crate::inventory::sync_mihoyo_materials(request))
+    }
 }
 
-impl NativeEnvironment {
-    pub(crate) fn in_directory(directory: &Path) -> Self {
-        Self {
-            settings: Ok(directory.join("settings.json")),
-        }
+pub(crate) struct NativeDesktopHost {
+    app_data: Result<crate::local_db::AppDataDir, String>,
+}
+
+impl NativeDesktopHost {
+    pub(crate) fn new(app_data: Result<crate::local_db::AppDataDir, String>) -> Self {
+        Self { app_data }
     }
 
-    pub(crate) fn new() -> Self {
-        Self {
-            settings: settings_path(),
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    fn database_path(&self) -> Result<PathBuf, String> {
-        Ok(self
-            .settings
+    fn settings_path(&self) -> Result<PathBuf, String> {
+        self.app_data
             .as_ref()
-            .map_err(Clone::clone)?
-            .with_file_name("launcher.sqlite3"))
+            .map(crate::local_db::AppDataDir::settings_path)
+            .map_err(Clone::clone)
     }
 }
 
@@ -57,55 +103,6 @@ fn account_work<T: Send + 'static>(
 struct Settings {
     version: u32,
     default_directory: PathBuf,
-}
-
-fn settings_path() -> Result<PathBuf, String> {
-    if let Some(directory) = std::env::var_os("GENSHIN_GO_DATA_DIR") {
-        let directory = PathBuf::from(directory);
-        if !directory.is_absolute() {
-            return Err("GENSHIN_GO_DATA_DIR 必须是绝对路径".into());
-        }
-        return Ok(directory.join("settings.json"));
-    }
-    std::env::var_os("LOCALAPPDATA")
-        .map(|root| PathBuf::from(root).join("Genshin-Go").join("settings.json"))
-        .ok_or_else(|| "无法确定本机配置目录".into())
-}
-
-pub(crate) fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), String> {
-    static WRITE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let parent = destination.parent().ok_or("配置路径无效")?;
-    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_nanos();
-    let sequence = WRITE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temporary = parent.join(format!(
-        "settings-{}-{unique}-{sequence}.tmp",
-        std::process::id()
-    ));
-    let result = (|| {
-        use std::io::Write;
-        let mut file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)
-            .map_err(|error| error.to_string())?;
-        file.write_all(bytes)
-            .and_then(|()| file.sync_all())
-            .map_err(|error| error.to_string())?;
-        drop(file);
-        #[cfg(target_os = "windows")]
-        windows_environment::replace_settings(&temporary, destination)?;
-        #[cfg(not(target_os = "windows"))]
-        fs::rename(&temporary, destination).map_err(|error| error.to_string())?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
 }
 
 fn ini_value<'a>(contents: &'a str, section: &str, key: &str) -> Option<&'a str> {
@@ -183,221 +180,10 @@ pub(crate) fn save_default_at(destination: &Path, directory: &Path) -> Result<()
         default_directory: directory.into(),
     })
     .map_err(|error| error.to_string())?;
-    atomic_write(destination, &bytes)
+    crate::local_db::atomic_write(destination, &bytes)
 }
 
-impl LauncherEnvironment for NativeEnvironment {
-    fn plugins_root(&self) -> Option<PathBuf> {
-        self.settings
-            .as_ref()
-            .ok()
-            .and_then(|path| path.parent())
-            .map(|directory| directory.join("Plugins"))
-    }
-
-    fn open_directory(&self, directory: &Path) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        {
-            process::open_directory(directory)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = directory;
-            Err("本期仅支持在 Windows 打开插件文件夹".into())
-        }
-    }
-
-    fn fetch_plugin_catalog(&self) -> crate::plugins::PluginCatalogOperation {
-        #[cfg(target_os = "windows")]
-        {
-            Box::pin(crate::plugins::remote::fetch_catalog())
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            Box::pin(async { Err("本期仅支持 Windows 获取预置插件仓库".into()) })
-        }
-    }
-
-    fn download_plugin_archive(&self, url: &str) -> crate::plugins::PluginArchiveOperation {
-        #[cfg(target_os = "windows")]
-        {
-            let source = url.to_owned();
-            Box::pin(crate::plugins::remote::download_archive(source))
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = url;
-            Box::pin(async { Err("本期仅支持 Windows 下载插件压缩包".into()) })
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    fn uid_database_path(&self) -> Option<Result<PathBuf, String>> {
-        Some(self.database_path())
-    }
-
-    #[cfg(target_os = "windows")]
-    fn sync_mihoyo_materials(
-        &self,
-        account: crate::profile::VerifiedAccount,
-    ) -> crate::accounts::AccountOperation<std::collections::BTreeMap<String, u32>> {
-        let path = self.database_path();
-        Box::pin(async move { crate::inventory::sync_mihoyo_materials(path?, account).await })
-    }
-
-    #[cfg(target_os = "windows")]
-    fn community_clock(&self) -> Option<crate::community_sign_in::Clock> {
-        crate::community_service::clock()
-    }
-
-    #[cfg(target_os = "windows")]
-    fn community_sign_in(
-        &self,
-        account: crate::profile::VerifiedAccount,
-        day: u64,
-        allow_submission: bool,
-    ) -> crate::community_sign_in::Operation {
-        use crate::community_sign_in::Failure;
-        let path = self.database_path();
-        Box::pin(async move {
-            crate::community_service::sign_in(
-                path.map_err(Failure::Other)?,
-                account,
-                day,
-                allow_submission,
-            )
-            .await
-        })
-    }
-
-    fn check_authorization(&self, account_id: String) -> crate::accounts::AccountOperation<bool> {
-        #[cfg(target_os = "windows")]
-        {
-            let path = self.database_path();
-            account_work(move || {
-                let path = path?;
-                let authorization = crate::account_store::load_authorization(&path, &account_id)?;
-                crate::account_service::check(
-                    &authorization,
-                    &crate::account_store::device_id(&path)?,
-                )
-            })
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = account_id;
-            Box::pin(async { Err("本期仅支持 Windows 授权验证".into()) })
-        }
-    }
-    fn poll_qr(
-        &self,
-        qr: crate::accounts::QrSession,
-    ) -> crate::accounts::AccountOperation<crate::accounts::QrStatus> {
-        #[cfg(target_os = "windows")]
-        {
-            account_work(move || crate::account_service::poll(&qr))
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = qr;
-            Box::pin(async { Err("本期仅支持 Windows 扫码授权".into()) })
-        }
-    }
-    fn load_profile(&self) -> Result<crate::profile::Profile, String> {
-        #[cfg(target_os = "windows")]
-        {
-            crate::account_store::load(&self.database_path()?)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            Ok(crate::profile::Profile::default())
-        }
-    }
-    fn select_uid(&self, uid: &str, create: bool) -> Result<crate::profile::Profile, String> {
-        #[cfg(target_os = "windows")]
-        {
-            crate::account_store::select_uid(&self.database_path()?, uid, create)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = (uid, create);
-            Err("本期仅支持在 Windows 保存 UID 数据空间".into())
-        }
-    }
-    fn delete_uid_history(&self, uid: &str) -> Result<crate::profile::Profile, String> {
-        #[cfg(target_os = "windows")]
-        {
-            crate::account_store::delete_uid_history(&self.database_path()?, uid)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = uid;
-            Err("本期仅支持在 Windows 删除 UID 历史记录".into())
-        }
-    }
-    fn verify_uid(
-        &self,
-        authorization: crate::accounts::Authorization,
-    ) -> crate::accounts::AccountOperation<String> {
-        #[cfg(target_os = "windows")]
-        {
-            let path = self.database_path();
-            account_work(move || {
-                crate::account_service::verify_uid(
-                    &authorization,
-                    &crate::account_store::device_id(&path?)?,
-                )
-            })
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = authorization;
-            Box::pin(async { Err("本期仅支持 Windows 账号归属验证".into()) })
-        }
-    }
-    fn save_authorization(
-        &self,
-        authorization: crate::accounts::Authorization,
-        uid: &str,
-        expected: Option<&crate::profile::VerifiedAccount>,
-    ) -> Result<crate::profile::Profile, String> {
-        #[cfg(target_os = "windows")]
-        {
-            crate::account_store::save(&self.database_path()?, authorization, uid, expected)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = (authorization, uid, expected);
-            Err("本期仅支持 Windows 凭据保护".into())
-        }
-    }
-    fn remove_authorization(
-        &self,
-        account: &crate::profile::VerifiedAccount,
-    ) -> Result<crate::profile::Profile, String> {
-        #[cfg(target_os = "windows")]
-        {
-            crate::account_store::remove_authorization(&self.database_path()?, account)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = account;
-            Err("本期仅支持在 Windows 移除米游社授权".into())
-        }
-    }
-    fn create_qr(&self) -> crate::accounts::AccountOperation<crate::accounts::QrSession> {
-        #[cfg(target_os = "windows")]
-        {
-            let path = self.database_path();
-            account_work(move || {
-                crate::account_service::create(&crate::account_store::device_id(&path?)?)
-            })
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            Box::pin(async { Err("本期仅支持 Windows 扫码授权".into()) })
-        }
-    }
+impl DesktopHost for NativeDesktopHost {
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
         #[cfg(target_os = "windows")]
         {
@@ -430,8 +216,8 @@ impl LauncherEnvironment for NativeEnvironment {
     }
 
     fn load_default(&self) -> Result<Option<PathBuf>, String> {
-        let path = self.settings.as_ref().map_err(Clone::clone)?;
-        let contents = match fs::read(path) {
+        let path = self.settings_path()?;
+        let contents = match fs::read(&path) {
             Ok(contents) => contents,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
@@ -445,43 +231,54 @@ impl LauncherEnvironment for NativeEnvironment {
     }
 
     fn save_default(&self, directory: &Path) -> Result<(), String> {
-        let destination = self.settings.as_ref().map_err(Clone::clone)?;
-        save_default_at(destination, directory)
+        let destination = self.settings_path()?;
+        save_default_at(&destination, directory)
     }
 
     fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
         validate_installation(directory)
     }
 
-    fn launch(&self, directory: &Path) -> Result<(), String> {
+    fn pick_directory(&self, purpose: DirectoryPurpose) -> DirectoryChoice {
+        let title = match purpose {
+            DirectoryPurpose::GameInstallation => "选择国服官服游戏目录",
+            DirectoryPurpose::InstallParent => "选择存放新安装的上一级目录",
+        };
+        pick_directory(title)
+    }
+
+    fn launch_game(&self, directory: &Path, plugins: &[PathBuf]) -> GameLaunch {
         #[cfg(target_os = "windows")]
         {
-            self.launch_with_process(directory).map(drop)
+            if plugins.is_empty() {
+                GameLaunch::Ready(
+                    validate_installation(directory).and_then(|dir| process::launch_game(&dir)),
+                )
+            } else {
+                let directory = directory.to_path_buf();
+                let plugins = plugins.to_vec();
+                GameLaunch::Pending(Box::pin(process::launch_game_with_plugins(
+                    directory, plugins,
+                )))
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (directory, plugins);
+            GameLaunch::Ready(Err("本期仅支持 Windows 启动游戏".into()))
+        }
+    }
+
+    fn open_directory(&self, directory: &Path) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            process::open_directory(directory)
         }
         #[cfg(not(target_os = "windows"))]
         {
             let _ = directory;
-            Err("本期仅支持 Windows 启动游戏".into())
+            Err("本期仅支持在 Windows 打开插件文件夹".into())
         }
-    }
-
-    #[cfg(target_os = "windows")]
-    fn launch_with_process(
-        &self,
-        directory: &Path,
-    ) -> Result<Option<crate::launcher::GameProcess>, String> {
-        process::launch_game(&validate_installation(directory)?)
-    }
-
-    #[cfg(target_os = "windows")]
-    fn launch_with_plugins(
-        &self,
-        directory: &Path,
-        plugins: &[PathBuf],
-    ) -> crate::launcher::PluginLaunch {
-        let directory = directory.to_path_buf();
-        let plugins = plugins.to_vec();
-        Box::pin(process::launch_game_with_plugins(directory, plugins))
     }
 
     #[cfg(target_os = "windows")]
@@ -490,36 +287,31 @@ impl LauncherEnvironment for NativeEnvironment {
         Box::pin(process::start_scanner(program))
     }
 
-    fn choose_directory(&self) -> DirectoryChoice {
-        pick_directory("选择国服官服游戏目录")
-    }
-
-    fn choose_install_parent(&self) -> DirectoryChoice {
-        pick_directory("选择存放新安装的上一级目录")
-    }
-
     #[cfg(target_os = "windows")]
-    fn supports_install(&self) -> bool {
-        true
+    fn installer(&self) -> Option<&dyn crate::launcher::GameInstaller> {
+        Some(self)
     }
+}
 
-    #[cfg(target_os = "windows")]
+#[cfg(target_os = "windows")]
+impl crate::launcher::GameInstaller for NativeDesktopHost {
     fn pending_install(&self) -> Result<Option<PathBuf>, String> {
-        crate::game_install::windows::pending(self.settings.as_ref().map_err(Clone::clone)?)
+        let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
+        crate::game_install::windows::pending(app_data)
     }
 
-    #[cfg(target_os = "windows")]
     fn install_game(
         &self,
         parent: Option<PathBuf>,
         control: crate::game_install::InstallControl,
     ) -> crate::game_install::InstallOperation {
-        let settings = self.settings.clone();
+        let app_data = self.app_data.clone();
         Box::pin(async move {
-            let settings = settings?;
+            let app_data = app_data?;
             tokio::task::spawn_blocking(move || {
+                let settings = app_data.settings_path();
                 crate::game_install::windows::install(
-                    &settings,
+                    &app_data,
                     parent.as_deref(),
                     &control,
                     |dir| save_default_at(&settings, dir),
@@ -546,7 +338,6 @@ mod windows_environment {
     use windows::{
         Win32::{
             Foundation::ERROR_SUCCESS,
-            Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW},
             System::Registry::{
                 HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY,
                 KEY_WOW64_64KEY, REG_SAM_FLAGS, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
@@ -690,28 +481,12 @@ mod windows_environment {
         }
         result
     }
-
-    #[expect(
-        unsafe_code,
-        reason = "Windows atomically replaces the file using two live UTF-16 paths"
-    )]
-    pub(super) fn replace_settings(from: &Path, to: &Path) -> Result<(), String> {
-        let from = wide(from.as_os_str());
-        let to = wide(to.as_os_str());
-        unsafe {
-            MoveFileExW(
-                PCWSTR(from.as_ptr()),
-                PCWSTR(to.as_ptr()),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        }
-        .map_err(|error| error.to_string())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_db::AppDataDir;
 
     fn sandbox() -> Result<PathBuf, Box<dyn std::error::Error>> {
         let unique = std::time::SystemTime::now()
@@ -736,7 +511,7 @@ mod tests {
     }
 
     #[test]
-    fn native_environment_accepts_a_legacy_launcher_and_rejects_a_channel_installation()
+    fn native_desktop_accepts_a_legacy_launcher_and_rejects_a_channel_installation()
     -> Result<(), Box<dyn std::error::Error>> {
         let root = sandbox()?;
         let game = installation(&root)?;
@@ -744,34 +519,29 @@ mod tests {
             root.join("config.ini"),
             "[launcher]\ngame_install_path=原神 Game\n",
         )?;
-        let environment = NativeEnvironment {
-            settings: Ok(root.join("settings.json")),
-        };
-        let expected = environment.validate(&game)?;
-        assert_eq!(environment.validate(&root)?, expected);
+        let desktop = NativeDesktopHost::new(AppDataDir::new(&root));
+        let expected = desktop.validate(&game)?;
+        assert_eq!(desktop.validate(&root)?, expected);
         fs::write(
             game.join("config.ini"),
             "[General]\ngame_version=6.0.0\nchannel=14\nsub_channel=0\n",
         )?;
-        assert!(environment.validate(&game).is_err());
+        assert!(desktop.validate(&game).is_err());
         Ok(())
     }
 
     #[test]
-    fn saved_default_survives_a_new_native_environment_and_can_be_replaced()
+    fn saved_default_survives_a_new_native_desktop_and_can_be_replaced()
     -> Result<(), Box<dyn std::error::Error>> {
         let root = sandbox()?;
-        let settings = root.join("config/settings.json");
-        let first = NativeEnvironment {
-            settings: Ok(settings.clone()),
-        };
+        let app_data = AppDataDir::new(root.join("config"))?;
+        let settings = app_data.settings_path();
+        let first = NativeDesktopHost::new(Ok(app_data.clone()));
         assert_eq!(first.load_default()?, None);
         let game = installation(&root)?;
         let game = first.validate(&game)?;
         first.save_default(&game)?;
-        let reopened = NativeEnvironment {
-            settings: Ok(settings.clone()),
-        };
+        let reopened = NativeDesktopHost::new(Ok(app_data));
         assert_eq!(reopened.load_default()?, Some(game));
         let other = root.join("another installation");
         reopened.save_default(&other)?;
@@ -782,14 +552,12 @@ mod tests {
     }
 
     #[test]
-    fn native_environment_rejects_missing_game_files() -> Result<(), Box<dyn std::error::Error>> {
+    fn native_desktop_rejects_missing_game_files() -> Result<(), Box<dyn std::error::Error>> {
         let root = sandbox()?;
         let game = installation(&root)?;
-        let environment = NativeEnvironment {
-            settings: Ok(root.join("settings.json")),
-        };
+        let desktop = NativeDesktopHost::new(AppDataDir::new(&root));
         fs::remove_file(game.join("YuanShen.exe"))?;
-        assert!(environment.validate(&game).is_err());
+        assert!(desktop.validate(&game).is_err());
         Ok(())
     }
 }

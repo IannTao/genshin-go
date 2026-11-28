@@ -10,7 +10,7 @@ use nsh_base::theme;
 use nsh_core::element::{SignalEquals, input, open_url, pick_paths, signal_with};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 const PAGE_SIZE: usize = 30;
@@ -113,7 +113,7 @@ struct PendingPreview {
 
 #[derive(Clone)]
 struct ImportControls {
-    database: Rc<PathBuf>,
+    db: crate::local_db::LocalDb,
     input: Signal<String>,
     archive: Signal<Option<Rc<Archive>>>,
     group: Signal<usize>,
@@ -159,7 +159,7 @@ impl ImportControls {
             self.message.set("请先选择 UIGF JSON 文件".into());
             return;
         }
-        match Archive::read(&PathBuf::from(path)) {
+        match Archive::read(Path::new(path)) {
             Ok(archive) => {
                 let archive = Rc::new(archive);
                 self.group.set(0);
@@ -181,7 +181,7 @@ impl ImportControls {
         let Some(group) = archive.groups.get(group_index) else {
             return;
         };
-        match store::preview(&self.database, uid, group) {
+        match store::preview(&self.db, uid, group) {
             Ok(plan) => {
                 self.preview.set(Some(Rc::new(PendingPreview {
                     source_path: self
@@ -210,7 +210,7 @@ impl ImportControls {
         }
         self.preview.set(None);
         let group = &pending.archive.groups[pending.group_index];
-        match store::import(&self.database, group, &pending.plan) {
+        match store::import(&self.db, group, &pending.plan) {
             Ok(backup) => {
                 self.archive.set(None);
                 self.revision.update(|revision| *revision += 1);
@@ -462,8 +462,8 @@ fn target_options(
 }
 
 pub(super) fn section(context: WishesContext) -> View {
-    let database = match context.database {
-        Ok(path) => Rc::new(path),
+    let db = match context.db {
+        Ok(db) => db,
         Err(error) => return view().gap_2().child(text(error)),
     };
     let profile = context.profile;
@@ -472,7 +472,7 @@ pub(super) fn section(context: WishesContext) -> View {
     let is_narrow = context.is_narrow;
 
     let controls = ImportControls {
-        database: database.clone(),
+        db: db.clone(),
         input: signal(String::new()),
         archive: signal_with(None, SignalEquals::Never),
         group: signal(0),
@@ -502,7 +502,7 @@ pub(super) fn section(context: WishesContext) -> View {
                 .child(main_controls.loaded_groups(profile))
                 .child(status_text(main_controls.message))
                 .child(module_body(ModuleBodyArgs {
-                    database: database.clone(),
+                    db: db.clone(),
                     profile,
                     revision,
                     tab,
@@ -529,7 +529,7 @@ pub(super) fn section(context: WishesContext) -> View {
 
 #[derive(Clone)]
 struct ModuleBodyArgs {
-    database: Rc<PathBuf>,
+    db: crate::local_db::LocalDb,
     profile: Signal<Profile>,
     revision: Signal<u64>,
     tab: Signal<WishTab>,
@@ -603,7 +603,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
                     ))
                     .child(button("前往角色资料", move || open_profile()));
             };
-            let records = match store::load_uid(&args.database, &uid) {
+            let records = match store::load_uid(&args.db, &uid) {
                 Ok(records) => records,
                 Err(error) => return view().gap_2().child(text(error)),
             };
@@ -616,8 +616,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
                         "UID {uid} 暂无祈愿记录。下一步：在上方选择或输入 UIGF v4.0–v4.2 JSON 文件并完成预览导入。"
                     )));
             }
-            let export_controls =
-                export_bar(args.owner, &args.database, &uid, args.export_message);
+            let export_controls = export_bar(args.owner, &args.db, &uid, args.export_message);
             let active_view = match args.tab.get().meta().record_view {
                 None => overview_section(&uid, &records, args.is_narrow.clone()),
                 Some(record_view) => records_section(&uid, record_view, &records, args.browser),
@@ -628,13 +627,13 @@ fn module_body(args: ModuleBodyArgs) -> View {
 
 fn export_bar(
     owner: Owner,
-    database: &Rc<PathBuf>,
+    db: &crate::local_db::LocalDb,
     uid: &str,
     export_message: Signal<Option<UidMessage>>,
 ) -> View {
-    let default_database = database.clone();
+    let default_db = db.clone();
     let default_uid = uid.to_owned();
-    let picker_database = database.clone();
+    let picker_db = db.clone();
     let picker_uid = uid.to_owned();
     let message_uid = uid.to_owned();
     view()
@@ -645,15 +644,12 @@ fn export_bar(
                 .flex_wrap()
                 .gap_2()
                 .child(button("导出 UIGF v4.2", move || {
-                    let folder = default_database.with_file_name("wish-exports");
-                    export_to(&default_database, &default_uid, &folder, export_message);
+                    let folder = default_db
+                        .app_data()
+                        .bucket_dir(crate::local_db::ArchiveBucket::WishExports);
+                    export_to(&default_db, &default_uid, &folder, export_message);
                 }))
-                .child(export_picker(
-                    owner,
-                    picker_database,
-                    picker_uid,
-                    export_message,
-                )),
+                .child(export_picker(owner, picker_db, picker_uid, export_message)),
         )
         .child(dynamic(move || {
             export_message
@@ -939,7 +935,12 @@ fn record_results_list(
         )
 }
 
-fn export_to(database: &Path, uid: &str, folder: &Path, message: Signal<Option<UidMessage>>) {
+fn export_to(
+    database: &crate::local_db::LocalDb,
+    uid: &str,
+    folder: &Path,
+    message: Signal<Option<UidMessage>>,
+) {
     let text = match store::export(database, uid, folder) {
         Ok(path) => format!("UID {uid} 的 UIGF v4.2 已导出：{}", path.display()),
         Err(error) => format!("导出失败：{error}"),
@@ -952,7 +953,7 @@ fn export_to(database: &Path, uid: &str, folder: &Path, message: Signal<Option<U
 
 fn export_picker(
     owner: Owner,
-    database: Rc<PathBuf>,
+    database: crate::local_db::LocalDb,
     uid: String,
     message: Signal<Option<UidMessage>>,
 ) -> impl IntoElement {

@@ -1,13 +1,66 @@
 //! Community sign-in for the locally authorized account.
 use crate::{
-    launcher::{LauncherEnvironment, button},
+    launcher::{MiyoushePort, button},
+    local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
 use nsh_core::{
     element::{AnyElement, Memo, computed, effect, timer},
     prelude::*,
 };
-use std::{collections::BTreeMap, future::Future, pin::Pin, rc::Rc, time::Duration};
+use std::{
+    collections::BTreeMap, fmt, future::Future, pin::Pin, rc::Rc, sync::Arc, time::Duration,
+};
+
+/// Opaque handle verifying that the bound authorization revision is still current.
+#[derive(Clone)]
+pub struct AuthGuard(Arc<dyn Fn() -> Result<bool, String> + Send + Sync>);
+
+impl AuthGuard {
+    pub(crate) fn new(check: impl Fn() -> Result<bool, String> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(check))
+    }
+
+    /// Checks synchronously whether the bound [`VerifiedAccount`] still matches local storage.
+    pub fn is_current(&self) -> Result<bool, String> {
+        (self.0)()
+    }
+
+    /// Runs [`Self::is_current`] on a blocking worker thread between remote HTTP requests.
+    #[cfg(target_os = "windows")]
+    pub async fn is_current_async(&self) -> Result<bool, String> {
+        let guard = self.clone();
+        tokio::task::spawn_blocking(move || guard.is_current())
+            .await
+            .map_err(|_| "无法核验本机签到授权".to_owned())?
+    }
+}
+
+/// Request passed across [`MiyoushePort::community_sign_in`] with loaded credentials and revision guard.
+pub struct SignInRequest {
+    /// Verified account whose daily sign-in is being checked or submitted.
+    pub account: VerifiedAccount,
+    /// Decrypted credentials and device identifier loaded from [`LocalDb`].
+    pub grant: CommunityGrant,
+    /// Expected Beijing calendar day as days since the Unix epoch.
+    pub day: u64,
+    /// Whether submitting sign-in is permitted when today is not yet signed.
+    pub allow_submission: bool,
+    /// Revision check run before HTTP submission.
+    pub auth_guard: AuthGuard,
+}
+
+impl fmt::Debug for SignInRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignInRequest")
+            .field("account", &self.account)
+            .field("grant", &self.grant)
+            .field("day", &self.day)
+            .field("allow_submission", &self.allow_submission)
+            .field("auth_guard", &"[guard]")
+            .finish()
+    }
+}
 
 /// Represents one clock sample for community sign-in.
 #[derive(Clone, Copy)]
@@ -166,17 +219,19 @@ fn calendar_row(day: u64, status: &Status) -> Option<String> {
 }
 
 pub(crate) fn controls(
-    environment: Rc<dyn LauncherEnvironment>,
+    db: Result<LocalDb, String>,
+    miyoushe: &Rc<dyn MiyoushePort>,
     profile: Signal<Profile>,
     renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
 ) -> (impl IntoElement, impl IntoElement, Memo<bool>) {
     let account = computed(move || profile.get().account);
     let calendar = signal(Calendar::default());
     let retry = signal(None);
-    let supported = environment.community_clock().is_some();
+    let supported = miyoushe.community_clock().is_some();
+    let watch_remote = Rc::clone(miyoushe);
     effect(move || {
         let Some(account) = account.get() else { return };
-        let Some(clock) = environment.community_clock() else {
+        let Some(clock) = watch_remote.community_clock() else {
             return;
         };
         retry.set(None);
@@ -184,7 +239,14 @@ pub(crate) fn controls(
             day: clock.day,
             ..Calendar::default()
         });
-        spawn(run(environment.clone(), account, clock, calendar, retry));
+        spawn(run(
+            db.clone(),
+            watch_remote.clone(),
+            account,
+            clock,
+            calendar,
+            retry,
+        ));
     });
     let visible = move || supported && account.get().is_some();
     let needs_renewal = computed(move || visible() && calendar.with(Calendar::needs_renewal));
@@ -222,8 +284,40 @@ pub(crate) fn controls(
     (today, history, needs_renewal)
 }
 
+fn build_sign_in_request(
+    db: &Result<LocalDb, String>,
+    account: &VerifiedAccount,
+    day: u64,
+    allow_submission: bool,
+) -> Result<SignInRequest, Failure> {
+    let local_db = match db {
+        Ok(local_db) => local_db,
+        Err(error) => return Err(Failure::Other(error.clone())),
+    };
+    let device_grant = local_db
+        .grant(GrantScope::VerifiedCommunity(account))
+        .map_err(Failure::Other)?;
+    let Some(authorization) = device_grant.authorization else {
+        return Err(Failure::Authorization);
+    };
+    let check_db = local_db.clone();
+    let expected = account.clone();
+    Ok(SignInRequest {
+        account: account.clone(),
+        grant: CommunityGrant {
+            web_cookie: authorization.cookie_header,
+            community_cookie: authorization.community_cookie,
+            device_id: device_grant.device_id,
+        },
+        day,
+        allow_submission,
+        auth_guard: AuthGuard::new(move || check_db.is_current_authorization(&expected)),
+    })
+}
+
 async fn run(
-    environment: Rc<dyn LauncherEnvironment>,
+    db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
     account: VerifiedAccount,
     mut previous: Clock,
     calendar: Signal<Calendar>,
@@ -240,7 +334,8 @@ async fn run(
                 calendar.update(|calendar| calendar.record(Status::Pending));
             }
             let result = attempt(
-                environment.as_ref(),
+                &db,
+                miyoushe.as_ref(),
                 &account,
                 previous.day,
                 completed.is_none(),
@@ -248,7 +343,7 @@ async fn run(
             .await;
             if let Some(result) = result
                 && (matches!(result, Err(Failure::Authorization | Failure::Verification))
-                    || environment
+                    || miyoushe
                         .community_clock()
                         .is_some_and(|now| now.day == previous.day))
             {
@@ -272,7 +367,7 @@ async fn run(
         }
 
         timer(Duration::from_secs(1)).await;
-        let Some(now) = environment.community_clock() else {
+        let Some(now) = miyoushe.community_clock() else {
             return;
         };
         let new_day = now.day != previous.day;
@@ -298,28 +393,31 @@ async fn run(
 }
 
 async fn attempt(
-    environment: &dyn LauncherEnvironment,
+    db: &Result<LocalDb, String>,
+    miyoushe: &dyn MiyoushePort,
     account: &VerifiedAccount,
     day: u64,
     allow_submission: bool,
 ) -> Option<Result<SignInResult, Failure>> {
     for delay in [1, 2] {
-        let result = environment
-            .community_sign_in(account.clone(), day, allow_submission)
-            .await;
+        let request = match build_sign_in_request(db, account, day, allow_submission) {
+            Ok(request) => request,
+            Err(error) => return Some(Err(error)),
+        };
+        let result = miyoushe.community_sign_in(request).await;
         if result != Err(Failure::Timeout) {
             return Some(result);
         }
         timer(Duration::from_secs(delay)).await;
-        if environment.community_clock()?.day != day {
+        if miyoushe.community_clock()?.day != day {
             return None;
         }
     }
-    Some(
-        environment
-            .community_sign_in(account.clone(), day, allow_submission)
-            .await,
-    )
+    let request = match build_sign_in_request(db, account, day, allow_submission) {
+        Ok(request) => request,
+        Err(error) => return Some(Err(error)),
+    };
+    Some(miyoushe.community_sign_in(request).await)
 }
 
 #[cfg(test)]

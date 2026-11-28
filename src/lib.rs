@@ -1,11 +1,8 @@
 //! Provides the native Genshin-Go launcher UI.
 use nsh_core::prelude::*;
-use std::rc::Rc;
 
 #[cfg(target_os = "windows")]
 mod account_service;
-#[cfg(target_os = "windows")]
-mod account_store;
 pub mod accounts;
 #[cfg(target_os = "windows")]
 mod achievements;
@@ -23,6 +20,8 @@ mod growth;
 mod inventory;
 mod keyboard;
 pub mod launcher;
+/// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
+pub mod local_db;
 mod native_environment;
 pub mod plugins;
 pub mod profile;
@@ -47,5 +46,5 @@ pub fn prepare_desktop_host() -> Option<i32> {
 #[component]
 /// Windows launcher for the official mainland-China game.
 pub fn App() -> impl IntoElement {
-    launcher::launcher(Rc::new(native_environment::NativeEnvironment::new()))
+    launcher::launcher(launcher::WorkbenchRuntime::native())
 }

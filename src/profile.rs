@@ -2,10 +2,10 @@
 use crate::keyboard::{
     FocusHandle, current_focus, register_input, restore_focus, restore_focus_with,
 };
-use crate::launcher::{LauncherEnvironment, button, focusable_button, selectable_button};
+use crate::launcher::{button, focusable_button, selectable_button};
+use crate::local_db::LocalDb;
 use nsh_base::{alert_dialog, theme};
 use nsh_core::prelude::*;
-use std::rc::Rc;
 
 /// Identifies the saved `MiHoYo` account and its verified game UID.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub(crate) fn validate_uid(uid: &str) -> Result<(), String> {
 }
 
 pub(crate) struct ProfilePanels {
-    pub(crate) roster: Box<dyn FnOnce() -> View>,
+    pub(crate) roster: Option<Box<dyn FnOnce() -> View>>,
     pub(crate) growth: Box<dyn FnOnce() -> View>,
 }
 
@@ -78,7 +78,7 @@ impl ProfileTab {
 }
 
 pub(crate) fn spaces(
-    environment: Rc<dyn LauncherEnvironment>,
+    db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     history_revision: Signal<u64>,
     growth_revision: Signal<u64>,
@@ -87,7 +87,7 @@ pub(crate) fn spaces(
 ) -> impl IntoElement {
     let message = signal(String::new());
     let managing = signal(false);
-    let switch = environment.clone();
+    let switch = db.clone();
     view()
         .gap_2()
         .child(load_error.map(text))
@@ -110,30 +110,29 @@ pub(crate) fn spaces(
                         .into_iter()
                         .filter(|uid| Some(uid) != state.active_uid.as_ref())
                         .map(|uid| {
-                            let environment = switch.clone();
-                            button(format!("切换至 UID：{uid}"), move || match environment
-                                .select_uid(&uid, false)
-                            {
-                                Ok(state) => {
-                                    profile.set(state);
-                                    managing.set(false);
-                                    message.set(String::new());
+                            let db = switch.clone();
+                            button(format!("切换至 UID：{uid}"), move || {
+                                match db
+                                    .as_ref()
+                                    .map_err(Clone::clone)
+                                    .and_then(|db| db.select_uid(&uid, false))
+                                {
+                                    Ok(state) => {
+                                        profile.set(state);
+                                        managing.set(false);
+                                        message.set(String::new());
+                                    }
+                                    Err(error) => message.set(error),
                                 }
-                                Err(error) => message.set(error),
                             })
                             .into_element()
                         })
                         .collect::<Vec<_>>()
                 })),
         )
-        .child(uid_creation(
-            environment.clone(),
-            profile,
-            managing,
-            message,
-        ))
+        .child(uid_creation(db.clone(), profile, managing, message))
         .child(history_controls(
-            environment,
+            db,
             profile,
             managing,
             message,
@@ -145,26 +144,40 @@ pub(crate) fn spaces(
 }
 
 fn profile_tabs(panels: ProfilePanels) -> View {
-    let tab = signal(ProfileTab::Roster);
+    let has_roster = panels.roster.is_some();
+    let tab = signal(if has_roster {
+        ProfileTab::Roster
+    } else {
+        ProfileTab::Growth
+    });
     let tabs = view()
         .test_id("profile-tabs")
         .flex_row()
         .flex_wrap()
         .gap_2()
-        .children(ProfileTab::ALL.map(|target| {
-            let meta = target.meta();
-            selectable_button(
-                meta.test_id,
-                meta.label,
-                move || tab.get() == target,
-                move || tab.set(target),
-            )
-            .into_element()
-        }));
+        .children(
+            ProfileTab::ALL
+                .into_iter()
+                .filter(|&target| has_roster || target != ProfileTab::Roster)
+                .map(|target| {
+                    let meta = target.meta();
+                    selectable_button(
+                        meta.test_id,
+                        meta.label,
+                        move || tab.get() == target,
+                        move || tab.set(target),
+                    )
+                    .into_element()
+                }),
+        );
     view()
         .gap_3()
         .child(tabs)
-        .child(tab_panel(tab, ProfileTab::Roster, panels.roster))
+        .child(
+            panels
+                .roster
+                .map(|roster| tab_panel(tab, ProfileTab::Roster, roster)),
+        )
         .child(tab_panel(tab, ProfileTab::Growth, panels.growth))
 }
 
@@ -185,7 +198,7 @@ fn tab_panel(
 }
 
 fn uid_creation(
-    environment: Rc<dyn LauncherEnvironment>,
+    db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     managing: Signal<bool>,
     message: Signal<String>,
@@ -216,7 +229,11 @@ fn uid_creation(
                 ));
                 return;
             }
-            match validate_uid(uid).and_then(|()| environment.select_uid(uid, true)) {
+            match validate_uid(uid).and_then(|()| {
+                db.as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|db| db.select_uid(uid, true))
+            }) {
                 Ok(state) => {
                     profile.set(state);
                     managing.set(false);
@@ -241,7 +258,7 @@ struct HistoryControls {
 }
 
 fn history_controls(
-    environment: Rc<dyn LauncherEnvironment>,
+    db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     managing: Signal<bool>,
     message: Signal<String>,
@@ -260,7 +277,7 @@ fn history_controls(
     };
     dynamic(move || {
         controls.profile.get().active_uid.map(|uid| {
-            let environment = environment.clone();
+            let db = db.clone();
             let (manage_button, handle) = focusable_button("资料管理", move |_| {
                 controls.managing.update(|open| *open = !*open);
             });
@@ -270,19 +287,19 @@ fn history_controls(
                 restore_focus(handle);
             }
             let delete_uid = uid.clone();
-            let delete_env = environment;
+            let delete_db = db;
             view().gap_2().child(manage_button).child(when(
                 move || controls.managing.get(),
                 move || {
                     let uid = delete_uid.clone();
-                    let environment = delete_env.clone();
+                    let db = delete_db.clone();
                     let (delete_button, _) =
                         focusable_button("删除历史记录", move |trigger| {
                             let uid = uid.clone();
-                            let environment = environment.clone();
+                            let db = db.clone();
                             controls.message.set(String::new());
                             controls.owner.run(|| {
-                                controls.confirm_deletion(environment, uid, trigger);
+                                controls.confirm_deletion(db, uid, trigger);
                             });
                         });
                     delete_button
@@ -295,7 +312,7 @@ fn history_controls(
 impl HistoryControls {
     fn confirm_deletion(
         self,
-        environment: Rc<dyn LauncherEnvironment>,
+        db: Result<LocalDb, String>,
         uid: String,
         trigger: Option<FocusHandle>,
     ) {
@@ -317,7 +334,11 @@ impl HistoryControls {
                 restore_focus_with(focus.as_ref(), trigger);
                 return;
             }
-            match environment.delete_uid_history(&uid) {
+            match db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| db.delete_uid_history(&uid))
+            {
                 Ok(state) => {
                     let profile_changed = self.profile.get_untracked() != state;
                     self.managing.set(false);

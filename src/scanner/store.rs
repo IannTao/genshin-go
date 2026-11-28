@@ -1,10 +1,7 @@
 use super::protocol::{Character, Snapshot};
-use crate::{
-    account_store::{self, database_error},
-    profile::Profile,
-};
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
-use std::path::{Path, PathBuf};
+use crate::{local_db::LocalDb, profile::Profile};
+use rusqlite::params;
+use std::path::PathBuf;
 
 pub(super) struct Settings {
     pub program: PathBuf,
@@ -12,9 +9,9 @@ pub(super) struct Settings {
 }
 
 impl Settings {
-    pub(super) fn load(path: &Path) -> Result<Option<Self>, String> {
-        account_store::open(path)?
-            .query_row(
+    pub(super) fn load(db: &LocalDb) -> Result<Option<Self>, String> {
+        db.read(|tx| {
+            tx.query_optional(
                 "SELECT program, port FROM scanner_settings WHERE singleton=1",
                 [],
                 |row| {
@@ -24,8 +21,7 @@ impl Settings {
                     })
                 },
             )
-            .optional()
-            .map_err(|e| database_error(&e))
+        })
     }
 
     pub(super) fn validate_program(&self) -> Result<(), String> {
@@ -41,55 +37,60 @@ impl Settings {
         Ok(())
     }
 
-    pub(super) fn save(&self, path: &Path) -> Result<(), String> {
+    pub(super) fn save(&self, db: &LocalDb) -> Result<(), String> {
         self.validate_program()?;
-        account_store::open(path)?
-            .execute(
+        let program = self.program.to_str().ok_or("程序路径无效")?.to_owned();
+        let port = self.port;
+        db.write(|tx| {
+            tx.execute(
                 "INSERT INTO scanner_settings VALUES (1, ?1, ?2)
              ON CONFLICT(singleton) DO UPDATE SET program=excluded.program, port=excluded.port",
-                params![self.program.to_str().ok_or("程序路径无效")?, self.port],
-            )
-            .map_err(|e| database_error(&e))?;
-        Ok(())
+                params![program, port],
+            )?;
+            Ok(())
+        })
     }
 
-    pub(super) fn disable(path: &Path) -> Result<(), String> {
-        account_store::open(path)?
-            .execute("DELETE FROM scanner_settings WHERE singleton=1", [])
-            .map_err(|e| database_error(&e))?;
-        Ok(())
+    pub(super) fn disable(db: &LocalDb) -> Result<(), String> {
+        db.write(|tx| {
+            tx.execute("DELETE FROM scanner_settings WHERE singleton=1", [])?;
+            Ok(())
+        })
     }
 }
 
 pub(super) fn save_roster(
-    path: &Path,
+    db: &LocalDb,
     snapshot: &Snapshot,
     characters: &[Character],
     received: i64,
 ) -> Result<Option<Profile>, String> {
-    let mut db = account_store::open(path)?;
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|e| database_error(&e))?;
     let uid = snapshot.uid();
     let json = serde_json::to_string(characters).map_err(|e| e.to_string())?;
-    account_store::ensure_uid_space(&tx, uid).map_err(|e| database_error(&e))?;
-    let changed = tx.execute(
-        "INSERT INTO owned_characters (uid, session, revision, source_ms, received_ms, characters)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(uid) DO UPDATE SET session=excluded.session, revision=excluded.revision,
-         source_ms=excluded.source_ms, received_ms=excluded.received_ms, characters=excluded.characters
-         WHERE (session=excluded.session AND revision<excluded.revision AND source_ms<=excluded.source_ms)
-            OR (session<>excluded.session AND source_ms<excluded.source_ms)",
-        params![uid, snapshot.session_id, snapshot.revision, snapshot.updated_at, received, json],
-    ).map_err(|e| database_error(&e))?;
-    if changed == 0 {
-        return Ok(None);
-    }
-    account_store::ensure_active_uid(&tx, uid).map_err(|e| database_error(&e))?;
-    let profile = account_store::snapshot(&tx).map_err(|e| database_error(&e))?;
-    tx.commit().map_err(|e| database_error(&e))?;
-    Ok(Some(profile))
+    db.write(|tx| {
+        tx.ensure_uid_space(uid)?;
+        let changed = tx.execute(
+            "INSERT INTO owned_characters (uid, session, revision, source_ms, received_ms, characters)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(uid) DO UPDATE SET session=excluded.session, revision=excluded.revision,
+             source_ms=excluded.source_ms, received_ms=excluded.received_ms, characters=excluded.characters
+             WHERE (session=excluded.session AND revision<excluded.revision AND source_ms<=excluded.source_ms)
+                OR (session<>excluded.session AND source_ms<excluded.source_ms)",
+            params![
+                uid,
+                snapshot.session_id,
+                snapshot.revision,
+                snapshot.updated_at,
+                received,
+                json
+            ],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        tx.ensure_active_uid(uid)?;
+        tx.snapshot().map(Some)
+    })
 }
 
 pub(super) struct Roster {
@@ -98,15 +99,14 @@ pub(super) struct Roster {
     pub characters: Vec<Character>,
 }
 
-pub(super) fn roster(path: &Path, uid: &str) -> Result<Option<Roster>, String> {
-    let row = account_store::open(path)?
-        .query_row(
+pub(super) fn roster(db: &LocalDb, uid: &str) -> Result<Option<Roster>, String> {
+    let row = db.read(|tx| {
+        tx.query_optional(
             "SELECT source_ms, received_ms, characters FROM owned_characters WHERE uid=?1",
             [uid],
             |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
         )
-        .optional()
-        .map_err(|e| database_error(&e))?;
+    })?;
     row.map(|(source, received, json)| {
         let characters = serde_json::from_str(&json).map_err(|_| "本机角色记录无效".to_owned())?;
         Ok(Roster {

@@ -1,0 +1,829 @@
+use super::cipher::{ToggleFailingCipher, XorTestCipher, encrypt_cookie};
+use super::files::{AppDataDir, ArchiveBucket, atomic_write, random_u32, random_uuid};
+use super::{GrantScope, LocalDb, TempDb};
+use crate::accounts::Authorization;
+use crate::profile::VerifiedAccount;
+use rusqlite::{Connection, ErrorCode};
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, atomic::Ordering};
+
+fn grant(account: &str, cookie: &str) -> Authorization {
+    Authorization {
+        account_id: account.into(),
+        cookie_header: cookie.into(),
+        community_cookie: None,
+    }
+}
+
+fn seed_v4_without_community_cookie(path: &Path) -> rusqlite::Result<()> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch(
+        "PRAGMA user_version = 4;
+         CREATE TABLE uid_spaces (uid TEXT NOT NULL PRIMARY KEY);
+         CREATE TABLE active_uid (singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid));
+         CREATE TABLE account_authorization (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             account_id TEXT NOT NULL,
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid),
+             protected_cookie BLOB NOT NULL,
+             revision TEXT NOT NULL
+         );
+         CREATE TABLE uid_history (uid TEXT NOT NULL PRIMARY KEY REFERENCES uid_spaces(uid));
+         CREATE TABLE passport_device (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             device_id TEXT NOT NULL
+         );
+         INSERT INTO passport_device (singleton, device_id) VALUES (1, 'LEGACY-DEVICE-V4');",
+    )
+}
+
+fn seed_v6_without_revision(path: &Path) -> rusqlite::Result<()> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch(
+        "PRAGMA user_version = 6;
+         CREATE TABLE uid_spaces (uid TEXT NOT NULL PRIMARY KEY);
+         CREATE TABLE active_uid (singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid));
+         CREATE TABLE account_authorization (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             account_id TEXT NOT NULL,
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid),
+             protected_cookie BLOB NOT NULL,
+             protected_community_cookie BLOB
+         );
+         CREATE TABLE uid_history (uid TEXT NOT NULL PRIMARY KEY REFERENCES uid_spaces(uid));
+         CREATE TRIGGER initialize_uid_history AFTER INSERT ON uid_spaces BEGIN
+             INSERT INTO uid_history (uid) VALUES (NEW.uid);
+         END;
+         CREATE TABLE passport_device (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             device_id TEXT NOT NULL
+         );
+         INSERT INTO passport_device (singleton, device_id) VALUES (1, 'LEGACY-DEVICE-V6');",
+    )?;
+    conn.execute_batch(crate::wishes::SCHEMA)?;
+    conn.execute_batch(
+        "INSERT INTO uid_spaces VALUES ('123456789');
+         INSERT INTO active_uid VALUES (1, '123456789');
+         INSERT INTO account_authorization
+            (singleton, account_id, uid, protected_cookie, protected_community_cookie)
+         VALUES (1, '10001', '123456789', X'0102', X'0304');
+         INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
+         VALUES ('123456789', '1', '2026-11-20 00:00:00', '{}');",
+    )
+}
+
+fn seed_v12_inventory(path: &Path) -> rusqlite::Result<i64> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch(
+        "PRAGMA user_version = 12;
+         CREATE TABLE uid_spaces (uid TEXT NOT NULL PRIMARY KEY);
+         CREATE TABLE active_uid (singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid));
+         CREATE TABLE account_authorization (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             account_id TEXT NOT NULL,
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid),
+             protected_cookie BLOB NOT NULL,
+             protected_community_cookie BLOB,
+             revision TEXT NOT NULL DEFAULT ''
+         );
+         CREATE TABLE uid_history (uid TEXT NOT NULL PRIMARY KEY REFERENCES uid_spaces(uid));
+         CREATE TRIGGER initialize_uid_history AFTER INSERT ON uid_spaces BEGIN
+             INSERT INTO uid_history (uid) VALUES (NEW.uid);
+         END;
+         CREATE TABLE passport_device (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             device_id TEXT NOT NULL
+         );
+         INSERT INTO passport_device (singleton, device_id) VALUES (1, 'LEGACY-DEVICE-V12');",
+    )?;
+    conn.execute_batch(crate::wishes::SCHEMA)?;
+    conn.execute_batch(crate::achievements::SCHEMA)?;
+    conn.execute_batch(crate::scanner::SCHEMA)?;
+    conn.execute_batch(crate::inventory::SCHEMA)?;
+    conn.execute_batch(crate::growth::SCHEMA)?;
+    conn.execute_batch(crate::growth::WEAPON_SCHEMA)?;
+    conn.execute("INSERT INTO uid_spaces (uid) VALUES ('123456789')", [])?;
+    conn.execute(
+        "INSERT INTO inventory_snapshots
+            (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json)
+         VALUES ('123456789', '2026-10-10T07:50:00+08:00', 100, 'Inventory_Kamera', 2, '[]', '[]')",
+        [],
+    )?;
+    let snapshot_id = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO material_catalog (good_key) VALUES ('SlimeCondensate')",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO inventory_materials (snapshot_id, good_key, quantity) VALUES (?1, 'SlimeCondensate', 9)",
+        [snapshot_id],
+    )?;
+    Ok(snapshot_id)
+}
+
+#[test]
+fn repairs_v6_authorization_without_a_revision() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-v6-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    seed_v6_without_revision(&app_data.database_path())?;
+
+    let db = LocalDb::open(app_data)?;
+    let profile = db.load_profile()?;
+    let account = profile.account.as_ref().ok_or("missing migrated account")?;
+    assert_eq!(profile.uids, ["123456789"]);
+    assert_eq!(profile.active_uid.as_deref(), Some(account.uid.as_str()));
+    assert_eq!(account.account_id, "10001");
+    assert_eq!(account.revision.len(), 32);
+    assert!(db.load_profile()? == profile);
+
+    let (cookies, record): ((Vec<u8>, Vec<u8>), String) = db.read(|tx| {
+        let cookies = tx.query_row(
+            "SELECT protected_cookie, protected_community_cookie FROM account_authorization",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let record = tx.query_row(
+            "SELECT record_id FROM wish_records WHERE uid = '123456789'",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok((cookies, record))
+    })?;
+    assert_eq!(cookies, (vec![1, 2], vec![3, 4]));
+    assert_eq!(record, "1");
+    drop(db);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn community_cookie_is_protected_and_bound_to_the_saved_revision()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-v4-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    let db_path = app_data.database_path();
+    seed_v4_without_community_cookie(&db_path)?;
+
+    let cipher = XorTestCipher;
+    let conn = Connection::open(&db_path)?;
+    conn.execute("INSERT INTO uid_spaces (uid) VALUES ('123456789')", [])?;
+    conn.execute(
+        "INSERT INTO account_authorization
+            (singleton, account_id, uid, protected_cookie, revision)
+         VALUES (1, '10001', '123456789', ?1, 'old')",
+        [encrypt_cookie(&cipher, "original-web-cookie".into())?],
+    )?;
+    drop(conn);
+
+    let db = LocalDb::open_with_cipher(app_data.clone(), Arc::new(XorTestCipher))?;
+    let old = db.load_profile()?.account.ok_or("missing legacy account")?;
+    assert_eq!(old.revision, "old");
+    let legacy = db
+        .grant(GrantScope::VerifiedCommunity(&old))?
+        .authorization
+        .ok_or("legacy grant unavailable")?;
+    assert_eq!(legacy.cookie_header, "original-web-cookie");
+    assert!(legacy.community_cookie.is_none());
+
+    let mut renewal = grant("10001", "renewed-web-cookie");
+    renewal.community_cookie = Some("test-community-secret".into());
+    let current = db
+        .save_authorization(renewal, &old.uid, Some(&old))?
+        .account
+        .ok_or("missing renewed account")?;
+    assert!(
+        db.grant(GrantScope::VerifiedCommunity(&old))?
+            .authorization
+            .is_none()
+    );
+    let renewed = db
+        .grant(GrantScope::VerifiedCommunity(&current))?
+        .authorization
+        .ok_or("renewed grant unavailable")?;
+    assert_eq!(
+        renewed.community_cookie.as_deref(),
+        Some("test-community-secret")
+    );
+    let web_only = db
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing web grant")?;
+    assert!(web_only.community_cookie.is_none());
+    assert!(
+        !fs::read(&db_path)?
+            .windows(b"test-community-secret".len())
+            .any(|bytes| bytes == b"test-community-secret")
+    );
+
+    db.remove_authorization(&current)?;
+    assert!(
+        db.grant(GrantScope::VerifiedCommunity(&current))?
+            .authorization
+            .is_none()
+    );
+    drop(db);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+fn seed_legacy_authorizations(path: &Path, version: u32, count: u32) -> Result<(), String> {
+    let accounts: Vec<_> = (0..count)
+        .map(|index| {
+            serde_json::json!({
+                "account_id": (10001 + index).to_string(),
+                "cookie_header": "fixture-legacy-cookie",
+            })
+        })
+        .collect();
+    let cipher = super::cipher::DpapiCipher;
+    let raw = serde_json::to_string(&serde_json::json!({
+        "version": version,
+        "accounts": accounts,
+    }))
+    .map_err(|error| error.to_string())?;
+    let encrypted = encrypt_cookie(&cipher, raw)?;
+    fs::write(path, encrypted).map_err(|error| error.to_string())
+}
+
+#[test]
+fn clears_legacy_authorizations_and_restores_a_new_scan_across_restarts()
+-> Result<(), Box<dyn std::error::Error>> {
+    for count in [0, 1, 2] {
+        let dir = std::env::temp_dir().join(format!("genshin-go-dpapi-{}", random_uuid()));
+        fs::create_dir_all(&dir)?;
+        let legacy = dir.join("accounts.dpapi");
+        let passport = dir.join("accounts-passport.dpapi");
+        seed_legacy_authorizations(&legacy, 1, count)?;
+        seed_legacy_authorizations(&passport, 2, count)?;
+
+        let app_data = AppDataDir::new(&dir)?;
+        let db = LocalDb::open(app_data.clone())?;
+        assert!(db.load_profile()?.account.is_none());
+        assert!(!legacy.try_exists()?);
+        assert!(!passport.try_exists()?);
+        let saved =
+            db.save_authorization(grant("10001", "fixture-new-cookie"), "123456789", None)?;
+        for _ in 0..2 {
+            let reopened = LocalDb::open(app_data.clone())?;
+            assert!(reopened.load_profile()? == saved);
+            let auth = reopened
+                .grant(GrantScope::WebAccountById("10001"))?
+                .authorization
+                .ok_or("missing saved auth")?;
+            assert_eq!(auth.cookie_header, "fixture-new-cookie");
+        }
+        drop(db);
+        fs::remove_dir_all(&dir)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn retries_interrupted_cleanup_without_losing_the_new_authorization()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let dir = std::env::temp_dir().join(format!("genshin-go-retry-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let legacy = dir.join("accounts.dpapi");
+    let passport = dir.join("accounts-passport.dpapi");
+    seed_legacy_authorizations(&legacy, 1, 1)?;
+    seed_legacy_authorizations(&passport, 2, 2)?;
+    let busy = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&passport)?;
+
+    let app_data = AppDataDir::new(&dir)?;
+    let deferred = LocalDb::open_deferred(app_data.clone());
+    assert!(deferred.load_profile().is_err());
+    assert!(!legacy.try_exists()?);
+    drop(busy);
+
+    assert!(deferred.load_profile()?.account.is_none());
+    let saved =
+        deferred.save_authorization(grant("10001", "fixture-new-cookie"), "123456789", None)?;
+    seed_legacy_authorizations(&passport, 2, 2)?;
+    let reopened = LocalDb::open(app_data)?;
+    assert!(reopened.load_profile()? == saved);
+    assert!(!passport.try_exists()?);
+    let auth = reopened
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing saved auth")?;
+    assert_eq!(auth.cookie_header, "fixture-new-cookie");
+    drop(deferred);
+    drop(reopened);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn reuses_the_device_id_across_connections_and_account_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let first = TempDb::open("genshin-go-device")?;
+    let second = TempDb::open("genshin-go-device")?;
+    let original = first.grant(GrantScope::DeviceOnly)?.device_id;
+    assert_ne!(original, second.grant(GrantScope::DeviceOnly)?.device_id);
+    let profile = first.save_authorization(grant("10001", "test-cookie"), "123456789", None)?;
+    let account = profile.account.ok_or("no saved account")?;
+    first.remove_authorization(&account)?;
+    assert_eq!(first.grant(GrantScope::DeviceOnly)?.device_id, original);
+    Ok(())
+}
+
+fn seed_v1_uid_history(path: &Path) -> rusqlite::Result<()> {
+    let prior = Connection::open(path)?;
+    prior.execute_batch(
+        "PRAGMA user_version = 1;
+         CREATE TABLE uid_spaces (uid TEXT NOT NULL PRIMARY KEY);
+         CREATE TABLE active_uid (singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid));
+         CREATE TABLE example_history (uid TEXT NOT NULL REFERENCES uid_spaces(uid), entry TEXT NOT NULL);
+         INSERT INTO uid_spaces VALUES ('123456789'), ('987654321');
+         INSERT INTO active_uid VALUES (1, '123456789');
+         INSERT INTO example_history VALUES ('123456789', 'first'), ('987654321', 'second');",
+    )
+}
+
+#[test]
+fn migrates_uid_spaces_and_preserves_their_separate_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-v1-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    seed_v1_uid_history(&app_data.database_path())?;
+    seed_legacy_authorizations(&dir.join("accounts-passport.dpapi"), 2, 2)?;
+
+    let db = LocalDb::open(app_data)?;
+    let restored = db.load_profile()?;
+    assert_eq!(restored.uids, ["123456789", "987654321"]);
+    assert_eq!(restored.active_uid.as_deref(), Some("123456789"));
+    assert!(restored.account.is_none());
+    assert!(db.select_uid("555555555", false).is_err());
+    db.select_uid("987654321", false)?;
+    db.save_authorization(grant("10001", "test-cookie"), "123456789", None)?;
+
+    let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
+    assert_eq!(version, super::migrations::SCHEMA_VERSION);
+
+    let active_history = "SELECT entry FROM example_history JOIN active_uid USING (uid)";
+    assert_eq!(
+        db.read(|tx| tx.query_row(active_history, [], |row| row.get::<_, String>(0)))?,
+        "second"
+    );
+    db.select_uid("123456789", false)?;
+    assert_eq!(
+        db.read(|tx| tx.query_row(active_history, [], |row| row.get::<_, String>(0)))?,
+        "first"
+    );
+    drop(db);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "seeds a new isolated directory for the native Windows upgrade validation"]
+fn prepare_windows_upgrade_validation() -> Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("GENSHIN_GO_VALIDATION_LOCALAPPDATA")
+        .ok_or("isolated validation directory missing")?;
+    let directory = std::path::PathBuf::from(root).join("Genshin-Go");
+    fs::create_dir(&directory)?;
+    seed_v1_uid_history(&directory.join("launcher.sqlite3"))?;
+    seed_legacy_authorizations(&directory.join("accounts-passport.dpapi"), 2, 2)?;
+    Ok(())
+}
+
+#[test]
+fn concurrent_first_saves_restore_only_the_winning_authorization()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::open("genshin-go-race")?;
+    let starting_line = std::sync::Barrier::new(2);
+    let starting_line = &starting_line;
+    let first_db = temp.db.clone();
+    let second_db = temp.db.clone();
+    let [first, second] = std::thread::scope(|scope| {
+        let first = scope.spawn(move || {
+            starting_line.wait();
+            first_db.save_authorization(grant("10001", "first-cookie"), "123456789", None)
+        });
+        let second = scope.spawn(move || {
+            starting_line.wait();
+            second_db.save_authorization(grant("10002", "second-cookie"), "987654321", None)
+        });
+        [first.join(), second.join()]
+    });
+    let (saved, rejected, cookie, error) = match (
+        first.map_err(|_| "first launcher panicked")?,
+        second.map_err(|_| "second launcher panicked")?,
+    ) {
+        (Ok(saved), Err(error)) => (saved, "10002", "first-cookie", error),
+        (Err(error), Ok(saved)) => (saved, "10001", "second-cookie", error),
+        (Err(first), Err(second)) => {
+            return Err(format!("neither launcher saved authorization: {first}; {second}").into());
+        }
+        (Ok(_), Ok(_)) => return Err("both launchers saved authorization".into()),
+    };
+    assert_eq!(error, "本机授权已在另一启动器中更改");
+    let restored = temp.load_profile()?;
+    assert!(restored == saved);
+    let account = restored.account.ok_or("no restored account")?;
+    assert_eq!(restored.uids, [account.uid]);
+    let saved_auth = temp
+        .grant(GrantScope::WebAccountById(&account.account_id))?
+        .authorization
+        .ok_or("missing winning auth")?;
+    assert_eq!(saved_auth.cookie_header, cookie);
+    assert!(temp.grant(GrantScope::WebAccountById(rejected)).is_err());
+    Ok(())
+}
+
+#[test]
+fn windows_protects_cookie_and_preserves_it_after_failed_renewal()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::open("genshin-go-protect")?;
+    let state = temp.save_authorization(grant("10001", "test-secret-one"), "123456789", None)?;
+    assert_eq!(state.active_uid.as_deref(), Some("123456789"));
+    let original = state.account.as_ref();
+    assert!(
+        temp.save_authorization(grant("10002", "test-secret-other"), "987654321", None)
+            .is_err()
+    );
+    assert!(
+        temp.save_authorization(grant("10001", "test-secret-other"), "987654321", original)
+            .is_err()
+    );
+    temp.write(|tx| {
+        tx.execute(
+            "CREATE TRIGGER fail_renew BEFORE UPDATE ON account_authorization
+             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+            [],
+        )?;
+        Ok(())
+    })?;
+    assert!(
+        temp.save_authorization(grant("10001", "test-secret-other"), "123456789", original)
+            .is_err()
+    );
+    assert!(temp.load_profile()? == state);
+    let kept = temp
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing preserved auth")?;
+    assert_eq!(kept.cookie_header, "test-secret-one");
+    temp.write(|tx| {
+        tx.execute("DROP TRIGGER fail_renew;", [])?;
+        Ok(())
+    })?;
+    let renewed =
+        temp.save_authorization(grant("10001", "test-secret-renewed"), "123456789", original)?;
+    assert!(temp.load_profile()? == renewed);
+    let updated = renewed.account.as_ref().ok_or("no renewed account")?;
+    let original = original.ok_or("no original account")?;
+    assert_eq!(updated.account_id, original.account_id);
+    assert_eq!(updated.uid, original.uid);
+    assert_ne!(updated.revision, original.revision);
+    let latest = temp
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing renewed auth")?;
+    assert_eq!(latest.cookie_header, "test-secret-renewed");
+    assert!(
+        !fs::read(temp.app_data().database_path())?
+            .windows(b"test-secret".len())
+            .any(|bytes| bytes == b"test-secret")
+    );
+    Ok(())
+}
+
+fn seed_example_history(db: &LocalDb) -> Result<(), String> {
+    db.write(|tx| {
+        tx.execute(
+            "CREATE TABLE example_history (
+                uid TEXT NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
+                entry TEXT NOT NULL
+            )",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO example_history VALUES ('123456789', 'first'), ('987654321', 'second')",
+            [],
+        )?;
+        Ok(())
+    })
+}
+
+#[test]
+fn removing_and_switching_authorization_leaves_each_history_intact()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-switch", &["987654321"])?;
+    let state =
+        temp.save_authorization(grant("10001", "test-original-cookie"), "123456789", None)?;
+    let account = state.account.ok_or("missing verified account")?;
+    seed_example_history(&temp)?;
+    let encrypted: Vec<u8> = temp.read(|tx| {
+        tx.query_row(
+            "SELECT protected_cookie FROM account_authorization",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+
+    let other_account = VerifiedAccount {
+        account_id: "10002".into(),
+        ..account.clone()
+    };
+    assert!(temp.remove_authorization(&other_account).is_err());
+    let removed = temp.remove_authorization(&account)?;
+    assert!(removed.account.is_none());
+    assert_eq!(removed.uids, ["123456789", "987654321"]);
+    assert_eq!(removed.active_uid.as_deref(), Some("987654321"));
+    assert!(
+        temp.grant(GrantScope::WebAccountById(&account.account_id))
+            .is_err()
+    );
+    assert!(
+        !fs::read(temp.app_data().database_path())?
+            .windows(encrypted.len())
+            .any(|bytes| bytes == encrypted)
+    );
+
+    let added = temp.save_authorization(grant("10001", "test-new-cookie"), "123456789", None)?;
+    let restored = added.account.ok_or("missing restored account")?;
+    assert!(
+        temp.save_authorization(
+            grant("10001", "test-stale-cookie"),
+            "123456789",
+            Some(&account)
+        )
+        .is_err()
+    );
+    assert!(temp.remove_authorization(&account).is_err());
+    temp.remove_authorization(&restored)?;
+
+    let switched =
+        temp.save_authorization(grant("10002", "test-other-cookie"), "987654321", None)?;
+    assert!(temp.load_profile()? == switched);
+    assert!(temp.grant(GrantScope::WebAccountById("10001")).is_err());
+
+    for (uid, entry) in [("123456789", "first"), ("987654321", "second")] {
+        temp.select_uid(uid, false)?;
+        let found: String = temp.read(|tx| {
+            tx.query_row(
+                "SELECT entry FROM example_history JOIN active_uid USING (uid)",
+                [],
+                |row| row.get(0),
+            )
+        })?;
+        assert_eq!(found, entry);
+    }
+    Ok(())
+}
+
+#[test]
+fn clearing_one_history_preserves_other_records_and_the_saved_account()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-clear", &["987654321"])?;
+    let before = temp.save_authorization(grant("10001", "test-cookie"), "123456789", None)?;
+    seed_example_history(&temp)?;
+    temp.write(|tx| {
+        tx.execute(
+            "CREATE TRIGGER fail_history_reset BEFORE INSERT ON uid_history
+             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+            [],
+        )?;
+        Ok(())
+    })?;
+    let history = || {
+        temp.read(|tx| {
+            tx.query_row(
+                "SELECT group_concat(entry, ',' ORDER BY uid) FROM example_history",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+        })
+    };
+    assert!(temp.delete_uid_history("123456789").is_err());
+    assert_eq!(history()?, "first,second");
+    temp.write(|tx| {
+        tx.execute("DROP TRIGGER fail_history_reset;", [])?;
+        Ok(())
+    })?;
+    assert!(temp.delete_uid_history("555555555").is_err());
+    assert!(temp.delete_uid_history("invalid").is_err());
+    assert_eq!(history()?, "first,second");
+
+    let after = temp.delete_uid_history("123456789")?;
+    assert!(after == before);
+    assert_eq!(history()?, "second");
+    let auth = temp
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing preserved auth")?;
+    assert_eq!(auth.cookie_header, "test-cookie");
+    temp.write(|tx| {
+        tx.execute(
+            "INSERT INTO example_history VALUES ('123456789', 'new')",
+            [],
+        )?;
+        Ok(())
+    })?;
+    temp.select_uid("123456789", true)?;
+    assert_eq!(history()?, "new,second");
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires an isolated Windows directory with a real QR authorization"]
+fn restored_passport_authorization_has_paired_cookie_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("GENSHIN_GO_VALIDATION_LOCALAPPDATA")
+        .ok_or("isolated validation directory missing")?;
+    let app_data = AppDataDir::new(std::path::PathBuf::from(root).join("Genshin-Go"))?;
+    let db = LocalDb::open(app_data)?;
+    let account = db
+        .load_profile()?
+        .account
+        .ok_or("saved authorization missing")?;
+    let grant = db.grant(GrantScope::WebAccountById(&account.account_id))?;
+    let authorization = grant.authorization.ok_or("saved authorization missing")?;
+    assert!(authorization.cookie_header.contains("ltoken="));
+    assert!(authorization.cookie_header.contains("cookie_token="));
+    assert!(authorization.cookie_header.contains("ltuid="));
+    assert_eq!(
+        crate::account_service::verify_uid(&authorization, &grant.device_id)?,
+        account.uid
+    );
+    Ok(())
+}
+
+#[test]
+fn migrates_v12_inventory_snapshots_with_complete_coverage()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-v12-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    let snapshot_id = seed_v12_inventory(&app_data.database_path())?;
+
+    let db = LocalDb::open(app_data)?;
+    let coverage: u8 = db.read(|tx| {
+        tx.query_row(
+            "SELECT coverage FROM inventory_snapshots WHERE id = ?1",
+            [snapshot_id],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(coverage, 7);
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO inventory_snapshots
+                (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
+             VALUES ('123456789', '2026-11-01T08:00:00+08:00', 200, 'yas-GOODScanner', 3, '[]', '[]', 3)",
+            [],
+        )?;
+        Ok(())
+    })?;
+    let latest = crate::inventory::latest_materials(&db, "123456789")?
+        .ok_or("missing migrated materials")?;
+    assert_eq!(latest.captured_at, "2026-10-10T07:50:00+08:00");
+    assert_eq!(latest.quantities.get("SlimeCondensate"), Some(&9));
+    drop(db);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn read_tx_enforces_read_only_and_rejects_future_schema_version()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::open("genshin-go-ro")?;
+    temp.select_uid("123456789", true)?;
+    let Err(read_only_err) = temp.read(|tx| {
+        tx.query_row("DELETE FROM uid_spaces RETURNING uid", [], |row| {
+            row.get::<_, String>(0)
+        })
+    }) else {
+        return Err("expected read-only connection to reject writes".into());
+    };
+    assert!(read_only_err.contains("本机 SQLite 操作失败"));
+
+    let future_dir = std::env::temp_dir().join(format!("genshin-go-future-{}", random_uuid()));
+    fs::create_dir_all(&future_dir)?;
+    let future_app = AppDataDir::new(&future_dir)?;
+    Connection::open(future_app.database_path())?.pragma_update(None, "user_version", 999_u32)?;
+    let Err(version_err) = LocalDb::open(future_app) else {
+        return Err("expected newer schema version to be rejected".into());
+    };
+    assert_eq!(version_err, "此版本启动器无法读取较新的本机数据库");
+    fs::remove_dir_all(&future_dir)?;
+    Ok(())
+}
+
+#[test]
+fn cipher_seam_protects_plaintext_and_preserves_old_account_on_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-cipher-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    let (cipher, fail_protect) = ToggleFailingCipher::new();
+    let db = LocalDb::open_with_cipher(app_data.clone(), Arc::new(cipher))?;
+
+    let initial = db.save_authorization(grant("10001", "initial-secret"), "123456789", None)?;
+    assert!(
+        !fs::read(app_data.database_path())?
+            .windows(14)
+            .any(|w| w == b"initial-secret")
+    );
+
+    fail_protect.store(true, Ordering::Release);
+    let err = db
+        .save_authorization(
+            grant("10001", "failed-secret"),
+            "123456789",
+            initial.account.as_ref(),
+        )
+        .err()
+        .ok_or("expected cipher write failure")?;
+    assert_eq!(err, "授权数据库不可写");
+    assert!(db.load_profile()? == initial);
+    let auth = db
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing preserved auth")?;
+    assert_eq!(auth.cookie_header, "initial-secret");
+
+    fail_protect.store(false, Ordering::Release);
+    db.save_authorization(
+        grant("10001", "recovered-secret"),
+        "123456789",
+        initial.account.as_ref(),
+    )?;
+    let renewed = db
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing renewed auth")?;
+    assert_eq!(renewed.cookie_header, "recovered-secret");
+
+    db.write(|tx| {
+        tx.execute(
+            "UPDATE account_authorization SET protected_cookie = X'0001'",
+            [],
+        )?;
+        Ok(())
+    })?;
+    assert_eq!(
+        db.grant(GrantScope::WebAccountById("10001"))
+            .err()
+            .as_deref(),
+        Some("本机凭据损坏，请重新扫码")
+    );
+    drop(db);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn atomic_write_uses_neutral_temp_names_and_cleans_up_on_sqlite_read_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::open("genshin-go-atomic")?;
+    let files = temp.app_data().write_bucket_series(
+        ArchiveBucket::InventoryBackups,
+        "123456789",
+        "json",
+        &[b"{}".to_vec(), b"[]".to_vec()],
+    )?;
+    assert_eq!(files.len(), 2);
+    assert!(files[0].is_file() && files[1].is_file());
+    let first_name = files[0].file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let second_name = files[1].file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let json_extension = |name: &str| {
+        Path::new(name)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    };
+    assert!(first_name.starts_with("123456789-") && json_extension(first_name));
+    assert!(second_name.ends_with("-2.json"));
+
+    let target = temp.app_data().settings_path();
+    atomic_write(&target, b"{\"version\":1}")?;
+    assert_eq!(fs::read_to_string(&target)?, "{\"version\":1}");
+    assert_ne!(random_uuid(), random_uuid());
+    assert_ne!(random_u32(), random_u32());
+    // Ensure a failed read-only sqlite open returns the mapped error code.
+    let err = Connection::open_with_flags(
+        temp.app_data().root().join("missing.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .err()
+    .ok_or("expected open failure")?;
+    assert_ne!(
+        err.sqlite_error_code(),
+        Some(ErrorCode::ConstraintViolation)
+    );
+    Ok(())
+}

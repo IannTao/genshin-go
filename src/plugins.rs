@@ -9,9 +9,9 @@ use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
 use crate::launcher::{
-    ACCENT, BORDER, CARD, INK, LauncherEnvironment, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
-    SURFACE,
+    ACCENT, BORDER, CARD, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, SURFACE,
 };
+use crate::local_db::AppDataDir;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
@@ -29,22 +29,12 @@ use std::{
 };
 use store::{InstalledPlugin, PluginMeta, PluginState};
 
-/// Describes one downloadable plugin archive in a remote release catalog.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PluginAsset {
-    /// Display name of the archive, normally ending with `.zip`.
-    pub name: String,
-    /// Absolute `http(s)` or `file` URL used to download the archive.
-    pub download_url: String,
+pub(crate) struct PluginAsset {
+    pub(crate) name: String,
+    pub(crate) download_url: String,
 }
 
-/// Resolves the downloadable assets of the preset plugin release catalog.
-pub type PluginCatalogOperation = Pin<Box<dyn Future<Output = Result<Vec<PluginAsset>, String>>>>;
-
-/// Downloads one plugin archive into a temporary file and reports its path.
-pub type PluginArchiveOperation = Pin<Box<dyn Future<Output = Result<PathBuf, String>>>>;
-
-/// Installs one validated plugin archive and reports its resulting metadata.
 type PluginInstallOperation = Pin<Box<dyn Future<Output = Result<InstalledPlugin, String>>>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,7 +101,7 @@ struct SettingControl {
 
 #[derive(Clone)]
 pub(crate) struct PluginsSession {
-    environment: Rc<dyn LauncherEnvironment>,
+    desktop: Rc<dyn DesktopHost>,
     plugins_root: Option<PathBuf>,
     state_path: Option<PathBuf>,
     owner: Owner,
@@ -133,9 +123,9 @@ pub(crate) struct PluginsSession {
 }
 
 impl PluginsSession {
-    pub(crate) fn new(environment: Rc<dyn LauncherEnvironment>) -> Self {
-        let plugins_root = environment.plugins_root();
-        let state_path = environment.plugin_state_path();
+    pub(crate) fn new(app_data: Option<&AppDataDir>, desktop: Rc<dyn DesktopHost>) -> Self {
+        let plugins_root = app_data.map(AppDataDir::plugins_root);
+        let state_path = app_data.map(AppDataDir::plugin_state_path);
         let (initial_state, mut initial_error) = match state_path.as_deref() {
             Some(path) => match PluginState::load(path) {
                 Ok(state) => (state, String::new()),
@@ -161,7 +151,7 @@ impl PluginsSession {
             Vec::new()
         };
         Self {
-            environment,
+            desktop,
             plugins_root,
             state_path,
             owner: Owner::current(),
@@ -367,8 +357,7 @@ impl PluginsSession {
                 .set("当前环境不可管理本机插件目录".into());
             return;
         };
-        match store::ensure_plugins_root(root).and_then(|()| self.environment.open_directory(root))
-        {
+        match store::ensure_plugins_root(root).and_then(|()| self.desktop.open_directory(root)) {
             Ok(()) => {
                 self.status_message.set(String::new());
                 self.refresh();
@@ -423,12 +412,16 @@ impl PluginsSession {
 
     fn load_catalog(&self) {
         self.catalog.set(CatalogState::Loading);
-        let operation = self.environment.fetch_plugin_catalog();
         let catalog = self.catalog;
         let notice = self.acquire_notice;
         self.owner.run(move || {
             spawn(async move {
-                match operation.await {
+                #[cfg(target_os = "windows")]
+                let result = remote::fetch_catalog().await;
+                #[cfg(not(target_os = "windows"))]
+                let result: Result<Vec<PluginAsset>, String> =
+                    Err("本期仅支持 Windows 获取预置插件仓库".into());
+                match result {
                     Ok(assets) => catalog.set(CatalogState::Assets(assets)),
                     Err(error) => catalog.set(CatalogState::Failed(error)),
                 }
@@ -477,11 +470,18 @@ impl PluginsSession {
         self.acquire_busy.set(true);
         self.acquire_notice
             .set(format!("正在获取并安装「{source}」…"));
-        let operation = self.environment.download_plugin_archive(source);
+        let source = source.to_owned();
         let session = self.clone();
         self.owner.run(move || {
             spawn(async move {
-                let result = match operation.await {
+                #[cfg(target_os = "windows")]
+                let download = remote::download_archive(source).await;
+                #[cfg(not(target_os = "windows"))]
+                let download: Result<PathBuf, String> = {
+                    let _ = source;
+                    Err("本期仅支持 Windows 下载插件压缩包".into())
+                };
+                let result = match download {
                     Ok(archive) => {
                         let install = session.begin_install(archive.clone(), hint.clone());
                         let outcome = install.await;

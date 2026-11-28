@@ -1,30 +1,11 @@
 use super::*;
-use crate::account_store::{load, save, select_uid};
 use crate::accounts::Authorization;
+use crate::local_db::{ArchiveBucket, TempDb};
 use serde_json::{Value, json};
 
 const UID: &str = "123450020";
 const EMPTY_UID: &str = "123450021";
 const EXPECTED_FILE: &str = "seed.json";
-
-struct TestDirectory(PathBuf);
-
-impl TestDirectory {
-    fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        let path = std::env::temp_dir().join(format!(
-            "genshin-go-backup-{:?}",
-            windows::core::GUID::new()?
-        ));
-        fs::create_dir(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn wish(id: &str, item_id: &str) -> Value {
     json!({
@@ -55,10 +36,9 @@ fn contents(file: &Path) -> Result<Value, Box<dyn std::error::Error>> {
 #[test]
 fn migrates_all_uid_spaces_and_records_between_databases_without_authorization()
 -> Result<(), Box<dyn std::error::Error>> {
-    let test = TestDirectory::new()?;
-    let original = test.0.join("original/launcher.sqlite3");
-    let migrated = test.0.join("migrated/launcher.sqlite3");
-    let archive = test.0.join(EXPECTED_FILE);
+    let original = TempDb::open("genshin-go-backup-original")?;
+    let migrated = TempDb::open("genshin-go-backup-migrated")?;
+    let archive = original.app_data().root().join(EXPECTED_FILE);
     let wishes = [wish("1000000000000000001", "10000002")];
     let achievements = [progress(3, 30, 1_760_000_000)];
     let growth = json!({
@@ -93,9 +73,8 @@ fn migrates_all_uid_spaces_and_records_between_databases_without_authorization()
     seed["uids"] = json!([seed["uids"][0]]);
     fs::write(&archive, serde_json::to_vec(&seed)?)?;
     restore(&original, &preview(&original, &archive)?, &Choices::new())?;
-    select_uid(&original, EMPTY_UID, true)?;
-    let original_profile = save(
-        &original,
+    original.select_uid(EMPTY_UID, true)?;
+    let original_profile = original.save_authorization(
         Authorization {
             account_id: "98765".into(),
             cookie_header: "fixture-passport-cookie".into(),
@@ -109,17 +88,17 @@ fn migrates_all_uid_spaces_and_records_between_databases_without_authorization()
     let archive = export(&original)?;
     assert_eq!(contents(&archive)?, expected);
     let pending = preview(&migrated, &archive)?;
-    assert!(load(&migrated)? == Profile::default());
+    assert!(migrated.load_profile()? == Profile::default());
     let (before, _) = restore(&migrated, &pending, &Choices::new())?;
     assert_eq!(contents(&before)?["uids"], json!([]));
-    let profile = load(&migrated)?;
+    let profile = migrated.load_profile()?;
     assert_eq!(profile.uids, [UID, EMPTY_UID]);
     assert_eq!(profile.active_uid.as_deref(), Some(UID));
     assert!(profile.account.is_none());
     assert_eq!(contents(&export(&migrated)?)?, expected);
     assert!(!preview(&migrated, &archive)?.has_changes(&Choices::new()));
 
-    let legacy = test.0.join("version-1.json");
+    let legacy = original.app_data().root().join("version-1.json");
     write_seed(&legacy, &[], &[progress(3, 40, 1_760_000_000)])?;
     let (before_legacy, _) = restore(&migrated, &preview(&migrated, &legacy)?, &Choices::new())?;
     assert_eq!(contents(&before_legacy)?, expected);
@@ -133,9 +112,8 @@ fn migrates_all_uid_spaces_and_records_between_databases_without_authorization()
 #[test]
 fn merges_records_only_after_a_current_preview_and_successful_backup()
 -> Result<(), Box<dyn std::error::Error>> {
-    let test = TestDirectory::new()?;
-    let target = test.0.join("target/launcher.sqlite3");
-    let archive = test.0.join(EXPECTED_FILE);
+    let target = TempDb::open("genshin-go-backup-merge")?;
+    let archive = target.app_data().root().join(EXPECTED_FILE);
     let saved_wish = wish("10", "10000002");
     let saved_progress = progress(2, 30, 1_760_000_000);
     write_seed(
@@ -159,7 +137,7 @@ fn merges_records_only_after_a_current_preview_and_successful_backup()
             format!("UID {UID} · 成就新增 0，更新 1，重复 0，冲突 1"),
         ]
     );
-    let another_archive = test.0.join("another.json");
+    let another_archive = target.app_data().root().join("another.json");
     write_seed(&another_archive, &[], &[progress(2, 40, 1_760_000_050)])?;
     restore(
         &target,
@@ -172,8 +150,8 @@ fn merges_records_only_after_a_current_preview_and_successful_backup()
     );
 
     let pending = preview(&target, &archive)?;
-    let blocked = target.with_file_name("uid-backups");
-    let backup_dir = target.with_file_name("saved-backups");
+    let blocked = target.app_data().bucket_dir(ArchiveBucket::UidBackups);
+    let backup_dir = target.app_data().root().join("saved-backups");
     fs::rename(&blocked, &backup_dir)?;
     fs::write(&blocked, [])?;
     assert!(
@@ -201,8 +179,8 @@ fn merges_records_only_after_a_current_preview_and_successful_backup()
 
 #[test]
 fn rejects_malformed_or_unsupported_backup_files() -> Result<(), Box<dyn std::error::Error>> {
-    let test = TestDirectory::new()?;
-    let archive = test.0.join(EXPECTED_FILE);
+    let temp = TempDb::open("genshin-go-backup-malformed")?;
+    let archive = temp.app_data().root().join(EXPECTED_FILE);
     write_seed(&archive, &[], &[json!([80001, 1, 3, 1])])?;
     assert!(
         Backup::read(&archive)

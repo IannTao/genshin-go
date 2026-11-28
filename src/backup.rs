@@ -2,29 +2,25 @@
 mod tests;
 mod ui;
 
-use crate::account_store::{
-    database_error, ensure_active_uid, ensure_uid_space, list_uids, open, snapshot,
-};
 use crate::achievements::{archive::Archive, archive::Record, store as achievements};
 use crate::archive_json::{Object, object_list};
 use crate::growth::backup as growth;
 use crate::inventory::backup as inventory;
-use crate::native_environment::atomic_write;
+use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx};
 use crate::profile::{Profile, validate_uid};
 use crate::wishes::{archive::Wish, store as wishes};
-use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn section(
-    path: Result<PathBuf, String>,
+    db: Result<LocalDb, String>,
     profile: nsh_core::prelude::Signal<Profile>,
     revision: nsh_core::prelude::Signal<u64>,
     growth_revision: nsh_core::prelude::Signal<u64>,
 ) -> nsh_core::prelude::View {
-    ui::section(path, profile, revision, growth_revision)
+    ui::section(db, profile, revision, growth_revision)
 }
 
 const VERSION: u32 = 2;
@@ -95,42 +91,33 @@ impl Backup {
         Ok(backup)
     }
 
-    fn capture(db: &Connection) -> Result<Self, String> {
-        let uids = list_uids(db)
-            .map_err(|error| database_error(&error))?
+    fn capture(tx: &ReadTx<'_>) -> Result<Self, DbError> {
+        let uids = tx
+            .list_uids()?
             .into_iter()
             .map(|uid| {
                 Ok(UidBackup {
-                    wishes: wishes::all(db, &uid)?,
-                    achievements: achievements::load_records(db, &uid)?,
-                    growth: growth::Data::capture(db, &uid)?,
-                    inventory: inventory::Data::capture(db, &uid)?,
+                    wishes: wishes::all(tx, &uid)?,
+                    achievements: achievements::load_records(tx, &uid)?,
+                    growth: growth::Data::capture(tx, &uid)?,
+                    inventory: inventory::Data::capture(tx, &uid)?,
                     uid,
                 })
             })
-            .collect::<Result<_, String>>()?;
+            .collect::<Result<_, DbError>>()?;
         Ok(Self {
             format: Format::GenshinGoBackup,
             version: VERSION,
             uids,
         })
     }
-
-    fn write(&self, folder: &Path) -> Result<PathBuf, String> {
-        let unique = windows::core::GUID::new().map_err(|_| "无法生成整体备份文件名")?;
-        let file = folder.join(format!("Genshin-Go-{unique:?}.json"));
-        let bytes = serde_json::to_vec_pretty(self).map_err(|error| error.to_string())?;
-        atomic_write(&file, &bytes)?;
-        Ok(file)
-    }
 }
 
-fn export(path: &Path) -> Result<PathBuf, String> {
-    let mut db = open(path)?;
-    let read = db.transaction().map_err(|error| database_error(&error))?;
-    let backup = Backup::capture(&read)?;
-    read.commit().map_err(|error| database_error(&error))?;
-    backup.write(&path.with_file_name("uid-backups"))
+fn export(db: &LocalDb) -> Result<PathBuf, String> {
+    let backup = db.read(Backup::capture)?;
+    let bytes = serde_json::to_vec_pretty(&backup).map_err(|error| error.to_string())?;
+    db.app_data()
+        .write_bucket_archive(ArchiveBucket::UidBackups, "Genshin-Go", "json", &bytes)
 }
 
 #[derive(PartialEq, Eq)]
@@ -225,56 +212,51 @@ fn plan(source: &Backup, local: &Backup) -> Vec<UidRestore> {
         .collect()
 }
 
-fn preview(database: &Path, file: &Path) -> Result<RestorePreview, String> {
+fn preview(db: &LocalDb, file: &Path) -> Result<RestorePreview, String> {
     let source = Backup::read(file)?;
-    let mut db = open(database)?;
-    let read = db.transaction().map_err(|error| database_error(&error))?;
-    let entries = plan(&source, &Backup::capture(&read)?);
+    let local = db.read(Backup::capture)?;
+    let entries = plan(&source, &local);
     Ok(RestorePreview { source, entries })
 }
 
 fn restore(
-    path: &Path,
+    db: &LocalDb,
     preview: &RestorePreview,
     choices: &Choices,
 ) -> Result<(PathBuf, Profile), String> {
-    let mut db = open(path)?;
-    let write = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| database_error(&error))?;
-    let before = Backup::capture(&write)?;
-    let entries = plan(&preview.source, &before);
-    if entries != preview.entries {
-        return Err("本机 UID 记录已变更，请重新预览".into());
-    }
-    if !preview.choices_complete(choices) {
-        return Err("请先为每项冲突选择要保留的版本".into());
-    }
-    if !preview.has_changes(choices) {
-        return Err("没有需要恢复的变更".into());
-    }
-    let backup = before
-        .write(&path.with_file_name("uid-backups"))
-        .map_err(|error| format!("恢复前备份失败：{error}"))?;
-    for (entry, source) in entries.iter().zip(&preview.source.uids) {
-        let selected = choices.get(&entry.uid);
-        if !entry.has_changes(selected) {
-            continue;
+    db.write(|tx| {
+        let before = Backup::capture(tx)?;
+        let entries = plan(&preview.source, &before);
+        if entries != preview.entries {
+            return Err(DbError::from("本机 UID 记录已变更，请重新预览"));
         }
-        if entry.create {
-            ensure_uid_space(&write, &entry.uid).map_err(|error| database_error(&error))?;
+        if !preview.choices_complete(choices) {
+            return Err(DbError::from("请先为每项冲突选择要保留的版本"));
         }
-        wishes::insert(&write, &entry.wishes)?;
-        achievements::apply(&write, &entry.achievements)?;
-        entry.growth.apply(&write, &entry.uid, selected)?;
-        source
-            .inventory
-            .apply(&write, &entry.uid, &entry.inventory)?;
-    }
-    if let Some(first) = entries.first() {
-        ensure_active_uid(&write, &first.uid).map_err(|error| database_error(&error))?;
-    }
-    let profile = snapshot(&write).map_err(|error| database_error(&error))?;
-    write.commit().map_err(|error| database_error(&error))?;
-    Ok((backup, profile))
+        if !preview.has_changes(choices) {
+            return Err(DbError::from("没有需要恢复的变更"));
+        }
+        let bytes = serde_json::to_vec_pretty(&before).map_err(|error| error.to_string())?;
+        let backup = tx
+            .write_backup(ArchiveBucket::UidBackups, "Genshin-Go", "json", &bytes)
+            .map_err(|error| format!("恢复前备份失败：{error}"))?;
+        for (entry, source) in entries.iter().zip(&preview.source.uids) {
+            let selected = choices.get(&entry.uid);
+            if !entry.has_changes(selected) {
+                continue;
+            }
+            if entry.create {
+                tx.ensure_uid_space(&entry.uid)?;
+            }
+            wishes::insert(tx, &entry.wishes)?;
+            achievements::apply(tx, &entry.achievements)?;
+            entry.growth.apply(tx, &entry.uid, selected)?;
+            source.inventory.apply(tx, &entry.uid, &entry.inventory)?;
+        }
+        if let Some(first) = entries.first() {
+            tx.ensure_active_uid(&first.uid)?;
+        }
+        let profile = tx.snapshot()?;
+        Ok((backup, profile))
+    })
 }

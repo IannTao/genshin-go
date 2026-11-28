@@ -14,7 +14,7 @@ try {
     $null = New-Item -ItemType Directory -Path $validationDirectory
     Write-Host "验证目录 $validationDirectory"
     $env:GENSHIN_GO_VALIDATION_LOCALAPPDATA = $validationDirectory
-    cargo test --locked --lib account_store::tests::prepare_windows_upgrade_validation -- --ignored --exact
+    cargo test --locked --lib local_db::tests::prepare_windows_upgrade_validation -- --ignored --exact
     if ($LASTEXITCODE -ne 0) { throw "准备旧版数据失败（退出码 $LASTEXITCODE）" }
 
     $env:GENSHIN_GO_DATA_DIR = Join-Path $validationDirectory 'Genshin-Go'
