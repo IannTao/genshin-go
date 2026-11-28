@@ -93,7 +93,7 @@ pub(super) struct PluginMeta {
     pub(super) version: Option<String>,
     pub(super) developer: Option<String>,
     pub(super) description: Option<String>,
-    entry_dll: PathBuf,
+    pub(super) entry_dll: PathBuf,
 }
 
 #[derive(Default)]
@@ -144,6 +144,7 @@ pub(super) fn discover_plugins(plugins_root: &Path) -> Result<Vec<PluginMeta>, S
     Ok(plugins)
 }
 
+#[cfg(test)]
 pub(super) fn resolve_enabled_plugin_dlls(
     plugins_root: &Path,
     state_path: &Path,

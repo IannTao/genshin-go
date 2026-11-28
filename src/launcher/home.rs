@@ -1,17 +1,14 @@
+use super::launch::GameLauncher;
 use super::{
-    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, GameLaunch, INK, InstallationState, Page,
-    SavedDirectory, WorkbenchAppearance, action_button, action_button_with, button,
-    find_installations, reactive_action_button, select,
+    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, INK, InstallationState, Page, SavedDirectory,
+    WorkbenchAppearance, action_button, action_button_with, button, find_installations,
+    reactive_action_button, select,
 };
 use crate::game_install::InstallSession;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
-use std::{
-    path::{Path, PathBuf},
-    rc::Rc,
-    sync::LazyLock,
-};
+use std::{path::Path, rc::Rc, sync::LazyLock};
 
 static HOME_LANDSCAPE: LazyLock<String> = LazyLock::new(|| {
     format!(
@@ -105,124 +102,25 @@ pub(super) fn home(
         )
 }
 
-fn launch_directory(
-    desktop: &dyn DesktopHost,
-    state: Signal<InstallationState>,
-) -> Option<PathBuf> {
-    let path = state.with_untracked(|state| state.launch_directory().map(Path::to_path_buf))?;
-    match desktop.validate(&path) {
-        Ok(directory) => Some(directory),
-        Err(error) => {
-            state.update(|state| {
-                state.directories.retain(|directory| directory != &path);
-                state.candidate = None;
-                state.saved = Some(SavedDirectory::Invalid(path));
-                state.message = format!("启动失败：目录已失效：{error}。请重新选择游戏目录。");
-            });
-            None
-        }
-    }
-}
-
-fn report_launch<T>(state: Signal<InstallationState>, result: Result<T, String>) -> Result<T, ()> {
-    let message = match &result {
-        Ok(_) => "已请求启动游戏".into(),
-        Err(error) => format!("启动失败：{error}"),
-    };
-    state.update(|state| state.message = message);
-    result.map_err(|_| ())
-}
-
-async fn resolve_launch(launch: GameLaunch) -> Result<Option<super::GameProcess>, String> {
-    match launch {
-        GameLaunch::Ready(result) => result,
-        GameLaunch::Pending(pending) => pending.await,
-    }
-}
-
-#[cfg(target_os = "windows")]
-struct LaunchingGuard(Signal<bool>);
-
-#[cfg(target_os = "windows")]
-impl Drop for LaunchingGuard {
-    fn drop(&mut self) {
-        self.0.set(false);
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn start_game_launch(
-    desktop: &Rc<dyn DesktopHost>,
-    state: Signal<InstallationState>,
-    plugins: &crate::plugins::PluginsSession,
-    launching: Signal<bool>,
-    expected_directory: &Path,
-) -> crate::scanner::LaunchStart {
-    use crate::scanner::LaunchStart;
-
-    let Some(path) = launch_directory(desktop.as_ref(), state) else {
-        return LaunchStart::Ready(Err(()));
-    };
-    if path != expected_directory {
-        return LaunchStart::Ready(report_launch(
-            state,
-            Err("等待期间游戏目录已更换，请重新启动".into()),
-        ));
-    }
-    let dlls = plugins.resolve_injectable_dlls();
-    if dlls.is_empty() {
-        return match desktop.launch_game(&path, &[]) {
-            GameLaunch::Ready(result) => LaunchStart::Ready(report_launch(state, result)),
-            GameLaunch::Pending(pending) => {
-                LaunchStart::Pending(Box::pin(async move { report_launch(state, pending.await) }))
-            }
-        };
-    }
-    launching.set(true);
-    let guard = LaunchingGuard(launching);
-    let desktop = desktop.clone();
-    state.update(|state| state.message = "正在启动游戏".into());
-    LaunchStart::Pending(Box::pin(async move {
-        let _guard = guard;
-        let result = match resolve_launch(desktop.launch_game(&path, &dlls)).await {
-            Ok(process) => Ok(process),
-            Err(error) => {
-                eprintln!("插件注入启动失败，静默回退常规启动：{error}");
-                resolve_launch(desktop.launch_game(&path, &[])).await
-            }
-        };
-        report_launch(state, result)
-    }))
-}
-
 #[derive(Clone)]
 pub(super) struct DirectoryControls {
     desktop: Rc<dyn DesktopHost>,
     state: Signal<InstallationState>,
     picking: Signal<bool>,
-    #[cfg(target_os = "windows")]
-    launching: Signal<bool>,
-    plugins: crate::plugins::PluginsSession,
-    #[cfg(target_os = "windows")]
-    scanner: Option<Rc<crate::scanner::Sync>>,
+    launcher: GameLauncher,
 }
 
 impl DirectoryControls {
     pub(super) fn new(
         desktop: Rc<dyn DesktopHost>,
         state: Signal<InstallationState>,
-        plugins: crate::plugins::PluginsSession,
-        #[cfg(target_os = "windows")] scanner: Option<Rc<crate::scanner::Sync>>,
+        launcher: GameLauncher,
     ) -> Self {
         Self {
             desktop,
             state,
             picking: signal(false),
-            #[cfg(target_os = "windows")]
-            launching: signal(false),
-            plugins,
-            #[cfg(target_os = "windows")]
-            scanner,
+            launcher,
         }
     }
 
@@ -235,14 +133,8 @@ impl DirectoryControls {
         let controls = self.clone();
         let ready = move || state.with(|s| s.launch_directory().is_some());
         let ready_untracked = move || state.with_untracked(|s| s.launch_directory().is_some());
-        let injection_plugins = self.plugins.clone();
-        let launch_label = move || {
-            if injection_plugins.is_injection_ready() {
-                "启动游戏（已启用注入）"
-            } else {
-                "普通启动"
-            }
-        };
+        let launcher = self.launcher.clone();
+        let launch_label = move || launcher.label();
         let picker = install.clone();
         let supports_install = self.desktop.installer().is_some();
         let empty_home =
@@ -252,7 +144,7 @@ impl DirectoryControls {
             .min_w(px(0.0))
             .items_start()
             .child(crate::keyboard::with_scope(ready_untracked, move || {
-                reactive_action_button(launch_label, move || controls.launch())
+                reactive_action_button(launch_label, move || controls.launcher.request())
                     .test_id("launcher-ordinary-launch")
                     .max_w(relative(1.0))
                     .bg(ACCENT)
@@ -261,16 +153,7 @@ impl DirectoryControls {
                     .py_3()
                     .style_when(move || !ready(), Styled::hidden)
             }))
-            .child({
-                #[cfg(target_os = "windows")]
-                {
-                    self.scanner.as_ref().map(crate::scanner::Sync::status)
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    None::<View>
-                }
-            })
+            .child(self.launcher.status())
             .child(crate::keyboard::with_scope(
                 move || !ready_untracked(),
                 || {
@@ -297,56 +180,6 @@ impl DirectoryControls {
                         })
                     }))
             }))
-    }
-
-    fn launch(&self) {
-        #[cfg(target_os = "windows")]
-        if self.launching.get_untracked()
-            || self
-                .scanner
-                .as_ref()
-                .is_some_and(|scanner| scanner.is_active())
-        {
-            return;
-        }
-        let desktop = self.desktop.clone();
-        let state = self.state;
-        let Some(directory) = launch_directory(desktop.as_ref(), state) else {
-            return;
-        };
-        #[cfg(target_os = "windows")]
-        {
-            let plugins = self.plugins.clone();
-            let launching = self.launching;
-            let start_game =
-                move || start_game_launch(&desktop, state, &plugins, launching, &directory);
-            if let Some(scanner) = &self.scanner {
-                state.update(|state| state.message = "正在准备启动游戏".into());
-                scanner.launch(start_game);
-                return;
-            }
-            match start_game() {
-                crate::scanner::LaunchStart::Ready(_) => {}
-                crate::scanner::LaunchStart::Pending(pending_launch) => {
-                    spawn(async move {
-                        let _ = pending_launch.await;
-                    });
-                }
-            }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            match desktop.launch_game(&directory, &[]) {
-                GameLaunch::Ready(result) => {
-                    let _ = report_launch(state, result);
-                }
-                GameLaunch::Pending(pending) => {
-                    spawn(async move {
-                        let _ = report_launch(state, pending.await);
-                    });
-                }
-            }
-        }
     }
 
     fn candidates(&self, path_test_id: Option<&'static str>) -> View {

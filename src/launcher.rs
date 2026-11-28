@@ -2,6 +2,7 @@
 
 mod home;
 mod icons;
+mod launch;
 mod settings;
 mod sidebar;
 #[cfg(test)]
@@ -12,6 +13,7 @@ use crate::game_install::{InstallControl, InstallOperation, InstallSession};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::profile::VerifiedAccount;
 use home::{DirectoryControls, game_management, home};
+use launch::GameLauncher;
 use nsh_base::tooltip;
 use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
@@ -715,13 +717,14 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         #[cfg(target_os = "windows")]
         let scanner =
             crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, history_revision);
-        let directory = DirectoryControls::new(
+        let launch = GameLauncher::new(
             host.clone(),
             state,
-            plugins.clone(),
+            Rc::new(plugins.clone()),
             #[cfg(target_os = "windows")]
             Some(scanner.clone()),
         );
+        let directory = DirectoryControls::new(host.clone(), state, launch);
         let install = InstallSession::new(host, move |path| set_default(state, path));
         DesktopUi {
             plugins,

@@ -11,8 +11,7 @@ use nsh_core::{element::timer, prelude::*};
 use protocol::{ReadError, Service, Snapshot};
 use std::{
     cell::RefCell,
-    future::{Future, pending},
-    pin::Pin,
+    future::pending,
     rc::Rc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -32,7 +31,7 @@ pub(crate) const SCHEMA: &str = "
         source_ms INTEGER NOT NULL, received_ms INTEGER NOT NULL, characters TEXT NOT NULL
     );";
 
-fn now_ms() -> Result<i64, String> {
+pub(crate) fn now_ms() -> Result<i64, String> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -58,11 +57,10 @@ enum Phase {
     Synchronizing,
 }
 
-pub(crate) type PendingGameLaunch = Pin<Box<dyn Future<Output = Result<Option<GameProcess>, ()>>>>;
-
-pub(crate) enum LaunchStart {
-    Ready(Result<Option<GameProcess>, ()>),
-    Pending(PendingGameLaunch),
+pub(crate) struct PreparedScan {
+    service: Service,
+    baseline: Option<Snapshot>,
+    owned: Option<ScannerInstance>,
 }
 
 impl Sync {
@@ -127,19 +125,18 @@ impl Sync {
         receiver
     }
 
-    pub(crate) fn is_active(&self) -> bool {
-        self.phase.get_untracked() != Phase::Idle
+    pub(crate) fn finish(&self, message: impl Into<String>) {
+        self.interrupt.take();
+        self.phase.set(Phase::Idle);
+        self.message.set(message.into());
     }
 
-    fn enter_launching(&self) {
+    pub(crate) fn enter_launching(&self) {
         self.interrupt.take();
         self.phase.set(Phase::Launching);
     }
 
-    pub(crate) fn launch(self: &Rc<Self>, start_game: impl FnOnce() -> LaunchStart + 'static) {
-        if self.is_active() {
-            return;
-        }
+    pub(crate) async fn prepare(&self) -> Option<PreparedScan> {
         let settings = match self.db().and_then(Settings::load) {
             Ok(Some(settings)) => settings,
             result => {
@@ -148,88 +145,75 @@ impl Sync {
                         .err()
                         .map_or_else(String::new, |error| format!("扫描失败：{error}")),
                 );
-                match start_game() {
-                    LaunchStart::Ready(_) => {}
-                    LaunchStart::Pending(pending_launch) => {
-                        self.enter_launching();
-                        let sync = self.clone();
-                        spawn(async move {
-                            let _ = pending_launch.await;
-                            sync.interrupt.take();
-                            sync.phase.set(Phase::Idle);
-                        });
-                    }
-                }
-                return;
+                return None;
             }
         };
         let skip = self.begin(Phase::Preparing);
         self.message.set("正在检查扫描连接".into());
-        let sync = self.clone();
-        spawn(async move {
-            let message = sync.run(&settings, skip, start_game).await;
-            sync.interrupt.take();
-            sync.phase.set(Phase::Idle);
-            sync.message.set(message);
-        });
-    }
-
-    async fn finish_launch(
-        &self,
-        start_game: impl FnOnce() -> LaunchStart,
-    ) -> Result<Option<GameProcess>, ()> {
-        self.enter_launching();
-        match start_game() {
-            LaunchStart::Ready(result) => result,
-            LaunchStart::Pending(pending_launch) => pending_launch.await,
-        }
-    }
-
-    async fn run(
-        &self,
-        settings: &Settings,
-        skip: oneshot::Receiver<()>,
-        start_game: impl FnOnce() -> LaunchStart,
-    ) -> String {
         let mut owned = None;
         let preparation = tokio::select! {
             biased;
             _ = skip => Err("已跳过本次同步".into()),
-            prepared = tokio::time::timeout(PREPARATION_LIMIT, self.prepare(settings, &mut owned)) => {
+            prepared = tokio::time::timeout(PREPARATION_LIMIT, self.prepare_service(&settings, &mut owned)) => {
                 prepared
                     .unwrap_or_else(|_| Err("等待 GGScanner 原神管理服务就绪超时，请检查本机端口和持续同步设置".into()))
                     .map_err(|error| format!("扫描失败：{error}"))
             }
         };
-
-        let (service, baseline) = match preparation {
-            Ok(prepared) => prepared,
+        match preparation {
+            Ok((service, baseline)) => Some(PreparedScan {
+                service,
+                baseline,
+                owned,
+            }),
             Err(message) => {
                 drop(owned);
-                let _ = self.finish_launch(start_game).await;
-                return message;
+                self.finish(message);
+                None
             }
-        };
-        let started = now_ms();
-        let Ok(game) = self.finish_launch(start_game).await else {
-            return "游戏启动失败，已结束本次同步".into();
+        }
+    }
+
+    pub(crate) async fn track(
+        &self,
+        prepared: PreparedScan,
+        started: Option<Result<i64, String>>,
+        game: Result<Option<GameProcess>, ()>,
+    ) {
+        let Ok(game) = game else {
+            self.finish("游戏启动失败，已结束本次同步");
+            return;
         };
         let started = match started {
-            Ok(started) => started,
-            Err(error) => return format!("扫描失败：{error}"),
+            Some(Ok(started)) => started,
+            Some(Err(error)) => {
+                self.finish(format!("扫描失败：{error}"));
+                return;
+            }
+            None => {
+                self.finish("扫描失败：缺少启动时间");
+                return;
+            }
         };
+        let PreparedScan {
+            service,
+            baseline,
+            owned: _owned,
+        } = prepared;
         let cancel = self.begin(Phase::Synchronizing);
-        tokio::select! {
+        self.message.set("等待本次登录的角色数据".into());
+        let message = tokio::select! {
             biased;
             _ = cancel => "已取消本次同步".into(),
             () = game_exited(game) => "游戏已退出，已结束本次同步".into(),
             result = self.wait_for_login(&service, baseline.as_ref(), started) => {
                 result.unwrap_or_else(|error| format!("扫描失败：{error}"))
             }
-        }
+        };
+        self.finish(message);
     }
 
-    async fn prepare(
+    async fn prepare_service(
         &self,
         settings: &Settings,
         owned: &mut Option<ScannerInstance>,

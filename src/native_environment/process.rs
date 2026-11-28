@@ -49,24 +49,6 @@ use windows::{
 };
 
 static SUPPORTS_SELF_ELEVATION: AtomicBool = AtomicBool::new(false);
-static INJECTION_LAUNCH_ACTIVE: AtomicBool = AtomicBool::new(false);
-
-struct InjectionLaunchGuard;
-
-impl InjectionLaunchGuard {
-    fn acquire() -> Result<Self, String> {
-        INJECTION_LAUNCH_ACTIVE
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map(|_| Self)
-            .map_err(|_| "已有插件注入启动正在进行".to_owned())
-    }
-}
-
-impl Drop for InjectionLaunchGuard {
-    fn drop(&mut self) {
-        INJECTION_LAUNCH_ACTIVE.store(false, Ordering::Release);
-    }
-}
 
 /// Handles `--internal-inject-launch` before desktop UI initialization or marks
 /// this executable as supporting self-elevated injection helper invocations.
@@ -285,7 +267,6 @@ pub(super) async fn launch_game_with_plugins(
     directory: PathBuf,
     plugins: Vec<PathBuf>,
 ) -> Result<Option<GameProcess>, String> {
-    let _guard = InjectionLaunchGuard::acquire()?;
     let validated = super::validate_installation(&directory)?;
     if super::inject::is_process_elevated() {
         let handle = tokio::task::spawn_blocking(move || {

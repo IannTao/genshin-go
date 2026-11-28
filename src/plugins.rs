@@ -29,6 +29,14 @@ use std::{
 };
 use store::{InstalledPlugin, PluginMeta, PluginState};
 
+/// Narrow seam used by the game launch orchestrator to read the current injection plan.
+pub(crate) trait PluginInjection {
+    /// Reports whether injection is enabled and at least one compliant plugin is enabled.
+    fn is_ready(&self) -> bool;
+    /// Returns entry DLL paths for enabled plugins in directory-name order.
+    fn injectable_dlls(&self) -> Vec<PathBuf>;
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PluginAsset {
     pub(crate) name: String,
@@ -184,21 +192,6 @@ impl PluginsSession {
                 list.iter()
                     .any(|meta| state.is_plugin_enabled(&meta.dir_name))
             })
-    }
-
-    pub(crate) fn resolve_injectable_dlls(&self) -> Vec<PathBuf> {
-        let (Some(root), Some(state_path)) =
-            (self.plugins_root.as_deref(), self.state_path.as_deref())
-        else {
-            return Vec::new();
-        };
-        match store::resolve_enabled_plugin_dlls(root, state_path) {
-            Ok(dlls) => dlls,
-            Err(error) => {
-                eprintln!("读取已启用插件列表失败，将直接启动游戏：{error}");
-                Vec::new()
-            }
-        }
     }
 
     fn is_plugin_enabled(&self, dir_name: &str) -> bool {
@@ -556,6 +549,26 @@ impl PluginsSession {
                 }
             });
         });
+    }
+}
+
+impl PluginInjection for PluginsSession {
+    fn is_ready(&self) -> bool {
+        self.is_injection_ready()
+    }
+
+    fn injectable_dlls(&self) -> Vec<PathBuf> {
+        let state = self.plugin_state.get_untracked();
+        if !state.injection_enabled {
+            return Vec::new();
+        }
+        self.plugins.with_untracked(|plugins| {
+            plugins
+                .iter()
+                .filter(|meta| state.is_plugin_enabled(&meta.dir_name))
+                .map(|meta| meta.entry_dll.clone())
+                .collect()
+        })
     }
 }
 
