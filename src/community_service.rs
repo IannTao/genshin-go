@@ -1,9 +1,9 @@
 use crate::{
-    account_service::APP_ID,
     community_sign_in::{AuthGuard, Clock, Completion, Failure, SignInRequest, SignInResult},
     local_db::CommunityGrant,
+    miyoushe::{self, APP_ID, SIGN_IN_SALT},
 };
-use reqwest::{Client, RequestBuilder, StatusCode, header};
+use reqwest::header;
 use serde_json::Value;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::Win32::System::WindowsProgramming::{
@@ -43,65 +43,32 @@ pub(crate) fn clock() -> Option<Clock> {
     })
 }
 
-fn transport_error(error: &reqwest::Error) -> Failure {
-    if error.is_timeout() {
-        Failure::Timeout
-    } else {
-        Failure::Other("无法连接米游社".into())
-    }
-}
-
-async fn request(mut request: RequestBuilder, cookie: Option<&str>) -> Result<Value, Failure> {
-    if let Some(cookie) = cookie {
-        let mut cookie =
-            header::HeaderValue::from_str(cookie).map_err(|_| Failure::Authorization)?;
-        cookie.set_sensitive(true);
-        request = request.header(header::COOKIE, cookie);
-    }
-    let mut reply = request
-        .send()
-        .await
-        .map_err(|error| transport_error(&error))?;
-    let status = reply.status();
-    match status {
-        StatusCode::UNAUTHORIZED => return Err(Failure::Authorization),
-        StatusCode::REQUEST_TIMEOUT | StatusCode::GATEWAY_TIMEOUT => return Err(Failure::Timeout),
-        status if !status.is_success() => {
-            return Err(Failure::Other(format!(
-                "米游社请求失败（HTTP {}）",
-                status.as_u16()
-            )));
-        }
-        _ => {}
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = reply
-        .chunk()
-        .await
-        .map_err(|error| transport_error(&error))?
-    {
-        if bytes.len() + chunk.len() > MAX_REPLY_BYTES {
-            return Err(Failure::Other("签到响应过大".into()));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    serde_json::from_slice(&bytes).map_err(|_| invalid_reply())
-}
-
 fn invalid_reply() -> Failure {
     Failure::Other("米游社签到响应格式异常".into())
 }
 
+fn remote_failure(failure: &miyoushe::Failure) -> Failure {
+    match failure {
+        miyoushe::Failure::Timeout => Failure::Timeout,
+        miyoushe::Failure::Authorization | miyoushe::Failure::Cookie => Failure::Authorization,
+        miyoushe::Failure::Verification(_) => Failure::Verification,
+        miyoushe::Failure::Network => Failure::Other("无法连接米游社".into()),
+        miyoushe::Failure::Http(status) if miyoushe::is_timeout_status(*status) => Failure::Timeout,
+        miyoushe::Failure::Http(status) => {
+            Failure::Other(format!("米游社请求失败（HTTP {status}）"))
+        }
+        miyoushe::Failure::TooLarge => Failure::Other("签到响应过大".into()),
+        miyoushe::Failure::Format | miyoushe::Failure::MissingCode => invalid_reply(),
+        miyoushe::Failure::Client | miyoushe::Failure::Signing => {
+            Failure::Other("无法连接米游社".into())
+        }
+    }
+}
+
 fn reply_code(reply: &Value) -> Result<i64, Failure> {
-    let code = reply["retcode"].as_i64().ok_or_else(invalid_reply)?;
-    let verification = reply["message"]
-        .as_str()
-        .is_some_and(|message| message.contains("验证码") || message.contains("人机验证"));
-    match code {
-        -100 => Err(Failure::Authorization),
-        1034 => Err(Failure::Verification),
-        code if code != 0 && verification => Err(Failure::Verification),
-        code => Ok(code),
+    match miyoushe::classify(reply).map_err(|failure| remote_failure(&failure))? {
+        miyoushe::Outcome::Success => Ok(0),
+        miyoushe::Outcome::Rejected(code) => Ok(code),
     }
 }
 
@@ -137,27 +104,35 @@ fn mission_state(reply: &Value) -> Result<MissionState, Failure> {
     Ok(MissionState { signed, claimed })
 }
 
-async fn fetch_mission_state(client: &Client, web_cookie: &str) -> Result<MissionState, Failure> {
-    let reply = request(
-        client
-            .get(format!(
-                "{HOST}/apihub/wapi/getUserMissionsState?point_sn=myb"
-            ))
-            .header(header::ORIGIN, "https://webstatic.mihoyo.com")
-            .header(header::REFERER, "https://webstatic.mihoyo.com/"),
-        Some(web_cookie),
-    )
-    .await?;
+async fn fetch_mission_state(
+    client: &miyoushe::Client,
+    web_cookie: &str,
+) -> Result<MissionState, Failure> {
+    let reply = client
+        .send_json(
+            client
+                .get(&format!(
+                    "{HOST}/apihub/wapi/getUserMissionsState?point_sn=myb"
+                ))
+                .header(header::ORIGIN, "https://webstatic.mihoyo.com")
+                .header(header::REFERER, "https://webstatic.mihoyo.com/"),
+            Some(web_cookie),
+            MAX_REPLY_BYTES,
+        )
+        .await
+        .map_err(|failure| remote_failure(&failure))?;
     mission_state(&reply)
 }
 
-async fn fetch_reward_points(client: &Client) -> Option<u64> {
-    let reply = request(
-        client.get(format!("{HOST}/apihub/wapi/getMissions?point_sn=myb")),
-        None,
-    )
-    .await
-    .ok()?;
+async fn fetch_reward_points(client: &miyoushe::Client) -> Option<u64> {
+    let reply = client
+        .send_json(
+            client.get(&format!("{HOST}/apihub/wapi/getMissions?point_sn=myb")),
+            None,
+            MAX_REPLY_BYTES,
+        )
+        .await
+        .ok()?;
     if reply_code(&reply).ok()? != 0 {
         return None;
     }
@@ -186,13 +161,6 @@ fn completion(reply: &Value) -> Result<Completion, Failure> {
     Err(rejected(code))
 }
 
-fn dynamic_secret(timestamp: u64, nonce: u32) -> String {
-    let digest = md5::compute(format!(
-        "salt=t0qEgfub6cvueAPgR5m9aQWWVciEer7v&t={timestamp}&r={nonce}&b={SIGN_BODY}&q="
-    ));
-    format!("{timestamp},{nonce},{digest:x}")
-}
-
 pub(crate) async fn sign_in(request: SignInRequest) -> Result<SignInResult, Failure> {
     let SignInRequest {
         grant,
@@ -201,11 +169,7 @@ pub(crate) async fn sign_in(request: SignInRequest) -> Result<SignInResult, Fail
         auth_guard,
         ..
     } = request;
-    let client = Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(REQUEST_TIMEOUT)
-        .build()
+    let client = miyoushe::Client::new(REQUEST_TIMEOUT)
         .map_err(|_| Failure::Other("无法初始化米游社签到".into()))?;
     let state = fetch_mission_state(&client, &grant.web_cookie).await?;
     let (completion, claimed) = if state.signed {
@@ -233,7 +197,7 @@ pub(crate) async fn sign_in(request: SignInRequest) -> Result<SignInResult, Fail
 }
 
 async fn submit(
-    client: &Client,
+    client: &miyoushe::Client,
     day: u64,
     grant: &CommunityGrant,
     auth_guard: &AuthGuard,
@@ -253,23 +217,27 @@ async fn submit(
     if service_day(timestamp) != day {
         return Err(Failure::Other("签到日期已变更".into()));
     }
-    let nonce = crate::local_db::random_u32();
-    let result = request(
-        client
-            .post(format!("{HOST}/apihub/app/api/signIn"))
-            .header(header::CONTENT_TYPE, "application/json; charset=UTF-8")
-            .header(header::REFERER, "https://app.mihoyo.com")
-            .header(header::USER_AGENT, "okhttp/4.9.3")
-            .header("x-rpc-client_type", "2")
-            .header("x-rpc-app_version", "2.106.2")
-            .header("x-rpc-channel", "miyousheluodi")
-            .header("x-rpc-verify_key", APP_ID)
-            .header("x-rpc-device_id", &grant.device_id)
-            .header("DS", dynamic_secret(timestamp, 100_001 + nonce % 100_000))
-            .body(SIGN_BODY),
-        Some(cookie),
-    )
-    .await?;
+    let ds = miyoushe::ds2(SIGN_IN_SALT, timestamp, SIGN_BODY, "")
+        .map_err(|failure| remote_failure(&failure))?;
+    let result = client
+        .send_json(
+            client
+                .post(&format!("{HOST}/apihub/app/api/signIn"))
+                .header(header::CONTENT_TYPE, "application/json; charset=UTF-8")
+                .header(header::REFERER, "https://app.mihoyo.com")
+                .header(header::USER_AGENT, "okhttp/4.9.3")
+                .header("x-rpc-client_type", "2")
+                .header("x-rpc-app_version", "2.106.2")
+                .header("x-rpc-channel", "miyousheluodi")
+                .header("x-rpc-verify_key", APP_ID)
+                .header("x-rpc-device_id", &grant.device_id)
+                .header("DS", ds)
+                .body(SIGN_BODY),
+            Some(cookie),
+            MAX_REPLY_BYTES,
+        )
+        .await
+        .map_err(|failure| remote_failure(&failure))?;
     completion(&result)
 }
 
@@ -312,6 +280,30 @@ mod tests {
             })
         ));
         assert!(mission_state(&json!({"retcode":0,"data":null})).is_err());
+    }
+
+    #[test]
+    fn maps_shared_failures_to_sign_in_messages() {
+        assert!(matches!(
+            remote_failure(&miyoushe::Failure::Http(408)),
+            Failure::Timeout
+        ));
+        assert!(matches!(
+            remote_failure(&miyoushe::Failure::Http(500)),
+            Failure::Other(message) if message == "米游社请求失败（HTTP 500）"
+        ));
+        assert!(matches!(
+            remote_failure(&miyoushe::Failure::Network),
+            Failure::Other(message) if message == "无法连接米游社"
+        ));
+        assert!(matches!(
+            remote_failure(&miyoushe::Failure::Verification(1034)),
+            Failure::Verification
+        ));
+        assert!(matches!(
+            remote_failure(&miyoushe::Failure::Authorization),
+            Failure::Authorization
+        ));
     }
 
     #[test]

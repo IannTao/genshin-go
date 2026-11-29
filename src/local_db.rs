@@ -13,7 +13,7 @@ pub(crate) use cipher::ToggleFailingCipher;
 pub use files::AppDataDir;
 #[cfg(all(test, target_os = "windows"))]
 pub(crate) use files::random_uuid;
-pub(crate) use files::{ArchiveBucket, atomic_write, random_u32, write_unique_in};
+pub(crate) use files::{ArchiveBucket, atomic_write, write_unique_in};
 #[cfg(target_os = "windows")]
 pub(crate) use tx::{DbError, ReadTx, WriteTx};
 

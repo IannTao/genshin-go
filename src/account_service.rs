@@ -1,6 +1,7 @@
 use crate::accounts::{Authorization, QrSession, QrStatus};
+use crate::miyoushe::{self, APP_ID};
 use azure_core::http::{
-    Context, Method, Request, Response, new_http_client,
+    Context, Request,
     policies::{Policy, PolicyResult},
 };
 use serde_json::Value;
@@ -16,7 +17,6 @@ use uigf_mihoyo::{
 };
 
 const PASSPORT: &str = "https://passport-api.mihoyo.com";
-pub(crate) const APP_ID: &str = "bll8iq97cem8";
 const ROLE_ORIGIN: &str = "https://api-takumi.mihoyo.com";
 const ROLE_QUERY: &str = "game_biz=hk4e_cn";
 
@@ -61,18 +61,14 @@ fn run<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, String> 
         })
 }
 
-fn response<T>(result: azure_core::Result<Response<T>>) -> Result<(u16, Value), String> {
-    let reply = result.map_err(|_| "网络失败：无法连接米游社服务，请重试")?;
-    let status = u16::from(reply.status());
-    let body = reply.into_body();
-    let bytes: &[u8] = body.as_ref();
-    if bytes.len() > 64 * 1024 {
-        return Err("米游社响应过大".into());
-    }
-    Ok((
-        status,
-        serde_json::from_slice(bytes).map_err(|_| "米游社响应格式异常")?,
-    ))
+fn response<T>(
+    result: azure_core::Result<azure_core::http::Response<T>>,
+) -> Result<(u16, Value), String> {
+    miyoushe::sdk_json(result, 64 * 1024).map_err(|failure| match failure {
+        miyoushe::Failure::Network => "网络失败：无法连接米游社服务，请重试".into(),
+        miyoushe::Failure::TooLarge => "米游社响应过大".into(),
+        _ => "米游社响应格式异常".into(),
+    })
 }
 
 fn success(value: &Value) -> Result<(), String> {
@@ -82,9 +78,7 @@ fn success(value: &Value) -> Result<(), String> {
     }
 }
 fn code(value: &Value) -> Result<i64, String> {
-    value["retcode"]
-        .as_i64()
-        .ok_or_else(|| "扫码服务返回缺少状态码".into())
+    miyoushe::retcode(value).map_err(|_| "扫码服务返回缺少状态码".into())
 }
 fn nonempty(value: &Value) -> Result<String, String> {
     value
@@ -235,49 +229,54 @@ fn authorization_from_exchange(
 pub(crate) fn verify_uid(authorization: &Authorization, device: &str) -> Result<String, String> {
     authorization.validate()?;
     run(async {
-        let random = crate::local_db::random_u32();
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "系统时间异常")?
             .as_secs();
-        let nonce = 100_001 + random % 100_000;
         // DS2 (client type 5 and 4X salt), as documented for the binding endpoint.
-        let digest = md5::compute(format!(
-            "salt=xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs&t={timestamp}&r={nonce}&b=&q={ROLE_QUERY}"
-        ));
+        let digest = miyoushe::ds2(miyoushe::BINDING_SALT, timestamp, "", ROLE_QUERY)
+            .map_err(|failure| uid_failure(&failure))?;
         let url = url::Url::parse(&format!(
             "{ROLE_ORIGIN}/binding/api/getUserGameRolesByCookie?{ROLE_QUERY}"
         ))
         .map_err(|_| "游戏 UID 查询地址无效")?;
-        let mut request = Request::new(url, Method::Get);
-        request.insert_header("cookie", authorization.cookie_header.clone());
-        request.insert_header("origin", ROLE_ORIGIN);
-        request.insert_header("referer", "https://webstatic.mihoyo.com/");
-        request.insert_header("x-rpc-client_type", "5");
-        request.insert_header("x-rpc-app_version", "2.51.1");
-        request.insert_header("x-rpc-device_id", device.to_owned());
-        request.insert_header("x-requested-with", "com.mihoyo.hyperion");
-        request.insert_header("user-agent", "Mozilla/5.0 (Linux; Android 13; M2101K9C Build/TKQ1.220829.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 Mobile Safari/537.36 miHoYoBBS/2.51.1");
-        request.insert_header("ds", format!("{timestamp},{nonce},{digest:x}"));
-        // The existing SDK transport disables redirects for credentialed requests.
-        let reply = new_http_client(None)
-            .execute_request(&request)
+        let client = miyoushe::Client::new(Duration::from_secs(30))
+            .map_err(|_| "无法初始化米游社服务".to_owned())?;
+        let value = client
+            .send_json(
+                client
+                    .get(url.as_str())
+                    .header("origin", ROLE_ORIGIN)
+                    .header("referer", "https://webstatic.mihoyo.com/")
+                    .header("x-rpc-client_type", "5")
+                    .header("x-rpc-app_version", "2.51.1")
+                    .header("x-rpc-device_id", device)
+                    .header("x-requested-with", "com.mihoyo.hyperion")
+                    .header("user-agent", "Mozilla/5.0 (Linux; Android 13; M2101K9C Build/TKQ1.220829.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 Mobile Safari/537.36 miHoYoBBS/2.51.1")
+                    .header("ds", digest),
+                Some(authorization.cookie_header.as_str()),
+                64 * 1024,
+            )
             .await
-            .map_err(|_| "网络失败：无法查询游戏 UID，请重新扫码")?;
-        let status = u16::from(reply.status());
-        if !(200..300).contains(&status) {
-            return Err(format!("游戏 UID 查询失败（HTTP {status}）"));
-        }
-        let mut bytes = vec![0; 64 * 1024];
-        let length = reply
-            .into_body()
-            .collect_into(&mut bytes)
-            .await
-            .map_err(|_| "无法读取游戏 UID 响应，或响应过大")?;
-        let value =
-            serde_json::from_slice(&bytes[..length]).map_err(|_| "游戏 UID 响应格式异常")?;
+            .map_err(|failure| uid_failure(&failure))?;
         unique_official_uid(&value)
     })
+}
+
+fn uid_failure(failure: &miyoushe::Failure) -> String {
+    match failure {
+        miyoushe::Failure::Timeout => "米游社服务超时，请重试".into(),
+        miyoushe::Failure::Http(status) => format!("游戏 UID 查询失败（HTTP {status}）"),
+        miyoushe::Failure::Authorization => "游戏 UID 查询失败（HTTP 401）".into(),
+        miyoushe::Failure::TooLarge => "无法读取游戏 UID 响应，或响应过大".into(),
+        miyoushe::Failure::Format => "游戏 UID 响应格式异常".into(),
+        miyoushe::Failure::Client => "无法初始化米游社服务".into(),
+        miyoushe::Failure::Network
+        | miyoushe::Failure::Cookie
+        | miyoushe::Failure::MissingCode
+        | miyoushe::Failure::Verification(_)
+        | miyoushe::Failure::Signing => "网络失败：无法查询游戏 UID，请重新扫码".into(),
+    }
 }
 
 fn unique_official_uid(value: &Value) -> Result<String, String> {
@@ -374,6 +373,26 @@ mod tests {
 
     fn probe_device() -> String {
         crate::local_db::random_uuid()
+    }
+
+    #[test]
+    fn maps_shared_failures_to_uid_lookup_messages() {
+        assert_eq!(
+            super::uid_failure(&crate::miyoushe::Failure::Http(504)),
+            "游戏 UID 查询失败（HTTP 504）"
+        );
+        assert_eq!(
+            super::uid_failure(&crate::miyoushe::Failure::Authorization),
+            "游戏 UID 查询失败（HTTP 401）"
+        );
+        assert_eq!(
+            super::uid_failure(&crate::miyoushe::Failure::Timeout),
+            "米游社服务超时，请重试"
+        );
+        assert_eq!(
+            super::uid_failure(&crate::miyoushe::Failure::TooLarge),
+            "无法读取游戏 UID 响应，或响应过大"
+        );
     }
 
     #[test]

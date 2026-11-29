@@ -233,7 +233,8 @@ fn random_u64() -> u64 {
     RandomState::new().hash_one((seq, nanos, std::process::id()))
 }
 
-/// Generates a 32-bit random nonce without platform-specific APIs or `unsafe` blocks.
+/// Generates a 32-bit random nonce for tests without platform-specific APIs or `unsafe` blocks.
+#[cfg(test)]
 pub(crate) fn random_u32() -> u32 {
     let bytes = random_u64().to_ne_bytes();
     u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])

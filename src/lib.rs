@@ -22,6 +22,8 @@ mod keyboard;
 pub mod launcher;
 /// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
 pub mod local_db;
+#[cfg(target_os = "windows")]
+mod miyoushe;
 mod native_environment;
 pub mod plugins;
 pub mod profile;
