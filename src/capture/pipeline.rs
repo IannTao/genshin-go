@@ -1,0 +1,162 @@
+//! Decrypts captured game traffic, recognizes data packets by structure, and
+//! exports the aggregated result as GOOD v3 data.
+//!
+//! Recognition never uses command IDs or outer protobuf field numbers: the
+//! repeated entry field is chosen from the shape of each decrypted command,
+//! then items, formal characters, and achievements are validated by their own
+//! structural thresholds. Items merge by GUID so later batches cannot discard
+//! earlier ones, and a new login session clears the previous aggregation.
+
+mod export;
+mod matcher;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use auto_artifactarium::{
+    ConnectionPacket, GamePacket, GameSniffer,
+    r#gen::protos::{AvatarInfo, Item},
+};
+
+use super::{
+    game_data::GameData,
+    login::{LoginError, LoginResponse, parse_login_response},
+    login_keys::DispatchKeys,
+};
+
+pub(crate) use export::Export;
+
+/// Categories already observed in the current login session.
+///
+/// A category counts as received even when its complete list is empty, so
+/// callers can distinguish "not yet arrived" from "arrived with no entries".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Received {
+    pub(crate) items: bool,
+    pub(crate) characters: bool,
+    pub(crate) achievements: bool,
+}
+
+/// Incremental capture pipeline for one launcher process.
+///
+/// Unlike [`super::login::LoginDecoder`], which stops at the first verified
+/// login, the pipeline keeps its sniffer alive and continues decoding the data
+/// commands that follow the handshake.
+pub(crate) struct Pipeline {
+    data: GameData,
+    sniffer: GameSniffer,
+    uid: Option<u32>,
+    received: Received,
+    items: BTreeMap<u64, Item>,
+    characters: BTreeMap<u64, AvatarInfo>,
+    achievements: BTreeSet<u32>,
+}
+
+impl Pipeline {
+    /// Creates a pipeline from loaded game data and the login dispatch keys.
+    pub(crate) fn new(data: GameData, keys: &DispatchKeys) -> Self {
+        Self {
+            data,
+            sniffer: GameSniffer::new().set_initial_keys(keys.keys().clone()),
+            uid: None,
+            received: Received::default(),
+            items: BTreeMap::new(),
+            characters: BTreeMap::new(),
+            achievements: BTreeSet::new(),
+        }
+    }
+
+    /// Feeds one captured Ethernet frame.
+    ///
+    /// Returns the verified login response when this frame carried a new
+    /// session boundary. Handshake and disconnect frames reset aggregation so
+    /// data from an earlier login can never leak into the next session.
+    pub(crate) fn receive_frame(
+        &mut self,
+        frame: Vec<u8>,
+    ) -> Result<Option<LoginResponse>, LoginError> {
+        let Some(packet) = self.sniffer.receive_packet(frame) else {
+            return Ok(None);
+        };
+        match packet {
+            GamePacket::Connection(
+                ConnectionPacket::HandshakeRequested | ConnectionPacket::Disconnected,
+            ) => {
+                self.begin_session();
+                Ok(None)
+            }
+            GamePacket::Connection(_) => Ok(None),
+            GamePacket::Commands(commands) => {
+                let mut login = None;
+                for command in commands {
+                    match parse_login_response(&self.sniffer, &command.proto_data) {
+                        Ok(response) => {
+                            self.begin_session();
+                            self.uid = Some(response.uid());
+                            login = Some(response);
+                        }
+                        Err(LoginError::NotLoginResponse) => self.process(&command.proto_data),
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(login)
+            }
+        }
+    }
+
+    /// Returns the verified game UID for the current login session.
+    #[must_use]
+    pub(crate) fn uid(&self) -> Option<u32> {
+        self.uid
+    }
+
+    /// Returns which categories have arrived in the current login session.
+    #[must_use]
+    pub(crate) const fn received(&self) -> Received {
+        self.received
+    }
+
+    /// Builds a GOOD v3 export from everything received in this session.
+    #[must_use]
+    pub(crate) fn export(&self) -> Export {
+        Export::build(
+            self.uid,
+            &self.items,
+            &self.characters,
+            &self.achievements,
+            &self.data,
+        )
+    }
+
+    fn begin_session(&mut self) {
+        self.uid = None;
+        self.received = Received::default();
+        self.items.clear();
+        self.characters.clear();
+        self.achievements.clear();
+    }
+
+    fn process(&mut self, data: &[u8]) {
+        match matcher::classify(data) {
+            Some(matcher::Batch::Items(items)) => {
+                self.received.items = true;
+                for item in items {
+                    self.items.insert(item.guid, item);
+                }
+            }
+            Some(matcher::Batch::Characters(characters)) => {
+                self.received.characters = true;
+                for character in characters {
+                    self.characters.insert(character.guid, character);
+                }
+            }
+            Some(matcher::Batch::Achievements(ids)) => {
+                self.received.achievements = true;
+                self.achievements.extend(ids);
+            }
+            None => {}
+        }
+    }
+}

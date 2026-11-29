@@ -1,0 +1,174 @@
+{
+  "format": "GOOD",
+  "version": 3,
+  "source": "Genshin-Go",
+  "metadata": {
+    "uid": "800000001"
+  },
+  "characters": [
+    {
+      "key": "Jean",
+      "level": 90,
+      "ascension": 6,
+      "constellation": 3,
+      "talent": {
+        "auto": 9,
+        "skill": 8,
+        "burst": 7
+      }
+    },
+    {
+      "key": "Barbara",
+      "level": 70,
+      "ascension": 5,
+      "constellation": 1,
+      "talent": {
+        "auto": 6,
+        "skill": 4,
+        "burst": 3
+      }
+    },
+    {
+      "key": "Lisa",
+      "level": 50,
+      "ascension": 4,
+      "constellation": 0,
+      "talent": {
+        "auto": 2,
+        "skill": 1,
+        "burst": 1
+      }
+    }
+  ],
+  "weapons": [
+    {
+      "key": "DullBlade",
+      "level": 20,
+      "ascension": 1,
+      "refinement": 3,
+      "location": "Jean",
+      "lock": true
+    },
+    {
+      "key": "CoolSteel",
+      "level": 40,
+      "ascension": 2,
+      "refinement": 1,
+      "location": "",
+      "lock": false
+    },
+    {
+      "key": "HarbingerOfDawn",
+      "level": 1,
+      "ascension": 0,
+      "refinement": 1,
+      "location": "",
+      "lock": false
+    },
+    {
+      "key": "TravelersHandySword",
+      "level": 50,
+      "ascension": 3,
+      "refinement": 2,
+      "location": "",
+      "lock": false
+    },
+    {
+      "key": "AquilaFavonia",
+      "level": 90,
+      "ascension": 6,
+      "refinement": 1,
+      "location": "",
+      "lock": false
+    }
+  ],
+  "artifacts": [
+    {
+      "setKey": "DeepwoodMemories",
+      "slotKey": "goblet",
+      "rarity": 4,
+      "mainStatKey": "hp_",
+      "level": 4,
+      "substats": [
+        {
+          "key": "hp_",
+          "value": 3.8,
+          "initialValue": 1.2,
+          "rolls": [1.17, 1.46, 1.17]
+        }
+      ],
+      "unactivatedSubstats": [
+        {
+          "key": "atk",
+          "value": 2.0,
+          "initialValue": 2.0,
+          "rolls": [1.56]
+        }
+      ],
+      "location": "Jean",
+      "lock": true
+    },
+    {
+      "setKey": "DeepwoodMemories",
+      "slotKey": "goblet",
+      "rarity": 4,
+      "mainStatKey": "hp",
+      "level": 0,
+      "substats": [
+        {
+          "key": "hp",
+          "value": 54.0,
+          "initialValue": 24.0,
+          "rolls": [23.9, 29.88]
+        }
+      ],
+      "location": "",
+      "lock": false
+    },
+    {
+      "setKey": "DeepwoodMemories",
+      "slotKey": "goblet",
+      "rarity": 4,
+      "mainStatKey": "electro_dmg_",
+      "level": 20,
+      "substats": [],
+      "location": "",
+      "lock": false
+    },
+    {
+      "setKey": "DeepwoodMemories",
+      "slotKey": "goblet",
+      "rarity": 4,
+      "mainStatKey": "atk_",
+      "level": 2,
+      "substats": [
+        {
+          "key": "atk_",
+          "value": 2.6,
+          "initialValue": 1.2,
+          "rolls": [1.17, 1.46]
+        }
+      ],
+      "location": "",
+      "lock": false
+    },
+    {
+      "setKey": "DeepwoodMemories",
+      "slotKey": "goblet",
+      "rarity": 4,
+      "mainStatKey": "def_",
+      "level": 9,
+      "substats": [
+        {
+          "key": "def_",
+          "value": 1.5,
+          "initialValue": 1.5,
+          "rolls": [1.46]
+        }
+      ],
+      "location": "",
+      "lock": true
+    }
+  ],
+  "achievements": [80001, 82003, 86101]
+}
