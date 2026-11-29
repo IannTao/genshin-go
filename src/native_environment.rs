@@ -310,12 +310,14 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
         let app_data = self.app_data.clone();
         Box::pin(async move {
             let app_data = app_data?;
+            let runtime = tokio::runtime::Handle::current();
             tokio::task::spawn_blocking(move || {
                 let settings = app_data.settings_path();
                 crate::game_install::windows::install(
                     &app_data,
                     parent.as_deref(),
                     &control,
+                    &runtime,
                     |dir| save_default_at(&settings, dir),
                 )
             })

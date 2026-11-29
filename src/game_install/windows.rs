@@ -2,7 +2,6 @@ use super::{DIRECTORY_NAME, InstallControl};
 use crate::local_db::{AppDataDir, atomic_write};
 use crate::native_environment::validate_installation;
 use futures_util::{StreamExt, pin_mut};
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -106,6 +105,18 @@ pub(crate) fn install(
     app_data: &AppDataDir,
     parent: Option<&Path>,
     control: &InstallControl,
+    runtime: &tokio::runtime::Handle,
+    set_default: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<Option<PathBuf>, String> {
+    install_with_transfer(app_data, parent, control, runtime, None, set_default)
+}
+
+fn install_with_transfer(
+    app_data: &AppDataDir,
+    parent: Option<&Path>,
+    control: &InstallControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
     set_default: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<Option<PathBuf>, String> {
     let journal = app_data.install_journal_path();
@@ -147,11 +158,16 @@ pub(crate) fn install(
         if control.is_paused() {
             return Ok(None);
         }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(io_error)?;
-        let completed = runtime.block_on(download(&journal, &mut job, control))?;
+        let completed = runtime.block_on(async {
+            let owned_transfer;
+            let transfer: &dyn sophon::Transfer = if let Some(transfer) = transfer {
+                transfer
+            } else {
+                owned_transfer = sophon::HttpTransfer::new()?;
+                &owned_transfer
+            };
+            download(&journal, &mut job, control, transfer).await
+        })?;
         if !completed || control.is_paused() {
             return Ok(None);
         }
@@ -175,11 +191,15 @@ pub(crate) fn install(
     Ok(Some(directory))
 }
 
-async fn download(journal: &Path, job: &mut Job, control: &InstallControl) -> Result<bool, String> {
-    let client = sophon::client()?;
+async fn download(
+    journal: &Path,
+    job: &mut Job,
+    control: &InstallControl,
+    transfer: &dyn sophon::Transfer,
+) -> Result<bool, String> {
     if job.build.is_none() {
         let build = tokio::select! {
-            result = sophon::latest(&client) => result?,
+            result = sophon::latest(transfer) => result?,
             () = wait_for_pause(control) => return Ok(false),
         };
         job.build = Some(build);
@@ -200,7 +220,7 @@ async fn download(journal: &Path, job: &mut Job, control: &InstallControl) -> Re
         }
         let cache = stage.join(format!("{}.pb.zst", category.matching_field));
         let mut manifest = tokio::select! {
-            result = load_manifest(&client, category, &cache) => result?,
+            result = load_manifest(transfer, category, &cache) => result?,
             () = wait_for_pause(control) => return Ok(false),
         };
         for asset in &mut manifest.assets {
@@ -236,8 +256,8 @@ async fn download(journal: &Path, job: &mut Job, control: &InstallControl) -> Re
                 written += asset.size;
                 control.report(written, total);
             } else {
-                let transfer = Transfer {
-                    client: &client,
+                let transfer = AssetTransfer {
+                    transfer,
                     category,
                     control,
                     total,
@@ -263,7 +283,7 @@ async fn download(journal: &Path, job: &mut Job, control: &InstallControl) -> Re
 }
 
 async fn load_manifest(
-    client: &Client,
+    transfer: &dyn sophon::Transfer,
     category: &sophon::Category,
     cache: &Path,
 ) -> Result<sophon::Manifest, String> {
@@ -273,7 +293,7 @@ async fn load_manifest(
     {
         return Ok(manifest);
     }
-    let bytes = category.fetch_manifest(client).await?;
+    let bytes = category.fetch_manifest(transfer).await?;
     let manifest = category.decode_manifest(&bytes)?;
     atomic_write(cache, &bytes)?;
     Ok(manifest)
@@ -315,14 +335,14 @@ impl StagedAsset {
     }
 }
 
-struct Transfer<'a> {
-    client: &'a Client,
+struct AssetTransfer<'a> {
+    transfer: &'a dyn sophon::Transfer,
     category: &'a sophon::Category,
     control: &'a InstallControl,
     total: u64,
 }
 
-impl Transfer<'_> {
+impl AssetTransfer<'_> {
     fn open_staged_asset(
         &self,
         stage: &Path,
@@ -371,7 +391,7 @@ impl Transfer<'_> {
 
         let pending = self
             .category
-            .download_chunks(self.client, &asset.chunks[staged.finished_chunks..]);
+            .download_chunks(self.transfer, &asset.chunks[staged.finished_chunks..]);
         pin_mut!(pending);
         while !self.control.is_paused() {
             let outcome = tokio::select! {
@@ -536,7 +556,140 @@ mod tests {
     use super::*;
     use crate::game_install::Progress;
     use prost::Message;
-    use std::{thread, time::Duration};
+    use std::{future::Future, pin::Pin, thread, time::Duration};
+    use url::Url;
+
+    struct NoNetwork;
+
+    impl sophon::Transfer for NoNetwork {
+        fn get<'a>(
+            &'a self,
+            _url: &'a Url,
+            _limit: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            Box::pin(async { Err("unexpected network access".into()) })
+        }
+    }
+
+    struct BuildTransfer;
+
+    impl sophon::Transfer for BuildTransfer {
+        fn get<'a>(
+            &'a self,
+            url: &'a Url,
+            _limit: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            let path = url.path().to_owned();
+            Box::pin(async move {
+                let source = serde_json::json!({
+                    "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/",
+                    "url_suffix": ".pb.zst",
+                    "compression": 1,
+                    "encryption": 0
+                });
+                let value = if path.ends_with("getGameBranches") {
+                    serde_json::json!({
+                        "retcode": 0,
+                        "message": "OK",
+                        "data": {
+                            "game_branches": [{
+                                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+                                "main": {
+                                    "branch": "main",
+                                    "package_id": "package",
+                                    "password": "password",
+                                    "tag": "7.2.0"
+                                }
+                            }]
+                        }
+                    })
+                } else if path.ends_with("getBuild") {
+                    serde_json::json!({
+                        "retcode": 0,
+                        "message": "OK",
+                        "data": {
+                            "tag": "7.2.0",
+                            "build_id": "build",
+                            "manifests": [
+                                {
+                                    "matching_field": "game",
+                                    "manifest": {
+                                        "id": "game",
+                                        "checksum": "unused",
+                                        "compressed_size": "1",
+                                        "uncompressed_size": "1"
+                                    },
+                                    "manifest_download": source.clone(),
+                                    "chunk_download": source.clone()
+                                },
+                                {
+                                    "matching_field": "zh-cn",
+                                    "manifest": {
+                                        "id": "voice",
+                                        "checksum": "unused",
+                                        "compressed_size": "1",
+                                        "uncompressed_size": "1"
+                                    },
+                                    "manifest_download": source.clone(),
+                                    "chunk_download": source
+                                }
+                            ]
+                        }
+                    })
+                } else {
+                    return Err("unexpected official URL".into());
+                };
+                serde_json::to_vec(&value).map_err(|error| error.to_string())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn latest_reads_the_build_through_the_transfer_seam() -> Result<(), String> {
+        let build = sophon::latest(&BuildTransfer).await?;
+        assert_eq!(build.tag, "7.2.0");
+        assert_eq!(build.manifests.len(), 2);
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn blocking_worker_can_reuse_the_application_runtime() {
+        let runtime = tokio::runtime::Handle::current();
+        let result = tokio::task::spawn_blocking(move || runtime.block_on(async { 42 })).await;
+        assert_eq!(result.ok(), Some(42));
+    }
+
+    fn test_runtime() -> Result<tokio::runtime::Runtime, String> {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())
+    }
+
+    fn remove_installed_fixture(
+        root: &Path,
+        settings: &Path,
+        journal: &Path,
+        destination: &Path,
+    ) -> Result<(), String> {
+        fs::remove_file(destination.join("config.ini")).map_err(io_error)?;
+        fs::remove_file(destination.join("YuanShen.exe")).map_err(io_error)?;
+        let data = destination.join("YuanShen_Data");
+        fs::remove_file(data.join("Persistent/audio_lang_14")).map_err(io_error)?;
+        for directory in [
+            data.join("Persistent"),
+            data.join("Chinese"),
+            data.clone(),
+            destination.to_path_buf(),
+        ] {
+            fs::remove_dir(directory).map_err(io_error)?;
+        }
+        fs::remove_file(settings).map_err(io_error)?;
+        fs::remove_file(journal.with_extension("lock")).map_err(io_error)?;
+        fs::remove_dir(root).map_err(io_error)?;
+        Ok(())
+    }
 
     #[test]
     fn retries_default_save_after_publishing_without_redownloading() -> Result<(), String> {
@@ -605,37 +758,34 @@ mod tests {
             .map_err(|error| error.to_string())?,
         );
         job.save(&journal)?;
+        let runtime = test_runtime()?;
 
-        let outcome = install(&app_data, None, &InstallControl::default(), |_| {
-            Err("配置不可写".into())
-        });
+        let outcome = install_with_transfer(
+            &app_data,
+            None,
+            &InstallControl::default(),
+            runtime.handle(),
+            Some(&NoNetwork),
+            |_| Err("配置不可写".into()),
+        );
         assert_eq!(outcome, Err("配置不可写".into()));
         assert_eq!(pending(&app_data)?, Some(destination.clone()));
         assert!(destination.join("YuanShen_Data/Chinese").is_dir());
         assert_eq!(validate_installation(&destination)?, destination);
 
-        let outcome = install(&app_data, None, &InstallControl::default(), |directory| {
-            crate::native_environment::save_default_at(&settings, directory)
-        })?;
+        let outcome = install_with_transfer(
+            &app_data,
+            None,
+            &InstallControl::default(),
+            runtime.handle(),
+            Some(&NoNetwork),
+            |directory| crate::native_environment::save_default_at(&settings, directory),
+        )?;
         assert_eq!(outcome, Some(destination.clone()));
         assert_eq!(pending(&app_data)?, None);
         assert!(!stage.exists());
         assert!(!destination.join(MARKER).exists());
-        fs::remove_file(destination.join("config.ini")).map_err(io_error)?;
-        fs::remove_file(destination.join("YuanShen.exe")).map_err(io_error)?;
-        let data = destination.join("YuanShen_Data");
-        fs::remove_file(data.join("Persistent/audio_lang_14")).map_err(io_error)?;
-        for directory in [
-            data.join("Persistent"),
-            data.join("Chinese"),
-            data,
-            destination,
-        ] {
-            fs::remove_dir(directory).map_err(io_error)?;
-        }
-        fs::remove_file(settings).map_err(io_error)?;
-        fs::remove_file(journal.with_extension("lock")).map_err(io_error)?;
-        fs::remove_dir(root).map_err(io_error)?;
+        remove_installed_fixture(&root, &settings, &journal, &destination)?;
         Ok(())
     }
 
@@ -658,11 +808,17 @@ mod tests {
             _ => return Err("需要依次执行 pause、resume 和 finish".into()),
         };
         let control = InstallControl::default();
+        let runtime = test_runtime()?;
         thread::scope(|scope| {
+            let runtime = runtime.handle();
             let task = scope.spawn(|| {
-                install(&app_data, parent.as_deref(), &control, |directory| {
-                    crate::native_environment::save_default_at(&settings, directory)
-                })
+                install(
+                    &app_data,
+                    parent.as_deref(),
+                    &control,
+                    runtime,
+                    |directory| crate::native_environment::save_default_at(&settings, directory),
+                )
             });
             let stop_after = match mode.as_str() {
                 "pause" => 32 * 1024 * 1024,

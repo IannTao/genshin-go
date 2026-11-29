@@ -2,7 +2,7 @@ use futures_util::{StreamExt, stream};
 use prost::Message;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{io::Read, time::Duration};
+use std::{future::Future, io::Read, pin::Pin, time::Duration};
 
 const BRANCHES: &str = "https://hyp-api.mihoyo.com/hyp/hyp-connect/api/getGameBranches?launcher_id=jGHBHlcOq1&game_ids%5B%5D=1Z8W5NHUQb";
 const BUILD: &str = "https://api-takumi.mihoyo.com/downloader/sophon_chunk/api/getBuild";
@@ -133,16 +133,45 @@ pub(super) struct Chunk {
     pub(super) size: u64,
 }
 
-pub(super) fn client() -> Result<Client, String> {
-    Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(25))
-        .build()
-        .map_err(|error| error.to_string())
+/// Fetch primitive used by the official downloader.
+pub(crate) trait Transfer {
+    /// Reads at most `limit` bytes from `url`, returning a displayable error.
+    fn get<'a>(
+        &'a self,
+        url: &'a Url,
+        limit: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>>;
 }
 
-async fn get(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, String> {
+/// Production HTTP transport for the official Sophon CDN.
+pub(crate) struct HttpTransfer {
+    client: Client,
+}
+
+impl HttpTransfer {
+    /// Builds the no-redirect, bounded-timeout client used by official downloads.
+    pub(crate) fn new() -> Result<Self, String> {
+        Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(25))
+            .build()
+            .map(|client| Self { client })
+            .map_err(|error| error.to_string())
+    }
+}
+
+impl Transfer for HttpTransfer {
+    fn get<'a>(
+        &'a self,
+        url: &'a Url,
+        limit: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+        Box::pin(get_http(&self.client, url, limit))
+    }
+}
+
+async fn get_http(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, String> {
     for delay in [Some(500), Some(1500), None] {
         match get_once(client, url, limit).await {
             Ok(Some(bytes)) => return Ok(bytes),
@@ -181,8 +210,8 @@ async fn get_once(
     Ok(Some(bytes))
 }
 
-async fn api<T: DeserializeOwned>(client: &Client, url: &Url) -> Result<T, String> {
-    let bytes = get(client, url, 2 * 1024 * 1024).await?;
+async fn api<T: DeserializeOwned>(transfer: &dyn Transfer, url: &Url) -> Result<T, String> {
+    let bytes = transfer.get(url, 2 * 1024 * 1024).await?;
     let response: Response<T> =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if response.retcode != 0 {
@@ -196,9 +225,9 @@ async fn api<T: DeserializeOwned>(client: &Client, url: &Url) -> Result<T, Strin
         .ok_or_else(|| "官方清单服务没有返回数据".into())
 }
 
-pub(super) async fn latest(client: &Client) -> Result<Build, String> {
+pub(super) async fn latest(transfer: &dyn Transfer) -> Result<Build, String> {
     let url = Url::parse(BRANCHES).map_err(|error| error.to_string())?;
-    let branches: Branches = api(client, &url).await?;
+    let branches: Branches = api(transfer, &url).await?;
     let branch = branches
         .game_branches
         .into_iter()
@@ -219,7 +248,7 @@ pub(super) async fn latest(client: &Client) -> Result<Build, String> {
         ],
     )
     .map_err(|error| error.to_string())?;
-    let mut build: Build = api(client, &url).await?;
+    let mut build: Build = api(transfer, &url).await?;
     if build.tag != branch.tag {
         return Err("国服官服分支与构建的版本不一致".into());
     }
@@ -252,10 +281,10 @@ impl Build {
 }
 
 impl Category {
-    pub(super) async fn fetch_manifest(&self, client: &Client) -> Result<Vec<u8>, String> {
+    pub(super) async fn fetch_manifest(&self, transfer: &dyn Transfer) -> Result<Vec<u8>, String> {
         let url = self.manifest_download.url(&self.manifest.id)?;
         let limit = declared_size(&self.manifest.compressed_size, MANIFEST_LIMIT)?;
-        get(client, &url, limit).await
+        transfer.get(&url, limit).await
     }
 
     pub(super) fn decode_manifest(&self, compressed: &[u8]) -> Result<Manifest, String> {
@@ -267,13 +296,13 @@ impl Category {
 
     pub(super) fn download_chunks<'a>(
         &'a self,
-        client: &'a Client,
+        transfer: &'a dyn Transfer,
         chunks: &'a [Chunk],
     ) -> impl futures_util::Stream<Item = Result<Vec<u8>, String>> + 'a {
         stream::iter(chunks)
             .map(move |chunk| async move {
                 let url = self.chunk_download.url(&chunk.id)?;
-                let compressed = get(client, &url, chunk.compressed_size).await?;
+                let compressed = transfer.get(&url, chunk.compressed_size).await?;
                 unpack(&compressed, chunk.compressed_size, chunk.size, &chunk.md5)
                     .map_err(|error| format!("资源分块 {}：{error}", chunk.id))
             })
