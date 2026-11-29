@@ -98,6 +98,65 @@ impl Drop for ScannerInstance {
 #[cfg(target_os = "windows")]
 pub type ScannerLaunch = Pin<Box<dyn Future<Output = Result<ScannerInstance, String>>>>;
 
+/// One raw Ethernet frame delivered by the built-in packet capture source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapturedFrame {
+    bytes: Vec<u8>,
+}
+
+impl CapturedFrame {
+    /// Wraps one captured Ethernet frame.
+    #[must_use]
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self { bytes }
+    }
+
+    /// Returns the frame bytes without consuming the frame.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// Reads the next raw frame from an active capture source.
+///
+/// `Ok(None)` marks a recorded fixture that has no more frames. A live helper
+/// that exits early reports `Err` because an unfinished relay is a failure.
+pub type CaptureRead = Pin<Box<dyn Future<Output = Result<Option<CapturedFrame>, String>>>>;
+
+/// Owns one packet capture source and requests its cleanup when dropped.
+pub struct CaptureSession {
+    next: Box<dyn Fn() -> CaptureRead>,
+    close: Option<Box<dyn FnOnce()>>,
+}
+
+impl CaptureSession {
+    /// Creates a session from its frame reader and close request.
+    pub fn new(next: impl Fn() -> CaptureRead + 'static, close: impl FnOnce() + 'static) -> Self {
+        Self {
+            next: Box::new(next),
+            close: Some(Box::new(close)),
+        }
+    }
+
+    /// Reads the next captured frame from this session.
+    pub fn next_frame(&self) -> CaptureRead {
+        (self.next)()
+    }
+}
+
+impl Drop for CaptureSession {
+    fn drop(&mut self) {
+        if let Some(close) = self.close.take() {
+            close();
+        }
+    }
+}
+
+/// Starts the elevated built-in capture helper for one sync.
+#[cfg(target_os = "windows")]
+pub type CaptureLaunch = Pin<Box<dyn Future<Output = Result<CaptureSession, String>>>>;
+
 /// Narrow remote `MiYouShe` port used for account authorization, sign-in, and calculator sync.
 pub trait MiyoushePort {
     /// Creates a new QR authorization session for the given local device identifier.
@@ -216,6 +275,15 @@ pub trait DesktopHost {
     #[cfg(target_os = "windows")]
     fn start_scanner(&self, _program: &Path) -> ScannerLaunch {
         Box::pin(async { Err("无法启动 GGScanner".into()) })
+    }
+
+    /// Starts the elevated built-in capture helper, or returns an unsupported error.
+    ///
+    /// A failure here only ends packet capture; callers keep the normal game
+    /// launch path available.
+    #[cfg(target_os = "windows")]
+    fn start_capture(&self) -> CaptureLaunch {
+        Box::pin(async { Err("当前环境不支持内置抓包".into()) })
     }
 
     /// Returns the optional [`GameInstaller`] adapter supported by this desktop host.

@@ -205,7 +205,7 @@ fn encoded(value: &OsStr) -> String {
     )
 }
 
-fn runas_powershell(
+pub(super) fn runas_powershell(
     script: &str,
     cancelled_message: &str,
     failure_prefix: &str,
