@@ -89,7 +89,13 @@ fn migrates_all_uid_spaces_and_records_between_databases_without_authorization()
     assert_eq!(contents(&archive)?, expected);
     let pending = preview(&migrated, &archive)?;
     assert!(migrated.load_profile()? == Profile::default());
-    let (before, _) = restore(&migrated, &pending, &Choices::new())?;
+    let outcome = restore(&migrated, &pending, &Choices::new())?;
+    assert!(outcome.changes.wishes);
+    assert!(outcome.changes.achievements);
+    assert!(outcome.changes.inventory);
+    assert!(outcome.changes.growth);
+    assert!(!outcome.changes.roster);
+    let before = outcome.backup;
     assert_eq!(contents(&before)?["uids"], json!([]));
     let profile = migrated.load_profile()?;
     assert_eq!(profile.uids, [UID, EMPTY_UID]);
@@ -100,7 +106,13 @@ fn migrates_all_uid_spaces_and_records_between_databases_without_authorization()
 
     let legacy = original.app_data().root().join("version-1.json");
     write_seed(&legacy, &[], &[progress(3, 40, 1_760_000_000)])?;
-    let (before_legacy, _) = restore(&migrated, &preview(&migrated, &legacy)?, &Choices::new())?;
+    let outcome = restore(&migrated, &preview(&migrated, &legacy)?, &Choices::new())?;
+    assert!(outcome.changes.achievements);
+    assert!(!outcome.changes.wishes);
+    assert!(!outcome.changes.inventory);
+    assert!(!outcome.changes.growth);
+    assert!(!outcome.changes.roster);
+    let before_legacy = outcome.backup;
     assert_eq!(contents(&before_legacy)?, expected);
     let after_legacy = contents(&export(&migrated)?)?;
     assert_eq!(after_legacy["uids"][0]["achievements"][0]["current"], 40);
@@ -162,7 +174,8 @@ fn merges_records_only_after_a_current_preview_and_successful_backup()
     fs::remove_file(&blocked)?;
     fs::rename(backup_dir, blocked)?;
 
-    let (before, _) = restore(&target, &pending, &Choices::new())?;
+    let outcome = restore(&target, &pending, &Choices::new())?;
+    let before = outcome.backup;
     assert_eq!(contents(&before)?["uids"][0]["wishes"], json!([saved_wish]));
     assert_eq!(
         contents(&before)?["uids"][0]["achievements"],

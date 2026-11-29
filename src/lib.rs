@@ -25,6 +25,7 @@ pub mod local_db;
 mod native_environment;
 pub mod plugins;
 pub mod profile;
+mod role_data;
 #[cfg(target_os = "windows")]
 mod scanner;
 #[cfg(target_os = "windows")]

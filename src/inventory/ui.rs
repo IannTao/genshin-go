@@ -231,7 +231,7 @@ struct PendingImport {
     archive: Rc<Archive>,
     captured_at: CaptureTime,
     plan: store::Preview,
-    history_revision: u64,
+    inventory_revision: u64,
 }
 
 impl ImportControls {
@@ -398,7 +398,7 @@ impl ImportControls {
                     archive,
                     captured_at,
                     plan,
-                    history_revision: self.revision.get_untracked(),
+                    inventory_revision: self.revision.get_untracked(),
                 })
             },
         );
@@ -415,7 +415,7 @@ impl ImportControls {
         let controls = self.clone();
         dynamic(move || {
             let pending = controls.preview.get()?;
-            if pending.history_revision != controls.revision.get() {
+            if pending.inventory_revision != controls.revision.get() {
                 return Some(view().child(text("本机历史已变化，请重新预览")));
             }
             let inventory = &pending.archive.inventory;
@@ -488,7 +488,7 @@ impl ImportControls {
     }
 
     fn import(&self, pending: &Rc<PendingImport>) {
-        if pending.history_revision != self.revision.get_untracked()
+        if pending.inventory_revision != self.revision.get_untracked()
             || !self
                 .preview
                 .get_untracked()

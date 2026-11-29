@@ -8,6 +8,7 @@ use crate::growth::backup as growth;
 use crate::inventory::backup as inventory;
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx};
 use crate::profile::{Profile, validate_uid};
+use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use crate::wishes::{archive::Wish, store as wishes};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,10 +18,9 @@ use std::path::{Path, PathBuf};
 pub(crate) fn section(
     db: Result<LocalDb, String>,
     profile: nsh_core::prelude::Signal<Profile>,
-    revision: nsh_core::prelude::Signal<u64>,
-    growth_revision: nsh_core::prelude::Signal<u64>,
+    revisions: RoleDataRevisions,
 ) -> nsh_core::prelude::View {
-    ui::section(db, profile, revision, growth_revision)
+    ui::section(db, profile, revisions)
 }
 
 const VERSION: u32 = 2;
@@ -169,13 +169,13 @@ impl RestorePreview {
             .iter()
             .any(|entry| entry.has_changes(choices.get(&entry.uid)))
     }
+}
 
-    fn changes_growth_for(&self, uid: &str, choices: &Choices) -> bool {
-        self.entries
-            .iter()
-            .find(|entry| entry.uid == uid)
-            .is_some_and(|entry| entry.growth.has_changes(choices.get(uid)))
-    }
+/// Paths and state produced by one applied restore.
+pub(crate) struct RestoreOutcome {
+    pub(crate) backup: PathBuf,
+    pub(crate) profile: Profile,
+    pub(crate) changes: RoleDataChanges,
 }
 
 fn plan(source: &Backup, local: &Backup) -> Vec<UidRestore> {
@@ -223,7 +223,7 @@ fn restore(
     db: &LocalDb,
     preview: &RestorePreview,
     choices: &Choices,
-) -> Result<(PathBuf, Profile), String> {
+) -> Result<RestoreOutcome, String> {
     db.write(|tx| {
         let before = Backup::capture(tx)?;
         let entries = plan(&preview.source, &before);
@@ -240,11 +240,16 @@ fn restore(
         let backup = tx
             .write_backup(ArchiveBucket::UidBackups, "Genshin-Go", "json", &bytes)
             .map_err(|error| format!("恢复前备份失败：{error}"))?;
+        let mut changes = RoleDataChanges::none();
         for (entry, source) in entries.iter().zip(&preview.source.uids) {
             let selected = choices.get(&entry.uid);
             if !entry.has_changes(selected) {
                 continue;
             }
+            changes.wishes |= entry.wishes.has_changes();
+            changes.achievements |= entry.achievements.has_changes();
+            changes.growth |= entry.growth.has_changes(selected);
+            changes.inventory |= entry.inventory.has_additions();
             if entry.create {
                 tx.ensure_uid_space(&entry.uid)?;
             }
@@ -257,6 +262,10 @@ fn restore(
             tx.ensure_active_uid(&first.uid)?;
         }
         let profile = tx.snapshot()?;
-        Ok((backup, profile))
+        Ok(RestoreOutcome {
+            backup,
+            profile,
+            changes,
+        })
     })
 }

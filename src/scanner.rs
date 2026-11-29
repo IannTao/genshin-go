@@ -6,6 +6,7 @@ use crate::{
     launcher::{DesktopHost, GameProcess, ScannerInstance, button},
     local_db::LocalDb,
     profile::Profile,
+    role_data::{RoleDataChanges, RoleDataRevisions},
 };
 use nsh_core::{element::timer, prelude::*};
 use protocol::{ReadError, Service, Snapshot};
@@ -43,7 +44,7 @@ pub(crate) struct Sync {
     db: Result<LocalDb, String>,
     desktop: Rc<dyn DesktopHost>,
     profile: Signal<Profile>,
-    revision: Signal<u64>,
+    revisions: RoleDataRevisions,
     phase: Signal<Phase>,
     interrupt: RefCell<Option<oneshot::Sender<()>>>,
     message: Signal<String>,
@@ -68,13 +69,13 @@ impl Sync {
         db: Result<LocalDb, String>,
         desktop: Rc<dyn DesktopHost>,
         profile: Signal<Profile>,
-        revision: Signal<u64>,
+        revisions: RoleDataRevisions,
     ) -> Rc<Self> {
         Rc::new(Self {
             db,
             desktop,
             profile,
-            revision,
+            revisions,
             phase: signal(Phase::Idle),
             interrupt: RefCell::new(None),
             message: signal(String::new()),
@@ -274,7 +275,7 @@ impl Sync {
             if let Some(profile) = store::save_roster(self.db()?, &snapshot, &characters, received)?
             {
                 self.profile.set(profile);
-                self.revision.update(|revision| *revision += 1);
+                self.revisions.notify(RoleDataChanges::roster());
                 return Ok(format!(
                     "已同步 UID {} 的 {} 条已拥有角色记录",
                     snapshot.uid(),

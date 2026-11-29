@@ -4,6 +4,7 @@ use crate::growth::backup::{Target, Version};
 use crate::launcher::button;
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
+use crate::role_data::RoleDataRevisions;
 use nsh_base::theme;
 use nsh_core::element::{SignalEquals, input, signal_with};
 use nsh_core::prelude::*;
@@ -18,8 +19,7 @@ struct Controls {
     choices: Signal<Choices>,
     message: Signal<String>,
     profile: Signal<Profile>,
-    revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
 }
 
 impl Controls {
@@ -70,18 +70,13 @@ impl Controls {
         }
         self.pending.set(None);
         match restore(&self.db, confirmed, &choices) {
-            Ok((backup, profile)) => {
-                if profile
-                    .active_uid
-                    .as_deref()
-                    .is_some_and(|uid| confirmed.changes_growth_for(uid, &choices))
-                {
-                    self.growth_revision.update(|revision| *revision += 1);
-                }
-                self.profile.set(profile);
-                self.revision.update(|revision| *revision += 1);
-                self.message
-                    .set(format!("恢复完成。恢复前备份：{}", backup.display()));
+            Ok(outcome) => {
+                self.revisions.notify(outcome.changes);
+                self.profile.set(outcome.profile);
+                self.message.set(format!(
+                    "恢复完成。恢复前备份：{}",
+                    outcome.backup.display()
+                ));
             }
             Err(error) => self.message.set(format!("恢复失败：{error}")),
         }
@@ -225,8 +220,7 @@ impl Controls {
 pub(super) fn section(
     db: Result<LocalDb, String>,
     profile: Signal<Profile>,
-    revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
 ) -> View {
     match db {
         Ok(db) => Controls {
@@ -236,8 +230,7 @@ pub(super) fn section(
             choices: signal(Choices::new()),
             message: signal(String::new()),
             profile,
-            revision,
-            growth_revision,
+            revisions,
         }
         .render(),
         Err(error) => view().child(text(error)),

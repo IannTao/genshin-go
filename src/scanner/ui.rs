@@ -103,7 +103,7 @@ impl Sync {
     pub(crate) fn roster(self: &Rc<Self>, open_game: impl Fn() + Copy + 'static) -> View {
         let sync = self.clone();
         view().child(dynamic(move || {
-            sync.revision.get();
+            sync.revisions.roster.get();
             let Some(uid) = sync.profile.with(|p| p.active_uid.clone()) else {
                 return view()
                     .gap_2()

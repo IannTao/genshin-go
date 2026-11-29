@@ -12,6 +12,7 @@ mod topbar;
 use crate::game_install::{InstallControl, InstallOperation, InstallSession};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::profile::VerifiedAccount;
+use crate::role_data::RoleDataRevisions;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
 use nsh_base::tooltip;
@@ -682,8 +683,7 @@ struct WorkbenchSession {
     miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
     profile_error: Option<String>,
-    history_revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
     desktop: Option<DesktopUi>,
 }
 
@@ -709,14 +709,12 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         game_panel.scroll_to_offset(px(0.0), false);
     };
     let (profile, profile_error) = load_profile(local_db.as_ref());
-    let history_revision = signal(0_u64);
-    let growth_revision = signal(0_u64);
+    let revisions = RoleDataRevisions::new();
     let desktop_ui = desktop.map(|host| {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
-        let scanner =
-            crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, history_revision);
+        let scanner = crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, revisions);
         let launch = GameLauncher::new(
             host.clone(),
             state,
@@ -745,8 +743,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         miyoushe,
         profile,
         profile_error,
-        history_revision,
-        growth_revision,
+        revisions,
         desktop: desktop_ui,
     };
     let content = workbench_content(session, game_panel, open_install);
@@ -780,8 +777,7 @@ fn workbench_content(
         miyoushe,
         profile,
         profile_error,
-        history_revision,
-        growth_revision,
+        revisions,
         desktop,
     } = session;
     let community_db = local_db.clone();
@@ -789,15 +785,8 @@ fn workbench_content(
     let community_error = profile_error.clone();
     let profile_db = local_db.clone();
     #[cfg(target_os = "windows")]
-    let (records, backup_section) = record_pages(
-        page,
-        appearance,
-        local_db,
-        miyoushe,
-        profile,
-        history_revision,
-        growth_revision,
-    );
+    let (records, backup_section) =
+        record_pages(page, appearance, local_db, miyoushe, profile, revisions);
     #[cfg(not(target_os = "windows"))]
     let (records, backup_section): ([Scroll; 0], Option<BackupSectionBuilder>) = {
         let _ = (local_db, miyoushe);
@@ -845,8 +834,7 @@ fn workbench_content(
             appearance,
             profile_db,
             profile,
-            history_revision,
-            growth_revision,
+            revisions,
             profile_error,
             #[cfg(target_os = "windows")]
             roster,
@@ -862,17 +850,12 @@ fn workbench_content(
         .child(settings)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "keeps the workbench session signals explicit at the single render site"
-)]
 fn profile_panel(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
     profile_db: Result<LocalDb, String>,
     profile: Signal<crate::profile::Profile>,
-    history_revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
     profile_error: Option<String>,
     #[cfg(target_os = "windows")] roster: Option<Rc<crate::scanner::Sync>>,
 ) -> impl IntoElement {
@@ -891,22 +874,15 @@ fn profile_panel(
                 crate::growth::section(crate::growth::GrowthContext {
                     db: growth_db,
                     profile,
-                    plan_revision: growth_revision,
-                    inventory_revision: history_revision,
+                    plan_revision: revisions.growth,
+                    inventory_revision: revisions.inventory,
                     open_inventory: Rc::new(move || page.set(Page::Inventory)),
                 })
             }),
         });
         #[cfg(not(target_os = "windows"))]
         let panels = None::<crate::profile::ProfilePanels>;
-        crate::profile::spaces(
-            profile_db,
-            profile,
-            history_revision,
-            growth_revision,
-            profile_error,
-            panels,
-        )
+        crate::profile::spaces(profile_db, profile, revisions, profile_error, panels)
     })
 }
 
@@ -932,8 +908,7 @@ fn record_pages(
     local_db: Result<LocalDb, String>,
     miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
-    history_revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
 ) -> ([Scroll; 3], Option<BackupSectionBuilder>) {
     let inventory_db = local_db.clone();
     let inventory_opened = signal(false);
@@ -950,7 +925,7 @@ fn record_pages(
                 crate::wishes::section(crate::wishes::WishesContext {
                     db: wishes_db,
                     profile,
-                    revision: history_revision,
+                    revision: revisions.wishes,
                     open_profile: Rc::new(move || page.set(Page::Profile)),
                     is_narrow: Rc::new(move || appearance.narrow_content()),
                 })
@@ -963,17 +938,17 @@ fn record_pages(
                             miyoushe.clone(),
                             inventory_db.clone(),
                             profile,
-                            history_revision,
+                            revisions.inventory,
                         )
                     },
                 )
             }),
             panel(page, Page::Achievements, appearance, move || {
-                crate::achievements::section(achievements_db, profile, history_revision)
+                crate::achievements::section(achievements_db, profile, revisions.achievements)
             }),
         ],
         Some(Box::new(move || {
-            crate::backup::section(local_db, profile, history_revision, growth_revision)
+            crate::backup::section(local_db, profile, revisions)
         })),
     )
 }

@@ -4,6 +4,7 @@ use crate::keyboard::{
 };
 use crate::launcher::{button, focusable_button, selectable_button};
 use crate::local_db::LocalDb;
+use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use nsh_base::{alert_dialog, theme};
 use nsh_core::prelude::*;
 
@@ -80,8 +81,7 @@ impl ProfileTab {
 pub(crate) fn spaces(
     db: Result<LocalDb, String>,
     profile: Signal<Profile>,
-    history_revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
     load_error: Option<String>,
     panels: Option<ProfilePanels>,
 ) -> impl IntoElement {
@@ -131,14 +131,7 @@ pub(crate) fn spaces(
                 })),
         )
         .child(uid_creation(db.clone(), profile, managing, message))
-        .child(history_controls(
-            db,
-            profile,
-            managing,
-            message,
-            history_revision,
-            growth_revision,
-        ))
+        .child(history_controls(db, profile, managing, message, revisions))
         .child(text(move || message.get()))
         .child(panels.map(profile_tabs))
 }
@@ -251,8 +244,7 @@ struct HistoryControls {
     profile: Signal<Profile>,
     managing: Signal<bool>,
     message: Signal<String>,
-    revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
     manage_handle: Signal<Option<FocusHandle>>,
     focus_manage_button: Signal<bool>,
 }
@@ -262,16 +254,14 @@ fn history_controls(
     profile: Signal<Profile>,
     managing: Signal<bool>,
     message: Signal<String>,
-    revision: Signal<u64>,
-    growth_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
 ) -> impl IntoElement {
     let controls = HistoryControls {
         owner: Owner::current(),
         profile,
         managing,
         message,
-        revision,
-        growth_revision,
+        revisions,
         manage_handle: signal(None),
         focus_manage_button: signal(false),
     };
@@ -346,8 +336,7 @@ impl HistoryControls {
                         self.focus_manage_button.set(true);
                     }
                     self.profile.set(state);
-                    self.revision.update(|revision| *revision += 1);
-                    self.growth_revision.update(|revision| *revision += 1);
+                    self.revisions.notify(RoleDataChanges::all());
                     self.message.set(format!("已清除 UID {uid} 的本机历史记录"));
                     if !profile_changed {
                         restore_focus_with(focus.as_ref(), self.manage_handle.get_untracked());
