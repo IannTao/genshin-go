@@ -64,6 +64,12 @@ impl AppDataDir {
         self.root.join("game-install.json")
     }
 
+    /// Returns `<root>/game-data.json`.
+    #[must_use]
+    pub fn game_data_path(&self) -> PathBuf {
+        self.root.join("game-data.json")
+    }
+
     /// Returns `<root>/Plugins`.
     #[must_use]
     pub fn plugins_root(&self) -> PathBuf {

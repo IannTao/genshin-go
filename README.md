@@ -68,6 +68,18 @@ appears alongside the game launch result. Open **角色资料** and select the U
 used in the game to view its owned characters, elemental forms, progression,
 source time and local receipt time. **停用下次启动同步** disables future scans.
 
+## Windows game data tables
+
+The built-in capture pipeline translates game IDs with a self-hosted mapping
+subset. The launcher refreshes `game-data.json` from the `game-data` GitHub
+release at most once every 24 hours, keeps the last valid copy under
+`<app data>/game-data.json`, and falls back to the bundled
+`assets/game-data.json` on the first offline run. Failed refreshes and invalid
+catalogs leave the previous cache untouched; missing mappings are reported as
+category warnings while the rest of the captured data is still saved. See
+[game data distribution](docs/game-data.md) for the generation and publishing
+commands.
+
 ## Windows achievement progress
 
 Create or switch UID data spaces in **角色资料**, then open **成就管理** to browse the offline
@@ -294,12 +306,15 @@ On Windows, run the local checks in PowerShell 7.2 or later:
 The script runs formatting, Clippy, the offline ticket synchronization tests,
 and the NSH checks and tests for both the root project and the interaction fixture.
 Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR`
-that the script removes after the run, and point `GENSHIN_GO_PLUGIN_CATALOG` at
+that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
-and reproducible. NSH keeps its normal cache location. When running `nsh test`
-or `nsh test nsh.json` directly against the Rust root, set both environment
-variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory and
-`GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above.
+and reproducible, and point `GENSHIN_GO_GAME_DATA` at `assets/game-data.json`
+so game data tables never hit GitHub during tests. NSH keeps its normal cache
+location. When running `nsh test`
+or `nsh test nsh.json` directly against the Rust root, set those environment
+variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory,
+`GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above, and
+`GENSHIN_GO_GAME_DATA` to the game data snapshot.
 From `tests/.fixture`, run `nsh test .windows/authorization.test.ts --target windows`
 to verify that Enter cancels account removal in the Windows window.
 Run `nsh test .windows/history.test.ts --target windows` to verify that Enter
