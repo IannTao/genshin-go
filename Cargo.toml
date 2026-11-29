@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [workspace]
+exclude = ["vendor/auto-artifactarium", "vendor/mhy-kcp"]
 
 [lints]
 workspace = true
@@ -12,13 +13,20 @@ workspace = true
 [dependencies]
 nsh-core = { version = "=0.6.1", features = ["svg"] }
 nsh-base = "=0.6.1"
+auto-artifactarium = { path = "vendor/auto-artifactarium" }
 base64 = "0.22"
 env_logger = "0.11"
+log = "0.4"
+protobuf = "3.7.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 qrcodegen = "1.8"
 chrono = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+etherparse = "0.16"
+rsa = "0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "=0.6.1", default-features = false }
