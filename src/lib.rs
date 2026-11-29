@@ -35,11 +35,15 @@ mod wishes;
 
 #[native_module("genshin-go/native")]
 fn native(registry: &mut Registry) {
+    #[cfg(target_os = "windows")]
+    if let Some(code) = prepare_desktop_host() {
+        std::process::exit(code);
+    }
     registry.register::<App>();
 }
 
-/// Handles `--internal-inject-launch` before desktop GUI startup when running
-/// from the native Windows binary entry point.
+/// Handles `--internal-inject-launch` before desktop GUI startup and marks the
+/// process as supporting self-elevated plugin injection.
 #[cfg(target_os = "windows")]
 #[must_use]
 pub fn prepare_desktop_host() -> Option<i32> {

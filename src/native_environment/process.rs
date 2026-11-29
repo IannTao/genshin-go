@@ -1,33 +1,27 @@
+use super::elevation::{AcceptError, Handshake};
 use crate::launcher::{GameProcess, ScannerInstance};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     ffi::{OsStr, OsString},
-    future::Future,
     mem::size_of,
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
-    pin::Pin,
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
-use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::TcpListener,
-    sync::oneshot,
-};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use windows::{
     Win32::{
         Foundation::{ERROR_CANCELLED, ERROR_NO_MORE_FILES, HANDLE, WAIT_OBJECT_0},
         System::{
             Com::{
-                COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateGuid, CoInitializeEx,
-                CoUninitialize,
+                COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
             },
             Diagnostics::ToolHelp::{
                 CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
@@ -35,7 +29,7 @@ use windows::{
             },
             RemoteDesktop::ProcessIdToSessionId,
             SystemInformation::GetSystemDirectoryW,
-            Threading::{INFINITE, WaitForSingleObject},
+            Threading::WaitForSingleObject,
         },
         UI::{
             Shell::{
@@ -211,13 +205,6 @@ fn encoded(value: &OsStr) -> String {
     )
 }
 
-#[expect(unsafe_code, reason = "Asks Windows for a fresh handshake identifier")]
-fn handshake_token() -> Result<String, String> {
-    unsafe { CoCreateGuid() }
-        .map(|guid| format!("{guid:?}").trim_matches(['{', '}']).to_owned())
-        .map_err(|error| format!("无法准备进程握手通道：{error}"))
-}
-
 fn runas_powershell(
     script: &str,
     cancelled_message: &str,
@@ -239,28 +226,41 @@ fn runas_powershell(
 }
 
 fn elevate_inject_helper(port: u16, token: &str) -> Result<Option<OwnedHandle>, String> {
-    if SUPPORTS_SELF_ELEVATION.load(Ordering::Acquire) {
-        let exe =
-            std::env::current_exe().map_err(|error| format!("无法获取启动器路径：{error}"))?;
-        let directory = exe.parent().unwrap_or_else(|| Path::new("."));
-        let parameters = format!("--internal-inject-launch {port} {token}");
-        return execute(&exe, directory, "runas", Some(&parameters), SW_HIDE).map_err(|error| {
-            if error.code() == ERROR_CANCELLED.to_hresult() {
-                "已取消管理员权限请求".into()
-            } else {
-                format!("无法请求管理员权限启动游戏（{error}）")
-            }
-        });
+    if !SUPPORTS_SELF_ELEVATION.load(Ordering::Acquire) {
+        return Err("当前运行方式不支持管理员插件注入".into());
     }
-    let script = format!(
-        "$port = {port}\n$token = '{token}'\n{}",
-        include_str!("inject-process.ps1")
-    );
-    runas_powershell(
-        &script,
-        "已取消管理员权限请求",
-        "无法请求管理员权限启动游戏",
-    )
+    let exe = std::env::current_exe().map_err(|error| format!("无法获取启动器路径：{error}"))?;
+    let directory = exe.parent().unwrap_or_else(|| Path::new("."));
+    let parameters = format!("--internal-inject-launch {port} {token}");
+    execute(&exe, directory, "runas", Some(&parameters), SW_HIDE).map_err(|error| {
+        if error.code() == ERROR_CANCELLED.to_hresult() {
+            "已取消管理员权限请求".into()
+        } else {
+            format!("无法请求管理员权限启动游戏（{error}）")
+        }
+    })
+}
+
+fn plugin_accept_error(error: AcceptError) -> String {
+    match error {
+        AcceptError::Channel(error) => format!("插件注入握手通道失败：{error}"),
+        AcceptError::Spawn(error) => format!("无法发起管理员权限请求：{error}"),
+        AcceptError::Thread => "无法完成管理员权限请求".into(),
+        AcceptError::Launch(error) => error,
+        AcceptError::Timeout => "等待提权注入服务响应超时".into(),
+        AcceptError::EarlyExit => "提权注入辅助进程在连接前退出".into(),
+    }
+}
+
+fn scanner_accept_error(error: AcceptError) -> String {
+    match error {
+        AcceptError::Channel(error) => format!("GGScanner 关闭通道不可用：{error}"),
+        AcceptError::Spawn(error) => format!("无法发起 GGScanner 权限请求：{error}"),
+        AcceptError::Thread => "无法完成 GGScanner 权限请求".into(),
+        AcceptError::Launch(error) => error,
+        AcceptError::Timeout => "等待 GGScanner 提权服务响应超时".into(),
+        AcceptError::EarlyExit => "GGScanner 辅助进程在连接前退出".into(),
+    }
 }
 
 pub(super) async fn launch_game_with_plugins(
@@ -284,62 +284,15 @@ async fn run_elevated_injection(
     plugins: Vec<PathBuf>,
 ) -> Result<Option<GameProcess>, String> {
     let channel_error = |error| format!("插件注入握手通道失败：{error}");
-    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+    let handshake = Handshake::bind("插件注入握手通道失败：").await?;
+    let (mut stream, token) = handshake
+        .accept(
+            "plugin-inject-elevation",
+            |port, token| elevate_inject_helper(port, &token),
+            Some(Duration::from_secs(15)),
+        )
         .await
-        .map_err(channel_error)?;
-    let port = listener.local_addr().map_err(channel_error)?.port();
-    let token = handshake_token()?;
-    let launch_token = token.clone();
-    let (elevation_tx, elevation_rx) = oneshot::channel();
-    std::thread::Builder::new()
-        .name("plugin-inject-elevation".into())
-        .spawn(move || {
-            let _ = elevation_tx.send(elevate_inject_helper(port, &launch_token));
-        })
-        .map_err(|error| format!("无法发起管理员权限请求：{error}"))?;
-
-    let helper_process = elevation_rx.await.map_err(|_| "无法完成管理员权限请求")??;
-
-    let exit_wait: Pin<Box<dyn Future<Output = ()>>> = match helper_process {
-        Some(helper) => {
-            let (exit_tx, exit_rx) = oneshot::channel::<()>();
-            if std::thread::Builder::new()
-                .name("plugin-inject-wait".into())
-                .spawn(move || {
-                    #[expect(
-                        unsafe_code,
-                        reason = "Waits for the elevated helper process to exit in case it fails before connecting"
-                    )]
-                    unsafe {
-                        let _ = WaitForSingleObject(HANDLE(helper.as_raw_handle()), INFINITE);
-                    }
-                    let _ = exit_tx.send(());
-                })
-                .is_ok()
-            {
-                Box::pin(async move {
-                    let _ = exit_rx.await;
-                })
-            } else {
-                Box::pin(std::future::pending())
-            }
-        }
-        None => Box::pin(std::future::pending()),
-    };
-
-    let (mut stream, _) = tokio::select! {
-        accepted = tokio::time::timeout(Duration::from_secs(15), listener.accept()) => {
-            accepted.map_err(|_| "等待提权注入服务响应超时".to_owned())?
-                .map_err(channel_error)?
-        }
-        () = exit_wait => {
-            // Give a brief window in case the helper already connected and exited cleanly.
-            tokio::time::timeout(Duration::from_millis(100), listener.accept())
-                .await
-                .map_err(|_| "提权注入辅助进程在连接前退出".to_owned())?
-                .map_err(channel_error)?
-        }
-    };
+        .map_err(plugin_accept_error)?;
 
     let plugin_count = plugins.len();
     let request = super::inject::InjectRequest {
@@ -379,7 +332,7 @@ async fn run_elevated_injection(
         .map(|handle| Box::new(move || running(&handle)) as GameProcess))
 }
 
-fn elevate(program: &Path, port: u16, token: &str) -> Result<(), String> {
+fn elevate_scanner(program: &Path, port: u16, token: &str) -> Result<Option<OwnedHandle>, String> {
     static ELEVATION: Mutex<()> = Mutex::new(());
     let _elevation = ELEVATION
         .try_lock()
@@ -397,29 +350,19 @@ fn elevate(program: &Path, port: u16, token: &str) -> Result<(), String> {
         "已取消 GGScanner 管理员权限请求",
         "无法启动 GGScanner",
     )
-    .map(drop)
 }
 
 pub(super) async fn start_scanner(program: PathBuf) -> Result<ScannerInstance, String> {
     let channel_error = |error| format!("GGScanner 关闭通道不可用：{error}");
-    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+    let handshake = Handshake::bind("GGScanner 关闭通道不可用：").await?;
+    let (mut stream, token) = handshake
+        .accept(
+            "ggscanner-elevation",
+            move |port, token| elevate_scanner(&program, port, &token),
+            None,
+        )
         .await
-        .map_err(channel_error)?;
-    let port = listener.local_addr().map_err(channel_error)?.port();
-    let token = handshake_token()?;
-    let launch_token = token.clone();
-    let (result, launched) = oneshot::channel();
-    // Windows can keep runas pending after the launcher stops waiting for approval.
-    std::thread::Builder::new()
-        .name("ggscanner-elevation".into())
-        .spawn(move || {
-            let _ = result.send(elevate(&program, port, &launch_token));
-        })
-        .map_err(|error| format!("无法发起 GGScanner 权限请求：{error}"))?;
-    launched
-        .await
-        .map_err(|_| "无法完成 GGScanner 权限请求")??;
-    let (mut stream, _) = listener.accept().await.map_err(channel_error)?;
+        .map_err(scanner_accept_error)?;
     stream
         .write_all(format!("{token}\n").as_bytes())
         .await
@@ -428,4 +371,67 @@ pub(super) async fn start_scanner(program: PathBuf) -> Result<ScannerInstance, S
         return Err("无法打开选定的 GGScanner.exe，请检查程序和目录".into());
     }
     Ok(ScannerInstance::new(move || drop(stream)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_plugin_handshake_errors_to_existing_messages() {
+        assert_eq!(
+            plugin_accept_error(AcceptError::Channel("x".into())),
+            "插件注入握手通道失败：x"
+        );
+        assert_eq!(
+            plugin_accept_error(AcceptError::Spawn("x".into())),
+            "无法发起管理员权限请求：x"
+        );
+        assert_eq!(
+            plugin_accept_error(AcceptError::Thread),
+            "无法完成管理员权限请求"
+        );
+        assert_eq!(
+            plugin_accept_error(AcceptError::Launch("已取消管理员权限请求".into())),
+            "已取消管理员权限请求"
+        );
+        assert_eq!(
+            plugin_accept_error(AcceptError::Timeout),
+            "等待提权注入服务响应超时"
+        );
+        assert_eq!(
+            plugin_accept_error(AcceptError::EarlyExit),
+            "提权注入辅助进程在连接前退出"
+        );
+    }
+
+    #[test]
+    fn maps_scanner_handshake_errors_to_existing_messages() {
+        assert_eq!(
+            scanner_accept_error(AcceptError::Channel("x".into())),
+            "GGScanner 关闭通道不可用：x"
+        );
+        assert_eq!(
+            scanner_accept_error(AcceptError::Spawn("x".into())),
+            "无法发起 GGScanner 权限请求：x"
+        );
+        assert_eq!(
+            scanner_accept_error(AcceptError::Thread),
+            "无法完成 GGScanner 权限请求"
+        );
+        assert_eq!(
+            scanner_accept_error(AcceptError::Launch(
+                "已取消 GGScanner 管理员权限请求".into()
+            )),
+            "已取消 GGScanner 管理员权限请求"
+        );
+        assert_eq!(
+            scanner_accept_error(AcceptError::Timeout),
+            "等待 GGScanner 提权服务响应超时"
+        );
+        assert_eq!(
+            scanner_accept_error(AcceptError::EarlyExit),
+            "GGScanner 辅助进程在连接前退出"
+        );
+    }
 }
