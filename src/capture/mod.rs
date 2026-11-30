@@ -8,3 +8,5 @@ pub(crate) mod login_keys;
 pub(crate) mod pcap;
 pub(crate) mod pipeline;
 pub(crate) mod source;
+#[cfg(target_os = "windows")]
+pub(crate) mod sync;

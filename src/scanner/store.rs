@@ -93,6 +93,39 @@ pub(super) fn save_roster(
     })
 }
 
+/// Saves a roster captured from the built-in packet pipeline for one UID.
+///
+/// The built-in source reports a single complete roster per login, so every
+/// save uses the same synthetic session and a receive-time revision. The write
+/// guard still rejects replay or a system clock moving backwards, keeping the
+/// stored roster and its receive time monotonic.
+pub(super) fn save_captured_roster(
+    db: &LocalDb,
+    uid: &str,
+    characters: &[Character],
+    source_ms: i64,
+    received_ms: i64,
+) -> Result<Option<Profile>, String> {
+    let json = serde_json::to_string(characters).map_err(|e| e.to_string())?;
+    db.write(|tx| {
+        tx.ensure_uid_space(uid)?;
+        let changed = tx.execute(
+            "INSERT INTO owned_characters (uid, session, revision, source_ms, received_ms, characters)
+             VALUES (?1, 'builtin-capture', ?2, ?3, ?4, ?5)
+             ON CONFLICT(uid) DO UPDATE SET session=excluded.session, revision=excluded.revision,
+             source_ms=excluded.source_ms, received_ms=excluded.received_ms, characters=excluded.characters
+             WHERE (session=excluded.session AND revision<excluded.revision AND source_ms<=excluded.source_ms)
+                OR (session<>excluded.session AND source_ms<excluded.source_ms)",
+            params![uid, received_ms, source_ms, received_ms, json],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        tx.ensure_active_uid(uid)?;
+        tx.snapshot().map(Some)
+    })
+}
+
 pub(super) struct Roster {
     pub source: i64,
     pub received: i64,

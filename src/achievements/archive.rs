@@ -86,6 +86,7 @@ struct UiafRecord {
 enum CompletionSource {
     Manual,
     Uiaf,
+    Capture,
 }
 
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
@@ -154,6 +155,19 @@ impl Record {
         }
     }
 
+    /// Builds an achievement observed as completed by the built-in capture.
+    pub(super) fn captured(id: u32) -> Self {
+        Self {
+            fields: UiafRecord {
+                id,
+                current: 0,
+                status: Status::Finished,
+                timestamp: UNKNOWN_TIME,
+            },
+            completion_source: Some(CompletionSource::Capture),
+        }
+    }
+
     pub(super) fn with_completion(self, completed: bool) -> Self {
         if self.completed() == completed {
             return self;
@@ -188,6 +202,7 @@ impl Record {
         let source = match self.effective_completion_source() {
             Some(CompletionSource::Manual) => "手动标记",
             Some(CompletionSource::Uiaf) => "UIAF 导入",
+            Some(CompletionSource::Capture) => "内置抓包",
             None => "未知",
         };
         Some(format!("{label} · 来源：{source}"))

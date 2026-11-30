@@ -1,10 +1,10 @@
 use super::{
     MaterialSnapshot,
-    archive::{Archive, CaptureTime, Inventory},
+    archive::{Archive, Artifact, CaptureTime, Inventory, Weapon},
 };
 use crate::{
     local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx},
-    profile::VerifiedAccount,
+    profile::{Profile, VerifiedAccount},
 };
 use rusqlite::params;
 use std::{collections::BTreeMap, path::PathBuf};
@@ -208,6 +208,78 @@ pub(super) fn import(
         }
         commit_snapshot(tx, archive, captured_at, &actual, "导入前备份失败")
     })
+}
+
+/// Saves the equipment captured by the built-in packet pipeline for one UID.
+///
+/// `weapons` and `artifacts` are the GOOD v3 arrays produced by the capture
+/// export. Each save replaces the previous weapon and artifact records and
+/// keeps a restorable backup, following the category-sync rules.
+pub(super) fn save_captured_equipment(
+    db: &LocalDb,
+    uid: &str,
+    weapons: &serde_json::Value,
+    artifacts: &serde_json::Value,
+    received_ms: i64,
+) -> Result<(Profile, usize, usize), String> {
+    let weapons: Vec<Weapon> = decode_captured(weapons, "武器")?;
+    let artifacts: Vec<Artifact> = decode_captured(artifacts, "圣遗物")?;
+    // A captured item batch only reveals the categories it actually carried.
+    // An absent category may simply not have arrived yet, so it keeps its last
+    // saved snapshot instead of being cleared by a partial batch.
+    let coverage = (if weapons.is_empty() {
+        0
+    } else {
+        super::WEAPONS
+    }) | (if artifacts.is_empty() {
+        0
+    } else {
+        super::ARTIFACTS
+    });
+    if coverage == 0 {
+        return Err("内置抓包未收到可保存的武器或圣遗物记录".into());
+    }
+    let captured_at = CaptureTime::from_millis(received_ms)?;
+    let inventory = Inventory {
+        weapons,
+        artifacts,
+        materials: BTreeMap::new(),
+    };
+    inventory.validate_coverage(coverage)?;
+    let counts = (inventory.weapons.len(), inventory.artifacts.len());
+    let archive: Archive = Archive {
+        version: 3,
+        source: "Genshin-Go".to_owned(),
+        uid: Some(uid.to_owned()),
+        captured_at: Some(captured_at.original.clone()),
+        inventory,
+        coverage,
+        omitted_categories: Vec::new(),
+    };
+    db.write(|tx| {
+        tx.ensure_uid_space(uid)?;
+        let actual = plan(tx, uid, &archive, &captured_at, coverage)?;
+        if actual.effect != ImportEffect::Duplicate {
+            commit_snapshot(
+                tx,
+                &archive,
+                &captured_at,
+                &actual,
+                "内置抓包同步前备份失败",
+            )?;
+        }
+        tx.ensure_active_uid(uid)?;
+        let profile = tx.snapshot()?;
+        Ok((profile, counts.0, counts.1))
+    })
+}
+
+fn decode_captured<T: serde::de::DeserializeOwned>(
+    value: &serde_json::Value,
+    label: &str,
+) -> Result<Vec<T>, String> {
+    serde_json::from_value(value.clone())
+        .map_err(|error| format!("内置抓包{label}记录无效：{error}"))
 }
 
 pub(super) fn save_synced_materials(

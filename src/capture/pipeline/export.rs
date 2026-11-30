@@ -1,7 +1,7 @@
 //! GOOD v3 conversion for the captured inventory and roster aggregates.
 //!
 //! Only the four built-in-capture categories are exported. Material counts
-//! continue to come from the MiYouShe material sync, so non-equipment items
+//! continue to come from the `MiYouShe` material sync, so non-equipment items
 //! are intentionally ignored here.
 
 use std::collections::{BTreeMap, BTreeSet};

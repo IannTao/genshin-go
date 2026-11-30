@@ -8,13 +8,15 @@ use std::{
 };
 
 /// Owns the whole game launch flow: directory validation, single re-entry guard,
-/// optional scanner preparation, plugin injection, and silent fallback.
+/// capture or scanner preparation, plugin injection, and silent fallback.
 #[derive(Clone)]
 pub(super) struct GameLauncher {
     desktop: Rc<dyn DesktopHost>,
     state: Signal<InstallationState>,
     launching: Rc<Cell<bool>>,
     plugins: Rc<dyn PluginInjection>,
+    #[cfg(target_os = "windows")]
+    capture: Rc<crate::capture::sync::Sync>,
     #[cfg(target_os = "windows")]
     scanner: Option<Rc<crate::scanner::Sync>>,
 }
@@ -24,6 +26,7 @@ impl GameLauncher {
         desktop: Rc<dyn DesktopHost>,
         state: Signal<InstallationState>,
         plugins: Rc<dyn PluginInjection>,
+        #[cfg(target_os = "windows")] capture: Rc<crate::capture::sync::Sync>,
         #[cfg(target_os = "windows")] scanner: Option<Rc<crate::scanner::Sync>>,
     ) -> Self {
         Self {
@@ -31,6 +34,8 @@ impl GameLauncher {
             state,
             launching: Rc::new(Cell::new(false)),
             plugins,
+            #[cfg(target_os = "windows")]
+            capture,
             #[cfg(target_os = "windows")]
             scanner,
         }
@@ -45,15 +50,19 @@ impl GameLauncher {
         }
     }
 
-    /// Renders the scanner status and its skip/cancel controls when configured.
-    pub(super) fn status(&self) -> Option<impl IntoElement> {
+    /// Renders both sync source statuses; each hides itself while idle.
+    pub(super) fn status(&self) -> View {
         #[cfg(target_os = "windows")]
         {
-            self.scanner.as_ref().map(crate::scanner::Sync::status)
+            let mut status = view().child(self.capture.status());
+            if let Some(scanner) = &self.scanner {
+                status = status.child(scanner.status());
+            }
+            status
         }
         #[cfg(not(target_os = "windows"))]
         {
-            None::<View>
+            view()
         }
     }
 
@@ -101,34 +110,58 @@ impl GameLauncher {
 
     async fn run(&self, directory: PathBuf) {
         #[cfg(target_os = "windows")]
-        if self.scanner.is_some() {
-            self.run_with_scanner(directory).await;
-            return;
+        {
+            // Interim dual-source rule until the explicit source choice lands
+            // with the dual-track task: a saved external scanner keeps serving
+            // the fallback route, otherwise the built-in capture is the default.
+            let external = self
+                .scanner
+                .as_ref()
+                .is_some_and(|scanner| scanner.configured());
+            if external {
+                self.run_with_scanner(directory).await;
+            } else {
+                self.run_with_capture(directory).await;
+            }
         }
+        #[cfg(not(target_os = "windows"))]
         let _ = self.launch(&directory).await;
     }
 
     #[cfg(target_os = "windows")]
+    async fn run_with_capture(&self, directory: PathBuf) {
+        if let Some(scanner) = &self.scanner {
+            scanner.reset();
+        }
+        self.state
+            .update(|state| state.message = "正在准备启动游戏".into());
+        let prepared = self.capture.prepare().await;
+        let Some(current) = self.revalidate(&directory) else {
+            self.capture.finish("游戏启动失败，已结束本次同步");
+            return;
+        };
+        if prepared.is_some() {
+            self.capture.enter_launching();
+        }
+        let outcome = self.launch(&current).await;
+        if let Some(prepared) = prepared {
+            self.capture.track(prepared, outcome).await;
+        }
+    }
+
+    #[cfg(target_os = "windows")]
     async fn run_with_scanner(&self, directory: PathBuf) {
+        self.capture.reset();
         let Some(scanner) = self.scanner.as_ref() else {
             return;
         };
         self.state
             .update(|state| state.message = "正在准备启动游戏".into());
         let prepared = scanner.prepare().await;
-        let Some(current) = self.current_directory() else {
+        let Some(current) = self.revalidate(&directory) else {
             scanner.finish("游戏启动失败，已结束本次同步");
             return;
         };
-        let Some(current) = self.validate(&current) else {
-            scanner.finish("游戏启动失败，已结束本次同步");
-            return;
-        };
-        if current != directory {
-            let _ = self.report::<()>(Err("等待期间游戏目录已更换，请重新启动".into()));
-            scanner.finish("游戏启动失败，已结束本次同步");
-            return;
-        }
         let started = prepared.as_ref().map(|_| crate::scanner::now_ms());
         if prepared.is_some() {
             scanner.enter_launching();
@@ -137,6 +170,18 @@ impl GameLauncher {
         if let Some(prepared) = prepared {
             scanner.track(prepared, started, outcome).await;
         }
+    }
+
+    /// Revalidates the launch directory after preparation, reporting a change.
+    #[cfg(target_os = "windows")]
+    fn revalidate(&self, directory: &Path) -> Option<PathBuf> {
+        let current = self.current_directory()?;
+        let current = self.validate(&current)?;
+        if current != directory {
+            let _ = self.report::<()>(Err("等待期间游戏目录已更换，请重新启动".into()));
+            return None;
+        }
+        Some(current)
     }
 
     async fn launch(&self, directory: &Path) -> Result<Option<GameProcess>, ()> {

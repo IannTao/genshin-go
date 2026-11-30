@@ -11,7 +11,13 @@ mod archive_json;
 #[cfg(target_os = "windows")]
 mod backup;
 /// Built-in packet capture support.
-#[expect(dead_code, reason = "内置抓包解码由后续任务接入，当前仅由测试使用")]
+#[cfg_attr(
+    not(target_os = "windows"),
+    expect(
+        dead_code,
+        reason = "内置抓包同步只在 Windows 普通启动中接入，其他平台仅由单元测试使用"
+    )
+)]
 mod capture;
 #[cfg(target_os = "windows")]
 mod community_service;

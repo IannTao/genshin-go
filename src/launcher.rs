@@ -783,10 +783,15 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
         let scanner = crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, revisions);
+        #[cfg(target_os = "windows")]
+        let capture =
+            crate::capture::sync::Sync::new(local_db.clone(), host.clone(), profile, revisions);
         let launch = GameLauncher::new(
             host.clone(),
             state,
             Rc::new(plugins.clone()),
+            #[cfg(target_os = "windows")]
+            capture,
             #[cfg(target_os = "windows")]
             Some(scanner.clone()),
         );

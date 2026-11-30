@@ -28,20 +28,14 @@ pub(crate) struct DispatchKeys {
 /// Describes whether application-side keys were applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct KeyLoadReport {
-    external_path: Option<PathBuf>,
     external_versions: usize,
     warnings: Vec<String>,
 }
 
 impl KeyLoadReport {
-    /// Returns the application-side key file that was considered.
-    #[must_use]
-    pub(crate) fn external_path(&self) -> Option<&Path> {
-        self.external_path.as_deref()
-    }
-
     /// Returns how many versions the application-side file supplied.
     #[must_use]
+    #[cfg(test)]
     pub(crate) const fn external_versions(&self) -> usize {
         self.external_versions
     }
@@ -74,7 +68,6 @@ impl DispatchKeys {
     pub(crate) fn load(external_path: Option<&Path>) -> Result<Self, KeyTableError> {
         let mut keys = parse_key_table(EMBEDDED_INITIAL_KEYS)?;
         let mut report = KeyLoadReport {
-            external_path: external_path.map(Path::to_path_buf),
             external_versions: 0,
             warnings: Vec::new(),
         };

@@ -85,8 +85,7 @@ fn mihoyo_sync(
             let status = message
                 .get()
                 .filter(|(uid, _)| *uid == account.uid)
-                .map(|(_, text)| text)
-                .unwrap_or_default();
+                .map_or_default(|(_, text)| text);
             view()
                 .gap_2()
                 .child(text(

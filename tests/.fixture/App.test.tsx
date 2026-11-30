@@ -1122,6 +1122,8 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   await app.press("普通启动");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain(`请求启动：${longPath}`);
+  // 内置抓包在登录后异步落库；等本次同步收尾再切换页面，避免与重排竞争。
+  await app.waitUntil(() => app.texts().some(line => line.includes("本次同步已结束")));
 
   await app.press("id:launcher-theme-toggle");
   await app.press("id:launcher-sidebar-toggle");

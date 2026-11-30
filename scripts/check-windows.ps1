@@ -84,14 +84,18 @@ try {
     }
 
     if ([string]::IsNullOrWhiteSpace($Filter)) {
+        $previousFixtureGameData = $env:GENSHIN_GO_GAME_DATA
         Push-Location tests/.fixture
         try {
             Write-Host 'NSH 隔离夹具检查及测试'
+            # 隔离夹具同样走内置抓包解码，指向仓库数据表快照以免联网。
+            $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
             nsh check
             if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
             nsh test
             if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
         } finally {
+            $env:GENSHIN_GO_GAME_DATA = $previousFixtureGameData
             Pop-Location
         }
     }

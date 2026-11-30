@@ -1,0 +1,243 @@
+use base64::{Engine as _, prelude::BASE64_STANDARD};
+use rusqlite::params;
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::store::{Saved, Saver};
+use crate::capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline};
+use crate::local_db::TempDb;
+
+const FIXTURE: &str = include_str!("../testdata/recorded_inventory.json");
+const GAME_DATA: &str = include_str!("../../../assets/game-data.json");
+const UID: &str = "800000001";
+
+#[derive(Deserialize)]
+struct Fixture {
+    frames: Vec<String>,
+}
+
+fn pipeline() -> Result<Pipeline, Box<dyn std::error::Error>> {
+    let data: GameData = serde_json::from_str(GAME_DATA)?;
+    Ok(Pipeline::new(data, &DispatchKeys::load(None)?))
+}
+
+fn frames() -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
+    let fixture: Fixture = serde_json::from_str(FIXTURE)?;
+    Ok(fixture
+        .frames
+        .iter()
+        .map(|frame| BASE64_STANDARD.decode(frame.as_bytes()))
+        .collect::<Result<_, _>>()?)
+}
+
+fn replay(pipeline: &mut Pipeline, saver: &mut Saver) -> Result<Saved, Box<dyn std::error::Error>> {
+    let mut total = Saved::default();
+    for frame in frames()? {
+        pipeline.receive_frame(frame)?;
+        if let Some(uid) = pipeline.uid() {
+            let step = saver.save(&pipeline.export(), pipeline.received(), &uid.to_string())?;
+            total.changes.roster |= step.changes.roster;
+            total.changes.inventory |= step.changes.inventory;
+            total.changes.achievements |= step.changes.achievements;
+        }
+    }
+    Ok(total)
+}
+
+#[test]
+fn recorded_login_saves_all_four_categories_into_the_existing_stores()
+-> Result<(), Box<dyn std::error::Error>> {
+    let db = TempDb::open("genshin-go-capture-sync")?;
+    let mut pipeline = pipeline()?;
+    let mut saver = Saver::new((*db).clone(), 1_700_000_000_000);
+    let written = replay(&mut pipeline, &mut saver)?;
+
+    assert_eq!(pipeline.uid(), Some(800_000_001));
+    assert!(written.changes.roster && written.changes.inventory && written.changes.achievements);
+    assert_eq!(
+        (
+            saver.counts().characters,
+            saver.counts().weapons,
+            saver.counts().artifacts,
+            saver.counts().achievements
+        ),
+        (3, 5, 5, 3)
+    );
+
+    let profile = db.load_profile()?;
+    assert_eq!(profile.active_uid.as_deref(), Some(UID));
+    assert!(profile.uids.iter().any(|uid| uid == UID));
+
+    let characters = stored_characters(&db)?;
+    assert_eq!(characters.as_array().map(Vec::len), Some(3));
+    assert_eq!(characters[0]["key"], "Jean");
+
+    let (weapons, artifacts, coverage, source) = latest_snapshot(&db)?;
+    assert_eq!(weapons.as_array().map(Vec::len), Some(5));
+    assert_eq!(artifacts.as_array().map(Vec::len), Some(5));
+    assert_eq!(coverage, 3);
+    assert_eq!(source, "Genshin-Go");
+    Ok(())
+}
+
+#[test]
+fn a_later_weapons_only_batch_keeps_the_previous_artifacts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let db = TempDb::open("genshin-go-capture-partial")?;
+    let mut pipeline = pipeline()?;
+    let mut saver = Saver::new((*db).clone(), 1_700_000_000_000);
+    replay(&mut pipeline, &mut saver)?;
+    assert_eq!(
+        latest_category_snapshot(&db, 2)?.0.as_array().map(Vec::len),
+        Some(5)
+    );
+
+    // A new login session whose first item batch carries weapons only must not
+    // clear the artifacts saved by the previous session.
+    for frame in frames()?.into_iter().take(4) {
+        pipeline.receive_frame(frame)?;
+        if let Some(uid) = pipeline.uid() {
+            saver.save(&pipeline.export(), pipeline.received(), &uid.to_string())?;
+        }
+    }
+    let (weapons, artifacts, coverage, _) = latest_snapshot(&db)?;
+    assert_eq!(weapons.as_array().map(Vec::len), Some(5));
+    assert_eq!(coverage, 1);
+    assert_eq!(artifacts.as_array().map(Vec::len), Some(0));
+    assert_eq!(
+        latest_category_snapshot(&db, 2)?.0.as_array().map(Vec::len),
+        Some(5)
+    );
+    Ok(())
+}
+
+#[test]
+fn saving_the_same_capture_again_writes_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    let db = TempDb::open("genshin-go-capture-sync-repeat")?;
+    let mut pipeline = pipeline()?;
+    let mut saver = Saver::new((*db).clone(), 1_700_000_000_000);
+    replay(&mut pipeline, &mut saver)?;
+    let snapshots = snapshot_count(&db)?;
+
+    let written = saver.save(&pipeline.export(), pipeline.received(), UID)?;
+    assert!(!written.changes.roster);
+    assert!(!written.changes.inventory);
+    assert!(!written.changes.achievements);
+    assert!(written.profile.is_none());
+    assert_eq!(snapshot_count(&db)?, snapshots);
+    Ok(())
+}
+
+#[test]
+fn partial_achievement_capture_keeps_existing_marks_and_completion_time()
+-> Result<(), Box<dyn std::error::Error>> {
+    let db = TempDb::open("genshin-go-capture-achievements")?;
+    let manual = r#"{"id":83009,"current":0,"status":2,"timestamp":1600963200,"completion_source":"manual"}"#;
+    db.write(|tx| {
+        tx.ensure_uid_space(UID)?;
+        tx.execute(
+            "INSERT INTO achievement_records (uid, achievement_id, record_json) VALUES (?1, ?2, ?3)",
+            params![UID, 83_009, manual],
+        )?;
+        Ok(())
+    })?;
+
+    let (_, added) =
+        crate::achievements::store::save_captured_completions(&db, UID, &[83_009, 80_001])?;
+    assert_eq!(added, 1);
+    let records = stored_achievements(&db)?;
+    assert_eq!(records.len(), 2);
+    let kept = records
+        .iter()
+        .find(|json| json["id"] == 83_009)
+        .ok_or("manual mark missing")?;
+    assert_eq!(kept["timestamp"].as_i64(), Some(1_600_963_200));
+    assert_eq!(kept["completion_source"], "manual");
+    let captured = records
+        .iter()
+        .find(|json| json["id"] == 80_001)
+        .ok_or("captured mark missing")?;
+    assert_eq!(captured["completion_source"], "capture");
+
+    let (_, added) =
+        crate::achievements::store::save_captured_completions(&db, UID, &[83_009, 80_001])?;
+    assert_eq!(added, 0);
+    assert_eq!(stored_achievements(&db)?.len(), 2);
+    Ok(())
+}
+
+fn stored_characters(db: &TempDb) -> Result<Value, Box<dyn std::error::Error>> {
+    let json: String = db.read(|tx| {
+        tx.query_row(
+            "SELECT characters FROM owned_characters WHERE uid = ?1",
+            [UID],
+            |row| row.get(0),
+        )
+    })?;
+    Ok(serde_json::from_str(&json)?)
+}
+
+fn latest_snapshot(db: &TempDb) -> Result<(Value, Value, u8, String), Box<dyn std::error::Error>> {
+    let (weapons, artifacts, coverage, source): (String, String, u8, String) = db.read(|tx| {
+        tx.query_row(
+            "SELECT weapons_json, artifacts_json, coverage, source FROM inventory_snapshots
+             WHERE uid = ?1 ORDER BY captured_nanos DESC LIMIT 1",
+            [UID],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, u8>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+    })?;
+    Ok((
+        serde_json::from_str(&weapons)?,
+        serde_json::from_str(&artifacts)?,
+        coverage,
+        source,
+    ))
+}
+
+/// Returns the weapons or artifacts JSON of the latest snapshot that covers `bit`.
+fn latest_category_snapshot(
+    db: &TempDb,
+    bit: u8,
+) -> Result<(Value, String), Box<dyn std::error::Error>> {
+    let (weapons, artifacts, captured_at): (String, String, String) = db.read(|tx| {
+        tx.query_row(
+            "SELECT weapons_json, artifacts_json, captured_at FROM inventory_snapshots
+             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
+            params![UID, bit],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+    })?;
+    let json = if bit & 2 != 0 { artifacts } else { weapons };
+    Ok((serde_json::from_str(&json)?, captured_at))
+}
+
+fn snapshot_count(db: &TempDb) -> Result<u32, Box<dyn std::error::Error>> {
+    Ok(db.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM inventory_snapshots WHERE uid = ?1",
+            [UID],
+            |row| row.get(0),
+        )
+    })?)
+}
+
+fn stored_achievements(db: &TempDb) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+    let rows: Vec<String> = db.read(|tx| {
+        tx.query_vec(
+            "SELECT record_json FROM achievement_records WHERE uid = ?1 ORDER BY achievement_id",
+            [UID],
+            |row| row.get(0),
+        )
+    })?;
+    Ok(rows
+        .into_iter()
+        .map(|json| serde_json::from_str(&json))
+        .collect::<Result<_, _>>()?)
+}

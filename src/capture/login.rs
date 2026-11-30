@@ -5,11 +5,14 @@
 
 use std::fmt;
 
-use auto_artifactarium::{GamePacket, GameSniffer, r#gen::protos::Unk};
+use auto_artifactarium::{GameSniffer, r#gen::protos::Unk};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use protobuf::{Message, UnknownValueRef};
 
+#[cfg(test)]
 use super::login_keys::DispatchKeys;
+#[cfg(test)]
+use auto_artifactarium::GamePacket;
 
 const GAME_UID_FIELD: u32 = 9;
 const RETCODE_FIELD: u32 = 14;
@@ -67,11 +70,16 @@ impl fmt::Display for LoginError {
 impl std::error::Error for LoginError {}
 
 /// Incrementally decrypts captured UDP frames until a verified login response appears.
+///
+/// The ordinary launch path feeds the combined [`super::pipeline::Pipeline`];
+/// this decoder remains the focused seam for login unit tests.
+#[cfg(test)]
 pub(crate) struct LoginDecoder {
     sniffer: GameSniffer,
     response: Option<LoginResponse>,
 }
 
+#[cfg(test)]
 impl LoginDecoder {
     /// Creates a decoder from an already loaded dispatch key table.
     #[must_use]

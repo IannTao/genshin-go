@@ -146,6 +146,7 @@ pub(crate) struct Affix {
 
 impl Affix {
     /// Reports whether the GOOD property is displayed as a percentage.
+    #[cfg(test)]
     pub(crate) fn is_percentage(&self) -> bool {
         self.property.ends_with('_')
     }

@@ -553,7 +553,7 @@ fn complete_empty_achievement_list_is_recorded_as_received()
     );
     pipeline.process(&packet);
     assert!(pipeline.received().achievements);
-    assert!(pipeline.export().achievements.is_empty());
+    assert_eq!(pipeline.export().achievements.len(), 0);
     Ok(())
 }
 
@@ -584,6 +584,29 @@ fn main_stat_ids_cover_current_reliquary_properties() {
         assert_eq!(super::export::main_stat_key(id), Some(key));
     }
     assert_eq!(super::export::main_stat_key(10_009), None);
+}
+
+#[test]
+fn a_replayed_handshake_discards_every_category_from_the_previous_session()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture: Fixture = serde_json::from_str(FIXTURE)?;
+    let mut pipeline = replay(&fixture)?;
+    assert!(pipeline.received().items);
+    assert!(pipeline.received().characters);
+    assert!(pipeline.received().achievements);
+
+    pipeline.receive_frame(handshake_frame())?;
+    let value = serde_json::to_value(pipeline.export())?;
+    assert!(pipeline.uid().is_none());
+    assert!(!pipeline.received().items);
+    assert!(!pipeline.received().characters);
+    assert!(!pipeline.received().achievements);
+    assert!(value.get("metadata").is_none());
+    assert_eq!(value["characters"].as_array().map(Vec::len), Some(0));
+    assert_eq!(value["weapons"].as_array().map(Vec::len), Some(0));
+    assert_eq!(value["artifacts"].as_array().map(Vec::len), Some(0));
+    assert_eq!(value["achievements"].as_array().map(Vec::len), Some(0));
+    Ok(())
 }
 
 #[test]

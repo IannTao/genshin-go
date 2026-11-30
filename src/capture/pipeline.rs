@@ -49,6 +49,7 @@ pub(crate) struct Pipeline {
     sniffer: GameSniffer,
     uid: Option<u32>,
     received: Received,
+    generation: u64,
     items: BTreeMap<u64, Item>,
     characters: BTreeMap<u64, AvatarInfo>,
     achievements: BTreeSet<u32>,
@@ -62,6 +63,7 @@ impl Pipeline {
             sniffer: GameSniffer::new().set_initial_keys(keys.keys().clone()),
             uid: None,
             received: Received::default(),
+            generation: 0,
             items: BTreeMap::new(),
             characters: BTreeMap::new(),
             achievements: BTreeSet::new(),
@@ -118,6 +120,17 @@ impl Pipeline {
         self.received
     }
 
+    /// Counts recognized data batches since this pipeline was created.
+    ///
+    /// Callers use this to avoid rebuilding a full export for frames that did
+    /// not carry any recognized data. The counter never resets, so a new login
+    /// session still looks like a change even when its first batch has the same
+    /// index as the previous session's last save.
+    #[must_use]
+    pub(crate) const fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Builds a GOOD v3 export from everything received in this session.
     #[must_use]
     pub(crate) fn export(&self) -> Export {
@@ -141,18 +154,21 @@ impl Pipeline {
     fn process(&mut self, data: &[u8]) {
         match matcher::classify(data) {
             Some(matcher::Batch::Items(items)) => {
+                self.generation = self.generation.wrapping_add(1);
                 self.received.items = true;
                 for item in items {
                     self.items.insert(item.guid, item);
                 }
             }
             Some(matcher::Batch::Characters(characters)) => {
+                self.generation = self.generation.wrapping_add(1);
                 self.received.characters = true;
                 for character in characters {
                     self.characters.insert(character.guid, character);
                 }
             }
             Some(matcher::Batch::Achievements(ids)) => {
+                self.generation = self.generation.wrapping_add(1);
                 self.received.achievements = true;
                 self.achievements.extend(ids);
             }

@@ -20,6 +20,8 @@ const CONFIRMED_WITH_NEW_COOKIE: u32 = 7;
 const RENEWED_COOKIE: &str = "fixture-renewed-cookie";
 
 #[cfg(target_os = "windows")]
+mod capture;
+#[cfg(target_os = "windows")]
 mod scanner;
 
 enum DownloadOutcome {
@@ -46,6 +48,8 @@ fn claimed(completion: Completion) -> SignInResult {
 }
 
 struct Environment {
+    #[cfg(target_os = "windows")]
+    capture: Rc<capture::Capture>,
     #[cfg(target_os = "windows")]
     scanner: Rc<RefCell<Option<scanner::Scanner>>>,
     #[cfg(target_os = "windows")]
@@ -342,6 +346,11 @@ impl DesktopHost for Environment {
     }
 
     #[cfg(target_os = "windows")]
+    fn start_capture(&self) -> nsh_app_genshin_go::launcher::CaptureLaunch {
+        self.capture.launch()
+    }
+
+    #[cfg(target_os = "windows")]
     fn start_scanner(&self, _program: &Path) -> ScannerLaunch {
         self.scanner.borrow().as_ref().unwrap().launch()
     }
@@ -422,7 +431,11 @@ pub fn Fixture() -> impl IntoElement {
     let db = LocalDb::open(app_data.clone());
     let plugins_dir = app_data.plugins_root();
     let database_file = app_data.database_path();
+    #[cfg(target_os = "windows")]
+    let capture = Rc::new(capture::Capture::new());
     let environment = Rc::new(Environment {
+        #[cfg(target_os = "windows")]
+        capture: capture.clone(),
         #[cfg(target_os = "windows")]
         scanner: Rc::default(),
         #[cfg(target_os = "windows")]
@@ -513,6 +526,28 @@ pub fn Fixture() -> impl IntoElement {
     let material_sync_mode = environment.material_sync_mode;
     let generation = signal(0_u32);
     #[cfg(target_os = "windows")]
+    let capture_controls = {
+        let capture = capture.clone();
+        let game_running = environment.game_running;
+        let visible = signal(false);
+        Some(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(
+                    view()
+                        .on_press(move || visible.update(|flag| *flag = !*flag))
+                        .child(text("内置抓包模")),
+                )
+                .child(when(
+                    move || visible.get(),
+                    move || capture::controls(capture.clone(), game_running),
+                )),
+        )
+    };
+    #[cfg(not(target_os = "windows"))]
+    let capture_controls = None::<View>;
+    #[cfg(target_os = "windows")]
     let scanner = Some(scanner::controls(
         environment.scanner.clone(),
         generation,
@@ -530,6 +565,7 @@ pub fn Fixture() -> impl IntoElement {
     let completed_install = environment.install_outcome.clone();
     view()
         .flex_1()
+        .child(capture_controls)
         .child(scanner)
         .child(
             view()

@@ -146,6 +146,39 @@ pub(super) fn set_completion(
     })
 }
 
+/// Saves achievement IDs observed as completed by the built-in packet capture.
+///
+/// Only newly observed completions are written: a partial capture never
+/// revokes existing marks, including manual ones, and records keep the earliest
+/// known completion time and source from earlier imports.
+pub(crate) fn save_captured_completions(
+    db: &LocalDb,
+    uid: &str,
+    ids: &[u32],
+) -> Result<(crate::profile::Profile, usize), String> {
+    db.write(|tx| {
+        tx.ensure_uid_space(uid)?;
+        let completed: std::collections::BTreeSet<u32> = load_records(tx, uid)?
+            .into_iter()
+            .filter(|record| record.completed())
+            .map(Record::id)
+            .collect();
+        let changes: Vec<Record> = ids
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter(|id| !completed.contains(id))
+            .map(Record::captured)
+            .collect();
+        if !changes.is_empty() {
+            upsert_records(tx, uid, &changes)?;
+        }
+        tx.ensure_active_uid(uid)?;
+        Ok((tx.snapshot()?, changes.len()))
+    })
+}
+
 fn upsert_records(tx: &WriteTx<'_>, uid: &str, records: &[Record]) -> Result<(), DbError> {
     let mut upsert = tx.prepare(
         "INSERT INTO achievement_records (uid, achievement_id, record_json)

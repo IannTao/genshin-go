@@ -26,6 +26,17 @@ pub(crate) struct MaterialSnapshot {
     pub(crate) quantities: BTreeMap<String, u32>,
 }
 
+/// Saves GOOD v3 weapon and artifact arrays captured from the built-in packet pipeline.
+pub(crate) fn save_captured_equipment(
+    db: &LocalDb,
+    uid: &str,
+    weapons: &serde_json::Value,
+    artifacts: &serde_json::Value,
+    received_ms: i64,
+) -> Result<(Profile, usize, usize), String> {
+    store::save_captured_equipment(db, uid, weapons, artifacts, received_ms)
+}
+
 pub(crate) fn latest_materials(
     db: &LocalDb,
     uid: &str,

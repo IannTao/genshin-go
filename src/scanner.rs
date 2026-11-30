@@ -40,6 +40,19 @@ pub(crate) fn now_ms() -> Result<i64, String> {
         .ok_or_else(|| "本机时间无效".into())
 }
 
+/// Saves a roster captured by the built-in packet pipeline for `uid`.
+pub(crate) fn save_captured_roster(
+    db: &LocalDb,
+    uid: &str,
+    characters: &serde_json::Value,
+    source_ms: i64,
+    received_ms: i64,
+) -> Result<Option<Profile>, String> {
+    let characters: Vec<protocol::Character> = serde_json::from_value(characters.clone())
+        .map_err(|error| format!("内置抓包角色记录无效：{error}"))?;
+    store::save_captured_roster(db, uid, &characters, source_ms, received_ms)
+}
+
 pub(crate) struct Sync {
     db: Result<LocalDb, String>,
     desktop: Rc<dyn DesktopHost>,
@@ -86,6 +99,16 @@ impl Sync {
         self.db.as_ref().map_err(Clone::clone)
     }
 
+    /// Reports whether the player saved an external `GGScanner` fallback source.
+    ///
+    /// The built-in capture runs by default; a saved scanner setting keeps the
+    /// external route during the dual-source transition.
+    pub(crate) fn configured(&self) -> bool {
+        self.db()
+            .and_then(Settings::load)
+            .is_ok_and(|settings| settings.is_some())
+    }
+
     pub(crate) fn status(self: &Rc<Self>) -> impl IntoElement {
         let message = self.message;
         let phase = self.phase;
@@ -124,6 +147,13 @@ impl Sync {
         self.interrupt.replace(Some(sender));
         self.phase.set(phase);
         receiver
+    }
+
+    /// Clears a previous run's status when another sync source takes over.
+    pub(crate) fn reset(&self) {
+        self.interrupt.take();
+        self.phase.set(Phase::Idle);
+        self.message.set(String::new());
     }
 
     pub(crate) fn finish(&self, message: impl Into<String>) {

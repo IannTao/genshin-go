@@ -1,0 +1,433 @@
+//! Runs one built-in packet capture sync around an ordinary game launch.
+//!
+//! Capture starts before the game so the login handshake can be observed. The
+//! verified login UID owns the data: every category is saved as soon as it
+//! arrives, a new login clears earlier aggregation, and the sync stops by
+//! itself once all four categories are in. Cancel, skip, game exit, and launch
+//! failure keep whatever was already saved.
+
+mod store;
+
+#[cfg(test)]
+mod tests;
+
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+use nsh_core::{element::timer, prelude::*};
+use tokio::sync::oneshot;
+
+use crate::{
+    capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
+    launcher::{CaptureSession, DesktopHost, GameProcess, button},
+    local_db::LocalDb,
+    profile::Profile,
+    role_data::{RoleDataChanges, RoleDataRevisions},
+    scanner::now_ms,
+};
+
+use store::{Saved, Saver};
+
+const PREPARATION_LIMIT: Duration = Duration::from_secs(15);
+const SYNC_LIMIT: Duration = Duration::from_secs(300);
+/// A short quiet period after the four categories arrive lets split inventory
+/// batches merge before the sync stops by itself.
+const SETTLE_LIMIT: Duration = Duration::from_millis(800);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Idle,
+    Preparing,
+    Launching,
+    Synchronizing,
+}
+
+/// A ready capture source and its decoding assets for one launch.
+pub(crate) struct Prepared {
+    session: CaptureSession,
+    keys: DispatchKeys,
+    data: GameData,
+    started: i64,
+}
+
+/// Why one synchronizing pass ended.
+enum Stop {
+    Complete,
+    SourceEnded,
+    Cancelled,
+    GameExited,
+    TimedOut,
+    Failed(String),
+}
+
+/// Built-in capture state machine for the ordinary launch flow.
+pub(crate) struct Sync {
+    db: Result<LocalDb, String>,
+    desktop: Rc<dyn DesktopHost>,
+    profile: Signal<Profile>,
+    revisions: RoleDataRevisions,
+    phase: Signal<Phase>,
+    interrupt: RefCell<Option<oneshot::Sender<()>>>,
+    message: Signal<String>,
+}
+
+impl Sync {
+    /// Creates the built-in capture state machine for the launch workbench.
+    pub(crate) fn new(
+        db: Result<LocalDb, String>,
+        desktop: Rc<dyn DesktopHost>,
+        profile: Signal<Profile>,
+        revisions: RoleDataRevisions,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            db,
+            desktop,
+            profile,
+            revisions,
+            phase: signal(Phase::Idle),
+            interrupt: RefCell::new(None),
+            message: signal(String::new()),
+        })
+    }
+
+    fn db(&self) -> Result<&LocalDb, String> {
+        self.db.as_ref().map_err(Clone::clone)
+    }
+
+    /// Renders the current sync status with its skip and cancel controls.
+    pub(crate) fn status(self: &Rc<Self>) -> View {
+        let message = self.message;
+        let phase = self.phase;
+        let skip = self.clone();
+        let cancel = self.clone();
+        view()
+            .gap_2()
+            .style_when(move || message.get().is_empty(), Styled::hidden)
+            .child(text(move || message.get()))
+            .child(
+                view()
+                    .style_when(move || phase.get() != Phase::Preparing, Styled::hidden)
+                    .child(button("直接启动游戏", move || {
+                        skip.interrupt(Phase::Preparing);
+                    })),
+            )
+            .child(
+                view()
+                    .style_when(move || phase.get() != Phase::Synchronizing, Styled::hidden)
+                    .child(button("取消本次同步", move || {
+                        cancel.interrupt(Phase::Synchronizing);
+                    })),
+            )
+    }
+
+    fn interrupt(&self, phase: Phase) {
+        if self.phase.get_untracked() == phase
+            && let Some(sender) = self.interrupt.take()
+        {
+            let _ = sender.send(());
+        }
+    }
+
+    fn begin(&self, phase: Phase) -> oneshot::Receiver<()> {
+        let (sender, receiver) = oneshot::channel();
+        self.interrupt.replace(Some(sender));
+        self.phase.set(phase);
+        receiver
+    }
+
+    /// Ends the current phase and reports its outcome on the home page.
+    pub(crate) fn finish(&self, message: impl Into<String>) {
+        self.interrupt.take();
+        self.phase.set(Phase::Idle);
+        self.message.set(message.into());
+    }
+
+    /// Marks the launch step between preparation and synchronization.
+    pub(crate) fn enter_launching(&self) {
+        self.interrupt.take();
+        self.phase.set(Phase::Launching);
+    }
+
+    /// Clears a previous run's status when another sync source takes over.
+    pub(crate) fn reset(&self) {
+        self.interrupt.take();
+        self.phase.set(Phase::Idle);
+        self.message.set(String::new());
+    }
+
+    /// Starts the capture source and loads the decoding assets, if the player
+    /// does not skip preparation first.
+    pub(crate) async fn prepare(self: &Rc<Self>) -> Option<Prepared> {
+        if self.phase.get_untracked() != Phase::Idle {
+            return None;
+        }
+        let skip = self.begin(Phase::Preparing);
+        self.message.set("正在准备内置抓包监听".into());
+        let prepared = tokio::select! {
+            biased;
+            _ = skip => Err("已跳过本次同步".to_owned()),
+            result = tokio::time::timeout(PREPARATION_LIMIT, self.load()) => match result {
+                Ok(Ok(prepared)) => Ok(prepared),
+                Ok(Err(error)) => Err(format!("内置抓包同步准备失败：{error}")),
+                Err(_) => Err("等待内置抓包监听就绪超时，已改为仅启动游戏".to_owned()),
+            },
+        };
+        match prepared {
+            Ok(prepared) => Some(prepared),
+            Err(message) => {
+                self.finish(message);
+                None
+            }
+        }
+    }
+
+    async fn load(&self) -> Result<Prepared, String> {
+        let db = self.db()?;
+        let keys =
+            DispatchKeys::load_default().map_err(|error| format!("登录密钥加载失败：{error}"))?;
+        for warning in keys.report().warnings() {
+            log::warn!("{warning}");
+        }
+        let (session, loaded) = tokio::join!(
+            source::start(self.desktop.clone()),
+            GameData::load(db.app_data())
+        );
+        log::info!("内置抓包游戏数据表来源：{:?}", loaded.source);
+        if let Some(warning) = loaded.warning {
+            log::warn!("{warning}");
+        }
+        Ok(Prepared {
+            session: session?,
+            keys,
+            data: loaded.data,
+            started: now_ms()?,
+        })
+    }
+
+    /// Consumes the prepared source after the game launch attempt.
+    pub(crate) async fn track(&self, prepared: Prepared, game: Result<Option<GameProcess>, ()>) {
+        let Ok(game) = game else {
+            self.finish("游戏启动失败，已结束本次同步");
+            return;
+        };
+        let Ok(db) = self.db().cloned() else {
+            self.finish("内置抓包同步失败：本机数据不可用");
+            return;
+        };
+        let mut runner = Runner::new(db, prepared, self.profile, self.revisions, self.message);
+        let cancel = self.begin(Phase::Synchronizing);
+        runner.waiting();
+        let stop = tokio::select! {
+            biased;
+            _ = cancel => Stop::Cancelled,
+            () = game_exited(game) => Stop::GameExited,
+            () = timer(SYNC_LIMIT) => Stop::TimedOut,
+            result = runner.wait_for_data() => match result {
+                Ok(stop) => stop,
+                Err(error) => Stop::Failed(error),
+            },
+        };
+        let flush = runner.finish_saving();
+        self.finish(stop.describe(&runner, flush.err()));
+    }
+}
+
+/// Reads captured frames until every category arrives or the source ends.
+struct Runner {
+    session: CaptureSession,
+    pipeline: Pipeline,
+    saver: Saver,
+    profile: Signal<Profile>,
+    revisions: RoleDataRevisions,
+    message: Signal<String>,
+    last_generation: u64,
+    uid: Option<u32>,
+}
+
+impl Runner {
+    fn new(
+        db: LocalDb,
+        prepared: Prepared,
+        profile: Signal<Profile>,
+        revisions: RoleDataRevisions,
+        message: Signal<String>,
+    ) -> Self {
+        let pipeline = Pipeline::new(prepared.data, &prepared.keys);
+        Self {
+            session: prepared.session,
+            pipeline,
+            saver: Saver::new(db, prepared.started),
+            profile,
+            revisions,
+            message,
+            last_generation: 0,
+            uid: None,
+        }
+    }
+
+    fn waiting(&self) {
+        self.message.set("等待本次登录的内置抓包数据".into());
+    }
+
+    fn complete(&self) -> bool {
+        let received = self.pipeline.received();
+        received.items && received.characters && received.achievements
+    }
+
+    async fn wait_for_data(&mut self) -> Result<Stop, String> {
+        loop {
+            if self.complete() {
+                let frame = tokio::select! {
+                    biased;
+                    frame = self.session.next_frame() => frame,
+                    () = timer(SETTLE_LIMIT) => return Ok(Stop::Complete),
+                };
+                match frame? {
+                    Some(frame) => self.receive(frame.bytes().to_vec())?,
+                    None => return Ok(Stop::SourceEnded),
+                }
+            } else {
+                match self.session.next_frame().await? {
+                    Some(frame) => self.receive(frame.bytes().to_vec())?,
+                    None => return Ok(Stop::SourceEnded),
+                }
+            }
+        }
+    }
+
+    fn receive(&mut self, frame: Vec<u8>) -> Result<(), String> {
+        let login = self
+            .pipeline
+            .receive_frame(frame)
+            .map_err(|error| format!("登录响应无法验证：{error}"))?;
+        if let Some(response) = login {
+            log::debug!("内置抓包登录响应使用密钥编号 {}", response.key_id());
+            self.uid = Some(response.uid());
+            self.message.set(format!(
+                "已捕获登录 UID {}，等待角色、武器、圣遗物与成就数据",
+                response.uid()
+            ));
+        }
+        let Some(uid) = self.pipeline.uid() else {
+            return Ok(());
+        };
+        if self.take_generation() {
+            self.save(uid)?;
+        }
+        Ok(())
+    }
+
+    fn finish_saving(&mut self) -> Result<(), String> {
+        let Some(uid) = self.pipeline.uid() else {
+            return Ok(());
+        };
+        if self.take_generation() {
+            self.save(uid)?;
+        }
+        Ok(())
+    }
+
+    fn take_generation(&mut self) -> bool {
+        let generation = self.pipeline.generation();
+        if generation == self.last_generation {
+            return false;
+        }
+        self.last_generation = generation;
+        true
+    }
+
+    fn save(&mut self, uid: u32) -> Result<(), String> {
+        let export = self.pipeline.export();
+        for warning in export.warnings() {
+            log::warn!("{warning}");
+        }
+        let saved = self
+            .saver
+            .save(&export, self.pipeline.received(), &uid.to_string())?;
+        self.apply(saved, uid);
+        Ok(())
+    }
+
+    fn apply(&mut self, saved: Saved, uid: u32) {
+        if let Some(profile) = saved.profile {
+            self.profile.set(profile);
+        }
+        if saved.changes != RoleDataChanges::none() {
+            self.revisions.notify(saved.changes);
+            self.message
+                .set(format!("正在同步 UID {uid}：{}", counts_line(&self.saver)));
+        }
+    }
+
+    fn summary(&self) -> String {
+        let Some(uid) = self.uid.or(self.pipeline.uid()) else {
+            return "本次登录未捕获可验证的游戏 UID".into();
+        };
+        let received = self.pipeline.received();
+        if !(received.items || received.characters || received.achievements) {
+            return format!("已捕获登录 UID {uid}，未收到可保存的数据");
+        }
+        let mut summary = format!("已同步 UID {uid}：{}", counts_line(&self.saver));
+        let times: Vec<String> = self
+            .saver
+            .updated()
+            .map(|(category, at)| format!("{} {}", category.label(), clock(at)))
+            .collect();
+        if !times.is_empty() {
+            summary.push_str("；更新时间 ");
+            summary.push_str(&times.join("、"));
+            summary.push_str("（UTC）");
+        }
+        summary
+    }
+}
+
+fn counts_line(saver: &Saver) -> String {
+    let counts = saver.counts();
+    format!(
+        "角色 {}，武器 {}，圣遗物 {}，成就 {}",
+        counts.characters, counts.weapons, counts.artifacts, counts.achievements
+    )
+}
+
+fn clock(millis: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(millis).map_or_else(
+        || millis.to_string(),
+        |time| time.format("%H:%M:%S").to_string(),
+    )
+}
+
+impl Stop {
+    fn describe(self, runner: &Runner, flush_error: Option<String>) -> String {
+        let mut message = runner.summary();
+        match self {
+            Self::Complete => {
+                message.push_str("；四类已收齐，本次同步已结束");
+            }
+            Self::SourceEnded if runner.complete() => {
+                message.push_str("；四类已收齐，本次同步已结束");
+            }
+            Self::SourceEnded => {
+                message.push_str("；内置抓包未再收到数据，已结束本次同步");
+            }
+            Self::Cancelled => message.push_str("；已取消本次同步"),
+            Self::GameExited => message.push_str("；游戏已退出，已结束本次同步"),
+            Self::TimedOut => message.push_str("；等待内置抓包数据超时，已结束本次同步"),
+            Self::Failed(error) => message = format!("内置抓包同步失败：{error}"),
+        }
+        if let Some(error) = flush_error {
+            message.push_str("；最后一批数据保存失败：");
+            message.push_str(&error);
+        }
+        message
+    }
+}
+
+async fn game_exited(game: Option<GameProcess>) {
+    let Some(running) = game else {
+        std::future::pending::<()>().await;
+        return;
+    };
+    while running() {
+        timer(Duration::from_secs(1)).await;
+    }
+}
