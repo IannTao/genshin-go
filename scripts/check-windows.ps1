@@ -11,6 +11,7 @@ $testData = Join-Path $tempRoot ('genshin-go-check-' + [guid]::NewGuid())
 $previousDataDir = $env:GENSHIN_GO_DATA_DIR
 $previousPluginCatalog = $env:GENSHIN_GO_PLUGIN_CATALOG
 $previousGameData = $env:GENSHIN_GO_GAME_DATA
+$previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
 if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
     throw "未找到插件仓库测试目录：$pluginCatalog"
@@ -18,6 +19,10 @@ if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
 $gameData = Join-Path $PSScriptRoot '..' 'assets' 'game-data.json'
 if (-not (Test-Path -LiteralPath $gameData -PathType Leaf)) {
     throw "未找到游戏数据表：$gameData"
+}
+$captureFixture = Join-Path $PSScriptRoot '..' 'src' 'capture' 'testdata' 'login_handshake.json'
+if (-not (Test-Path -LiteralPath $captureFixture -PathType Leaf)) {
+    throw "未找到内置抓包夹具：$captureFixture"
 }
 
 Push-Location (Join-Path $PSScriptRoot '..')
@@ -51,6 +56,8 @@ try {
         $env:GENSHIN_GO_PLUGIN_CATALOG = [IO.Path]::GetFullPath($pluginCatalog)
         # 游戏数据表使用仓库快照，避免根组件测试访问 GitHub 发布资产。
         $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
+        # 内置抓包经录制夹具回放，不启动真实 pktmon 与提权 helper。
+        $env:GENSHIN_GO_CAPTURE_FIXTURE = [IO.Path]::GetFullPath($captureFixture)
         if ([string]::IsNullOrWhiteSpace($Filter)) {
             nsh test
             if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
@@ -65,6 +72,7 @@ try {
         $env:GENSHIN_GO_DATA_DIR = $previousDataDir
         $env:GENSHIN_GO_PLUGIN_CATALOG = $previousPluginCatalog
         $env:GENSHIN_GO_GAME_DATA = $previousGameData
+        $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
         $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force
         if (-not $resolvedTestData.PSIsContainer -or
             $resolvedTestData.FullName -ne $testData -or

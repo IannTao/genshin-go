@@ -18,7 +18,7 @@
 ## 源码与测试入口
 
 - **工作台壳层**：[src/launcher.rs](../../src/launcher.rs) 与 `src/launcher/{home,launch,sidebar,topbar,settings,tests}.rs`（含启动编排 `GameLauncher` 与无头布局验证工具 `LayoutHarness`）。
-- **业务模块**：`src/` 下的 `game_install`（官方安装任务、`sophon` 传输接缝与暂停/校验流水线）、`accounts`、`community_sign_in`、`profile`、`wishes`、`inventory`、`achievements`、`growth`、`backup`、`plugins`（`config.rs` 统一 `config.ini` 引擎与升级合并、`state.rs` 持久化注入开关、`store.rs` 管理插件目录与压缩包）、`scanner`、`capture`（内置抓包登录解密与密钥加载；`game_data.rs` 自托管映射表的下载、TTL 缓存、完整性校验与缺失映射告警；KCP、XOR 解密与 protobuf 定义来自 `vendor/auto-artifactarium`）。
+- **业务模块**：`src/` 下的 `game_install`（官方安装任务、`sophon` 传输接缝与暂停/校验流水线）、`accounts`、`community_sign_in`、`profile`、`wishes`、`inventory`、`achievements`、`growth`、`backup`、`plugins`（`config.rs` 统一 `config.ini` 引擎与升级合并、`state.rs` 持久化注入开关、`store.rs` 管理插件目录与压缩包）、`scanner`、`capture`（内置抓包的包来源接缝与录制夹具回放、pktmon 提权 helper 原始包回传、登录解密与密钥加载；`game_data.rs` 自托管映射表的下载、TTL 缓存、完整性校验与缺失映射告警；KCP、XOR 解密与 protobuf 定义来自 `vendor/auto-artifactarium`）。
 - **基础设施**：`local_db.rs`（本机 SQLite 库、迁移、凭据保护与归档写盘）、`role_data.rs`（按域角色数据通知与备份/分类同步共用变化集合）、`miyoushe.rs`（米游社 HTTP 传输、DS2 签名与 retcode/风控分类）、`native_environment.rs`（含 `elevation.rs` 提权握手）、`archive_json.rs`、`keyboard.rs`。
 - **端到端交互测试**：[App.test.tsx](../../App.test.tsx) 与 `tests/.fixture/`（隔离夹具、`scanner.test.ts` 与 `.windows/`）。隔离数据目录、离线外部来源、路径输入与异步等待的接缝见 [nsh-test-seams.md](nsh-test-seams.md)。
 

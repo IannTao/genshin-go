@@ -12,7 +12,8 @@
 需要固定第三方来源的测试，用「应用读取环境变量 → 环境变量指向仓库内夹具」的接缝，由 `check-windows.ps1` 注入绝对路径：
 
 - 先例：`GENSHIN_GO_PLUGIN_CATALOG` 指向 `tests/data/plugin-catalog.json`，让「获取插件」预置仓库读取本地资产列表与 `tests/data/plugin-fufu-*.zip`，避免 GitHub 限流与网络波动。
-- 实现方式：`NativeEnvironment` 在读取处检查环境变量；未设置时使用真实来源。变量必须是绝对路径，相对路径直接报错（避免依赖进程工作目录）。
+- 先例：`GENSHIN_GO_CAPTURE_FIXTURE` 指向 `src/capture/testdata/login_handshake.json`，内置抓包直接回放夹具帧，不启动真实 pktmon 提权 helper；未设置时走真实抓包。
+- 实现方式：各外部来源在读取处检查环境变量；未设置时使用真实来源。变量必须是绝对路径，相对路径直接报错（避免依赖进程工作目录）。
 - 新增同类接缝时，同步更新 `check-windows.ps1` 的注入与还原，并在 `README.md` 测试小节登记。
 
 ## 文本输入与本地文件

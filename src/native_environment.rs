@@ -8,6 +8,8 @@ use std::{
 };
 
 #[cfg(target_os = "windows")]
+mod capture;
+#[cfg(target_os = "windows")]
 mod elevation;
 #[cfg(target_os = "windows")]
 mod inject;
@@ -287,6 +289,11 @@ impl DesktopHost for NativeDesktopHost {
     fn start_scanner(&self, program: &Path) -> crate::launcher::ScannerLaunch {
         let program = program.to_path_buf();
         Box::pin(process::start_scanner(program))
+    }
+
+    #[cfg(target_os = "windows")]
+    fn start_capture(&self) -> crate::launcher::CaptureLaunch {
+        Box::pin(capture::start())
     }
 
     #[cfg(target_os = "windows")]
