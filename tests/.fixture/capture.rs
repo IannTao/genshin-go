@@ -38,12 +38,39 @@ impl Capture {
             while mode.get_untracked() == 1 {
                 nsh_core::element::timer(Duration::from_millis(40)).await;
             }
-            if mode.get_untracked() == 2 {
-                return Err("已取消内置抓包管理员权限请求".into());
+            match mode.get_untracked() {
+                2 => Err("已取消内置抓包管理员权限请求".into()),
+                3 => Ok(quiet_session(closes)),
+                4 => Ok(undecrypted_session(closes)),
+                _ => Ok(session(gate, closes)),
             }
-            Ok(session(gate, closes))
         })
     }
+}
+
+/// Keeps listening without delivering frames, like a game that never starts.
+fn quiet_session(closes: Signal<u32>) -> CaptureSession {
+    CaptureSession::new(
+        || Box::pin(std::future::pending::<Result<Option<CapturedFrame>, String>>()),
+        move || closes.update(|count| *count += 1),
+    )
+}
+
+/// Delivers one frame outside the game ports, so traffic is seen but nothing decrypts.
+fn undecrypted_session(closes: Signal<u32>) -> CaptureSession {
+    let delivered = Rc::new(Cell::new(false));
+    CaptureSession::new(
+        move || {
+            let delivered = delivered.clone();
+            Box::pin(async move {
+                if delivered.replace(true) {
+                    return std::future::pending::<Result<Option<CapturedFrame>, String>>().await;
+                }
+                Ok(Some(CapturedFrame::new(vec![0; 42])))
+            })
+        },
+        move || closes.update(|count| *count += 1),
+    )
 }
 
 fn session(gate: Signal<u32>, closes: Signal<u32>) -> CaptureSession {
@@ -82,8 +109,7 @@ fn session(gate: Signal<u32>, closes: Signal<u32>) -> CaptureSession {
 
 /// Decodes the fixture's standard padded Base64 without an extra dependency.
 fn decode_base64(input: &str) -> Vec<u8> {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut lookup = [u8::MAX; 256];
     for (index, &byte) in ALPHABET.iter().enumerate() {
         lookup[usize::from(byte)] = index as u8;
@@ -116,6 +142,8 @@ pub(super) fn controls(capture: Rc<Capture>, game_running: Signal<bool>) -> View
     let paused = capture.clone();
     let resume = capture.clone();
     let pending = capture.clone();
+    let quiet = capture.clone();
+    let undecrypted = capture.clone();
     let denied = capture;
     view()
         .flex_row()
@@ -146,6 +174,16 @@ pub(super) fn controls(capture: Rc<Capture>, game_running: Signal<bool>) -> View
             view()
                 .on_press(move || pending.mode.set(1))
                 .child(text("模拟内置抓包等待提权")),
+        )
+        .child(
+            view()
+                .on_press(move || quiet.mode.set(3))
+                .child(text("模拟内置抓包无流量")),
+        )
+        .child(
+            view()
+                .on_press(move || undecrypted.mode.set(4))
+                .child(text("模拟内置抓包未解密")),
         )
         .child(
             view()

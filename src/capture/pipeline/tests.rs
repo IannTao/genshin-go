@@ -44,6 +44,9 @@ fn recorded_fixture_exports_known_good() -> Result<(), Box<dyn std::error::Error
     let fixture: Fixture = serde_json::from_str(FIXTURE)?;
     let pipeline = replay(&fixture)?;
     assert_eq!(pipeline.uid(), Some(fixture.expected_uid));
+    assert_eq!(pipeline.frames(), u64::try_from(fixture.frames.len())?);
+    assert!(pipeline.decrypted() > 0);
+    assert!(pipeline.handshake_events() > 0);
     assert!(pipeline.received().items);
     assert!(pipeline.received().characters);
     assert!(pipeline.received().achievements);

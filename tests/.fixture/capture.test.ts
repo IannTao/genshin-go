@@ -42,16 +42,50 @@ windowsTest(
 );
 
 windowsTest(
+  "explains a quiet listener before any game traffic arrives",
+  async () => {
+    const app = await open(".", { width: 1100, height: 1000 });
+    await app.press("内置抓包模");
+    await launchFrom(app, "模拟内置抓包无流量");
+    await app.waitFor("内置抓包无流量：监听已启动，请从启动器进入游戏并完成登录。");
+    await app.press("取消本次同步");
+    await app.waitUntil(() => app.texts().some(line => line.includes("已取消本次同步")));
+    expect(app.texts()).toContain("内置抓包关闭请求：1");
+  },
+  60000,
+);
+
+windowsTest(
+  "explains traffic that could not be decrypted",
+  async () => {
+    const app = await open(".", { width: 1100, height: 1000 });
+    await app.press("内置抓包模");
+    await launchFrom(app, "模拟内置抓包未解密");
+    await app.waitFor("内置抓包未解密：已收到游戏流量，请确认使用国服官服客户端。");
+    await app.press("取消本次同步");
+    await app.waitUntil(() => app.texts().some(line => line.includes("已取消本次同步")));
+    expect(app.texts()).toContain("内置抓包关闭请求：1");
+  },
+  60000,
+);
+
+windowsTest(
   "saves each arrived category before a cancel and keeps it after reopening",
   async () => {
     const app = await open(".", { width: 1100, height: 1000 });
     await app.press("内置抓包模");
     await launchFrom(app, "模拟内置抓包在角色前暂停");
-    await app.waitFor("正在同步 UID 800000001：角色 0，武器 5，圣遗物 5，成就 0");
+    await app.waitUntil(() =>
+      app.texts().some(line => line.includes("正在同步 UID 800000001：角色 0，武器 5，圣遗物 5，成就 0")),
+    );
+    expect(app.texts().some(line => line.includes("打开一次游戏内成就界面"))).toBe(true);
     await app.press("取消本次同步");
     await app.waitUntil(() => app.texts().some(line => line.includes("已取消本次同步")));
     expect(
       app.texts().some(line => line.includes("已同步 UID 800000001：角色 0，武器 5，圣遗物 5，成就 0")),
+    ).toBe(true);
+    expect(
+      app.texts().some(line => line.includes("部分结果：已保存 武器、圣遗物，角色、成就尚未收齐")),
     ).toBe(true);
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
@@ -72,9 +106,14 @@ windowsTest(
     const app = await open(".", { width: 1100, height: 1000 });
     await app.press("内置抓包模");
     await launchFrom(app, "模拟内置抓包在角色前暂停");
-    await app.waitFor("正在同步 UID 800000001：角色 0，武器 5，圣遗物 5，成就 0");
+    await app.waitUntil(() =>
+      app.texts().some(line => line.includes("正在同步 UID 800000001：角色 0，武器 5，圣遗物 5，成就 0")),
+    );
     await app.press("模拟游戏进程退出");
     await app.waitUntil(() => app.texts().some(line => line.includes("游戏已退出，已结束本次同步")));
+    expect(
+      app.texts().some(line => line.includes("部分结果：已保存 武器、圣遗物，角色、成就尚未收齐")),
+    ).toBe(true);
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("重新打开启动器");

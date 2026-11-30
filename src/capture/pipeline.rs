@@ -50,6 +50,9 @@ pub(crate) struct Pipeline {
     uid: Option<u32>,
     received: Received,
     generation: u64,
+    frames: u64,
+    decrypted: u64,
+    handshake_events: u64,
     items: BTreeMap<u64, Item>,
     characters: BTreeMap<u64, AvatarInfo>,
     achievements: BTreeSet<u32>,
@@ -64,6 +67,9 @@ impl Pipeline {
             uid: None,
             received: Received::default(),
             generation: 0,
+            frames: 0,
+            decrypted: 0,
+            handshake_events: 0,
             items: BTreeMap::new(),
             characters: BTreeMap::new(),
             achievements: BTreeSet::new(),
@@ -79,18 +85,27 @@ impl Pipeline {
         &mut self,
         frame: Vec<u8>,
     ) -> Result<Option<LoginResponse>, LoginError> {
+        self.frames = self.frames.wrapping_add(1);
         let Some(packet) = self.sniffer.receive_packet(frame) else {
             return Ok(None);
         };
         match packet {
-            GamePacket::Connection(
-                ConnectionPacket::HandshakeRequested | ConnectionPacket::Disconnected,
-            ) => {
+            GamePacket::Connection(ConnectionPacket::HandshakeRequested) => {
+                self.handshake_events = self.handshake_events.wrapping_add(1);
                 self.begin_session();
+                Ok(None)
+            }
+            GamePacket::Connection(ConnectionPacket::Disconnected) => {
+                self.begin_session();
+                Ok(None)
+            }
+            GamePacket::Connection(ConnectionPacket::HandshakeEstablished) => {
+                self.handshake_events = self.handshake_events.wrapping_add(1);
                 Ok(None)
             }
             GamePacket::Connection(_) => Ok(None),
             GamePacket::Commands(commands) => {
+                self.decrypted = self.decrypted.wrapping_add(commands.len() as u64);
                 let mut login = None;
                 for command in commands {
                     match parse_login_response(&self.sniffer, &command.proto_data) {
@@ -129,6 +144,25 @@ impl Pipeline {
     #[must_use]
     pub(crate) const fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Counts every captured frame fed into this pipeline, including frames
+    /// outside the game ports.
+    #[must_use]
+    pub(crate) const fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    /// Counts decoded game commands, including commands with no recognized data.
+    #[must_use]
+    pub(crate) const fn decrypted(&self) -> u64 {
+        self.decrypted
+    }
+
+    /// Counts observed login handshake requests and establishments.
+    #[must_use]
+    pub(crate) const fn handshake_events(&self) -> u64 {
+        self.handshake_events
     }
 
     /// Builds a GOOD v3 export from everything received in this session.

@@ -3,8 +3,14 @@ use rusqlite::params;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::store::{Saved, Saver};
-use crate::capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline};
+use super::diagnosis::Diagnosis;
+use super::store::{Counts, Saved, Saver};
+use super::{SYNC_LIMIT, Stop, describe_stop};
+use crate::capture::{
+    game_data::GameData,
+    login_keys::DispatchKeys,
+    pipeline::{Pipeline, Received},
+};
 use crate::local_db::TempDb;
 
 const FIXTURE: &str = include_str!("../testdata/recorded_inventory.json");
@@ -42,6 +48,65 @@ fn replay(pipeline: &mut Pipeline, saver: &mut Saver) -> Result<Saved, Box<dyn s
         }
     }
     Ok(total)
+}
+
+#[test]
+fn sync_timeout_is_five_minutes() {
+    assert_eq!(SYNC_LIMIT, std::time::Duration::from_secs(300));
+}
+
+fn partial_diagnosis() -> Diagnosis {
+    Diagnosis::new(
+        9,
+        3,
+        1,
+        Some(800_000_001),
+        Received {
+            items: true,
+            ..Received::default()
+        },
+        Some("内置抓包辅助进程已退出".to_owned()),
+    )
+}
+
+const PARTIAL_COUNTS: Counts = Counts {
+    characters: 3,
+    weapons: 5,
+    artifacts: 0,
+    achievements: 0,
+};
+
+#[test]
+fn timeout_message_keeps_partial_results_and_the_full_diagnosis() {
+    let message = describe_stop(
+        Stop::TimedOut,
+        "已同步 UID 800000001：角色 3，武器 5，圣遗物 0，成就 0",
+        &partial_diagnosis(),
+        PARTIAL_COUNTS,
+        false,
+        None,
+    );
+    assert!(message.contains("等待内置抓包数据超时（300 秒）"));
+    assert!(message.contains("部分结果：已保存 角色、武器"));
+    assert!(message.contains("阶段 数据未齐"));
+    assert!(message.contains("帧 9，解密命令 3，握手 1，UID 800000001"));
+    assert!(message.contains("角色 3、武器 5、圣遗物 0、成就 0"));
+    assert!(message.contains("最近传输错误：内置抓包辅助进程已退出"));
+}
+
+#[test]
+fn cancel_and_game_exit_report_incomplete_categories() {
+    for stop in [Stop::Cancelled, Stop::GameExited] {
+        let message = describe_stop(
+            stop,
+            "已同步 UID 800000001：角色 3，武器 5，圣遗物 0，成就 0",
+            &partial_diagnosis(),
+            PARTIAL_COUNTS,
+            false,
+            None,
+        );
+        assert!(message.contains("部分结果：已保存 角色、武器，圣遗物、成就尚未收齐"));
+    }
 }
 
 #[test]

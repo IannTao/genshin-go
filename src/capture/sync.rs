@@ -6,26 +6,28 @@
 //! itself once all four categories are in. Cancel, skip, game exit, and launch
 //! failure keep whatever was already saved.
 
+mod diagnosis;
 mod store;
 
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{cell::RefCell, fmt::Write as _, rc::Rc, time::Duration};
 
 use nsh_core::{element::timer, prelude::*};
 use tokio::sync::oneshot;
 
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
-    launcher::{CaptureSession, DesktopHost, GameProcess, button},
+    launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess, button},
     local_db::LocalDb,
     profile::Profile,
     role_data::{RoleDataChanges, RoleDataRevisions},
     scanner::now_ms,
 };
 
-use store::{Saved, Saver};
+use diagnosis::{ACHIEVEMENT_GUIDE, Diagnosis};
+use store::{Counts, Saved, Saver};
 
 const PREPARATION_LIMIT: Duration = Duration::from_secs(15);
 const SYNC_LIMIT: Duration = Duration::from_secs(300);
@@ -167,8 +169,11 @@ impl Sync {
             _ = skip => Err("已跳过本次同步".to_owned()),
             result = tokio::time::timeout(PREPARATION_LIMIT, self.load()) => match result {
                 Ok(Ok(prepared)) => Ok(prepared),
-                Ok(Err(error)) => Err(format!("内置抓包同步准备失败：{error}")),
-                Err(_) => Err("等待内置抓包监听就绪超时，已改为仅启动游戏".to_owned()),
+                Ok(Err(error)) => Err(Diagnosis::not_started(&error)),
+                Err(_) => Err(Diagnosis::not_started(&format!(
+                    "等待监听就绪超过 {} 秒",
+                    PREPARATION_LIMIT.as_secs()
+                ))),
             },
         };
         match prepared {
@@ -241,6 +246,7 @@ struct Runner {
     message: Signal<String>,
     last_generation: u64,
     uid: Option<u32>,
+    transport_error: Option<String>,
 }
 
 impl Runner {
@@ -261,11 +267,23 @@ impl Runner {
             message,
             last_generation: 0,
             uid: None,
+            transport_error: None,
         }
     }
 
+    fn diagnosis(&self) -> Diagnosis {
+        Diagnosis::new(
+            self.pipeline.frames(),
+            self.pipeline.decrypted(),
+            self.pipeline.handshake_events(),
+            self.pipeline.uid(),
+            self.pipeline.received(),
+            self.transport_error.clone(),
+        )
+    }
+
     fn waiting(&self) {
-        self.message.set("等待本次登录的内置抓包数据".into());
+        self.message.set(self.diagnosis().waiting());
     }
 
     fn complete(&self) -> bool {
@@ -278,7 +296,7 @@ impl Runner {
             if self.complete() {
                 let frame = tokio::select! {
                     biased;
-                    frame = self.session.next_frame() => frame,
+                    frame = self.next_frame() => frame,
                     () = timer(SETTLE_LIMIT) => return Ok(Stop::Complete),
                 };
                 match frame? {
@@ -286,7 +304,7 @@ impl Runner {
                     None => return Ok(Stop::SourceEnded),
                 }
             } else {
-                match self.session.next_frame().await? {
+                match self.next_frame().await? {
                     Some(frame) => self.receive(frame.bytes().to_vec())?,
                     None => return Ok(Stop::SourceEnded),
                 }
@@ -294,24 +312,37 @@ impl Runner {
         }
     }
 
+    async fn next_frame(&mut self) -> Result<Option<CapturedFrame>, String> {
+        match self.session.next_frame().await {
+            Ok(frame) => Ok(frame),
+            Err(error) => {
+                self.transport_error = Some(error.clone());
+                Err(error)
+            }
+        }
+    }
+
     fn receive(&mut self, frame: Vec<u8>) -> Result<(), String> {
-        let login = self
-            .pipeline
-            .receive_frame(frame)
-            .map_err(|error| format!("登录响应无法验证：{error}"))?;
+        let login = match self.pipeline.receive_frame(frame) {
+            Ok(login) => login,
+            Err(error) => {
+                let error = format!("登录响应无法验证：{error}");
+                self.transport_error = Some(error.clone());
+                return Err(error);
+            }
+        };
         if let Some(response) = login {
             log::debug!("内置抓包登录响应使用密钥编号 {}", response.key_id());
             self.uid = Some(response.uid());
-            self.message.set(format!(
-                "已捕获登录 UID {}，等待角色、武器、圣遗物与成就数据",
-                response.uid()
-            ));
         }
         let Some(uid) = self.pipeline.uid() else {
+            self.waiting();
             return Ok(());
         };
         if self.take_generation() {
             self.save(uid)?;
+        } else {
+            self.waiting();
         }
         Ok(())
     }
@@ -353,8 +384,12 @@ impl Runner {
         }
         if saved.changes != RoleDataChanges::none() {
             self.revisions.notify(saved.changes);
-            self.message
-                .set(format!("正在同步 UID {uid}：{}", counts_line(&self.saver)));
+            let mut message = format!("正在同步 UID {uid}：{}", counts_line(&self.saver));
+            if !self.pipeline.received().achievements {
+                message.push('；');
+                message.push_str(ACHIEVEMENT_GUIDE);
+            }
+            self.message.set(message);
         }
     }
 
@@ -398,27 +433,71 @@ fn clock(millis: i64) -> String {
 
 impl Stop {
     fn describe(self, runner: &Runner, flush_error: Option<String>) -> String {
-        let mut message = runner.summary();
-        match self {
-            Self::Complete => {
-                message.push_str("；四类已收齐，本次同步已结束");
-            }
-            Self::SourceEnded if runner.complete() => {
-                message.push_str("；四类已收齐，本次同步已结束");
-            }
-            Self::SourceEnded => {
-                message.push_str("；内置抓包未再收到数据，已结束本次同步");
-            }
-            Self::Cancelled => message.push_str("；已取消本次同步"),
-            Self::GameExited => message.push_str("；游戏已退出，已结束本次同步"),
-            Self::TimedOut => message.push_str("；等待内置抓包数据超时，已结束本次同步"),
-            Self::Failed(error) => message = format!("内置抓包同步失败：{error}"),
+        describe_stop(
+            self,
+            &runner.summary(),
+            &runner.diagnosis(),
+            runner.saver.counts(),
+            runner.complete(),
+            flush_error,
+        )
+    }
+}
+
+fn describe_stop(
+    stop: Stop,
+    summary: &str,
+    diagnosis: &Diagnosis,
+    counts: Counts,
+    complete: bool,
+    flush_error: Option<String>,
+) -> String {
+    let mut message = summary.to_owned();
+    let partial = Diagnosis::partial_note(counts);
+    match stop {
+        Stop::Complete => {
+            message.push_str("；四类已收齐，本次同步已结束");
         }
-        if let Some(error) = flush_error {
-            message.push_str("；最后一批数据保存失败：");
-            message.push_str(&error);
+        Stop::SourceEnded if complete => {
+            message.push_str("；四类已收齐，本次同步已结束");
         }
-        message
+        Stop::SourceEnded => {
+            message.push_str("；内置抓包未再收到数据，已结束本次同步");
+            append_note(&mut message, partial.as_deref());
+        }
+        Stop::Cancelled => {
+            message.push_str("；已取消本次同步");
+            append_note(&mut message, partial.as_deref());
+        }
+        Stop::GameExited => {
+            message.push_str("；游戏已退出，已结束本次同步");
+            append_note(&mut message, partial.as_deref());
+        }
+        Stop::TimedOut => {
+            let _ = write!(
+                message,
+                "；等待内置抓包数据超时（{} 秒），已结束本次同步",
+                SYNC_LIMIT.as_secs()
+            );
+            append_note(&mut message, partial.as_deref());
+            message.push('；');
+            message.push_str(&diagnosis.full(counts));
+        }
+        Stop::Failed(error) => {
+            message = format!("内置抓包同步失败：{error}；{summary}");
+        }
+    }
+    if let Some(error) = flush_error {
+        message.push_str("；最后一批数据保存失败：");
+        message.push_str(&error);
+    }
+    message
+}
+
+fn append_note(message: &mut String, note: Option<&str>) {
+    if let Some(note) = note {
+        message.push('；');
+        message.push_str(note);
     }
 }
 
