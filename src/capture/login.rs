@@ -116,7 +116,10 @@ impl LoginDecoder {
     }
 }
 
-fn parse_login_response(sniffer: &GameSniffer, data: &[u8]) -> Result<LoginResponse, LoginError> {
+pub(super) fn parse_login_response(
+    sniffer: &GameSniffer,
+    data: &[u8],
+) -> Result<LoginResponse, LoginError> {
     let Ok(message) = Unk::parse_from_bytes(data) else {
         return Err(LoginError::NotLoginResponse);
     };
