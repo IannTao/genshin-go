@@ -9,7 +9,7 @@ use super::{SYNC_LIMIT, Stop, describe_stop};
 use crate::capture::{
     game_data::GameData,
     login_keys::DispatchKeys,
-    pipeline::{Pipeline, Received},
+    pipeline::{AchievementCapture, Export, Pipeline, Received},
 };
 use crate::local_db::TempDb;
 
@@ -229,6 +229,88 @@ fn partial_achievement_capture_keeps_existing_marks_and_completion_time()
     assert_eq!(added, 0);
     assert_eq!(stored_achievements(&db)?.len(), 2);
     Ok(())
+}
+
+fn achievement_export(completed: &[u32], complete: bool, scan: u64) -> Export {
+    Export {
+        format: "GOOD",
+        version: 3,
+        source: "Genshin-Go",
+        metadata: None,
+        characters: Vec::new(),
+        weapons: Vec::new(),
+        artifacts: Vec::new(),
+        achievements: completed.to_vec(),
+        achievement_capture: AchievementCapture { complete, scan },
+        warnings: Vec::new(),
+    }
+}
+
+#[test]
+fn a_new_complete_scan_corrects_manual_edits_but_a_repeated_save_does_not()
+-> Result<(), Box<dyn std::error::Error>> {
+    let db = TempDb::open("genshin-go-capture-complete-scan")?;
+    let mut saver = Saver::new((*db).clone(), 1_700_000_000_000);
+    let received = Received {
+        achievements: true,
+        ..Received::default()
+    };
+    let first = achievement_export(&[80_001, 80_002], true, 1);
+    saver.save(&first, received, UID)?;
+
+    set_status(&db, 80_001, 1)?;
+    let repeated = saver.save(&first, received, UID)?;
+    assert!(!repeated.changes.achievements);
+    assert!(!completed(&db, 80_001)?);
+
+    let second = achievement_export(&[80_001, 80_002], true, 2);
+    let fresh = saver.save(&second, received, UID)?;
+    assert!(fresh.changes.achievements);
+    assert!(completed(&db, 80_001)?);
+    Ok(())
+}
+
+#[test]
+fn a_partial_batch_after_a_complete_scan_keeps_manual_edits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let db = TempDb::open("genshin-go-capture-complete-partial")?;
+    let mut saver = Saver::new((*db).clone(), 1_700_000_000_000);
+    let received = Received {
+        achievements: true,
+        ..Received::default()
+    };
+    saver.save(
+        &achievement_export(&[80_001, 80_002], true, 1),
+        received,
+        UID,
+    )?;
+    set_status(&db, 80_001, 1)?;
+
+    let partial = achievement_export(&[80_001, 80_002, 80_003], false, 1);
+    let step = saver.save(&partial, received, UID)?;
+    assert!(step.changes.achievements);
+    assert!(!completed(&db, 80_001)?);
+    assert!(completed(&db, 80_003)?);
+    Ok(())
+}
+
+fn set_status(db: &TempDb, id: u32, status: u8) -> Result<(), Box<dyn std::error::Error>> {
+    let json = format!(r#"{{"id":{id},"current":0,"status":{status},"timestamp":253402271999}}"#);
+    db.write(|tx| {
+        tx.execute(
+            "UPDATE achievement_records SET record_json = ?1 WHERE uid = ?2 AND achievement_id = ?3",
+            params![json, UID, id],
+        )?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn completed(db: &TempDb, id: u32) -> Result<bool, Box<dyn std::error::Error>> {
+    Ok(stored_achievements(db)?
+        .iter()
+        .find(|json| json["id"].as_u64() == Some(u64::from(id)))
+        .is_some_and(|json| json["status"].as_u64().is_some_and(|status| status >= 2)))
 }
 
 fn stored_characters(db: &TempDb) -> Result<Value, Box<dyn std::error::Error>> {

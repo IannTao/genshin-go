@@ -161,7 +161,9 @@ fn achievement_packet(
     let mut outer = Unk::new();
     for (index, &(id, timestamp)) in records.iter().enumerate() {
         let mut record = Unk::new();
-        record.mut_unknown_fields().add_varint(2, 2);
+        record
+            .mut_unknown_fields()
+            .add_varint(2, if timestamp.is_some() { 2 } else { 1 });
         record
             .mut_unknown_fields()
             .add_varint(id_tag, u64::from(id));
@@ -327,7 +329,7 @@ fn stat_rounding_is_half_up_for_percentages_and_flat_values() {
 
 #[test]
 fn achievements_infer_obfuscated_fields_and_require_a_timestamp() {
-    let packet = achievement_packet(
+    let packet = complete_achievement_packet(
         47,
         11,
         29,
@@ -342,11 +344,11 @@ fn achievements_infer_obfuscated_fields_and_require_a_timestamp() {
     );
     assert!(matches!(
         matcher::classify(&packet),
-        Some(matcher::Batch::Achievements(ids))
-            if ids == vec![80_001, 86_101, 87_007]
+        Some(matcher::Batch::Achievements(batch))
+            if batch.complete && batch.completed == vec![80_001, 86_101, 87_007]
     ));
 
-    let alternate = achievement_packet(
+    let alternate = complete_achievement_packet(
         5,
         73,
         4,
@@ -360,8 +362,8 @@ fn achievements_infer_obfuscated_fields_and_require_a_timestamp() {
     );
     assert!(matches!(
         matcher::classify(&alternate),
-        Some(matcher::Batch::Achievements(ids))
-            if ids == vec![81_001, 81_002, 81_005]
+        Some(matcher::Batch::Achievements(batch))
+            if batch.complete && batch.completed == vec![81_001, 81_002, 81_005]
     ));
 
     let duplicates = achievement_packet(
@@ -378,7 +380,7 @@ fn achievements_infer_obfuscated_fields_and_require_a_timestamp() {
     );
     assert!(matcher::classify(&duplicates).is_none());
 
-    let complete_empty = achievement_packet(
+    let complete_empty = complete_achievement_packet(
         8,
         71,
         3,
@@ -392,8 +394,106 @@ fn achievements_infer_obfuscated_fields_and_require_a_timestamp() {
     );
     assert!(matches!(
         matcher::classify(&complete_empty),
-        Some(matcher::Batch::Achievements(ids)) if ids.is_empty()
+        Some(matcher::Batch::Achievements(batch))
+            if batch.complete && batch.completed.is_empty()
     ));
+
+    let partial = achievement_update_packet(
+        8,
+        71,
+        3,
+        &[
+            (80_001, 1_600_000_000),
+            (80_002, 1_600_000_001),
+            (80_003, 1_600_000_002),
+            (80_004, 1_600_000_003),
+            (80_005, 1_600_000_004),
+        ],
+    );
+    assert!(matches!(
+        matcher::classify(&partial),
+        Some(matcher::Batch::Achievements(batch))
+            if !batch.complete && batch.completed.len() == 5
+    ));
+}
+
+/// Builds a full-list packet with enough filler entries to pass the catalog
+/// threshold while keeping the requested completed IDs.
+fn complete_achievement_packet(
+    outer_tag: u32,
+    id_tag: u32,
+    timestamp_tag: u32,
+    records: &[(u32, Option<u64>)],
+) -> Vec<u8> {
+    let mut padded = records.to_vec();
+    let mut id = 90_000;
+    while padded.len() < matcher::MIN_COMPLETE_ACHIEVEMENTS {
+        padded.push((id, None));
+        id += 1;
+    }
+    achievement_packet(outer_tag, id_tag, timestamp_tag, &padded)
+}
+
+/// Builds a full-list packet with explicit statuses so an entry can be finished
+/// without carrying a date.
+fn achievement_packet_with_status(
+    outer_tag: u32,
+    id_tag: u32,
+    status_tag: u32,
+    timestamp_tag: u32,
+    records: &[(u32, u64, Option<u64>)],
+) -> Vec<u8> {
+    let mut padded = records.to_vec();
+    let mut id = 90_000;
+    while padded.len() < matcher::MIN_COMPLETE_ACHIEVEMENTS {
+        padded.push((id, 1, None));
+        id += 1;
+    }
+    let mut outer = Unk::new();
+    for (index, &(id, status, timestamp)) in padded.iter().enumerate() {
+        let mut record = Unk::new();
+        record.mut_unknown_fields().add_varint(status_tag, status);
+        record
+            .mut_unknown_fields()
+            .add_varint(id_tag, u64::from(id));
+        record
+            .mut_unknown_fields()
+            .add_varint(19, u64::try_from(index).unwrap_or_default());
+        if let Some(timestamp) = timestamp {
+            record
+                .mut_unknown_fields()
+                .add_varint(timestamp_tag, timestamp);
+        }
+        outer
+            .mut_unknown_fields()
+            .add_length_delimited(outer_tag, serialized(&record));
+    }
+    serialized(&outer)
+}
+
+fn achievement_update_packet(
+    outer_tag: u32,
+    id_tag: u32,
+    timestamp_tag: u32,
+    records: &[(u32, u64)],
+) -> Vec<u8> {
+    let mut outer = Unk::new();
+    for (index, &(id, timestamp)) in records.iter().enumerate() {
+        let mut record = Unk::new();
+        record
+            .mut_unknown_fields()
+            .add_varint(19, u64::try_from(index).unwrap_or_default());
+        record
+            .mut_unknown_fields()
+            .add_varint(id_tag, u64::from(id));
+        record
+            .mut_unknown_fields()
+            .add_varint(timestamp_tag, timestamp);
+        outer
+            .mut_unknown_fields()
+            .add_length_delimited(outer_tag, serialized(&record));
+    }
+    serialized(&outer)
 }
 
 #[test]
@@ -539,10 +639,30 @@ fn locations_require_a_formal_character_mapping() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn complete_lists_use_status_for_finished_entries_without_dates() {
+    let packet = achievement_packet_with_status(
+        47,
+        11,
+        2,
+        29,
+        &[
+            (80_001, 2, None),
+            (80_002, 3, None),
+            (80_003, 1, Some(1_600_000_000)),
+        ],
+    );
+    assert!(matches!(
+        matcher::classify(&packet),
+        Some(matcher::Batch::Achievements(batch))
+            if batch.complete && batch.completed == vec![80_001, 80_002, 80_003]
+    ));
+}
+
+#[test]
 fn complete_empty_achievement_list_is_recorded_as_received()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut pipeline = pipeline()?;
-    let packet = achievement_packet(
+    let packet = complete_achievement_packet(
         8,
         71,
         3,
@@ -557,6 +677,50 @@ fn complete_empty_achievement_list_is_recorded_as_received()
     pipeline.process(&packet);
     assert!(pipeline.received().achievements);
     assert_eq!(pipeline.export().achievements.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn complete_lists_advance_scans_and_partial_updates_never_do()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut pipeline = pipeline()?;
+    let partial = achievement_update_packet(
+        8,
+        71,
+        3,
+        &[
+            (80_001, 1_600_000_000),
+            (80_002, 1_600_000_001),
+            (80_003, 1_600_000_002),
+            (80_004, 1_600_000_003),
+            (80_005, 1_600_000_004),
+        ],
+    );
+    pipeline.process(&partial);
+    let export = pipeline.export();
+    assert!(!export.achievement_capture.complete);
+    assert_eq!(export.achievement_capture.scan, 0);
+    assert_eq!(export.achievements.len(), 5);
+
+    let complete = complete_achievement_packet(
+        47,
+        11,
+        29,
+        &[
+            (80_001, Some(1_725_000_000)),
+            (82_003, None),
+            (84_512, None),
+        ],
+    );
+    pipeline.process(&complete);
+    let export = pipeline.export();
+    assert!(export.achievement_capture.complete);
+    assert_eq!(export.achievement_capture.scan, 1);
+    assert_eq!(export.achievements, vec![80_001]);
+
+    pipeline.receive_frame(handshake_frame())?;
+    assert!(!pipeline.export().achievement_capture.complete);
+    assert_eq!(pipeline.export().achievement_capture.scan, 1);
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 use super::archive::{Archive, ArchiveKind, Record, encode};
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx, write_unique_in};
 use rusqlite::params;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub(super) const SCHEMA: &str = "
@@ -158,7 +158,7 @@ pub(crate) fn save_captured_completions(
 ) -> Result<(crate::profile::Profile, usize), String> {
     db.write(|tx| {
         tx.ensure_uid_space(uid)?;
-        let completed: std::collections::BTreeSet<u32> = load_records(tx, uid)?
+        let completed: BTreeSet<u32> = load_records(tx, uid)?
             .into_iter()
             .filter(|record| record.completed())
             .map(Record::id)
@@ -166,7 +166,7 @@ pub(crate) fn save_captured_completions(
         let changes: Vec<Record> = ids
             .iter()
             .copied()
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .filter(|id| !completed.contains(id))
             .map(Record::captured)
@@ -176,6 +176,53 @@ pub(crate) fn save_captured_completions(
         }
         tx.ensure_active_uid(uid)?;
         Ok((tx.snapshot()?, changes.len()))
+    })
+}
+
+/// Applies a complete achievement list observed by the built-in packet capture.
+///
+/// A complete list confirms absent entries too: completion marks missing from
+/// it are cleared, including manual edits made between two scans. Records that
+/// remain completed keep any earlier known completion time and its source, so
+/// imported UIAF dates stay visible.
+///
+/// Returns the profile snapshot and the number of newly created records.
+pub(crate) fn save_captured_snapshot(
+    db: &LocalDb,
+    uid: &str,
+    ids: &[u32],
+) -> Result<(crate::profile::Profile, usize), String> {
+    db.write(|tx| {
+        tx.ensure_uid_space(uid)?;
+        let completed: BTreeSet<u32> = ids.iter().copied().collect();
+        let existing: BTreeMap<u32, Record> = load_records(tx, uid)?
+            .into_iter()
+            .map(|record| (record.id(), record))
+            .collect();
+        let mut added = 0;
+        let mut changes = Vec::new();
+        for &id in &completed {
+            let record = existing.get(&id).copied().map_or_else(
+                || {
+                    added += 1;
+                    Record::captured(id)
+                },
+                |saved| saved.merge(Record::captured(id)),
+            );
+            if existing.get(&id) != Some(&record) {
+                changes.push(record);
+            }
+        }
+        for saved in existing.values() {
+            if saved.completed() && !completed.contains(&saved.id()) {
+                changes.push(saved.with_completion(false));
+            }
+        }
+        if !changes.is_empty() {
+            upsert_records(tx, uid, &changes)?;
+        }
+        tx.ensure_active_uid(uid)?;
+        Ok((tx.snapshot()?, added))
     })
 }
 
@@ -291,6 +338,58 @@ mod tests {
         let archive = Archive::read(&export_path)?;
         import(&db, &preview(&db, UID, &archive)?)?;
         assert_eq!(records(&db, UID)?, saved);
+        Ok(())
+    }
+
+    #[test]
+    fn complete_capture_list_overwrites_between_scan_marks_and_keeps_uiaf_dates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let db = TempDb::with_uids("genshin-go-achievements-capture", &[UID])?;
+        let uiaf = r#"{"id":80001,"current":0,"status":2,"timestamp":1600963200,"completion_source":"uiaf"}"#;
+        let manual = r#"{"id":83009,"current":0,"status":2,"timestamp":253402271999,"completion_source":"manual"}"#;
+        db.write(|tx| {
+            for (id, json) in [(80_001, uiaf), (83_009, manual)] {
+                tx.execute(
+                    "INSERT INTO achievement_records (uid, achievement_id, record_json) VALUES (?1, ?2, ?3)",
+                    params![UID, id, json],
+                )?;
+            }
+            Ok(())
+        })?;
+
+        let (_, added) = save_captured_snapshot(&db, UID, &[80_001, 80_002])?;
+        assert_eq!(added, 1);
+        let saved = records(&db, UID)?;
+        let find = |id: u32| saved.iter().find(|record| record.id() == id).copied();
+
+        let kept = find(80_001).ok_or("known completion missing")?;
+        assert_eq!(
+            kept.completion_details().as_deref(),
+            Some("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入")
+        );
+        let captured = find(80_002).ok_or("new completion missing")?;
+        assert_eq!(
+            captured.completion_details().as_deref(),
+            Some("完成时间未知 · 来源：内置抓包")
+        );
+        let revoked = find(83_009).ok_or("revoked record missing")?;
+        assert!(!revoked.completed());
+
+        set_completion(&db, UID, 80_001, false)?;
+        save_captured_snapshot(&db, UID, &[80_001, 80_002])?;
+        let saved = records(&db, UID)?;
+        let remarked = saved
+            .iter()
+            .find(|record| record.id() == 80_001)
+            .ok_or("re-marked completion missing")?;
+        assert!(remarked.completed());
+        assert_eq!(
+            remarked.completion_details().as_deref(),
+            Some("完成时间未知 · 来源：内置抓包")
+        );
+
+        save_captured_snapshot(&db, UID, &[])?;
+        assert!(records(&db, UID)?.iter().all(|record| !record.completed()));
         Ok(())
     }
 

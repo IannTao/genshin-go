@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use auto_artifactarium::r#gen::protos::{AvatarInfo, Item};
 use serde::Serialize;
 
+use super::AchievementCapture;
 use crate::capture::game_data::{GameData, Resolver, SkillType};
 
 const FORMAT: &str = "GOOD";
@@ -37,6 +38,8 @@ pub(crate) struct Export {
     pub(crate) weapons: Vec<Weapon>,
     pub(crate) artifacts: Vec<Artifact>,
     pub(crate) achievements: Vec<u32>,
+    #[serde(skip)]
+    pub(crate) achievement_capture: AchievementCapture,
     #[serde(skip)]
     pub(crate) warnings: Vec<String>,
 }
@@ -107,6 +110,7 @@ impl Export {
         items: &BTreeMap<u64, Item>,
         characters: &BTreeMap<u64, AvatarInfo>,
         achievements: &BTreeSet<u32>,
+        achievement_capture: &AchievementCapture,
         data: &GameData,
     ) -> Self {
         let mut resolver = data.resolver();
@@ -129,6 +133,7 @@ impl Export {
             weapons,
             artifacts,
             achievements: achievements.iter().copied().collect(),
+            achievement_capture: *achievement_capture,
             warnings,
         }
     }

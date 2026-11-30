@@ -28,6 +28,16 @@ use super::{
 
 pub(crate) use export::Export;
 
+/// How the latest recognized achievement batch affects existing marks.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AchievementCapture {
+    /// Whether the latest batch was a complete list that may revoke marks.
+    pub(crate) complete: bool,
+    /// Identifies one complete list scan. Repeated saves of the same scan must
+    /// not overwrite manual edits made after it was received.
+    pub(crate) scan: u64,
+}
+
 /// Categories already observed in the current login session.
 ///
 /// A category counts as received even when its complete list is empty, so
@@ -56,6 +66,7 @@ pub(crate) struct Pipeline {
     items: BTreeMap<u64, Item>,
     characters: BTreeMap<u64, AvatarInfo>,
     achievements: BTreeSet<u32>,
+    achievement_capture: AchievementCapture,
 }
 
 impl Pipeline {
@@ -73,6 +84,7 @@ impl Pipeline {
             items: BTreeMap::new(),
             characters: BTreeMap::new(),
             achievements: BTreeSet::new(),
+            achievement_capture: AchievementCapture::default(),
         }
     }
 
@@ -173,6 +185,7 @@ impl Pipeline {
             &self.items,
             &self.characters,
             &self.achievements,
+            &self.achievement_capture,
             &self.data,
         )
     }
@@ -183,6 +196,9 @@ impl Pipeline {
         self.items.clear();
         self.characters.clear();
         self.achievements.clear();
+        // Keep the scan counter monotonic across reconnects: a complete list in
+        // the next session must still look newer than the last applied scan.
+        self.achievement_capture.complete = false;
     }
 
     fn process(&mut self, data: &[u8]) {
@@ -201,10 +217,22 @@ impl Pipeline {
                     self.characters.insert(character.guid, character);
                 }
             }
-            Some(matcher::Batch::Achievements(ids)) => {
+            Some(matcher::Batch::Achievements(batch)) => {
                 self.generation = self.generation.wrapping_add(1);
                 self.received.achievements = true;
-                self.achievements.extend(ids);
+                if batch.complete {
+                    self.achievements = batch.completed.into_iter().collect();
+                    self.achievement_capture.complete = true;
+                    // Each complete notification is a new scan, even when its
+                    // content matches the previous one: a second scan must
+                    // correct manual edits made since the first.
+                    self.achievement_capture.scan = self.achievement_capture.scan.wrapping_add(1);
+                } else {
+                    // A later partial update must not revoke marks the previous
+                    // complete list left alone.
+                    self.achievements.extend(batch.completed);
+                    self.achievement_capture.complete = false;
+                }
             }
             None => {}
         }

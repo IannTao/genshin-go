@@ -20,18 +20,37 @@ const MIN_CHARACTERS: usize = 4;
 const MIN_CHARACTER_PROPS: usize = 2;
 /// Minimum parsed achievement records before a field is treated as a list.
 const MIN_ACHIEVEMENTS: usize = 5;
+/// A complete list carries the whole achievement catalog. Update and full-list
+/// notifications share the same record shape, so the entry count is the only
+/// reliable signal that separates them. The current catalog has nearly two
+/// thousand entries, while an update batch is tiny.
+pub(super) const MIN_COMPLETE_ACHIEVEMENTS: usize = 500;
 /// Achievement IDs are five-digit numbers in the playable range.
 const MIN_ACHIEVEMENT_ID: u64 = 80_000;
 const MAX_ACHIEVEMENT_ID: u64 = 100_000;
 /// Valid completion timestamps (2017-07-14 through 2100-01-01 UTC).
 const MIN_TIMESTAMP: u64 = 1_500_000_000;
 const MAX_TIMESTAMP: u64 = 4_102_444_800;
+/// Highest achievement status (`STATUS_REWARD_TAKEN`).
+const MAX_ACHIEVEMENT_STATUS: u64 = 3;
+/// First status that counts as completed (`STATUS_FINISHED`).
+const FINISHED_ACHIEVEMENT_STATUS: u64 = 2;
+
+/// Completed achievement IDs from one structurally recognized batch.
+///
+/// A complete list carries the catalog and status entries, so absent IDs are
+/// authoritative. Partial updates only carry newly completed IDs and must
+/// never revoke existing marks.
+pub(super) struct AchievementBatch {
+    pub(super) completed: Vec<u32>,
+    pub(super) complete: bool,
+}
 
 /// One structurally recognized data batch.
 pub(super) enum Batch {
     Items(Vec<Item>),
     Characters(Vec<AvatarInfo>),
-    Achievements(Vec<u32>),
+    Achievements(AchievementBatch),
 }
 
 /// Classifies one decrypted command body, if it carries recognizable data.
@@ -98,7 +117,7 @@ fn find_best_field<T: Message>(
     best
 }
 
-fn achievements(data: &[u8]) -> Option<Vec<u32>> {
+fn achievements(data: &[u8]) -> Option<AchievementBatch> {
     let outer = Unk::parse_from_bytes(data).ok()?;
     let fields = length_delimited_fields(&outer);
     let mut best = None;
@@ -124,6 +143,8 @@ fn achievements(data: &[u8]) -> Option<Vec<u32>> {
         let timestamp_tag = infer_tag(&records, 1, |value| {
             (MIN_TIMESTAMP..=MAX_TIMESTAMP).contains(&value)
         });
+        let status_tag = complete_status_tag(&records, timestamp_tag.is_some());
+        let complete = status_tag.is_some();
         let mut all_ids = Vec::new();
         let mut completed = Vec::new();
         for record in &records {
@@ -134,11 +155,17 @@ fn achievements(data: &[u8]) -> Option<Vec<u32>> {
                 continue;
             };
             all_ids.push(id);
-            if let Some(timestamp_tag) = timestamp_tag
-                && record
-                    .get(&timestamp_tag)
+            let finished_by_status = status_tag.is_some_and(|tag| {
+                record
+                    .get(&tag)
+                    .is_some_and(|status| *status >= FINISHED_ACHIEVEMENT_STATUS)
+            });
+            let finished_by_time = timestamp_tag.is_some_and(|tag| {
+                record
+                    .get(&tag)
                     .is_some_and(|timestamp| (MIN_TIMESTAMP..=MAX_TIMESTAMP).contains(timestamp))
-            {
+            });
+            if finished_by_status || finished_by_time {
                 completed.push(id);
             }
         }
@@ -154,10 +181,48 @@ fn achievements(data: &[u8]) -> Option<Vec<u32>> {
             .as_ref()
             .is_none_or(|(count, _)| records.len() > *count)
         {
-            best = Some((records.len(), completed));
+            best = Some((
+                records.len(),
+                AchievementBatch {
+                    completed,
+                    complete,
+                },
+            ));
         }
     }
-    best.map(|(_, ids)| ids)
+    best.map(|(_, batch)| batch)
+}
+
+/// Returns the status field tag when the records form a complete achievement
+/// list.
+///
+/// The protobuf omits an invalid status, so the status field may be missing
+/// from a few records. A candidate therefore has to cover at least four fifths
+/// of the entries without ever exceeding the status range. When timestamps are
+/// present the field must also contain a finished status, so an unrelated
+/// small-valued flag cannot turn a partial update into a complete list. A
+/// complete list with no completions has no timestamps at all. The candidate
+/// with the widest coverage is the status field; progress fields are omitted
+/// at zero and usually exceed the status range.
+fn complete_status_tag(records: &[BTreeMap<u32, u64>], has_timestamps: bool) -> Option<u32> {
+    if records.len() < MIN_COMPLETE_ACHIEVEMENTS {
+        return None;
+    }
+    let required = records.len().div_ceil(5) * 4;
+    let mut candidates: BTreeMap<u32, (usize, u64)> = BTreeMap::new();
+    for record in records {
+        for (&tag, &value) in record {
+            let entry = candidates.entry(tag).or_insert((0, 0));
+            entry.0 += 1;
+            entry.1 = entry.1.max(value);
+        }
+    }
+    candidates
+        .into_iter()
+        .filter(|(_, (count, maximum))| *count >= required && *maximum <= MAX_ACHIEVEMENT_STATUS)
+        .filter(|(_, (_, maximum))| !has_timestamps || *maximum >= FINISHED_ACHIEVEMENT_STATUS)
+        .max_by_key(|(_, (count, maximum))| (*count, *maximum))
+        .map(|(tag, _)| tag)
 }
 
 fn length_delimited_fields<'a>(message: &'a Unk) -> BTreeMap<u32, Vec<&'a [u8]>> {

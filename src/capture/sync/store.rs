@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::super::pipeline::{Export, Received};
+use super::super::pipeline::{AchievementCapture, Export, Received};
 use crate::{
     achievements, inventory, local_db::LocalDb, profile::Profile, role_data::RoleDataChanges,
     scanner,
@@ -63,6 +63,7 @@ pub(super) struct Saver {
     signatures: BTreeMap<Category, String>,
     inventory_signature: Option<String>,
     updated: BTreeMap<Category, i64>,
+    achievement_scan: u64,
     captured: BTreeSet<u32>,
     last_inventory_ms: i64,
     counts: Counts,
@@ -77,6 +78,7 @@ impl Saver {
             signatures: BTreeMap::new(),
             inventory_signature: None,
             updated: BTreeMap::new(),
+            achievement_scan: 0,
             captured: BTreeSet::new(),
             last_inventory_ms: 0,
             counts: Counts::default(),
@@ -109,6 +111,7 @@ impl Saver {
             self.signatures.clear();
             self.inventory_signature = None;
             self.updated.clear();
+            self.achievement_scan = 0;
             self.captured.clear();
             self.counts = Counts::default();
         }
@@ -117,7 +120,13 @@ impl Saver {
         let mut saved = Saved::default();
         self.save_characters(&document, received, uid, &mut saved)?;
         self.save_inventory(&document, received, uid, &mut saved)?;
-        self.save_achievements(&document, received, uid, &mut saved)?;
+        self.save_achievements(
+            &document,
+            received,
+            export.achievement_capture,
+            uid,
+            &mut saved,
+        )?;
         Ok(saved)
     }
 
@@ -194,6 +203,7 @@ impl Saver {
         &mut self,
         document: &Value,
         received: Received,
+        capture: AchievementCapture,
         uid: &str,
         saved: &mut Saved,
     ) -> Result<(), String> {
@@ -201,21 +211,32 @@ impl Saver {
             return Ok(());
         }
         let achievements = &document["achievements"];
-        if !self.changed(Category::Achievements, achievements) {
+        // A new complete scan must be applied even when its content matches the
+        // previous scan, so manual edits between the two scans are corrected.
+        // Repeated saves of the same scan are skipped to keep edits made after
+        // that scan intact.
+        let new_scan = capture.complete && capture.scan > self.achievement_scan;
+        if !self.changed(Category::Achievements, achievements) && !new_scan {
             return Ok(());
         }
         let ids: Vec<u32> = serde_json::from_value(achievements.clone())
             .map_err(|error| format!("内置抓包成就记录无效：{error}"))?;
-        let fresh: Vec<u32> = ids
-            .iter()
-            .copied()
-            .filter(|id| !self.captured.contains(id))
-            .collect();
         let received_ms = crate::scanner::now_ms()?;
-        let (profile, _) = achievements::store::save_captured_completions(&self.db, uid, &fresh)?;
+        let (profile, _) = if new_scan {
+            self.achievement_scan = capture.scan;
+            self.captured = ids.iter().copied().collect();
+            achievements::store::save_captured_snapshot(&self.db, uid, &ids)?
+        } else {
+            let fresh: Vec<u32> = ids
+                .iter()
+                .copied()
+                .filter(|id| !self.captured.contains(id))
+                .collect();
+            self.captured.extend(fresh.iter().copied());
+            achievements::store::save_captured_completions(&self.db, uid, &fresh)?
+        };
         saved.profile = Some(profile);
         saved.changes.achievements = true;
-        self.captured.extend(ids.iter().copied());
         self.counts.achievements = ids.len();
         self.remember(Category::Achievements, achievements, received_ms);
         Ok(())
