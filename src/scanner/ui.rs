@@ -1,5 +1,5 @@
-use super::{Service, Settings, Sync, store};
-use crate::launcher::button;
+use super::{Service, Settings, SourceRoute, Sync, store};
+use crate::launcher::{button, selectable_button};
 use chrono::DateTime;
 use nsh_base::theme;
 use nsh_core::{
@@ -30,9 +30,84 @@ fn field(id: &'static str, label: &'static str, value: Signal<String>) -> impl I
         .on_change(move |s: &str| value.set(s.to_owned()))
 }
 
+fn switch_source(
+    sync: &Sync,
+    route: Signal<SourceRoute>,
+    message: Signal<String>,
+    source: SourceRoute,
+) {
+    let result = sync.db().and_then(|db| {
+        if source == SourceRoute::ExternalScanner && Settings::load(db)?.is_none() {
+            return Err("请先保存 GGScanner 扫描设置后再选择 GGScanner 启动同步来源".into());
+        }
+        source.save(db)
+    });
+    if result.is_ok() {
+        route.set(source);
+    }
+    let success = match source {
+        SourceRoute::BuiltInCapture => "已切换到内置抓包来源",
+        SourceRoute::ExternalScanner => "已切换到 GGScanner 启动同步来源",
+    };
+    message.set(result.map_or_else(|error| error, |()| success.into()));
+}
+
+fn source_selector(
+    sync: Rc<Sync>,
+    route: Signal<SourceRoute>,
+    message: Signal<String>,
+) -> impl IntoElement {
+    let select_builtin = sync.clone();
+    let select_external = sync;
+    view()
+        .gap_2()
+        .child(text("同步来源").font_weight(FontWeight::BOLD))
+        .child(text(move || format!("当前来源：{}", route.get().label())))
+        .child(text(
+            "内置抓包为默认来源。外部 GGScanner 仅在过渡期作为兜底，真实版本验证通过后另行移除。",
+        ))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(selectable_button(
+                    "scanner-source-builtin",
+                    "内置抓包（默认）",
+                    move || route.get() == SourceRoute::BuiltInCapture,
+                    move || {
+                        switch_source(
+                            select_builtin.as_ref(),
+                            route,
+                            message,
+                            SourceRoute::BuiltInCapture,
+                        );
+                    },
+                ))
+                .child(selectable_button(
+                    "scanner-source-external",
+                    "GGScanner 启动同步（兜底）",
+                    move || route.get() == SourceRoute::ExternalScanner,
+                    move || {
+                        switch_source(
+                            select_external.as_ref(),
+                            route,
+                            message,
+                            SourceRoute::ExternalScanner,
+                        );
+                    },
+                )),
+        )
+}
+
 impl Sync {
     pub(crate) fn settings(self: &Rc<Self>) -> View {
         let settings = self.db().and_then(Settings::load);
+        let route = signal(
+            self.db()
+                .and_then(SourceRoute::load)
+                .unwrap_or(SourceRoute::BuiltInCapture),
+        );
         let message = signal(settings.as_ref().err().cloned().unwrap_or_default());
         let saved = settings.ok().flatten();
         let enabled = signal(saved.is_some());
@@ -47,11 +122,12 @@ impl Sync {
         let owner = Owner::current();
         view().gap_2()
             .child(text("已拥有角色同步").font_weight(FontWeight::BOLD))
+            .child(source_selector(self.clone(), route, message))
             .child(text(move || {
                 if enabled.get() {
-                    "启动同步状态：已启用"
+                    "GGScanner 兜底设置：已保存"
                 } else {
-                    "启动同步状态：未启用"
+                    "GGScanner 兜底设置：未保存"
                 }
             }))
             .child(text("兼容 GGScanner v2026.11.15 Windows 抓包版。扫描器需要管理员权限，第三方采集工具可能带来游戏账号风险。"))
@@ -90,12 +166,13 @@ impl Sync {
                         message.set(result.unwrap_or_else(|error| format!("扫描连接检查失败：{error}")));
                     });
                 }))
-                .child(button("停用下次启动同步", move || {
+                .child(button("停用 GGScanner 兜底来源", move || {
                     let result = disable.db().and_then(Settings::disable);
                     if result.is_ok() {
                         enabled.set(false);
+                        route.set(SourceRoute::BuiltInCapture);
                     }
-                    message.set(result.map_or_else(|e| e, |()| "已停用下次启动同步".into()));
+                    message.set(result.map_or_else(|e| e, |()| "已停用 GGScanner 兜底来源".into()));
                 })))
             .child(text(move || message.get()))
     }
@@ -123,6 +200,7 @@ impl Sync {
                     let count = roster.characters.len();
                     section = section
                         .child(text(format!("角色记录：{count} 条")))
+                        .child(text(format!("来源路线：{}", roster.route.label())))
                         .child(text(format!("来源时间：{}", time(roster.source))))
                         .child(text(format!("本机接收时间：{}", time(roster.received))));
                     if count == 0 {

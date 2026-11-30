@@ -111,13 +111,10 @@ impl GameLauncher {
     async fn run(&self, directory: PathBuf) {
         #[cfg(target_os = "windows")]
         {
-            // Interim dual-source rule until the explicit source choice lands
-            // with the dual-track task: a saved external scanner keeps serving
-            // the fallback route, otherwise the built-in capture is the default.
             let external = self
                 .scanner
                 .as_ref()
-                .is_some_and(|scanner| scanner.configured());
+                .is_some_and(|scanner| scanner.external_selected());
             if external {
                 self.run_with_scanner(directory).await;
             } else {

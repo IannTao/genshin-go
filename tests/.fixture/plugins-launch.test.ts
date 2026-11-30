@@ -42,6 +42,8 @@ async function setupScannerWithPlugins() {
   await app.type("scanner-port", port);
   await app.press("保存扫描设置");
   await app.waitFor("已保存扫描设置");
+  await app.press("GGScanner 启动同步（兜底）");
+  await app.waitFor("已切换到 GGScanner 启动同步来源");
 
   await enableFixturePlugins(app);
 

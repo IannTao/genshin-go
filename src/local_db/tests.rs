@@ -663,6 +663,51 @@ fn restored_passport_authorization_has_paired_cookie_fields()
     Ok(())
 }
 
+fn seed_v14_with_external_scanner(path: &Path) -> rusqlite::Result<()> {
+    seed_v12_inventory(path)?;
+    let conn = Connection::open(path)?;
+    conn.execute_batch(crate::plugins::state::SCHEMA)?;
+    conn.execute_batch(
+        "PRAGMA user_version = 14;
+         INSERT INTO scanner_settings VALUES (1, 'C:/Scanner/GGScanner.exe', 8765);
+         INSERT INTO uid_spaces (uid) VALUES ('123450073');
+         INSERT INTO owned_characters (uid, session, revision, source_ms, received_ms, characters)
+         VALUES ('123456789', 'builtin-capture', 10, 10, 10, '[]'),
+                ('123450073', 'external-session', 20, 20, 20, '[]');",
+    )
+}
+
+#[test]
+fn migrates_v14_sync_source_and_backfills_roster_markers() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = std::env::temp_dir().join(format!("genshin-go-v14-source-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    seed_v14_with_external_scanner(&app_data.database_path())?;
+
+    let db = LocalDb::open(app_data)?;
+    let (route, builtin, external): (String, String, String) = db.read(|tx| {
+        let route = tx.query_row("SELECT source FROM sync_source", [], |row| row.get(0))?;
+        let builtin = tx.query_row(
+            "SELECT source FROM owned_characters WHERE uid = '123456789'",
+            [],
+            |row| row.get(0),
+        )?;
+        let external = tx.query_row(
+            "SELECT source FROM owned_characters WHERE uid = '123450073'",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok((route, builtin, external))
+    })?;
+    assert_eq!(route, "external-scanner");
+    assert_eq!(builtin, "builtin-capture");
+    assert_eq!(external, "external-scanner");
+    drop(db);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
 #[test]
 fn migrates_v12_inventory_snapshots_with_complete_coverage()
 -> Result<(), Box<dyn std::error::Error>> {

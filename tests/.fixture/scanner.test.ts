@@ -32,6 +32,8 @@ async function configuredScanner(scenario = "模拟扫描服务") {
   await fillScannerSettings(app, program, port);
   await app.press("保存扫描设置");
   await app.waitFor("已保存扫描设置");
+  await app.press("GGScanner 启动同步（兜底）");
+  await app.waitFor("已切换到 GGScanner 启动同步来源");
   return { app, setting };
 }
 
@@ -40,6 +42,45 @@ async function selectInstallation(app: Awaited<ReturnType<typeof open>>) {
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
 }
+
+windowsTest("keeps built-in capture as the default source and persists route changes", async () => {
+  const { app, program, port } = await openScannerSettings();
+  expect(app.texts()).toContain("当前来源：内置抓包");
+  expect(app.texts()).toContain("GGScanner 兜底设置：未保存");
+
+  await app.press("GGScanner 启动同步（兜底）");
+  await app.waitFor("请先保存 GGScanner 扫描设置后再选择 GGScanner 启动同步来源");
+  expect(app.texts()).toContain("当前来源：内置抓包");
+
+  await fillScannerSettings(app, program, port);
+  await app.press("保存扫描设置");
+  await app.waitFor("已保存扫描设置");
+  expect(app.texts()).toContain("GGScanner 兜底设置：已保存");
+  expect(app.texts()).toContain("当前来源：内置抓包");
+
+  await app.press("GGScanner 启动同步（兜底）");
+  await app.waitFor("已切换到 GGScanner 启动同步来源");
+  expect(app.texts()).toContain("当前来源：GGScanner 启动同步");
+
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  expect(app.texts()).toContain("当前来源：GGScanner 启动同步");
+  await app.press("内置抓包（默认）");
+  await app.waitFor("已切换到内置抓包来源");
+  expect(app.texts()).toContain("当前来源：内置抓包");
+
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  expect(app.texts()).toContain("当前来源：内置抓包");
+  await app.press("内置抓包模");
+  await app.press("模拟内置抓包等待提权");
+  await selectInstallation(app);
+  await app.press("普通启动");
+  await app.waitFor("正在准备内置抓包监听");
+  expect(app.texts()).not.toContain("正在准备 GGScanner");
+  await app.press("直接启动游戏");
+  await app.waitFor("已跳过本次同步");
+}, 60000);
 
 windowsTest("can enter the game once while the scanner is preparing", async () => {
   const { app } = await configuredScanner("模拟扫描器未开");
@@ -171,6 +212,7 @@ windowsTest("routes a new login to its own persisted roster from ordinary launch
   await app.press("切换至 UID：987650042");
   expect(app.texts()).toContain("Traveler（Anemo） · 等级 80 · 突破 5 · 命座 4 · 天赋 6/7/8");
   expect(app.texts()).toContain("Traveler（Geo） · 等级 80 · 突破 5 · 命座 2 · 天赋 5/6/7");
+  expect(app.texts()).toContain("来源路线：GGScanner 启动同步");
   const source = new Date(Number(setting("模拟来源毫秒："))).toISOString().replace("T", " ").replace("Z", " UTC");
   expect(app.texts()).toContain("来源时间：" + source);
   const received = setting("本机接收时间：");
@@ -289,13 +331,15 @@ windowsTest("syncs growth materials from MiYouShe for the authorized UID while p
 
 windowsTest("saves and disables scanner sync in Game Management and routes login B without changing browsed UID A or tab", async () => {
   const { app, setting, program, port } = await openScannerSettings();
-  expect(app.texts()).toContain("启动同步状态：未启用");
+  expect(app.texts()).toContain("GGScanner 兜底设置：未保存");
   await fillScannerSettings(app, program, port);
   await app.press("检查扫描连接");
   await app.waitFor("已连接原神持续同步服务");
   await app.press("保存扫描设置");
   await app.waitFor("已保存扫描设置");
-  expect(app.texts()).toContain("启动同步状态：已启用");
+  expect(app.texts()).toContain("GGScanner 兜底设置：已保存");
+  await app.press("GGScanner 启动同步（兜底）");
+  await app.waitFor("已切换到 GGScanner 启动同步来源");
 
   await app.press("角色资料");
   await app.type("game-uid", "123450531");
@@ -349,13 +393,15 @@ windowsTest("saves and disables scanner sync in Game Management and routes login
 
   await app.press("前往游戏管理");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
-  await app.press("停用下次启动同步");
-  await app.waitFor("已停用下次启动同步");
-  expect(app.texts()).toContain("启动同步状态：未启用");
+  await app.press("停用 GGScanner 兜底来源");
+  await app.waitFor("已停用 GGScanner 兜底来源");
+  expect(app.texts()).toContain("GGScanner 兜底设置：未保存");
+  expect(app.texts()).toContain("当前来源：内置抓包");
 
   await app.press("重新打开启动器");
   await app.press("游戏管理");
-  expect(app.texts()).toContain("启动同步状态：未启用");
+  expect(app.texts()).toContain("GGScanner 兜底设置：未保存");
+  expect(app.texts()).toContain("当前来源：内置抓包");
   await app.press("首页");
   await app.press("普通启动");
   await app.waitFor("已请求启动游戏");

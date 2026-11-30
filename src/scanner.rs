@@ -1,3 +1,12 @@
+//! External `GGScanner` fallback for the dual-source transition.
+//!
+//! Built-in packet capture is the default source. This module keeps the external
+//! process, HTTP snapshot and replay protections available as a fallback until
+//! the built-in route passes real Windows 国服官服 validation.
+//!
+//! 后续立项引用位：真实版本验证记录通过后，按 ADR-0012 另立退役任务，整体移除
+//! 进程检测、外部启动、HTTP 快照与端口设置；本票不执行移除动作。父规格见 #64。
+
 mod protocol;
 mod store;
 mod ui;
@@ -17,6 +26,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use store::Settings;
+pub(crate) use store::SourceRoute;
 use tokio::sync::oneshot;
 
 const PREPARATION_LIMIT: Duration = Duration::from_secs(15);
@@ -31,6 +41,23 @@ pub(crate) const SCHEMA: &str = "
         session TEXT NOT NULL, revision INTEGER NOT NULL,
         source_ms INTEGER NOT NULL, received_ms INTEGER NOT NULL, characters TEXT NOT NULL
     );";
+
+/// Adds the persisted source route and the per-record source marker.
+///
+/// The stored route keys must stay in sync with `scanner::SourceRoute`.
+pub(crate) const SOURCE_SCHEMA: &str = "
+    ALTER TABLE owned_characters ADD COLUMN source TEXT NOT NULL DEFAULT 'builtin-capture'
+        CHECK(source IN ('builtin-capture', 'external-scanner'));
+    UPDATE owned_characters SET source = 'external-scanner' WHERE session <> 'builtin-capture';
+    CREATE TABLE sync_source (
+        singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+        source TEXT NOT NULL CHECK(source IN ('builtin-capture', 'external-scanner'))
+    );
+    INSERT INTO sync_source (singleton, source)
+    SELECT 1, CASE
+        WHEN EXISTS (SELECT 1 FROM scanner_settings) THEN 'external-scanner'
+        ELSE 'builtin-capture'
+    END;";
 
 pub(crate) fn now_ms() -> Result<i64, String> {
     SystemTime::now()
@@ -99,14 +126,14 @@ impl Sync {
         self.db.as_ref().map_err(Clone::clone)
     }
 
-    /// Reports whether the player saved an external `GGScanner` fallback source.
+    /// Reports whether the persisted route selects the external fallback.
     ///
-    /// The built-in capture runs by default; a saved scanner setting keeps the
-    /// external route during the dual-source transition.
-    pub(crate) fn configured(&self) -> bool {
+    /// The built-in capture runs by default; the external route only runs while
+    /// the player explicitly keeps it selected during the dual-source transition.
+    pub(crate) fn external_selected(&self) -> bool {
         self.db()
-            .and_then(Settings::load)
-            .is_ok_and(|settings| settings.is_some())
+            .and_then(SourceRoute::load)
+            .is_ok_and(|route| route == SourceRoute::ExternalScanner)
     }
 
     pub(crate) fn status(self: &Rc<Self>) -> impl IntoElement {

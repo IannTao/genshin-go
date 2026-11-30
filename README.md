@@ -47,12 +47,23 @@ backups and MiYouShe authorization.
 
 ## Windows owned character sync
 
-In **游戏管理**, select the Windows capture edition of `GGScanner.exe` (compatibility
-baseline v2026.11.15) and its local port (default 8765). In GGScanner, select
-Genshin and enable **持续同步（抓包）**. The scanner requires administrator
+**普通启动** syncs owned characters with the built-in packet capture by default.
+During the dual-source transition, **游戏管理 → 同步来源** can switch to the
+external **GGScanner 启动同步** fallback when built-in protocol matching needs a
+temporary alternative. The choice is saved with the launcher data, and **角色资料**
+shows whether the saved roster came from **内置抓包** or **GGScanner 启动同步**.
+The external route is retired only after built-in capture passes real Windows
+mainland-China validation; that removal is tracked separately in
+[ADR-0012](docs/adr/0012-builtin-packet-capture.md) and the
+[parent capture spec](https://github.com/IannTao/genshin-go/issues/64).
+
+To use the external fallback, select the Windows capture edition of `GGScanner.exe`
+(compatibility baseline v2026.11.15) and its local port (default 8765). In GGScanner,
+select Genshin and enable **持续同步（抓包）**. The scanner requires administrator
 privileges and its third-party capture carries account risk. Start the manager
-service to test the port with **检查扫描连接**, then choose **保存扫描设置** to
-enable sync.
+service to test the port with **检查扫描连接**, then choose **保存扫描设置** and
+select **GGScanner 启动同步（兜底）** as the source. Saving settings alone does
+not move an existing built-in selection.
 
 Click **普通启动** and log into the game. The launcher reuses a running Genshin
 manager or starts the selected GGScanner in `--agent-mode`. On a cold start,
@@ -66,7 +77,8 @@ Use **取消本次同步** after launch to stop waiting for the login. Cancellat
 game exit requests normal closure of the dedicated scanner. A scanner failure
 appears alongside the game launch result. Open **角色资料** and select the UID
 used in the game to view its owned characters, elemental forms, progression,
-source time and local receipt time. **停用下次启动同步** disables future scans.
+source route, source time and local receipt time. **停用 GGScanner 兜底来源** clears
+the external settings and returns the next launch to the built-in default.
 
 ## Windows game data tables
 
