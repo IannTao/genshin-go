@@ -5,7 +5,7 @@
 - 使用中文沟通。以当前源码与配置文件为准；仅在涉及运行、打包或新增 TSX 入口时查阅 `README.md`。
 - `src/lib.rs` 定义 Rust UI 根组件 `App`，并通过 `#[native_module("genshin-go/native")]` 注册供 TSX 使用的组件；`nsh.json` 的 `root` 与其对应。
 - `src/main.rs` 是桌面原生启动入口，修改平台逻辑时保留各平台条件编译边界。默认入口保持 Rust UI；新增 TSX 入口见 `README.md` 的 “Adding a TSX entry”。
-- `.nsh/` 与 `target/` 是生成目录，修改源码与根目录配置而非生成产物；升级 NSH 时保持 `nsh-*` 依赖与 `nsh` CLI 版本一致。
+- `.nsh/`、`target/`、`tests/.fixture/.nsh/`、`tests/.fixture/target/` 是生成目录，修改源码与根目录配置而非生成产物；递归检索时排除这些目录；升级 NSH 时保持 `nsh-*` 依赖与 `nsh` CLI 版本一致。
 - Windows 缺少 `rg` 时，用 `git grep -n` 定位已跟踪源码，用 `git log -G` 查找旧格式或旧路径。
 - 修改工作区文件一律使用 `edit` / `write` 工具，不要用 shell（`Set-Content`、`Out-File`、`Add-Content`、`sed -i`、`tee`、`>` 重定向）写入；生成物或批量脚本产物除外。
 - 文件查找用 `glob`、内容检索用 `grep`、读文件用 `read`；确需 shell 时写成单条可直接白名单的命令（如 `Get-ChildItem -Recurse -Directory -Filter <name>`），不用 PowerShell 管道（`Get-ChildItem | ForEach-Object { ... } | Select-Object`）二次筛选：shell 白名单逐条匹配管道中的每个 cmdlet，未命中即触发授权弹窗，且扫描器看不进脚本块。

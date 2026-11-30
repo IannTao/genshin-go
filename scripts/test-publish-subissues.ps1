@@ -29,7 +29,8 @@ $mock = @{
             state    = 'OPEN'
             title    = 'Spec #59'
             url      = 'https://github.com/IannTao/genshin-go/issues/59'
-            body     = 'Parent spec body'
+            html_url = 'https://github.com/IannTao/genshin-go/issues/59'
+            body     = '父规格正文：圣遗物预设与游戏内代理'
             labels   = @(@{ name = 'ready-for-agent' })
             comments = @()
         }
@@ -38,19 +39,11 @@ $mock = @{
     blockedBy            = @{}
     nextNum              = 60
     failAfterFirstCreate = $true
+    failNextSubIssues    = $false
 }
 
 function gh {
     $global:LASTEXITCODE = 0
-    if ($args[0] -eq 'issue' -and $args[1] -eq 'view') {
-        $num = [int]$args[2]
-        if (-not $mock.issues.ContainsKey($num)) {
-            $global:LASTEXITCODE = 1
-            return
-        }
-        ConvertTo-Json -InputObject $mock.issues[$num] -Depth 5 -Compress
-        return
-    }
     if ($args[0] -eq 'issue' -and $args[1] -eq 'create') {
         $title = Get-FlagValue $args '--title'
         $bodyFile = Get-FlagValue $args '--body-file'
@@ -70,6 +63,7 @@ function gh {
             state    = 'OPEN'
             title    = $title
             url      = $url
+            html_url = $url
             body     = (Get-Content -LiteralPath $bodyFile -Raw)
             labels   = @(@{ name = $label })
             comments = @()
@@ -119,6 +113,10 @@ function gh {
                 if ($subId -notin $mock.subIssues) { $mock.subIssues.Add($subId) }
                 return
             }
+            if ($mock.failNextSubIssues) {
+                $mock.failNextSubIssues = $false
+                throw 'Get "https://api.github.com/repos/IannTao/genshin-go/issues/59/sub_issues": EOF'
+            }
             foreach ($num in $mock.subIssues) {
                 [string]$num
             }
@@ -142,7 +140,16 @@ function gh {
             return
         }
         if ($path -match '/issues/(\d+)$') {
-            [string](1000 + [int]$Matches[1])
+            $num = [int]$Matches[1]
+            if (-not $mock.issues.ContainsKey($num)) {
+                $global:LASTEXITCODE = 1
+                return
+            }
+            if ((Get-FlagValue $args '--jq') -eq '.id') {
+                [string]$mock.issues[$num].id
+            } else {
+                ConvertTo-Json -InputObject $mock.issues[$num] -Depth 5 -Compress
+            }
             return
         }
         throw "Unexpected gh api call: $($args -join ' ')"
@@ -152,7 +159,7 @@ function gh {
 
 try {
     $planPath = Join-Path $work 'plan.json'
-    [IO.File]::WriteAllText((Join-Path $work 't1.md'), "## Parent`n`nhttps://github.com/IannTao/genshin-go/issues/59`n`n- [ ] Step A`n- [ ] Step B`n", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $work 't1.md'), "## Parent`n`nhttps://github.com/IannTao/genshin-go/issues/59`n`n- [ ] Step A`n- [ ] 中文验收项`n", [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 't2.md'), "## Parent`n`nhttps://github.com/IannTao/genshin-go/issues/59`n`n- [ ] Step C`n", [Text.UTF8Encoding]::new($false))
     $plan = @(
         @{ id = 1; title = 'First tracer bullet'; blockers = @(); bodyFile = 't1.md' }
@@ -176,12 +183,17 @@ try {
     & "$PSScriptRoot/publish-subissues.ps1" -Parent 59 -PlanPath $planPath -Apply
     Assert-Equal $mock.issues.Count 3 'Retry should reuse #60 and create #61'
     Assert-Equal ($mock.issues[60].body -match '- \[x\] Step A') $true 'Retry should preserve checked items'
+    Assert-Equal ($mock.issues[60].body -match '中文验收项') $true 'Chinese body should survive roundtrip'
     Assert-Equal ($mock.blockedBy[61] -join ',') '60' 'Second issue should be natively blocked by first'
     Assert-Equal $mock.issues[59].state 'OPEN' 'Parent issue must remain OPEN'
 
     $savedPlan = @(ConvertFrom-Json -InputObject (Get-Content -LiteralPath $planPath -Raw))
     Assert-Equal $savedPlan[0].number 60 'Saved plan records first issue number'
     Assert-Equal $savedPlan[1].number 61 'Saved plan records second issue number'
+
+    $mock.failNextSubIssues = $true
+    & "$PSScriptRoot/publish-subissues.ps1" -Parent 59 -PlanPath $planPath
+    Assert-Equal $mock.failNextSubIssues $false 'Transient EOF should be retried'
 
     Write-Output 'Offline sub-issue publication checks passed.'
 } finally {

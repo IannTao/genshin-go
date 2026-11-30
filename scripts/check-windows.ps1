@@ -6,6 +6,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Keep Chinese check output and `gh` JSON readable in Windows terminals.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
 $tempRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
 $testData = Join-Path $tempRoot ('genshin-go-check-' + [guid]::NewGuid())
 $previousDataDir = $env:GENSHIN_GO_DATA_DIR

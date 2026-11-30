@@ -44,3 +44,9 @@ PRs as a request surface: no.
 - 只演练不改库：加 `-DryRun`。
 - 回写后必须确认：正文不含 `U+FFFD`、回读内容与发布内容一致、目标条目出现在 `- [x]` 行；脚本已内置这些检查，绕过脚本时需手动复核。
 
+## 输出编码与 REST 读取
+
+- 仓库脚本在调用 `gh` 前把控制台输出编码设为 UTF-8。交互式 PowerShell 直接解析 `gh` JSON 前也先执行 `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()`，否则中文正文会按本地代码页解码，`ConvertFrom-Json` 可能失败。
+- Issue 详情与子任务列表优先用 REST `gh api repos/IannTao/genshin-go/...`；`gh issue view` 走 GraphQL，本机网络下出现过 EOF。
+- `publish-subissues.ps1` 对只读请求做有界重试；写请求不在单次运行内重试，失败后重跑脚本，按标题与计划编号恢复。
+

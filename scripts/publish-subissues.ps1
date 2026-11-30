@@ -9,13 +9,43 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# `gh` emits UTF-8 JSON. Without this, Windows PowerShell decodes it with the
+# local code page and `ConvertFrom-Json` fails on Chinese issue bodies.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
 function Invoke-GitHub {
     param([string[]]$Arguments)
-    $output = & gh @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "GitHub command failed: gh $($Arguments -join ' ')"
+    # Reads are safe to retry. Writes are not: a lost response can hide a
+    # successful create, so a failed write is reconciled by rerunning the plan.
+    $isWrite = ($Arguments -contains '-X') -or ($Arguments -contains '--method') -or
+        ($Arguments -contains '-F') -or ($Arguments -contains '-f') -or
+        ($Arguments.Length -ge 2 -and $Arguments[0] -eq 'issue' -and $Arguments[1] -in @('create', 'edit'))
+    $attempts = if ($isWrite) { 1 } else { 3 }
+    $lastError = ''
+    for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+        try {
+            $output = & gh @Arguments 2>&1
+        } catch {
+            $lastError = $_.Exception.Message
+            if ($attempt -lt $attempts -and $lastError -match '(?i)EOF|timeout|timed out|connection reset|502|503|504|rate limit') {
+                Start-Sleep -Milliseconds (200 * $attempt)
+                continue
+            }
+            throw
+        }
+        if ($LASTEXITCODE -eq 0) {
+            if ($null -eq $output) { return }
+            # Keep warnings on stderr out of the JSON read by callers.
+            return @($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+        }
+        $lastError = ($output | Out-String).Trim()
+        if ($attempt -lt $attempts -and $lastError -match '(?i)EOF|timeout|timed out|connection reset|502|503|504|rate limit') {
+            Start-Sleep -Milliseconds (200 * $attempt)
+            continue
+        }
+        break
     }
-    $output
+    throw "GitHub command failed: gh $($Arguments -join ' ')`n$lastError"
 }
 
 function Read-IssueRows {
@@ -30,8 +60,13 @@ function Read-IssueRows {
 
 function Read-IssueDetail {
     param([int]$Number)
-    $json = Invoke-GitHub -Arguments @('issue', 'view', "$Number", '--repo', $Repo, '--json', 'number,title,state,url,labels,body,comments')
-    ConvertFrom-Json -InputObject ($json -join "`n") -AsHashtable
+    # REST is more reliable here than `gh issue view` (GraphQL) on this host.
+    $json = Invoke-GitHub -Arguments @('api', "repos/$Repo/issues/$Number")
+    $issue = ConvertFrom-Json -InputObject ($json -join "`n") -AsHashtable
+    if ($issue.ContainsKey('html_url')) {
+        $issue['url'] = $issue['html_url']
+    }
+    $issue
 }
 
 function Save-PlanAtomic {
@@ -127,7 +162,7 @@ if ($parentIssue.state -ine 'OPEN') {
 
 $issuesEndpoint = "repos/$Repo/issues"
 $remoteIssues = @(Read-IssueRows -Endpoint "${issuesEndpoint}?state=all&per_page=100" -Filter '.[] | select(.pull_request == null) | {number,id,title,body,state,labels:[.labels[].name]} | @json')
-$subIssueNumbers = @(Invoke-GitHub -Arguments @('api', '--paginate', "$issuesEndpoint/$Parent/sub_issues?per_page=100", '--jq', '.[] | .number') |
+$subIssueNumbers = @(Invoke-GitHub -Arguments @('api', "$issuesEndpoint/$Parent/sub_issues?per_page=100", '--jq', '.[] | .number') |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
     ForEach-Object { [int]$_ })
 
@@ -288,7 +323,7 @@ try {
     if ($verifiedParent.state -ine 'OPEN') {
         throw "Verification failed: parent #$Parent state is $($verifiedParent.state)"
     }
-    $verifiedSubs = @(Invoke-GitHub -Arguments @('api', '--paginate', "$issuesEndpoint/$Parent/sub_issues?per_page=100", '--jq', '.[] | .number') |
+    $verifiedSubs = @(Invoke-GitHub -Arguments @('api', "$issuesEndpoint/$Parent/sub_issues?per_page=100", '--jq', '.[] | .number') |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
         ForEach-Object { [int]$_ })
 

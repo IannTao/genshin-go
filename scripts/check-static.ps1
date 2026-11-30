@@ -1,6 +1,9 @@
 ﻿#requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 
+# Keep Chinese check output readable in Windows terminals.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     Write-Host 'Rust 格式检查'
