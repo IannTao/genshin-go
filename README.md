@@ -334,7 +334,11 @@ variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory,
 The isolated fixture suite also runs the built-in capture decoder, so the
 script points `GENSHIN_GO_GAME_DATA` at the same snapshot there; set it too
 when running `nsh test` from `tests/.fixture` directly. The fixture replays
-`src/capture/testdata/recorded_inventory.json` instead of starting the elevated helper.
+`src/capture/testdata/recorded_inventory.json` instead of starting the elevated
+helper. Its capture and scanner scenarios cover denied elevation, a listener
+that is never ready or times out, a skipped or cancelled sync, a recorded
+session that ends before all four categories arrive, partial categories, and
+rerouting ordinary launch between built-in capture and the external fallback.
 From `tests/.fixture`, run `nsh test .windows/authorization.test.ts --target windows`
 to verify that Enter cancels account removal in the Windows window.
 Run `nsh test .windows/history.test.ts --target windows` to verify that Enter

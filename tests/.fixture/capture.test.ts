@@ -2,6 +2,11 @@ import { expect, open, test } from "nsh/test";
 import { platform } from "process";
 
 const windowsTest = platform === "windows" ? test : test.skip;
+const CAPTURE_WINDOW = { width: 1600, height: 1000 } as const;
+
+function openCaptureApp() {
+  return open(".", CAPTURE_WINDOW);
+}
 
 async function launchFrom(app: Awaited<ReturnType<typeof open>>, scenario: string) {
   await app.press(scenario);
@@ -10,10 +15,18 @@ async function launchFrom(app: Awaited<ReturnType<typeof open>>, scenario: strin
   await app.press("普通启动");
 }
 
+function expectLaunchOnlyFallback(app: Awaited<ReturnType<typeof open>>) {
+  expect(app.texts().some(line => line.includes("已改为仅启动游戏"))).toBe(true);
+  expect(app.texts()).toContain("已请求启动游戏");
+  expect(app.texts()).toContain("请求启动：D:/原神");
+  expect(app.texts()).toContain("内置抓包启动请求：1");
+  expect(app.texts()).toContain("内置抓包关闭请求：0");
+}
+
 windowsTest(
   "replays a complete login, saves the four categories, and stops by itself",
   async () => {
-    const app = await open(".", { width: 1100, height: 1000 });
+    const app = await openCaptureApp();
     await app.press("内置抓包模");
     await launchFrom(app, "模拟内置抓包完整登录");
     await app.waitUntil(() =>
@@ -47,7 +60,7 @@ windowsTest(
 windowsTest(
   "explains a quiet listener before any game traffic arrives",
   async () => {
-    const app = await open(".", { width: 1100, height: 1000 });
+    const app = await openCaptureApp();
     await app.press("内置抓包模");
     await launchFrom(app, "模拟内置抓包无流量");
     await app.waitFor("内置抓包无流量：监听已启动，请从启动器进入游戏并完成登录。");
@@ -61,7 +74,7 @@ windowsTest(
 windowsTest(
   "explains traffic that could not be decrypted",
   async () => {
-    const app = await open(".", { width: 1100, height: 1000 });
+    const app = await openCaptureApp();
     await app.press("内置抓包模");
     await launchFrom(app, "模拟内置抓包未解密");
     await app.waitFor("内置抓包未解密：已收到游戏流量，请确认使用国服官服客户端。");
@@ -73,9 +86,145 @@ windowsTest(
 );
 
 windowsTest(
+  "reports denied elevation and still launches the game without capture",
+  async () => {
+    const app = await openCaptureApp();
+    await app.press("内置抓包模");
+    await launchFrom(app, "模拟内置抓包取消提权");
+    await app.waitUntil(() =>
+      app
+        .texts()
+        .some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
+    );
+    expect(app.texts().some(line => line.includes("阶段 监听未启动"))).toBe(true);
+    expectLaunchOnlyFallback(app);
+  },
+  60000,
+);
+
+windowsTest(
+  "keeps previously saved categories when a later capture start fails",
+  async () => {
+    const app = await openCaptureApp();
+    await app.press("内置抓包模");
+    await launchFrom(app, "模拟内置抓包完整登录");
+    await app.waitUntil(() =>
+      app.texts().some(line => line.includes("四类已收齐，本次同步已结束")),
+    );
+    expect(app.texts()).toContain("内置抓包关闭请求：1");
+
+    await app.press("模拟内置抓包取消提权");
+    await app.press("普通启动");
+    await app.waitUntil(() =>
+      app
+        .texts()
+        .some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
+    );
+    expect(app.texts()).toContain("内置抓包启动请求：2");
+    expect(app.texts()).toContain("内置抓包关闭请求：1");
+
+    await app.press("重新打开启动器");
+    await app.press("角色资料");
+    expect(app.texts()).toContain("角色记录：3 条");
+    await app.press("背包仓库");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    await app.press("成就管理");
+    expect(app.texts().some(line => line.startsWith("已完成 3 项"))).toBe(true);
+  },
+  60000,
+);
+
+windowsTest(
+  "reports a listener that never becomes ready and still launches the game",
+  async () => {
+    const app = await openCaptureApp();
+    await app.press("内置抓包模");
+    await launchFrom(app, "模拟内置抓包监听未就绪");
+    await app.waitUntil(() =>
+      app
+        .texts()
+        .some(line => line.includes("内置抓包监听未启动：内置抓包辅助进程在监听就绪前退出")),
+    );
+    expect(app.texts().some(line => line.includes("阶段 监听未启动"))).toBe(true);
+    expectLaunchOnlyFallback(app);
+  },
+  60000,
+);
+
+windowsTest(
+  "times out a listener that never becomes ready and still launches the game",
+  async () => {
+    const app = await openCaptureApp();
+    await app.press("内置抓包模");
+    await app.press("模拟内置抓包等待提权");
+    await app.press("选择：D:/原神");
+    await app.press("确认保存目录");
+    await app.press("普通启动");
+    await app.waitFor("正在准备内置抓包监听");
+    await app.waitUntil(
+      () =>
+        app.texts().some(line => line.includes("内置抓包监听未启动：等待监听就绪超过 15 秒")),
+      { timeout: 25000 },
+    );
+    expectLaunchOnlyFallback(app);
+  },
+  40000,
+);
+
+windowsTest(
+  "keeps an ended session's categories until a new login replaces them",
+  async () => {
+    const app = await openCaptureApp();
+    await app.press("内置抓包模");
+    await launchFrom(app, "模拟内置抓包旧会话");
+    await app.waitUntil(() =>
+      app.texts().some(line => line.includes("内置抓包未再收到数据，已结束本次同步")),
+    );
+    expect(
+      app.texts().some(line => line.includes("已同步 UID 800000001：角色 0，武器 5，圣遗物 5，成就 0")),
+    ).toBe(true);
+    expect(
+      app.texts().some(line => line.includes("部分结果：已保存 武器、圣遗物，角色、成就尚未收齐")),
+    ).toBe(true);
+    expect(app.texts()).toContain("内置抓包关闭请求：1");
+
+    await app.press("重新打开启动器");
+    await app.press("角色资料");
+    expect(app.texts()).toContain("已拥有角色尚未同步");
+    await app.press("背包仓库");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    await app.press("圣遗物");
+    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页");
+    await app.press("成就管理");
+    expect(app.texts()).toContain("暂无成就进度");
+
+    await app.press("首页");
+    await app.press("模拟内置抓包完整登录");
+    await app.press("普通启动");
+    await app.waitUntil(() =>
+      app.texts().some(line => line.includes("四类已收齐，本次同步已结束")),
+    );
+    expect(
+      app.texts().some(line => line.includes("已同步 UID 800000001：角色 3，武器 5，圣遗物 5，成就 3")),
+    ).toBe(true);
+    expect(app.texts()).toContain("内置抓包关闭请求：2");
+
+    await app.press("重新打开启动器");
+    await app.press("角色资料");
+    expect(app.texts()).toContain("当前游戏 UID：800000001");
+    expect(app.texts()).toContain("角色记录：3 条");
+    await app.press("背包仓库");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    await app.press("成就管理");
+    expect(app.texts().some(line => line.startsWith("已完成 3 项"))).toBe(true);
+  },
+  60000,
+);
+
+windowsTest(
   "saves each arrived category before a cancel and keeps it after reopening",
   async () => {
-    const app = await open(".", { width: 1100, height: 1000 });
+    const app = await openCaptureApp();
     await app.press("内置抓包模");
     await launchFrom(app, "模拟内置抓包在角色前暂停");
     await app.waitUntil(() =>
@@ -106,7 +255,7 @@ windowsTest(
 windowsTest(
   "keeps the categories saved so far when the game exits during sync",
   async () => {
-    const app = await open(".", { width: 1100, height: 1000 });
+    const app = await openCaptureApp();
     await app.press("内置抓包模");
     await launchFrom(app, "模拟内置抓包在角色前暂停");
     await app.waitUntil(() =>
@@ -131,7 +280,7 @@ windowsTest(
 windowsTest(
   "starts the game while capture prepares, reports a launch failure, and runs one sync per launch",
   async () => {
-    const app = await open(".", { width: 1100, height: 1000 });
+    const app = await openCaptureApp();
     await app.press("内置抓包模");
     await app.press("模拟内置抓包等待提权");
     await app.press("选择：D:/原神");

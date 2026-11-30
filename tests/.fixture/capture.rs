@@ -10,10 +10,24 @@ use std::{
 };
 
 const FULL_LOGIN: &str = include_str!("../../src/capture/testdata/recorded_inventory.json");
+/// The recorded login and item batches precede the first character frame.
+const FIRST_CHARACTER_FRAME: u32 = 5;
+
+/// What the recorded capture source should replay for the next launch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaptureScenario {
+    Full,
+    Pending,
+    Denied,
+    Quiet,
+    Undecrypted,
+    OldSession,
+    NotReady,
+}
 
 /// Controls the recorded capture source and counts its lifecycle requests.
 pub(super) struct Capture {
-    pub(super) mode: Signal<u32>,
+    pub(super) scenario: Signal<CaptureScenario>,
     pub(super) gate: Signal<u32>,
     pub(super) starts: Signal<u32>,
     pub(super) closes: Signal<u32>,
@@ -22,7 +36,7 @@ pub(super) struct Capture {
 impl Capture {
     pub(super) fn new() -> Self {
         Self {
-            mode: signal(0),
+            scenario: signal(CaptureScenario::Full),
             gate: signal(0),
             starts: signal(0),
             closes: signal(0),
@@ -31,18 +45,20 @@ impl Capture {
 
     pub(super) fn launch(&self) -> CaptureLaunch {
         self.starts.update(|count| *count += 1);
-        let mode = self.mode;
+        let scenario = self.scenario;
         let gate = self.gate;
         let closes = self.closes;
         Box::pin(async move {
-            while mode.get_untracked() == 1 {
+            while scenario.get_untracked() == CaptureScenario::Pending {
                 nsh_core::element::timer(Duration::from_millis(40)).await;
             }
-            match mode.get_untracked() {
-                2 => Err("已取消内置抓包管理员权限请求".into()),
-                3 => Ok(quiet_session(closes)),
-                4 => Ok(undecrypted_session(closes)),
-                _ => Ok(session(gate, closes)),
+            match scenario.get_untracked() {
+                CaptureScenario::Denied => Err("已取消内置抓包管理员权限请求".into()),
+                CaptureScenario::Quiet => Ok(quiet_session(closes)),
+                CaptureScenario::Undecrypted => Ok(undecrypted_session(closes)),
+                CaptureScenario::OldSession => Ok(old_session(gate, closes)),
+                CaptureScenario::NotReady => Err("内置抓包辅助进程在监听就绪前退出".into()),
+                CaptureScenario::Full | CaptureScenario::Pending => Ok(session(gate, closes)),
             }
         })
     }
@@ -74,6 +90,19 @@ fn undecrypted_session(closes: Signal<u32>) -> CaptureSession {
 }
 
 fn session(gate: Signal<u32>, closes: Signal<u32>) -> CaptureSession {
+    recorded_session(gate, closes, None)
+}
+
+/// Replays the recorded login only up to an earlier session's end.
+fn old_session(gate: Signal<u32>, closes: Signal<u32>) -> CaptureSession {
+    recorded_session(gate, closes, Some(FIRST_CHARACTER_FRAME))
+}
+
+fn recorded_session(
+    gate: Signal<u32>,
+    closes: Signal<u32>,
+    end_after: Option<u32>,
+) -> CaptureSession {
     let document: serde_json::Value =
         serde_json::from_str(FULL_LOGIN).expect("recorded capture fixture must stay valid");
     let frames: VecDeque<Vec<u8>> = document["frames"]
@@ -84,7 +113,7 @@ fn session(gate: Signal<u32>, closes: Signal<u32>) -> CaptureSession {
         .map(decode_base64)
         .collect();
     let frames = Rc::new(RefCell::new(frames));
-    let index = Rc::new(Cell::new(0_usize));
+    let index = Rc::new(Cell::new(0_u32));
     CaptureSession::new(
         move || {
             let frames = frames.clone();
@@ -92,8 +121,11 @@ fn session(gate: Signal<u32>, closes: Signal<u32>) -> CaptureSession {
             Box::pin(async move {
                 loop {
                     let position = index.get();
+                    if end_after.is_some_and(|end| position >= end) {
+                        return Ok(None);
+                    }
                     let pause = gate.get_untracked();
-                    if pause != 0 && position == pause as usize {
+                    if pause != 0 && position == pause {
                         nsh_core::element::timer(Duration::from_millis(40)).await;
                         continue;
                     }
@@ -144,57 +176,79 @@ pub(super) fn controls(capture: Rc<Capture>, game_running: Signal<bool>) -> View
     let pending = capture.clone();
     let quiet = capture.clone();
     let undecrypted = capture.clone();
+    let old = capture.clone();
+    let not_ready = capture.clone();
     let denied = capture;
     view()
-        .flex_row()
-        .flex_wrap()
         .gap_2()
         .child(
             view()
-                .on_press(move || {
-                    full.mode.set(0);
-                    full.gate.set(0);
-                })
-                .child(text("模拟内置抓包完整登录")),
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    view()
+                        .on_press(move || {
+                            full.scenario.set(CaptureScenario::Full);
+                            full.gate.set(0);
+                        })
+                        .child(text("模拟内置抓包完整登录")),
+                )
+                .child(
+                    view()
+                        .on_press(move || {
+                            paused.scenario.set(CaptureScenario::Full);
+                            paused.gate.set(FIRST_CHARACTER_FRAME);
+                        })
+                        .child(text("模拟内置抓包在角色前暂停")),
+                )
+                .child(
+                    view()
+                        .on_press(move || resume.gate.set(0))
+                        .child(text("模拟内置抓包继续")),
+                )
+                .child(
+                    view()
+                        .on_press(move || pending.scenario.set(CaptureScenario::Pending))
+                        .child(text("模拟内置抓包等待提权")),
+                )
+                .child(
+                    view()
+                        .on_press(move || quiet.scenario.set(CaptureScenario::Quiet))
+                        .child(text("模拟内置抓包无流量")),
+                )
+                .child(
+                    view()
+                        .on_press(move || undecrypted.scenario.set(CaptureScenario::Undecrypted))
+                        .child(text("模拟内置抓包未解密")),
+                )
+                .child(
+                    view()
+                        .on_press(move || denied.scenario.set(CaptureScenario::Denied))
+                        .child(text("模拟内置抓包取消提权")),
+                )
+                .child(
+                    view()
+                        .on_press(move || game_running.set(false))
+                        .child(text("模拟游戏进程退出")),
+                )
+                .child(text(move || format!("内置抓包启动请求：{}", starts.get())))
+                .child(text(move || format!("内置抓包关闭请求：{}", closes.get()))),
         )
         .child(
             view()
-                .on_press(move || {
-                    paused.mode.set(0);
-                    paused.gate.set(5);
-                })
-                .child(text("模拟内置抓包在角色前暂停")),
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    view()
+                        .on_press(move || old.scenario.set(CaptureScenario::OldSession))
+                        .child(text("模拟内置抓包旧会话")),
+                )
+                .child(
+                    view()
+                        .on_press(move || not_ready.scenario.set(CaptureScenario::NotReady))
+                        .child(text("模拟内置抓包监听未就绪")),
+                ),
         )
-        .child(
-            view()
-                .on_press(move || resume.gate.set(0))
-                .child(text("模拟内置抓包继续")),
-        )
-        .child(
-            view()
-                .on_press(move || pending.mode.set(1))
-                .child(text("模拟内置抓包等待提权")),
-        )
-        .child(
-            view()
-                .on_press(move || quiet.mode.set(3))
-                .child(text("模拟内置抓包无流量")),
-        )
-        .child(
-            view()
-                .on_press(move || undecrypted.mode.set(4))
-                .child(text("模拟内置抓包未解密")),
-        )
-        .child(
-            view()
-                .on_press(move || denied.mode.set(2))
-                .child(text("模拟内置抓包取消提权")),
-        )
-        .child(
-            view()
-                .on_press(move || game_running.set(false))
-                .child(text("模拟游戏进程退出")),
-        )
-        .child(text(move || format!("内置抓包启动请求：{}", starts.get())))
-        .child(text(move || format!("内置抓包关闭请求：{}", closes.get())))
 }
