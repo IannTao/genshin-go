@@ -5,6 +5,12 @@ use std::{fs, path::Path, time::Duration};
 pub(super) const SCHEMA_VERSION: u32 = 15;
 
 pub(super) fn database_error(error: &rusqlite::Error) -> String {
+    if let rusqlite::Error::SqliteFailure(code, _) = error
+        && code.code == rusqlite::ErrorCode::ReadOnly
+    {
+        return "本机 SQLite 操作失败：数据库为只读。请确认数据目录可写，并用当前 Windows 用户重新启动启动器"
+            .into();
+    }
     format!("本机 SQLite 操作失败：{error}")
 }
 
