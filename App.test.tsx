@@ -18,6 +18,12 @@ windowsTest("navigates the nine workbench pages from the sidebar", async () => {
         .toBe(item === page ? 700 : 400);
     }
   }
+
+  // Before any UID exists, the wishes page guides to the profile page without old tabs.
+  await app.press("id:nav-wishes");
+  expect(app.texts()).toContain("尚未选择游戏 UID");
+  expect(app.texts()).toContain("前往角色资料");
+  expect(app.shows("id:wish-tabs")).toBe(false);
 });
 
 windowsTest("syncs light/dark theme and sidebar state between the topbar and Settings Appearance", async () => {
@@ -777,10 +783,12 @@ windowsTest("restores all portable UID data from an overall backup", async () =>
   await app.type("game-uid", "123450020");
   await app.press("创建 UID 数据空间");
   await app.press("祈愿分析");
+  await app.press("导入 UIGF");
   await app.type("uigf-file", "tests/data/uigf-v4.2.json");
-  await app.press("读取 UIGF 文件");
-  await app.press("备份并确认导入");
-  await app.press("id:wish-tab-history");
+  await app.press("开始导入");
+  await app.waitUntil(() =>
+    app.texts().some(t => t.startsWith("已导入 UID 123450020 的祈愿记录：新增 1，重复 0，冲突 0。导入前备份：")),
+  );
   const wish = "2025-10-09 08:00:00 · 角色活动祈愿 · 神里绫华 · 5 星";
   await app.waitFor(wish);
   await app.press("成就管理");
@@ -841,7 +849,7 @@ windowsTest("restores all portable UID data from an overall backup", async () =>
   expect(app.texts()).toContain("UID 123450020 · 背包快照新增 1，重复 0，冲突 0");
   expect(app.texts()).toContain("恢复后默认采集时间：2026-10-10T07:50:00+08:00");
   await app.press("祈愿分析");
-  expect(app.texts()).toContain("暂无祈愿记录");
+  expect(app.texts().some(t => t.includes("暂无祈愿记录"))).toBe(true);
   await app.press("角色资料");
   expect(app.texts()).toContain("暂无武器养成计划");
   await app.press("背包仓库");
@@ -1311,41 +1319,48 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
 }, 60000);
 
-windowsTest("analyzes wish overview, filters views by UID, and exchanges UIGF v4.0-v4.2", async () => {
+windowsTest("analyzes single-page wish overview, filters records, and imports UIGF directly", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
+
   await app.press("角色资料");
   await app.type("game-uid", "123450542");
   await app.press("创建 UID 数据空间");
   await app.type("game-uid", "123450541");
   await app.press("创建 UID 数据空间");
 
+  // Empty UID: banner plus four zero-draw pool cards.
   await app.press("祈愿分析");
-  await app.waitFor("暂无祈愿记录");
+  expect(app.texts()).toContain("当前游戏 UID：123450541");
+  expect(app.texts()).toContain("UID 123450541 暂无祈愿记录");
+  expect(app.texts()).toContain("UIGF 规范");
+  expect(app.texts()).toContain("导出 UIGF v4.2");
+  expect(app.texts()).toContain("导入 UIGF");
+  for (const card of [
+    "wish-pool-standard",
+    "wish-pool-character",
+    "wish-pool-weapon",
+    "wish-pool-chronicled",
+  ]) {
+    expect(app.shows(`id:${card} >> text:总抽数：0 抽`)).toBe(true);
+    expect(app.shows(`id:${card} >> text:暂无 5★ 记录`)).toBe(true);
+  }
 
-  // Preview UIGF v4.0 and cancel: returns to Wishes module with data untouched.
+  // Single recognized group with an existing UID: skip preview, back up, and import directly.
+  await app.press("导入 UIGF");
   await app.type("uigf-file", "tests/data/uigf-v4.0-initial.json");
-  await app.press("读取 UIGF 文件");
-  expect(app.shows("id:wish-import-preview")).toBe(true);
-  expect(app.texts()).toContain("UIGF 导入预览");
-  expect(app.texts().some(t => t.includes("UIGF v4.0") && t.includes("UID 123450541"))).toBe(true);
-  expect(app.texts()).toContain("目标数据空间：UID 123450541（仅写入该 UID，不影响其他 UID）");
-  expect(app.texts()).toContain("导入至 UID 123450541：新增 11，重复 0，冲突 0");
-  await app.press("取消预览");
-  expect(app.shows("id:wish-import-preview")).toBe(false);
-  expect(app.shows("id:wish-tabs")).toBe(true);
-  expect(app.texts()).toContain("已取消 UIGF 导入预览，本机祈愿记录未变更");
-  expect(app.texts()).toContain("暂无祈愿记录");
-
-  // Confirm UIGF v4.0 import: shows write summary + backup path and overview statistics.
-  await app.clear("uigf-file");
-  await app.type("uigf-file", "tests/data/uigf-v4.0-initial.json");
-  await app.press("读取 UIGF 文件");
-  await app.press("备份并确认导入");
+  await app.press("开始导入");
   await app.waitUntil(() =>
     app.texts().some(t => t.startsWith("已导入 UID 123450541 的祈愿记录：新增 11，重复 0，冲突 0。导入前备份：")),
   );
+  expect(app.shows("id:wish-import-dialog")).toBe(false);
+  expect(app.shows("id:wish-import-panel")).toBe(false);
+  expect(app.shows("id:wish-import-preview")).toBe(false);
+  const directLine = app.texts().find(t =>
+    t.startsWith("已导入 UID 123450541 的祈愿记录：新增 11，重复 0，冲突 0。导入前备份："),
+  );
+  const backupPath = directLine?.split("导入前备份：")[1] ?? "";
+  expect(backupPath).not.toBe("");
 
-  expect(app.spanStyle("id:wish-tab-overview >> text:总览").fontWeight).toBe(700);
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 11 抽");
   expect(app.texts()).toContain(
     "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
@@ -1354,86 +1369,97 @@ windowsTest("analyzes wish overview, filters views by UID, and exchanges UIGF v4
     "集录祈愿与溯光祈愿共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。",
   );
   expect(app.shows("id:wish-pool-character >> text:总抽数：5 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:距上次五星：1 / 90 抽 · 最多再抽 89 次")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:起止日期：2025-10-01")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:5★ 2 · 4★ 1 · 3★ 2")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:稀有度占比：5★ 40.0% · 4★ 20.0% · 3★ 40.0%")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:已垫 · 距上次五星：1 / 90 抽 · 最多再抽 89 次")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:距上次四星：2 / 10 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:稀有度分布：5 星 40.0% · 4 星 20.0% · 3 星 40.0%")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:刻晴（2 抽）")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:神里绫华（至少 2 抽）")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:暂无五星记录")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:已垫 · 距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:暂无 5★ 记录")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:已垫 · 距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:距上次四星未知 · 近期有星级未知记录 · 已导入末尾至少 1 抽未出四星")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:迪卢克（至少 1 抽）")).toBe(true);
+  expect(app.shows("id:wish-pool-standard >> text:起止日期：2025-10-04")).toBe(true);
   expect(app.shows("id:wish-pool-standard >> text:距上次四星：0 / 10 抽")).toBe(true);
 
-  // Import multi-group UIGF v4.1 with skipped other games and conflict keeping local record.
-  await app.clear("uigf-file");
+  // The backup path from the summary is readable on disk.
+  await app.press("导入 UIGF");
+  await app.type("uigf-file", backupPath);
+  await app.press("开始导入");
+  await app.waitUntil(() =>
+    app.texts().some(t => t.startsWith("导入至 UID 123450541：新增 0，重复 0，冲突 0")),
+  );
+  await app.press("取消");
+
+  // Multi-group file: modal ownership selection, skipped games, then direct backup + write.
+  await app.press("导入 UIGF");
   await app.type("uigf-file", "tests/data/uigf-v4.1-multi.json");
-  await app.press("读取 UIGF 文件");
+  await app.press("开始导入");
+  expect(app.shows("id:wish-import-dialog")).toBe(true);
+  expect(app.texts()).toContain("选择 UIGF 导入归属");
   expect(app.texts()).toContain("已跳过其他游戏数据：崩坏：星穹铁道、绝区零");
-  expect(app.texts()).toContain("已读取 6 条原神祈愿记录（UIGF v4.1）");
-  await app.press("预览导入至 UID 123450541");
+  expect(app.texts()).toContain("目标 UID：123450541（仅写入该 UID，不影响其他 UID）");
   expect(app.texts()).toContain("导入至 UID 123450541：新增 2，重复 1，冲突 1");
   expect(app.texts()).toContain("冲突记录将跳过，已保存记录会保留");
-  await app.press("备份并确认导入");
+  await app.press("备份并导入");
   await app.waitUntil(() =>
     app.texts().some(t => t.startsWith("已导入 UID 123450541 的祈愿记录：新增 2，重复 1，冲突 1。导入前备份：")),
   );
+  expect(app.shows("id:wish-import-dialog")).toBe(false);
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
   expect(app.shows("id:wish-pool-character >> text:温迪（2 抽）")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:天空之翼（至少 3 抽）")).toBe(true);
 
-  // Import group 2 (unrecognized UID) into UID 123450542 explicitly.
-  await app.clear("uigf-file");
+  // Unrecognized group: choose a target UID explicitly, then back up and write.
+  await app.press("导入 UIGF");
   await app.type("uigf-file", "tests/data/uigf-v4.1-multi.json");
-  await app.press("读取 UIGF 文件");
+  await app.press("开始导入");
   await app.press("记录组 2（UID 无法识别 · 2 条）");
   expect(app.texts()).toContain("文件 UID 无法识别，请明确选择导入目标");
-  await app.press("预览导入至 UID 123450542");
-  expect(app.texts()).toContain("目标数据空间：UID 123450542（仅写入该 UID，不影响其他 UID）");
+  await app.press("导入至 UID 123450542");
+  expect(app.texts()).toContain("已选目标 UID 123450542");
   expect(app.texts()).toContain("导入至 UID 123450542：新增 2，重复 0，冲突 0");
-  await app.press("备份并确认导入");
+  await app.press("备份并导入");
   await app.waitUntil(() =>
     app.texts().some(t => t.startsWith("已导入 UID 123450542 的祈愿记录：新增 2，重复 0，冲突 0。导入前备份：")),
   );
 
-  // Switch History / Characters / Weapons views and filter by pool and keyword.
-  await app.press("id:wish-tab-history");
+  // Esc closes the ownership modal without writing anything.
+  await app.press("导入 UIGF");
+  await app.type("uigf-file", "tests/data/uigf-v4.1-multi.json");
+  await app.press("开始导入");
+  expect(app.shows("id:wish-import-dialog")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("id:wish-import-dialog")).toBe(false);
+  expect(app.texts()).toContain("已取消 UIGF 导入，本机祈愿记录未变更");
+  expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
+  await app.press("取消");
+
+  // Single-page record list keeps pool and keyword filters.
   expect(app.texts()).toContain("UID 123450541 的祈愿记录");
   expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC");
-  expect(app.texts().some(t => t.includes("刻晴"))).toBe(true);
-  expect(app.texts().some(t => t.includes("琴"))).toBe(false);
-  expect(app.texts().some(t => t.includes("胡桃"))).toBe(false);
-
-  await app.press("id:wish-tab-characters");
-  expect(app.texts()).toContain("UID 123450541 的角色祈愿记录");
-  expect(app.texts()).toContain("共 6 条 · 第 1/1 页 · 时间 UTC");
-  expect(app.texts().some(t => t.includes("温迪"))).toBe(true);
-  expect(app.texts().some(t => t.includes("天空之翼"))).toBe(false);
-
-  await app.press("id:wish-tab-weapons");
-  expect(app.texts()).toContain("UID 123450541 的武器祈愿记录");
-  expect(app.texts()).toContain("共 7 条 · 第 1/1 页 · 时间 UTC");
   await app.press("id:wish-filter-pool-weapon");
   expect(app.texts()).toContain("共 3 条 · 第 1/1 页 · 时间 UTC");
   await app.type("wish-search", "天空");
   expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC");
   expect(app.texts().some(t => t.includes("天空之翼"))).toBe(true);
   expect(app.texts().some(t => t.includes("西风剑"))).toBe(false);
+  await app.press("清空筛选");
 
-  // Switch to UID 123450542 and verify results belong only to active UID.
+  // Switch to UID 123450542 and verify results belong only to the active UID.
   await app.press("角色资料");
   await app.press("切换至 UID：123450542");
   await app.press("祈愿分析");
-  await app.press("清空筛选");
-  expect(app.texts()).toContain("UID 123450542 的武器祈愿记录");
-  expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC");
+  expect(app.texts()).toContain("UID 123450542 的祈愿统计 · 共 2 抽");
+  expect(app.texts()).toContain("UID 123450542 的祈愿记录");
+  expect(app.texts()).toContain("共 2 条 · 第 1/1 页 · 时间 UTC");
   expect(app.texts().some(t => t.includes("匣里灭辰"))).toBe(true);
-  expect(app.texts().some(t => t.includes("天空之翼"))).toBe(false);
-  await app.press("id:wish-tab-characters");
-  expect(app.texts()).toContain("UID 123450542 的角色祈愿记录");
   expect(app.texts().some(t => t.includes("胡桃"))).toBe(true);
-  expect(app.texts().some(t => t.includes("温迪"))).toBe(false);
+  expect(app.texts().some(t => t.includes("天空之翼"))).toBe(false);
 
   // Reopen, verify persisted records, and round-trip UIGF v4.2 export.
   const reopened = await open(".", { width: 1024, height: 1000 });
@@ -1444,13 +1470,15 @@ windowsTest("analyzes wish overview, filters views by UID, and exchanges UIGF v4
   const exportLine = reopened.texts().find(t => t.startsWith("UID 123450542 的 UIGF v4.2 已导出："));
   expect(exportLine).toBeDefined();
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
+  await reopened.press("导入 UIGF");
   await reopened.type("uigf-file", exportPath);
-  await reopened.press("读取 UIGF 文件");
-  expect(reopened.texts().some(t => t.includes("UIGF v4.2"))).toBe(true);
-  expect(reopened.texts()).toContain("导入至 UID 123450542：新增 0，重复 2，冲突 0");
-  expect(reopened.texts()).toContain("没有可导入的新增记录");
-  expect(reopened.texts()).not.toContain("备份并确认导入");
-  await reopened.press("取消预览");
+  await reopened.press("开始导入");
+  await reopened.waitUntil(() =>
+    reopened.texts().some(t => t.startsWith("导入至 UID 123450542：新增 0，重复 2，冲突 0")),
+  );
+  expect(reopened.texts().some(t => t.includes("没有可导入的新增记录"))).toBe(true);
+  expect(reopened.shows("id:wish-import-dialog")).toBe(false);
+  await reopened.press("取消");
 
   await reopened.press("角色资料");
   await reopened.press("切换至 UID：123450541");

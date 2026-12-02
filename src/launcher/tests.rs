@@ -169,6 +169,24 @@ impl LayoutHarness {
         self.sync();
     }
 
+    fn type_text(&mut self, test_id: &str, text: &str) {
+        let Some(&id) = self.ids.get(test_id) else {
+            panic!("missing node for test_id {test_id}");
+        };
+        assert!(
+            self.core.component_event(
+                id,
+                EventKind::ChangeText,
+                &EventPayload::Text {
+                    text: text.to_owned(),
+                    count: 1,
+                },
+            ),
+            "node {test_id} did not handle text input"
+        );
+        self.sync();
+    }
+
     fn set_viewport(&mut self, width: f32, height: f32) {
         self.core.set_viewport(size(px(width), px(height)));
         self.sync();
@@ -312,7 +330,8 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
         r#"[
             {"id":"1","time":"2025-10-09 08:00:00","item_id":"10000002","name":"神里绫华","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"角色"},
             {"id":"2","time":"2025-10-09 08:01:00","item_id":"11401","name":"西风剑","gacha_type":"302","uigf_gacha_type":"302","rank_type":"4","item_type":"武器"},
-            {"id":"3","time":"2025-10-09 08:02:00","item_id":"10000021","name":"安柏","gacha_type":"200","uigf_gacha_type":"200","rank_type":"4","item_type":"角色"}
+            {"id":"3","time":"2025-10-09 08:02:00","item_id":"10000021","name":"安柏","gacha_type":"200","uigf_gacha_type":"200","rank_type":"4","item_type":"角色"},
+            {"id":"4","time":"2025-10-09 08:03:00","item_id":"10000003","name":"琴","gacha_type":"500","uigf_gacha_type":"500","rank_type":"5","item_type":"角色"}
         ]"#,
     )
     .map_err(|error| error.to_string())?;
@@ -323,34 +342,102 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
     })?;
     app.press("nav-wishes");
 
+    let standard = app.frame("wish-pool-standard");
     let character = app.frame("wish-pool-character");
     let weapon = app.frame("wish-pool-weapon");
-    let standard = app.frame("wish-pool-standard");
-    assert!(character.size.width.0 > 0.0 && character.size.height.0 > 0.0);
-    assert!(weapon.size.width.0 > 0.0 && weapon.size.height.0 > 0.0);
-    assert!(standard.size.width.0 > 0.0 && standard.size.height.0 > 0.0);
+    let chronicled = app.frame("wish-pool-chronicled");
+    for frame in [standard, character, weapon, chronicled] {
+        assert!(frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0);
+    }
     assert!(
-        weapon.origin.x.0 > character.origin.x.0
-            && standard.origin.x.0 > weapon.origin.x.0
-            && (weapon.origin.y.0 - character.origin.y.0).abs() < 1.0
-            && (standard.origin.y.0 - character.origin.y.0).abs() < 1.0,
-        "expected side-by-side pool cards at 1040x720: character={character:?}, weapon={weapon:?}, standard={standard:?}"
+        character.origin.x.0 > standard.origin.x.0
+            && weapon.origin.x.0 > character.origin.x.0
+            && chronicled.origin.x.0 > weapon.origin.x.0
+            && (character.origin.y.0 - standard.origin.y.0).abs() < 1.0
+            && (weapon.origin.y.0 - standard.origin.y.0).abs() < 1.0
+            && (chronicled.origin.y.0 - standard.origin.y.0).abs() < 1.0,
+        "expected ordered side-by-side pool cards at 1040x720: standard={standard:?}, character={character:?}, weapon={weapon:?}, chronicled={chronicled:?}"
     );
 
     app.set_viewport(480.0, 640.0);
     let content = app.frame("launcher-content");
+    let narrow_standard = app.frame("wish-pool-standard");
     let narrow_char = app.frame("wish-pool-character");
     let narrow_weapon = app.frame("wish-pool-weapon");
-    let narrow_standard = app.frame("wish-pool-standard");
-    assert!(narrow_char.size.width.0 <= content.size.width.0 + 1.0);
-    assert!(narrow_weapon.size.width.0 <= content.size.width.0 + 1.0);
-    assert!(narrow_standard.size.width.0 <= content.size.width.0 + 1.0);
+    let narrow_chronicled = app.frame("wish-pool-chronicled");
+    for frame in [
+        narrow_standard,
+        narrow_char,
+        narrow_weapon,
+        narrow_chronicled,
+    ] {
+        assert!(frame.size.width.0 <= content.size.width.0 + 1.0);
+    }
     assert!(
-        narrow_weapon.origin.y.0 > narrow_char.origin.y.0
-            && narrow_standard.origin.y.0 > narrow_weapon.origin.y.0,
-        "expected vertical reflow at 480x640: character={narrow_char:?}, weapon={narrow_weapon:?}, standard={narrow_standard:?}"
+        narrow_char.origin.y.0 > narrow_standard.origin.y.0
+            && narrow_weapon.origin.y.0 > narrow_char.origin.y.0
+            && narrow_chronicled.origin.y.0 > narrow_weapon.origin.y.0,
+        "expected vertical reflow at 480x640: standard={narrow_standard:?}, character={narrow_char:?}, weapon={narrow_weapon:?}, chronicled={narrow_chronicled:?}"
     );
 
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn wish_import_panel_and_dialog_fit_content_across_viewports() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+        db.select_uid("123450541", true)?;
+        db.select_uid("123450542", true)?;
+        Ok(())
+    })?;
+    app.press("nav-wishes");
+    app.press("wish-import-open");
+
+    let content = app.frame("launcher-content");
+    let panel_ids = ["wish-import-panel", "wish-import-start"];
+    for test_id in panel_ids {
+        let frame = app.frame(test_id);
+        assert!(
+            frame.size.width.0 > 0.0
+                && frame.size.height.0 > 0.0
+                && frame.size.width.0 <= content.size.width.0 + 1.0,
+            "expected {test_id} inside content: frame={frame:?}, content={content:?}"
+        );
+    }
+
+    app.type_text("uigf-file", "tests/data/uigf-v4.1-multi.json");
+    app.press("wish-import-start");
+
+    let dialog_ids = [
+        "wish-import-dialog",
+        "wish-import-card",
+        "wish-import-cancel",
+    ];
+    for test_id in dialog_ids {
+        let frame = app.frame(test_id);
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0,
+            "expected positive dialog bounds for {test_id}: {frame:?}"
+        );
+    }
+    let dialog = app.frame("wish-import-dialog");
+    let card = app.frame("wish-import-card");
+    assert!(
+        card.size.width.0 <= dialog.size.width.0 + 1.0
+            && card.origin.x.0 >= dialog.origin.x.0 - 1.0,
+        "expected dialog card inside dialog: card={card:?}, dialog={dialog:?}"
+    );
+
+    app.set_viewport(520.0, 640.0);
+    let narrow_dialog = app.frame("wish-import-dialog");
+    let narrow_card = app.frame("wish-import-card");
+    assert!(
+        narrow_card.size.width.0 <= narrow_dialog.size.width.0 + 1.0
+            && narrow_card.origin.x.0 >= narrow_dialog.origin.x.0 - 1.0,
+        "expected narrow dialog card inside dialog: card={narrow_card:?}, dialog={narrow_dialog:?}"
+    );
+    app.press("wish-import-cancel");
     Ok(())
 }
 

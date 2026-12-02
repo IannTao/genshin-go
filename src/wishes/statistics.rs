@@ -1,4 +1,4 @@
-use super::archive::{ItemKind, Pool, Rarity, Wish};
+use super::archive::{Pool, Rarity, Wish};
 use std::collections::BTreeMap;
 
 #[derive(Default, PartialEq, Eq)]
@@ -57,6 +57,8 @@ pub(super) struct PoolStatistics {
     four: usize,
     five: usize,
     unknown: usize,
+    earliest: Option<String>,
+    latest: Option<String>,
     five_pity: PityCounter,
     four_pity: PityCounter,
     four_plus_pity: PityCounter,
@@ -64,7 +66,7 @@ pub(super) struct PoolStatistics {
 }
 
 impl PoolStatistics {
-    fn add(&mut self, rarity: Rarity) {
+    fn add(&mut self, rarity: Rarity, time: &str) {
         let count = match rarity {
             Rarity::Three => &mut self.three,
             Rarity::Four => &mut self.four,
@@ -72,6 +74,16 @@ impl PoolStatistics {
             Rarity::Unknown => &mut self.unknown,
         };
         *count += 1;
+        if self
+            .earliest
+            .as_deref()
+            .is_none_or(|earliest| time < earliest)
+        {
+            self.earliest = Some(time.to_owned());
+        }
+        if self.latest.as_deref().is_none_or(|latest| time > latest) {
+            self.latest = Some(time.to_owned());
+        }
         self.five_pity
             .record(rarity, |current| current == Rarity::Five);
         self.four_pity
@@ -101,13 +113,27 @@ impl PoolStatistics {
         &self.recent_five_stars
     }
 
-    pub(super) fn rarity_label(&self, pool: Pool) -> String {
+    pub(super) fn counts_label(&self) -> String {
         let (five, four, three, unknown) = self.counts();
-        let total = self.total();
-        format!(
-            "{} · 已导入 {total} 抽 · 5 星 {five} · 4 星 {four} · 3 星 {three} · 星级未知 {unknown}",
-            pool.label()
-        )
+        if unknown > 0 {
+            format!("5★ {five} · 4★ {four} · 3★ {three} · 未知 {unknown}")
+        } else {
+            format!("5★ {five} · 4★ {four} · 3★ {three}")
+        }
+    }
+
+    pub(super) fn date_range_label(&self) -> String {
+        let (Some(earliest), Some(latest)) = (self.earliest.as_deref(), self.latest.as_deref())
+        else {
+            return "暂无记录".into();
+        };
+        let earliest = date_part(earliest);
+        let latest = date_part(latest);
+        if earliest == latest {
+            earliest.to_owned()
+        } else {
+            format!("{earliest} 至 {latest}")
+        }
     }
 
     pub(super) fn distribution_label(&self) -> String {
@@ -115,7 +141,7 @@ impl PoolStatistics {
         let total = self.total();
         if unknown > 0 {
             format!(
-                "稀有度分布：5 星 {} · 4 星 {} · 3 星 {} · 未知 {}",
+                "稀有度占比：5★ {} · 4★ {} · 3★ {} · 未知 {}",
                 percentage_label(five, total),
                 percentage_label(four, total),
                 percentage_label(three, total),
@@ -123,7 +149,7 @@ impl PoolStatistics {
             )
         } else {
             format!(
-                "稀有度分布：5 星 {} · 4 星 {} · 3 星 {}",
+                "稀有度占比：5★ {} · 4★ {} · 3★ {}",
                 percentage_label(five, total),
                 percentage_label(four, total),
                 percentage_label(three, total),
@@ -151,6 +177,13 @@ impl PoolStatistics {
             draws,
             "五星",
         )
+    }
+
+    pub(super) fn five_pity_ratio(&self, pool: Pool) -> f32 {
+        let Some(limit) = pool.meta().five_star_limit else {
+            return 0.0;
+        };
+        ratio_width(self.five_pity.draws.min(limit), limit)
     }
 
     pub(super) fn rarity_ratios(&self) -> [f32; 4] {
@@ -192,6 +225,10 @@ fn format_unknown_pity(
     }
 }
 
+fn date_part(time: &str) -> &str {
+    time.get(..10).unwrap_or(time)
+}
+
 fn scaled_counts(count: usize, total: usize) -> (u64, u64) {
     (
         u64::try_from(count).unwrap_or(u64::MAX),
@@ -228,7 +265,10 @@ pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistic
     let mut pools = BTreeMap::<Pool, PoolStatistics>::new();
     for wish in records {
         let pool = wish.pool().ok_or("已保存的祈愿记录包含未知卡池")?;
-        pools.entry(pool).or_default().add(wish.rarity());
+        pools
+            .entry(pool)
+            .or_default()
+            .add(wish.rarity(), &wish.time);
     }
     let mut trackers = BTreeMap::<Pool, FiveStarTracker>::new();
     for wish in records.iter().rev() {
@@ -262,15 +302,7 @@ pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistic
     Ok(pools)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum RecordView {
-    History,
-    Characters,
-    Weapons,
-}
-
 pub(super) struct RecordFilter {
-    pub(super) view: RecordView,
     pub(super) pool: Option<Pool>,
     pub(super) query: String,
 }
@@ -278,11 +310,6 @@ pub(super) struct RecordFilter {
 pub(super) fn filter_records<'a>(records: &'a [Wish], filter: &RecordFilter) -> Vec<&'a Wish> {
     records
         .iter()
-        .filter(|wish| match filter.view {
-            RecordView::History => true,
-            RecordView::Characters => wish.item_kind() == ItemKind::Character,
-            RecordView::Weapons => wish.item_kind() == ItemKind::Weapon,
-        })
         .filter(|wish| filter.pool.is_none_or(|pool| wish.pool() == Some(pool)))
         .filter(|wish| wish.matches_query(&filter.query))
         .collect()
@@ -361,10 +388,13 @@ mod tests {
             .ok_or("missing Character pool statistics")?;
         assert_eq!(char_stats.total(), 6);
         assert_eq!(char_stats.counts(), (2, 1, 3, 0));
+        assert_eq!(char_stats.counts_label(), "5★ 2 · 4★ 1 · 3★ 3");
+        assert_eq!(char_stats.date_range_label(), "2025-10-10");
         assert_eq!(
-            char_stats.rarity_label(Pool::Character),
-            "角色活动祈愿 · 已导入 6 抽 · 5 星 2 · 4 星 1 · 3 星 3 · 星级未知 0"
+            char_stats.distribution_label(),
+            "稀有度占比：5★ 33.3% · 4★ 16.7% · 3★ 50.0%"
         );
+        assert!((char_stats.five_pity_ratio(Pool::Character) - 2.0 / 90.0).abs() < 0.001);
         assert_eq!(
             char_stats.five_pity_label(Pool::Character),
             "距上次五星：2 / 90 抽 · 最多再抽 88 次"
@@ -476,7 +506,27 @@ mod tests {
     }
 
     #[test]
-    fn filters_records_by_view_pool_and_keyword() -> Result<(), String> {
+    fn reports_empty_statistics_and_spans_earliest_and_latest_dates() -> Result<(), String> {
+        let empty = PoolStatistics::default();
+        assert_eq!(empty.date_range_label(), "暂无记录");
+        assert_eq!(empty.counts_label(), "5★ 0 · 4★ 0 · 3★ 0");
+        assert_eq!(
+            empty.distribution_label(),
+            "稀有度占比：5★ 0.0% · 4★ 0.0% · 3★ 0.0%"
+        );
+        assert_eq!(empty.five_pity_ratio(Pool::Standard), 0.0);
+
+        let mut early = wish_json("1", "11301", Some("冷刃"), "301", Some("3"), None)?;
+        early.time = "2025-01-02 00:00:00".into();
+        let mut late = wish_json("2", "10000002", Some("神里绫华"), "301", Some("5"), None)?;
+        late.time = "2025-03-04 00:00:00".into();
+        let stats = &summarize(&[late, early])?[&Pool::Character];
+        assert_eq!(stats.date_range_label(), "2025-01-02 至 2025-03-04");
+        Ok(())
+    }
+
+    #[test]
+    fn filters_records_by_pool_and_keyword() -> Result<(), String> {
         let records = vec![
             wish_json(
                 "4",
@@ -491,23 +541,21 @@ mod tests {
             wish_json("1", "11301", Some("冷刃"), "200", Some("3"), None)?,
         ];
 
-        let char_only = filter_records(
+        let all = filter_records(
             &records,
             &RecordFilter {
-                view: RecordView::Characters,
                 pool: None,
                 query: String::new(),
             },
         );
         assert_eq!(
-            char_only.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
-            vec!["4", "2"]
+            all.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
+            vec!["4", "3", "2", "1"]
         );
 
         let weapon_in_weapon_pool = filter_records(
             &records,
             &RecordFilter {
-                view: RecordView::Weapons,
                 pool: Some(Pool::Weapon),
                 query: "西风".to_owned(),
             },
@@ -523,7 +571,6 @@ mod tests {
         let history_keyword = filter_records(
             &records,
             &RecordFilter {
-                view: RecordView::History,
                 pool: Some(Pool::Standard),
                 query: "11301".to_owned(),
             },

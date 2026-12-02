@@ -101,6 +101,13 @@ impl Pool {
         Self::Beginner,
     ];
 
+    pub(super) const OVERVIEW: [Self; 4] = [
+        Self::Standard,
+        Self::Character,
+        Self::Weapon,
+        Self::ChronicledAndLightrace,
+    ];
+
     pub(super) fn meta(self) -> PoolMeta {
         match self {
             Self::Character => PoolMeta {
@@ -116,7 +123,7 @@ impl Pool {
                 five_star_limit: Some(80),
             },
             Self::ChronicledAndLightrace => PoolMeta {
-                label: "集录／溯光祈愿",
+                label: "集录与溯光祈愿",
                 card_test_id: "wish-pool-chronicled",
                 filter_test_id: "wish-filter-pool-chronicled",
                 five_star_limit: Some(90),
