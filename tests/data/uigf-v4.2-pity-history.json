@@ -1,0 +1,38 @@
+{
+  "info": {
+    "version": "v4.2",
+    "export_timestamp": "1760000000",
+    "export_app": "Genshin-Go tests",
+    "export_app_version": "1"
+  },
+  "hk4e": [
+    {
+      "uid": "123450543",
+      "timezone": 8,
+      "list": [
+        { "id": "5001", "item_id": "20000001", "name": "测试五星一", "time": "2025-10-11 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5002", "item_id": "20000002", "name": "测试五星二", "time": "2025-10-12 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5003", "item_id": "20000003", "name": "测试五星三", "time": "2025-10-13 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5004", "item_id": "20000004", "name": "测试五星四", "time": "2025-10-14 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5005", "item_id": "20000005", "name": "测试五星五", "time": "2025-10-15 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5006", "item_id": "20000006", "name": "测试五星六", "time": "2025-10-16 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5007", "item_id": "20000007", "name": "测试五星七", "time": "2025-10-17 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5008", "item_id": "20000008", "name": "测试五星八", "time": "2025-10-18 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5009", "item_id": "20000009", "name": "测试五星九", "time": "2025-10-19 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "5010", "item_id": "20000010", "name": "测试五星十", "time": "2025-10-20 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "5", "item_type": "角色" },
+        { "id": "4001", "item_id": "11401", "name": "测试四星一", "time": "2025-11-01 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4002", "item_id": "11401", "name": "测试四星二", "time": "2025-11-02 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4003", "item_id": "11401", "name": "测试四星三", "time": "2025-11-03 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4004", "item_id": "11401", "name": "测试四星四", "time": "2025-11-04 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4005", "item_id": "11401", "name": "测试四星五", "time": "2025-11-05 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4006", "item_id": "11401", "name": "测试四星六", "time": "2025-11-06 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4007", "item_id": "11401", "name": "测试四星七", "time": "2025-11-07 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4008", "item_id": "11401", "name": "测试四星八", "time": "2025-11-08 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4009", "item_id": "11401", "name": "测试四星九", "time": "2025-11-09 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4010", "item_id": "11401", "name": "测试四星十", "time": "2025-11-10 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4011", "item_id": "11401", "name": "测试四星十一", "time": "2025-11-11 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" },
+        { "id": "4012", "item_id": "11401", "name": "测试四星十二", "time": "2025-11-12 08:00:00", "gacha_type": "301", "uigf_gacha_type": "301", "rank_type": "4", "item_type": "武器" }
+      ]
+    }
+  ]
+}

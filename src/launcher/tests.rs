@@ -358,6 +358,26 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
             && (chronicled.origin.y.0 - standard.origin.y.0).abs() < 1.0,
         "expected ordered side-by-side pool cards at 1040x720: standard={standard:?}, character={character:?}, weapon={weapon:?}, chronicled={chronicled:?}"
     );
+    for test_id in [
+        "wish-pool-standard-progress",
+        "wish-pool-character-progress",
+        "wish-pool-weapon-progress",
+        "wish-pool-chronicled-progress",
+    ] {
+        let progress = app.frame(test_id);
+        assert!(
+            progress.size.width.0 > 0.0
+                && progress.size.height.0 > 0.0
+                && progress.size.height.0 <= crate::wishes::PROGRESS_MAX_HEIGHT + 1.0,
+            "expected a bounded progress scroll for {test_id}: {progress:?}"
+        );
+    }
+    app.press("wish-pool-character-four-star");
+    assert!(
+        app.frame("wish-pool-character-progress").size.height.0
+            <= crate::wishes::PROGRESS_MAX_HEIGHT + 1.0
+    );
+    app.press("wish-pool-character-five-star");
 
     app.set_viewport(480.0, 640.0);
     let content = app.frame("launcher-content");
@@ -379,6 +399,21 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
             && narrow_chronicled.origin.y.0 > narrow_weapon.origin.y.0,
         "expected vertical reflow at 480x640: standard={narrow_standard:?}, character={narrow_char:?}, weapon={narrow_weapon:?}, chronicled={narrow_chronicled:?}"
     );
+
+    app.press("launcher-theme-toggle");
+    for test_id in [
+        "wish-pool-standard",
+        "wish-pool-character",
+        "wish-pool-weapon",
+        "wish-pool-chronicled",
+        "wish-pool-character-progress",
+    ] {
+        let frame = app.frame(test_id);
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0,
+            "expected {test_id} to render in dark theme: {frame:?}"
+        );
+    }
 
     Ok(())
 }

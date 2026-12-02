@@ -244,34 +244,44 @@ try {
   await app.waitFor("UID 234567890 的祈愿统计 · 共 99 抽");
   const expected = [
     "常驻祈愿",
-    "总抽数：90 抽",
-    "起止日期：2025-10-09",
-    "5★ 0 · 4★ 0 · 3★ 90",
-    "已垫 · 距上次五星未知（90 抽上限）· 已导入末尾记录与保底规则不符",
+    "90 抽",
+    "5★ 平均",
+    "5★ 统计",
+    "4★ 统计",
+    "3★ 统计",
     "角色活动祈愿",
-    "总抽数：4 抽",
-    "5★ 1 · 4★ 1 · 3★ 1 · 未知 1",
-    "稀有度占比：5★ 25.0% · 4★ 25.0% · 3★ 25.0% · 未知 25.0%",
-    "已垫 · 距上次五星：2 / 90 抽 · 最多再抽 88 次",
-    "距上次四星：0 / 10 抽",
-    "物品 10000003（至少 1 抽）",
+    "4 抽",
+    "5★ 平均 / UP",
+    "- / - (0)",
+    "星级未知",
     "武器活动祈愿",
-    "总抽数：1 抽",
-    "5★ 0 · 4★ 0 · 3★ 1",
-    "已垫 · 距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 1 抽未出五星",
+    "1 抽",
     "集录与溯光祈愿",
-    "总抽数：3 抽",
-    "5★ 1 · 4★ 0 · 3★ 1 · 未知 1",
-    "稀有度占比：5★ 33.3% · 4★ 0.0% · 3★ 33.3% · 未知 33.3%",
-    "已垫 · 距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星",
-    "距上次四星未知 · 近期有星级未知记录 · 已导入末尾至少 1 抽未出四星",
-    "物品 10000003（至少 1 抽）",
-    "集录与溯光共享保底，估算需要两个祈愿的完整近期记录。",
+    "3 抽",
+    "距上次五星未知（90 抽上限）· 已导入末尾记录与保底规则不符",
+    "距上次五星：2 / 90 抽 · 最多再抽 88 次",
+    "距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 1 抽未出五星",
+    "距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星",
+    "集录与溯光共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。",
   ];
   for (const line of expected) await app.waitFor(line);
+  expect(app.shows("id:wish-pool-standard >> text:90 [100.00%]")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:1 [25.00%]")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:物品 10000003")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:歪")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:≥1")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:1 [100.00%]")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
   const cardTitles = ["常驻祈愿", "角色活动祈愿", "武器活动祈愿", "集录与溯光祈愿"];
   const positions = cardTitles.map(title => app.texts().indexOf(title));
   expect(positions).toEqual([...positions].sort((left, right) => left - right));
+
+  await app.press("wish-pool-character-four-star");
+  await app.waitFor("物品 10000034");
+  expect(app.shows("id:wish-pool-character >> text:≥3")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:距上次四星：0 / 10 抽")).toBe(true);
+  await app.press("wish-pool-character-five-star");
+  await app.waitFor("物品 10000003");
   await app.waitFor(
     "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
   );
@@ -285,19 +295,14 @@ try {
 
   await select("987654321");
   await app.waitFor("UID 987654321 的祈愿统计 · 共 1 抽");
-  expect(app.texts()).toContain("总抽数：1 抽");
-  for (const line of ["总抽数：90 抽", "总抽数：4 抽", "总抽数：3 抽"]) {
+  expect(app.texts()).toContain("1 抽");
+  for (const line of ["90 抽", "4 抽", "3 抽"]) {
     expect(app.texts()).not.toContain(line);
   }
   await select("234567890");
   await removeHistory("234567890");
   await app.waitFor("UID 234567890 暂无祈愿记录");
-  for (const line of [
-    "总抽数：90 抽",
-    "总抽数：4 抽",
-    "总抽数：3 抽",
-    "5★ 1 · 4★ 1 · 3★ 1 · 未知 1",
-  ]) {
+  for (const line of ["90 抽", "4 抽", "3 抽", "1 [25.00%]", "1 [33.33%]"]) {
     expect(app.texts()).not.toContain(line);
   }
 '@

@@ -1341,9 +1341,15 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
     "wish-pool-weapon",
     "wish-pool-chronicled",
   ]) {
-    expect(app.shows(`id:${card} >> text:总抽数：0 抽`)).toBe(true);
+    expect(app.shows(`id:${card} >> text:0 抽`)).toBe(true);
     expect(app.shows(`id:${card} >> text:暂无 5★ 记录`)).toBe(true);
   }
+  for (const card of ["wish-pool-standard", "wish-pool-weapon", "wish-pool-chronicled"]) {
+    expect(app.shows(`id:${card} >> text:5★ 平均`)).toBe(true);
+    expect(app.shows(`id:${card} >> text:-`)).toBe(true);
+  }
+  expect(app.shows("id:wish-pool-character >> text:5★ 平均 / UP")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:- / - (0)")).toBe(true);
 
   // Single recognized group with an existing UID: skip preview, back up, and import directly.
   await app.press("导入 UIGF");
@@ -1368,23 +1374,53 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain(
     "集录祈愿与溯光祈愿共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。",
   );
-  expect(app.shows("id:wish-pool-character >> text:总抽数：5 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:5 抽")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:起止日期：2025-10-01")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:5★ 2 · 4★ 1 · 3★ 2")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:稀有度占比：5★ 40.0% · 4★ 20.0% · 3★ 40.0%")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:已垫 · 距上次五星：1 / 90 抽 · 最多再抽 89 次")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:距上次四星：2 / 10 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:刻晴（2 抽）")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:神里绫华（至少 2 抽）")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:5★ 平均 / UP")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:5★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:2 [40.00%]")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:4★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:1 [20.00%]")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:3★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:2 [40.00%]")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:距上次五星：1 / 90 抽 · 最多再抽 89 次")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:歪")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:神里绫华")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:≥2")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:2 抽")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:已垫 · 距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:暂无 5★ 记录")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:3 抽")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:已垫 · 距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:距上次四星未知 · 近期有星级未知记录 · 已导入末尾至少 1 抽未出四星")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:迪卢克（至少 1 抽）")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:5★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:星级未知")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:迪卢克")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:≥1")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:up!")).toBe(false);
+  expect(app.shows("id:wish-pool-chronicled >> text:歪")).toBe(false);
+  expect(app.shows("id:wish-pool-standard >> text:1 抽")).toBe(true);
   expect(app.shows("id:wish-pool-standard >> text:起止日期：2025-10-04")).toBe(true);
+
+  // The in-card 5★ / 4★ switch updates both the pity bar and the progress rows.
+  await app.press("wish-pool-character-four-star");
+  expect(app.shows("id:wish-pool-character >> text:距上次四星：2 / 10 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:诺艾尔")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:≥3")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(false);
+  await app.press("wish-pool-character-five-star");
+  expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(true);
+  await app.press("wish-pool-standard-four-star");
+  expect(app.shows("id:wish-pool-standard >> text:安柏")).toBe(true);
   expect(app.shows("id:wish-pool-standard >> text:距上次四星：0 / 10 抽")).toBe(true);
+  await app.press("wish-pool-chronicled-four-star");
+  expect(app.shows("id:wish-pool-chronicled >> text:暂无 4★ 记录")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:距上次四星未知 · 近期有星级未知记录 · 已导入末尾至少 1 抽未出四星")).toBe(true);
 
   // The backup path from the summary is readable on disk.
   await app.press("导入 UIGF");
@@ -1411,8 +1447,12 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   );
   expect(app.shows("id:wish-import-dialog")).toBe(false);
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
-  expect(app.shows("id:wish-pool-character >> text:温迪（2 抽）")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:天空之翼（至少 3 抽）")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:6 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:2.00 / 4.00 (1)")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:温迪")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:天空之翼")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:≥3")).toBe(true);
 
   // Unrecognized group: choose a target UID explicitly, then back up and write.
   await app.press("导入 UIGF");
@@ -1484,6 +1524,32 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   await reopened.press("切换至 UID：123450541");
   await reopened.press("祈愿分析");
   expect(reopened.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
+}, 60000);
+
+windowsTest("keeps every wish pity record in the scrollable pool card", async () => {
+  const app = await open(".", { width: 1024, height: 1000 });
+
+  await app.press("角色资料");
+  await app.type("game-uid", "123450543");
+  await app.press("创建 UID 数据空间");
+  await app.press("祈愿分析");
+  await app.press("导入 UIGF");
+  await app.type("uigf-file", "tests/data/uigf-v4.2-pity-history.json");
+  await app.press("开始导入");
+  await app.waitUntil(() =>
+    app.texts().some(t => t.startsWith("已导入 UID 123450543 的祈愿记录：新增 22，重复 0，冲突 0")),
+  );
+
+  expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress >> text:测试五星八")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress >> text:测试五星九")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:1.00 / 1.00 (9)")).toBe(true);
+
+  await app.press("wish-pool-character-four-star");
+  expect(app.shows("id:wish-pool-character-progress >> text:测试四星一")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress >> text:测试四星十二")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:距上次四星：0 / 10 抽")).toBe(true);
 }, 60000);
 
 windowsTest("keeps plugin injection state and Plugins folder independent of UID backups and history deletion", async () => {

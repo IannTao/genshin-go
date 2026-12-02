@@ -1,6 +1,6 @@
 use super::WishesContext;
-use super::archive::{Archive, Group, Pool, Wish};
-use super::statistics::{self, PoolStatistics, RecordFilter};
+use super::archive::{Archive, Group, Pool, Rarity, Wish};
+use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use crate::archive_json::file_button;
 use crate::keyboard::{FocusHandle, register_input, restore_focus, with_modal_scope, with_scope};
@@ -19,12 +19,23 @@ use std::path::Path;
 use std::rc::Rc;
 
 const PAGE_SIZE: usize = 30;
-const RECENT_FIVE_STAR_LIMIT: usize = 8;
 
 const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00d9_7706, 0x00fb_bf24);
 const FOUR_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00a7_8bfa);
 const THREE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
 const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
+
+const FIVE_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00b4_5309);
+const FOUR_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x007c_3aed);
+const THREE_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0025_63eb);
+const UP_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00dc_fce7, 0x001f_4031);
+const UP_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0016_6534, 0x0086_efac);
+const OFF_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_e2e2, 0x004a_2626);
+const OFF_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b9_1c1c, 0x00fc_a5a5);
+
+const GREEN_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cf_e8d9, 0x001f_4a37);
+const BLUE_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cc_d8e8, 0x0029_405c);
+const RED_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00f0_d3d3, 0x0055_2e34);
 
 #[derive(Clone, Default, PartialEq, Eq)]
 struct PagePosition {
@@ -48,6 +59,26 @@ struct RecordBrowserState {
 impl RecordBrowserState {
     fn reset_page(self) {
         self.page_position.set(PagePosition::default());
+    }
+}
+
+#[derive(Clone, Copy)]
+struct OverviewCards {
+    standard: Signal<Rarity>,
+    character: Signal<Rarity>,
+    weapon: Signal<Rarity>,
+    chronicled: Signal<Rarity>,
+}
+
+impl OverviewCards {
+    fn selected(self, pool: Pool) -> Option<Signal<Rarity>> {
+        match pool {
+            Pool::Standard => Some(self.standard),
+            Pool::Character => Some(self.character),
+            Pool::Weapon => Some(self.weapon),
+            Pool::ChronicledAndLightrace => Some(self.chronicled),
+            Pool::Beginner => None,
+        }
     }
 }
 
@@ -632,6 +663,12 @@ pub(super) fn section(context: WishesContext) -> View {
         search_query: signal(String::new()),
         page_position: signal(PagePosition::default()),
     };
+    let cards = OverviewCards {
+        standard: signal(Rarity::Five),
+        character: signal(Rarity::Five),
+        weapon: signal(Rarity::Five),
+        chronicled: signal(Rarity::Five),
+    };
     let export_message: Signal<Option<UidMessage>> = signal(None);
     let owner = Owner::current();
 
@@ -666,6 +703,7 @@ pub(super) fn section(context: WishesContext) -> View {
             profile,
             revision,
             browser,
+            cards,
             open_profile,
             is_narrow,
         }))
@@ -677,6 +715,7 @@ struct ModuleBodyArgs {
     profile: Signal<Profile>,
     revision: Signal<u64>,
     browser: RecordBrowserState,
+    cards: OverviewCards,
     open_profile: Rc<dyn Fn()>,
     is_narrow: Rc<dyn Fn() -> bool>,
 }
@@ -751,7 +790,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
             Ok(records) => records,
             Err(error) => return view().gap_2().child(text(error)),
         };
-        let overview = overview_section(&uid, &records, args.is_narrow.clone());
+        let overview = overview_section(&uid, &records, args.is_narrow.clone(), args.cards);
         if records.is_empty() {
             return view().gap_3().child(empty_banner(&uid)).child(overview);
         }
@@ -782,7 +821,12 @@ fn empty_banner(uid: &str) -> View {
         )
 }
 
-fn overview_section(uid: &str, records: &[Wish], is_narrow: Rc<dyn Fn() -> bool>) -> View {
+fn overview_section(
+    uid: &str,
+    records: &[Wish],
+    is_narrow: Rc<dyn Fn() -> bool>,
+    cards: OverviewCards,
+) -> View {
     let pools = match statistics::summarize(records) {
         Ok(pools) => Rc::new(pools),
         Err(error) => return view().gap_2().child(text(error)),
@@ -816,24 +860,27 @@ fn overview_section(uid: &str, records: &[Wish], is_narrow: Rc<dyn Fn() -> bool>
             if !narrow {
                 grid = grid.flex_row().flex_wrap();
             }
-            grid.children(
-                Pool::OVERVIEW
-                    .into_iter()
-                    .map(|pool| {
-                        pool_card(pool, grid_pools.get(&pool), narrow).into_element()
-                    }),
-            )
+            grid.children(Pool::OVERVIEW.into_iter().filter_map(|pool| {
+                let selected = cards.selected(pool)?;
+                Some(pool_card(pool, grid_pools.get(&pool), narrow, selected).into_element())
+            }))
         }))
 }
 
-fn pool_card(pool: Pool, stats: Option<&PoolStatistics>, narrow: bool) -> View {
+fn pool_card(
+    pool: Pool,
+    stats: Option<&PoolStatistics>,
+    narrow: bool,
+    selected: Signal<Rarity>,
+) -> View {
     let empty_stats = PoolStatistics::default();
     let stats = stats.unwrap_or(&empty_stats);
     let meta = pool.meta();
     let total = stats.total();
-    let recent = stats.recent_five_stars();
-    let shown_recent = recent.len().min(RECENT_FIVE_STAR_LIMIT);
-    let extra_recent = recent.len().saturating_sub(RECENT_FIVE_STAR_LIMIT);
+    let five_records = Rc::new(stats.five_star_records().to_vec());
+    let four_records = Rc::new(stats.four_star_records().to_vec());
+    let five_bar = PityBarState::new(stats, pool, Rarity::Five);
+    let four_bar = PityBarState::new(stats, pool, Rarity::Four);
 
     let mut card = view()
         .test_id(meta.card_test_id)
@@ -847,122 +894,396 @@ fn pool_card(pool: Pool, stats: Option<&PoolStatistics>, narrow: bool) -> View {
         card.flex_1().min_w(px(180.0))
     };
 
-    card.child(
-        text(meta.label)
-            .text_size(px(16.0))
-            .font_weight(FontWeight::BOLD)
-            .w_full()
-            .min_w(px(0.0)),
-    )
-    .child(pity_bar(
-        stats.five_pity_ratio(pool),
-        &stats.five_pity_label(pool),
-    ))
-    .child(text(format!("总抽数：{total} 抽")).w_full().min_w(px(0.0)))
-    .child(
-        text(format!("起止日期：{}", stats.date_range_label()))
-            .text_size(px(13.0))
-            .text_color(MUTED_INK)
-            .w_full()
-            .min_w(px(0.0)),
-    )
-    .child(text(stats.counts_label()).w_full().min_w(px(0.0)))
-    .child(rarity_bar(stats))
-    .child(
-        text(stats.distribution_label())
-            .text_size(px(13.0))
-            .text_color(MUTED_INK)
-            .w_full()
-            .min_w(px(0.0)),
-    )
-    .child(
-        text(stats.four_pity_label())
-            .text_size(px(13.0))
-            .text_color(MUTED_INK)
-            .w_full()
-            .min_w(px(0.0)),
-    )
-    .child((pool == Pool::ChronicledAndLightrace).then(|| {
-        text("集录与溯光共享保底，估算需要两个祈愿的完整近期记录。")
-            .text_size(px(13.0))
-            .text_color(MUTED_INK)
-            .w_full()
-            .min_w(px(0.0))
-    }))
-    .child(
-        text("近期五星")
-            .font_weight(FontWeight::BOLD)
-            .w_full()
-            .min_w(px(0.0)),
-    )
-    .child(if recent.is_empty() {
-        text("暂无 5★ 记录").text_color(MUTED_INK).into_element()
-    } else {
-        view()
-            .flex_row()
-            .flex_wrap()
-            .gap_2()
-            .children(recent.iter().take(shown_recent).map(|item| {
-                view()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(6.0))
-                    .bg(BORDER)
-                    .child(text(item.label()).text_size(px(13.0)))
-                    .into_element()
-            }))
-            .into_element()
-    })
-    .child((extra_recent > 0).then(|| {
-        text(format!("另含 {extra_recent} 条更早的五星记录"))
-            .text_size(px(12.0))
-            .text_color(MUTED_INK)
-    }))
+    card = card
+        .child(pool_card_summary(pool, stats, total))
+        .child(dynamic(move || {
+            let rarity = selected.get();
+            let (records, bar) = if rarity == Rarity::Four {
+                (four_records.clone(), four_bar.clone())
+            } else {
+                (five_records.clone(), five_bar.clone())
+            };
+            view()
+                .gap_2()
+                .child(rarity_toggle(pool, selected))
+                .child(pity_bar(&bar))
+                .child(progress_list(pool, rarity, &records))
+        }));
+
+    if pool == Pool::ChronicledAndLightrace {
+        card = card.child(
+            text("集录与溯光共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。")
+                .text_size(px(13.0))
+                .text_color(MUTED_INK)
+                .w_full()
+                .min_w(px(0.0)),
+        );
+    }
+    card
 }
 
-fn pity_bar(ratio: f32, label: &str) -> View {
+fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
+    let meta = pool.meta();
+    let average_label = if pool == Pool::Character {
+        stats.up_summary_label()
+    } else {
+        stats.five_average_label()
+    };
+    let average_title = if pool == Pool::Character {
+        "5★ 平均 / UP"
+    } else {
+        "5★ 平均"
+    };
+    let unknown_stat =
+        (stats.rarity_count(Rarity::Unknown) > 0).then(|| stats.stat_label(Rarity::Unknown));
     view()
-        .gap_1()
+        .w_full()
+        .gap_2()
         .child(
-            text(format!("已垫 · {label}"))
+            view()
+                .w_full()
+                .flex_row()
+                .items_start()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(meta.label)
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::BOLD)
+                        .min_w(px(0.0)),
+                )
+                .child(
+                    text(format!("{total} 抽"))
+                        .text_size(px(18.0))
+                        .font_weight(FontWeight::BOLD),
+                ),
+        )
+        .child(
+            text(format!("起止日期：{}", stats.date_range_label()))
                 .text_size(px(13.0))
                 .text_color(MUTED_INK)
                 .w_full()
                 .min_w(px(0.0)),
         )
+        .child(metric_row(average_title, average_label, ACCENT))
+        .child(metric_row(
+            "5★ 统计",
+            stats.stat_label(Rarity::Five),
+            FIVE_STAR_COLOR,
+        ))
+        .child(metric_row(
+            "4★ 统计",
+            stats.stat_label(Rarity::Four),
+            FOUR_STAR_COLOR,
+        ))
+        .child(metric_row(
+            "3★ 统计",
+            stats.stat_label(Rarity::Three),
+            THREE_STAR_COLOR,
+        ))
+        .child(unknown_stat.map(|value| metric_row("星级未知", value, MUTED_INK)))
+}
+
+fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View {
+    view()
+        .w_full()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_1()
+        .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
         .child(
-            view()
-                .w_full()
-                .h(px(8.0))
-                .rounded(px(4.0))
-                .overflow_hidden()
-                .bg(BORDER)
-                .child(view().h_full().w(relative(ratio)).bg(ACCENT)),
+            text(value)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(color),
         )
 }
 
-fn rarity_bar(stats: &PoolStatistics) -> View {
-    let ratios = stats.rarity_ratios();
-    let colors = [
-        FIVE_STAR_COLOR,
-        FOUR_STAR_COLOR,
-        THREE_STAR_COLOR,
-        MUTED_INK,
-    ];
+fn rarity_toggle(pool: Pool, selected: Signal<Rarity>) -> View {
+    let meta = pool.meta();
     view()
         .w_full()
-        .h(px(8.0))
-        .rounded(px(4.0))
-        .overflow_hidden()
         .flex_row()
-        .bg(BORDER)
-        .children(
-            ratios
-                .into_iter()
-                .zip(colors)
-                .filter(|(width, _)| *width > 0.0)
-                .map(|(width, color)| view().h_full().w(relative(width)).bg(color).into_element()),
+        .gap_1()
+        .child(
+            selectable_button(
+                meta.five_toggle_test_id,
+                "5★",
+                move || selected.get() == Rarity::Five,
+                move || selected.set(Rarity::Five),
+            )
+            .flex_1(),
         )
+        .child(
+            selectable_button(
+                meta.four_toggle_test_id,
+                "4★",
+                move || selected.get() == Rarity::Four,
+                move || selected.set(Rarity::Four),
+            )
+            .flex_1(),
+        )
+}
+
+#[derive(Clone)]
+struct PityBarState {
+    ratio: f32,
+    label: String,
+    short: String,
+    fill: AdaptiveColor,
+}
+
+impl PityBarState {
+    fn new(stats: &PoolStatistics, pool: Pool, rarity: Rarity) -> Self {
+        let (ratio, draws, label, short) = if rarity == Rarity::Four {
+            (
+                stats.four_pity_ratio(),
+                stats.four_pity_draws(),
+                stats.four_pity_label(),
+                stats.four_pity_short(),
+            )
+        } else {
+            (
+                stats.five_pity_ratio(pool),
+                stats.five_pity_draws(),
+                stats.five_pity_label(pool),
+                stats.five_pity_short(pool),
+            )
+        };
+        Self {
+            ratio,
+            label,
+            short,
+            fill: tier_color(draws, pool, rarity),
+        }
+    }
+}
+
+fn pity_bar(state: &PityBarState) -> View {
+    view()
+        .gap_1()
+        .child(
+            view()
+                .relative()
+                .w_full()
+                .h(px(28.0))
+                .rounded(px(6.0))
+                .overflow_hidden()
+                .bg(BORDER)
+                .child(
+                    view()
+                        .absolute()
+                        .left(px(0.0))
+                        .top(px(0.0))
+                        .bottom(px(0.0))
+                        .w(relative(state.ratio))
+                        .bg(state.fill),
+                )
+                .child(
+                    view()
+                        .relative()
+                        .w_full()
+                        .h_full()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .px_2()
+                        .child(
+                            text("已垫")
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::BOLD),
+                        )
+                        .child(
+                            text(state.short.clone())
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::BOLD),
+                        ),
+                ),
+        )
+        .child(
+            text(state.label.clone())
+                .text_size(px(12.0))
+                .text_color(MUTED_INK)
+                .w_full()
+                .min_w(px(0.0)),
+        )
+}
+
+fn progress_list(pool: Pool, rarity: Rarity, records: &[PityRecord]) -> Scroll {
+    let meta = pool.meta();
+    let mut content = view().w_full().gap_1();
+    if records.is_empty() {
+        let mut empty = view()
+            .w_full()
+            .h(px(super::PROGRESS_MAX_HEIGHT))
+            .items_center()
+            .justify_center()
+            .gap_1();
+        empty = empty.child(
+            text(format!(
+                "暂无 {}★ 记录",
+                if rarity == Rarity::Four { 4 } else { 5 }
+            ))
+            .text_size(px(13.0))
+            .text_color(MUTED_INK),
+        );
+        if pool == Pool::ChronicledAndLightrace && rarity == Rarity::Five {
+            empty = empty.child(
+                text("集录与溯光共享 90 抽保底")
+                    .text_size(px(12.0))
+                    .text_color(MUTED_INK),
+            );
+        }
+        content = content.child(empty);
+    } else {
+        content = content.children(
+            records
+                .iter()
+                .map(|record| progress_row(record, pool, rarity).into_element()),
+        );
+    }
+    scroll()
+        .test_id(meta.progress_test_id)
+        .w_full()
+        .max_h(px(super::PROGRESS_MAX_HEIGHT))
+        .child(content)
+}
+
+fn progress_row(record: &PityRecord, pool: Pool, rarity: Rarity) -> View {
+    let limit = if rarity == Rarity::Four {
+        statistics::FOUR_STAR_LIMIT
+    } else {
+        pool.meta().five_star_limit.unwrap_or(90)
+    };
+    let ratio = statistics_ratio(record.draws(), limit);
+    let fill = tier_color(record.draws(), pool, rarity);
+
+    let mut content = view()
+        .relative()
+        .w_full()
+        .h_full()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .child(item_icon_slot(record, rarity))
+        .child(
+            text(record.name().to_owned())
+                .text_size(px(13.0))
+                .truncate()
+                .flex_1()
+                .min_w(px(0.0)),
+        );
+    if let Some(label) = record.up_label() {
+        let (background, ink) = if label == "up!" {
+            (UP_BADGE_BG, UP_BADGE_INK)
+        } else {
+            (OFF_BADGE_BG, OFF_BADGE_INK)
+        };
+        content = content.child(
+            view()
+                .flex_shrink_0()
+                .px_1()
+                .rounded(px(4.0))
+                .bg(background)
+                .child(
+                    text(label)
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(ink),
+                ),
+        );
+    }
+    content = content.child(
+        text(record.draws_label())
+            .text_size(px(13.0))
+            .font_weight(FontWeight::BOLD),
+    );
+
+    view()
+        .relative()
+        .w_full()
+        .h(px(30.0))
+        .rounded(px(6.0))
+        .overflow_hidden()
+        .bg(BORDER)
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .w(relative(ratio))
+                .bg(fill),
+        )
+        .child(content)
+}
+
+/// The icon slot for one pity record. It currently draws the offline first
+/// character badge; imported item icon data can replace the text here later.
+fn item_icon_slot(record: &PityRecord, rarity: Rarity) -> View {
+    let first = record
+        .name()
+        .chars()
+        .next()
+        .map_or_else(|| "?".to_owned(), |character| character.to_string());
+    view()
+        .flex_shrink_0()
+        .w(px(20.0))
+        .h(px(20.0))
+        .rounded(px(5.0))
+        .items_center()
+        .justify_center()
+        .bg(rarity_badge_color(rarity))
+        .child(
+            text(first)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(white()),
+        )
+}
+
+fn statistics_ratio(draws: usize, limit: usize) -> f32 {
+    if limit == 0 || draws == 0 {
+        return 0.0;
+    }
+    let draws = u16::try_from(draws.min(limit)).unwrap_or(u16::MAX);
+    let limit = u16::try_from(limit).unwrap_or(u16::MAX).max(1);
+    f32::from(draws) / f32::from(limit)
+}
+
+fn tier_color(draws: usize, pool: Pool, rarity: Rarity) -> AdaptiveColor {
+    if rarity == Rarity::Four {
+        return if draws <= 4 {
+            GREEN_FILL
+        } else if draws <= 7 {
+            BLUE_FILL
+        } else {
+            RED_FILL
+        };
+    }
+    let (green_max, blue_max) = if pool == Pool::Weapon {
+        (35, 62)
+    } else {
+        (40, 69)
+    };
+    if draws <= green_max {
+        GREEN_FILL
+    } else if draws <= blue_max {
+        BLUE_FILL
+    } else {
+        RED_FILL
+    }
+}
+
+fn rarity_badge_color(rarity: Rarity) -> AdaptiveColor {
+    match rarity {
+        Rarity::Five => FIVE_STAR_BADGE,
+        Rarity::Four => FOUR_STAR_BADGE,
+        Rarity::Three | Rarity::Unknown => THREE_STAR_BADGE,
+    }
 }
 
 fn records_section(uid: &str, records: &[Wish], browser: RecordBrowserState) -> View {
@@ -1197,6 +1518,34 @@ mod tests {
             with_skipped_note(&without_other_games, "已导入".into()),
             "已导入"
         );
+    }
+
+    #[test]
+    fn tier_colors_follow_pool_and_rarity_thresholds() {
+        for (draws, expected) in [
+            (40, GREEN_FILL),
+            (41, BLUE_FILL),
+            (69, BLUE_FILL),
+            (70, RED_FILL),
+        ] {
+            assert_eq!(tier_color(draws, Pool::Character, Rarity::Five), expected);
+        }
+        for (draws, expected) in [
+            (35, GREEN_FILL),
+            (36, BLUE_FILL),
+            (62, BLUE_FILL),
+            (63, RED_FILL),
+        ] {
+            assert_eq!(tier_color(draws, Pool::Weapon, Rarity::Five), expected);
+        }
+        for (draws, expected) in [
+            (4, GREEN_FILL),
+            (5, BLUE_FILL),
+            (7, BLUE_FILL),
+            (8, RED_FILL),
+        ] {
+            assert_eq!(tier_color(draws, Pool::Character, Rarity::Four), expected);
+        }
     }
 
     #[test]

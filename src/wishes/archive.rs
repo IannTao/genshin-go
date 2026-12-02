@@ -80,6 +80,9 @@ pub(super) struct PoolMeta {
     pub(super) label: &'static str,
     pub(super) card_test_id: &'static str,
     pub(super) filter_test_id: &'static str,
+    pub(super) five_toggle_test_id: &'static str,
+    pub(super) four_toggle_test_id: &'static str,
+    pub(super) progress_test_id: &'static str,
     pub(super) five_star_limit: Option<usize>,
 }
 
@@ -114,30 +117,45 @@ impl Pool {
                 label: "角色活动祈愿",
                 card_test_id: "wish-pool-character",
                 filter_test_id: "wish-filter-pool-character",
+                five_toggle_test_id: "wish-pool-character-five-star",
+                four_toggle_test_id: "wish-pool-character-four-star",
+                progress_test_id: "wish-pool-character-progress",
                 five_star_limit: Some(90),
             },
             Self::Weapon => PoolMeta {
                 label: "武器活动祈愿",
                 card_test_id: "wish-pool-weapon",
                 filter_test_id: "wish-filter-pool-weapon",
+                five_toggle_test_id: "wish-pool-weapon-five-star",
+                four_toggle_test_id: "wish-pool-weapon-four-star",
+                progress_test_id: "wish-pool-weapon-progress",
                 five_star_limit: Some(80),
             },
             Self::ChronicledAndLightrace => PoolMeta {
                 label: "集录与溯光祈愿",
                 card_test_id: "wish-pool-chronicled",
                 filter_test_id: "wish-filter-pool-chronicled",
+                five_toggle_test_id: "wish-pool-chronicled-five-star",
+                four_toggle_test_id: "wish-pool-chronicled-four-star",
+                progress_test_id: "wish-pool-chronicled-progress",
                 five_star_limit: Some(90),
             },
             Self::Standard => PoolMeta {
                 label: "常驻祈愿",
                 card_test_id: "wish-pool-standard",
                 filter_test_id: "wish-filter-pool-standard",
+                five_toggle_test_id: "wish-pool-standard-five-star",
+                four_toggle_test_id: "wish-pool-standard-four-star",
+                progress_test_id: "wish-pool-standard-progress",
                 five_star_limit: Some(90),
             },
             Self::Beginner => PoolMeta {
                 label: "新手祈愿",
                 card_test_id: "wish-pool-beginner",
                 filter_test_id: "wish-filter-pool-beginner",
+                five_toggle_test_id: "wish-pool-beginner-five-star",
+                four_toggle_test_id: "wish-pool-beginner-four-star",
+                progress_test_id: "wish-pool-beginner-progress",
                 five_star_limit: None,
             },
         }
@@ -320,6 +338,10 @@ impl Wish {
             Ok(10_000..20_000) => ItemKind::Weapon,
             _ => ItemKind::Unknown,
         }
+    }
+
+    pub(super) fn item_id(&self) -> &str {
+        &self.item_id
     }
 
     pub(super) fn display_name(&self) -> String {
