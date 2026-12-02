@@ -1,0 +1,10 @@
+{
+  "info": {
+    "export_app": "UIAF v1.1 unknown UID fixture",
+    "uiaf_version": "v1.1",
+    "uid": 999999999
+  },
+  "list": [
+    { "id": 80001, "current": 1, "status": 3, "timestamp": 1600963200 }
+  ]
+}

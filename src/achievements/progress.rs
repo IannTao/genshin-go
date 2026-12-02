@@ -1,18 +1,46 @@
-use super::{archive::Record, store};
-use crate::launcher::{button, focusable_button, selectable_button};
+use super::{archive::Record, dialog_button, store};
+use crate::keyboard::{
+    FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
+    with_modal_scope,
+};
+use crate::launcher::{
+    ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button, focusable_button,
+    selectable_button,
+};
 use crate::profile::Profile;
 use nsh_base::theme;
-use nsh_core::Checked;
-use nsh_core::element::input;
+use nsh_core::element::{KeyOptions, input, on_key_with};
+use nsh_core::keymap::When;
 use nsh_core::prelude::*;
+use nsh_core::{AccessibilityState, Checked};
 use serde::Deserialize;
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
     sync::OnceLock,
 };
 
 const PAGE_SIZE: usize = 30;
+const SIDEBAR_MAX_HEIGHT: f32 = 520.0;
+
+static CATALOG: OnceLock<Result<Catalog, serde_json::Error>> = OnceLock::new();
+
+const HIDDEN_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f4d6, 0x004b_3d1a);
+const HIDDEN_INK: AdaptiveColor = AdaptiveColor::rgb(0x008b_6413, 0x00e8_c46a);
+const REWARD_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ea_f2ff, 0x001b_3342);
+const REWARD_INK: AdaptiveColor = AdaptiveColor::rgb(0x001d_4e89, 0x0094_c6f5);
+const BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0011_1c18);
+const BADGE_COLORS: [AdaptiveColor; 8] = [
+    AdaptiveColor::rgb(0x0037_7d6a, 0x006b_c4aa),
+    AdaptiveColor::rgb(0x0046_6a9e, 0x007f_b0d8),
+    AdaptiveColor::rgb(0x0070_5a9b, 0x00b1_9cd6),
+    AdaptiveColor::rgb(0x0085_5a2d, 0x00d4_a46c),
+    AdaptiveColor::rgb(0x0082_3b45, 0x00d8_8a92),
+    AdaptiveColor::rgb(0x004b_6b36, 0x0097_bd74),
+    AdaptiveColor::rgb(0x0073_4b23, 0x00c9_9a66),
+    AdaptiveColor::rgb(0x003d_5e7d, 0x008a_a9c4),
+];
 
 #[derive(Deserialize)]
 struct Catalog {
@@ -34,6 +62,8 @@ struct CatalogEntry {
     description: String,
     category: u32,
     version: String,
+    reward: u32,
+    hidden: bool,
     stage: Option<Stage>,
 }
 
@@ -52,61 +82,54 @@ enum Category {
     Outside,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Menu {
-    Category,
-    Version,
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Filters {
     category: Category,
     version: Option<&'static str>,
     completed: Option<bool>,
+    hidden_only: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Browse {
     query: Signal<String>,
     filters: Signal<Filters>,
-    menu: Signal<Option<Menu>>,
+    version_open: Signal<bool>,
+    selector_open: Signal<bool>,
     position: Signal<(String, usize)>,
-    expanded: Signal<BTreeSet<u32>>,
 }
 
 impl Browse {
     fn change(self, update: impl FnOnce(&mut Filters)) {
         self.filters.update(update);
         self.position.set((String::new(), 0));
-        self.menu.set(None);
+        self.version_open.set(false);
+        self.selector_open.set(false);
     }
 
     fn search_input(self, profile: Signal<Profile>) -> impl IntoElement {
         use nsh_core::element::Styled;
 
         let no_uid = computed(move || profile.get().active_uid.is_none());
-        input()
-            .test_id("achievement-search")
-            .label("搜索成就名称、描述或 ID")
-            .placeholder("搜索成就名称、描述或 ID")
-            .h_10()
-            .px_3()
-            .bg(move || theme().secondary)
-            .style_when(move || no_uid.get(), Styled::hidden)
-            .value(move || self.query.get())
-            .on_change(move |value: &str| {
-                self.query.set(value.to_owned());
-                self.position.set((String::new(), 0));
-            })
-    }
-
-    fn menu_button(self, label: String, menu: Menu, open: Option<Menu>) -> impl IntoElement {
-        button(label, move || {
-            self.menu.set((open != Some(menu)).then_some(menu));
-        })
+        register_input(
+            input()
+                .test_id("achievement-search")
+                .label("搜索成就名称、描述或 ID")
+                .placeholder("搜索成就名称、描述或 ID")
+                .h_10()
+                .px_3()
+                .bg(move || theme().secondary)
+                .style_when(move || no_uid.get(), Styled::hidden)
+                .value(move || self.query.get())
+                .on_change(move |value: &str| {
+                    self.query.set(value.to_owned());
+                    self.position.set((String::new(), 0));
+                }),
+        )
     }
 }
 
+#[derive(Clone)]
 struct UidProgress {
     db: crate::local_db::LocalDb,
     uid: String,
@@ -115,8 +138,12 @@ struct UidProgress {
 }
 
 impl UidProgress {
-    fn save(&self, id: u32, completed: bool) {
-        match store::set_completion(&self.db, &self.uid, id, completed) {
+    fn save(&self, changes: &[(u32, bool)]) {
+        let result = match changes {
+            [(id, completed)] => store::set_completion(&self.db, &self.uid, *id, *completed),
+            _ => store::set_completions(&self.db, &self.uid, changes),
+        };
+        match result {
             Ok(()) => {
                 self.message.set(None);
                 self.revision.update(|value| *value += 1);
@@ -125,82 +152,881 @@ impl UidProgress {
         }
     }
 
-    fn export(&self) {
-        let folder = self
-            .db
-            .app_data()
-            .bucket_dir(crate::local_db::ArchiveBucket::AchievementExports);
-        let message = match store::export(&self.db, &self.uid, &folder) {
-            Ok(path) => format!("UID {} 的 UIAF v1.1 已导出：{}", self.uid, path.display()),
-            Err(error) => format!("导出失败：{error}"),
-        };
-        self.notify(message);
-    }
-
     fn notify(&self, message: String) {
         self.message.set(Some((self.uid.clone(), message)));
     }
 }
 
-pub(super) fn section(
-    db: crate::local_db::LocalDb,
-    profile: Signal<Profile>,
-    revision: Signal<u64>,
-) -> View {
-    static CATALOG: OnceLock<Result<Catalog, serde_json::Error>> = OnceLock::new();
+pub(super) struct Context {
+    pub(super) db: crate::local_db::LocalDb,
+    pub(super) profile: Signal<Profile>,
+    pub(super) revision: Signal<u64>,
+    pub(super) is_narrow: Rc<dyn Fn() -> bool>,
+    pub(super) message: Signal<Option<(String, String)>>,
+}
+
+pub(super) fn section(context: Context) -> View {
+    let Context {
+        db,
+        profile,
+        revision,
+        is_narrow,
+        message,
+    } = context;
     let catalog = CATALOG.get_or_init(|| {
         serde_json::from_str(include_str!("../../assets/achievement-catalog-zh-cn.json"))
     });
     let browse = Browse {
         query: signal(String::new()),
         filters: signal(Filters::default()),
-        menu: signal(None),
+        version_open: signal(false),
+        selector_open: signal(false),
         position: signal((String::new(), 0)),
-        expanded: signal(BTreeSet::new()),
     };
-    let message = signal(None::<(String, String)>);
+    let batch: Signal<Option<Rc<Batch>>> = signal(None);
+    let batch_handle: Rc<Cell<Option<FocusHandle>>> = Rc::new(Cell::new(None));
 
+    view().gap_3().child(dynamic(move || {
+        revision.get();
+        let Some(uid) = profile.get().active_uid else {
+            return view()
+                .gap_2()
+                .child(text("请在角色资料中创建或选择游戏 UID").font_weight(FontWeight::BOLD));
+        };
+        let catalog = match catalog {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                return view().child(text(format!("无法读取成就目录：{error}")));
+            }
+        };
+        let records = match store::records(&db, &uid) {
+            Ok(records) => records,
+            Err(error) => return view().child(text(error)),
+        };
+        let has_records = !records.is_empty();
+        let progress = Rc::new(UidProgress {
+            db: db.clone(),
+            uid: uid.clone(),
+            message,
+            revision,
+        });
+        let entries = Rc::new(Entries::new(catalog, records));
+        let workspace_state = WorkspaceState {
+            entries,
+            profile,
+            progress: progress.clone(),
+            browse,
+            is_narrow: is_narrow.clone(),
+            batch,
+            batch_handle: batch_handle.clone(),
+        };
+        let dialog_handle = batch_handle.clone();
+        view()
+            .gap_3()
+            .child(text(format!("UID {uid} 的成就合辑")).font_weight(FontWeight::BOLD))
+            .child(text(format!("成就目录 · 原神 {}", catalog.version)))
+            .child((!has_records).then(|| {
+                view().gap_1().child(text("暂无成就进度")).child(
+                    text(
+                        "下一步：点击成就右侧勾选框标记完成，或使用上方「导入 UIAF」导入已有进度。",
+                    )
+                    .text_color(MUTED_INK),
+                )
+            }))
+            .child(workspace(&workspace_state))
+            .child(dynamic(move || {
+                batch.get().map(|pending| {
+                    batch_dialog(progress.clone(), batch, pending, dialog_handle.get())
+                })
+            }))
+    }))
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Batch {
+    completed: bool,
+    targets: Vec<u32>,
+}
+
+fn batch_dialog(
+    progress: Rc<UidProgress>,
+    batch: Signal<Option<Rc<Batch>>>,
+    pending: Rc<Batch>,
+    restore_to: Option<FocusHandle>,
+) -> nsh_core::element::Modal {
+    let action = if pending.completed {
+        "全选本合辑"
+    } else {
+        "取消全选本合辑"
+    };
+    with_modal_scope(restore_to, move || {
+        let escape_batch = batch;
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: When::Always,
+                ..KeyOptions::default()
+            },
+            move |_| escape_batch.set(None),
+        );
+
+        let (cancel, cancel_handle) =
+            dialog_button("achievement-batch-cancel", "取消", move || {
+                batch.set(None);
+            });
+        restore_focus(cancel_handle);
+
+        let confirm = pending.clone();
+        let confirm_progress = progress;
+        let (accept, _) = dialog_button(
+            "achievement-batch-confirm",
+            if pending.completed {
+                "全选本合辑"
+            } else {
+                "取消全选本合辑"
+            },
+            move || {
+                let changes: Vec<_> = confirm
+                    .targets
+                    .iter()
+                    .copied()
+                    .map(|id| (id, confirm.completed))
+                    .collect();
+                confirm_progress.save(&changes);
+                batch.set(None);
+            },
+        );
+
+        let explanation = if pending.completed {
+            format!(
+                "将勾选当前合辑的 {} 项目录成就。已完成项的进度数值与完成时间会保留。",
+                pending.targets.len()
+            )
+        } else {
+            format!(
+                "将取消勾选当前合辑的 {} 项目录成就。进度数值会保留，完成时间与来源将清除。",
+                pending.targets.len()
+            )
+        };
+        let cancel_batch = batch;
+        nsh_base::dialog()
+            .test_id("achievement-batch-dialog")
+            .role(AccessibilityRole::AlertDialog)
+            .label(action)
+            .close_on_escape(true)
+            .close_on_backdrop_press(false)
+            .on_cancel(move || cancel_batch.set(None))
+            .w_full()
+            .h_full()
+            .items_center()
+            .justify_center()
+            .p_4()
+            .bg(AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14).opacity(0.45))
+            .child(
+                view()
+                    .test_id("achievement-batch-card")
+                    .w_full()
+                    .max_w(px(440.0))
+                    .p(px(24.0))
+                    .gap(px(14.0))
+                    .rounded(px(12.0))
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER)
+                    .child(
+                        text(format!("{action}？"))
+                            .text_size(px(19.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(INK),
+                    )
+                    .child(text(explanation).text_color(MUTED_INK))
+                    .child(
+                        view()
+                            .w_full()
+                            .flex_row()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_2()
+                            .child(cancel)
+                            .child(accept),
+                    ),
+            )
+    })
+}
+
+#[derive(Clone)]
+struct WorkspaceState {
+    entries: Rc<Entries>,
+    profile: Signal<Profile>,
+    progress: Rc<UidProgress>,
+    browse: Browse,
+    is_narrow: Rc<dyn Fn() -> bool>,
+    batch: Signal<Option<Rc<Batch>>>,
+    batch_handle: Rc<Cell<Option<FocusHandle>>>,
+}
+
+fn workspace(state: &WorkspaceState) -> View {
+    let state = state.clone();
+    view()
+        .test_id("achievement-workspace")
+        .gap_3()
+        .child(dynamic(move || {
+            let workspace = workspace_right(&state);
+            if (state.is_narrow)() {
+                view()
+                    .gap_3()
+                    .child(narrow_selector(state.entries.clone(), state.browse))
+                    .child(workspace)
+            } else {
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap_3()
+                    .child(collection_sidebar(&state.entries, state.browse))
+                    .child(workspace)
+            }
+        }))
+}
+
+fn workspace_right(state: &WorkspaceState) -> View {
+    let entries = state.entries.clone();
+    let progress = state.progress.clone();
+    let browse = state.browse;
+    let profile = state.profile;
+    let batch = state.batch;
+    let batch_handle = state.batch_handle.clone();
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_3()
+        .child(dynamic({
+            let entries = entries.clone();
+            move || overview_card(&entries, browse)
+        }))
+        .child(
+            view()
+                .test_id("achievement-filter-card")
+                .p_3()
+                .rounded(px(10.0))
+                .bg(CARD)
+                .gap_2()
+                .child(dynamic({
+                    let entries = entries.clone();
+                    move || filter_controls(&entries, browse, batch, &batch_handle)
+                }))
+                .child(browse.search_input(profile))
+                .child(dynamic({
+                    let entries = entries.clone();
+                    move || version_menu(&entries, browse)
+                })),
+        )
+        .child(
+            view()
+                .test_id("achievement-list-card")
+                .p_3()
+                .rounded(px(10.0))
+                .bg(CARD)
+                .gap_2()
+                .child(dynamic({
+                    let entries = entries.clone();
+                    let progress = progress.clone();
+                    move || list_view(&entries, &progress, browse)
+                })),
+        )
+}
+
+fn collection_badge(category: Category, name: &str, size: f32) -> View {
+    let label = match category {
+        Category::All => "全".to_owned(),
+        Category::Outside => "外".to_owned(),
+        Category::Catalog(_) => name
+            .chars()
+            .next()
+            .map_or_else(|| "辑".to_owned(), |character| character.to_string()),
+    };
+    let color = match category {
+        Category::All => BADGE_COLORS[0],
+        Category::Outside => BADGE_COLORS[4],
+        Category::Catalog(id) => BADGE_COLORS[id as usize % BADGE_COLORS.len()],
+    };
+    view()
+        .w(px(size))
+        .h(px(size))
+        .rounded(px(size * 0.28))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .bg(color)
+        .child(
+            text(label)
+                .text_size(px(size * 0.45))
+                .font_weight(FontWeight::BOLD)
+                .text_color(BADGE_INK),
+        )
+}
+
+fn category_name(entries: &Entries, category: Category) -> String {
+    match category {
+        Category::All => "全部成就".to_owned(),
+        Category::Outside => "目录外成就".to_owned(),
+        Category::Catalog(id) => entries
+            .catalog
+            .categories
+            .iter()
+            .find(|item| item.id == id)
+            .map_or_else(|| "成就合辑".to_owned(), |item| item.name.clone()),
+    }
+}
+
+fn catalog_categories(entries: &Entries) -> Vec<(Category, u32)> {
+    entries
+        .catalog
+        .categories
+        .iter()
+        .map(|category| (Category::Catalog(category.id), category.id))
+        .collect()
+}
+
+fn collection_label(entries: &Entries, category: Category) -> String {
+    let stats = entries.stats(category);
+    format!(
+        "{} · 已完成 {}/{} · 原石 {}/{}",
+        category_name(entries, category),
+        stats.completed,
+        stats.total,
+        stats.earned_reward,
+        stats.total_reward,
+    )
+}
+
+fn collection_button(entries: &Entries, category: Category, browse: Browse, test_id: &str) -> View {
+    let selected = move || browse.filters.get().category == category;
+    let favorite = category_name(entries, category);
+    let item = view()
+        .test_id(test_id)
+        .w_full()
+        .min_w(px(0.0))
+        .px_3()
+        .py_2()
+        .rounded(px(8.0))
+        .role(AccessibilityRole::Button)
+        .label(collection_label(entries, category))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .bg(move || {
+            if selected() {
+                NAV_ACTIVE_BG
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
+        .accessibility_state(move || AccessibilityState {
+            selected: selected(),
+            ..Default::default()
+        })
+        .child(collection_badge(category, &favorite, 28.0))
+        .child(
+            text(collection_label(entries, category))
+                .min_w(px(0.0))
+                .text_size(px(13.0)),
+        );
+    register_button(
+        item,
+        Rc::new(move || browse.change(|filters| filters.category = category)),
+        None,
+    )
+    .0
+}
+
+fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
+    let listed = catalog_categories(entries);
+    let outside = entries.stats(Category::Outside);
+    view()
+        .test_id("achievement-collection-sidebar")
+        .w(px(252.0))
+        .flex_shrink_0()
+        .p_3()
+        .rounded(px(10.0))
+        .bg(CARD)
+        .gap_2()
+        .child(
+            text("成就合辑")
+                .text_size(px(16.0))
+                .font_weight(FontWeight::BOLD),
+        )
+        .child(collection_button(
+            entries,
+            Category::All,
+            browse,
+            "achievement-collection-all",
+        ))
+        .child(
+            scroll().w_full().max_h(px(SIDEBAR_MAX_HEIGHT)).child(
+                view()
+                    .w_full()
+                    .gap_1()
+                    .children(listed.into_iter().map(|(category, id)| {
+                        collection_button(
+                            entries,
+                            category,
+                            browse,
+                            &format!("achievement-collection-{id}"),
+                        )
+                        .into_element()
+                    })),
+            ),
+        )
+        .child((outside.total > 0).then(|| {
+            collection_button(
+                entries,
+                Category::Outside,
+                browse,
+                "achievement-collection-outside",
+            )
+        }))
+}
+
+fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
+    let current = browse.filters.get().category;
+    view()
+        .test_id("achievement-collection-switch")
+        .p_3()
+        .rounded(px(10.0))
+        .bg(CARD)
+        .gap_2()
+        .child(
+            register_button(
+                view()
+                    .test_id("achievement-collection-switch-toggle")
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.0))
+                    .bg(theme().secondary)
+                    .role(AccessibilityRole::Button)
+                    .child(
+                        text(format!("当前合辑 · {}", category_name(&entries, current)))
+                            .min_w(px(0.0)),
+                    ),
+                Rc::new(move || browse.selector_open.update(|open| *open = !*open)),
+                None,
+            )
+            .0,
+        )
+        .child(dynamic(move || {
+            browse.selector_open.get().then(|| {
+                let listed = catalog_categories(&entries);
+                view().child(
+                    scroll().max_h(px(240.0)).child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(collection_button(
+                                &entries,
+                                Category::All,
+                                browse,
+                                "achievement-collection-all",
+                            ))
+                            .children(listed.into_iter().map(|(category, id)| {
+                                collection_button(
+                                    &entries,
+                                    category,
+                                    browse,
+                                    &format!("achievement-collection-{id}"),
+                                )
+                                .into_element()
+                            }))
+                            .child((entries.stats(Category::Outside).total > 0).then(|| {
+                                collection_button(
+                                    &entries,
+                                    Category::Outside,
+                                    browse,
+                                    "achievement-collection-outside",
+                                )
+                            })),
+                    ),
+                )
+            })
+        }))
+}
+
+fn overview_card(entries: &Entries, browse: Browse) -> View {
+    let category = browse.filters.get().category;
+    let stats = entries.stats(category);
+    let percent = stats.percentage();
+    view()
+        .test_id("achievement-overview")
+        .p_4()
+        .rounded(px(10.0))
+        .bg(CARD)
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(collection_badge(
+                    category,
+                    &category_name(entries, category),
+                    52.0,
+                ))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(
+                            text(category_name(entries, category))
+                                .text_size(px(20.0))
+                                .font_weight(FontWeight::BOLD),
+                        )
+                        .child(text(format!(
+                            "已完成 {}/{} · {percent}%",
+                            stats.completed, stats.total
+                        ))),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(reward_badge(stats.earned_reward, stats.total_reward))
+                .child(
+                    view().px_2().py_1().rounded(px(6.0)).bg(HIDDEN_BG).child(
+                        text(format!(
+                            "隐藏成就 {}/{}",
+                            stats.hidden_completed, stats.hidden_total
+                        ))
+                        .text_size(px(12.5))
+                        .text_color(HIDDEN_INK),
+                    ),
+                ),
+        )
+        .child(progress_bar(stats.completed, stats.total))
+        .child(progress_bar(stats.hidden_completed, stats.hidden_total))
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "achievement counts stay far below the exact f32 integer range"
+)]
+fn progress_bar(completed: usize, total: usize) -> View {
+    let width = if total == 0 {
+        0.0
+    } else {
+        (completed as f32 / total as f32).clamp(0.0, 1.0)
+    };
+    view()
+        .w_full()
+        .h(px(8.0))
+        .rounded(px(4.0))
+        .overflow_hidden()
+        .bg(BORDER)
+        .child(view().h_full().w(relative(width)).bg(ACCENT))
+}
+
+fn reward_badge(earned: u32, total: u32) -> View {
+    view().px_2().py_1().rounded(px(6.0)).bg(REWARD_BG).child(
+        text(format!("原石 {earned}/{total}"))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::BOLD)
+            .text_color(REWARD_INK),
+    )
+}
+
+fn version_label(version: Option<&str>) -> String {
+    version.map_or_else(|| "全部版本".into(), |value| format!("v{value}"))
+}
+
+fn base_stats(entries: &Entries, filters: Filters) -> Stats {
+    let mut stats = Stats::default();
+    for row in entries.groups.values().flatten().copied() {
+        if row.matches_filters(filters) {
+            stats.add(row);
+        }
+    }
+    stats
+}
+
+fn filter_controls(
+    entries: &Entries,
+    browse: Browse,
+    batch: Signal<Option<Rc<Batch>>>,
+    batch_handle: &Rc<Cell<Option<FocusHandle>>>,
+) -> View {
+    let filters = browse.filters.get();
+    let count = base_stats(entries, filters);
+    let incomplete = count.total.saturating_sub(count.completed);
+    let all_completed = entries.all_completed(filters.category);
+    let targets = entries.completion_targets(filters.category);
+    let category = filters.category;
+    let batch_button = (category != Category::Outside && !targets.is_empty()).then(|| {
+        let label = if all_completed {
+            "取消全选本合辑"
+        } else {
+            "全选本合辑"
+        };
+        let (toggle, handle) = register_button_with_handle(
+            view()
+                .test_id("achievement-batch-toggle")
+                .px_3()
+                .py_2()
+                .rounded(px(8.0))
+                .bg(theme().secondary)
+                .role(AccessibilityRole::Button)
+                .child(text(label).min_w(px(0.0))),
+            move |_| {
+                batch.set(Some(Rc::new(Batch {
+                    completed: !all_completed,
+                    targets: targets.clone(),
+                })));
+            },
+            None,
+        );
+        batch_handle.set(handle);
+        toggle
+    });
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(selectable_button(
+            "achievement-status-all",
+            format!("全部 ({})", count.total),
+            move || filters.completed.is_none(),
+            move || browse.change(|filters| filters.completed = None),
+        ))
+        .child(selectable_button(
+            "achievement-status-incomplete",
+            format!("未完成 ({incomplete})"),
+            move || filters.completed == Some(false),
+            move || browse.change(|filters| filters.completed = Some(false)),
+        ))
+        .child(selectable_button(
+            "achievement-status-complete",
+            format!("已完成 ({})", count.completed),
+            move || filters.completed == Some(true),
+            move || browse.change(|filters| filters.completed = Some(true)),
+        ))
+        .child(selectable_button(
+            "achievement-hide-filter",
+            "仅隐藏成就",
+            move || filters.hidden_only,
+            move || {
+                browse.change(|filters| filters.hidden_only = !filters.hidden_only);
+            },
+        ))
+        .child(batch_button)
+        .child(button(
+            format!("版本：{}", version_label(filters.version)),
+            move || browse.version_open.update(|open| *open = !*open),
+        ))
+}
+
+fn version_menu(entries: &Entries, browse: Browse) -> Option<View> {
+    browse.version_open.get().then(|| {
+        view().flex_row().flex_wrap().gap_2().children(
+            std::iter::once(None)
+                .chain(entries.versions.iter().copied().map(Some))
+                .map(|version| {
+                    button(version_label(version), move || {
+                        browse.change(|filters| filters.version = version);
+                    })
+                    .into_element()
+                }),
+        )
+    })
+}
+
+fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> View {
+    let filters = browse.filters.get();
+    let query = browse.query.get();
+    let query = query.trim();
+    let query_id = query.parse().ok();
+    let mut stats = Stats::default();
+    let groups: Vec<_> = entries
+        .groups
+        .iter()
+        .filter_map(|(&id, rows)| {
+            let matching: Vec<_> = rows
+                .iter()
+                .copied()
+                .filter(|row| row.matches(filters, query, query_id))
+                .collect();
+            for &row in &matching {
+                stats.add(row);
+            }
+            (!matching.is_empty()).then_some((id, rows.as_slice(), matching))
+        })
+        .collect();
+    if groups.is_empty() {
+        return view().child(text("未找到匹配的成就"));
+    }
+    let (shown_uid, position) = browse.position.get();
+    let page_count = groups.len().div_ceil(PAGE_SIZE);
+    let page = if shown_uid == progress.uid {
+        position.min(page_count.saturating_sub(1))
+    } else {
+        0
+    };
+    let page_button = |label, target| {
+        let progress = progress.clone();
+        button(label, move || {
+            browse.position.set((progress.uid.clone(), target));
+        })
+        .into_element()
+    };
     view()
         .gap_2()
-        .child(browse.search_input(profile))
-        .child(dynamic(move || {
-            revision.get();
-            let Some(uid) = profile.get().active_uid else {
-                return view().child(text("请在角色资料中创建或选择游戏 UID"));
-            };
-            let content = view()
+        .child(text(format!(
+            "已完成 {} 项 · 共 {} 项 · 第 {}/{page_count} 页",
+            stats.completed,
+            stats.total,
+            page + 1
+        )))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
                 .gap_2()
-                .child(text(format!("UID {uid} 的成就进度")).font_weight(FontWeight::BOLD));
-            let catalog = match catalog {
-                Ok(catalog) => catalog,
-                Err(error) => return content.child(text(format!("无法读取成就目录：{error}"))),
-            };
-            let records = match store::records(&db, &uid) {
-                Ok(records) => records,
-                Err(error) => return content.child(text(error)),
-            };
-            let progress = Rc::new(UidProgress {
-                db: db.clone(),
-                uid,
-                message,
-                revision,
-            });
-            let export = progress.clone();
-            let message_progress = progress.clone();
-            let has_records = !records.is_empty();
-            let entries = Entries::new(catalog, records);
-            content
-                .child(text(format!("成就目录 · 原神 {}", catalog.version)))
-                .child((!has_records).then(|| text("暂无成就进度")))
-                .child(has_records.then(|| button("导出 UIAF v1.1", move || export.export())))
-                .child(dynamic(move || {
-                    message
-                        .get()
-                        .filter(|(uid, _)| *uid == message_progress.uid)
-                        .map(|(_, value)| text(value))
-                }))
-                .child(dynamic(move || entries.render(&progress, browse)))
-        }))
+                .child((page > 0).then(|| page_button("上一页", page - 1)))
+                .child((page + 1 < page_count).then(|| page_button("下一页", page + 1))),
+        )
+        .children(
+            groups
+                .into_iter()
+                .skip(page * PAGE_SIZE)
+                .take(PAGE_SIZE)
+                .map(|(id, rows, matching)| group_view(progress, id, rows, matching)),
+        )
+}
+
+fn group_view(progress: &Rc<UidProgress>, id: u32, rows: &[Row], matching: Vec<Row>) -> View {
+    let Some(entry) = rows
+        .first()
+        .and_then(|row| row.entry)
+        .filter(|entry| entry.stage.is_some())
+    else {
+        return view()
+            .gap_2()
+            .children(matching.into_iter().map(|row| row.render(progress.clone())));
+    };
+    let all_rows = rows.to_vec();
+    let completed = rows.iter().filter(|row| row.completed()).count();
+    let all_completed = completed == rows.len();
+    let some_completed = completed > 0;
+    let title = entry.title.clone();
+    let total_reward: u32 = rows.iter().map(|row| row.reward()).sum();
+    let hidden = rows.iter().any(|row| row.hidden());
+    let toggle_label = if all_completed {
+        format!("取消整组完成：{title}（{id}）")
+    } else {
+        format!("标记整组完成：{title}（{id}）")
+    };
+    let toggle_save = all_rows.clone();
+    let toggle_progress = progress.clone();
+    let toggle = focusable_button(toggle_label, move |_| {
+        let changes: Vec<_> = toggle_save
+            .iter()
+            .map(|row| (row.id, !all_completed))
+            .collect();
+        toggle_progress.save(&changes);
+    })
+    .0
+    .role(AccessibilityRole::Checkbox)
+    .accessibility_state(move || AccessibilityState {
+        checked: Some(if all_completed {
+            Checked::True
+        } else if some_completed {
+            Checked::Mixed
+        } else {
+            Checked::False
+        }),
+        ..Default::default()
+    })
+    .flex_row()
+    .gap_2()
+    .child(text(if all_completed {
+        "☑"
+    } else if some_completed {
+        "▣"
+    } else {
+        "☐"
+    }));
+    let mut heading = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(
+            text(format!(
+                "{title} · 共 {total_reward} 原石 · 已完成 {completed}/{}",
+                rows.len()
+            ))
+            .font_weight(FontWeight::BOLD)
+            .min_w(px(0.0)),
+        )
+        .child(toggle);
+    if hidden {
+        heading = heading.child(hidden_badge());
+    }
+    let child_progress = progress.clone();
+    view()
+        .test_id(&format!("achievement-group-{id}"))
+        .p_3()
+        .rounded(px(8.0))
+        .bg(theme().secondary)
+        .gap_2()
+        .child(heading)
+        .child(
+            view()
+                .pl_3()
+                .gap_2()
+                .children(matching.into_iter().map(move |row| {
+                    let toggle_progress = child_progress.clone();
+                    row.render_with_stages(toggle_progress, all_rows.clone())
+                })),
+        )
+}
+
+fn stage_badge(number: u32) -> View {
+    let label = match number {
+        1 => "I",
+        2 => "II",
+        3 => "III",
+        4 => "IV",
+        5 => "V",
+        _ => "…",
+    };
+    view().px_2().py_1().rounded(px(5.0)).bg(BORDER).child(
+        text(label)
+            .text_size(px(11.5))
+            .font_weight(FontWeight::BOLD)
+            .text_color(MUTED_INK),
+    )
+}
+
+fn achievement_reward_badge(reward: u32) -> View {
+    view().px_2().py_1().rounded(px(5.0)).bg(REWARD_BG).child(
+        text(format!("原石 {reward}"))
+            .text_size(px(11.5))
+            .font_weight(FontWeight::BOLD)
+            .text_color(REWARD_INK),
+    )
+}
+
+fn hidden_badge() -> View {
+    view().px_2().py_1().rounded(px(5.0)).bg(HIDDEN_BG).child(
+        text("隐藏")
+            .text_size(px(11.5))
+            .font_weight(FontWeight::BOLD)
+            .text_color(HIDDEN_INK),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -208,6 +1034,11 @@ struct Row {
     entry: Option<&'static CatalogEntry>,
     id: u32,
     record: Option<Record>,
+}
+
+struct Toggle {
+    label: String,
+    changes: Vec<(u32, bool)>,
 }
 
 impl Row {
@@ -220,22 +1051,57 @@ impl Row {
             .map_or(Category::Outside, |entry| Category::Catalog(entry.category))
     }
 
-    fn matches(self, filters: Filters, query: &str, query_id: Option<u32>) -> bool {
-        (filters.category == Category::All || self.category() == filters.category)
+    fn reward(self) -> u32 {
+        self.entry.map_or(0, |entry| entry.reward)
+    }
+
+    fn hidden(self) -> bool {
+        self.entry.is_some_and(|entry| entry.hidden)
+    }
+
+    fn stage_number(self) -> u32 {
+        self.entry
+            .and_then(|entry| entry.stage.as_ref())
+            .map_or(1, |stage| stage.number)
+    }
+
+    fn matches_filters(self, filters: Filters) -> bool {
+        let in_category = match filters.category {
+            Category::All => self.entry.is_some(),
+            category => self.category() == category,
+        };
+        in_category
             && filters
                 .version
                 .is_none_or(|version| self.entry.is_some_and(|entry| entry.version == version))
+            && (!filters.hidden_only || self.hidden())
+    }
+
+    fn matches_query(self, query: &str, query_id: Option<u32>) -> bool {
+        query.is_empty()
+            || query_id == Some(self.id)
+            || self.entry.is_some_and(|entry| {
+                entry.title.contains(query) || entry.description.contains(query)
+            })
+    }
+
+    fn matches(self, filters: Filters, query: &str, query_id: Option<u32>) -> bool {
+        self.matches_filters(filters)
+            && self.matches_query(query, query_id)
             && filters
                 .completed
                 .is_none_or(|completed| self.completed() == completed)
-            && (query.is_empty()
-                || query_id == Some(self.id)
-                || self.entry.is_some_and(|entry| {
-                    entry.title.contains(query) || entry.description.contains(query)
-                }))
     }
 
     fn render(self, progress: Rc<UidProgress>) -> View {
+        self.render_inner(progress, None)
+    }
+
+    fn render_with_stages(self, progress: Rc<UidProgress>, stages: Vec<Row>) -> View {
+        self.render_inner(progress, Some(stages))
+    }
+
+    fn render_inner(self, progress: Rc<UidProgress>, stages: Option<Vec<Row>>) -> View {
         let id = self.id;
         let label = self
             .record
@@ -262,8 +1128,29 @@ impl Row {
         } else {
             "标记完成"
         };
-        let check = focusable_button(format!("{action}：{name}"), move |_| {
-            progress.save(id, !completed);
+        let toggle = stages.map_or(
+            Toggle {
+                label: format!("{action}：{name}"),
+                changes: vec![(id, !completed)],
+            },
+            |stages| Toggle {
+                label: format!("{action}：{name}"),
+                changes: stages
+                    .iter()
+                    .filter(|row| {
+                        if completed {
+                            row.stage_number() >= self.stage_number()
+                        } else {
+                            row.stage_number() <= self.stage_number()
+                        }
+                    })
+                    .map(|row| (row.id, !completed))
+                    .collect(),
+            },
+        );
+        let changes = toggle.changes;
+        let check = focusable_button(toggle.label, move |_| {
+            progress.save(&changes);
         })
         .0
         .role(AccessibilityRole::Checkbox)
@@ -279,14 +1166,21 @@ impl Row {
         .gap_2()
         .child(text(if completed { "☑" } else { "☐" }));
         let mut line = view()
+            .test_id(&format!("achievement-row-{id}"))
             .flex_row()
             .flex_wrap()
             .items_center()
             .gap_2()
             .child(text(label).min_w(px(0.0)))
             .child(check);
-        if id == 80_001 {
-            line = line.test_id("achievement-row-80001");
+        if let Some(entry) = self.entry {
+            if let Some(stage) = &entry.stage {
+                line = line.child(stage_badge(stage.number));
+            }
+            line = line.child(achievement_reward_badge(entry.reward));
+            if entry.hidden {
+                line = line.child(hidden_badge());
+            }
         }
         view()
             .gap_1()
@@ -300,26 +1194,39 @@ impl Row {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Count {
+struct Stats {
     completed: usize,
     total: usize,
+    earned_reward: u32,
+    total_reward: u32,
+    hidden_completed: usize,
+    hidden_total: usize,
 }
 
-impl Count {
+impl Stats {
     fn add(&mut self, row: Row) {
         self.total += 1;
         self.completed += usize::from(row.completed());
+        self.total_reward += row.reward();
+        self.earned_reward += if row.completed() { row.reward() } else { 0 };
+        if row.hidden() {
+            self.hidden_total += 1;
+            self.hidden_completed += usize::from(row.completed());
+        }
     }
 
-    fn label(self, name: &str) -> String {
-        format!("{name} · 已完成 {}/{}", self.completed, self.total)
+    fn percentage(self) -> usize {
+        self.completed
+            .checked_mul(100)
+            .and_then(|value| value.checked_div(self.total))
+            .unwrap_or(0)
     }
 }
 
 struct Entries {
     catalog: &'static Catalog,
     groups: BTreeMap<u32, Vec<Row>>,
-    counts: BTreeMap<Category, Count>,
+    counts: BTreeMap<Category, Stats>,
     versions: BTreeSet<&'static str>,
 }
 
@@ -362,171 +1269,96 @@ impl Entries {
     fn add(&mut self, group: u32, row: Row) {
         self.groups.entry(group).or_default().push(row);
         self.counts.entry(row.category()).or_default().add(row);
-        self.counts.entry(Category::All).or_default().add(row);
-    }
-
-    fn controls(&self, filters: Filters, browse: Browse) -> View {
-        let open = browse.menu.get();
-        let categories = std::iter::once((Category::All, "全部成就"))
-            .chain(
-                self.catalog
-                    .categories
-                    .iter()
-                    .map(|category| (Category::Catalog(category.id), category.name.as_str())),
-            )
-            .chain(std::iter::once((Category::Outside, "目录外成就")));
-        let category_name = categories
-            .clone()
-            .find(|(category, _)| *category == filters.category)
-            .map_or("全部成就", |(_, name)| name);
-        let version = version_label(filters.version);
-        view()
-            .gap_2()
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(browse.menu_button(
-                        format!("分类：{category_name}"),
-                        Menu::Category,
-                        open,
-                    ))
-                    .child(browse.menu_button(format!("版本：{version}"), Menu::Version, open))
-                    .children(
-                        [
-                            ("achievement-status-all", "全部状态", None),
-                            ("achievement-status-incomplete", "仅未完成", Some(false)),
-                            ("achievement-status-complete", "仅已完成", Some(true)),
-                        ]
-                        .into_iter()
-                        .map(|(id, label, value)| {
-                            selectable_button(
-                                id,
-                                label,
-                                move || filters.completed == value,
-                                move || browse.change(|filters| filters.completed = value),
-                            )
-                        }),
-                    ),
-            )
-            .child(match open {
-                Some(Menu::Category) => Some(view().flex_row().flex_wrap().gap_2().children(
-                    categories.map(|(category, name)| {
-                        let count = self.counts.get(&category).copied().unwrap_or_default();
-                        button(count.label(name), move || {
-                            browse.change(|filters| filters.category = category);
-                        })
-                    }),
-                )),
-                Some(Menu::Version) => Some(
-                    view().flex_row().flex_wrap().gap_2().children(
-                        std::iter::once(None)
-                            .chain(self.versions.iter().copied().map(Some))
-                            .map(|version| {
-                                button(version_label(version), move || {
-                                    browse.change(|filters| filters.version = version);
-                                })
-                            }),
-                    ),
-                ),
-                None => None,
-            })
-    }
-
-    fn render(&self, progress: &Rc<UidProgress>, browse: Browse) -> View {
-        let filters = browse.filters.get();
-        let query = browse.query.get();
-        let query = query.trim();
-        let query_id = query.parse().ok();
-        let mut count = Count::default();
-        let groups: Vec<_> = self
-            .groups
-            .iter()
-            .filter_map(|(&id, rows)| {
-                let matching: Vec<_> = rows
-                    .iter()
-                    .copied()
-                    .filter(|row| row.matches(filters, query, query_id))
-                    .collect();
-                for &row in &matching {
-                    count.add(row);
-                }
-                (!matching.is_empty()).then_some((id, rows.as_slice(), matching))
-            })
-            .collect();
-        let content = view().gap_2().child(self.controls(filters, browse));
-        if groups.is_empty() {
-            return content.child(text("未找到匹配的成就"));
+        if row.entry.is_some() {
+            self.counts.entry(Category::All).or_default().add(row);
         }
-        let (shown_uid, position) = browse.position.get();
-        let page_count = groups.len().div_ceil(PAGE_SIZE);
-        let page = if shown_uid == progress.uid {
-            position.min(page_count - 1)
-        } else {
-            0
-        };
-        let page_button = |label, page| {
-            let progress = progress.clone();
-            button(label, move || {
-                browse.position.set((progress.uid.clone(), page));
-            })
-        };
-        let expanded = browse.expanded.get();
-        content
-            .child(text(format!(
-                "已完成 {} 项 · 共 {} 项 · 第 {}/{page_count} 页",
-                count.completed,
-                count.total,
-                page + 1
-            )))
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child((page > 0).then(|| page_button("上一页", page - 1)))
-                    .child((page + 1 < page_count).then(|| page_button("下一页", page + 1))),
-            )
-            .children(
-                groups
-                    .into_iter()
-                    .skip(page * PAGE_SIZE)
-                    .take(PAGE_SIZE)
-                    .map(|(id, rows, matching)| {
-                        let progress = progress.clone();
-                        let matching = matching
-                            .into_iter()
-                            .map(move |row| row.render(progress.clone()));
-                        let Some(entry) = rows
-                            .first()
-                            .and_then(|row| row.entry)
-                            .filter(|entry| entry.stage.is_some())
-                        else {
-                            return view().children(matching);
-                        };
-                        let open = expanded.contains(&id);
-                        let completed = rows.iter().filter(|row| row.completed()).count();
-                        let action = if open { "收起阶段" } else { "展开阶段" };
-                        let toggle = button(
-                            format!("{action}：{}（{completed}/{}）", entry.title, rows.len()),
-                            move || {
-                                browse.expanded.update(|expanded| {
-                                    if !expanded.remove(&id) {
-                                        expanded.insert(id);
-                                    }
-                                });
-                            },
-                        );
-                        view()
-                            .gap_2()
-                            .child(toggle)
-                            .child(open.then(|| view().pl_3().gap_2().children(matching)))
-                    }),
-            )
+    }
+
+    fn stats(&self, category: Category) -> Stats {
+        self.counts.get(&category).copied().unwrap_or_default()
+    }
+
+    fn completion_targets(&self, category: Category) -> Vec<u32> {
+        self.groups
+            .values()
+            .flatten()
+            .filter(|row| row.entry.is_some())
+            .filter(|row| category == Category::All || row.category() == category)
+            .map(|row| row.id)
+            .collect()
+    }
+
+    fn all_completed(&self, category: Category) -> bool {
+        let mut found = false;
+        for row in self
+            .groups
+            .values()
+            .flatten()
+            .filter(|row| row.entry.is_some())
+            .filter(|row| category == Category::All || row.category() == category)
+        {
+            found = true;
+            if !row.completed() {
+                return false;
+            }
+        }
+        found
     }
 }
 
-fn version_label(version: Option<&str>) -> String {
-    version.map_or_else(|| "全部版本".into(), |value| format!("v{value}"))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_catalog_carries_reward_hidden_and_category_for_every_entry()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalog: Catalog =
+            serde_json::from_str(include_str!("../../assets/achievement-catalog-zh-cn.json"))?;
+        assert_eq!(catalog.version, "7.2");
+        assert!(catalog.entries.len() > 1900);
+
+        let categories: BTreeSet<u32> = catalog.categories.iter().map(|item| item.id).collect();
+        let mut rewards = BTreeSet::new();
+        let mut hidden = 0;
+        for entry in &catalog.entries {
+            assert!(
+                matches!(entry.reward, 5 | 10 | 20),
+                "achievement {} has unexpected reward {}",
+                entry.id,
+                entry.reward
+            );
+            rewards.insert(entry.reward);
+            hidden += usize::from(entry.hidden);
+            assert!(
+                categories.contains(&entry.category),
+                "achievement {} points at unknown category {}",
+                entry.id,
+                entry.category
+            );
+            if let Some(stage) = &entry.stage {
+                assert!(stage.number > 0);
+                assert!(stage.target > 0);
+            }
+        }
+        assert_eq!(rewards, BTreeSet::from([5, 10, 20]));
+        assert_eq!(hidden, 1033);
+        let hidden = |id| {
+            catalog
+                .entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .is_some_and(|entry| entry.hidden)
+        };
+        assert!(hidden(81_669), "hidden achievement 81669 lost its flag");
+        assert!(
+            !hidden(80_001),
+            "visible achievement 80001 is marked hidden"
+        );
+        assert!(
+            !hidden(86_102),
+            "visible achievement 86102 is marked hidden"
+        );
+        Ok(())
+    }
 }

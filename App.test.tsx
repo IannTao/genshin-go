@@ -975,28 +975,27 @@ windowsTest("opens a separate achievement tab from the launcher sidebar", async 
 });
 
 windowsTest("saves and clears manual achievement progress by UID without authorization", async () => {
-  const app = await open(".");
+  const app = await open(".", { width: 1040, height: 720 });
   await app.press("角色资料");
   await app.type("game-uid", "123450017");
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
   expect(app.texts()).toContain("成就目录 · 原神 7.2");
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
-  await app.press("分类：全部成就");
-  await app.press("尘世巡游·第一辑 · 已完成 0/6");
+  await app.press("id:achievement-collection-1");
   expect(app.texts()).not.toContain("人铸赋形 · 成就 80007 · 未完成");
+  expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 0/6 · 原石 0/30");
   await app.press("标记完成：风与异乡人（80001）");
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
   expect(app.texts()).toContain("完成时间未知 · 来源：手动标记");
-  await app.press("分类：尘世巡游·第一辑");
-  expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 1/6");
+  expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 1/6 · 原石 5/30");
 
   await app.press("角色资料");
   await app.type("game-uid", "123450117");
   await app.press("创建 UID 数据空间");
   const reopened = await open(".");
   await reopened.press("成就管理");
-  expect(reopened.texts()).toContain("UID 123450117 的成就进度");
+  expect(reopened.texts()).toContain("UID 123450117 的成就合辑");
   expect(reopened.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
   await reopened.press("标记完成：风与异乡人（80001）");
   await reopened.press("角色资料");
@@ -1030,8 +1029,6 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
   await app.press("下一页");
   expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 1909 项 · 第 2/"))).toBe(true);
   await app.type("achievement-search", "寒冬的冒险家");
-  expect(app.texts()).not.toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
-  await app.press("展开阶段：寒冬的冒险家·其二（0/3）");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成");
   await app.clear("achievement-search");
@@ -1044,17 +1041,84 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
   await app.press("v7.2");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成");
   expect(app.texts()).not.toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
-  await app.press("仅已完成");
+  await app.press("id:achievement-status-complete");
   expect(app.texts()).toContain("未找到匹配的成就");
-  await app.press("仅未完成");
+  await app.press("id:achievement-status-incomplete");
   await app.press("标记完成：寒冬的冒险家·其二（86103）");
   expect(app.texts()).toContain("未找到匹配的成就");
-  await app.press("仅已完成");
+  await app.press("id:achievement-status-complete");
   expect(app.texts()).toContain("已完成 1 项 · 共 1 项 · 第 1/1 页");
-  expect(app.texts()).toContain("收起阶段：寒冬的冒险家·其二（1/3）");
+  expect(app.texts().some(line => line.includes("寒冬的冒险家·其二") && line.includes("已完成 2/3"))).toBe(true);
 });
 
-windowsTest("previews and imports UIAF into an explicitly selected UID", async () => {
+windowsTest("filters hidden achievements and batch-marks a collection only after confirmation", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("角色资料");
+  await app.type("game-uid", "123450318");
+  await app.press("创建 UID 数据空间");
+  await app.press("成就管理");
+  await app.press("id:achievement-collection-17");
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(app.texts()).toContain("隐藏成就 0/38");
+  await app.press("id:achievement-hide-filter");
+  expect(app.texts()).toContain("全部 (38)");
+
+  await app.press("全选本合辑");
+  expect(app.texts()).toContain("全选本合辑？");
+  await app.keyboard.press("enter");
+  expect(app.texts()).not.toContain("全选本合辑？");
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  await app.keyboard.press("enter");
+  expect(app.texts()).toContain("全选本合辑？");
+  await app.press("id:achievement-batch-cancel");
+
+  await app.press("全选本合辑");
+  await app.press("id:achievement-batch-confirm");
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
+  expect(app.texts()).toContain("全部 (38)");
+  expect(app.texts().some(line => line.startsWith("已完成 38 项 · 共 38 项"))).toBe(true);
+  await app.press("取消全选本合辑");
+  await app.press("id:achievement-batch-confirm");
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+}, 60000);
+
+windowsTest("switches achievement collections from the narrow selector bar", async () => {
+  const app = await open(".", { width: 480, height: 640 });
+  await app.press("角色资料");
+  await app.type("game-uid", "123450418");
+  await app.press("创建 UID 数据空间");
+  await app.press("成就管理");
+  expect(app.shows("id:achievement-collection-switch")).toBe(true);
+  expect(app.shows("id:achievement-collection-sidebar")).toBe(false);
+  expect(app.texts()).toContain("当前合辑 · 全部成就");
+  await app.press("id:achievement-collection-switch-toggle");
+  await app.press("id:achievement-collection-1");
+  expect(app.texts()).toContain("当前合辑 · 尘世巡游·第一辑");
+  expect(app.texts()).toContain("尘世巡游·第一辑");
+  expect(app.texts()).toContain("已完成 0/6 · 0%");
+  expect(app.texts()).toContain("原石 0/30");
+}, 60000);
+
+windowsTest("guides a UIAF whose declared UID space is absent", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("角色资料");
+  await app.type("game-uid", "123450519");
+  await app.press("创建 UID 数据空间");
+  await app.press("成就管理");
+  await app.type("uiaf-file", "tests/data/uiaf-v1.1-unknown-uid.json");
+  await app.press("读取 UIAF 文件");
+  expect(app.texts()).toContain("文件声明的 UID 为 999999999，请先在角色资料中创建该数据空间");
+  expect(app.texts()).toContain("前往角色资料");
+  await app.press("id:uiaf-import-cancel");
+  expect(app.texts().join("\n")).not.toContain("导入前备份：");
+  await app.press("角色资料");
+  await app.type("game-uid", "999999999");
+  await app.press("创建 UID 数据空间");
+  await app.press("成就管理");
+  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
+}, 60000);
+
+windowsTest("backups then imports UIAF directly and selects a UID only when needed", async () => {
   const app = await open(".");
   await app.press("角色资料");
   await app.type("game-uid", "123450018");
@@ -1066,56 +1130,49 @@ windowsTest("previews and imports UIAF into an explicitly selected UID", async (
   await app.press("读取 UIAF 文件");
   expect(app.texts()).toContain("文件未声明 UID，请选择导入目标");
   expect(app.texts()).not.toContain("备份并确认导入");
-  await app.press("预览导入至 UID 123450018");
-  expect(app.texts()).toContain("导入至 UID 123450018：新增 2，更新 0，无变化 0");
-  expect(app.texts()).toContain("暂无成就进度");
-  await app.press("取消导入 UIAF");
-  expect(app.texts()).toContain("暂无成就进度");
-  expect(app.texts()).not.toContain("备份并确认导入");
-  await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
-  await app.press("读取 UIAF 文件");
-  await app.press("预览导入至 UID 123450018");
-  await app.press("备份并确认导入");
+  await app.press("id:uiaf-import-cancel");
+  expect(app.texts().some(line => line.startsWith("暂无成就进度"))).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("导入前备份：");
+  await app.keyboard.press("enter");
+  expect(app.texts()).toContain("文件未声明 UID，请选择导入目标");
+  await app.press("导入至 UID 123450018");
   expect(app.texts().join("\n")).toContain("已导入 UID 123450018 的成就进度。导入前备份：");
-  expect(app.texts()).toContain("暂无成就进度");
+  expect(app.texts().join("\n")).toContain("导入至 UID 123450018：新增 2，更新 0，无变化 0");
+  expect(app.texts().some(line => line.startsWith("暂无成就进度"))).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("预览导入");
+
   await app.press("角色资料");
   await app.press("切换至 UID：123450018");
   await app.press("成就管理");
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已领取 · 进度 1");
   expect(app.texts()).toContain("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入");
   expect(app.texts()).toContain("千嶂万仞 · 成就 80002 · 未完成 · 进度 30");
-  await app.press("预览导入至 UID 123450018");
-  expect(app.texts()).toContain("导入至 UID 123450018：新增 0，更新 0，无变化 2");
-  expect(app.texts()).toContain("重复 2，冲突 0（冲突按状态、进度与完成时间自动合并）");
-  expect(app.texts()).not.toContain("备份并确认导入");
+  await app.clear("uiaf-file");
+  await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
+  await app.press("读取 UIAF 文件");
+  await app.press("导入至 UID 123450018");
+  expect(app.texts().join("\n")).toContain("导入至 UID 123450018：新增 0，更新 0，无变化 2");
+  expect(app.texts().join("\n")).toContain("重复 2，冲突 0（冲突按状态、进度与完成时间自动合并）");
+  expect(app.texts().join("\n")).not.toContain("导入前备份：");
 
   await app.clear("uiaf-file");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1-overlap.json");
   await app.press("读取 UIAF 文件");
-  expect(app.texts()).not.toContain("预览导入至 UID 123450019");
-  await app.press("预览导入至 UID 123450018");
-  expect(app.texts()).toContain("导入至 UID 123450018：新增 1，更新 1，无变化 1");
-  expect(app.texts()).toContain("重复 1，冲突 1（冲突按状态、进度与完成时间自动合并）");
-  await app.press("取消导入 UIAF");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已领取 · 进度 1");
-  expect(app.texts()).toContain("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入");
-  await app.type("uiaf-file", "tests/data/uiaf-v1.1-overlap.json");
-  await app.press("读取 UIAF 文件");
-  await app.press("预览导入至 UID 123450018");
-  await app.press("备份并确认导入");
+  expect(app.texts().join("\n")).toContain("已导入 UID 123450018 的成就进度。导入前备份：");
   expect(app.texts().join("\n")).toContain("导入至 UID 123450018：新增 1，更新 1，无变化 1");
+  expect(app.texts().join("\n")).toContain("重复 1，冲突 1（冲突按状态、进度与完成时间自动合并）");
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已领取 · 进度 40");
   expect(app.texts()).toContain("完成时间：2020-09-24 00:00:00 (UTC+8) · 来源：UIAF 导入");
+  expect(app.texts().join("\n")).toContain("人铸赋形 · 成就 80007");
   await app.press("标记完成：千嶂万仞（80002）");
   expect(app.texts()).toContain("千嶂万仞 · 成就 80002 · 已完成 · 进度 30");
   await app.press("取消完成：千嶂万仞（80002）");
   expect(app.texts()).toContain("千嶂万仞 · 成就 80002 · 未完成 · 进度 30");
 
-  const reopened = await open(".");
+  const reopened = await open(".", { width: 1040, height: 720 });
   await reopened.press("成就管理");
   expect(reopened.texts()).toContain("完成时间：2020-09-24 00:00:00 (UTC+8) · 来源：UIAF 导入");
-  await reopened.press("分类：全部成就");
-  await reopened.press("目录外成就 · 已完成 1/1");
+  await reopened.press("id:achievement-collection-outside");
   expect(reopened.texts()).toContain("成就 999999 · 已完成 · 进度 2");
   expect(reopened.texts()).toContain("完成时间未知 · 来源：UIAF 导入");
   await reopened.press("导出 UIAF v1.1");
@@ -1124,8 +1181,8 @@ windowsTest("previews and imports UIAF into an explicitly selected UID", async (
   expect(typeof exported).toBe("string");
   await reopened.type("uiaf-file", exported!.slice(exportPrefix.length));
   await reopened.press("读取 UIAF 文件");
-  await reopened.press("预览导入至 UID 123450018");
-  expect(reopened.texts()).toContain("重复 3，冲突 0（冲突按状态、进度与完成时间自动合并）");
+  expect(reopened.texts().join("\n")).toContain("重复 3，冲突 0（冲突按状态、进度与完成时间自动合并）");
+  expect(reopened.texts().join("\n")).not.toContain("预览导入");
 });
 
 windowsTest("confirms plugin injection toggle and persists master switch across restarts", async () => {
@@ -1290,19 +1347,20 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await app.waitFor("已清除 UID 123450581 的本机历史记录");
   expect(app.texts()).toContain("当前游戏 UID：123450581");
 
-  // Target UID records are cleared, while its exported UIAF file remains readable on disk.
+  // Target UID records are cleared, while the overall backup remains readable on disk.
   await app.press("成就管理");
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
-  await app.type("uiaf-file", exportPath);
-  await app.press("读取 UIAF 文件");
-  expect(app.texts()).toContain("已读取 1 项成就");
-  expect(app.texts()).toContain("预览导入至 UID 123450581");
-
-  // Overall backup file remains readable on disk.
   await app.press("系统设置");
   await app.type("restore-file", backupPath);
   await app.press("预览恢复");
   expect(app.texts()).toContain("UID 123450581 · 成就新增 1，更新 0，重复 0，冲突 0");
+
+  // The exported UIAF file remains readable and imports directly without a preview.
+  await app.press("成就管理");
+  await app.type("uiaf-file", exportPath);
+  await app.press("读取 UIAF 文件");
+  expect(app.texts().join("\n")).toContain("已导入 UID 123450581 的成就进度。导入前备份：");
+  expect(app.texts().join("\n")).not.toContain("预览导入");
 
   // Other UID's records remain intact.
   await app.press("角色资料");

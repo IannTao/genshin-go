@@ -1017,7 +1017,13 @@ fn record_pages(
                 )
             }),
             panel(page, Page::Achievements, appearance, move || {
-                crate::achievements::section(achievements_db, profile, revisions.achievements)
+                crate::achievements::section(crate::achievements::AchievementsContext {
+                    db: achievements_db,
+                    profile,
+                    revision: revisions.achievements,
+                    is_narrow: Rc::new(move || appearance.narrow_content()),
+                    open_profile: Rc::new(move || page.set(Page::Profile)),
+                })
             }),
         ],
         Some(Box::new(move || {

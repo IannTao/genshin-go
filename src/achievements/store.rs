@@ -123,6 +123,10 @@ pub(crate) fn apply(tx: &WriteTx<'_>, preview: &Preview) -> Result<(), DbError> 
     upsert_records(tx, &preview.uid, &preview.changes)
 }
 
+/// Updates one mark without reading the whole achievement table first.
+///
+/// Single checkbox clicks take this targeted path; batch collection updates use
+/// [`set_completions`] so every requested change shares one transaction.
 pub(super) fn set_completion(
     db: &LocalDb,
     uid: &str,
@@ -138,9 +142,46 @@ pub(super) fn set_completion(
         let record = saved
             .as_deref()
             .map_or_else(|| Ok(Record::unfinished(id)), decode_record)?;
-        let updated = record.with_completion(completed);
-        if record != updated {
-            upsert_records(tx, uid, &[updated])?;
+        let next = record.with_completion(completed);
+        if record != next {
+            upsert_records(tx, uid, &[next])?;
+        }
+        Ok(())
+    })
+}
+
+/// Updates several completion marks in one transaction.
+///
+/// Marks that are already in the requested state are left untouched so an
+/// import or capture keeps its existing progress value, completion time, and
+/// source. A completion requested for a missing record is created as a manual
+/// mark, while an unfinished missing record is not stored.
+pub(super) fn set_completions(
+    db: &LocalDb,
+    uid: &str,
+    changes: &[(u32, bool)],
+) -> Result<(), String> {
+    db.write(|tx| {
+        let existing: BTreeMap<u32, Record> = load_records(tx, uid)?
+            .into_iter()
+            .map(|record| (record.id(), record))
+            .collect();
+        let requested: BTreeMap<u32, bool> = changes.iter().copied().collect();
+        let mut updates = Vec::new();
+        for (id, completed) in requested {
+            let saved = existing.get(&id).copied();
+            if saved.is_none() && !completed {
+                continue;
+            }
+            let next = saved
+                .unwrap_or_else(|| Record::unfinished(id))
+                .with_completion(completed);
+            if saved != Some(next) {
+                updates.push(next);
+            }
+        }
+        if !updates.is_empty() {
+            upsert_records(tx, uid, &updates)?;
         }
         Ok(())
     })
@@ -432,6 +473,50 @@ mod tests {
                 "id": 80003, "current": 0, "status": 2, "timestamp": 253_402_271_999_i64
             })
         );
+        Ok(())
+    }
+
+    #[test]
+    fn batch_completion_keeps_existing_progress_and_skips_absent_unfinished_marks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let db = TempDb::with_uids("genshin-go-achievements-batch", &[UID])?;
+        let uiaf = r#"{"id":80001,"current":3,"status":2,"timestamp":1600963200,"completion_source":"uiaf"}"#;
+        db.write(|tx| {
+            tx.execute(
+                "INSERT INTO achievement_records (uid, achievement_id, record_json) VALUES (?1, ?2, ?3)",
+                params![UID, 80_001, uiaf],
+            )?;
+            Ok(())
+        })?;
+
+        set_completions(&db, UID, &[(80_001, true), (80_002, true)])?;
+        let saved = records(&db, UID)?;
+        let find = |id: u32| saved.iter().find(|record| record.id() == id).copied();
+        let kept = find(80_001).ok_or("existing mark missing")?;
+        assert_eq!(
+            kept.completion_details().as_deref(),
+            Some("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入")
+        );
+        assert_eq!(kept.label(), "成就 80001 · 已完成 · 进度 3");
+        let added = find(80_002).ok_or("new mark missing")?;
+        assert_eq!(
+            added.completion_details().as_deref(),
+            Some("完成时间未知 · 来源：手动标记")
+        );
+
+        set_completions(
+            &db,
+            UID,
+            &[(80_001, false), (80_002, false), (80_003, false)],
+        )?;
+        let saved = records(&db, UID)?;
+        assert_eq!(saved.len(), 2);
+        let cleared = saved
+            .iter()
+            .find(|record| record.id() == 80_001)
+            .ok_or("cleared mark missing")?;
+        assert_eq!(cleared.label(), "成就 80001 · 未完成 · 进度 3");
+        assert!(saved.iter().all(|record| !record.completed()));
         Ok(())
     }
 
