@@ -789,8 +789,10 @@ windowsTest("restores all portable UID data from an overall backup", async () =>
   await app.waitUntil(() =>
     app.texts().some(t => t.startsWith("已导入 UID 123450020 的祈愿记录：新增 1，重复 0，冲突 0。导入前备份：")),
   );
-  const wish = "2025-10-09 08:00:00 · 角色活动祈愿 · 神里绫华 · 5 星";
-  await app.waitFor(wish);
+  const wishName = "神里绫华";
+  const wishTime = "2025-10-09 16:00:00";
+  await app.waitFor(wishName);
+  await app.waitFor(wishTime);
   await app.press("成就管理");
   await app.press("标记完成：风与异乡人（80001）");
 
@@ -860,7 +862,10 @@ windowsTest("restores all portable UID data from an overall backup", async () =>
   await app.press("备份并确认恢复");
   expect(app.texts().join("\n")).toContain("恢复完成。恢复前备份：");
   await app.press("祈愿分析");
-  await app.waitFor(wish);
+  await app.waitFor(wishName);
+  await app.waitFor(wishTime);
+  expect(app.shows("id:wish-detail-row-1000000000000000001 >> text:角色")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1000000000000000001 >> text:5★")).toBe(true);
   await app.press("角色资料");
   await app.press("查看白缨枪的计划（等级 1 → 3）");
   await app.press("角色养成计划");
@@ -1368,6 +1373,18 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(backupPath).not.toBe("");
 
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 11 抽");
+  expect(app.texts()).toContain("UID 123450541 的抽卡明细");
+  expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1002 >> text:角色")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1002 >> text:5★")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1002 >> text:2025-10-01 08:01:00")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1002 >> text:≥2/90")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1001 >> text:—")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1003 >> text:≥3/10")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1004 >> text:2/90")).toBe(true);
+  expect(app.shows("id:wish-detail-row-3001 >> text:≥1/90")).toBe(true);
+  expect(app.shows("id:wish-detail-row-3002 >> text:?")).toBe(true);
   expect(app.texts()).toContain(
     "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
   );
@@ -1479,27 +1496,50 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
   await app.press("取消");
 
-  // Single-page record list keeps pool and keyword filters.
-  expect(app.texts()).toContain("UID 123450541 的祈愿记录");
-  expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC");
+  // The detail table combines pool, rarity, item-kind, and keyword filters.
+  expect(app.texts()).toContain("UID 123450541 的抽卡明细");
+  expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC+8");
+  await app.type("wish-search", "15501");
+  expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.texts().some(t => t.includes("天空之翼"))).toBe(true);
+  await app.clear("wish-search");
+  await app.type("wish-search", "1006");
+  expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.texts().some(t => t.includes("温迪"))).toBe(true);
+  await app.clear("wish-search");
+  expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC+8");
   await app.press("id:wish-filter-pool-weapon");
-  expect(app.texts()).toContain("共 3 条 · 第 1/1 页 · 时间 UTC");
+  expect(app.texts()).toContain("共 3 条 · 第 1/1 页 · 时间 UTC+8");
+  await app.press("id:wish-filter-rarity-5");
+  expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-2003 >> text:天空之翼")).toBe(true);
+  expect(app.shows("id:wish-detail-row-2001 >> text:西风剑")).toBe(false);
+  await app.press("id:wish-filter-kind-character");
+  expect(app.texts()).toContain("当前筛选条件下没有匹配的祈愿记录");
+  await app.press("id:wish-filter-rarity-all");
+  await app.press("id:wish-filter-kind-all");
+  expect(app.texts()).toContain("共 3 条 · 第 1/1 页 · 时间 UTC+8");
   await app.type("wish-search", "天空");
-  expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC");
+  expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.texts().some(t => t.includes("天空之翼"))).toBe(true);
   expect(app.texts().some(t => t.includes("西风剑"))).toBe(false);
   await app.press("清空筛选");
+  expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC+8");
 
-  // Switch to UID 123450542 and verify results belong only to the active UID.
+  // Leave a filter active; switching UID must start from the new UID's full table.
+  await app.press("id:wish-filter-pool-character");
+  expect(app.texts()).toContain("共 6 条 · 第 1/1 页 · 时间 UTC+8");
   await app.press("角色资料");
   await app.press("切换至 UID：123450542");
   await app.press("祈愿分析");
   expect(app.texts()).toContain("UID 123450542 的祈愿统计 · 共 2 抽");
-  expect(app.texts()).toContain("UID 123450542 的祈愿记录");
-  expect(app.texts()).toContain("共 2 条 · 第 1/1 页 · 时间 UTC");
+  expect(app.texts()).toContain("UID 123450542 的抽卡明细");
+  expect(app.texts()).toContain("共 2 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.texts().some(t => t.includes("匣里灭辰"))).toBe(true);
   expect(app.texts().some(t => t.includes("胡桃"))).toBe(true);
   expect(app.texts().some(t => t.includes("天空之翼"))).toBe(false);
+  expect(app.shows("id:wish-detail-row-9002 >> text:2025-10-06 08:01:00")).toBe(true);
+  expect(app.shows("id:wish-detail-row-9002 >> text:4★")).toBe(true);
 
   // Reopen, verify persisted records, and round-trip UIGF v4.2 export.
   const reopened = await open(".", { width: 1024, height: 1000 });
@@ -1550,6 +1590,51 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   expect(app.shows("id:wish-pool-character-progress >> text:测试四星一")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试四星十二")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:距上次四星：0 / 10 抽")).toBe(true);
+}, 60000);
+
+windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times", async () => {
+  const app = await open(".", { width: 1024, height: 1000 });
+
+  await app.press("角色资料");
+  await app.type("game-uid", "123450544");
+  await app.press("创建 UID 数据空间");
+  await app.press("祈愿分析");
+  await app.press("导入 UIGF");
+  await app.type("uigf-file", "tests/data/uigf-v4.2-detail-page.json");
+  await app.press("开始导入");
+  await app.waitUntil(() =>
+    app.texts().some(t => t.startsWith("已导入 UID 123450544 的祈愿记录：新增 55，重复 0，冲突 0")),
+  );
+
+  expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-55 >> text:明细55")).toBe(true);
+  expect(app.shows("id:wish-detail-row-6 >> text:明细06")).toBe(true);
+  expect(app.shows("id:wish-detail-row-5 >> text:明细05")).toBe(false);
+  expect(app.shows("id:wish-detail-row-50 >> text:10/90")).toBe(true);
+  expect(app.shows("id:wish-detail-row-10 >> text:≥10/90")).toBe(true);
+  expect(app.shows("id:wish-detail-row-55 >> text:2025-11-01 08:54:00")).toBe(true);
+
+  await app.press("id:wish-filter-kind-character");
+  expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-54 >> text:明细54")).toBe(false);
+  await app.press("id:wish-filter-kind-all");
+  expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
+
+  await app.press("下一页");
+  expect(app.texts()).toContain("共 55 条 · 第 2/2 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-5 >> text:明细05")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1 >> text:明细01")).toBe(true);
+  expect(app.shows("id:wish-detail-row-55 >> text:明细55")).toBe(false);
+  expect(app.shows("id:wish-detail-row-1 >> text:2025-11-01 08:00:00")).toBe(true);
+  expect(app.shows("id:wish-detail-row-5 >> text:≥5/10")).toBe(true);
+
+  await app.press("上一页");
+  expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
+
+  await app.setViewport(480, 1000);
+  await app.scroll("id:wish-detail-scroll", 600);
+  expect(app.shows("id:wish-detail-row-55 >> text:明细55")).toBe(true);
+  await app.scroll("id:wish-detail-scroll", -600);
 }, 60000);
 
 windowsTest("keeps plugin injection state and Plugins folder independent of UID backups and history deletion", async () => {

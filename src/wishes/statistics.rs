@@ -1,4 +1,4 @@
-use super::archive::{Pool, Rarity, Wish};
+use super::archive::{ItemKind, Pool, Rarity, Wish};
 use std::collections::BTreeMap;
 
 pub(super) const FOUR_STAR_LIMIT: usize = 10;
@@ -78,6 +78,13 @@ impl DrawCost {
     fn draws(self) -> usize {
         match self {
             Self::Exact(draws) | Self::AtLeast(draws) => draws,
+        }
+    }
+
+    fn progress_label(self, limit: usize) -> String {
+        match self {
+            Self::Exact(draws) => format!("{draws}/{limit}"),
+            Self::AtLeast(draws) => format!("≥{draws}/{limit}"),
         }
     }
 }
@@ -474,6 +481,8 @@ pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistic
 
 pub(super) struct RecordFilter {
     pub(super) pool: Option<Pool>,
+    pub(super) rarity: Option<Rarity>,
+    pub(super) kind: Option<ItemKind>,
     pub(super) query: String,
 }
 
@@ -481,8 +490,83 @@ pub(super) fn filter_records<'a>(records: &'a [Wish], filter: &RecordFilter) -> 
     records
         .iter()
         .filter(|wish| filter.pool.is_none_or(|pool| wish.pool() == Some(pool)))
+        .filter(|wish| filter.rarity.is_none_or(|rarity| wish.rarity() == rarity))
+        .filter(|wish| filter.kind.is_none_or(|kind| wish.item_kind() == kind))
         .filter(|wish| wish.matches_query(&filter.query))
         .collect()
+}
+
+pub(super) fn pool_counts(records: &[Wish]) -> BTreeMap<Pool, usize> {
+    let mut counts = BTreeMap::new();
+    for wish in records {
+        if let Some(pool) = wish.pool() {
+            *counts.entry(pool).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+/// Returns the 「当次水位」 label for each detail row, keyed by record ID.
+/// It is computed over the full imported history so filtering never changes
+/// a row.
+pub(super) fn watermarks(records: &[Wish]) -> BTreeMap<String, String> {
+    let mut by_pool = BTreeMap::<Pool, Vec<&Wish>>::new();
+    for wish in records {
+        if let Some(pool) = wish.pool() {
+            by_pool.entry(pool).or_default().push(wish);
+        }
+    }
+    let mut result = BTreeMap::new();
+    for (pool, list) in by_pool {
+        let mut five = HistoryPity::default();
+        let mut four = HistoryPity::default();
+        for wish in list.into_iter().rev() {
+            let rarity = wish.rarity();
+            let five_progress = five.observe(rarity, Rarity::Five);
+            let four_progress = four.observe(rarity, Rarity::Four);
+            let label = match rarity {
+                Rarity::Three => "—".to_owned(),
+                Rarity::Unknown => "?".to_owned(),
+                Rarity::Four => four_progress.progress_label(FOUR_STAR_LIMIT),
+                Rarity::Five => five_progress.progress_label(pool.meta().detail_five_star_limit),
+            };
+            result.insert(wish.id.clone(), label);
+        }
+    }
+    result
+}
+
+#[derive(Default)]
+struct HistoryPity {
+    draws: usize,
+    saw_target: bool,
+    saw_unknown: bool,
+}
+
+impl HistoryPity {
+    /// Counts one draw and returns the target's progress when this draw is
+    /// the target. A five star counts toward the four-star streak without
+    /// resetting it. Non-targets return `AtLeast(0)`, which callers ignore.
+    fn observe(&mut self, rarity: Rarity, target: Rarity) -> DrawCost {
+        if rarity == Rarity::Unknown {
+            self.saw_unknown = true;
+            self.draws = 0;
+            return DrawCost::AtLeast(0);
+        }
+        self.draws += 1;
+        if rarity != target {
+            return DrawCost::AtLeast(0);
+        }
+        let cost = if self.saw_target && !self.saw_unknown {
+            DrawCost::Exact(self.draws)
+        } else {
+            DrawCost::AtLeast(self.draws)
+        };
+        self.saw_target = true;
+        self.saw_unknown = false;
+        self.draws = 0;
+        cost
+    }
 }
 
 #[cfg(test)]
@@ -825,6 +909,98 @@ mod tests {
     }
 
     #[test]
+    fn watermarks_track_each_record_with_exact_and_lower_bound_progress() -> Result<(), String> {
+        let records = vec![
+            timed(
+                wish_json("10", "10000002", Some("神里绫华"), "301", Some("5"), None)?,
+                "2025-10-10 08:05:00",
+            ),
+            timed(
+                wish_json("9", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:04:00",
+            ),
+            timed(
+                wish_json("8", "10000003", Some("琴"), "301", Some("5"), None)?,
+                "2025-10-10 08:03:00",
+            ),
+            timed(
+                wish_json("7", "10000034", Some("诺艾尔"), "301", Some("4"), None)?,
+                "2025-10-10 08:02:00",
+            ),
+            timed(
+                wish_json("6", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:01:00",
+            ),
+            timed(
+                wish_json("5", "11401", Some("西风剑"), "302", Some("5"), None)?,
+                "2025-10-10 08:00:00",
+            ),
+            timed(
+                wish_json("4", "10000034", Some("诺艾尔"), "100", Some("4"), None)?,
+                "2025-10-10 07:59:00",
+            ),
+            timed(
+                wish_json("3", "10000021", Some("安柏"), "200", Some("5"), None)?,
+                "2025-10-10 07:58:00",
+            ),
+            timed(
+                wish_json("2", "11301", Some("神秘物品"), "200", None, None)?,
+                "2025-10-10 07:57:00",
+            ),
+            timed(
+                wish_json("1", "10000021", Some("安柏"), "200", Some("5"), None)?,
+                "2025-10-10 07:56:00",
+            ),
+        ];
+        let marks = watermarks(&records);
+        assert_eq!(marks["6"], "—");
+        assert_eq!(marks["7"], "≥2/10");
+        assert_eq!(marks["8"], "≥3/90");
+        assert_eq!(marks["9"], "—");
+        assert_eq!(marks["10"], "2/90");
+        assert_eq!(marks["5"], "≥1/80");
+        assert_eq!(marks["4"], "≥1/10");
+        assert_eq!(marks["3"], "≥1/90");
+        assert_eq!(marks["2"], "?");
+        assert_eq!(marks["1"], "≥1/90");
+        Ok(())
+    }
+
+    #[test]
+    fn four_star_watermark_continues_through_five_stars() -> Result<(), String> {
+        let records = vec![
+            timed(
+                wish_json("6", "10000034", Some("诺艾尔"), "301", Some("4"), None)?,
+                "2025-10-10 08:04:00",
+            ),
+            timed(
+                wish_json("5", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:03:00",
+            ),
+            timed(
+                wish_json("4", "10000002", Some("神里绫华"), "301", Some("5"), None)?,
+                "2025-10-10 08:02:00",
+            ),
+            timed(
+                wish_json("3", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:01:00",
+            ),
+            timed(
+                wish_json("2", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:00:00",
+            ),
+            timed(
+                wish_json("1", "10000034", Some("诺艾尔"), "301", Some("4"), None)?,
+                "2025-10-10 07:59:00",
+            ),
+        ];
+        let marks = watermarks(&records);
+        assert_eq!(marks["1"], "≥1/10");
+        assert_eq!(marks["6"], "5/10");
+        Ok(())
+    }
+
+    #[test]
     fn reports_empty_statistics_and_spans_earliest_and_latest_dates() -> Result<(), String> {
         let empty = PoolStatistics::default();
         assert_eq!(empty.date_range_label(), "暂无记录");
@@ -862,6 +1038,8 @@ mod tests {
             &records,
             &RecordFilter {
                 pool: None,
+                rarity: None,
+                kind: None,
                 query: String::new(),
             },
         );
@@ -874,6 +1052,8 @@ mod tests {
             &records,
             &RecordFilter {
                 pool: Some(Pool::Weapon),
+                rarity: None,
+                kind: None,
                 query: "西风".to_owned(),
             },
         );
@@ -889,6 +1069,8 @@ mod tests {
             &records,
             &RecordFilter {
                 pool: Some(Pool::Standard),
+                rarity: None,
+                kind: None,
                 query: "11301".to_owned(),
             },
         );
@@ -898,6 +1080,50 @@ mod tests {
                 .map(|w| w.id.as_str())
                 .collect::<Vec<_>>(),
             vec!["1"]
+        );
+
+        let five_star_characters = filter_records(
+            &records,
+            &RecordFilter {
+                pool: None,
+                rarity: Some(Rarity::Five),
+                kind: Some(ItemKind::Character),
+                query: String::new(),
+            },
+        );
+        assert_eq!(
+            five_star_characters
+                .iter()
+                .map(|w| w.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["4"]
+        );
+
+        let four_star_weapons = filter_records(
+            &records,
+            &RecordFilter {
+                pool: None,
+                rarity: Some(Rarity::Four),
+                kind: Some(ItemKind::Weapon),
+                query: String::new(),
+            },
+        );
+        assert_eq!(
+            four_star_weapons
+                .iter()
+                .map(|w| w.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["3"]
+        );
+
+        assert_eq!(
+            pool_counts(&records),
+            BTreeMap::from([
+                (Pool::Character, 1),
+                (Pool::Weapon, 1),
+                (Pool::Beginner, 1),
+                (Pool::Standard, 1),
+            ])
         );
         Ok(())
     }

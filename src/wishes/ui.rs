@@ -1,5 +1,5 @@
 use super::WishesContext;
-use super::archive::{Archive, Group, Pool, Rarity, Wish};
+use super::archive::{Archive, Group, ItemKind, Pool, Rarity, Wish};
 use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use crate::archive_json::file_button;
@@ -15,10 +15,16 @@ use nsh_core::element::{
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
-const PAGE_SIZE: usize = 30;
+const PAGE_SIZE: usize = 50;
+const DETAIL_ITEM_WIDTH: f32 = 220.0;
+const DETAIL_KIND_WIDTH: f32 = 72.0;
+const DETAIL_RARITY_WIDTH: f32 = 72.0;
+const DETAIL_WATERMARK_WIDTH: f32 = 104.0;
+const DETAIL_TIME_WIDTH: f32 = 170.0;
 
 const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00d9_7706, 0x00fb_bf24);
 const FOUR_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00a7_8bfa);
@@ -52,13 +58,40 @@ struct UidMessage {
 #[derive(Clone, Copy)]
 struct RecordBrowserState {
     pool_filter: Signal<Option<Pool>>,
+    rarity_filter: Signal<Option<Rarity>>,
+    kind_filter: Signal<Option<ItemKind>>,
     search_query: Signal<String>,
     page_position: Signal<PagePosition>,
 }
 
 impl RecordBrowserState {
+    fn new() -> Self {
+        Self {
+            pool_filter: signal(None::<Pool>),
+            rarity_filter: signal(None::<Rarity>),
+            kind_filter: signal(None::<ItemKind>),
+            search_query: signal(String::new()),
+            page_position: signal(PagePosition::default()),
+        }
+    }
+
     fn reset_page(self) {
         self.page_position.set(PagePosition::default());
+    }
+
+    fn has_filters(self) -> bool {
+        self.pool_filter.get().is_some()
+            || self.rarity_filter.get().is_some()
+            || self.kind_filter.get().is_some()
+            || !self.search_query.get().trim().is_empty()
+    }
+
+    fn clear(self) {
+        self.pool_filter.set(None);
+        self.rarity_filter.set(None);
+        self.kind_filter.set(None);
+        self.search_query.set(String::new());
+        self.reset_page();
     }
 }
 
@@ -658,11 +691,6 @@ pub(super) fn section(context: WishesContext) -> View {
         open_profile: open_profile.clone(),
         start_handle: signal(None),
     };
-    let browser = RecordBrowserState {
-        pool_filter: signal(None::<Pool>),
-        search_query: signal(String::new()),
-        page_position: signal(PagePosition::default()),
-    };
     let cards = OverviewCards {
         standard: signal(Rarity::Five),
         character: signal(Rarity::Five),
@@ -702,7 +730,6 @@ pub(super) fn section(context: WishesContext) -> View {
             db: db.clone(),
             profile,
             revision,
-            browser,
             cards,
             open_profile,
             is_narrow,
@@ -714,7 +741,6 @@ struct ModuleBodyArgs {
     db: crate::local_db::LocalDb,
     profile: Signal<Profile>,
     revision: Signal<u64>,
-    browser: RecordBrowserState,
     cards: OverviewCards,
     open_profile: Rc<dyn Fn()>,
     is_narrow: Rc<dyn Fn() -> bool>,
@@ -797,7 +823,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
         view()
             .gap_3()
             .child(overview)
-            .child(records_section(&uid, &records, args.browser))
+            .child(records_section(&uid, &records))
     }))
 }
 
@@ -1168,7 +1194,7 @@ fn progress_row(record: &PityRecord, pool: Pool, rarity: Rarity) -> View {
         .items_center()
         .gap_2()
         .px_2()
-        .child(item_icon_slot(record, rarity))
+        .child(first_char_badge(record.name(), rarity))
         .child(
             text(record.name().to_owned())
                 .text_size(px(13.0))
@@ -1221,11 +1247,10 @@ fn progress_row(record: &PityRecord, pool: Pool, rarity: Rarity) -> View {
         .child(content)
 }
 
-/// The icon slot for one pity record. It currently draws the offline first
-/// character badge; imported item icon data can replace the text here later.
-fn item_icon_slot(record: &PityRecord, rarity: Rarity) -> View {
-    let first = record
-        .name()
+/// The icon slot draws the offline first-character badge; imported item icon
+/// data can replace the text here without changing the row layout.
+fn first_char_badge(name: &str, rarity: Rarity) -> View {
+    let first = name
         .chars()
         .next()
         .map_or_else(|| "?".to_owned(), |character| character.to_string());
@@ -1236,7 +1261,7 @@ fn item_icon_slot(record: &PityRecord, rarity: Rarity) -> View {
         .rounded(px(5.0))
         .items_center()
         .justify_center()
-        .bg(rarity_badge_color(rarity))
+        .bg(rarity_meta(rarity).badge)
         .child(
             text(first)
                 .text_size(px(12.0))
@@ -1278,39 +1303,95 @@ fn tier_color(draws: usize, pool: Pool, rarity: Rarity) -> AdaptiveColor {
     }
 }
 
-fn rarity_badge_color(rarity: Rarity) -> AdaptiveColor {
+#[derive(Clone, Copy)]
+struct RarityMeta {
+    label: &'static str,
+    ink: AdaptiveColor,
+    badge: AdaptiveColor,
+    filter_test_id: &'static str,
+}
+
+fn rarity_meta(rarity: Rarity) -> RarityMeta {
     match rarity {
-        Rarity::Five => FIVE_STAR_BADGE,
-        Rarity::Four => FOUR_STAR_BADGE,
-        Rarity::Three | Rarity::Unknown => THREE_STAR_BADGE,
+        Rarity::Five => RarityMeta {
+            label: "5★",
+            ink: FIVE_STAR_COLOR,
+            badge: FIVE_STAR_BADGE,
+            filter_test_id: "wish-filter-rarity-5",
+        },
+        Rarity::Four => RarityMeta {
+            label: "4★",
+            ink: FOUR_STAR_COLOR,
+            badge: FOUR_STAR_BADGE,
+            filter_test_id: "wish-filter-rarity-4",
+        },
+        Rarity::Three => RarityMeta {
+            label: "3★",
+            ink: THREE_STAR_COLOR,
+            badge: THREE_STAR_BADGE,
+            filter_test_id: "wish-filter-rarity-3",
+        },
+        Rarity::Unknown => RarityMeta {
+            label: "未知",
+            ink: MUTED_INK,
+            badge: THREE_STAR_BADGE,
+            filter_test_id: "",
+        },
     }
 }
 
-fn records_section(uid: &str, records: &[Wish], browser: RecordBrowserState) -> View {
+fn records_section(uid: &str, records: &[Wish]) -> View {
     let uid = uid.to_owned();
     let records: Rc<[Wish]> = records.into();
+    // Rebuilt with the section, so switching UID (or importing new records)
+    // starts from an unfiltered table instead of a stale empty result.
+    let browser = RecordBrowserState::new();
     view()
+        .test_id("wish-detail-card")
+        .p_4()
+        .rounded(px(10.0))
+        .bg(CARD)
         .gap_2()
         .child(
-            text(format!("UID {uid} 的祈愿记录"))
+            text(format!("UID {uid} 的抽卡明细"))
                 .font_weight(FontWeight::BOLD)
                 .w_full()
                 .min_w(px(0.0)),
         )
-        .child(record_filter_bar(browser))
-        .child(dynamic(move || {
-            record_results_list(&uid, &records, browser)
-        }))
+        .child(record_filter_bar(&records, browser))
+        .child(dynamic(move || record_table(&uid, &records, browser)))
 }
 
-fn record_filter_bar(browser: RecordBrowserState) -> View {
-    let filter_chips = view()
+fn record_filter_bar(records: &[Wish], browser: RecordBrowserState) -> View {
+    let counts = statistics::pool_counts(records);
+    view()
+        .gap_1()
+        .child(filter_label("卡池"))
+        .child(pool_filter_chips(&counts, records.len(), browser))
+        .child(filter_label("星级"))
+        .child(rarity_filter_chips(browser))
+        .child(filter_label("物品类型"))
+        .child(kind_filter_chips(browser))
+        .child(filter_search_input(browser))
+        .child(clear_filters_button(browser))
+}
+
+fn filter_label(label: &'static str) -> impl IntoElement {
+    text(label).text_size(px(12.0)).text_color(MUTED_INK)
+}
+
+fn pool_filter_chips(
+    counts: &BTreeMap<Pool, usize>,
+    total: usize,
+    browser: RecordBrowserState,
+) -> View {
+    view()
         .flex_row()
         .flex_wrap()
         .gap_2()
         .child(selectable_button(
             "wish-filter-pool-all",
-            "全部卡池",
+            format!("全部卡池 · {total} 抽"),
             move || browser.pool_filter.get().is_none(),
             move || {
                 browser.pool_filter.set(None);
@@ -1319,9 +1400,10 @@ fn record_filter_bar(browser: RecordBrowserState) -> View {
         ))
         .children(Pool::ALL.map(|pool| {
             let meta = pool.meta();
+            let count = counts.get(&pool).copied().unwrap_or(0);
             selectable_button(
                 meta.filter_test_id,
-                meta.label,
+                format!("{} · {count} 抽", meta.filter_label),
                 move || browser.pool_filter.get() == Some(pool),
                 move || {
                     browser.pool_filter.set(Some(pool));
@@ -1329,13 +1411,78 @@ fn record_filter_bar(browser: RecordBrowserState) -> View {
                 },
             )
             .into_element()
-        }));
+        }))
+}
 
-    let search_input = register_input(
+fn rarity_filter_chips(browser: RecordBrowserState) -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap_2()
+        .child(selectable_button(
+            "wish-filter-rarity-all",
+            "全部星级",
+            move || browser.rarity_filter.get().is_none(),
+            move || {
+                browser.rarity_filter.set(None);
+                browser.reset_page();
+            },
+        ))
+        .children([Rarity::Five, Rarity::Four, Rarity::Three].map(|rarity| {
+            let meta = rarity_meta(rarity);
+            selectable_button(
+                meta.filter_test_id,
+                meta.label,
+                move || browser.rarity_filter.get() == Some(rarity),
+                move || {
+                    browser.rarity_filter.set(Some(rarity));
+                    browser.reset_page();
+                },
+            )
+            .into_element()
+        }))
+}
+
+fn kind_filter_chips(browser: RecordBrowserState) -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap_2()
+        .child(selectable_button(
+            "wish-filter-kind-all",
+            "全部类型",
+            move || browser.kind_filter.get().is_none(),
+            move || {
+                browser.kind_filter.set(None);
+                browser.reset_page();
+            },
+        ))
+        .children(
+            [
+                (ItemKind::Character, "角色", "wish-filter-kind-character"),
+                (ItemKind::Weapon, "武器", "wish-filter-kind-weapon"),
+            ]
+            .map(|(kind, label, test_id)| {
+                selectable_button(
+                    test_id,
+                    label,
+                    move || browser.kind_filter.get() == Some(kind),
+                    move || {
+                        browser.kind_filter.set(Some(kind));
+                        browser.reset_page();
+                    },
+                )
+                .into_element()
+            }),
+        )
+}
+
+fn filter_search_input(browser: RecordBrowserState) -> impl IntoElement {
+    register_input(
         input()
             .test_id("wish-search")
-            .label("筛选祈愿记录")
-            .placeholder("按名称、物品 ID、卡池或记录 ID 筛选")
+            .label("筛选抽卡明细")
+            .placeholder("按名称、物品 ID 或记录 ID 搜索")
             .h_10()
             .px_3()
             .bg(move || theme().secondary)
@@ -1344,28 +1491,18 @@ fn record_filter_bar(browser: RecordBrowserState) -> View {
                 browser.search_query.set(value.to_owned());
                 browser.reset_page();
             }),
-    );
-
-    let clear_filters = dynamic(move || {
-        (browser.pool_filter.get().is_some() || !browser.search_query.get().trim().is_empty()).then(
-            || {
-                button("清空筛选", move || {
-                    browser.pool_filter.set(None);
-                    browser.search_query.set(String::new());
-                    browser.reset_page();
-                })
-            },
-        )
-    });
-
-    view()
-        .gap_2()
-        .child(filter_chips)
-        .child(search_input)
-        .child(clear_filters)
+    )
 }
 
-fn record_results_list(uid: &str, records: &[Wish], browser: RecordBrowserState) -> View {
+fn clear_filters_button(browser: RecordBrowserState) -> impl IntoElement {
+    dynamic(move || {
+        browser
+            .has_filters()
+            .then(|| button("清空筛选", move || browser.clear()))
+    })
+}
+
+fn record_table(uid: &str, records: &[Wish], browser: RecordBrowserState) -> View {
     let position = browser.page_position.get();
     let index = if position.uid == uid {
         position.index
@@ -1376,6 +1513,8 @@ fn record_results_list(uid: &str, records: &[Wish], browser: RecordBrowserState)
         records,
         &RecordFilter {
             pool: browser.pool_filter.get(),
+            rarity: browser.rarity_filter.get(),
+            kind: browser.kind_filter.get(),
             query: browser.search_query.get(),
         },
     );
@@ -1385,20 +1524,39 @@ fn record_results_list(uid: &str, records: &[Wish], browser: RecordBrowserState)
     let total = filtered.len();
     let page_count = total.div_ceil(PAGE_SIZE);
     let index = index.min(page_count - 1);
+    let watermarks = statistics::watermarks(records);
     let previous_uid = uid.to_owned();
     let next_uid = uid.to_owned();
     view()
         .gap_2()
         .child(text(format!(
-            "共 {total} 条 · 第 {}/{page_count} 页 · 时间 UTC",
+            "共 {total} 条 · 第 {}/{page_count} 页 · 时间 UTC+8",
             index + 1
         )))
-        .children(
-            filtered
-                .into_iter()
-                .skip(index * PAGE_SIZE)
-                .take(PAGE_SIZE)
-                .map(|wish| text(wish.label()).w_full().min_w(px(0.0)).into_element()),
+        .child(
+            scroll()
+                .test_id("wish-detail-scroll")
+                .horizontal()
+                .w_full()
+                .child(
+                    view()
+                        .test_id("wish-detail-table")
+                        .w_full()
+                        .min_w(px(super::DETAIL_TABLE_MIN_WIDTH))
+                        .gap_1()
+                        .child(detail_header())
+                        .children(
+                            filtered
+                                .into_iter()
+                                .skip(index * PAGE_SIZE)
+                                .take(PAGE_SIZE)
+                                .map(|wish| {
+                                    let watermark =
+                                        watermarks.get(&wish.id).map_or("?", String::as_str);
+                                    detail_row(wish, watermark).into_element()
+                                }),
+                        ),
+                ),
         )
         .child(
             view()
@@ -1421,6 +1579,106 @@ fn record_results_list(uid: &str, records: &[Wish], browser: RecordBrowserState)
                         });
                     })
                 })),
+        )
+}
+
+fn detail_header() -> View {
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_2()
+        .rounded(px(6.0))
+        .bg(move || theme().secondary)
+        .child(
+            text("物品")
+                .flex_1()
+                .min_w(px(DETAIL_ITEM_WIDTH))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(MUTED_INK),
+        )
+        .child(detail_header_cell("类型", DETAIL_KIND_WIDTH))
+        .child(detail_header_cell("星级", DETAIL_RARITY_WIDTH))
+        .child(detail_header_cell("当次水位", DETAIL_WATERMARK_WIDTH))
+        .child(detail_header_cell("祈愿时间", DETAIL_TIME_WIDTH))
+}
+
+fn detail_header_cell(label: &'static str, width: f32) -> impl IntoElement {
+    text(label)
+        .w(px(width))
+        .flex_shrink_0()
+        .text_size(px(12.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(MUTED_INK)
+}
+
+fn detail_row(wish: &Wish, watermark: &str) -> View {
+    let rarity = wish.rarity();
+    let row_id = format!("wish-detail-row-{}", wish.id);
+    let watermark_id = format!("wish-detail-watermark-{}", wish.id);
+    view()
+        .test_id(&row_id)
+        .w_full()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(DETAIL_ITEM_WIDTH))
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(first_char_badge(&wish.display_name(), rarity))
+                .child(
+                    text(wish.display_name())
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rarity_meta(rarity).ink)
+                        .truncate()
+                        .min_w(px(0.0)),
+                ),
+        )
+        .child(
+            text(wish.item_kind().label())
+                .w(px(DETAIL_KIND_WIDTH))
+                .flex_shrink_0()
+                .text_size(px(12.0))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            view().w(px(DETAIL_RARITY_WIDTH)).flex_shrink_0().child(
+                view()
+                    .px_2()
+                    .py(px(1.0))
+                    .rounded(px(4.0))
+                    .bg(rarity_meta(rarity).badge)
+                    .child(
+                        text(rarity_meta(rarity).label)
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(white()),
+                    ),
+            ),
+        )
+        .child(
+            text(watermark.to_owned())
+                .test_id(&watermark_id)
+                .w(px(DETAIL_WATERMARK_WIDTH))
+                .flex_shrink_0()
+                .text_size(px(12.0)),
+        )
+        .child(
+            text(wish.display_time_utc8())
+                .w(px(DETAIL_TIME_WIDTH))
+                .flex_shrink_0()
+                .text_size(px(12.0))
+                .text_color(MUTED_INK),
         )
 }
 

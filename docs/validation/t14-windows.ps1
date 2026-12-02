@@ -131,14 +131,18 @@ try {
     Invoke-WishTest $paths @'
   await read(paths.initial);
   await waitForPrefix("已导入 UID 123456789 的祈愿记录：新增 1，重复 0，冲突 0。导入前备份：");
-  await app.waitFor("2025-10-09 08:00:00 · 角色活动祈愿 · 神里绫华");
+  await app.waitFor("神里绫华");
+  await app.waitFor("2025-10-09 16:00:00");
+  expect(app.shows("id:wish-detail-row-1000000000000000001 >> text:角色")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1000000000000000001 >> text:未知")).toBe(true);
   await read(paths.merge);
   await app.waitFor("选择 UIGF 导入归属");
   await app.waitFor("已跳过其他游戏数据：崩坏：星穹铁道");
   await app.waitFor("导入至 UID 123456789：新增 1，重复 1，冲突 1");
   await app.press("备份并导入");
   await waitForPrefix("已导入 UID 123456789 的祈愿记录：新增 1，重复 1，冲突 1。导入前备份：");
-  await app.waitFor("2025-10-09 09:00:00 · 武器活动祈愿 · 西风剑 · 4 星");
+  await app.waitFor("西风剑");
+  await app.waitFor("2025-10-09 17:00:00");
   await app.press("导出 UIGF v4.2");
   await waitForPrefix("UID 123456789 的 UIGF v4.2 已导出：");
 
@@ -151,8 +155,8 @@ try {
   await app.waitFor("导入至 UID 987654321：新增 1，重复 0，冲突 0");
   await app.press("备份并导入");
   await waitForPrefix("已导入 UID 987654321 的祈愿记录：新增 1，重复 0，冲突 0。导入前备份：");
-  await app.waitFor("2025-10-09 08:00:00 · 角色活动祈愿 · 神里绫华 · 5 星");
-  expect(app.texts()).not.toContain("2025-10-09 09:00:00 · 武器活动祈愿 · 西风剑 · 4 星");
+  await app.waitFor("2025-10-09 16:00:00");
+  expect(app.texts()).not.toContain("西风剑");
 '@
 
     $exports = @(Get-ChildItem -LiteralPath (Join-Path $appData 'wish-exports') -Filter 'UIGF-123456789-*.json' -File)
@@ -179,10 +183,10 @@ try {
     if (($backupCounts -join ',') -ne '0,1') { throw '两次备份应分别包含零条和一条导入前记录' }
 
     Invoke-WishTest $paths @'
-  await app.waitFor("UID 987654321 的祈愿记录");
-  await app.waitFor("共 1 条 · 第 1/1 页 · 时间 UTC");
+  await app.waitFor("UID 987654321 的抽卡明细");
+  await app.waitFor("共 1 条 · 第 1/1 页 · 时间 UTC+8");
   await select("123456789");
-  await app.waitFor("共 2 条 · 第 1/1 页 · 时间 UTC");
+  await app.waitFor("共 2 条 · 第 1/1 页 · 时间 UTC+8");
   await read(paths.exported);
   await waitForPrefix("导入至 UID 123456789：新增 0，重复 2，冲突 0");
   expect(app.texts()).not.toContain("备份并导入");
@@ -197,15 +201,15 @@ try {
   await waitForPrefix("UIGF JSON 损坏：");
   await read(paths.ambiguous);
   await waitForPrefix("导入至 UID 123456789：新增 0，重复 0，冲突 2");
-  await app.waitFor("共 2 条 · 第 1/1 页 · 时间 UTC");
+  await app.waitFor("共 2 条 · 第 1/1 页 · 时间 UTC+8");
 
   await removeHistory("123456789");
   await app.waitFor("UID 123456789 暂无祈愿记录");
   await read(paths.exported);
   await waitForPrefix("已导入 UID 123456789 的祈愿记录：新增 2，重复 0，冲突 0。导入前备份：");
-  await app.waitFor("共 2 条 · 第 1/1 页 · 时间 UTC");
+  await app.waitFor("共 2 条 · 第 1/1 页 · 时间 UTC+8");
   await select("987654321");
-  await app.waitFor("共 1 条 · 第 1/1 页 · 时间 UTC");
+  await app.waitFor("共 1 条 · 第 1/1 页 · 时间 UTC+8");
 '@
 
     $paths.statistics = Join-Path $data 'statistics.json'
@@ -276,6 +280,30 @@ try {
   const positions = cardTitles.map(title => app.texts().indexOf(title));
   expect(positions).toEqual([...positions].sort((left, right) => left - right));
 
+  await app.waitFor("UID 234567890 的抽卡明细");
+  await app.waitFor("共 99 条 · 第 1/2 页 · 时间 UTC+8");
+  await app.press("id:wish-filter-pool-character");
+  await app.waitFor("共 4 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-99 >> text:≥1/90")).toBe(true);
+  expect(app.shows("id:wish-detail-row-101 >> text:≥3/10")).toBe(true);
+  expect(app.shows("id:wish-detail-row-100 >> text:—")).toBe(true);
+  expect(app.shows("id:wish-detail-row-98 >> text:?")).toBe(true);
+  expect(app.shows("id:wish-detail-row-99 >> text:2025-10-10 00:00:00")).toBe(true);
+  await app.press("id:wish-filter-rarity-5");
+  await app.waitFor("共 1 条 · 第 1/1 页 · 时间 UTC+8");
+  await app.press("id:wish-filter-kind-weapon");
+  await app.waitFor("当前筛选条件下没有匹配的祈愿记录");
+  await app.press("id:wish-filter-rarity-all");
+  await app.press("id:wish-filter-kind-all");
+  await app.press("id:wish-filter-pool-all");
+  await app.waitFor("共 99 条 · 第 1/2 页 · 时间 UTC+8");
+  expect(app.texts()).toContain("新手池 · 1 抽");
+  await app.press("id:wish-filter-pool-beginner");
+  await app.waitFor("共 1 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-106 >> text:4★")).toBe(true);
+  await app.press("id:wish-filter-pool-all");
+  await app.waitFor("共 99 条 · 第 1/2 页 · 时间 UTC+8");
+
   await app.press("wish-pool-character-four-star");
   await app.waitFor("物品 10000034");
   expect(app.shows("id:wish-pool-character >> text:≥3")).toBe(true);
@@ -286,7 +314,11 @@ try {
     "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
   );
   await app.press("下一页");
-  await app.waitFor("共 99 条 · 第 2/4 页 · 时间 UTC");
+  await app.waitFor("共 99 条 · 第 2/2 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-106 >> text:≥1/10")).toBe(true);
+  expect(app.shows("id:wish-detail-row-103 >> text:≥1/90")).toBe(true);
+  expect(app.shows("id:wish-detail-row-104 >> text:?")).toBe(true);
+  expect(app.shows("id:wish-detail-row-99 >> text:2025-10-10 00:00:00")).toBe(true);
   for (const line of expected) expect(app.texts()).toContain(line);
   await read(paths.statistics);
   await waitForPrefix("导入至 UID 234567890：新增 0，重复 99，冲突 0");

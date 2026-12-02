@@ -420,6 +420,64 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
 
 #[cfg(target_os = "windows")]
 #[test]
+fn wish_detail_table_is_bounded_and_scrolls_horizontally_when_narrow() -> Result<(), String> {
+    let wishes: Vec<crate::wishes::archive::Wish> =
+        serde_json::from_value(serde_json::Value::Array(
+            (1..=60)
+                .map(|index| {
+                    let rarity = if index % 10 == 0 {
+                        "5"
+                    } else if index % 3 == 0 {
+                        "4"
+                    } else {
+                        "3"
+                    };
+                    serde_json::json!({
+                        "id": index.to_string(),
+                        "time": format!("2025-10-09 08:{:02}:00", index % 60),
+                        "item_id": if rarity == "5" { "10000003" } else { "11301" },
+                        "name": format!("测试{index}"),
+                        "gacha_type": "301",
+                        "uigf_gacha_type": "301",
+                        "rank_type": rarity,
+                        "item_type": "角色",
+                    })
+                })
+                .collect(),
+        ))
+        .map_err(|error| error.to_string())?;
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, move |db| {
+        db.select_uid("100000001", true)?;
+        let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
+        db.write(|tx| crate::wishes::store::insert(tx, &plan))
+    })?;
+    app.press("nav-wishes");
+
+    let scroll = app.frame("wish-detail-scroll");
+    let table = app.frame("wish-detail-table");
+    assert!(
+        scroll.size.width.0 > 0.0
+            && scroll.size.height.0 > 0.0
+            && table.size.width.0 >= crate::wishes::DETAIL_TABLE_MIN_WIDTH,
+        "expected a bounded detail table: scroll={scroll:?}, table={table:?}"
+    );
+    assert!(app.frame("wish-detail-row-59").size.width.0 > 0.0);
+
+    app.set_viewport(480.0, 640.0);
+    let content = app.frame("launcher-content");
+    let narrow_scroll = app.frame("wish-detail-scroll");
+    let narrow_table = app.frame("wish-detail-table");
+    assert!(
+        narrow_scroll.size.width.0 <= content.size.width.0 + 1.0
+            && narrow_table.size.width.0 > content.size.width.0,
+        "expected the narrow table to overflow into a horizontal scroll: content={content:?}, scroll={narrow_scroll:?}, table={narrow_table:?}"
+    );
+
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
 fn wish_import_panel_and_dialog_fit_content_across_viewports() -> Result<(), String> {
     let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
         db.select_uid("123450541", true)?;
