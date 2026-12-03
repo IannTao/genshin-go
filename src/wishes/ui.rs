@@ -5,7 +5,8 @@ use super::store;
 use crate::archive_json::file_button;
 use crate::keyboard::{FocusHandle, register_input, restore_focus, with_modal_scope, with_scope};
 use crate::launcher::{
-    ACCENT, BORDER, CARD, INK, MUTED_INK, button, focusable_button, selectable_button,
+    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, button, focusable_button,
+    selectable_button,
 };
 use crate::profile::Profile;
 use nsh_base::theme;
@@ -29,7 +30,6 @@ const DETAIL_TIME_WIDTH: f32 = 170.0;
 const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00d9_7706, 0x00fb_bf24);
 const FOUR_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00a7_8bfa);
 const THREE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
-const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
 
 const FIVE_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00b4_5309);
 const FOUR_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x007c_3aed);
@@ -677,7 +677,7 @@ pub(super) fn section(context: WishesContext) -> View {
     let profile = context.profile;
     let revision = context.revision;
     let open_profile = context.open_profile;
-    let is_narrow = context.is_narrow;
+    let overview_columns = context.overview_columns;
 
     let controls = ImportControls {
         db: db.clone(),
@@ -732,7 +732,7 @@ pub(super) fn section(context: WishesContext) -> View {
             revision,
             cards,
             open_profile,
-            is_narrow,
+            overview_columns,
         }))
 }
 
@@ -743,7 +743,7 @@ struct ModuleBodyArgs {
     revision: Signal<u64>,
     cards: OverviewCards,
     open_profile: Rc<dyn Fn()>,
-    is_narrow: Rc<dyn Fn() -> bool>,
+    overview_columns: Rc<dyn Fn() -> u16>,
 }
 
 fn context_bar(
@@ -816,7 +816,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
             Ok(records) => records,
             Err(error) => return view().gap_2().child(text(error)),
         };
-        let overview = overview_section(&uid, &records, args.is_narrow.clone(), args.cards);
+        let overview = overview_section(&uid, &records, args.overview_columns.clone(), args.cards);
         if records.is_empty() {
             return view().gap_3().child(empty_banner(&uid)).child(overview);
         }
@@ -850,7 +850,7 @@ fn empty_banner(uid: &str) -> View {
 fn overview_section(
     uid: &str,
     records: &[Wish],
-    is_narrow: Rc<dyn Fn() -> bool>,
+    overview_columns: Rc<dyn Fn() -> u16>,
     cards: OverviewCards,
 ) -> View {
     let pools = match statistics::summarize(records) {
@@ -881,24 +881,20 @@ fn overview_section(
                 .min_w(px(0.0)),
         )
         .child(dynamic(move || {
-            let narrow = is_narrow();
-            let mut grid = view().test_id("wish-overview-grid").gap_3();
-            if !narrow {
-                grid = grid.flex_row().flex_wrap();
-            }
+            let columns = overview_columns();
+            let grid = view()
+                .test_id("wish-overview-grid")
+                .grid()
+                .grid_cols(columns)
+                .gap_3();
             grid.children(Pool::OVERVIEW.into_iter().filter_map(|pool| {
                 let selected = cards.selected(pool)?;
-                Some(pool_card(pool, grid_pools.get(&pool), narrow, selected).into_element())
+                Some(pool_card(pool, grid_pools.get(&pool), selected).into_element())
             }))
         }))
 }
 
-fn pool_card(
-    pool: Pool,
-    stats: Option<&PoolStatistics>,
-    narrow: bool,
-    selected: Signal<Rarity>,
-) -> View {
+fn pool_card(pool: Pool, stats: Option<&PoolStatistics>, selected: Signal<Rarity>) -> View {
     let empty_stats = PoolStatistics::default();
     let stats = stats.unwrap_or(&empty_stats);
     let meta = pool.meta();
@@ -910,15 +906,12 @@ fn pool_card(
 
     let mut card = view()
         .test_id(meta.card_test_id)
+        .w_full()
+        .min_w(px(0.0))
         .p_4()
         .rounded(px(10.0))
         .bg(CARD)
         .gap_2();
-    card = if narrow {
-        card.w_full().min_w(px(0.0))
-    } else {
-        card.flex_1().min_w(px(180.0))
-    };
 
     card = card
         .child(pool_card_summary(pool, stats, total))

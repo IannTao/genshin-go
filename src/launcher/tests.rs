@@ -754,6 +754,56 @@ fn seed_layout_plugins(plugins_dir: &Path) -> Result<(), String> {
     std::fs::write(zed.join("entry.dll"), b"z").map_err(|e| e.to_string())
 }
 
+fn assert_within_width(inner: Bounds<Points>, outer: Bounds<Points>, label: &str) {
+    assert!(
+        inner.size.width.0 > 0.0 && inner.size.width.0 <= outer.size.width.0 + 1.0,
+        "{label}: {inner:?} is wider than {outer:?}"
+    );
+}
+
+fn assert_rows_fit(app: &LayoutHarness, parent_id: &str, row_ids: &[&str], label: &str) {
+    let parent = app.frame(parent_id);
+    for row_id in row_ids {
+        assert!(app.has(row_id), "{label}: missing stage row {row_id}");
+        assert_within_width(app.frame(row_id), parent, &format!("{label} {row_id}"));
+    }
+}
+
+fn assert_wish_grid(
+    app: &LayoutHarness,
+    cards: &[&str],
+    columns: usize,
+    label: &str,
+) -> Vec<Bounds<Points>> {
+    let frames: Vec<_> = cards.iter().map(|id| app.frame(id)).collect();
+    for chunk in frames.chunks(columns) {
+        let top = chunk[0].origin.y.0;
+        assert!(
+            chunk
+                .iter()
+                .all(|frame| (frame.origin.y.0 - top).abs() < 1.0),
+            "{label}: expected {columns} cards per row: {frames:?}"
+        );
+        assert!(
+            chunk
+                .windows(2)
+                .all(|pair| pair[0].origin.x.0 < pair[1].origin.x.0),
+            "{label}: cards must stay ordered left to right: {frames:?}"
+        );
+    }
+    if frames.len() > columns {
+        assert!(
+            frames[columns].origin.y.0 > frames[0].origin.y.0,
+            "{label}: expected cards to wrap after {columns} columns: {frames:?}"
+        );
+    }
+    assert!(
+        frames.iter().all(|frame| frame.size.width.0 > 0.0),
+        "{label}: every pool card needs a positive width: {frames:?}"
+    );
+    frames
+}
+
 #[test]
 fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), String> {
     let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
@@ -896,6 +946,133 @@ fn home_launch_button_shows_injection_state_without_overflow_across_viewports_an
     app.press("nav-home");
     assert_home_button_fits(&app, "fallback normal label 420x640");
 
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn wish_overview_keeps_four_two_one_columns_across_breakpoints_and_themes() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &["100000001".to_owned()])?;
+    app.press("nav-wishes");
+
+    let cards = [
+        "wish-pool-standard",
+        "wish-pool-character",
+        "wish-pool-weapon",
+        "wish-pool-chronicled",
+    ];
+    let frames = assert_wish_grid(&app, &cards, 4, "wide 1320x870");
+    let min_width = frames
+        .iter()
+        .map(|frame| frame.size.width.0)
+        .fold(f32::INFINITY, f32::min);
+    let max_width = frames
+        .iter()
+        .map(|frame| frame.size.width.0)
+        .fold(0.0, f32::max);
+    assert!(
+        max_width - min_width < 3.0 && min_width > 240.0,
+        "wide cards must share one aligned width: min={min_width}, max={max_width}"
+    );
+    let content = app.frame("launcher-content");
+    assert_within_width(frames[3], content, "wide wish card");
+
+    app.set_viewport(900.0, 720.0);
+    assert_wish_grid(&app, &cards, 2, "mid 900x720");
+
+    app.set_viewport(520.0, 640.0);
+    let narrow = assert_wish_grid(&app, &cards, 1, "narrow 520x640");
+    let content = app.frame("launcher-content");
+    assert_within_width(narrow[0], content, "narrow wish card");
+
+    app.press("launcher-theme-toggle");
+    let dark_content = app.frame("launcher-content");
+    let dark_cards = assert_wish_grid(&app, &cards, 1, "dark narrow 520x640");
+    assert_within_width(dark_cards[0], dark_content, "dark narrow wish card");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn achievement_layout_keeps_columns_and_collapses_to_selector_on_narrow() -> Result<(), String> {
+    let uid = "100000001";
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[uid.to_owned()])?;
+    app.press("nav-achievements");
+    app.type_text("achievement-search", "寒冬的冒险家·其二");
+
+    let content = app.frame("launcher-content");
+    let sidebar = app.frame("achievement-collection-sidebar");
+    let overview = app.frame("achievement-overview");
+    assert!(!app.has("achievement-collection-switch"));
+    assert_within_width(sidebar, content, "wide collection sidebar");
+    assert_within_width(overview, content, "wide achievement overview");
+    assert!(
+        sidebar.size.width.0 + overview.size.width.0 + 12.0 <= content.size.width.0 + 1.0,
+        "wide columns must fit side by side: sidebar={sidebar:?}, overview={overview:?}, content={content:?}"
+    );
+
+    let group_id = "achievement-group-86102";
+    let row_ids = [
+        "achievement-row-86102",
+        "achievement-row-86103",
+        "achievement-row-86104",
+    ];
+    let list = app.frame("achievement-list-card");
+    assert!(app.has(group_id), "missing stage group {group_id}");
+    let wide_group = app.frame(group_id);
+    assert_within_width(wide_group, list, group_id);
+    assert_within_width(
+        app.frame("achievement-group-toggle-86102"),
+        wide_group,
+        "wide stage toggle",
+    );
+    assert_rows_fit(&app, group_id, &row_ids, "wide");
+
+    app.set_viewport(900.0, 900.0);
+    let content = app.frame("launcher-content");
+    let sidebar = app.frame("achievement-collection-sidebar");
+    let overview = app.frame("achievement-overview");
+    assert!(!app.has("achievement-collection-switch"));
+    assert_within_width(sidebar, content, "mid collection sidebar");
+    assert_within_width(overview, content, "mid achievement overview");
+    assert!(
+        sidebar.size.width.0 + overview.size.width.0 + 12.0 <= content.size.width.0 + 1.0,
+        "mid columns must fit side by side: sidebar={sidebar:?}, overview={overview:?}, content={content:?}"
+    );
+    assert_rows_fit(&app, group_id, &row_ids, "mid");
+
+    app.set_viewport(760.0, 900.0);
+    let content = app.frame("launcher-content");
+    assert!(app.has("achievement-collection-switch"));
+    assert!(!app.has("achievement-collection-sidebar"));
+    let switch = app.frame("achievement-collection-switch");
+    let overview = app.frame("achievement-overview");
+    assert_within_width(switch, content, "narrow collection switch");
+    assert_within_width(overview, content, "narrow achievement overview");
+    let list = app.frame("achievement-list-card");
+    assert_within_width(list, content, "narrow achievement list");
+    let narrow_group = app.frame(group_id);
+    assert_within_width(narrow_group, list, "narrow stage group");
+    assert!(
+        narrow_group.size.height.0 > wide_group.size.height.0 + 1.0,
+        "narrow stage group must grow when inline rows wrap: wide={wide_group:?}, narrow={narrow_group:?}"
+    );
+    assert_within_width(
+        app.frame("achievement-group-toggle-86102"),
+        narrow_group,
+        "narrow stage toggle",
+    );
+    assert_rows_fit(&app, group_id, &row_ids, "narrow");
+
+    app.press("launcher-theme-toggle");
+    let dark_content = app.frame("launcher-content");
+    let dark_overview = app.frame("achievement-overview");
+    assert_within_width(
+        dark_overview,
+        dark_content,
+        "dark narrow achievement overview",
+    );
+    assert_rows_fit(&app, group_id, &row_ids, "dark narrow");
     Ok(())
 }
 

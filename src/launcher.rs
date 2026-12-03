@@ -479,6 +479,10 @@ pub(crate) const CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_fef8, 0x001d_2d
 pub(crate) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00dc_e4ea, 0x0029_4038);
 pub(crate) const INK: AdaptiveColor = AdaptiveColor::rgb(0x0020_3832, 0x00f4_f5ef);
 pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0058_6e65, 0x009d_b5ac);
+/// Defines the shared modal scrim drawn behind every workbench dialog.
+pub(crate) const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
+const NARROW_CONTENT_WIDTH: f32 = 560.0;
+const OVERVIEW_TWO_COLUMN_WIDTH: f32 = 800.0;
 const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d);
 pub(crate) const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e1_efea, 0x0021_4439);
 pub(crate) const NAV_ACTIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0013_6658, 0x008b_e0c5);
@@ -542,7 +546,15 @@ impl WorkbenchAppearance {
     }
 
     fn narrow_content(self) -> bool {
-        self.content_width() < 560.0
+        self.content_width() < NARROW_CONTENT_WIDTH
+    }
+
+    fn overview_columns(self) -> u16 {
+        match self.content_width() {
+            width if width < NARROW_CONTENT_WIDTH => 1,
+            width if width < OVERVIEW_TWO_COLUMN_WIDTH => 2,
+            _ => 4,
+        }
     }
 
     fn tight_content(self) -> bool {
@@ -1000,7 +1012,7 @@ fn record_pages(
                     profile,
                     revision: revisions.wishes,
                     open_profile: Rc::new(move || page.set(Page::Profile)),
-                    is_narrow: Rc::new(move || appearance.narrow_content()),
+                    overview_columns: Rc::new(move || appearance.overview_columns()),
                 })
             }),
             panel(page, Page::Inventory, appearance, move || {

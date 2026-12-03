@@ -4,8 +4,8 @@ use crate::keyboard::{
     with_modal_scope,
 };
 use crate::launcher::{
-    ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button, focusable_button,
-    selectable_button,
+    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button,
+    focusable_button, selectable_button,
 };
 use crate::profile::Profile;
 use nsh_base::theme;
@@ -337,7 +337,7 @@ fn batch_dialog(
             .items_center()
             .justify_center()
             .p_4()
-            .bg(AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14).opacity(0.45))
+            .bg(DIALOG_BACKDROP.opacity(0.45))
             .child(
                 view()
                     .test_id("achievement-batch-card")

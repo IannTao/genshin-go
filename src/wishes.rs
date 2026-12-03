@@ -28,7 +28,7 @@ pub(crate) struct WishesContext {
     pub(crate) profile: Signal<Profile>,
     pub(crate) revision: Signal<u64>,
     pub(crate) open_profile: Rc<dyn Fn()>,
-    pub(crate) is_narrow: Rc<dyn Fn() -> bool>,
+    pub(crate) overview_columns: Rc<dyn Fn() -> u16>,
 }
 
 pub(crate) fn section(context: WishesContext) -> View {

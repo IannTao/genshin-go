@@ -203,7 +203,7 @@ fn relay(
         }
         thread::sleep(POLL_INTERVAL);
         tick = tick.wrapping_add(1);
-        if tick % SNAPSHOT_EVERY_TICKS != 0 {
+        if !tick.is_multiple_of(SNAPSHOT_EVERY_TICKS) {
             continue;
         }
         let Some(bytes) = snapshot(paths, &mut last_source, &mut last_length) else {
@@ -325,17 +325,17 @@ fn flush_etw() -> bool {
         ..Default::default()
     };
     unsafe {
-        let block = buffer.as_mut_ptr().cast::<u8>();
-        std::ptr::write(block.cast::<EVENT_TRACE_PROPERTIES>(), properties);
+        let block = buffer.as_mut_ptr().cast::<EVENT_TRACE_PROPERTIES>();
+        std::ptr::write(block, properties);
         std::ptr::copy_nonoverlapping(
             name.as_ptr().cast::<u8>(),
-            block.add(header_size),
+            block.cast::<u8>().add(header_size),
             name_bytes,
         );
         ControlTraceW(
             CONTROLTRACE_HANDLE::default(),
             PCWSTR(name.as_ptr()),
-            block.cast::<EVENT_TRACE_PROPERTIES>(),
+            block,
             EVENT_TRACE_CONTROL_FLUSH,
         ) == ERROR_SUCCESS
     }
