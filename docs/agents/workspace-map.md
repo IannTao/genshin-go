@@ -5,8 +5,8 @@
 ## 文档可信边界
 
 - **权威规格与评审稿**：
-  - [docs/specs/launcher-workbench.md](../specs/launcher-workbench.md)：九入口桌面工作台、用户故事与验收行为。
-  - [docs/genshin-go.fig](../genshin-go.fig)：桌面工作台各页面与交互状态权威设计稿（通过 `figcraft` MCP 查看与编辑）。
+  - [docs/specs/launcher-workbench.md](../specs/launcher-workbench.md)：原九入口桌面工作台、用户故事与验收行为基线；[ADR-0014](../adr/0014-genshin-db-encyclopedia-and-data-pack.md) 与 GitHub Spec `#95` 已确立演进为十入口（新增游戏资料库，并收口系统设置备份恢复、手填库存、GOOD 背包导入与米游社材料同步）。
+  - [docs/genshin-go.fig](../genshin-go.fig)：桌面工作台各页面与交互状态权威设计稿（通过 `figcraft` MCP 查看与编辑，操作约定见 [figcraft-recipes.md](figcraft-recipes.md)）。
   - [docs/specs/ggscanner-launch-sync.md](../specs/ggscanner-launch-sync.md) 与 [docs/specs/single-account-authorization.md](../specs/single-account-authorization.md)：专项行为规格。
   - [docs/game-data.md](../game-data.md)：内置抓包映射表的生成、发布、缓存与回退约定。
 - **阶段快照与验证记录**（以当前源码及 `docs/specs/` 为准）：

@@ -1,4 +1,4 @@
-#requires -Version 7.2
+﻿#requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('genshin-go-subissues-' + [guid]::NewGuid())
@@ -39,7 +39,7 @@ $mock = @{
     blockedBy            = @{}
     nextNum              = 60
     failAfterFirstCreate = $true
-    failNextSubIssues    = $false
+    failSubIssuesCount   = 0
 }
 
 function gh {
@@ -113,8 +113,8 @@ function gh {
                 if ($subId -notin $mock.subIssues) { $mock.subIssues.Add($subId) }
                 return
             }
-            if ($mock.failNextSubIssues) {
-                $mock.failNextSubIssues = $false
+            if ($mock.failSubIssuesCount -gt 0) {
+                $mock.failSubIssuesCount--
                 throw 'Get "https://api.github.com/repos/IannTao/genshin-go/issues/59/sub_issues": EOF'
             }
             foreach ($num in $mock.subIssues) {
@@ -191,9 +191,9 @@ try {
     Assert-Equal $savedPlan[0].number 60 'Saved plan records first issue number'
     Assert-Equal $savedPlan[1].number 61 'Saved plan records second issue number'
 
-    $mock.failNextSubIssues = $true
-    & "$PSScriptRoot/publish-subissues.ps1" -Parent 59 -PlanPath $planPath
-    Assert-Equal $mock.failNextSubIssues $false 'Transient EOF should be retried'
+    $mock.failSubIssuesCount = 4
+    & "$PSScriptRoot/publish-subissues.ps1" -Parent 59 -PlanPath $planPath -RetryBaseMs 10
+    Assert-Equal $mock.failSubIssuesCount 0 'Four consecutive transient EOFs should be retried'
 
     Write-Output 'Offline sub-issue publication checks passed.'
 } finally {

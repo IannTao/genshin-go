@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$PlanPath,
     [string]$Repo = 'IannTao/genshin-go',
     [string]$Label = 'ready-for-agent',
+    [int]$RetryBaseMs = 500,
     [switch]$Apply
 )
 
@@ -20,7 +21,7 @@ function Invoke-GitHub {
     $isWrite = ($Arguments -contains '-X') -or ($Arguments -contains '--method') -or
         ($Arguments -contains '-F') -or ($Arguments -contains '-f') -or
         ($Arguments.Length -ge 2 -and $Arguments[0] -eq 'issue' -and $Arguments[1] -in @('create', 'edit'))
-    $attempts = if ($isWrite) { 1 } else { 3 }
+    $attempts = if ($isWrite) { 1 } else { 5 }
     $lastError = ''
     for ($attempt = 1; $attempt -le $attempts; $attempt++) {
         try {
@@ -28,7 +29,7 @@ function Invoke-GitHub {
         } catch {
             $lastError = $_.Exception.Message
             if ($attempt -lt $attempts -and $lastError -match '(?i)EOF|timeout|timed out|connection reset|502|503|504|rate limit') {
-                Start-Sleep -Milliseconds (200 * $attempt)
+                Start-Sleep -Milliseconds ([int]($RetryBaseMs * [Math]::Pow(2, $attempt - 1)))
                 continue
             }
             throw
@@ -40,7 +41,7 @@ function Invoke-GitHub {
         }
         $lastError = ($output | Out-String).Trim()
         if ($attempt -lt $attempts -and $lastError -match '(?i)EOF|timeout|timed out|connection reset|502|503|504|rate limit') {
-            Start-Sleep -Milliseconds (200 * $attempt)
+            Start-Sleep -Milliseconds ([int]($RetryBaseMs * [Math]::Pow(2, $attempt - 1)))
             continue
         }
         break

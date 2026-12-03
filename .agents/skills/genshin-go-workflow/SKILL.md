@@ -37,10 +37,10 @@ description: Genshin-Go 新需求立项的五阶段门禁工作流（需求基�
 按阶段 2 确认的范围处理界面与交互：
 
 - **有界面/交互变更**：在权威载体上落地关键路径与本次涉及的全部状态——使用 `figcraft` MCP 修改权威设计稿 `docs/genshin-go.fig`、构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如导出关键画板 PNG 截图）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
-  - 使用 `figcraft` MCP 时：① 多变体画板优先通过 `edit.duplicate` 复制既有画板后再用 `node.set` 覆写差异，单次 `batch` 控制在 1–2 张画板（≤40 条命令）以内；② `node.create` 创建纯布局容器（`type: "frame"`）时显式传 `"fill": "none"`（默认填充为 `#FFFFFF`）；③ 含子弹窗的模态遮罩层保持 `opacity: 1`，使用 `"#RRGGBBAA"`（如 `"#00000073"`）设置半透明背景；④ `save_file` 或重新打开 `.fig` 后页面与节点 ID 可能变化，先用 `page.list` / `node.find` 取当前 ID，不缓存保存前的 ID。
+  - 使用 `figcraft` MCP 编辑权威设计稿前，查阅 [docs/agents/figcraft-recipes.md](../../../docs/agents/figcraft-recipes.md) 遵循参数约束、全变体齐套与零残留自检流程。
 - **无界面影响**：逐一核对相关现有页面与用户路径，记录无需改动 UI/UE 的代码与设计依据供用户确认。
 
-完成条件：阶段 2 约定的验收行为已在可查看产物中落实并通过相应检查（或无界面影响依据已核实）。设计稿或界面代码产物须在交接前提交；若暂不提交，交接消息须列出未提交文件与原因。交接消息须附上可查看产物与验证结果（用户尚未验收 UI/UE 时可一并请求验收），并明确提示阶段 4 将向 GitHub 仓库 `IannTao/genshin-go` 发布规格 Issue。
+完成条件：阶段 2 约定的验收行为已在可查看产物中落实并通过相应检查（或无界面影响依据已核实）；改动页面已覆盖全部受影响的外观变体（浅色/深色 × 展开/仅图标），对本次移除的功能词与实现术语执行 `node.find` 零残留核验且界面文案面向普通玩家只陈述可感知的状态与操作；导出关键画板 PNG 截图并视觉核验后提交设计稿或界面代码产物（若暂不提交，交接消息须列出未提交文件与原因）。交接消息须附上可查看产物与验证结果（用户尚未验收 UI/UE 时可一并请求验收），并明确提示阶段 4 将向 GitHub 仓库 `IannTao/genshin-go` 发布规格 Issue。
 
 ## 4. 生成并发布规格
 
@@ -50,6 +50,7 @@ description: Genshin-Go 新需求立项的五阶段门禁工作流（需求基�
 - 保留 `to-spec` 模板英文小节标题，Issue 标题与正文使用中文及 `GLOSSARY.md` 规范术语。
 - 按 `docs/agents/issue-tracker.md` 与 `docs/agents/triage-labels.md` 先查重再发布至 `IannTao/genshin-go`（默认标记 `ready-for-agent`）。
 - 发布前核对规格引用的术语、ADR 与设计稿已在当前分支中提交；未提交则先提交或改为可访问链接，避免子任务拿到悬空引用。
+- 若本次规格变更了工作台全局契约（如导航入口数量或移除一级功能），同步更新 [docs/agents/workspace-map.md](../../../docs/agents/workspace-map.md) 的可信边界注释。
 
 完成条件：已按 `docs/agents/issue-tracker.md` 回读新创建的 GitHub Issue，核对标题、全部章节内容与标签一致，并记录 Issue 编号与链接。交接消息须说明阶段 5 将以该规格 Issue 为父项拆分并发布子任务。
 
