@@ -1051,6 +1051,104 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
   expect(app.texts().some(line => line.includes("寒冬的冒险家·其二") && line.includes("已完成 2/3"))).toBe(true);
 });
 
+windowsTest("combines collection, status, hidden, search and version achievement filters", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("角色资料");
+  await app.type("game-uid", "123450617");
+  await app.press("创建 UID 数据空间");
+  await app.press("成就管理");
+
+  await app.press("id:achievement-collection-17");
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  await app.press("id:achievement-hide-filter");
+  expect(app.texts()).toContain("全部 (38)");
+
+  await app.press("版本：全部版本");
+  await app.press("v1.4");
+  expect(app.texts()).toContain("全部 (8)");
+  expect(app.texts()).toContain("仅隐藏成就");
+
+  await app.type("achievement-search", "辣椒");
+  expect(app.texts()).toContain("全部 (1)");
+  expect(app.texts()).toContain("未完成 (1)");
+  expect(app.texts()).toContain("已完成 (0)");
+  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 未完成");
+  expect(app.shows("id:achievement-row-84107 >> text:隐藏")).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("视频教程");
+
+  await app.press("标记完成：辣椒英雄（84107）");
+  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("完成时间未知 · 来源：手动标记");
+  expect(app.texts()).toContain("未完成 (0)");
+  expect(app.texts()).toContain("已完成 (1)");
+  await app.press("id:achievement-status-complete");
+  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 已完成 · 进度未记录");
+  await app.clear("achievement-search");
+  expect(app.texts()).toContain("全部 (8)");
+  expect(app.texts()).toContain("未完成 (7)");
+  expect(app.texts()).toContain("已完成 (1)");
+  expect(app.texts()).toContain("已完成 1 项 · 共 1 项 · 第 1/1 页");
+  expect(app.texts().join("\n")).not.toContain("慧眼识妖！");
+}, 60000);
+
+windowsTest("progressive achievement stages inline, cascade and persist across restarts", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("角色资料");
+  await app.type("game-uid", "123450717");
+  await app.press("创建 UID 数据空间");
+  await app.press("成就管理");
+  await app.type("achievement-search", "寒冬的冒险家·其二");
+
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
+  expect(app.shows("id:achievement-group-86102 >> text:I")).toBe(true);
+  expect(app.shows("id:achievement-group-86102 >> text:II")).toBe(true);
+  expect(app.shows("id:achievement-group-86102 >> text:III")).toBe(true);
+  expect(app.shows("id:achievement-group-86102 >> text:原石 5")).toBe(true);
+  expect(app.shows("id:achievement-group-86102 >> text:原石 10")).toBe(true);
+  expect(app.shows("id:achievement-group-86102 >> text:原石 20")).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("展开阶段");
+  expect(app.texts().join("\n")).not.toContain("收起阶段");
+  expect(app.texts().join("\n")).not.toContain("视频教程");
+
+  await app.press("标记完成：寒冬的冒险家·其二（86103）");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 2/3 阶段");
+  expect(app.shows("id:achievement-group-toggle-86102 >> text:−")).toBe(true);
+  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 2/16 · 原石 15/155");
+
+  await app.press("标记整组完成：寒冬的冒险家·其二（86102）");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 已完成 · 进度未记录");
+  expect(app.shows("id:achievement-group-toggle-86102 >> text:☑")).toBe(true);
+  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 3/16 · 原石 35/155");
+
+  await app.press("取消完成：寒冬的冒险家·其二（86102）");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 未完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
+  expect(app.shows("id:achievement-group-toggle-86102 >> text:☐")).toBe(true);
+  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 0/16 · 原石 0/155");
+
+  await app.press("标记整组完成：寒冬的冒险家·其二（86102）");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
+  await app.press("取消整组完成：寒冬的冒险家·其二（86102）");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
+  await app.press("标记整组完成：寒冬的冒险家·其二（86102）");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
+
+  const reopened = await open(".", { width: 1040, height: 720 });
+  await reopened.press("成就管理");
+  await reopened.type("achievement-search", "寒冬的冒险家·其二");
+  expect(reopened.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
+  expect(reopened.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 已完成 · 进度未记录");
+}, 60000);
+
 windowsTest("filters hidden achievements and batch-marks a collection only after confirmation", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await app.press("角色资料");

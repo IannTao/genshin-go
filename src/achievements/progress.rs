@@ -90,6 +90,11 @@ struct Filters {
     hidden_only: bool,
 }
 
+struct SearchQuery {
+    text: String,
+    id: Option<u32>,
+}
+
 #[derive(Clone, Copy)]
 struct Browse {
     query: Signal<String>,
@@ -105,6 +110,12 @@ impl Browse {
         self.position.set((String::new(), 0));
         self.version_open.set(false);
         self.selector_open.set(false);
+    }
+
+    fn search(self) -> SearchQuery {
+        let text = self.query.get().trim().to_owned();
+        let id = text.parse().ok();
+        SearchQuery { text, id }
     }
 
     fn search_input(self, profile: Signal<Profile>) -> impl IntoElement {
@@ -742,10 +753,10 @@ fn version_label(version: Option<&str>) -> String {
     version.map_or_else(|| "全部版本".into(), |value| format!("v{value}"))
 }
 
-fn base_stats(entries: &Entries, filters: Filters) -> Stats {
+fn scope_stats(entries: &Entries, filters: Filters, search: &SearchQuery) -> Stats {
     let mut stats = Stats::default();
     for row in entries.groups.values().flatten().copied() {
-        if row.matches_filters(filters) {
+        if row.matches_scope(filters, search) {
             stats.add(row);
         }
     }
@@ -759,7 +770,8 @@ fn filter_controls(
     batch_handle: &Rc<Cell<Option<FocusHandle>>>,
 ) -> View {
     let filters = browse.filters.get();
-    let count = base_stats(entries, filters);
+    let search = browse.search();
+    let count = scope_stats(entries, filters, &search);
     let incomplete = count.total.saturating_sub(count.completed);
     let all_completed = entries.all_completed(filters.category);
     let targets = entries.completion_targets(filters.category);
@@ -845,9 +857,7 @@ fn version_menu(entries: &Entries, browse: Browse) -> Option<View> {
 
 fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> View {
     let filters = browse.filters.get();
-    let query = browse.query.get();
-    let query = query.trim();
-    let query_id = query.parse().ok();
+    let search = browse.search();
     let mut stats = Stats::default();
     let groups: Vec<_> = entries
         .groups
@@ -856,7 +866,7 @@ fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> V
             let matching: Vec<_> = rows
                 .iter()
                 .copied()
-                .filter(|row| row.matches(filters, query, query_id))
+                .filter(|row| row.matches(filters, &search))
                 .collect();
             for &row in &matching {
                 stats.add(row);
@@ -938,6 +948,7 @@ fn group_view(progress: &Rc<UidProgress>, id: u32, rows: &[Row], matching: Vec<R
         toggle_progress.save(&changes);
     })
     .0
+    .test_id(&format!("achievement-group-toggle-{id}"))
     .role(AccessibilityRole::Checkbox)
     .accessibility_state(move || AccessibilityState {
         checked: Some(if all_completed {
@@ -954,7 +965,7 @@ fn group_view(progress: &Rc<UidProgress>, id: u32, rows: &[Row], matching: Vec<R
     .child(text(if all_completed {
         "☑"
     } else if some_completed {
-        "▣"
+        "−"
     } else {
         "☐"
     }));
@@ -965,7 +976,7 @@ fn group_view(progress: &Rc<UidProgress>, id: u32, rows: &[Row], matching: Vec<R
         .gap_2()
         .child(
             text(format!(
-                "{title} · 共 {total_reward} 原石 · 已完成 {completed}/{}",
+                "{title} · 共 {total_reward} 原石 · 已完成 {completed}/{} 阶段",
                 rows.len()
             ))
             .font_weight(FontWeight::BOLD)
@@ -1077,17 +1088,20 @@ impl Row {
             && (!filters.hidden_only || self.hidden())
     }
 
-    fn matches_query(self, query: &str, query_id: Option<u32>) -> bool {
-        query.is_empty()
-            || query_id == Some(self.id)
+    fn matches_search(self, search: &SearchQuery) -> bool {
+        search.text.is_empty()
+            || search.id == Some(self.id)
             || self.entry.is_some_and(|entry| {
-                entry.title.contains(query) || entry.description.contains(query)
+                entry.title.contains(&search.text) || entry.description.contains(&search.text)
             })
     }
 
-    fn matches(self, filters: Filters, query: &str, query_id: Option<u32>) -> bool {
-        self.matches_filters(filters)
-            && self.matches_query(query, query_id)
+    fn matches_scope(self, filters: Filters, search: &SearchQuery) -> bool {
+        self.matches_search(search) && self.matches_filters(filters)
+    }
+
+    fn matches(self, filters: Filters, search: &SearchQuery) -> bool {
+        self.matches_scope(filters, search)
             && filters
                 .completed
                 .is_none_or(|completed| self.completed() == completed)
