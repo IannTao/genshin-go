@@ -557,7 +557,9 @@ impl<Output> Kcp<Output> {
                 self.rx_srtt = 1;
             }
         }
-        let rto = (u64::from(self.rx_srtt) + cmp::max(u64::from(self.interval), 4 * u64::from(self.rx_rttval))) as u32;
+        let rto = (u64::from(self.rx_srtt)
+            + cmp::max(u64::from(self.interval), 4 * u64::from(self.rx_rttval)))
+            as u32;
         self.rx_rto = bound(self.rx_minrto, rto, KCP_RTO_MAX);
     }
 

@@ -100,7 +100,7 @@ pub enum ConnectionPacket {
 
 #[repr(u16)]
 enum CommandId {
-    AvatarDataNotify =  20143,
+    AvatarDataNotify = 20143,
     PlayerStoreNotify = 20892,
 }
 
@@ -411,10 +411,7 @@ impl GameSniffer {
         if let Some(Dispatch(_)) = self.key {
             if let Some(possible_seeds) = matches_get_player_token_rsp(
                 command.proto_data.clone(),
-                self.rsa_keys
-                    .iter()
-                    .map(|(_, key)| key.clone())
-                    .collect(),
+                self.rsa_keys.iter().map(|(_, key)| key.clone()).collect(),
             ) {
                 self.possible_seeds = possible_seeds;
                 info!(?self.possible_seeds, "setting new possible session seeds");
