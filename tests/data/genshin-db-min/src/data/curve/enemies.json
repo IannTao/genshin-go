@@ -1,0 +1,12 @@
+{
+  "1": {
+    "GROW_CURVE_HP": 1,
+    "GROW_CURVE_ATTACK": 1,
+    "GROW_CURVE_DEFENSE": 1
+  },
+  "20": {
+    "GROW_CURVE_HP": 2,
+    "GROW_CURVE_ATTACK": 2,
+    "GROW_CURVE_DEFENSE": 2
+  }
+}

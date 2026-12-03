@@ -9,6 +9,7 @@
   - [docs/genshin-go.fig](../genshin-go.fig)：桌面工作台各页面与交互状态权威设计稿（通过 `figcraft` MCP 查看与编辑，操作约定见 [figcraft-recipes.md](figcraft-recipes.md)）。
   - [docs/specs/ggscanner-launch-sync.md](../specs/ggscanner-launch-sync.md) 与 [docs/specs/single-account-authorization.md](../specs/single-account-authorization.md)：专项行为规格。
   - [docs/game-data.md](../game-data.md)：内置抓包映射表的生成、发布、缓存与回退约定。
+  - [docs/genshin-db.md](../genshin-db.md)：自托管简体中文**游戏资料包**的投影、校验、发布与 `genshin-db` 分发约定。
 - **阶段快照与验证记录**（以当前源码及 `docs/specs/` 为准）：
   - [docs/launcher-workbench.md](../launcher-workbench.md)：功能清单与工作区接入状态快照。
   - `docs/validation/`：实机与交互验证脚本和记录。

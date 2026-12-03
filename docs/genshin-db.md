@@ -1,0 +1,97 @@
+# 游戏资料包分发
+
+「游戏资料包」是面向展示、检索与业务规则的自托管简体中文原神资料集，来源为 MIT 许可的 [`theBowja/genshin-db`](https://github.com/theBowja/genshin-db)（`main`）。它与专供**内置抓包**协议 ID 翻译的[游戏数据表](game-data.md)严格分离：本资料包不包含抓包所需的底层词条 ID、技能 ID 或 GOOD 导入格式，也不修改 `game-data` 发布通道。
+
+## 文件与范围
+
+- 仓库内快照：`assets/encyclopedia.json`。编译期内嵌为首次完全离线启动的基线。
+- 许可声明：`assets/encyclopedia-LICENSE.txt`（上游 genshin-db 的 MIT 许可与成就版本数据声明）。
+- GitHub 发布资产：`https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json`。固定标签 `genshin-db`，每次更新覆盖同名资产。
+- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由运行时任务实现）。
+
+投影只读取上游 `src/data/ChineseSimplified/` 下的 12 类目录：
+
+| 分类 | 内容 | 最低条目数 |
+| --- | --- | --- |
+| `characters` | 角色档案、属性类型、突破材料 | 100 |
+| `talents` | 普通攻击/战技/爆发/固有天赋、倍率标签、升级材料 | 100 |
+| `constellations` | 1–6 层命座名称与效果 | 100 |
+| `weapons` | 武器档案、精炼 1–5 效果、突破材料 | 200 |
+| `artifacts` | 套装 2/4 件效果与部位说明 | 50 |
+| `materials` | 材料类别、来源、秘境开放日与掉落秘境 | 700 |
+| `domains` | 秘境档案、开放日、奖励预览与敌人列表 | 200 |
+| `enemies` | 敌人档案、调查说明与掉落预览 | 250 |
+| `achievements` | 成就名称、阶段、原石奖励、隐藏标记与版本（按阶段展开） | 1200 |
+| `achievementgroups` | 成就合辑与合辑奖励 | 50 |
+| `foods` | 食物效果、三种品质与配方 | 300 |
+| `crafts` | 合成配方、摩拉消耗与替代配方 | 200 |
+
+不投影 `namecards`、`outfits`、`windgliders`、`animals`、`geographies`、`adventureranks`、`elements`、`rarity`、七圣召唤等范围外分类，也不写入任何二进制位图或图片 URL。
+
+## 文档结构
+
+顶层字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `format` | 固定为 `genshin-go-encyclopedia` |
+| `version` | 资料包格式版本，当前为 `1` |
+| `gameVersion` | 对应游戏版本，例如 `7.2` |
+| `sourceRevision` | 上游 genshin-db 提交 SHA |
+| `generatedAt` | 生成时间（RFC 3339，UTC） |
+| `counts` | 12 类目录的实际条目数 |
+| `checksum` | 文档内容 SHA-256（见下文） |
+| 12 个分类数组 | 按文件名 slug 排序的投影条目 |
+| `stats` | 角色/武器/天赋/敌人的基础属性、突破成长与敌人抗性 |
+| `curves` | 角色/武器/敌人的等级成长曲线 |
+
+每个条目都保留 `slug`（上游文件名）、`id`（内部 ID；成就另含 `ids` 数组）与 `version`。需要与背包、养成或祈愿记录静默关联的条目（角色、武器、圣遗物套装与材料）额外保留 `goodKey`；该字段仅供底层反查，不在界面或搜索中暴露。`goodKey` 由英文名生成，材料优先复用既有 GOOD 键映射；空与荧均映射为 `Traveler`，以保持与 GOOD 导出兼容。成就通过 `ids` 关联，并额外提供归一化的 `hidden` 与 `reward`，同时保留上游隐藏标记语义。投影时成就按阶段展开为独立条目：每条保留 `category`（成就合辑 ID）、`title`、`description`、`reward`、`hidden` 与 `stage.first_id/number/target`，与既有成就目录的条目一一对应；同一成就的多条条目共享 `ids`、`slug`、`achievementGroupName`、`sortOrder` 与 `stages`。
+
+### 版本兜底
+
+各类条目优先使用上游 `src/data/version/<分类>.json` 中的版本号。上游缺失时，成就按 `ids` 查询仓库既有 `assets/achievement-catalog-zh-cn.json` 的版本映射补齐；仍未找到时保留空字符串并在生成时输出警告，不伪造版本。
+
+### 校验和
+
+`checksum` 是文件 UTF-8 字节中**移除末尾 `,"checksum":"<64 位小写十六进制>"` 成员后**的 SHA-256。生成脚本总是把 `checksum` 放在最后一个成员；发布预览与运行时校验都按同一规则重算。发布预览另外输出整份文件的 SHA-256，便于人工核对。
+
+## 生成流程
+
+输入是 genshin-db 的完整检出目录（需包含 `src/data/ChineseSimplified`、`src/data/stats`、`src/data/curve`、`src/data/version`；GOOD 键推导还需要 `src/data/English` 中对应条目）：
+
+```powershell
+pwsh -NoProfile -File ./scripts/build-encyclopedia.ps1 `
+    -SourcePath ../genshin-db `
+    -OutputPath assets/encyclopedia.json `
+    -GameVersion 7.2
+```
+
+`-SourceRevision` 默认取上游 `git rev-parse HEAD`，也可显式指定；`-GeneratedAt` 可固定生成时间以便复现。脚本会：
+
+1. 按分类目录与文件名排序，裁剪故事、CV、图片 URL、富文本原始字段与 GOOD 别名。
+2. 保留内部 ID、GOOD 键、版本号、突破/天赋/合成材料与秘境开放日。
+3. 合并 `stats`、`curves` 与版本映射，处理成就版本兜底。
+4. 校验格式、元数据、计数与分类非空后，以 UTF-8 无 BOM 写出紧凑 JSON，并在末尾追加内容校验和。
+
+每次提交前运行：
+
+```powershell
+pwsh -NoProfile -File ./scripts/test-encyclopedia.ps1
+```
+
+该离线测试使用 `tests/data/genshin-db-min/` 的最小裁剪夹具，断言 12 类字段、计数、成就版本兜底、校验和、发布预览与 `-Apply` 上传参数；同时校验仓库内基线 `assets/encyclopedia.json` 能通过生产最低条目数。`scripts/check-windows.ps1` 已包含该测试。
+
+## 发布
+
+```powershell
+pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1          # 只读预览：格式、最低条目数、内容校验和、文件 SHA256
+pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更新 genshin-db 发布并上传 encyclopedia.json
+```
+
+发布脚本要求待上传文件名为 `encyclopedia.json`，校验通过后使用 `gh release upload genshin-db ... --clobber` 覆盖固定资产，并回读确认。发布后可用 `gh release view genshin-db --repo IannTao/genshin-go --json assets` 核对。该流程不会创建、读取或修改 `game-data` 发布。
+
+## 测试接缝
+
+- `GENSHIN_GO_ENCYCLOPEDIA`：运行时离线覆盖路径（由运行时任务接入；本任务只提供基线）。
+- `GENSHIN_GO_ENCYCLOPEDIA_URL`：运行时下载地址覆盖（由运行时任务接入）。
+- `scripts/test-encyclopedia.ps1` 不访问网络，使用仓库内夹具与基线副本验证投影和发布脚本。

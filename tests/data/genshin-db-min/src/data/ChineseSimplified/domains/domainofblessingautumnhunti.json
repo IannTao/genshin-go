@@ -1,0 +1,23 @@
+{
+  "id": 5200,
+  "name": "祝圣秘境：椛狩 I",
+  "regionId": 3,
+  "regionName": "稻妻",
+  "entranceId": 361,
+  "entranceName": "椛染之庭",
+  "domainType": "UI_ABYSSUS_RELIC",
+  "domainText": "圣遗物",
+  "description": "在红叶飘扬的祭场之中，存在着增强元素的领域。",
+  "recommendedLevel": 59,
+  "recommendedElements": ["火元素", "冰元素"],
+  "unlockRank": 30,
+  "daysOfWeek": ["周二", "周五"],
+  "rewardPreview": [
+    { "id": 102, "name": "冒险阅历", "count": 100 },
+    { "id": 202, "name": "摩拉", "count": 1850 }
+  ],
+  "disorder": ["挑战平台会间歇性地变为「炎祝」与「霜祝」状态。"],
+  "monsterList": [
+    { "id": 21010701, "name": "冲锋丘丘人" }
+  ]
+}

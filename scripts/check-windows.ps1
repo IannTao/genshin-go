@@ -39,6 +39,9 @@ try {
         Write-Host 'Rust 单元测试'
         cargo test --locked --lib
         if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib 失败（退出码 $LASTEXITCODE）" }
+        Write-Host '游戏资料包投影与发布脚本离线测试'
+        ./scripts/test-encyclopedia.ps1
+        if ($LASTEXITCODE -ne 0) { throw "游戏资料包投影与发布脚本离线测试失败（退出码 $LASTEXITCODE）" }
         Write-Host 'Issue 同步脚本离线测试'
         ./docs/specs/test-launcher-ticket-sync.ps1
         Write-Host '通用子任务发布脚本离线测试'
