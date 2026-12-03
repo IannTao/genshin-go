@@ -1,0 +1,566 @@
+{
+  "info": {
+    "version": "v4.2",
+    "export_timestamp": 1760000000,
+    "export_app": "Genshin-Go tests",
+    "export_app_version": "1"
+  },
+  "hk4e": [
+    {
+      "uid": "123450544",
+      "timezone": 0,
+      "list": [
+        {
+          "id": "1",
+          "item_id": "11301",
+          "name": "明细01",
+          "time": "2025-11-01 00:00:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "2",
+          "item_id": "11301",
+          "name": "明细02",
+          "time": "2025-11-01 00:01:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "3",
+          "item_id": "11301",
+          "name": "明细03",
+          "time": "2025-11-01 00:02:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "4",
+          "item_id": "11301",
+          "name": "明细04",
+          "time": "2025-11-01 00:03:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "5",
+          "item_id": "10000034",
+          "name": "明细05",
+          "time": "2025-11-01 00:04:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "4",
+          "item_type": "角色"
+        },
+        {
+          "id": "6",
+          "item_id": "11301",
+          "name": "明细06",
+          "time": "2025-11-01 00:05:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "7",
+          "item_id": "11301",
+          "name": "明细07",
+          "time": "2025-11-01 00:06:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "8",
+          "item_id": "11301",
+          "name": "明细08",
+          "time": "2025-11-01 00:07:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "9",
+          "item_id": "11301",
+          "name": "明细09",
+          "time": "2025-11-01 00:08:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "10",
+          "item_id": "10000003",
+          "name": "明细10",
+          "time": "2025-11-01 00:09:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "11",
+          "item_id": "11301",
+          "name": "明细11",
+          "time": "2025-11-01 00:10:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "12",
+          "item_id": "11301",
+          "name": "明细12",
+          "time": "2025-11-01 00:11:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "13",
+          "item_id": "11301",
+          "name": "明细13",
+          "time": "2025-11-01 00:12:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "14",
+          "item_id": "11301",
+          "name": "明细14",
+          "time": "2025-11-01 00:13:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "15",
+          "item_id": "10000034",
+          "name": "明细15",
+          "time": "2025-11-01 00:14:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "4",
+          "item_type": "角色"
+        },
+        {
+          "id": "16",
+          "item_id": "11301",
+          "name": "明细16",
+          "time": "2025-11-01 00:15:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "17",
+          "item_id": "11301",
+          "name": "明细17",
+          "time": "2025-11-01 00:16:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "18",
+          "item_id": "11301",
+          "name": "明细18",
+          "time": "2025-11-01 00:17:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "19",
+          "item_id": "11301",
+          "name": "明细19",
+          "time": "2025-11-01 00:18:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "20",
+          "item_id": "10000003",
+          "name": "明细20",
+          "time": "2025-11-01 00:19:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "21",
+          "item_id": "11301",
+          "name": "明细21",
+          "time": "2025-11-01 00:20:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "22",
+          "item_id": "11301",
+          "name": "明细22",
+          "time": "2025-11-01 00:21:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "23",
+          "item_id": "11301",
+          "name": "明细23",
+          "time": "2025-11-01 00:22:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "24",
+          "item_id": "11301",
+          "name": "明细24",
+          "time": "2025-11-01 00:23:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "25",
+          "item_id": "10000034",
+          "name": "明细25",
+          "time": "2025-11-01 00:24:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "4",
+          "item_type": "角色"
+        },
+        {
+          "id": "26",
+          "item_id": "11301",
+          "name": "明细26",
+          "time": "2025-11-01 00:25:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "27",
+          "item_id": "11301",
+          "name": "明细27",
+          "time": "2025-11-01 00:26:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "28",
+          "item_id": "11301",
+          "name": "明细28",
+          "time": "2025-11-01 00:27:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "29",
+          "item_id": "11301",
+          "name": "明细29",
+          "time": "2025-11-01 00:28:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "30",
+          "item_id": "10000003",
+          "name": "明细30",
+          "time": "2025-11-01 00:29:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "31",
+          "item_id": "11301",
+          "name": "明细31",
+          "time": "2025-11-01 00:30:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "32",
+          "item_id": "11301",
+          "name": "明细32",
+          "time": "2025-11-01 00:31:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "33",
+          "item_id": "11301",
+          "name": "明细33",
+          "time": "2025-11-01 00:32:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "34",
+          "item_id": "11301",
+          "name": "明细34",
+          "time": "2025-11-01 00:33:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "35",
+          "item_id": "10000034",
+          "name": "明细35",
+          "time": "2025-11-01 00:34:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "4",
+          "item_type": "角色"
+        },
+        {
+          "id": "36",
+          "item_id": "11301",
+          "name": "明细36",
+          "time": "2025-11-01 00:35:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "37",
+          "item_id": "11301",
+          "name": "明细37",
+          "time": "2025-11-01 00:36:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "38",
+          "item_id": "11301",
+          "name": "明细38",
+          "time": "2025-11-01 00:37:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "39",
+          "item_id": "11301",
+          "name": "明细39",
+          "time": "2025-11-01 00:38:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "40",
+          "item_id": "10000003",
+          "name": "明细40",
+          "time": "2025-11-01 00:39:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "41",
+          "item_id": "11301",
+          "name": "明细41",
+          "time": "2025-11-01 00:40:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "42",
+          "item_id": "11301",
+          "name": "明细42",
+          "time": "2025-11-01 00:41:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "43",
+          "item_id": "11301",
+          "name": "明细43",
+          "time": "2025-11-01 00:42:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "44",
+          "item_id": "11301",
+          "name": "明细44",
+          "time": "2025-11-01 00:43:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "45",
+          "item_id": "10000034",
+          "name": "明细45",
+          "time": "2025-11-01 00:44:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "4",
+          "item_type": "角色"
+        },
+        {
+          "id": "46",
+          "item_id": "11301",
+          "name": "明细46",
+          "time": "2025-11-01 00:45:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "47",
+          "item_id": "11301",
+          "name": "明细47",
+          "time": "2025-11-01 00:46:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "48",
+          "item_id": "11301",
+          "name": "明细48",
+          "time": "2025-11-01 00:47:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "49",
+          "item_id": "11301",
+          "name": "明细49",
+          "time": "2025-11-01 00:48:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "50",
+          "item_id": "10000003",
+          "name": "明细50",
+          "time": "2025-11-01 00:49:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "51",
+          "item_id": "11301",
+          "name": "明细51",
+          "time": "2025-11-01 00:50:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "52",
+          "item_id": "11301",
+          "name": "明细52",
+          "time": "2025-11-01 00:51:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "53",
+          "item_id": "11301",
+          "name": "明细53",
+          "time": "2025-11-01 00:52:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "54",
+          "item_id": "11301",
+          "name": "明细54",
+          "time": "2025-11-01 00:53:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "3",
+          "item_type": "武器"
+        },
+        {
+          "id": "55",
+          "item_id": "10000034",
+          "name": "明细55",
+          "time": "2025-11-01 00:54:00",
+          "gacha_type": "200",
+          "uigf_gacha_type": "200",
+          "rank_type": "4",
+          "item_type": "角色"
+        }
+      ]
+    }
+  ]
+}

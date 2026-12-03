@@ -1,6 +1,30 @@
 use super::archive::{ItemKind, Pool, Rarity, Wish};
 use std::collections::BTreeMap;
 
+pub(super) const FOUR_STAR_LIMIT: usize = 10;
+
+const STANDARD_FIVE_STAR_IDS: [&str; 8] = [
+    "10000003", // 琴
+    "10000016", // 迪卢克
+    "10000035", // 七七
+    "10000041", // 莫娜
+    "10000042", // 刻晴
+    "10000069", // 提纳里
+    "10000079", // 迪希雅
+    "10000109", // 梦见月瑞希
+];
+
+const SINGLE_UP_PERIODS: [(&str, &str, &str); 4] = [
+    // 鱼龙灯昼（UTC）
+    ("10000042", "2021-02-17 10:00:00", "2021-03-02 07:59:59"),
+    // 巡御蘙荟（UTC）
+    ("10000069", "2022-08-24 03:00:00", "2022-09-09 09:59:59"),
+    // 烈岚的炽景（UTC）
+    ("10000079", "2023-03-01 03:00:00", "2023-03-21 09:59:59"),
+    // 浮枕梦浮世（UTC）
+    ("10000109", "2025-02-12 03:00:00", "2025-03-04 09:59:59"),
+];
+
 #[derive(Default, PartialEq, Eq)]
 enum TargetBoundary {
     #[default]
@@ -30,24 +54,75 @@ impl PityCounter {
     }
 }
 
+#[derive(Default)]
+struct FiveStarTracker {
+    saw_five: bool,
+    saw_unknown: bool,
+    known_draws: usize,
+}
+
+#[derive(Default)]
+struct FourStarTracker {
+    saw_four: bool,
+    saw_unknown: bool,
+    known_draws: usize,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FiveStarCost {
+enum DrawCost {
     Exact(usize),
     AtLeast(usize),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct RecentFiveStar {
-    name: String,
-    cost: FiveStarCost,
+impl DrawCost {
+    fn draws(self) -> usize {
+        match self {
+            Self::Exact(draws) | Self::AtLeast(draws) => draws,
+        }
+    }
+
+    fn progress_label(self, limit: usize) -> String {
+        match self {
+            Self::Exact(draws) => format!("{draws}/{limit}"),
+            Self::AtLeast(draws) => format!("≥{draws}/{limit}"),
+        }
+    }
 }
 
-impl RecentFiveStar {
-    pub(super) fn label(&self) -> String {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FiveStarOutcome {
+    Up,
+    OffBanner,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PityRecord {
+    name: String,
+    cost: DrawCost,
+    up: Option<FiveStarOutcome>,
+}
+
+impl PityRecord {
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn draws(&self) -> usize {
+        self.cost.draws()
+    }
+
+    pub(super) fn draws_label(&self) -> String {
         match self.cost {
-            FiveStarCost::Exact(draws) => format!("{}（{draws} 抽）", self.name),
-            FiveStarCost::AtLeast(draws) => format!("{}（至少 {draws} 抽）", self.name),
+            DrawCost::Exact(draws) => draws.to_string(),
+            DrawCost::AtLeast(draws) => format!("≥{draws}"),
         }
+    }
+
+    pub(super) fn up_label(&self) -> Option<&'static str> {
+        self.up.map(|outcome| match outcome {
+            FiveStarOutcome::Up => "up!",
+            FiveStarOutcome::OffBanner => "歪",
+        })
     }
 }
 
@@ -57,14 +132,20 @@ pub(super) struct PoolStatistics {
     four: usize,
     five: usize,
     unknown: usize,
+    earliest: Option<String>,
+    latest: Option<String>,
     five_pity: PityCounter,
     four_pity: PityCounter,
     four_plus_pity: PityCounter,
-    recent_five_stars: Vec<RecentFiveStar>,
+    five_records: Vec<PityRecord>,
+    four_records: Vec<PityRecord>,
+    five_exact_draws: usize,
+    five_exact_count: usize,
+    up_exact_count: usize,
 }
 
 impl PoolStatistics {
-    fn add(&mut self, rarity: Rarity) {
+    fn add(&mut self, rarity: Rarity, time: &str) {
         let count = match rarity {
             Rarity::Three => &mut self.three,
             Rarity::Four => &mut self.four,
@@ -72,6 +153,16 @@ impl PoolStatistics {
             Rarity::Unknown => &mut self.unknown,
         };
         *count += 1;
+        if self
+            .earliest
+            .as_deref()
+            .is_none_or(|earliest| time < earliest)
+        {
+            self.earliest = Some(time.to_owned());
+        }
+        if self.latest.as_deref().is_none_or(|latest| time > latest) {
+            self.latest = Some(time.to_owned());
+        }
         self.five_pity
             .record(rarity, |current| current == Rarity::Five);
         self.four_pity
@@ -81,54 +172,86 @@ impl PoolStatistics {
         });
     }
 
-    fn push_recent_five_star(&mut self, name: String, cost: FiveStarCost) {
-        self.recent_five_stars.push(RecentFiveStar { name, cost });
+    fn push_five_record(&mut self, record: PityRecord) {
+        if let DrawCost::Exact(draws) = record.cost {
+            self.five_exact_draws += draws;
+            self.five_exact_count += 1;
+            if record.up == Some(FiveStarOutcome::Up) {
+                self.up_exact_count += 1;
+            }
+        }
+        self.five_records.push(record);
     }
 
-    fn reverse_recent_five_stars(&mut self) {
-        self.recent_five_stars.reverse();
+    fn push_four_record(&mut self, record: PityRecord) {
+        self.four_records.push(record);
+    }
+
+    fn reverse_records(&mut self) {
+        self.five_records.reverse();
+        self.four_records.reverse();
     }
 
     pub(super) fn total(&self) -> usize {
         self.five + self.four + self.three + self.unknown
     }
 
-    fn counts(&self) -> (usize, usize, usize, usize) {
-        (self.five, self.four, self.three, self.unknown)
-    }
-
-    pub(super) fn recent_five_stars(&self) -> &[RecentFiveStar] {
-        &self.recent_five_stars
-    }
-
-    pub(super) fn rarity_label(&self, pool: Pool) -> String {
-        let (five, four, three, unknown) = self.counts();
-        let total = self.total();
-        format!(
-            "{} · 已导入 {total} 抽 · 5 星 {five} · 4 星 {four} · 3 星 {three} · 星级未知 {unknown}",
-            pool.label()
-        )
-    }
-
-    pub(super) fn distribution_label(&self) -> String {
-        let (five, four, three, unknown) = self.counts();
-        let total = self.total();
-        if unknown > 0 {
-            format!(
-                "稀有度分布：5 星 {} · 4 星 {} · 3 星 {} · 未知 {}",
-                percentage_label(five, total),
-                percentage_label(four, total),
-                percentage_label(three, total),
-                percentage_label(unknown, total),
-            )
-        } else {
-            format!(
-                "稀有度分布：5 星 {} · 4 星 {} · 3 星 {}",
-                percentage_label(five, total),
-                percentage_label(four, total),
-                percentage_label(three, total),
-            )
+    pub(super) fn rarity_count(&self, rarity: Rarity) -> usize {
+        match rarity {
+            Rarity::Three => self.three,
+            Rarity::Four => self.four,
+            Rarity::Five => self.five,
+            Rarity::Unknown => self.unknown,
         }
+    }
+
+    pub(super) fn five_pity_draws(&self) -> usize {
+        self.five_pity.draws
+    }
+
+    pub(super) fn four_pity_draws(&self) -> usize {
+        self.four_pity.draws
+    }
+
+    pub(super) fn five_star_records(&self) -> &[PityRecord] {
+        &self.five_records
+    }
+
+    pub(super) fn four_star_records(&self) -> &[PityRecord] {
+        &self.four_records
+    }
+
+    pub(super) fn date_range_label(&self) -> String {
+        let (Some(earliest), Some(latest)) = (self.earliest.as_deref(), self.latest.as_deref())
+        else {
+            return "暂无记录".into();
+        };
+        let earliest = date_part(earliest);
+        let latest = date_part(latest);
+        if earliest == latest {
+            earliest.to_owned()
+        } else {
+            format!("{earliest} 至 {latest}")
+        }
+    }
+
+    pub(super) fn stat_label(&self, rarity: Rarity) -> String {
+        let count = self.rarity_count(rarity);
+        format!("{} [{}]", count, percentage_label(count, self.total()))
+    }
+
+    pub(super) fn five_average_label(&self) -> String {
+        average_label(self.five_exact_draws, self.five_exact_count)
+    }
+
+    pub(super) fn up_summary_label(&self) -> String {
+        // The average and count both cover only exact UP samples.
+        format!(
+            "{} / {} ({})",
+            self.five_average_label(),
+            average_label(self.five_exact_draws, self.up_exact_count),
+            self.up_exact_count
+        )
     }
 
     pub(super) fn five_pity_label(&self, pool: Pool) -> String {
@@ -153,25 +276,64 @@ impl PoolStatistics {
         )
     }
 
-    pub(super) fn rarity_ratios(&self) -> [f32; 4] {
-        let total = self.total();
-        [self.five, self.four, self.three, self.unknown].map(|count| ratio_width(count, total))
+    pub(super) fn five_pity_ratio(&self, pool: Pool) -> f32 {
+        let Some(limit) = pool.meta().five_star_limit else {
+            return 0.0;
+        };
+        ratio_width(self.five_pity.draws.min(limit), limit)
+    }
+
+    pub(super) fn five_pity_short(&self, pool: Pool) -> String {
+        let Some(limit) = pool.meta().five_star_limit else {
+            return "—".into();
+        };
+        if self.five_pity.draws >= limit {
+            "?".into()
+        } else if self.five_pity.boundary == TargetBoundary::Found {
+            format!("{} / {limit}", self.five_pity.draws)
+        } else if self.five_pity.draws > 0 {
+            format!("≥{}", self.five_pity.draws)
+        } else {
+            "?".into()
+        }
     }
 
     pub(super) fn four_pity_label(&self) -> String {
-        const LIMIT: usize = 10;
-        if self.four_plus_pity.draws >= LIMIT {
-            return "距上次四星未知（10 抽保底上限）· 已导入末尾记录与保底规则不符".into();
+        if self.four_plus_pity.draws >= FOUR_STAR_LIMIT {
+            return format!(
+                "距上次四星未知（{FOUR_STAR_LIMIT} 抽保底上限）· 已导入末尾记录与保底规则不符"
+            );
         }
         let draws = self.four_pity.draws;
         if self.four_pity.boundary == TargetBoundary::Found {
-            return if draws >= LIMIT {
+            return if draws >= FOUR_STAR_LIMIT {
                 format!("距上次四星：{draws} 抽（期间含五星）")
             } else {
-                format!("距上次四星：{draws} / {LIMIT} 抽")
+                format!("距上次四星：{draws} / {FOUR_STAR_LIMIT} 抽")
             };
         }
         format_unknown_pity("距上次四星未知 · ", &self.four_pity.boundary, draws, "四星")
+    }
+
+    pub(super) fn four_pity_ratio(&self) -> f32 {
+        ratio_width(self.four_pity.draws.min(FOUR_STAR_LIMIT), FOUR_STAR_LIMIT)
+    }
+
+    pub(super) fn four_pity_short(&self) -> String {
+        if self.four_plus_pity.draws >= FOUR_STAR_LIMIT {
+            return "?".into();
+        }
+        if self.four_pity.boundary == TargetBoundary::Found {
+            if self.four_pity.draws >= FOUR_STAR_LIMIT {
+                format!("{} / {FOUR_STAR_LIMIT}（含五星）", self.four_pity.draws)
+            } else {
+                format!("{} / {FOUR_STAR_LIMIT}", self.four_pity.draws)
+            }
+        } else if self.four_pity.draws > 0 {
+            format!("≥{}", self.four_pity.draws)
+        } else {
+            "?".into()
+        }
     }
 }
 
@@ -192,6 +354,10 @@ fn format_unknown_pity(
     }
 }
 
+fn date_part(time: &str) -> &str {
+    time.get(..10).unwrap_or(time)
+}
+
 fn scaled_counts(count: usize, total: usize) -> (u64, u64) {
     (
         u64::try_from(count).unwrap_or(u64::MAX),
@@ -201,11 +367,21 @@ fn scaled_counts(count: usize, total: usize) -> (u64, u64) {
 
 fn percentage_label(count: usize, total: usize) -> String {
     if total == 0 {
-        return "0.0%".into();
+        return "0.00%".into();
     }
     let (count, total) = scaled_counts(count, total);
-    let tenths = (count.saturating_mul(1000) + total / 2) / total;
-    format!("{}.{}%", tenths / 10, tenths % 10)
+    let hundredths = (count.saturating_mul(10_000) + total / 2) / total;
+    format!("{}.{:02}%", hundredths / 100, hundredths % 100)
+}
+
+fn average_label(draws: usize, count: usize) -> String {
+    if count == 0 {
+        return "-".into();
+    }
+    let draws = u64::try_from(draws).unwrap_or(u64::MAX);
+    let count = u64::try_from(count).unwrap_or(u64::MAX).max(1);
+    let hundredths = (draws.saturating_mul(100) + count / 2) / count;
+    format!("{}.{:02}", hundredths / 100, hundredths % 100)
 }
 
 fn ratio_width(count: usize, total: usize) -> f32 {
@@ -217,75 +393,180 @@ fn ratio_width(count: usize, total: usize) -> f32 {
     f32::from(permille) / 1000.0
 }
 
-#[derive(Default)]
-struct FiveStarTracker {
-    saw_five: bool,
-    saw_unknown: bool,
-    known_draws: usize,
+fn five_star_outcome(wish: &Wish) -> FiveStarOutcome {
+    let item_id = wish.item_id();
+    if !STANDARD_FIVE_STAR_IDS.contains(&item_id) {
+        return FiveStarOutcome::Up;
+    }
+    if SINGLE_UP_PERIODS.iter().any(|(id, start, end)| {
+        *id == item_id && *start <= wish.time.as_str() && wish.time.as_str() <= *end
+    }) {
+        FiveStarOutcome::Up
+    } else {
+        FiveStarOutcome::OffBanner
+    }
 }
 
 pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistics>, String> {
     let mut pools = BTreeMap::<Pool, PoolStatistics>::new();
     for wish in records {
         let pool = wish.pool().ok_or("已保存的祈愿记录包含未知卡池")?;
-        pools.entry(pool).or_default().add(wish.rarity());
+        pools
+            .entry(pool)
+            .or_default()
+            .add(wish.rarity(), &wish.time);
     }
-    let mut trackers = BTreeMap::<Pool, FiveStarTracker>::new();
+    let mut five_trackers = BTreeMap::<Pool, FiveStarTracker>::new();
+    let mut four_trackers = BTreeMap::<Pool, FourStarTracker>::new();
     for wish in records.iter().rev() {
         let pool = wish.pool().ok_or("已保存的祈愿记录包含未知卡池")?;
-        let tracker = trackers.entry(pool).or_default();
+        let five_tracker = five_trackers.entry(pool).or_default();
+        let four_tracker = four_trackers.entry(pool).or_default();
         match wish.rarity() {
-            Rarity::Three | Rarity::Four => tracker.known_draws += 1,
+            Rarity::Three => {
+                five_tracker.known_draws += 1;
+                four_tracker.known_draws += 1;
+            }
             Rarity::Unknown => {
-                tracker.saw_unknown = true;
-                tracker.known_draws = 0;
+                five_tracker.saw_unknown = true;
+                five_tracker.known_draws = 0;
+                four_tracker.saw_unknown = true;
+                four_tracker.known_draws = 0;
             }
             Rarity::Five => {
-                let draws = tracker.known_draws + 1;
-                let cost = if tracker.saw_five && !tracker.saw_unknown {
-                    FiveStarCost::Exact(draws)
+                let draws = five_tracker.known_draws + 1;
+                let cost = if five_tracker.saw_five && !five_tracker.saw_unknown {
+                    DrawCost::Exact(draws)
                 } else {
-                    FiveStarCost::AtLeast(draws)
+                    DrawCost::AtLeast(draws)
                 };
                 if let Some(stats) = pools.get_mut(&pool) {
-                    stats.push_recent_five_star(wish.display_name(), cost);
+                    stats.push_five_record(PityRecord {
+                        name: wish.display_name(),
+                        cost,
+                        up: (pool == Pool::Character).then(|| five_star_outcome(wish)),
+                    });
                 }
-                tracker.saw_five = true;
-                tracker.saw_unknown = false;
-                tracker.known_draws = 0;
+                five_tracker.saw_five = true;
+                five_tracker.saw_unknown = false;
+                five_tracker.known_draws = 0;
+                four_tracker.known_draws += 1;
+            }
+            Rarity::Four => {
+                let draws = four_tracker.known_draws + 1;
+                let cost = if four_tracker.saw_four && !four_tracker.saw_unknown {
+                    DrawCost::Exact(draws)
+                } else {
+                    DrawCost::AtLeast(draws)
+                };
+                if let Some(stats) = pools.get_mut(&pool) {
+                    stats.push_four_record(PityRecord {
+                        name: wish.display_name(),
+                        cost,
+                        up: None,
+                    });
+                }
+                four_tracker.saw_four = true;
+                four_tracker.saw_unknown = false;
+                four_tracker.known_draws = 0;
+                five_tracker.known_draws += 1;
             }
         }
     }
     for stats in pools.values_mut() {
-        stats.reverse_recent_five_stars();
+        stats.reverse_records();
     }
     Ok(pools)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum RecordView {
-    History,
-    Characters,
-    Weapons,
-}
-
 pub(super) struct RecordFilter {
-    pub(super) view: RecordView,
     pub(super) pool: Option<Pool>,
+    pub(super) rarity: Option<Rarity>,
+    pub(super) kind: Option<ItemKind>,
     pub(super) query: String,
 }
 
 pub(super) fn filter_records<'a>(records: &'a [Wish], filter: &RecordFilter) -> Vec<&'a Wish> {
     records
         .iter()
-        .filter(|wish| match filter.view {
-            RecordView::History => true,
-            RecordView::Characters => wish.item_kind() == ItemKind::Character,
-            RecordView::Weapons => wish.item_kind() == ItemKind::Weapon,
-        })
         .filter(|wish| filter.pool.is_none_or(|pool| wish.pool() == Some(pool)))
+        .filter(|wish| filter.rarity.is_none_or(|rarity| wish.rarity() == rarity))
+        .filter(|wish| filter.kind.is_none_or(|kind| wish.item_kind() == kind))
         .filter(|wish| wish.matches_query(&filter.query))
         .collect()
+}
+
+pub(super) fn pool_counts(records: &[Wish]) -> BTreeMap<Pool, usize> {
+    let mut counts = BTreeMap::new();
+    for wish in records {
+        if let Some(pool) = wish.pool() {
+            *counts.entry(pool).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+/// Returns the 「当次水位」 label for each detail row, keyed by record ID.
+/// It is computed over the full imported history so filtering never changes
+/// a row.
+pub(super) fn watermarks(records: &[Wish]) -> BTreeMap<String, String> {
+    let mut by_pool = BTreeMap::<Pool, Vec<&Wish>>::new();
+    for wish in records {
+        if let Some(pool) = wish.pool() {
+            by_pool.entry(pool).or_default().push(wish);
+        }
+    }
+    let mut result = BTreeMap::new();
+    for (pool, list) in by_pool {
+        let mut five = HistoryPity::default();
+        let mut four = HistoryPity::default();
+        for wish in list.into_iter().rev() {
+            let rarity = wish.rarity();
+            let five_progress = five.observe(rarity, Rarity::Five);
+            let four_progress = four.observe(rarity, Rarity::Four);
+            let label = match rarity {
+                Rarity::Three => "—".to_owned(),
+                Rarity::Unknown => "?".to_owned(),
+                Rarity::Four => four_progress.progress_label(FOUR_STAR_LIMIT),
+                Rarity::Five => five_progress.progress_label(pool.meta().detail_five_star_limit),
+            };
+            result.insert(wish.id.clone(), label);
+        }
+    }
+    result
+}
+
+#[derive(Default)]
+struct HistoryPity {
+    draws: usize,
+    saw_target: bool,
+    saw_unknown: bool,
+}
+
+impl HistoryPity {
+    /// Counts one draw and returns the target's progress when this draw is
+    /// the target. A five star counts toward the four-star streak without
+    /// resetting it. Non-targets return `AtLeast(0)`, which callers ignore.
+    fn observe(&mut self, rarity: Rarity, target: Rarity) -> DrawCost {
+        if rarity == Rarity::Unknown {
+            self.saw_unknown = true;
+            self.draws = 0;
+            return DrawCost::AtLeast(0);
+        }
+        self.draws += 1;
+        if rarity != target {
+            return DrawCost::AtLeast(0);
+        }
+        let cost = if self.saw_target && !self.saw_unknown {
+            DrawCost::Exact(self.draws)
+        } else {
+            DrawCost::AtLeast(self.draws)
+        };
+        self.saw_target = true;
+        self.saw_unknown = false;
+        self.draws = 0;
+        cost
+    }
 }
 
 #[cfg(test)]
@@ -323,8 +604,13 @@ mod tests {
         serde_json::from_value(serde_json::Value::Object(obj)).map_err(|error| error.to_string())
     }
 
+    fn timed(mut wish: Wish, time: &str) -> Wish {
+        wish.time = time.to_owned();
+        wish
+    }
+
     #[test]
-    fn computes_shared_pity_rarity_counts_and_recent_five_stars() -> Result<(), String> {
+    fn computes_pity_rarity_stats_and_exact_five_star_average() -> Result<(), String> {
         let records = vec![
             wish_json("6", "11301", Some("冷刃"), "301", Some("3"), Some("武器"))?,
             wish_json(
@@ -360,31 +646,43 @@ mod tests {
             .get(&Pool::Character)
             .ok_or("missing Character pool statistics")?;
         assert_eq!(char_stats.total(), 6);
-        assert_eq!(char_stats.counts(), (2, 1, 3, 0));
-        assert_eq!(
-            char_stats.rarity_label(Pool::Character),
-            "角色活动祈愿 · 已导入 6 抽 · 5 星 2 · 4 星 1 · 3 星 3 · 星级未知 0"
-        );
+        assert_eq!(char_stats.rarity_count(Rarity::Five), 2);
+        assert_eq!(char_stats.rarity_count(Rarity::Four), 1);
+        assert_eq!(char_stats.rarity_count(Rarity::Three), 3);
+        assert_eq!(char_stats.rarity_count(Rarity::Unknown), 0);
+        assert_eq!(char_stats.stat_label(Rarity::Five), "2 [33.33%]");
+        assert_eq!(char_stats.stat_label(Rarity::Four), "1 [16.67%]");
+        assert_eq!(char_stats.stat_label(Rarity::Three), "3 [50.00%]");
+        assert_eq!(char_stats.date_range_label(), "2025-10-10");
+        assert_eq!(char_stats.five_average_label(), "2.00");
+        assert_eq!(char_stats.up_summary_label(), "2.00 / - (0)");
+        assert!((char_stats.five_pity_ratio(Pool::Character) - 2.0 / 90.0).abs() < 0.001);
         assert_eq!(
             char_stats.five_pity_label(Pool::Character),
             "距上次五星：2 / 90 抽 · 最多再抽 88 次"
         );
+        assert_eq!(char_stats.five_pity_short(Pool::Character), "2 / 90");
         assert_eq!(char_stats.four_pity_label(), "距上次四星：1 / 10 抽");
+        assert!((char_stats.four_pity_ratio() - 0.1).abs() < 0.001);
 
-        let recent = char_stats.recent_five_stars();
-        assert_eq!(recent.len(), 2);
-        assert_eq!(recent[0].name, "刻晴");
-        assert_eq!(recent[0].cost, FiveStarCost::Exact(2));
-        assert_eq!(recent[0].label(), "刻晴（2 抽）");
-        assert_eq!(recent[1].name, "神里绫华");
-        assert_eq!(recent[1].cost, FiveStarCost::AtLeast(2));
-        assert_eq!(recent[1].label(), "神里绫华（至少 2 抽）");
+        let five = char_stats.five_star_records();
+        assert_eq!(five.len(), 2);
+        assert_eq!(five[0].name(), "刻晴");
+        assert_eq!(five[0].draws_label(), "2");
+        assert_eq!(five[0].up_label(), Some("歪"));
+        assert_eq!(five[1].name(), "神里绫华");
+        assert_eq!(five[1].draws_label(), "≥2");
+        assert_eq!(five[1].up_label(), Some("up!"));
+
+        let four = char_stats.four_star_records();
+        assert_eq!(four.len(), 1);
+        assert_eq!(four[0].name(), "诺艾尔");
+        assert_eq!(four[0].draws_label(), "≥5");
         Ok(())
     }
 
     #[test]
-    fn handles_missing_history_unknown_ranks_and_four_star_pity_delayed_by_five_star()
-    -> Result<(), String> {
+    fn four_star_pity_counts_through_five_stars_and_keeps_lower_bounds() -> Result<(), String> {
         let mut delayed_four = vec![wish_json(
             "11",
             "10000002",
@@ -416,7 +714,25 @@ mod tests {
             delayed_stats.four_pity_label(),
             "距上次四星：10 抽（期间含五星）"
         );
+        let four = delayed_stats.four_star_records();
+        assert_eq!(four.len(), 1);
+        assert_eq!(four[0].draws_label(), "≥1");
 
+        let lower_bound = vec![wish_json(
+            "1",
+            "10000034",
+            Some("诺艾尔"),
+            "301",
+            Some("4"),
+            None,
+        )?];
+        let lower_stats = &summarize(&lower_bound)?[&Pool::Character];
+        assert_eq!(lower_stats.four_pity_label(), "距上次四星：0 / 10 抽");
+        Ok(())
+    }
+
+    #[test]
+    fn handles_missing_history_unknown_ranks_and_shared_pity() -> Result<(), String> {
         let chronicled = vec![
             wish_json("5", "11301", Some("冷刃"), "500", Some("3"), None)?,
             wish_json("4", "10000002", Some("神里绫华"), "500", Some("5"), None)?,
@@ -433,9 +749,12 @@ mod tests {
             chron_stats.four_pity_label(),
             "距上次四星未知 · 近期有星级未知记录 · 已导入末尾至少 3 抽未出四星"
         );
-        let chron_recent = chron_stats.recent_five_stars();
-        assert_eq!(chron_recent[0].label(), "神里绫华（至少 2 抽）");
-        assert_eq!(chron_recent[1].label(), "刻晴（至少 1 抽）");
+        let chron_recent = chron_stats.five_star_records();
+        assert_eq!(chron_recent[0].name(), "神里绫华");
+        assert_eq!(chron_recent[0].draws_label(), "≥2");
+        assert_eq!(chron_recent[0].up_label(), None);
+        assert_eq!(chron_recent[1].name(), "刻晴");
+        assert_eq!(chron_recent[1].draws_label(), "≥1");
 
         let mut standard = Vec::new();
         for i in (1..=10).rev() {
@@ -457,7 +776,8 @@ mod tests {
             std_stats.four_pity_label(),
             "距上次四星未知（10 抽保底上限）· 已导入末尾记录与保底规则不符"
         );
-        assert_eq!(std_stats.recent_five_stars(), []);
+        assert_eq!(std_stats.five_star_records(), []);
+        assert_eq!(std_stats.five_average_label(), "-");
 
         let beginner = vec![wish_json(
             "1",
@@ -476,7 +796,230 @@ mod tests {
     }
 
     #[test]
-    fn filters_records_by_view_pool_and_keyword() -> Result<(), String> {
+    fn averages_only_exact_five_stars_and_counts_exact_character_ups() -> Result<(), String> {
+        let records = vec![
+            timed(
+                wish_json("9", "10000022", Some("温迪"), "301", Some("5"), None)?,
+                "2025-01-03 00:00:00",
+            ),
+            wish_json("8", "11301", Some("冷刃"), "301", Some("3"), None)?,
+            wish_json("7", "11301", Some("神秘物品"), "301", None, None)?,
+            timed(
+                wish_json("6", "10000003", Some("琴"), "301", Some("5"), None)?,
+                "2025-01-02 00:00:00",
+            ),
+            wish_json("5", "11301", Some("冷刃"), "301", Some("3"), None)?,
+            timed(
+                wish_json("4", "10000002", Some("神里绫华"), "301", Some("5"), None)?,
+                "2025-01-01 00:00:00",
+            ),
+            wish_json("3", "11301", Some("冷刃"), "301", Some("3"), None)?,
+            wish_json("2", "11301", Some("冷刃"), "301", Some("3"), None)?,
+            timed(
+                wish_json("1", "10000042", Some("刻晴"), "301", Some("5"), None)?,
+                "2021-02-17 10:30:00",
+            ),
+        ];
+        let stats = &summarize(&records)?[&Pool::Character];
+        let five = stats.five_star_records();
+        assert_eq!(five.len(), 4);
+        assert_eq!(five[0].name(), "温迪");
+        assert_eq!(five[0].draws_label(), "≥2");
+        assert_eq!(five[0].up_label(), Some("up!"));
+        assert_eq!(five[1].name(), "琴");
+        assert_eq!(five[1].draws_label(), "2");
+        assert_eq!(five[1].up_label(), Some("歪"));
+        assert_eq!(five[2].name(), "神里绫华");
+        assert_eq!(five[2].draws_label(), "3");
+        assert_eq!(five[2].up_label(), Some("up!"));
+        assert_eq!(five[3].name(), "刻晴");
+        assert_eq!(five[3].draws_label(), "≥1");
+        assert_eq!(five[3].up_label(), Some("up!"));
+        assert_eq!(stats.five_average_label(), "2.50");
+        assert_eq!(stats.up_summary_label(), "2.50 / 5.00 (1)");
+        Ok(())
+    }
+
+    #[test]
+    fn treats_standard_characters_as_up_only_during_single_up_periods() -> Result<(), String> {
+        let cases = [
+            (
+                "10000042",
+                "刻晴",
+                "2021-02-17 10:00:00",
+                "2021-03-02 08:00:00",
+            ),
+            (
+                "10000069",
+                "提纳里",
+                "2022-08-24 03:00:00",
+                "2022-09-09 10:00:00",
+            ),
+            (
+                "10000079",
+                "迪希雅",
+                "2023-03-01 03:00:00",
+                "2023-03-21 10:00:00",
+            ),
+            (
+                "10000109",
+                "梦见月瑞希",
+                "2025-02-12 03:00:00",
+                "2025-03-04 10:00:00",
+            ),
+        ];
+        for (item_id, name, inside, outside) in cases {
+            for (time, expected) in [
+                (inside, FiveStarOutcome::Up),
+                (outside, FiveStarOutcome::OffBanner),
+            ] {
+                let records = vec![timed(
+                    wish_json("1", item_id, Some(name), "301", Some("5"), None)?,
+                    time,
+                )];
+                let stats = &summarize(&records)?[&Pool::Character];
+                let record = &stats.five_star_records()[0];
+                assert_eq!(
+                    record.up,
+                    Some(expected),
+                    "{name} at {time} should be {expected:?}"
+                );
+            }
+        }
+
+        let always = [
+            ("10000003", "琴"),
+            ("10000016", "迪卢克"),
+            ("10000022", "温迪"),
+        ];
+        for (item_id, name) in always {
+            let records = vec![timed(
+                wish_json("1", item_id, Some(name), "301", Some("5"), None)?,
+                "2025-01-01 00:00:00",
+            )];
+            let stats = &summarize(&records)?[&Pool::Character];
+            let expected = if name == "温迪" {
+                FiveStarOutcome::Up
+            } else {
+                FiveStarOutcome::OffBanner
+            };
+            assert_eq!(stats.five_star_records()[0].up, Some(expected));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn watermarks_track_each_record_with_exact_and_lower_bound_progress() -> Result<(), String> {
+        let records = vec![
+            timed(
+                wish_json("10", "10000002", Some("神里绫华"), "301", Some("5"), None)?,
+                "2025-10-10 08:05:00",
+            ),
+            timed(
+                wish_json("9", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:04:00",
+            ),
+            timed(
+                wish_json("8", "10000003", Some("琴"), "301", Some("5"), None)?,
+                "2025-10-10 08:03:00",
+            ),
+            timed(
+                wish_json("7", "10000034", Some("诺艾尔"), "301", Some("4"), None)?,
+                "2025-10-10 08:02:00",
+            ),
+            timed(
+                wish_json("6", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:01:00",
+            ),
+            timed(
+                wish_json("5", "11401", Some("西风剑"), "302", Some("5"), None)?,
+                "2025-10-10 08:00:00",
+            ),
+            timed(
+                wish_json("4", "10000034", Some("诺艾尔"), "100", Some("4"), None)?,
+                "2025-10-10 07:59:00",
+            ),
+            timed(
+                wish_json("3", "10000021", Some("安柏"), "200", Some("5"), None)?,
+                "2025-10-10 07:58:00",
+            ),
+            timed(
+                wish_json("2", "11301", Some("神秘物品"), "200", None, None)?,
+                "2025-10-10 07:57:00",
+            ),
+            timed(
+                wish_json("1", "10000021", Some("安柏"), "200", Some("5"), None)?,
+                "2025-10-10 07:56:00",
+            ),
+        ];
+        let marks = watermarks(&records);
+        assert_eq!(marks["6"], "—");
+        assert_eq!(marks["7"], "≥2/10");
+        assert_eq!(marks["8"], "≥3/90");
+        assert_eq!(marks["9"], "—");
+        assert_eq!(marks["10"], "2/90");
+        assert_eq!(marks["5"], "≥1/80");
+        assert_eq!(marks["4"], "≥1/10");
+        assert_eq!(marks["3"], "≥1/90");
+        assert_eq!(marks["2"], "?");
+        assert_eq!(marks["1"], "≥1/90");
+        Ok(())
+    }
+
+    #[test]
+    fn four_star_watermark_continues_through_five_stars() -> Result<(), String> {
+        let records = vec![
+            timed(
+                wish_json("6", "10000034", Some("诺艾尔"), "301", Some("4"), None)?,
+                "2025-10-10 08:04:00",
+            ),
+            timed(
+                wish_json("5", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:03:00",
+            ),
+            timed(
+                wish_json("4", "10000002", Some("神里绫华"), "301", Some("5"), None)?,
+                "2025-10-10 08:02:00",
+            ),
+            timed(
+                wish_json("3", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:01:00",
+            ),
+            timed(
+                wish_json("2", "11301", Some("冷刃"), "301", Some("3"), None)?,
+                "2025-10-10 08:00:00",
+            ),
+            timed(
+                wish_json("1", "10000034", Some("诺艾尔"), "301", Some("4"), None)?,
+                "2025-10-10 07:59:00",
+            ),
+        ];
+        let marks = watermarks(&records);
+        assert_eq!(marks["1"], "≥1/10");
+        assert_eq!(marks["6"], "5/10");
+        Ok(())
+    }
+
+    #[test]
+    fn reports_empty_statistics_and_spans_earliest_and_latest_dates() -> Result<(), String> {
+        let empty = PoolStatistics::default();
+        assert_eq!(empty.date_range_label(), "暂无记录");
+        assert_eq!(empty.stat_label(Rarity::Five), "0 [0.00%]");
+        assert_eq!(empty.five_average_label(), "-");
+        assert_eq!(empty.up_summary_label(), "- / - (0)");
+        assert_eq!(empty.five_pity_ratio(Pool::Standard), 0.0);
+
+        let mut early = wish_json("1", "11301", Some("冷刃"), "301", Some("3"), None)?;
+        early.time = "2025-01-02 00:00:00".into();
+        let mut late = wish_json("2", "10000002", Some("神里绫华"), "301", Some("5"), None)?;
+        late.time = "2025-03-04 00:00:00".into();
+        let stats = &summarize(&[late, early])?[&Pool::Character];
+        assert_eq!(stats.date_range_label(), "2025-01-02 至 2025-03-04");
+        Ok(())
+    }
+
+    #[test]
+    fn filters_records_by_pool_and_keyword() -> Result<(), String> {
         let records = vec![
             wish_json(
                 "4",
@@ -491,24 +1034,26 @@ mod tests {
             wish_json("1", "11301", Some("冷刃"), "200", Some("3"), None)?,
         ];
 
-        let char_only = filter_records(
+        let all = filter_records(
             &records,
             &RecordFilter {
-                view: RecordView::Characters,
                 pool: None,
+                rarity: None,
+                kind: None,
                 query: String::new(),
             },
         );
         assert_eq!(
-            char_only.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
-            vec!["4", "2"]
+            all.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
+            vec!["4", "3", "2", "1"]
         );
 
         let weapon_in_weapon_pool = filter_records(
             &records,
             &RecordFilter {
-                view: RecordView::Weapons,
                 pool: Some(Pool::Weapon),
+                rarity: None,
+                kind: None,
                 query: "西风".to_owned(),
             },
         );
@@ -523,8 +1068,9 @@ mod tests {
         let history_keyword = filter_records(
             &records,
             &RecordFilter {
-                view: RecordView::History,
                 pool: Some(Pool::Standard),
+                rarity: None,
+                kind: None,
                 query: "11301".to_owned(),
             },
         );
@@ -534,6 +1080,50 @@ mod tests {
                 .map(|w| w.id.as_str())
                 .collect::<Vec<_>>(),
             vec!["1"]
+        );
+
+        let five_star_characters = filter_records(
+            &records,
+            &RecordFilter {
+                pool: None,
+                rarity: Some(Rarity::Five),
+                kind: Some(ItemKind::Character),
+                query: String::new(),
+            },
+        );
+        assert_eq!(
+            five_star_characters
+                .iter()
+                .map(|w| w.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["4"]
+        );
+
+        let four_star_weapons = filter_records(
+            &records,
+            &RecordFilter {
+                pool: None,
+                rarity: Some(Rarity::Four),
+                kind: Some(ItemKind::Weapon),
+                query: String::new(),
+            },
+        );
+        assert_eq!(
+            four_star_weapons
+                .iter()
+                .map(|w| w.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["3"]
+        );
+
+        assert_eq!(
+            pool_counts(&records),
+            BTreeMap::from([
+                (Pool::Character, 1),
+                (Pool::Weapon, 1),
+                (Pool::Beginner, 1),
+                (Pool::Standard, 1),
+            ])
         );
         Ok(())
     }

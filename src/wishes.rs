@@ -3,6 +3,9 @@ mod statistics;
 pub(crate) mod store;
 mod ui;
 
+pub(crate) const PROGRESS_MAX_HEIGHT: f32 = 240.0;
+pub(crate) const DETAIL_TABLE_MIN_WIDTH: f32 = 720.0;
+
 pub(crate) const SCHEMA: &str = "
     CREATE TABLE wish_records (
         uid TEXT NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,

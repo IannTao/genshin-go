@@ -78,9 +78,16 @@ struct RawGroup {
 #[derive(Clone, Copy)]
 pub(super) struct PoolMeta {
     pub(super) label: &'static str,
+    pub(super) filter_label: &'static str,
     pub(super) card_test_id: &'static str,
     pub(super) filter_test_id: &'static str,
+    pub(super) five_toggle_test_id: &'static str,
+    pub(super) four_toggle_test_id: &'static str,
+    pub(super) progress_test_id: &'static str,
     pub(super) five_star_limit: Option<usize>,
+    /// Numeric five-star cap for the detail table. Beginner wishes have no
+    /// normal five-star pity, but the table still shows progress out of 20.
+    pub(super) detail_five_star_limit: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -101,43 +108,71 @@ impl Pool {
         Self::Beginner,
     ];
 
+    pub(super) const OVERVIEW: [Self; 4] = [
+        Self::Standard,
+        Self::Character,
+        Self::Weapon,
+        Self::ChronicledAndLightrace,
+    ];
+
     pub(super) fn meta(self) -> PoolMeta {
         match self {
             Self::Character => PoolMeta {
                 label: "角色活动祈愿",
+                filter_label: "角色池",
                 card_test_id: "wish-pool-character",
                 filter_test_id: "wish-filter-pool-character",
+                five_toggle_test_id: "wish-pool-character-five-star",
+                four_toggle_test_id: "wish-pool-character-four-star",
+                progress_test_id: "wish-pool-character-progress",
                 five_star_limit: Some(90),
+                detail_five_star_limit: 90,
             },
             Self::Weapon => PoolMeta {
                 label: "武器活动祈愿",
+                filter_label: "武器池",
                 card_test_id: "wish-pool-weapon",
                 filter_test_id: "wish-filter-pool-weapon",
+                five_toggle_test_id: "wish-pool-weapon-five-star",
+                four_toggle_test_id: "wish-pool-weapon-four-star",
+                progress_test_id: "wish-pool-weapon-progress",
                 five_star_limit: Some(80),
+                detail_five_star_limit: 80,
             },
             Self::ChronicledAndLightrace => PoolMeta {
-                label: "集录／溯光祈愿",
+                label: "集录与溯光祈愿",
+                filter_label: "集录池",
                 card_test_id: "wish-pool-chronicled",
                 filter_test_id: "wish-filter-pool-chronicled",
+                five_toggle_test_id: "wish-pool-chronicled-five-star",
+                four_toggle_test_id: "wish-pool-chronicled-four-star",
+                progress_test_id: "wish-pool-chronicled-progress",
                 five_star_limit: Some(90),
+                detail_five_star_limit: 90,
             },
             Self::Standard => PoolMeta {
                 label: "常驻祈愿",
+                filter_label: "常驻池",
                 card_test_id: "wish-pool-standard",
                 filter_test_id: "wish-filter-pool-standard",
+                five_toggle_test_id: "wish-pool-standard-five-star",
+                four_toggle_test_id: "wish-pool-standard-four-star",
+                progress_test_id: "wish-pool-standard-progress",
                 five_star_limit: Some(90),
+                detail_five_star_limit: 90,
             },
             Self::Beginner => PoolMeta {
                 label: "新手祈愿",
+                filter_label: "新手池",
                 card_test_id: "wish-pool-beginner",
                 filter_test_id: "wish-filter-pool-beginner",
+                five_toggle_test_id: "wish-pool-beginner-five-star",
+                four_toggle_test_id: "wish-pool-beginner-four-star",
+                progress_test_id: "wish-pool-beginner-progress",
                 five_star_limit: None,
+                detail_five_star_limit: 20,
             },
         }
-    }
-
-    pub(super) fn label(self) -> &'static str {
-        self.meta().label
     }
 }
 
@@ -149,7 +184,7 @@ pub(super) enum ItemKind {
 }
 
 impl ItemKind {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Character => "角色",
             Self::Weapon => "武器",
@@ -315,6 +350,10 @@ impl Wish {
         }
     }
 
+    pub(super) fn item_id(&self) -> &str {
+        &self.item_id
+    }
+
     pub(super) fn display_name(&self) -> String {
         self.name
             .as_deref()
@@ -323,11 +362,15 @@ impl Wish {
             .map_or_else(|| format!("物品 {}", self.item_id), str::to_owned)
     }
 
-    fn pool_label(&self) -> &str {
-        match self.pool() {
-            Some(pool) => pool.label(),
-            None => self.gacha_type.as_str(),
-        }
+    /// Draw times are stored in UTC; the workbench shows them as UTC+8.
+    pub(super) fn display_time_utc8(&self) -> String {
+        NaiveDateTime::parse_from_str(&self.time, TIME_FORMAT)
+            .ok()
+            .and_then(|utc| utc.checked_add_signed(Duration::hours(8)))
+            .map_or_else(
+                || self.time.clone(),
+                |time| time.format(TIME_FORMAT).to_string(),
+            )
     }
 
     pub(super) fn matches_query(&self, query: &str) -> bool {
@@ -337,24 +380,7 @@ impl Wish {
         }
         self.display_name().to_lowercase().contains(&needle)
             || self.item_id.to_lowercase().contains(&needle)
-            || self.pool_label().to_lowercase().contains(&needle)
             || self.id.to_lowercase().contains(&needle)
-            || self
-                .item_type
-                .as_deref()
-                .is_some_and(|item_type| item_type.to_lowercase().contains(&needle))
-            || self.item_kind().label().contains(&needle)
-    }
-
-    pub(super) fn label(&self) -> String {
-        let pool = self.pool_label();
-        let name = self.display_name();
-        let rank = self
-            .rank_type
-            .as_deref()
-            .filter(|rank| !rank.is_empty())
-            .map_or_else(String::new, |rank| format!(" · {rank} 星"));
-        format!("{} · {pool} · {name}{rank}", self.time)
     }
 }
 
@@ -659,12 +685,14 @@ mod tests {
             Some("神里绫华"),
         );
         assert_eq!(ayaka.display_name(), "神里绫华");
-        assert_eq!(ayaka.pool_label(), "角色活动祈愿");
+        assert_eq!(ayaka.display_time_utc8(), "2025-10-09 16:00:00");
+        assert_eq!(Pool::Character.meta().filter_label, "角色池");
+        assert_eq!(Pool::Beginner.meta().filter_label, "新手池");
         assert!(ayaka.matches_query("绫华"));
         assert!(ayaka.matches_query("10000002"));
-        assert!(ayaka.matches_query("角色活动"));
-        assert!(ayaka.matches_query("character"));
         assert!(ayaka.matches_query("1000000000000000001"));
+        assert!(!ayaka.matches_query("角色活动"));
+        assert!(!ayaka.matches_query("character"));
         assert!(!ayaka.matches_query("西风剑"));
 
         let nameless = sample_wish("1000000000000000002", "11401", None, Some("   "));
