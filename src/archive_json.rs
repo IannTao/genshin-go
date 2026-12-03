@@ -46,9 +46,17 @@ pub(crate) fn file_button(
     format: &'static str,
     on_pick: impl Fn(Result<PathBuf, String>) + 'static,
 ) -> impl IntoElement {
+    file_button_labeled(format!("选择 {format} 文件"), format, on_pick)
+}
+
+pub(crate) fn file_button_labeled(
+    label: impl Into<String>,
+    format: &'static str,
+    on_pick: impl Fn(Result<PathBuf, String>) + 'static,
+) -> impl IntoElement {
     let owner = Owner::current();
     let on_pick = Rc::new(on_pick);
-    button(format!("选择 {format} 文件"), move || {
+    button(label.into(), move || {
         let on_pick = on_pick.clone();
         owner.run(move || {
             let request = pick_paths(

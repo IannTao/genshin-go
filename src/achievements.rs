@@ -4,46 +4,55 @@ pub(crate) mod store;
 
 pub(crate) const SCHEMA: &str = store::SCHEMA;
 
-use crate::archive_json::file_button;
-use crate::launcher::button;
+use crate::archive_json::file_button_labeled;
+use crate::keyboard::{
+    FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
+};
+use crate::launcher::{BORDER, CARD, INK, MUTED_INK, button, focusable_button};
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
 use nsh_base::theme;
-use nsh_core::element::{input, open_url};
+use nsh_core::element::{KeyOptions, input, on_key_with, open_url};
+use nsh_core::keymap::When;
 use nsh_core::prelude::*;
+use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
-use store::Preview;
+
+#[derive(Clone)]
+pub(crate) struct AchievementsContext {
+    pub(crate) db: Result<LocalDb, String>,
+    pub(crate) profile: Signal<Profile>,
+    pub(crate) revision: Signal<u64>,
+    pub(crate) is_narrow: Rc<dyn Fn() -> bool>,
+    pub(crate) open_profile: Rc<dyn Fn()>,
+}
 
 #[derive(Clone)]
 struct ImportControls {
     db: LocalDb,
     path: Signal<String>,
-    archive: Signal<Option<Rc<Archive>>>,
-    preview: Signal<Option<Rc<Preview>>>,
+    pending: Signal<Option<Rc<Archive>>>,
     message: Signal<String>,
     revision: Signal<u64>,
+    open_profile: Rc<dyn Fn()>,
+    read_handle: Rc<Cell<Option<FocusHandle>>>,
 }
 
 impl ImportControls {
     fn set_path(&self, path: String) {
         self.path.set(path);
-        self.clear_loaded_file();
+        if self.pending.get_untracked().is_some() {
+            self.pending.set(None);
+        }
         self.message.set(String::new());
     }
 
-    fn clear_loaded_file(&self) {
-        if self.archive.get_untracked().is_some() {
-            self.archive.set(None);
+    fn load(&self, profile: Signal<Profile>) {
+        if self.pending.get_untracked().is_some() {
+            self.pending.set(None);
         }
-        if self.preview.get_untracked().is_some() {
-            self.preview.set(None);
-        }
-    }
-
-    fn load(&self) {
-        self.clear_loaded_file();
         let path = self.path.get_untracked();
         let path = path.trim().trim_matches('"');
         if path.is_empty() {
@@ -52,41 +61,45 @@ impl ImportControls {
         }
         match Archive::read(Path::new(path)) {
             Ok(archive) => {
-                self.archive.set(Some(Rc::new(archive)));
-                self.message.set(String::new());
+                let archive = Rc::new(archive);
+                let uids = profile.get_untracked().uids;
+                match archive.uid.as_deref() {
+                    Some(uid) if uids.iter().any(|target| target == uid) => {
+                        let uid = uid.to_owned();
+                        self.import_into(&uid, &archive);
+                    }
+                    Some(_) | None => {
+                        self.message.set(String::new());
+                        self.pending.set(Some(archive));
+                    }
+                }
             }
             Err(error) => self.message.set(error),
         }
     }
 
-    fn preview(&self, uid: &str, archive: &Archive) {
-        match store::preview(&self.db, uid, archive) {
-            Ok(preview) => {
-                self.preview.set(Some(Rc::new(preview)));
-                self.message.set(String::new());
-            }
+    fn import_into(&self, uid: &str, archive: &Archive) {
+        self.pending.set(None);
+        let preview = match store::preview(&self.db, uid, archive) {
+            Ok(preview) => preview,
             Err(error) => {
-                self.preview.set(None);
-                self.message.set(error);
+                self.message.set(format!("导入失败：{error}"));
+                return;
             }
-        }
-    }
-
-    fn import(&self, preview: &Rc<Preview>) {
-        if !self
-            .preview
-            .get_untracked()
-            .is_some_and(|current| Rc::ptr_eq(&current, preview))
-        {
+        };
+        if !preview.has_changes() {
+            self.message.set(format!(
+                "已检查 UID {uid} 的成就进度：{}\n{}",
+                preview.summary(),
+                preview.overlap(),
+            ));
             return;
         }
-        self.preview.set(None);
-        match store::import(&self.db, preview) {
+        match store::import(&self.db, &preview) {
             Ok(backup) => {
                 self.revision.update(|revision| *revision += 1);
                 self.message.set(format!(
-                    "已导入 UID {} 的成就进度。导入前备份：{}\n{}\n{}",
-                    preview.uid,
+                    "已导入 UID {uid} 的成就进度。导入前备份：{}\n{}\n{}",
                     backup.display(),
                     preview.summary(),
                     preview.overlap(),
@@ -96,126 +109,296 @@ impl ImportControls {
         }
     }
 
-    fn file_input(&self) -> View {
+    fn file_input(&self, profile: Signal<Profile>) -> impl IntoElement {
         let path = self.path;
         let edit = self.clone();
         let browse = self.clone();
         let load = self.clone();
+        let read_handle = self.read_handle.clone();
+        let (read_button, handle) =
+            focusable_button("读取 UIAF 文件", move |_| load.load(profile));
+        read_handle.set(handle);
         view()
+            .flex_1()
+            .min_w(px(220.0))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
             .gap_2()
             .child(
-                input()
-                    .test_id("uiaf-file")
-                    .label("UIAF JSON 文件路径")
-                    .placeholder("UIAF JSON 文件路径")
-                    .h_10()
-                    .px_3()
-                    .bg(move || theme().secondary)
-                    .value(move || path.get())
-                    .on_change(move |value: &str| edit.set_path(value.to_owned())),
+                register_input(
+                    input()
+                        .test_id("uiaf-file")
+                        .label("UIAF JSON 文件路径")
+                        .placeholder("UIAF JSON 文件路径")
+                        .h_10()
+                        .px_3()
+                        .bg(move || theme().secondary)
+                        .value(move || path.get())
+                        .on_change(move |value: &str| edit.set_path(value.to_owned())),
+                )
+                .flex_1()
+                .min_w(px(160.0)),
             )
+            .child(file_button_labeled(
+                "导入 UIAF",
+                "UIAF",
+                move |result| match result {
+                    Ok(path) => {
+                        browse.set_path(path.to_string_lossy().into_owned());
+                        browse.load(profile);
+                    }
+                    Err(error) => browse.message.set(error),
+                },
+            ))
+            .child(read_button)
+    }
+
+    fn import_dialog(
+        &self,
+        profile: Signal<Profile>,
+        archive: Rc<Archive>,
+    ) -> nsh_core::element::Modal {
+        let controls = self.clone();
+        with_modal_scope(self.read_handle.get(), move || {
+            let escape_controls = controls.clone();
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: When::Always,
+                    ..KeyOptions::default()
+                },
+                move |_| escape_controls.pending.set(None),
+            );
+
+            let (cancel, cancel_handle) =
+                dialog_button("uiaf-import-cancel", "取消", move || {
+                    controls.pending.set(None);
+                });
+            restore_focus(cancel_handle);
+
+            let uids = profile.get_untracked().uids;
+            let mut content = view()
+                .test_id("uiaf-import-card")
+                .w_full()
+                .max_w(px(440.0))
+                .p(px(24.0))
+                .gap(px(14.0))
+                .rounded(px(12.0))
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER);
+            let mut actions = view().w_full().flex_row().flex_wrap().justify_end().gap_2();
+            let mut instruction = None;
+            let mut target_options = None;
+            match archive.uid.as_deref() {
+                Some(uid) if uids.iter().any(|target| target == uid) => {
+                    let target = controls.clone();
+                    let archive = archive.clone();
+                    let uid = uid.to_owned();
+                    actions = actions.child(button(format!("导入至 UID {uid}"), move || {
+                        target.import_into(&uid, &archive);
+                    }));
+                }
+                Some(uid) => {
+                    instruction = Some(text(format!(
+                        "文件声明的 UID 为 {uid}，请先在角色资料中创建该数据空间"
+                    )));
+                    actions = actions.child(profile_guide_button(&controls));
+                }
+                None if uids.is_empty() => {
+                    instruction = Some(text("文件未声明 UID，请先在角色资料中创建 UID 数据空间"));
+                    actions = actions.child(profile_guide_button(&controls));
+                }
+                None => {
+                    instruction = Some(text("文件未声明 UID，请选择导入目标"));
+                    target_options = Some(import_target_options(&controls, &archive, uids));
+                }
+            }
+            content = content
+                .child(
+                    text("导入 UIAF")
+                        .text_size(px(19.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(INK),
+                )
+                .child(text(format!("已读取 {} 项成就", archive.records.len())));
+            if let Some(instruction) = instruction {
+                content = content.child(instruction.text_color(MUTED_INK));
+            }
+            if let Some(options) = target_options {
+                content = content.child(options);
+            }
+            content = content.child(actions.child(cancel));
+            nsh_base::dialog()
+                .test_id("uiaf-import-dialog")
+                .role(AccessibilityRole::AlertDialog)
+                .label("导入 UIAF")
+                .close_on_escape(true)
+                .close_on_backdrop_press(false)
+                .on_cancel(move || controls.pending.set(None))
+                .w_full()
+                .h_full()
+                .items_center()
+                .justify_center()
+                .p_4()
+                .bg(AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14).opacity(0.45))
+                .child(content)
+        })
+    }
+}
+
+fn profile_guide_button(controls: &ImportControls) -> impl IntoElement {
+    let controls = controls.clone();
+    let open_profile = controls.open_profile.clone();
+    button("前往角色资料", move || {
+        controls.pending.set(None);
+        open_profile();
+    })
+}
+
+fn import_target_options(
+    controls: &ImportControls,
+    archive: &Rc<Archive>,
+    uids: Vec<String>,
+) -> View {
+    view().child(
+        scroll()
+            .max_h(px(220.0))
             .child(
                 view()
                     .flex_row()
                     .flex_wrap()
                     .gap_2()
-                    .child(file_button("UIAF", move |result| match result {
-                        Ok(path) => {
-                            browse.set_path(path.to_string_lossy().into_owned());
-                            browse.load();
-                        }
-                        Err(error) => browse.message.set(error),
-                    }))
-                    .child(button("读取 UIAF 文件", move || load.load())),
-            )
-    }
-
-    fn loaded(&self, profile: Signal<Profile>) -> impl IntoElement {
-        let controls = self.clone();
-        dynamic(move || {
-            let archive = controls.archive.get()?;
-            let uids = profile.get().uids;
-            let cancel = controls.clone();
-            let mut content = view()
-                .gap_2()
-                .child(text(format!("已读取 {} 项成就", archive.records.len())))
-                .child(button("取消导入 UIAF", move || {
-                    cancel.set_path(String::new());
-                }));
-            let targets = match &archive.uid {
-                Some(uid) if uids.contains(uid) => vec![uid.clone()],
-                Some(uid) => {
-                    return Some(content.child(text(format!(
-                        "文件声明的 UID 为 {uid}，请先在角色资料中创建该数据空间"
-                    ))));
-                }
-                None if uids.is_empty() => {
-                    return Some(content.child(text("请先在角色资料中创建 UID 数据空间")));
-                }
-                None => {
-                    content = content.child(text("文件未声明 UID，请选择导入目标"));
-                    uids
-                }
-            };
-            Some(
-                content
-                    .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
-                            .children(targets.into_iter().map(|uid| {
-                                let controls = controls.clone();
-                                let archive = archive.clone();
-                                button(format!("预览导入至 UID {uid}"), move || {
-                                    controls.preview(&uid, &archive);
-                                })
-                                .into_element()
-                            })),
-                    )
-                    .child(controls.preview.get().map(|preview| {
-                        let controls = controls.clone();
-                        view()
-                            .gap_2()
-                            .child(text(preview.summary()))
-                            .child(text(preview.overlap()))
-                            .child(preview.has_changes().then(|| {
-                                button("备份并确认导入", move || controls.import(&preview))
-                            }))
+                    .children(uids.into_iter().map(|uid| {
+                        let target = controls.clone();
+                        let archive = archive.clone();
+                        button(format!("导入至 UID {uid}"), move || {
+                            target.import_into(&uid, &archive);
+                        })
+                        .into_element()
                     })),
-            )
-        })
-    }
+            ),
+    )
 }
 
-pub(crate) fn section(
-    db: Result<LocalDb, String>,
-    profile: Signal<Profile>,
-    revision: Signal<u64>,
-) -> View {
-    let content = view().gap_4();
+pub(super) fn dialog_button(
+    test_id: &'static str,
+    label: &'static str,
+    action: impl Fn() + 'static,
+) -> (View, Option<FocusHandle>) {
+    register_button_with_handle(
+        view()
+            .test_id(test_id)
+            .px_4()
+            .py_2()
+            .rounded(px(7.0))
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER)
+            .role(AccessibilityRole::Button)
+            .label(label)
+            .child(text(label).text_color(INK).min_w(px(0.0))),
+        move |_| action(),
+        None,
+    )
+}
+
+pub(crate) fn section(context: AchievementsContext) -> View {
+    let AchievementsContext {
+        db,
+        profile,
+        revision,
+        is_narrow,
+        open_profile,
+    } = context;
     let db = match db {
         Ok(db) => db,
-        Err(error) => return content.child(text(error)),
+        Err(error) => return view().gap_4().child(text(error)),
     };
+    let import_message = signal(String::new());
+    let progress_message = signal(None::<(String, String)>);
     let controls = ImportControls {
         db: db.clone(),
         path: signal(String::new()),
-        archive: signal(None),
-        preview: signal(None),
-        message: signal(String::new()),
+        pending: signal(None),
+        message: import_message,
         revision,
+        open_profile,
+        read_handle: Rc::new(Cell::new(None)),
     };
     let export_db = db.clone();
-    let export_uid = profile;
-    let export_notice = controls.message;
-    let _ = (export_db, export_uid, export_notice);
-    content
-        .child(button("UIAF v1.1 格式规范", || {
-            drop(open_url("https://uigf.org/zh/standards/uiaf.html"));
+    let export_message = progress_message;
+    let current_profile = profile;
+    view()
+        .gap_3()
+        .child(
+            view()
+                .test_id("achievement-operation-bar")
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(text(move || {
+                    current_profile.get().active_uid.map_or_else(
+                        || "尚未选择游戏 UID".into(),
+                        |uid| format!("当前游戏 UID：{uid}"),
+                    )
+                }))
+                .child(button("UIAF v1.1 格式规范", || {
+                    drop(open_url("https://uigf.org/zh/standards/uiaf.html"));
+                }))
+                .child(button("导出 UIAF v1.1", move || {
+                    let Some(uid) = current_profile.get_untracked().active_uid else {
+                        export_message.set(Some((String::new(), "请先选择游戏 UID".into())));
+                        return;
+                    };
+                    export_uid(&export_db, &uid, export_message);
+                }))
+                .child(controls.file_input(profile)),
+        )
+        .child(dynamic({
+            let controls = controls.clone();
+            move || {
+                controls
+                    .pending
+                    .get()
+                    .map(|archive| controls.import_dialog(profile, archive))
+            }
         }))
-        .child(controls.file_input())
-        .child(controls.loaded(profile))
-        .child(text(move || controls.message.get()))
-        .child(progress::section(db, profile, revision))
+        .child(dynamic({
+            let controls = controls.clone();
+            move || {
+                let value = controls.message.get();
+                (!value.is_empty()).then(|| text(value).w_full().min_w(px(0.0)))
+            }
+        }))
+        .child(dynamic(move || {
+            progress_message
+                .get()
+                .filter(|(uid, _)| {
+                    uid.is_empty() || current_profile.get().active_uid.as_deref() == Some(uid)
+                })
+                .map(|(_, value)| text(value).w_full().min_w(px(0.0)))
+        }))
+        .child(progress::section(progress::Context {
+            db,
+            profile,
+            revision,
+            is_narrow,
+            message: progress_message,
+        }))
+}
+
+fn export_uid(db: &LocalDb, uid: &str, message: Signal<Option<(String, String)>>) {
+    let folder = db
+        .app_data()
+        .bucket_dir(crate::local_db::ArchiveBucket::AchievementExports);
+    match store::export(db, uid, &folder) {
+        Ok(path) => message.set(Some((
+            uid.to_owned(),
+            format!("UID {uid} 的 UIAF v1.1 已导出：{}", path.display()),
+        ))),
+        Err(error) => message.set(Some((uid.to_owned(), format!("导出失败：{error}")))),
+    }
 }

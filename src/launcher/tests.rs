@@ -201,6 +201,10 @@ impl LayoutHarness {
         };
         frame
     }
+
+    fn has(&self, test_id: &str) -> bool {
+        self.ids.contains_key(test_id)
+    }
 }
 
 #[test]
@@ -320,6 +324,33 @@ fn data_pages_reflow_controls_when_window_narrows() -> Result<(), String> {
         narrow_row.size.height.0
     );
 
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn achievement_collections_fold_into_a_switch_bar_when_window_narrows() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["100000001".to_owned()])?;
+    app.press("nav-achievements");
+
+    assert!(app.has("achievement-collection-sidebar"));
+    assert!(!app.has("achievement-collection-switch"));
+    let content = app.frame("launcher-content");
+    let sidebar = app.frame("achievement-collection-sidebar");
+    assert!(sidebar.size.width.0 > 0.0);
+    assert!(sidebar.origin.x.0 + sidebar.size.width.0 <= content.size.width.0 + 1.0);
+
+    app.set_viewport(480.0, 640.0);
+    assert!(!app.has("achievement-collection-sidebar"));
+    assert!(app.has("achievement-collection-switch"));
+    let content = app.frame("launcher-content");
+    let switch = app.frame("achievement-collection-switch");
+    assert!(switch.size.width.0 <= content.size.width.0 + 1.0);
+
+    app.press("achievement-collection-switch-toggle");
+    assert!(app.has("achievement-collection-1"));
+    app.press("achievement-collection-1");
+    assert!(!app.has("achievement-collection-1"));
     Ok(())
 }
 
@@ -731,7 +762,7 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
     app.press("nav-plugins");
 
     // OFF state hides management area.
-    assert!(!app.ids.contains_key("plugins-management-area"));
+    assert!(!app.has("plugins-management-area"));
     assert_plugin_nodes_fit_content(&app, &["plugins-risk-card", "plugins-injection-switch"]);
 
     // Confirm modal opens with positive bounds.
