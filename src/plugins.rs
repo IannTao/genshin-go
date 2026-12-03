@@ -10,7 +10,8 @@ use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
 use crate::launcher::{
-    ACCENT, BORDER, CARD, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, SURFACE,
+    ACCENT, BORDER, CARD, DIALOG_BACKDROP, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG,
+    NAV_ACTIVE_INK, SURFACE,
 };
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
@@ -71,7 +72,6 @@ const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00a6_262a, 0x00f2_8b8e);
 const DANGER_BTN_BG: AdaptiveColor = AdaptiveColor::rgb(0x00a6_262a, 0x0084_373a);
 const DANGER_BTN_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f0ee, 0x00ff_f0ee);
 const DIALOG_CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x001b_2733);
-const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
 
 const SETTING_CELL_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_faf7, 0x001f_2b35);
 const SETTING_CELL_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00de_e7e1, 0x0034_4652);

@@ -8,7 +8,7 @@ use crate::archive_json::file_button_labeled;
 use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
-use crate::launcher::{BORDER, CARD, INK, MUTED_INK, button, focusable_button};
+use crate::launcher::{BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, button, focusable_button};
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
@@ -242,7 +242,7 @@ impl ImportControls {
                 .items_center()
                 .justify_center()
                 .p_4()
-                .bg(AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14).opacity(0.45))
+                .bg(DIALOG_BACKDROP.opacity(0.45))
                 .child(content)
         })
     }
