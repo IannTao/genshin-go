@@ -403,20 +403,6 @@ declarations of `genshin-go/native` into `.nsh/types`. Register more with `regis
 NSH-generated files stay in `.nsh/`: runner sources in `.nsh/rust/` and default packages in `.nsh/out/`.
 Cargo keeps its normal `target/` directory and respects your existing `CARGO_TARGET_DIR`.
 
-## UI prototype
+## 设计稿
 
-Open the interactive Windows launcher prototype:
-
-```powershell
-Start-Process .\src\launcher-prototype.html
-```
-
-Use **演示场景** in the lower left to try first-time setup, an interrupted download, or an expired authorization. Downloads, QR confirmations, and UID records use in-memory sample data. See the [interaction design](docs/specs/launcher-ui-design.md).
-
-Open the earlier three-layout comparison:
-
-```powershell
-Start-Process .\src\ui-prototype.html
-```
-
-Use the floating arrows or the left and right arrow keys to compare variants A, B and C. The URL's `?variant=` value keeps the selected layout on reload. Account, directory, sign-in and launch controls are local demonstrations; the production Rust UI remains the app entry.
+桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。文字化功能清单与评审入口见 [docs/launcher-workbench.md](docs/launcher-workbench.md)。

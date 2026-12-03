@@ -13,7 +13,7 @@
   - [docs/launcher-workbench.md](../launcher-workbench.md)：功能清单与工作区接入状态快照。
   - `docs/validation/`：实机与交互验证脚本和记录。
   - `docs/specs/launcher-tickets/`：一期 T01–T28 票稿与发布/同步脚本。
-- **历史原型（非实现基准）**：`src/launcher-prototype.*`、`src/ui-prototype.html`、`docs/launcher-scope.md`、`docs/specs/launcher-phase-one.md`。
+- **历史规格（非实现基准）**：`docs/launcher-scope.md`、`docs/specs/launcher-phase-one.md`。
 
 ## 源码与测试入口
 
