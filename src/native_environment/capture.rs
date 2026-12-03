@@ -6,13 +6,17 @@
 
 use super::{
     elevation::{AcceptError, Handshake},
-    process::runas_powershell,
+    process::elevate_capture_helper,
 };
 use crate::{
     capture::pcap,
     launcher::{CaptureSession, CapturedFrame},
 };
-use std::{collections::VecDeque, os::windows::io::OwnedHandle, rc::Rc, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+    time::Duration,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpStream, tcp::OwnedReadHalf},
@@ -24,9 +28,26 @@ const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_SNAPSHOT: usize = 32 * 1024 * 1024;
 const CHANNEL_PREFIX: &str = "内置抓包握手通道失败：";
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct PacketKey {
+    interface_id: u32,
+    timestamp: u64,
+    length: u32,
+    digest: [u8; 16],
+}
+
+fn packet_key(packet: &pcap::Packet) -> PacketKey {
+    PacketKey {
+        interface_id: packet.interface_id,
+        timestamp: packet.timestamp,
+        length: u32::try_from(packet.frame.len()).unwrap_or(u32::MAX),
+        digest: md5::compute(&packet.frame).0,
+    }
+}
+
 struct RelayState {
     stream: Option<BufReader<OwnedReadHalf>>,
-    yielded: usize,
+    yielded: HashMap<PacketKey, usize>,
     pending: VecDeque<Vec<u8>>,
 }
 
@@ -37,7 +58,7 @@ pub(super) async fn start() -> Result<CaptureSession, String> {
     let (stream, token) = handshake
         .accept(
             "builtin-capture-elevation",
-            |port, token| elevate(port, &token),
+            |port, token| elevate_capture_helper(port, &token),
             Some(CONNECT_TIMEOUT),
         )
         .await
@@ -65,18 +86,6 @@ async fn open_stream(mut stream: TcpStream, token: &str) -> Result<CaptureSessio
     }
 }
 
-fn elevate(port: u16, token: &str) -> Result<Option<OwnedHandle>, String> {
-    let script = format!(
-        "$port = {port}\n$token = '{token}'\n{}",
-        include_str!("capture-process.ps1")
-    );
-    runas_powershell(
-        &script,
-        "已取消内置抓包管理员权限请求",
-        "无法启动内置抓包监听",
-    )
-}
-
 fn accept_error(error: AcceptError) -> String {
     match error {
         AcceptError::Channel(error) => format!("{CHANNEL_PREFIX}{error}"),
@@ -92,7 +101,7 @@ fn session(stream: TcpStream) -> CaptureSession {
     let (read, write) = stream.into_split();
     let relay = Rc::new(Relay(Mutex::new(RelayState {
         stream: Some(BufReader::new(read)),
-        yielded: 0,
+        yielded: HashMap::new(),
         pending: VecDeque::new(),
     })));
     let next = relay.clone();
@@ -120,13 +129,21 @@ async fn read_frame(relay: &Relay) -> Result<Option<CapturedFrame>, String> {
             return Ok(None);
         };
         let snapshot = read_snapshot(stream).await?;
-        let frames = pcap::frames(&snapshot)?;
-        let previous = state.yielded;
-        if frames.len() < previous {
-            continue;
+        let mut packets = pcap::packets(&snapshot)?;
+        // pktmon flushes per-CPU buffers, so one snapshot can list a response
+        // before its request; the handshake decoder requires capture order.
+        packets.sort_by_key(|packet| packet.timestamp);
+        let mut seen: HashMap<PacketKey, usize> = HashMap::new();
+        for packet in packets {
+            let key = packet_key(&packet);
+            let count = seen.entry(key).or_insert(0);
+            *count += 1;
+            let already = state.yielded.entry(key).or_insert(0);
+            if *count > *already {
+                *already = *count;
+                state.pending.push_back(packet.frame);
+            }
         }
-        state.yielded = frames.len();
-        state.pending.extend(frames.into_iter().skip(previous));
     }
 }
 
@@ -261,6 +278,60 @@ mod tests {
             panic!("helper exit was hidden");
         };
         assert_eq!(error, "内置抓包辅助进程已退出");
+        assert!(matches!(server.await, Ok(Ok(true))));
+    }
+
+    async fn write_snapshot(stream: &mut TcpStream, body: &[u8]) -> std::io::Result<()> {
+        stream
+            .write_all(&u32::try_from(body.len()).unwrap_or(u32::MAX).to_be_bytes())
+            .await?;
+        stream.write_all(body).await
+    }
+
+    #[tokio::test]
+    async fn relays_pcapng_snapshots_including_empty_and_out_of_order_flushes() {
+        let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await else {
+            panic!("listener bind failed");
+        };
+        let Ok(address) = listener.local_addr() else {
+            panic!("listener address missing");
+        };
+        let snapshots = vec![
+            pcap::test_pcapng_snapshot(&[]),
+            pcap::test_pcapng_snapshot(&[(10, b"first"), (30, b"third")]),
+            pcap::test_pcapng_snapshot(&[
+                (10, b"first"),
+                (20, b"second"),
+                (30, b"third"),
+                (40, b"fourth"),
+            ]),
+        ];
+        let server = tokio::spawn(async move {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return Ok::<bool, std::io::Error>(false);
+            };
+            let mut reader = BufReader::new(&mut stream);
+            let mut token = String::new();
+            reader.read_line(&mut token).await?;
+            drop(reader);
+            stream.write_all(&[1]).await?;
+            for snapshot in snapshots {
+                write_snapshot(&mut stream, &snapshot).await?;
+            }
+            Ok(true)
+        });
+        let Ok(client) = TcpStream::connect(address).await else {
+            panic!("client connect failed");
+        };
+        let Ok(session) = open_stream(client, "fixture-token").await else {
+            panic!("ready helper was rejected");
+        };
+        for expected in [b"first".as_slice(), b"third", b"second", b"fourth"] {
+            let Ok(Some(frame)) = session.next_frame().await else {
+                panic!("relayed pcapng frame missing");
+            };
+            assert_eq!(frame.bytes(), expected);
+        }
         assert!(matches!(server.await, Ok(Ok(true))));
     }
 

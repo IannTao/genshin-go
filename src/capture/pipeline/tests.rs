@@ -1,5 +1,5 @@
 use auto_artifactarium::r#gen::protos::{
-    AvatarInfo, Equip, Item, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
+    AvatarInfo, Equip, Item, PacketHead, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use protobuf::Message;
@@ -266,6 +266,41 @@ fn new_login_session_clears_previous_aggregation() -> Result<(), Box<dyn std::er
     let value = serde_json::to_value(&export)?;
     assert_eq!(value["weapons"].as_array().map(Vec::len), Some(0));
     assert!(value.get("metadata").is_none());
+    Ok(())
+}
+
+#[test]
+fn command_header_uid_adopts_the_session_without_a_token_response()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut pipeline = pipeline()?;
+    let header = |uid: u32| {
+        let mut head = PacketHead::new();
+        head.user_id = uid;
+        head.write_to_bytes().unwrap_or_default()
+    };
+    let base = u64::from(249_917_230_u32) << 32;
+    let mut items = vec![
+        weapon(base + 1, 11101, 20, 1, 2),
+        weapon(base + 2, 11301, 40, 2, 0),
+        weapon(base + 3, 11302, 1, 0, 0),
+        weapon(base + 4, 11303, 50, 3, 1),
+        weapon(base + 5, 11501, 90, 6, 0),
+    ];
+    items.extend(materials(base + 100));
+
+    pipeline.observe_header(&header(249_917_230));
+    assert_eq!(pipeline.uid(), Some(249_917_230));
+    pipeline.process(&item_packet(37, &items));
+    assert!(pipeline.received().items);
+
+    // The same account keeps the aggregation.
+    pipeline.observe_header(&header(249_917_230));
+    assert!(pipeline.received().items);
+
+    // A different account starts a clean session.
+    pipeline.observe_header(&header(800_000_001));
+    assert_eq!(pipeline.uid(), Some(800_000_001));
+    assert!(!pipeline.received().items);
     Ok(())
 }
 

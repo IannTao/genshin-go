@@ -44,32 +44,45 @@ use windows::{
 
 static SUPPORTS_SELF_ELEVATION: AtomicBool = AtomicBool::new(false);
 
-/// Handles `--internal-inject-launch` before desktop UI initialization or marks
-/// this executable as supporting self-elevated injection helper invocations.
+/// Handles hidden elevated-helper arguments before desktop UI initialization or
+/// marks this executable as supporting self-elevated helper invocations.
 pub(super) fn prepare_desktop_host() -> Option<i32> {
     let mut args = std::env::args_os();
     let _executable = args.next();
-    if args.next().as_deref() == Some(OsStr::new("--internal-inject-launch")) {
-        let code = match (args.next(), args.next(), args.next()) {
-            (Some(port_os), Some(token_os), None) => {
-                let parsed_port = port_os.to_str().and_then(|value| value.parse::<u16>().ok());
-                let parsed_token = token_os.to_str().filter(|value| {
-                    !value.is_empty()
-                        && value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
-                });
-                match (parsed_port, parsed_token) {
-                    (Some(port), Some(token)) => super::inject::run_helper_cli(port, token),
-                    _ => 2,
-                }
-            }
-            _ => 2,
+    let mode = args.next();
+    if mode.as_deref() == Some(OsStr::new("--internal-inject-launch")) {
+        let code = match helper_arguments(args) {
+            Some((port, token)) => super::inject::run_helper_cli(port, &token),
+            None => 2,
+        };
+        return Some(code);
+    }
+    if mode.as_deref() == Some(OsStr::new("--internal-capture-launch")) {
+        let code = match helper_arguments(args) {
+            Some((port, token)) => super::capture_helper::run(port, &token),
+            None => 2,
         };
         return Some(code);
     }
     SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
     None
+}
+
+/// Parses the shared `<port> <token>` payload of a self-elevated helper.
+fn helper_arguments(mut args: impl Iterator<Item = OsString>) -> Option<(u16, String)> {
+    let port = args.next()?.to_str()?.parse::<u16>().ok()?;
+    let token = args.next()?.to_str()?.to_owned();
+    if args.next().is_some() || !valid_token(&token) {
+        return None;
+    }
+    Some((port, token))
+}
+
+fn valid_token(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
 }
 
 pub(super) fn wide(value: &OsStr) -> Vec<u16> {
@@ -225,20 +238,45 @@ pub(super) fn runas_powershell(
     })
 }
 
-fn elevate_inject_helper(port: u16, token: &str) -> Result<Option<OwnedHandle>, String> {
+fn elevate_self(
+    parameters: &str,
+    unsupported: &str,
+    cancelled: &str,
+    failure_prefix: &str,
+) -> Result<Option<OwnedHandle>, String> {
     if !SUPPORTS_SELF_ELEVATION.load(Ordering::Acquire) {
-        return Err("当前运行方式不支持管理员插件注入".into());
+        return Err(unsupported.to_owned());
     }
     let exe = std::env::current_exe().map_err(|error| format!("无法获取启动器路径：{error}"))?;
     let directory = exe.parent().unwrap_or_else(|| Path::new("."));
-    let parameters = format!("--internal-inject-launch {port} {token}");
-    execute(&exe, directory, "runas", Some(&parameters), SW_HIDE).map_err(|error| {
+    execute(&exe, directory, "runas", Some(parameters), SW_HIDE).map_err(|error| {
         if error.code() == ERROR_CANCELLED.to_hresult() {
-            "已取消管理员权限请求".into()
+            cancelled.to_owned()
         } else {
-            format!("无法请求管理员权限启动游戏（{error}）")
+            format!("{failure_prefix}（{error}）")
         }
     })
+}
+
+fn elevate_inject_helper(port: u16, token: &str) -> Result<Option<OwnedHandle>, String> {
+    elevate_self(
+        &format!("--internal-inject-launch {port} {token}"),
+        "当前运行方式不支持管理员插件注入",
+        "已取消管理员权限请求",
+        "无法请求管理员权限启动游戏",
+    )
+}
+
+pub(super) fn elevate_capture_helper(
+    port: u16,
+    token: &str,
+) -> Result<Option<OwnedHandle>, String> {
+    elevate_self(
+        &format!("--internal-capture-launch {port} {token}"),
+        "当前运行方式不支持管理员内置抓包",
+        "已取消内置抓包管理员权限请求",
+        "无法启动内置抓包监听",
+    )
 }
 
 fn plugin_accept_error(error: AcceptError) -> String {
@@ -376,6 +414,18 @@ pub(super) async fn start_scanner(program: PathBuf) -> Result<ScannerInstance, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helper_arguments_require_port_token_and_no_extras() {
+        let parse =
+            |values: &[&str]| helper_arguments(values.iter().map(|value| OsString::from(*value)));
+        assert_eq!(parse(&["1234", "ab-cd"]), Some((1234, "ab-cd".to_owned())));
+        assert_eq!(parse(&["1234"]), None);
+        assert_eq!(parse(&["70000", "ab"]), None);
+        assert_eq!(parse(&["1234", ""]), None);
+        assert_eq!(parse(&["1234", "ab", "extra"]), None);
+        assert_eq!(parse(&["1234", "not a token"]), None);
+    }
 
     #[test]
     fn maps_plugin_handshake_errors_to_existing_messages() {

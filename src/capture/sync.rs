@@ -288,7 +288,10 @@ impl Runner {
 
     fn complete(&self) -> bool {
         let received = self.pipeline.received();
-        received.items && received.characters && received.achievements
+        self.pipeline.uid().is_some()
+            && received.items
+            && received.characters
+            && received.achievements
     }
 
     async fn wait_for_data(&mut self) -> Result<Stop, String> {

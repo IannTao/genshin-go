@@ -51,8 +51,8 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
-/// Handles `--internal-inject-launch` before desktop GUI startup and marks the
-/// process as supporting self-elevated plugin injection.
+/// Handles the hidden elevated-helper arguments before desktop GUI startup and
+/// marks the process as supporting self-elevated helpers.
 #[cfg(target_os = "windows")]
 #[must_use]
 pub fn prepare_desktop_host() -> Option<i32> {

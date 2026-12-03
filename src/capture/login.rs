@@ -3,9 +3,12 @@
 //! Field numbers follow the reviewed 7.2 `GetPlayerTokenRsp` layout:
 //! <https://github.com/MeChen618/AstaPS/blob/a49f51aa6f2787ffbc25cee46801b70dee860d23/src/main/proto/GetPlayerTokenRsp.proto>
 
-use std::fmt;
+use std::{collections::BTreeSet, fmt};
 
-use auto_artifactarium::{GameSniffer, r#gen::protos::Unk};
+use auto_artifactarium::{
+    GameSniffer,
+    r#gen::protos::{PacketHead, Unk},
+};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use protobuf::{Message, UnknownValueRef};
 
@@ -19,6 +22,12 @@ const RETCODE_FIELD: u32 = 14;
 const KEY_ID_FIELD: u32 = 440;
 const SERVER_SEED_FIELD: u32 = 477;
 const MIN_GAME_UID: u64 = 100_000_000;
+/// CN game UIDs are nine digits; ten-digit accounts only appear in newer regions.
+const PREFERRED_UID_LIMIT: u64 = 1_000_000_000;
+/// RSA-2048 ciphertext size of the base64 `server_rand_key` field.
+const RSA_CIPHERTEXT_BYTES: usize = 256;
+/// Login RSA keys bundled with the reviewed client build.
+const LOGIN_KEY_IDS: [u32; 2] = [4, 5];
 
 /// A successful login response whose server seed was verified with an embedded RSA key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +133,16 @@ impl LoginDecoder {
     }
 }
 
+/// Reads the player UID the game server puts in every command header.
+///
+/// Unlike the token response body, the command header layout is not scrambled
+/// between game versions, so this identifies the session even when the token
+/// response fields move or the client's first packet is missed.
+pub(super) fn header_uid(proto_header: &[u8]) -> Option<u32> {
+    let header = PacketHead::parse_from_bytes(proto_header).ok()?;
+    (u64::from(header.user_id) >= MIN_GAME_UID).then_some(header.user_id)
+}
+
 pub(super) fn parse_login_response(
     sniffer: &GameSniffer,
     data: &[u8],
@@ -131,7 +150,14 @@ pub(super) fn parse_login_response(
     let Ok(message) = Unk::parse_from_bytes(data) else {
         return Err(LoginError::NotLoginResponse);
     };
+    if has_reviewed_layout(&message) {
+        parse_reviewed_layout(sniffer, &message)
+    } else {
+        parse_discovered_layout(sniffer, &message)
+    }
+}
 
+fn has_reviewed_layout(message: &Unk) -> bool {
     let mut present = [false; 4];
     for (field, _) in message.unknown_fields() {
         match field {
@@ -142,10 +168,13 @@ pub(super) fn parse_login_response(
             _ => {}
         }
     }
-    if !present.into_iter().all(|found| found) {
-        return Err(LoginError::NotLoginResponse);
-    }
+    present.into_iter().all(|found| found)
+}
 
+fn parse_reviewed_layout(
+    sniffer: &GameSniffer,
+    message: &Unk,
+) -> Result<LoginResponse, LoginError> {
     let mut uid = None;
     let mut retcode = None;
     let mut key_id = None;
@@ -191,6 +220,75 @@ pub(super) fn parse_login_response(
         )));
     }
 
+    Ok(LoginResponse { uid, key_id })
+}
+
+/// Recognizes a token response whose field numbers moved in a later build.
+///
+/// Only the shape is assumed: a RSA-verifiable base64 server seed plus exactly
+/// one game-UID-sized varint. The reviewed layout above stays authoritative
+/// when its fields are present, so this only covers versions that reshuffle the
+/// token message itself.
+fn parse_discovered_layout(
+    sniffer: &GameSniffer,
+    message: &Unk,
+) -> Result<LoginResponse, LoginError> {
+    let mut key_id = None;
+    let mut seed_candidate = false;
+    let mut uids = BTreeSet::new();
+    for (_, value) in message.unknown_fields() {
+        match value {
+            UnknownValueRef::LengthDelimited(bytes) => {
+                if !(340..=344).contains(&bytes.len()) {
+                    continue;
+                }
+                let Ok(decoded) = BASE64_STANDARD.decode(bytes) else {
+                    continue;
+                };
+                if decoded.len() != RSA_CIPHERTEXT_BYTES {
+                    continue;
+                }
+                seed_candidate = true;
+                if let Some(found) = LOGIN_KEY_IDS
+                    .into_iter()
+                    .find(|id| sniffer.verify_login_seed(*id, &decoded))
+                {
+                    key_id = Some(found);
+                }
+            }
+            UnknownValueRef::Varint(value)
+                if (MIN_GAME_UID..=u64::from(u32::MAX)).contains(&value) =>
+            {
+                if let Ok(uid) = u32::try_from(value) {
+                    uids.insert(uid);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(key_id) = key_id else {
+        if seed_candidate {
+            log::warn!("内置抓包发现候选登录种子，但无法用内置 RSA 密钥校验");
+        }
+        return Err(LoginError::NotLoginResponse);
+    };
+    // Server timestamps also fall in the 32-bit range, so prefer the narrower
+    // nine-digit game-UID space before considering a ten-digit account.
+    let preferred: Vec<u32> = uids
+        .iter()
+        .copied()
+        .filter(|uid| u64::from(*uid) < PREFERRED_UID_LIMIT)
+        .collect();
+    let uid = match (preferred.as_slice(), uids.len()) {
+        ([uid], _) => *uid,
+        (_, 1) => uids.iter().next().copied().unwrap_or_default(),
+        _ => {
+            return Err(LoginError::Invalid(format!(
+                "登录响应无法唯一确定游戏 UID：候选 {uids:?}"
+            )));
+        }
+    };
+    log::info!("内置抓包按结构识别登录响应：UID {uid}，密钥 {key_id}");
     Ok(LoginResponse { uid, key_id })
 }
 
@@ -254,6 +352,85 @@ mod tests {
 
     fn decoder() -> Result<LoginDecoder, KeyTableError> {
         Ok(LoginDecoder::from_keys(&DispatchKeys::load(None)?))
+    }
+
+    #[test]
+    fn command_header_uid_is_extracted_without_the_token_body() {
+        let mut header = PacketHead::new();
+        header.user_id = 249_917_230;
+        let Ok(bytes) = header.write_to_bytes() else {
+            panic!("header serialization failed");
+        };
+        assert_eq!(header_uid(&bytes), Some(249_917_230));
+
+        let empty = PacketHead::new();
+        let Ok(bytes) = empty.write_to_bytes() else {
+            panic!("header serialization failed");
+        };
+        assert_eq!(header_uid(&bytes), None);
+        assert_eq!(header_uid(&[0xFF]), None);
+    }
+
+    #[test]
+    fn moved_token_fields_are_discovered_from_the_rsa_seed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use rsa::{
+            Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey, pkcs1::DecodeRsaPrivateKey,
+            rand_core::OsRng,
+        };
+
+        let private = RsaPrivateKey::from_pkcs1_pem(include_str!(
+            "../../vendor/auto-artifactarium/keys/private_key_4.pem"
+        ))?;
+        let encrypted = RsaPublicKey::from(&private).encrypt(
+            &mut OsRng,
+            Pkcs1v15Encrypt,
+            &123_456_789u64.to_be_bytes(),
+        )?;
+        let mut body = Vec::new();
+        let mut output = CodedOutputStream::vec(&mut body);
+        write_ok!(output.write_uint64(7, 249_917_230));
+        write_ok!(output.write_uint32(20, 0));
+        write_ok!(output.write_uint32(99, 4));
+        write_ok!(output.write_bytes(888, BASE64_STANDARD.encode(encrypted).as_bytes()));
+        write_ok!(output.flush());
+        drop(output);
+
+        let response = parse_login_response(&GameSniffer::new(), &body)?;
+        assert_eq!(response.uid(), 249_917_230);
+        assert_eq!(response.key_id(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn discovered_uid_must_be_unique() -> Result<(), Box<dyn std::error::Error>> {
+        use rsa::{
+            Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey, pkcs1::DecodeRsaPrivateKey,
+            rand_core::OsRng,
+        };
+
+        let private = RsaPrivateKey::from_pkcs1_pem(include_str!(
+            "../../vendor/auto-artifactarium/keys/private_key_4.pem"
+        ))?;
+        let encrypted = RsaPublicKey::from(&private).encrypt(
+            &mut OsRng,
+            Pkcs1v15Encrypt,
+            &123_456_789u64.to_be_bytes(),
+        )?;
+        let mut body = Vec::new();
+        let mut output = CodedOutputStream::vec(&mut body);
+        write_ok!(output.write_uint64(7, 249_917_230));
+        write_ok!(output.write_uint64(8, 349_917_230));
+        write_ok!(output.write_uint32(99, 4));
+        write_ok!(output.write_bytes(888, BASE64_STANDARD.encode(encrypted).as_bytes()));
+        write_ok!(output.flush());
+        drop(output);
+
+        let Err(error) = parse_login_response(&GameSniffer::new(), &body) else {
+            panic!("ambiguous UID candidates were accepted");
+        };
+        assert!(matches!(error, LoginError::Invalid(reason) if reason.contains("唯一")));
+        Ok(())
     }
 
     #[test]

@@ -10,6 +10,8 @@ use std::{
 #[cfg(target_os = "windows")]
 mod capture;
 #[cfg(target_os = "windows")]
+mod capture_helper;
+#[cfg(target_os = "windows")]
 mod elevation;
 #[cfg(target_os = "windows")]
 mod inject;

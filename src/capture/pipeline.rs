@@ -22,7 +22,7 @@ use auto_artifactarium::{
 
 use super::{
     game_data::GameData,
-    login::{LoginError, LoginResponse, parse_login_response},
+    login::{LoginError, LoginResponse, header_uid, parse_login_response},
     login_keys::DispatchKeys,
 };
 
@@ -120,13 +120,23 @@ impl Pipeline {
                 self.decrypted = self.decrypted.wrapping_add(commands.len() as u64);
                 let mut login = None;
                 for command in commands {
+                    self.observe_header(&command.proto_header);
                     match parse_login_response(&self.sniffer, &command.proto_data) {
                         Ok(response) => {
-                            self.begin_session();
+                            if self.uid != Some(response.uid()) {
+                                self.begin_session();
+                            }
                             self.uid = Some(response.uid());
                             login = Some(response);
                         }
                         Err(LoginError::NotLoginResponse) => self.process(&command.proto_data),
+                        // The command header already named the player; a token
+                        // response that cannot be checked (channel builds or
+                        // moved fields) must not abort the whole sync.
+                        Err(error) if self.uid.is_some() => {
+                            log::warn!("忽略无法校验的登录响应（已从命令头识别 UID）：{error}");
+                            self.process(&command.proto_data);
+                        }
                         Err(error) => return Err(error),
                     }
                 }
@@ -188,6 +198,25 @@ impl Pipeline {
             &self.achievement_capture,
             &self.data,
         )
+    }
+
+    /// Adopts the player UID carried by an unscrambled command header.
+    ///
+    /// The header is the most version-stable UID source: it survives token
+    /// response field changes and is present on the data notifications even
+    /// when the login response itself was dropped. A different UID starts a
+    /// new session so two accounts can never mix in one aggregation.
+    fn observe_header(&mut self, header: &[u8]) {
+        let Some(uid) = header_uid(header) else {
+            return;
+        };
+        if self.uid.is_some_and(|current| current != uid) {
+            self.begin_session();
+        }
+        if self.uid != Some(uid) {
+            log::info!("内置抓包从命令头识别游戏 UID {uid}");
+        }
+        self.uid = Some(uid);
     }
 
     fn begin_session(&mut self) {
