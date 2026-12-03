@@ -503,6 +503,15 @@ mod tests {
             added.completion_details().as_deref(),
             Some("完成时间未知 · 来源：手动标记")
         );
+        let exported = export(&db, UID, db.app_data().root())?;
+        let exported: Value = serde_json::from_slice(&fs::read(exported)?)?;
+        assert_eq!(
+            exported["list"],
+            json!([
+                { "id": 80001, "current": 3, "status": 2, "timestamp": 1_600_963_200 },
+                { "id": 80002, "current": 0, "status": 2, "timestamp": 253_402_271_999_i64 }
+            ])
+        );
 
         set_completions(
             &db,
@@ -517,6 +526,41 @@ mod tests {
             .ok_or("cleared mark missing")?;
         assert_eq!(cleared.label(), "成就 80001 · 未完成 · 进度 3");
         assert!(saved.iter().all(|record| !record.completed()));
+        let exported = export(&db, UID, db.app_data().root())?;
+        let exported: Value = serde_json::from_slice(&fs::read(exported)?)?;
+        assert_eq!(
+            exported["list"],
+            json!([
+                { "id": 80001, "current": 3, "status": 1, "timestamp": 253_402_271_999_i64 },
+                { "id": 80002, "current": 0, "status": 1, "timestamp": 253_402_271_999_i64 }
+            ])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn batch_completion_rolls_back_every_mark_when_one_write_fails()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let db = TempDb::with_uids("genshin-go-achievements-batch-rollback", &[UID])?;
+        db.write(|tx| {
+            tx.execute(
+                "CREATE TRIGGER fail_batch BEFORE INSERT ON achievement_records
+                 WHEN NEW.achievement_id = 80002
+                  AND EXISTS (SELECT 1 FROM achievement_records WHERE achievement_id = 80001)
+                 BEGIN SELECT RAISE(ABORT, 'batch write failed'); END",
+                [],
+            )?;
+            Ok(())
+        })?;
+
+        let error = set_completions(&db, UID, &[(80_001, true), (80_002, true), (80_003, true)])
+            .err()
+            .ok_or("triggered batch must fail")?;
+        assert!(
+            error.contains("batch write failed"),
+            "unexpected error: {error}"
+        );
+        assert_eq!(records(&db, UID)?, []);
         Ok(())
     }
 

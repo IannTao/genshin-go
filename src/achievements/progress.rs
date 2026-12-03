@@ -154,6 +154,16 @@ impl UidProgress {
             [(id, completed)] => store::set_completion(&self.db, &self.uid, *id, *completed),
             _ => store::set_completions(&self.db, &self.uid, changes),
         };
+        self.finish_save(result);
+    }
+
+    fn save_batch(&self, changes: &[(u32, bool)]) {
+        // Batch confirmation always takes the all-or-nothing store path, even
+        // when a collection happens to contain a single achievement.
+        self.finish_save(store::set_completions(&self.db, &self.uid, changes));
+    }
+
+    fn finish_save(&self, result: Result<(), String>) {
         match result {
             Ok(()) => {
                 self.message.set(None);
@@ -255,6 +265,7 @@ pub(super) fn section(context: Context) -> View {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Batch {
+    name: String,
     completed: bool,
     targets: Vec<u32>,
 }
@@ -303,21 +314,15 @@ fn batch_dialog(
                     .copied()
                     .map(|id| (id, confirm.completed))
                     .collect();
-                confirm_progress.save(&changes);
+                confirm_progress.save_batch(&changes);
                 batch.set(None);
             },
         );
 
         let explanation = if pending.completed {
-            format!(
-                "将勾选当前合辑的 {} 项目录成就。已完成项的进度数值与完成时间会保留。",
-                pending.targets.len()
-            )
+            "已完成项的进度数值与完成时间会保留。"
         } else {
-            format!(
-                "将取消勾选当前合辑的 {} 项目录成就。进度数值会保留，完成时间与来源将清除。",
-                pending.targets.len()
-            )
+            "进度数值会保留，完成时间与来源将清除。"
         };
         let cancel_batch = batch;
         nsh_base::dialog()
@@ -350,6 +355,11 @@ fn batch_dialog(
                             .font_weight(FontWeight::BOLD)
                             .text_color(INK),
                     )
+                    .child(text(format!(
+                        "合辑：{} · 将变更 {} 项目录成就",
+                        pending.name,
+                        pending.targets.len()
+                    )))
                     .child(text(explanation).text_color(MUTED_INK))
                     .child(
                         view()
@@ -774,14 +784,17 @@ fn filter_controls(
     let count = scope_stats(entries, filters, &search);
     let incomplete = count.total.saturating_sub(count.completed);
     let all_completed = entries.all_completed(filters.category);
-    let targets = entries.completion_targets(filters.category);
+    let target_completed = !all_completed;
+    let targets = entries.completion_targets(filters.category, target_completed);
     let category = filters.category;
+    let batch_name = category_name(entries, category);
     let batch_button = (category != Category::Outside && !targets.is_empty()).then(|| {
         let label = if all_completed {
             "取消全选本合辑"
         } else {
             "全选本合辑"
         };
+        let batch_name = batch_name.clone();
         let (toggle, handle) = register_button_with_handle(
             view()
                 .test_id("achievement-batch-toggle")
@@ -793,7 +806,8 @@ fn filter_controls(
                 .child(text(label).min_w(px(0.0))),
             move |_| {
                 batch.set(Some(Rc::new(Batch {
-                    completed: !all_completed,
+                    name: batch_name.clone(),
+                    completed: target_completed,
                     targets: targets.clone(),
                 })));
             },
@@ -802,7 +816,9 @@ fn filter_controls(
         batch_handle.set(handle);
         toggle
     });
-    view()
+    let controls = view()
+        .flex_1()
+        .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -833,11 +849,18 @@ fn filter_controls(
                 browse.change(|filters| filters.hidden_only = !filters.hidden_only);
             },
         ))
-        .child(batch_button)
         .child(button(
             format!("版本：{}", version_label(filters.version)),
             move || browse.version_open.update(|open| *open = !*open),
-        ))
+        ));
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(controls)
+        .child(batch_button)
 }
 
 fn version_menu(entries: &Entries, browse: Browse) -> Option<View> {
@@ -1292,12 +1315,13 @@ impl Entries {
         self.counts.get(&category).copied().unwrap_or_default()
     }
 
-    fn completion_targets(&self, category: Category) -> Vec<u32> {
+    fn completion_targets(&self, category: Category, target_completed: bool) -> Vec<u32> {
         self.groups
             .values()
             .flatten()
             .filter(|row| row.entry.is_some())
             .filter(|row| category == Category::All || row.category() == category)
+            .filter(|row| row.completed() != target_completed)
             .map(|row| row.id)
             .collect()
     }

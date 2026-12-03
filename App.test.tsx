@@ -1149,7 +1149,7 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(reopened.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 已完成 · 进度未记录");
 }, 60000);
 
-windowsTest("filters hidden achievements and batch-marks a collection only after confirmation", async () => {
+windowsTest("confirms achievement collection batch toggles with keyboard, filters and restart", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await app.press("角色资料");
   await app.type("game-uid", "123450318");
@@ -1160,24 +1160,109 @@ windowsTest("filters hidden achievements and batch-marks a collection only after
   expect(app.texts()).toContain("隐藏成就 0/38");
   await app.press("id:achievement-hide-filter");
   expect(app.texts()).toContain("全部 (38)");
+  await app.press("标记完成：辣椒英雄（84107）");
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  expect(app.texts()).toContain("隐藏成就 1/38");
 
   await app.press("全选本合辑");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(true);
   expect(app.texts()).toContain("全选本合辑？");
+  expect(app.texts()).toContain("合辑：心跳的记忆 · 将变更 56 项目录成就");
+
+  // 默认聚焦「取消」：Enter 不写入，关闭后焦点归还到触发按钮。
   await app.keyboard.press("enter");
-  expect(app.texts()).not.toContain("全选本合辑？");
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(false);
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
   await app.keyboard.press("enter");
-  expect(app.texts()).toContain("全选本合辑？");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(true);
+
+  // Esc 关闭不写入，并把焦点归还到触发按钮。
+  await app.keyboard.press("escape");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(false);
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(true);
+
+  // 点击「取消」关闭不写入，焦点仍归还到触发按钮。
   await app.press("id:achievement-batch-cancel");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(false);
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(true);
 
-  await app.press("全选本合辑");
-  await app.press("id:achievement-batch-confirm");
+  // 焦点限制在弹窗内：两次 Tab 从「取消」经确认按钮回到「取消」，Enter 仍不写入。
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(false);
+  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(true);
+
+  // Tab 从「取消」移到确认按钮，Enter 执行全选。
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:achievement-batch-dialog")).toBe(false);
   expect(app.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
+  expect(app.texts()).toContain("已完成 57/57 · 100%");
+  expect(app.texts()).toContain("原石 570/570");
+  expect(app.texts()).toContain("取消全选本合辑");
   expect(app.texts()).toContain("全部 (38)");
   expect(app.texts().some(line => line.startsWith("已完成 38 项 · 共 38 项"))).toBe(true);
+  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 已完成 · 进度未记录");
+
+  await app.press("导出 UIAF v1.1");
+  const exportLine = app
+    .texts()
+    .find(line => line.startsWith("UID 123450318 的 UIAF v1.1 已导出："));
+  expect(exportLine).toBeDefined();
+  const exportPath = exportLine?.split("已导出：")[1] ?? "";
+
+  // 仅展示「未完成」时，取消全选仍作用于整个合辑的 57 项，而非筛选出的 38 项。
+  await app.press("id:achievement-status-incomplete");
+  expect(app.texts()).toContain("未找到匹配的成就");
+  expect(app.texts()).toContain("取消全选本合辑");
   await app.press("取消全选本合辑");
+  expect(app.texts()).toContain("取消全选本合辑？");
+  expect(app.texts()).toContain("合辑：心跳的记忆 · 将变更 57 项目录成就");
   await app.press("id:achievement-batch-confirm");
   expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(app.texts()).toContain("已完成 0/57 · 0%");
+  expect(app.texts()).toContain("原石 0/570");
+  expect(app.texts()).toContain("全选本合辑");
+  expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 38 项"))).toBe(true);
+  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 未完成 · 进度未记录");
+
+  // 重启后取消全选状态保持。
+  const cancelled = await open(".", { width: 1040, height: 720 });
+  await cancelled.press("成就管理");
+  await cancelled.press("id:achievement-collection-17");
+  expect(cancelled.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(cancelled.texts()).toContain("全选本合辑");
+
+  // 导入全选后导出的 UIAF，验证导出与完成状态一致。
+  await cancelled.type("uiaf-file", exportPath);
+  await cancelled.press("读取 UIAF 文件");
+  expect(cancelled.texts().join("\n")).toContain("已导入 UID 123450318 的成就进度");
+  expect(cancelled.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
+  expect(cancelled.texts()).toContain("取消全选本合辑");
+
+  // 重启后全选状态保持。
+  const completed = await open(".", { width: 1040, height: 720 });
+  await completed.press("成就管理");
+  await completed.press("id:achievement-collection-17");
+  expect(completed.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
+  expect(completed.texts()).toContain("取消全选本合辑");
+
+  // 批量写入覆盖多阶段成就的全部子阶段。
+  await completed.press("id:achievement-collection-2");
+  expect(completed.texts()).toContain("冒险手艺 · 已完成 0/7 · 原石 0/80");
+  await completed.press("全选本合辑");
+  expect(completed.texts()).toContain("合辑：冒险手艺 · 将变更 7 项目录成就");
+  await completed.press("id:achievement-batch-confirm");
+  expect(completed.texts()).toContain("冒险手艺 · 已完成 7/7 · 原石 80/80");
+  expect(completed.texts()).toContain("生存专家 · 共 35 原石 · 已完成 3/3 阶段");
+  expect(completed.texts()).toContain("生存专家 · 第 3 阶段 · 目标 40 · 成就 80010 · 已完成 · 进度未记录");
 }, 60000);
 
 windowsTest("switches achievement collections from the narrow selector bar", async () => {
