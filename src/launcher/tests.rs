@@ -329,6 +329,47 @@ fn data_pages_reflow_controls_when_window_narrows() -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[test]
+fn encyclopedia_cards_fit_the_content_and_survive_category_and_theme_changes() -> Result<(), String>
+{
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+
+    let content = app.frame("launcher-content");
+    let list = app.frame("encyclopedia-list");
+    assert_within_width(list, content, "wide encyclopedia list");
+    assert_within_width(
+        app.frame("encyclopedia-card-characters-aether"),
+        list,
+        "wide encyclopedia card",
+    );
+
+    app.press("encyclopedia-tab-weapons");
+    let weapons_card = app.frame("encyclopedia-card-weapons-absolution");
+    assert!(weapons_card.size.width.0 > 0.0 && weapons_card.size.height.0 > 0.0);
+
+    app.press("launcher-theme-toggle");
+    assert!(
+        app.frame("encyclopedia-card-weapons-absolution")
+            .size
+            .height
+            .0
+            > 0.0
+    );
+
+    app.set_viewport(760.0, 900.0);
+    let content = app.frame("launcher-content");
+    let list = app.frame("encyclopedia-list");
+    assert_within_width(list, content, "narrow encyclopedia list");
+    assert_within_width(
+        app.frame("encyclopedia-card-weapons-absolution"),
+        list,
+        "narrow encyclopedia card",
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
 fn achievement_collections_fold_into_a_switch_bar_when_window_narrows() -> Result<(), String> {
     let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["100000001".to_owned()])?;
     app.press("nav-achievements");

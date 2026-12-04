@@ -594,7 +594,7 @@ fn button_frame(label: impl Into<String>) -> View {
         .child(text(label.into()).min_w(px(0.0)))
 }
 
-fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
+pub(crate) fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
     action_button_with(label, action, None).0
 }
 
@@ -660,6 +660,7 @@ enum Page {
     Inventory,
     #[cfg(target_os = "windows")]
     Achievements,
+    Encyclopedia,
     Plugins,
     Settings,
 }
@@ -683,6 +684,7 @@ impl Page {
         Self::Inventory,
         #[cfg(target_os = "windows")]
         Self::Achievements,
+        Self::Encyclopedia,
         Self::Plugins,
     ];
 
@@ -726,6 +728,11 @@ impl Page {
                 icon: icons::TROPHY,
                 label: "成就管理",
             },
+            Self::Encyclopedia => PageMeta {
+                test_id: "nav-encyclopedia",
+                icon: icons::DATABASE,
+                label: "游戏资料库",
+            },
             Self::Plugins => PageMeta {
                 test_id: "nav-plugins",
                 icon: icons::PUZZLE,
@@ -764,7 +771,31 @@ struct WorkbenchSession {
     profile: Signal<crate::profile::Profile>,
     profile_error: Option<String>,
     revisions: RoleDataRevisions,
+    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    image_cache: Option<crate::image_cache::ImageCache>,
     desktop: Option<DesktopUi>,
+}
+
+fn open_encyclopedia(
+    app_data: &Result<AppDataDir, String>,
+) -> (
+    Option<crate::encyclopedia::Encyclopedia>,
+    Option<crate::image_cache::ImageCache>,
+) {
+    let Some(directory) = app_data.as_ref().ok() else {
+        return (None, None);
+    };
+    let encyclopedia = match crate::encyclopedia::Encyclopedia::open(directory) {
+        Ok(encyclopedia) => Some(encyclopedia),
+        Err(error) => {
+            log::warn!("游戏资料包加载失败：{error}");
+            None
+        }
+    };
+    (
+        encyclopedia,
+        Some(crate::image_cache::ImageCache::open(directory)),
+    )
 }
 
 /// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
@@ -777,10 +808,11 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         miyoushe,
         desktop,
     } = runtime;
+    let (encyclopedia, image_cache) = open_encyclopedia(&app_data);
     #[cfg(all(target_os = "windows", not(test)))]
-    start_encyclopedia(&app_data);
-    #[cfg(any(not(target_os = "windows"), test))]
-    let _ = &app_data;
+    if let Some(encyclopedia) = encyclopedia.clone() {
+        start_encyclopedia(encyclopedia);
+    }
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {
@@ -833,6 +865,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         profile,
         profile_error,
         revisions,
+        encyclopedia,
+        image_cache,
         desktop: desktop_ui,
     };
     let content = workbench_content(session, game_panel, open_install);
@@ -855,31 +889,22 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
 }
 
 #[cfg(all(target_os = "windows", not(test)))]
-fn start_encyclopedia(app_data: &Result<AppDataDir, String>) {
-    let Ok(app_data) = app_data else {
-        return;
-    };
-    let app_data = app_data.clone();
+fn start_encyclopedia(encyclopedia: crate::encyclopedia::Encyclopedia) {
     spawn(async move {
-        match crate::encyclopedia::Encyclopedia::open(&app_data) {
-            Ok(encyclopedia) => {
-                let status = encyclopedia.status();
-                log::info!(
-                    "游戏资料包来源：{:?}，版本 {}",
-                    status.source,
-                    status.game_version
-                );
-                if let Some(warning) = status.warning {
-                    log::warn!("{warning}");
-                }
-                if encyclopedia.needs_refresh()
-                    && let crate::encyclopedia::RefreshOutcome::Failed(message) =
-                        encyclopedia.refresh().await
-                {
-                    log::warn!("{message}");
-                }
-            }
-            Err(error) => log::warn!("游戏资料包加载失败：{error}"),
+        let status = encyclopedia.status();
+        log::info!(
+            "游戏资料包来源：{:?}，版本 {}",
+            status.source,
+            status.game_version
+        );
+        if let Some(warning) = status.warning {
+            log::warn!("{warning}");
+        }
+        if encyclopedia.needs_refresh()
+            && let crate::encyclopedia::RefreshOutcome::Failed(message) =
+                encyclopedia.refresh().await
+        {
+            log::warn!("{message}");
         }
     });
 }
@@ -897,6 +922,8 @@ fn workbench_content(
         profile,
         profile_error,
         revisions,
+        encyclopedia,
+        image_cache,
         desktop,
     } = session;
     let community_db = local_db.clone();
@@ -966,6 +993,13 @@ fn workbench_content(
         }));
     }
     root.children(records.into_iter().map(IntoElement::into_element))
+        .child(panel(page, Page::Encyclopedia, appearance, move || {
+            crate::encyclopedia::ui::section(
+                encyclopedia,
+                image_cache,
+                Rc::new(move || appearance.overview_columns()),
+            )
+        }))
         .child(settings)
 }
 

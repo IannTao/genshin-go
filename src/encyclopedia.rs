@@ -8,8 +8,10 @@
 
 #![expect(
     dead_code,
-    reason = "游戏资料库界面、系统设置与业务联动任务将依次接入该运行时服务"
+    reason = "角色/武器详情页、业务联动与系统设置仍将接入该运行时服务"
 )]
+
+pub(crate) mod ui;
 
 use crate::local_db::{AppDataDir, atomic_write};
 use serde::{Deserialize, Serialize};

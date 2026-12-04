@@ -269,6 +269,11 @@ impl Placeholder {
         self
     }
 
+    /// Returns the inline SVG placeholder as a renderable image source.
+    pub(crate) fn into_src(self) -> ImageSrc {
+        ImageSrc::svg_markup(&self.svg())
+    }
+
     /// Renders the deterministic inline SVG icon.
     fn svg(self) -> String {
         let accent = self

@@ -6,9 +6,9 @@ import { platform } from "process";
 
 const windowsTest = platform === "windows" ? test : test.skip;
 
-windowsTest("navigates the nine workbench pages from the sidebar", async () => {
+windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  const pages = ["首页", "游戏管理", "米游社", "角色资料", "祈愿分析", "背包仓库", "成就管理", "插件管理", "系统设置"];
+  const pages = ["首页", "游戏管理", "米游社", "角色资料", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
   expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页"]);
   for (const page of pages) {
     await app.press(`id:launcher-sidebar >> text:${page}`);
@@ -24,6 +24,63 @@ windowsTest("navigates the nine workbench pages from the sidebar", async () => {
   expect(app.texts()).toContain("尚未选择游戏 UID");
   expect(app.texts()).toContain("前往角色资料");
   expect(app.shows("id:wish-tabs")).toBe(false);
+});
+
+windowsTest("browses all encyclopedia categories and searches Chinese keywords without a UID", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await app.press("id:nav-encyclopedia");
+  expect(app.shows("id:launcher-page-title >> text:游戏资料库")).toBe(true);
+  expect(app.texts()).not.toContain("尚未选择游戏 UID");
+  expect(app.shows("id:encyclopedia-tab-characters")).toBe(true);
+
+  const tabs = [
+    ["characters", "characters-aether"],
+    ["weapons", "weapons-absolution"],
+    ["artifacts", "artifacts-adaycarvedfromrisingwinds"],
+    ["materials", "materials-aberrantcoreofthedeepshadow"],
+    ["domains", "domains-domainofblessingautumnhunti"],
+    ["enemies", "enemies-abyssheraldfrostfall"],
+    ["foods", "foods-aarumixedrice"],
+    ["crafts", "crafts-aberrantcoreofthedeepshadow"],
+    ["achievements", "achievements-25gansas"],
+  ] as const;
+  for (const [tab, card] of tabs) {
+    await app.press(`id:encyclopedia-tab-${tab}`);
+    expect(app.shows(`id:encyclopedia-card-${card}`)).toBe(true);
+  }
+
+  await app.press("id:encyclopedia-tab-characters");
+  await app.press("id:encyclopedia-filter-element >> text:火");
+  await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
+  await app.press("id:encyclopedia-filter-rarity >> text:5 星");
+  expect(app.shows("id:encyclopedia-card-characters-hutao")).toBe(true);
+  expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(false);
+
+  await app.press("id:encyclopedia-filter-element >> text:无");
+  expect(app.shows("id:encyclopedia-empty")).toBe(true);
+  expect(app.texts()).toContain("没有符合当前筛选条件的角色");
+  await app.press("id:encyclopedia-clear-filters");
+  expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(true);
+
+  await app.type("encyclopedia-search", "秘境");
+  expect(app.shows("id:encyclopedia-search-results")).toBe(true);
+  expect(app.texts().some(text => text.startsWith("跨类别命中"))).toBe(true);
+  expect(app.shows("id:encyclopedia-search-group-materials")).toBe(true);
+  expect(app.shows("id:encyclopedia-search-group-domains")).toBe(true);
+  for (const technical of ["GOOD", "goodKey", "内部 ID", "已缓存图片", "按需懒加载", "离线占位"]) {
+    expect(app.texts()).not.toContain(technical);
+  }
+
+  for (const technical of ["HuTao", "10000046"]) {
+    await app.clear("encyclopedia-search");
+    await app.type("encyclopedia-search", technical);
+    expect(app.shows("id:encyclopedia-search-summary")).toBe(false);
+    expect(app.texts()).toContain(`没有找到与「${technical}」相关的资料`);
+  }
+
+  await app.press("id:encyclopedia-search-clear");
+  expect(app.shows("id:encyclopedia-list")).toBe(true);
+  expect(app.shows("id:encyclopedia-search-results")).toBe(false);
 });
 
 windowsTest("syncs light/dark theme and sidebar state between the topbar and Settings Appearance", async () => {
@@ -89,6 +146,10 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
   await app.wait(200);
   expect(app.texts()).toContain("游戏管理");
 
+  await app.hover("id:nav-encyclopedia");
+  await app.wait(200);
+  expect(app.texts()).toContain("游戏资料库");
+
   await app.hover("id:nav-plugins");
   await app.wait(200);
   expect(app.texts()).toContain("插件管理");
@@ -104,6 +165,7 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
     ["nav-wishes", "祈愿分析"],
     ["nav-inventory", "背包仓库"],
     ["nav-achievements", "成就管理"],
+    ["nav-encyclopedia", "游戏资料库"],
     ["nav-plugins", "插件管理"],
     ["nav-settings", "系统设置"],
   ] as const) {
