@@ -6,10 +6,9 @@
 //! and the in-memory snapshot together only after its checksum, metadata and
 //! all twelve category minimums pass validation.
 
-#![expect(
-    dead_code,
-    reason = "游戏资料库界面、系统设置与业务联动任务将依次接入该运行时服务"
-)]
+#![expect(dead_code, reason = "角色/武器详情页与业务联动仍将接入该运行时服务")]
+
+pub(crate) mod ui;
 
 use crate::local_db::{AppDataDir, atomic_write};
 use serde::{Deserialize, Serialize};

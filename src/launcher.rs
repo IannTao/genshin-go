@@ -594,7 +594,7 @@ fn button_frame(label: impl Into<String>) -> View {
         .child(text(label.into()).min_w(px(0.0)))
 }
 
-fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
+pub(crate) fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
     action_button_with(label, action, None).0
 }
 
@@ -660,6 +660,7 @@ enum Page {
     Inventory,
     #[cfg(target_os = "windows")]
     Achievements,
+    Encyclopedia,
     Plugins,
     Settings,
 }
@@ -683,6 +684,7 @@ impl Page {
         Self::Inventory,
         #[cfg(target_os = "windows")]
         Self::Achievements,
+        Self::Encyclopedia,
         Self::Plugins,
     ];
 
@@ -726,6 +728,11 @@ impl Page {
                 icon: icons::TROPHY,
                 label: "成就管理",
             },
+            Self::Encyclopedia => PageMeta {
+                test_id: "nav-encyclopedia",
+                icon: icons::DATABASE,
+                label: "游戏资料库",
+            },
             Self::Plugins => PageMeta {
                 test_id: "nav-plugins",
                 icon: icons::PUZZLE,
@@ -765,7 +772,40 @@ struct WorkbenchSession {
     profile_error: Option<String>,
     revisions: RoleDataRevisions,
     settings: SettingsRuntime,
+    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    image_cache: Option<crate::image_cache::ImageCache>,
     desktop: Option<DesktopUi>,
+}
+
+/// Runtime services shared by the encyclopedia page and the Settings library tab.
+#[derive(Clone)]
+struct LibraryServices {
+    encyclopedia: Result<crate::encyclopedia::Encyclopedia, String>,
+    image_cache: crate::image_cache::ImageCache,
+}
+
+/// Opens the encyclopedia and the image cache once so every page observes the same state.
+fn open_library(app_data: &Result<AppDataDir, String>) -> Option<LibraryServices> {
+    let directory = app_data.as_ref().ok()?;
+    let encyclopedia = crate::encyclopedia::Encyclopedia::open(directory);
+    match &encyclopedia {
+        Ok(encyclopedia) => {
+            let status = encyclopedia.status();
+            log::info!(
+                "游戏资料包来源：{:?}，版本 {}",
+                status.source,
+                status.game_version
+            );
+            if let Some(warning) = status.warning {
+                log::warn!("{warning}");
+            }
+        }
+        Err(error) => log::warn!("游戏资料包加载失败：{error}"),
+    }
+    Some(LibraryServices {
+        encyclopedia,
+        image_cache: crate::image_cache::ImageCache::open(directory),
+    })
 }
 
 /// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
@@ -778,9 +818,13 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         miyoushe,
         desktop,
     } = runtime;
-    let settings = SettingsRuntime::new(&app_data);
+    let library = open_library(&app_data);
+    let settings = SettingsRuntime::new(library.clone());
     #[cfg(all(target_os = "windows", not(test)))]
     settings.auto_refresh_if_needed();
+    let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
+        (services.encyclopedia.ok(), Some(services.image_cache))
+    });
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {
@@ -834,6 +878,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         profile_error,
         revisions,
         settings,
+        encyclopedia,
+        image_cache,
         desktop: desktop_ui,
     };
     let content = workbench_content(session, game_panel, open_install);
@@ -869,6 +915,8 @@ fn workbench_content(
         profile_error,
         revisions,
         settings: settings_runtime,
+        encyclopedia,
+        image_cache,
         desktop,
     } = session;
     let community_db = local_db.clone();
@@ -937,6 +985,13 @@ fn workbench_content(
         }));
     }
     root.children(records.into_iter().map(IntoElement::into_element))
+        .child(panel(page, Page::Encyclopedia, appearance, move || {
+            crate::encyclopedia::ui::section(
+                encyclopedia,
+                image_cache,
+                Rc::new(move || appearance.overview_columns()),
+            )
+        }))
         .child(settings)
 }
 

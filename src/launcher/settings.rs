@@ -1,13 +1,11 @@
 use super::{
-    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, WorkbenchAppearance, selectable_button,
+    ACCENT, BORDER, CARD, CONTROL, INK, LibraryServices, MUTED_INK, WorkbenchAppearance,
+    selectable_button,
 };
-#[cfg(not(target_os = "windows"))]
-use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
 use crate::{
     encyclopedia::{Encyclopedia, RefreshOutcome, Status},
     image_cache::{CacheLimit, ImageCache},
-    local_db::AppDataDir,
 };
 use nsh_base::progress;
 use nsh_core::prelude::*;
@@ -36,16 +34,16 @@ pub(super) struct SettingsRuntime {
 }
 
 impl SettingsRuntime {
-    pub(super) fn new(app_data: &Result<AppDataDir, String>) -> Self {
+    pub(super) fn new(library: Option<LibraryServices>) -> Self {
         #[cfg(target_os = "windows")]
         {
             Self {
-                library: app_data.as_ref().ok().map(LibraryRuntime::open),
+                library: library.map(LibraryRuntime::open),
             }
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = app_data;
+            let _ = library;
             Self {}
         }
     }
@@ -73,11 +71,13 @@ struct LibraryRuntime {
 
 #[cfg(target_os = "windows")]
 impl LibraryRuntime {
-    fn open(app_data: &AppDataDir) -> Self {
-        let encyclopedia = Encyclopedia::open(app_data);
+    fn open(services: LibraryServices) -> Self {
+        let LibraryServices {
+            encyclopedia,
+            image_cache,
+        } = services;
         let status = encyclopedia.as_ref().ok().map(Encyclopedia::status);
         let refresh_message = encyclopedia.as_ref().err().cloned().unwrap_or_default();
-        let image_cache = ImageCache::open(app_data);
         let used_bytes = image_cache.used_bytes();
         let limit = image_cache.limit();
         Self {
