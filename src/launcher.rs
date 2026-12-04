@@ -18,7 +18,7 @@ use launch::GameLauncher;
 use nsh_base::tooltip;
 use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
-use settings::{BackupSectionBuilder, settings_page};
+use settings::{SettingsRuntime, settings_page};
 use sidebar::{panel, sidebar};
 use std::{
     fmt,
@@ -764,6 +764,7 @@ struct WorkbenchSession {
     profile: Signal<crate::profile::Profile>,
     profile_error: Option<String>,
     revisions: RoleDataRevisions,
+    settings: SettingsRuntime,
     desktop: Option<DesktopUi>,
 }
 
@@ -777,10 +778,9 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         miyoushe,
         desktop,
     } = runtime;
+    let settings = SettingsRuntime::new(&app_data);
     #[cfg(all(target_os = "windows", not(test)))]
-    start_encyclopedia(&app_data);
-    #[cfg(any(not(target_os = "windows"), test))]
-    let _ = &app_data;
+    settings.auto_refresh_if_needed();
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {
@@ -833,6 +833,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         profile,
         profile_error,
         revisions,
+        settings,
         desktop: desktop_ui,
     };
     let content = workbench_content(session, game_panel, open_install);
@@ -854,36 +855,6 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         )
 }
 
-#[cfg(all(target_os = "windows", not(test)))]
-fn start_encyclopedia(app_data: &Result<AppDataDir, String>) {
-    let Ok(app_data) = app_data else {
-        return;
-    };
-    let app_data = app_data.clone();
-    spawn(async move {
-        match crate::encyclopedia::Encyclopedia::open(&app_data) {
-            Ok(encyclopedia) => {
-                let status = encyclopedia.status();
-                log::info!(
-                    "游戏资料包来源：{:?}，版本 {}",
-                    status.source,
-                    status.game_version
-                );
-                if let Some(warning) = status.warning {
-                    log::warn!("{warning}");
-                }
-                if encyclopedia.needs_refresh()
-                    && let crate::encyclopedia::RefreshOutcome::Failed(message) =
-                        encyclopedia.refresh().await
-                {
-                    log::warn!("{message}");
-                }
-            }
-            Err(error) => log::warn!("游戏资料包加载失败：{error}"),
-        }
-    });
-}
-
 fn workbench_content(
     session: WorkbenchSession,
     game_panel: ElementRef,
@@ -897,6 +868,7 @@ fn workbench_content(
         profile,
         profile_error,
         revisions,
+        settings: settings_runtime,
         desktop,
     } = session;
     let community_db = local_db.clone();
@@ -904,15 +876,14 @@ fn workbench_content(
     let community_error = profile_error.clone();
     let profile_db = local_db.clone();
     #[cfg(target_os = "windows")]
-    let (records, backup_section) =
-        record_pages(page, appearance, local_db, miyoushe, profile, revisions);
+    let records = record_pages(page, appearance, &local_db, miyoushe, profile, revisions);
     #[cfg(not(target_os = "windows"))]
-    let (records, backup_section): ([Scroll; 0], Option<BackupSectionBuilder>) = {
+    let records: [Scroll; 0] = {
         let _ = (local_db, miyoushe);
-        ([], None)
+        []
     };
     let settings = panel(page, Page::Settings, appearance, move || {
-        settings_page(appearance, backup_section)
+        settings_page(appearance, settings_runtime)
     });
     let mut root = view().test_id("launcher-content").flex_1().min_w(px(0.0));
     if let Some(ui) = &desktop {
@@ -1024,56 +995,51 @@ fn load_profile(
 fn record_pages(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
-    local_db: Result<LocalDb, String>,
+    local_db: &Result<LocalDb, String>,
     miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
     revisions: RoleDataRevisions,
-) -> ([Scroll; 3], Option<BackupSectionBuilder>) {
-    let inventory_db = local_db.clone();
+) -> [Scroll; 3] {
+    let inventory_db = (*local_db).clone();
     let inventory_opened = signal(false);
     effect(move || {
         if page.get() == Page::Inventory {
             inventory_opened.set(true);
         }
     });
-    let wishes_db = local_db.clone();
-    let achievements_db = local_db.clone();
-    (
-        [
-            panel(page, Page::Wishes, appearance, move || {
-                crate::wishes::section(crate::wishes::WishesContext {
-                    db: wishes_db,
-                    profile,
-                    revision: revisions.wishes,
-                    open_profile: Rc::new(move || page.set(Page::Profile)),
-                    overview_columns: Rc::new(move || appearance.overview_columns()),
-                })
-            }),
-            panel(page, Page::Inventory, appearance, move || {
-                when(
-                    move || inventory_opened.get(),
-                    move || {
-                        crate::inventory::section(
-                            miyoushe.clone(),
-                            inventory_db.clone(),
-                            profile,
-                            revisions.inventory,
-                        )
-                    },
-                )
-            }),
-            panel(page, Page::Achievements, appearance, move || {
-                crate::achievements::section(crate::achievements::AchievementsContext {
-                    db: achievements_db,
-                    profile,
-                    revision: revisions.achievements,
-                    is_narrow: Rc::new(move || appearance.narrow_content()),
-                    open_profile: Rc::new(move || page.set(Page::Profile)),
-                })
-            }),
-        ],
-        Some(Box::new(move || {
-            crate::backup::section(local_db, profile, revisions)
-        })),
-    )
+    let wishes_db = (*local_db).clone();
+    let achievements_db = (*local_db).clone();
+    [
+        panel(page, Page::Wishes, appearance, move || {
+            crate::wishes::section(crate::wishes::WishesContext {
+                db: wishes_db,
+                profile,
+                revision: revisions.wishes,
+                open_profile: Rc::new(move || page.set(Page::Profile)),
+                overview_columns: Rc::new(move || appearance.overview_columns()),
+            })
+        }),
+        panel(page, Page::Inventory, appearance, move || {
+            when(
+                move || inventory_opened.get(),
+                move || {
+                    crate::inventory::section(
+                        miyoushe.clone(),
+                        inventory_db.clone(),
+                        profile,
+                        revisions.inventory,
+                    )
+                },
+            )
+        }),
+        panel(page, Page::Achievements, appearance, move || {
+            crate::achievements::section(crate::achievements::AchievementsContext {
+                db: achievements_db,
+                profile,
+                revision: revisions.achievements,
+                is_narrow: Rc::new(move || appearance.narrow_content()),
+                open_profile: Rc::new(move || page.set(Page::Profile)),
+            })
+        }),
+    ]
 }

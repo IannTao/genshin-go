@@ -44,17 +44,6 @@ impl Preview {
             self.duplicates, self.conflicts
         )
     }
-
-    pub(crate) fn restore_summary(&self) -> String {
-        format!(
-            "UID {} · 成就新增 {}，更新 {}，重复 {}，冲突 {}",
-            self.uid,
-            self.additions,
-            self.changes.len() - self.additions,
-            self.duplicates,
-            self.conflicts
-        )
-    }
 }
 
 pub(super) fn preview(db: &LocalDb, uid: &str, archive: &Archive) -> Result<Preview, String> {

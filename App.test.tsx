@@ -70,6 +70,95 @@ windowsTest("syncs light/dark theme and sidebar state between the topbar and Set
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(400);
 });
 
+windowsTest("rebuilds Settings with underline Appearance, Library and About tabs and no backup entry", async () => {
+  const app = await open(".", { width: 1040, height: 900, platform: "windows", colorScheme: "light" });
+  await app.press("id:nav-settings");
+  expect(app.texts()).not.toContain("备份与恢复");
+  expect(app.shows("id:settings-tab-backup")).toBe(false);
+  expect(app.shows("id:settings-tab-appearance")).toBe(true);
+  expect(app.shows("id:settings-tab-library")).toBe(true);
+  expect(app.shows("id:settings-tab-about")).toBe(true);
+  expect(app.shows("id:settings-appearance")).toBe(true);
+
+  const appearanceIndicator = app.viewStyle("id:settings-tab-indicator-appearance")?.backgroundColor;
+  const libraryIndicator = app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor;
+  expect(appearanceIndicator).toBeTruthy();
+  expect(appearanceIndicator).not.toBe(libraryIndicator);
+
+  await app.press("id:settings-tab-library");
+  expect(app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor).toBeTruthy();
+  expect(app.texts()).toContain("当前资料版本");
+  expect(app.texts().some(t => t.startsWith("已用 "))).toBe(true);
+  expect(app.texts()).toContain("缓存空间上限");
+  expect(app.texts()).toContain("已用 0.0 MB / 256 MB");
+  await app.press("id:image-cache-limit-512");
+  expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
+  expect(app.viewStyle("id:image-cache-limit-512")?.backgroundColor)
+    .not.toBe(app.viewStyle("id:image-cache-limit-128")?.backgroundColor);
+  await app.press("id:image-cache-clear");
+  await app.waitFor("已清理图片缓存");
+  expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
+
+  await app.press("id:settings-tab-about");
+  expect(app.texts()).toContain("Genshin Go");
+  expect(app.texts()).toContain("theBowja/genshin-db");
+  expect(app.texts()).toContain("auto-artifactarium");
+  expect(app.texts().filter(t => t === "MIT License")).toHaveLength(2);
+  expect(app.texts().some(t => t.startsWith("版本 "))).toBe(true);
+  expect(app.texts()).toContain("本地优先的原神记录与养成工作台：祈愿、成就、背包与养成数据保存在本机，无需登录即可使用。");
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    await app.setColorScheme(colorScheme);
+    for (const collapsed of [false, true]) {
+      const expanded = app.shows("id:launcher-topbar >> label:收起侧栏");
+      if (expanded !== !collapsed) {
+        await app.press("id:launcher-sidebar-toggle");
+      }
+      await app.press("id:settings-tab-appearance");
+      expect(app.shows("id:settings-tab-appearance")).toBe(true);
+      expect(app.shows("id:settings-tab-library")).toBe(true);
+      expect(app.shows("id:settings-tab-about")).toBe(true);
+      expect(app.texts()).not.toContain("备份与恢复");
+      expect(app.viewStyle("id:settings-tab-indicator-appearance")?.backgroundColor).toBeTruthy();
+    }
+  }
+
+  const reopened = await open(".", { width: 1040, height: 900, platform: "windows" });
+  await reopened.press("id:nav-settings");
+  await reopened.press("id:settings-tab-library");
+  expect(reopened.texts()).toContain("已用 0.0 MB / 512 MB");
+  expect(reopened.viewStyle("id:image-cache-limit-512")?.backgroundColor)
+    .not.toBe(reopened.viewStyle("id:image-cache-limit-128")?.backgroundColor);
+});
+
+windowsTest("checks encyclopedia updates through the local fixture and keeps offline data on failure", async () => {
+  const app = await open(".", { width: 1040, height: 900, platform: "windows" });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-tab-library");
+  expect(app.texts()).toContain("内置资料包");
+  expect(app.texts()).toContain("7.2");
+  await app.press("id:encyclopedia-refresh");
+  await app.waitFor("资料包已更新到版本 7.3");
+  expect(app.texts()).toContain("在线更新");
+  expect(app.texts()).toContain("7.3");
+  expect(app.texts()).not.toContain("7.2");
+  expect(app.texts()).not.toContain("尚未检查");
+  expect(app.shows("id:encyclopedia-warning")).toBe(false);
+
+  await app.press("id:encyclopedia-refresh");
+  await app.waitUntil(() => app.texts().some(t => t.includes("无法更新游戏资料包")));
+  expect(app.texts().join("\n")).toContain("游戏资料包缺少位于末尾的校验和");
+  expect(app.texts().join("\n")).toContain("已继续使用");
+  expect(app.texts()).toContain("在线更新");
+  expect(app.texts()).toContain("7.3");
+
+  await app.press("id:encyclopedia-refresh");
+  await app.waitUntil(() => app.texts().some(t => t.includes("下载游戏资料包超时")));
+  expect(app.texts().join("\n")).toContain("已继续使用");
+  expect(app.texts()).toContain("在线更新");
+  expect(app.texts()).toContain("7.3");
+});
+
 windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Settings, and theme across pages", async () => {
   const app = await open(".", { width: 1040, height: 720, platform: "windows", colorScheme: "light", clock: {} });
   const lightTitleColor = app.spanStyle("id:launcher-page-title >> text:首页").color;
@@ -777,199 +866,6 @@ windowsTest("uses the incomplete-category confirmation and preserves the UID and
   expect(app.texts()).not.toContain("预览背包导入至 UID 123450123");
 }, 60000);
 
-windowsTest("restores all portable UID data from an overall backup", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450020");
-  await app.press("创建 UID 数据空间");
-  await app.press("祈愿分析");
-  await app.press("导入 UIGF");
-  await app.type("uigf-file", "tests/data/uigf-v4.2.json");
-  await app.press("开始导入");
-  await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("已导入 UID 123450020 的祈愿记录：新增 1，重复 0，冲突 0。导入前备份：")),
-  );
-  const wishName = "神里绫华";
-  const wishTime = "2025-10-09 16:00:00";
-  await app.waitFor(wishName);
-  await app.waitFor(wishTime);
-  await app.press("成就管理");
-  await app.press("标记完成：风与异乡人（80001）");
-
-  await app.press("角色资料");
-  await app.press("养成计划");
-  await app.press("角色养成计划");
-  await app.type("growth-search", "安柏");
-  await app.press("规划安柏");
-  await app.clear("growth-target-level");
-  await app.type("growth-target-level", "2");
-  await app.type("growth-stock-104001", "1");
-  await app.press("保存养成计划");
-  await app.waitFor("已保存安柏的养成计划");
-  await app.press("武器养成计划");
-  await app.type("weapon-growth-search", "13301");
-  await app.press("规划白缨枪");
-  await app.clear("weapon-growth-target-level");
-  await app.type("weapon-growth-target-level", "3");
-  await app.press("保存养成计划");
-  await app.waitFor("已保存白缨枪的养成计划");
-
-  await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/genshinData_GOOD_2026_10_09_08_00.json");
-  await app.press("读取 GOOD 文件");
-  await app.type("inventory-captured-at", "+08:00");
-  await app.press("预览背包导入至 UID 123450020");
-  await app.press("备份并确认完整导入");
-
-  await app.press("系统设置");
-  await app.press("备份与恢复");
-  await app.press("创建整体备份");
-  const backup = app.texts().find((line) => line.startsWith("已创建整体备份："));
-  expect(backup).toBeDefined();
-  const path = backup?.slice("已创建整体备份：".length) ?? "";
-
-  await app.press("角色资料");
-  await app.press("资料管理");
-  app.onDialog(() => "确认删除 UID：123450020");
-  await app.press("删除历史记录");
-  await app.waitFor("已清除 UID 123450020 的本机历史记录");
-
-  await app.press("背包仓库");
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/inventory-good-newer.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450020");
-  await app.press("备份并确认完整导入");
-
-  await app.press("系统设置");
-  await app.type("restore-file", path);
-  await app.press("预览恢复");
-  expect(app.texts()).toContain("UID 123450020 · 祈愿新增 1，重复 0，冲突 0");
-  expect(app.texts()).toContain("UID 123450020 · 成就新增 1，更新 0，重复 0，冲突 0");
-  expect(app.texts()).toContain("UID 123450020 · 角色计划新增 1，重复 0，冲突 0");
-  expect(app.texts()).toContain("UID 123450020 · 武器计划新增 1，重复 0，冲突 0");
-  expect(app.texts()).toContain("UID 123450020 · 背包快照新增 1，重复 0，冲突 0");
-  expect(app.texts()).toContain("恢复后默认采集时间：2026-10-10T07:50:00+08:00");
-  await app.press("祈愿分析");
-  expect(app.texts().some(t => t.includes("暂无祈愿记录"))).toBe(true);
-  await app.press("角色资料");
-  expect(app.texts()).toContain("暂无武器养成计划");
-  await app.press("背包仓库");
-  expect(app.texts()).toContain("采集时间：2026-10-10T07:50:00+08:00");
-  await app.press("成就管理");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
-  await app.press("系统设置");
-  await app.press("备份并确认恢复");
-  expect(app.texts().join("\n")).toContain("恢复完成。恢复前备份：");
-  await app.press("祈愿分析");
-  await app.waitFor(wishName);
-  await app.waitFor(wishTime);
-  expect(app.shows("id:wish-detail-row-1000000000000000001 >> text:角色")).toBe(true);
-  expect(app.shows("id:wish-detail-row-1000000000000000001 >> text:5★")).toBe(true);
-  await app.press("角色资料");
-  await app.press("查看白缨枪的计划（等级 1 → 3）");
-  await app.press("角色养成计划");
-  await app.press("查看安柏的计划（等级 1 → 2）");
-  expect(app.texts()).toContain("经验书折算 · 需求 1000 · 缺口 0");
-  await app.press("背包仓库");
-  await app.press("材料");
-  expect(app.texts()).toContain("采集时间：2026-10-10T07:50:00+08:00");
-  expect(app.texts()).toContain("SlimeCondensate · 数量 3");
-  await app.press("背包快照历史");
-  await app.press("查看旧快照：2026-10-09T08:00:00+08:00");
-  expect(app.texts()).toContain("采集时间：2026-10-09T08:00:00+08:00");
-  await app.press("材料");
-  expect(app.texts()).toContain("SlimeCondensate · 数量 81");
-  await app.press("武器");
-  expect(app.texts().join("\n")).toContain("DullBlade · 等级 20");
-  await app.press("圣遗物");
-  expect(app.texts().join("\n")).toContain("GladiatorsFinale");
-  await app.press("系统设置");
-  await app.press("预览恢复");
-  expect(app.texts()).toContain("UID 123450020 · 祈愿新增 0，重复 1，冲突 0");
-  expect(app.texts()).toContain("没有需要恢复的变更");
-  expect(app.texts()).not.toContain("备份并确认恢复");
-  await app.press("成就管理");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
-}, 60000);
-
-windowsTest("requires an explicit version for each conflicting growth plan or manual quantity", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450024");
-  await app.press("创建 UID 数据空间");
-  await app.press("养成计划");
-  await app.press("角色养成计划");
-  await app.type("growth-search", "安柏");
-  await app.press("规划安柏");
-  await app.clear("growth-target-level");
-  await app.type("growth-target-level", "2");
-  await app.type("growth-stock-104001", "1");
-  await app.press("保存养成计划");
-  await app.press("武器养成计划");
-  await app.type("weapon-growth-search", "13301");
-  await app.press("规划白缨枪");
-  await app.clear("weapon-growth-target-level");
-  await app.type("weapon-growth-target-level", "2");
-  await app.press("保存养成计划");
-  await app.press("系统设置");
-  await app.press("备份与恢复");
-  await app.press("创建整体备份");
-  const prefix = "已创建整体备份：";
-  const path = app.texts().find((line) => line.startsWith(prefix))?.slice(prefix.length) ?? "";
-  expect(path.length).toBeGreaterThan(0);
-
-  await app.press("角色资料");
-  await app.clear("weapon-growth-target-level");
-  await app.type("weapon-growth-target-level", "3");
-  await app.press("保存养成计划");
-  await app.press("角色养成计划");
-  await app.press("查看安柏的计划（等级 1 → 2）");
-  await app.clear("growth-target-level");
-  await app.type("growth-target-level", "3");
-  await app.clear("growth-stock-104001");
-  await app.type("growth-stock-104001", "0");
-  await app.press("保存养成计划");
-  await app.waitFor("查看安柏的计划（等级 1 → 3）");
-
-  await app.press("系统设置");
-  await app.type("restore-file", path);
-  await app.press("预览恢复");
-  expect(app.texts()).toContain("UID 123450024 · 角色计划新增 0，重复 0，冲突 1");
-  expect(app.texts()).toContain("UID 123450024 · 武器计划新增 0，重复 0，冲突 1");
-  expect(app.texts()).not.toContain("备份并确认恢复");
-  await app.press("使用备份 · UID 123450024 · 角色计划 安柏");
-  await app.press("保留本机 · UID 123450024 · 武器计划 白缨枪");
-  expect(app.texts()).not.toContain("备份并确认恢复");
-  await app.press("使用备份 · UID 123450024 · 手填库存 流浪者的经验（材料 104001）");
-  await app.press("备份并确认恢复");
-  await app.press("角色资料");
-  await app.press("查看安柏的计划（等级 1 → 2）");
-  expect(app.texts()).toContain("经验书折算 · 需求 1000 · 缺口 0");
-  await app.press("武器养成计划");
-  await app.waitFor("查看白缨枪的计划（等级 1 → 3）");
-}, 60000);
-
-windowsTest("previews and creates a missing UID from an overall backup", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("系统设置");
-  await app.press("备份与恢复");
-  await app.type("restore-file", "tests/data/uid-backup-v1.json");
-  await app.press("预览恢复");
-  await app.waitFor("新建 UID 数据空间：123450022");
-  await app.press("角色资料");
-  expect(app.texts()).not.toContain("切换至 UID：123450022");
-  expect(app.texts()).not.toContain("当前游戏 UID：123450022");
-  await app.press("系统设置");
-  await app.press("备份并确认恢复");
-
-  await app.press("角色资料");
-  if (app.texts().includes("切换至 UID：123450022")) {
-    await app.press("切换至 UID：123450022");
-  }
-  await app.waitFor("当前游戏 UID：123450022");
-});
-
 test("opens the launcher home and reaches installation controls", async () => {
   const app = await open(".");
   expect(app.texts()).toContain("原神启动器");
@@ -1501,7 +1397,7 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
     .toBe(reopened.viewStyle("id:plugins-injection-switch")?.backgroundColor);
 }, 60000);
 
-windowsTest("clears only the chosen UID history via keyboard while preserving other UIDs and export/backup files", async () => {
+windowsTest("clears only the chosen UID history via keyboard while preserving other UIDs and export files", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await app.press("角色资料");
   await app.type("game-uid", "123450582");
@@ -1518,13 +1414,6 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   const exportLine = app.texts().find(line => line.startsWith("UID 123450581 的 UIAF v1.1 已导出："));
   expect(exportLine).toBeDefined();
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
-
-  await app.press("系统设置");
-  await app.press("备份与恢复");
-  await app.press("创建整体备份");
-  const backupLine = app.texts().find(line => line.startsWith("已创建整体备份："));
-  expect(backupLine).toBeDefined();
-  const backupPath = backupLine?.slice("已创建整体备份：".length) ?? "";
 
   await app.press("角色资料");
   await app.press("资料管理");
@@ -1543,13 +1432,9 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await app.waitFor("已清除 UID 123450581 的本机历史记录");
   expect(app.texts()).toContain("当前游戏 UID：123450581");
 
-  // Target UID records are cleared, while the overall backup remains readable on disk.
+  // Target UID records are cleared, while the exported UIAF file remains readable.
   await app.press("成就管理");
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
-  await app.press("系统设置");
-  await app.type("restore-file", backupPath);
-  await app.press("预览恢复");
-  expect(app.texts()).toContain("UID 123450581 · 成就新增 1，更新 0，重复 0，冲突 0");
 
   // The exported UIAF file remains readable and imports directly without a preview.
   await app.press("成就管理");
@@ -1878,7 +1763,7 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
   await app.scroll("id:wish-detail-scroll", -600);
 }, 60000);
 
-windowsTest("keeps plugin injection state and Plugins folder independent of UID backups and history deletion", async () => {
+windowsTest("keeps plugin injection state and Plugins folder independent of UID history deletion", async () => {
   const app = await open(".", { width: 1040, height: 800 });
 
   await app.press("id:nav-plugins");
@@ -1903,14 +1788,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.press("id:nav-achievements");
   await app.press("标记完成：风与异乡人（80001）");
 
-  await app.press("id:nav-settings");
-  await app.press("备份与恢复");
-  await app.press("创建整体备份");
-  const backupLine = app.texts().find(line => line.startsWith("已创建整体备份："));
-  expect(backupLine).toBeDefined();
-  const backupPath = backupLine!.slice("已创建整体备份：".length);
-
-  // 修改插件开关并删除该 UID 历史后再恢复 UID 整体备份，整体备份仅恢复 UID 业务数据，不回写插件状态或目录。
+  // 关闭插件注入并删除该 UID 历史；插件安装与开关状态不随 UID 记录清理。
   await app.press("id:nav-plugins");
   await app.press("id:plugin-toggle-FufuUnlockerIsland");
   await app.press("id:plugins-injection-switch");
@@ -1922,16 +1800,8 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.press("删除历史记录");
   await app.waitFor("已清除 UID 123450631 的本机历史记录");
 
-  await app.press("id:nav-settings");
-  await app.press("备份与恢复");
-  await app.type("restore-file", backupPath);
-  await app.press("预览恢复");
-  await app.waitFor("备份并确认恢复");
-  await app.press("备份并确认恢复");
-  await app.waitUntil(() => app.texts().some(line => line.startsWith("恢复完成。恢复前备份：")));
-
   await app.press("id:nav-achievements");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
 
   await app.press("id:nav-plugins");
   expect(app.shows("id:plugins-management-area")).toBe(false);

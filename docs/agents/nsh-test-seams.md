@@ -13,14 +13,15 @@
 
 - 先例：`GENSHIN_GO_PLUGIN_CATALOG` 指向 `tests/data/plugin-catalog.json`，让「获取插件」预置仓库读取本地资产列表与 `tests/data/plugin-fufu-*.zip`，避免 GitHub 限流与网络波动。
 - 先例：`GENSHIN_GO_CAPTURE_FIXTURE` 指向 `src/capture/testdata/login_handshake.json`，内置抓包直接回放夹具帧，不启动真实 pktmon 提权 helper；未设置时走真实抓包。
-- 实现方式：各外部来源在读取处检查环境变量；未设置时使用真实来源。变量必须是绝对路径，相对路径直接报错（避免依赖进程工作目录）。
+- 先例：`GENSHIN_GO_ENCYCLOPEDIA_FIXTURE` 使用 `valid,corrupt,timeout` 响应序列回放资料包更新（`valid` 将内置基线重标为 7.3），配合 `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH=off` 由根组件测试手动触发；该变量是响应序列而非路径。
+- 实现方式：各外部来源在读取处检查环境变量；未设置时使用真实来源。路径类变量必须是绝对路径，相对路径直接报错（避免依赖进程工作目录）。
 - 新增同类接缝时，同步更新 `check-windows.ps1` 的注入与还原，并在 `README.md` 测试小节登记。
 
 ## 文本输入与本地文件
 
-- 测试直接用 `app.type("inventory-file", "tests/data/…json")` 输入**相对路径**：应用按进程工作目录（仓库根）解析，不需要文件选择器。先例：`inventory-file`、`uigf-file`、`restore-file`、本插件的直链/本地路径输入。
+- 测试直接用 `app.type("inventory-file", "tests/data/…json")` 输入**相对路径**：应用按进程工作目录（仓库根）解析，不需要文件选择器。先例：`inventory-file`、`uigf-file`、本插件的直链/本地路径输入。
 - 原生文件选择器与确认框用 `app.onDialog(() => "确认删除…")` 桩，`app.dialogs()` 断言标题与按钮；键盘路径用 `app.keyboard.press("tab"/"enter"/"escape")`。
-- 需要读取测试生成文件的路径时，从界面文案取回（如「已创建整体备份：…」），再作为相对路径输入。
+- 需要读取测试生成文件的路径时，从界面文案取回（如导出成功提示中的文件路径），再作为相对路径输入。
 
 ## 异步任务
 

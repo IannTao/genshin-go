@@ -3,7 +3,8 @@
 On Windows, use **首页** to confirm an existing installation and launch the game. **管理游戏** opens **游戏管理** for directory changes and downloads. Open **米游社** for account authorization and community sign-in, or **角色资料** to manage local UID data spaces.
 
 Open **祈愿分析**, **背包仓库**, or **成就管理** from the sidebar to work with data for the
-selected UID. Open **系统设置 → 备份与恢复** to move data across installations.
+selected UID. Open **系统设置 → 资料库** to check for encyclopedia updates or manage
+the local image cache.
 
 ## Windows plugin management
 
@@ -42,8 +43,8 @@ case-insensitive directory alphabetical order (skipping individual failures),
 resumes the game, and passes the single process handle to GGScanner when active.
 If elevation is cancelled or suspended injection fails, the launcher silently
 falls back to a single-instance normal launch without blocking dialogs. Both
-`Plugins/` and plugin toggle state remain device-local and are excluded from UID
-backups and MiYouShe authorization.
+`Plugins/` and plugin toggle state remain device-local and are not part of UID
+data spaces or MiYouShe authorization.
 
 ## Windows owned character sync
 
@@ -113,30 +114,6 @@ in the launcher data directory. They include `info.uid` as optional metadata so 
 launcher can identify the destination on reimport. A file without that field always
 requires an explicit UID selection. Missing completion times use the UIAF unknown-time
 value.
-
-## Windows backup and restore
-
-Open **系统设置 → 备份与恢复** and choose **创建整体备份**. Copy the displayed JSON file
-from `uid-backups` in the launcher data directory to the new computer. The file
-contains all UID data spaces, wish records, achievement progress, character and
-weapon growth plans, manual material quantities, and inventory snapshot
-history. Scan again in **米游社** on the new computer to authorize community features.
-
-Select the JSON file or enter its path, then choose **预览恢复**. The preview
-shows new UID data spaces and counts of new, duplicate and conflicting records
-for each UID. **备份并确认恢复** saves the destination's current data to a new
-file in `uid-backups` before merging. Choose the local or backup version for each
-conflicting plan or manual material quantity before confirming. Wishes are deduplicated
-by record ID and conflicting wishes keep the local copy. Achievement progress merges
-by status, progress and completion time using the same rules as UIAF import.
-Inventory quantities stay with their original snapshots and collection times.
-**背包仓库** opens the latest snapshot available for each category. Select an older snapshot
-in **背包快照历史** to view it. If two snapshots with the same collection time differ,
-the restore preview reports the conflict and keeps the local snapshot.
-
-The launcher can restore version 1 and version 2 backups. Restoring a version 1
-file preserves existing plans and inventory history. Restore keeps the selected
-UID if there is one. Use the UIGF and UIAF controls for standard exchange files.
 
 ## Windows inventory snapshots
 
@@ -321,9 +298,12 @@ Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR
 that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
 and reproducible, point `GENSHIN_GO_GAME_DATA` at `assets/game-data.json`
-so game data tables never hit GitHub during tests, point `GENSHIN_GO_ENCYCLOPEDIA`
-at `assets/encyclopedia.json` so the game encyclopedia loads offline, set
-`GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty so image requests are disabled and fall
+so game data tables never hit GitHub during tests, point
+`GENSHIN_GO_ENCYCLOPEDIA_URL` at a loopback fixture URL, set
+`GENSHIN_GO_ENCYCLOPEDIA_FIXTURE` to `valid,corrupt,timeout` for the update success,
+bad-pack and timeout sequence, and set `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH` to `off` so the root pages
+start from the bundled encyclopedia and only the explicit update test performs the
+fixture refresh, set `GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty so image requests are disabled and fall
 back to inline SVG placeholders, and point `GENSHIN_GO_CAPTURE_FIXTURE` at
 `src/capture/testdata/login_handshake.json` so
 the built-in packet source replays fixture frames instead of starting the
@@ -333,7 +313,9 @@ and game logins remain manual validation steps. When running
 variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory,
 `GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above,
 `GENSHIN_GO_GAME_DATA` to the game data snapshot,
-`GENSHIN_GO_ENCYCLOPEDIA` to the encyclopedia snapshot above,
+`GENSHIN_GO_ENCYCLOPEDIA_URL` to a loopback fixture URL,
+`GENSHIN_GO_ENCYCLOPEDIA_FIXTURE` to `valid,corrupt,timeout`,
+`GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH` to `off`,
 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty (disabled) or to a local loopback image
 origin when a test needs real image responses, and
 `GENSHIN_GO_CAPTURE_FIXTURE` to the capture fixture above.

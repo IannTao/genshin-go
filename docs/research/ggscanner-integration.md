@@ -56,7 +56,7 @@ OCR 也可显式选择 `--achievements`。`--all` 只涵盖角色、武器、圣
 
 首版先同步完成状态。GGScanner v2026.11.15 导出的成就数组仅含 ID。已有 UIAF 完成日期照常显示，注明「来源：UIAF」，缺少日期时显示「完成时间未知」。`updatedAt` 只用于快照同步信息。后续版本若提供逐项实际完成时间，以该时间为准。[成就导出示例](https://github.com/Anyrainel/GGScanner/blob/v2026.11.15/README.md#成就导出语义) · [GOOD 结构](https://github.com/Anyrainel/GGScanner/blob/v2026.11.15/genshin/src/scanner/common/models.rs) · [时间字段定义](https://github.com/Anyrainel/GGScanner/blob/v2026.11.15/docs/CONTINUOUS_CAPTURE.md)
 
-角色和装备可先保存结构校验后的 GOOD 数据，再从最新快照生成只读视图。数据表外键接入 `uid_history(uid)` 的级联删除。启动器目前已有分 UID 成就合并和备份，整体备份 v1 仅收录祈愿和成就。增加快照时升级备份格式并继续读取 v1，旧备份缺失快照时保留已有数据。手动文件导入继续预览、备份。自动同步取得完整武器或圣遗物列表后，立即按 UID 替换该类别，并保留该类上一份可恢复记录。列表为空时库存清零，缺少该字段时沿用原库存和时间。T19 现有规格要求文件导入前预览和备份；实施前应将这条自动同步规则明确写入规格。T19 还要求材料，而本次请求的四类及此 GOOD 导出都不含材料。[GOOD 数据模型](https://github.com/Anyrainel/GGScanner/blob/v2026.11.15/genshin/src/scanner/common/models.rs) · [整体备份](../../src/backup.rs) · [背包验收范围](../specs/launcher-tickets/T19.md)
+角色和装备可先保存结构校验后的 GOOD 数据，再从最新快照生成只读视图。数据表外键接入 `uid_history(uid)` 的级联删除。启动器目前已有分 UID 成就合并和备份，整体备份 v1 仅收录祈愿和成就。增加快照时升级备份格式并继续读取 v1，旧备份缺失快照时保留已有数据。手动文件导入继续预览、备份。自动同步取得完整武器或圣遗物列表后，立即按 UID 替换该类别，并保留该类上一份可恢复记录。列表为空时库存清零，缺少该字段时沿用原库存和时间。T19 现有规格要求文件导入前预览和备份；实施前应将这条自动同步规则明确写入规格。T19 还要求材料，而本次请求的四类及此 GOOD 导出都不含材料。[GOOD 数据模型](https://github.com/Anyrainel/GGScanner/blob/v2026.11.15/genshin/src/scanner/common/models.rs) · [系统设置](../launcher-workbench.md) · [背包验收范围](../specs/launcher-tickets/T19.md)
 
 ### 实施顺序与通过条件
 

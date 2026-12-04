@@ -8,8 +8,6 @@ pub mod accounts;
 mod achievements;
 #[cfg(target_os = "windows")]
 mod archive_json;
-#[cfg(target_os = "windows")]
-mod backup;
 /// Built-in packet capture support.
 #[cfg_attr(
     not(target_os = "windows"),

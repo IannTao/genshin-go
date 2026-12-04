@@ -41,16 +41,6 @@ impl ImportPlan {
     pub(crate) fn has_changes(&self) -> bool {
         !self.additions.is_empty()
     }
-
-    pub(crate) fn restore_summary(&self) -> String {
-        format!(
-            "UID {} · 祈愿新增 {}，重复 {}，冲突 {}",
-            self.uid,
-            self.additions.len(),
-            self.duplicates,
-            self.conflicts
-        )
-    }
 }
 
 pub(super) fn preview(db: &LocalDb, uid: &str, group: &Group) -> Result<ImportPlan, String> {

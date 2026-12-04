@@ -15,6 +15,9 @@ $previousDataDir = $env:GENSHIN_GO_DATA_DIR
 $previousPluginCatalog = $env:GENSHIN_GO_PLUGIN_CATALOG
 $previousGameData = $env:GENSHIN_GO_GAME_DATA
 $previousEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
+$previousEncyclopediaUrl = $env:GENSHIN_GO_ENCYCLOPEDIA_URL
+$previousEncyclopediaFixture = $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE
+$previousEncyclopediaAutoRefresh = $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH
 $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
@@ -68,8 +71,13 @@ try {
         $env:GENSHIN_GO_PLUGIN_CATALOG = [IO.Path]::GetFullPath($pluginCatalog)
         # 游戏数据表使用仓库快照，避免根组件测试访问 GitHub 发布资产。
         $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
-        # 游戏资料包使用仓库基线，保证根组件测试离线且可复现。
-        $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
+        # 游戏资料包以内置基线为起点，更新测试通过本地回环 URL 夹具注入。
+        Remove-Item Env:GENSHIN_GO_ENCYCLOPEDIA -ErrorAction SilentlyContinue
+        $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia.json'
+        # 根组件测试按「成功、坏包、超时」回放资料包更新。
+        $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE = 'valid,corrupt,timeout'
+        # 根组件测试手动触发检查更新，避免启动时的后台刷新与断言竞争。
+        $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
         # 显式禁用图片源，根组件测试默认回退内置 SVG 占位图标，不访问外部 CDN。
         $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
         # 内置抓包经录制夹具回放，不启动真实 pktmon 与提权 helper。
@@ -89,6 +97,9 @@ try {
         $env:GENSHIN_GO_PLUGIN_CATALOG = $previousPluginCatalog
         $env:GENSHIN_GO_GAME_DATA = $previousGameData
         $env:GENSHIN_GO_ENCYCLOPEDIA = $previousEncyclopedia
+        $env:GENSHIN_GO_ENCYCLOPEDIA_URL = $previousEncyclopediaUrl
+        $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE = $previousEncyclopediaFixture
+        $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = $previousEncyclopediaAutoRefresh
         $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
         $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
         $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force

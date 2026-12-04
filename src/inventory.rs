@@ -1,5 +1,4 @@
 mod archive;
-pub(crate) mod backup;
 mod mihoyo;
 mod store;
 mod ui;

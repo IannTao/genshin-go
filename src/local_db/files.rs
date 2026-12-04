@@ -140,7 +140,6 @@ pub(crate) enum ArchiveBucket {
     AchievementBackups,
     AchievementExports,
     InventoryBackups,
-    UidBackups,
 }
 
 impl ArchiveBucket {
@@ -151,7 +150,6 @@ impl ArchiveBucket {
             Self::AchievementBackups => "achievement-backups",
             Self::AchievementExports => "achievement-exports",
             Self::InventoryBackups => "inventory-backups",
-            Self::UidBackups => "uid-backups",
         }
     }
 }

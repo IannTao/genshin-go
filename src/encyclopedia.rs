@@ -22,7 +22,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -1586,8 +1586,57 @@ fn unix_now() -> u64 {
         .map_or(0, |duration| duration.as_secs())
 }
 
+/// Serves a comma-separated response sequence for offline update tests:
+/// `valid` returns the bundled pack, `invalid` fails the download.
+fn fixture_response() -> Option<Result<Vec<u8>, String>> {
+    static STEP: AtomicUsize = AtomicUsize::new(0);
+    let sequence = std::env::var("GENSHIN_GO_ENCYCLOPEDIA_FIXTURE").ok()?;
+    let steps = sequence
+        .split(',')
+        .map(str::trim)
+        .filter(|step| !step.is_empty())
+        .collect::<Vec<_>>();
+    if steps.is_empty() {
+        return None;
+    }
+    let index = STEP.fetch_add(1, Ordering::SeqCst).min(steps.len() - 1);
+    Some(match steps[index] {
+        "valid" => fixture_pack(),
+        "corrupt" => Ok(br#"{"format":"broken"}"#.to_vec()),
+        "timeout" => Err("下载游戏资料包超时".into()),
+        "invalid" => Err("模拟下载游戏资料包失败".into()),
+        _ => Err(format!("未知的游戏资料包夹具：{}", steps[index])),
+    })
+}
+
+/// Re-stamps the bundled pack as version 7.3 with a matching checksum so the
+/// update card can prove it replaced the visible snapshot.
+fn fixture_pack() -> Result<Vec<u8>, String> {
+    let document = trim_newlines(BUNDLED.as_bytes());
+    let (payload, _) = checksum_parts(document)?;
+    let payload = std::str::from_utf8(&payload)
+        .map_err(|error| format!("资料包夹具不是有效的 UTF-8：{error}"))?;
+    let marker = "\"gameVersion\":\"";
+    let start = payload.find(marker).ok_or("资料包夹具缺少 gameVersion")? + marker.len();
+    let end = payload[start..]
+        .find('"')
+        .ok_or("资料包夹具的 gameVersion 缺少结束引号")?
+        + start;
+    let updated = format!("{}7.3{}", &payload[..start], &payload[end..]);
+    let checksum = sha256_hex(updated.as_bytes());
+    let body = format!(
+        "{},\"checksum\":\"{checksum}\"}}",
+        &updated[..updated.len().saturating_sub(1)]
+    );
+    Ok(body.into_bytes())
+}
+
 async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
     use futures_util::StreamExt as _;
+
+    if let Some(response) = fixture_response() {
+        return response;
+    }
 
     let client = reqwest::Client::builder()
         .user_agent("Genshin-Go")
