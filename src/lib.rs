@@ -22,6 +22,8 @@ mod capture;
 #[cfg(target_os = "windows")]
 mod community_service;
 pub mod community_sign_in;
+#[cfg(target_os = "windows")]
+mod encyclopedia;
 pub mod game_install;
 #[cfg(target_os = "windows")]
 mod growth;

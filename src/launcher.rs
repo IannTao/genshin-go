@@ -772,11 +772,15 @@ struct WorkbenchSession {
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let _keyboard = crate::keyboard::KeyboardFocus::install();
     let WorkbenchRuntime {
-        app_data: _,
+        app_data,
         local_db,
         miyoushe,
         desktop,
     } = runtime;
+    #[cfg(all(target_os = "windows", not(test)))]
+    start_encyclopedia(&app_data);
+    #[cfg(any(not(target_os = "windows"), test))]
+    let _ = &app_data;
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {
@@ -848,6 +852,36 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
                 .child(view().w(px(1.0)).bg(BORDER))
                 .child(content),
         )
+}
+
+#[cfg(all(target_os = "windows", not(test)))]
+fn start_encyclopedia(app_data: &Result<AppDataDir, String>) {
+    let Ok(app_data) = app_data else {
+        return;
+    };
+    let app_data = app_data.clone();
+    spawn(async move {
+        match crate::encyclopedia::Encyclopedia::open(&app_data) {
+            Ok(encyclopedia) => {
+                let status = encyclopedia.status();
+                log::info!(
+                    "游戏资料包来源：{:?}，版本 {}",
+                    status.source,
+                    status.game_version
+                );
+                if let Some(warning) = status.warning {
+                    log::warn!("{warning}");
+                }
+                if encyclopedia.needs_refresh()
+                    && let crate::encyclopedia::RefreshOutcome::Failed(message) =
+                        encyclopedia.refresh().await
+                {
+                    log::warn!("{message}");
+                }
+            }
+            Err(error) => log::warn!("游戏资料包加载失败：{error}"),
+        }
+    });
 }
 
 fn workbench_content(

@@ -14,6 +14,7 @@ $testData = Join-Path $tempRoot ('genshin-go-check-' + [guid]::NewGuid())
 $previousDataDir = $env:GENSHIN_GO_DATA_DIR
 $previousPluginCatalog = $env:GENSHIN_GO_PLUGIN_CATALOG
 $previousGameData = $env:GENSHIN_GO_GAME_DATA
+$previousEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
 if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
@@ -22,6 +23,10 @@ if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
 $gameData = Join-Path $PSScriptRoot '..' 'assets' 'game-data.json'
 if (-not (Test-Path -LiteralPath $gameData -PathType Leaf)) {
     throw "未找到游戏数据表：$gameData"
+}
+$encyclopedia = Join-Path $PSScriptRoot '..' 'assets' 'encyclopedia.json'
+if (-not (Test-Path -LiteralPath $encyclopedia -PathType Leaf)) {
+    throw "未找到游戏资料包：$encyclopedia"
 }
 $captureFixture = Join-Path $PSScriptRoot '..' 'src' 'capture' 'testdata' 'login_handshake.json'
 if (-not (Test-Path -LiteralPath $captureFixture -PathType Leaf)) {
@@ -62,6 +67,8 @@ try {
         $env:GENSHIN_GO_PLUGIN_CATALOG = [IO.Path]::GetFullPath($pluginCatalog)
         # 游戏数据表使用仓库快照，避免根组件测试访问 GitHub 发布资产。
         $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
+        # 游戏资料包使用仓库基线，保证根组件测试离线且可复现。
+        $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
         # 内置抓包经录制夹具回放，不启动真实 pktmon 与提权 helper。
         $env:GENSHIN_GO_CAPTURE_FIXTURE = [IO.Path]::GetFullPath($captureFixture)
         if ([string]::IsNullOrWhiteSpace($Filter)) {
@@ -78,6 +85,7 @@ try {
         $env:GENSHIN_GO_DATA_DIR = $previousDataDir
         $env:GENSHIN_GO_PLUGIN_CATALOG = $previousPluginCatalog
         $env:GENSHIN_GO_GAME_DATA = $previousGameData
+        $env:GENSHIN_GO_ENCYCLOPEDIA = $previousEncyclopedia
         $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
         $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force
         if (-not $resolvedTestData.PSIsContainer -or
@@ -91,17 +99,20 @@ try {
 
     if ([string]::IsNullOrWhiteSpace($Filter)) {
         $previousFixtureGameData = $env:GENSHIN_GO_GAME_DATA
+        $previousFixtureEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
         Push-Location tests/.fixture
         try {
             Write-Host 'NSH 隔离夹具检查及测试'
             # 隔离夹具同样走内置抓包解码，指向仓库数据表快照以免联网。
             $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
+            $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
             nsh check
             if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
             nsh test
             if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
         } finally {
             $env:GENSHIN_GO_GAME_DATA = $previousFixtureGameData
+            $env:GENSHIN_GO_ENCYCLOPEDIA = $previousFixtureEncyclopedia
             Pop-Location
         }
     }

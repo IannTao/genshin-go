@@ -7,7 +7,7 @@
 - 仓库内快照：`assets/encyclopedia.json`。编译期内嵌为首次完全离线启动的基线。
 - 许可声明：`assets/encyclopedia-LICENSE.txt`（上游 genshin-db 的 MIT 许可与成就版本数据声明）。
 - GitHub 发布资产：`https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json`。固定标签 `genshin-db`，每次更新覆盖同名资产。
-- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由运行时任务实现）。
+- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `src/encyclopedia.rs` 实现）。
 
 投影只读取上游 `src/data/ChineseSimplified/` 下的 12 类目录：
 
@@ -55,6 +55,25 @@
 
 `checksum` 是文件 UTF-8 字节中**移除末尾 `,"checksum":"<64 位小写十六进制>"` 成员后**的 SHA-256。生成脚本总是把 `checksum` 放在最后一个成员；发布预览与运行时校验都按同一规则重算。发布预览另外输出整份文件的 SHA-256，便于人工核对。
 
+## 运行时加载与更新
+
+启动器根组件会打开 `src/encyclopedia.rs`，同步选择一份立即可用的快照；需要更新时由后台任务下载，网络更新永不阻塞首屏：
+
+1. `GENSHIN_GO_ENCYCLOPEDIA` 指向的本地资料包（离线测试与排查；命中后不再联网）。
+2. `<应用数据目录>/encyclopedia.json` 中通过完整校验的缓存。
+3. 编译期内嵌的 `assets/encyclopedia.json` 基线。
+
+缓存缺失、超过 24 小时 TTL 或 `fetchedAt` 位于未来时，调用方可在后台执行 `Encyclopedia::refresh()`（手动检查更新走同一入口）。下载地址由 `GENSHIN_GO_ENCYCLOPEDIA_URL` 覆盖，默认指向 `genshin-db` Release 资产。新资料包只有在以下全部通过后才会生效：
+
+- 文件大小不超过 16 MiB，且末尾校验和与内容 SHA-256 一致；
+- `format`、`version`、`gameVersion`、`sourceRevision`、`generatedAt` 完整；
+- `counts` 与 12 类实际条目数一致，且每类达到最低条目阈值；
+- 条目均带 `slug`、名称与内部 ID，角色/武器/天赋属性与成长曲线存在。
+
+校验通过后先写临时文件并原子替换缓存，再原子切换内存快照；界面无需重启即可读取新快照。网络超时、HTTP 异常、坏包、校验和不符或任意分类低于阈值时整份新包被拒绝，旧缓存字节与当前快照保持不变，`Status` 记录可读中文告警供「系统设置 → 资料库」展示。`Status` 同时提供当前版本、缓存下载时间、上次检查时间与更新中状态。
+
+运行时快照还提供三类接口：面向玩家的自然中文检索（仅索引中文名称、称号、标签、来源与效果文案，不索引 GOOD 键、内部 ID 或 slug）；面向业务模块的静默反查（GOOD 键、分类内内部 ID 与成就阶段 ID，未知键返回 `None` 由调用方原样回退）；角色 1–90 级 / 0–6 阶突破属性与天赋 1–15 级倍率、武器 1–90 级 / 0–6 阶突破属性与 1–5 阶精炼试算。
+
 ## 生成流程
 
 输入是 genshin-db 的完整检出目录（需包含 `src/data/ChineseSimplified`、`src/data/stats`、`src/data/curve`、`src/data/version`；GOOD 键推导还需要 `src/data/English` 中对应条目）：
@@ -92,6 +111,7 @@ pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更
 
 ## 测试接缝
 
-- `GENSHIN_GO_ENCYCLOPEDIA`：运行时离线覆盖路径（由运行时任务接入；本任务只提供基线）。
-- `GENSHIN_GO_ENCYCLOPEDIA_URL`：运行时下载地址覆盖（由运行时任务接入）。
+- `GENSHIN_GO_ENCYCLOPEDIA`：运行时离线覆盖路径；命中后不访问网络。`scripts/check-windows.ps1` 在根组件与隔离夹具测试前注入仓库基线，并在结束时还原原值。
+- `GENSHIN_GO_ENCYCLOPEDIA_URL`：运行时下载地址覆盖，用于把更新测试指向本地回环夹具。
 - `scripts/test-encyclopedia.ps1` 不访问网络，使用仓库内夹具与基线副本验证投影和发布脚本。
+- `src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率。

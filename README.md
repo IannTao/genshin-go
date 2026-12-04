@@ -321,7 +321,8 @@ Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR
 that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
 and reproducible, point `GENSHIN_GO_GAME_DATA` at `assets/game-data.json`
-so game data tables never hit GitHub during tests, and point
+so game data tables never hit GitHub during tests, point `GENSHIN_GO_ENCYCLOPEDIA`
+at `assets/encyclopedia.json` so the game encyclopedia loads offline, and point
 `GENSHIN_GO_CAPTURE_FIXTURE` at `src/capture/testdata/login_handshake.json` so
 the built-in packet source replays fixture frames instead of starting the
 elevated pktmon helper. NSH keeps its normal cache location. Real `pktmon`, UAC prompts
@@ -329,11 +330,13 @@ and game logins remain manual validation steps. When running
 `nsh test` or `nsh test nsh.json` directly against the Rust root, set those environment
 variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory,
 `GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above,
-`GENSHIN_GO_GAME_DATA` to the game data snapshot, and
+`GENSHIN_GO_GAME_DATA` to the game data snapshot,
+`GENSHIN_GO_ENCYCLOPEDIA` to the encyclopedia snapshot above, and
 `GENSHIN_GO_CAPTURE_FIXTURE` to the capture fixture above.
 The isolated fixture suite also runs the built-in capture decoder, so the
-script points `GENSHIN_GO_GAME_DATA` at the same snapshot there; set it too
-when running `nsh test` from `tests/.fixture` directly. The fixture replays
+script points `GENSHIN_GO_GAME_DATA` and `GENSHIN_GO_ENCYCLOPEDIA` at the same
+snapshots there; set them too when running `nsh test` from `tests/.fixture`
+directly. The fixture replays
 `src/capture/testdata/recorded_inventory.json` instead of starting the elevated
 helper. Its capture and scanner scenarios cover denied elevation, a listener
 that is never ready or times out, a skipped or cancelled sync, a recorded

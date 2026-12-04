@@ -70,6 +70,12 @@ impl AppDataDir {
         self.root.join("game-data.json")
     }
 
+    /// Returns `<root>/encyclopedia.json`.
+    #[must_use]
+    pub fn encyclopedia_path(&self) -> PathBuf {
+        self.root.join("encyclopedia.json")
+    }
+
     /// Returns `<root>/Plugins`.
     #[must_use]
     pub fn plugins_root(&self) -> PathBuf {
