@@ -322,8 +322,10 @@ that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
 and reproducible, point `GENSHIN_GO_GAME_DATA` at `assets/game-data.json`
 so game data tables never hit GitHub during tests, point `GENSHIN_GO_ENCYCLOPEDIA`
-at `assets/encyclopedia.json` so the game encyclopedia loads offline, and point
-`GENSHIN_GO_CAPTURE_FIXTURE` at `src/capture/testdata/login_handshake.json` so
+at `assets/encyclopedia.json` so the game encyclopedia loads offline, set
+`GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty so image requests are disabled and fall
+back to inline SVG placeholders, and point `GENSHIN_GO_CAPTURE_FIXTURE` at
+`src/capture/testdata/login_handshake.json` so
 the built-in packet source replays fixture frames instead of starting the
 elevated pktmon helper. NSH keeps its normal cache location. Real `pktmon`, UAC prompts
 and game logins remain manual validation steps. When running
@@ -331,7 +333,9 @@ and game logins remain manual validation steps. When running
 variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory,
 `GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above,
 `GENSHIN_GO_GAME_DATA` to the game data snapshot,
-`GENSHIN_GO_ENCYCLOPEDIA` to the encyclopedia snapshot above, and
+`GENSHIN_GO_ENCYCLOPEDIA` to the encyclopedia snapshot above,
+`GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty (disabled) or to a local loopback image
+origin when a test needs real image responses, and
 `GENSHIN_GO_CAPTURE_FIXTURE` to the capture fixture above.
 The isolated fixture suite also runs the built-in capture decoder, so the
 script points `GENSHIN_GO_GAME_DATA` and `GENSHIN_GO_ENCYCLOPEDIA` at the same

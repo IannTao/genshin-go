@@ -74,6 +74,16 @@
 
 运行时快照还提供三类接口：面向玩家的自然中文检索（仅索引中文名称、称号、标签、来源与效果文案，不索引 GOOD 键、内部 ID 或 slug）；面向业务模块的静默反查（GOOD 键、分类内内部 ID 与成就阶段 ID，未知键返回 `None` 由调用方原样回退）；角色 1–90 级 / 0–6 阶突破属性与天赋 1–15 级倍率、武器 1–90 级 / 0–6 阶突破属性与 1–5 阶精炼试算。
 
+## 图片缓存
+
+`src/image_cache.rs` 为游戏资料库与业务模块的头像/图标提供按需加载与独立磁盘缓存（模块已就绪，待游戏资料库与系统设置任务接入）：
+
+- 仅接受 `https` 且主机属于 `mihoyo.com`、`hoyoverse.com`、`hoyolab.com`、`yuanshen.com` 及其子域的地址；重定向直接视为失败。未设置 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` 时使用该生产白名单；设置为 `http(s)://127.0.0.1:端口`（或 `localhost` / `::1`）时改为只允许该回环源；设置为空、`off`、`none` 或无效值时完全禁用图片请求，供离线测试静默回退占位图标。
+- 成功响应需通过 PNG/JPEG/GIF/WebP 容器与尺寸校验，随后写入 `<应用数据目录>/image-cache/objects/`；`<应用数据目录>/image-cache/index.json` 记录来源 URL、字节数与最近访问时间，重复访问直接命中磁盘缓存。
+- 容量上限支持 `128 MB / 256 MB（默认）/ 512 MB / 1 GB`，随索引持久化。写入或调低上限导致超限时按最近访问时间淘汰最久未访问的图片，直到总占用回到上限以内。
+- `used_bytes()` 与 `limit()` 提供已用空间与当前上限，`set_limit()` 持久化新上限，`clear()` 删除全部缓存图片并归零统计。
+- 非白名单、非 HTTPS、网络错误、超时、非图片或损坏响应、缓存写入失败时均静默返回按元素/稀有度/类别生成的内置 SVG 占位图标，不向界面输出缓存或加载机制文案。
+
 ## 生成流程
 
 输入是 genshin-db 的完整检出目录（需包含 `src/data/ChineseSimplified`、`src/data/stats`、`src/data/curve`、`src/data/version`；GOOD 键推导还需要 `src/data/English` 中对应条目）：
@@ -113,5 +123,6 @@ pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更
 
 - `GENSHIN_GO_ENCYCLOPEDIA`：运行时离线覆盖路径；命中后不访问网络。`scripts/check-windows.ps1` 在根组件与隔离夹具测试前注入仓库基线，并在结束时还原原值。
 - `GENSHIN_GO_ENCYCLOPEDIA_URL`：运行时下载地址覆盖，用于把更新测试指向本地回环夹具。
+- `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
 - `scripts/test-encyclopedia.ps1` 不访问网络，使用仓库内夹具与基线副本验证投影和发布脚本。
 - `src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率。

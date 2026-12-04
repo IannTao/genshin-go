@@ -76,6 +76,12 @@ impl AppDataDir {
         self.root.join("encyclopedia.json")
     }
 
+    /// Returns `<root>/image-cache`.
+    #[must_use]
+    pub fn image_cache_dir(&self) -> PathBuf {
+        self.root.join("image-cache")
+    }
+
     /// Returns `<root>/Plugins`.
     #[must_use]
     pub fn plugins_root(&self) -> PathBuf {

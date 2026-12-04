@@ -28,6 +28,8 @@ pub mod game_install;
 #[cfg(target_os = "windows")]
 mod growth;
 #[cfg(target_os = "windows")]
+mod image_cache;
+#[cfg(target_os = "windows")]
 mod inventory;
 mod keyboard;
 pub mod launcher;

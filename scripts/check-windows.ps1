@@ -15,6 +15,7 @@ $previousDataDir = $env:GENSHIN_GO_DATA_DIR
 $previousPluginCatalog = $env:GENSHIN_GO_PLUGIN_CATALOG
 $previousGameData = $env:GENSHIN_GO_GAME_DATA
 $previousEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
+$previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
 if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
@@ -69,6 +70,8 @@ try {
         $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
         # 游戏资料包使用仓库基线，保证根组件测试离线且可复现。
         $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
+        # 显式禁用图片源，根组件测试默认回退内置 SVG 占位图标，不访问外部 CDN。
+        $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
         # 内置抓包经录制夹具回放，不启动真实 pktmon 与提权 helper。
         $env:GENSHIN_GO_CAPTURE_FIXTURE = [IO.Path]::GetFullPath($captureFixture)
         if ([string]::IsNullOrWhiteSpace($Filter)) {
@@ -86,6 +89,7 @@ try {
         $env:GENSHIN_GO_PLUGIN_CATALOG = $previousPluginCatalog
         $env:GENSHIN_GO_GAME_DATA = $previousGameData
         $env:GENSHIN_GO_ENCYCLOPEDIA = $previousEncyclopedia
+        $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
         $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
         $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force
         if (-not $resolvedTestData.PSIsContainer -or
@@ -100,12 +104,14 @@ try {
     if ([string]::IsNullOrWhiteSpace($Filter)) {
         $previousFixtureGameData = $env:GENSHIN_GO_GAME_DATA
         $previousFixtureEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
+        $previousFixtureImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
         Push-Location tests/.fixture
         try {
             Write-Host 'NSH 隔离夹具检查及测试'
             # 隔离夹具同样走内置抓包解码，指向仓库数据表快照以免联网。
             $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
             $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
+            $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
             nsh check
             if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
             nsh test
@@ -113,6 +119,7 @@ try {
         } finally {
             $env:GENSHIN_GO_GAME_DATA = $previousFixtureGameData
             $env:GENSHIN_GO_ENCYCLOPEDIA = $previousFixtureEncyclopedia
+            $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousFixtureImageCacheOrigin
             Pop-Location
         }
     }

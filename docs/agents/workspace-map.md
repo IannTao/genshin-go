@@ -20,7 +20,7 @@
 
 - **工作台壳层**：[src/launcher.rs](../../src/launcher.rs) 与 `src/launcher/{home,launch,sidebar,topbar,settings,tests}.rs`（含启动编排 `GameLauncher` 与无头布局验证工具 `LayoutHarness`）。
 - **业务模块**：`src/` 下的 `game_install`（官方安装任务、`sophon` 传输接缝与暂停/校验流水线）、`accounts`、`community_sign_in`、`profile`、`wishes`、`inventory`、`achievements`、`growth`、`backup`、`plugins`（`config.rs` 统一 `config.ini` 引擎与升级合并、`state.rs` 持久化注入开关、`store.rs` 管理插件目录与压缩包）、`scanner`、`capture`（内置抓包的包来源接缝与录制夹具回放、pktmon 提权 helper 原始包回传、登录解密与密钥加载；`pipeline/` 字段号无关匹配、GUID 聚合与 GOOD v3 导出；`sync.rs` 普通启动编排、按 UID 逐类落库与四类收齐自动结束；`game_data.rs` 自托管映射表的下载、TTL 缓存、完整性校验与缺失映射告警；KCP、XOR 解密与 protobuf 定义来自 `vendor/auto-artifactarium`）。
-- **游戏资料包运行时**：`src/encyclopedia.rs`（覆盖路径 / 缓存 / 内置基线加载、校验和与 12 类阈值校验、24 小时 TTL 后台原子更新、自然中文检索、GOOD 键与内部 ID 静默反查、角色/武器成长与精炼试算）。
+- **游戏资料包运行时**：`src/encyclopedia.rs`（覆盖路径 / 缓存 / 内置基线加载、校验和与 12 类阈值校验、24 小时 TTL 后台原子更新、自然中文检索、GOOD 键与内部 ID 静默反查、角色/武器成长与精炼试算）；`src/image_cache.rs`（白名单 HTTPS 按需图片加载、`<应用数据目录>` 独立磁盘缓存、持久化容量上限与 LRU 淘汰、一键清理、SVG 静默回退；待游戏资料库与系统设置接入）。
 - **基础设施**：`local_db.rs`（本机 SQLite 库、迁移、凭据保护与归档写盘）、`role_data.rs`（按域角色数据通知与备份/分类同步共用变化集合）、`miyoushe.rs`（米游社 HTTP 传输、DS2 签名与 retcode/风控分类）、`native_environment.rs`（含 `elevation.rs` 提权握手）、`archive_json.rs`、`keyboard.rs`。
 - **端到端交互测试**：[App.test.tsx](../../App.test.tsx) 与 `tests/.fixture/`（隔离夹具、`scanner.test.ts`、`capture.test.ts` 与 `.windows/`）。隔离数据目录、离线外部来源、路径输入与异步等待的接缝见 [nsh-test-seams.md](nsh-test-seams.md)。
 
