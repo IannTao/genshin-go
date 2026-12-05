@@ -2,10 +2,15 @@ mod store;
 mod ui;
 mod weapon;
 
-use crate::{inventory, local_db::LocalDb, profile::Profile};
+use crate::{
+    encyclopedia::{Data, Encyclopedia, EntryRef},
+    inventory,
+    local_db::LocalDb,
+    profile::Profile,
+};
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ops::RangeInclusive, rc::Rc, sync::OnceLock};
+use std::{collections::BTreeMap, ops::RangeInclusive, rc::Rc};
 
 pub(crate) const SCHEMA: &str = store::SCHEMA;
 
@@ -17,7 +22,9 @@ pub(crate) struct GrowthContext {
     pub(crate) profile: Signal<Profile>,
     pub(crate) plan_revision: Signal<u64>,
     pub(crate) inventory_revision: Signal<u64>,
+    pub(crate) encyclopedia: Option<Encyclopedia>,
     pub(crate) open_inventory: Rc<dyn Fn()>,
+    pub(crate) open_library: Rc<dyn Fn(EntryRef)>,
 }
 
 pub(crate) fn section(context: GrowthContext) -> View {
@@ -45,21 +52,18 @@ struct ImportedStock {
 }
 
 impl ImportedStock {
-    fn load(db: &LocalDb, uid: &str) -> Result<Option<Self>, String> {
-        static KEYS: OnceLock<Result<BTreeMap<i32, String>, serde_json::Error>> = OnceLock::new();
-
+    fn load(db: &LocalDb, uid: &str, data: &Data) -> Result<Option<Self>, String> {
         let Some(snapshot) = inventory::latest_materials(db, uid)? else {
             return Ok(None);
         };
-        let keys = KEYS
-            .get_or_init(|| {
-                serde_json::from_str(include_str!("../assets/growth-material-good-keys.json"))
-            })
-            .as_ref()
-            .map_err(|error| format!("无法读取 GOOD 材料目录：{error}"))?;
-        let counts = keys
+        let counts = snapshot
+            .quantities
             .iter()
-            .filter_map(|(&id, key)| snapshot.quantities.get(key).map(|&count| (id, count)))
+            .filter_map(|(key, &count)| {
+                let entry = data.by_good_key(key)?;
+                let id = i32::try_from(data.entry(entry).internal_id()?).ok()?;
+                Some((id, count))
+            })
             .collect();
         Ok(Some(Self {
             captured_at: snapshot.captured_at,
@@ -94,62 +98,77 @@ impl Kind {
     }
 }
 
-#[derive(Deserialize)]
 struct Catalog {
     materials: BTreeMap<i32, String>,
     experience: Curves,
-    #[serde(alias = "characters")]
     items: Vec<Item>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum Curves {
     Character(Vec<u32>),
-    Weapon([Vec<u32>; 5]),
+    Weapon(Vec<Vec<u32>>),
 }
 
-#[derive(Deserialize)]
 struct Item {
     key: String,
     name: String,
-    #[serde(default)]
     ascension: Vec<Cost>,
-    #[serde(flatten)]
     growth: Growth,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum Growth {
     Weapon {
         rarity: u8,
-        #[serde(default)]
         quest_levels: Vec<u8>,
     },
     Character {
-        #[serde(default)]
         wonderland: bool,
-        #[serde(default)]
         talents: Vec<Cost>,
     },
 }
 
 impl Catalog {
-    fn load(kind: Kind) -> Result<&'static Self, String> {
-        static CHARACTERS: OnceLock<Result<Catalog, serde_json::Error>> = OnceLock::new();
-        static WEAPONS: OnceLock<Result<Catalog, serde_json::Error>> = OnceLock::new();
-        let (catalog, source) = match kind {
+    fn from_data(data: &Data, kind: Kind) -> Self {
+        let growth = data.growth();
+        let (items, experience) = match kind {
             Kind::Character => (
-                &CHARACTERS,
-                include_str!("../assets/character-growth-zh-cn.json"),
+                growth
+                    .characters
+                    .iter()
+                    .map(|character| Item {
+                        key: character.key.clone(),
+                        name: character.name.clone(),
+                        ascension: character.ascension.clone(),
+                        growth: Growth::Character {
+                            wonderland: character.wonderland,
+                            talents: character.talents.clone(),
+                        },
+                    })
+                    .collect(),
+                Curves::Character(growth.character_experience.clone()),
             ),
-            Kind::Weapon => (&WEAPONS, include_str!("../assets/weapon-growth-zh-cn.json")),
+            Kind::Weapon => (
+                growth
+                    .weapons
+                    .iter()
+                    .map(|weapon| Item {
+                        key: weapon.key.clone(),
+                        name: weapon.name.clone(),
+                        ascension: weapon.ascension.clone(),
+                        growth: Growth::Weapon {
+                            rarity: weapon.rarity,
+                            quest_levels: weapon.quest_levels.clone(),
+                        },
+                    })
+                    .collect(),
+                Curves::Weapon(growth.weapon_experience.clone()),
+            ),
         };
-        catalog
-            .get_or_init(|| serde_json::from_str(source))
-            .as_ref()
-            .map_err(|error| format!("无法读取养成材料目录：{error}"))
+        Self {
+            materials: growth.materials.clone(),
+            experience,
+            items,
+        }
     }
 
     fn material_name(&self, id: i32) -> &str {

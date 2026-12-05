@@ -1,12 +1,13 @@
 use super::{
-    Catalog, Experience, Growth, GrowthContext, ImportedStock, Item, Kind, MaterialCounts, Plan,
-    Progress, Requirements, requirements, store, weapon,
+    Catalog, Experience, Growth, GrowthContext, ImportedStock, Kind, Plan, Progress, Requirements,
+    requirements, store, weapon,
 };
+use crate::encyclopedia::{Data, EntryRef};
 use crate::launcher::{button, selectable_button};
 use crate::local_db::LocalDb;
 use nsh_base::theme;
 use nsh_core::{element::input, prelude::*};
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
 const PAGE_SIZE: usize = 8;
 const PROGRESS_FIELDS: [(&str, &str); 5] = [
@@ -97,38 +98,44 @@ impl Kind {
 #[derive(Clone)]
 struct Planner {
     kind: Kind,
-    catalog: &'static Catalog,
+    catalog: Rc<Catalog>,
+    data: Arc<Data>,
     db: LocalDb,
     uid: Rc<str>,
     plans: Signal<BTreeMap<String, Plan>>,
-    stock: Signal<MaterialCounts>,
     selected: Signal<Option<usize>>,
     inventory_revision: Signal<u64>,
     open_inventory: Rc<dyn Fn()>,
+    open_library: Rc<dyn Fn(EntryRef)>,
 }
 
 fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext) -> View {
-    let data = context.db.as_ref().map_err(Clone::clone).and_then(|db| {
+    let Some(encyclopedia) = context.encyclopedia.as_ref() else {
+        return view().child(text("游戏资料包暂不可用，无法读取养成规则"));
+    };
+    let data = encyclopedia.data();
+    let loaded = context.db.as_ref().map_err(Clone::clone).and_then(|db| {
         Ok((
-            Catalog::load(kind)?,
+            Rc::new(Catalog::from_data(&data, kind)),
             store::load(db, uid, kind)?,
             db.clone(),
         ))
     });
-    let (catalog, saved, db) = match data {
+    let (catalog, saved, db) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => return view().child(text(error)),
     };
     let planner = Planner {
         kind,
         catalog,
+        data,
         db,
         uid: Rc::from(uid),
         plans: signal(saved.plans),
-        stock: signal(saved.stock),
         selected: signal(None),
         inventory_revision: context.inventory_revision,
         open_inventory: context.open_inventory.clone(),
+        open_library: context.open_library.clone(),
     };
     let edit = planner.clone();
     view()
@@ -138,9 +145,7 @@ fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext
             text(format!("UID {uid} 的{}养成计划", kind.subject())).font_weight(FontWeight::BOLD),
         )
         .child(dynamic(move || {
-            edit.selected
-                .get()
-                .map(|index| editor(&edit, &catalog.items[index]))
+            edit.selected.get().map(|index| editor(&edit, index))
         }))
         .child(planner.saved_plans())
         .child(planner.item_picker(query))
@@ -150,7 +155,7 @@ impl Planner {
     fn saved_plans(&self) -> impl IntoElement + use<> {
         let plans = self.plans;
         let selected = self.selected;
-        let catalog = self.catalog;
+        let catalog = self.catalog.clone();
         let subject = self.kind.subject();
         let meta = self.kind.meta();
         let uid = self.uid.clone();
@@ -193,7 +198,7 @@ impl Planner {
     fn item_picker(&self, query: Signal<String>) -> View {
         let page = signal(0_usize);
         let selected = self.selected;
-        let catalog = self.catalog;
+        let catalog = self.catalog.clone();
         let subject = self.kind.subject();
         view()
             .gap_2()
@@ -259,12 +264,11 @@ struct Draft {
     kind: Kind,
     current: Signal<[String; 5]>,
     target: Signal<[String; 5]>,
-    stock_edits: Signal<BTreeMap<i32, String>>,
-    uses_imported: Signal<bool>,
     message: Signal<String>,
 }
 
-fn editor(planner: &Planner, item: &'static Item) -> View {
+fn editor(planner: &Planner, index: usize) -> View {
+    let item = &planner.catalog.items[index];
     let plan = planner
         .plans
         .with_untracked(|plans| plans.get(&item.key).copied())
@@ -277,8 +281,6 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
         kind: planner.kind,
         current: signal(display(plan.current)),
         target: signal(display(plan.target)),
-        stock_edits: signal(BTreeMap::new()),
-        uses_imported: signal(false),
         message: signal(String::new()),
     };
     let preview = planner.clone();
@@ -287,10 +289,11 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
     let imported = computed({
         let db = planner.db.clone();
         let uid = planner.uid.clone();
+        let data = planner.data.clone();
         let revision = planner.inventory_revision;
         move || {
             revision.get();
-            ImportedStock::load(&db, &uid).map(|stock| stock.map(Rc::new))
+            ImportedStock::load(&db, &uid, &data).map(|stock| stock.map(Rc::new))
         }
     });
     view()
@@ -325,22 +328,17 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
         .child(progress_fields("current", "当前", draft.current, draft))
         .child(progress_fields("target", "目标", draft.target, draft))
         .child(dynamic(move || {
-            stock_source(&stock_planner, draft, &imported.get())
+            snapshot_source(&stock_planner, &imported.get())
         }))
         .child(dynamic(move || {
-            let stock = if draft.uses_imported.get() {
-                let Ok(Some(imported)) = imported.get() else {
-                    return view();
-                };
-                Stock::Imported(imported)
-            } else {
-                Stock::Manual(preview.stock)
-            };
+            let item = &preview.catalog.items[index];
+            let imported = imported.get();
+            let stock = imported.as_ref().ok().and_then(|stock| stock.as_deref());
             match draft
                 .plan()
-                .and_then(|plan| requirements(preview.catalog, item, plan))
+                .and_then(|plan| requirements(&preview.catalog, item, plan))
             {
-                Ok(needed) => materials(preview.catalog, &needed, &stock, draft),
+                Ok(needed) => materials(&preview, &needed, stock, draft),
                 Err(error) => view().child(text(error)),
             }
         }))
@@ -348,7 +346,7 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
             button_row()
                 .child(button("保存养成计划", {
                     let planner = planner.clone();
-                    move || save(&planner, item, draft)
+                    move || save(&planner, index, draft)
                 }))
                 .child(button("关闭计划编辑", move || {
                     selected.set(None);
@@ -357,49 +355,28 @@ fn editor(planner: &Planner, item: &'static Item) -> View {
         .child(text(move || draft.message.get()))
 }
 
-fn stock_source(
+fn snapshot_source(
     planner: &Planner,
-    draft: Draft,
     imported: &Result<Option<Rc<ImportedStock>>, String>,
 ) -> View {
-    let active = draft.uses_imported.get();
-    let status = if active {
-        "库存来源：导入库存"
-    } else {
-        "库存来源：手填库存"
-    };
-    let toggle = (active || matches!(imported, Ok(Some(_)))).then(|| {
-        let label = if active {
-            "使用手填库存"
-        } else {
-            "使用导入库存"
-        };
-        button(label, move || draft.uses_imported.set(!active))
-    });
-    let mut column = view().gap_1().child(
-        button_row()
-            .items_center()
-            .child(text(status))
-            .child(toggle),
-    );
+    let mut column = view().gap_1().child(text("库存来源：内置抓包材料快照"));
     match imported {
-        Ok(Some(stock)) if active => {
-            column = column.child(text(format!("导入库存采集时间：{}", stock.captured_at)));
+        Ok(Some(stock)) => {
+            column = column.child(text(format!("抓包库存采集时间：{}", stock.captured_at)));
         }
         Ok(None) => {
             let open_inventory = planner.open_inventory.clone();
             column = column
-                .child(text("当前 UID 暂无可用的背包快照"))
+                .child(text("当前 UID 暂无可用的抓包材料快照"))
                 .child(text(format!(
-                    "UID {} 暂无可用的材料背包快照。下一步：前往「背包仓库」导入含材料的 GOOD 快照，或继续使用手填库存。",
+                    "UID {} 暂无可用的抓包材料快照。下一步：前往「背包仓库」查看内置抓包导入的材料记录。",
                     planner.uid
                 )))
                 .child(button("前往背包仓库", move || open_inventory()));
         }
         Err(error) => {
-            column = column.child(text(format!("无法读取导入库存：{error}")));
+            column = column.child(text(format!("无法读取抓包材料快照：{error}")));
         }
-        Ok(Some(_)) => {}
     }
     column
 }
@@ -413,15 +390,6 @@ impl Draft {
             target: self
                 .target
                 .with(|fields| parse_progress(self.kind, "目标", fields))?,
-        })
-    }
-
-    fn quantity(self, id: i32, stock: Signal<MaterialCounts>) -> Result<u32, String> {
-        self.stock_edits.with(|edits| {
-            edits.get(&id).map_or_else(
-                || Ok(stock.with(|counts| counts.get(&id).copied().unwrap_or_default())),
-                |value| parse_quantity(value),
-            )
         })
     }
 }
@@ -443,55 +411,15 @@ fn parse_progress(kind: Kind, state: &str, fields: &[String; 5]) -> Result<Progr
     })
 }
 
-fn parse_quantity(value: &str) -> Result<u32, String> {
-    if value.trim().is_empty() {
-        return Ok(0);
-    }
-    value
-        .trim()
-        .parse()
-        .map_err(|_| "库存须为 0 至 4294967295 的整数".into())
-}
-
-fn save(planner: &Planner, item: &Item, draft: Draft) {
+fn save(planner: &Planner, index: usize, draft: Draft) {
+    let item = &planner.catalog.items[index];
     let result = (|| {
         let plan = draft.plan()?;
-        let needed = requirements(planner.catalog, item, plan)?;
-        let uses_imported = draft.uses_imported.get_untracked();
-        let stock = if uses_imported {
-            MaterialCounts::new()
-        } else {
-            draft.stock_edits.with_untracked(|edits| {
-                edits
-                    .iter()
-                    .filter(|&(&id, _)| {
-                        needed.materials.contains_key(&id)
-                            || (needed.experience.needed > 0
-                                && draft
-                                    .kind
-                                    .experience_materials()
-                                    .iter()
-                                    .any(|&(material, _, _)| material == id))
-                    })
-                    .map(|(&id, value)| Ok((id, parse_quantity(value)?)))
-                    .collect::<Result<MaterialCounts, String>>()
-            })?
-        };
-        store::save(
-            &planner.db,
-            &planner.uid,
-            planner.kind,
-            &item.key,
-            plan,
-            &stock,
-        )?;
+        requirements(&planner.catalog, item, plan)?;
+        store::save(&planner.db, &planner.uid, planner.kind, &item.key, plan)?;
         planner.plans.update(|plans| {
             plans.insert(item.key.clone(), plan);
         });
-        if !uses_imported {
-            planner.stock.update(|counts| counts.extend(stock));
-            draft.stock_edits.set(BTreeMap::new());
-        }
         Ok::<_, String>(())
     })();
     draft.message.set(match result {
@@ -524,52 +452,28 @@ fn progress_fields(key: &str, state: &str, fields: Signal<[String; 5]>, draft: D
     ))
 }
 
-#[derive(Clone)]
-enum Stock {
-    Manual(Signal<MaterialCounts>),
-    Imported(Rc<ImportedStock>),
-}
-
-impl Stock {
-    fn quantity(&self, id: i32, draft: Draft) -> Result<u32, String> {
-        match self {
-            Self::Manual(stock) => draft.quantity(id, *stock),
-            Self::Imported(stock) => Ok(stock.quantity(id)),
-        }
-    }
-
-    fn field(&self, id: i32, name: &str, draft: Draft) -> Option<Input> {
-        match self {
-            Self::Manual(stock) => Some(stock_field(id, name, *stock, draft)),
-            Self::Imported(_) => None,
-        }
-    }
-}
-
-fn materials(catalog: &Catalog, needed: &Requirements, stock: &Stock, draft: Draft) -> View {
+fn materials(
+    planner: &Planner,
+    needed: &Requirements,
+    stock: Option<&ImportedStock>,
+    draft: Draft,
+) -> View {
     let rows = needed
         .materials
         .iter()
         .map(|(&id, &amount)| {
-            let name = catalog.material_name(id).to_owned();
-            view()
-                .gap_1()
-                .child(text({
-                    let name = name.clone();
-                    let stock = stock.clone();
-                    move || match stock.quantity(id, draft) {
-                        Ok(available) => {
-                            let shortfall = amount.saturating_sub(available);
-                            match stock {
-                                Stock::Manual(_) => format!("{name} · 需求 {amount} · 缺口 {shortfall}"),
-                                Stock::Imported(_) => format!("{name} · 需求 {amount} · 导入库存 {available} · 缺口 {shortfall}"),
-                            }
-                        }
-                        Err(error) => format!("{name} · {error}"),
-                    }
-                }))
-                .child(stock.field(id, &name, draft))
-                .into_element()
+            let name = planner.catalog.material_name(id).to_owned();
+            let available = stock.map_or(0, |stock| stock.quantity(id));
+            let shortfall = amount.saturating_sub(available);
+            let mut row = view().gap_1().child(text(format!(
+                "{name} · 需求 {amount} · 抓包库存 {available} · 缺口 {shortfall}"
+            )));
+            if shortfall > 0
+                && let Some(target) = planner.data.find_linked(Some(i64::from(id)), &name)
+            {
+                row = row.child(material_link(planner, id, &name, target));
+            }
+            row.into_element()
         })
         .collect::<Vec<_>>();
     view()
@@ -577,12 +481,27 @@ fn materials(catalog: &Catalog, needed: &Requirements, stock: &Stock, draft: Dra
         .child(rows.is_empty().then(|| text("无需养成材料")))
         .child(
             (needed.experience.needed > 0)
-                .then(|| experience_fields(needed.experience, stock, draft)),
+                .then(|| experience_fields(planner, needed.experience, stock, draft)),
         )
         .child(button_row().children(rows))
 }
 
-fn experience_fields(experience: Experience, stock: &Stock, draft: Draft) -> View {
+fn material_link(planner: &Planner, id: i32, name: &str, target: EntryRef) -> View {
+    let open = planner.open_library.clone();
+    crate::launcher::action_button(format!("查看{name}资料"), move || open(target))
+        .test_id(&format!("growth-material-link-{id}"))
+        .h(px(30.0))
+        .px_2()
+        .py_1()
+        .bg(move || theme().secondary)
+}
+
+fn experience_fields(
+    planner: &Planner,
+    experience: Experience,
+    stock: Option<&ImportedStock>,
+    draft: Draft,
+) -> View {
     let (label, unit, instruction) = match draft.kind {
         Kind::Character => (
             "经验书",
@@ -596,6 +515,10 @@ fn experience_fields(experience: Experience, stock: &Stock, draft: Draft) -> Vie
         ),
     };
     let materials = draft.kind.experience_materials();
+    let shortfall = experience.shortfall(materials, |id| {
+        Ok(stock.map_or(0, |stock| stock.quantity(id)))
+    });
+    let missing = matches!(&shortfall, Ok(value) if *value > 0);
     view()
         .gap_2()
         .child(text(format!(
@@ -603,61 +526,27 @@ fn experience_fields(experience: Experience, stock: &Stock, draft: Draft) -> Vie
             draft.kind.subject(),
             experience.needed
         )))
-        .child(text({
-            let stock = stock.clone();
-            move || match experience.shortfall(materials, |id| stock.quantity(id, draft)) {
-                Ok(shortfall) => format!(
-                    "{label}折算 · 需求 {} · 缺口 {shortfall}",
-                    experience.rounded
-                ),
-                Err(error) => format!("{label}折算 · {error}"),
-            }
+        .child(text(match shortfall {
+            Ok(shortfall) => format!(
+                "{label}折算 · 需求 {} · 缺口 {shortfall}",
+                experience.rounded
+            ),
+            Err(error) => format!("{label}折算 · {error}"),
         }))
         .child(text(instruction))
         .child(
             button_row().children(materials.iter().map(|&(id, name, exp)| {
-                let imported = match stock {
-                    Stock::Manual(_) => None,
-                    Stock::Imported(stock) => {
-                        Some(text(format!("导入库存 {}", stock.quantity(id))))
-                    }
-                };
-                view()
-                    .gap_1()
-                    .child(text(format!("{name}（每{unit} {exp}）")))
-                    .child(stock.field(id, name, draft))
-                    .child(imported)
-                    .into_element()
+                let available = stock.map_or(0, |stock| stock.quantity(id));
+                let mut row = view().gap_1().child(text(format!(
+                    "{name}（每{unit} {exp}） · 抓包库存 {available}"
+                )));
+                if missing && let Some(target) = planner.data.find_linked(Some(i64::from(id)), name)
+                {
+                    row = row.child(material_link(planner, id, name, target));
+                }
+                row.into_element()
             })),
         )
-}
-
-fn stock_field(id: i32, name: &str, stock: Signal<MaterialCounts>, draft: Draft) -> Input {
-    field(
-        format!("{}-stock-{id}", draft.kind.field_prefix()),
-        format!("{name}手填库存"),
-    )
-    .w(px(140.0))
-    .placeholder("手填库存（默认 0）")
-    .value(move || {
-        draft
-            .stock_edits
-            .with(|edits| edits.get(&id).cloned())
-            .unwrap_or_else(|| {
-                stock.with(|counts| {
-                    counts
-                        .get(&id)
-                        .filter(|&&count| count > 0)
-                        .map_or_else(String::new, u32::to_string)
-                })
-            })
-    })
-    .on_change(move |value: &str| {
-        draft.stock_edits.update(|edits| {
-            edits.insert(id, value.to_owned());
-        });
-        draft.message.set(String::new());
-    })
 }
 
 fn field(id: impl Into<String>, label: impl Into<String>) -> Input {

@@ -35,7 +35,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `format` | 固定为 `genshin-go-encyclopedia` |
-| `version` | 资料包格式版本，当前为 `1` |
+| `version` | 资料包格式版本，当前为 `2` |
 | `gameVersion` | 对应游戏版本，例如 `7.2` |
 | `sourceRevision` | 上游 genshin-db 提交 SHA |
 | `generatedAt` | 生成时间（RFC 3339，UTC） |
@@ -44,8 +44,11 @@
 | 12 个分类数组 | 按文件名 slug 排序的投影条目 |
 | `stats` | 角色/武器/天赋/敌人的基础属性、突破成长与敌人抗性 |
 | `curves` | 角色/武器/敌人的等级成长曲线 |
+| `growth` | 角色/武器养成规则：经验曲线、角色与武器条目、突破与天赋消耗引用 |
 
-每个条目都保留 `slug`（上游文件名）、`id`（内部 ID；成就另含 `ids` 数组）与 `version`。需要与背包、养成或祈愿记录静默关联的条目（角色、武器、圣遗物套装与材料）额外保留 `goodKey`；该字段仅供底层反查，不在界面或搜索中暴露。`goodKey` 由英文名生成，材料优先复用既有 GOOD 键映射；空与荧均映射为 `Traveler`，以保持与 GOOD 导出兼容。成就通过 `ids` 关联，并额外提供归一化的 `hidden` 与 `reward`，同时保留上游隐藏标记语义。投影时成就按阶段展开为独立条目：每条保留 `category`（成就合辑 ID）、`title`、`description`、`reward`、`hidden` 与 `stage.first_id/number/target`，与既有成就目录的条目一一对应；同一成就的多条条目共享 `ids`、`slug`、`achievementGroupName`、`sortOrder` 与 `stages`。
+每个条目都保留 `slug`（上游文件名）、`id`（内部 ID；成就另含 `ids` 数组）与 `version`。需要与背包、养成或祈愿记录静默关联的条目（角色、武器、圣遗物套装与材料）额外保留 `goodKey`；该字段仅供底层反查，不在界面或搜索中暴露。`goodKey` 由英文名生成，材料优先复用既有 GOOD 键映射；空与荧均映射为 `Traveler`，以保持与 GOOD 导出兼容。成就通过 `ids` 关联，并额外提供归一化的 `hidden` 与 `reward`，同时保留上游隐藏标记语义。投影时成就按阶段展开为独立条目：每条保留 `category`（成就合辑 ID）、`title`、`description`、`reward`、`hidden` 与 `stage.first_id/number/target`，并将说明中的 `{param0}` 替换为该阶段目标值，与既有成就目录的条目一一对应；同一成就的多条条目共享 `ids`、`slug`、`achievementGroupName`、`sortOrder` 与 `stages`。
+
+`growth` 由投影脚本合并上游角色/武器基础数据与固定经验曲线生成：`characterExperience` 与 `weaponExperience` 提供 1–90 级经验曲线（1–2 星武器到 70 级），`characters` 与 `weapons` 只保留内部 ID、名称、星级、`wonderland` / `questLevels` 标记及对应的角色与天赋 slug。运行时据此从 `characters`、`talents`、`weapons` 条目的 `costs` 重组突破与天赋消耗，不再读取旧的养成 JSON；旅行者按元素形态复用 `aether` 突破材料与 `traveler*` 天赋材料，奇偶与任务武器分别通过 `wonderland`、`questLevels` 标记处理。
 
 ### 版本兜底
 
@@ -68,11 +71,12 @@
 - 文件大小不超过 16 MiB，且末尾校验和与内容 SHA-256 一致；
 - `format`、`version`、`gameVersion`、`sourceRevision`、`generatedAt` 完整；
 - `counts` 与 12 类实际条目数一致，且每类达到最低条目阈值；
-- 条目均带 `slug`、名称与内部 ID，角色/武器/天赋属性与成长曲线存在。
+- 条目均带 `slug`、名称与内部 ID，角色/武器/天赋属性与成长曲线存在；
+- `growth` 提供完整的角色/武器经验曲线、养成角色与武器条目；
 
 校验通过后先写临时文件并原子替换缓存，再原子切换内存快照；界面无需重启即可读取新快照。网络超时、HTTP 异常、坏包、校验和不符或任意分类低于阈值时整份新包被拒绝，旧缓存字节与当前快照保持不变，`Status` 记录可读中文告警供「系统设置 → 资料库」展示。`Status` 同时提供当前版本、缓存下载时间、上次检查时间与更新中状态。
 
-运行时快照还提供三类接口：面向玩家的自然中文检索（仅索引中文名称、称号、标签、来源与效果文案，不索引 GOOD 键、内部 ID 或 slug）；面向业务模块的静默反查（GOOD 键、分类内内部 ID 与成就阶段 ID，未知键返回 `None` 由调用方原样回退）；角色 1–90 级 / 0–6 阶突破属性与天赋 1–15 级倍率、武器 1–90 级 / 0–6 阶突破属性与 1–5 阶精炼试算、敌人元素抗性以及材料对应的适用角色/武器反查。
+运行时快照还提供三类接口：面向玩家的自然中文检索（仅索引中文名称、称号、标签、来源与效果文案，不索引 GOOD 键、内部 ID 或 slug）；面向业务模块的静默反查（GOOD 键、分类内内部 ID 与成就阶段 ID，未知键返回 `None` 由调用方原样回退）；角色 1–90 级 / 0–6 阶突破属性与天赋 1–15 级倍率、武器 1–90 级 / 0–6 阶突破属性与 1–5 阶精炼试算、敌人元素抗性、材料对应的适用角色/武器反查以及 `growth` 养成规则。成就管理与养成计划直接消费这些接口，不再保留独立成就目录或养成静态 JSON 的运行时读取路径。
 
 ## 图片缓存
 
@@ -128,4 +132,4 @@ pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更
 - `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
 - 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；缓存上限切换与「清理图片缓存」分别调用 `ImageCache::set_limit()` / `clear()`，上限随 `<应用数据目录>/image-cache/index.json` 持久化。
 - `scripts/test-encyclopedia.ps1` 不访问网络，使用仓库内夹具与基线副本验证投影和发布脚本。
-- `src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率。
+- `src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则；成就管理改为从资料包构建合辑、版本、原石与隐藏元数据，并保留目录外成就。

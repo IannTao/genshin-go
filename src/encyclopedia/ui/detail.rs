@@ -98,6 +98,7 @@ pub(super) fn page(
     route: Signal<Vec<Detail>>,
     open: &Rc<dyn Fn(EntryRef)>,
     back: &Rc<dyn Fn()>,
+    origin: Option<crate::launcher::Page>,
 ) -> View {
     let Some(top) = stack.last().copied() else {
         return view().test_id("encyclopedia-detail-empty");
@@ -131,11 +132,16 @@ pub(super) fn page(
             item.slug()
         ))
         .gap_3()
-        .child(back_bar(data, stack, back))
+        .child(back_bar(data, stack, back, origin))
         .child(body)
 }
 
-fn back_bar(data: &Data, stack: &[Detail], back: &Rc<dyn Fn()>) -> View {
+fn back_bar(
+    data: &Data,
+    stack: &[Detail],
+    back: &Rc<dyn Fn()>,
+    origin: Option<crate::launcher::Page>,
+) -> View {
     let trail = stack
         .iter()
         .map(|detail| {
@@ -148,10 +154,16 @@ fn back_bar(data: &Data, stack: &[Detail], back: &Rc<dyn Fn()>) -> View {
         .collect::<Vec<_>>()
         .join(" → ");
     let label = if stack.len() > 1 {
-        "返回上一级"
+        "返回上一级".to_owned()
+    } else if let Some(origin) = origin {
+        format!("返回{}", origin.label())
     } else {
-        "返回资料库列表"
+        "返回资料库列表".to_owned()
     };
+    let trail = format!(
+        "{} → {trail}",
+        origin.map_or("资料库列表", |page| page.label())
+    );
     let back = back.clone();
     view()
         .test_id("encyclopedia-detail-bar")
@@ -171,7 +183,7 @@ fn back_bar(data: &Data, stack: &[Detail], back: &Rc<dyn Fn()>) -> View {
                 .border_color(BORDER),
         )
         .child(
-            text(format!("资料库列表 → {trail}"))
+            text(trail)
                 .test_id("encyclopedia-detail-trail")
                 .text_size(px(12.0))
                 .text_color(MUTED_INK)

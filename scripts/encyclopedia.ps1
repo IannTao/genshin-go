@@ -3,7 +3,7 @@
 # locally hosted genshin-db encyclopedia data pack.
 
 $EncyclopediaFormat = 'genshin-go-encyclopedia'
-$EncyclopediaVersion = 1
+$EncyclopediaVersion = 2
 $EncyclopediaChecksumMarker = ',"checksum":"'
 $EncyclopediaStatCategories = @('characters', 'weapons', 'talents', 'enemies')
 $EncyclopediaCurveCategories = @('characters', 'weapons', 'enemies')
@@ -102,6 +102,88 @@ function Get-EncyclopediaGoodKey {
         }
     }
     return $builder.ToString()
+}
+
+function ConvertTo-EncyclopediaGrowth {
+    param(
+        [Parameter(Mandatory)]$Characters,
+        [Parameter(Mandatory)]$Talents,
+        [Parameter(Mandatory)]$Weapons,
+        [Parameter(Mandatory)]$Rules
+    )
+    $talentSlugs = @{}
+    foreach ($talent in @($Talents)) {
+        $talentSlugs[[string]$talent.slug] = $true
+    }
+    $wonderland = @{}
+    foreach ($key in @($Rules.wonderland)) {
+        $wonderland[[string]$key] = $true
+    }
+    $questLevels = @{}
+    if ($null -ne $Rules.questLevels) {
+        foreach ($property in $Rules.questLevels.PSObject.Properties) {
+            $questLevels[[string]$property.Name] = @($property.Value | ForEach-Object { [int]$_ })
+        }
+    }
+    $growthCharacters = [Collections.Generic.List[object]]::new()
+    foreach ($character in @($Characters)) {
+        $slug = [string]$character.slug
+        if ($slug -in @('aether', 'lumine')) {
+            if ($slug -eq 'lumine') {
+                continue
+            }
+            foreach ($traveler in @($Rules.travelers)) {
+                $talentSlug = [string]$traveler.talentSlug
+                if (-not $talentSlugs.ContainsKey($talentSlug)) {
+                    throw "养成规则缺少旅行者天赋：$talentSlug"
+                }
+                $growthCharacters.Add([pscustomobject][ordered]@{
+                        key        = [string]$traveler.key
+                        slug       = $slug
+                        talentSlug = $talentSlug
+                        name       = "旅行者（$($traveler.label)）"
+                        rarity     = [int]$character.rarity
+                        wonderland = $false
+                    })
+            }
+            continue
+        }
+        $talentSlug = if ($talentSlugs.ContainsKey($slug)) { $slug } else { '' }
+        $id = [string]$character.id
+        $growthCharacters.Add([pscustomobject][ordered]@{
+                key        = $id
+                slug       = $slug
+                talentSlug = $talentSlug
+                name       = [string]$character.name
+                rarity     = [int]$character.rarity
+                wonderland = $wonderland.ContainsKey($id)
+            })
+    }
+    $growthWeapons = [Collections.Generic.List[object]]::new()
+    foreach ($weapon in @($Weapons)) {
+        $id = [string]$weapon.id
+        $levels = @()
+        if ($questLevels.ContainsKey($id)) {
+            $levels = @($questLevels[$id])
+        }
+        $growthWeapons.Add([pscustomobject][ordered]@{
+                key         = $id
+                slug        = [string]$weapon.slug
+                name        = [string]$weapon.name
+                rarity      = [int]$weapon.rarity
+                questLevels = $levels
+            })
+    }
+    $weaponCurves = [Collections.Generic.List[object]]::new()
+    foreach ($curve in @($Rules.weaponExperience)) {
+        $weaponCurves.Add(@($curve | ForEach-Object { [int]$_ }))
+    }
+    return [pscustomobject][ordered]@{
+        characterExperience = @($Rules.characterExperience | ForEach-Object { [int]$_ })
+        weaponExperience    = $weaponCurves.ToArray()
+        characters          = $growthCharacters.ToArray()
+        weapons             = $growthWeapons.ToArray()
+    }
 }
 
 function Get-EncyclopediaSha256 {
@@ -207,6 +289,27 @@ function Test-EncyclopediaDocument {
         if ($null -eq $Document.curves.$sectionName) {
             throw "游戏资料包成长曲线缺少 $sectionName"
         }
+    }
+
+    if ($null -eq $Document.growth) {
+        throw '游戏资料包缺少养成规则'
+    }
+    if (@($Document.growth.characterExperience).Count -ne 90) {
+        throw '游戏资料包角色经验曲线必须包含 90 级'
+    }
+    if (@($Document.growth.weaponExperience).Count -ne 5) {
+        throw '游戏资料包武器经验曲线必须覆盖 1 至 5 星'
+    }
+    foreach ($curve in @($Document.growth.weaponExperience)) {
+        if (@($curve).Count -notin 70, 90) {
+            throw '游戏资料包武器经验曲线必须覆盖 70 或 90 级'
+        }
+    }
+    if (@($Document.growth.characters).Count -eq 0) {
+        throw '游戏资料包养成角色为空'
+    }
+    if (@($Document.growth.weapons).Count -eq 0) {
+        throw '游戏资料包养成武器为空'
     }
 }
 

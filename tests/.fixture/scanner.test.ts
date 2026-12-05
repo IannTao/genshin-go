@@ -210,9 +210,15 @@ windowsTest("routes a new login to its own persisted roster from ordinary launch
   expect(app.texts()).toContain("当前游戏 UID：123450042");
   expect(app.texts()).toContain("已拥有角色尚未同步");
   await app.press("切换至 UID：987650042");
-  expect(app.texts()).toContain("Traveler（Anemo） · 等级 80 · 突破 5 · 命座 4 · 天赋 6/7/8");
-  expect(app.texts()).toContain("Traveler（Geo） · 等级 80 · 突破 5 · 命座 2 · 天赋 5/6/7");
+  expect(app.texts()).toContain("空（风元素） · 等级 80 · 突破 5 · 命座 4 · 天赋 6/7/8");
+  expect(app.texts()).toContain("空（岩元素） · 等级 80 · 突破 5 · 命座 2 · 天赋 5/6/7");
   expect(app.texts()).toContain("来源路线：GGScanner 启动同步");
+  await app.press("id:roster-character-Traveler-Anemo");
+  expect(app.shows("id:encyclopedia-detail-characters-aether")).toBe(true);
+  expect(app.texts().join("\n")).toContain("角色资料 → 角色 空");
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:launcher-page-title >> text:角色资料")).toBe(true);
+  expect(app.texts()).toContain("空（风元素） · 等级 80 · 突破 5 · 命座 4 · 天赋 6/7/8");
   const source = new Date(Number(setting("模拟来源毫秒："))).toISOString().replace("T", " ").replace("Z", " UTC");
   expect(app.texts()).toContain("来源时间：" + source);
   const received = setting("本机接收时间：");
@@ -296,9 +302,8 @@ windowsTest("syncs growth materials from MiYouShe for the authorized UID while p
   await app.type("growth-target-level", "20");
   await app.clear("growth-target-phase");
   await app.type("growth-target-phase", "1");
-  await app.press("使用导入库存");
-  expect(app.texts()).toContain("摩拉 · 需求 20000 · 导入库存 250000 · 缺口 0");
-  expect(app.texts()).toContain("小灯草 · 需求 3 · 导入库存 2 · 缺口 1");
+  expect(app.texts()).toContain("摩拉 · 需求 20000 · 抓包库存 250000 · 缺口 0");
+  expect(app.texts()).toContain("小灯草 · 需求 3 · 抓包库存 2 · 缺口 1");
 
   await app.press("背包仓库");
   await app.press("模拟米游社材料同步失败");
@@ -376,8 +381,8 @@ windowsTest("saves and disables scanner sync in Game Management and routes login
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
   expect(app.texts()).toContain("UID 987650042 的已拥有角色");
   expect(app.texts()).toContain("角色记录：2 条");
-  expect(app.texts()).toContain("Traveler（Anemo） · 等级 80 · 突破 5 · 命座 4 · 天赋 6/7/8");
-  expect(app.texts()).toContain("Traveler（Geo） · 等级 80 · 突破 5 · 命座 2 · 天赋 5/6/7");
+  expect(app.texts()).toContain("空（风元素） · 等级 80 · 突破 5 · 命座 4 · 天赋 6/7/8");
+  expect(app.texts()).toContain("空（岩元素） · 等级 80 · 突破 5 · 命座 2 · 天赋 5/6/7");
   const source = new Date(Number(setting("模拟来源毫秒："))).toISOString().replace("T", " ").replace("Z", " UTC");
   expect(app.texts()).toContain("来源时间：" + source);
   const received = setting("本机接收时间：");

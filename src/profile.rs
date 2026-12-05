@@ -310,7 +310,7 @@ impl HistoryControls {
         let answer = alert_dialog()
             .title(format!("删除 UID {uid} 的历史记录？"))
             .description(format!(
-                "将清除 UID {uid} 在本机数据库中的祈愿、成就、已拥有角色、背包、养成计划与手填库存。备份与导出文件可通过文件管理器单独管理。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。"
+                "将清除 UID {uid} 在本机数据库中的祈愿、成就、已拥有角色、背包快照与养成计划。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。"
             ))
             // The first button receives the Windows default focus when there is no regular action.
             .cancel("cancel", "取消")

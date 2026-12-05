@@ -50,7 +50,7 @@ try {
     }
     $baselineDocument = Read-EncyclopediaJson -Path $baseline
     Assert-Equal $baselineDocument.format 'genshin-go-encyclopedia' '基线格式'
-    Assert-Equal ([int]$baselineDocument.version) 1 '基线格式版本'
+    Assert-Equal ([int]$baselineDocument.version) 2 '基线格式版本'
     Assert-True (Test-EncyclopediaChecksum -Path $baseline) '基线校验和应通过'
     Assert-Equal (@($baselineDocument.counts.PSObject.Properties).Count) 12 '基线应覆盖 12 类资料'
     foreach ($spec in $script:EncyclopediaCategories) {
@@ -59,6 +59,16 @@ try {
         Assert-True ($items.Count -ge $spec.Minimum) "基线低于生产最低条目数：$($spec.Name)"
     }
     Assert-Equal (@($baselineDocument.achievements).Count) 1909 '基线成就应按阶段展开为 1909 条'
+    Assert-Equal (@($baselineDocument.growth.characterExperience).Count) 90 '基线角色经验曲线'
+    Assert-Equal (@($baselineDocument.growth.weaponExperience).Count) 5 '基线武器经验曲线'
+    Assert-True (@($baselineDocument.growth.characters).Count -ge 100) '基线养成角色数量'
+    Assert-True (@($baselineDocument.growth.weapons).Count -ge 200) '基线养成武器数量'
+    $traveler = @($baselineDocument.growth.characters) | Where-Object { $_.key -eq 'traveler-704' }
+    Assert-Equal $traveler.talentSlug 'traveleranemo' '旅行者按元素复用天赋材料'
+    $wonderland = @($baselineDocument.growth.characters) | Where-Object { $_.key -eq '10000117' }
+    Assert-Equal $wonderland.wonderland $true '奇偶养成规则'
+    $questWeapon = @($baselineDocument.growth.weapons) | Where-Object { $_.key -eq '11521' }
+    Assert-Equal (@($questWeapon.questLevels) -join ',') '1,20,40,60,80,90' '任务武器等级节点'
 
     $output = Join-Path $work 'fixture-pack' 'encyclopedia.json'
     Invoke-EncyclopediaBuild -OutputPath $output
@@ -69,7 +79,7 @@ try {
     $document = Read-EncyclopediaJson -Path $output
 
     Assert-Equal $document.format 'genshin-go-encyclopedia' '资料包格式'
-    Assert-Equal ([int]$document.version) 1 '资料包格式版本'
+    Assert-Equal ([int]$document.version) 2 '资料包格式版本'
     Assert-Equal $document.gameVersion '9.9' '游戏版本'
     Assert-Equal $document.sourceRevision 'fixture-revision' '来源版本'
     Assert-Equal $document.generatedAt '2026-01-02T03:04:05Z' '生成时间'
@@ -158,6 +168,13 @@ try {
     Assert-Equal $document.stats.characters.hutao.base.hp 100 '角色成长基础值'
     Assert-Equal $document.curves.characters.PSObject.Properties['1'].Value.GROW_CURVE_HP_S5 1 '角色成长曲线'
     Assert-Equal $document.stats.enemies.hilichurl.resistance.pyro 0.1 '敌人抗性'
+
+    Assert-Equal (@($document.growth.characterExperience).Count) 90 '投影角色经验曲线'
+    Assert-Equal (@($document.growth.weaponExperience).Count) 5 '投影武器经验曲线'
+    Assert-Equal (@($document.growth.characters).Count) 1 '投影养成角色'
+    Assert-Equal (@($document.growth.characters)[0].talentSlug) 'hutao' '养成角色关联天赋'
+    Assert-Equal (@($document.growth.weapons).Count) 1 '投影养成武器'
+    Assert-Equal (@($document.growth.weapons)[0].key) '13501' '养成武器内部 ID'
 
     $previewBaseline = Join-Path $work 'baseline-preview'
     $null = New-Item -ItemType Directory -Path $previewBaseline -Force

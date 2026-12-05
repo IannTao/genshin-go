@@ -39,7 +39,8 @@ param(
     [string]$GameVersion,
     [string]$SourceRevision = '',
     [string]$GeneratedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'),
-    [string]$AchievementCatalogPath = (Join-Path $PSScriptRoot '..' 'assets' 'achievement-catalog-zh-cn.json')
+    [string]$AchievementCatalogPath = (Join-Path $PSScriptRoot '..' 'assets' 'achievement-catalog-zh-cn.json'),
+    [string]$GrowthRulesPath = (Join-Path $PSScriptRoot 'growth-rules.json')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -146,6 +147,11 @@ if (Test-Path -LiteralPath $materialMapPath -PathType Leaf) {
     }
 }
 
+if (-not (Test-Path -LiteralPath $GrowthRulesPath -PathType Leaf)) {
+    throw "缺少养成规则：$GrowthRulesPath"
+}
+$growthRules = Read-EncyclopediaJson -Path $GrowthRulesPath
+
 $fallbackById = @{}
 if (Test-Path -LiteralPath $AchievementCatalogPath -PathType Leaf) {
     $catalog = Read-EncyclopediaJson -Path $AchievementCatalogPath
@@ -239,7 +245,7 @@ foreach ($spec in $EncyclopediaCategories) {
                     id                   = $stageId
                     name                 = [string]$source.name
                     title                = [string]$stage.title
-                    description          = [string]$stage.description
+                    description          = ([string]$stage.description).Replace('{param0}', [string][int]$stage.progress)
                     category             = [int]$source.achievementGroupId
                     version              = $stageVersion
                     reward               = $reward
@@ -293,6 +299,11 @@ foreach ($spec in $EncyclopediaCategories) {
 }
 $document['stats'] = $stats
 $document['curves'] = $curves
+$document['growth'] = ConvertTo-EncyclopediaGrowth `
+    -Characters $sections['characters'] `
+    -Talents $sections['talents'] `
+    -Weapons $sections['weapons'] `
+    -Rules $growthRules
 
 Test-EncyclopediaDocument -Document $document
 Write-EncyclopediaDocument -Document $document -Path $OutputPath

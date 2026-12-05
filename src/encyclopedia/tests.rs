@@ -100,6 +100,49 @@ fn bundled_pack_passes_production_validation() -> Result<(), String> {
 }
 
 #[test]
+fn bundled_pack_carries_growth_rules() -> Result<(), String> {
+    let data = bundled_data()?;
+    let growth = data.growth();
+    assert_eq!(growth.character_experience.len(), 90);
+    assert_eq!(growth.weapon_experience.len(), 5);
+    assert!(
+        growth
+            .weapon_experience
+            .iter()
+            .all(|curve| matches!(curve.len(), 70 | 90))
+    );
+    assert_eq!(growth.characters.len(), 131);
+    assert_eq!(growth.weapons.len(), 256);
+    let traveler = growth
+        .characters
+        .iter()
+        .find(|character| character.key == "traveler-704")
+        .ok_or("缺少风元素旅行者养成规则")?;
+    assert_eq!(traveler.name, "旅行者（风元素）");
+    assert_eq!(traveler.ascension.len(), 6);
+    assert_eq!(traveler.talents.len(), 9);
+    assert_eq!(traveler.talents[0].first(), Some(&(202, 12_500)));
+    let wonderland = growth
+        .characters
+        .iter()
+        .find(|character| character.key == "10000117")
+        .ok_or("缺少奇偶养成规则")?;
+    assert!(wonderland.wonderland);
+    let quest = growth
+        .weapons
+        .iter()
+        .find(|weapon| weapon.key == "11521")
+        .ok_or("缺少星锋剑养成规则")?;
+    assert_eq!(quest.quest_levels, [1, 20, 40, 60, 80, 90]);
+    assert_eq!(quest.ascension.len(), 6);
+    assert_eq!(
+        growth.materials.get(&100_055).map(String::as_str),
+        Some("小灯草")
+    );
+    Ok(())
+}
+
+#[test]
 fn search_stays_chinese_and_hides_internal_keys() -> Result<(), String> {
     let data = bundled_data()?;
     let hits = data.search("胡桃");
@@ -451,7 +494,7 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
         object.insert("format".into(), Value::String("other".into()));
     })?;
     let bad_version = modified(|object| {
-        object.insert("version".into(), json!(2));
+        object.insert("version".into(), json!(SCHEMA_VERSION + 1));
     })?;
 
     let failures: [(&str, Vec<u8>); 5] = [
