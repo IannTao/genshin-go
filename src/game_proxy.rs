@@ -1,11 +1,20 @@
 //! Narrow runtime port for the first-party in-game agent.
 //!
-//! The launcher UI only depends on [`GameProxyPort`]. The real named-pipe
-//! adapter arrives in a follow-up ticket; this module keeps the status model,
-//! injection/agent gating, and the UI-facing descriptions together so every
-//! page reports the same state.
+//! The launcher UI only depends on [`GameProxyPort`]. The status model,
+//! injection/agent gating, and UI-facing descriptions live here so every page
+//! reports the same state; the `pipe` module carries the private named-pipe
+//! client and [`protocol`] the framed request/response/event protocol shared
+//! with the in-game agent.
 
 use std::rc::Rc;
+
+pub mod protocol;
+
+#[cfg(target_os = "windows")]
+pub mod pipe;
+
+#[cfg(all(test, target_os = "windows"))]
+mod test_server;
 
 /// Directory name of the built-in agent entry in plugin management.
 pub const BUILTIN_AGENT_DIR: &str = "GenshinGoAgent";
