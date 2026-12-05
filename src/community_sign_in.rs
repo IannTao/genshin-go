@@ -72,7 +72,7 @@ pub struct Clock {
 }
 
 /// Describes the day's completed community sign-in.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Completion {
     /// Indicates that the launcher completed sign-in.
     Signed,
@@ -92,7 +92,7 @@ pub struct SignInResult {
 }
 
 /// Describes a community sign-in failure and its recovery path.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
     /// Indicates that the service request timed out.
     Timeout,
@@ -254,6 +254,11 @@ pub(crate) fn controls(
         let renew_button = renew_button.clone();
         view()
             .gap_2()
+            .child(
+                text("社区签到（米游币）")
+                    .text_size(px(20.0))
+                    .font_weight(FontWeight::BOLD),
+            )
             .child(text(move || calendar.with(Calendar::status_label)))
             .child(text("社区签到奖励日历").text_size(px(18.0)))
             .child(text("北京时间"))

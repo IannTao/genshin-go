@@ -36,6 +36,23 @@ const SCHEMA_VERSION: u32 = 1;
 const CHECKSUM_MARKER: &[u8] = b",\"checksum\":\"";
 const HEX: &[u8; 16] = b"0123456789abcdef";
 const TALENT_MAX_LEVEL: u8 = 15;
+const ENEMY_RESISTANCE_ORDER: [(&str, &str); 8] = [
+    ("physical", "物理"),
+    ("pyro", "火"),
+    ("hydro", "水"),
+    ("electro", "雷"),
+    ("cryo", "冰"),
+    ("anemo", "风"),
+    ("geo", "岩"),
+    ("dendro", "草"),
+];
+const LINK_LOOKUP: [Category; 5] = [
+    Category::Materials,
+    Category::Artifacts,
+    Category::Weapons,
+    Category::Foods,
+    Category::Enemies,
+];
 
 const SEARCH_FIELDS: &[&str] = &[
     "title",
@@ -400,6 +417,100 @@ impl Data {
         })
     }
 
+    /// Returns the first entry with a matching player-facing name in one category.
+    pub(crate) fn find_name(&self, category: Category, name: &str) -> Option<EntryRef> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        self.sections[category as usize]
+            .iter()
+            .position(|entry| entry.name == name)
+            .map(|index| EntryRef { category, index })
+    }
+
+    /// Returns the first linked entry for a cost or reward item.
+    pub(crate) fn find_linked(&self, id: Option<i64>, name: &str) -> Option<EntryRef> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        id.and_then(|id| self.by_internal_id(Category::Materials, id))
+            .or_else(|| {
+                LINK_LOOKUP
+                    .into_iter()
+                    .find_map(|category| self.find_name(category, name))
+            })
+    }
+
+    /// Returns the domains whose reward preview lists one artifact set.
+    pub(crate) fn artifact_domains(&self, artifact: EntryRef) -> Vec<EntryRef> {
+        let name = self.entry(artifact).name();
+        self.sections[Category::Domains as usize]
+            .iter()
+            .enumerate()
+            .filter(|(_, domain)| {
+                domain
+                    .detail("rewardPreview")
+                    .and_then(Value::as_array)
+                    .is_some_and(|rewards| {
+                        rewards
+                            .iter()
+                            .any(|reward| reward.get("name").and_then(Value::as_str) == Some(name))
+                    })
+            })
+            .map(|(index, _)| EntryRef {
+                category: Category::Domains,
+                index,
+            })
+            .collect()
+    }
+
+    /// Returns every achievement that belongs to one achievement group.
+    pub(crate) fn achievement_group_members(&self, group: EntryRef) -> Vec<EntryRef> {
+        let name = self.entry(group).name();
+        self.sections[Category::Achievements as usize]
+            .iter()
+            .enumerate()
+            .filter(|(_, achievement)| {
+                achievement.detail_text("achievementGroupName") == Some(name)
+            })
+            .map(|(index, _)| EntryRef {
+                category: Category::Achievements,
+                index,
+            })
+            .collect()
+    }
+
+    /// Returns the characters and weapons whose ascension or talent costs include a material.
+    pub(crate) fn material_users(&self, material: EntryRef) -> MaterialUsers {
+        let entry = self.entry(material);
+        let id = entry.internal_id();
+        let name = entry.name();
+        let mut characters = self.matching_users(Category::Characters, id, name);
+        let talent_users = self.sections[Category::Talents as usize]
+            .iter()
+            .filter(|entry| cost_includes(entry.detail("costs"), id, name))
+            .filter_map(|entry| self.by_slug(Category::Characters, entry.slug()))
+            .collect::<Vec<_>>();
+        characters.extend(talent_users);
+        characters.sort_unstable();
+        characters.dedup();
+        MaterialUsers {
+            characters,
+            weapons: self.matching_users(Category::Weapons, id, name),
+        }
+    }
+
+    fn matching_users(&self, category: Category, id: Option<i64>, name: &str) -> Vec<EntryRef> {
+        self.sections[category as usize]
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| cost_includes(entry.detail("costs"), id, name))
+            .map(|(index, _)| EntryRef { category, index })
+            .collect()
+    }
+
     /// Silently resolves a GOOD key; unknown keys return `None` for caller fallback.
     pub(crate) fn by_good_key(&self, key: &str) -> Option<EntryRef> {
         self.good_keys.get(key).copied()
@@ -498,6 +609,45 @@ impl Data {
                 specialized,
             ),
         })
+    }
+
+    /// Returns one character's maximum level for each ascension phase.
+    pub(crate) fn character_level_caps(&self, slug: &str) -> Result<Vec<u8>, String> {
+        let stat = self
+            .stats
+            .characters
+            .get(slug)
+            .ok_or_else(|| format!("游戏资料包未收录角色属性：{slug}"))?;
+        promotion_caps(&stat.promotion)
+    }
+
+    /// Returns one weapon's maximum level for each ascension phase.
+    pub(crate) fn weapon_level_caps(&self, slug: &str) -> Result<Vec<u8>, String> {
+        let stat = self
+            .stats
+            .weapons
+            .get(slug)
+            .ok_or_else(|| format!("游戏资料包未收录武器属性：{slug}"))?;
+        promotion_caps(&stat.promotion)
+    }
+
+    /// Returns one enemy's elemental and physical resistances in display order.
+    pub(crate) fn enemy_resistances(&self, slug: &str) -> Result<Vec<Resistance>, String> {
+        let stat = self
+            .stats
+            .enemies
+            .get(slug)
+            .ok_or_else(|| format!("游戏资料包未收录敌人属性：{slug}"))?;
+        Ok(ENEMY_RESISTANCE_ORDER
+            .iter()
+            .filter_map(|(key, label)| {
+                stat.resistance.get(*key).map(|value| Resistance {
+                    key,
+                    label,
+                    value: *value,
+                })
+            })
+            .collect())
     }
 
     /// Returns one weapon's refinement description and values for ranks 1–5.
@@ -771,6 +921,21 @@ pub(crate) struct Specialized {
     pub(crate) stat: String,
     pub(crate) label: String,
     pub(crate) percent: bool,
+    pub(crate) value: f64,
+}
+
+/// The characters and weapons that consume one material while ascending or improving talents.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct MaterialUsers {
+    pub(crate) characters: Vec<EntryRef>,
+    pub(crate) weapons: Vec<EntryRef>,
+}
+
+/// One enemy resistance value with its player-facing label.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Resistance {
+    pub(crate) key: &'static str,
+    pub(crate) label: &'static str,
     pub(crate) value: f64,
 }
 
@@ -1176,6 +1341,14 @@ struct Stats {
     weapons: BTreeMap<String, WeaponStat>,
     #[serde(default)]
     talents: BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<f64>>>>,
+    #[serde(default)]
+    enemies: BTreeMap<String, EnemyStat>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct EnemyStat {
+    #[serde(default)]
+    resistance: BTreeMap<String, f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1369,6 +1542,20 @@ fn validate_progress(level: u8, phase: u8, caps: &[u8]) -> Result<usize, String>
         return Err(format!("此突破阶段的等级须为 {minimum} 至 {cap}"));
     }
     Ok(index)
+}
+
+fn cost_includes(costs: Option<&Value>, id: Option<i64>, name: &str) -> bool {
+    let Some(Value::Object(groups)) = costs else {
+        return false;
+    };
+    groups.values().any(|group| {
+        group.as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                id.is_some_and(|id| item.get("id").and_then(Value::as_i64) == Some(id))
+                    || item.get("name").and_then(Value::as_str) == Some(name)
+            })
+        })
+    })
 }
 
 fn curve(
