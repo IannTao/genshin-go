@@ -374,7 +374,24 @@ impl LayoutHarness {
         let Some(&id) = self.ids.get(test_id) else {
             panic!("missing node for test_id {test_id}");
         };
-        self.texts.get(&id).cloned().unwrap_or_default()
+        self.texts.get(&id).cloned().unwrap_or_else(|| {
+            let mut text = String::new();
+            self.descendant_text(id, &mut text);
+            text
+        })
+    }
+
+    /// Collects the text of a wrapper node's descendants when the test ID names a view.
+    fn descendant_text(&self, id: NodeId, text: &mut String) {
+        for (&child, &parent) in &self.parents {
+            if parent != id {
+                continue;
+            }
+            if let Some(value) = self.texts.get(&child) {
+                text.push_str(value);
+            }
+            self.descendant_text(child, text);
+        }
     }
 
     fn absolute_frames_with_prefix(&self, prefix: &str) -> Vec<(String, Bounds<Points>)> {
@@ -1869,6 +1886,179 @@ fn home_playtime_summary_tracks_a_running_game() -> Result<(), String> {
         summary.contains("累计"),
         "unexpected running summary: {summary:?}"
     );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one seeded UID pair proves detail rendering, return state, and preset isolation"
+)]
+fn character_detail_keeps_roster_tab_and_scopes_presets_to_the_browsed_uid() -> Result<(), String> {
+    const UID_A: &str = "123450111";
+    const UID_B: &str = "123450222";
+
+    let mut app = LayoutHarness::open_prepared(
+        1040.0,
+        900.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            let artifacts = serde_json::json!([
+                {"setKey": "GladiatorsFinale", "slotKey": "flower", "rarity": 5, "mainStatKey": "hp", "level": 20, "substats": [], "location": "Traveler", "lock": false},
+                {"setKey": "GladiatorsFinale", "slotKey": "plume", "rarity": 5, "mainStatKey": "atk", "level": 20, "substats": [], "location": "Traveler", "lock": false},
+                {"setKey": "GladiatorsFinale", "slotKey": "sands", "rarity": 5, "mainStatKey": "atk_", "level": 20, "substats": [], "location": "Traveler", "lock": false},
+                {"setKey": "GladiatorsFinale", "slotKey": "goblet", "rarity": 5, "mainStatKey": "pyro_dmg_", "level": 20, "substats": [], "location": "Traveler", "lock": false},
+                {"setKey": "GladiatorsFinale", "slotKey": "circlet", "rarity": 5, "mainStatKey": "critDMG_", "level": 20, "substats": [], "location": "Traveler", "lock": false}
+            ]);
+            crate::inventory::save_captured_inventory(
+                db,
+                UID_A,
+                &serde_json::json!([]),
+                &artifacts,
+                &serde_json::json!({}),
+                1_760_000_000_000,
+            )?;
+            crate::scanner::save_captured_roster(
+                db,
+                UID_A,
+                &serde_json::json!([{
+                    "guid": "guid-anemo",
+                    "configId": "10000005",
+                    "key": "Traveler",
+                    "element": "Anemo",
+                    "level": 80,
+                    "ascension": 5,
+                    "constellation": 4,
+                    "talent": {"auto": 6, "skill": 7, "burst": 8}
+                }]),
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            crate::scanner::save_captured_roster(
+                db,
+                UID_B,
+                &serde_json::json!([{
+                    "guid": "guid-geo",
+                    "configId": "10000005",
+                    "key": "Traveler",
+                    "element": "Geo",
+                    "level": 80,
+                    "ascension": 5,
+                    "constellation": 2,
+                    "talent": {"auto": 5, "skill": 6, "burst": 7}
+                }]),
+                1_760_000_000_000,
+                1_760_000_000_200,
+            )?;
+            let binding =
+                |slot: crate::presets::Slot, guid: &str| crate::presets::PresetSlotBinding {
+                    slot,
+                    instance_guid: guid.into(),
+                    set_key: "GladiatorsFinale".into(),
+                    rarity: 5,
+                    level: 20,
+                    main_stat_key: "atk_".into(),
+                };
+            for (uid, guid, name) in [
+                (UID_A, "guid-anemo", "A 配装"),
+                (UID_B, "guid-geo", "B 配装"),
+            ] {
+                crate::presets::save_preset(
+                    db,
+                    &crate::presets::PresetDraft {
+                        uid: uid.into(),
+                        character_guid: guid.into(),
+                        config_id: "10000005".into(),
+                        character_name: "空".into(),
+                        name: name.into(),
+                        slots: vec![
+                            binding(crate::presets::Slot::Flower, &format!("{guid}-flower")),
+                            binding(crate::presets::Slot::Sands, &format!("{guid}-sands")),
+                        ],
+                    },
+                )?;
+            }
+            db.select_uid(UID_A, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-profile");
+    assert_eq!(
+        app.text("profile-active-uid"),
+        format!("当前游戏 UID：{UID_A}")
+    );
+    assert!(app.has("profile-roster-panel"));
+    app.press("profile-tab-growth");
+    app.press("profile-tab-roster");
+    app.press("roster-character-open-Traveler-Anemo");
+
+    assert!(app.has("profile-character-detail"));
+    assert_eq!(app.text("profile-character-detail-name"), "角色详情：空");
+    assert_eq!(
+        app.text("profile-character-detail-element"),
+        "元素：风 · 稀有度：5 星"
+    );
+    assert_eq!(
+        app.text("profile-character-detail-level"),
+        "等级 80 · 突破 5"
+    );
+    assert_eq!(app.text("profile-character-detail-constellation"), "命座 4");
+    assert_eq!(app.text("profile-character-detail-talents"), "天赋 6/7/8");
+    assert!(
+        app.text("profile-character-detail-artifact-time")
+            .starts_with("采集时间：")
+    );
+    assert_eq!(
+        app.text("profile-character-detail-artifact-flower"),
+        "生之花 · 角斗士的终幕礼 · +20 · 生命值"
+    );
+    assert_eq!(
+        app.text("profile-character-detail-artifact-sands"),
+        "时之沙 · 角斗士的终幕礼 · +20 · 攻击力百分比"
+    );
+    assert_eq!(app.text("profile-character-detail-preset-0-name"), "A 配装");
+    let slots = app.text("profile-character-detail-preset-0-slots");
+    assert!(slots.contains("生之花：角斗士的终幕礼 +20 攻击力百分比"));
+    assert!(slots.contains("时之沙：角斗士的终幕礼 +20 攻击力百分比"));
+    assert!(slots.contains("死之羽：空位"));
+    assert!(!app.has("profile-character-detail-preset-1-name"));
+
+    app.press("profile-character-detail-back");
+    assert_eq!(
+        app.text("profile-active-uid"),
+        format!("当前游戏 UID：{UID_A}")
+    );
+    assert!(app.has("profile-roster-panel"));
+    assert!(app.has("roster-character-open-Traveler-Anemo"));
+    assert!(!app.has("profile-character-detail-name"));
+
+    app.press(&format!("profile-switch-uid-{UID_B}"));
+    assert_eq!(
+        app.text("profile-active-uid"),
+        format!("当前游戏 UID：{UID_B}")
+    );
+    app.press("roster-character-open-Traveler-Geo");
+    assert_eq!(app.text("profile-character-detail-name"), "角色详情：空");
+    assert_eq!(
+        app.text("profile-character-detail-artifact-empty"),
+        "暂无包含圣遗物的背包快照"
+    );
+    assert_eq!(
+        app.text("profile-character-detail-artifact-flower"),
+        "生之花 · 空位"
+    );
+    assert_eq!(app.text("profile-character-detail-preset-0-name"), "B 配装");
+    assert!(!app.has("profile-character-detail-preset-1-name"));
+
+    app.press("profile-character-detail-back");
+    assert_eq!(
+        app.text("profile-active-uid"),
+        format!("当前游戏 UID：{UID_B}")
+    );
+    assert!(app.has("profile-roster-panel"));
     Ok(())
 }
 

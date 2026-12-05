@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub(super) const SCHEMA_VERSION: u32 = 18;
+pub(super) const SCHEMA_VERSION: u32 = 19;
 
 pub(super) fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error
@@ -158,6 +158,7 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         (16, crate::game_sign_in::SCHEMA),
         (17, "DROP TABLE IF EXISTS growth_material_stock;"),
         (18, crate::playtime::SCHEMA),
+        (19, crate::presets::SCHEMA),
     ] {
         if version < introduced {
             migration

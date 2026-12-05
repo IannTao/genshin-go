@@ -112,7 +112,7 @@ struct LocalDbInner {
 /// Thread-safe, cheaply cloneable handle to the local `SQLite` store.
 ///
 /// Constructing via [`LocalDb::open`] guarantees that the data directory, legacy `.dpapi` cleanup,
-/// and versioned `SQLite` migrations `v1..=v18` have completed before any operation runs.
+/// and versioned `SQLite` migrations `v1..=v19` have completed before any operation runs.
 #[derive(Clone)]
 pub struct LocalDb {
     inner: Arc<LocalDbInner>,
@@ -120,7 +120,7 @@ pub struct LocalDb {
 
 impl LocalDb {
     /// Opens `app_data` and immediately runs directory creation, legacy `.dpapi` cleanup, and
-    /// `SQLite` migrations `v1..=v18`.
+    /// `SQLite` migrations `v1..=v19`.
     pub fn open(app_data: AppDataDir) -> Result<Self, String> {
         #[cfg(target_os = "windows")]
         {

@@ -2,7 +2,7 @@
 use crate::keyboard::{
     FocusHandle, current_focus, register_input, restore_focus, restore_focus_with,
 };
-use crate::launcher::{button, focusable_button, selectable_button};
+use crate::launcher::{CONTROL, INK, button, focusable_button, selectable_button};
 use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use nsh_base::{alert_dialog, theme};
@@ -97,12 +97,12 @@ pub(crate) fn spaces(
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(text(move || {
+                .child(view().test_id("profile-active-uid").child(text(move || {
                     profile.get().active_uid.map_or_else(
                         || "尚未选择游戏 UID".into(),
                         |uid| format!("当前游戏 UID：{uid}"),
                     )
-                }))
+                })))
                 .child(dynamic(move || {
                     let state = profile.get();
                     state
@@ -111,8 +111,10 @@ pub(crate) fn spaces(
                         .filter(|uid| Some(uid) != state.active_uid.as_ref())
                         .map(|uid| {
                             let db = switch.clone();
-                            button(format!("切换至 UID：{uid}"), move || {
-                                match db
+                            let switch_id = format!("profile-switch-uid-{uid}");
+                            crate::launcher::action_button(
+                                format!("切换至 UID：{uid}"),
+                                move || match db
                                     .as_ref()
                                     .map_err(Clone::clone)
                                     .and_then(|db| db.select_uid(&uid, false))
@@ -123,8 +125,11 @@ pub(crate) fn spaces(
                                         message.set(String::new());
                                     }
                                     Err(error) => message.set(error),
-                                }
-                            })
+                                },
+                            )
+                            .test_id(&switch_id)
+                            .bg(CONTROL)
+                            .text_color(INK)
                             .into_element()
                         })
                         .collect::<Vec<_>>()
@@ -310,7 +315,7 @@ impl HistoryControls {
         let answer = alert_dialog()
             .title(format!("删除 UID {uid} 的历史记录？"))
             .description(format!(
-                "将清除 UID {uid} 在本机数据库中的祈愿、成就、已拥有角色、背包快照与养成计划。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。"
+                "将清除 UID {uid} 在本机数据库中的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。"
             ))
             // The first button receives the Windows default focus when there is no regular action.
             .cancel("cancel", "取消")

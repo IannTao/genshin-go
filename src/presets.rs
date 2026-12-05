@@ -1,0 +1,194 @@
+//! UID-scoped artifact presets, slot bindings, automation settings, and wear results.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "storage entries are kept for the follow-up preset editing and wear tickets"
+    )
+)]
+mod store;
+#[cfg(all(test, target_os = "windows"))]
+mod tests;
+
+#[cfg_attr(
+    not(test),
+    expect(
+        unused_imports,
+        reason = "storage entries are kept for the follow-up preset editing and wear tickets"
+    )
+)]
+pub(crate) use store::{
+    auto_wear, clear_uid, delete_preset, list_character_presets, list_presets, read_preset,
+    replace_slots, save_auto_wear, save_automation, save_preset, save_result,
+};
+
+pub(crate) const SCHEMA: &str = store::SCHEMA;
+
+/// One of the five artifact slots a preset can bind.
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Slot {
+    Flower,
+    Plume,
+    Sands,
+    Goblet,
+    Circlet,
+}
+
+impl Slot {
+    /// Every slot in the order the game displays them.
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Flower,
+        Self::Plume,
+        Self::Sands,
+        Self::Goblet,
+        Self::Circlet,
+    ];
+
+    /// Returns the `GOOD` artifact slot key.
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Flower => "flower",
+            Self::Plume => "plume",
+            Self::Sands => "sands",
+            Self::Goblet => "goblet",
+            Self::Circlet => "circlet",
+        }
+    }
+
+    /// Returns the Chinese slot name.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Flower => "生之花",
+            Self::Plume => "死之羽",
+            Self::Sands => "时之沙",
+            Self::Goblet => "空之杯",
+            Self::Circlet => "理之冠",
+        }
+    }
+
+    /// Parses a persisted slot key.
+    pub(crate) fn from_key(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|slot| slot.key() == value)
+    }
+}
+
+/// A saved artifact instance bound to one preset slot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PresetSlotBinding {
+    pub(crate) slot: Slot,
+    pub(crate) instance_guid: String,
+    pub(crate) set_key: String,
+    pub(crate) rarity: u8,
+    pub(crate) level: u8,
+    pub(crate) main_stat_key: String,
+}
+
+/// Per-preset automatic wear configuration.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Automation {
+    pub(crate) enabled: bool,
+    pub(crate) scene_ids: Vec<String>,
+    pub(crate) team_members: Vec<String>,
+}
+
+/// Machine-wide, per-UID automatic wear switch and risk confirmation.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct AutoWear {
+    pub(crate) enabled: bool,
+    pub(crate) risk_confirmed: bool,
+}
+
+/// The aggregate result of one manual or automatic wear.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WearOutcome {
+    Complete,
+    Partial,
+    Failed,
+}
+
+impl WearOutcome {
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Partial => "partial",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub(crate) fn from_key(value: &str) -> Option<Self> {
+        [Self::Complete, Self::Partial, Self::Failed]
+            .into_iter()
+            .find(|outcome| outcome.key() == value)
+    }
+
+    /// Returns the Chinese label shown in the preset card.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Complete => "完成",
+            Self::Partial => "部分装备",
+            Self::Failed => "失败",
+        }
+    }
+}
+
+/// The result for one bound slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SlotStatus {
+    Equipped,
+    Missing,
+    FingerprintMismatch,
+    Failed,
+    Preserved,
+}
+
+/// One slot's persisted wear result.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub(crate) struct SlotResult {
+    pub(crate) slot: Slot,
+    pub(crate) status: SlotStatus,
+    pub(crate) detail: String,
+}
+
+/// The last wear result saved for a preset.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct WearResult {
+    pub(crate) outcome: WearOutcome,
+    pub(crate) slots: Vec<SlotResult>,
+    pub(crate) recorded_at: i64,
+}
+
+/// A saved preset with its five possible slot bindings.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Preset {
+    pub(crate) id: i64,
+    pub(crate) uid: String,
+    pub(crate) character_guid: String,
+    pub(crate) config_id: String,
+    pub(crate) character_name: String,
+    pub(crate) name: String,
+    pub(crate) slots: Vec<PresetSlotBinding>,
+    pub(crate) automation: Automation,
+    pub(crate) result: Option<WearResult>,
+}
+
+impl Preset {
+    /// Returns the binding for `slot`, if the preset does not leave it empty.
+    pub(crate) fn slot(&self, slot: Slot) -> Option<&PresetSlotBinding> {
+        self.slots.iter().find(|binding| binding.slot == slot)
+    }
+}
+
+/// The values required to create a preset.
+pub(crate) struct PresetDraft {
+    pub(crate) uid: String,
+    pub(crate) character_guid: String,
+    pub(crate) config_id: String,
+    pub(crate) character_name: String,
+    pub(crate) name: String,
+    pub(crate) slots: Vec<PresetSlotBinding>,
+}

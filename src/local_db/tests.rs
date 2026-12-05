@@ -812,6 +812,97 @@ fn migrates_v12_inventory_snapshots_with_complete_coverage()
     Ok(())
 }
 
+fn seed_v18_before_presets(path: &Path) -> rusqlite::Result<()> {
+    seed_v12_inventory(path)?;
+    let conn = Connection::open(path)?;
+    conn.execute_batch(crate::plugins::state::SCHEMA)?;
+    conn.execute_batch(crate::scanner::SOURCE_SCHEMA)?;
+    conn.execute_batch(crate::game_sign_in::SCHEMA)?;
+    conn.execute_batch(crate::playtime::SCHEMA)?;
+    conn.execute_batch("PRAGMA user_version = 18;")
+}
+
+fn preset_tables(db: &LocalDb) -> Result<Vec<String>, String> {
+    db.read(|tx| {
+        tx.query_vec(
+            "SELECT name FROM sqlite_master
+             WHERE type = 'table' AND name LIKE 'artifact_%' ORDER BY name",
+            [],
+            |row| row.get(0),
+        )
+    })
+}
+
+#[test]
+fn fresh_database_creates_artifact_preset_schema_and_reopens_idempotently()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-presets-migration-fresh", &["123456789"])?;
+    let expected: Vec<String> = [
+        "artifact_auto_wear",
+        "artifact_preset_automation",
+        "artifact_preset_results",
+        "artifact_preset_slots",
+        "artifact_presets",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    assert_eq!(preset_tables(&temp)?, expected);
+    let version: u32 = temp.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
+    assert_eq!(version, super::migrations::SCHEMA_VERSION);
+
+    let reopened = LocalDb::open(temp.app_data().clone())?;
+    assert_eq!(preset_tables(&reopened)?, expected);
+    let version: u32 =
+        reopened.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
+    assert_eq!(version, super::migrations::SCHEMA_VERSION);
+    Ok(())
+}
+
+#[test]
+fn upgrades_v18_database_with_artifact_presets_without_losing_existing_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-v18-presets-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    seed_v18_before_presets(&app_data.database_path())?;
+
+    let db = LocalDb::open(app_data.clone())?;
+    let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
+    assert_eq!(version, super::migrations::SCHEMA_VERSION);
+    assert_eq!(preset_tables(&db)?.len(), 5);
+    let snapshots: i64 = db.read(|tx| {
+        tx.query_row("SELECT COUNT(*) FROM inventory_snapshots", [], |row| {
+            row.get(0)
+        })
+    })?;
+    assert_eq!(snapshots, 1);
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO artifact_presets
+                 (uid, character_guid, config_id, character_name, name)
+             VALUES ('123456789', 'instance-1', '10000005', '空', '旧库升级')",
+            [],
+        )?;
+        Ok(())
+    })?;
+    drop(db);
+
+    let reopened = LocalDb::open(app_data)?;
+    let version: u32 =
+        reopened.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
+    assert_eq!(version, super::migrations::SCHEMA_VERSION);
+    let presets: i64 = reopened.read(|tx| {
+        tx.query_row("SELECT COUNT(*) FROM artifact_presets", [], |row| {
+            row.get(0)
+        })
+    })?;
+    assert_eq!(presets, 1);
+    drop(reopened);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
 #[test]
 fn read_tx_enforces_read_only_and_rejects_future_schema_version()
 -> Result<(), Box<dyn std::error::Error>> {

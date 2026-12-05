@@ -27,8 +27,14 @@ struct Metadata {
     uid: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Character {
+    /// The character instance GUID reported by the game-side agent, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guid: Option<String>,
+    /// The character config ID reported by the game-side agent, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_id: Option<String>,
     pub key: String,
     pub element: Option<String>,
     pub level: u8,
@@ -37,7 +43,7 @@ pub(super) struct Character {
     pub talent: Talent,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Talent {
     pub auto: u8,
     pub skill: u8,

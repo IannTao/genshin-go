@@ -1,0 +1,270 @@
+use super::{
+    AutoWear, Automation, PresetDraft, PresetSlotBinding, Slot, SlotResult, SlotStatus,
+    WearOutcome, WearResult, auto_wear, clear_uid, delete_preset, list_character_presets,
+    list_presets, read_preset, replace_slots, save_auto_wear, save_automation, save_preset,
+    save_result,
+};
+use crate::local_db::{LocalDb, TempDb};
+
+const UID_A: &str = "123450111";
+const UID_B: &str = "123450222";
+const GUID_A: &str = "character-a";
+const GUID_B: &str = "character-b";
+
+fn binding(slot: Slot, guid: &str) -> PresetSlotBinding {
+    PresetSlotBinding {
+        slot,
+        instance_guid: guid.into(),
+        set_key: "GladiatorsFinale".into(),
+        rarity: 5,
+        level: 20,
+        main_stat_key: "atk_".into(),
+    }
+}
+
+fn draft(uid: &str, character_guid: &str, name: &str) -> PresetDraft {
+    PresetDraft {
+        uid: uid.into(),
+        character_guid: character_guid.into(),
+        config_id: "10000005".into(),
+        character_name: "空".into(),
+        name: name.into(),
+        slots: vec![
+            binding(Slot::Flower, &format!("{name}-flower")),
+            binding(Slot::Plume, &format!("{name}-plume")),
+        ],
+    }
+}
+
+#[test]
+fn presets_round_trip_and_stay_visible_after_reopening() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-presets", &[UID_A, UID_B])?;
+    let preset_id = save_preset(&temp, &draft(UID_A, GUID_A, "通用配装"))?;
+    save_automation(
+        &temp,
+        UID_A,
+        preset_id,
+        &Automation {
+            enabled: true,
+            scene_ids: vec!["1001".into(), "1002".into()],
+            team_members: vec!["character-b".into()],
+        },
+    )?;
+    save_result(
+        &temp,
+        UID_A,
+        preset_id,
+        &WearResult {
+            outcome: WearOutcome::Partial,
+            slots: vec![SlotResult {
+                slot: Slot::Flower,
+                status: SlotStatus::Missing,
+                detail: String::new(),
+            }],
+            recorded_at: 42,
+        },
+    )?;
+    save_auto_wear(
+        &temp,
+        UID_A,
+        AutoWear {
+            enabled: true,
+            risk_confirmed: true,
+        },
+    )?;
+
+    let reopened = LocalDb::open(temp.app_data().clone())?;
+    let presets = list_character_presets(&reopened, UID_A, GUID_A)?;
+    assert_eq!(presets.len(), 1);
+    let preset = &presets[0];
+    assert_eq!(preset.name, "通用配装");
+    assert_eq!(preset.config_id, "10000005");
+    assert_eq!(preset.character_name, "空");
+    assert_eq!(preset.slots.len(), 2);
+    assert_eq!(
+        preset
+            .slot(Slot::Flower)
+            .map(|slot| slot.instance_guid.as_str()),
+        Some("通用配装-flower")
+    );
+    assert!(preset.slot(Slot::Sands).is_none());
+    assert!(preset.automation.enabled);
+    assert_eq!(preset.automation.scene_ids, ["1001", "1002"]);
+    assert_eq!(preset.automation.team_members, ["character-b"]);
+    let result = preset.result.as_ref().ok_or("missing wear result")?;
+    assert_eq!(result.outcome, WearOutcome::Partial);
+    assert_eq!(result.slots[0].status, SlotStatus::Missing);
+    assert_eq!(
+        auto_wear(&reopened, UID_A)?,
+        AutoWear {
+            enabled: true,
+            risk_confirmed: true,
+        }
+    );
+    assert_eq!(list_presets(&reopened, UID_B)?, Vec::new());
+    Ok(())
+}
+
+#[test]
+fn presets_are_isolated_by_uid_and_character() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-presets-isolation", &[UID_A, UID_B])?;
+    let first = save_preset(&temp, &draft(UID_A, GUID_A, "A 配装"))?;
+    let second = save_preset(&temp, &draft(UID_B, GUID_B, "B 配装"))?;
+    assert_eq!(list_character_presets(&temp, UID_A, GUID_A)?.len(), 1);
+    assert_eq!(list_character_presets(&temp, UID_A, GUID_B)?.len(), 0);
+    assert_eq!(list_character_presets(&temp, UID_B, GUID_A)?.len(), 0);
+    assert_eq!(
+        list_character_presets(&temp, UID_B, GUID_B)?[0].name,
+        "B 配装"
+    );
+    assert!(read_preset(&temp, UID_A, second)?.is_none());
+    assert!(read_preset(&temp, UID_A, first)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn presets_validate_names_slots_and_instance_uniqueness() -> Result<(), Box<dyn std::error::Error>>
+{
+    let temp = TempDb::with_uids("genshin-go-presets-validation", &[UID_A])?;
+    let mut invalid = draft(UID_A, GUID_A, "重复");
+    invalid.slots = vec![
+        binding(Slot::Flower, "same-instance"),
+        binding(Slot::Plume, "same-instance"),
+    ];
+    let Err(duplicate_instance) = save_preset(&temp, &invalid) else {
+        return Err("expected duplicate instance to be rejected".into());
+    };
+    assert_eq!(
+        duplicate_instance,
+        "同一件圣遗物不能绑定到同一个预设的两个部位"
+    );
+
+    let mut same_slot = draft(UID_A, GUID_A, "同部位");
+    same_slot.slots = vec![binding(Slot::Flower, "one"), binding(Slot::Flower, "two")];
+    assert!(save_preset(&temp, &same_slot).is_err());
+
+    let mut empty = draft(UID_A, GUID_A, "空预设");
+    empty.slots.clear();
+    assert!(save_preset(&temp, &empty).is_err());
+
+    let preset_id = save_preset(&temp, &draft(UID_A, GUID_A, "重名"))?;
+    assert!(save_preset(&temp, &draft(UID_A, GUID_A, " 重名 ")).is_err());
+    assert!(save_preset(&temp, &draft(UID_A, GUID_A, "   ")).is_err());
+
+    replace_slots(
+        &temp,
+        UID_A,
+        preset_id,
+        &[binding(Slot::Goblet, "replacement")],
+    )?;
+    let replaced = read_preset(&temp, UID_A, preset_id)?.ok_or("missing redesigned preset")?;
+    assert_eq!(replaced.slots.len(), 1);
+    assert_eq!(replaced.slots[0].slot, Slot::Goblet);
+    Ok(())
+}
+
+#[test]
+fn deleting_one_uid_history_cascades_its_presets_and_auto_wear()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-presets-cascade", &[UID_A, UID_B])?;
+    let preset_a = save_preset(&temp, &draft(UID_A, GUID_A, "A 配装"))?;
+    let preset_b = save_preset(&temp, &draft(UID_B, GUID_B, "B 配装"))?;
+    save_automation(&temp, UID_A, preset_a, &Automation::default())?;
+    save_result(
+        &temp,
+        UID_A,
+        preset_a,
+        &WearResult {
+            outcome: WearOutcome::Complete,
+            slots: Vec::new(),
+            recorded_at: 1,
+        },
+    )?;
+    save_auto_wear(
+        &temp,
+        UID_A,
+        AutoWear {
+            enabled: true,
+            risk_confirmed: true,
+        },
+    )?;
+    save_auto_wear(
+        &temp,
+        UID_B,
+        AutoWear {
+            enabled: false,
+            risk_confirmed: true,
+        },
+    )?;
+
+    temp.delete_uid_history(UID_A)?;
+    assert_eq!(list_presets(&temp, UID_A)?, Vec::new());
+    assert_eq!(auto_wear(&temp, UID_A)?, AutoWear::default());
+    assert_eq!(list_presets(&temp, UID_B)?.len(), 1);
+    assert_eq!(list_presets(&temp, UID_B)?[0].id, preset_b);
+    assert_eq!(
+        auto_wear(&temp, UID_B)?,
+        AutoWear {
+            enabled: false,
+            risk_confirmed: true,
+        }
+    );
+    assert!(read_preset(&temp, UID_A, preset_a)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn explicit_uid_cleanup_removes_presets_without_touching_other_uids()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-presets-clear", &[UID_A, UID_B])?;
+    save_preset(&temp, &draft(UID_A, GUID_A, "A 配装"))?;
+    save_preset(&temp, &draft(UID_B, GUID_B, "B 配装"))?;
+    save_auto_wear(
+        &temp,
+        UID_A,
+        AutoWear {
+            enabled: true,
+            risk_confirmed: true,
+        },
+    )?;
+
+    clear_uid(&temp, UID_A)?;
+    assert_eq!(list_presets(&temp, UID_A)?, Vec::new());
+    assert_eq!(auto_wear(&temp, UID_A)?, AutoWear::default());
+    assert_eq!(list_presets(&temp, UID_B)?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn deleting_a_preset_removes_its_bindings_and_automation() -> Result<(), Box<dyn std::error::Error>>
+{
+    let temp = TempDb::with_uids("genshin-go-presets-delete", &[UID_A])?;
+    let preset_id = save_preset(&temp, &draft(UID_A, GUID_A, "A 配装"))?;
+    save_automation(
+        &temp,
+        UID_A,
+        preset_id,
+        &Automation {
+            enabled: true,
+            scene_ids: vec!["1".into()],
+            team_members: Vec::new(),
+        },
+    )?;
+    delete_preset(&temp, UID_A, preset_id)?;
+    let bindings: i64 = temp.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM artifact_preset_slots WHERE preset_id = ?1",
+            [preset_id],
+            |row| row.get(0),
+        )
+    })?;
+    let automation: i64 = temp.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM artifact_preset_automation WHERE preset_id = ?1",
+            [preset_id],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!((bindings, automation), (0, 0));
+    Ok(())
+}

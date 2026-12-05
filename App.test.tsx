@@ -1274,7 +1274,7 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await app.keyboard.press("enter");
   expect(app.dialogs()[0]).toMatchObject({
     title: "删除 UID 123450581 的历史记录？",
-    message: "将清除 UID 123450581 在本机数据库中的祈愿、成就、已拥有角色、背包快照与养成计划。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
+    message: "将清除 UID 123450581 在本机数据库中的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
     buttons: ["取消", "确认删除 UID：123450581"],
   });
   expect(app.dialogs()[0].message).not.toContain("手填库存");

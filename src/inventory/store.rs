@@ -1,5 +1,5 @@
 use super::{
-    MaterialSnapshot,
+    EquippedArtifact, EquippedArtifacts, MaterialSnapshot,
     archive::{Artifact, CaptureTime, Inventory, Weapon},
 };
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx};
@@ -97,6 +97,45 @@ pub(super) fn latest_materials(
                 })
             })
             .transpose()
+    })
+}
+
+/// Loads the artifacts equipped by `character_key` from the latest artifact snapshot.
+pub(super) fn equipped_artifacts(
+    db: &LocalDb,
+    uid: &str,
+    character_key: &str,
+) -> Result<Option<EquippedArtifacts>, String> {
+    db.read(|tx| {
+        let Some((id, captured_at)) = tx.query_optional(
+            "SELECT id, captured_at FROM inventory_snapshots
+             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
+            params![uid, super::ARTIFACTS],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )?
+        else {
+            return Ok(None);
+        };
+        let json: String = tx.query_row(
+            "SELECT artifacts_json FROM inventory_snapshots WHERE id = ?1 AND uid = ?2",
+            params![id, uid],
+            |row| row.get(0),
+        )?;
+        let artifacts: Vec<Artifact> = serde_json::from_str(&json)
+            .map_err(|error| DbError::from(format!("无法读取已保存的圣遗物快照：{error}")))?;
+        Ok(Some(EquippedArtifacts {
+            captured_at,
+            artifacts: artifacts
+                .into_iter()
+                .filter(|artifact| artifact.location.as_deref() == Some(character_key))
+                .map(|artifact| EquippedArtifact {
+                    slot_key: artifact.slot_key,
+                    set_key: artifact.set_key,
+                    level: artifact.level,
+                    main_stat_key: artifact.main_stat_key,
+                })
+                .collect(),
+        }))
     })
 }
 

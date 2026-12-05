@@ -1,4 +1,4 @@
-use super::{Service, Settings, SourceRoute, Sync, store};
+use super::{Service, Settings, SourceRoute, Sync, detail, store};
 use crate::encyclopedia::{Category as EncyclopediaCategory, Encyclopedia, EntryRef};
 use crate::launcher::{button, selectable_button};
 use chrono::DateTime;
@@ -178,6 +178,10 @@ impl Sync {
             .child(text(move || message.get()))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one reactive roster assembles the list, empty states, and the selected character detail"
+    )]
     pub(crate) fn roster(
         self: &Rc<Self>,
         open_game: impl Fn() + Copy + 'static,
@@ -185,6 +189,14 @@ impl Sync {
         open_library: Rc<dyn Fn(EntryRef)>,
     ) -> View {
         let sync = self.clone();
+        let selected = signal(None::<String>);
+        let reset = self.clone();
+        effect(move || {
+            reset.profile.get();
+            if selected.get_untracked().is_some() {
+                selected.set(None);
+            }
+        });
         view().child(dynamic(move || {
             sync.revisions.roster.get();
             let Some(uid) = sync.profile.with(|p| p.active_uid.clone()) else {
@@ -198,10 +210,14 @@ impl Sync {
                     ))
                     .child(button("前往游戏管理", open_game));
             };
+            let db = match sync.db() {
+                Ok(db) => db,
+                Err(error) => return view().child(text(error)),
+            };
             let mut section = view()
                 .gap_2()
                 .child(text(format!("UID {uid} 的已拥有角色")).font_weight(FontWeight::BOLD));
-            match sync.db().and_then(|db| store::roster(db, &uid)) {
+            match store::roster(db, &uid) {
                 Ok(Some(roster)) => {
                     let count = roster.characters.len();
                     section = section
@@ -215,15 +231,33 @@ impl Sync {
                         )));
                     }
                     let data = encyclopedia.as_ref().map(Encyclopedia::data);
-                    for character in roster.characters {
-                        let element = character
-                            .element
-                            .as_deref()
-                            .map_or_else(String::new, |value| {
-                                format!("（{}元素）", element_label(value))
-                            });
+                    if let Some(selected_identity) = selected.get()
+                        && let Some(character) = roster
+                            .characters
+                            .iter()
+                            .find(|character| detail::identity(character) == selected_identity)
+                    {
+                        return detail::character(
+                            db,
+                            &uid,
+                            character,
+                            data.as_deref(),
+                            &open_library,
+                            move || selected.set(None),
+                        );
+                    }
+                    for character in &roster.characters {
+                        let element = character.element.as_deref().map_or_else(
+                            String::new,
+                            |value| format!("（{}元素）", detail::element_label(value)),
+                        );
                         let link_id = format!(
                             "roster-character-{}-{}",
+                            character.key,
+                            character.element.as_deref().unwrap_or("none")
+                        );
+                        let open_id = format!(
+                            "roster-character-open-{}-{}",
                             character.key,
                             character.element.as_deref().unwrap_or("none")
                         );
@@ -233,20 +267,28 @@ impl Sync {
                                     entry.category() == EncyclopediaCategory::Characters
                                 })
                         });
-                        let name = target
-                            .zip(data.as_ref())
-                            .map_or_else(|| character.key.clone(), |(entry, data)| {
-                                data.name(entry).to_owned()
-                            });
+                        let name = target.zip(data.as_ref()).map_or_else(
+                            || character.key.clone(),
+                            |(entry, data)| data.name(entry).to_owned(),
+                        );
                         let mut row = view().gap_1().child(text(format!(
-                                "{name}{element} · 等级 {} · 突破 {} · 命座 {} · 天赋 {}/{}/{}",
-                                character.level,
-                                character.ascension,
-                                character.constellation,
-                                character.talent.auto,
-                                character.talent.skill,
-                                character.talent.burst
-                            )));
+                            "{name}{element} · 等级 {} · 突破 {} · 命座 {} · 天赋 {}/{}/{}",
+                            character.level,
+                            character.ascension,
+                            character.constellation,
+                            character.talent.auto,
+                            character.talent.skill,
+                            character.talent.burst
+                        )));
+                        let open_detail = format!("查看{name}详情");
+                        let character_identity = detail::identity(character);
+                        row = row.child(
+                            crate::launcher::action_button(open_detail, move || {
+                                selected.set(Some(character_identity.clone()));
+                            })
+                            .test_id(&open_id)
+                            .bg(move || theme().secondary),
+                        );
                         if let Some(target) = target {
                             let open_library = open_library.clone();
                             row = row.child(
@@ -258,9 +300,9 @@ impl Sync {
                                 .bg(move || theme().secondary),
                             );
                         } else {
-                            row = row.child(text("暂无对应资料").text_color(
-                                crate::launcher::MUTED_INK,
-                            ));
+                            row = row.child(
+                                text("暂无对应资料").text_color(crate::launcher::MUTED_INK),
+                            );
                         }
                         section = section.child(row);
                     }
@@ -275,19 +317,6 @@ impl Sync {
                 Err(error) => section.child(text(error)),
             }
         }))
-    }
-}
-
-fn element_label(value: &str) -> &str {
-    match value {
-        "Anemo" => "风",
-        "Geo" => "岩",
-        "Electro" => "雷",
-        "Dendro" => "草",
-        "Hydro" => "水",
-        "Pyro" => "火",
-        "Cryo" => "冰",
-        other => other,
     }
 }
 

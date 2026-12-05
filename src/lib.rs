@@ -42,6 +42,8 @@ mod native_environment;
 #[cfg(target_os = "windows")]
 mod playtime;
 pub mod plugins;
+#[cfg(target_os = "windows")]
+mod presets;
 pub mod profile;
 mod role_data;
 #[cfg(target_os = "windows")]
