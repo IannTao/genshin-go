@@ -1043,18 +1043,39 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         )
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the desktop pages render from the shared workbench services in one place"
+)]
 fn desktop_pages(
     ui: &DesktopUi,
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
     game_panel: ElementRef,
     open_install: impl Fn() + Copy + 'static,
+    profile: Signal<crate::profile::Profile>,
+    community_sign_in: &crate::community_sign_in::CommunitySignIn,
+    game_sign_in: &crate::game_sign_in::GameSignIn,
 ) -> Vec<Scroll> {
     #[cfg(target_os = "windows")]
     let scanner_ref = Some(ui.scanner.clone());
+    #[cfg(target_os = "windows")]
+    let playtime_summary = Some(ui.playtime.summary(move || page.set(Page::Game)));
+    #[cfg(not(target_os = "windows"))]
+    let playtime_summary = None::<View>;
     vec![
         panel(page, Page::Home, appearance, || {
-            home(page, appearance, &ui.directory, &ui.install, open_install)
+            home(
+                page,
+                appearance,
+                &ui.directory,
+                &ui.install,
+                profile,
+                community_sign_in,
+                game_sign_in,
+                playtime_summary,
+                open_install,
+            )
         }),
         panel(page, Page::Game, appearance, || {
             #[cfg(target_os = "windows")]
@@ -1069,6 +1090,20 @@ fn desktop_pages(
         })
         .element_ref(&game_panel),
     ]
+}
+
+fn sign_in_sessions(
+    db: &Result<LocalDb, String>,
+    miyoushe: &Rc<dyn MiyoushePort>,
+    profile: Signal<crate::profile::Profile>,
+) -> (
+    crate::community_sign_in::CommunitySignIn,
+    crate::game_sign_in::GameSignIn,
+) {
+    (
+        crate::community_sign_in::CommunitySignIn::new(db.clone(), miyoushe, profile),
+        crate::game_sign_in::GameSignIn::new(db.clone(), miyoushe, profile),
+    )
 }
 
 fn workbench_content(
@@ -1094,6 +1129,8 @@ fn workbench_content(
     let community_miyoushe = miyoushe.clone();
     let community_error = profile_error.clone();
     let profile_db = local_db.clone();
+    let (community_sign_in, game_sign_in) =
+        sign_in_sessions(&community_db, &community_miyoushe, profile);
     #[cfg(target_os = "windows")]
     let records = record_pages(
         page,
@@ -1120,6 +1157,9 @@ fn workbench_content(
             appearance,
             game_panel,
             open_install,
+            profile,
+            &community_sign_in,
+            &game_sign_in,
         ));
     } else {
         let _ = (game_panel, open_install);
@@ -1135,6 +1175,8 @@ fn workbench_content(
                     community_db,
                     community_miyoushe,
                     profile,
+                    &community_sign_in,
+                    &game_sign_in,
                 ))
         }))
         .child(profile_panel(

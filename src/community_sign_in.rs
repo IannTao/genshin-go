@@ -166,6 +166,14 @@ impl Calendar {
         self.blocked == Some(Failure::Authorization)
     }
 
+    fn complete(&self) -> bool {
+        matches!(self.today(), Status::Complete(_))
+    }
+
+    fn reward_label(&self) -> String {
+        self.today().reward_label()
+    }
+
     fn retry_label(&self) -> Option<&'static str> {
         match (&self.blocked, self.today()) {
             (Some(Failure::Authorization), _) => None,
@@ -218,75 +226,146 @@ fn calendar_row(day: u64, status: &Status) -> Option<String> {
     Some(format!("{date} · {}", status.reward_label()))
 }
 
-pub(crate) fn controls(
-    db: Result<LocalDb, String>,
-    miyoushe: &Rc<dyn MiyoushePort>,
-    profile: Signal<Profile>,
-    renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
-) -> (impl IntoElement, impl IntoElement, Memo<bool>) {
-    let account = computed(move || profile.get().account);
-    let calendar = signal(Calendar::default());
-    let retry = signal(None);
-    let supported = miyoushe.community_clock().is_some();
-    let watch_remote = Rc::clone(miyoushe);
-    effect(move || {
-        let Some(account) = account.get() else { return };
-        let Some(clock) = watch_remote.community_clock() else {
-            return;
-        };
-        retry.set(None);
-        calendar.set(Calendar {
-            day: clock.day,
-            ..Calendar::default()
+/// Owns the live community sign-in state shared by the community page and home summary.
+#[derive(Clone)]
+pub(crate) struct CommunitySignIn {
+    account: Memo<Option<VerifiedAccount>>,
+    calendar: Signal<Calendar>,
+    retry: Signal<Option<u64>>,
+    needs_renewal: Memo<bool>,
+    supported: bool,
+}
+
+impl CommunitySignIn {
+    /// Starts the shared community sign-in sampler for one launcher process.
+    pub(crate) fn new(
+        db: Result<LocalDb, String>,
+        miyoushe: &Rc<dyn MiyoushePort>,
+        profile: Signal<Profile>,
+    ) -> Self {
+        let account = computed(move || profile.get().account);
+        let calendar = signal(Calendar::default());
+        let retry = signal(None);
+        let supported = miyoushe.community_clock().is_some();
+        let visible = move || supported && account.get().is_some();
+        let needs_renewal = computed(move || visible() && calendar.with(Calendar::needs_renewal));
+        let watch_remote = Rc::clone(miyoushe);
+        effect(move || {
+            let Some(account) = account.get() else { return };
+            let Some(clock) = watch_remote.community_clock() else {
+                return;
+            };
+            retry.set(None);
+            calendar.set(Calendar {
+                day: clock.day,
+                ..Calendar::default()
+            });
+            spawn(run(
+                db.clone(),
+                watch_remote.clone(),
+                account,
+                clock,
+                calendar,
+                retry,
+            ));
         });
-        spawn(run(
-            db.clone(),
-            watch_remote.clone(),
+        Self {
             account,
-            clock,
             calendar,
             retry,
-        ));
-    });
-    let visible = move || supported && account.get().is_some();
-    let needs_renewal = computed(move || visible() && calendar.with(Calendar::needs_renewal));
-    let today = when(visible, move || {
-        let renew_button = renew_button.clone();
-        view()
-            .gap_2()
-            .child(
-                text("社区签到（米游币）")
-                    .text_size(px(20.0))
-                    .font_weight(FontWeight::BOLD),
-            )
-            .child(text(move || calendar.with(Calendar::status_label)))
-            .child(text("社区签到奖励日历").text_size(px(18.0)))
-            .child(text("北京时间"))
-            .child(dynamic(move || {
-                calendar
-                    .with(|calendar| calendar_row(calendar.day, calendar.today()))
-                    .map(text)
-            }))
-            .child(dynamic(move || {
-                if needs_renewal.get() {
-                    return account.get().map(|saved| renew_button(&saved.account_id));
-                }
-                calendar
-                    .with(|calendar| calendar.retry_label().map(|label| (calendar.day, label)))
-                    .map(|(day, label)| button(label, move || retry.set(Some(day))).into_element())
-            }))
-    });
-    let history = when(visible, move || {
-        view().gap_2().child(dynamic(move || {
-            calendar.with(|calendar| {
-                calendar
-                    .history_rows()
-                    .map(|row| text(row).into_element())
-                    .collect::<Vec<_>>()
-            })
-        }))
-    });
-    (today, history, needs_renewal)
+            needs_renewal,
+            supported,
+        }
+    }
+
+    /// Reports whether community sign-in is available and bound to an account.
+    pub(crate) fn visible(&self) -> bool {
+        self.supported && self.account.get().is_some()
+    }
+
+    /// Reports whether today's community sign-in is complete.
+    pub(crate) fn signed(&self) -> bool {
+        self.visible() && self.calendar.with(Calendar::complete)
+    }
+
+    /// Returns the home summary value for the community sign-in row.
+    pub(crate) fn card_value(&self) -> String {
+        if !self.supported {
+            return "本期仅支持 Windows 社区签到".into();
+        }
+        if self.account.get().is_none() {
+            return "未绑定米哈游账号".into();
+        }
+        self.calendar.with(Calendar::reward_label)
+    }
+
+    /// Exposes the authorization-renewal flag for the community page header.
+    pub(crate) fn needs_renewal(&self) -> Memo<bool> {
+        self.needs_renewal
+    }
+
+    /// Renders the full community sign-in controls for the community page.
+    pub(crate) fn controls(
+        &self,
+        renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
+    ) -> (impl IntoElement, impl IntoElement) {
+        let account = self.account;
+        let calendar = self.calendar;
+        let retry = self.retry;
+        let needs_renewal = self.needs_renewal;
+        let supported = self.supported;
+        let visible = move || supported && account.get().is_some();
+        let today = when(visible, move || {
+            let renew_button = renew_button.clone();
+            view()
+                .test_id("community-sign-in-today")
+                .gap_2()
+                .child(
+                    text("社区签到（米游币）")
+                        .text_size(px(20.0))
+                        .font_weight(FontWeight::BOLD),
+                )
+                .child(
+                    text(move || calendar.with(Calendar::status_label))
+                        .test_id("community-sign-in-status"),
+                )
+                .child(text("社区签到奖励日历").text_size(px(18.0)))
+                .child(text("北京时间"))
+                .child(
+                    view()
+                        .test_id("community-sign-in-reward")
+                        .child(dynamic(move || {
+                            calendar
+                                .with(|calendar| calendar_row(calendar.day, calendar.today()))
+                                .map(text)
+                        })),
+                )
+                .child(dynamic(move || {
+                    if needs_renewal.get() {
+                        return account.get().map(|saved| renew_button(&saved.account_id));
+                    }
+                    calendar
+                        .with(|calendar| calendar.retry_label().map(|label| (calendar.day, label)))
+                        .map(|(day, label)| {
+                            button(label, move || retry.set(Some(day))).into_element()
+                        })
+                }))
+        });
+        let history = when(visible, move || {
+            view()
+                .test_id("community-sign-in-history")
+                .gap_2()
+                .child(dynamic(move || {
+                    calendar.with(|calendar| {
+                        calendar
+                            .history_rows()
+                            .map(|row| text(row).into_element())
+                            .collect::<Vec<_>>()
+                    })
+                }))
+        });
+        (today, history)
+    }
 }
 
 fn build_sign_in_request(

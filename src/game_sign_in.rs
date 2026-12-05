@@ -355,6 +355,35 @@ impl GameSignInBoard {
         }
     }
 
+    fn complete(&self) -> bool {
+        self.today()
+            .is_some_and(|record| record.status.is_complete())
+    }
+
+    fn card_value(&self) -> String {
+        if self.running {
+            return "今日检查中".into();
+        }
+        if let Some(status) = self.blocked_kind().and_then(Blocked::status) {
+            return status.into();
+        }
+        match self.today() {
+            Some(record) if record.status.is_complete() => {
+                let month = record
+                    .month_signed_days
+                    .map_or_else(String::new, |days| format!("（本月 {days} 天）"));
+                format!(
+                    "{} · {}{month}",
+                    record.status.labels().1,
+                    reward_text(record)
+                )
+            }
+            Some(record) => record.status.labels().1.into(),
+            None if !self.auto_enabled => "自动签到已关闭".into(),
+            None => "今日待签到".into(),
+        }
+    }
+
     fn rows(&self) -> Vec<String> {
         (0..HISTORY_DAYS)
             .filter_map(|offset| {
@@ -461,92 +490,151 @@ fn request_button(
     .into_element()
 }
 
-pub(crate) fn section(
+/// Owns the live game sign-in state shared by the community page and home summary.
+#[derive(Clone)]
+pub(crate) struct GameSignIn {
+    account: Memo<Option<VerifiedAccount>>,
+    board: Signal<GameSignInBoard>,
+    manual: Signal<Option<u64>>,
     db: Result<LocalDb, String>,
-    miyoushe: &Rc<dyn MiyoushePort>,
-    profile: Signal<Profile>,
-    renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
-) -> (impl IntoElement, Memo<bool>) {
-    let account = computed(move || profile.get().account);
-    let supported = miyoushe.community_clock().is_some();
-    let board = signal(GameSignInBoard::default());
-    let manual = signal(None);
-    let next_session = Rc::new(Cell::new(0_u64));
-    let last_revision = Rc::new(RefCell::new(None::<String>));
-    let effect_db = db;
-    let toggle_db = effect_db.clone();
-    let watch_remote = Rc::clone(miyoushe);
-    effect(move || {
-        let Some(account) = account.get() else {
-            last_revision.replace(None);
-            board.set(GameSignInBoard::default());
-            return;
-        };
-        let Some(clock) = watch_remote.community_clock() else {
-            board.set(GameSignInBoard::default());
-            return;
-        };
-        let renewed = last_revision
-            .borrow()
-            .as_ref()
-            .is_some_and(|previous| previous != &account.revision);
-        last_revision.replace(Some(account.revision.clone()));
-        let session = next_session.get().wrapping_add(1);
-        next_session.set(session);
-        manual.set(None);
-        let records = load_records(&effect_db, &account, clock.day);
-        let blocked = restored_block(&records, clock.day, renewed);
-        board.set(GameSignInBoard {
-            session,
-            account: Some(account.clone()),
-            day: clock.day,
-            records,
-            running: false,
-            auto_enabled: auto_enabled(&effect_db),
-            blocked,
-            error: None,
-            generation: 0,
+    needs_renewal: Memo<bool>,
+    supported: bool,
+}
+
+impl GameSignIn {
+    /// Starts the shared game sign-in sampler for one launcher process.
+    pub(crate) fn new(
+        db: Result<LocalDb, String>,
+        miyoushe: &Rc<dyn MiyoushePort>,
+        profile: Signal<Profile>,
+    ) -> Self {
+        let account = computed(move || profile.get().account);
+        let supported = miyoushe.community_clock().is_some();
+        let board = signal(GameSignInBoard::default());
+        let manual = signal(None);
+        let visible = move || supported && account.get().is_some();
+        let needs_renewal =
+            computed(move || visible() && board.with(GameSignInBoard::needs_renewal));
+        let next_session = Rc::new(Cell::new(0_u64));
+        let last_revision = Rc::new(RefCell::new(None::<String>));
+        let effect_db = db.clone();
+        let watch_remote = Rc::clone(miyoushe);
+        effect(move || {
+            let Some(account) = account.get() else {
+                last_revision.replace(None);
+                board.set(GameSignInBoard::default());
+                return;
+            };
+            let Some(clock) = watch_remote.community_clock() else {
+                board.set(GameSignInBoard::default());
+                return;
+            };
+            let renewed = last_revision
+                .borrow()
+                .as_ref()
+                .is_some_and(|previous| previous != &account.revision);
+            last_revision.replace(Some(account.revision.clone()));
+            let session = next_session.get().wrapping_add(1);
+            next_session.set(session);
+            manual.set(None);
+            let records = load_records(&effect_db, &account, clock.day);
+            let blocked = restored_block(&records, clock.day, renewed);
+            board.set(GameSignInBoard {
+                session,
+                account: Some(account.clone()),
+                day: clock.day,
+                records,
+                running: false,
+                auto_enabled: auto_enabled(&effect_db),
+                blocked,
+                error: None,
+                generation: 0,
+            });
+            spawn(run(
+                effect_db.clone(),
+                Rc::clone(&watch_remote),
+                account,
+                clock,
+                session,
+                board,
+                manual,
+            ));
         });
-        spawn(run(
-            effect_db.clone(),
-            Rc::clone(&watch_remote),
-            account,
-            clock,
-            session,
-            board,
-            manual,
-        ));
-    });
-    let visible = move || supported && account.get().is_some();
-    let needs_renewal = computed(move || visible() && board.with(GameSignInBoard::needs_renewal));
-    let section = when(visible, move || {
-        let toggle_board = board;
-        let toggle_db = toggle_db.clone();
-        let (switch, _) = toggle_switch(
-            "game-sign-in-auto-switch",
-            "自动游戏签到",
-            move || toggle_board.with(|board| board.auto_enabled),
-            move || {
-                let previous = toggle_board.with_untracked(|board| board.auto_enabled);
-                let enabled = !previous;
-                toggle_board.update(|board| board.auto_enabled = enabled);
-                let saved = toggle_db
-                    .as_ref()
-                    .is_ok_and(|local_db| local_db.set_game_sign_in_enabled(enabled).is_ok());
-                if !saved {
-                    toggle_board.update(|board| board.auto_enabled = previous);
-                }
-            },
-        );
-        GameSignInView {
+        Self {
             account,
             board,
             manual,
-            switch,
+            db,
+            needs_renewal,
+            supported,
         }
-        .render(renew_button.clone())
-    });
-    (section, needs_renewal)
+    }
+
+    /// Reports whether game sign-in is available and bound to an account.
+    pub(crate) fn visible(&self) -> bool {
+        self.supported && self.account.get().is_some()
+    }
+
+    /// Reports whether today's game sign-in is complete.
+    pub(crate) fn signed(&self) -> bool {
+        self.visible() && self.board.with(GameSignInBoard::complete)
+    }
+
+    /// Returns the home summary value for the game sign-in row.
+    pub(crate) fn card_value(&self) -> String {
+        if !self.supported {
+            return "本期仅支持 Windows 游戏签到".into();
+        }
+        if self.account.get().is_none() {
+            return "未绑定米哈游账号".into();
+        }
+        self.board.with(GameSignInBoard::card_value)
+    }
+
+    /// Exposes the authorization-renewal flag for the community page header.
+    pub(crate) fn needs_renewal(&self) -> Memo<bool> {
+        self.needs_renewal
+    }
+
+    /// Renders the full game sign-in section for the community page.
+    pub(crate) fn section(
+        &self,
+        renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
+    ) -> impl IntoElement {
+        let account = self.account;
+        let board = self.board;
+        let manual = self.manual;
+        let supported = self.supported;
+        let toggle_db = self.db.clone();
+        let visible = move || supported && account.get().is_some();
+        when(visible, move || {
+            let toggle_board = board;
+            let toggle_db = toggle_db.clone();
+            let (switch, _) = toggle_switch(
+                "game-sign-in-auto-switch",
+                "自动游戏签到",
+                move || toggle_board.with(|board| board.auto_enabled),
+                move || {
+                    let previous = toggle_board.with_untracked(|board| board.auto_enabled);
+                    let enabled = !previous;
+                    toggle_board.update(|board| board.auto_enabled = enabled);
+                    let saved = toggle_db
+                        .as_ref()
+                        .is_ok_and(|local_db| local_db.set_game_sign_in_enabled(enabled).is_ok());
+                    if !saved {
+                        toggle_board.update(|board| board.auto_enabled = previous);
+                    }
+                },
+            );
+            GameSignInView {
+                account,
+                board,
+                manual,
+                switch,
+            }
+            .render(renew_button.clone())
+        })
+    }
 }
 
 struct GameSignInView {

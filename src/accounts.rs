@@ -142,6 +142,8 @@ pub(crate) fn community_page(
     db: Result<LocalDb, String>,
     miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<Profile>,
+    community_sign_in: &crate::community_sign_in::CommunitySignIn,
+    game_sign_in: &crate::game_sign_in::GameSignIn,
 ) -> impl IntoElement {
     let controls = AccountControls {
         page_owner: Owner::current(),
@@ -174,10 +176,10 @@ pub(crate) fn community_page(
             .into_element()
         }
     };
-    let (today, history, community_needs_renewal) =
-        crate::community_sign_in::controls(db.clone(), &miyoushe, profile, renew_button.clone());
-    let (game_section, game_needs_renewal) =
-        crate::game_sign_in::section(db.clone(), &miyoushe, profile, renew_button);
+    let (today, history) = community_sign_in.controls(renew_button.clone());
+    let game_section = game_sign_in.section(renew_button);
+    let community_needs_renewal = community_sign_in.needs_renewal();
+    let game_needs_renewal = game_sign_in.needs_renewal();
     let needs_renewal = computed(move || community_needs_renewal.get() || game_needs_renewal.get());
     let refresh_db = db.clone();
     let refresh_miyoushe = miyoushe.clone();
