@@ -4,20 +4,21 @@
 //! Sky Island game UID, persists one record per Beijing date, and never requests
 //! or caches remote reward icons.
 use crate::{
-    community_sign_in::{AuthGuard, Completion, Failure},
-    launcher::MiyoushePort,
+    community_sign_in::{AuthGuard, Clock, Completion, Failure},
+    launcher::{MiyoushePort, button, toggle_switch},
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
+use nsh_core::element::{AnyElement, Memo, timer};
 use nsh_core::prelude::*;
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     fmt,
     future::Future,
     pin::Pin,
     rc::Rc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// Versioned SQLite schema for game sign-in settings and daily records.
@@ -92,8 +93,12 @@ pub enum GameSignInStatus {
     Signed,
     /// The service reported that today was already signed in.
     AlreadySigned,
-    /// The check or submission failed.
+    /// The check or submission failed for a retryable reason.
     Failed,
+    /// The service requires manual verification for this day.
+    Verification,
+    /// The shared authorization is no longer accepted.
+    Authorization,
 }
 
 impl GameSignInStatus {
@@ -102,6 +107,8 @@ impl GameSignInStatus {
             Self::Signed => "signed",
             Self::AlreadySigned => "already_signed",
             Self::Failed => "failed",
+            Self::Verification => "verification",
+            Self::Authorization => "authorization",
         }
     }
 
@@ -110,6 +117,8 @@ impl GameSignInStatus {
             "signed" => Some(Self::Signed),
             "already_signed" => Some(Self::AlreadySigned),
             "failed" => Some(Self::Failed),
+            "verification" => Some(Self::Verification),
+            "authorization" => Some(Self::Authorization),
             _ => None,
         }
     }
@@ -123,6 +132,8 @@ impl GameSignInStatus {
             Self::Signed => ("今日签到成功", "签到成功"),
             Self::AlreadySigned => ("今日已签到", "已签到"),
             Self::Failed => ("今日签到失败", "签到失败"),
+            Self::Verification => ("今日签到失败（需要人工验证）", "需要安全验证"),
+            Self::Authorization => ("今日签到失败（授权不可用）", "授权不可用"),
         }
     }
 }
@@ -161,9 +172,17 @@ impl GameSignInRecord {
     }
 
     const fn failed(day: u64, updated_at: u64) -> Self {
+        Self::without_reward(day, GameSignInStatus::Failed, updated_at)
+    }
+
+    const fn blocked(day: u64, status: GameSignInStatus, updated_at: u64) -> Self {
+        Self::without_reward(day, status, updated_at)
+    }
+
+    const fn without_reward(day: u64, status: GameSignInStatus, updated_at: u64) -> Self {
         Self {
             day,
-            status: GameSignInStatus::Failed,
+            status,
             reward_name: None,
             reward_count: None,
             month_signed_days: None,
@@ -172,14 +191,83 @@ impl GameSignInRecord {
     }
 }
 
+/// One action offered below the game sign-in status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    /// No action is required.
+    None,
+    /// The user can start one manual sign-in while automatic sign-in is off.
+    Manual,
+    /// The last check failed or requires verification and can be retried.
+    Retry,
+    /// The shared authorization must be renewed by scanning again.
+    Renew,
+}
+
+/// Categorizes why automatic sign-in is paused for the rest of the day.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Blocked {
+    /// The service requires manual verification before the next attempt.
+    Verification,
+    /// The shared authorization must be renewed before the next attempt.
+    Authorization,
+    /// Any other failure can be retried without changing the authorization.
+    Other,
+}
+
+impl Blocked {
+    const fn of(failure: &Failure) -> Self {
+        match failure {
+            Failure::Authorization => Self::Authorization,
+            Failure::Verification => Self::Verification,
+            Failure::Timeout | Failure::Other(_) => Self::Other,
+        }
+    }
+
+    const fn title(self) -> Option<&'static str> {
+        match self {
+            Self::Authorization => Some("原神游戏签到（授权已失效）"),
+            Self::Verification => Some("原神游戏签到（触发安全验证）"),
+            Self::Other => None,
+        }
+    }
+
+    const fn status(self) -> Option<&'static str> {
+        match self {
+            Self::Authorization => Some("授权不可用"),
+            Self::Verification => Some("需要安全验证"),
+            Self::Other => None,
+        }
+    }
+
+    const fn action(self) -> Action {
+        match self {
+            Self::Authorization => Action::Renew,
+            Self::Verification | Self::Other => Action::Retry,
+        }
+    }
+}
+
 #[derive(Clone, Default, PartialEq, Eq)]
 struct GameSignInBoard {
+    session: u64,
     account: Option<VerifiedAccount>,
     day: u64,
     records: BTreeMap<u64, GameSignInRecord>,
     running: bool,
+    auto_enabled: bool,
+    blocked: Option<Failure>,
     error: Option<Failure>,
     generation: u64,
+}
+
+const OFF_HINT: &str = "关闭后启动器不再自动发起游戏签到请求（不影响社区签到），可随时点击「立即游戏签到」手动执行一次。";
+const VERIFICATION_HINT: &str = "米游社返回安全验证要求（retcode 1034 / 风险标记），已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。";
+
+fn authorization_hint(account_id: &str) -> String {
+    format!(
+        "米游社授权已失效（-100 / HTTP 401），已暂停社区签到与游戏签到自动执行。请点击「重新扫码：{account_id}」续期共享授权。"
+    )
 }
 
 impl GameSignInBoard {
@@ -187,13 +275,66 @@ impl GameSignInBoard {
         self.records.get(&self.day)
     }
 
+    fn blocked_kind(&self) -> Option<Blocked> {
+        self.blocked.as_ref().map(Blocked::of)
+    }
+
+    fn title(&self) -> &'static str {
+        if let Some(title) = self.blocked_kind().and_then(Blocked::title) {
+            return title;
+        }
+        if self.auto_enabled {
+            "原神游戏签到"
+        } else {
+            "原神游戏签到（自动签到已关闭）"
+        }
+    }
+
+    const fn auto_label(&self) -> &'static str {
+        if self.auto_enabled {
+            "已开启"
+        } else {
+            "已关闭"
+        }
+    }
+
+    fn needs_renewal(&self) -> bool {
+        self.blocked_kind() == Some(Blocked::Authorization)
+    }
+
+    fn action(&self) -> Action {
+        if self.running {
+            return Action::None;
+        }
+        if let Some(action) = self.blocked_kind().map(Blocked::action) {
+            return action;
+        }
+        if self
+            .today()
+            .is_some_and(|record| record.status == GameSignInStatus::Failed)
+        {
+            return Action::Retry;
+        }
+        if self.auto_enabled {
+            Action::None
+        } else {
+            Action::Manual
+        }
+    }
+
     fn status_label(&self) -> String {
+        if self.running {
+            return "今日检查中".into();
+        }
+        if let Some(status) = self.blocked_kind().and_then(Blocked::status) {
+            return status.into();
+        }
         match self.today() {
             Some(record) if record.status == GameSignInStatus::Failed => {
                 failure_status_label(self.error.as_ref()).into()
             }
+            _ if !self.auto_enabled => "自动签到已关闭".into(),
             Some(record) => record.status.labels().0.into(),
-            None if self.running => "今日检查中".into(),
             None => "今日待签到".into(),
         }
     }
@@ -296,18 +437,48 @@ fn needs_check(records: &BTreeMap<u64, GameSignInRecord>, day: u64) -> bool {
         .is_some_and(|record| record.status.is_complete())
 }
 
+fn restored_block(
+    records: &BTreeMap<u64, GameSignInRecord>,
+    day: u64,
+    renewed: bool,
+) -> Option<Failure> {
+    let latest = records.values().next_back()?;
+    match latest.status {
+        GameSignInStatus::Verification if latest.day == day => Some(Failure::Verification),
+        GameSignInStatus::Authorization if !renewed => Some(Failure::Authorization),
+        _ => None,
+    }
+}
+
+fn request_button(
+    label: &'static str,
+    board: Signal<GameSignInBoard>,
+    manual: Signal<Option<u64>>,
+) -> AnyElement {
+    button(label, move || {
+        manual.set(Some(board.with_untracked(|board| board.day)));
+    })
+    .into_element()
+}
+
 pub(crate) fn section(
     db: Result<LocalDb, String>,
     miyoushe: &Rc<dyn MiyoushePort>,
     profile: Signal<Profile>,
-) -> impl IntoElement {
+    renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
+) -> (impl IntoElement, Memo<bool>) {
     let account = computed(move || profile.get().account);
     let supported = miyoushe.community_clock().is_some();
     let board = signal(GameSignInBoard::default());
-    let check_generation = Rc::new(Cell::new(0_u64));
+    let manual = signal(None);
+    let next_session = Rc::new(Cell::new(0_u64));
+    let last_revision = Rc::new(RefCell::new(None::<String>));
+    let effect_db = db;
+    let toggle_db = effect_db.clone();
     let watch_remote = Rc::clone(miyoushe);
     effect(move || {
         let Some(account) = account.get() else {
+            last_revision.replace(None);
             board.set(GameSignInBoard::default());
             return;
         };
@@ -315,86 +486,239 @@ pub(crate) fn section(
             board.set(GameSignInBoard::default());
             return;
         };
-        let in_flight = board.with_untracked(|board| {
-            board.running
-                && board.day == clock.day
-                && board.account.as_ref().is_some_and(|current| {
-                    current.account_id == account.account_id && current.uid == account.uid
-                })
-        });
-        if in_flight {
-            return;
-        }
-        let records = load_records(&db, &account, clock.day);
-        let running = auto_enabled(&db) && needs_check(&records, clock.day);
-        let generation = check_generation.get().wrapping_add(1);
-        check_generation.set(generation);
+        let renewed = last_revision
+            .borrow()
+            .as_ref()
+            .is_some_and(|previous| previous != &account.revision);
+        last_revision.replace(Some(account.revision.clone()));
+        let session = next_session.get().wrapping_add(1);
+        next_session.set(session);
+        manual.set(None);
+        let records = load_records(&effect_db, &account, clock.day);
+        let blocked = restored_block(&records, clock.day, renewed);
         board.set(GameSignInBoard {
+            session,
             account: Some(account.clone()),
             day: clock.day,
             records,
-            running,
+            running: false,
+            auto_enabled: auto_enabled(&effect_db),
+            blocked,
             error: None,
-            generation,
+            generation: 0,
         });
-        if running {
-            spawn(check_today(
-                db.clone(),
-                watch_remote.clone(),
-                account,
-                clock.day,
-                generation,
-                board,
-            ));
-        }
+        spawn(run(
+            effect_db.clone(),
+            Rc::clone(&watch_remote),
+            account,
+            clock,
+            session,
+            board,
+            manual,
+        ));
     });
     let visible = move || supported && account.get().is_some();
-    when(visible, move || {
+    let needs_renewal = computed(move || visible() && board.with(GameSignInBoard::needs_renewal));
+    let section = when(visible, move || {
+        let toggle_board = board;
+        let toggle_db = toggle_db.clone();
+        let (switch, _) = toggle_switch(
+            "game-sign-in-auto-switch",
+            "自动游戏签到",
+            move || toggle_board.with(|board| board.auto_enabled),
+            move || {
+                let previous = toggle_board.with_untracked(|board| board.auto_enabled);
+                let enabled = !previous;
+                toggle_board.update(|board| board.auto_enabled = enabled);
+                let saved = toggle_db
+                    .as_ref()
+                    .is_ok_and(|local_db| local_db.set_game_sign_in_enabled(enabled).is_ok());
+                if !saved {
+                    toggle_board.update(|board| board.auto_enabled = previous);
+                }
+            },
+        );
+        GameSignInView {
+            account,
+            board,
+            manual,
+            switch,
+        }
+        .render(renew_button.clone())
+    });
+    (section, needs_renewal)
+}
+
+struct GameSignInView {
+    account: Memo<Option<VerifiedAccount>>,
+    board: Signal<GameSignInBoard>,
+    manual: Signal<Option<u64>>,
+    switch: View,
+}
+
+impl GameSignInView {
+    fn render(
+        self,
+        renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
+    ) -> impl IntoElement {
+        let Self {
+            account,
+            board,
+            manual,
+            switch,
+        } = self;
+        let action_renew = renew_button.clone();
         view()
-            .test_id("game-sign-in-section")
-            .gap_2()
-            .child(
-                text("原神游戏签到")
-                    .text_size(px(20.0))
-                    .font_weight(FontWeight::BOLD),
-            )
-            .child(
-                text(move || board.with(GameSignInBoard::status_label))
-                    .test_id("game-sign-in-status")
-                    .text_size(px(16.0)),
-            )
-            .child(text(move || board.with(GameSignInBoard::month_label)))
-            .child(text(move || {
-                account.with(|account| {
-                    account.as_ref().map_or_else(String::new, |account| {
-                        format!("目标角色：UID {} · 天空岛（国服官服）", account.uid)
-                    })
+        .test_id("game-sign-in-section")
+        .gap_2()
+        .child(
+            text(move || board.with(GameSignInBoard::title))
+                .text_size(px(20.0))
+                .font_weight(FontWeight::BOLD),
+        )
+        .child(
+            text(move || board.with(GameSignInBoard::status_label))
+                .test_id("game-sign-in-status")
+                .text_size(px(16.0)),
+        )
+        .child(text(move || board.with(GameSignInBoard::month_label)))
+        .child(text(move || {
+            account.with(|account| {
+                account.as_ref().map_or_else(String::new, |account| {
+                    format!("目标角色：UID {} · 天空岛（国服官服）", account.uid)
                 })
-            }))
-            .child(text(move || board.with(GameSignInBoard::reward_label)))
-            .child(text(
-                "与社区签到独立执行；签到记录保存于本机，重启后保留近 7 个北京日期记录。",
-            ))
-            .child(
-                text("北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计")
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::BOLD),
+            })
+        }))
+        .child(text(move || board.with(GameSignInBoard::reward_label)))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(text("自动游戏签到"))
+                .child(switch)
+                .child(text(move || board.with(GameSignInBoard::auto_label))),
+        )
+        .child(dynamic(move || match board.with(GameSignInBoard::action) {
+            Action::Manual => Some(request_button("立即游戏签到", board, manual)),
+            Action::Retry => Some(request_button("重试游戏签到", board, manual)),
+            Action::Renew => account
+                .get()
+                .map(|saved| action_renew(&saved.account_id)),
+            Action::None => None,
+        }))
+        .child(dynamic(move || {
+            let blocked = board.with(|board| board.blocked.clone());
+            match blocked {
+                Some(Failure::Verification) => Some(text(VERIFICATION_HINT).into_element()),
+                Some(Failure::Authorization) => account
+                    .get()
+                    .map(|saved| text(authorization_hint(&saved.account_id)).into_element()),
+                _ if board.with(|board| !board.auto_enabled) => {
+                    Some(text(OFF_HINT).into_element())
+                }
+                _ => None,
+            }
+        }))
+        .child(text(
+            "与社区签到独立执行；签到记录保存于本机 SQLite，重启后保留近 7 个北京日期记录。不支持漏签补签，不加载远程奖励图标。",
+        ))
+        .child(
+            text("北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计")
+                .text_size(px(13.0))
+                .font_weight(FontWeight::BOLD),
+        )
+        .child(
+            view()
+                .test_id("game-sign-in-history")
+                .gap_1()
+                .child(dynamic(move || {
+                    board.with(|board| {
+                        board
+                            .rows()
+                            .into_iter()
+                            .map(|row| text(row).into_element())
+                            .collect::<Vec<_>>()
+                    })
+                })),
+        )
+    }
+}
+
+async fn run(
+    db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    account: VerifiedAccount,
+    mut previous: Clock,
+    session: u64,
+    board: Signal<GameSignInBoard>,
+    manual: Signal<Option<u64>>,
+) {
+    loop {
+        timer(Duration::from_secs(1)).await;
+        if !is_current_session(board, session) {
+            return;
+        }
+        let Some(now) = miyoushe.community_clock() else {
+            return;
+        };
+        let new_day = now.day != previous.day;
+        let resumed = now.suspended.saturating_sub(previous.suspended) >= Duration::from_secs(1);
+        previous = now;
+        if new_day {
+            let records = load_records(&db, &account, now.day);
+            let keep_authorization =
+                board.with_untracked(|board| board.blocked_kind() == Some(Blocked::Authorization));
+            board.update(|board| {
+                board.day = now.day;
+                board.records = records;
+                board.running = false;
+                board.error = None;
+                board.generation = board.generation.wrapping_add(1);
+                if !keep_authorization {
+                    board.blocked = None;
+                }
+            });
+        } else if resumed {
+            board.update(|board| {
+                if board.blocked.as_ref().is_some_and(|failure| {
+                    !matches!(failure, Failure::Authorization | Failure::Verification)
+                }) {
+                    board.blocked = None;
+                }
+            });
+        }
+        let requested = manual.get_untracked();
+        manual.set(None);
+        let manual_request = requested == Some(now.day);
+        if manual_request {
+            board.update(|board| {
+                board.blocked = None;
+                board.error = None;
+            });
+        }
+        let should_check = board.with_untracked(|board| {
+            if board.running || board.day != now.day {
+                return false;
+            }
+            manual_request
+                || (board.auto_enabled
+                    && board.blocked.is_none()
+                    && needs_check(&board.records, now.day))
+        });
+        if should_check {
+            check_today(
+                db.clone(),
+                Rc::clone(&miyoushe),
+                account.clone(),
+                now.day,
+                session,
+                board,
+                !manual_request,
             )
-            .child(
-                view()
-                    .test_id("game-sign-in-history")
-                    .gap_1()
-                    .child(dynamic(move || {
-                        board.with(|board| {
-                            board
-                                .rows()
-                                .into_iter()
-                                .map(|row| text(row).into_element())
-                                .collect::<Vec<_>>()
-                        })
-                    })),
-            )
-    })
+            .await;
+        }
+    }
 }
 
 async fn check_today(
@@ -402,41 +726,113 @@ async fn check_today(
     miyoushe: Rc<dyn MiyoushePort>,
     account: VerifiedAccount,
     day: u64,
-    generation: u64,
+    session: u64,
     board: Signal<GameSignInBoard>,
+    automatic: bool,
 ) {
-    let result = match build_request(&db, &account, day) {
-        Ok(request) => miyoushe.game_sign_in(request).await,
-        Err(error) => Err(error),
+    board.update(|board| {
+        if board.session == session && board.day == day {
+            board.generation = board.generation.wrapping_add(1);
+            board.running = true;
+        }
+    });
+    let generation = board.with_untracked(|board| board.generation);
+    let Some(result) = attempt(&db, miyoushe.as_ref(), &account, day, board, automatic).await
+    else {
+        board.update(|board| {
+            if board.session == session && board.day == day {
+                board.running = false;
+            }
+        });
+        return;
     };
-    if !is_current_check(board, &account, day, generation) {
+    if !is_current_check(board, &account, day, session, generation) {
         return;
     }
     let updated_at = unix_seconds();
     let record = match &result {
         Ok(result) => GameSignInRecord::from_result(day, result, updated_at),
+        Err(Failure::Verification) => {
+            GameSignInRecord::blocked(day, GameSignInStatus::Verification, updated_at)
+        }
+        Err(Failure::Authorization) => {
+            GameSignInRecord::blocked(day, GameSignInStatus::Authorization, updated_at)
+        }
         Err(_) => GameSignInRecord::failed(day, updated_at),
     };
     if let Ok(local_db) = db.as_ref() {
         let _ = local_db.save_game_sign_in_record(&account, &record);
     }
     board.update(|board| {
-        if board.generation == generation {
+        if board.session == session && board.generation == generation && board.day == day {
             board.records.insert(day, record);
             board.running = false;
-            board.error = result.err();
+            match result {
+                Ok(_) => {
+                    board.blocked = None;
+                    board.error = None;
+                }
+                Err(failure) => {
+                    board.blocked = Some(failure.clone());
+                    board.error = Some(failure);
+                }
+            }
         }
     });
+}
+
+async fn attempt(
+    db: &Result<LocalDb, String>,
+    miyoushe: &dyn MiyoushePort,
+    account: &VerifiedAccount,
+    day: u64,
+    board: Signal<GameSignInBoard>,
+    automatic: bool,
+) -> Option<Result<GameSignInResult, Failure>> {
+    for delay in [1, 2] {
+        let result = run_once(db, miyoushe, account, day).await;
+        if result != Err(Failure::Timeout)
+            || (automatic && !board.with_untracked(|board| board.auto_enabled))
+        {
+            return Some(result);
+        }
+        timer(Duration::from_secs(delay)).await;
+        if automatic && !board.with_untracked(|board| board.auto_enabled) {
+            return Some(result);
+        }
+        if miyoushe.community_clock()?.day != day {
+            return None;
+        }
+    }
+    Some(run_once(db, miyoushe, account, day).await)
+}
+
+async fn run_once(
+    db: &Result<LocalDb, String>,
+    miyoushe: &dyn MiyoushePort,
+    account: &VerifiedAccount,
+    day: u64,
+) -> Result<GameSignInResult, Failure> {
+    match build_request(db, account, day) {
+        Ok(request) => miyoushe.game_sign_in(request).await,
+        Err(error) => Err(error),
+    }
+}
+
+fn is_current_session(board: Signal<GameSignInBoard>, session: u64) -> bool {
+    board.with_untracked(|board| board.session == session)
 }
 
 fn is_current_check(
     board: Signal<GameSignInBoard>,
     account: &VerifiedAccount,
     day: u64,
+    session: u64,
     generation: u64,
 ) -> bool {
     board.with_untracked(|board| {
-        board.generation == generation
+        board.session == session
+            && board.generation == generation
             && board.day == day
             && board.account.as_ref().is_some_and(|current| {
                 current.account_id == account.account_id && current.uid == account.uid
@@ -495,6 +891,7 @@ mod tests {
     fn lists_seven_beijing_rows_and_marks_unchecked_dates() {
         let mut board = GameSignInBoard {
             day: beijing_epoch_day(2026, 12, 3),
+            auto_enabled: true,
             ..GameSignInBoard::default()
         };
         board.records.insert(
@@ -523,6 +920,7 @@ mod tests {
     fn keeps_failed_and_successful_results_distinct() {
         let mut board = GameSignInBoard {
             day: beijing_epoch_day(2026, 12, 3),
+            auto_enabled: true,
             ..GameSignInBoard::default()
         };
         board
@@ -537,5 +935,64 @@ mod tests {
             .insert(board.day, record(board.day, GameSignInStatus::Signed));
         assert_eq!(board.status_label(), "今日签到成功");
         assert!(!needs_check(&board.records, board.day));
+    }
+
+    #[test]
+    fn restores_verification_for_today_and_authorization_across_days() {
+        let day = beijing_epoch_day(2026, 12, 3);
+        let mut records = BTreeMap::new();
+        records.insert(day, record(day, GameSignInStatus::Verification));
+        assert_eq!(
+            restored_block(&records, day, false),
+            Some(Failure::Verification)
+        );
+        assert_eq!(restored_block(&records, day + 1, false), None);
+
+        records.insert(day, record(day, GameSignInStatus::Authorization));
+        assert_eq!(
+            restored_block(&records, day + 1, false),
+            Some(Failure::Authorization)
+        );
+        assert_eq!(restored_block(&records, day + 1, true), None);
+
+        records.insert(day, record(day, GameSignInStatus::Failed));
+        assert_eq!(restored_block(&records, day + 1, false), None);
+    }
+
+    #[test]
+    fn persisted_statuses_round_trip_through_their_database_text() {
+        for status in [
+            GameSignInStatus::Signed,
+            GameSignInStatus::AlreadySigned,
+            GameSignInStatus::Failed,
+            GameSignInStatus::Verification,
+            GameSignInStatus::Authorization,
+        ] {
+            assert_eq!(GameSignInStatus::from_db(status.as_db()), Some(status));
+        }
+        assert_eq!(GameSignInStatus::from_db("unknown"), None);
+    }
+
+    #[test]
+    fn labels_closed_verification_and_authorization_states() {
+        let mut board = GameSignInBoard {
+            day: beijing_epoch_day(2026, 12, 3),
+            ..GameSignInBoard::default()
+        };
+        assert_eq!(board.title(), "原神游戏签到（自动签到已关闭）");
+        assert_eq!(board.status_label(), "自动签到已关闭");
+        assert_eq!(board.action(), Action::Manual);
+
+        board.auto_enabled = true;
+        board.blocked = Some(Failure::Verification);
+        assert_eq!(board.title(), "原神游戏签到（触发安全验证）");
+        assert_eq!(board.status_label(), "需要安全验证");
+        assert_eq!(board.action(), Action::Retry);
+
+        board.blocked = Some(Failure::Authorization);
+        assert_eq!(board.title(), "原神游戏签到（授权已失效）");
+        assert_eq!(board.status_label(), "授权不可用");
+        assert_eq!(board.action(), Action::Renew);
+        assert!(board.needs_renewal());
     }
 }

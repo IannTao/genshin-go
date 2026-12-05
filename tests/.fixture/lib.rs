@@ -167,7 +167,7 @@ impl MiyoushePort for Environment {
         let reply = self.game_sign_in_reply.get_untracked();
         self.game_sign_in_attempts.update(|count| *count += 1);
         Box::pin(async move {
-            nsh_core::element::timer(Duration::from_secs(1)).await;
+            nsh_core::element::timer(Duration::from_millis(200)).await;
             reply.map(|mut result| {
                 if account_id == "10002" {
                     result.reward_name = Some("摩拉".into());
@@ -589,7 +589,9 @@ pub fn Fixture() -> impl IntoElement {
     let suspended_seconds = environment.suspended_seconds;
     let sign_in_reply = environment.sign_in_reply;
     let sign_in_attempts = environment.sign_in_attempts;
+    let game_sign_in_reply = environment.game_sign_in_reply;
     let game_sign_in_attempts = environment.game_sign_in_attempts;
+    let game_sign_in_controls = signal(false);
     let install_progress = environment.install_progress.clone();
     let interrupted_install = environment.install_outcome.clone();
     let completed_install = environment.install_outcome.clone();
@@ -655,10 +657,55 @@ pub fn Fixture() -> impl IntoElement {
                 .child(text(move || {
                     format!("签到请求次数：{}", sign_in_attempts.get())
                 }))
-                .child(text(move || {
-                    format!("游戏签到请求次数：{}", game_sign_in_attempts.get())
-                })),
+                .child(
+                    view()
+                        .test_id("fixture-game-sign-in-controls")
+                        .on_press(move || game_sign_in_controls.update(|open| *open = !*open))
+                        .child(text(move || {
+                            format!("游戏签到请求次数：{}", game_sign_in_attempts.get())
+                        })),
+                ),
         )
+        .child(when(move || game_sign_in_controls.get(), move || {
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    view()
+                        .on_press(move || {
+                            game_sign_in_reply.set(Ok(GameSignInResult {
+                                completion: Completion::AlreadySigned,
+                                reward_name: Some("原石".into()),
+                                reward_count: Some(20),
+                                month_signed_days: Some(12),
+                            }));
+                        })
+                        .child(text("模拟游戏签到已签到")),
+                )
+                .child(
+                    view()
+                        .on_press(move || {
+                            game_sign_in_reply.set(Err(Failure::Other("无法连接米游社".into())));
+                        })
+                        .child(text("模拟游戏签到网络失败")),
+                )
+                .child(
+                    view()
+                        .on_press(move || game_sign_in_reply.set(Err(Failure::Timeout)))
+                        .child(text("模拟游戏签到超时")),
+                )
+                .child(
+                    view()
+                        .on_press(move || game_sign_in_reply.set(Err(Failure::Verification)))
+                        .child(text("模拟游戏签到需要安全验证")),
+                )
+                .child(
+                    view()
+                        .on_press(move || game_sign_in_reply.set(Err(Failure::Authorization)))
+                        .child(text("模拟游戏签到授权失效")),
+                )
+        }))
         .child(
             view()
                 .on_press(move || uid_lookup.set(1))

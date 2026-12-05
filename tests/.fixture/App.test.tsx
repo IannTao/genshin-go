@@ -1,5 +1,14 @@
 import { expect, open, test } from "nsh/test";
 
+async function setGameSignInMode(
+  app: Awaited<ReturnType<typeof open>>,
+  label: string,
+) {
+  await app.press("id:fixture-game-sign-in-controls");
+  await app.press(label);
+  await app.press("id:fixture-game-sign-in-controls");
+}
+
 test("navigates launcher pages and launches from a reopened home without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   expect(app.texts()).toContain("原神启动器");
@@ -243,7 +252,9 @@ test("automatically completes and persists today's game sign-in alongside commun
   expect(app.texts()).toContain("今日奖励：原石 × 20");
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain("签到请求次数：1");
-  expect(app.texts()).toContain("自动签到策略：启动器打开时自动检查社区签到与游戏签到。");
+  expect(app.texts()).toContain(
+    "自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。",
+  );
 
   await app.press("重新打开启动器");
   await app.press("米游社");
@@ -278,6 +289,164 @@ test("keeps game sign-in history isolated when the authorized account changes", 
   await app.waitFor("1970-01-02（今日） · 已签到 · 摩拉 × 5000 · 本月 3 天");
   expect(app.texts()).toContain("目标角色：UID 987654321 · 天空岛（国服官服）");
   expect(app.texts()).not.toContain("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
+});
+
+test("keeps automatic game sign-in disabled across restarts without stopping community sign-in", async () => {
+  const app = await open(".", { clock: {} });
+  await app.press("米游社");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+  expect(app.texts()).toContain("已开启");
+
+  await app.press("id:game-sign-in-auto-switch");
+  expect(app.texts()).toContain("自动签到已关闭");
+  expect(app.texts()).toContain("已关闭");
+
+  await app.press("重新打开启动器");
+  await app.press("米游社");
+  await app.waitFor("签到请求次数：2");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+  expect(app.texts()).toContain("自动签到已关闭");
+  expect(app.texts()).not.toContain("今日签到失败");
+
+  await app.press("模拟签到跨日");
+  await app.waitFor("签到请求次数：3");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+  await app.press("模拟休眠恢复");
+  await app.waitFor("签到请求次数：4");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+
+  await app.press("立即游戏签到");
+  await app.waitFor("游戏签到请求次数：2");
+  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("自动签到已关闭");
+});
+
+test("checks game sign-in automatically after a new Beijing day and a system resume", async () => {
+  const app = await open(".", { clock: {}, height: 900 });
+  await app.press("米游社");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+
+  await setGameSignInMode(app, "模拟游戏签到网络失败");
+  await app.press("模拟签到跨日");
+  await app.waitFor("1970-01-03（今日） · 签到失败 · — · —");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
+
+  await setGameSignInMode(app, "模拟游戏签到已签到");
+  await app.press("模拟休眠恢复");
+  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：3");
+  expect(app.texts()).toContain("今日已签到");
+});
+
+test("completes a new Beijing day's game sign-in without reopening", async () => {
+  const app = await open(".", { clock: {} });
+  await app.press("米游社");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+
+  await app.press("模拟签到跨日");
+  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("1970-01-02 · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
+});
+
+test("keeps today's verification pause across a launcher restart", async () => {
+  const app = await open(".", { clock: {}, height: 900 });
+  await app.press("米游社");
+  await setGameSignInMode(app, "模拟游戏签到需要安全验证");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("需要安全验证");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+
+  await app.press("重新打开启动器");
+  await app.press("米游社");
+  await app.waitFor("签到请求次数：2");
+  expect(app.texts()).toContain("需要安全验证");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+  expect(app.texts()).toContain("重试游戏签到");
+
+  await setGameSignInMode(app, "模拟游戏签到已签到");
+  await app.press("重试游戏签到");
+  await app.waitFor("今日已签到");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
+});
+
+test("retries timed-out game sign-in twice before offering an in-place retry", async () => {
+  const app = await open(".", { clock: {}, height: 900 });
+  await app.press("米游社");
+  await setGameSignInMode(app, "模拟游戏签到超时");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("今日签到失败（网络超时）", { timeout: 15000 });
+  expect(app.texts()).toContain("游戏签到请求次数：3");
+  expect(app.texts()).toContain("重试游戏签到");
+
+  await setGameSignInMode(app, "模拟游戏签到已签到");
+  await app.press("重试游戏签到");
+  await app.waitFor("今日已签到");
+  expect(app.texts()).toContain("游戏签到请求次数：4");
+  expect(app.texts()).not.toContain("重试游戏签到");
+});
+
+test("pauses automatic game sign-in after verification without affecting community sign-in", async () => {
+  const app = await open(".", { clock: {}, height: 900 });
+  await app.press("米游社");
+  await setGameSignInMode(app, "模拟游戏签到需要安全验证");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("需要安全验证");
+  await app.waitFor("社区签到：已签到");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+  expect(app.texts()).toContain("重试游戏签到");
+  expect(app.texts()).toContain(
+    "米游社返回安全验证要求（retcode 1034 / 风险标记），已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。",
+  );
+
+  await app.press("模拟休眠恢复");
+  await app.waitFor("签到请求次数：2");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+
+  await setGameSignInMode(app, "模拟游戏签到已签到");
+  await app.press("重试游戏签到");
+  await app.waitFor("今日已签到");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
+  expect(app.texts()).not.toContain("重试游戏签到");
+});
+
+test("pauses game sign-in when authorization expires and resumes after the shared rescan", async () => {
+  const app = await open(".", { clock: {}, height: 900 });
+  await app.press("米游社");
+  await setGameSignInMode(app, "模拟游戏签到授权失效");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("授权不可用");
+  expect(app.texts()).toContain("重新扫码：10001");
+  expect(app.texts()).not.toContain("重试游戏签到");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+  expect(app.texts()).toContain(
+    "米游社授权已失效（-100 / HTTP 401），已暂停社区签到与游戏签到自动执行。请点击「重新扫码：10001」续期共享授权。",
+  );
+
+  await app.press("模拟休眠恢复");
+  await app.waitFor("签到请求次数：2");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+
+  await setGameSignInMode(app, "模拟游戏签到已签到");
+  await app.press("重新扫码：10001");
+  await app.waitFor("id:authorization-qr");
+  await app.press("模拟扫码确认新凭据");
+  await app.waitFor("米游社授权已续期");
+  await app.waitFor("今日已签到");
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
 

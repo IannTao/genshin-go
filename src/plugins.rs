@@ -11,7 +11,7 @@ use crate::keyboard::{
 };
 use crate::launcher::{
     ACCENT, BORDER, CARD, DIALOG_BACKDROP, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG,
-    NAV_ACTIVE_INK, SURFACE,
+    NAV_ACTIVE_INK, SURFACE, toggle_switch, toggle_switch_sized,
 };
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
@@ -20,7 +20,7 @@ use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
-use nsh_core::{AccessibilityState, Checked, prelude::*};
+use nsh_core::{AccessibilityState, prelude::*};
 use state::PluginState;
 use std::{
     cell::RefCell,
@@ -60,11 +60,6 @@ const RISK_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00e9_c992, 0x005c_4626);
 const RISK_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f5_e2bf, 0x003d_301c);
 const RISK_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0086_5715, 0x00f1_c580);
 const RISK_INK: AdaptiveColor = AdaptiveColor::rgb(0x006e_4811, 0x00e8_cfa3);
-
-const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00cb_d5e1, 0x0033_4656);
-const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0012_6650, 0x0083_dfc3);
-const SWITCH_OFF_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00e6_f0f5);
-const SWITCH_ON_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0014_2821);
 
 const VERSION_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ee_f3f1, 0x0024_3440);
 const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00e8_c5c6, 0x005c_2b2e);
@@ -1783,71 +1778,6 @@ pub(super) fn percent_decode(value: &str) -> Option<String> {
         }
     }
     String::from_utf8(decoded).ok()
-}
-
-fn toggle_switch(
-    test_id: &str,
-    accessibility_label: impl Into<String>,
-    checked: impl Fn() -> bool + 'static,
-    on_toggle: impl Fn() + 'static,
-) -> (View, Option<FocusHandle>) {
-    toggle_switch_sized(
-        test_id,
-        accessibility_label,
-        checked,
-        on_toggle,
-        (44.0, 24.0, 3.0, 18.0),
-    )
-}
-
-fn toggle_switch_sized(
-    test_id: &str,
-    accessibility_label: impl Into<String>,
-    checked: impl Fn() -> bool + 'static,
-    on_toggle: impl Fn() + 'static,
-    (width, height, padding, thumb): (f32, f32, f32, f32),
-) -> (View, Option<FocusHandle>) {
-    let checked: Rc<dyn Fn() -> bool> = Rc::new(checked);
-    let checked_state = checked.clone();
-    let checked_bg = checked.clone();
-    let checked_end = checked.clone();
-    let checked_start = checked.clone();
-    let checked_thumb = checked;
-    let track = view()
-        .test_id(test_id)
-        .w(px(width))
-        .h(px(height))
-        .p(px(padding))
-        .rounded_full()
-        .flex_row()
-        .items_center()
-        .role(AccessibilityRole::Switch)
-        .label(accessibility_label.into())
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if checked_state() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
-        .bg(move || {
-            if checked_bg() {
-                SWITCH_ON_TRACK
-            } else {
-                SWITCH_OFF_TRACK
-            }
-        })
-        .style_when(move || checked_end(), Styled::justify_end)
-        .style_when(move || !checked_start(), Styled::justify_start)
-        .child(view().w(px(thumb)).h(px(thumb)).rounded_full().bg(move || {
-            if checked_thumb() {
-                SWITCH_ON_THUMB
-            } else {
-                SWITCH_OFF_THUMB
-            }
-        }));
-    register_button_with_handle(track, move |_| on_toggle(), None)
 }
 
 fn card_button(

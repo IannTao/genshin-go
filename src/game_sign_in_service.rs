@@ -58,7 +58,26 @@ fn remote_failure(failure: &miyoushe::Failure) -> Failure {
     }
 }
 
+fn has_risk_marker(reply: &Value) -> bool {
+    let data = &reply["data"];
+    let marked = |value: &Value| {
+        value.as_i64().is_some_and(|code| code != 0)
+            || value
+                .as_str()
+                .is_some_and(|text| !text.is_empty() && text != "0")
+            || value.as_bool() == Some(true)
+    };
+    marked(&data["risk_code"])
+        || marked(&reply["risk_code"])
+        || marked(&data["is_risk"])
+        || marked(&data["captcha"])
+        || marked(&reply["captcha"])
+}
+
 fn reply_code(reply: &Value) -> Result<i64, Failure> {
+    if has_risk_marker(reply) {
+        return Err(Failure::Verification);
+    }
     match miyoushe::classify(reply).map_err(|failure| remote_failure(&failure))? {
         miyoushe::Outcome::Success => Ok(0),
         miyoushe::Outcome::Rejected(code) => Ok(code),
@@ -395,6 +414,26 @@ mod tests {
             sign_completion(&json!({"retcode":-1,"message":"活动未开始"})),
             Err(Failure::Other(_))
         ));
+    }
+
+    #[test]
+    fn treats_risk_markers_and_captcha_prompts_as_verification() {
+        assert_eq!(
+            sign_completion(&json!({"retcode":0,"data":{"risk_code":1034}})),
+            Err(Failure::Verification)
+        );
+        assert_eq!(
+            sign_completion(&json!({"retcode":0,"data":{"is_risk":true}})),
+            Err(Failure::Verification)
+        );
+        assert_eq!(
+            sign_completion(&json!({"retcode":0,"data":{"captcha":"请完成验证码"}})),
+            Err(Failure::Verification)
+        );
+        assert_eq!(
+            sign_completion(&json!({"retcode":0,"data":{"risk_code":0}})),
+            Ok(Completion::Signed)
+        );
     }
 
     #[test]

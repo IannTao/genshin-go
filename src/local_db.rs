@@ -361,6 +361,25 @@ impl LocalDb {
         }
     }
 
+    /// Saves whether automatic game sign-in is enabled.
+    pub(crate) fn set_game_sign_in_enabled(&self, enabled: bool) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            self.write(|tx| {
+                tx.execute(
+                    "UPDATE game_sign_in_settings SET auto_enabled = ?1 WHERE singleton = 1",
+                    [enabled],
+                )?;
+                Ok(())
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = enabled;
+            Err(crate::game_sign_in::UNSUPPORTED.into())
+        }
+    }
+
     /// Loads game sign-in records for one account and UID within the inclusive Beijing day range.
     pub(crate) fn game_sign_in_records(
         &self,

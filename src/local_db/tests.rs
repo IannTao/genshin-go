@@ -421,8 +421,10 @@ fn persists_game_sign_in_preference_and_daily_records_per_account_and_uid()
         Vec::<GameSignInRecord>::new()
     );
 
+    temp.set_game_sign_in_enabled(false)?;
+    assert!(!temp.game_sign_in_enabled()?);
     let reopened = LocalDb::open(temp.app_data().clone())?;
-    assert!(reopened.game_sign_in_enabled()?);
+    assert!(!reopened.game_sign_in_enabled()?);
     assert_eq!(
         reopened.game_sign_in_records(&account, 14, 20)?,
         vec![record]
