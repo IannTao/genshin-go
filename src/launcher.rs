@@ -10,6 +10,7 @@ mod tests;
 mod topbar;
 
 use crate::game_install::{InstallControl, InstallOperation, InstallSession};
+use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use home::{DirectoryControls, game_management, home};
@@ -280,6 +281,8 @@ pub struct WorkbenchRuntime {
     pub miyoushe: Rc<dyn MiyoushePort>,
     /// Optional desktop host adapter enabling home, game install, and plugin panels.
     pub desktop: Option<Rc<dyn DesktopHost>>,
+    /// First-party in-game agent port used by preset and proxy status views.
+    pub game_proxy: Rc<dyn GameProxyPort>,
 }
 
 impl WorkbenchRuntime {
@@ -304,6 +307,7 @@ impl WorkbenchRuntime {
             local_db,
             miyoushe,
             desktop,
+            game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
         }
     }
 
@@ -315,6 +319,7 @@ impl WorkbenchRuntime {
             local_db: Ok(db),
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
+            game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
         }
     }
 
@@ -330,6 +335,7 @@ impl WorkbenchRuntime {
             local_db,
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
+            game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
         }
     }
 
@@ -337,6 +343,13 @@ impl WorkbenchRuntime {
     #[must_use]
     pub fn with_miyoushe(mut self, miyoushe: Rc<dyn MiyoushePort>) -> Self {
         self.miyoushe = miyoushe;
+        self
+    }
+
+    /// Replaces the [`GameProxyPort`] adapter on this runtime.
+    #[must_use]
+    pub fn with_game_proxy(mut self, game_proxy: Rc<dyn GameProxyPort>) -> Self {
+        self.game_proxy = game_proxy;
         self
     }
 
@@ -818,6 +831,7 @@ struct WorkbenchSession {
     image_cache: Option<crate::image_cache::ImageCache>,
     library: LibraryLinks,
     desktop: Option<DesktopUi>,
+    game_proxy: GameProxyAccess,
 }
 
 /// Runtime services shared by the encyclopedia page and the Settings library tab.
@@ -900,6 +914,10 @@ fn library_links(page: Signal<Page>) -> LibraryLinks {
 
 /// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
 #[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one shell assembles the page signal, runtime adapters, and shared services"
+)]
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let _keyboard = crate::keyboard::KeyboardFocus::install();
     let WorkbenchRuntime {
@@ -907,6 +925,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         local_db,
         miyoushe,
         desktop,
+        game_proxy: proxy_port,
     } = runtime;
     let library = open_library(&app_data);
     let settings = SettingsRuntime::new(library.clone());
@@ -967,6 +986,21 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let download_status = desktop_ui
         .as_ref()
         .map(|ui| ui.install.sidebar_status(open_install));
+    let injection_plugins = desktop_ui.as_ref().map(|ui| ui.plugins.clone());
+    let agent_plugins = injection_plugins.clone();
+    let game_proxy = GameProxyAccess::new(
+        proxy_port,
+        Rc::new(move || {
+            injection_plugins
+                .as_ref()
+                .is_some_and(crate::plugins::PluginsSession::is_injection_enabled)
+        }),
+        Rc::new(move || {
+            agent_plugins
+                .as_ref()
+                .is_none_or(crate::plugins::PluginsSession::is_builtin_agent_enabled)
+        }),
+    );
     let session = WorkbenchSession {
         page,
         appearance,
@@ -980,6 +1014,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         image_cache,
         library,
         desktop: desktop_ui,
+        game_proxy,
     };
     let content = workbench_content(session, game_panel, open_install);
     view()
@@ -1013,6 +1048,7 @@ fn desktop_pages(
     profile: Signal<crate::profile::Profile>,
     community_sign_in: &crate::community_sign_in::CommunitySignIn,
     game_sign_in: &crate::game_sign_in::GameSignIn,
+    game_proxy: &GameProxyAccess,
 ) -> Vec<Scroll> {
     #[cfg(target_os = "windows")]
     let playtime_summary = Some(ui.playtime.summary(move || page.set(Page::Game)));
@@ -1030,6 +1066,7 @@ fn desktop_pages(
                 game_sign_in,
                 playtime_summary,
                 open_install,
+                game_proxy,
             )
         }),
         panel(page, Page::Game, appearance, || {
@@ -1057,6 +1094,10 @@ fn sign_in_sessions(
     )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the content root mounts every page panel from one shared workbench session"
+)]
 fn workbench_content(
     session: WorkbenchSession,
     game_panel: ElementRef,
@@ -1075,6 +1116,7 @@ fn workbench_content(
         image_cache,
         library,
         desktop,
+        game_proxy,
     } = session;
     let community_db = local_db.clone();
     let community_miyoushe = miyoushe.clone();
@@ -1111,6 +1153,7 @@ fn workbench_content(
             profile,
             &community_sign_in,
             &game_sign_in,
+            &game_proxy,
         ));
     } else {
         let _ = (game_panel, open_install);
@@ -1140,13 +1183,15 @@ fn workbench_content(
                 error: profile_error,
                 encyclopedia: encyclopedia.clone(),
                 library_open: library.open.clone(),
+                game_proxy: game_proxy.clone(),
                 #[cfg(target_os = "windows")]
                 has_desktop,
             },
         ));
     if let Some(ui) = desktop {
-        root = root.child(panel(page, Page::Plugins, appearance, || {
-            crate::plugins::section(&ui.plugins, move || {
+        let plugin_proxy = game_proxy;
+        root = root.child(panel(page, Page::Plugins, appearance, move || {
+            crate::plugins::section(&ui.plugins, &plugin_proxy, move || {
                 matches!(page.get(), Page::Plugins | Page::Home)
             })
         }));
@@ -1171,6 +1216,7 @@ struct ProfilePageContext {
     error: Option<String>,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
     library_open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
+    game_proxy: GameProxyAccess,
     #[cfg(target_os = "windows")]
     has_desktop: bool,
 }
@@ -1187,6 +1233,7 @@ fn profile_panel(
         error: profile_error,
         encyclopedia,
         library_open,
+        game_proxy,
         #[cfg(target_os = "windows")]
         has_desktop,
     } = context;
@@ -1195,7 +1242,7 @@ fn profile_panel(
     #[cfg(target_os = "windows")]
     let growth_db = profile_db.clone();
     #[cfg(not(target_os = "windows"))]
-    let _ = &page;
+    let _ = (&page, &game_proxy);
     #[cfg(target_os = "windows")]
     let roster_encyclopedia = encyclopedia.clone();
     let open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)> =
@@ -1215,6 +1262,7 @@ fn profile_panel(
                         encyclopedia: roster_encyclopedia,
                         open_home,
                         open_library,
+                        game_proxy,
                     })
                 })
             },

@@ -2,11 +2,11 @@ use super::launch::GameLauncher;
 use super::{
     ACCENT, BORDER, CARD, CONTROL, DesktopHost, DirectoryPurpose, INK, InstallationState,
     MUTED_INK, Page, SavedDirectory, WorkbenchAppearance, action_button, action_button_with,
-    button, find_installations, reactive_action_button, select,
+    button, find_installations, reactive_action_button, select, toggle_switch,
 };
 use crate::{
-    community_sign_in::CommunitySignIn, game_install::InstallSession, game_sign_in::GameSignIn,
-    profile::Profile,
+    community_sign_in::CommunitySignIn, game_install::InstallSession, game_proxy::GameProxyAccess,
+    game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nsh_core::element::input;
@@ -47,6 +47,7 @@ pub(super) fn home(
     game_sign_in: &GameSignIn,
     playtime: Option<View>,
     open_install: impl Fn() + Copy + 'static,
+    game_proxy: &GameProxyAccess,
 ) -> View {
     let state = directory.state;
     let hero = view()
@@ -125,7 +126,7 @@ pub(super) fn home(
             game_sign_in,
             directory,
         ))
-        .child(preset_card(page))
+        .child(preset_card(page, game_proxy))
 }
 
 fn home_cards(
@@ -385,7 +386,27 @@ fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> V
         )
 }
 
-fn preset_card(page: Signal<Page>) -> View {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps the proxy status, placeholder switch, risk note, and entry points together"
+)]
+fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
+    let auto_wear = signal(false);
+    let badge_proxy = proxy.clone();
+    let status_proxy = proxy.clone();
+    let detail_proxy = proxy.clone();
+    let readonly_proxy = proxy.clone();
+    let auto_proxy = proxy.clone();
+    let buttons_proxy = proxy.clone();
+    let auto_checked = auto_wear;
+    let auto_toggle = auto_wear;
+    let auto_state = auto_wear;
+    let (auto_switch, _) = toggle_switch(
+        "home-preset-auto-wear",
+        "全局自动换装（占位）",
+        move || auto_checked.get(),
+        move || auto_toggle.update(|enabled| *enabled = !*enabled),
+    );
     view()
         .test_id("home-preset-card")
         .w_full()
@@ -400,27 +421,103 @@ fn preset_card(page: Signal<Page>) -> View {
             "home-preset-title",
             "圣遗物预设与游戏内代理",
             "home-preset-badge",
-            "规划中",
+            move || badge_proxy.status().label(),
         ))
         .child(
-            text("将支持逐件挑选圣遗物保存预设，并在游戏内代理在线时一键穿戴与自动换装。")
+            text("逐件挑选圣遗物保存预设；代理在线时可一键穿戴，并按场景或队伍自动换装。")
                 .w_full()
                 .min_w(px(0.0))
                 .text_size(px(12.5))
                 .text_color(MUTED_INK),
         )
+        .child(property_row(
+            "home-preset-proxy",
+            "代理状态",
+            "home-preset-proxy-status",
+            move || status_proxy.status().label(),
+        ))
+        .child(property_row(
+            "home-preset-proxy-detail",
+            "连接信息",
+            "home-preset-proxy-detail-value",
+            move || detail_proxy.status().detail(),
+        ))
         .child(
-            text("自动换装会写入游戏内装备状态；首次开启需确认风险。")
+            view()
+                .test_id("home-preset-auto-wear-row")
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    text("全局自动换装（占位，默认关闭）")
+                        .flex_1()
+                        .min_w(px(160.0))
+                        .text_size(px(13.0))
+                        .text_color(move || {
+                            if auto_proxy.status().writable() {
+                                INK
+                            } else {
+                                MUTED_INK
+                            }
+                        }),
+                )
+                .child(auto_switch)
+                .child(
+                    text(move || if auto_state.get() { "已开启" } else { "已关闭" })
+                        .test_id("home-preset-auto-wear-state")
+                        .text_size(px(12.0))
+                        .text_color(MUTED_INK),
+                ),
+        )
+        .child(
+            text("自动换装会写入游戏内装备状态，并可能移动其他角色正在使用的圣遗物；首次开启需确认风险。")
+                .test_id("home-preset-risk")
                 .w_full()
                 .min_w(px(0.0))
                 .text_size(px(11.0))
                 .text_color(MUTED_INK),
         )
         .child(
-            view().flex_row().flex_wrap().gap_2().child(
-                home_button("打开角色资料", move || page.set(Page::Profile))
-                    .test_id("home-preset-open"),
-            ),
+            view()
+                .test_id("home-preset-readonly")
+                .style_when(
+                    {
+                        let proxy = readonly_proxy.clone();
+                        move || proxy.status().writable()
+                    },
+                    Styled::hidden,
+                )
+                .child(text(move || {
+                    readonly_proxy
+                        .status()
+                        .read_only_hint()
+                        .unwrap_or_default()
+                        .to_owned()
+                }))
+                .text_size(px(11.5))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    home_button("打开角色资料", move || page.set(Page::Profile))
+                        .test_id("home-preset-open"),
+                )
+                .child(
+                    home_button("打开插件管理", move || page.set(Page::Plugins))
+                        .test_id("home-preset-open-plugins")
+                        .style_when(
+                            {
+                                let proxy = buttons_proxy;
+                                move || proxy.status().writable()
+                            },
+                            Styled::hidden,
+                        ),
+                ),
         )
 }
 

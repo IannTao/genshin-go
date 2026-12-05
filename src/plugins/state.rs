@@ -227,6 +227,23 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_builtin_agent_toggle_isolated_from_other_plugins() -> Result<(), String> {
+        let temp = TempDb::open("plugin-state-builtin-agent")?;
+        let legacy = temp.app_data().legacy_plugin_state_path();
+        let mut state = PluginState::load(&temp, &legacy)?;
+        state.injection_enabled = true;
+        state.set_plugin_enabled(crate::game_proxy::BUILTIN_AGENT_DIR, false);
+        state.set_plugin_enabled("alpha", true);
+        state.save(&temp)?;
+
+        let reloaded = PluginState::load(&temp, &legacy)?;
+        assert!(reloaded.injection_enabled);
+        assert!(!reloaded.is_plugin_enabled(crate::game_proxy::BUILTIN_AGENT_DIR));
+        assert!(reloaded.is_plugin_enabled("alpha"));
+        Ok(())
+    }
+
+    #[test]
     fn imports_legacy_json_once_and_renames_the_file() -> Result<(), String> {
         let temp = TempDb::open("plugin-state-legacy")?;
         let legacy = temp.app_data().legacy_plugin_state_path();

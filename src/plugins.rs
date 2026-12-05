@@ -6,6 +6,9 @@ pub(crate) mod remote;
 pub(crate) mod state;
 mod store;
 
+use crate::game_proxy::{
+    AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess,
+};
 use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
@@ -178,8 +181,12 @@ impl PluginsSession {
         }
     }
 
-    fn is_injection_enabled(&self) -> bool {
+    pub(crate) fn is_injection_enabled(&self) -> bool {
         self.plugin_state.get().injection_enabled
+    }
+
+    pub(crate) fn is_builtin_agent_enabled(&self) -> bool {
+        self.is_plugin_enabled(BUILTIN_AGENT_DIR)
     }
 
     pub(crate) fn is_injection_ready(&self) -> bool {
@@ -569,6 +576,7 @@ impl PluginInjection for PluginsSession {
 
 pub(crate) fn section(
     controller: &PluginsSession,
+    game_proxy: &GameProxyAccess,
     active: impl Fn() -> bool + Copy + 'static,
 ) -> View {
     let sync = controller.clone();
@@ -592,6 +600,7 @@ pub(crate) fn section(
         .min_w(px(0.0))
         .gap_3()
         .child(risk_card(controller))
+        .child(builtin_agent_card(controller, game_proxy))
         .child(
             text(move || status.get())
                 .w_full()
@@ -686,6 +695,163 @@ fn risk_card(controller: &PluginsSession) -> View {
         .gap_3()
         .child(notice)
         .child(switch_group)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one built-in entry keeps its badges, status lines, guidance, and switch together"
+)]
+fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess) -> View {
+    let checked = controller.clone();
+    let toggled = controller.clone();
+    let (switch, _) = toggle_switch(
+        &format!("plugin-toggle-{BUILTIN_AGENT_DIR}"),
+        format!("启用插件：{BUILTIN_AGENT_NAME}"),
+        move || checked.is_builtin_agent_enabled(),
+        move || toggled.toggle_plugin(BUILTIN_AGENT_DIR),
+    );
+
+    let enabled = controller.clone();
+    let master_off = controller.clone();
+    let agent_off = controller.clone();
+    let status = game_proxy.clone();
+    let detail = game_proxy.clone();
+
+    let builtin_badge = view()
+        .px(px(8.0))
+        .py(px(2.0))
+        .rounded_full()
+        .bg(ACCENT)
+        .flex_shrink_0()
+        .child(
+            text("内置")
+                .test_id("plugins-builtin-agent-badge")
+                .text_size(px(11.5))
+                .font_weight(FontWeight::BOLD)
+                .text_color(white()),
+        );
+    let version_badge = view()
+        .px(px(8.0))
+        .py(px(2.0))
+        .rounded_full()
+        .bg(VERSION_BG)
+        .flex_shrink_0()
+        .child(
+            text(format!("v{AGENT_VERSION} · 协议 {AGENT_PROTOCOL_VERSION}"))
+                .test_id("plugins-builtin-agent-version")
+                .text_size(px(11.5))
+                .font_weight(FontWeight::BOLD)
+                .text_color(MUTED_INK),
+        );
+
+    view()
+        .test_id("plugins-builtin-agent")
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(11.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .flex_col()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    text(BUILTIN_AGENT_NAME)
+                        .test_id("plugins-builtin-agent-name")
+                        .min_w(px(0.0))
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(INK),
+                )
+                .child(builtin_badge)
+                .child(version_badge)
+                .child(
+                    text("随启动器更新")
+                        .test_id("plugins-builtin-agent-update")
+                        .text_size(px(11.5))
+                        .text_color(MUTED_INK),
+                )
+                .child(view().flex_1().min_w(px(0.0)))
+                .child(switch),
+        )
+        .child(
+            text(
+                "随启动器分发的第一方游戏内代理，只执行角色与圣遗物读取及穿戴命令；内置条目不可卸载。",
+            )
+            .w_full()
+            .min_w(px(0.0))
+            .text_size(px(13.0))
+            .text_color(MUTED_INK),
+        )
+        .child(
+            view()
+                .test_id("plugins-builtin-agent-enabled")
+                .child(text(move || {
+                    if !enabled.is_injection_enabled() {
+                        "未启用 · 注入总开关已关闭"
+                    } else if !enabled.is_builtin_agent_enabled() {
+                        "未启用 · 代理已停用"
+                    } else {
+                        "已启用"
+                    }
+                }))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::BOLD)
+                .text_color(INK),
+        )
+        .child(
+            view()
+                .test_id("plugins-builtin-agent-proxy-status")
+                .child(text(move || format!("代理状态：{}", status.status().label())))
+                .text_size(px(12.5))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            view()
+                .test_id("plugins-builtin-agent-proxy-detail")
+                .child(text(move || detail.status().detail()))
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(11.5))
+                .text_color(MUTED_INK),
+        )
+        .child(when(
+            move || !master_off.is_injection_enabled(),
+            move || {
+                view()
+                    .test_id("plugins-builtin-agent-guide")
+                    .child(text(
+                        "请开启上方「启用注入」并重启游戏；关闭注入或停用本条目时，代理不会加载。",
+                    ))
+                    .w_full()
+                    .min_w(px(0.0))
+                    .text_size(px(12.0))
+                    .text_color(RISK_INK)
+            },
+        ))
+        .child(when(
+            move || {
+                agent_off.is_injection_enabled() && !agent_off.is_builtin_agent_enabled()
+            },
+            move || {
+                view()
+                    .test_id("plugins-builtin-agent-guide")
+                    .child(text(
+                        "代理已停用；重新开启上方开关并重启游戏后，代理才会随游戏加载。",
+                    ))
+                    .w_full()
+                    .min_w(px(0.0))
+                    .text_size(px(12.0))
+                    .text_color(RISK_INK)
+            },
+        ))
 }
 
 fn management_area(controller: PluginsSession) -> View {

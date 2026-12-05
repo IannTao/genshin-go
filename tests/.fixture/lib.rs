@@ -3,6 +3,7 @@ use nsh_app_genshin_go::community_sign_in::{
     Clock, Completion, Failure, Operation, SignInRequest, SignInResult,
 };
 use nsh_app_genshin_go::game_install::{InstallControl, InstallOperation};
+use nsh_app_genshin_go::game_proxy::NoopGameProxyPort;
 use nsh_app_genshin_go::game_sign_in::{
     GameSignInRequest, GameSignInResult, Operation as GameSignInOperation,
 };
@@ -479,6 +480,7 @@ pub fn Fixture() -> impl IntoElement {
         local_db: db,
         miyoushe: environment.clone(),
         desktop: Some(environment.clone()),
+        game_proxy: Rc::new(NoopGameProxyPort),
     };
     let remove_environment = environment.clone();
     let undiscoverable_environment = environment.clone();

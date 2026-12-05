@@ -5,6 +5,7 @@ use super::{
 use crate::{
     accounts::Authorization,
     community_sign_in::{Clock, Completion, Operation as CommunityOperation, SignInResult},
+    game_proxy::{DisabledReason, GameProxyPort, GameProxyStatus, ProxyConnection, ProxyMismatch},
     game_sign_in::{
         GameSignInRecord, GameSignInResult, GameSignInStatus, Operation as GameOperation,
     },
@@ -95,12 +96,50 @@ impl DesktopHost for LayoutDesktop {
     }
 }
 
+struct LayoutGameProxy {
+    status: Signal<GameProxyStatus>,
+}
+
+impl GameProxyPort for LayoutGameProxy {
+    fn status(&self) -> GameProxyStatus {
+        self.status.get()
+    }
+}
+
+fn proxy_connected() -> GameProxyStatus {
+    GameProxyStatus::Connected(ProxyConnection {
+        agent_version: "1.0.0".into(),
+        game_build: "5.0.0".into(),
+        protocol_version: crate::game_proxy::AGENT_PROTOCOL_VERSION.into(),
+    })
+}
+
+fn proxy_mismatch() -> GameProxyStatus {
+    GameProxyStatus::VersionMismatch(ProxyMismatch {
+        agent_version: "1.0.0".into(),
+        game_build: "5.0.0".into(),
+        protocol_version: "2".into(),
+        expected_protocol: crate::game_proxy::AGENT_PROTOCOL_VERSION.into(),
+    })
+}
+
+fn proxy_status_from_key(key: &str) -> GameProxyStatus {
+    match key {
+        "injection-disabled" => GameProxyStatus::InjectionDisabled(DisabledReason::MasterOff),
+        "game-not-running" => GameProxyStatus::GameNotRunning,
+        "connected" => proxy_connected(),
+        "version-mismatch" => proxy_mismatch(),
+        _ => GameProxyStatus::Disconnected,
+    }
+}
+
 #[derive(Clone, PartialEq, Props)]
 struct TestLauncherProps {
     data_dir: Prop<String>,
     discovered: Prop<Vec<String>>,
     saved: Prop<Option<String>>,
     running: Prop<bool>,
+    proxy: Prop<String>,
 }
 
 #[component]
@@ -116,13 +155,47 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
         running: props.running.get_untracked(),
     });
     let miyoushe: Rc<dyn MiyoushePort> = Rc::new(LayoutMiyoushe { day: SAMPLE_DAY });
+    let status = signal(proxy_status_from_key(&props.proxy.get_untracked()));
+    let game_proxy: Rc<dyn GameProxyPort> = Rc::new(LayoutGameProxy { status });
     let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
         Ok(directory) => WorkbenchRuntime::headless(Ok(directory))
             .with_desktop(desktop)
-            .with_miyoushe(miyoushe),
+            .with_miyoushe(miyoushe)
+            .with_game_proxy(game_proxy),
         Err(error) => WorkbenchRuntime::headless(Err(error)),
     };
-    launcher(runtime)
+    view()
+        .w_full()
+        .h_full()
+        .child(launcher(runtime))
+        .child(proxy_test_controls(status))
+}
+
+fn proxy_test_controls(status: Signal<GameProxyStatus>) -> View {
+    view()
+        .test_id("proxy-test-controls")
+        .w(px(0.0))
+        .h(px(0.0))
+        .flex_row()
+        .children(
+            [
+                "injection-disabled",
+                "game-not-running",
+                "disconnected",
+                "connected",
+                "version-mismatch",
+            ]
+            .into_iter()
+            .map(|key| {
+                let value = proxy_status_from_key(key);
+                view()
+                    .test_id(&format!("proxy-set-{key}"))
+                    .w(px(0.0))
+                    .h(px(0.0))
+                    .on_press(move || status.set(value.clone()))
+                    .into_element()
+            }),
+        )
 }
 
 const SHARED_TEST_IDS: &[&str] = &["launcher-page-title"];
@@ -157,7 +230,11 @@ struct LayoutHarness {
     attached: HashSet<NodeId>,
     hidden: HashSet<NodeId>,
     texts: HashMap<NodeId, String>,
-    _root: TempDirGuard,
+    root: Rc<TempDirGuard>,
+    discovered: Vec<PathBuf>,
+    saved: Option<PathBuf>,
+    running: bool,
+    proxy: String,
 }
 
 impl LayoutHarness {
@@ -194,24 +271,77 @@ impl LayoutHarness {
         running: bool,
         prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
     ) -> Result<Self, String> {
-        let root = TempDirGuard::new("layout")?;
+        let root = Rc::new(TempDirGuard::new("layout")?);
+        Self::open_at(
+            width,
+            height,
+            root,
+            discovered,
+            saved,
+            running,
+            "disconnected".to_owned(),
+            Some(prepare),
+        )
+    }
+
+    fn open_prepared_proxy(
+        width: f32,
+        height: f32,
+        discovered: Vec<PathBuf>,
+        saved: Option<PathBuf>,
+        proxy: &str,
+        prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        let root = Rc::new(TempDirGuard::new("layout")?);
+        Self::open_at(
+            width,
+            height,
+            root,
+            discovered,
+            saved,
+            false,
+            proxy.to_owned(),
+            Some(prepare),
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one harness setup carries the window, shared root, fixture paths, proxy, and prepare hook"
+    )]
+    fn open_at(
+        width: f32,
+        height: f32,
+        root: Rc<TempDirGuard>,
+        discovered: Vec<PathBuf>,
+        saved: Option<PathBuf>,
+        running: bool,
+        proxy: String,
+        prepare: Option<impl FnOnce(&LocalDb) -> Result<(), String>>,
+    ) -> Result<Self, String> {
         let app_data = AppDataDir::new(&root.0)?;
         {
             let db = LocalDb::open(app_data)?;
-            prepare(&db)?;
+            if let Some(prepare) = prepare {
+                prepare(&db)?;
+            }
         }
         let data_dir = root.0.to_string_lossy().into_owned();
-        let discovered: Vec<String> = discovered
-            .into_iter()
+        let discovered_props: Vec<String> = discovered
+            .iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
-        let saved = saved.map(|path| path.to_string_lossy().into_owned());
+        let saved_props = saved
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned());
         let mut core = Core::new(ApproxTextEngine, size(px(width), px(height)));
+        let proxy_props = proxy.clone();
         core.mount_root(&Root::new::<TestLauncher>(move || TestLauncherProps {
             data_dir: Prop::new(data_dir.clone()),
-            discovered: Prop::new(discovered.clone()),
-            saved: Prop::new(saved.clone()),
+            discovered: Prop::new(discovered_props.clone()),
+            saved: Prop::new(saved_props.clone()),
             running: Prop::new(running),
+            proxy: Prop::new(proxy_props.clone()),
         }));
         let mut harness = Self {
             core,
@@ -222,10 +352,31 @@ impl LayoutHarness {
             attached: HashSet::new(),
             hidden: HashSet::new(),
             texts: HashMap::new(),
-            _root: root,
+            root,
+            discovered,
+            saved,
+            running,
+            proxy,
         };
         harness.sync();
         Ok(harness)
+    }
+
+    fn reopen(&self, width: f32, height: f32) -> Result<Self, String> {
+        Self::open_at(
+            width,
+            height,
+            self.root.clone(),
+            self.discovered.clone(),
+            self.saved.clone(),
+            self.running,
+            self.proxy.clone(),
+            None::<fn(&LocalDb) -> Result<(), String>>,
+        )
+    }
+
+    fn set_proxy_status(&mut self, key: &str) {
+        self.press(&format!("proxy-set-{key}"));
     }
 
     fn sync(&mut self) {
@@ -1075,6 +1226,38 @@ fn seed_layout_plugins(plugins_dir: &Path) -> Result<(), String> {
     std::fs::write(zed.join("entry.dll"), b"z").map_err(|e| e.to_string())
 }
 
+fn seed_injection_enabled(db: &LocalDb) -> Result<(), String> {
+    std::fs::write(
+        db.app_data().legacy_plugin_state_path(),
+        r#"{"version":1,"injection_enabled":true,"plugins":{}}"#,
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn seed_detail_roster(db: &LocalDb) -> Result<(), String> {
+    crate::roster::save_captured(
+        db,
+        "123450781",
+        &[crate::roster::Character {
+            guid: Some("guid-anemo".into()),
+            config_id: Some("10000005".into()),
+            key: "Traveler".into(),
+            element: Some("Anemo".into()),
+            level: 80,
+            ascension: 5,
+            constellation: 4,
+            talent: crate::roster::Talent {
+                auto: 6,
+                skill: 7,
+                burst: 8,
+            },
+        }],
+        1_760_000_000_000,
+        1_760_000_000_100,
+    )?;
+    Ok(())
+}
+
 fn seed_sign_in_account(db: &LocalDb) -> Result<VerifiedAccount, String> {
     let profile = db.save_authorization(
         Authorization {
@@ -1441,6 +1624,135 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
     app.press("launcher-theme-toggle");
     assert_non_overlapping(&app, "dark theme 520x640");
 
+    Ok(())
+}
+
+#[test]
+fn game_proxy_status_matches_home_character_detail_and_plugin_entry() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1100.0,
+        900.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "disconnected",
+        |db| {
+            seed_injection_enabled(db)?;
+            seed_detail_roster(db)
+        },
+    )?;
+    let states = [
+        ("injection-disabled", "注入未开启"),
+        ("game-not-running", "游戏未运行"),
+        ("disconnected", "未连接"),
+        ("connected", "已连接"),
+        ("version-mismatch", "版本不匹配"),
+    ];
+    for (key, label) in states {
+        app.set_proxy_status(key);
+        assert_eq!(app.text("home-preset-proxy-status"), label);
+        assert_eq!(app.text("home-preset-badge-text"), label);
+    }
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    for (key, label) in states {
+        app.set_proxy_status(key);
+        assert_eq!(
+            app.text("profile-character-detail-proxy-status"),
+            format!("状态：{label}")
+        );
+        if key == "connected" {
+            assert!(!app.has("profile-character-detail-readonly"));
+            assert!(
+                app.text("profile-character-detail-preset-create")
+                    .contains("后续版本开放")
+            );
+        } else {
+            assert!(
+                app.text("profile-character-detail-readonly")
+                    .contains("只读模式")
+            );
+            assert!(
+                app.text("profile-character-detail-preset-create")
+                    .contains("只读")
+            );
+        }
+    }
+
+    app.press("nav-plugins");
+    for (key, label) in states {
+        app.set_proxy_status(key);
+        assert_eq!(
+            app.text("plugins-builtin-agent-proxy-status"),
+            format!("代理状态：{label}")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn builtin_agent_entry_shows_disabled_guidance_and_keeps_state_after_restart() -> Result<(), String>
+{
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1040.0,
+        720.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| seed_layout_plugins(&db.app_data().plugins_root()),
+    )?;
+
+    assert_eq!(app.text("home-preset-proxy-status"), "注入未开启");
+    assert!(app.has("home-preset-open-plugins"));
+    assert!(app.text("home-preset-readonly").contains("只读模式"));
+
+    app.press("nav-plugins");
+    assert!(app.has("plugins-builtin-agent"));
+    assert!(app.text("plugins-builtin-agent-enabled").contains("未启用"));
+    assert!(app.text("plugins-builtin-agent-guide").contains("启用注入"));
+    assert!(app.has("plugin-toggle-GenshinGoAgent"));
+    assert!(!app.has("plugin-delete-GenshinGoAgent"));
+    assert!(
+        app.text("plugins-builtin-agent-version")
+            .contains(crate::game_proxy::AGENT_VERSION)
+    );
+    assert_eq!(app.text("plugins-builtin-agent-update"), "随启动器更新");
+
+    app.press("plugins-injection-switch");
+    app.press("plugins-confirm-accept");
+    assert_eq!(app.text("plugins-builtin-agent-enabled"), "已启用");
+    assert_eq!(
+        app.text("plugins-builtin-agent-proxy-status"),
+        "代理状态：已连接"
+    );
+    assert!(!app.has("plugins-builtin-agent-guide"));
+
+    app.press("plugin-toggle-GenshinGoAgent");
+    assert!(
+        app.text("plugins-builtin-agent-enabled")
+            .contains("未启用 · 代理已停用")
+    );
+    assert_eq!(
+        app.text("plugins-builtin-agent-proxy-status"),
+        "代理状态：代理已停用"
+    );
+    assert!(app.text("plugins-builtin-agent-guide").contains("重新开启"));
+    assert!(app.has("plugin-card-AlphaTool"));
+    let version = app.text("plugins-builtin-agent-version");
+
+    let mut reopened = app.reopen(1040.0, 720.0)?;
+    reopened.press("nav-plugins");
+    assert_eq!(reopened.text("plugins-builtin-agent-version"), version);
+    assert!(
+        reopened
+            .text("plugins-builtin-agent-enabled")
+            .contains("未启用 · 代理已停用")
+    );
+    assert!(reopened.has("plugins-management-area"));
+    assert!(reopened.has("plugin-card-AlphaTool"));
+    reopened.press("nav-home");
+    assert_eq!(reopened.text("home-preset-proxy-status"), "代理已停用");
+    assert!(reopened.has("home-preset-open-plugins"));
     Ok(())
 }
 

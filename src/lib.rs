@@ -23,6 +23,8 @@ pub mod community_sign_in;
 #[cfg(target_os = "windows")]
 mod encyclopedia;
 pub mod game_install;
+/// First-party in-game agent status model and runtime port.
+pub mod game_proxy;
 pub mod game_sign_in;
 #[cfg(target_os = "windows")]
 mod game_sign_in_service;

@@ -20,6 +20,7 @@ pub(super) fn section(context: RosterContext) -> View {
         encyclopedia,
         open_home,
         open_library,
+        game_proxy,
     } = context;
     let selected = signal(None::<String>);
     effect(move || {
@@ -66,6 +67,7 @@ pub(super) fn section(context: RosterContext) -> View {
                         character,
                         data.as_deref(),
                         &open_library,
+                        &game_proxy,
                         move || selected.set(None),
                     );
                 }

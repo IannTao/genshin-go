@@ -1,6 +1,7 @@
 use super::Character;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
+    game_proxy::GameProxyAccess,
     inventory::{EquippedArtifact, equipped_artifacts, stat_label},
     launcher::{MUTED_INK, action_button},
     local_db::LocalDb,
@@ -94,9 +95,11 @@ pub(super) fn character(
     character: &Character,
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
+    game_proxy: &GameProxyAccess,
     back: impl Fn() + 'static,
 ) -> View {
     let identity = describe(character, data);
+    let proxy_status = game_proxy.status();
     let mut page = view()
         .test_id("profile-character-detail")
         .gap_3()
@@ -138,7 +141,8 @@ pub(super) fn character(
                         character.talent.auto, character.talent.skill, character.talent.burst
                     ),
                 )),
-        );
+        )
+        .child(proxy_section(&proxy_status));
     if let Some(entry) = identity.entry.filter(|_| identity.data.is_some()) {
         let name = identity.name.clone();
         let open_library = open_library.clone();
@@ -149,7 +153,36 @@ pub(super) fn character(
         );
     }
     page.child(artifacts(db, uid, character, identity.data))
-        .child(presets(db, uid, character, identity.data))
+        .child(presets(
+            db,
+            uid,
+            character,
+            identity.data,
+            proxy_status.writable(),
+        ))
+}
+
+fn proxy_section(status: &crate::game_proxy::GameProxyStatus) -> View {
+    let mut section = view()
+        .test_id("profile-character-detail-proxy")
+        .gap_1()
+        .child(
+            text("游戏内代理")
+                .text_size(px(13.0))
+                .font_weight(FontWeight::BOLD),
+        )
+        .child(labeled(
+            "profile-character-detail-proxy-status",
+            format!("状态：{}", status.label()),
+        ))
+        .child(labeled(
+            "profile-character-detail-proxy-detail",
+            status.detail(),
+        ));
+    if let Some(hint) = status.read_only_hint() {
+        section = section.child(labeled("profile-character-detail-readonly", hint));
+    }
+    section
 }
 
 fn artifacts(db: &LocalDb, uid: &str, character: &Character, data: Option<&Data>) -> View {
@@ -199,7 +232,13 @@ fn artifacts(db: &LocalDb, uid: &str, character: &Character, data: Option<&Data>
     section
 }
 
-fn presets(db: &LocalDb, uid: &str, character: &Character, data: Option<&Data>) -> View {
+fn presets(
+    db: &LocalDb,
+    uid: &str,
+    character: &Character,
+    data: Option<&Data>,
+    writable: bool,
+) -> View {
     let section = view()
         .test_id("profile-character-detail-presets")
         .gap_2()
@@ -220,7 +259,12 @@ fn presets(db: &LocalDb, uid: &str, character: &Character, data: Option<&Data>) 
                         .py_2()
                         .rounded(px(8.0))
                         .bg(move || theme().secondary)
-                        .child(text("新建圣遗物预设（后续版本开放）")),
+                        .child(text(if writable {
+                            "新建圣遗物预设（后续版本开放）"
+                        } else {
+                            "新建圣遗物预设（代理未连接，只读）"
+                        }))
+                        .text_color(MUTED_INK),
                 ),
         ),
         Ok(presets) => section.children(

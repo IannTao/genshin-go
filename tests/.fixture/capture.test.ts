@@ -56,7 +56,7 @@ windowsTest(
     expect(app.texts()).toContain("生之花 · 空位");
     expect(app.shows("id:profile-character-detail-preset-empty")).toBe(true);
     expect(app.texts()).toContain("暂无圣遗物预设");
-    expect(app.texts()).toContain("新建圣遗物预设（后续版本开放）");
+    expect(app.texts()).toContain("新建圣遗物预设（代理未连接，只读）");
     await app.press("id:profile-character-detail-back");
     expect(app.shows("id:profile-roster-panel")).toBe(true);
     expect(app.texts()).toContain("当前游戏 UID：800000001");
