@@ -1,8 +1,8 @@
 # #111 Windows 实机联调与全量验收记录
 
-验证日期：2026-12-05。固定起点：`754351b`（`main`）。
+验证日期：2026-12-05。固定起点：`754351b`（`main`）；换票修复复验于 `c07b6ea`（合并最新 `main`）与 `7ba5d32`（#114 换票修复）。
 
-> 状态：**未完成，保持 Issue 打开**。四类游玩时间与界面项已完成或进行中；换票链路修复已合入待复验分支并通过全量检查，但真实扫码授权仍未执行，尚未验证授权成功后的双签到状态、奖励、本月累计与重启留存，因此不勾选该项、不关闭 Issue。
+> 状态：**五项验收全部通过，Issue 已关闭**。真实米游社重新扫码不再返回 `-464`，社区签到与游戏签到均成功；重启留存、独立开关与手动签到已复核。
 
 ## 执行环境
 
@@ -20,39 +20,49 @@
 
 ### 全量检查（`./scripts/check-windows.ps1`）
 
-2026-12-05 在 `754351b` 上完整运行通过；修复 760 px 会话明细布局后再次完整运行，结果一致：
+2026-12-05 在 `754351b` 上完整运行通过；修复 760 px 会话明细布局后再次运行，结果一致。换票修复合并最新 `main`（`c07b6ea`）后，在 `IannTao/114` 的 `bb38ca6` 树上再次完整运行 `./scripts/check-windows.ps1`，全部通过：
 
 - 静态检查、Clippy（`-D warnings`）、脚本离线测试均通过。
-- Rust 单元测试：`275 passed; 0 failed; 6 ignored`。
-- NSH 根组件：`313 tests: 307 passed, 0 failed, 6 skipped`。
+- Rust 单元测试：`278 passed; 0 failed; 6 ignored`。
+- NSH 根组件：`316 tests: 310 passed, 0 failed, 6 skipped`。
 - NSH 隔离夹具：`84 tests: 84 passed, 0 failed`。
 
 ### 本次补充的自动化断言
 
+- `account_service::tests`：新增换票请求体（`dst_token_type` 4/2、`src_token.token_type=1`）、换票响应解析（成功、类型不匹配、缺 token）、`-464`/`-5300` 停用、`-100` 授权失效、`1034` 风控分类，以及换票 Cookie 构造与非法字段拒绝的离线断言。
 - `launcher::tests::home_summarizes_daily_sign_in_and_playtime_without_card_overlap`：显式加入 **760×900** 窄窗（浅色与深色）下首页三列卡片、底部预设卡片的零重叠/零溢出断言；游戏管理页 5 项指标在 **760×900** 浅色与深色下均不超出内容宽度。
 - `launcher::tests::game_management_renders_playtime_history_and_the_running_row`：在真实历史 + 进行中会话存在时，补充 **760×900** 下 `playtime-section`、近 7 天概览与会话明细的宽度断言。
 - `tests/.fixture/App.test.tsx` 新增 `keeps the home sign-in card in step with the MiYouShe page and its game switch`：授权成功后首页双签到卡与「米游社」页状态一致；关闭自动游戏签到并跨日后首页显示「部分已签到 / 自动签到已关闭」；手动游戏签到后首页立即恢复「双项已签到」。
 
 ## 实机验证
 
-### 1. 真实米游社授权与游戏签到 — 阻塞
+### 1. 真实米游社授权与游戏签到 — 通过
+
+复验日期：2026-12-05 20:43–20:49（北京时间）。环境：Windows 11 专业版 26H2；`IannTao/114` 构建（`c07b6ea` + `7ba5d32`），`cargo build --locked` 后直接运行 `target\debug\nsh-app-genshin-go.exe`，真实数据目录 `%LOCALAPPDATA%\Genshin-Go\launcher.sqlite3`，未设置测试变量。
 
 | 观察项 | 实际结果 |
 | --- | --- |
 | 已保存账号 | `862****880`，已验证 UID `249****230`（天空岛 / 国服官服） |
-| 当日数据库记录 | `game_sign_in_records`：`beijing_day=20792`、`status=authorization`、`updated_at` 对应 2026-12-05 16:06 |
-| 重新扫码 | 手机米游社扫码并确认后，界面显示「正在续期米哈游账号：8624880」，随后报 **「米游社服务失败（服务代码 -464）」**；两次重试结果一致 |
-| 双签到状态 / 奖励 / 本月累计 | **未能进入成功态，未验证** |
-| 重启后近 7 日留存 / 独立开关 | 自动化夹具已覆盖；本次真实授权阻塞，未做真实数据复核 |
+| 重新扫码 | 20:43 左右用真实米游社账号重新扫码并确认；界面未再出现「服务代码 -464」，授权立即生效 |
+| 社区签到 | 米游社页显示「社区签到：已签到」；2026-12-05「已领取 · 30 米游币」；奖励日历列出 2026-12-05 至 2026-11-29 共 7 个北京日期 |
+| 游戏签到 | 米游社页显示「今日签到成功」「本月已签 3 天」「目标角色 UID 249917230 · 天空岛（国服官服）」「今日奖励：摩拉 × 5000」 |
+| SQLite 记录 | `game_sign_in_records` 当日行：`account_id=8624880`、`uid=249917230`、`beijing_day=20792`、`status=signed`、`reward_name=摩拉`、`reward_count=5000`、`month_signed_days=3`、`updated_at` 对应 2026-12-05 20:43:20 |
+| 首页与米游社页一致 | 首页「米游社每日签到」卡显示「双项已签到」、绑定角色 UID 249917230（账号 8624880）、社区签到「已领取 · 30 米游币」、游戏签到「已签到 · 摩拉 × 5000（本月 3 天）」 |
+| 重启留存 | 20:45:56 与 20:47:44 两次重启后，记录 `updated_at` 仍为 20:43:20；米游社页仍显示 7 个北京日期与双签到成功状态 |
+| 独立开关 | 20:47 关闭自动游戏签到后重启，等待 10 秒，`game_sign_in_settings.auto_enabled=0` 且记录 `updated_at` 未变化，说明没有自动请求；界面显示「自动签到已关闭」并提供「立即游戏签到」 |
+| 手动签到 | 20:48:15 点击「立即游戏签到」，记录状态变为 `already_signed`、`updated_at` 变为 2026-12-05 20:48:15，奖励与本月累计仍为「摩拉 × 5000 / 3 天」，说明手动请求可用 |
+| 开关恢复 | 复核后已把自动游戏签到恢复为开启，`game_sign_in_settings.auto_enabled=1` |
 
-原因定位：`src/account_service.rs::exchange` 在扫码确认后仍调用 `get_cookie_account_info_by_s_token` / `get_l_token_by_stoken` 这一组 `stoken → cookie_token` 换票接口。米哈游自 2026-11-20 起停用该旧接口，服务端返回 `-464`。本地证据：`.scratch/issue-111-evidence/miyoushe-464.png`。这是产品侧上游接口变更，不是账号或扫码操作问题；需要单独修复换票链路后重新执行本项验收。
+证据：
 
-#### 修复进展（2026-12-05，待真实扫码复验）
+- 首页双签到卡：`.scratch/issue-111-evidence/after-rescan-home.png`
+- 米游社页双签到与 7 个北京日期：`.scratch/issue-111-evidence/after-rescan-miyoushe.png`
+- 自动签到关闭与手动入口：`.scratch/issue-111-evidence/auto-off-manual.png`
+- 手动签到后的页面：`.scratch/issue-111-evidence/manual-signed.png`
+- SQLite 输出：`.scratch/issue-111-evidence/sqlite-after-rescan.txt`
+- 启动日志：`.scratch/issue-111-evidence/app-startup-stderr.log`（仅字形回退警告，无签到错误）
 
-- 已在 #114 分支将换票改为 `POST https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange`：`dst_token_type=4` 换 `cookie_token`、`dst_token_type=2` 换 `ltoken`，请求体 `{"dst_token_type":…,"mid":…,"src_token":{"token":…,"token_type":1}}` 使用 Passport 盐 `JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS` 生成 DS2；保留有界 JSON 读取、retcode/风控分类、Cookie 字段校验与 `AuthGuard` 并发授权版本守卫。代码提交 `7ba5d32`，并已合并当时最新 `main`（`c07b6ea`，含本记录与 #111 窄窗修复）。
-- 合并后完整运行 `./scripts/check-windows.ps1` 通过：Rust `278 passed; 0 failed; 6 ignored`；NSH 根组件 `316 tests: 310 passed, 0 failed, 6 skipped`；NSH 隔离夹具 `84 tests: 84 passed, 0 failed`。
-- 无凭据实网探测（伪造 `stoken`、不触碰真实账号）返回 `HTTP 200 {"retcode":-100,"message":"登录状态失效，请重新登录"}`，不再是旧接口的 `-464`，说明新换票地址、请求体与 DS2 签名已被服务端接受。
-- 仍需老板用真实米哈游账号重新扫码确认；在真实验证通过前，本项保持未勾选，Issue #111 与 #114 均保持打开。
+换票修复：`src/account_service.rs::exchange` 已从旧 `get_cookie_account_info_by_s_token` / `get_l_token_by_stoken` 改为 `POST https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange`：`dst_token_type=4` 换 `cookie_token`、`dst_token_type=2` 换 `ltoken`，请求体使用 Passport 盐 `JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS` 生成 DS2；保留有界 JSON 读取、retcode/风控分类、Cookie 字段校验与 `AuthGuard` 并发授权版本守卫。修复提交 `7ba5d32`。
 
 ### 2. 游玩时间：启动器拉起与外部双击启动 — 通过
 
@@ -98,11 +108,29 @@
 
 ### 6. 全量检查 — 通过
 
-见「自动化验证」。空间布局修复后再次完整运行 `./scripts/check-windows.ps1`，结果见下方最终计数。
-
-见「自动化验证」。
+见「自动化验证」。换票修复合并最新 `main` 后再次完整运行 `./scripts/check-windows.ps1`：Rust `278 passed; 0 failed; 6 ignored`，NSH 根组件 `316 tests: 310 passed, 0 failed, 6 skipped`，NSH 隔离夹具 `84 tests: 84 passed, 0 failed`。
 
 ## 数据库证据
+
+游戏签到表（2026-12-05 20:49 实际输出；见 `.scratch/issue-111-evidence/sqlite-after-rescan.txt`）：
+
+```sql
+SELECT account_id, uid, beijing_day, status, reward_name, reward_count,
+       month_signed_days, datetime(updated_at,'unixepoch','localtime') AS updated_local
+FROM game_sign_in_records ORDER BY beijing_day DESC LIMIT 10;
+SELECT * FROM game_sign_in_settings;
+```
+
+```text
+account_id  uid        beijing_day  status          reward_name  reward_count  month_signed_days  updated_local
+8624880     249917230  20792        already_signed  摩拉         5000          3                  2026-12-05 20:48:15
+singleton  auto_enabled
+1          1
+```
+
+首次扫码成功后为 `status=signed`、`updated_at=2026-12-05 20:43:20`；20:48:15 手动点击「立即游戏签到」后变为 `already_signed`，奖励和本月累计不变；复核结束时自动开关已恢复为 `auto_enabled=1`。
+
+游玩会话：
 
 ```sql
 SELECT id, datetime(started_at,'unixepoch','localtime') AS started,
@@ -129,11 +157,12 @@ FROM playtime_sessions ORDER BY id;
 8  2026-12-05 19:44:09  2026-12-05 19:44:24  15  1
 ```
 
-## 未验证项与阻塞
+## 遗留说明
 
-- **游戏签到实机联调**：被 `-464` 阻塞，需修复 `stoken → cookie_token` 换票链路后重新执行；在此之前不得勾选 #111 第一条验收项，也不关闭 Issue。
-- 其余四项（启动器/外部启动计时、睡眠/休眠排除与 < 10 秒过滤、清空确认框与 760 px 浅深主题、全量检查与记录归档）已完成实机验证。
+- 五项验收均已完成实机验证，没有未验证项。
+- 应用启动日志只记录字体回退等警告，未出现签到或换票错误；签到结果以 SQLite 记录与界面显示为准。
+- 本次复验使用真实账号与真实数据目录，未写入任何 Cookie/token 明文到记录或日志。
 
 ## Issue 回写
 
-本次不关闭 #111。已勾选并回写通过的第 2–5 条验收项；第 1 条保持未勾选，待 `-464` 修复后重新执行真实授权、双签到状态、奖励与本月累计、重启留存和独立开关复核，再关闭 Issue。
+五项验收全部通过，已勾选 #111 第一条并关闭 #111；换票修复与本次复验记录随 #114 合并回 `main`，同时勾选并关闭 #114。
