@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub(super) const SCHEMA_VERSION: u32 = 17;
+pub(super) const SCHEMA_VERSION: u32 = 18;
 
 pub(super) fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error
@@ -63,6 +63,10 @@ fn remove_legacy_multi_account_dpapi_files(database_path: &Path) -> Result<(), S
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one chronological migration block per schema version"
+)]
 fn migrate(db: &mut Connection) -> Result<(), String> {
     let migration = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -153,6 +157,7 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         (15, crate::scanner::SOURCE_SCHEMA),
         (16, crate::game_sign_in::SCHEMA),
         (17, "DROP TABLE IF EXISTS growth_material_stock;"),
+        (18, crate::playtime::SCHEMA),
     ] {
         if version < introduced {
             migration

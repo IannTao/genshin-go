@@ -1,5 +1,5 @@
 use super::elevation::{AcceptError, Handshake};
-use crate::launcher::{GameProcess, ScannerInstance};
+use crate::launcher::{GameProcess, PlaytimeSample, ScannerInstance};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     ffi::{OsStr, OsString},
@@ -13,7 +13,7 @@ use std::{
         Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use windows::{
@@ -30,6 +30,7 @@ use windows::{
             RemoteDesktop::ProcessIdToSessionId,
             SystemInformation::GetSystemDirectoryW,
             Threading::WaitForSingleObject,
+            WindowsProgramming::QueryUnbiasedInterruptTimePrecise,
         },
         UI::{
             Shell::{
@@ -158,7 +159,7 @@ fn running(process: &OwnedHandle) -> bool {
     unsafe_code,
     reason = "Enumerates process names with an owned snapshot and an initialized output buffer"
 )]
-fn scanner_running() -> windows::core::Result<bool> {
+fn process_running(name: &str) -> windows::core::Result<bool> {
     let mut entry = PROCESSENTRY32W {
         dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or_default(),
         ..Default::default()
@@ -176,7 +177,7 @@ fn scanner_running() -> windows::core::Result<bool> {
                 .iter()
                 .position(|unit| *unit == 0)
                 .unwrap_or(entry.szExeFile.len());
-            if OsString::from_wide(&entry.szExeFile[..end]).eq_ignore_ascii_case("GGScanner.exe") {
+            if OsString::from_wide(&entry.szExeFile[..end]).eq_ignore_ascii_case(name) {
                 let mut session = 0;
                 if ProcessIdToSessionId(entry.th32ProcessID, &raw mut session).is_ok()
                     && session == current_session
@@ -193,6 +194,26 @@ fn scanner_running() -> windows::core::Result<bool> {
             }
         }
     }
+}
+
+fn scanner_running() -> windows::core::Result<bool> {
+    process_running("GGScanner.exe")
+}
+
+/// Samples whether the local game client is alive and both system clocks.
+#[expect(
+    unsafe_code,
+    reason = "Windows unbiased interrupt time takes no arguments and returns a count by value"
+)]
+pub(super) fn playtime_sample() -> Result<PlaytimeSample, String> {
+    let running =
+        process_running("YuanShen.exe").map_err(|error| format!("无法检查原神进程：{error}"))?;
+    let ticks = unsafe { QueryUnbiasedInterruptTimePrecise() };
+    Ok(PlaytimeSample {
+        running,
+        wall_clock: SystemTime::now(),
+        active: Duration::from_nanos(ticks.saturating_mul(100)),
+    })
 }
 
 #[expect(

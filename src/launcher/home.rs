@@ -21,9 +21,11 @@ pub(super) fn game_management(
     directory: &DirectoryControls,
     install: &Rc<InstallSession>,
     scanner_settings: Option<View>,
+    playtime: Option<View>,
 ) -> View {
     view()
         .gap_4()
+        .child(playtime)
         .child(install.details())
         .child(directory.management())
         .child(scanner_settings)

@@ -309,6 +309,17 @@ impl DesktopHost for NativeDesktopHost {
     fn installer(&self) -> Option<&dyn crate::launcher::GameInstaller> {
         Some(self)
     }
+
+    fn playtime_sample(&self) -> Result<crate::launcher::PlaytimeSample, String> {
+        #[cfg(target_os = "windows")]
+        {
+            process::playtime_sample()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Err("本期仅支持 Windows 检测原神运行状态".into())
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]

@@ -27,6 +27,7 @@ use std::{
     path::{Path, PathBuf},
     pin::Pin,
     rc::Rc,
+    time::{Duration, SystemTime},
 };
 use topbar::topbar;
 
@@ -247,6 +248,17 @@ pub trait GameInstaller {
     fn install_game(&self, parent: Option<PathBuf>, control: InstallControl) -> InstallOperation;
 }
 
+/// One read-only sample of the game process and both system clocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlaytimeSample {
+    /// Whether at least one local `YuanShen.exe` process is alive.
+    pub running: bool,
+    /// System wall clock at sampling time.
+    pub wall_clock: SystemTime,
+    /// Windows unbiased running time since boot, excluding sleep and hibernation.
+    pub active: Duration,
+}
+
 /// Narrow desktop environment seam for game directories, launching, folders, and `GGScanner`.
 pub trait DesktopHost {
     /// Discovers supported official game installations on the local machine.
@@ -302,6 +314,11 @@ pub trait DesktopHost {
     /// Returns the optional [`GameInstaller`] adapter supported by this desktop host.
     fn installer(&self) -> Option<&dyn GameInstaller> {
         None
+    }
+
+    /// Samples whether the local game process is alive and the system clocks used for playtime.
+    fn playtime_sample(&self) -> Result<PlaytimeSample, String> {
+        Err("当前环境不支持检测原神运行状态".into())
     }
 }
 
@@ -496,7 +513,7 @@ pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0058_6e65, 0x00
 pub(crate) const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
 const NARROW_CONTENT_WIDTH: f32 = 560.0;
 const OVERVIEW_TWO_COLUMN_WIDTH: f32 = 800.0;
-const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d);
+pub(crate) const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d);
 pub(crate) const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e1_efea, 0x0021_4439);
 pub(crate) const NAV_ACTIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0013_6658, 0x008b_e0c5);
 const NAV_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ea_f4ef, 0x001b_352d);
@@ -624,7 +641,7 @@ fn reactive_action_button(
     crate::keyboard::register_button(base, Rc::new(action), None).0
 }
 
-fn action_button_with(
+pub(crate) fn action_button_with(
     label: impl Into<String>,
     action: impl Fn() + 'static,
     enabled: Option<Rc<dyn Fn() -> bool>>,
@@ -844,6 +861,8 @@ struct DesktopUi {
     install: Rc<InstallSession>,
     #[cfg(target_os = "windows")]
     scanner: Rc<crate::scanner::Sync>,
+    #[cfg(target_os = "windows")]
+    playtime: crate::playtime::PlaytimeSession,
 }
 
 struct WorkbenchSession {
@@ -953,6 +972,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     };
     let (profile, profile_error) = load_profile(local_db.as_ref());
     let revisions = RoleDataRevisions::new();
+    #[cfg(target_os = "windows")]
+    let playtime_db = local_db.clone();
     let desktop_ui = desktop.map(|host| {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
@@ -961,6 +982,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         #[cfg(target_os = "windows")]
         let capture =
             crate::capture::sync::Sync::new(local_db.clone(), host.clone(), profile, revisions);
+        #[cfg(target_os = "windows")]
+        let playtime = crate::playtime::PlaytimeSession::new(playtime_db.clone(), host.clone());
         let launch = GameLauncher::new(
             host.clone(),
             state,
@@ -978,6 +1001,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
             install,
             #[cfg(target_os = "windows")]
             scanner,
+            #[cfg(target_os = "windows")]
+            playtime,
         }
     });
     let has_desktop = desktop_ui.is_some();
@@ -1035,7 +1060,11 @@ fn desktop_pages(
             let scanner_settings = scanner_ref.as_ref().map(crate::scanner::Sync::settings);
             #[cfg(not(target_os = "windows"))]
             let scanner_settings = None::<View>;
-            game_management(&ui.directory, &ui.install, scanner_settings)
+            #[cfg(target_os = "windows")]
+            let playtime = Some(ui.playtime.section());
+            #[cfg(not(target_os = "windows"))]
+            let playtime = None::<View>;
+            game_management(&ui.directory, &ui.install, scanner_settings, playtime)
         })
         .element_ref(&game_panel),
     ]
