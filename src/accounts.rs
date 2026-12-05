@@ -159,12 +159,12 @@ pub(crate) fn community_page(
     let entry = controls.entry;
     let managing = controls.managing;
     let focus_add_button = controls.focus_add_button;
-    let sign_in_db = db.clone();
-    let sign_in_miyoushe = miyoushe.clone();
-    let (today, history, needs_renewal) =
-        crate::community_sign_in::controls(db.clone(), &miyoushe, profile, move |id| {
-            let db = sign_in_db.clone();
-            let miyoushe = sign_in_miyoushe.clone();
+    let renew_button = {
+        let renew_db = db.clone();
+        let renew_miyoushe = miyoushe.clone();
+        move |id: &str| {
+            let db = renew_db.clone();
+            let miyoushe = renew_miyoushe.clone();
             button(format!("重新扫码：{id}"), move || {
                 if scan.get_untracked() == Scan::Idle {
                     entry.set(AuthorizationEntry::SignIn);
@@ -172,8 +172,13 @@ pub(crate) fn community_page(
                 }
             })
             .into_element()
-        });
-    let game_section = crate::game_sign_in::section(db.clone(), &miyoushe, profile);
+        }
+    };
+    let (today, history, community_needs_renewal) =
+        crate::community_sign_in::controls(db.clone(), &miyoushe, profile, renew_button.clone());
+    let (game_section, game_needs_renewal) =
+        crate::game_sign_in::section(db.clone(), &miyoushe, profile, renew_button);
+    let needs_renewal = computed(move || community_needs_renewal.get() || game_needs_renewal.get());
     let refresh_db = db.clone();
     let refresh_miyoushe = miyoushe.clone();
     let feedback = move || controls.feedback(refresh_db.clone(), refresh_miyoushe.clone());
@@ -258,7 +263,7 @@ fn saved_account_view(
             .gap_2()
             .child(text(format!("已验证游戏 UID：{}", account.uid)))
             .child(text(
-                "自动签到策略：启动器打开时自动检查社区签到与游戏签到。",
+                "自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。",
             ))
             .child((idle && !needs_renewal.get()).then(|| {
                 button(format!("重新扫码：{id}"), move || {

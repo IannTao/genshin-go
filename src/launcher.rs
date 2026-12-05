@@ -18,6 +18,7 @@ use launch::GameLauncher;
 use nsh_base::tooltip;
 use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
+use nsh_core::{AccessibilityState, Checked};
 use settings::{SettingsRuntime, settings_page};
 use sidebar::{panel, sidebar};
 use std::{
@@ -641,6 +642,76 @@ pub(crate) fn focusable_button(
 ) -> (View, Option<crate::keyboard::FocusHandle>) {
     let base = button_frame(label).bg(CONTROL).text_color(INK);
     crate::keyboard::register_button_with_handle(base, action, None)
+}
+
+const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00cb_d5e1, 0x0033_4656);
+const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0012_6650, 0x0083_dfc3);
+const SWITCH_OFF_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00e6_f0f5);
+const SWITCH_ON_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0014_2821);
+
+pub(crate) fn toggle_switch(
+    test_id: &str,
+    accessibility_label: impl Into<String>,
+    checked: impl Fn() -> bool + 'static,
+    on_toggle: impl Fn() + 'static,
+) -> (View, Option<crate::keyboard::FocusHandle>) {
+    toggle_switch_sized(
+        test_id,
+        accessibility_label,
+        checked,
+        on_toggle,
+        (44.0, 24.0, 3.0, 18.0),
+    )
+}
+
+pub(crate) fn toggle_switch_sized(
+    test_id: &str,
+    accessibility_label: impl Into<String>,
+    checked: impl Fn() -> bool + 'static,
+    on_toggle: impl Fn() + 'static,
+    (width, height, padding, thumb): (f32, f32, f32, f32),
+) -> (View, Option<crate::keyboard::FocusHandle>) {
+    let checked: Rc<dyn Fn() -> bool> = Rc::new(checked);
+    let checked_state = checked.clone();
+    let checked_bg = checked.clone();
+    let checked_end = checked.clone();
+    let checked_start = checked.clone();
+    let checked_thumb = checked;
+    let track = view()
+        .test_id(test_id)
+        .w(px(width))
+        .h(px(height))
+        .p(px(padding))
+        .rounded_full()
+        .flex_row()
+        .items_center()
+        .role(AccessibilityRole::Switch)
+        .label(accessibility_label.into())
+        .accessibility_state(move || AccessibilityState {
+            checked: Some(if checked_state() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .bg(move || {
+            if checked_bg() {
+                SWITCH_ON_TRACK
+            } else {
+                SWITCH_OFF_TRACK
+            }
+        })
+        .style_when(move || checked_end(), Styled::justify_end)
+        .style_when(move || !checked_start(), Styled::justify_start)
+        .child(view().w(px(thumb)).h(px(thumb)).rounded_full().bg(move || {
+            if checked_thumb() {
+                SWITCH_ON_THUMB
+            } else {
+                SWITCH_OFF_THUMB
+            }
+        }));
+    crate::keyboard::register_button_with_handle(track, move |_| on_toggle(), None)
 }
 
 pub(crate) fn selectable_button(
