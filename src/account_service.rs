@@ -17,8 +17,15 @@ use uigf_mihoyo::{
 };
 
 const PASSPORT: &str = "https://passport-api.mihoyo.com";
+const EXCHANGE: &str = "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange";
 const ROLE_ORIGIN: &str = "https://api-takumi.mihoyo.com";
 const ROLE_QUERY: &str = "game_biz=hk4e_cn";
+
+/// Passport exchange salt used to sign the token exchange payload.
+const EXCHANGE_SALT: &str = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS";
+const TOKEN_STOKEN: i64 = 1;
+const TOKEN_LTOKEN: i64 = 2;
+const TOKEN_COOKIE: i64 = 4;
 
 #[derive(Debug)]
 struct PassportHeaders(String);
@@ -163,62 +170,150 @@ pub(crate) fn poll(qr: &QrSession) -> Result<QrStatus, String> {
         match data["status"].as_str() {
             Some("Created") => Ok(QrStatus::Waiting),
             Some("Scanned") => Ok(QrStatus::Scanned),
-            Some("Confirmed") => Ok(QrStatus::Confirmed(exchange(&passport, data).await?)),
+            Some("Confirmed") => Ok(QrStatus::Confirmed(exchange(&qr.device, data).await?)),
             _ => Err("扫码服务返回未知状态，请重新扫码".into()),
         }
     })
 }
 
 fn cookie_value(value: &Value) -> Result<&str, String> {
-    value
-        .as_str()
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() <= 4096
-                && s.bytes()
-                    .all(|b| b.is_ascii_graphic() && !matches!(b, b';' | b',' | b'"' | b'\\'))
-        })
-        .ok_or_else(|| "服务未返回有效的授权字段".into())
+    cookie_text(value.as_str().ok_or("服务未返回有效的授权字段")?)
 }
 
-async fn exchange(passport: &PassportClient, data: &Value) -> Result<Authorization, String> {
+fn cookie_text(value: &str) -> Result<&str, String> {
+    if !value.is_empty()
+        && value.len() <= 4096
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b';' | b',' | b'"' | b'\\'))
+    {
+        Ok(value)
+    } else {
+        Err("服务未返回有效的授权字段".into())
+    }
+}
+
+async fn exchange(device: &str, data: &Value) -> Result<Authorization, String> {
     let aid = cookie_value(&data["user_info"]["aid"])?;
     let mid = cookie_value(&data["user_info"]["mid"])?;
     let stoken = data["tokens"]
         .as_array()
-        .and_then(|tokens| tokens.iter().find(|t| t["token_type"] == 1))
+        .and_then(|tokens| tokens.iter().find(|t| t["token_type"] == TOKEN_STOKEN))
         .ok_or("扫码确认未返回 SToken")?;
     let stoken = cookie_value(&stoken["token"])?;
-    let session = format!("mid={mid}; stoken={stoken}");
-    let tokens = passport.get_passport_account_token_api_client();
-    let (_, cookie) = response(
-        tokens
-            .get_cookie_account_info_by_s_token(session.clone(), None)
-            .await,
-    )?;
-    success(&cookie)?;
-    let (_, login) = response(tokens.get_l_token_by_stoken(session, None).await)?;
-    success(&login)?;
-    let mut authorization = authorization_from_exchange(aid, &cookie["data"], &login["data"])?;
+    let cookie = exchange_token(device, mid, stoken, TOKEN_COOKIE).await?;
+    let ltoken = exchange_token(device, mid, stoken, TOKEN_LTOKEN).await?;
+    let mut authorization = authorization_from_exchange(aid, mid, &cookie, &ltoken)?;
     authorization.community_cookie = Some(format!("stuid={aid}; stoken={stoken}; mid={mid}"));
     authorization.validate()?;
     Ok(authorization)
 }
 
+fn exchange_body(stoken: &str, mid: &str, token_type: i64) -> Result<String, String> {
+    serde_json::to_string(&serde_json::json!({
+        "dst_token_type": token_type,
+        "mid": mid,
+        "src_token": {"token": stoken, "token_type": TOKEN_STOKEN},
+    }))
+    .map_err(|_| "无法创建换票请求".into())
+}
+
+async fn exchange_token(
+    device: &str,
+    mid: &str,
+    stoken: &str,
+    token_type: i64,
+) -> Result<String, String> {
+    let body = exchange_body(stoken, mid, token_type)?;
+    let timestamp = miyoushe::unix_seconds().ok_or("系统时间异常")?;
+    let ds = miyoushe::ds2(EXCHANGE_SALT, timestamp, &body, "")
+        .map_err(|failure| exchange_failure(&failure))?;
+    let client = miyoushe::Client::new(Duration::from_secs(30))
+        .map_err(|failure| exchange_failure(&failure))?;
+    let value = client
+        .send_json(
+            client
+                .post(EXCHANGE)
+                .header("accept", "application/json, text/plain, */*")
+                .header("content-type", "application/json")
+                .header("DS", ds)
+                .header(
+                    "user-agent",
+                    "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/2.119.2",
+                )
+                .header("x-rpc-app_id", APP_ID)
+                .header("x-rpc-app_version", "2.119.2")
+                .header("x-rpc-client_type", "2")
+                .header("x-rpc-game_biz", "bbs_cn")
+                .header("x-rpc-sdk_version", "2.44.0")
+                .header("x-rpc-account_version", "2.44.0")
+                .header("x-rpc-device_id", device)
+                .body(body),
+            None,
+            64 * 1024,
+        )
+        .await
+        .map_err(|failure| exchange_failure(&failure))?;
+    exchange_success(&value)?;
+    exchanged_token(&value, token_type)
+}
+
+fn exchange_failure(failure: &miyoushe::Failure) -> String {
+    match failure {
+        miyoushe::Failure::Timeout => "米游社服务超时，请重试".into(),
+        miyoushe::Failure::Http(status) => format!("米游社服务失败（HTTP {status}）"),
+        miyoushe::Failure::Authorization => "米游社登录状态失效，请重新扫码".into(),
+        miyoushe::Failure::Verification(code) => {
+            format!("米游社服务需要人机验证（服务代码 {code}），请稍后重试")
+        }
+        miyoushe::Failure::TooLarge => "米游社响应过大".into(),
+        miyoushe::Failure::Cookie => "米游社授权信息无效，请重新扫码".into(),
+        miyoushe::Failure::Network | miyoushe::Failure::Signing => {
+            "网络失败：无法连接米游社服务，请重试".into()
+        }
+        miyoushe::Failure::Format | miyoushe::Failure::MissingCode => "米游社响应格式异常".into(),
+        miyoushe::Failure::Client => "无法初始化米游社服务".into(),
+    }
+}
+
+fn exchange_success(value: &Value) -> Result<(), String> {
+    match miyoushe::classify(value) {
+        Ok(miyoushe::Outcome::Success) => Ok(()),
+        Ok(miyoushe::Outcome::Rejected(code @ (-464 | -5300))) => Err(format!(
+            "米游社换票服务已停用（服务代码 {code}），请更新启动器后重新扫码"
+        )),
+        Ok(miyoushe::Outcome::Rejected(code)) => Err(format!("米游社服务失败（服务代码 {code}）")),
+        Err(failure) => Err(exchange_failure(&failure)),
+    }
+}
+
+fn exchanged_token(value: &Value, token_type: i64) -> Result<String, String> {
+    let token = &value["data"]["token"];
+    if token["token_type"]
+        .as_i64()
+        .is_some_and(|actual| actual != token_type)
+    {
+        return Err("米游社换票返回了错误类型的令牌".into());
+    }
+    cookie_value(&token["token"])
+        .map(str::to_owned)
+        .map_err(|_| "换票服务返回缺少授权令牌".into())
+}
+
 fn authorization_from_exchange(
     aid: &str,
-    cookie: &Value,
-    login: &Value,
+    mid: &str,
+    cookie: &str,
+    login: &str,
 ) -> Result<Authorization, String> {
-    if cookie_value(&cookie["uid"])? != aid {
-        return Err("扫码账号与 Cookie 账号不一致".into());
-    }
-    let cookie = cookie_value(&cookie["cookie_token"])?;
-    let login = cookie_value(&login["ltoken"])?;
+    let cookie = cookie_text(cookie)?;
+    let login = cookie_text(login)?;
     let authorization = Authorization {
         account_id: aid.into(),
         cookie_header: format!(
-            "account_id={aid}; cookie_token={cookie}; ltuid={aid}; ltoken={login}"
+            "ltoken={login}; ltuid={aid}; account_id={aid}; cookie_token={cookie}; \
+             account_mid_v2={mid}; account_id_v2={aid}; cookie_token_v2={cookie}; \
+             ltoken_v2={login}; ltmid_v2={mid}; ltuid_v2={aid}"
         ),
         community_cookie: None,
     };
@@ -417,23 +512,95 @@ mod tests {
     }
 
     #[test]
-    fn stores_only_exchanged_cookies_for_the_confirmed_account() -> Result<(), String> {
-        let cookie = serde_json::json!({"uid":"123","cookie_token":"cookie"});
-        let login = serde_json::json!({"ltoken":"login"});
-        let auth = super::authorization_from_exchange("123", &cookie, &login)?;
+    fn builds_exchange_body_with_stoken_mid_and_requested_type() -> Result<(), String> {
         assert_eq!(
-            auth.cookie_header,
-            "account_id=123; cookie_token=cookie; ltuid=123; ltoken=login"
+            super::exchange_body("v2_stoken", "mid-1", super::TOKEN_COOKIE)?,
+            r#"{"dst_token_type":4,"mid":"mid-1","src_token":{"token":"v2_stoken","token_type":1}}"#
         );
-        assert!(super::authorization_from_exchange("124", &cookie, &login).is_err());
+        assert_eq!(
+            super::exchange_body("v2_stoken", "mid-1", super::TOKEN_LTOKEN)?,
+            r#"{"dst_token_type":2,"mid":"mid-1","src_token":{"token":"v2_stoken","token_type":1}}"#
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reads_exchanged_token_and_rejects_a_mismatched_type() -> Result<(), String> {
+        let cookie = json!({"retcode":0,"data":{"token":{"token_type":4,"token":"v2_cookie"}}});
+        assert_eq!(
+            super::exchanged_token(&cookie, super::TOKEN_COOKIE)?,
+            "v2_cookie"
+        );
+        assert!(super::exchanged_token(&cookie, super::TOKEN_LTOKEN).is_err());
         assert!(
-            super::authorization_from_exchange(
-                "123",
-                &cookie,
-                &serde_json::json!({"ltoken":"a;b=c"})
+            super::exchanged_token(
+                &json!({"retcode":0,"data":{"token":{"token_type":2,"token":"v2_login"}}}),
+                super::TOKEN_LTOKEN
+            )
+            .is_ok()
+        );
+        assert!(
+            super::exchanged_token(
+                &json!({"retcode":0,"data":{"token":{"token_type":4}}}),
+                super::TOKEN_COOKIE
             )
             .is_err()
         );
+        assert!(
+            super::exchanged_token(&json!({"retcode":0,"data":null}), super::TOKEN_COOKIE).is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn classifies_retired_exchange_and_risk_control_errors() {
+        assert_eq!(super::exchange_success(&json!({"retcode":0})), Ok(()));
+        for code in [-464, -5300] {
+            assert_eq!(
+                super::exchange_success(&json!({"retcode":code})),
+                Err(format!(
+                    "米游社换票服务已停用（服务代码 {code}），请更新启动器后重新扫码"
+                ))
+            );
+        }
+        assert_eq!(
+            super::exchange_success(&json!({"retcode":-100})),
+            Err("米游社登录状态失效，请重新扫码".into())
+        );
+        assert_eq!(
+            super::exchange_success(&json!({"retcode":1034})),
+            Err("米游社服务需要人机验证（服务代码 1034），请稍后重试".into())
+        );
+        assert_eq!(
+            super::exchange_success(&json!({"retcode":-1,"message":"当前操作频繁"})),
+            Err("米游社服务失败（服务代码 -1）".into())
+        );
+        assert_eq!(
+            super::exchange_success(&json!({})),
+            Err("米游社响应格式异常".into())
+        );
+    }
+
+    #[test]
+    fn stores_exchanged_cookies_for_the_confirmed_account() -> Result<(), String> {
+        let auth = super::authorization_from_exchange("123", "mid-1", "v2_cookie", "v2_login")?;
+        for field in [
+            "account_id=123",
+            "cookie_token=v2_cookie",
+            "ltuid=123",
+            "ltoken=v2_login",
+            "account_id_v2=123",
+            "account_mid_v2=mid-1",
+            "cookie_token_v2=v2_cookie",
+            "ltoken_v2=v2_login",
+            "ltmid_v2=mid-1",
+            "ltuid_v2=123",
+        ] {
+            assert!(auth.cookie_header.contains(field), "missing {field}");
+        }
+        assert!(super::authorization_from_exchange("abc", "mid-1", "cookie", "login").is_err());
+        assert!(super::authorization_from_exchange("123", "mid-1", "a;b=c", "login").is_err());
+        assert!(super::authorization_from_exchange("123", "mid-1", "cookie", "a;b=c").is_err());
         Ok(())
     }
     #[test]
