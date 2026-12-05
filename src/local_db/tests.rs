@@ -684,6 +684,31 @@ fn clearing_one_history_preserves_other_records_and_the_saved_account()
 }
 
 #[test]
+fn account_and_uid_history_cleanup_preserves_machine_wide_playtime()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-playtime-isolation", &["987654321"])?;
+    let state = temp.save_authorization(grant("10001", "test-cookie"), "123456789", None)?;
+    let account = state.account.ok_or("missing verified account")?;
+    seed_example_history(&temp)?;
+    let session = temp.playtime_begin(1_000, 1_000)?;
+    temp.playtime_finish(session, 1_100, 100, 1_100)?;
+    temp.playtime_begin(2_000, 2_000)?;
+    let closed = temp.playtime_sessions()?;
+    let open = temp.playtime_open_sessions()?;
+    assert_eq!(closed.len(), 1);
+    assert_eq!(open.len(), 1);
+
+    temp.delete_uid_history("123456789")?;
+    assert_eq!(temp.playtime_sessions()?, closed);
+    assert_eq!(temp.playtime_open_sessions()?, open);
+
+    temp.remove_authorization(&account)?;
+    assert_eq!(temp.playtime_sessions()?, closed);
+    assert_eq!(temp.playtime_open_sessions()?, open);
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires an isolated Windows directory with a real QR authorization"]
 fn restored_passport_authorization_has_paired_cookie_fields()
 -> Result<(), Box<dyn std::error::Error>> {

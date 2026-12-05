@@ -1332,6 +1332,128 @@ test("navigates removal and history dialogs in reading order and restores focus 
   await app.waitFor("删除历史记录");
 });
 
+test("clears playtime only after the cancel-first confirmation and restarts running or idle sessions", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await app.press("fixture-playtime-controls");
+  await app.press("游戏管理");
+  expect(app.shows("id:playtime-empty")).toBe(true);
+  await app.press("id:playtime-clear");
+  expect(app.dialogs()).toHaveLength(0);
+  await app.press("fixture-playtime-start");
+  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.press("fixture-playtime-advance");
+  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.press("fixture-playtime-stop");
+  await app.waitFor("未运行");
+
+  await app.waitFor("1 分钟");
+  expect(app.texts()).toContain("1 次");
+  expect(app.shows("id:playtime-empty")).toBe(false);
+
+  // The first press only opens the confirmation; its default answer cancels it.
+  await app.press("id:playtime-clear");
+  expect(app.dialogs()[0]).toMatchObject({
+    title: "确认清空全部游玩记录？",
+    message: "将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。",
+    buttons: ["取消", "确认清空"],
+    cancelable: false,
+  });
+  expect(app.texts()).toContain("1 次");
+
+  // Clearing while the game runs restarts the live session at the clear moment.
+  await app.press("fixture-playtime-start");
+  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.press("fixture-playtime-advance");
+  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+
+  app.onDialog(() => "确认清空");
+  await app.press("id:playtime-clear");
+  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  expect(app.shows("id:playtime-metric-total-value")).toBe(true);
+  expect(app.texts()).toContain("1 次");
+  expect(app.shows("id:playtime-empty")).toBe(false);
+
+  await app.press("fixture-playtime-advance");
+  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.press("fixture-playtime-stop");
+  await app.waitFor("未运行");
+  expect(app.texts()).toContain("1 分钟");
+  expect(app.texts()).toContain("1 次");
+
+  // The cleared-and-restarted history survives a launcher restart.
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("1 分钟");
+  expect(app.texts()).toContain("1 次");
+
+  // Clearing while idle leaves an empty state that also survives a restart.
+  app.onDialog(() => "确认清空");
+  await app.press("id:playtime-clear");
+  await app.waitFor("暂无游玩记录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("暂无游玩记录");
+  expect(app.texts()).toContain("0 次");
+});
+
+test("keeps playtime after removing the account and deleting a UID's history", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await app.press("fixture-playtime-controls");
+  await app.press("角色资料");
+  await app.type("game-uid", "987654321");
+  await app.press("创建 UID 数据空间");
+  await app.press("米游社");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
+
+  await app.press("fixture-playtime-start");
+  await app.press("游戏管理");
+  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.press("fixture-playtime-advance");
+  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.press("fixture-playtime-stop");
+  await app.waitFor("未运行");
+  await app.waitFor("1 分钟");
+  expect(app.texts()).toContain("1 次");
+
+  await app.press("米游社");
+  await app.press("管理授权");
+  app.onDialog(() => "取消");
+  await app.press("移除账号：10001");
+  expect(app.dialogs()[0]).toMatchObject({
+    title: "移除米哈游账号 10001？",
+    buttons: ["取消", "确认移除账号：10001"],
+  });
+  app.onDialog(() => "确认移除账号：10001");
+  await app.press("移除账号：10001");
+  await app.waitFor("尚未保存米哈游账号");
+
+  await app.press("游戏管理");
+  await app.waitFor("1 分钟");
+  expect(app.texts()).toContain("1 次");
+
+  await app.press("角色资料");
+  await app.press("资料管理");
+  app.onDialog(() => "取消");
+  await app.press("删除历史记录");
+  expect(app.dialogs()[2]).toMatchObject({
+    title: "删除 UID 987654321 的历史记录？",
+    buttons: ["取消", "确认删除 UID：987654321"],
+  });
+  app.onDialog(() => "确认删除 UID：987654321");
+  await app.press("删除历史记录");
+  await app.waitFor("已清除 UID 987654321 的本机历史记录");
+
+  await app.press("游戏管理");
+  await app.waitFor("1 分钟");
+  expect(app.texts()).toContain("1 次");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("1 分钟");
+  expect(app.texts()).toContain("1 次");
+});
+
 test("keeps ordinary launch, full path confirmation, and data pages usable in a narrow window", async () => {
   const app = await open(".", { width: 520, height: 640, platform: "windows", colorScheme: "light", clock: {} });
   await app.press("模拟仅发现一处安装");

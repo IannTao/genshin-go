@@ -8,7 +8,7 @@ use nsh_app_genshin_go::game_sign_in::{
 };
 use nsh_app_genshin_go::launcher::{
     DesktopHost, DirectoryChoice, DirectoryPurpose, GameInstaller, GameLaunch, GameProcess,
-    MiyoushePort, ScannerLaunch, WorkbenchRuntime, launcher,
+    MiyoushePort, PlaytimeSample, ScannerLaunch, WorkbenchRuntime, launcher,
 };
 use nsh_app_genshin_go::local_db::{AppDataDir, LocalDb};
 use nsh_core::prelude::*;
@@ -16,7 +16,7 @@ use std::{
     cell::{Cell, RefCell},
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 const CONFIRMED_WITH_NEW_COOKIE: u32 = 7;
@@ -70,6 +70,9 @@ struct Environment {
     db: Result<LocalDb, String>,
     sign_in_day: Signal<u64>,
     suspended_seconds: Signal<u64>,
+    playtime_running: Signal<bool>,
+    playtime_active: Signal<u64>,
+    playtime_wall: Signal<u64>,
     sign_in_reply: Signal<Result<SignInResult, Failure>>,
     sign_in_attempts: Signal<u32>,
     game_sign_in_reply: Signal<Result<GameSignInResult, Failure>>,
@@ -338,6 +341,15 @@ impl DesktopHost for Environment {
         self.scanner.borrow().as_ref().unwrap().launch()
     }
 
+    fn playtime_sample(&self) -> Result<PlaytimeSample, String> {
+        Ok(PlaytimeSample {
+            running: self.playtime_running.get_untracked(),
+            wall_clock: SystemTime::UNIX_EPOCH
+                + Duration::from_secs(self.playtime_wall.get_untracked()),
+            active: Duration::from_secs(self.playtime_active.get_untracked()),
+        })
+    }
+
     fn installer(&self) -> Option<&dyn GameInstaller> {
         Some(self)
     }
@@ -437,6 +449,9 @@ pub fn Fixture() -> impl IntoElement {
         db: db.clone(),
         sign_in_day: signal(1),
         suspended_seconds: signal(0),
+        playtime_running: signal(false),
+        playtime_active: signal(0),
+        playtime_wall: signal(1_800_000_000),
         sign_in_reply: signal(Ok(claimed(Completion::AlreadySigned))),
         sign_in_attempts: signal(0),
         game_sign_in_reply: signal(Ok(GameSignInResult {
@@ -546,6 +561,10 @@ pub fn Fixture() -> impl IntoElement {
     let scanner = None::<View>;
     let sign_in_day = environment.sign_in_day;
     let suspended_seconds = environment.suspended_seconds;
+    let playtime_running = environment.playtime_running;
+    let playtime_active = environment.playtime_active;
+    let playtime_wall = environment.playtime_wall;
+    let playtime_controls = signal(false);
     let sign_in_reply = environment.sign_in_reply;
     let sign_in_attempts = environment.sign_in_attempts;
     let game_sign_in_reply = environment.game_sign_in_reply;
@@ -560,14 +579,52 @@ pub fn Fixture() -> impl IntoElement {
         .child(scanner)
         .child(
             view()
-                .on_press(move || sign_in_day.update(|day| *day += 1))
-                .child(text("模拟签到跨日")),
+                .flex_row()
+                .gap_2()
+                .child(
+                    view()
+                        .on_press(move || sign_in_day.update(|day| *day += 1))
+                        .child(text("模拟签到跨日")),
+                )
+                .child(
+                    view()
+                        .on_press(move || suspended_seconds.update(|seconds| *seconds += 10))
+                        .child(text("模拟休眠恢复")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-playtime-controls")
+                        .on_press(move || playtime_controls.update(|open| *open = !*open))
+                        .child(text("模拟游玩")),
+                ),
         )
-        .child(
+        .child(when(move || playtime_controls.get(), move || {
             view()
-                .on_press(move || suspended_seconds.update(|seconds| *seconds += 10))
-                .child(text("模拟休眠恢复")),
-        )
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    view()
+                        .test_id("fixture-playtime-start")
+                        .on_press(move || playtime_running.set(true))
+                        .child(text("模拟游玩开始")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-playtime-advance")
+                        .on_press(move || {
+                            playtime_active.update(|seconds| *seconds += 60);
+                            playtime_wall.update(|seconds| *seconds += 60);
+                        })
+                        .child(text("模拟游玩 60 秒")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-playtime-stop")
+                        .on_press(move || playtime_running.set(false))
+                        .child(text("模拟游玩退出")),
+                )
+        }))
         .child(
             view()
                 .on_press(move || sign_in_reply.set(Err(Failure::Other("无法连接米游社".into()))))

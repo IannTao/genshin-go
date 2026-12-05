@@ -307,6 +307,8 @@ From `tests/.fixture`, run `nsh test .windows/authorization.test.ts --target win
 to verify that Enter cancels account removal in the Windows window.
 Run `nsh test .windows/history.test.ts --target windows` to verify that Enter
 cancels history deletion.
+Run `nsh test .windows/playtime.test.ts --target windows` to verify that Enter
+or Escape cancels clearing playtime and Tab then Enter confirms it.
 Run the [live account validation](docs/validation/t02.md#重跑验证) separately.
 
 Windows storage tests create their own temporary databases and use DPAPI under
