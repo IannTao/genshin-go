@@ -109,6 +109,22 @@ impl PlaytimeBoard {
         )
     }
 
+    fn summary_label(&self) -> String {
+        match self.live {
+            Some(live) => format!(
+                "游戏中 · 本次已玩 {}（累计 {}）",
+                format_duration(live.active.as_secs()),
+                self.total_label()
+            ),
+            None if self.summary.total == 0 => "累计游玩 0 分钟".into(),
+            None => format!(
+                "累计游玩 {} · 今日 {}",
+                self.total_label(),
+                self.today_label()
+            ),
+        }
+    }
+
     fn total_label(&self) -> String {
         format_duration(self.summary.total)
     }
@@ -663,6 +679,48 @@ impl PlaytimeSession {
                 session.clear();
             }
         });
+    }
+
+    /// Renders the lightweight home playtime summary shared with the management card.
+    pub(crate) fn summary(&self, open: impl Fn() + 'static) -> View {
+        let board = self.board;
+        let running = move || board.with(PlaytimeBoard::running);
+        let (summary, _) = crate::keyboard::register_button(
+            view()
+                .test_id("home-playtime-summary")
+                .w_full()
+                .min_w(px(0.0))
+                .px(px(10.0))
+                .py(px(6.0))
+                .rounded(px(6.0))
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .role(AccessibilityRole::Button)
+                .bg(move || if running() { NAV_ACTIVE_BG } else { SURFACE })
+                .border_1()
+                .border_color(move || if running() { PROGRESS } else { BORDER })
+                .child(when(running, || {
+                    view()
+                        .test_id("home-playtime-dot")
+                        .w(px(8.0))
+                        .h(px(8.0))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(PROGRESS)
+                }))
+                .child(
+                    text(move || board.with(PlaytimeBoard::summary_label))
+                        .test_id("home-playtime-text")
+                        .min_w(px(0.0))
+                        .text_size(px(12.0))
+                        .text_color(move || if running() { PROGRESS } else { MUTED_INK })
+                        .style_when(running, |style| style.font_weight(FontWeight::BOLD)),
+                ),
+            Rc::new(open),
+            None,
+        );
+        summary
     }
 
     /// Renders the complete game-management playtime card.

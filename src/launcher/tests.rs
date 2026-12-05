@@ -1,8 +1,16 @@
 use super::{
-    DesktopHost, PlaytimeSample, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, WorkbenchRuntime,
-    launcher,
+    DesktopHost, MiyoushePort, PlaytimeSample, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH,
+    WorkbenchRuntime, launcher,
 };
-use crate::local_db::{AppDataDir, LocalDb};
+use crate::{
+    accounts::Authorization,
+    community_sign_in::{Clock, Completion, Operation as CommunityOperation, SignInResult},
+    game_sign_in::{
+        GameSignInRecord, GameSignInResult, GameSignInStatus, Operation as GameOperation,
+    },
+    local_db::{AppDataDir, LocalDb},
+    profile::VerifiedAccount,
+};
 use nsh_core::{
     ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId, Points,
     element::Root, prelude::*,
@@ -15,6 +23,45 @@ use std::{
 };
 
 const SAMPLE_WALL: u64 = 1_800_000_000;
+const SAMPLE_DAY: u64 = SAMPLE_WALL / 86_400;
+
+#[derive(Clone, Copy)]
+struct LayoutMiyoushe {
+    day: u64,
+}
+
+impl MiyoushePort for LayoutMiyoushe {
+    fn community_clock(&self) -> Option<Clock> {
+        Some(Clock {
+            day: self.day,
+            suspended: Duration::ZERO,
+        })
+    }
+
+    fn community_sign_in(
+        &self,
+        _request: crate::community_sign_in::SignInRequest,
+    ) -> CommunityOperation {
+        Box::pin(async {
+            Ok(SignInResult {
+                completion: Completion::AlreadySigned,
+                reward_claimed: true,
+                reward_points: Some(30),
+            })
+        })
+    }
+
+    fn game_sign_in(&self, _request: crate::game_sign_in::GameSignInRequest) -> GameOperation {
+        Box::pin(async {
+            Ok(GameSignInResult {
+                completion: Completion::AlreadySigned,
+                reward_name: Some("原石".into()),
+                reward_count: Some(20),
+                month_signed_days: Some(12),
+            })
+        })
+    }
+}
 
 struct LayoutDesktop {
     discovered: Vec<PathBuf>,
@@ -68,8 +115,11 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
         saved: props.saved.get_untracked().map(PathBuf::from),
         running: props.running.get_untracked(),
     });
+    let miyoushe: Rc<dyn MiyoushePort> = Rc::new(LayoutMiyoushe { day: SAMPLE_DAY });
     let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
-        Ok(directory) => WorkbenchRuntime::headless(Ok(directory)).with_desktop(desktop),
+        Ok(directory) => WorkbenchRuntime::headless(Ok(directory))
+            .with_desktop(desktop)
+            .with_miyoushe(miyoushe),
         Err(error) => WorkbenchRuntime::headless(Err(error)),
     };
     launcher(runtime)
@@ -835,6 +885,35 @@ fn seed_layout_plugins(plugins_dir: &Path) -> Result<(), String> {
     std::fs::write(zed.join("entry.dll"), b"z").map_err(|e| e.to_string())
 }
 
+fn seed_sign_in_account(db: &LocalDb) -> Result<VerifiedAccount, String> {
+    let profile = db.save_authorization(
+        Authorization {
+            account_id: "200000001".into(),
+            cookie_header: "account_id_v2=fixture; ltoken=fixture".into(),
+            community_cookie: Some("ltoken_v2=fixture".into()),
+        },
+        "100000001",
+        None,
+    )?;
+    profile
+        .account
+        .ok_or_else(|| "missing seeded account".to_owned())
+}
+
+fn seed_game_sign_in_record(db: &LocalDb, account: &VerifiedAccount) -> Result<(), String> {
+    db.save_game_sign_in_record(
+        account,
+        &GameSignInRecord {
+            day: SAMPLE_DAY,
+            status: GameSignInStatus::AlreadySigned,
+            reward_name: Some("原石".into()),
+            reward_count: Some(20),
+            month_signed_days: Some(12),
+            updated_at: SAMPLE_WALL,
+        },
+    )
+}
+
 fn assert_within_width(inner: Bounds<Points>, outer: Bounds<Points>, label: &str) {
     assert!(
         inner.size.width.0 > 0.0 && inner.size.width.0 <= outer.size.width.0 + 1.0,
@@ -1216,6 +1295,159 @@ fn game_management_renders_the_playtime_empty_state() -> Result<(), String> {
     assert_eq!(app.text("playtime-metric-count-value"), "0 次");
     assert!(app.text("playtime-empty-text").contains("不足 10 秒"));
     assert!(!app.has("playtime-session-0"));
+    Ok(())
+}
+
+fn assert_home_cards_layout(app: &LayoutHarness, label: &str) {
+    let content = app.frame("launcher-content");
+    let card_ids = [
+        "home-signin-card",
+        "home-current-space-card",
+        "home-install-card",
+    ];
+    let cards: Vec<_> = card_ids.iter().map(|id| app.frame(id)).collect();
+    for (id, frame) in card_ids.iter().zip(&cards) {
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0,
+            "{label}: {id} has no positive bounds: {frame:?}"
+        );
+        assert_within_width(*frame, content, &format!("{label} {id}"));
+    }
+    for (index, first) in cards.iter().enumerate() {
+        for second in &cards[index + 1..] {
+            let apart_x = first.origin.x.0 + first.size.width.0 <= second.origin.x.0 + 1.0
+                || second.origin.x.0 + second.size.width.0 <= first.origin.x.0 + 1.0;
+            let apart_y = first.origin.y.0 + first.size.height.0 <= second.origin.y.0 + 1.0
+                || second.origin.y.0 + second.size.height.0 <= first.origin.y.0 + 1.0;
+            assert!(
+                apart_x || apart_y,
+                "{label}: home cards overlap: first={first:?}, second={second:?}"
+            );
+        }
+    }
+    let preset = app.frame("home-preset-card");
+    assert!(
+        preset.size.width.0 > 0.0 && preset.size.height.0 > 0.0,
+        "{label}: preset card has no positive bounds: {preset:?}"
+    );
+    assert_within_width(preset, content, &format!("{label} home-preset-card"));
+    for (id, card) in card_ids.iter().zip(&cards) {
+        assert!(
+            card.origin.y.0 + card.size.height.0 <= preset.origin.y.0 + 1.0,
+            "{label}: preset card overlaps {id}: card={card:?}, preset={preset:?}"
+        );
+    }
+}
+
+#[test]
+fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared(
+        1320.0,
+        870.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            let account = seed_sign_in_account(db)?;
+            seed_game_sign_in_record(db, &account)
+        },
+    )?;
+
+    assert!(app.has("home-playtime-summary"));
+    assert_eq!(app.text("home-playtime-text"), "累计游玩 0 分钟");
+    assert_eq!(app.text("home-signin-title"), "米游社每日签到");
+    assert!(app.text("home-signin-role-value").contains("UID 100000001"));
+    assert!(
+        app.text("home-signin-community-value").contains("米游币")
+            || app.text("home-signin-community-value").contains("待处理")
+    );
+    let game_value = app.text("home-signin-game-value");
+    assert!(
+        game_value.contains("已签到")
+            && game_value.contains("原石 × 20")
+            && game_value.contains("本月 12 天"),
+        "unexpected home game sign-in value: {game_value:?}"
+    );
+
+    assert_home_cards_layout(&app, "wide 1320x870");
+
+    app.set_viewport(1040.0, 720.0);
+    assert_home_cards_layout(&app, "expanded 1040x720");
+
+    app.press("launcher-sidebar-toggle");
+    assert_home_cards_layout(&app, "collapsed 1040x720");
+
+    app.set_viewport(520.0, 640.0);
+    assert_home_cards_layout(&app, "narrow 520x640");
+
+    app.press("launcher-theme-toggle");
+    assert_home_cards_layout(&app, "dark narrow 520x640");
+
+    app.press("nav-game");
+    let content = app.frame("launcher-content");
+    for test_id in [
+        "playtime-section",
+        "playtime-badge",
+        "playtime-metric-total",
+        "playtime-metric-today",
+        "playtime-empty",
+    ] {
+        assert!(
+            app.has(test_id),
+            "missing game management test id {test_id}"
+        );
+        let frame = app.frame(test_id);
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.width.0 <= content.size.width.0 + 1.0,
+            "game management {test_id} overflows: frame={frame:?}, content={content:?}"
+        );
+    }
+
+    app.press("nav-community");
+    let content = app.frame("launcher-content");
+    for test_id in [
+        "community-sign-in-today",
+        "community-sign-in-status",
+        "community-sign-in-history",
+        "game-sign-in-section",
+        "game-sign-in-status",
+        "game-sign-in-history",
+    ] {
+        assert!(app.has(test_id), "missing community test id {test_id}");
+        let frame = app.frame(test_id);
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.width.0 <= content.size.width.0 + 1.0,
+            "community {test_id} overflows: frame={frame:?}, content={content:?}"
+        );
+    }
+    assert!(app.text("game-sign-in-status").starts_with("今日已签到"));
+
+    Ok(())
+}
+
+#[test]
+fn home_playtime_summary_tracks_a_running_game() -> Result<(), String> {
+    let app = LayoutHarness::open_prepared_running(
+        1320.0,
+        870.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        true,
+        |db| {
+            let account = seed_sign_in_account(db)?;
+            seed_game_sign_in_record(db, &account)
+        },
+    )?;
+
+    assert!(app.has("home-playtime-dot"));
+    let summary = app.text("home-playtime-text");
+    assert!(
+        summary.starts_with("游戏中 · 本次已玩"),
+        "unexpected running playtime summary: {summary:?}"
+    );
+    assert!(
+        summary.contains("累计"),
+        "unexpected running summary: {summary:?}"
+    );
     Ok(())
 }
 
