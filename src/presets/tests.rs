@@ -2,7 +2,7 @@ use super::{
     AutoWear, Automation, PresetDraft, PresetSlotBinding, Slot, SlotResult, SlotStatus,
     WearOutcome, WearResult, auto_wear, clear_uid, delete_preset, list_character_presets,
     list_presets, read_preset, replace_slots, save_auto_wear, save_automation, save_preset,
-    save_result,
+    save_result, update_preset,
 };
 use crate::local_db::{LocalDb, TempDb};
 
@@ -160,6 +160,62 @@ fn presets_validate_names_slots_and_instance_uniqueness() -> Result<(), Box<dyn 
     let replaced = read_preset(&temp, UID_A, preset_id)?.ok_or("missing redesigned preset")?;
     assert_eq!(replaced.slots.len(), 1);
     assert_eq!(replaced.slots[0].slot, Slot::Goblet);
+    Ok(())
+}
+
+#[test]
+fn editing_renames_and_replaces_slots_without_touching_other_uids()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-presets-edit", &[UID_A, UID_B])?;
+    let preset_id = save_preset(&temp, &draft(UID_A, GUID_A, "旧名称"))?;
+    save_preset(&temp, &draft(UID_A, GUID_A, "已占用"))?;
+
+    let mut slots = vec![binding(Slot::Goblet, "goblet-one")];
+    slots.push(binding(Slot::Circlet, "circlet-one"));
+    update_preset(&temp, UID_A, preset_id, " 新名称 ", &slots)?;
+    let updated = read_preset(&temp, UID_A, preset_id)?.ok_or("missing edited preset")?;
+    assert_eq!(updated.name, "新名称");
+    assert_eq!(updated.slots.len(), 2);
+    assert_eq!(
+        updated
+            .slot(Slot::Goblet)
+            .map(|binding| binding.instance_guid.as_str()),
+        Some("goblet-one")
+    );
+
+    assert_eq!(
+        update_preset(&temp, UID_A, preset_id, " 已占用 ", &slots),
+        Err("同一角色下已存在同名圣遗物预设".into())
+    );
+    assert_eq!(
+        update_preset(&temp, UID_A, preset_id, "  ", &slots),
+        Err("请输入圣遗物预设名称".into())
+    );
+    assert_eq!(
+        update_preset(&temp, UID_A, preset_id, "新名称", &[]),
+        Err("圣遗物预设至少需要绑定一件圣遗物".into())
+    );
+    assert_eq!(
+        update_preset(
+            &temp,
+            UID_A,
+            preset_id,
+            "新名称",
+            &[binding(Slot::Flower, "same"), binding(Slot::Plume, "same")],
+        ),
+        Err("同一件圣遗物不能绑定到同一个预设的两个部位".into())
+    );
+    assert_eq!(
+        update_preset(&temp, UID_B, preset_id, "跨 UID", &slots),
+        Err("圣遗物预设不存在".into())
+    );
+    assert_eq!(
+        read_preset(&temp, UID_A, preset_id)?
+            .ok_or("missing kept preset")?
+            .slots
+            .len(),
+        2
+    );
     Ok(())
 }
 

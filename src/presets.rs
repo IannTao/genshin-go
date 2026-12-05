@@ -19,7 +19,7 @@ mod tests;
 )]
 pub(crate) use store::{
     auto_wear, clear_uid, delete_preset, list_character_presets, list_presets, read_preset,
-    replace_slots, save_auto_wear, save_automation, save_preset, save_result,
+    replace_slots, save_auto_wear, save_automation, save_preset, save_result, update_preset,
 };
 
 pub(crate) const SCHEMA: &str = store::SCHEMA;

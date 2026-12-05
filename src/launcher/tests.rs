@@ -1663,17 +1663,16 @@ fn game_proxy_status_matches_home_character_detail_and_plugin_entry() -> Result<
         );
         if key == "connected" {
             assert!(!app.has("profile-character-detail-readonly"));
-            assert!(
-                app.text("profile-character-detail-preset-create")
-                    .contains("后续版本开放")
-            );
+            assert!(app.has("profile-character-detail-preset-create"));
+            assert!(!app.has("profile-character-detail-preset-create-disabled"));
         } else {
             assert!(
                 app.text("profile-character-detail-readonly")
                     .contains("只读模式")
             );
+            assert!(!app.has("profile-character-detail-preset-create"));
             assert!(
-                app.text("profile-character-detail-preset-create")
+                app.text("profile-character-detail-preset-create-disabled")
                     .contains("只读")
             );
         }
@@ -2375,6 +2374,401 @@ fn character_detail_keeps_roster_tab_and_scopes_presets_to_the_browsed_uid() -> 
         format!("当前游戏 UID：{UID_B}")
     );
     assert!(app.has("profile-roster-panel"));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn preset_artifact(
+    set_key: &str,
+    slot_key: &str,
+    level: u8,
+    main_stat_key: &str,
+    location: Option<&str>,
+    substats: &[(&str, f64)],
+) -> crate::inventory::archive::Artifact {
+    crate::inventory::archive::Artifact {
+        set_key: set_key.into(),
+        slot_key: slot_key.into(),
+        rarity: 5,
+        main_stat_key: main_stat_key.into(),
+        level,
+        substats: substats
+            .iter()
+            .map(|(key, value)| crate::inventory::archive::Substat {
+                key: (*key).into(),
+                value: *value,
+                initial_value: None,
+                rolls: Vec::new(),
+                extra: std::collections::BTreeMap::default(),
+            })
+            .collect(),
+        unactivated_substats: Vec::new(),
+        location: location.map(str::to_owned),
+        lock: Some(false),
+        extra: std::collections::BTreeMap::default(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn preset_character(guid: &str, element: &str) -> crate::roster::Character {
+    crate::roster::Character {
+        guid: Some(guid.into()),
+        config_id: Some("10000005".into()),
+        key: "Traveler".into(),
+        element: Some(element.into()),
+        level: 80,
+        ascension: 5,
+        constellation: 4,
+        talent: crate::roster::Talent {
+            auto: 6,
+            skill: 7,
+            burst: 8,
+        },
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one seeded inventory proves creation, validation, filtering, ordering, persistence, and UID isolation"
+)]
+fn preset_editor_creates_with_empty_slots_and_keeps_results_after_reopen() -> Result<(), String> {
+    const UID_A: &str = "123450311";
+    const UID_B: &str = "123450322";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            let inventory = crate::inventory::archive::Inventory {
+                weapons: Vec::new(),
+                artifacts: vec![
+                    preset_artifact(
+                        "AlphaSet",
+                        "flower",
+                        20,
+                        "hp",
+                        Some("Traveler"),
+                        &[("critRate_", 6.6)],
+                    ),
+                    preset_artifact("BetaSet", "flower", 4, "hp", None, &[("critDMG_", 7.0)]),
+                    preset_artifact("AlphaSet", "plume", 20, "atk", Some("Traveler"), &[]),
+                    preset_artifact("AlphaSet", "sands", 12, "atk_", Some("Traveler"), &[]),
+                    preset_artifact("AlphaSet", "goblet", 16, "pyro_dmg_", Some("Traveler"), &[]),
+                    preset_artifact("AlphaSet", "circlet", 8, "critDMG_", Some("Traveler"), &[]),
+                ],
+                materials: std::collections::BTreeMap::default(),
+            };
+            crate::inventory::save_captured_inventory(db, UID_A, &inventory, 1_760_000_000_000)?;
+            crate::roster::save_captured(
+                db,
+                UID_A,
+                &[preset_character("guid-anemo", "Anemo")],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            crate::roster::save_captured(
+                db,
+                UID_B,
+                &[preset_character("guid-geo", "Geo")],
+                1_760_000_000_000,
+                1_760_000_000_200,
+            )?;
+            db.select_uid(UID_A, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert!(app.has("profile-character-detail-preset-create"));
+    app.press("profile-character-detail-preset-create");
+    assert_eq!(app.text("profile-preset-editor-name"), "");
+    app.type_text("profile-preset-editor-name", "开荒配装");
+
+    app.press("profile-preset-editor-save");
+    assert!(
+        app.text("profile-preset-error")
+            .contains("至少需要绑定一件圣遗物")
+    );
+
+    app.press("profile-preset-editor-current-flower");
+    assert!(
+        app.text("profile-preset-editor-slot-flower-selected")
+            .contains("AlphaSet +20 生命值")
+    );
+    app.press("profile-preset-editor-current-sands");
+    assert!(
+        app.text("profile-preset-editor-slot-sands-selected")
+            .contains("AlphaSet +12 攻击力百分比")
+    );
+    app.press("profile-preset-editor-clear-sands");
+    assert!(
+        app.text("profile-preset-editor-slot-sands-summary")
+            .contains("空位（穿戴时保留当前装备）")
+    );
+
+    app.press("profile-preset-editor-warehouse-flower");
+    assert_eq!(
+        app.text("profile-preset-picker-title"),
+        "从仓库选择：生之花"
+    );
+    let first = app.text("profile-preset-picker-artifact-0-summary");
+    assert!(first.contains("AlphaSet · +20 · 主词条：生命值"));
+    assert!(first.contains("暴击率 +6.6"));
+    app.press("profile-preset-picker-sort");
+    assert!(
+        app.text("profile-preset-picker-artifact-0-summary")
+            .contains("BetaSet · +4 · 主词条：生命值")
+    );
+    app.press("profile-preset-picker-filter-0");
+    assert!(
+        app.text("profile-preset-picker-artifact-0-summary")
+            .contains("AlphaSet · +20")
+    );
+    assert!(!app.has("profile-preset-picker-artifact-1-summary"));
+    app.press("profile-preset-picker-artifact-0-select");
+    assert!(app.has("profile-preset-editor"));
+    assert!(!app.has("profile-preset-picker"));
+    assert!(
+        app.text("profile-preset-editor-slot-flower-selected")
+            .contains("AlphaSet +20 生命值")
+    );
+
+    app.press("profile-preset-editor-save");
+    assert!(!app.has("profile-preset-editor"));
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "开荒配装"
+    );
+    let slots = app.text("profile-character-detail-preset-0-slots");
+    assert!(slots.contains("生之花：AlphaSet +20 生命值"));
+    assert!(slots.contains("时之沙：空位（穿戴时保留当前装备）"));
+
+    let mut app = app.reopen(1200.0, 1100.0)?;
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "开荒配装"
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-slots")
+            .contains("生之花：AlphaSet +20 生命值")
+    );
+
+    app.press(&format!("profile-switch-uid-{UID_B}"));
+    app.press("roster-character-open-Traveler-Geo");
+    assert!(app.has("profile-character-detail-preset-empty"));
+    assert!(!app.has("profile-character-detail-preset-0-name"));
+
+    app.press(&format!("profile-switch-uid-{UID_A}"));
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "开荒配装"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one seeded preset proves duplicate-name rejection, missing bindings, replacement, clearing, and delete confirmation"
+)]
+fn preset_editor_rejects_duplicate_names_and_edits_or_deletes_existing_presets()
+-> Result<(), String> {
+    const UID: &str = "123450411";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            let inventory = crate::inventory::archive::Inventory {
+                weapons: Vec::new(),
+                artifacts: vec![
+                    preset_artifact("AlphaSet", "flower", 20, "hp", Some("Traveler"), &[]),
+                    preset_artifact("AlphaSet", "sands", 20, "atk_", Some("Traveler"), &[]),
+                ],
+                materials: std::collections::BTreeMap::default(),
+            };
+            crate::inventory::save_captured_inventory(db, UID, &inventory, 1_760_000_000_000)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[preset_character("guid-anemo", "Anemo")],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            let binding = |slot, guid: &str| crate::presets::PresetSlotBinding {
+                slot,
+                instance_guid: guid.into(),
+                set_key: "AlphaSet".into(),
+                rarity: 5,
+                level: 20,
+                main_stat_key: "hp".into(),
+            };
+            crate::presets::save_preset(
+                db,
+                &crate::presets::PresetDraft {
+                    uid: UID.into(),
+                    character_guid: "guid-anemo".into(),
+                    config_id: "10000005".into(),
+                    character_name: "Traveler".into(),
+                    name: "已有配装".into(),
+                    slots: vec![
+                        binding(crate::presets::Slot::Flower, "missing-flower"),
+                        binding(crate::presets::Slot::Sands, "missing-sands"),
+                    ],
+                },
+            )?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "已有配装"
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-slots")
+            .contains("（缺失）")
+    );
+
+    app.press("profile-character-detail-preset-create");
+    app.type_text("profile-preset-editor-name", "已有配装");
+    app.press("profile-preset-editor-current-flower");
+    app.press("profile-preset-editor-save");
+    assert!(
+        app.text("profile-preset-error")
+            .contains("已存在同名圣遗物预设")
+    );
+    app.type_text("profile-preset-editor-name", "新配装");
+    app.press("profile-preset-editor-save");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "已有配装"
+    );
+    assert_eq!(app.text("profile-character-detail-preset-1-name"), "新配装");
+
+    app.press("profile-character-detail-preset-0-edit");
+    assert!(app.has("profile-preset-editor"));
+    let flower = app.text("profile-preset-editor-slot-flower-selected");
+    assert!(flower.contains("（缺失）"));
+    app.press("profile-preset-editor-warehouse-flower");
+    assert!(!app.has("profile-preset-picker-artifact-1-summary"));
+    app.press("profile-preset-picker-artifact-0-select");
+    assert!(
+        !app.text("profile-preset-editor-slot-flower-selected")
+            .contains("（缺失）")
+    );
+    app.press("profile-preset-editor-clear-sands");
+    app.press("profile-preset-editor-save");
+    let slots = app.text("profile-character-detail-preset-0-slots");
+    assert!(!slots.contains("（缺失）"));
+    assert!(slots.contains("时之沙：空位（穿戴时保留当前装备）"));
+
+    app.press("profile-character-detail-preset-0-delete");
+    assert!(
+        app.text("profile-character-detail-preset-0-delete-confirm-prompt")
+            .contains("已有配装")
+    );
+    app.press("profile-character-detail-preset-0-delete-cancel");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "已有配装"
+    );
+    app.press("profile-character-detail-preset-0-delete");
+    app.press("profile-character-detail-preset-0-delete-confirm");
+    assert_eq!(app.text("profile-character-detail-preset-0-name"), "新配装");
+    assert!(!app.has("profile-character-detail-preset-1-name"));
+
+    let mut app = app.reopen(1200.0, 1100.0)?;
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(app.text("profile-character-detail-preset-0-name"), "新配装");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn preset_actions_are_read_only_when_the_agent_is_offline_or_mismatched() -> Result<(), String> {
+    const UID: &str = "123450511";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "version-mismatch",
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[preset_character("guid-anemo", "Anemo")],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            crate::presets::save_preset(
+                db,
+                &crate::presets::PresetDraft {
+                    uid: UID.into(),
+                    character_guid: "guid-anemo".into(),
+                    config_id: "10000005".into(),
+                    character_name: "Traveler".into(),
+                    name: "离线配装".into(),
+                    slots: vec![crate::presets::PresetSlotBinding {
+                        slot: crate::presets::Slot::Flower,
+                        instance_guid: "offline-flower".into(),
+                        set_key: "AlphaSet".into(),
+                        rarity: 5,
+                        level: 20,
+                        main_stat_key: "hp".into(),
+                    }],
+                },
+            )?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "离线配装"
+    );
+    assert!(app.has("profile-character-detail-preset-readonly"));
+    assert!(!app.has("profile-character-detail-preset-create"));
+    assert!(app.has("profile-character-detail-preset-create-disabled"));
+    assert!(!app.has("profile-character-detail-preset-0-edit"));
+    assert!(!app.has("profile-character-detail-preset-0-delete"));
+
+    app.set_proxy_status("connected");
+    assert!(app.has("profile-character-detail-preset-create"));
+    assert!(app.has("profile-character-detail-preset-0-edit"));
+    assert!(app.has("profile-character-detail-preset-0-delete"));
+
+    app.set_proxy_status("disconnected");
+    assert!(!app.has("profile-character-detail-preset-0-edit"));
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-name"),
+        "离线配装"
+    );
     Ok(())
 }
 

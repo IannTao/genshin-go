@@ -1,15 +1,18 @@
 use super::Character;
 use crate::{
-    encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
+    encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef},
     game_proxy::GameProxyAccess,
     inventory::{EquippedArtifact, equipped_artifacts, stat_label},
     launcher::{MUTED_INK, action_button},
     local_db::LocalDb,
-    presets::{self, Preset, Slot},
+    presets::Slot,
 };
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
+
+mod preset_editor;
+pub(in crate::roster) use preset_editor::PresetSignals;
 
 /// Returns the stable identity used to scope presets to one character instance.
 ///
@@ -89,6 +92,10 @@ fn describe<'a>(character: &Character, data: Option<&'a Data>) -> Description<'a
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one character detail assembles its snapshot, library link, proxy state, and preset editor"
+)]
 pub(super) fn character(
     db: &LocalDb,
     uid: &str,
@@ -96,6 +103,8 @@ pub(super) fn character(
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
     game_proxy: &GameProxyAccess,
+    encyclopedia: Option<Encyclopedia>,
+    preset_signals: &PresetSignals,
     back: impl Fn() + 'static,
 ) -> View {
     let identity = describe(character, data);
@@ -153,12 +162,13 @@ pub(super) fn character(
         );
     }
     page.child(artifacts(db, uid, character, identity.data))
-        .child(presets(
+        .child(preset_editor::section(
             db,
             uid,
             character,
-            identity.data,
+            encyclopedia,
             proxy_status.writable(),
+            preset_signals,
         ))
 }
 
@@ -232,103 +242,7 @@ fn artifacts(db: &LocalDb, uid: &str, character: &Character, data: Option<&Data>
     section
 }
 
-fn presets(
-    db: &LocalDb,
-    uid: &str,
-    character: &Character,
-    data: Option<&Data>,
-    writable: bool,
-) -> View {
-    let section = view()
-        .test_id("profile-character-detail-presets")
-        .gap_2()
-        .child(text("圣遗物预设").font_weight(FontWeight::BOLD));
-    match presets::list_character_presets(db, uid, &identity(character)) {
-        Ok(presets) if presets.is_empty() => section.child(
-            view()
-                .test_id("profile-character-detail-preset-empty")
-                .gap_1()
-                .child(text("暂无圣遗物预设"))
-                .child(text(
-                    "预设会按五件圣遗物保存部位绑定；空位在穿戴时保留该部位当前装备。",
-                ))
-                .child(
-                    view()
-                        .test_id("profile-character-detail-preset-create")
-                        .px_3()
-                        .py_2()
-                        .rounded(px(8.0))
-                        .bg(move || theme().secondary)
-                        .child(text(if writable {
-                            "新建圣遗物预设（后续版本开放）"
-                        } else {
-                            "新建圣遗物预设（代理未连接，只读）"
-                        }))
-                        .text_color(MUTED_INK),
-                ),
-        ),
-        Ok(presets) => section.children(
-            presets
-                .iter()
-                .enumerate()
-                .map(|(index, preset)| preset_card(index, preset, data)),
-        ),
-        Err(error) => section.child(text(format!("无法读取圣遗物预设：{error}"))),
-    }
-}
-
-fn preset_card(index: usize, preset: &Preset, data: Option<&Data>) -> View {
-    let mut card = view()
-        .test_id(&format!("profile-character-detail-preset-{index}"))
-        .gap_1()
-        .p(px(12.0))
-        .rounded(px(8.0))
-        .bg(move || theme().secondary)
-        .child(
-            view()
-                .test_id(&format!("profile-character-detail-preset-{index}-name"))
-                .child(text(preset.name.clone()))
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(labeled(
-            &format!("profile-character-detail-preset-{index}-slots"),
-            slot_summary(preset, data),
-        ))
-        .child(labeled(
-            &format!("profile-character-detail-preset-{index}-automation"),
-            if preset.automation.enabled {
-                "自动换装：已开启"
-            } else {
-                "自动换装：未开启"
-            },
-        ));
-    if let Some(result) = &preset.result {
-        card = card.child(labeled(
-            &format!("profile-character-detail-preset-{index}-result"),
-            format!("上次穿戴：{}", result.outcome.label()),
-        ));
-    }
-    card
-}
-
-fn slot_summary(preset: &Preset, data: Option<&Data>) -> String {
-    Slot::ALL
-        .into_iter()
-        .map(|slot| match preset.slot(slot) {
-            Some(binding) => format!(
-                "{}：{} +{} {}",
-                slot.label(),
-                artifact_name(data, &binding.set_key),
-                binding.level,
-                stat_label(&binding.main_stat_key)
-            ),
-            None => format!("{}：空位", slot.label()),
-        })
-        .collect::<Vec<_>>()
-        .join(" ｜ ")
-}
-
-fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
+pub(super) fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
     data.and_then(|data| data.by_good_key(set_key))
         .filter(|entry| entry.category() == EncyclopediaCategory::Artifacts)
         .zip(data)
@@ -338,6 +252,6 @@ fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
         )
 }
 
-fn labeled(test_id: &str, content: impl Into<String>) -> View {
+pub(super) fn labeled(test_id: &str, content: impl Into<String>) -> View {
     view().test_id(test_id).child(text(content.into()))
 }

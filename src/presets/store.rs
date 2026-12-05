@@ -103,6 +103,51 @@ pub(crate) fn save_preset(db: &LocalDb, draft: &PresetDraft) -> Result<i64, Stri
     })
 }
 
+/// Renames one preset owned by `uid` and replaces every slot binding.
+pub(crate) fn update_preset(
+    db: &LocalDb,
+    uid: &str,
+    preset_id: i64,
+    name: &str,
+    slots: &[PresetSlotBinding],
+) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("请输入圣遗物预设名称".into());
+    }
+    validate_slots(slots)?;
+    db.write(|tx| {
+        ensure_preset(tx, uid, preset_id)?;
+        let character_guid: String = tx.query_row(
+            "SELECT character_guid FROM artifact_presets WHERE id = ?1 AND uid = ?2",
+            params![preset_id, uid],
+            |row| row.get(0),
+        )?;
+        let duplicate: bool = tx.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM artifact_presets
+                WHERE uid = ?1 AND character_guid = ?2 AND name = ?3 AND id <> ?4
+            )",
+            params![uid, character_guid, name, preset_id],
+            |row| row.get(0),
+        )?;
+        if duplicate {
+            return Err("同一角色下已存在同名圣遗物预设".into());
+        }
+        tx.execute(
+            "UPDATE artifact_presets SET name = ?3, updated_at = unixepoch()
+             WHERE id = ?1 AND uid = ?2",
+            params![preset_id, uid, name],
+        )?;
+        tx.execute(
+            "DELETE FROM artifact_preset_slots WHERE preset_id = ?1",
+            [preset_id],
+        )?;
+        insert_slots(tx, preset_id, slots)?;
+        Ok(())
+    })
+}
+
 /// Replaces every slot binding of one preset owned by `uid`.
 pub(crate) fn replace_slots(
     db: &LocalDb,

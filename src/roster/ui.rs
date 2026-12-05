@@ -23,11 +23,13 @@ pub(super) fn section(context: RosterContext) -> View {
         game_proxy,
     } = context;
     let selected = signal(None::<String>);
+    let preset_signals = detail::PresetSignals::new();
     effect(move || {
         profile.get();
         if selected.get_untracked().is_some() {
             selected.set(None);
         }
+        preset_signals.reset();
     });
     view().child(dynamic(move || {
         revision.get();
@@ -68,6 +70,8 @@ pub(super) fn section(context: RosterContext) -> View {
                         data.as_deref(),
                         &open_library,
                         &game_proxy,
+                        encyclopedia.clone(),
+                        &preset_signals,
                         move || selected.set(None),
                     );
                 }

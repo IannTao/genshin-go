@@ -68,10 +68,33 @@ pub(crate) fn latest_materials(
     store::latest_materials(db, uid)
 }
 
-/// One artifact equipped by a character in the latest artifact snapshot.
-pub(crate) struct EquippedArtifact {
+/// One active substat of a stored artifact.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ArtifactSubstat {
+    pub(crate) key: String,
+    pub(crate) value: f64,
+}
+
+/// One artifact from the latest artifact snapshot, identified for preset binding.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ArtifactEntry {
+    /// Stable identity derived from the artifact content because GOOD v3 carries no instance GUID.
+    pub(crate) instance_guid: String,
     pub(crate) slot_key: String,
     pub(crate) set_key: String,
+    pub(crate) rarity: u8,
+    pub(crate) level: u8,
+    pub(crate) main_stat_key: String,
+    pub(crate) substats: Vec<ArtifactSubstat>,
+    pub(crate) location: Option<String>,
+}
+
+/// One artifact equipped by a character in the latest artifact snapshot.
+pub(crate) struct EquippedArtifact {
+    pub(crate) instance_guid: String,
+    pub(crate) slot_key: String,
+    pub(crate) set_key: String,
+    pub(crate) rarity: u8,
     pub(crate) level: u8,
     pub(crate) main_stat_key: String,
 }
@@ -88,6 +111,11 @@ pub(crate) fn equipped_artifacts(
     character_key: &str,
 ) -> Result<Option<EquippedArtifacts>, String> {
     store::equipped_artifacts(db, uid, character_key)
+}
+
+/// Loads every artifact from the latest artifact snapshot for preset selection.
+pub(crate) fn artifact_warehouse(db: &LocalDb, uid: &str) -> Result<Vec<ArtifactEntry>, String> {
+    store::artifact_warehouse(db, uid)
 }
 
 pub(crate) fn slot_label(slot: &str) -> &str {
