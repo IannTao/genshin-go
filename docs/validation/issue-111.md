@@ -2,7 +2,7 @@
 
 验证日期：2026-12-05。固定起点：`754351b`（`main`）。
 
-> 状态：**未完成，保持 Issue 打开**。四类游玩时间与界面项已完成或进行中；游戏签到实机联调被米游社 `-464` 服务端拒绝阻塞，尚未验证授权成功后的双签到状态、奖励、本月累计与重启留存，因此不勾选该项、不关闭 Issue。
+> 状态：**未完成，保持 Issue 打开**。四类游玩时间与界面项已完成或进行中；换票链路修复已合入待复验分支并通过全量检查，但真实扫码授权仍未执行，尚未验证授权成功后的双签到状态、奖励、本月累计与重启留存，因此不勾选该项、不关闭 Issue。
 
 ## 执行环境
 
@@ -46,6 +46,13 @@
 | 重启后近 7 日留存 / 独立开关 | 自动化夹具已覆盖；本次真实授权阻塞，未做真实数据复核 |
 
 原因定位：`src/account_service.rs::exchange` 在扫码确认后仍调用 `get_cookie_account_info_by_s_token` / `get_l_token_by_stoken` 这一组 `stoken → cookie_token` 换票接口。米哈游自 2026-11-20 起停用该旧接口，服务端返回 `-464`。本地证据：`.scratch/issue-111-evidence/miyoushe-464.png`。这是产品侧上游接口变更，不是账号或扫码操作问题；需要单独修复换票链路后重新执行本项验收。
+
+#### 修复进展（2026-12-05，待真实扫码复验）
+
+- 已在 #114 分支将换票改为 `POST https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange`：`dst_token_type=4` 换 `cookie_token`、`dst_token_type=2` 换 `ltoken`，请求体 `{"dst_token_type":…,"mid":…,"src_token":{"token":…,"token_type":1}}` 使用 Passport 盐 `JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS` 生成 DS2；保留有界 JSON 读取、retcode/风控分类、Cookie 字段校验与 `AuthGuard` 并发授权版本守卫。代码提交 `7ba5d32`，并已合并当时最新 `main`（`c07b6ea`，含本记录与 #111 窄窗修复）。
+- 合并后完整运行 `./scripts/check-windows.ps1` 通过：Rust `278 passed; 0 failed; 6 ignored`；NSH 根组件 `316 tests: 310 passed, 0 failed, 6 skipped`；NSH 隔离夹具 `84 tests: 84 passed, 0 failed`。
+- 无凭据实网探测（伪造 `stoken`、不触碰真实账号）返回 `HTTP 200 {"retcode":-100,"message":"登录状态失效，请重新登录"}`，不再是旧接口的 `-464`，说明新换票地址、请求体与 DS2 签名已被服务端接受。
+- 仍需老板用真实米哈游账号重新扫码确认；在真实验证通过前，本项保持未勾选，Issue #111 与 #114 均保持打开。
 
 ### 2. 游玩时间：启动器拉起与外部双击启动 — 通过
 
