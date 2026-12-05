@@ -269,6 +269,41 @@ test("automatically completes and persists today's game sign-in alongside commun
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
 
+test("keeps the home sign-in card in step with the MiYouShe page and its game switch", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("米游社");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("社区签到：已签到");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+
+  // The home card mirrors both rows from the MiYouShe page.
+  await app.press("首页");
+  expect(app.shows("id:home-signin-badge >> text:双项已签到")).toBe(true);
+  expect(app.shows("text:已领取 · 30 米游币")).toBe(true);
+  expect(app.shows("text:已签到 · 原石 × 20（本月 12 天）")).toBe(true);
+
+  // Disabling the independent game switch makes only the game row miss the new day.
+  await app.press("米游社");
+  await app.press("id:game-sign-in-auto-switch");
+  expect(app.texts()).toContain("自动签到已关闭");
+  await app.press("模拟签到跨日");
+  await app.waitFor("签到请求次数：2");
+  await app.waitFor("社区签到：已签到");
+  await app.press("首页");
+  expect(app.shows("id:home-signin-badge >> text:部分已签到")).toBe(true);
+  expect(app.shows("text:已领取 · 30 米游币")).toBe(true);
+  expect(app.shows("text:自动签到已关闭")).toBe(true);
+
+  // A manual game sign-in updates the same home card immediately.
+  await app.press("米游社");
+  await app.press("立即游戏签到");
+  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  await app.press("首页");
+  expect(app.shows("id:home-signin-badge >> text:双项已签到")).toBe(true);
+  expect(app.shows("text:已签到 · 原石 × 20（本月 12 天）")).toBe(true);
+});
+
 test("keeps game sign-in history isolated when the authorized account changes", async () => {
   const app = await open(".", { clock: {} });
   await app.press("米游社");

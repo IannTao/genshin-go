@@ -41,6 +41,9 @@ const HEARTBEAT_SECONDS: u64 = 60;
 const DAYS: usize = 7;
 /// Number of recent sessions shown in the detail table.
 const RECENT_SESSIONS: usize = 20;
+/// Minimum width that keeps the session table's three columns readable; narrower
+/// panels scroll horizontally instead of wrapping each column character by character.
+pub(crate) const SESSIONS_TABLE_MIN_WIDTH: f32 = 420.0;
 
 const DANGER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fb_e9e9, 0x003d_1f24);
 const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00f1_c4c4, 0x006b_2d35);
@@ -764,7 +767,7 @@ impl PlaytimeSession {
                             .flex_wrap()
                             .gap(px(14.0))
                             .child(days_panel(board).flex_1().min_w(px(220.0)))
-                            .child(sessions_panel(board).flex_1().min_w(px(220.0)))
+                            .child(sessions_panel(board).flex_1().min_w(px(440.0)))
                             .into_element(),
                     )
                 }
@@ -1020,6 +1023,30 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
 }
 
 fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
+    let header = view()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .w_full()
+        .child(
+            text("开始时间")
+                .flex_1()
+                .text_size(px(11.0))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            text("结束时间")
+                .flex_1()
+                .text_size(px(11.0))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            text("持续时长")
+                .w(px(140.0))
+                .flex_shrink_0()
+                .text_size(px(11.0))
+                .text_color(MUTED_INK),
+        );
     view()
         .test_id("playtime-sessions")
         .p(px(14.0))
@@ -1048,44 +1075,32 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
                 ),
         )
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(12.0))
+            scroll()
+                .test_id("playtime-sessions-scroll")
+                .horizontal()
                 .w_full()
                 .child(
-                    text("开始时间")
-                        .flex_1()
-                        .text_size(px(11.0))
-                        .text_color(MUTED_INK),
-                )
-                .child(
-                    text("结束时间")
-                        .flex_1()
-                        .text_size(px(11.0))
-                        .text_color(MUTED_INK),
-                )
-                .child(
-                    text("持续时长")
-                        .w(px(140.0))
-                        .flex_shrink_0()
-                        .text_size(px(11.0))
-                        .text_color(MUTED_INK),
+                    view()
+                        .test_id("playtime-sessions-table")
+                        .w_full()
+                        .min_w(px(SESSIONS_TABLE_MIN_WIDTH))
+                        .gap(px(0.0))
+                        .child(header)
+                        .child(dynamic(move || {
+                            let rows = board.with(PlaytimeBoard::sessions);
+                            Some(
+                                view()
+                                    .gap(px(0.0))
+                                    .children(
+                                        rows.into_iter()
+                                            .enumerate()
+                                            .map(|(index, row)| session_row(row, index)),
+                                    )
+                                    .into_element(),
+                            )
+                        })),
                 ),
         )
-        .child(dynamic(move || {
-            let rows = board.with(PlaytimeBoard::sessions);
-            Some(
-                view()
-                    .gap(px(0.0))
-                    .children(
-                        rows.into_iter()
-                            .enumerate()
-                            .map(|(index, row)| session_row(row, index)),
-                    )
-                    .into_element(),
-            )
-        }))
 }
 
 fn session_row(row: SessionRow, index: usize) -> View {
