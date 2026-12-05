@@ -117,44 +117,21 @@ value.
 
 ## Windows inventory snapshots
 
-Open **背包仓库** to browse weapons, artifacts and materials for the
-selected game UID. Select a category to see its latest available snapshot. Use **背包快照历史**
-to view an older snapshot. Each view shows the original collection time and
-the inventory from that snapshot.
+Open **背包仓库** to browse weapons, artifacts and materials for the selected game
+UID. Select a category to see its latest available snapshot, or use **背包快照历史**
+to view an older snapshot. Each view shows the original collection time and labels
+the source as **内置抓包导入**.
 
-Select or enter the path to a GOOD JSON export covering any of weapons,
-artifacts and materials. Choose **预览背包导入至 UID** for the appropriate data
-space and verify each supplied category. Choose **备份并确认导入所含类别** for a
-partial export or **备份并确认完整导入** for a complete one. Omitted categories keep
-their latest available snapshots. An explicit empty list or material map saves
-that category as empty.
+All inventory data comes from the built-in packet capture during an ordinary
+launch. There is no GOOD file importer and no 米游社 material sync. Each captured
+batch replaces the categories it contains, keeps the last snapshot for missing
+categories, and writes a restorable backup to `inventory-backups` in the launcher
+data directory.
 
-Inventory Kamera exports GOOD v2 and can collect equipment and materials from the
-game window. Its original filename supplies the local export time. Confirm the
-collection time and add its UTC offset, such as `+08:00`. When a category is
-omitted, you can import the supplied categories immediately or include the
-omitted category after verifying that its game inventory is empty.
-[Inventory Kamera](https://github.com/Andrewthe13th/Inventory_Kamera)
-
-The launcher reads the UID and collection time declared by a GOOD v3 Leyline
-export. For GGScanner exports named `genshin_export_yyyy-MM-dd_HH-mm-ss.json`,
-the launcher suggests the local export time so you can confirm it and add its
-UTC offset. For other GOOD files, `metadata.uid` and `metadata.capturedAt` can
-supply the same information. [Leyline format](https://teyvat.me/developers#the-file)
-
-The inventory uses each snapshot's recorded quantities. Before importing, the
-launcher backs up the UID's current snapshots for the supplied categories to
-`inventory-backups` in its data directory. A previous snapshot backup can be
-selected through the GOOD importer.
-The first import records that the UID had no inventory yet.
-
-When the selected UID matches the authorized 米哈游账号, choose **从米游社同步材料**
-in **背包仓库** to fetch character and weapon cultivation materials from the official
-米游社 calculator (`e20200928calculate/v3/batch_compute`). The launcher backs up the
-previous material snapshot, saves the synchronized quantities as a materials-only
-snapshot (`MiYouShe-Calculator`), preserves existing weapon and artifact snapshots,
-and makes the updated materials immediately available to **使用导入库存** in the growth
-planners.
+Weapon, artifact and material names come from the Simplified Chinese game data
+pack. **查看资料** opens the matching **游戏资料库** detail and returns to the same
+inventory category. Keys or items missing from the pack are shown unchanged with
+**暂无对应资料** and no detail link.
 
 ## Windows character growth plans
 
@@ -213,14 +190,12 @@ The Exaiphanes Blade's level milestones use its
 
 ## Windows inventory stock for growth plans
 
-In either growth planner, choose **使用导入库存** to calculate shortfalls from
-the selected UID's latest GOOD snapshot containing materials. The editor shows the original
-collection time and imported quantities. A missing material has zero stock.
-Choose **使用手填库存** to return to your manual quantities. Each editor opens
-in manual mode, and **保存养成计划** saves manual stock edits while using manual
-mode. Imported quantities are read-only.
+Both growth planners read the selected UID's latest built-in capture material
+snapshot. The editor shows the original capture time and read-only quantities; a
+missing material has zero stock. There is no manual or imported stock mode. Use
+the material link to open **游戏资料库** details and return to the plan.
 
-The offline material lookup matches game IDs to GOOD keys from the
+The offline material lookup matches game IDs to good keys from the
 [Genshin Optimizer material ID map](https://github.com/frzyc/genshin-optimizer/blob/f24bcb82f650ff755af9ed47956a91809f142772/libs/gi/dm/src/dm/material/MaterialExcelConfigData_idmap_gen.json).
 
 ## Windows account authorization

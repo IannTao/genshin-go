@@ -12,3 +12,5 @@
 - **状态区分**：HTTP 408/504 保留为独立状态而非直接折叠为超时，使签到与养成计算器继续分别显示原有的「请求失败 / 响应超时」文案。
 
 Passport 扫码状态（如 `-3501` 过期、`-3505` 取消）仍留在 `account_service` 的协议层，因为它们是扫码会话状态而非通用风控分类。`NativeMiyousheAdapter` 接缝与 `MiyoushePort` 接口保持不变，用户可见行为、重试策略与文案不变。
+
+> 2026-12-05 后续修订（[#103](https://github.com/IannTao/genshin-go/issues/103)）：背包与养成材料统一改由内置抓包提供，`inventory/mihoyo` 养成计算器同步与 `MiyoushePort::sync_mihoyo_materials` 已移除。本文保留当时下沉通信层的背景，`src/miyoushe.rs` 继续服务扫码、授权检查与签到。

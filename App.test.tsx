@@ -390,12 +390,6 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
   expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
 
-  await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/inventory-good-growth.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450531");
-  await app.press("备份并确认完整导入");
-
   await app.press("角色资料");
   await app.press("养成计划");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
@@ -425,8 +419,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.type("growth-target-phase", "2");
   await app.clear("growth-target-normal");
   await app.type("growth-target-normal", "2");
-  await app.waitFor("抓包库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("小灯草 · 需求 10 · 抓包库存 9 · 缺口 1");
+  await app.waitFor("当前 UID 暂无可用的抓包材料快照");
+  expect(app.texts()).toContain("小灯草 · 需求 10 · 抓包库存 0 · 缺口 10");
   expect(app.texts()).not.toContain("使用手填库存");
   expect(app.texts()).not.toContain("使用导入库存");
   expect(app.shows("id:growth-stock-100055")).toBe(false);
@@ -466,96 +460,9 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await reopened.press("养成计划");
   await reopened.press("切换至 UID：123450531");
   await reopened.press("查看安柏的计划（等级 40 → 41）");
-  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 抓包库存 9 · 缺口 1");
+  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 抓包库存 0 · 缺口 10");
   await reopened.press("武器养成计划");
   expect(reopened.texts()).toContain("查看白缨枪的计划（等级 1 → 21）");
-}, 60000);
-
-windowsTest("uses the selected UID's imported stock for character growth", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450231");
-  await app.press("创建 UID 数据空间");
-  await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/inventory-good-growth.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450231");
-  await app.press("备份并确认完整导入");
-  await app.press("角色资料");
-  await app.press("养成计划");
-  await app.press("角色养成计划");
-  await app.type("growth-search", "安柏");
-  await app.press("规划安柏");
-  await app.clear("growth-target-level");
-  await app.type("growth-target-level", "21");
-  await app.clear("growth-target-phase");
-  await app.type("growth-target-phase", "1");
-  await app.waitFor("抓包库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("小灯草 · 需求 3 · 抓包库存 9 · 缺口 0");
-  expect(app.texts()).toContain("牢固的箭簇 · 需求 3 · 抓包库存 0 · 缺口 3");
-  expect(app.texts()).toContain("经验书折算 · 需求 136000 · 缺口 0");
-  await app.press("保存养成计划");
-  await app.waitFor("已保存安柏的养成计划");
-  await app.press("关闭计划编辑");
-  await app.press("查看安柏的计划（等级 1 → 21）");
-  await app.waitFor("小灯草 · 需求 3 · 抓包库存 9 · 缺口 0");
-  expect(app.texts()).not.toContain("使用手填库存");
-
-  await app.type("game-uid", "123450232");
-  await app.press("创建 UID 数据空间");
-  await app.press("规划安柏");
-  await app.waitFor("当前 UID 暂无可用的抓包材料快照");
-  expect(app.texts()).not.toContain("使用导入库存");
-  expect(app.texts()).not.toContain("使用手填库存");
-  expect(app.texts()).not.toContain("抓包库存采集时间：2026-10-11T08:00:00+08:00");
-}, 60000);
-
-windowsTest("uses the latest complete imported stock for weapon growth", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450233");
-  await app.press("创建 UID 数据空间");
-  await app.press("养成计划");
-  await app.press("武器养成计划");
-  await app.type("weapon-growth-search", "13301");
-  await app.press("规划白缨枪");
-  await app.clear("weapon-growth-target-level");
-  await app.type("weapon-growth-target-level", "21");
-  await app.clear("weapon-growth-target-phase");
-  await app.type("weapon-growth-target-phase", "1");
-
-  await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/inventory-good-newer.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450233");
-  await app.press("备份并确认完整导入");
-  await app.press("角色资料");
-  await app.waitFor("抓包库存采集时间：2026-10-10T07:50:00+08:00");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 0 · 缺口 2");
-
-  await app.press("背包仓库");
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/inventory-good-growth.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450233");
-  await app.press("备份并确认完整导入");
-  await app.press("角色资料");
-  await app.waitFor("抓包库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 1 · 缺口 1");
-  expect(app.texts()).toContain("摩拉 · 需求 11080 · 抓包库存 30000 · 缺口 0");
-  expect(app.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 0");
-
-  await app.press("背包仓库");
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/genshinData_GOOD_2026_10_09_08_00.json");
-  await app.press("读取 GOOD 文件");
-  await app.type("inventory-captured-at", "+08:00");
-  await app.press("预览背包导入至 UID 123450233");
-  await app.waitFor("这份快照较旧，导入后可在历史中主动选择。");
-  await app.press("备份并确认完整导入");
-  await app.press("角色资料");
-  expect(app.texts()).toContain("抓包库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 1 · 缺口 1");
 }, 60000);
 
 windowsTest("saves weapon growth without manual stock controls", async () => {
@@ -797,222 +704,18 @@ windowsTest("opens material details from a growth plan and returns with edits in
   expect(app.texts()).toContain("小灯草 · 需求 3 · 抓包库存 0 · 缺口 3");
 }, 60000);
 
-windowsTest("previews and backs up a complete inventory before importing it for the chosen UID", async () => {
+windowsTest("shows a built-in capture inventory without GOOD or MiYouShe entry points", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await app.press("角色资料");
   await app.type("game-uid", "123450120");
   await app.press("创建 UID 数据空间");
   await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/genshinData_GOOD_2026_10_09_08_00.json");
-  await app.press("读取 GOOD 文件");
-  await app.type("inventory-captured-at", "+08:00");
-  await app.press("预览背包导入至 UID 123450120");
-  expect(app.texts()).toContain("UID 123450120 · 武器 1 件 · 圣遗物 1 件 · 材料 1 种");
+  expect(app.texts()).toContain("数据来源：内置抓包导入");
   expect(app.texts()).toContain("暂无背包快照");
-  await app.press("备份并确认完整导入");
-  expect(app.texts().join("\n")).toContain("导入前备份：");
-  expect(app.texts()).toContain("采集时间：2026-10-09T08:00:00+08:00");
-  expect(app.texts().join("\n")).toContain("DullBlade · 等级 20");
-  await app.press("圣遗物");
-  expect(app.texts().join("\n")).toContain("GladiatorsFinale");
-  await app.press("材料");
-  expect(app.texts()).toContain("SlimeCondensate · 数量 81");
-
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/inventory-good-newer.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450120");
-  await app.press("备份并确认完整导入");
-  await app.press("材料");
-  expect(app.texts()).toContain("SlimeCondensate · 数量 3");
-  const result = app.texts().find((line) => line.startsWith("已导入 UID 123450120 的背包快照。"));
-  expect(result).toBeDefined();
-  const backup = result?.split("导入前备份：")[1] ?? "";
-  await app.clear("inventory-file");
-  await app.type("inventory-file", backup);
-  await app.press("读取 GOOD 文件");
-  expect(app.texts()).toContain("文件采集时间：2026-10-09T08:00:00+08:00");
-  await app.press("预览背包导入至 UID 123450120");
-  expect(app.texts()).toContain("这份背包快照已保存。");
-  expect(app.texts()).not.toContain("备份并确认完整导入");
-}, 60000);
-
-windowsTest("imports a partial GOOD inventory and keeps omitted material counts after reopening", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450125");
-  await app.press("创建 UID 数据空间");
-  await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/inventory-good-newer.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450125");
-  await app.press("备份并确认完整导入");
-
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/inventory-good-scanner.json");
-  await app.press("读取 GOOD 文件");
-  expect(app.texts()).toContain("文件包含：武器、圣遗物。未提供的类别保留本机记录。");
-  await app.press("预览背包导入至 UID 123450125");
-  await app.press("备份并确认导入所含类别");
-
-  const reopened = await open(".", { width: 1024, height: 1000 });
-  await reopened.press("角色资料");
-  if (!reopened.texts().includes("当前游戏 UID：123450125")) {
-    await reopened.press("切换至 UID：123450125");
+  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("普通启动"))).toBe(true);
+  for (const removed of ["导入 GOOD", "读取 GOOD 文件", "从米游社同步材料", "GOOD v2", "MiYouShe-Calculator"]) {
+    expect(app.texts().some(t => t.includes(removed))).toBe(false);
   }
-  await reopened.press("背包仓库");
-  expect(reopened.texts().join("\n")).toContain("DullBlade · 等级 20");
-  await reopened.press("圣遗物");
-  expect(reopened.texts()).toContain("此快照无圣遗物记录");
-  await reopened.press("材料");
-  expect(reopened.texts()).toContain("SlimeCondensate · 数量 3");
-
-  await reopened.type("inventory-file", "tests/data/inventory-good-kamera-materials.json");
-  await reopened.press("读取 GOOD 文件");
-  await reopened.press("预览背包导入至 UID 123450125");
-  expect(reopened.texts()).toContain("UID 123450125 · 材料 1 种");
-  await reopened.press("备份并确认导入所含类别");
-  await reopened.press("材料");
-  expect(reopened.texts()).toContain("SlimeCondensate · 数量 4");
-  await reopened.press("武器");
-  expect(reopened.texts().join("\n")).toContain("DullBlade · 等级 20");
-
-  await reopened.press("背包快照历史");
-  await reopened.press("查看旧快照：2026-11-01T08:00:00+08:00");
-  await reopened.press("材料");
-  expect(reopened.texts()).toContain("正在查看旧快照");
-  expect(reopened.texts()).toContain("采集时间：2026-11-01T08:00:00+08:00");
-  expect(reopened.texts()).toContain("此旧快照未包含材料记录");
-
-  await reopened.clear("inventory-file");
-  await reopened.type("inventory-file", "tests/data/genshin_export_2026-11-03_08-00-00.json");
-  await reopened.press("读取 GOOD 文件");
-  await reopened.type("inventory-captured-at", "+08:00");
-  await reopened.press("预览背包导入至 UID 123450125");
-  expect(reopened.texts()).toContain("待导入采集时间：2026-11-03T08:00:00+08:00");
-
-  await reopened.clear("inventory-file");
-  await reopened.type("inventory-file", "tests/data/genshinData_GOOD_2026_10_09_08_00.json");
-  await reopened.press("读取 GOOD 文件");
-  await reopened.clear("inventory-captured-at");
-  await reopened.type("inventory-captured-at", "2026-11-04T08:00:00+08:00");
-  await reopened.press("预览背包导入至 UID 123450125");
-  expect(reopened.texts()).toContain(
-    "目标 UID 当前相关快照：2026-11-02T08:00:00+08:00（材料）、2026-11-01T08:00:00+08:00（武器、圣遗物）",
-  );
-  await reopened.press("备份并确认完整导入");
-  const multiResult = reopened.texts().find((line) => line.startsWith("已导入 UID 123450125 的背包快照。"));
-  expect(multiResult).toBeDefined();
-  const backups = (multiResult?.split("导入前备份：")[1] ?? "").split("、");
-  expect(backups.length).toBe(2);
-  for (const backupPath of backups) {
-    await reopened.clear("inventory-file");
-    await reopened.type("inventory-file", backupPath);
-    await reopened.press("读取 GOOD 文件");
-    await reopened.press("预览背包导入至 UID 123450125");
-    expect(reopened.texts()).toContain("这份背包快照已保存。");
-  }
-}, 60000);
-
-windowsTest("keeps older inventory selectable and reopens separate UID inventories", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450121");
-  await app.press("创建 UID 数据空间");
-  await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/inventory-good-newer.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450121");
-  await app.press("备份并确认完整导入");
-
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/genshinData_GOOD_2026_10_09_08_00.json");
-  await app.press("读取 GOOD 文件");
-  await app.type("inventory-captured-at", "+08:00");
-  await app.press("预览背包导入至 UID 123450121");
-  expect(app.texts()).toContain("这份快照较旧，导入后可在历史中主动选择。");
-  await app.press("备份并确认完整导入");
-  expect(app.texts()).toContain("采集时间：2026-10-10T07:50:00+08:00");
-  await app.press("背包快照历史");
-  await app.press("查看旧快照：2026-10-09T08:00:00+08:00");
-  expect(app.texts()).toContain("正在查看旧快照");
-  await app.press("材料");
-  expect(app.texts()).toContain("SlimeCondensate · 数量 81");
-
-  await app.press("角色资料");
-  await app.type("game-uid", "123450122");
-  await app.press("创建 UID 数据空间");
-  await app.press("背包仓库");
-  await app.press("预览背包导入至 UID 123450122");
-  await app.press("备份并确认完整导入");
-  const reopened = await open(".", { width: 1024, height: 1000 });
-  await reopened.press("角色资料");
-  await reopened.press("背包仓库");
-  await reopened.press("材料");
-  expect(reopened.texts()).toContain("UID 123450122 的背包仓库");
-  expect(reopened.texts()).toContain("SlimeCondensate · 数量 81");
-  await reopened.press("角色资料");
-  await reopened.press("切换至 UID：123450121");
-  await reopened.press("背包仓库");
-  await reopened.press("材料");
-  expect(reopened.texts()).toContain("采集时间：2026-10-10T07:50:00+08:00");
-  expect(reopened.texts()).toContain("SlimeCondensate · 数量 3");
-  await reopened.press("角色资料");
-  await reopened.press("资料管理");
-  reopened.onDialog(() => "确认删除 UID：123450121");
-  await reopened.press("删除历史记录");
-  await reopened.press("背包仓库");
-  await reopened.waitFor("暂无背包快照");
-  await reopened.press("角色资料");
-  await reopened.press("切换至 UID：123450122");
-  await reopened.press("背包仓库");
-  await reopened.press("材料");
-  expect(reopened.texts()).toContain("SlimeCondensate · 数量 81");
-}, 60000);
-
-windowsTest("uses the incomplete-category confirmation and preserves the UID and time in GOOD v3 inventory", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450123");
-  await app.press("创建 UID 数据空间");
-  await app.type("game-uid", "123450124");
-  await app.press("创建 UID 数据空间");
-  await app.press("背包仓库");
-  await app.type("inventory-file", "tests/data/inventory-good-kamera-empty-artifacts.json");
-  await app.press("读取 GOOD 文件");
-  await app.press("预览背包导入至 UID 123450123");
-  expect(app.texts()).toContain("UID 123450123 · 武器 1 件 · 材料 1 种");
-  await app.press("确认缺失类别的库存为空");
-  await app.press("预览背包导入至 UID 123450123");
-  expect(app.texts()).toContain("UID 123450123 · 武器 1 件 · 圣遗物 0 件 · 材料 1 种");
-
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/inventory-good-leyline.json");
-  await app.press("读取 GOOD 文件");
-  expect(app.texts()).toContain("文件声明游戏 UID：123450123");
-  expect(app.texts()).toContain("文件采集时间：2026-10-14T19:06:40.123Z");
-  expect(app.texts()).not.toContain("预览背包导入至 UID 123450124");
-  await app.press("预览背包导入至 UID 123450123");
-  await app.press("备份并确认完整导入");
-  expect(app.texts()).toContain("暂无背包快照");
-  await app.press("角色资料");
-  await app.press("切换至 UID：123450123");
-  await app.press("背包仓库");
-  expect(app.texts()).toContain("采集时间：2026-10-14T19:06:40.123Z");
-  await app.press("圣遗物");
-  expect(app.texts().join("\n")).toContain("GladiatorsFinale");
-
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/inventory-good-duplicate-material.json");
-  await app.press("读取 GOOD 文件");
-  expect(app.texts().join("\n")).toContain("材料标识重复：Mora");
-  expect(app.texts()).not.toContain("预览背包导入至 UID 123450123");
-
-  await app.clear("inventory-file");
-  await app.type("inventory-file", "tests/data/inventory-good-leyline-partial.json");
-  await app.press("读取 GOOD 文件");
-  expect(app.texts()).toContain("文件包含未完整共享的背包数据，请导出完整的武器、圣遗物和材料。");
-  expect(app.texts()).not.toContain("预览背包导入至 UID 123450123");
 }, 60000);
 
 test("opens the launcher home and reaches installation controls", async () => {
@@ -1657,6 +1360,13 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-1002 >> text:角色")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:5★")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:2025-10-01 08:01:00")).toBe(true);
+
+  await app.press("id:wish-detail-link-1002");
+  expect(app.shows("id:encyclopedia-detail-characters-kamisatoayaka")).toBe(true);
+  expect(app.texts().join("\n")).toContain("角色 神里绫华");
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:launcher-page-title >> text:祈愿分析")).toBe(true);
+  expect(app.texts()).toContain("UID 123450541 的抽卡明细");
   expect(app.shows("id:wish-detail-row-1002 >> text:≥2/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-1001 >> text:—")).toBe(true);
   expect(app.shows("id:wish-detail-row-1003 >> text:≥3/10")).toBe(true);
@@ -1681,6 +1391,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-pool-character >> text:2 [40.00%]")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:距上次五星：1 / 90 抽 · 最多再抽 89 次")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(true);
+  expect(app.shows("id:wish-progress-link-character-0")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:歪")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:神里绫华")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:≥2")).toBe(true);
@@ -1859,14 +1570,16 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   );
 
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(true);
+  expect(app.shows("id:wish-detail-row-5001 >> text:测试五星一")).toBe(true);
+  expect(app.shows("id:wish-detail-row-5001 >> text:暂无对应资料")).toBe(true);
+  expect(app.shows("id:wish-detail-link-5001")).toBe(false);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星八")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星九")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:1.00 / 1.00 (9)")).toBe(true);
 
   await app.press("wish-pool-character-four-star");
-  expect(app.shows("id:wish-pool-character-progress >> text:测试四星一")).toBe(true);
-  expect(app.shows("id:wish-pool-character-progress >> text:测试四星十二")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress >> text:西风剑")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:距上次四星：0 / 10 抽")).toBe(true);
 }, 60000);
 
@@ -1885,24 +1598,24 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
   );
 
   expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
-  expect(app.shows("id:wish-detail-row-55 >> text:明细55")).toBe(true);
-  expect(app.shows("id:wish-detail-row-6 >> text:明细06")).toBe(true);
-  expect(app.shows("id:wish-detail-row-5 >> text:明细05")).toBe(false);
+  expect(app.shows("id:wish-detail-row-55 >> text:诺艾尔")).toBe(true);
+  expect(app.shows("id:wish-detail-row-6 >> text:冷刃")).toBe(true);
+  expect(app.shows("id:wish-detail-row-5 >> text:诺艾尔")).toBe(false);
   expect(app.shows("id:wish-detail-row-50 >> text:10/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-10 >> text:≥10/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-55 >> text:2025-11-01 08:54:00")).toBe(true);
 
   await app.press("id:wish-filter-kind-character");
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.shows("id:wish-detail-row-54 >> text:明细54")).toBe(false);
+  expect(app.shows("id:wish-detail-row-54 >> text:冷刃")).toBe(false);
   await app.press("id:wish-filter-kind-all");
   expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
 
   await app.press("下一页");
   expect(app.texts()).toContain("共 55 条 · 第 2/2 页 · 时间 UTC+8");
-  expect(app.shows("id:wish-detail-row-5 >> text:明细05")).toBe(true);
-  expect(app.shows("id:wish-detail-row-1 >> text:明细01")).toBe(true);
-  expect(app.shows("id:wish-detail-row-55 >> text:明细55")).toBe(false);
+  expect(app.shows("id:wish-detail-row-5 >> text:诺艾尔")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1 >> text:冷刃")).toBe(true);
+  expect(app.shows("id:wish-detail-row-55 >> text:诺艾尔")).toBe(false);
   expect(app.shows("id:wish-detail-row-1 >> text:2025-11-01 08:00:00")).toBe(true);
   expect(app.shows("id:wish-detail-row-5 >> text:≥5/10")).toBe(true);
 
@@ -1911,7 +1624,7 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
 
   await app.setViewport(480, 1000);
   await app.scroll("id:wish-detail-scroll", 600);
-  expect(app.shows("id:wish-detail-row-55 >> text:明细55")).toBe(true);
+  expect(app.shows("id:wish-detail-row-55 >> text:诺艾尔")).toBe(true);
   await app.scroll("id:wish-detail-scroll", -600);
 }, 60000);
 

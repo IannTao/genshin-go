@@ -2,6 +2,7 @@ use base64::{Engine as _, prelude::BASE64_STANDARD};
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use super::diagnosis::Diagnosis;
 use super::store::{Counts, Saved, Saver};
@@ -24,7 +25,11 @@ struct Fixture {
 
 fn pipeline() -> Result<Pipeline, Box<dyn std::error::Error>> {
     let data: GameData = serde_json::from_str(GAME_DATA)?;
-    Ok(Pipeline::new(data, &DispatchKeys::load(None)?))
+    Ok(Pipeline::new(
+        data,
+        BTreeMap::from([(202, "Mora".to_owned())]),
+        &DispatchKeys::load(None)?,
+    ))
 }
 
 fn frames() -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
@@ -240,6 +245,7 @@ fn achievement_export(completed: &[u32], complete: bool, scan: u64) -> Export {
         characters: Vec::new(),
         weapons: Vec::new(),
         artifacts: Vec::new(),
+        materials: BTreeMap::new(),
         achievements: completed.to_vec(),
         achievement_capture: AchievementCapture { complete, scan },
         warnings: Vec::new(),

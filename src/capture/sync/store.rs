@@ -168,11 +168,12 @@ impl Saver {
         }
         let weapons = &document["weapons"];
         let artifacts = &document["artifacts"];
-        let signature = format!("{weapons}|{artifacts}");
+        let materials = &document["materials"];
+        let signature = format!("{weapons}|{artifacts}|{materials}");
         if self.inventory_signature.as_ref() == Some(&signature) {
             return Ok(());
         }
-        if is_empty(weapons) && is_empty(artifacts) {
+        if is_empty(weapons) && is_empty(artifacts) && is_empty_materials(materials) {
             return Ok(());
         }
         // Two batches can be recognized within the same millisecond; a strictly
@@ -180,21 +181,26 @@ impl Saver {
         // the previous snapshot.
         let received_ms = crate::scanner::now_ms()?.max(self.last_inventory_ms + 1);
         self.last_inventory_ms = received_ms;
-        let (profile, weapons_count, artifacts_count) =
-            inventory::save_captured_equipment(&self.db, uid, weapons, artifacts, received_ms)?;
+        let (profile, weapons_count, artifacts_count) = inventory::save_captured_inventory(
+            &self.db,
+            uid,
+            weapons,
+            artifacts,
+            materials,
+            received_ms,
+        )?;
         if !is_empty(weapons) {
-            saved.changes.inventory = true;
             self.counts.weapons = weapons_count;
             self.updated.insert(Category::Weapons, received_ms);
         }
         if !is_empty(artifacts) {
-            saved.changes.inventory = true;
             self.counts.artifacts = artifacts_count;
             self.updated.insert(Category::Artifacts, received_ms);
         }
+        saved.changes.inventory = true;
         saved.profile = Some(profile);
-        // Both arrays share one snapshot signature; a later batch that adds the
-        // missing category produces a different signature and is saved again.
+        // The three arrays share one snapshot signature; a later batch that adds
+        // a missing category produces a different signature and is saved again.
         self.inventory_signature = Some(signature);
         Ok(())
     }
@@ -256,4 +262,8 @@ impl Saver {
 
 fn is_empty(value: &Value) -> bool {
     value.as_array().is_none_or(Vec::is_empty)
+}
+
+fn is_empty_materials(value: &Value) -> bool {
+    value.as_object().is_none_or(serde_json::Map::is_empty)
 }

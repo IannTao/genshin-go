@@ -46,10 +46,30 @@ windowsTest(
     expect(app.texts()).toContain("来源路线：内置抓包");
     expect(app.texts()).toContain("琴 · 等级 90 · 突破 6 · 命座 3 · 天赋 9/8/7");
     await app.press("背包仓库");
+    expect(app.texts()).toContain("数据来源：内置抓包导入");
+    expect(app.texts()).toContain("来源：内置抓包导入");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
-    expect(app.texts()).toContain("来源：Genshin-Go · GOOD v3");
+    expect(app.texts().join("\n")).toContain("无锋剑 · 等级 20");
+    expect(app.texts().join("\n")).toContain("风鹰剑 · 等级 90");
+    for (const removed of ["导入 GOOD", "读取 GOOD 文件", "从米游社同步材料", "GOOD v2", "MiYouShe-Calculator"]) {
+      expect(app.texts()).not.toContain(removed);
+    }
+    await app.press("id:inventory-weapon-link-dullblade-0");
+    expect(app.shows("id:encyclopedia-detail-weapons-dullblade")).toBe(true);
+    await app.press("id:encyclopedia-detail-back");
+    expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+
     await app.press("圣遗物");
     expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页");
+    expect(app.texts().join("\n")).toContain("深林的记忆 · 空之杯");
+    await app.press("id:inventory-artifact-link-deepwoodmemories-0");
+    expect(app.shows("id:encyclopedia-detail-artifacts-deepwoodmemories")).toBe(true);
+    await app.press("id:encyclopedia-detail-back");
+    expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
+    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页");
+    await app.press("材料");
+    expect(app.texts()).toContain("材料记录尚未采集");
     await app.press("成就管理");
     expect(app.texts().some(line => line.startsWith("已完成 3 项"))).toBe(true);
     expect(app.texts().some(line => line.includes("来源：内置抓包"))).toBe(true);
@@ -273,6 +293,37 @@ windowsTest(
     expect(app.texts()).toContain("已拥有角色尚未同步");
     await app.press("背包仓库");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+  },
+  60000,
+);
+
+windowsTest(
+  "shows known and unknown inventory chains with history and encyclopedia return",
+  async () => {
+    const app = await openCaptureApp();
+    await app.press("角色资料");
+    await app.type("game-uid", "123456789");
+    await app.press("创建 UID 数据空间");
+    await app.press("id:fixture-seed-inventory");
+    await app.press("重新打开启动器");
+    await app.press("背包仓库");
+    expect(app.texts()).toContain("来源：内置抓包导入");
+    expect(app.texts().join("\n")).toContain("UnknownBlade · 等级 1");
+    expect(app.texts()).toContain("暂无对应资料");
+    expect(app.texts().join("\n")).not.toContain("查看UnknownBlade资料");
+
+    await app.press("材料");
+    expect(app.texts()).toContain("摩拉 · 数量 500");
+    expect(app.texts()).toContain("UnknownMaterial · 数量 1");
+    expect(app.texts()).toContain("暂无对应资料");
+    await app.press("id:inventory-material-link-mora-0");
+    expect(app.shows("id:encyclopedia-detail-materials-mora")).toBe(true);
+    await app.press("id:encyclopedia-detail-back");
+    expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
+    expect(app.texts()).toContain("材料 · 共 2 项 · 第 1/1 页");
+
+    await app.press("背包快照历史");
+    expect(app.texts()).toContain("查看旧快照：2026-12-04T00:00:00Z · 内置抓包导入");
   },
   60000,
 );

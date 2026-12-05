@@ -56,6 +56,7 @@ pub(crate) struct Received {
 /// commands that follow the handshake.
 pub(crate) struct Pipeline {
     data: GameData,
+    material_keys: BTreeMap<u32, String>,
     sniffer: GameSniffer,
     uid: Option<u32>,
     received: Received,
@@ -70,10 +71,16 @@ pub(crate) struct Pipeline {
 }
 
 impl Pipeline {
-    /// Creates a pipeline from loaded game data and the login dispatch keys.
-    pub(crate) fn new(data: GameData, keys: &DispatchKeys) -> Self {
+    /// Creates a pipeline from loaded game data, material GOOD keys, and the
+    /// login dispatch keys.
+    pub(crate) fn new(
+        data: GameData,
+        material_keys: BTreeMap<u32, String>,
+        keys: &DispatchKeys,
+    ) -> Self {
         Self {
             data,
+            material_keys,
             sniffer: GameSniffer::new().set_initial_keys(keys.keys().clone()),
             uid: None,
             received: Received::default(),
@@ -197,6 +204,7 @@ impl Pipeline {
             &self.achievements,
             &self.achievement_capture,
             &self.data,
+            &self.material_keys,
         )
     }
 

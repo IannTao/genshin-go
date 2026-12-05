@@ -11,7 +11,6 @@ mod topbar;
 
 use crate::game_install::{InstallControl, InstallOperation, InstallSession};
 use crate::local_db::{AppDataDir, LocalDb};
-use crate::profile::VerifiedAccount;
 use crate::role_data::RoleDataRevisions;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
@@ -22,7 +21,6 @@ use nsh_core::{AccessibilityState, Checked};
 use settings::{SettingsRuntime, settings_page};
 use sidebar::{panel, sidebar};
 use std::{
-    fmt,
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
@@ -54,24 +52,6 @@ pub enum DirectoryPurpose {
     GameInstallation,
     /// Selects a parent directory under which a new official installation is placed.
     InstallParent,
-}
-
-/// Credentials passed across [`MiyoushePort::sync_mihoyo_materials`] without database access.
-#[derive(Clone)]
-pub struct MaterialSyncRequest {
-    /// Verified account whose material quantities should be synchronized.
-    pub account: VerifiedAccount,
-    /// Decrypted web Cookie header loaded from [`LocalDb`].
-    pub web_cookie: String,
-}
-
-impl fmt::Debug for MaterialSyncRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MaterialSyncRequest")
-            .field("account", &self.account)
-            .field("web_cookie", &"[REDACTED]")
-            .finish()
-    }
 }
 
 /// Owns the normal close request for a scanner started by the launcher.
@@ -158,7 +138,7 @@ impl Drop for CaptureSession {
 #[cfg(target_os = "windows")]
 pub type CaptureLaunch = Pin<Box<dyn Future<Output = Result<CaptureSession, String>>>>;
 
-/// Narrow remote `MiYouShe` port used for account authorization, sign-in, and calculator sync.
+/// Narrow remote `MiYouShe` port used for account authorization and sign-in.
 pub trait MiyoushePort {
     /// Creates a new QR authorization session for the given local device identifier.
     fn create_qr(
@@ -221,14 +201,6 @@ pub trait MiyoushePort {
                 crate::game_sign_in::UNSUPPORTED.into(),
             ))
         })
-    }
-
-    /// Synchronizes growth material counts from the `MiYouShe` calculator API.
-    fn sync_mihoyo_materials(
-        &self,
-        _request: MaterialSyncRequest,
-    ) -> crate::accounts::AccountOperation<std::collections::BTreeMap<String, u32>> {
-        Box::pin(async { Err("本期仅支持 Windows 米游社材料同步".into()) })
     }
 }
 
@@ -898,6 +870,23 @@ struct LibraryLinks {
     return_to: Rc<dyn Fn()>,
 }
 
+/// Builds the captured material item ID to GOOD key index from the game data pack.
+#[cfg(target_os = "windows")]
+fn capture_material_keys(
+    encyclopedia: Option<&crate::encyclopedia::Encyclopedia>,
+) -> std::collections::BTreeMap<u32, String> {
+    let Some(data) = encyclopedia.map(crate::encyclopedia::Encyclopedia::data) else {
+        return std::collections::BTreeMap::new();
+    };
+    data.entries(crate::encyclopedia::Category::Materials)
+        .iter()
+        .filter_map(|entry| {
+            let id = u32::try_from(entry.internal_id()?).ok()?;
+            Some((id, entry.good_key()?.to_owned()))
+        })
+        .collect()
+}
+
 /// Creates the shared cross-page encyclopedia jump and return state.
 fn library_links(page: Signal<Page>) -> LibraryLinks {
     let navigation = crate::encyclopedia::ui::Navigation {
@@ -953,14 +942,21 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     };
     let (profile, profile_error) = load_profile(local_db.as_ref());
     let revisions = RoleDataRevisions::new();
+    #[cfg(target_os = "windows")]
+    let material_keys = capture_material_keys(encyclopedia.as_ref());
     let desktop_ui = desktop.map(|host| {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
         let scanner = crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, revisions);
         #[cfg(target_os = "windows")]
-        let capture =
-            crate::capture::sync::Sync::new(local_db.clone(), host.clone(), profile, revisions);
+        let capture = crate::capture::sync::Sync::new(
+            local_db.clone(),
+            host.clone(),
+            profile,
+            revisions,
+            material_keys,
+        );
         let launch = GameLauncher::new(
             host.clone(),
             state,
@@ -1069,10 +1065,10 @@ fn workbench_content(
         page,
         appearance,
         &local_db,
-        miyoushe,
         profile,
         revisions,
         encyclopedia.clone(),
+        &library.open,
     );
     #[cfg(not(target_os = "windows"))]
     let records: [Scroll; 0] = {
@@ -1226,10 +1222,10 @@ fn record_pages(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
     local_db: &Result<LocalDb, String>,
-    miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
     revisions: RoleDataRevisions,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    library_open: &Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
 ) -> [Scroll; 3] {
     let inventory_db = (*local_db).clone();
     let inventory_opened = signal(false);
@@ -1240,6 +1236,18 @@ fn record_pages(
     });
     let wishes_db = (*local_db).clone();
     let achievements_db = (*local_db).clone();
+    let wishes_encyclopedia = encyclopedia.clone();
+    let wishes_library_open = {
+        let library_open = library_open.clone();
+        Rc::new(move |entry| library_open(Page::Wishes, entry))
+            as Rc<dyn Fn(crate::encyclopedia::EntryRef)>
+    };
+    let inventory_encyclopedia = encyclopedia.clone();
+    let inventory_library_open = {
+        let library_open = library_open.clone();
+        Rc::new(move |entry| library_open(Page::Inventory, entry))
+            as Rc<dyn Fn(crate::encyclopedia::EntryRef)>
+    };
     [
         panel(page, Page::Wishes, appearance, move || {
             crate::wishes::section(crate::wishes::WishesContext {
@@ -1248,18 +1256,21 @@ fn record_pages(
                 revision: revisions.wishes,
                 open_profile: Rc::new(move || page.set(Page::Profile)),
                 overview_columns: Rc::new(move || appearance.overview_columns()),
+                encyclopedia: wishes_encyclopedia,
+                open_library: wishes_library_open,
             })
         }),
         panel(page, Page::Inventory, appearance, move || {
             when(
                 move || inventory_opened.get(),
                 move || {
-                    crate::inventory::section(
-                        miyoushe.clone(),
-                        inventory_db.clone(),
+                    crate::inventory::section(crate::inventory::InventoryContext {
+                        db: inventory_db.clone(),
                         profile,
-                        revisions.inventory,
-                    )
+                        revision: revisions.inventory,
+                        encyclopedia: inventory_encyclopedia.clone(),
+                        open_library: inventory_library_open.clone(),
+                    })
                 },
             )
         }),
