@@ -16,7 +16,7 @@ use nsh_core::{
     element::Root, prelude::*,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, UNIX_EPOCH},
@@ -127,11 +127,35 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
 
 const SHARED_TEST_IDS: &[&str] = &["launcher-page-title"];
 
+const SIDEBAR_NAV_IDS: [&str; 9] = [
+    "nav-home",
+    "nav-game",
+    "nav-community",
+    "nav-profile",
+    "nav-wishes",
+    "nav-inventory",
+    "nav-achievements",
+    "nav-encyclopedia",
+    "nav-plugins",
+];
+
+const SETTINGS_TAB_IDS: [(&str, &str); 3] = [
+    (
+        "settings-tab-appearance",
+        "settings-tab-indicator-appearance",
+    ),
+    ("settings-tab-library", "settings-tab-indicator-library"),
+    ("settings-tab-about", "settings-tab-indicator-about"),
+];
+
 struct LayoutHarness {
     core: Core<ApproxTextEngine>,
     node_test_ids: HashMap<NodeId, String>,
     ids: HashMap<String, NodeId>,
     frames: HashMap<NodeId, Bounds<Points>>,
+    parents: HashMap<NodeId, NodeId>,
+    attached: HashSet<NodeId>,
+    hidden: HashSet<NodeId>,
     texts: HashMap<NodeId, String>,
     _root: TempDirGuard,
 }
@@ -194,6 +218,9 @@ impl LayoutHarness {
             node_test_ids: HashMap::new(),
             ids: HashMap::new(),
             frames: HashMap::new(),
+            parents: HashMap::new(),
+            attached: HashSet::new(),
+            hidden: HashSet::new(),
             texts: HashMap::new(),
             _root: root,
         };
@@ -215,14 +242,31 @@ impl LayoutHarness {
                         self.node_test_ids.insert(id, test_id.to_string());
                     }
                 }
+                MountItem::Insert { parent, child, .. } => {
+                    self.parents.insert(child, parent);
+                    self.attached.insert(child);
+                }
+                MountItem::Remove { id } => {
+                    self.attached.remove(&id);
+                }
                 MountItem::Frame { id, frame } => {
                     self.frames.insert(id, frame);
+                }
+                MountItem::ViewStyle { id, style } => {
+                    if style.hidden {
+                        self.hidden.insert(id);
+                    } else {
+                        self.hidden.remove(&id);
+                    }
                 }
                 MountItem::Text { id, text, .. } => {
                     self.texts.insert(id, text.text.clone());
                 }
                 MountItem::Delete { id } => {
                     self.frames.remove(&id);
+                    self.parents.remove(&id);
+                    self.attached.remove(&id);
+                    self.hidden.remove(&id);
                     self.node_test_ids.remove(&id);
                     self.texts.remove(&id);
                 }
@@ -231,6 +275,9 @@ impl LayoutHarness {
         }
         self.ids.clear();
         for (&id, test_id) in &self.node_test_ids {
+            if !self.attached.contains(&id) || !self.is_visible(id) {
+                continue;
+            }
             if let Some(previous) = self.ids.insert(test_id.clone(), id)
                 && previous != id
                 && !SHARED_TEST_IDS.contains(&test_id.as_str())
@@ -285,6 +332,40 @@ impl LayoutHarness {
         frame
     }
 
+    fn is_visible(&self, id: NodeId) -> bool {
+        let mut current = id;
+        loop {
+            if self.hidden.contains(&current) {
+                return false;
+            }
+            let Some(parent) = self.parents.get(&current).copied() else {
+                return true;
+            };
+            if !self.attached.contains(&current) {
+                return false;
+            }
+            current = parent;
+        }
+    }
+
+    fn absolute_frame(&self, test_id: &str) -> Bounds<Points> {
+        let Some(&id) = self.ids.get(test_id) else {
+            panic!("missing node for test_id {test_id}");
+        };
+        let Some(mut frame) = self.frames.get(&id).copied() else {
+            panic!("missing frame for test_id {test_id}");
+        };
+        let mut current = id;
+        while let Some(parent) = self.parents.get(&current).copied() {
+            if let Some(parent_frame) = self.frames.get(&parent) {
+                frame.origin.x += parent_frame.origin.x;
+                frame.origin.y += parent_frame.origin.y;
+            }
+            current = parent;
+        }
+        frame
+    }
+
     fn has(&self, test_id: &str) -> bool {
         self.ids.contains_key(test_id)
     }
@@ -294,6 +375,26 @@ impl LayoutHarness {
             panic!("missing node for test_id {test_id}");
         };
         self.texts.get(&id).cloned().unwrap_or_default()
+    }
+
+    fn absolute_frames_with_prefix(&self, prefix: &str) -> Vec<(String, Bounds<Points>)> {
+        let mut frames = self
+            .node_test_ids
+            .iter()
+            .filter(|(_, test_id)| test_id.starts_with(prefix))
+            .filter(|&(&id, test_id)| self.ids.get(test_id).is_some_and(|&visible| visible == id))
+            .map(|(&_, test_id)| (test_id.clone(), self.absolute_frame(test_id)))
+            .collect::<Vec<_>>();
+        frames.sort_by(|(first_id, first), (second_id, second)| {
+            first
+                .origin
+                .y
+                .0
+                .total_cmp(&second.origin.y.0)
+                .then_with(|| first.origin.x.0.total_cmp(&second.origin.x.0))
+                .then_with(|| first_id.cmp(second_id))
+        });
+        frames
     }
 }
 
@@ -335,6 +436,78 @@ fn sidebar_toggles_between_212_and_72_px_and_widens_content() -> Result<(), Stri
     );
     assert!(collapsed_settings.size.height.0 > 0.0);
     assert!(collapsed_settings.origin.y.0 > 500.0);
+    Ok(())
+}
+
+#[test]
+fn ten_entry_sidebar_keeps_navigation_and_settings_clear_of_content() -> Result<(), String> {
+    let mut app = LayoutHarness::open(
+        1040.0,
+        720.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        &[],
+    )?;
+
+    assert_sidebar_geometry(&app, "expanded", SIDEBAR_EXPANDED_WIDTH);
+    app.press("launcher-sidebar-toggle");
+    assert_sidebar_geometry(&app, "collapsed", SIDEBAR_COLLAPSED_WIDTH);
+
+    app.set_viewport(1040.0, 520.0);
+    assert_sidebar_geometry(&app, "collapsed short", SIDEBAR_COLLAPSED_WIDTH);
+    app.press("launcher-sidebar-toggle");
+    assert_sidebar_geometry(&app, "expanded short", SIDEBAR_EXPANDED_WIDTH);
+
+    Ok(())
+}
+
+#[test]
+fn encyclopedia_browse_grid_descends_from_four_to_two_columns() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+    assert_encyclopedia_grid(&app, 4, "wide 1320x870");
+
+    app.set_viewport(760.0, 900.0);
+    assert_encyclopedia_grid(&app, 2, "narrow 760x900");
+
+    Ok(())
+}
+
+#[test]
+fn encyclopedia_search_results_and_detail_columns_fit_wide_and_narrow_windows() -> Result<(), String>
+{
+    let mut wide = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[])?;
+    wide.press("nav-encyclopedia");
+    assert_encyclopedia_search_row(&mut wide, "wide 1320x870");
+    assert_encyclopedia_detail_columns(&mut wide, "wide 1320x870")?;
+    drop(wide);
+
+    let mut narrow = LayoutHarness::open(760.0, 900.0, Vec::new(), None, &[])?;
+    narrow.press("nav-encyclopedia");
+    assert_encyclopedia_search_row(&mut narrow, "narrow 760x900");
+    assert_encyclopedia_detail_columns(&mut narrow, "narrow 760x900")?;
+
+    Ok(())
+}
+
+#[test]
+fn settings_underline_tabs_stay_aligned_across_sidebar_states_and_themes() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    let light_expanded = assert_settings_tabs(&app, "light expanded");
+
+    app.press("launcher-sidebar-toggle");
+    let light_collapsed = assert_settings_tabs(&app, "light collapsed");
+
+    app.press("launcher-theme-toggle");
+    let dark_collapsed = assert_settings_tabs(&app, "dark collapsed");
+
+    app.press("launcher-sidebar-toggle");
+    let dark_expanded = assert_settings_tabs(&app, "dark expanded");
+
+    assert_same_tab_geometry(&light_expanded, &dark_expanded, "expanded theme", true);
+    assert_same_tab_geometry(&light_collapsed, &dark_collapsed, "collapsed theme", true);
+    assert_same_tab_geometry(&light_expanded, &light_collapsed, "sidebar state", false);
     Ok(())
 }
 
@@ -919,6 +1092,211 @@ fn assert_within_width(inner: Bounds<Points>, outer: Bounds<Points>, label: &str
         inner.size.width.0 > 0.0 && inner.size.width.0 <= outer.size.width.0 + 1.0,
         "{label}: {inner:?} is wider than {outer:?}"
     );
+}
+
+fn assert_horizontally_inside(inner: Bounds<Points>, outer: Bounds<Points>, label: &str) {
+    assert!(
+        inner.size.width.0 > 0.0
+            && inner.size.height.0 > 0.0
+            && inner.origin.x.0 >= outer.origin.x.0 - 1.0
+            && inner.origin.x.0 + inner.size.width.0 <= outer.origin.x.0 + outer.size.width.0 + 1.0,
+        "{label}: {inner:?} is horizontally outside {outer:?}"
+    );
+}
+
+fn assert_inside(inner: Bounds<Points>, outer: Bounds<Points>, label: &str) {
+    assert!(
+        inner.size.width.0 > 0.0
+            && inner.size.height.0 > 0.0
+            && inner.origin.x.0 >= outer.origin.x.0 - 1.0
+            && inner.origin.y.0 >= outer.origin.y.0 - 1.0
+            && inner.origin.x.0 + inner.size.width.0 <= outer.origin.x.0 + outer.size.width.0 + 1.0
+            && inner.origin.y.0 + inner.size.height.0
+                <= outer.origin.y.0 + outer.size.height.0 + 1.0,
+        "{label}: {inner:?} is outside {outer:?}"
+    );
+}
+
+fn assert_sidebar_geometry(app: &LayoutHarness, label: &str, width: f32) {
+    let sidebar = app.absolute_frame("launcher-sidebar");
+    let content = app.absolute_frame("launcher-content");
+    let settings = app.absolute_frame("launcher-sidebar-bottom");
+    assert!(
+        (sidebar.size.width.0 - width).abs() < 0.5,
+        "{label}: sidebar width {sidebar:?} is not {width}"
+    );
+    assert!(
+        sidebar.origin.x.0 + sidebar.size.width.0 <= content.origin.x.0 + 0.5,
+        "{label}: sidebar overlaps content: sidebar={sidebar:?}, content={content:?}"
+    );
+    assert_inside(settings, sidebar, &format!("{label} settings"));
+    assert!(
+        settings.origin.y.0 >= sidebar.origin.y.0,
+        "{label}: settings must stay inside the sidebar column"
+    );
+
+    let mut previous_bottom = sidebar.origin.y.0;
+    for test_id in SIDEBAR_NAV_IDS {
+        let nav = app.absolute_frame(test_id);
+        assert_inside(nav, sidebar, &format!("{label} {test_id}"));
+        assert!(
+            nav.origin.y.0 + 0.5 >= previous_bottom,
+            "{label}: {test_id} overlaps the previous navigation entry: {nav:?}"
+        );
+        assert!(
+            nav.origin.y.0 + nav.size.height.0 <= settings.origin.y.0 + 1.0,
+            "{label}: {test_id} overlaps the fixed settings entry: nav={nav:?}, settings={settings:?}"
+        );
+        previous_bottom = nav.origin.y.0 + nav.size.height.0;
+    }
+}
+
+fn assert_encyclopedia_grid(app: &LayoutHarness, columns: usize, label: &str) {
+    let cards = app.absolute_frames_with_prefix("encyclopedia-card-");
+    assert!(
+        cards.len() >= 8,
+        "{label}: expected a full first page, found {} cards",
+        cards.len()
+    );
+    let list = app.absolute_frame("encyclopedia-list");
+    for (test_id, frame) in &cards {
+        assert_inside(*frame, list, &format!("{label} {test_id}"));
+    }
+    for chunk in cards[..8].chunks(columns) {
+        let top = chunk[0].1.origin.y.0;
+        assert!(
+            chunk
+                .iter()
+                .all(|(_, frame)| (frame.origin.y.0 - top).abs() < 1.0),
+            "{label}: expected {columns} cards per row: {chunk:?}"
+        );
+        assert!(
+            chunk
+                .windows(2)
+                .all(|pair| pair[0].1.origin.x.0 < pair[1].1.origin.x.0),
+            "{label}: cards must remain ordered left to right: {chunk:?}"
+        );
+    }
+    assert!(
+        cards[columns].1.origin.y.0 > cards[0].1.origin.y.0,
+        "{label}: expected the grid to wrap after {columns} columns: {:?}",
+        &cards[..=columns]
+    );
+}
+
+fn assert_encyclopedia_search_row(app: &mut LayoutHarness, label: &str) {
+    let content = app.absolute_frame("launcher-content");
+    let row = app.absolute_frame("encyclopedia-search-row");
+    let input = app.absolute_frame("encyclopedia-search");
+    assert_inside(row, content, &format!("{label} search row"));
+    assert_inside(input, row, &format!("{label} search input"));
+    app.type_text("encyclopedia-search", "正义");
+    assert!(
+        app.has("encyclopedia-search-results"),
+        "{label}: expected global search results for 正义"
+    );
+    assert_horizontally_inside(
+        app.absolute_frame("encyclopedia-search-results"),
+        content,
+        &format!("{label} search results"),
+    );
+    assert_horizontally_inside(
+        app.absolute_frame("encyclopedia-search-summary"),
+        content,
+        &format!("{label} search summary"),
+    );
+}
+
+fn assert_encyclopedia_detail_columns(app: &mut LayoutHarness, label: &str) -> Result<(), String> {
+    let mut targets = app.absolute_frames_with_prefix("encyclopedia-result-");
+    if targets.is_empty() {
+        targets = app.absolute_frames_with_prefix("encyclopedia-card-");
+    }
+    let Some((target_id, _)) = targets.first() else {
+        return Err(format!("{label}: missing encyclopedia entry"));
+    };
+    let target_id = target_id.clone();
+    app.press(&target_id);
+    let content = app.absolute_frame("launcher-content");
+    let columns = app.absolute_frame("encyclopedia-detail-columns");
+    let left = app.absolute_frame("encyclopedia-detail-left");
+    let right = app.absolute_frame("encyclopedia-detail-right");
+    assert_horizontally_inside(columns, content, &format!("{label} detail columns"));
+    assert_inside(left, columns, &format!("{label} detail left column"));
+    assert_inside(right, columns, &format!("{label} detail right column"));
+    assert!(
+        (left.origin.y.0 - right.origin.y.0).abs() < 1.0,
+        "{label}: detail columns must share a row: left={left:?}, right={right:?}"
+    );
+    assert!(
+        left.origin.x.0 + left.size.width.0 <= right.origin.x.0 + 1.0,
+        "{label}: detail columns overlap: left={left:?}, right={right:?}"
+    );
+    Ok(())
+}
+
+fn assert_same_tab_geometry(
+    first: &[(Bounds<Points>, Bounds<Points>)],
+    second: &[(Bounds<Points>, Bounds<Points>)],
+    label: &str,
+    compare_origin: bool,
+) {
+    assert_eq!(first.len(), second.len(), "{label}: tab count changed");
+    for (index, ((first_tab, first_mark), (second_tab, second_mark))) in
+        first.iter().zip(second).enumerate()
+    {
+        let same_size = |a: &Bounds<Points>, b: &Bounds<Points>| {
+            (a.size.width.0 - b.size.width.0).abs() < 0.5
+                && (a.size.height.0 - b.size.height.0).abs() < 0.5
+        };
+        let same_origin = |a: &Bounds<Points>, b: &Bounds<Points>| {
+            (a.origin.x.0 - b.origin.x.0).abs() < 0.5 && (a.origin.y.0 - b.origin.y.0).abs() < 0.5
+        };
+        assert!(
+            same_size(first_tab, second_tab)
+                && same_size(first_mark, second_mark)
+                && (!compare_origin
+                    || (same_origin(first_tab, second_tab)
+                        && same_origin(first_mark, second_mark))),
+            "{label}: tab {index} geometry changed: first={first_tab:?}/{first_mark:?}, second={second_tab:?}/{second_mark:?}"
+        );
+    }
+}
+
+fn assert_settings_tabs(app: &LayoutHarness, label: &str) -> Vec<(Bounds<Points>, Bounds<Points>)> {
+    let content = app.absolute_frame("launcher-content");
+    let tabs = app.absolute_frame("settings-tabs");
+    assert_inside(tabs, content, &format!("{label} tabs"));
+    let mut frames = Vec::new();
+    let mut previous_right = tabs.origin.x.0;
+    for (tab_id, indicator_id) in SETTINGS_TAB_IDS {
+        let tab = app.absolute_frame(tab_id);
+        let indicator = app.absolute_frame(indicator_id);
+        assert_inside(tab, tabs, &format!("{label} {tab_id}"));
+        assert_inside(indicator, tab, &format!("{label} {indicator_id}"));
+        assert!(
+            tab.origin.x.0 + 0.5 >= previous_right,
+            "{label}: {tab_id} overlaps the previous tab: {tab:?}"
+        );
+        assert!(
+            (indicator.origin.x.0 - tab.origin.x.0).abs() < 0.5
+                && (indicator.size.width.0 - tab.size.width.0).abs() < 0.5
+                && (indicator.origin.y.0 + indicator.size.height.0
+                    - (tab.origin.y.0 + tab.size.height.0))
+                    .abs()
+                    < 0.5,
+            "{label}: {indicator_id} must span the bottom edge of {tab_id}: indicator={indicator:?}, tab={tab:?}"
+        );
+        previous_right = tab.origin.x.0 + tab.size.width.0;
+        frames.push((tab, indicator));
+    }
+    assert!(
+        frames
+            .iter()
+            .all(|(frame, _)| (frame.origin.y.0 - frames[0].0.origin.y.0).abs() < 0.5),
+        "{label}: every underline tab must share one row: {frames:?}"
+    );
+    frames
 }
 
 fn assert_rows_fit(app: &LayoutHarness, parent_id: &str, row_ids: &[&str], label: &str) {

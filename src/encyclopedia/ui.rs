@@ -296,15 +296,16 @@ pub(crate) fn section(
                 page_body(&data, image_cache.as_ref(), columns.as_ref(), browse, &open)
                     .into_element()
             } else {
-                detail::page(
-                    &data,
-                    image_cache.as_ref(),
-                    &stack,
+                detail::page(detail::PageRequest {
+                    data: &data,
+                    images: image_cache.as_ref(),
+                    stack: &stack,
                     route,
-                    &open,
-                    &back,
-                    navigation.origin.get(),
-                )
+                    open: &open,
+                    back: &back,
+                    origin: navigation.origin.get(),
+                    columns: if columns() >= 2 { 2 } else { 1 },
+                })
                 .into_element()
             }
         }

@@ -183,7 +183,6 @@ fn settings_tab(
 ) -> View {
     let button = view()
         .test_id(test_id)
-        .px_3()
         .pt_2()
         .gap_2()
         .role(AccessibilityRole::Tab)
@@ -194,6 +193,7 @@ fn settings_tab(
         .hover(|style| style.bg(CONTROL))
         .child(
             text(label)
+                .px_3()
                 .text_size(px(14.0))
                 .text_color(move || if selected() { INK } else { MUTED_INK })
                 .style_when(selected, |style| style.font_weight(FontWeight::BOLD)),

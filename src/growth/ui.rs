@@ -1,5 +1,5 @@
 use super::{
-    Catalog, Experience, Growth, GrowthContext, ImportedStock, Kind, Plan, Progress, Requirements,
+    CapturedStock, Catalog, Experience, Growth, GrowthContext, Kind, Plan, Progress, Requirements,
     requirements, store, weapon,
 };
 use crate::encyclopedia::{Data, EntryRef};
@@ -286,14 +286,14 @@ fn editor(planner: &Planner, index: usize) -> View {
     let preview = planner.clone();
     let stock_planner = planner.clone();
     let selected = planner.selected;
-    let imported = computed({
+    let captured = computed({
         let db = planner.db.clone();
         let uid = planner.uid.clone();
         let data = planner.data.clone();
         let revision = planner.inventory_revision;
         move || {
             revision.get();
-            ImportedStock::load(&db, &uid, &data).map(|stock| stock.map(Rc::new))
+            CapturedStock::load(&db, &uid, &data).map(|stock| stock.map(Rc::new))
         }
     });
     view()
@@ -328,12 +328,12 @@ fn editor(planner: &Planner, index: usize) -> View {
         .child(progress_fields("current", "当前", draft.current, draft))
         .child(progress_fields("target", "目标", draft.target, draft))
         .child(dynamic(move || {
-            snapshot_source(&stock_planner, &imported.get())
+            snapshot_source(&stock_planner, &captured.get())
         }))
         .child(dynamic(move || {
             let item = &preview.catalog.items[index];
-            let imported = imported.get();
-            let stock = imported.as_ref().ok().and_then(|stock| stock.as_deref());
+            let captured = captured.get();
+            let stock = captured.as_ref().ok().and_then(|stock| stock.as_deref());
             match draft
                 .plan()
                 .and_then(|plan| requirements(&preview.catalog, item, plan))
@@ -357,10 +357,10 @@ fn editor(planner: &Planner, index: usize) -> View {
 
 fn snapshot_source(
     planner: &Planner,
-    imported: &Result<Option<Rc<ImportedStock>>, String>,
+    captured: &Result<Option<Rc<CapturedStock>>, String>,
 ) -> View {
     let mut column = view().gap_1().child(text("库存来源：内置抓包材料快照"));
-    match imported {
+    match captured {
         Ok(Some(stock)) => {
             column = column.child(text(format!("抓包库存采集时间：{}", stock.captured_at)));
         }
@@ -455,7 +455,7 @@ fn progress_fields(key: &str, state: &str, fields: Signal<[String; 5]>, draft: D
 fn materials(
     planner: &Planner,
     needed: &Requirements,
-    stock: Option<&ImportedStock>,
+    stock: Option<&CapturedStock>,
     draft: Draft,
 ) -> View {
     let rows = needed
@@ -499,7 +499,7 @@ fn material_link(planner: &Planner, id: i32, name: &str, target: EntryRef) -> Vi
 fn experience_fields(
     planner: &Planner,
     experience: Experience,
-    stock: Option<&ImportedStock>,
+    stock: Option<&CapturedStock>,
     draft: Draft,
 ) -> View {
     let (label, unit, instruction) = match draft.kind {
