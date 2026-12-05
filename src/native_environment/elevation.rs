@@ -56,7 +56,7 @@ impl Handshake {
         self,
         thread_name: &'static str,
         launch: impl FnOnce(u16, String) -> Result<Option<OwnedHandle>, String> + Send + 'static,
-        timeout: Option<Duration>,
+        timeout: Duration,
     ) -> Result<(TcpStream, String), AcceptError> {
         let port = self
             .listener
@@ -79,22 +79,13 @@ impl Handshake {
             .map_err(AcceptError::Launch)?;
         let exit_wait = helper_exit(helper);
 
-        let accepted = if let Some(timeout) = timeout {
-            tokio::select! {
-                accepted = tokio::time::timeout(timeout, self.listener.accept()) => {
-                    accepted
-                        .map_err(|_| AcceptError::Timeout)?
-                        .map_err(|error| AcceptError::Channel(error.to_string()))?
-                }
-                () = exit_wait => accept_briefly(&self.listener).await?,
+        let accepted = tokio::select! {
+            accepted = tokio::time::timeout(timeout, self.listener.accept()) => {
+                accepted
+                    .map_err(|_| AcceptError::Timeout)?
+                    .map_err(|error| AcceptError::Channel(error.to_string()))?
             }
-        } else {
-            tokio::select! {
-                accepted = self.listener.accept() => {
-                    accepted.map_err(|error| AcceptError::Channel(error.to_string()))?
-                }
-                () = exit_wait => accept_briefly(&self.listener).await?,
-            }
+            () = exit_wait => accept_briefly(&self.listener).await?,
         };
         Ok((accepted.0, token))
     }
@@ -185,7 +176,7 @@ mod tests {
                         .map_err(|error| error.to_string())?;
                     Ok(None)
                 },
-                Some(Duration::from_secs(2)),
+                Duration::from_secs(2),
             )
             .await;
         let Ok((_stream, token)) = accepted else {

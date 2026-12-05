@@ -43,7 +43,7 @@ windowsTest(
     await app.press("角色资料");
     expect(app.texts()).toContain("当前游戏 UID：800000001");
     expect(app.texts()).toContain("角色记录：3 条");
-    expect(app.texts()).toContain("来源路线：内置抓包");
+    expect(app.texts()).toContain("数据来源：内置抓包");
     expect(app.texts()).toContain("琴 · 等级 90 · 突破 6 · 命座 3 · 天赋 9/8/7");
     await app.press("背包仓库");
     expect(app.texts()).toContain("数据来源：内置抓包导入");

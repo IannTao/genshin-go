@@ -55,31 +55,6 @@ pub enum DirectoryPurpose {
     InstallParent,
 }
 
-/// Owns the normal close request for a scanner started by the launcher.
-#[cfg(target_os = "windows")]
-pub struct ScannerInstance(Option<Box<dyn FnOnce()>>);
-
-#[cfg(target_os = "windows")]
-impl ScannerInstance {
-    /// Requests closure of the dedicated instance when this value is dropped.
-    pub fn new(close: impl FnOnce() + 'static) -> Self {
-        Self(Some(Box::new(close)))
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl Drop for ScannerInstance {
-    fn drop(&mut self) {
-        if let Some(close) = self.0.take() {
-            close();
-        }
-    }
-}
-
-/// Returns the dedicated scanner instance opened for a single launch.
-#[cfg(target_os = "windows")]
-pub type ScannerLaunch = Pin<Box<dyn Future<Output = Result<ScannerInstance, String>>>>;
-
 /// One raw Ethernet frame delivered by the built-in packet capture source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapturedFrame {
@@ -231,7 +206,7 @@ pub struct PlaytimeSample {
     pub active: Duration,
 }
 
-/// Narrow desktop environment seam for game directories, launching, folders, and `GGScanner`.
+/// Narrow desktop environment seam for game directories, launching, folders, capture, and playtime.
 pub trait DesktopHost {
     /// Discovers supported official game installations on the local machine.
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
@@ -266,12 +241,6 @@ pub trait DesktopHost {
     /// Opens a local directory in the system file manager.
     fn open_directory(&self, _directory: &Path) -> Result<(), String> {
         Err("当前环境不支持打开系统文件夹".into())
-    }
-
-    /// Starts the selected `GGScanner` instance when its manager is unavailable.
-    #[cfg(target_os = "windows")]
-    fn start_scanner(&self, _program: &Path) -> ScannerLaunch {
-        Box::pin(async { Err("无法启动 GGScanner".into()) })
     }
 
     /// Starts the elevated built-in capture helper, or returns an unsupported error.
@@ -309,7 +278,7 @@ pub struct WorkbenchRuntime {
     pub local_db: Result<LocalDb, String>,
     /// Remote `MiYouShe` port adapter used for account, sign-in, and sync calls.
     pub miyoushe: Rc<dyn MiyoushePort>,
-    /// Optional desktop host adapter enabling home, game install, plugin, and scanner panels.
+    /// Optional desktop host adapter enabling home, game install, and plugin panels.
     pub desktop: Option<Rc<dyn DesktopHost>>,
 }
 
@@ -833,8 +802,6 @@ struct DesktopUi {
     directory: DirectoryControls,
     install: Rc<InstallSession>,
     #[cfg(target_os = "windows")]
-    scanner: Rc<crate::scanner::Sync>,
-    #[cfg(target_os = "windows")]
     playtime: crate::playtime::PlaytimeSession,
 }
 
@@ -933,10 +900,6 @@ fn library_links(page: Signal<Page>) -> LibraryLinks {
 
 /// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
 #[must_use]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the launcher assembles every cross-page service and page in one place"
-)]
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let _keyboard = crate::keyboard::KeyboardFocus::install();
     let WorkbenchRuntime {
@@ -974,8 +937,6 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
-        let scanner = crate::scanner::Sync::new(local_db.clone(), host.clone(), profile, revisions);
-        #[cfg(target_os = "windows")]
         let capture = crate::capture::sync::Sync::new(
             local_db.clone(),
             host.clone(),
@@ -991,8 +952,6 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
             Rc::new(plugins.clone()),
             #[cfg(target_os = "windows")]
             capture,
-            #[cfg(target_os = "windows")]
-            Some(scanner.clone()),
         );
         let directory = DirectoryControls::new(host.clone(), state, launch);
         let install = InstallSession::new(host, move |path| set_default(state, path));
@@ -1000,8 +959,6 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
             plugins,
             directory,
             install,
-            #[cfg(target_os = "windows")]
-            scanner,
             #[cfg(target_os = "windows")]
             playtime,
         }
@@ -1058,8 +1015,6 @@ fn desktop_pages(
     game_sign_in: &crate::game_sign_in::GameSignIn,
 ) -> Vec<Scroll> {
     #[cfg(target_os = "windows")]
-    let scanner_ref = Some(ui.scanner.clone());
-    #[cfg(target_os = "windows")]
     let playtime_summary = Some(ui.playtime.summary(move || page.set(Page::Game)));
     #[cfg(not(target_os = "windows"))]
     let playtime_summary = None::<View>;
@@ -1079,14 +1034,10 @@ fn desktop_pages(
         }),
         panel(page, Page::Game, appearance, || {
             #[cfg(target_os = "windows")]
-            let scanner_settings = scanner_ref.as_ref().map(crate::scanner::Sync::settings);
-            #[cfg(not(target_os = "windows"))]
-            let scanner_settings = None::<View>;
-            #[cfg(target_os = "windows")]
             let playtime = Some(ui.playtime.section());
             #[cfg(not(target_os = "windows"))]
             let playtime = None::<View>;
-            game_management(&ui.directory, &ui.install, scanner_settings, playtime)
+            game_management(&ui.directory, &ui.install, playtime)
         })
         .element_ref(&game_panel),
     ]
@@ -1165,7 +1116,7 @@ fn workbench_content(
         let _ = (game_panel, open_install);
     }
     #[cfg(target_os = "windows")]
-    let roster = desktop.as_ref().map(|ui| ui.scanner.clone());
+    let has_desktop = desktop.is_some();
     root = root
         .child(panel(page, Page::Community, appearance, || {
             view()
@@ -1190,7 +1141,7 @@ fn workbench_content(
                 encyclopedia: encyclopedia.clone(),
                 library_open: library.open.clone(),
                 #[cfg(target_os = "windows")]
-                roster,
+                has_desktop,
             },
         ));
     if let Some(ui) = desktop {
@@ -1221,7 +1172,7 @@ struct ProfilePageContext {
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
     library_open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
     #[cfg(target_os = "windows")]
-    roster: Option<Rc<crate::scanner::Sync>>,
+    has_desktop: bool,
 }
 
 fn profile_panel(
@@ -1237,8 +1188,10 @@ fn profile_panel(
         encyclopedia,
         library_open,
         #[cfg(target_os = "windows")]
-        roster,
+        has_desktop,
     } = context;
+    #[cfg(target_os = "windows")]
+    let roster_db = profile_db.clone();
     #[cfg(target_os = "windows")]
     let growth_db = profile_db.clone();
     #[cfg(not(target_os = "windows"))]
@@ -1250,16 +1203,21 @@ fn profile_panel(
     panel(page, Page::Profile, appearance, || {
         #[cfg(target_os = "windows")]
         let panels = Some(crate::profile::ProfilePanels {
-            roster: roster.map(|scanner| {
+            roster: {
+                let open_home =
+                    has_desktop.then(|| Rc::new(move || page.set(Page::Home)) as Rc<dyn Fn()>);
                 let open_library = open_library.clone();
                 Box::new(move || {
-                    scanner.roster(
-                        move || page.set(Page::Game),
-                        roster_encyclopedia,
+                    crate::roster::section(crate::roster::RosterContext {
+                        db: roster_db,
+                        profile,
+                        revision: revisions.roster,
+                        encyclopedia: roster_encyclopedia,
+                        open_home,
                         open_library,
-                    )
-                }) as Box<dyn FnOnce() -> View>
-            }),
+                    })
+                })
+            },
             growth: Box::new(move || {
                 crate::growth::section(crate::growth::GrowthContext {
                     db: growth_db,

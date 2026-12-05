@@ -25,25 +25,10 @@ async function setupHomeWithPlugins() {
   return app;
 }
 
-async function setupScannerWithPlugins() {
+async function setupCaptureWithPlugins() {
   const app = await open(".", { width: 1100, height: 1000 });
   await app.press("注模");
-  await app.press("模拟扫描器未开");
-  const setting = (prefix: string) => {
-    const line = app.texts().find(value => value.startsWith(prefix));
-    if (!line) throw new Error(prefix);
-    return line.slice(prefix.length);
-  };
-  const program = setting("模拟程序：");
-  const port = setting("模拟端口：");
-  await app.press("游戏管理");
-  await app.type("scanner-program", program);
-  await app.clear("scanner-port");
-  await app.type("scanner-port", port);
-  await app.press("保存扫描设置");
-  await app.waitFor("已保存扫描设置");
-  await app.press("GGScanner 启动同步（兜底）");
-  await app.waitFor("已切换到 GGScanner 启动同步来源");
+  await app.press("内置抓包模");
 
   await enableFixturePlugins(app);
 
@@ -152,64 +137,66 @@ windowsTest("silently falls back to single-instance normal launch without blocki
   expect(app.dialogs()).toHaveLength(0);
 }, 45000);
 
-windowsTest("coordinates GGScanner preparation before plugin injection and tracks the single game handle", async () => {
-  const app = await setupScannerWithPlugins();
+windowsTest("coordinates built-in capture preparation before plugin injection and tracks the single game handle", async () => {
+  const app = await setupCaptureWithPlugins();
 
-  // 先准备 GGScanner，此时尚未触发游戏注入或创建进程。
+  // 先准备内置抓包，此时尚未触发游戏注入或创建进程。
+  await app.press("模拟内置抓包等待提权");
   await app.press("启动游戏（已启用注入）");
-  await app.waitFor("扫描器启动请求：1");
+  await app.waitFor("内置抓包启动请求：1");
   expect(app.texts()).toContain("注入启动请求：0");
   expect(app.texts()).toContain("总游戏启动次数：0");
 
-  // 扫描器就绪后执行按序注入并由扫描器追踪该游戏进程生命周期。
-  await app.press("模拟冷启动服务就绪");
-  await app.waitFor("等待本次登录的角色数据");
+  // 抓包监听就绪后执行按序注入并由抓包同步追踪该游戏进程生命周期。
+  await app.press("模拟内置抓包无流量");
+  await app.waitFor("内置抓包无流量：监听已启动，请从启动器进入游戏并完成登录。");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("注入启动请求：1");
   expect(app.texts()).toContain("常规启动次数：0");
   expect(app.texts()).toContain("总游戏启动次数：1");
   expect(app.texts()).toContain("注入顺序：AlphaTool/only.dll -> BetaSub/bin/main.dll -> ZedPlugin/Entry.DLL");
 
-  // 游戏退出后通知本次专用扫描器正常关闭。
-  await app.press("模拟游戏退出");
-  await app.waitFor("游戏已退出，已结束本次同步");
-  expect(app.texts()).toContain("扫描器关闭请求：1");
+  // 游戏退出后关闭本次内置抓包会话。
+  await app.press("模拟游戏进程退出");
+  await app.waitUntil(() => app.texts().some(line => line.includes("游戏已退出，已结束本次同步")));
+  expect(app.texts()).toContain("内置抓包关闭请求：1");
 }, 45000);
 
-windowsTest("tracks fallback single game handle when plugin injection fails after scanner readiness, and handles scanner skip or elevation denial", async () => {
-  // 场景 A：冷启动扫描器就绪后插件注入失败静默回退，依然把该游戏进程生命周期交由扫描器追踪并在退出后关闭扫描器。
-  const appA = await setupScannerWithPlugins();
+windowsTest("tracks fallback single game handle when plugin injection fails after capture readiness, and handles capture skip or elevation denial", async () => {
+  // 场景 A：内置抓包就绪后插件注入失败静默回退，依然把该游戏进程生命周期交由同步追踪并在退出后关闭抓包会话。
+  const appA = await setupCaptureWithPlugins();
+  await appA.press("模拟内置抓包无流量");
   await appA.press("模拟插件取消提权");
   await appA.press("启动游戏（已启用注入）");
-  await appA.waitFor("扫描器启动请求：1");
-  await appA.press("模拟冷启动服务就绪");
-  await appA.waitFor("等待本次登录的角色数据");
+  await appA.waitFor("内置抓包无流量：监听已启动，请从启动器进入游戏并完成登录。");
   expect(appA.texts()).toContain("已请求启动游戏");
   expect(appA.texts()).toContain("注入启动请求：1");
   expect(appA.texts()).toContain("常规启动次数：1");
   expect(appA.texts()).toContain("总游戏启动次数：1");
   expect(appA.dialogs()).toHaveLength(0);
-  await appA.press("模拟游戏退出");
-  await appA.waitFor("游戏已退出，已结束本次同步");
-  expect(appA.texts()).toContain("扫描器关闭请求：1");
+  await appA.press("模拟游戏进程退出");
+  await appA.waitUntil(() => appA.texts().some(line => line.includes("游戏已退出，已结束本次同步")));
+  expect(appA.texts()).toContain("内置抓包关闭请求：1");
 
-  // 场景 B：冷启动扫描器自身提权被取消时，报告扫描失败原因的同时仍执行带插件注入的单实例启动。
-  const appB = await setupScannerWithPlugins();
-  await appB.press("模拟取消提权");
+  // 场景 B：内置抓包自身提权被取消时，报告抓包未启动原因的同时仍执行带插件注入的单实例启动。
+  const appB = await setupCaptureWithPlugins();
+  await appB.press("模拟内置抓包取消提权");
   await appB.press("启动游戏（已启用注入）");
-  await appB.waitFor("扫描失败：已取消 GGScanner 管理员权限请求");
+  await appB.waitUntil(() =>
+    appB.texts().some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
+  );
   await appB.waitFor("总游戏启动次数：1");
   expect(appB.texts()).toContain("已请求启动游戏");
   expect(appB.texts()).toContain("注入启动请求：1");
   expect(appB.texts()).toContain("常规启动次数：0");
-  expect(appB.texts()).toContain("扫描器启动请求：1");
-  expect(appB.texts()).toContain("扫描器关闭请求：0");
+  expect(appB.texts()).toContain("内置抓包启动请求：1");
+  expect(appB.texts()).toContain("内置抓包关闭请求：0");
 
-  // 场景 C：等待扫描器期间选择「直接启动游戏」，配合注入失败静默回退单实例启动。
+  // 场景 C：等待内置抓包期间选择「直接启动游戏」，配合注入失败静默回退单实例启动。
   await appB.press("模拟插件取消提权");
-  await appB.press("模拟等待提权");
+  await appB.press("模拟内置抓包等待提权");
   await appB.press("启动游戏（已启用注入）");
-  await appB.waitFor("正在准备 GGScanner");
+  await appB.waitFor("正在准备内置抓包监听");
   await appB.press("直接启动游戏");
   await appB.waitFor("总游戏启动次数：2");
   expect(appB.texts()).toContain("已跳过本次同步");

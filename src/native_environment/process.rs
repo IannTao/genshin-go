@@ -1,6 +1,5 @@
 use super::elevation::{AcceptError, Handshake};
-use crate::launcher::{GameProcess, PlaytimeSample, ScannerInstance};
-use base64::{Engine, engine::general_purpose::STANDARD};
+use crate::launcher::{GameProcess, PlaytimeSample};
 use std::{
     ffi::{OsStr, OsString},
     mem::size_of,
@@ -9,13 +8,10 @@ use std::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, SystemTime},
 };
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use windows::{
     Win32::{
         Foundation::{ERROR_CANCELLED, ERROR_NO_MORE_FILES, HANDLE, WAIT_OBJECT_0},
@@ -28,7 +24,6 @@ use windows::{
                 TH32CS_SNAPPROCESS,
             },
             RemoteDesktop::ProcessIdToSessionId,
-            SystemInformation::GetSystemDirectoryW,
             Threading::WaitForSingleObject,
             WindowsProgramming::QueryUnbiasedInterruptTimePrecise,
         },
@@ -196,10 +191,6 @@ fn process_running(name: &str) -> windows::core::Result<bool> {
     }
 }
 
-fn scanner_running() -> windows::core::Result<bool> {
-    process_running("GGScanner.exe")
-}
-
 /// Samples whether the local game client is alive and both system clocks.
 #[expect(
     unsafe_code,
@@ -213,49 +204,6 @@ pub(super) fn playtime_sample() -> Result<PlaytimeSample, String> {
         running,
         wall_clock: SystemTime::now(),
         active: Duration::from_nanos(ticks.saturating_mul(100)),
-    })
-}
-
-#[expect(
-    unsafe_code,
-    reason = "Reads the Windows system directory into a fixed-size UTF-16 buffer"
-)]
-fn powershell() -> Result<PathBuf, String> {
-    let mut directory = [0_u16; 260];
-    let length = unsafe { GetSystemDirectoryW(Some(&mut directory)) } as usize;
-    if length == 0 || length >= directory.len() {
-        return Err("无法确定 Windows 系统目录".into());
-    }
-    Ok(PathBuf::from(OsString::from_wide(&directory[..length]))
-        .join(r"WindowsPowerShell\v1.0\powershell.exe"))
-}
-
-fn encoded(value: &OsStr) -> String {
-    STANDARD.encode(
-        value
-            .encode_wide()
-            .flat_map(u16::to_le_bytes)
-            .collect::<Vec<_>>(),
-    )
-}
-
-pub(super) fn runas_powershell(
-    script: &str,
-    cancelled_message: &str,
-    failure_prefix: &str,
-) -> Result<Option<OwnedHandle>, String> {
-    let shell = powershell()?;
-    let directory = shell.parent().ok_or("Windows PowerShell 路径无效")?;
-    let parameters = format!(
-        "-NoLogo -NoProfile -NonInteractive -EncodedCommand {}",
-        encoded(OsStr::new(script))
-    );
-    execute(&shell, directory, "runas", Some(&parameters), SW_HIDE).map_err(|error| {
-        if error.code() == ERROR_CANCELLED.to_hresult() {
-            cancelled_message.to_owned()
-        } else {
-            format!("{failure_prefix}（{error}）")
-        }
     })
 }
 
@@ -311,17 +259,6 @@ fn plugin_accept_error(error: AcceptError) -> String {
     }
 }
 
-fn scanner_accept_error(error: AcceptError) -> String {
-    match error {
-        AcceptError::Channel(error) => format!("GGScanner 关闭通道不可用：{error}"),
-        AcceptError::Spawn(error) => format!("无法发起 GGScanner 权限请求：{error}"),
-        AcceptError::Thread => "无法完成 GGScanner 权限请求".into(),
-        AcceptError::Launch(error) => error,
-        AcceptError::Timeout => "等待 GGScanner 提权服务响应超时".into(),
-        AcceptError::EarlyExit => "GGScanner 辅助进程在连接前退出".into(),
-    }
-}
-
 pub(super) async fn launch_game_with_plugins(
     directory: PathBuf,
     plugins: Vec<PathBuf>,
@@ -348,7 +285,7 @@ async fn run_elevated_injection(
         .accept(
             "plugin-inject-elevation",
             |port, token| elevate_inject_helper(port, &token),
-            Some(Duration::from_secs(15)),
+            Duration::from_secs(15),
         )
         .await
         .map_err(plugin_accept_error)?;
@@ -389,47 +326,6 @@ async fn run_elevated_injection(
     }
     Ok(super::inject::wrap_raw_process_handle(response.handle)
         .map(|handle| Box::new(move || running(&handle)) as GameProcess))
-}
-
-fn elevate_scanner(program: &Path, port: u16, token: &str) -> Result<Option<OwnedHandle>, String> {
-    static ELEVATION: Mutex<()> = Mutex::new(());
-    let _elevation = ELEVATION
-        .try_lock()
-        .map_err(|_| "GGScanner 的权限请求尚未结束")?;
-    if scanner_running().map_err(|error| format!("无法检查 GGScanner 进程：{error}"))? {
-        return Err("GGScanner 已运行，请在其中启动原神管理服务并检查本机端口".into());
-    }
-    let script = format!(
-        "$program64 = '{}'\n$port = {port}\n$token = '{token}'\n{}",
-        encoded(program.as_os_str()),
-        include_str!("scanner-process.ps1")
-    );
-    runas_powershell(
-        &script,
-        "已取消 GGScanner 管理员权限请求",
-        "无法启动 GGScanner",
-    )
-}
-
-pub(super) async fn start_scanner(program: PathBuf) -> Result<ScannerInstance, String> {
-    let channel_error = |error| format!("GGScanner 关闭通道不可用：{error}");
-    let handshake = Handshake::bind("GGScanner 关闭通道不可用：").await?;
-    let (mut stream, token) = handshake
-        .accept(
-            "ggscanner-elevation",
-            move |port, token| elevate_scanner(&program, port, &token),
-            None,
-        )
-        .await
-        .map_err(scanner_accept_error)?;
-    stream
-        .write_all(format!("{token}\n").as_bytes())
-        .await
-        .map_err(channel_error)?;
-    if stream.read_u8().await.map_err(channel_error)? != 1 {
-        return Err("无法打开选定的 GGScanner.exe，请检查程序和目录".into());
-    }
-    Ok(ScannerInstance::new(move || drop(stream)))
 }
 
 #[cfg(test)]
@@ -473,36 +369,6 @@ mod tests {
         assert_eq!(
             plugin_accept_error(AcceptError::EarlyExit),
             "提权注入辅助进程在连接前退出"
-        );
-    }
-
-    #[test]
-    fn maps_scanner_handshake_errors_to_existing_messages() {
-        assert_eq!(
-            scanner_accept_error(AcceptError::Channel("x".into())),
-            "GGScanner 关闭通道不可用：x"
-        );
-        assert_eq!(
-            scanner_accept_error(AcceptError::Spawn("x".into())),
-            "无法发起 GGScanner 权限请求：x"
-        );
-        assert_eq!(
-            scanner_accept_error(AcceptError::Thread),
-            "无法完成 GGScanner 权限请求"
-        );
-        assert_eq!(
-            scanner_accept_error(AcceptError::Launch(
-                "已取消 GGScanner 管理员权限请求".into()
-            )),
-            "已取消 GGScanner 管理员权限请求"
-        );
-        assert_eq!(
-            scanner_accept_error(AcceptError::Timeout),
-            "等待 GGScanner 提权服务响应超时"
-        );
-        assert_eq!(
-            scanner_accept_error(AcceptError::EarlyExit),
-            "GGScanner 辅助进程在连接前退出"
         );
     }
 }

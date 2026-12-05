@@ -16,3 +16,5 @@
 - 删除 UID 历史会清空全部五类数据，因此通知 `RoleDataChanges::all()`。
 
 整体备份格式保持 v2，仍只包含祈愿、成就、养成计划与背包快照；已拥有角色属于扫描派生数据，不纳入备份。
+
+> 2026-12-05 后续修订：外部 GGScanner 已退役，原 `roster` 域已独立为 `src/roster` 并由内置抓包通过强类型接口直接触发 `RoleDataChanges` 的 `roster` 通知。

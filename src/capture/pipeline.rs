@@ -7,7 +7,7 @@
 //! structural thresholds. Items merge by GUID so later batches cannot discard
 //! earlier ones, and a new login session clears the previous aggregation.
 
-mod export;
+pub(super) mod export;
 mod matcher;
 
 #[cfg(test)]

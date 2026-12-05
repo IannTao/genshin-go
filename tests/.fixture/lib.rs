@@ -8,7 +8,7 @@ use nsh_app_genshin_go::game_sign_in::{
 };
 use nsh_app_genshin_go::launcher::{
     DesktopHost, DirectoryChoice, DirectoryPurpose, GameInstaller, GameLaunch, GameProcess,
-    MiyoushePort, PlaytimeSample, ScannerLaunch, WorkbenchRuntime, launcher,
+    MiyoushePort, PlaytimeSample, WorkbenchRuntime, launcher,
 };
 use nsh_app_genshin_go::local_db::{AppDataDir, LocalDb};
 use nsh_core::prelude::*;
@@ -24,8 +24,6 @@ const RENEWED_COOKIE: &str = "fixture-renewed-cookie";
 
 #[cfg(target_os = "windows")]
 mod capture;
-#[cfg(target_os = "windows")]
-mod scanner;
 
 enum DownloadOutcome {
     Interrupted,
@@ -53,8 +51,6 @@ fn claimed(completion: Completion) -> SignInResult {
 struct Environment {
     #[cfg(target_os = "windows")]
     capture: Rc<capture::Capture>,
-    #[cfg(target_os = "windows")]
-    scanner: Rc<RefCell<Option<scanner::Scanner>>>,
     #[cfg(target_os = "windows")]
     game_running: Signal<bool>,
     #[cfg(target_os = "windows")]
@@ -336,11 +332,6 @@ impl DesktopHost for Environment {
         self.capture.launch()
     }
 
-    #[cfg(target_os = "windows")]
-    fn start_scanner(&self, _program: &Path) -> ScannerLaunch {
-        self.scanner.borrow().as_ref().unwrap().launch()
-    }
-
     fn playtime_sample(&self) -> Result<PlaytimeSample, String> {
         Ok(PlaytimeSample {
             running: self.playtime_running.get_untracked(),
@@ -432,8 +423,6 @@ pub fn Fixture() -> impl IntoElement {
     let environment = Rc::new(Environment {
         #[cfg(target_os = "windows")]
         capture: capture.clone(),
-        #[cfg(target_os = "windows")]
-        scanner: Rc::default(),
         #[cfg(target_os = "windows")]
         game_running: signal(false),
         #[cfg(target_os = "windows")]
@@ -550,15 +539,6 @@ pub fn Fixture() -> impl IntoElement {
     };
     #[cfg(not(target_os = "windows"))]
     let capture_controls = None::<View>;
-    #[cfg(target_os = "windows")]
-    let scanner = Some(scanner::controls(
-        environment.scanner.clone(),
-        generation,
-        environment.launches,
-        environment.game_running,
-    ));
-    #[cfg(not(target_os = "windows"))]
-    let scanner = None::<View>;
     let sign_in_day = environment.sign_in_day;
     let suspended_seconds = environment.suspended_seconds;
     let playtime_running = environment.playtime_running;
@@ -576,7 +556,6 @@ pub fn Fixture() -> impl IntoElement {
     view()
         .flex_1()
         .child(capture_controls)
-        .child(scanner)
         .child(
             view()
                 .flex_row()

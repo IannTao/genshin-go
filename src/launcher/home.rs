@@ -23,7 +23,6 @@ static HOME_LANDSCAPE: LazyLock<String> = LazyLock::new(|| {
 pub(super) fn game_management(
     directory: &DirectoryControls,
     install: &Rc<InstallSession>,
-    scanner_settings: Option<View>,
     playtime: Option<View>,
 ) -> View {
     view()
@@ -31,7 +30,6 @@ pub(super) fn game_management(
         .child(playtime)
         .child(install.details())
         .child(directory.management())
-        .child(scanner_settings)
         .child(install.setup())
 }
 

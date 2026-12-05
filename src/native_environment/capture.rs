@@ -59,7 +59,7 @@ pub(super) async fn start() -> Result<CaptureSession, String> {
         .accept(
             "builtin-capture-elevation",
             |port, token| elevate_capture_helper(port, &token),
-            Some(CONNECT_TIMEOUT),
+            CONNECT_TIMEOUT,
         )
         .await
         .map_err(accept_error)?;

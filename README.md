@@ -36,11 +36,12 @@ absolute catalog JSON file (with `name` plus `path` or `url` entries) pins the
 preset repository to that file instead of GitHub.
 
 When **启用注入** is active and at least one valid plugin is enabled, the home
-launch button updates to **启动游戏（已启用注入）**. Clicking it runs any
-configured GGScanner preparation first, creates `YuanShen.exe` suspended with
+launch button updates to **启动游戏（已启用注入）**. Clicking it prepares
+built-in packet capture first, creates `YuanShen.exe` suspended with
 administrator privileges, injects each enabled plugin's entry `.dll` in
 case-insensitive directory alphabetical order (skipping individual failures),
-resumes the game, and passes the single process handle to GGScanner when active.
+resumes the game, and passes the single process handle to the active capture
+session.
 If elevation is cancelled or suspended injection fails, the launcher silently
 falls back to a single-instance normal launch without blocking dialogs. Both
 `Plugins/` and plugin toggle state remain device-local and are not part of UID
@@ -48,38 +49,23 @@ data spaces or MiYouShe authorization.
 
 ## Windows owned character sync
 
-**普通启动** syncs owned characters with the built-in packet capture by default.
-During the dual-source transition, **游戏管理 → 同步来源** can switch to the
-external **GGScanner 启动同步** fallback when built-in protocol matching needs a
-temporary alternative. The choice is saved with the launcher data, and **角色资料**
-shows whether the saved roster came from **内置抓包** or **GGScanner 启动同步**.
-The external route is retired only after built-in capture passes real Windows
-mainland-China validation; that removal is tracked separately in
+**普通启动** uses built-in packet capture (**内置抓包**) as the sole sync
+source for owned characters, weapons, artifacts, materials, and achievements.
+On launch, the elevated packet capture helper starts listening for game login
+and inventory traffic; approve the Windows administrator prompt if it appears,
+or cancel the prompt to launch the game normally without capture. See
 [ADR-0012](docs/adr/0012-builtin-packet-capture.md) and the
-[parent capture spec](https://github.com/IannTao/genshin-go/issues/64).
+[parent capture spec](https://github.com/IannTao/genshin-go/issues/64) for
+capture design decisions.
 
-To use the external fallback, select the Windows capture edition of `GGScanner.exe`
-(compatibility baseline v2026.11.15) and its local port (default 8765). In GGScanner,
-select Genshin and enable **持续同步（抓包）**. The scanner requires administrator
-privileges and its third-party capture carries account risk. Start the manager
-service to test the port with **检查扫描连接**, then choose **保存扫描设置** and
-select **GGScanner 启动同步（兜底）** as the source. Saving settings alone does
-not move an existing built-in selection.
-
-Click **普通启动** and log into the game. The launcher reuses a running Genshin
-manager or starts the selected GGScanner in `--agent-mode`. On a cold start,
-approve the Windows PowerShell administrator prompt if it appears. The helper
-starts GGScanner and can request normal closure of that instance at the end of
-the sync. Cancel the Windows prompt to continue without scanner authorization.
-While waiting in the launcher, choose **直接启动游戏** to skip sync. After 15
-seconds the launcher proceeds with game launch and reports the scanner timeout
-separately.
-Use **取消本次同步** after launch to stop waiting for the login. Cancellation or
-game exit requests normal closure of the dedicated scanner. A scanner failure
-appears alongside the game launch result. Open **角色资料** and select the UID
-used in the game to view its owned characters, elemental forms, progression,
-source route, source time and local receipt time. **停用 GGScanner 兜底来源** clears
-the external settings and returns the next launch to the built-in default.
+While capture is preparing, choose **直接启动游戏** to skip capture and
+launch the game immediately, or let the 15-second preparation window time out to
+proceed with launch. Once started, each arrived category is archived per actual
+in-game UID without changing your currently selected UID tab, and **取消本次同步**
+stops waiting for remaining categories while preserving any categories already
+saved. Open **角色资料** and select the UID used in the game to view its saved
+owned characters (`数据来源：内置抓包`), progression, constellation, talent
+levels, source time, and local receipt time.
 
 ## Windows game data tables
 
@@ -299,10 +285,10 @@ script points `GENSHIN_GO_GAME_DATA` and `GENSHIN_GO_ENCYCLOPEDIA` at the same
 snapshots there; set them too when running `nsh test` from `tests/.fixture`
 directly. The fixture replays
 `src/capture/testdata/recorded_inventory.json` instead of starting the elevated
-helper. Its capture and scanner scenarios cover denied elevation, a listener
-that is never ready or times out, a skipped or cancelled sync, a recorded
-session that ends before all four categories arrive, partial categories, and
-rerouting ordinary launch between built-in capture and the external fallback.
+helper. Its capture scenarios cover denied elevation, a listener that is never
+ready or times out, a skipped or cancelled sync, a recorded session that ends
+before all four categories arrive, partial categories, and launch coordination
+with plugin injection.
 From `tests/.fixture`, run `nsh test .windows/authorization.test.ts --target windows`
 to verify that Enter cancels account removal in the Windows window.
 Run `nsh test .windows/history.test.ts --target windows` to verify that Enter

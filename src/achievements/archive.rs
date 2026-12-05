@@ -135,7 +135,7 @@ impl Record {
         })
     }
 
-    pub(super) fn id(self) -> u32 {
+    pub(crate) fn id(self) -> u32 {
         self.fields.id
     }
 
@@ -186,11 +186,11 @@ impl Record {
         }
     }
 
-    pub(super) fn completed(self) -> bool {
+    pub(crate) fn completed(self) -> bool {
         self.fields.status >= Status::Finished
     }
 
-    pub(super) fn completion_details(self) -> Option<String> {
+    pub(crate) fn completion_details(self) -> Option<String> {
         if !self.completed() {
             return None;
         }
@@ -277,8 +277,12 @@ pub(crate) struct Archive {
 impl Archive {
     pub(super) fn read(path: &Path) -> Result<Self, String> {
         let bytes = fs::read(path).map_err(|error| format!("无法读取 UIAF 文件：{error}"))?;
+        Self::parse(&bytes)
+    }
+
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
         let Object(RawArchive { info, list }) =
-            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
+            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
                 .map_err(|error| format!("UIAF JSON 无效：{error}"))?;
         if info.0.uiaf_version != VERSION {
             return Err(format!(

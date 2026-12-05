@@ -45,7 +45,8 @@ pub mod plugins;
 pub mod profile;
 mod role_data;
 #[cfg(target_os = "windows")]
-mod scanner;
+mod roster;
+
 #[cfg(target_os = "windows")]
 mod wishes;
 

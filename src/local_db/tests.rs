@@ -103,7 +103,7 @@ fn seed_v12_inventory(path: &Path) -> rusqlite::Result<i64> {
     )?;
     conn.execute_batch(crate::wishes::SCHEMA)?;
     conn.execute_batch(crate::achievements::SCHEMA)?;
-    conn.execute_batch(crate::scanner::SCHEMA)?;
+    conn.execute_batch(crate::roster::SCHEMA)?;
     conn.execute_batch(crate::inventory::SCHEMA)?;
     conn.execute_batch(crate::growth::SCHEMA)?;
     conn.execute_batch(crate::growth::WEAPON_SCHEMA)?;
@@ -738,6 +738,11 @@ fn seed_v14_with_external_scanner(path: &Path) -> rusqlite::Result<()> {
     conn.execute_batch(crate::plugins::state::SCHEMA)?;
     conn.execute_batch(
         "PRAGMA user_version = 14;
+         CREATE TABLE scanner_settings (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             program TEXT NOT NULL,
+             port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535)
+         );
          INSERT INTO scanner_settings VALUES (1, 'C:/Scanner/GGScanner.exe', 8765);
          INSERT INTO uid_spaces (uid) VALUES ('123450073');
          INSERT INTO owned_characters (uid, session, revision, source_ms, received_ms, characters)
@@ -755,8 +760,13 @@ fn migrates_v14_sync_source_and_backfills_roster_markers() -> Result<(), Box<dyn
     seed_v14_with_external_scanner(&app_data.database_path())?;
 
     let db = LocalDb::open(app_data)?;
-    let (route, builtin, external): (String, String, String) = db.read(|tx| {
-        let route = tx.query_row("SELECT source FROM sync_source", [], |row| row.get(0))?;
+    let (scanner_tables, builtin, external): (i64, String, String) = db.read(|tx| {
+        let scanner_tables = tx.query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'table' AND name IN ('scanner_settings', 'sync_source')",
+            [],
+            |row| row.get(0),
+        )?;
         let builtin = tx.query_row(
             "SELECT source FROM owned_characters WHERE uid = '123456789'",
             [],
@@ -767,11 +777,65 @@ fn migrates_v14_sync_source_and_backfills_roster_markers() -> Result<(), Box<dyn
             [],
             |row| row.get(0),
         )?;
-        Ok((route, builtin, external))
+        Ok((scanner_tables, builtin, external))
     })?;
-    assert_eq!(route, "external-scanner");
+    assert_eq!(scanner_tables, 0);
     assert_eq!(builtin, "builtin-capture");
     assert_eq!(external, "external-scanner");
+    assert!(crate::roster::load(&db, "123456789")?.is_some());
+    assert!(crate::roster::load(&db, "123450073")?.is_some());
+    drop(db);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+fn seed_v18_with_retired_scanner(path: &Path) -> rusqlite::Result<()> {
+    seed_v14_with_external_scanner(path)?;
+    let conn = Connection::open(path)?;
+    conn.execute_batch(crate::roster::SOURCE_SCHEMA)?;
+    conn.execute_batch(
+        "CREATE TABLE sync_source (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             source TEXT NOT NULL CHECK (source IN ('builtin-capture', 'external-scanner'))
+         );
+         INSERT INTO sync_source VALUES (1, 'external-scanner');",
+    )?;
+    conn.execute_batch(crate::game_sign_in::SCHEMA)?;
+    conn.execute_batch(crate::playtime::SCHEMA)?;
+    conn.execute(
+        "UPDATE owned_characters SET characters = ?1 WHERE uid = '123450073'",
+        [r#"[{"key":"Traveler","element":"Anemo","level":80,"ascension":5,"constellation":6,"talent":{"auto":6,"skill":9,"burst":9}}]"#],
+    )?;
+    conn.pragma_update(None, "user_version", 18_u32)?;
+    Ok(())
+}
+
+#[test]
+fn migrates_v18_drops_retired_scanner_tables_and_keeps_roster()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-v18-retire-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    seed_v18_with_retired_scanner(&app_data.database_path())?;
+
+    let db = LocalDb::open(app_data)?;
+    let (version, retired_tables): (u32, i64) = db.read(|tx| {
+        let version = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        let retired_tables = tx.query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'table' AND name IN ('scanner_settings', 'sync_source')",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok((version, retired_tables))
+    })?;
+    assert_eq!(version, super::migrations::SCHEMA_VERSION);
+    assert_eq!(retired_tables, 0);
+
+    let preserved = crate::roster::load(&db, "123450073")?.ok_or("missing preserved roster")?;
+    assert_eq!(preserved.characters.len(), 1);
+    assert_eq!(preserved.characters[0].key, "Traveler");
+    assert_eq!(preserved.characters[0].element.as_deref(), Some("Anemo"));
     drop(db);
     fs::remove_dir_all(&dir)?;
     Ok(())

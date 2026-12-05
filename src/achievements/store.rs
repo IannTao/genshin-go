@@ -46,7 +46,7 @@ impl Preview {
     }
 }
 
-pub(super) fn preview(db: &LocalDb, uid: &str, archive: &Archive) -> Result<Preview, String> {
+pub(crate) fn preview(db: &LocalDb, uid: &str, archive: &Archive) -> Result<Preview, String> {
     if archive.uid.as_deref().is_some_and(|source| source != uid) {
         return Err("必须导入文件声明的 UID 数据空间".into());
     }
@@ -85,7 +85,7 @@ pub(crate) fn plan(uid: &str, archive: &Archive, before: Vec<Record>) -> Preview
     result
 }
 
-pub(super) fn import(db: &LocalDb, preview: &Preview) -> Result<PathBuf, String> {
+pub(crate) fn import(db: &LocalDb, preview: &Preview) -> Result<PathBuf, String> {
     if !preview.has_changes() {
         return Err("没有需要导入的成就变更".into());
     }
@@ -116,7 +116,7 @@ pub(crate) fn apply(tx: &WriteTx<'_>, preview: &Preview) -> Result<(), DbError> 
 ///
 /// Single checkbox clicks take this targeted path; batch collection updates use
 /// [`set_completions`] so every requested change shares one transaction.
-pub(super) fn set_completion(
+pub(crate) fn set_completion(
     db: &LocalDb,
     uid: &str,
     id: u32,
@@ -287,7 +287,7 @@ pub(crate) fn load_records(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Record>, Db
     )
 }
 
-pub(super) fn records(db: &LocalDb, uid: &str) -> Result<Vec<Record>, String> {
+pub(crate) fn records(db: &LocalDb, uid: &str) -> Result<Vec<Record>, String> {
     db.read(|tx| load_records(tx, uid))
 }
 

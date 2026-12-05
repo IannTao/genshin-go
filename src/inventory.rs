@@ -1,4 +1,4 @@
-mod archive;
+pub(crate) mod archive;
 mod store;
 mod ui;
 
@@ -20,17 +20,45 @@ pub(crate) struct MaterialSnapshot {
     pub(crate) quantities: BTreeMap<String, u32>,
 }
 
-/// Saves GOOD v3 weapon, artifact, and material arrays captured from the
+/// Saved inventory snapshot header summary.
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SnapshotHeader {
+    pub(crate) id: i64,
+    pub(crate) captured_at: String,
+    pub(crate) coverage: u8,
+}
+
+/// Saves typed GOOD v3 weapon, artifact, and material records captured from the
 /// built-in packet pipeline.
 pub(crate) fn save_captured_inventory(
     db: &LocalDb,
     uid: &str,
-    weapons: &serde_json::Value,
-    artifacts: &serde_json::Value,
-    materials: &serde_json::Value,
+    inventory: &archive::Inventory,
     received_ms: i64,
 ) -> Result<(Profile, usize, usize), String> {
-    store::save_captured_inventory(db, uid, weapons, artifacts, materials, received_ms)
+    store::save_captured_inventory(db, uid, inventory, received_ms)
+}
+
+#[cfg(test)]
+pub(crate) fn list_snapshots(db: &LocalDb, uid: &str) -> Result<Vec<SnapshotHeader>, String> {
+    Ok(store::list(db, uid)?
+        .into_iter()
+        .map(|header| SnapshotHeader {
+            id: header.id,
+            captured_at: header.captured_at,
+            coverage: header.coverage,
+        })
+        .collect())
+}
+
+#[cfg(test)]
+pub(crate) fn read_snapshot(
+    db: &LocalDb,
+    uid: &str,
+    id: i64,
+) -> Result<archive::Inventory, String> {
+    store::read(db, uid, id)
 }
 
 pub(crate) fn latest_materials(

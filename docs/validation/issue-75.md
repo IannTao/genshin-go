@@ -19,7 +19,7 @@
 
 - **游戏目录**：使用启动器当前默认目录，验证前确认目录含 `YuanShen.exe`。
 - **数据目录**：使用真实 `launcher.sqlite3` 与真实活动 UID，不设置 `GENSHIN_GO_DATA_DIR`、`GENSHIN_GO_CAPTURE_FIXTURE`、`GENSHIN_GO_GAME_DATA` 等测试变量。
-- **来源路线**：在「游戏管理」确认为「内置抓包」。若曾切换到外部 GGScanner，先切回内置抓包并重开应用确认设置持久化。
+- **来源路线**：普通启动默认且唯一使用内置抓包（外部 GGScanner 路线已退役）。
 - **权限**：本机账户可在 UAC 提示中同意提权。关闭同时抓取 22101、22102 端口的其他工具；`pktmon` 过滤器按端口匹配，不要求其他程序先绑定端口。
 - **监听清理**：helper 正常结束时执行 `pktmon stop` 与过滤器移除。若 `pktmon start` 失败，helper 可能来不及移除已添加的过滤器，须在异常记录中说明并手动执行 `pktmon stop`、`pktmon filter remove`。
 - **数据表与密钥**：映射表默认使用 `assets/game-data.json` 内置副本，联网时按 TTL 刷新自托管表；登录密钥随库内嵌。以 `RUST_LOG=info` 启动时记录 stderr 中是否出现「无法更新游戏数据表」或缺失映射告警。
