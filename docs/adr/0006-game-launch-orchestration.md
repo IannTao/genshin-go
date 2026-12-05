@@ -7,3 +7,5 @@
 扫描器接缝改为 `prepare() -> Option<PreparedScan>` 与 `track(prepared, started, game)`：编排器拥有「准备 → 启动 → 追踪」顺序，扫描器只负责自身准备超时、跳过/取消、登录快照与专用实例生命周期。`Sync::launch(闭包)`、`LaunchStart`、`is_active()` 与进程级 `InjectionLaunchGuard` 一并删除；`Launched` 守卫由编排器持有到扫描追踪结束。
 
 插件侧新增窄接缝 `PluginInjection`（`is_ready()` + `injectable_dlls()`），按钮标签与实际注入列表使用同一份内存状态，不再在启动时重读 `plugins-state.json`。目录校验保留两阶段：点击时先校验以避免为失效目录启动扫描器，扫描器准备完成后再次校验同一路径以覆盖「准备期间目录被移除」；两处共用同一 helper，现有文案与 `InstallationState.message` / `Sync.message` 两条消息通道保持不变。
+
+> 2026-12-05 后续修订：外部 GGScanner 已退役并整体移除，`GameLauncher` 不再持有可选 `scanner::Sync`，普通启动仅编排内置抓包与插件注入。

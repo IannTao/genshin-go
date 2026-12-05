@@ -9,50 +9,61 @@ use std::{
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-#[derive(Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Inventory {
+pub(crate) struct Inventory {
     #[serde(deserialize_with = "object_list")]
-    pub weapons: Vec<Weapon>,
+    pub(crate) weapons: Vec<Weapon>,
     #[serde(deserialize_with = "object_list")]
-    pub artifacts: Vec<Artifact>,
-    pub materials: BTreeMap<String, u32>,
+    pub(crate) artifacts: Vec<Artifact>,
+    pub(crate) materials: BTreeMap<String, u32>,
 }
 
-#[derive(Deserialize, PartialEq, Serialize)]
-pub(super) struct Weapon {
-    pub(super) key: String,
-    pub(super) level: u8,
-    pub(super) ascension: u8,
-    pub(super) refinement: u8,
-    pub(super) location: Option<String>,
-    pub(super) lock: Option<bool>,
-    #[serde(flatten)]
-    pub(super) extra: BTreeMap<String, Value>,
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub(crate) struct Weapon {
+    pub(crate) key: String,
+    pub(crate) level: u8,
+    pub(crate) ascension: u8,
+    pub(crate) refinement: u8,
+    pub(crate) location: Option<String>,
+    pub(crate) lock: Option<bool>,
+    #[serde(default, flatten)]
+    pub(crate) extra: BTreeMap<String, Value>,
 }
 
-#[derive(Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Artifact {
-    pub(super) set_key: String,
-    pub(super) slot_key: String,
-    pub(super) rarity: u8,
-    pub(super) main_stat_key: String,
-    pub(super) level: u8,
+pub(crate) struct Artifact {
+    pub(crate) set_key: String,
+    pub(crate) slot_key: String,
+    pub(crate) rarity: u8,
+    pub(crate) main_stat_key: String,
+    pub(crate) level: u8,
     #[serde(deserialize_with = "object_list")]
-    pub(super) substats: Vec<Substat>,
-    pub(super) location: Option<String>,
-    pub(super) lock: Option<bool>,
-    #[serde(flatten)]
-    pub(super) extra: BTreeMap<String, Value>,
+    pub(crate) substats: Vec<Substat>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "object_list"
+    )]
+    pub(crate) unactivated_substats: Vec<Substat>,
+    pub(crate) location: Option<String>,
+    pub(crate) lock: Option<bool>,
+    #[serde(default, flatten)]
+    pub(crate) extra: BTreeMap<String, Value>,
 }
 
-#[derive(Deserialize, PartialEq, Serialize)]
-pub(super) struct Substat {
-    pub(super) key: String,
-    pub(super) value: f64,
-    #[serde(flatten)]
-    pub(super) extra: BTreeMap<String, Value>,
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Substat {
+    pub(crate) key: String,
+    pub(crate) value: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) initial_value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) rolls: Vec<f64>,
+    #[serde(default, flatten)]
+    pub(crate) extra: BTreeMap<String, Value>,
 }
 
 pub(super) struct CaptureTime {
@@ -109,9 +120,13 @@ impl Inventory {
                 || artifact.main_stat_key.trim().is_empty()
                 || !(1..=5).contains(&artifact.rarity)
                 || artifact.level > 20
-                || artifact.substats.iter().any(|stat| {
-                    stat.value < 0.0 || (stat.key.trim().is_empty() && stat.value != 0.0)
-                })
+                || artifact
+                    .substats
+                    .iter()
+                    .chain(&artifact.unactivated_substats)
+                    .any(|stat| {
+                        stat.value < 0.0 || (stat.key.trim().is_empty() && stat.value != 0.0)
+                    })
             {
                 return Err(format!("第 {} 件圣遗物的记录无效", index + 1));
             }

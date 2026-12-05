@@ -375,7 +375,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
   expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
   expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无已拥有角色记录。下一步："))).toBe(true);
-  expect(app.texts()).toContain("前往游戏管理");
+  expect(app.texts()).toContain("前往首页");
   expect(app.texts()).not.toContain("暂无角色养成计划");
 
   await app.press("切换至 UID：123450531");

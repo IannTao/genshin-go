@@ -1,4 +1,4 @@
-use super::protocol::Character;
+use super::Character;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
     inventory::{EquippedArtifact, equipped_artifacts, stat_label},

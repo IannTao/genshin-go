@@ -42,7 +42,7 @@ pub(crate) fn validate_uid(uid: &str) -> Result<(), String> {
 }
 
 pub(crate) struct ProfilePanels {
-    pub(crate) roster: Option<Box<dyn FnOnce() -> View>>,
+    pub(crate) roster: Box<dyn FnOnce() -> View>,
     pub(crate) growth: Box<dyn FnOnce() -> View>,
 }
 
@@ -142,40 +142,26 @@ pub(crate) fn spaces(
 }
 
 fn profile_tabs(panels: ProfilePanels) -> View {
-    let has_roster = panels.roster.is_some();
-    let tab = signal(if has_roster {
-        ProfileTab::Roster
-    } else {
-        ProfileTab::Growth
-    });
+    let tab = signal(ProfileTab::Roster);
     let tabs = view()
         .test_id("profile-tabs")
         .flex_row()
         .flex_wrap()
         .gap_2()
-        .children(
-            ProfileTab::ALL
-                .into_iter()
-                .filter(|&target| has_roster || target != ProfileTab::Roster)
-                .map(|target| {
-                    let meta = target.meta();
-                    selectable_button(
-                        meta.test_id,
-                        meta.label,
-                        move || tab.get() == target,
-                        move || tab.set(target),
-                    )
-                    .into_element()
-                }),
-        );
+        .children(ProfileTab::ALL.into_iter().map(|target| {
+            let meta = target.meta();
+            selectable_button(
+                meta.test_id,
+                meta.label,
+                move || tab.get() == target,
+                move || tab.set(target),
+            )
+            .into_element()
+        }));
     view()
         .gap_3()
         .child(tabs)
-        .child(
-            panels
-                .roster
-                .map(|roster| tab_panel(tab, ProfileTab::Roster, roster)),
-        )
+        .child(tab_panel(tab, ProfileTab::Roster, panels.roster))
         .child(tab_panel(tab, ProfileTab::Growth, panels.growth))
 }
 

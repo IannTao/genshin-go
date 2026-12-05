@@ -1905,50 +1905,54 @@ fn character_detail_keeps_roster_tab_and_scopes_presets_to_the_browsed_uid() -> 
         Vec::new(),
         Some(PathBuf::from(r"D:\Genshin")),
         |db| {
-            let artifacts = serde_json::json!([
-                {"setKey": "GladiatorsFinale", "slotKey": "flower", "rarity": 5, "mainStatKey": "hp", "level": 20, "substats": [], "location": "Traveler", "lock": false},
-                {"setKey": "GladiatorsFinale", "slotKey": "plume", "rarity": 5, "mainStatKey": "atk", "level": 20, "substats": [], "location": "Traveler", "lock": false},
-                {"setKey": "GladiatorsFinale", "slotKey": "sands", "rarity": 5, "mainStatKey": "atk_", "level": 20, "substats": [], "location": "Traveler", "lock": false},
-                {"setKey": "GladiatorsFinale", "slotKey": "goblet", "rarity": 5, "mainStatKey": "pyro_dmg_", "level": 20, "substats": [], "location": "Traveler", "lock": false},
-                {"setKey": "GladiatorsFinale", "slotKey": "circlet", "rarity": 5, "mainStatKey": "critDMG_", "level": 20, "substats": [], "location": "Traveler", "lock": false}
-            ]);
-            crate::inventory::save_captured_inventory(
+            let artifact =
+                |slot_key: &str, main_stat_key: &str| crate::inventory::archive::Artifact {
+                    set_key: "GladiatorsFinale".into(),
+                    slot_key: slot_key.into(),
+                    rarity: 5,
+                    main_stat_key: main_stat_key.into(),
+                    level: 20,
+                    substats: Vec::new(),
+                    unactivated_substats: Vec::new(),
+                    location: Some("Traveler".into()),
+                    lock: Some(false),
+                    extra: std::collections::BTreeMap::default(),
+                };
+            let inventory = crate::inventory::archive::Inventory {
+                weapons: Vec::new(),
+                artifacts: vec![
+                    artifact("flower", "hp"),
+                    artifact("plume", "atk"),
+                    artifact("sands", "atk_"),
+                    artifact("goblet", "pyro_dmg_"),
+                    artifact("circlet", "critDMG_"),
+                ],
+                materials: std::collections::BTreeMap::default(),
+            };
+            crate::inventory::save_captured_inventory(db, UID_A, &inventory, 1_760_000_000_000)?;
+            let character = |guid: &str, element: &str, constellation, auto, skill, burst| {
+                crate::roster::Character {
+                    guid: Some(guid.into()),
+                    config_id: Some("10000005".into()),
+                    key: "Traveler".into(),
+                    element: Some(element.into()),
+                    level: 80,
+                    ascension: 5,
+                    constellation,
+                    talent: crate::roster::Talent { auto, skill, burst },
+                }
+            };
+            crate::roster::save_captured(
                 db,
                 UID_A,
-                &serde_json::json!([]),
-                &artifacts,
-                &serde_json::json!({}),
-                1_760_000_000_000,
-            )?;
-            crate::scanner::save_captured_roster(
-                db,
-                UID_A,
-                &serde_json::json!([{
-                    "guid": "guid-anemo",
-                    "configId": "10000005",
-                    "key": "Traveler",
-                    "element": "Anemo",
-                    "level": 80,
-                    "ascension": 5,
-                    "constellation": 4,
-                    "talent": {"auto": 6, "skill": 7, "burst": 8}
-                }]),
+                &[character("guid-anemo", "Anemo", 4, 6, 7, 8)],
                 1_760_000_000_000,
                 1_760_000_000_100,
             )?;
-            crate::scanner::save_captured_roster(
+            crate::roster::save_captured(
                 db,
                 UID_B,
-                &serde_json::json!([{
-                    "guid": "guid-geo",
-                    "configId": "10000005",
-                    "key": "Traveler",
-                    "element": "Geo",
-                    "level": 80,
-                    "ascension": 5,
-                    "constellation": 2,
-                    "talent": {"auto": 5, "skill": 6, "burst": 7}
-                }]),
+                &[character("guid-geo", "Geo", 2, 5, 6, 7)],
                 1_760_000_000_000,
                 1_760_000_000_200,
             )?;

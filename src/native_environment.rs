@@ -288,12 +288,6 @@ impl DesktopHost for NativeDesktopHost {
     }
 
     #[cfg(target_os = "windows")]
-    fn start_scanner(&self, program: &Path) -> crate::launcher::ScannerLaunch {
-        let program = program.to_path_buf();
-        Box::pin(process::start_scanner(program))
-    }
-
-    #[cfg(target_os = "windows")]
     fn start_capture(&self) -> crate::launcher::CaptureLaunch {
         Box::pin(capture::start())
     }

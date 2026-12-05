@@ -9,3 +9,5 @@
 该调整使本机库成为唯一持久化接缝，未来 Android 伴随端可复用跨平台米游社接缝与 `local_db` 的数据模型；本期仍保持 `rusqlite` 与 `local_db` 的 Windows 编译边界，待伴随端真正立项再放开目标平台依赖分组。
 
 > 2026-12-05 后续修订（[#103](https://github.com/IannTao/genshin-go/issues/103)）：米游社材料同步已移除，背包与养成材料统一由内置抓包写入；`MiyoushePort` 不再包含材料同步方法。
+>
+> 2026-12-05 后续修订：外部 GGScanner 路线已退役，`DesktopHost` 移除 `start_scanner`，本机数据库迁移演进至 `v1..=v19` 并删除 `scanner_settings` 与 `sync_source` 表。

@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub(super) const SCHEMA_VERSION: u32 = 19;
+pub(super) const SCHEMA_VERSION: u32 = 20;
 
 pub(super) fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error
@@ -148,17 +148,21 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
     }
     for (introduced, schema) in [
         (8, crate::achievements::SCHEMA),
-        (9, crate::scanner::SCHEMA),
+        (9, crate::roster::SCHEMA),
         (10, crate::inventory::SCHEMA),
         (11, crate::growth::SCHEMA),
         (12, crate::growth::WEAPON_SCHEMA),
         (13, crate::inventory::COVERAGE_SCHEMA),
         (14, crate::plugins::state::SCHEMA),
-        (15, crate::scanner::SOURCE_SCHEMA),
+        (15, crate::roster::SOURCE_SCHEMA),
         (16, crate::game_sign_in::SCHEMA),
         (17, "DROP TABLE IF EXISTS growth_material_stock;"),
         (18, crate::playtime::SCHEMA),
-        (19, crate::presets::SCHEMA),
+        (
+            19,
+            "DROP TABLE IF EXISTS scanner_settings; DROP TABLE IF EXISTS sync_source;",
+        ),
+        (20, crate::presets::SCHEMA),
     ] {
         if version < introduced {
             migration

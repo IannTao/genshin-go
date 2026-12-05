@@ -36,16 +36,6 @@ impl RoleDataChanges {
             roster: true,
         }
     }
-
-    pub(crate) const fn roster() -> Self {
-        Self {
-            wishes: false,
-            achievements: false,
-            inventory: false,
-            growth: false,
-            roster: true,
-        }
-    }
 }
 
 /// One revision signal per role-data domain.
@@ -101,12 +91,5 @@ mod tests {
         assert!(RoleDataChanges::all().inventory);
         assert!(RoleDataChanges::all().growth);
         assert!(RoleDataChanges::all().roster);
-
-        let roster = RoleDataChanges::roster();
-        assert!(roster.roster);
-        assert!(!roster.wishes);
-        assert!(!roster.achievements);
-        assert!(!roster.inventory);
-        assert!(!roster.growth);
     }
 }

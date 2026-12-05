@@ -12,3 +12,5 @@
 插件注入不再保留 C# 回退。`prepare_desktop_host()` 同时接入原生 `main.rs` 与 `#[native_module]` 注册入口，使 `cargo run`、`nsh run` 及 NSH 打包运行器都在挂载 UI 前识别隐藏的助手参数并执行 Rust 注入；只有既不经过原生入口、也不触发注册入口的宿主才返回「当前运行方式不支持管理员插件注入」，由启动编排器按既有约定静默回退普通启动。`inject-process.ps1` 删除，Rust 注入流水线成为唯一实现。GGScanner 助手仍使用 `scanner-process.ps1`，但只通过共享握手模块连接。
 
 协议保持不变：localhost TCP、首行握手令牌；插件注入随后传 JSON 请求并读 JSON 响应，GGScanner 随后读单字节确认并保持连接以请求正常关闭。用户可见的取消、超时、握手失败与静默回退文案保持不变。真实 UAC 与进程注入仍由 `docs/validation/` 的实机记录覆盖；自动化测试聚焦握手错误映射、令牌与监听构造，以及现有 NSH 夹具的取消提权与静默回退场景。
+
+> 2026-12-05 后续修订：外部 GGScanner 提权助手已随其退役一并删除，`Handshake::accept` 收紧为统一必选超时，仅服务插件注入与内置抓包。

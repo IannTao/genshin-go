@@ -1,6 +1,6 @@
 use super::{
     EquippedArtifact, EquippedArtifacts, MaterialSnapshot,
-    archive::{Artifact, CaptureTime, Inventory, Weapon},
+    archive::{Artifact, CaptureTime, Inventory},
 };
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
@@ -215,30 +215,21 @@ fn plan(
 pub(super) fn save_captured_inventory(
     db: &LocalDb,
     uid: &str,
-    weapons: &serde_json::Value,
-    artifacts: &serde_json::Value,
-    materials: &serde_json::Value,
+    inventory: &Inventory,
     received_ms: i64,
 ) -> Result<(crate::profile::Profile, usize, usize), String> {
-    let weapons: Vec<Weapon> = decode_captured(weapons, "武器")?;
-    let artifacts: Vec<Artifact> = decode_captured(artifacts, "圣遗物")?;
-    let materials: BTreeMap<String, u32> = if materials.is_null() {
-        BTreeMap::new()
-    } else {
-        decode_captured(materials, "材料")?
-    };
     // A captured item batch only reveals the categories it actually carried.
     // An absent category may simply not have arrived yet, so it keeps its last
     // saved snapshot instead of being cleared by a partial batch.
-    let coverage = (if weapons.is_empty() {
+    let coverage = (if inventory.weapons.is_empty() {
         0
     } else {
         super::WEAPONS
-    }) | (if artifacts.is_empty() {
+    }) | (if inventory.artifacts.is_empty() {
         0
     } else {
         super::ARTIFACTS
-    }) | (if materials.is_empty() {
+    }) | (if inventory.materials.is_empty() {
         0
     } else {
         super::MATERIALS
@@ -247,57 +238,21 @@ pub(super) fn save_captured_inventory(
         return Err("内置抓包未收到可保存的背包记录".into());
     }
     let captured_at = CaptureTime::from_millis(received_ms)?;
-    let inventory = Inventory {
-        weapons,
-        artifacts,
-        materials,
-    };
     inventory.validate_coverage(coverage)?;
+    inventory.ensure_encoded_within_limit(VERSION, SOURCE, uid, &captured_at.original, coverage)?;
     let counts = (inventory.weapons.len(), inventory.artifacts.len());
     db.write(|tx| {
         tx.ensure_uid_space(uid)?;
-        let actual = plan(tx, uid, &inventory, &captured_at, coverage)?;
-        if actual.effect != ImportEffect::Duplicate {
-            commit_snapshot(
-                tx,
-                uid,
-                &inventory,
-                &captured_at,
-                coverage,
-                "内置抓包同步前备份失败",
-            )?;
+        let preview = plan(tx, uid, inventory, &captured_at, coverage)?;
+        if preview.effect != ImportEffect::Duplicate {
+            backup(tx, &preview)
+                .map_err(|error| DbError::from(format!("内置抓包同步前备份失败：{error}")))?;
+            insert(tx, uid, &captured_at, inventory, coverage)?;
         }
         tx.ensure_active_uid(uid)?;
         let profile = tx.snapshot()?;
         Ok((profile, counts.0, counts.1))
     })
-}
-
-fn decode_captured<T: serde::de::DeserializeOwned>(
-    value: &serde_json::Value,
-    label: &str,
-) -> Result<T, String> {
-    serde_json::from_value(value.clone())
-        .map_err(|error| format!("内置抓包{label}记录无效：{error}"))
-}
-
-fn commit_snapshot(
-    tx: &WriteTx<'_>,
-    uid: &str,
-    inventory: &Inventory,
-    captured_at: &CaptureTime,
-    coverage: u8,
-    backup_error_prefix: &str,
-) -> Result<Vec<PathBuf>, DbError> {
-    inventory.ensure_encoded_within_limit(VERSION, SOURCE, uid, &captured_at.original, coverage)?;
-    let preview = plan(tx, uid, inventory, captured_at, coverage)?;
-    if preview.effect == ImportEffect::Duplicate {
-        return Err("这份背包快照已保存".into());
-    }
-    let backups = backup(tx, &preview)
-        .map_err(|error| DbError::from(format!("{backup_error_prefix}：{error}")))?;
-    insert(tx, uid, captured_at, inventory, coverage)?;
-    Ok(backups)
 }
 
 pub(super) fn insert(
@@ -384,52 +339,69 @@ fn backup(tx: &WriteTx<'_>, preview: &Preview) -> Result<Vec<PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inventory::archive::{Artifact, Substat, Weapon};
     use crate::local_db::TempDb;
 
     #[test]
     fn captured_materials_and_equipment_share_one_snapshot_with_backups()
     -> Result<(), Box<dyn std::error::Error>> {
         let db = TempDb::open("genshin-go-inventory-capture")?;
-        let weapons = serde_json::json!([{
-            "key": "DullBlade",
-            "level": 20,
-            "ascension": 1,
-            "refinement": 1,
-            "location": "",
-            "lock": false
-        }]);
-        let artifacts = serde_json::json!([]);
-        let materials = serde_json::json!({"Mora": 500});
+        let first = Inventory {
+            weapons: vec![Weapon {
+                key: "DullBlade".into(),
+                level: 20,
+                ascension: 1,
+                refinement: 1,
+                location: Some(String::new()),
+                lock: Some(false),
+                extra: BTreeMap::new(),
+            }],
+            artifacts: vec![Artifact {
+                set_key: "DeepwoodMemories".into(),
+                slot_key: "flower".into(),
+                rarity: 5,
+                main_stat_key: "hp".into(),
+                level: 20,
+                substats: vec![Substat {
+                    key: "critRate_".into(),
+                    value: 6.6,
+                    initial_value: Some(3.1),
+                    rolls: vec![3.1, 3.5],
+                    extra: BTreeMap::new(),
+                }],
+                unactivated_substats: vec![Substat {
+                    key: "critDMG_".into(),
+                    value: 7.0,
+                    initial_value: Some(7.0),
+                    rolls: vec![7.0],
+                    extra: BTreeMap::new(),
+                }],
+                location: Some(String::new()),
+                lock: Some(true),
+                extra: BTreeMap::new(),
+            }],
+            materials: BTreeMap::from([("Mora".into(), 500)]),
+        };
 
-        let (profile, weapons_count, artifacts_count) = save_captured_inventory(
-            &db,
-            "123456789",
-            &weapons,
-            &artifacts,
-            &materials,
-            1_760_000_000_000,
-        )?;
+        let (profile, weapons_count, artifacts_count) =
+            save_captured_inventory(&db, "123456789", &first, 1_760_000_000_000)?;
         assert_eq!(profile.active_uid.as_deref(), Some("123456789"));
-        assert_eq!((weapons_count, artifacts_count), (1, 0));
+        assert_eq!((weapons_count, artifacts_count), (1, 1));
 
         let latest = latest_materials(&db, "123456789")?.ok_or("missing materials")?;
         assert_eq!(latest.quantities.get("Mora"), Some(&500));
         let history = list(&db, "123456789")?;
         assert_eq!(history.len(), 1);
-        assert_eq!(
-            history[0].coverage,
-            super::super::WEAPONS | super::super::MATERIALS
-        );
+        assert_eq!(history[0].coverage, super::super::ALL);
+        let stored = read(&db, "123456789", history[0].id)?;
+        assert_eq!(stored.artifacts, first.artifacts);
 
-        let newer_materials = serde_json::json!({"Mora": 900});
-        let (_, _, _) = save_captured_inventory(
-            &db,
-            "123456789",
-            &serde_json::json!([]),
-            &serde_json::json!([]),
-            &newer_materials,
-            1_760_000_001_000,
-        )?;
+        let newer = Inventory {
+            weapons: Vec::new(),
+            artifacts: Vec::new(),
+            materials: BTreeMap::from([("Mora".into(), 900)]),
+        };
+        let (_, _, _) = save_captured_inventory(&db, "123456789", &newer, 1_760_000_001_000)?;
         let latest = latest_materials(&db, "123456789")?.ok_or("missing latest materials")?;
         assert_eq!(latest.quantities.get("Mora"), Some(&900));
         assert_eq!(list(&db, "123456789")?.len(), 2);

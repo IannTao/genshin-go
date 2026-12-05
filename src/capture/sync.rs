@@ -12,7 +12,13 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, collections::BTreeMap, fmt::Write as _, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    fmt::Write as _,
+    rc::Rc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use nsh_core::{element::timer, prelude::*};
 use tokio::sync::oneshot;
@@ -23,7 +29,6 @@ use crate::{
     local_db::LocalDb,
     profile::Profile,
     role_data::{RoleDataChanges, RoleDataRevisions},
-    scanner::now_ms,
 };
 
 use diagnosis::{ACHIEVEMENT_GUIDE, Diagnosis};
@@ -151,13 +156,6 @@ impl Sync {
     pub(crate) fn enter_launching(&self) {
         self.interrupt.take();
         self.phase.set(Phase::Launching);
-    }
-
-    /// Clears a previous run's status when another sync source takes over.
-    pub(crate) fn reset(&self) {
-        self.interrupt.take();
-        self.phase.set(Phase::Idle);
-        self.message.set(String::new());
     }
 
     /// Starts the capture source and loads the decoding assets, if the player
@@ -507,6 +505,14 @@ fn append_note(message: &mut String, note: Option<&str>) {
         message.push('；');
         message.push_str(note);
     }
+}
+
+pub(super) fn now_ms() -> Result<i64, String> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+        .ok_or_else(|| "本机时间无效".into())
 }
 
 async fn game_exited(game: Option<GameProcess>) {
