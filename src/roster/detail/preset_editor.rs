@@ -1,11 +1,12 @@
 use super::{Character, artifact_name, identity, labeled};
 use crate::{
-    encyclopedia::{Data, Encyclopedia},
+    encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia},
+    game_proxy::{EquippedSlot, GameProxyAccess},
     inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label},
     keyboard::register_input,
     launcher::{MUTED_INK, action_button},
     local_db::LocalDb,
-    presets::{self, Preset, PresetDraft, PresetSlotBinding, Slot},
+    presets::{self, Preset, PresetDraft, PresetSlotBinding, Slot, WearResult},
 };
 use nsh_base::theme;
 use nsh_core::element::input;
@@ -26,6 +27,19 @@ struct PickerState {
     descending: bool,
 }
 
+#[derive(Clone, PartialEq)]
+struct WearState {
+    preset_id: i64,
+    target_guid: String,
+}
+
+/// Equipment refreshed from the agent after one wear execution.
+#[derive(Clone, PartialEq)]
+pub(in crate::roster) struct RefreshedEquipment {
+    pub(in crate::roster) character_guid: String,
+    pub(in crate::roster) slots: Vec<EquippedSlot>,
+}
+
 /// Stable signals owned by the roster panel so the editor survives detail rerenders.
 #[derive(Clone, Copy)]
 pub(in crate::roster) struct PresetSignals {
@@ -34,6 +48,8 @@ pub(in crate::roster) struct PresetSignals {
     confirm_delete: Signal<Option<i64>>,
     error: Signal<Option<String>>,
     revision: Signal<u64>,
+    wear: Signal<Option<WearState>>,
+    refreshed: Signal<Option<RefreshedEquipment>>,
 }
 
 impl PresetSignals {
@@ -44,6 +60,8 @@ impl PresetSignals {
             confirm_delete: signal(None::<i64>),
             error: signal(None::<String>),
             revision: signal(0_u64),
+            wear: signal(None::<WearState>),
+            refreshed: signal(None::<RefreshedEquipment>),
         }
     }
 
@@ -61,6 +79,17 @@ impl PresetSignals {
         if self.error.get_untracked().is_some() {
             self.error.set(None);
         }
+        if self.wear.get_untracked().is_some() {
+            self.wear.set(None);
+        }
+        if self.refreshed.get_untracked().is_some() {
+            self.refreshed.set(None);
+        }
+    }
+
+    /// Returns equipment refreshed after the last wear, if any.
+    pub(in crate::roster) fn refreshed(&self) -> Option<RefreshedEquipment> {
+        self.refreshed.get()
     }
 
     fn open_create(&self) {
@@ -90,6 +119,9 @@ impl PresetSignals {
         self.name.set(String::new());
         self.error.set(None);
         self.confirm_delete.set(None);
+        if self.wear.get_untracked().is_some() {
+            self.wear.set(None);
+        }
     }
 
     fn update(&self, change: impl FnOnce(&mut EditorState)) {
@@ -105,19 +137,30 @@ pub(super) fn section(
     db: &LocalDb,
     uid: &str,
     character: &Character,
+    roster: &[Character],
     encyclopedia: Option<Encyclopedia>,
-    writable: bool,
+    game_proxy: &GameProxyAccess,
     signals: &PresetSignals,
 ) -> View {
     let db = db.clone();
     let uid = uid.to_owned();
     let character = character.clone();
+    let roster = roster.to_vec();
+    let proxy = game_proxy.clone();
     let signals = *signals;
     view()
         .test_id("profile-character-detail-presets")
         .child(dynamic(move || {
             let data = encyclopedia.as_ref().map(Encyclopedia::data);
-            render(&db, &uid, &character, data.as_deref(), writable, &signals)
+            render(
+                &db,
+                &uid,
+                &character,
+                &roster,
+                data.as_deref(),
+                &proxy,
+                &signals,
+            )
         }))
 }
 
@@ -125,14 +168,18 @@ fn render(
     db: &LocalDb,
     uid: &str,
     character: &Character,
+    roster: &[Character],
     data: Option<&Data>,
-    writable: bool,
+    proxy: &GameProxyAccess,
     signals: &PresetSignals,
 ) -> View {
     let _ = signals.revision.get();
     let editor = signals.editor.get();
     let confirm_delete = signals.confirm_delete.get();
+    let wear = signals.wear.get();
     let error = signals.error.get();
+    let writable = proxy.status().writable();
+    let gate = wear_gate(proxy, uid);
     let warehouse = artifact_warehouse(db, uid).unwrap_or_default();
     let mut section = view().gap_2().child(
         view()
@@ -184,9 +231,14 @@ fn render(
                     db,
                     uid,
                     preset,
+                    character,
+                    roster,
                     data,
+                    proxy,
                     writable,
+                    &gate,
                     confirm_delete == Some(preset.id),
+                    wear.as_ref().filter(|wear| wear.preset_id == preset.id),
                     &warehouse,
                     signals,
                 )
@@ -204,6 +256,38 @@ fn render(
         );
     }
     section
+}
+
+struct WearGate {
+    enabled: bool,
+    reason: String,
+}
+
+fn wear_gate(proxy: &GameProxyAccess, uid: &str) -> WearGate {
+    let status = proxy.status();
+    if !status.writable() {
+        return WearGate {
+            enabled: false,
+            reason: status
+                .read_only_hint()
+                .unwrap_or("游戏内代理不可用，已禁用穿戴。")
+                .to_owned(),
+        };
+    }
+    match proxy.active_uid() {
+        None => WearGate {
+            enabled: false,
+            reason: "代理未上报已验证的实际登录 UID，已禁用穿戴。".into(),
+        },
+        Some(active) if active != uid => WearGate {
+            enabled: false,
+            reason: format!("实际登录 UID {active} 与当前浏览 UID {uid} 不一致，已禁用穿戴。"),
+        },
+        Some(_) => WearGate {
+            enabled: true,
+            reason: String::new(),
+        },
+    }
 }
 
 fn create_control(writable: bool, editing: bool, signals: &PresetSignals) -> View {
@@ -225,16 +309,21 @@ fn create_control(writable: bool, editing: bool, signals: &PresetSignals) -> Vie
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
-    reason = "one preset card owns its bindings, actions, and inline delete confirmation"
+    reason = "one preset card owns its bindings, wear targets, actions, and delete confirmation"
 )]
 fn preset_card(
     index: usize,
     db: &LocalDb,
     uid: &str,
     preset: &Preset,
+    character: &Character,
+    roster: &[Character],
     data: Option<&Data>,
+    proxy: &GameProxyAccess,
     writable: bool,
+    gate: &WearGate,
     confirm_delete: bool,
+    wear: Option<&WearState>,
     warehouse: &[ArtifactEntry],
     signals: &PresetSignals,
 ) -> View {
@@ -263,10 +352,70 @@ fn preset_card(
             },
         ));
     if let Some(result) = &preset.result {
-        card = card.child(labeled(
-            &format!("profile-character-detail-preset-{index}-result"),
-            format!("上次穿戴：{}", result.outcome.label()),
-        ));
+        card = card
+            .child(labeled(
+                &format!("profile-character-detail-preset-{index}-result"),
+                format!("上次穿戴：{}", result.outcome.label()),
+            ))
+            .children(Slot::ALL.into_iter().map(|slot| {
+                let detail = result
+                    .slots
+                    .iter()
+                    .find(|result| result.slot == slot)
+                    .map_or_else(
+                        || "无结果".to_owned(),
+                        |result| {
+                            if result.detail.trim().is_empty() {
+                                result.status.label().to_owned()
+                            } else {
+                                result.detail.clone()
+                            }
+                        },
+                    );
+                labeled(
+                    &format!(
+                        "profile-character-detail-preset-{index}-result-slot-{}",
+                        slot.key()
+                    ),
+                    format!("{}：{detail}", slot.label()),
+                )
+            }));
+        if !result.affected_characters.is_empty() {
+            card = card.child(labeled(
+                &format!("profile-character-detail-preset-{index}-result-affected"),
+                format!("受影响角色：{}", result.affected_characters.join("、")),
+            ));
+        }
+    }
+    if gate.enabled {
+        let wear_signals = *signals;
+        let preset_id = preset.id;
+        let default_target = identity(character);
+        card = card.child(
+            action_button("穿戴", move || {
+                wear_signals.error.set(None);
+                wear_signals.wear.set(Some(WearState {
+                    preset_id,
+                    target_guid: default_target.clone(),
+                }));
+            })
+            .test_id(&format!("profile-character-detail-preset-{index}-wear"))
+            .bg(move || theme().background),
+        );
+        if let Some(wear) = wear {
+            card = card.child(wear_picker(
+                index, preset, roster, data, db, uid, proxy, signals, wear,
+            ));
+        }
+    } else if !gate.reason.is_empty() {
+        card = card.child(
+            view()
+                .test_id(&format!(
+                    "profile-character-detail-preset-{index}-wear-disabled"
+                ))
+                .child(text(format!("穿戴不可用：{}", gate.reason)))
+                .text_color(MUTED_INK),
+        );
     }
     if writable {
         let signals = *signals;
@@ -355,6 +504,144 @@ fn preset_card(
         );
     }
     card
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "one target picker needs the roster, preset, proxy, and shared signals"
+)]
+fn wear_picker(
+    index: usize,
+    preset: &Preset,
+    roster: &[Character],
+    data: Option<&Data>,
+    db: &LocalDb,
+    uid: &str,
+    proxy: &GameProxyAccess,
+    signals: &PresetSignals,
+    wear: &WearState,
+) -> View {
+    let mut picker = view()
+        .key("profile-preset-wear")
+        .test_id(&format!(
+            "profile-character-detail-preset-{index}-wear-picker"
+        ))
+        .gap_2()
+        .p(px(10.0))
+        .rounded(px(8.0))
+        .bg(move || theme().background)
+        .child(
+            view()
+                .test_id(&format!(
+                    "profile-character-detail-preset-{index}-wear-picker-title"
+                ))
+                .child(text("选择穿戴目标角色"))
+                .font_weight(FontWeight::BOLD),
+        );
+    let preset_id = preset.id;
+    for (target_index, target) in roster.iter().enumerate() {
+        let target_guid = identity(target);
+        let selected = target_guid == wear.target_guid;
+        let target_signals = *signals;
+        let choice = target_guid.clone();
+        let name = display_name(target, data);
+        let label = if target_guid == preset.character_guid {
+            format!("{name}（当前角色）")
+        } else {
+            name
+        };
+        picker = picker.child(
+            action_button(label, move || {
+                target_signals.wear.set(Some(WearState {
+                    preset_id,
+                    target_guid: choice.clone(),
+                }));
+            })
+            .test_id(&format!(
+                "profile-character-detail-preset-{index}-wear-target-{target_index}"
+            ))
+            .bg(move || {
+                if selected {
+                    theme().accent
+                } else {
+                    theme().secondary
+                }
+            }),
+        );
+    }
+    let valid = roster
+        .iter()
+        .find(|target| identity(target) == wear.target_guid)
+        .is_some_and(|target| wear_guid(target).is_some());
+    if !valid {
+        picker = picker.child(
+            view()
+                .test_id(&format!(
+                    "profile-character-detail-preset-{index}-wear-target-invalid"
+                ))
+                .child(text(
+                    "目标角色不属于当前 UID 或缺少游戏内实例 GUID，无法穿戴。",
+                ))
+                .text_color(MUTED_INK),
+        );
+    }
+    let confirm_signals = *signals;
+    let cancel_signals = *signals;
+    let target_guid = wear.target_guid.clone();
+    let db = db.clone();
+    let uid = uid.to_owned();
+    let roster = roster.to_vec();
+    let names = roster
+        .iter()
+        .filter_map(|character| {
+            wear_guid(character).map(|guid| (guid, display_name(character, data)))
+        })
+        .collect::<Vec<_>>();
+    let proxy = proxy.clone();
+    let mut actions = view().flex_row().flex_wrap().gap_2();
+    if valid {
+        actions = actions.child(
+            action_button("确认穿戴", move || {
+                let result = execute_wear(
+                    &db,
+                    &uid,
+                    preset_id,
+                    &roster,
+                    &names,
+                    &proxy,
+                    &target_guid,
+                    confirm_signals,
+                );
+                match result {
+                    Ok(()) => {
+                        confirm_signals.error.set(None);
+                        confirm_signals.wear.set(None);
+                        confirm_signals.revision.update(|value| *value += 1);
+                    }
+                    Err(error) => {
+                        confirm_signals
+                            .error
+                            .set(Some(format!("无法穿戴圣遗物预设：{error}")));
+                    }
+                }
+            })
+            .test_id(&format!(
+                "profile-character-detail-preset-{index}-wear-confirm"
+            ))
+            .bg(move || theme().secondary),
+        );
+    }
+    actions = actions.child(
+        action_button("取消穿戴", move || {
+            cancel_signals.wear.set(None);
+        })
+        .test_id(&format!(
+            "profile-character-detail-preset-{index}-wear-cancel"
+        ))
+        .bg(move || theme().background),
+    );
+    picker.child(actions)
 }
 
 fn editor_view(
@@ -545,6 +832,7 @@ fn slot_row(
                                                 PresetSlotBinding {
                                                     slot,
                                                     instance_guid: artifact.instance_guid.clone(),
+                                                    fingerprint: artifact.instance_guid.clone(),
                                                     set_key: artifact.set_key.clone(),
                                                     rarity: artifact.rarity,
                                                     level: artifact.level,
@@ -685,6 +973,7 @@ fn picker_view(
                                     PresetSlotBinding {
                                         slot,
                                         instance_guid: instance.instance_guid.clone(),
+                                        fingerprint: instance.instance_guid.clone(),
                                         set_key: instance.set_key.clone(),
                                         rarity: instance.rarity,
                                         level: instance.level,
@@ -772,6 +1061,101 @@ fn filter_button(
             theme().background
         }
     })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "wear needs the preset, roster, proxy, and shared signals to resolve and persist"
+)]
+fn execute_wear(
+    db: &LocalDb,
+    uid: &str,
+    preset_id: i64,
+    roster: &[Character],
+    names: &[(u64, String)],
+    proxy: &GameProxyAccess,
+    target_guid: &str,
+    signals: PresetSignals,
+) -> Result<(), String> {
+    let preset =
+        presets::read_preset(db, uid, preset_id)?.ok_or_else(|| "圣遗物预设不存在".to_owned())?;
+    let target = roster
+        .iter()
+        .find(|character| identity(character) == target_guid)
+        .ok_or_else(|| "目标角色不属于当前 UID".to_owned())?;
+    let target_numeric =
+        wear_guid(target).ok_or_else(|| "目标角色缺少游戏内实例 GUID".to_owned())?;
+    let status = proxy.status();
+    if !status.writable() {
+        return Err(status
+            .read_only_hint()
+            .unwrap_or("游戏内代理不可用")
+            .to_owned());
+    }
+    let active_uid = proxy
+        .active_uid()
+        .ok_or_else(|| "代理未上报已验证的实际登录 UID".to_owned())?;
+    if active_uid != uid {
+        return Err(format!(
+            "实际登录 UID {active_uid} 与当前浏览 UID {uid} 不一致"
+        ));
+    }
+    let artifacts = proxy
+        .artifacts()
+        .map_err(|error| format!("无法读取代理圣遗物仓库：{error}"))?;
+    let resolution = presets::resolve_wear(target_numeric, &preset.slots, &artifacts);
+    let report = match resolution.command() {
+        Some(command) => proxy.wear(command),
+        None => Ok(crate::game_proxy::WearReport { slots: Vec::new() }),
+    };
+    let (outcome, slots) = presets::finish_wear(&resolution, &report);
+    let affected_characters = resolution
+        .affected_guids
+        .iter()
+        .map(|guid| {
+            names
+                .iter()
+                .find(|(candidate, _)| candidate == guid)
+                .map_or_else(|| guid.to_string(), |(_, name)| name.clone())
+        })
+        .collect();
+    presets::save_result(
+        db,
+        uid,
+        preset_id,
+        &WearResult {
+            outcome,
+            slots,
+            affected_characters,
+            recorded_at: chrono::Utc::now().timestamp(),
+        },
+    )?;
+    if let Ok(refreshed) = proxy.equipment(target_numeric) {
+        signals.refreshed.set(Some(RefreshedEquipment {
+            character_guid: target_guid.to_owned(),
+            slots: refreshed,
+        }));
+    }
+    Ok(())
+}
+
+fn wear_guid(character: &Character) -> Option<u64> {
+    character
+        .guid
+        .as_deref()
+        .map(str::trim)
+        .filter(|guid| !guid.is_empty())
+        .and_then(|guid| guid.parse().ok())
+}
+
+fn display_name(character: &Character, data: Option<&Data>) -> String {
+    data.and_then(|data| data.by_good_key(&character.key))
+        .filter(|entry| entry.category() == EncyclopediaCategory::Characters)
+        .zip(data)
+        .map_or_else(
+            || character.key.clone(),
+            |(entry, data)| data.name(entry).to_owned(),
+        )
 }
 
 fn slot_summary(preset: &Preset, data: Option<&Data>, warehouse: &[ArtifactEntry]) -> String {

@@ -67,6 +67,7 @@ pub(super) fn section(context: RosterContext) -> View {
                         local_db,
                         &uid,
                         character,
+                        &roster.characters,
                         data.as_deref(),
                         &open_library,
                         &game_proxy,

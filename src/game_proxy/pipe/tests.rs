@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use super::*;
 use crate::game_proxy::{
-    AGENT_PROTOCOL_VERSION, GameProxyStatus,
+    AGENT_PROTOCOL_VERSION, EquippedSlot, GameProxyStatus, WearCommand as DomainWearCommand,
+    WearSlotCommand as DomainWearSlotCommand, WearSlotStatus,
     protocol::{ArtifactSlot, HandshakeFailureKind, WearCommand, WearOutcome, WearSlotCommand},
     test_server::{ServerBehavior, TestAgent, TestServer},
 };
@@ -233,6 +234,73 @@ fn named_pipe_port_caches_the_latest_handshake_status() {
     port.refresh();
     assert!(matches!(port.status(), GameProxyStatus::Connected(_)));
     assert!(port.status().writable());
+    assert_eq!(port.active_uid().as_deref(), Some("800000000"));
+}
+
+#[test]
+fn named_pipe_port_resolves_artifacts_wears_and_refreshes_equipment() {
+    let agent = TestAgent::normal();
+    let path = format!(r"\\.\pipe\genshin-go-test-port-{}", std::process::id());
+    let client = || {
+        GameProxyClient::for_pipe(&path)
+            .unwrap_or_else(|error| panic!("测试管道无效：{error}"))
+            .with_timeouts(ProxyTimeouts {
+                connect: Duration::from_secs(1),
+                request: TEST_REQUEST_TIMEOUT,
+            })
+    };
+
+    {
+        let server = TestServer::start_at(&path, agent.clone())
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        port.refresh();
+        assert_eq!(port.active_uid().as_deref(), Some("800000000"));
+        drop(server);
+    }
+    {
+        let server = TestServer::start_at(&path, agent.clone())
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        assert_eq!(
+            port.artifacts()
+                .unwrap_or_else(|error| panic!("仓库读取失败：{error}")),
+            agent.artifacts
+        );
+        drop(server);
+    }
+    {
+        let server = TestServer::start_at(&path, agent.clone())
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        let report = port
+            .wear(DomainWearCommand {
+                character_guid: 11,
+                slots: vec![DomainWearSlotCommand {
+                    slot: ArtifactSlot::Flower,
+                    artifact_guid: 21,
+                    fingerprint: "fp-21".into(),
+                }],
+            })
+            .unwrap_or_else(|error| panic!("穿戴失败：{error}"));
+        assert_eq!(report.slots.len(), 1);
+        assert_eq!(report.slots[0].status, WearSlotStatus::Equipped);
+        drop(server);
+    }
+    {
+        let server = TestServer::start_at(&path, agent)
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        assert_eq!(
+            port.equipment(11)
+                .unwrap_or_else(|error| panic!("装备刷新失败：{error}")),
+            vec![EquippedSlot {
+                slot: ArtifactSlot::Flower,
+                artifact_guid: 21,
+            }]
+        );
+        drop(server);
+    }
 }
 
 #[test]

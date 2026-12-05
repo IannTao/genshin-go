@@ -246,17 +246,21 @@ pub(crate) fn save_result(
 ) -> Result<(), String> {
     let slots = serde_json::to_string(&result.slots)
         .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
+    let affected = serde_json::to_string(&result.affected_characters)
+        .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
     let outcome = result.outcome.key();
     db.write(|tx| {
         ensure_preset(tx, uid, preset_id)?;
         tx.execute(
-            "INSERT INTO artifact_preset_results (preset_id, outcome, slots_json, recorded_at)
-             VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO artifact_preset_results
+                 (preset_id, outcome, slots_json, affected_json, recorded_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(preset_id) DO UPDATE SET
                  outcome = excluded.outcome,
                  slots_json = excluded.slots_json,
+                 affected_json = excluded.affected_json,
                  recorded_at = excluded.recorded_at",
-            params![preset_id, outcome, slots, result.recorded_at],
+            params![preset_id, outcome, slots, affected, result.recorded_at],
         )?;
         Ok(())
     })
@@ -344,12 +348,13 @@ fn insert_slots(
         };
         tx.execute(
             "INSERT INTO artifact_preset_slots
-                 (preset_id, slot, instance_guid, set_key, rarity, level, main_stat_key)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 (preset_id, slot, instance_guid, fingerprint, set_key, rarity, level, main_stat_key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 preset_id,
                 slot.key(),
                 binding.instance_guid.trim(),
+                binding.fingerprint.trim(),
                 binding.set_key.trim(),
                 binding.rarity,
                 binding.level,
@@ -443,22 +448,25 @@ fn hydrate(tx: &ReadTx<'_>, row: PresetRow) -> Result<Preset, DbError> {
         .unwrap_or_default();
     let result = tx
         .query_optional(
-            "SELECT outcome, slots_json, recorded_at FROM artifact_preset_results
+            "SELECT outcome, slots_json, affected_json, recorded_at FROM artifact_preset_results
              WHERE preset_id = ?1",
             [row.id],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
                 ))
             },
         )?
-        .map(|(outcome, slots, recorded_at)| {
+        .map(|(outcome, slots, affected, recorded_at)| {
             Ok::<_, DbError>(WearResult {
                 outcome: WearOutcome::from_key(&outcome)
                     .ok_or_else(|| DbError::from("本机圣遗物穿戴结果无效"))?,
                 slots: serde_json::from_str(&slots)
+                    .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
+                affected_characters: serde_json::from_str(&affected)
                     .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
                 recorded_at,
             })
@@ -479,7 +487,7 @@ fn hydrate(tx: &ReadTx<'_>, row: PresetRow) -> Result<Preset, DbError> {
 
 fn load_slots(tx: &ReadTx<'_>, preset_id: i64) -> Result<Vec<PresetSlotBinding>, DbError> {
     let mut bindings: Vec<PresetSlotBinding> = tx.query_try_collect(
-        "SELECT slot, instance_guid, set_key, rarity, level, main_stat_key
+        "SELECT slot, instance_guid, fingerprint, set_key, rarity, level, main_stat_key
          FROM artifact_preset_slots WHERE preset_id = ?1",
         [preset_id],
         |row| {
@@ -487,17 +495,19 @@ fn load_slots(tx: &ReadTx<'_>, preset_id: i64) -> Result<Vec<PresetSlotBinding>,
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
-                row.get::<_, u8>(3)?,
+                row.get::<_, String>(3)?,
                 row.get::<_, u8>(4)?,
-                row.get::<_, String>(5)?,
+                row.get::<_, u8>(5)?,
+                row.get::<_, String>(6)?,
             ))
         },
-        |(slot, instance_guid, set_key, rarity, level, main_stat_key)| {
+        |(slot, instance_guid, fingerprint, set_key, rarity, level, main_stat_key)| {
             let slot =
                 Slot::from_key(&slot).ok_or_else(|| DbError::from("本机圣遗物预设部位无效"))?;
             Ok(PresetSlotBinding {
                 slot,
                 instance_guid,
+                fingerprint,
                 set_key,
                 rarity,
                 level,

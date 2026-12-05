@@ -5,7 +5,11 @@ use super::{
 use crate::{
     accounts::Authorization,
     community_sign_in::{Clock, Completion, Operation as CommunityOperation, SignInResult},
-    game_proxy::{DisabledReason, GameProxyPort, GameProxyStatus, ProxyConnection, ProxyMismatch},
+    game_proxy::{
+        DisabledReason, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
+        ProxyMismatch, WearCommand, WearReport, WearSlotReport, WearSlotStatus,
+        protocol::{Artifact, ArtifactSlot},
+    },
     game_sign_in::{
         GameSignInRecord, GameSignInResult, GameSignInStatus, Operation as GameOperation,
     },
@@ -17,6 +21,7 @@ use nsh_core::{
     element::Root, prelude::*,
 };
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
@@ -98,11 +103,122 @@ impl DesktopHost for LayoutDesktop {
 
 struct LayoutGameProxy {
     status: Signal<GameProxyStatus>,
+    active_uid: Signal<Option<String>>,
+    wear_log: RefCell<Vec<WearCommand>>,
+    equipment: RefCell<HashMap<u64, Vec<EquippedSlot>>>,
+}
+
+impl LayoutGameProxy {
+    fn new(status: Signal<GameProxyStatus>, active_uid: Option<String>) -> Self {
+        Self {
+            status,
+            active_uid: signal(active_uid),
+            wear_log: RefCell::new(Vec::new()),
+            equipment: RefCell::new(HashMap::new()),
+        }
+    }
 }
 
 impl GameProxyPort for LayoutGameProxy {
     fn status(&self) -> GameProxyStatus {
         self.status.get()
+    }
+
+    fn active_uid(&self) -> Option<String> {
+        self.active_uid.get()
+    }
+
+    fn artifacts(&self) -> Result<Vec<Artifact>, String> {
+        if !self.status.get().writable() {
+            return Err("测试代理未连接".into());
+        }
+        Ok(layout_agent_artifacts())
+    }
+
+    fn wear(&self, command: WearCommand) -> Result<WearReport, String> {
+        if !self.status.get().writable() {
+            return Err("测试代理未连接".into());
+        }
+        self.wear_log.borrow_mut().push(command.clone());
+        let slots = command
+            .slots
+            .iter()
+            .map(|slot| WearSlotReport {
+                slot: slot.slot,
+                status: if slot.artifact_guid == 7004 {
+                    WearSlotStatus::Failed
+                } else {
+                    WearSlotStatus::Equipped
+                },
+                detail: if slot.artifact_guid == 7004 {
+                    "游戏拒绝写入该实例".into()
+                } else {
+                    String::new()
+                },
+            })
+            .collect();
+        let mut equipment = self.equipment.borrow_mut();
+        let target = equipment
+            .entry(command.character_guid)
+            .or_insert_with(|| layout_agent_equipment(command.character_guid));
+        for slot in &command.slots {
+            if let Some(existing) = target.iter_mut().find(|item| item.slot == slot.slot) {
+                existing.artifact_guid = slot.artifact_guid;
+            } else {
+                target.push(EquippedSlot {
+                    slot: slot.slot,
+                    artifact_guid: slot.artifact_guid,
+                });
+            }
+        }
+        Ok(WearReport { slots })
+    }
+
+    fn equipment(&self, character_guid: u64) -> Result<Vec<EquippedSlot>, String> {
+        if !self.status.get().writable() {
+            return Err("测试代理未连接".into());
+        }
+        Ok(self
+            .equipment
+            .borrow()
+            .get(&character_guid)
+            .cloned()
+            .unwrap_or_else(|| layout_agent_equipment(character_guid)))
+    }
+}
+
+fn layout_agent_artifacts() -> Vec<Artifact> {
+    [
+        (7001, ArtifactSlot::Flower, "fp-7001", Some(1002)),
+        (7005, ArtifactSlot::Plume, "fp-7005", None),
+        (7003, ArtifactSlot::Goblet, "fp-7003-changed", None),
+        (7004, ArtifactSlot::Circlet, "fp-7004", None),
+    ]
+    .into_iter()
+    .map(|(guid, slot, fingerprint, equipped_by)| Artifact {
+        guid,
+        config_id: 2000 + u32::try_from(guid % 1000).unwrap_or_default(),
+        set_id: 150,
+        slot,
+        level: 20,
+        rarity: 5,
+        main_stat: "hp".into(),
+        sub_stats: Vec::new(),
+        equipped_by,
+        locked: false,
+        fingerprint: fingerprint.into(),
+    })
+    .collect()
+}
+
+fn layout_agent_equipment(character_guid: u64) -> Vec<EquippedSlot> {
+    if character_guid == 1002 {
+        vec![EquippedSlot {
+            slot: ArtifactSlot::Flower,
+            artifact_guid: 7001,
+        }]
+    } else {
+        Vec::new()
     }
 }
 
@@ -133,6 +249,13 @@ fn proxy_status_from_key(key: &str) -> GameProxyStatus {
     }
 }
 
+fn proxy_config(value: &str) -> (GameProxyStatus, Option<String>) {
+    match value.split_once(':') {
+        Some((key, uid)) => (proxy_status_from_key(key), Some(uid.to_owned())),
+        None => (proxy_status_from_key(value), None),
+    }
+}
+
 #[derive(Clone, PartialEq, Props)]
 struct TestLauncherProps {
     data_dir: Prop<String>,
@@ -155,8 +278,9 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
         running: props.running.get_untracked(),
     });
     let miyoushe: Rc<dyn MiyoushePort> = Rc::new(LayoutMiyoushe { day: SAMPLE_DAY });
-    let status = signal(proxy_status_from_key(&props.proxy.get_untracked()));
-    let game_proxy: Rc<dyn GameProxyPort> = Rc::new(LayoutGameProxy { status });
+    let (initial_status, active_uid) = proxy_config(&props.proxy.get_untracked());
+    let status = signal(initial_status);
+    let game_proxy: Rc<dyn GameProxyPort> = Rc::new(LayoutGameProxy::new(status, active_uid));
     let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
         Ok(directory) => WorkbenchRuntime::headless(Ok(directory))
             .with_desktop(desktop)
@@ -2271,6 +2395,7 @@ fn character_detail_keeps_roster_tab_and_scopes_presets_to_the_browsed_uid() -> 
                 |slot: crate::presets::Slot, guid: &str| crate::presets::PresetSlotBinding {
                     slot,
                     instance_guid: guid.into(),
+                    fingerprint: guid.into(),
                     set_key: "GladiatorsFinale".into(),
                     rarity: 5,
                     level: 20,
@@ -2613,6 +2738,7 @@ fn preset_editor_rejects_duplicate_names_and_edits_or_deletes_existing_presets()
             let binding = |slot, guid: &str| crate::presets::PresetSlotBinding {
                 slot,
                 instance_guid: guid.into(),
+                fingerprint: guid.into(),
                 set_key: "AlphaSet".into(),
                 rarity: 5,
                 level: 20,
@@ -2734,6 +2860,7 @@ fn preset_actions_are_read_only_when_the_agent_is_offline_or_mismatched() -> Res
                     slots: vec![crate::presets::PresetSlotBinding {
                         slot: crate::presets::Slot::Flower,
                         instance_guid: "offline-flower".into(),
+                        fingerprint: "offline-flower".into(),
                         set_key: "AlphaSet".into(),
                         rarity: 5,
                         level: 20,
@@ -2769,6 +2896,386 @@ fn preset_actions_are_read_only_when_the_agent_is_offline_or_mismatched() -> Res
         app.text("profile-character-detail-preset-0-name"),
         "离线配装"
     );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn wear_character(guid: &str, key: &str, element: &str) -> crate::roster::Character {
+    crate::roster::Character {
+        guid: Some(guid.into()),
+        config_id: Some("10000005".into()),
+        key: key.into(),
+        element: Some(element.into()),
+        level: 80,
+        ascension: 5,
+        constellation: 4,
+        talent: crate::roster::Talent {
+            auto: 6,
+            skill: 7,
+            burst: 8,
+        },
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn wear_binding(
+    slot: crate::presets::Slot,
+    guid: &str,
+    fingerprint: &str,
+) -> crate::presets::PresetSlotBinding {
+    crate::presets::PresetSlotBinding {
+        slot,
+        instance_guid: guid.into(),
+        fingerprint: fingerprint.into(),
+        set_key: "AlphaSet".into(),
+        rarity: 5,
+        level: 20,
+        main_stat_key: "hp".into(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn save_wear_preset(
+    db: &LocalDb,
+    uid: &str,
+    name: &str,
+    slots: Vec<crate::presets::PresetSlotBinding>,
+) -> Result<(), String> {
+    crate::presets::save_preset(
+        db,
+        &crate::presets::PresetDraft {
+            uid: uid.into(),
+            character_guid: "1001".into(),
+            config_id: "10000005".into(),
+            character_name: "Traveler".into(),
+            name: name.into(),
+            slots,
+        },
+    )
+    .map(|_| ())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn preset_wear_reaches_current_and_other_character_and_keeps_empty_slots() -> Result<(), String> {
+    const UID: &str = "123450711";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        &format!("connected:{UID}"),
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[
+                    wear_character("1001", "Traveler", "Anemo"),
+                    wear_character("1002", "Amber", "Pyro"),
+                ],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            save_wear_preset(
+                db,
+                UID,
+                "转移配装",
+                vec![
+                    wear_binding(crate::presets::Slot::Flower, "7001", "fp-7001"),
+                    wear_binding(crate::presets::Slot::Plume, "7005", "fp-7005"),
+                ],
+            )?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert!(app.has("profile-character-detail-preset-0-wear"));
+    assert!(!app.has("profile-character-detail-preset-0-wear-disabled"));
+
+    app.press("profile-character-detail-preset-0-wear");
+    assert!(app.has("profile-character-detail-preset-0-wear-picker"));
+    app.press("profile-character-detail-preset-0-wear-confirm");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：完成"
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-flower")
+            .contains("已装备")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-plume")
+            .contains("已装备")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-sands")
+            .contains("空位：保留原装备")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-affected")
+            .contains("安柏")
+    );
+    assert!(
+        app.text("profile-character-detail-refreshed-flower")
+            .contains("实例 7001")
+    );
+
+    app.press("profile-character-detail-preset-0-wear");
+    app.press("profile-character-detail-preset-0-wear-target-1");
+    app.press("profile-character-detail-preset-0-wear-confirm");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：完成"
+    );
+
+    let mut reopened = app.reopen(1200.0, 1100.0)?;
+    reopened.press("nav-profile");
+    reopened.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        reopened.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：完成"
+    );
+    assert!(
+        reopened
+            .text("profile-character-detail-preset-0-result-slot-flower")
+            .contains("已装备")
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn preset_wear_reports_every_slot_and_persists_partial_and_failed_outcomes() -> Result<(), String> {
+    const UID: &str = "123450712";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        &format!("connected:{UID}"),
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[
+                    wear_character("1001", "Traveler", "Anemo"),
+                    wear_character("1002", "Amber", "Pyro"),
+                ],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            save_wear_preset(
+                db,
+                UID,
+                "按件混合",
+                vec![
+                    wear_binding(crate::presets::Slot::Flower, "7001", "fp-7001"),
+                    wear_binding(crate::presets::Slot::Plume, "7005", "fp-7005"),
+                    wear_binding(crate::presets::Slot::Sands, "7002", "fp-7002"),
+                    wear_binding(crate::presets::Slot::Goblet, "7003", "fp-7003"),
+                    wear_binding(crate::presets::Slot::Circlet, "7004", "fp-7004"),
+                ],
+            )?;
+            save_wear_preset(
+                db,
+                UID,
+                "全部失败",
+                vec![
+                    wear_binding(crate::presets::Slot::Sands, "7002", "fp-7002"),
+                    wear_binding(crate::presets::Slot::Goblet, "7003", "fp-7003"),
+                    wear_binding(crate::presets::Slot::Circlet, "7004", "fp-7004"),
+                ],
+            )?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    app.press("profile-character-detail-preset-0-wear");
+    app.press("profile-character-detail-preset-0-wear-confirm");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：部分装备"
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-flower")
+            .contains("已装备")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-plume")
+            .contains("已装备")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-sands")
+            .contains("缺失")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-goblet")
+            .contains("指纹不符")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-slot-circlet")
+            .contains("游戏拒绝写入该实例")
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-affected")
+            .contains("安柏")
+    );
+
+    app.press("profile-character-detail-preset-1-wear");
+    app.press("profile-character-detail-preset-1-wear-confirm");
+    assert_eq!(
+        app.text("profile-character-detail-preset-1-result"),
+        "上次穿戴：失败"
+    );
+
+    let mut reopened = app.reopen(1200.0, 1100.0)?;
+    reopened.press("nav-profile");
+    reopened.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        reopened.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：部分装备"
+    );
+    assert_eq!(
+        reopened.text("profile-character-detail-preset-1-result"),
+        "上次穿戴：失败"
+    );
+    assert!(
+        reopened
+            .text("profile-character-detail-preset-0-result-slot-goblet")
+            .contains("指纹不符")
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one fixture proves version mismatch, UID mismatch, missing UID, and invalid target gating"
+)]
+fn preset_wear_entry_disables_with_uid_proxy_and_target_reasons() -> Result<(), String> {
+    const UID: &str = "123450713";
+
+    let prepare = |db: &LocalDb| {
+        seed_injection_enabled(db)?;
+        crate::roster::save_captured(
+            db,
+            UID,
+            &[
+                wear_character("1001", "Traveler", "Anemo"),
+                crate::roster::Character {
+                    guid: None,
+                    config_id: None,
+                    key: "Traveler".into(),
+                    element: Some("Geo".into()),
+                    level: 80,
+                    ascension: 5,
+                    constellation: 4,
+                    talent: crate::roster::Talent {
+                        auto: 6,
+                        skill: 7,
+                        burst: 8,
+                    },
+                },
+            ],
+            1_760_000_000_000,
+            1_760_000_000_100,
+        )?;
+        save_wear_preset(
+            db,
+            UID,
+            "禁用检查",
+            vec![wear_binding(
+                crate::presets::Slot::Flower,
+                "7001",
+                "fp-7001",
+            )],
+        )?;
+        db.select_uid(UID, false)?;
+        Ok(())
+    };
+
+    let mut mismatched = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "version-mismatch",
+        prepare,
+    )?;
+    mismatched.press("nav-profile");
+    mismatched.press("roster-character-open-Traveler-Anemo");
+    assert!(!mismatched.has("profile-character-detail-preset-0-wear"));
+    assert!(
+        mismatched
+            .text("profile-character-detail-preset-0-wear-disabled")
+            .contains("只读模式")
+    );
+
+    let mut different_uid = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected:999999999",
+        prepare,
+    )?;
+    different_uid.press("nav-profile");
+    different_uid.press("roster-character-open-Traveler-Anemo");
+    assert!(!different_uid.has("profile-character-detail-preset-0-wear"));
+    assert!(
+        different_uid
+            .text("profile-character-detail-preset-0-wear-disabled")
+            .contains("不一致")
+    );
+
+    let mut no_uid = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        prepare,
+    )?;
+    no_uid.press("nav-profile");
+    no_uid.press("roster-character-open-Traveler-Anemo");
+    assert!(!no_uid.has("profile-character-detail-preset-0-wear"));
+    assert!(
+        no_uid
+            .text("profile-character-detail-preset-0-wear-disabled")
+            .contains("未上报")
+    );
+
+    let mut invalid_target = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        &format!("connected:{UID}"),
+        prepare,
+    )?;
+    invalid_target.press("nav-profile");
+    invalid_target.press("roster-character-open-Traveler-Anemo");
+    invalid_target.press("profile-character-detail-preset-0-wear");
+    invalid_target.press("profile-character-detail-preset-0-wear-target-1");
+    assert!(
+        invalid_target
+            .text("profile-character-detail-preset-0-wear-target-invalid")
+            .contains("目标角色不属于当前 UID")
+    );
+    assert!(!invalid_target.has("profile-character-detail-preset-0-wear-confirm"));
+    invalid_target.press("profile-character-detail-preset-0-wear-cancel");
+    assert!(!invalid_target.has("profile-character-detail-preset-0-wear-picker"));
     Ok(())
 }
 
