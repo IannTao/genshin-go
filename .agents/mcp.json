@@ -1,0 +1,18 @@
+{
+  "_note": "MCP 服务器的唯一权威清单。改这里，然后运行 scripts/sync-mcp.ps1 同步到各 agent 的配置落点（opencode 项目配置、agy 用户配置与权限）。type 用 http 或 stdio。",
+  "servers": {
+    "nsh": {
+      "type": "http",
+      "url": "https://mcp.nsh.dev"
+    },
+    "figcraft": {
+      "type": "stdio",
+      "command": "C:\\softwares\\ArtCraft\\FigCraft\\FigCraft\\figcraft-cli.exe",
+      "args": ["mcp"]
+    },
+    "context7": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp"
+    }
+  }
+}
