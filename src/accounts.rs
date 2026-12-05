@@ -173,6 +173,7 @@ pub(crate) fn community_page(
             })
             .into_element()
         });
+    let game_section = crate::game_sign_in::section(db.clone(), &miyoushe, profile);
     let refresh_db = db.clone();
     let refresh_miyoushe = miyoushe.clone();
     let feedback = move || controls.feedback(refresh_db.clone(), refresh_miyoushe.clone());
@@ -196,6 +197,7 @@ pub(crate) fn community_page(
             feedback.clone(),
         ))
         .child(history)
+        .child(game_section)
         .child(saved_account_view(
             controls,
             db,
@@ -255,6 +257,9 @@ fn saved_account_view(
         view()
             .gap_2()
             .child(text(format!("已验证游戏 UID：{}", account.uid)))
+            .child(text(
+                "自动签到策略：启动器打开时自动检查社区签到与游戏签到。",
+            ))
             .child((idle && !needs_renewal.get()).then(|| {
                 button(format!("重新扫码：{id}"), move || {
                     entry.set(AuthorizationEntry::Account);

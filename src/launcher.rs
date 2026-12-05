@@ -210,6 +210,18 @@ pub trait MiyoushePort {
         })
     }
 
+    /// Checks or submits today's Genshin game sign-in using preloaded credentials and guard.
+    fn game_sign_in(
+        &self,
+        _request: crate::game_sign_in::GameSignInRequest,
+    ) -> crate::game_sign_in::Operation {
+        Box::pin(async {
+            Err(crate::community_sign_in::Failure::Other(
+                crate::game_sign_in::UNSUPPORTED.into(),
+            ))
+        })
+    }
+
     /// Synchronizes growth material counts from the `MiYouShe` calculator API.
     fn sync_mihoyo_materials(
         &self,

@@ -23,6 +23,9 @@ pub mod community_sign_in;
 #[cfg(target_os = "windows")]
 mod encyclopedia;
 pub mod game_install;
+pub mod game_sign_in;
+#[cfg(target_os = "windows")]
+mod game_sign_in_service;
 #[cfg(target_os = "windows")]
 mod growth;
 #[cfg(target_os = "windows")]

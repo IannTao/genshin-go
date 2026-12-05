@@ -227,6 +227,60 @@ test("cancels pending community sign-in retries when the saved account is remove
   expect(app.texts()).not.toContain("社区签到：待处理");
 });
 
+test("automatically completes and persists today's game sign-in alongside community sign-in", async () => {
+  const app = await open(".", { clock: {} });
+  await app.press("米游社");
+  expect(app.texts()).not.toContain("原神游戏签到");
+
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("社区签到：已签到");
+  await app.waitFor("今日已签到");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+
+  expect(app.texts()).toContain("目标角色：UID 123456789 · 天空岛（国服官服）");
+  expect(app.texts()).toContain("本月已签 12 天");
+  expect(app.texts()).toContain("今日奖励：原石 × 20");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+  expect(app.texts()).toContain("签到请求次数：1");
+  expect(app.texts()).toContain("自动签到策略：启动器打开时自动检查社区签到与游戏签到。");
+
+  await app.press("重新打开启动器");
+  await app.press("米游社");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：1");
+
+  await app.press("模拟签到跨日");
+  await app.press("重新打开启动器");
+  await app.press("米游社");
+  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("1970-01-02 · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
+});
+
+test("keeps game sign-in history isolated when the authorized account changes", async () => {
+  const app = await open(".", { clock: {} });
+  await app.press("米游社");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+
+  await app.press("管理授权");
+  app.onDialog(() => "确认移除账号：10001");
+  await app.press("移除账号：10001");
+  await app.waitFor("已移除米游社授权，已保留 UID 数据");
+  expect(app.texts()).not.toContain("原神游戏签到");
+
+  await app.press("模拟另一米哈游账号");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("米游社授权已保存");
+  await app.waitFor("1970-01-02（今日） · 已签到 · 摩拉 × 5000 · 本月 3 天");
+  expect(app.texts()).toContain("目标角色：UID 987654321 · 天空岛（国服官服）");
+  expect(app.texts()).not.toContain("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
+});
+
 test("follows one download across pages and waits for manual resume after reopening", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 720 });
   const texts = () => app.texts().map(text => text.replaceAll("\\", "/"));

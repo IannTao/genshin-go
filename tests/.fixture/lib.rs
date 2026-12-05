@@ -3,6 +3,9 @@ use nsh_app_genshin_go::community_sign_in::{
     Clock, Completion, Failure, Operation, SignInRequest, SignInResult,
 };
 use nsh_app_genshin_go::game_install::{InstallControl, InstallOperation};
+use nsh_app_genshin_go::game_sign_in::{
+    GameSignInRequest, GameSignInResult, Operation as GameSignInOperation,
+};
 use nsh_app_genshin_go::launcher::{
     DesktopHost, DirectoryChoice, DirectoryPurpose, GameInstaller, GameLaunch, GameProcess,
     MaterialSyncRequest, MiyoushePort, ScannerLaunch, WorkbenchRuntime, launcher,
@@ -71,6 +74,8 @@ struct Environment {
     suspended_seconds: Signal<u64>,
     sign_in_reply: Signal<Result<SignInResult, Failure>>,
     sign_in_attempts: Signal<u32>,
+    game_sign_in_reply: Signal<Result<GameSignInResult, Failure>>,
+    game_sign_in_attempts: Signal<u32>,
     uid_lookup: Signal<u32>,
     qr_status: Signal<u32>,
     slow_qr_creation: Signal<bool>,
@@ -154,6 +159,23 @@ impl MiyoushePort for Environment {
                 }
                 result => result,
             }
+        })
+    }
+
+    fn game_sign_in(&self, request: GameSignInRequest) -> GameSignInOperation {
+        let account_id = request.account.account_id;
+        let reply = self.game_sign_in_reply.get_untracked();
+        self.game_sign_in_attempts.update(|count| *count += 1);
+        Box::pin(async move {
+            nsh_core::element::timer(Duration::from_secs(1)).await;
+            reply.map(|mut result| {
+                if account_id == "10002" {
+                    result.reward_name = Some("摩拉".into());
+                    result.reward_count = Some(5000);
+                    result.month_signed_days = Some(3);
+                }
+                result
+            })
         })
     }
 
@@ -457,6 +479,13 @@ pub fn Fixture() -> impl IntoElement {
         suspended_seconds: signal(0),
         sign_in_reply: signal(Ok(claimed(Completion::AlreadySigned))),
         sign_in_attempts: signal(0),
+        game_sign_in_reply: signal(Ok(GameSignInResult {
+            completion: Completion::AlreadySigned,
+            reward_name: Some("原石".into()),
+            reward_count: Some(20),
+            month_signed_days: Some(12),
+        })),
+        game_sign_in_attempts: signal(0),
         uid_lookup: signal(0),
         qr_status: signal(0),
         slow_qr_creation: signal(false),
@@ -560,6 +589,7 @@ pub fn Fixture() -> impl IntoElement {
     let suspended_seconds = environment.suspended_seconds;
     let sign_in_reply = environment.sign_in_reply;
     let sign_in_attempts = environment.sign_in_attempts;
+    let game_sign_in_attempts = environment.game_sign_in_attempts;
     let install_progress = environment.install_progress.clone();
     let interrupted_install = environment.install_outcome.clone();
     let completed_install = environment.install_outcome.clone();
@@ -618,9 +648,17 @@ pub fn Fixture() -> impl IntoElement {
                 .on_press(move || sign_in_reply.set(Err(Failure::Authorization)))
                 .child(text("模拟签到授权失效")),
         )
-        .child(text(move || {
-            format!("签到请求次数：{}", sign_in_attempts.get())
-        }))
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(text(move || {
+                    format!("签到请求次数：{}", sign_in_attempts.get())
+                }))
+                .child(text(move || {
+                    format!("游戏签到请求次数：{}", game_sign_in_attempts.get())
+                })),
+        )
         .child(
             view()
                 .on_press(move || uid_lookup.set(1))

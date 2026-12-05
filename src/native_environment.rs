@@ -69,6 +69,13 @@ impl MiyoushePort for NativeMiyousheAdapter {
         Box::pin(crate::community_service::sign_in(request))
     }
 
+    fn game_sign_in(
+        &self,
+        request: crate::game_sign_in::GameSignInRequest,
+    ) -> crate::game_sign_in::Operation {
+        Box::pin(crate::game_sign_in_service::sign_in(request))
+    }
+
     fn sync_mihoyo_materials(
         &self,
         request: MaterialSyncRequest,
