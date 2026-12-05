@@ -1,8 +1,12 @@
 use super::{
     AutoWear, Automation, PresetDraft, PresetSlotBinding, Slot, SlotResult, SlotStatus,
-    WearOutcome, WearResult, auto_wear, clear_uid, delete_preset, list_character_presets,
-    list_presets, read_preset, replace_slots, save_auto_wear, save_automation, save_preset,
-    save_result, update_preset,
+    WearOutcome, WearResult, auto_wear, clear_uid, delete_preset, finish_wear,
+    list_character_presets, list_presets, read_preset, replace_slots, resolve_wear, save_auto_wear,
+    save_automation, save_preset, save_result, update_preset,
+};
+use crate::game_proxy::{
+    WearReport, WearSlotReport, WearSlotStatus,
+    protocol::{Artifact, ArtifactSlot},
 };
 use crate::local_db::{LocalDb, TempDb};
 
@@ -15,6 +19,19 @@ fn binding(slot: Slot, guid: &str) -> PresetSlotBinding {
     PresetSlotBinding {
         slot,
         instance_guid: guid.into(),
+        fingerprint: guid.into(),
+        set_key: "GladiatorsFinale".into(),
+        rarity: 5,
+        level: 20,
+        main_stat_key: "atk_".into(),
+    }
+}
+
+fn resolved_binding(slot: Slot, guid: &str, fingerprint: &str) -> PresetSlotBinding {
+    PresetSlotBinding {
+        slot,
+        instance_guid: guid.into(),
+        fingerprint: fingerprint.into(),
         set_key: "GladiatorsFinale".into(),
         rarity: 5,
         level: 20,
@@ -34,6 +51,73 @@ fn draft(uid: &str, character_guid: &str, name: &str) -> PresetDraft {
             binding(Slot::Plume, &format!("{name}-plume")),
         ],
     }
+}
+
+#[test]
+fn wear_resolution_reports_missing_mismatch_and_transfer_owner() {
+    let artifacts = [
+        (7001, ArtifactSlot::Flower, "fp-7001", Some(1002)),
+        (7005, ArtifactSlot::Plume, "fp-7005", None),
+        (7003, ArtifactSlot::Goblet, "fp-7003-changed", None),
+    ]
+    .into_iter()
+    .map(|(guid, slot, fingerprint, equipped_by)| Artifact {
+        guid,
+        config_id: 2000,
+        set_id: 150,
+        slot,
+        level: 20,
+        rarity: 5,
+        main_stat: "hp".into(),
+        sub_stats: Vec::new(),
+        equipped_by,
+        locked: false,
+        fingerprint: fingerprint.into(),
+    })
+    .collect::<Vec<_>>();
+    let slots = vec![
+        resolved_binding(Slot::Flower, "7001", "fp-7001"),
+        resolved_binding(Slot::Plume, "7005", "fp-7005"),
+        resolved_binding(Slot::Sands, "7002", "fp-7002"),
+        resolved_binding(Slot::Goblet, "7003", "fp-7003"),
+    ];
+    let resolution = resolve_wear(1001, &slots, &artifacts);
+    assert_eq!(resolution.affected_guids, [1002]);
+    let Some(command) = resolution.command() else {
+        panic!("expected resolved commands");
+    };
+    assert_eq!(command.character_guid, 1001);
+    assert_eq!(command.slots.len(), 2);
+
+    let (outcome, results) = finish_wear(
+        &resolution,
+        &Ok(WearReport {
+            slots: vec![
+                WearSlotReport {
+                    slot: ArtifactSlot::Flower,
+                    status: WearSlotStatus::Equipped,
+                    detail: String::new(),
+                },
+                WearSlotReport {
+                    slot: ArtifactSlot::Plume,
+                    status: WearSlotStatus::Equipped,
+                    detail: String::new(),
+                },
+            ],
+        }),
+    );
+    assert_eq!(outcome, WearOutcome::Partial);
+    let status = |slot: Slot| {
+        results
+            .iter()
+            .find(|result| result.slot == slot)
+            .map(|result| result.status)
+    };
+    assert_eq!(status(Slot::Flower), Some(SlotStatus::Equipped));
+    assert_eq!(status(Slot::Plume), Some(SlotStatus::Equipped));
+    assert_eq!(status(Slot::Sands), Some(SlotStatus::Missing));
+    assert_eq!(status(Slot::Goblet), Some(SlotStatus::FingerprintMismatch));
+    assert_eq!(status(Slot::Circlet), Some(SlotStatus::Preserved));
 }
 
 #[test]
@@ -61,6 +145,7 @@ fn presets_round_trip_and_stay_visible_after_reopening() -> Result<(), Box<dyn s
                 status: SlotStatus::Missing,
                 detail: String::new(),
             }],
+            affected_characters: vec!["Amber".into()],
             recorded_at: 42,
         },
     )?;
@@ -87,6 +172,12 @@ fn presets_round_trip_and_stay_visible_after_reopening() -> Result<(), Box<dyn s
             .map(|slot| slot.instance_guid.as_str()),
         Some("通用配装-flower")
     );
+    assert_eq!(
+        preset
+            .slot(Slot::Flower)
+            .map(PresetSlotBinding::expected_fingerprint),
+        Some("通用配装-flower")
+    );
     assert!(preset.slot(Slot::Sands).is_none());
     assert!(preset.automation.enabled);
     assert_eq!(preset.automation.scene_ids, ["1001", "1002"]);
@@ -94,6 +185,7 @@ fn presets_round_trip_and_stay_visible_after_reopening() -> Result<(), Box<dyn s
     let result = preset.result.as_ref().ok_or("missing wear result")?;
     assert_eq!(result.outcome, WearOutcome::Partial);
     assert_eq!(result.slots[0].status, SlotStatus::Missing);
+    assert_eq!(result.affected_characters, ["Amber"]);
     assert_eq!(
         auto_wear(&reopened, UID_A)?,
         AutoWear {
@@ -233,6 +325,7 @@ fn deleting_one_uid_history_cascades_its_presets_and_auto_wear()
         &WearResult {
             outcome: WearOutcome::Complete,
             slots: Vec::new(),
+            affected_characters: Vec::new(),
             recorded_at: 1,
         },
     )?;

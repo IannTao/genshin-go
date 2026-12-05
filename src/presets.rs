@@ -9,6 +9,7 @@
 mod store;
 #[cfg(all(test, target_os = "windows"))]
 mod tests;
+mod wear;
 
 #[cfg_attr(
     not(test),
@@ -21,6 +22,7 @@ pub(crate) use store::{
     auto_wear, clear_uid, delete_preset, list_character_presets, list_presets, read_preset,
     replace_slots, save_auto_wear, save_automation, save_preset, save_result, update_preset,
 };
+pub(crate) use wear::{finish as finish_wear, resolve as resolve_wear};
 
 pub(crate) const SCHEMA: &str = store::SCHEMA;
 
@@ -80,10 +82,24 @@ impl Slot {
 pub(crate) struct PresetSlotBinding {
     pub(crate) slot: Slot,
     pub(crate) instance_guid: String,
+    /// Fingerprint recorded when the binding was created; empty for legacy rows.
+    pub(crate) fingerprint: String,
     pub(crate) set_key: String,
     pub(crate) rarity: u8,
     pub(crate) level: u8,
     pub(crate) main_stat_key: String,
+}
+
+impl PresetSlotBinding {
+    /// Returns the fingerprint expected from the agent before writing.
+    pub(crate) fn expected_fingerprint(&self) -> &str {
+        let fingerprint = self.fingerprint.trim();
+        if fingerprint.is_empty() {
+            self.instance_guid.as_str()
+        } else {
+            fingerprint
+        }
+    }
 }
 
 /// Per-preset automatic wear configuration.
@@ -146,6 +162,19 @@ pub(crate) enum SlotStatus {
     Preserved,
 }
 
+impl SlotStatus {
+    /// Returns the Chinese label shown in the preset result.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Equipped => "已装备",
+            Self::Missing => "缺失",
+            Self::FingerprintMismatch => "指纹不符",
+            Self::Failed => "失败",
+            Self::Preserved => "空位保留",
+        }
+    }
+}
+
 /// One slot's persisted wear result.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) struct SlotResult {
@@ -159,6 +188,7 @@ pub(crate) struct SlotResult {
 pub(crate) struct WearResult {
     pub(crate) outcome: WearOutcome,
     pub(crate) slots: Vec<SlotResult>,
+    pub(crate) affected_characters: Vec<String>,
     pub(crate) recorded_at: i64,
 }
 

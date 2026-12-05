@@ -100,6 +100,7 @@ pub(super) fn character(
     db: &LocalDb,
     uid: &str,
     character: &Character,
+    roster: &[Character],
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
     game_proxy: &GameProxyAccess,
@@ -161,13 +162,14 @@ pub(super) fn character(
                 .bg(move || theme().secondary),
         );
     }
-    page.child(artifacts(db, uid, character, identity.data))
+    page.child(artifacts(db, uid, character, identity.data, preset_signals))
         .child(preset_editor::section(
             db,
             uid,
             character,
+            roster,
             encyclopedia,
-            proxy_status.writable(),
+            game_proxy,
             preset_signals,
         ))
 }
@@ -195,7 +197,13 @@ fn proxy_section(status: &crate::game_proxy::GameProxyStatus) -> View {
     section
 }
 
-fn artifacts(db: &LocalDb, uid: &str, character: &Character, data: Option<&Data>) -> View {
+fn artifacts(
+    db: &LocalDb,
+    uid: &str,
+    character: &Character,
+    data: Option<&Data>,
+    signals: &PresetSignals,
+) -> View {
     let mut section = view()
         .test_id("profile-character-detail-artifacts")
         .gap_2()
@@ -238,6 +246,33 @@ fn artifacts(db: &LocalDb, uid: &str, character: &Character, data: Option<&Data>
             },
         );
         section = section.child(labeled(&test_id, content));
+    }
+    if let Some(refreshed) = signals
+        .refreshed()
+        .filter(|refreshed| refreshed.character_guid == identity(character))
+    {
+        section = section
+            .child(text("穿戴后实时装备").font_weight(FontWeight::BOLD))
+            .children(
+                crate::game_proxy::protocol::ArtifactSlot::ALL
+                    .into_iter()
+                    .map(|slot| {
+                        let content = refreshed
+                            .slots
+                            .iter()
+                            .find(|equipped| equipped.slot == slot)
+                            .map_or_else(
+                                || format!("{} · 空位", slot.label()),
+                                |equipped| {
+                                    format!("{} · 实例 {}", slot.label(), equipped.artifact_guid)
+                                },
+                            );
+                        labeled(
+                            &format!("profile-character-detail-refreshed-{}", slot.key()),
+                            content,
+                        )
+                    }),
+            );
     }
     section
 }

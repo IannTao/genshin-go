@@ -14,12 +14,13 @@ use tokio::{
 };
 
 use super::{
-    GameProxyPort, GameProxyStatus,
+    EquippedSlot, GameProxyPort, GameProxyStatus, WearCommand, WearReport, WearSlotReport,
+    WearSlotStatus,
     protocol::{
         AgentEvent, AgentStatus, Artifact, Character, CharacterEquipment, DEFAULT_PIPE_PATH,
         Envelope, HandshakeOutcome, HandshakePolicy, HelloInfo, MAX_FRAME_BYTES, Message,
-        PROXY_PIPE_ENV, ProxyError, ProxyRequest, ProxyResponse, WearCommand, WearResult,
-        decode_payload, encode_frame, validate_local_pipe_path,
+        PROXY_PIPE_ENV, ProxyError, ProxyRequest, ProxyResponse, WearCommand as AgentWearCommand,
+        WearResult, decode_payload, encode_frame, validate_local_pipe_path,
     },
 };
 
@@ -201,7 +202,7 @@ impl AgentSession {
     }
 
     /// Executes one already resolved per-slot wear command.
-    pub fn wear(&mut self, command: WearCommand) -> Result<WearResult, ProxyError> {
+    pub fn wear(&mut self, command: AgentWearCommand) -> Result<WearResult, ProxyError> {
         match self.request(ProxyRequest::Wear(command))? {
             ProxyResponse::Wear(result) => Ok(result),
             _ => Err(ProxyError::UnexpectedMessage {
@@ -255,6 +256,7 @@ impl AgentSession {
 pub struct NamedPipeGameProxyPort {
     client: GameProxyClient,
     status: RefCell<GameProxyStatus>,
+    active_uid: RefCell<Option<String>>,
 }
 
 impl NamedPipeGameProxyPort {
@@ -264,18 +266,103 @@ impl NamedPipeGameProxyPort {
         Self {
             client,
             status: RefCell::new(GameProxyStatus::Disconnected),
+            active_uid: RefCell::new(None),
         }
     }
 
-    /// Reconnects, performs one handshake, and caches the resulting status.
+    /// Reconnects, performs one handshake, and caches the resulting status and UID.
     pub fn refresh(&self) {
-        *self.status.borrow_mut() = self.client.handshake_status();
+        match self.client.connect() {
+            Ok(session) => {
+                *self.status.borrow_mut() = session.handshake_status();
+                *self.active_uid.borrow_mut() = session.hello().uid.map(|uid| uid.to_string());
+            }
+            Err(error) => {
+                *self.status.borrow_mut() = error.status();
+                *self.active_uid.borrow_mut() = None;
+            }
+        }
+    }
+
+    fn remember(&self, session: &AgentSession) {
+        *self.status.borrow_mut() = session.handshake_status();
+        *self.active_uid.borrow_mut() = session.hello().uid.map(|uid| uid.to_string());
     }
 }
 
 impl GameProxyPort for NamedPipeGameProxyPort {
     fn status(&self) -> GameProxyStatus {
         self.status.borrow().clone()
+    }
+
+    fn active_uid(&self) -> Option<String> {
+        self.active_uid.borrow().clone()
+    }
+
+    fn artifacts(&self) -> Result<Vec<Artifact>, String> {
+        let mut session = self.client.connect().map_err(|error| error.to_string())?;
+        self.remember(&session);
+        session.artifacts().map_err(|error| error.to_string())
+    }
+
+    fn wear(&self, command: WearCommand) -> Result<WearReport, String> {
+        let mut session = self.client.connect().map_err(|error| error.to_string())?;
+        self.remember(&session);
+        let mut slots = Vec::with_capacity(command.slots.len());
+        for slot in command.slots {
+            let agent_command = AgentWearCommand {
+                character_guid: command.character_guid,
+                slots: vec![super::protocol::WearSlotCommand {
+                    slot: slot.slot,
+                    artifact_guid: slot.artifact_guid,
+                    fingerprint: slot.fingerprint,
+                }],
+            };
+            match session.wear(agent_command) {
+                Ok(result) => {
+                    slots.extend(result.slots.into_iter().map(|result| WearSlotReport {
+                        slot: result.slot,
+                        status: wear_status(result.outcome),
+                        detail: result.detail.unwrap_or_default(),
+                    }));
+                }
+                Err(error) => {
+                    slots.push(WearSlotReport {
+                        slot: slot.slot,
+                        status: WearSlotStatus::Failed,
+                        detail: error.to_string(),
+                    });
+                }
+            }
+        }
+        Ok(WearReport { slots })
+    }
+
+    fn equipment(&self, character_guid: u64) -> Result<Vec<EquippedSlot>, String> {
+        let mut session = self.client.connect().map_err(|error| error.to_string())?;
+        self.remember(&session);
+        session
+            .equipment(character_guid)
+            .map_err(|error| error.to_string())
+            .map(|equipment| {
+                equipment
+                    .artifacts
+                    .into_iter()
+                    .map(|artifact| EquippedSlot {
+                        slot: artifact.slot,
+                        artifact_guid: artifact.guid,
+                    })
+                    .collect()
+            })
+    }
+}
+
+fn wear_status(outcome: super::protocol::WearOutcome) -> WearSlotStatus {
+    match outcome {
+        super::protocol::WearOutcome::Equipped => WearSlotStatus::Equipped,
+        super::protocol::WearOutcome::Missing => WearSlotStatus::Missing,
+        super::protocol::WearOutcome::FingerprintMismatch => WearSlotStatus::FingerprintMismatch,
+        super::protocol::WearOutcome::Failed => WearSlotStatus::Failed,
     }
 }
 

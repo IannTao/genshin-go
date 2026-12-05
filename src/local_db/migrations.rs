@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub(super) const SCHEMA_VERSION: u32 = 20;
+pub(super) const SCHEMA_VERSION: u32 = 21;
 
 pub(super) fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error
@@ -169,6 +169,16 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                 .execute_batch(schema)
                 .map_err(|error| database_error(&error))?;
         }
+    }
+    if version < 21 {
+        migration
+            .execute_batch(
+                "ALTER TABLE artifact_preset_slots
+                     ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE artifact_preset_results
+                     ADD COLUMN affected_json TEXT NOT NULL DEFAULT '[]';",
+            )
+            .map_err(|error| database_error(&error))?;
     }
     migration
         .pragma_update(None, "user_version", SCHEMA_VERSION)
