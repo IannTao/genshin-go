@@ -1654,6 +1654,31 @@ fn game_management_renders_playtime_history_and_the_running_row() -> Result<(), 
 
     app.press("launcher-theme-toggle");
     assert!(app.has("playtime-section"));
+
+    // Check the issue #111 narrow breakpoint with real history and a running row.
+    app.set_viewport(760.0, 900.0);
+    let content = app.frame("launcher-content");
+    for test_id in ["playtime-section", "playtime-days", "playtime-sessions"] {
+        let frame = app.frame(test_id);
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.width.0 <= content.size.width.0 + 1.0,
+            "dark narrow 760x900: {test_id} overflows: frame={frame:?}, content={content:?}"
+        );
+    }
+    let days = app.frame("playtime-days");
+    let sessions = app.frame("playtime-sessions");
+    assert!(
+        sessions.origin.y.0 > days.origin.y.0,
+        "narrow 760x900: history panels must stack to keep the session columns readable: days={days:?}, sessions={sessions:?}"
+    );
+    let scroll = app.frame("playtime-sessions-scroll");
+    let table = app.frame("playtime-sessions-table");
+    assert!(
+        scroll.size.width.0 <= content.size.width.0 + 1.0
+            && table.size.width.0 >= crate::playtime::SESSIONS_TABLE_MIN_WIDTH - 1.0
+            && table.size.width.0 <= scroll.size.width.0 + 1.0,
+        "narrow 760x900: session table must fit its stacked panel without squeezing: content={content:?}, scroll={scroll:?}, table={table:?}"
+    );
     Ok(())
 }
 
@@ -1754,31 +1779,49 @@ fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(
     app.press("launcher-sidebar-toggle");
     assert_home_cards_layout(&app, "collapsed 1040x720");
 
+    // 760 px is the narrow breakpoint called out by issue #111; keep it
+    // explicit instead of relying only on the tighter 520 px case.
+    app.set_viewport(760.0, 900.0);
+    assert_home_cards_layout(&app, "narrow 760x900");
+
+    let assert_playtime_fits = |app: &LayoutHarness, label: &str| {
+        let content = app.frame("launcher-content");
+        for test_id in [
+            "playtime-section",
+            "playtime-badge",
+            "playtime-metric-total",
+            "playtime-metric-today",
+            "playtime-metric-week",
+            "playtime-metric-month",
+            "playtime-metric-count",
+            "playtime-empty",
+        ] {
+            assert!(
+                app.has(test_id),
+                "{label}: missing game management test id {test_id}"
+            );
+            let frame = app.frame(test_id);
+            assert!(
+                frame.size.width.0 > 0.0 && frame.size.width.0 <= content.size.width.0 + 1.0,
+                "{label}: game management {test_id} overflows: frame={frame:?}, content={content:?}"
+            );
+        }
+    };
+
+    app.press("nav-game");
+    assert_playtime_fits(&app, "game management 760x900");
+
+    app.press("nav-home");
     app.set_viewport(520.0, 640.0);
     assert_home_cards_layout(&app, "narrow 520x640");
 
     app.press("launcher-theme-toggle");
     assert_home_cards_layout(&app, "dark narrow 520x640");
 
+    app.set_viewport(760.0, 900.0);
+    assert_home_cards_layout(&app, "dark narrow 760x900");
     app.press("nav-game");
-    let content = app.frame("launcher-content");
-    for test_id in [
-        "playtime-section",
-        "playtime-badge",
-        "playtime-metric-total",
-        "playtime-metric-today",
-        "playtime-empty",
-    ] {
-        assert!(
-            app.has(test_id),
-            "missing game management test id {test_id}"
-        );
-        let frame = app.frame(test_id);
-        assert!(
-            frame.size.width.0 > 0.0 && frame.size.width.0 <= content.size.width.0 + 1.0,
-            "game management {test_id} overflows: frame={frame:?}, content={content:?}"
-        );
-    }
+    assert_playtime_fits(&app, "dark game management 760x900");
 
     app.press("nav-community");
     let content = app.frame("launcher-content");
