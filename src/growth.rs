@@ -46,12 +46,12 @@ type Cost = Vec<(i32, u32)>;
 type ExperienceMaterial = (i32, &'static str, u32);
 
 #[derive(PartialEq, Eq)]
-struct ImportedStock {
+struct CapturedStock {
     captured_at: String,
     counts: MaterialCounts,
 }
 
-impl ImportedStock {
+impl CapturedStock {
     fn load(db: &LocalDb, uid: &str, data: &Data) -> Result<Option<Self>, String> {
         let Some(snapshot) = inventory::latest_materials(db, uid)? else {
             return Ok(None);

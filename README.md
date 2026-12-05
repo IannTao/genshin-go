@@ -139,10 +139,9 @@ Open **角色资料 → 养成计划 → 角色养成计划**, choose a UID, and
 the current and target level, completed ascension phase (0–6), and base levels
 for normal attack, elemental skill and elemental burst. A character at 20/20
 has phase 0, and a character at 20/40 has phase 1. The panel shows the required
-materials and updates each shortfall as you enter manual stock. Click
-**保存养成计划** to save the plan and the displayed stock edits for the selected UID.
-Saved plans reopen without signing in. Manual stock is shared among that UID's
-plans. **删除历史记录** clears both the plans and manual stock for the selected UID.
+materials and compares each shortfall with the selected UID's latest built-in
+capture material snapshot. Click **保存养成计划** to save the plan. Saved plans
+reopen without signing in. **删除历史记录** clears the selected UID's plans.
 
 The planner calculates character EXP from the start of the entered level. It
 rounds each segment ending at an ascension cap or the target level up to a whole
@@ -170,10 +169,9 @@ For the Exaiphanes Blade, use the displayed quest levels. Its progression is
 unlocked through the story and Statues of The Seven in Snezhnaya.
 [Version 7.0 update details](https://weibo.com/ttarticle/p/show?id=2309405330984475427108)
 
-Enter manual stock to see the remaining requirements. **保存养成计划** saves the
-plan and its displayed stock edits. Character and weapon plans share the manual
-stock of the selected UID. **删除历史记录** clears those plans and quantities for
-that UID.
+The remaining requirements use the selected UID's latest built-in capture
+material snapshot. **保存养成计划** saves the plan. **删除历史记录** clears that
+UID's character and weapon plans.
 
 The planner starts at the beginning of the entered level. It rounds each segment
 ending at an ascension cap or the target level up to 400 EXP and estimates 1 Mora

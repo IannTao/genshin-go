@@ -74,6 +74,20 @@ struct DetailContext<'a> {
     images: Option<&'a ImageCache>,
     route: Signal<Vec<Detail>>,
     open: &'a Rc<dyn Fn(EntryRef)>,
+    columns: u16,
+}
+
+/// Everything the detail page needs to render one route.
+#[derive(Clone, Copy)]
+pub(super) struct PageRequest<'a> {
+    pub(super) data: &'a Data,
+    pub(super) images: Option<&'a ImageCache>,
+    pub(super) stack: &'a [Detail],
+    pub(super) route: Signal<Vec<Detail>>,
+    pub(super) open: &'a Rc<dyn Fn(EntryRef)>,
+    pub(super) back: &'a Rc<dyn Fn()>,
+    pub(super) origin: Option<crate::launcher::Page>,
+    pub(super) columns: u16,
 }
 
 impl DetailContext<'_> {
@@ -91,15 +105,17 @@ impl DetailContext<'_> {
 }
 
 /// Renders the top detail page together with its breadcrumb and back control.
-pub(super) fn page(
-    data: &Data,
-    images: Option<&ImageCache>,
-    stack: &[Detail],
-    route: Signal<Vec<Detail>>,
-    open: &Rc<dyn Fn(EntryRef)>,
-    back: &Rc<dyn Fn()>,
-    origin: Option<crate::launcher::Page>,
-) -> View {
+pub(super) fn page(request: PageRequest<'_>) -> View {
+    let PageRequest {
+        data,
+        images,
+        stack,
+        route,
+        open,
+        back,
+        origin,
+        columns,
+    } = request;
     let Some(top) = stack.last().copied() else {
         return view().test_id("encyclopedia-detail-empty");
     };
@@ -110,6 +126,7 @@ pub(super) fn page(
         images,
         route,
         open,
+        columns,
     };
     let body = match entry.category() {
         Category::Characters => character(&context, top),
@@ -223,6 +240,30 @@ fn archive_card(context: &DetailContext, entry: EntryRef) -> View {
             .child(image_slot(context.images, item, entry.category(), 72.0))
             .child(info),
     )
+}
+
+fn split_columns(left: View, right: View, columns: u16) -> View {
+    view()
+        .test_id("encyclopedia-detail-columns")
+        .grid()
+        .grid_cols(columns)
+        .gap_3()
+        .child(
+            view()
+                .test_id("encyclopedia-detail-left")
+                .w_full()
+                .min_w(px(0.0))
+                .gap_3()
+                .child(left),
+        )
+        .child(
+            view()
+                .test_id("encyclopedia-detail-right")
+                .w_full()
+                .min_w(px(0.0))
+                .gap_3()
+                .child(right),
+        )
 }
 
 fn section_card(test_id: &str, title: &str) -> View {
@@ -451,26 +492,33 @@ fn character(context: &DetailContext, top: Detail) -> View {
         }
         Err(error) => body = body.child(error_card(error)),
     }
-    body = body.child(talents(context, top));
-    body = body.child(constellations(context, top));
-    body = body.child(cost_section(
-        context,
-        item,
-        "突破材料",
-        "encyclopedia-detail-ascension-materials",
-        &CHARACTER_COSTS,
-    ));
     let talent_item = context
         .data
         .by_slug(Category::Talents, slug)
         .map_or(item, |entry| context.entry(entry));
-    body = body.child(cost_section(
-        context,
-        talent_item,
-        "天赋材料",
-        "encyclopedia-detail-talent-materials",
-        &TALENT_COSTS,
-    ));
+    let materials = view()
+        .gap_3()
+        .child(cost_section(
+            context,
+            item,
+            "突破材料",
+            "encyclopedia-detail-ascension-materials",
+            &CHARACTER_COSTS,
+        ))
+        .child(cost_section(
+            context,
+            talent_item,
+            "天赋材料",
+            "encyclopedia-detail-talent-materials",
+            &TALENT_COSTS,
+        ));
+    body = body
+        .child(split_columns(
+            talents(context, top),
+            materials,
+            context.columns,
+        ))
+        .child(constellations(context, top));
     body
 }
 
@@ -690,13 +738,17 @@ fn weapon(context: &DetailContext, top: Detail) -> View {
         }
         Err(error) => body = body.child(error_card(error)),
     }
-    body = body.child(refinement(context, top));
-    body = body.child(cost_section(
+    let materials = cost_section(
         context,
         item,
         "突破材料",
         "encyclopedia-detail-materials",
         &CHARACTER_COSTS,
+    );
+    body = body.child(split_columns(
+        refinement(context, top),
+        materials,
+        context.columns,
     ));
     body
 }
@@ -782,12 +834,18 @@ fn refinement(context: &DetailContext, top: Detail) -> View {
 
 fn material(context: &DetailContext, top: Detail) -> View {
     let item = context.entry(top.entry);
-    let mut body = view().gap_3().child(archive_card(context, top.entry));
-    body = body.child(sources(item));
-    body = body.child(material_domain(context, item));
-    body = body.child(recipe(context, item));
-    body = body.child(material_users_card(context, top.entry));
-    body
+    let left = view()
+        .gap_3()
+        .child(sources(item))
+        .child(material_domain(context, item));
+    let right = view()
+        .gap_3()
+        .child(recipe(context, item))
+        .child(material_users_card(context, top.entry));
+    view()
+        .gap_3()
+        .child(archive_card(context, top.entry))
+        .child(split_columns(left, right, context.columns))
 }
 
 fn sources(item: &Entry) -> View {

@@ -484,6 +484,7 @@ pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0058_6e65, 0x00
 /// Defines the shared modal scrim drawn behind every workbench dialog.
 pub(crate) const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
 const NARROW_CONTENT_WIDTH: f32 = 560.0;
+const OVERVIEW_ONE_COLUMN_WIDTH: f32 = 480.0;
 const OVERVIEW_TWO_COLUMN_WIDTH: f32 = 800.0;
 pub(crate) const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d);
 pub(crate) const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e1_efea, 0x0021_4439);
@@ -553,7 +554,7 @@ impl WorkbenchAppearance {
 
     fn overview_columns(self) -> u16 {
         match self.content_width() {
-            width if width < NARROW_CONTENT_WIDTH => 1,
+            width if width < OVERVIEW_ONE_COLUMN_WIDTH => 1,
             width if width < OVERVIEW_TWO_COLUMN_WIDTH => 2,
             _ => 4,
         }

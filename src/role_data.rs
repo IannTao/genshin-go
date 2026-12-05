@@ -1,4 +1,4 @@
-//! Per-domain role-data change notifications shared by backup restore and category sync.
+//! Per-domain role-data change notifications shared by category sync and history deletion.
 
 use nsh_core::prelude::{Signal, signal};
 
