@@ -661,7 +661,7 @@ pub(crate) fn selectable_button(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
+pub(crate) enum Page {
     Home,
     Game,
     Community,
@@ -762,7 +762,7 @@ impl Page {
         matches!(self, Self::Home | Self::Game | Self::Plugins)
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         self.meta().label
     }
 }
@@ -786,6 +786,7 @@ struct WorkbenchSession {
     settings: SettingsRuntime,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
     image_cache: Option<crate::image_cache::ImageCache>,
+    library: LibraryLinks,
     desktop: Option<DesktopUi>,
 }
 
@@ -820,6 +821,36 @@ fn open_library(app_data: &Result<AppDataDir, String>) -> Option<LibraryServices
     })
 }
 
+struct LibraryLinks {
+    navigation: crate::encyclopedia::ui::Navigation,
+    open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
+    return_to: Rc<dyn Fn()>,
+}
+
+/// Creates the shared cross-page encyclopedia jump and return state.
+fn library_links(page: Signal<Page>) -> LibraryLinks {
+    let navigation = crate::encyclopedia::ui::Navigation {
+        pending: signal(None),
+        origin: signal(None),
+    };
+    let open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)> = Rc::new(move |origin, entry| {
+        navigation.origin.set(Some(origin));
+        navigation.pending.set(Some(entry));
+        page.set(Page::Encyclopedia);
+    });
+    let return_to: Rc<dyn Fn()> = Rc::new(move || {
+        if let Some(origin) = navigation.origin.get_untracked() {
+            page.set(origin);
+        }
+        navigation.origin.set(None);
+    });
+    LibraryLinks {
+        navigation,
+        open,
+        return_to,
+    }
+}
+
 /// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
 #[must_use]
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
@@ -843,6 +874,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         Page::Community
     });
     let appearance = WorkbenchAppearance::new();
+    let library = library_links(page);
     let game_panel = element_ref();
     let open_install = move || {
         page.set(Page::Game);
@@ -892,6 +924,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         settings,
         encyclopedia,
         image_cache,
+        library,
         desktop: desktop_ui,
     };
     let content = workbench_content(session, game_panel, open_install);
@@ -913,6 +946,30 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         )
 }
 
+fn desktop_pages(
+    ui: &DesktopUi,
+    page: Signal<Page>,
+    appearance: WorkbenchAppearance,
+    game_panel: ElementRef,
+    open_install: impl Fn() + Copy + 'static,
+) -> Vec<Scroll> {
+    #[cfg(target_os = "windows")]
+    let scanner_ref = Some(ui.scanner.clone());
+    vec![
+        panel(page, Page::Home, appearance, || {
+            home(page, appearance, &ui.directory, &ui.install, open_install)
+        }),
+        panel(page, Page::Game, appearance, || {
+            #[cfg(target_os = "windows")]
+            let scanner_settings = scanner_ref.as_ref().map(crate::scanner::Sync::settings);
+            #[cfg(not(target_os = "windows"))]
+            let scanner_settings = None::<View>;
+            game_management(&ui.directory, &ui.install, scanner_settings)
+        })
+        .element_ref(&game_panel),
+    ]
+}
+
 fn workbench_content(
     session: WorkbenchSession,
     game_panel: ElementRef,
@@ -929,6 +986,7 @@ fn workbench_content(
         settings: settings_runtime,
         encyclopedia,
         image_cache,
+        library,
         desktop,
     } = session;
     let community_db = local_db.clone();
@@ -936,7 +994,15 @@ fn workbench_content(
     let community_error = profile_error.clone();
     let profile_db = local_db.clone();
     #[cfg(target_os = "windows")]
-    let records = record_pages(page, appearance, &local_db, miyoushe, profile, revisions);
+    let records = record_pages(
+        page,
+        appearance,
+        &local_db,
+        miyoushe,
+        profile,
+        revisions,
+        encyclopedia.clone(),
+    );
     #[cfg(not(target_os = "windows"))]
     let records: [Scroll; 0] = {
         let _ = (local_db, miyoushe);
@@ -947,22 +1013,13 @@ fn workbench_content(
     });
     let mut root = view().test_id("launcher-content").flex_1().min_w(px(0.0));
     if let Some(ui) = &desktop {
-        #[cfg(target_os = "windows")]
-        let scanner_ref = Some(ui.scanner.clone());
-        root = root
-            .child(panel(page, Page::Home, appearance, || {
-                home(page, appearance, &ui.directory, &ui.install, open_install)
-            }))
-            .child(
-                panel(page, Page::Game, appearance, || {
-                    #[cfg(target_os = "windows")]
-                    let scanner_settings = scanner_ref.as_ref().map(crate::scanner::Sync::settings);
-                    #[cfg(not(target_os = "windows"))]
-                    let scanner_settings = None::<View>;
-                    game_management(&ui.directory, &ui.install, scanner_settings)
-                })
-                .element_ref(&game_panel),
-            );
+        root = root.children(desktop_pages(
+            ui,
+            page,
+            appearance,
+            game_panel,
+            open_install,
+        ));
     } else {
         let _ = (game_panel, open_install);
     }
@@ -982,12 +1039,16 @@ fn workbench_content(
         .child(profile_panel(
             page,
             appearance,
-            profile_db,
-            profile,
-            revisions,
-            profile_error,
-            #[cfg(target_os = "windows")]
-            roster,
+            ProfilePageContext {
+                db: profile_db,
+                profile,
+                revisions,
+                error: profile_error,
+                encyclopedia: encyclopedia.clone(),
+                library_open: library.open.clone(),
+                #[cfg(target_os = "windows")]
+                roster,
+            },
         ));
     if let Some(ui) = desktop {
         root = root.child(panel(page, Page::Plugins, appearance, || {
@@ -1002,30 +1063,59 @@ fn workbench_content(
                 encyclopedia,
                 image_cache,
                 Rc::new(move || appearance.overview_columns()),
+                library.navigation,
+                library.return_to,
             )
         }))
         .child(settings)
 }
 
+struct ProfilePageContext {
+    db: Result<LocalDb, String>,
+    profile: Signal<crate::profile::Profile>,
+    revisions: RoleDataRevisions,
+    error: Option<String>,
+    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    library_open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
+    #[cfg(target_os = "windows")]
+    roster: Option<Rc<crate::scanner::Sync>>,
+}
+
 fn profile_panel(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
-    profile_db: Result<LocalDb, String>,
-    profile: Signal<crate::profile::Profile>,
-    revisions: RoleDataRevisions,
-    profile_error: Option<String>,
-    #[cfg(target_os = "windows")] roster: Option<Rc<crate::scanner::Sync>>,
+    context: ProfilePageContext,
 ) -> impl IntoElement {
+    let ProfilePageContext {
+        db: profile_db,
+        profile,
+        revisions,
+        error: profile_error,
+        encyclopedia,
+        library_open,
+        #[cfg(target_os = "windows")]
+        roster,
+    } = context;
     #[cfg(target_os = "windows")]
     let growth_db = profile_db.clone();
     #[cfg(not(target_os = "windows"))]
     let _ = &page;
+    #[cfg(target_os = "windows")]
+    let roster_encyclopedia = encyclopedia.clone();
+    let open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)> =
+        Rc::new(move |entry| library_open(Page::Profile, entry));
     panel(page, Page::Profile, appearance, || {
         #[cfg(target_os = "windows")]
         let panels = Some(crate::profile::ProfilePanels {
             roster: roster.map(|scanner| {
-                Box::new(move || scanner.roster(move || page.set(Page::Game)))
-                    as Box<dyn FnOnce() -> View>
+                let open_library = open_library.clone();
+                Box::new(move || {
+                    scanner.roster(
+                        move || page.set(Page::Game),
+                        roster_encyclopedia,
+                        open_library,
+                    )
+                }) as Box<dyn FnOnce() -> View>
             }),
             growth: Box::new(move || {
                 crate::growth::section(crate::growth::GrowthContext {
@@ -1033,7 +1123,9 @@ fn profile_panel(
                     profile,
                     plan_revision: revisions.growth,
                     inventory_revision: revisions.inventory,
+                    encyclopedia,
                     open_inventory: Rc::new(move || page.set(Page::Inventory)),
+                    open_library,
                 })
             }),
         });
@@ -1066,6 +1158,7 @@ fn record_pages(
     miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
     revisions: RoleDataRevisions,
+    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
 ) -> [Scroll; 3] {
     let inventory_db = (*local_db).clone();
     let inventory_opened = signal(false);
@@ -1106,6 +1199,7 @@ fn record_pages(
                 revision: revisions.achievements,
                 is_narrow: Rc::new(move || appearance.narrow_content()),
                 open_profile: Rc::new(move || page.set(Page::Profile)),
+                encyclopedia,
             })
         }),
     ]

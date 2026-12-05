@@ -1,4 +1,5 @@
 use super::{Service, Settings, SourceRoute, Sync, store};
+use crate::encyclopedia::{Category as EncyclopediaCategory, Encyclopedia, EntryRef};
 use crate::launcher::{button, selectable_button};
 use chrono::DateTime;
 use nsh_base::theme;
@@ -177,7 +178,12 @@ impl Sync {
             .child(text(move || message.get()))
     }
 
-    pub(crate) fn roster(self: &Rc<Self>, open_game: impl Fn() + Copy + 'static) -> View {
+    pub(crate) fn roster(
+        self: &Rc<Self>,
+        open_game: impl Fn() + Copy + 'static,
+        encyclopedia: Option<Encyclopedia>,
+        open_library: Rc<dyn Fn(EntryRef)>,
+    ) -> View {
         let sync = self.clone();
         view().child(dynamic(move || {
             sync.revisions.roster.get();
@@ -208,20 +214,55 @@ impl Sync {
                             "UID {uid} 当前同步的已拥有角色为空。下一步：确认游戏内已进入大世界后重新通过「首页」普通启动同步。"
                         )));
                     }
+                    let data = encyclopedia.as_ref().map(Encyclopedia::data);
                     for character in roster.characters {
                         let element = character
                             .element
-                            .map_or_else(String::new, |e| format!("（{e}）"));
-                        section = section.child(text(format!(
-                            "{}{element} · 等级 {} · 突破 {} · 命座 {} · 天赋 {}/{}/{}",
+                            .as_deref()
+                            .map_or_else(String::new, |value| {
+                                format!("（{}元素）", element_label(value))
+                            });
+                        let link_id = format!(
+                            "roster-character-{}-{}",
                             character.key,
-                            character.level,
-                            character.ascension,
-                            character.constellation,
-                            character.talent.auto,
-                            character.talent.skill,
-                            character.talent.burst
-                        )));
+                            character.element.as_deref().unwrap_or("none")
+                        );
+                        let target = data.as_ref().and_then(|data| {
+                            data.by_good_key(&character.key)
+                                .filter(|entry| {
+                                    entry.category() == EncyclopediaCategory::Characters
+                                })
+                        });
+                        let name = target
+                            .zip(data.as_ref())
+                            .map_or_else(|| character.key.clone(), |(entry, data)| {
+                                data.name(entry).to_owned()
+                            });
+                        let mut row = view().gap_1().child(text(format!(
+                                "{name}{element} · 等级 {} · 突破 {} · 命座 {} · 天赋 {}/{}/{}",
+                                character.level,
+                                character.ascension,
+                                character.constellation,
+                                character.talent.auto,
+                                character.talent.skill,
+                                character.talent.burst
+                            )));
+                        if let Some(target) = target {
+                            let open_library = open_library.clone();
+                            row = row.child(
+                                crate::launcher::action_button(
+                                    format!("查看{name}资料"),
+                                    move || open_library(target),
+                                )
+                                .test_id(&link_id)
+                                .bg(move || theme().secondary),
+                            );
+                        } else {
+                            row = row.child(text("暂无对应资料").text_color(
+                                crate::launcher::MUTED_INK,
+                            ));
+                        }
+                        section = section.child(row);
                     }
                     section
                 }
@@ -234,6 +275,19 @@ impl Sync {
                 Err(error) => section.child(text(error)),
             }
         }))
+    }
+}
+
+fn element_label(value: &str) -> &str {
+    match value {
+        "Anemo" => "风",
+        "Geo" => "岩",
+        "Electro" => "雷",
+        "Dendro" => "草",
+        "Hydro" => "水",
+        "Pyro" => "火",
+        "Cryo" => "冰",
+        other => other,
     }
 }
 

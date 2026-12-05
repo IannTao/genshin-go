@@ -425,16 +425,13 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.type("growth-target-phase", "2");
   await app.clear("growth-target-normal");
   await app.type("growth-target-normal", "2");
-  expect(app.texts()).toContain("小灯草 · 需求 10 · 缺口 10");
-  await app.type("growth-stock-100055", "2");
-  expect(app.texts()).toContain("小灯草 · 需求 10 · 缺口 8");
+  await app.waitFor("抓包库存采集时间：2026-10-11T08:00:00+08:00");
+  expect(app.texts()).toContain("小灯草 · 需求 10 · 抓包库存 9 · 缺口 1");
+  expect(app.texts()).not.toContain("使用手填库存");
+  expect(app.texts()).not.toContain("使用导入库存");
+  expect(app.shows("id:growth-stock-100055")).toBe(false);
   await app.press("保存养成计划");
   await app.waitFor("已保存安柏的养成计划");
-  await app.press("使用导入库存");
-  await app.waitFor("导入库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("小灯草 · 需求 10 · 导入库存 9 · 缺口 1");
-  await app.press("使用手填库存");
-  await app.waitFor("小灯草 · 需求 10 · 缺口 8");
 
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "13301");
@@ -469,7 +466,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await reopened.press("养成计划");
   await reopened.press("切换至 UID：123450531");
   await reopened.press("查看安柏的计划（等级 40 → 41）");
-  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 缺口 8");
+  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 抓包库存 9 · 缺口 1");
   await reopened.press("武器养成计划");
   expect(reopened.texts()).toContain("查看白缨枪的计划（等级 1 → 21）");
 }, 60000);
@@ -493,29 +490,24 @@ windowsTest("uses the selected UID's imported stock for character growth", async
   await app.type("growth-target-level", "21");
   await app.clear("growth-target-phase");
   await app.type("growth-target-phase", "1");
-  await app.type("growth-stock-100055", "2");
-  await app.waitFor("小灯草 · 需求 3 · 缺口 1");
-
-  await app.press("使用导入库存");
-  await app.waitFor("导入库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("小灯草 · 需求 3 · 导入库存 9 · 缺口 0");
-  expect(app.texts()).toContain("牢固的箭簇 · 需求 3 · 导入库存 0 · 缺口 3");
+  await app.waitFor("抓包库存采集时间：2026-10-11T08:00:00+08:00");
+  expect(app.texts()).toContain("小灯草 · 需求 3 · 抓包库存 9 · 缺口 0");
+  expect(app.texts()).toContain("牢固的箭簇 · 需求 3 · 抓包库存 0 · 缺口 3");
   expect(app.texts()).toContain("经验书折算 · 需求 136000 · 缺口 0");
   await app.press("保存养成计划");
   await app.waitFor("已保存安柏的养成计划");
-  await app.press("使用手填库存");
-  await app.waitFor("小灯草 · 需求 3 · 缺口 1");
   await app.press("关闭计划编辑");
   await app.press("查看安柏的计划（等级 1 → 21）");
-  await app.waitFor("小灯草 · 需求 3 · 缺口 3");
-  await app.press("使用导入库存");
+  await app.waitFor("小灯草 · 需求 3 · 抓包库存 9 · 缺口 0");
+  expect(app.texts()).not.toContain("使用手填库存");
 
   await app.type("game-uid", "123450232");
   await app.press("创建 UID 数据空间");
   await app.press("规划安柏");
-  await app.waitFor("当前 UID 暂无可用的背包快照");
+  await app.waitFor("当前 UID 暂无可用的抓包材料快照");
   expect(app.texts()).not.toContain("使用导入库存");
-  expect(app.texts()).not.toContain("导入库存采集时间：2026-10-11T08:00:00+08:00");
+  expect(app.texts()).not.toContain("使用手填库存");
+  expect(app.texts()).not.toContain("抓包库存采集时间：2026-10-11T08:00:00+08:00");
 }, 60000);
 
 windowsTest("uses the latest complete imported stock for weapon growth", async () => {
@@ -538,9 +530,8 @@ windowsTest("uses the latest complete imported stock for weapon growth", async (
   await app.press("预览背包导入至 UID 123450233");
   await app.press("备份并确认完整导入");
   await app.press("角色资料");
-  await app.press("使用导入库存");
-  await app.waitFor("导入库存采集时间：2026-10-10T07:50:00+08:00");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 导入库存 0 · 缺口 2");
+  await app.waitFor("抓包库存采集时间：2026-10-10T07:50:00+08:00");
+  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 0 · 缺口 2");
 
   await app.press("背包仓库");
   await app.clear("inventory-file");
@@ -549,9 +540,9 @@ windowsTest("uses the latest complete imported stock for weapon growth", async (
   await app.press("预览背包导入至 UID 123450233");
   await app.press("备份并确认完整导入");
   await app.press("角色资料");
-  await app.waitFor("导入库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 导入库存 1 · 缺口 1");
-  expect(app.texts()).toContain("摩拉 · 需求 11080 · 导入库存 30000 · 缺口 0");
+  await app.waitFor("抓包库存采集时间：2026-10-11T08:00:00+08:00");
+  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 1 · 缺口 1");
+  expect(app.texts()).toContain("摩拉 · 需求 11080 · 抓包库存 30000 · 缺口 0");
   expect(app.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 0");
 
   await app.press("背包仓库");
@@ -563,11 +554,11 @@ windowsTest("uses the latest complete imported stock for weapon growth", async (
   await app.waitFor("这份快照较旧，导入后可在历史中主动选择。");
   await app.press("备份并确认完整导入");
   await app.press("角色资料");
-  expect(app.texts()).toContain("导入库存采集时间：2026-10-11T08:00:00+08:00");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 导入库存 1 · 缺口 1");
+  expect(app.texts()).toContain("抓包库存采集时间：2026-10-11T08:00:00+08:00");
+  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 1 · 缺口 1");
 }, 60000);
 
-windowsTest("saves weapon growth and shares manual stock within the selected UID", async () => {
+windowsTest("saves weapon growth without manual stock controls", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await app.press("角色资料");
   await app.type("game-uid", "123450224");
@@ -583,13 +574,11 @@ windowsTest("saves weapon growth and shares manual stock within the selected UID
   await app.type("weapon-growth-target-phase", "1");
   expect(app.texts()).toContain("武器经验 · 需求 60400");
   expect(app.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 60800");
-  expect(app.texts()).toContain("摩拉 · 需求 11080 · 缺口 11080");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 缺口 2");
-  await app.type("weapon-growth-stock-114013", "1");
-  await app.type("weapon-growth-stock-104012", "1");
-  await app.type("weapon-growth-stock-202", "1000");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 缺口 1");
-  expect(app.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 58800");
+  expect(app.texts()).toContain("摩拉 · 需求 11080 · 抓包库存 0 · 缺口 11080");
+  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 0 · 缺口 2");
+  expect(app.shows("id:weapon-growth-stock-114013")).toBe(false);
+  expect(app.texts()).not.toContain("使用手填库存");
+  expect(app.texts()).not.toContain("使用导入库存");
   await app.press("保存养成计划");
   await app.waitFor("已保存白缨枪的养成计划");
 
@@ -598,7 +587,7 @@ windowsTest("saves weapon growth and shares manual stock within the selected UID
   await app.press("规划安柏");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "2");
-  expect(app.texts()).toContain("摩拉 · 需求 200 · 缺口 0");
+  expect(app.texts()).toContain("摩拉 · 需求 200 · 抓包库存 0 · 缺口 200");
 
   await app.type("game-uid", "123450225");
   await app.press("创建 UID 数据空间");
@@ -619,13 +608,13 @@ windowsTest("saves weapon growth and shares manual stock within the selected UID
   expect(reopened.texts()).toContain("强化矿折算 · 需求 400 · 缺口 400");
   await reopened.press("切换至 UID：123450224");
   await reopened.press("查看白缨枪的计划（等级 1 → 21）");
-  expect(reopened.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 58800");
-  expect(reopened.texts()).toContain("孤云寒林的光砂 · 需求 2 · 缺口 1");
+  expect(reopened.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 60800");
+  expect(reopened.texts()).toContain("孤云寒林的光砂 · 需求 2 · 抓包库存 0 · 缺口 2");
   await reopened.clear("weapon-growth-current-level");
   await reopened.type("weapon-growth-current-level", "20");
   await reopened.press("保存养成计划");
   await reopened.waitFor("查看白缨枪的计划（等级 20 → 21）");
-  expect(reopened.texts()).toContain("摩拉 · 需求 5720 · 缺口 4720");
+  expect(reopened.texts()).toContain("摩拉 · 需求 5720 · 抓包库存 0 · 缺口 5720");
 
   await reopened.press("资料管理");
   reopened.onDialog(() => "确认删除 UID：123450224");
@@ -636,7 +625,7 @@ windowsTest("saves weapon growth and shares manual stock within the selected UID
   await reopened.press("规划白缨枪");
   await reopened.clear("weapon-growth-target-level");
   await reopened.type("weapon-growth-target-level", "2");
-  expect(reopened.texts()).toContain("摩拉 · 需求 40 · 缺口 40");
+  expect(reopened.texts()).toContain("摩拉 · 需求 40 · 抓包库存 0 · 缺口 40");
   await reopened.press("切换至 UID：123450225");
   await reopened.press("查看白缨枪的计划（等级 1 → 2）");
 }, 60000);
@@ -658,8 +647,8 @@ windowsTest("applies the four ascension phases of a one-star weapon", async () =
   await app.type("weapon-growth-target-level", "60");
   await app.clear("weapon-growth-target-phase");
   await app.type("weapon-growth-target-phase", "4");
-  expect(app.texts()).toContain("高塔孤王的断片 · 需求 1 · 缺口 1");
-  expect(app.texts()).toContain("摩拉 · 需求 10000 · 缺口 10000");
+  expect(app.texts()).toContain("高塔孤王的断片 · 需求 1 · 抓包库存 0 · 缺口 1");
+  expect(app.texts()).toContain("摩拉 · 需求 10000 · 抓包库存 0 · 缺口 10000");
   await app.clear("weapon-growth-target-level");
   await app.type("weapon-growth-target-level", "71");
   await app.waitFor("目标状态：此突破阶段的等级须为 60 至 70");
@@ -700,12 +689,10 @@ windowsTest("counts experience-book rounding at ascension caps", async () => {
   await app.type("growth-target-level", "22");
   await app.clear("growth-target-phase");
   await app.type("growth-target-phase", "1");
-  await app.type("growth-stock-104001", "152");
   expect(app.texts()).toContain("角色经验 · 需求 151850");
-  expect(app.texts()).toContain("经验书折算 · 需求 153000 · 缺口 1000");
-  expect(app.texts()).toContain("摩拉 · 需求 50600 · 缺口 50600");
+  expect(app.texts()).toContain("经验书折算 · 需求 153000 · 缺口 153000");
+  expect(app.texts()).toContain("摩拉 · 需求 50600 · 抓包库存 0 · 缺口 50600");
 
-  await app.type("growth-stock-100055", "invalid");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "2");
   await app.clear("growth-target-phase");
@@ -714,7 +701,7 @@ windowsTest("counts experience-book rounding at ascension caps", async () => {
   await app.waitFor("已保存安柏的养成计划");
 }, 60000);
 
-windowsTest("saves a character plan and manual material stock for the selected UID", async () => {
+windowsTest("saves a character plan and reads captured stock for the selected UID", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await app.press("角色资料");
   await app.type("game-uid", "123450221");
@@ -729,9 +716,8 @@ windowsTest("saves a character plan and manual material stock for the selected U
   await app.type("growth-target-level", "20");
   await app.clear("growth-target-phase");
   await app.type("growth-target-phase", "1");
-  expect(app.texts()).toContain("小灯草 · 需求 3 · 缺口 3");
-  await app.type("growth-stock-100055", "2");
-  expect(app.texts()).toContain("小灯草 · 需求 3 · 缺口 1");
+  expect(app.texts()).toContain("小灯草 · 需求 3 · 抓包库存 0 · 缺口 3");
+  expect(app.texts()).not.toContain("使用手填库存");
   await app.press("保存养成计划");
   await app.waitFor("已保存安柏的养成计划");
 
@@ -742,8 +728,6 @@ windowsTest("saves a character plan and manual material stock for the selected U
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "2");
   await app.waitFor("经验书折算 · 需求 1000 · 缺口 1000");
-  await app.type("growth-stock-104001", "1");
-  await app.waitFor("经验书折算 · 需求 1000 · 缺口 0");
   await app.press("保存养成计划");
 
   const reopened = await open(".", { width: 1024, height: 1000 });
@@ -751,10 +735,10 @@ windowsTest("saves a character plan and manual material stock for the selected U
   await reopened.press("养成计划");
   await reopened.press("角色养成计划");
   await reopened.press("查看安柏的计划（等级 1 → 2）");
-  expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 0");
+  expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 1000");
   await reopened.press("切换至 UID：123450221");
   await reopened.press("查看安柏的计划（等级 20 → 20）");
-  expect(reopened.texts()).toContain("小灯草 · 需求 3 · 缺口 1");
+  expect(reopened.texts()).toContain("小灯草 · 需求 3 · 抓包库存 0 · 缺口 3");
   await reopened.clear("growth-current-level");
   await reopened.type("growth-current-level", "40");
   await reopened.clear("growth-current-phase");
@@ -765,10 +749,10 @@ windowsTest("saves a character plan and manual material stock for the selected U
   await reopened.type("growth-target-phase", "2");
   await reopened.clear("growth-target-normal");
   await reopened.type("growth-target-normal", "2");
-  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 缺口 8");
-  expect(reopened.texts()).toContain("牢固的箭簇 · 需求 21 · 缺口 21");
-  expect(reopened.texts()).toContain("「自由」的教导 · 需求 3 · 缺口 3");
-  expect(reopened.texts()).toContain("摩拉 · 需求 61900 · 缺口 61900");
+  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 抓包库存 0 · 缺口 10");
+  expect(reopened.texts()).toContain("牢固的箭簇 · 需求 21 · 抓包库存 0 · 缺口 21");
+  expect(reopened.texts()).toContain("「自由」的教导 · 需求 3 · 抓包库存 0 · 缺口 3");
+  expect(reopened.texts()).toContain("摩拉 · 需求 61900 · 抓包库存 0 · 缺口 61900");
   await reopened.press("保存养成计划");
   await reopened.waitFor("查看安柏的计划（等级 40 → 41）");
 
@@ -782,10 +766,35 @@ windowsTest("saves a character plan and manual material stock for the selected U
   await reopened.type("growth-target-level", "20");
   await reopened.clear("growth-target-phase");
   await reopened.type("growth-target-phase", "1");
-  expect(reopened.texts()).toContain("小灯草 · 需求 3 · 缺口 3");
+  expect(reopened.texts()).toContain("小灯草 · 需求 3 · 抓包库存 0 · 缺口 3");
   await reopened.press("切换至 UID：123450222");
   await reopened.press("查看安柏的计划（等级 1 → 2）");
-  expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 0");
+  expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 1000");
+}, 60000);
+
+windowsTest("opens material details from a growth plan and returns with edits intact", async () => {
+  const app = await open(".", { width: 1024, height: 1000 });
+  await app.press("角色资料");
+  await app.type("game-uid", "123450234");
+  await app.press("创建 UID 数据空间");
+  await app.press("养成计划");
+  await app.press("角色养成计划");
+  await app.type("growth-search", "安柏");
+  await app.press("规划安柏");
+  await app.clear("growth-target-level");
+  await app.type("growth-target-level", "21");
+  await app.clear("growth-target-phase");
+  await app.type("growth-target-phase", "1");
+  await app.waitFor("小灯草 · 需求 3 · 抓包库存 0 · 缺口 3");
+  await app.press("id:growth-material-link-100055");
+  expect(app.shows("id:encyclopedia-detail-materials-smalllampgrass")).toBe(true);
+  expect(app.texts().join("\n")).toContain("材料 小灯草");
+  expect(app.texts().join("\n")).toContain("角色资料 → 材料 小灯草");
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:launcher-page-title >> text:角色资料")).toBe(true);
+  expect(app.shows("id:profile-growth-panel")).toBe(true);
+  expect(app.texts()).toContain("安柏的养成计划");
+  expect(app.texts()).toContain("小灯草 · 需求 3 · 抓包库存 0 · 缺口 3");
 }, 60000);
 
 windowsTest("previews and backs up a complete inventory before importing it for the chosen UID", async () => {
@@ -1029,7 +1038,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   await app.type("game-uid", "123450017");
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
-  expect(app.texts()).toContain("成就目录 · 原神 7.2");
+  expect(app.texts().some(line => line === "成就目录 · 原神 7.2" || line === "成就目录 · 原神 7.3")).toBe(true);
   expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
   await app.press("id:achievement-collection-1");
   expect(app.texts()).not.toContain("人铸赋形 · 成就 80007 · 未完成");
@@ -1562,8 +1571,11 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await app.keyboard.press("enter");
   expect(app.dialogs()[0]).toMatchObject({
     title: "删除 UID 123450581 的历史记录？",
+    message: "将清除 UID 123450581 在本机数据库中的祈愿、成就、已拥有角色、背包快照与养成计划。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
     buttons: ["取消", "确认删除 UID：123450581"],
   });
+  expect(app.dialogs()[0].message).not.toContain("手填库存");
+  expect(app.dialogs()[0].message).not.toContain("备份文件");
   expect(app.texts()).not.toContain("已清除 UID 123450581 的本机历史记录");
 
   // Focus returns to 删除历史记录 after cancel; Enter opens the dialog again to confirm.

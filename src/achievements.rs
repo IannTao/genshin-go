@@ -27,6 +27,7 @@ pub(crate) struct AchievementsContext {
     pub(crate) revision: Signal<u64>,
     pub(crate) is_narrow: Rc<dyn Fn() -> bool>,
     pub(crate) open_profile: Rc<dyn Fn()>,
+    pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
 }
 
 #[derive(Clone)]
@@ -311,6 +312,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
         revision,
         is_narrow,
         open_profile,
+        encyclopedia,
     } = context;
     let db = match db {
         Ok(db) => db,
@@ -387,6 +389,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
             revision,
             is_narrow,
             message: progress_message,
+            encyclopedia,
         }))
 }
 

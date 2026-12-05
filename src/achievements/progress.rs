@@ -1,4 +1,5 @@
 use super::{archive::Record, dialog_button, store};
+use crate::encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia};
 use crate::keyboard::{
     FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
     with_modal_scope,
@@ -13,18 +14,15 @@ use nsh_core::element::{KeyOptions, input, on_key_with};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
-use serde::Deserialize;
+use serde_json::Value;
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
-    sync::OnceLock,
 };
 
 const PAGE_SIZE: usize = 30;
 const SIDEBAR_MAX_HEIGHT: f32 = 520.0;
-
-static CATALOG: OnceLock<Result<Catalog, serde_json::Error>> = OnceLock::new();
 
 const HIDDEN_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f4d6, 0x004b_3d1a);
 const HIDDEN_INK: AdaptiveColor = AdaptiveColor::rgb(0x008b_6413, 0x00e8_c46a);
@@ -42,20 +40,19 @@ const BADGE_COLORS: [AdaptiveColor; 8] = [
     AdaptiveColor::rgb(0x003d_5e7d, 0x008a_a9c4),
 ];
 
-#[derive(Deserialize)]
 struct Catalog {
     version: String,
     categories: Vec<CatalogCategory>,
     entries: Vec<CatalogEntry>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone)]
 struct CatalogCategory {
     id: u32,
     name: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone)]
 struct CatalogEntry {
     id: u32,
     title: String,
@@ -67,11 +64,113 @@ struct CatalogEntry {
     stage: Option<Stage>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy)]
 struct Stage {
     first_id: u32,
     number: u32,
     target: u32,
+}
+
+impl Catalog {
+    fn from_encyclopedia(data: &Data) -> Result<Self, String> {
+        let mut categories = data
+            .entries(EncyclopediaCategory::AchievementGroups)
+            .iter()
+            .map(|entry| {
+                Ok((
+                    sort_order(entry.detail("sortOrder")),
+                    CatalogCategory {
+                        id: u32::try_from(entry.internal_id().ok_or("成就合辑缺少内部 ID")?)
+                            .map_err(|_| "成就合辑内部 ID 超出范围")?,
+                        name: entry.name().to_owned(),
+                    },
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        categories.sort_by_key(|(order, category)| (*order, category.id));
+        let mut entries = data
+            .entries(EncyclopediaCategory::Achievements)
+            .iter()
+            .map(|entry| {
+                Ok((
+                    sort_order(entry.detail("sortOrder")),
+                    CatalogEntry {
+                        id: u32::try_from(entry.internal_id().ok_or("成就缺少内部 ID")?)
+                            .map_err(|_| "成就内部 ID 超出范围")?,
+                        title: entry.title().to_owned(),
+                        description: entry
+                            .detail_text("description")
+                            .unwrap_or_default()
+                            .to_owned(),
+                        category: detail_u32(entry.detail("category")).ok_or("成就缺少合辑 ID")?,
+                        version: entry.version().to_owned(),
+                        reward: detail_u32(entry.detail("reward")).unwrap_or_default(),
+                        hidden: entry
+                            .detail("hidden")
+                            .and_then(Value::as_bool)
+                            .unwrap_or_default(),
+                        stage: if detail_u32(entry.detail("stages")).unwrap_or(1) > 1 {
+                            stage(entry.detail("stage"))?
+                        } else {
+                            None
+                        },
+                    },
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        entries.sort_by_key(|(order, entry)| {
+            (
+                *order,
+                entry.stage.map_or(0, |stage| stage.number),
+                entry.id,
+            )
+        });
+        Ok(Self {
+            version: data.game_version().to_owned(),
+            categories: categories
+                .into_iter()
+                .map(|(_, category)| category)
+                .collect(),
+            entries: entries.into_iter().map(|(_, entry)| entry).collect(),
+        })
+    }
+}
+
+fn sort_order(value: Option<&Value>) -> u64 {
+    value.and_then(Value::as_u64).unwrap_or(u64::MAX)
+}
+
+fn detail_u32(value: Option<&Value>) -> Option<u32> {
+    u32::try_from(value.and_then(Value::as_u64)?).ok()
+}
+
+fn stage(value: Option<&Value>) -> Result<Option<Stage>, String> {
+    let Some(Value::Object(stage)) = value else {
+        return Ok(None);
+    };
+    Ok(Some(Stage {
+        first_id: u32::try_from(
+            stage
+                .get("first_id")
+                .and_then(Value::as_u64)
+                .ok_or("成就阶段缺少首个 ID")?,
+        )
+        .map_err(|_| "成就阶段 ID 超出范围")?,
+        number: u32::try_from(
+            stage
+                .get("number")
+                .and_then(Value::as_u64)
+                .ok_or("成就阶段缺少序号")?,
+        )
+        .map_err(|_| "成就阶段序号超出范围")?,
+        target: u32::try_from(
+            stage
+                .get("target")
+                .and_then(Value::as_u64)
+                .ok_or("成就阶段缺少目标")?,
+        )
+        .map_err(|_| "成就阶段目标超出范围")?,
+    }))
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,10 +181,10 @@ enum Category {
     Outside,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Filters {
     category: Category,
-    version: Option<&'static str>,
+    version: Option<Rc<str>>,
     completed: Option<bool>,
     hidden_only: bool,
 }
@@ -184,6 +283,7 @@ pub(super) struct Context {
     pub(super) revision: Signal<u64>,
     pub(super) is_narrow: Rc<dyn Fn() -> bool>,
     pub(super) message: Signal<Option<(String, String)>>,
+    pub(super) encyclopedia: Option<Encyclopedia>,
 }
 
 pub(super) fn section(context: Context) -> View {
@@ -193,10 +293,12 @@ pub(super) fn section(context: Context) -> View {
         revision,
         is_narrow,
         message,
+        encyclopedia,
     } = context;
-    let catalog = CATALOG.get_or_init(|| {
-        serde_json::from_str(include_str!("../../assets/achievement-catalog-zh-cn.json"))
-    });
+    let catalog = encyclopedia
+        .as_ref()
+        .map(|encyclopedia| Catalog::from_encyclopedia(&encyclopedia.data()).map(Rc::new))
+        .transpose();
     let browse = Browse {
         query: signal(String::new()),
         filters: signal(Filters::default()),
@@ -214,10 +316,11 @@ pub(super) fn section(context: Context) -> View {
                 .gap_2()
                 .child(text("请在角色资料中创建或选择游戏 UID").font_weight(FontWeight::BOLD));
         };
-        let catalog = match catalog {
-            Ok(catalog) => catalog,
+        let catalog = match &catalog {
+            Ok(Some(catalog)) => catalog.clone(),
+            Ok(None) => return view().child(text("游戏资料包暂不可用，无法读取成就数据")),
             Err(error) => {
-                return view().child(text(format!("无法读取成就目录：{error}")));
+                return view().child(text(format!("无法读取成就数据：{error}")));
             }
         };
         let records = match store::records(&db, &uid) {
@@ -231,6 +334,7 @@ pub(super) fn section(context: Context) -> View {
             message,
             revision,
         });
+        let version = catalog.version.clone();
         let entries = Rc::new(Entries::new(catalog, records));
         let workspace_state = WorkspaceState {
             entries,
@@ -245,7 +349,7 @@ pub(super) fn section(context: Context) -> View {
         view()
             .gap_3()
             .child(text(format!("UID {uid} 的成就合辑")).font_weight(FontWeight::BOLD))
-            .child(text(format!("成就目录 · 原神 {}", catalog.version)))
+            .child(text(format!("成就目录 · 原神 {version}")))
             .child((!has_records).then(|| {
                 view().gap_1().child(text("暂无成就进度")).child(
                     text(
@@ -763,11 +867,11 @@ fn version_label(version: Option<&str>) -> String {
     version.map_or_else(|| "全部版本".into(), |value| format!("v{value}"))
 }
 
-fn scope_stats(entries: &Entries, filters: Filters, search: &SearchQuery) -> Stats {
+fn scope_stats(entries: &Entries, filters: &Filters, search: &SearchQuery) -> Stats {
     let mut stats = Stats::default();
     for row in entries.groups.values().flatten().copied() {
-        if row.matches_scope(filters, search) {
-            stats.add(row);
+        if row.matches_scope(entries, filters, search) {
+            stats.add(row, row.reward(entries), row.hidden(entries));
         }
     }
     stats
@@ -781,7 +885,7 @@ fn filter_controls(
 ) -> View {
     let filters = browse.filters.get();
     let search = browse.search();
-    let count = scope_stats(entries, filters, &search);
+    let count = scope_stats(entries, &filters, &search);
     let incomplete = count.total.saturating_sub(count.completed);
     let all_completed = entries.all_completed(filters.category);
     let target_completed = !all_completed;
@@ -850,7 +954,7 @@ fn filter_controls(
             },
         ))
         .child(button(
-            format!("版本：{}", version_label(filters.version)),
+            format!("版本：{}", version_label(filters.version.as_deref())),
             move || browse.version_open.update(|open| *open = !*open),
         ));
     view()
@@ -867,10 +971,17 @@ fn version_menu(entries: &Entries, browse: Browse) -> Option<View> {
     browse.version_open.get().then(|| {
         view().flex_row().flex_wrap().gap_2().children(
             std::iter::once(None)
-                .chain(entries.versions.iter().copied().map(Some))
+                .chain(
+                    entries
+                        .versions
+                        .iter()
+                        .map(|version| Some(Rc::<str>::from(version.as_str()))),
+                )
                 .map(|version| {
-                    button(version_label(version), move || {
-                        browse.change(|filters| filters.version = version);
+                    let label = version_label(version.as_deref());
+                    let target = version;
+                    button(label, move || {
+                        browse.change(|filters| filters.version.clone_from(&target));
                     })
                     .into_element()
                 }),
@@ -889,10 +1000,10 @@ fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> V
             let matching: Vec<_> = rows
                 .iter()
                 .copied()
-                .filter(|row| row.matches(filters, &search))
+                .filter(|row| row.matches(entries, &filters, &search))
                 .collect();
             for &row in &matching {
-                stats.add(row);
+                stats.add(row, row.reward(entries), row.hidden(entries));
             }
             (!matching.is_empty()).then_some((id, rows.as_slice(), matching))
         })
@@ -935,27 +1046,35 @@ fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> V
                 .into_iter()
                 .skip(page * PAGE_SIZE)
                 .take(PAGE_SIZE)
-                .map(|(id, rows, matching)| group_view(progress, id, rows, matching)),
+                .map(|(id, rows, matching)| group_view(entries, progress, id, rows, matching)),
         )
 }
 
-fn group_view(progress: &Rc<UidProgress>, id: u32, rows: &[Row], matching: Vec<Row>) -> View {
+fn group_view(
+    entries: &Entries,
+    progress: &Rc<UidProgress>,
+    id: u32,
+    rows: &[Row],
+    matching: Vec<Row>,
+) -> View {
     let Some(entry) = rows
         .first()
-        .and_then(|row| row.entry)
+        .and_then(|row| row.entry(entries))
         .filter(|entry| entry.stage.is_some())
     else {
-        return view()
-            .gap_2()
-            .children(matching.into_iter().map(|row| row.render(progress.clone())));
+        return view().gap_2().children(
+            matching
+                .into_iter()
+                .map(|row| row.render(entries, progress.clone())),
+        );
     };
     let all_rows = rows.to_vec();
     let completed = rows.iter().filter(|row| row.completed()).count();
     let all_completed = completed == rows.len();
     let some_completed = completed > 0;
     let title = entry.title.clone();
-    let total_reward: u32 = rows.iter().map(|row| row.reward()).sum();
-    let hidden = rows.iter().any(|row| row.hidden());
+    let total_reward: u32 = rows.iter().map(|row| row.reward(entries)).sum();
+    let hidden = rows.iter().any(|row| row.hidden(entries));
     let toggle_label = if all_completed {
         format!("取消整组完成：{title}（{id}）")
     } else {
@@ -1023,7 +1142,7 @@ fn group_view(progress: &Rc<UidProgress>, id: u32, rows: &[Row], matching: Vec<R
                 .gap_2()
                 .children(matching.into_iter().map(move |row| {
                     let toggle_progress = child_progress.clone();
-                    row.render_with_stages(toggle_progress, all_rows.clone())
+                    row.render_with_stages(entries, toggle_progress, all_rows.clone())
                 })),
         )
 }
@@ -1065,7 +1184,7 @@ fn hidden_badge() -> View {
 
 #[derive(Clone, Copy)]
 struct Row {
-    entry: Option<&'static CatalogEntry>,
+    entry: Option<usize>,
     id: u32,
     record: Option<Record>,
 }
@@ -1076,77 +1195,94 @@ struct Toggle {
 }
 
 impl Row {
+    fn entry(self, entries: &Entries) -> Option<&CatalogEntry> {
+        self.entry
+            .and_then(|index| entries.catalog.entries.get(index))
+    }
+
     fn completed(self) -> bool {
         self.record.is_some_and(Record::completed)
     }
 
-    fn category(self) -> Category {
-        self.entry
+    fn category(self, entries: &Entries) -> Category {
+        self.entry(entries)
             .map_or(Category::Outside, |entry| Category::Catalog(entry.category))
     }
 
-    fn reward(self) -> u32 {
-        self.entry.map_or(0, |entry| entry.reward)
+    fn reward(self, entries: &Entries) -> u32 {
+        self.entry(entries).map_or(0, |entry| entry.reward)
     }
 
-    fn hidden(self) -> bool {
-        self.entry.is_some_and(|entry| entry.hidden)
+    fn hidden(self, entries: &Entries) -> bool {
+        self.entry(entries).is_some_and(|entry| entry.hidden)
     }
 
-    fn stage_number(self) -> u32 {
-        self.entry
-            .and_then(|entry| entry.stage.as_ref())
+    fn stage_number(self, entries: &Entries) -> u32 {
+        self.entry(entries)
+            .and_then(|entry| entry.stage)
             .map_or(1, |stage| stage.number)
     }
 
-    fn matches_filters(self, filters: Filters) -> bool {
+    fn matches_filters(self, entries: &Entries, filters: &Filters) -> bool {
+        let entry = self.entry(entries);
         let in_category = match filters.category {
-            Category::All => self.entry.is_some(),
-            category => self.category() == category,
+            Category::All => entry.is_some(),
+            category => self.category(entries) == category,
         };
         in_category
             && filters
                 .version
-                .is_none_or(|version| self.entry.is_some_and(|entry| entry.version == version))
-            && (!filters.hidden_only || self.hidden())
+                .as_deref()
+                .is_none_or(|version| entry.is_some_and(|entry| entry.version == version))
+            && (!filters.hidden_only || self.hidden(entries))
     }
 
-    fn matches_search(self, search: &SearchQuery) -> bool {
+    fn matches_search(self, entries: &Entries, search: &SearchQuery) -> bool {
         search.text.is_empty()
             || search.id == Some(self.id)
-            || self.entry.is_some_and(|entry| {
+            || self.entry(entries).is_some_and(|entry| {
                 entry.title.contains(&search.text) || entry.description.contains(&search.text)
             })
     }
 
-    fn matches_scope(self, filters: Filters, search: &SearchQuery) -> bool {
-        self.matches_search(search) && self.matches_filters(filters)
+    fn matches_scope(self, entries: &Entries, filters: &Filters, search: &SearchQuery) -> bool {
+        self.matches_search(entries, search) && self.matches_filters(entries, filters)
     }
 
-    fn matches(self, filters: Filters, search: &SearchQuery) -> bool {
-        self.matches_scope(filters, search)
+    fn matches(self, entries: &Entries, filters: &Filters, search: &SearchQuery) -> bool {
+        self.matches_scope(entries, filters, search)
             && filters
                 .completed
                 .is_none_or(|completed| self.completed() == completed)
     }
 
-    fn render(self, progress: Rc<UidProgress>) -> View {
-        self.render_inner(progress, None)
+    fn render(self, entries: &Entries, progress: Rc<UidProgress>) -> View {
+        self.render_inner(entries, progress, None)
     }
 
-    fn render_with_stages(self, progress: Rc<UidProgress>, stages: Vec<Row>) -> View {
-        self.render_inner(progress, Some(stages))
+    fn render_with_stages(
+        self,
+        entries: &Entries,
+        progress: Rc<UidProgress>,
+        stages: Vec<Row>,
+    ) -> View {
+        self.render_inner(entries, progress, Some(stages))
     }
 
-    fn render_inner(self, progress: Rc<UidProgress>, stages: Option<Vec<Row>>) -> View {
+    fn render_inner(
+        self,
+        entries: &Entries,
+        progress: Rc<UidProgress>,
+        stages: Option<Vec<Row>>,
+    ) -> View {
         let id = self.id;
         let label = self
             .record
             .map_or_else(|| format!("成就 {id} · 未完成"), Record::label);
-        let (label, name) = match self.entry {
+        let (label, name) = match self.entry(entries) {
             Some(entry) => {
                 let title = &entry.title;
-                let label = entry.stage.as_ref().map_or_else(
+                let label = entry.stage.map_or_else(
                     || format!("{title} · {label}"),
                     |stage| {
                         format!(
@@ -1176,9 +1312,9 @@ impl Row {
                     .iter()
                     .filter(|row| {
                         if completed {
-                            row.stage_number() >= self.stage_number()
+                            row.stage_number(entries) >= self.stage_number(entries)
                         } else {
-                            row.stage_number() <= self.stage_number()
+                            row.stage_number(entries) <= self.stage_number(entries)
                         }
                     })
                     .map(|row| (row.id, !completed))
@@ -1202,6 +1338,7 @@ impl Row {
         .flex_row()
         .gap_2()
         .child(text(if completed { "☑" } else { "☐" }));
+        let entry = self.entry(entries);
         let mut line = view()
             .test_id(&format!("achievement-row-{id}"))
             .flex_row()
@@ -1210,8 +1347,8 @@ impl Row {
             .gap_2()
             .child(text(label).min_w(px(0.0)))
             .child(check);
-        if let Some(entry) = self.entry {
-            if let Some(stage) = &entry.stage {
+        if let Some(entry) = entry {
+            if let Some(stage) = entry.stage {
                 line = line.child(stage_badge(stage.number));
             }
             line = line.child(achievement_reward_badge(entry.reward));
@@ -1222,10 +1359,7 @@ impl Row {
         view()
             .gap_1()
             .child(line)
-            .child(
-                self.entry
-                    .map(|entry| text(format!("{} · v{}", entry.description, entry.version))),
-            )
+            .child(entry.map(|entry| text(format!("{} · v{}", entry.description, entry.version))))
             .child(self.record.and_then(Record::completion_details).map(text))
     }
 }
@@ -1241,12 +1375,12 @@ struct Stats {
 }
 
 impl Stats {
-    fn add(&mut self, row: Row) {
+    fn add(&mut self, row: Row, reward: u32, hidden: bool) {
         self.total += 1;
         self.completed += usize::from(row.completed());
-        self.total_reward += row.reward();
-        self.earned_reward += if row.completed() { row.reward() } else { 0 };
-        if row.hidden() {
+        self.total_reward += reward;
+        self.earned_reward += if row.completed() { reward } else { 0 };
+        if hidden {
             self.hidden_total += 1;
             self.hidden_completed += usize::from(row.completed());
         }
@@ -1261,36 +1395,34 @@ impl Stats {
 }
 
 struct Entries {
-    catalog: &'static Catalog,
+    catalog: Rc<Catalog>,
     groups: BTreeMap<u32, Vec<Row>>,
     counts: BTreeMap<Category, Stats>,
-    versions: BTreeSet<&'static str>,
+    versions: BTreeSet<String>,
 }
 
 impl Entries {
-    fn new(catalog: &'static Catalog, records: Vec<Record>) -> Self {
+    fn new(catalog: Rc<Catalog>, records: Vec<Record>) -> Self {
         let mut saved: BTreeMap<_, _> = records
             .into_iter()
             .map(|record| (record.id(), record))
             .collect();
         let mut entries = Self {
-            catalog,
             groups: BTreeMap::new(),
             counts: BTreeMap::new(),
             versions: BTreeSet::new(),
+            catalog,
         };
-        for entry in &catalog.entries {
+        let catalog = entries.catalog.clone();
+        for (index, entry) in catalog.entries.iter().enumerate() {
             let row = Row {
-                entry: Some(entry),
+                entry: Some(index),
                 id: entry.id,
                 record: saved.remove(&entry.id),
             };
-            let group = entry
-                .stage
-                .as_ref()
-                .map_or(entry.id, |stage| stage.first_id);
+            let group = entry.stage.map_or(entry.id, |stage| stage.first_id);
             entries.add(group, row);
-            entries.versions.insert(&entry.version);
+            entries.versions.insert(entry.version.clone());
         }
         for (id, record) in saved {
             let row = Row {
@@ -1305,9 +1437,18 @@ impl Entries {
 
     fn add(&mut self, group: u32, row: Row) {
         self.groups.entry(group).or_default().push(row);
-        self.counts.entry(row.category()).or_default().add(row);
+        let category = row.category(self);
+        let reward = row.reward(self);
+        let hidden = row.hidden(self);
+        self.counts
+            .entry(category)
+            .or_default()
+            .add(row, reward, hidden);
         if row.entry.is_some() {
-            self.counts.entry(Category::All).or_default().add(row);
+            self.counts
+                .entry(Category::All)
+                .or_default()
+                .add(row, reward, hidden);
         }
     }
 
@@ -1320,7 +1461,7 @@ impl Entries {
             .values()
             .flatten()
             .filter(|row| row.entry.is_some())
-            .filter(|row| category == Category::All || row.category() == category)
+            .filter(|row| category == Category::All || row.category(self) == category)
             .filter(|row| row.completed() != target_completed)
             .map(|row| row.id)
             .collect()
@@ -1333,7 +1474,7 @@ impl Entries {
             .values()
             .flatten()
             .filter(|row| row.entry.is_some())
-            .filter(|row| category == Category::All || row.category() == category)
+            .filter(|row| category == Category::All || row.category(self) == category)
         {
             found = true;
             if !row.completed() {
@@ -1349,11 +1490,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn offline_catalog_carries_reward_hidden_and_category_for_every_entry()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let catalog: Catalog =
-            serde_json::from_str(include_str!("../../assets/achievement-catalog-zh-cn.json"))?;
-        assert_eq!(catalog.version, "7.2");
+    fn data_pack_catalog_carries_reward_hidden_and_category_for_every_entry() -> Result<(), String>
+    {
+        let data = Data::parse(include_bytes!("../../assets/encyclopedia.json"))?;
+        let catalog = Catalog::from_encyclopedia(&data)?;
+        assert_eq!(catalog.version, data.game_version());
+        assert_eq!(catalog.categories.len(), 75);
         assert!(catalog.entries.len() > 1900);
 
         let categories: BTreeSet<u32> = catalog.categories.iter().map(|item| item.id).collect();

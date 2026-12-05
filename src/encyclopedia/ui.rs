@@ -229,11 +229,20 @@ struct FilterGroup {
     options: Vec<FilterOption>,
 }
 
+/// Cross-page navigation state used when another page opens one encyclopedia detail.
+#[derive(Clone, Copy)]
+pub(crate) struct Navigation {
+    pub(crate) pending: Signal<Option<EntryRef>>,
+    pub(crate) origin: Signal<Option<crate::launcher::Page>>,
+}
+
 /// Renders the encyclopedia browse page with category tabs, filters and search.
 pub(crate) fn section(
     encyclopedia: Option<Encyclopedia>,
     image_cache: Option<ImageCache>,
     columns: Rc<dyn Fn() -> u16>,
+    navigation: Navigation,
+    return_to: Rc<dyn Fn()>,
 ) -> View {
     let Some(encyclopedia) = encyclopedia else {
         return unavailable();
@@ -246,6 +255,12 @@ pub(crate) fn section(
         page: signal(0_usize),
     };
     let route: Signal<Vec<Detail>> = signal(Vec::new());
+    effect(move || {
+        if let Some(entry) = navigation.pending.get() {
+            route.set(vec![Detail::new(entry)]);
+            navigation.pending.set(None);
+        }
+    });
     let open: Rc<dyn Fn(EntryRef)> = Rc::new(move |entry| {
         route.update(|stack| {
             if stack.last().is_none_or(|top| top.entry != entry) {
@@ -254,6 +269,13 @@ pub(crate) fn section(
         });
     });
     let back: Rc<dyn Fn()> = Rc::new(move || {
+        let at_origin = navigation.origin.get_untracked().is_some()
+            && route.with_untracked(|stack| stack.len() <= 1);
+        if at_origin {
+            route.set(Vec::new());
+            return_to();
+            return;
+        }
         route.update(|stack| {
             stack.pop();
         });
@@ -274,8 +296,16 @@ pub(crate) fn section(
                 page_body(&data, image_cache.as_ref(), columns.as_ref(), browse, &open)
                     .into_element()
             } else {
-                detail::page(&data, image_cache.as_ref(), &stack, route, &open, &back)
-                    .into_element()
+                detail::page(
+                    &data,
+                    image_cache.as_ref(),
+                    &stack,
+                    route,
+                    &open,
+                    &back,
+                    navigation.origin.get(),
+                )
+                .into_element()
             }
         }
     });

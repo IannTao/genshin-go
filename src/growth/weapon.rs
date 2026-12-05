@@ -13,7 +13,7 @@ pub(super) fn level_caps(rarity: u8) -> &'static [u8] {
 }
 
 pub(super) fn requirements(
-    curves: &[Vec<u32>; 5],
+    curves: &[Vec<u32>],
     rarity: u8,
     quest_levels: &[u8],
     ascension: &[Cost],

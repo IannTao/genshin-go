@@ -32,7 +32,7 @@ const BUNDLED: &str = include_str!("../assets/encyclopedia.json");
 const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 const FORMAT: &str = "genshin-go-encyclopedia";
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA_VERSION: u32 = 2;
 const CHECKSUM_MARKER: &[u8] = b",\"checksum\":\"";
 const HEX: &[u8; 16] = b"0123456789abcdef";
 const TALENT_MAX_LEVEL: u8 = 15;
@@ -342,6 +342,37 @@ pub(crate) struct Data {
     good_keys: BTreeMap<String, EntryRef>,
     internal_ids: BTreeMap<(Category, i64), EntryRef>,
     achievement_ids: BTreeMap<i64, EntryRef>,
+    growth: Growth,
+}
+
+/// The growth rules projected into the data pack.
+#[derive(Clone, Debug)]
+pub(crate) struct Growth {
+    pub(crate) character_experience: Vec<u32>,
+    pub(crate) weapon_experience: Vec<Vec<u32>>,
+    pub(crate) characters: Vec<GrowthCharacter>,
+    pub(crate) weapons: Vec<GrowthWeapon>,
+    pub(crate) materials: BTreeMap<i32, String>,
+}
+
+/// One character's projected ascension and talent consumption rules.
+#[derive(Clone, Debug)]
+pub(crate) struct GrowthCharacter {
+    pub(crate) key: String,
+    pub(crate) name: String,
+    pub(crate) wonderland: bool,
+    pub(crate) ascension: Vec<Vec<(i32, u32)>>,
+    pub(crate) talents: Vec<Vec<(i32, u32)>>,
+}
+
+/// One weapon's projected ascension consumption rules.
+#[derive(Clone, Debug)]
+pub(crate) struct GrowthWeapon {
+    pub(crate) key: String,
+    pub(crate) name: String,
+    pub(crate) rarity: u8,
+    pub(crate) quest_levels: Vec<u8>,
+    pub(crate) ascension: Vec<Vec<(i32, u32)>>,
 }
 
 /// One searchable entry with its normalized Chinese haystack.
@@ -382,6 +413,11 @@ impl Data {
     /// Returns the pack generation timestamp.
     pub(crate) fn generated_at(&self) -> &str {
         &self.generated_at
+    }
+
+    /// Returns the growth rules projected into the pack.
+    pub(crate) fn growth(&self) -> &Growth {
+        &self.growth
     }
 
     /// Returns every entry in one category.
@@ -784,6 +820,7 @@ impl Data {
             return Err("游戏资料包缺少角色或武器成长曲线".into());
         }
 
+        let growth_document = document.growth;
         let sections = [
             document.characters,
             document.talents,
@@ -800,6 +837,7 @@ impl Data {
         ];
         validate_sections(&sections, document.counts)?;
         let indexes = build_indexes(&sections);
+        let growth = Growth::build(&sections, growth_document)?;
         Ok(Self {
             game_version: document.game_version,
             source_revision: document.source_revision,
@@ -811,6 +849,7 @@ impl Data {
             good_keys: indexes.good_keys,
             internal_ids: indexes.internal_ids,
             achievement_ids: indexes.achievement_ids,
+            growth,
         })
     }
 }
@@ -1331,6 +1370,156 @@ struct Document {
     crafts: Vec<Entry>,
     stats: Stats,
     curves: Curves,
+    growth: GrowthDocument,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GrowthDocument {
+    #[serde(default)]
+    character_experience: Vec<u32>,
+    #[serde(default)]
+    weapon_experience: Vec<Vec<u32>>,
+    #[serde(default)]
+    characters: Vec<GrowthCharacterDocument>,
+    #[serde(default)]
+    weapons: Vec<GrowthWeaponDocument>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GrowthCharacterDocument {
+    key: String,
+    slug: String,
+    #[serde(default)]
+    talent_slug: String,
+    name: String,
+    #[serde(default)]
+    wonderland: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GrowthWeaponDocument {
+    key: String,
+    slug: String,
+    name: String,
+    #[serde(default)]
+    rarity: u8,
+    #[serde(default)]
+    quest_levels: Vec<u8>,
+}
+
+impl Growth {
+    fn build(sections: &[Vec<Entry>; 12], document: GrowthDocument) -> Result<Self, String> {
+        if document.character_experience.len() != 90 {
+            return Err("游戏资料包角色经验曲线必须包含 90 级".into());
+        }
+        if document.weapon_experience.len() != 5
+            || document
+                .weapon_experience
+                .iter()
+                .any(|curve| !matches!(curve.len(), 70 | 90))
+        {
+            return Err("游戏资料包武器经验曲线必须覆盖 1 至 5 星".into());
+        }
+        if document.characters.is_empty() || document.weapons.is_empty() {
+            return Err("游戏资料包养成规则为空".into());
+        }
+        let entry_by_slug = |category: Category| {
+            sections[category as usize]
+                .iter()
+                .map(|entry| (entry.slug(), entry))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let characters = entry_by_slug(Category::Characters);
+        let talents = entry_by_slug(Category::Talents);
+        let weapons = entry_by_slug(Category::Weapons);
+        let materials = sections[Category::Materials as usize]
+            .iter()
+            .filter_map(|entry| {
+                let id = i32::try_from(entry.internal_id()?).ok()?;
+                Some((id, entry.name().to_owned()))
+            })
+            .collect();
+        let mut growth_characters = Vec::with_capacity(document.characters.len());
+        let mut keys = std::collections::BTreeSet::new();
+        for character in document.characters {
+            if !keys.insert(character.key.clone()) {
+                return Err(format!("游戏资料包养成角色重复：{}", character.key));
+            }
+            let source = characters
+                .get(character.slug.as_str())
+                .ok_or_else(|| format!("游戏资料包缺少养成角色：{}", character.slug))?;
+            let ascension = cost_steps(source.detail("costs"), "ascend", &[1, 2, 3, 4, 5, 6]);
+            let talents = if character.talent_slug.is_empty() {
+                Vec::new()
+            } else {
+                let source = talents
+                    .get(character.talent_slug.as_str())
+                    .ok_or_else(|| format!("游戏资料包缺少养成天赋：{}", character.talent_slug))?;
+                cost_steps(source.detail("costs"), "lvl", &[2, 3, 4, 5, 6, 7, 8, 9, 10])
+            };
+            growth_characters.push(GrowthCharacter {
+                key: character.key,
+                name: character.name,
+                wonderland: character.wonderland,
+                ascension,
+                talents,
+            });
+        }
+        let mut growth_weapons = Vec::with_capacity(document.weapons.len());
+        let mut keys = std::collections::BTreeSet::new();
+        for weapon in document.weapons {
+            if !keys.insert(weapon.key.clone()) {
+                return Err(format!("游戏资料包养成武器重复：{}", weapon.key));
+            }
+            let source = weapons
+                .get(weapon.slug.as_str())
+                .ok_or_else(|| format!("游戏资料包缺少养成武器：{}", weapon.slug))?;
+            let ascension = cost_steps(source.detail("costs"), "ascend", &[1, 2, 3, 4, 5, 6]);
+            growth_weapons.push(GrowthWeapon {
+                key: weapon.key,
+                name: weapon.name,
+                rarity: weapon.rarity,
+                quest_levels: weapon.quest_levels,
+                ascension,
+            });
+        }
+        Ok(Self {
+            character_experience: document.character_experience,
+            weapon_experience: document.weapon_experience,
+            characters: growth_characters,
+            weapons: growth_weapons,
+            materials,
+        })
+    }
+}
+
+fn cost_steps(source: Option<&Value>, prefix: &str, numbers: &[u32]) -> Vec<Vec<(i32, u32)>> {
+    let Some(Value::Object(costs)) = source else {
+        return Vec::new();
+    };
+    numbers
+        .iter()
+        .copied()
+        .map(|number| {
+            let key = format!("{prefix}{number}");
+            costs
+                .get(&key)
+                .and_then(Value::as_array)
+                .map_or_else(Vec::new, |items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            let id = i32::try_from(item.get("id")?.as_i64()?).ok()?;
+                            let count = u32::try_from(item.get("count")?.as_u64()?).ok()?;
+                            Some((id, count))
+                        })
+                        .collect()
+                })
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
