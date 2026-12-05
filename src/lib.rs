@@ -39,6 +39,8 @@ pub mod local_db;
 #[cfg(target_os = "windows")]
 mod miyoushe;
 mod native_environment;
+#[cfg(target_os = "windows")]
+mod playtime;
 pub mod plugins;
 pub mod profile;
 mod role_data;

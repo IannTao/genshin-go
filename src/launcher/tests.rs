@@ -1,5 +1,6 @@
 use super::{
-    DesktopHost, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, WorkbenchRuntime, launcher,
+    DesktopHost, PlaytimeSample, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, WorkbenchRuntime,
+    launcher,
 };
 use crate::local_db::{AppDataDir, LocalDb};
 use nsh_core::{
@@ -10,11 +11,15 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
+    time::{Duration, UNIX_EPOCH},
 };
+
+const SAMPLE_WALL: u64 = 1_800_000_000;
 
 struct LayoutDesktop {
     discovered: Vec<PathBuf>,
     saved: Option<PathBuf>,
+    running: bool,
 }
 
 impl DesktopHost for LayoutDesktop {
@@ -33,6 +38,14 @@ impl DesktopHost for LayoutDesktop {
     fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
         Ok(directory.to_path_buf())
     }
+
+    fn playtime_sample(&self) -> Result<PlaytimeSample, String> {
+        Ok(PlaytimeSample {
+            running: self.running,
+            wall_clock: UNIX_EPOCH + Duration::from_secs(SAMPLE_WALL),
+            active: Duration::from_secs(SAMPLE_WALL),
+        })
+    }
 }
 
 #[derive(Clone, PartialEq, Props)]
@@ -40,6 +53,7 @@ struct TestLauncherProps {
     data_dir: Prop<String>,
     discovered: Prop<Vec<String>>,
     saved: Prop<Option<String>>,
+    running: Prop<bool>,
 }
 
 #[component]
@@ -52,6 +66,7 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .map(PathBuf::from)
             .collect(),
         saved: props.saved.get_untracked().map(PathBuf::from),
+        running: props.running.get_untracked(),
     });
     let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
         Ok(directory) => WorkbenchRuntime::headless(Ok(directory)).with_desktop(desktop),
@@ -67,6 +82,7 @@ struct LayoutHarness {
     node_test_ids: HashMap<NodeId, String>,
     ids: HashMap<String, NodeId>,
     frames: HashMap<NodeId, Bounds<Points>>,
+    texts: HashMap<NodeId, String>,
     _root: TempDirGuard,
 }
 
@@ -93,6 +109,17 @@ impl LayoutHarness {
         saved: Option<PathBuf>,
         prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
     ) -> Result<Self, String> {
+        Self::open_prepared_running(width, height, discovered, saved, false, prepare)
+    }
+
+    fn open_prepared_running(
+        width: f32,
+        height: f32,
+        discovered: Vec<PathBuf>,
+        saved: Option<PathBuf>,
+        running: bool,
+        prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
+    ) -> Result<Self, String> {
         let root = TempDirGuard::new("layout")?;
         let app_data = AppDataDir::new(&root.0)?;
         {
@@ -110,12 +137,14 @@ impl LayoutHarness {
             data_dir: Prop::new(data_dir.clone()),
             discovered: Prop::new(discovered.clone()),
             saved: Prop::new(saved.clone()),
+            running: Prop::new(running),
         }));
         let mut harness = Self {
             core,
             node_test_ids: HashMap::new(),
             ids: HashMap::new(),
             frames: HashMap::new(),
+            texts: HashMap::new(),
             _root: root,
         };
         harness.sync();
@@ -139,9 +168,13 @@ impl LayoutHarness {
                 MountItem::Frame { id, frame } => {
                     self.frames.insert(id, frame);
                 }
+                MountItem::Text { id, text, .. } => {
+                    self.texts.insert(id, text.text.clone());
+                }
                 MountItem::Delete { id } => {
                     self.frames.remove(&id);
                     self.node_test_ids.remove(&id);
+                    self.texts.remove(&id);
                 }
                 _ => {}
             }
@@ -204,6 +237,13 @@ impl LayoutHarness {
 
     fn has(&self, test_id: &str) -> bool {
         self.ids.contains_key(test_id)
+    }
+
+    fn text(&self, test_id: &str) -> String {
+        let Some(&id) = self.ids.get(test_id) else {
+            panic!("missing node for test_id {test_id}");
+        };
+        self.texts.get(&id).cloned().unwrap_or_default()
     }
 }
 
@@ -1114,6 +1154,68 @@ fn achievement_layout_keeps_columns_and_collapses_to_selector_on_narrow() -> Res
         "dark narrow achievement overview",
     );
     assert_rows_fit(&app, group_id, &row_ids, "dark narrow");
+    Ok(())
+}
+
+#[test]
+fn game_management_renders_playtime_history_and_the_running_row() -> Result<(), String> {
+    let mut app =
+        LayoutHarness::open_prepared_running(1040.0, 720.0, Vec::new(), None, true, |db| {
+            let start = SAMPLE_WALL - 3_600;
+            let id = db.playtime_begin(start, start)?;
+            db.playtime_finish(id, start + 900, 900, start + 900)
+        })?;
+    app.press("nav-game");
+
+    assert!(app.has("playtime-section"));
+    assert!(app.has("playtime-badge"));
+    assert!(app.text("playtime-badge-text").starts_with("游戏中"));
+    assert_eq!(app.text("playtime-metric-count-value"), "2 次");
+    assert_eq!(app.text("playtime-metric-total-value"), "15 分钟");
+    assert_eq!(app.text("playtime-day-0-duration"), "15 分钟");
+    assert!(app.has("playtime-session-0"));
+    assert!(app.has("playtime-session-1"));
+    assert!(
+        app.text("playtime-session-0-end").contains("进行中"),
+        "running session must stay first in the detail table"
+    );
+    assert!(!app.has("playtime-empty"));
+
+    app.set_viewport(520.0, 900.0);
+    let content = app.frame("launcher-content");
+    let section = app.frame("playtime-section");
+    assert!(
+        section.size.width.0 <= content.size.width.0 + 1.0,
+        "playtime card must fit the narrow content: section={section:?}, content={content:?}"
+    );
+    let days = app.frame("playtime-days");
+    let sessions = app.frame("playtime-sessions");
+    assert!(
+        sessions.origin.y.0 > days.origin.y.0,
+        "narrow layout must stack the two playtime columns: days={days:?}, sessions={sessions:?}"
+    );
+
+    app.press("launcher-theme-toggle");
+    assert!(app.has("playtime-section"));
+    Ok(())
+}
+
+#[test]
+fn game_management_renders_the_playtime_empty_state() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-game");
+
+    assert!(app.has("playtime-section"));
+    assert!(app.has("playtime-empty"));
+    assert!(app.has("playtime-clear"));
+    assert_eq!(app.text("playtime-badge-text"), "未运行");
+    assert_eq!(app.text("playtime-metric-total-value"), "0 分钟");
+    assert_eq!(app.text("playtime-metric-today-value"), "0 分钟");
+    assert_eq!(app.text("playtime-metric-week-value"), "0 分钟");
+    assert_eq!(app.text("playtime-metric-month-value"), "0 分钟");
+    assert_eq!(app.text("playtime-metric-count-value"), "0 次");
+    assert!(app.text("playtime-empty-text").contains("不足 10 秒"));
+    assert!(!app.has("playtime-session-0"));
     Ok(())
 }
 
