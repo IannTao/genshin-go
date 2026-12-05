@@ -8,25 +8,29 @@
 
 use std::rc::Rc;
 
+mod agent;
 pub mod protocol;
 
 #[cfg(target_os = "windows")]
 pub mod pipe;
 
+pub(crate) use agent::{launcher_install_dir, resolve_builtin_agent_dll};
+
 #[cfg(all(test, target_os = "windows"))]
 mod test_server;
+
+pub use self::protocol::{
+    AGENT_PROTOCOL_VERSION, AGENT_VERSION, ProxyConnection, ProxyMismatch, ProxyStatus,
+};
 
 /// Directory name of the built-in agent entry in plugin management.
 pub const BUILTIN_AGENT_DIR: &str = "GenshinGoAgent";
 
+/// File name of the built-in agent entry inside its install directory.
+pub const BUILTIN_AGENT_FILE: &str = "GenshinGoAgent.dll";
+
 /// Display name of the built-in in-game agent plugin entry.
 pub const BUILTIN_AGENT_NAME: &str = "游戏内代理（圣遗物穿戴）";
-
-/// Version of the in-game agent shipped with this launcher.
-pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Private pipe protocol version understood by this launcher.
-pub const AGENT_PROTOCOL_VERSION: &str = "1";
 
 /// Explains why the effective proxy state is "injection not enabled".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,30 +39,6 @@ pub enum DisabledReason {
     MasterOff,
     /// Plugin injection is enabled but the built-in agent entry is disabled.
     AgentStopped,
-}
-
-/// One handshake reported by the in-game agent.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProxyConnection {
-    /// Version of the loaded agent binary.
-    pub agent_version: String,
-    /// Build identifier reported by the game client.
-    pub game_build: String,
-    /// Private pipe protocol version reported by the agent.
-    pub protocol_version: String,
-}
-
-/// One rejected handshake reported by the in-game agent.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProxyMismatch {
-    /// Version of the loaded agent binary.
-    pub agent_version: String,
-    /// Build identifier reported by the game client.
-    pub game_build: String,
-    /// Protocol version reported by the agent.
-    pub protocol_version: String,
-    /// Protocol version accepted by this launcher.
-    pub expected_protocol: String,
 }
 
 /// Effective state shown on the home card, character detail, and plugin entry.
@@ -138,6 +118,16 @@ impl GameProxyStatus {
             Self::Disconnected => Some("只读模式：游戏已运行但代理尚未连接，预设暂时只能浏览。"),
             Self::VersionMismatch(_) => Some("只读模式：代理版本不匹配，已禁用新建、编辑与穿戴。"),
             Self::Connected(_) => None,
+        }
+    }
+}
+
+impl From<ProxyStatus> for GameProxyStatus {
+    fn from(status: ProxyStatus) -> Self {
+        match status {
+            ProxyStatus::Disconnected => Self::Disconnected,
+            ProxyStatus::Connected(connection) => Self::Connected(connection),
+            ProxyStatus::VersionMismatch(mismatch) => Self::VersionMismatch(mismatch),
         }
     }
 }

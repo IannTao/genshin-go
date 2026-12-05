@@ -35,6 +35,26 @@ disappear. Setting the `GENSHIN_GO_PLUGIN_CATALOG` environment variable to an
 absolute catalog JSON file (with `name` plus `path` or `url` entries) pins the
 preset repository to that file instead of GitHub.
 
+### Built-in in-game agent
+
+The first-party read-only agent lives in `agent/` and is built as a `cdylib`.
+Run `./scripts/build-agent.ps1 -Release -Destination <launcher directory>` to
+stage it at `<launcher directory>/GenshinGoAgent/GenshinGoAgent.dll`. When
+**启用注入** and the built-in **游戏内代理（圣遗物穿戴）** entry are both enabled,
+the launcher injects that install-directory binary before user plugins. It never
+loads a same-name file from the user `Plugins` folder and never downloads an
+agent from the network.
+
+The agent listens only on the private local named pipe with a current-user-only
+ACL and serves the protocol in `proxy-protocol/`. `cargo run --example
+proxy_probe` dumps its read-only handshake, status, characters, artifact
+warehouse, and equipment; add `--watch-events` to wait for UID, scene, and team
+events. The agent keeps the game snapshot fail-closed when the running client
+build has no verified live reader: it reports the real build and never
+fabricates character, artifact, scene, or team data. Real-client enumeration and
+event validation are recorded in
+[docs/validation/issue-84.md](docs/validation/issue-84.md).
+
 When **启用注入** is active and at least one valid plugin is enabled, the home
 launch button updates to **启动游戏（已启用注入）**. Clicking it prepares
 built-in packet capture first, creates `YuanShen.exe` suspended with

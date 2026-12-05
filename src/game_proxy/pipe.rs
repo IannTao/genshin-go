@@ -132,8 +132,10 @@ impl GameProxyClient {
     /// Connects once and maps the result into the UI-facing proxy status.
     #[must_use]
     pub fn handshake_status(&self) -> GameProxyStatus {
-        self.connect()
-            .map_or_else(|error| error.status(), |session| session.handshake_status())
+        self.connect().map_or_else(
+            |error| GameProxyStatus::from(error.status()),
+            |session| session.handshake_status(),
+        )
     }
 }
 
@@ -157,7 +159,7 @@ impl AgentSession {
     /// Returns the UI-facing status of this accepted handshake.
     #[must_use]
     pub fn handshake_status(&self) -> GameProxyStatus {
-        HandshakeOutcome::Accepted(self.hello.clone()).status()
+        GameProxyStatus::from(HandshakeOutcome::Accepted(self.hello.clone()).status())
     }
 
     /// Reads the current agent status snapshot.

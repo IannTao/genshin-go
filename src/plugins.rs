@@ -39,7 +39,8 @@ use store::{InstalledPlugin, PluginMeta};
 pub(crate) trait PluginInjection {
     /// Reports whether injection is enabled and at least one compliant plugin is enabled.
     fn is_ready(&self) -> bool;
-    /// Returns entry DLL paths for enabled plugins in directory-name order.
+    /// Returns the enabled built-in agent first, then plugin entry DLLs in
+    /// directory-name order.
     fn injectable_dlls(&self) -> Vec<PathBuf>;
 }
 
@@ -114,6 +115,7 @@ pub(crate) struct PluginsSession {
     db: Option<LocalDb>,
     owner: Owner,
     plugin_state: Signal<PluginState>,
+    builtin_agent: Option<PathBuf>,
     plugins: Signal<Vec<PluginMeta>>,
     confirming_enable: Signal<bool>,
     status_message: Signal<String>,
@@ -158,12 +160,16 @@ impl PluginsSession {
         } else {
             Vec::new()
         };
+        let builtin_agent = crate::game_proxy::launcher_install_dir()
+            .and_then(|directory| crate::game_proxy::resolve_builtin_agent_dll(&directory))
+            .ok();
         Self {
             desktop,
             plugins_root,
             db,
             owner: Owner::current(),
             plugin_state: signal(initial_state),
+            builtin_agent,
             plugins: signal(initial_plugins),
             confirming_enable: signal(false),
             status_message: signal(initial_error),
@@ -191,11 +197,11 @@ impl PluginsSession {
 
     pub(crate) fn is_injection_ready(&self) -> bool {
         let state = self.plugin_state.get();
-        state.injection_enabled
-            && self.plugins.with(|list| {
-                list.iter()
-                    .any(|meta| state.is_plugin_enabled(&meta.dir_name))
-            })
+        injection_ready(
+            &state,
+            self.builtin_agent.as_deref(),
+            &self.plugins.with(Vec::clone),
+        )
     }
 
     fn is_plugin_enabled(&self, dir_name: &str) -> bool {
@@ -554,6 +560,43 @@ impl PluginsSession {
     }
 }
 
+/// Reports whether injection can load the built-in agent or any user plugin.
+fn injection_ready(
+    state: &PluginState,
+    builtin_agent: Option<&Path>,
+    plugins: &[PluginMeta],
+) -> bool {
+    state.injection_enabled
+        && (builtin_agent.is_some() && state.is_plugin_enabled(BUILTIN_AGENT_DIR)
+            || plugins
+                .iter()
+                .any(|meta| state.is_plugin_enabled(&meta.dir_name)))
+}
+
+/// Builds the ordered injection list: built-in agent first, then user plugins.
+fn injection_plan(
+    state: &PluginState,
+    builtin_agent: Option<&Path>,
+    plugins: &[PluginMeta],
+) -> Vec<PathBuf> {
+    if !state.injection_enabled {
+        return Vec::new();
+    }
+    let mut dlls = Vec::new();
+    if state.is_plugin_enabled(BUILTIN_AGENT_DIR)
+        && let Some(agent) = builtin_agent
+    {
+        dlls.push(agent.to_path_buf());
+    }
+    dlls.extend(
+        plugins
+            .iter()
+            .filter(|meta| state.is_plugin_enabled(&meta.dir_name))
+            .map(|meta| meta.entry_dll.clone()),
+    );
+    dlls
+}
+
 impl PluginInjection for PluginsSession {
     fn is_ready(&self) -> bool {
         self.is_injection_ready()
@@ -561,16 +604,11 @@ impl PluginInjection for PluginsSession {
 
     fn injectable_dlls(&self) -> Vec<PathBuf> {
         let state = self.plugin_state.get_untracked();
-        if !state.injection_enabled {
-            return Vec::new();
-        }
-        self.plugins.with_untracked(|plugins| {
-            plugins
-                .iter()
-                .filter(|meta| state.is_plugin_enabled(&meta.dir_name))
-                .map(|meta| meta.entry_dll.clone())
-                .collect()
-        })
+        injection_plan(
+            &state,
+            self.builtin_agent.as_deref(),
+            &self.plugins.with_untracked(Vec::clone),
+        )
     }
 }
 
@@ -2088,7 +2126,21 @@ fn dialog_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{sanitize_integer, sanitize_number};
+    use super::{
+        BUILTIN_AGENT_DIR, Path, PathBuf, PluginMeta, PluginState, injection_plan, injection_ready,
+        sanitize_integer, sanitize_number,
+    };
+
+    fn plugin(dir: &str) -> PluginMeta {
+        PluginMeta {
+            dir_name: dir.to_owned(),
+            name: dir.to_owned(),
+            version: None,
+            developer: None,
+            description: None,
+            entry_dll: PathBuf::from(dir).join("entry.dll"),
+        }
+    }
 
     #[test]
     fn numeric_inputs_keep_only_their_own_characters() {
@@ -2097,5 +2149,54 @@ mod tests {
         assert_eq!(sanitize_number("-1.2.3x"), "-1.23");
         assert_eq!(sanitize_number("4"), "4");
         assert_eq!(sanitize_integer(""), "");
+    }
+
+    #[test]
+    fn builtin_agent_and_plugins_share_the_injection_switches() {
+        let mut state = PluginState::default();
+        let agent = Path::new(r"C:\Launcher\GenshinGoAgent\GenshinGoAgent.dll");
+        let plugins = vec![plugin("AlphaTool")];
+        assert!(!injection_ready(&state, Some(agent), &plugins));
+        assert_eq!(
+            injection_plan(&state, Some(agent), &plugins),
+            Vec::<PathBuf>::new()
+        );
+
+        state.injection_enabled = true;
+        assert!(injection_ready(&state, Some(agent), &plugins));
+        assert_eq!(
+            injection_plan(&state, Some(agent), &plugins),
+            vec![agent.to_path_buf(), plugins[0].entry_dll.clone()]
+        );
+
+        state.set_plugin_enabled(BUILTIN_AGENT_DIR, false);
+        assert_eq!(
+            injection_plan(&state, Some(agent), &plugins),
+            vec![plugins[0].entry_dll.clone()]
+        );
+
+        state.set_plugin_enabled("AlphaTool", false);
+        assert!(!injection_ready(&state, Some(agent), &plugins));
+        assert_eq!(
+            injection_plan(&state, Some(agent), &plugins),
+            Vec::<PathBuf>::new()
+        );
+
+        state.injection_enabled = false;
+        state.set_plugin_enabled(BUILTIN_AGENT_DIR, true);
+        state.set_plugin_enabled("AlphaTool", true);
+        assert!(!injection_ready(&state, Some(agent), &plugins));
+        assert_eq!(
+            injection_plan(&state, Some(agent), &plugins),
+            Vec::<PathBuf>::new()
+        );
+    }
+
+    #[test]
+    fn a_missing_builtin_binary_does_not_count_as_ready() {
+        let mut state = PluginState::default();
+        state.injection_enabled = true;
+        assert!(!injection_ready(&state, None, &[]));
+        assert_eq!(injection_plan(&state, None, &[]), Vec::<PathBuf>::new());
     }
 }

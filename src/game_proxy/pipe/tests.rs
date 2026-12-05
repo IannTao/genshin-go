@@ -61,7 +61,7 @@ fn protocol_and_build_mismatches_map_to_read_only_status() {
         panic!("协议不匹配应返回握手错误，实际为 {error}");
     };
     assert_eq!(failure.kind, HandshakeFailureKind::Protocol);
-    let status = error.status();
+    let status = GameProxyStatus::from(error.status());
     assert_eq!(status.label(), "版本不匹配");
     assert!(!status.writable());
     assert!(status.read_only_hint().is_some());
@@ -73,7 +73,7 @@ fn protocol_and_build_mismatches_map_to_read_only_status() {
         panic!("构建不匹配应返回握手错误，实际为 {error}");
     };
     assert_eq!(failure.kind, HandshakeFailureKind::GameBuild);
-    assert!(!error.status().writable());
+    assert!(!GameProxyStatus::from(error.status()).writable());
 }
 
 #[test]
