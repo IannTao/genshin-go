@@ -2,8 +2,10 @@
 
 将原先分散在 `account_store`、各业务 `store.rs` 与 31 方法聚合 Trait `LauncherEnvironment` 中的本机持久化与外部副作用，收敛为 `local_db` 深模块与两组窄接缝。`local_db` 统一负责 `AppDataDir` 路径派生、建库与 `v1..=v13` 迁移、旧版 `.dpapi` 清理、短连接只读/写事务、DPAPI 凭据保护、归档原子写盘与随机标识生成；写事务统一使用 `IMMEDIATE` 并启用外键、`secure_delete` 与 `busy_timeout`，事务对象直接提供游戏角色空间存在性与当前米游社授权校验，业务模块不再持有数据库路径、自行打开连接或编写跨表原生 SQL。物理文件仍为 `launcher.sqlite3`，按 UID 归档的业务表、唯一米游社授权表、设备标识与扫描器设置继续共享同一数据库。
 
-外部副作用按平台边界拆为两组接缝：跨平台的 `MiyoushePort` 承载扫码创建与轮询、UID 归属验证、授权检查、社区时钟、自动签到与米游社材料同步；Windows 的 `DesktopHost` 承载游戏目录发现、默认目录读写、目录校验、带插件注入的启动、官方游戏安装（可选 `GameInstaller`）、GGScanner 启动、系统目录选择与文件夹打开。业务模块只接收自身依赖的接缝与 `LocalDb` 句柄，不向页面传递聚合环境；`pub` 接口不提供凭据解密入口，也不保留测试专用故障注入开关。`settings.json` 中的默认游戏目录继续由 Windows 桌面适配器管理，不并入本机库。
+外部副作用按平台边界拆为两组接缝：跨平台的 `MiyoushePort` 承载扫码创建与轮询、UID 归属验证、授权检查、社区时钟与自动签到；Windows 的 `DesktopHost` 承载游戏目录发现、默认目录读写、目录校验、带插件注入的启动、官方游戏安装（可选 `GameInstaller`）、GGScanner 启动、系统目录选择与文件夹打开。业务模块只接收自身依赖的接缝与 `LocalDb` 句柄，不向页面传递聚合环境；`pub` 接口不提供凭据解密入口，也不保留测试专用故障注入开关。`settings.json` 中的默认游戏目录继续由 Windows 桌面适配器管理，不并入本机库。
 
 生产与端到端夹具统一运行在隔离临时目录的真实 SQLite 上，夹具不再维护内存 `Profile` 假实现或按 `if let Some(scanner)` 分叉；并发授权冲突直接由真实事务的 `revision` 校验触发。「写库失败后保留原账号并可重试」的故障注入验证留在 crate 内部，通过测试用凭据适配器确定性触发。各业务域自持建表 DDL 常量并由 `local_db` 按版本注册，迁移测试按目标版本前向建库，不再依赖硬编码的 `DROP TABLE` 清单倒退版本。
 
 该调整使本机库成为唯一持久化接缝，未来 Android 伴随端可复用跨平台米游社接缝与 `local_db` 的数据模型；本期仍保持 `rusqlite` 与 `local_db` 的 Windows 编译边界，待伴随端真正立项再放开目标平台依赖分组。
+
+> 2026-12-05 后续修订（[#103](https://github.com/IannTao/genshin-go/issues/103)）：米游社材料同步已移除，背包与养成材料统一由内置抓包写入；`MiyoushePort` 不再包含材料同步方法。

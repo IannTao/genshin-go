@@ -3,9 +3,10 @@ use super::archive::{Archive, Group, ItemKind, Pool, Rarity, Wish};
 use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use crate::archive_json::file_button;
+use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::keyboard::{FocusHandle, register_input, restore_focus, with_modal_scope, with_scope};
 use crate::launcher::{
-    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, button, focusable_button,
+    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, action_button, button, focusable_button,
     selectable_button,
 };
 use crate::profile::Profile;
@@ -19,6 +20,7 @@ use nsh_core::prelude::*;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 const PAGE_SIZE: usize = 50;
 const DETAIL_ITEM_WIDTH: f32 = 220.0;
@@ -678,6 +680,11 @@ pub(super) fn section(context: WishesContext) -> View {
     let revision = context.revision;
     let open_profile = context.open_profile;
     let overview_columns = context.overview_columns;
+    let data = context
+        .encyclopedia
+        .as_ref()
+        .map(crate::encyclopedia::Encyclopedia::data);
+    let open_library = context.open_library;
 
     let controls = ImportControls {
         db: db.clone(),
@@ -733,6 +740,8 @@ pub(super) fn section(context: WishesContext) -> View {
             cards,
             open_profile,
             overview_columns,
+            data,
+            open_library,
         }))
 }
 
@@ -744,6 +753,8 @@ struct ModuleBodyArgs {
     cards: OverviewCards,
     open_profile: Rc<dyn Fn()>,
     overview_columns: Rc<dyn Fn() -> u16>,
+    data: Option<Arc<Data>>,
+    open_library: Rc<dyn Fn(EntryRef)>,
 }
 
 fn context_bar(
@@ -816,14 +827,23 @@ fn module_body(args: ModuleBodyArgs) -> View {
             Ok(records) => records,
             Err(error) => return view().gap_2().child(text(error)),
         };
-        let overview = overview_section(&uid, &records, args.overview_columns.clone(), args.cards);
+        let overview = overview_section(
+            &uid,
+            &records,
+            args.overview_columns.clone(),
+            args.cards,
+            args.data.clone(),
+            args.open_library.clone(),
+        );
         if records.is_empty() {
             return view().gap_3().child(empty_banner(&uid)).child(overview);
         }
-        view()
-            .gap_3()
-            .child(overview)
-            .child(records_section(&uid, &records))
+        view().gap_3().child(overview).child(records_section(
+            &uid,
+            &records,
+            args.data.clone(),
+            args.open_library.clone(),
+        ))
     }))
 }
 
@@ -852,6 +872,8 @@ fn overview_section(
     records: &[Wish],
     overview_columns: Rc<dyn Fn() -> u16>,
     cards: OverviewCards,
+    data: Option<Arc<Data>>,
+    open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let pools = match statistics::summarize(records) {
         Ok(pools) => Rc::new(pools),
@@ -889,18 +911,35 @@ fn overview_section(
                 .gap_3();
             grid.children(Pool::OVERVIEW.into_iter().filter_map(|pool| {
                 let selected = cards.selected(pool)?;
-                Some(pool_card(pool, grid_pools.get(&pool), selected).into_element())
+                Some(
+                    pool_card(
+                        pool,
+                        grid_pools.get(&pool),
+                        selected,
+                        data.as_ref(),
+                        &open_library,
+                    )
+                    .into_element(),
+                )
             }))
         }))
 }
 
-fn pool_card(pool: Pool, stats: Option<&PoolStatistics>, selected: Signal<Rarity>) -> View {
+fn pool_card(
+    pool: Pool,
+    stats: Option<&PoolStatistics>,
+    selected: Signal<Rarity>,
+    data: Option<&Arc<Data>>,
+    open_library: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let empty_stats = PoolStatistics::default();
     let stats = stats.unwrap_or(&empty_stats);
     let meta = pool.meta();
     let total = stats.total();
     let five_records = Rc::new(stats.five_star_records().to_vec());
     let four_records = Rc::new(stats.four_star_records().to_vec());
+    let data = data.cloned();
+    let open_library = open_library.clone();
     let five_bar = PityBarState::new(stats, pool, Rarity::Five);
     let four_bar = PityBarState::new(stats, pool, Rarity::Four);
 
@@ -926,7 +965,13 @@ fn pool_card(pool: Pool, stats: Option<&PoolStatistics>, selected: Signal<Rarity
                 .gap_2()
                 .child(rarity_toggle(pool, selected))
                 .child(pity_bar(&bar))
-                .child(progress_list(pool, rarity, &records))
+                .child(progress_list(
+                    pool,
+                    rarity,
+                    &records,
+                    data.as_ref(),
+                    &open_library,
+                ))
         }));
 
     if pool == Pool::ChronicledAndLightrace {
@@ -1130,7 +1175,13 @@ fn pity_bar(state: &PityBarState) -> View {
         )
 }
 
-fn progress_list(pool: Pool, rarity: Rarity, records: &[PityRecord]) -> Scroll {
+fn progress_list(
+    pool: Pool,
+    rarity: Rarity,
+    records: &[PityRecord],
+    data: Option<&Arc<Data>>,
+    open_library: &Rc<dyn Fn(EntryRef)>,
+) -> Scroll {
     let meta = pool.meta();
     let mut content = view().w_full().gap_1();
     if records.is_empty() {
@@ -1157,11 +1208,17 @@ fn progress_list(pool: Pool, rarity: Rarity, records: &[PityRecord]) -> Scroll {
         }
         content = content.child(empty);
     } else {
-        content = content.children(
-            records
-                .iter()
-                .map(|record| progress_row(record, pool, rarity).into_element()),
-        );
+        content = content.children(records.iter().enumerate().map(|(index, record)| {
+            progress_row(
+                record,
+                index,
+                pool,
+                rarity,
+                data.map(|data| &**data),
+                open_library,
+            )
+            .into_element()
+        }));
     }
     scroll()
         .test_id(meta.progress_test_id)
@@ -1170,7 +1227,14 @@ fn progress_list(pool: Pool, rarity: Rarity, records: &[PityRecord]) -> Scroll {
         .child(content)
 }
 
-fn progress_row(record: &PityRecord, pool: Pool, rarity: Rarity) -> View {
+fn progress_row(
+    record: &PityRecord,
+    index: usize,
+    pool: Pool,
+    rarity: Rarity,
+    data: Option<&Data>,
+    open_library: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let limit = if rarity == Rarity::Four {
         statistics::FOUR_STAR_LIMIT
     } else {
@@ -1178,6 +1242,10 @@ fn progress_row(record: &PityRecord, pool: Pool, rarity: Rarity) -> View {
     };
     let ratio = statistics_ratio(record.draws(), limit);
     let fill = tier_color(record.draws(), pool, rarity);
+    let resolved = data.and_then(|data| resolve_item(data, record.item_id(), record.item_kind()));
+    let name = resolved
+        .as_ref()
+        .map_or_else(|| record.name().to_owned(), |(name, _)| name.clone());
 
     let mut content = view()
         .relative()
@@ -1187,14 +1255,29 @@ fn progress_row(record: &PityRecord, pool: Pool, rarity: Rarity) -> View {
         .items_center()
         .gap_2()
         .px_2()
-        .child(first_char_badge(record.name(), rarity))
+        .child(first_char_badge(&name, rarity))
         .child(
-            text(record.name().to_owned())
+            text(name)
                 .text_size(px(13.0))
                 .truncate()
                 .flex_1()
                 .min_w(px(0.0)),
         );
+    if let Some((_, entry)) = resolved {
+        let open_library = open_library.clone();
+        content = content.child(
+            action_button("资料", move || open_library(entry))
+                .test_id(&format!(
+                    "wish-progress-link-{}-{index}",
+                    pool.meta()
+                        .filter_test_id
+                        .trim_start_matches("wish-filter-pool-")
+                ))
+                .h(px(22.0))
+                .px_1()
+                .py(px(0.0)),
+        );
+    }
     if let Some(label) = record.up_label() {
         let (background, ink) = if label == "up!" {
             (UP_BADGE_BG, UP_BADGE_INK)
@@ -1333,7 +1416,12 @@ fn rarity_meta(rarity: Rarity) -> RarityMeta {
     }
 }
 
-fn records_section(uid: &str, records: &[Wish]) -> View {
+fn records_section(
+    uid: &str,
+    records: &[Wish],
+    data: Option<Arc<Data>>,
+    open_library: Rc<dyn Fn(EntryRef)>,
+) -> View {
     let uid = uid.to_owned();
     let records: Rc<[Wish]> = records.into();
     // Rebuilt with the section, so switching UID (or importing new records)
@@ -1352,7 +1440,9 @@ fn records_section(uid: &str, records: &[Wish]) -> View {
                 .min_w(px(0.0)),
         )
         .child(record_filter_bar(&records, browser))
-        .child(dynamic(move || record_table(&uid, &records, browser)))
+        .child(dynamic(move || {
+            record_table(&uid, &records, browser, data.as_deref(), &open_library)
+        }))
 }
 
 fn record_filter_bar(records: &[Wish], browser: RecordBrowserState) -> View {
@@ -1495,7 +1585,13 @@ fn clear_filters_button(browser: RecordBrowserState) -> impl IntoElement {
     })
 }
 
-fn record_table(uid: &str, records: &[Wish], browser: RecordBrowserState) -> View {
+fn record_table(
+    uid: &str,
+    records: &[Wish],
+    browser: RecordBrowserState,
+    data: Option<&Data>,
+    open_library: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let position = browser.page_position.get();
     let index = if position.uid == uid {
         position.index
@@ -1546,7 +1642,7 @@ fn record_table(uid: &str, records: &[Wish], browser: RecordBrowserState) -> Vie
                                 .map(|wish| {
                                     let watermark =
                                         watermarks.get(&wish.id).map_or("?", String::as_str);
-                                    detail_row(wish, watermark).into_element()
+                                    detail_row(wish, watermark, data, open_library).into_element()
                                 }),
                         ),
                 ),
@@ -1608,10 +1704,53 @@ fn detail_header_cell(label: &'static str, width: f32) -> impl IntoElement {
         .text_color(MUTED_INK)
 }
 
-fn detail_row(wish: &Wish, watermark: &str) -> View {
+fn detail_row(
+    wish: &Wish,
+    watermark: &str,
+    data: Option<&Data>,
+    open_library: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let rarity = wish.rarity();
     let row_id = format!("wish-detail-row-{}", wish.id);
     let watermark_id = format!("wish-detail-watermark-{}", wish.id);
+    let (name, target) = data
+        .and_then(|data| resolve_item(data, wish.item_id(), wish.item_kind()))
+        .map_or_else(
+            || (wish.display_name(), None),
+            |(name, entry)| (name, Some(entry)),
+        );
+    let mut item_cell = view()
+        .flex_1()
+        .min_w(px(DETAIL_ITEM_WIDTH))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(first_char_badge(&name, rarity))
+        .child(
+            text(name.clone())
+                .text_size(px(13.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rarity_meta(rarity).ink)
+                .truncate()
+                .min_w(px(0.0)),
+        );
+    if let Some(entry) = target {
+        let open_library = open_library.clone();
+        item_cell = item_cell.child(
+            action_button("查看资料", move || open_library(entry))
+                .test_id(&format!("wish-detail-link-{}", wish.id))
+                .h(px(26.0))
+                .px_2()
+                .py(px(2.0)),
+        );
+    } else {
+        item_cell = item_cell.child(
+            text("暂无对应资料")
+                .text_size(px(11.0))
+                .text_color(MUTED_INK)
+                .flex_shrink_0(),
+        );
+    }
     view()
         .test_id(&row_id)
         .w_full()
@@ -1620,23 +1759,7 @@ fn detail_row(wish: &Wish, watermark: &str) -> View {
         .gap_2()
         .px_2()
         .py_1()
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(DETAIL_ITEM_WIDTH))
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(first_char_badge(&wish.display_name(), rarity))
-                .child(
-                    text(wish.display_name())
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rarity_meta(rarity).ink)
-                        .truncate()
-                        .min_w(px(0.0)),
-                ),
-        )
+        .child(item_cell)
         .child(
             text(wish.item_kind().label())
                 .w(px(DETAIL_KIND_WIDTH))
@@ -1673,6 +1796,21 @@ fn detail_row(wish: &Wish, watermark: &str) -> View {
                 .text_size(px(12.0))
                 .text_color(MUTED_INK),
         )
+}
+
+fn resolve_item(data: &Data, item_id: &str, kind: ItemKind) -> Option<(String, EntryRef)> {
+    let id = item_id.parse::<i64>().ok()?;
+    let category = match kind {
+        ItemKind::Character => EncyclopediaCategory::Characters,
+        ItemKind::Weapon => EncyclopediaCategory::Weapons,
+        ItemKind::Unknown => match id {
+            10_000_000..=19_999_999 => EncyclopediaCategory::Characters,
+            10_000..=19_999 => EncyclopediaCategory::Weapons,
+            _ => return None,
+        },
+    };
+    let entry = data.by_internal_id(category, id)?;
+    Some((data.name(entry).to_owned(), entry))
 }
 
 fn export_current(

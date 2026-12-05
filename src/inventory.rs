@@ -1,13 +1,8 @@
 mod archive;
-mod mihoyo;
 mod store;
 mod ui;
 
-use crate::{
-    launcher::{MaterialSyncRequest, MiyoushePort},
-    local_db::LocalDb,
-    profile::Profile,
-};
+use crate::{local_db::LocalDb, profile::Profile};
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -25,15 +20,17 @@ pub(crate) struct MaterialSnapshot {
     pub(crate) quantities: BTreeMap<String, u32>,
 }
 
-/// Saves GOOD v3 weapon and artifact arrays captured from the built-in packet pipeline.
-pub(crate) fn save_captured_equipment(
+/// Saves GOOD v3 weapon, artifact, and material arrays captured from the
+/// built-in packet pipeline.
+pub(crate) fn save_captured_inventory(
     db: &LocalDb,
     uid: &str,
     weapons: &serde_json::Value,
     artifacts: &serde_json::Value,
+    materials: &serde_json::Value,
     received_ms: i64,
 ) -> Result<(Profile, usize, usize), String> {
-    store::save_captured_equipment(db, uid, weapons, artifacts, received_ms)
+    store::save_captured_inventory(db, uid, weapons, artifacts, materials, received_ms)
 }
 
 pub(crate) fn latest_materials(
@@ -43,17 +40,15 @@ pub(crate) fn latest_materials(
     store::latest_materials(db, uid)
 }
 
-pub(crate) async fn sync_mihoyo_materials(
-    request: MaterialSyncRequest,
-) -> Result<BTreeMap<String, u32>, String> {
-    mihoyo::fetch_materials(request).await
+#[derive(Clone)]
+pub(crate) struct InventoryContext {
+    pub(crate) db: Result<LocalDb, String>,
+    pub(crate) profile: Signal<Profile>,
+    pub(crate) revision: Signal<u64>,
+    pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    pub(crate) open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)>,
 }
 
-pub(crate) fn section(
-    miyoushe: Rc<dyn MiyoushePort>,
-    db: Result<LocalDb, String>,
-    profile: Signal<Profile>,
-    revision: Signal<u64>,
-) -> View {
-    ui::section(miyoushe, db, profile, revision)
+pub(crate) fn section(context: InventoryContext) -> View {
+    ui::section(context)
 }

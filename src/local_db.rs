@@ -548,6 +548,65 @@ impl LocalDb {
         f(&read_tx).map_err(DbError::into_message)
     }
 
+    /// Seeds one built-in-capture weapon snapshot for the isolated fixture.
+    ///
+    /// Only available with the `fixture` feature; production builds never expose
+    /// this test helper.
+    #[cfg(feature = "fixture")]
+    pub fn seed_weapon_snapshot_for_tests(
+        &self,
+        uid: &str,
+        captured_at: &str,
+        captured_nanos: i64,
+        weapons_json: &str,
+    ) -> Result<(), String> {
+        self.write(|tx| {
+            tx.ensure_uid_space(uid)?;
+            tx.execute(
+                "INSERT INTO inventory_snapshots
+                     (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
+                     VALUES (?1, ?2, ?3, 'Genshin-Go', 3, ?4, '[]', 1)",
+                rusqlite::params![uid, captured_at, captured_nanos, weapons_json],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Seeds one built-in-capture material snapshot for the isolated fixture.
+    ///
+    /// Only available with the `fixture` feature; production builds never expose
+    /// this test helper.
+    #[cfg(feature = "fixture")]
+    pub fn seed_material_snapshot_for_tests(
+        &self,
+        uid: &str,
+        captured_at: &str,
+        captured_nanos: i64,
+        materials: &[(&str, u32)],
+    ) -> Result<(), String> {
+        self.write(|tx| {
+            tx.ensure_uid_space(uid)?;
+            tx.execute(
+                "INSERT INTO inventory_snapshots
+                     (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
+                     VALUES (?1, ?2, ?3, 'Genshin-Go', 3, '[]', '[]', 4)",
+                rusqlite::params![uid, captured_at, captured_nanos],
+            )?;
+            let id = tx.last_insert_rowid();
+            let mut catalog = tx.prepare(
+                "INSERT INTO material_catalog (good_key) VALUES (?1) ON CONFLICT(good_key) DO NOTHING",
+            )?;
+            let mut amount = tx.prepare(
+                "INSERT INTO inventory_materials (snapshot_id, good_key, quantity) VALUES (?1, ?2, ?3)",
+            )?;
+            for (key, quantity) in materials {
+                catalog.execute([key])?;
+                amount.execute(rusqlite::params![id, key, quantity])?;
+            }
+            Ok(())
+        })
+    }
+
     pub(crate) fn write<T>(
         &self,
         f: impl FnOnce(&mut WriteTx<'_>) -> Result<T, DbError>,

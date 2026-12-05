@@ -8,7 +8,7 @@ use nsh_app_genshin_go::game_sign_in::{
 };
 use nsh_app_genshin_go::launcher::{
     DesktopHost, DirectoryChoice, DirectoryPurpose, GameInstaller, GameLaunch, GameProcess,
-    MaterialSyncRequest, MiyoushePort, PlaytimeSample, ScannerLaunch, WorkbenchRuntime, launcher,
+    MiyoushePort, PlaytimeSample, ScannerLaunch, WorkbenchRuntime, launcher,
 };
 use nsh_app_genshin_go::local_db::{AppDataDir, LocalDb};
 use nsh_core::prelude::*;
@@ -58,8 +58,6 @@ struct Environment {
     #[cfg(target_os = "windows")]
     game_running: Signal<bool>,
     #[cfg(target_os = "windows")]
-    material_sync_mode: Signal<u8>,
-    #[cfg(target_os = "windows")]
     plugin_launches: Signal<u32>,
     #[cfg(target_os = "windows")]
     plugin_launch_mode: Signal<PluginLaunchOutcome>,
@@ -101,45 +99,6 @@ struct Environment {
 }
 
 impl MiyoushePort for Environment {
-    #[cfg(target_os = "windows")]
-    fn sync_mihoyo_materials(
-        &self,
-        request: MaterialSyncRequest,
-    ) -> AccountOperation<std::collections::BTreeMap<String, u32>> {
-        let mode = self.material_sync_mode.get_untracked();
-        let current = self
-            .db
-            .as_ref()
-            .ok()
-            .and_then(|db| db.load_profile().ok())
-            .and_then(|profile| profile.account);
-        let account = request.account;
-        Box::pin(async move {
-            if current.as_ref() != Some(&account) {
-                return Err("米游社授权已变化或移除，请先重新检查授权".into());
-            }
-            match mode {
-                0 => Ok(std::collections::BTreeMap::from([
-                    ("SmallLampGrass".to_owned(), 2),
-                    ("Mora".to_owned(), 250_000),
-                ])),
-                1 => Ok(std::collections::BTreeMap::from([
-                    ("SmallLampGrass".to_owned(), 15),
-                    ("Mora".to_owned(), 300_000),
-                ])),
-                _ => Err("米游社授权已失效，请重新扫码".into()),
-            }
-        })
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    fn sync_mihoyo_materials(
-        &self,
-        _request: MaterialSyncRequest,
-    ) -> AccountOperation<std::collections::BTreeMap<String, u32>> {
-        Box::pin(async { Err("本期仅支持 Windows 米游社材料同步".into()) })
-    }
-
     fn community_clock(&self) -> Option<Clock> {
         Some(Clock {
             day: self.sign_in_day.get_untracked(),
@@ -351,7 +310,9 @@ impl DesktopHost for Environment {
                 launches.update(|n| *n += 1);
                 launched.set(format!("请求启动：{}", directory.display()));
                 running.set(true);
-                Ok(Some(Box::new(move || running.get_untracked()) as GameProcess))
+                Ok(Some(
+                    Box::new(move || running.get_untracked()) as GameProcess
+                ))
             }));
         }
         #[cfg(not(target_os = "windows"))]
@@ -463,6 +424,7 @@ pub fn Fixture() -> impl IntoElement {
         return view().child(text("无法初始化测试数据目录"));
     };
     let db = LocalDb::open(app_data.clone());
+    let seed_db = db.clone();
     let plugins_dir = app_data.plugins_root();
     let database_file = app_data.database_path();
     #[cfg(target_os = "windows")]
@@ -474,8 +436,6 @@ pub fn Fixture() -> impl IntoElement {
         scanner: Rc::default(),
         #[cfg(target_os = "windows")]
         game_running: signal(false),
-        #[cfg(target_os = "windows")]
-        material_sync_mode: signal(0),
         #[cfg(target_os = "windows")]
         plugin_launches: signal(0),
         #[cfg(target_os = "windows")]
@@ -541,6 +501,7 @@ pub fn Fixture() -> impl IntoElement {
     let plugins_dir_beta = environment.plugins_dir.clone();
     let plugins_dir_verify = environment.plugins_dir.clone();
     let database_file_verify = database_file;
+    let unknown_inventory_status = signal(String::new());
     let qr_status = environment.qr_status;
     let uid_lookup = environment.uid_lookup;
     let slow_qr_creation = environment.slow_qr_creation;
@@ -566,8 +527,6 @@ pub fn Fixture() -> impl IntoElement {
     let plugin_pending_outcome = environment.plugin_pending_outcome.clone();
     #[cfg(target_os = "windows")]
     let injected_order = environment.injected_order;
-    #[cfg(target_os = "windows")]
-    let material_sync_mode = environment.material_sync_mode;
     let generation = signal(0_u32);
     #[cfg(target_os = "windows")]
     let capture_controls = {
@@ -969,20 +928,41 @@ pub fn Fixture() -> impl IntoElement {
         .child({
             #[cfg(target_os = "windows")]
             {
+                let seed_db = seed_db.clone();
                 Some(
                     view()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            view()
-                                .on_press(move || material_sync_mode.set(1))
-                                .child(text("模拟米游社材料更新")),
-                        )
-                        .child(
-                            view()
-                                .on_press(move || material_sync_mode.set(2))
-                                .child(text("模拟米游社材料同步失败")),
-                        ),
+                        .test_id("fixture-seed-inventory")
+                        .on_press(move || {
+                            let result = seed_db
+                                .as_ref()
+                                .map_err(Clone::clone)
+                                .and_then(|seed_db| {
+                                    seed_db
+                                        .load_profile()
+                                        .and_then(|profile| {
+                                            profile.active_uid.ok_or_else(|| {
+                                                "请先创建 UID 数据空间".to_owned()
+                                            })
+                                        })
+                                        .and_then(|uid| {
+                                            seed_db.seed_weapon_snapshot_for_tests(
+                                                &uid,
+                                                "2026-12-04T00:00:00Z",
+                                                1_764_806_400_000_000_000,
+                                                r#"[{"key":"UnknownBlade","level":1,"ascension":0,"refinement":1,"location":"","lock":false}]"#,
+                                            )?;
+                                            seed_db.seed_material_snapshot_for_tests(
+                                                &uid,
+                                                "2026-12-05T00:00:00Z",
+                                                1_764_892_800_000_000_000,
+                                                &[("Mora", 500), ("UnknownMaterial", 1)],
+                                            )
+                                        })
+                                });
+                            unknown_inventory_status
+                                .set(result.err().unwrap_or_else(|| "已写入背包历史样本".into()));
+                        })
+                        .child(text("模拟背包历史样本")),
                 )
             }
             #[cfg(not(target_os = "windows"))]
@@ -990,6 +970,10 @@ pub fn Fixture() -> impl IntoElement {
                 None::<View>
             }
         })
+        .child(when(
+            move || !unknown_inventory_status.get().is_empty(),
+            move || text(move || unknown_inventory_status.get()),
+        ))
         )
         .child(text(move || launched.get()))
         .child(when(

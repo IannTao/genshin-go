@@ -1,8 +1,9 @@
 //! GOOD v3 conversion for the captured inventory and roster aggregates.
 //!
-//! Only the four built-in-capture categories are exported. Material counts
-//! continue to come from the `MiYouShe` material sync, so non-equipment items
-//! are intentionally ignored here.
+//! Only the four built-in-capture categories are exported. Material counts are
+//! aggregated from the captured item list and translated through the
+//! encyclopedia's GOOD-key index, so the inventory and growth pages never need
+//! an external material source.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,6 +38,8 @@ pub(crate) struct Export {
     pub(crate) characters: Vec<Character>,
     pub(crate) weapons: Vec<Weapon>,
     pub(crate) artifacts: Vec<Artifact>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) materials: BTreeMap<String, u32>,
     pub(crate) achievements: Vec<u32>,
     #[serde(skip)]
     pub(crate) achievement_capture: AchievementCapture,
@@ -112,12 +115,13 @@ impl Export {
         achievements: &BTreeSet<u32>,
         achievement_capture: &AchievementCapture,
         data: &GameData,
+        material_keys: &BTreeMap<u32, String>,
     ) -> Self {
         let mut resolver = data.resolver();
         let locations = equipment_locations(characters, &mut resolver);
         let characters = export_characters(characters, &mut resolver);
-        let (weapons, artifacts, missing_main_stats) =
-            export_items(items, &locations, &mut resolver);
+        let (weapons, artifacts, materials, missing_main_stats) =
+            export_items(items, &locations, &mut resolver, material_keys);
         let mut warnings = resolver.warnings();
         if let Some(warning) = missing_main_stat_warning(&missing_main_stats) {
             warnings.push(warning);
@@ -132,6 +136,7 @@ impl Export {
             characters,
             weapons,
             artifacts,
+            materials,
             achievements: achievements.iter().copied().collect(),
             achievement_capture: *achievement_capture,
             warnings,
@@ -216,44 +221,62 @@ fn bounded_u8(value: u64, minimum: u8, maximum: u8) -> Option<u8> {
         .filter(|value| (minimum..=maximum).contains(value))
 }
 
-fn export_items(
+pub(super) fn export_items(
     items: &BTreeMap<u64, Item>,
     locations: &BTreeMap<u64, String>,
     resolver: &mut Resolver<'_>,
-) -> (Vec<Weapon>, Vec<Artifact>, BTreeSet<u32>) {
+    material_keys: &BTreeMap<u32, String>,
+) -> (
+    Vec<Weapon>,
+    Vec<Artifact>,
+    BTreeMap<String, u32>,
+    BTreeSet<u32>,
+) {
     let mut weapons = Vec::new();
     let mut artifacts = Vec::new();
+    let mut materials = BTreeMap::<String, u32>::new();
     let mut missing_main_stats = BTreeSet::new();
     for item in items.values() {
-        if !item.has_equip() {
-            continue;
-        }
-        let equip = item.equip();
-        let location = locations.get(&item.guid).cloned().unwrap_or_default();
-        if equip.has_weapon() {
-            if let Some(weapon) = export_weapon(
-                item.item_id,
-                equip.weapon(),
-                location,
-                equip.is_locked,
-                resolver,
-            ) {
-                weapons.push(weapon);
+        if item.has_equip() {
+            let equip = item.equip();
+            let location = locations.get(&item.guid).cloned().unwrap_or_default();
+            if equip.has_weapon() {
+                if let Some(weapon) = export_weapon(
+                    item.item_id,
+                    equip.weapon(),
+                    location,
+                    equip.is_locked,
+                    resolver,
+                ) {
+                    weapons.push(weapon);
+                }
+            } else if equip.has_reliquary()
+                && let Some(artifact) = export_artifact(
+                    item.item_id,
+                    equip.reliquary(),
+                    location,
+                    equip.is_locked,
+                    resolver,
+                    &mut missing_main_stats,
+                )
+            {
+                artifacts.push(artifact);
             }
-        } else if equip.has_reliquary()
-            && let Some(artifact) = export_artifact(
-                item.item_id,
-                equip.reliquary(),
-                location,
-                equip.is_locked,
-                resolver,
-                &mut missing_main_stats,
-            )
-        {
-            artifacts.push(artifact);
+        } else if item.has_material() {
+            // Unmapped new-version materials keep their game item ID so the
+            // inventory can show the original key with a safe fallback hint.
+            let key = material_keys
+                .get(&item.item_id)
+                .cloned()
+                .unwrap_or_else(|| item.item_id.to_string());
+            let count = item.material().count;
+            materials
+                .entry(key)
+                .and_modify(|total| *total = total.saturating_add(count))
+                .or_insert(count);
         }
     }
-    (weapons, artifacts, missing_main_stats)
+    (weapons, artifacts, materials, missing_main_stats)
 }
 
 fn export_weapon(

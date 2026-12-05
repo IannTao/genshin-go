@@ -29,6 +29,8 @@ pub(crate) struct WishesContext {
     pub(crate) revision: Signal<u64>,
     pub(crate) open_profile: Rc<dyn Fn()>,
     pub(crate) overview_columns: Rc<dyn Fn() -> u16>,
+    pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    pub(crate) open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)>,
 }
 
 pub(crate) fn section(context: WishesContext) -> View {

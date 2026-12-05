@@ -97,6 +97,8 @@ enum FiveStarOutcome {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PityRecord {
+    item_id: String,
+    item_kind: ItemKind,
     name: String,
     cost: DrawCost,
     up: Option<FiveStarOutcome>,
@@ -105,6 +107,14 @@ pub(super) struct PityRecord {
 impl PityRecord {
     pub(super) fn name(&self) -> &str {
         &self.name
+    }
+
+    pub(super) fn item_id(&self) -> &str {
+        &self.item_id
+    }
+
+    pub(super) fn item_kind(&self) -> ItemKind {
+        self.item_kind
     }
 
     pub(super) fn draws(&self) -> usize {
@@ -442,6 +452,8 @@ pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistic
                 };
                 if let Some(stats) = pools.get_mut(&pool) {
                     stats.push_five_record(PityRecord {
+                        item_id: wish.item_id().to_owned(),
+                        item_kind: wish.item_kind(),
                         name: wish.display_name(),
                         cost,
                         up: (pool == Pool::Character).then(|| five_star_outcome(wish)),
@@ -461,6 +473,8 @@ pub(super) fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistic
                 };
                 if let Some(stats) = pools.get_mut(&pool) {
                     stats.push_four_record(PityRecord {
+                        item_id: wish.item_id().to_owned(),
+                        item_kind: wish.item_kind(),
                         name: wish.display_name(),
                         cost,
                         up: None,

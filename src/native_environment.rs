@@ -1,6 +1,6 @@
-use crate::launcher::{DesktopHost, DirectoryChoice, DirectoryPurpose, GameLaunch};
 #[cfg(target_os = "windows")]
-use crate::launcher::{MaterialSyncRequest, MiyoushePort};
+use crate::launcher::MiyoushePort;
+use crate::launcher::{DesktopHost, DirectoryChoice, DirectoryPurpose, GameLaunch};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -74,13 +74,6 @@ impl MiyoushePort for NativeMiyousheAdapter {
         request: crate::game_sign_in::GameSignInRequest,
     ) -> crate::game_sign_in::Operation {
         Box::pin(crate::game_sign_in_service::sign_in(request))
-    }
-
-    fn sync_mihoyo_materials(
-        &self,
-        request: MaterialSyncRequest,
-    ) -> crate::accounts::AccountOperation<std::collections::BTreeMap<String, u32>> {
-        Box::pin(crate::inventory::sync_mihoyo_materials(request))
     }
 }
 

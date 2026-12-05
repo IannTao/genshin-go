@@ -1,10 +1,11 @@
 use auto_artifactarium::r#gen::protos::{
-    AvatarInfo, Equip, Item, PacketHead, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
+    AvatarInfo, Equip, Item, Material, PacketHead, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use protobuf::Message;
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use super::{Pipeline, export::round_stat, matcher};
 use crate::capture::{game_data::GameData, login_keys::DispatchKeys};
@@ -24,14 +25,22 @@ fn bundled_data() -> Result<GameData, serde_json::Error> {
     serde_json::from_str(BUNDLED)
 }
 
+fn material_keys() -> BTreeMap<u32, String> {
+    BTreeMap::from([(202, "Mora".to_owned())])
+}
+
 fn pipeline() -> Result<Pipeline, Box<dyn std::error::Error>> {
-    Ok(Pipeline::new(bundled_data()?, &DispatchKeys::load(None)?))
+    Ok(Pipeline::new(
+        bundled_data()?,
+        material_keys(),
+        &DispatchKeys::load(None)?,
+    ))
 }
 
 fn replay(fixture: &Fixture) -> Result<Pipeline, Box<dyn std::error::Error>> {
     let keys = DispatchKeys::load(None)?;
     assert!(keys.keys().contains_key(&fixture.version));
-    let mut pipeline = Pipeline::new(bundled_data()?, &keys);
+    let mut pipeline = Pipeline::new(bundled_data()?, material_keys(), &keys);
     for frame in &fixture.frames {
         let frame = BASE64_STANDARD.decode(frame.as_bytes())?;
         pipeline.receive_frame(frame)?;
@@ -112,6 +121,22 @@ fn material(guid: u64, item_id: u32) -> Item {
 
 fn materials(start: u64) -> Vec<Item> {
     (0..5).map(|index| material(start + index, 202)).collect()
+}
+
+#[test]
+fn unmapped_material_items_keep_their_game_id_as_a_safe_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = bundled_data()?;
+    let mut resolver = data.resolver();
+    let mut item = material(1, 999_999);
+    let mut detail = Material::new();
+    detail.count = 7;
+    item.set_material(detail);
+    let items = BTreeMap::from([(1, item)]);
+    let (_, _, materials, _) =
+        super::export::export_items(&items, &BTreeMap::new(), &mut resolver, &material_keys());
+    assert_eq!(materials.get("999999"), Some(&7));
+    Ok(())
 }
 
 fn avatar(
@@ -568,7 +593,7 @@ fn missing_mappings_warn_and_keep_remaining_records() -> Result<(), Box<dyn std:
     let mut data = bundled_data()?;
     data.weapons.remove(&11301);
     data.affixes.remove(&101_021);
-    let mut pipeline = Pipeline::new(data, &DispatchKeys::load(None)?);
+    let mut pipeline = Pipeline::new(data, material_keys(), &DispatchKeys::load(None)?);
     let base = u64::from(800_000_001_u32) << 32;
     let mut items = vec![
         weapon(base + 1, 11101, 20, 1, 2),

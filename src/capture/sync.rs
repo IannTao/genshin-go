@@ -12,7 +12,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, fmt::Write as _, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::BTreeMap, fmt::Write as _, rc::Rc, time::Duration};
 
 use nsh_core::{element::timer, prelude::*};
 use tokio::sync::oneshot;
@@ -48,6 +48,7 @@ pub(crate) struct Prepared {
     session: CaptureSession,
     keys: DispatchKeys,
     data: GameData,
+    material_keys: BTreeMap<u32, String>,
     started: i64,
 }
 
@@ -67,6 +68,7 @@ pub(crate) struct Sync {
     desktop: Rc<dyn DesktopHost>,
     profile: Signal<Profile>,
     revisions: RoleDataRevisions,
+    material_keys: BTreeMap<u32, String>,
     phase: Signal<Phase>,
     interrupt: RefCell<Option<oneshot::Sender<()>>>,
     message: Signal<String>,
@@ -79,12 +81,14 @@ impl Sync {
         desktop: Rc<dyn DesktopHost>,
         profile: Signal<Profile>,
         revisions: RoleDataRevisions,
+        material_keys: BTreeMap<u32, String>,
     ) -> Rc<Self> {
         Rc::new(Self {
             db,
             desktop,
             profile,
             revisions,
+            material_keys,
             phase: signal(Phase::Idle),
             interrupt: RefCell::new(None),
             message: signal(String::new()),
@@ -204,6 +208,7 @@ impl Sync {
             session: session?,
             keys,
             data: loaded.data,
+            material_keys: self.material_keys.clone(),
             started: now_ms()?,
         })
     }
@@ -257,7 +262,7 @@ impl Runner {
         revisions: RoleDataRevisions,
         message: Signal<String>,
     ) -> Self {
-        let pipeline = Pipeline::new(prepared.data, &prepared.keys);
+        let pipeline = Pipeline::new(prepared.data, prepared.material_keys, &prepared.keys);
         Self {
             session: prepared.session,
             pipeline,

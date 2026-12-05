@@ -7,6 +7,10 @@ publish = false
 [workspace]
 exclude = ["vendor/auto-artifactarium", "vendor/mhy-kcp"]
 
+[features]
+# Enables test-only seeding helpers used by the isolated launcher fixture.
+fixture = []
+
 [lints]
 workspace = true
 
