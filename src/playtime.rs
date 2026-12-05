@@ -10,7 +10,7 @@ use crate::launcher::{
 };
 use crate::local_db::LocalDb;
 use chrono::Datelike;
-use nsh_base::alert_dialog;
+use nsh_base::{AlertDialogOptions, alert_dialog};
 use nsh_core::element::{desktop::on_app_quit, timer};
 use nsh_core::prelude::*;
 use std::{
@@ -654,12 +654,7 @@ impl PlaytimeSession {
 
     fn confirm_clear(&self) {
         let session = self.clone();
-        let answer = alert_dialog()
-            .title("确认清空全部游玩记录？")
-            .description("将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。")
-            .cancel("cancel", "取消")
-            .destructive("clear", "确认清空")
-            .show();
+        let answer = clear_confirmation().show();
         spawn(async move {
             if answer
                 .await
@@ -758,6 +753,18 @@ impl PlaytimeSession {
                 }
             })
     }
+}
+
+/// Builds the destructive playtime clear confirmation.
+///
+/// The cancel button comes first, so Windows gives it the default focus and
+/// Escape presses it without clearing anything.
+fn clear_confirmation() -> AlertDialogOptions {
+    alert_dialog()
+        .title("确认清空全部游玩记录？")
+        .description("将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。")
+        .cancel("cancel", "取消")
+        .destructive("clear", "确认清空")
 }
 
 fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
@@ -1155,6 +1162,81 @@ mod tests {
         assert_eq!(format_duration(3_600), "1 小时 0 分钟");
         assert_eq!(format_duration(4_020), "1 小时 7 分钟");
         assert_eq!(format_duration(128 * 3_600 + 35 * 60), "128 小时 35 分钟");
+    }
+
+    #[test]
+    fn clear_confirmation_puts_cancel_first_without_a_regular_action() {
+        let dialog = clear_confirmation();
+        assert_eq!(dialog.title.as_deref(), Some("确认清空全部游玩记录？"));
+        assert_eq!(dialog.actions[0].label, "取消");
+        assert_eq!(dialog.actions[0].role, nsh_base::AlertDialogRole::Cancel);
+        assert_eq!(dialog.actions[1].label, "确认清空");
+        assert_eq!(
+            dialog.actions[1].role,
+            nsh_base::AlertDialogRole::Destructive
+        );
+        assert!(
+            dialog
+                .actions
+                .iter()
+                .all(|action| action.role != nsh_base::AlertDialogRole::Default),
+            "a regular action would take the Windows default focus from 取消"
+        );
+        assert!(dialog.description.is_some_and(|text| {
+            text.contains("不影响各游戏 UID 的数据或米游社授权")
+        }));
+    }
+
+    #[test]
+    fn clearing_playtime_discards_history_and_restarts_the_running_session() -> Result<(), String> {
+        let temp = TempDb::open("playtime-clear-running")?;
+        let old = temp.playtime_begin(400, 400)?;
+        temp.playtime_finish(old, 700, 300, 700)?;
+        let desktop = Rc::new(FakeDesktop::new(vec![
+            sample(1_000, 1_000, true),
+            sample(1_100, 1_100, true),
+        ]));
+        let mut tracker = Tracker::open(Ok((*temp).clone()), desktop);
+        assert_eq!(tracker.sessions.len(), 1);
+        let previous_id = tracker.live.ok_or("expected a running session")?.id;
+
+        tracker.clear();
+
+        assert_eq!(tracker.sessions.len(), 0);
+        assert_eq!(temp.playtime_sessions()?.len(), 0);
+        let live = tracker.live.ok_or("expected a restarted running session")?;
+        assert_ne!(live.id, previous_id);
+        assert_eq!(live.started_at, 1_100);
+        assert_eq!(live.active.as_secs(), 0);
+        let open = temp.playtime_open_sessions()?;
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].id, live.id);
+        assert_eq!(open[0].started_at, 1_100);
+        assert_eq!(open[0].active_seconds, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn clearing_playtime_while_idle_leaves_the_empty_state() -> Result<(), String> {
+        let temp = TempDb::open("playtime-clear-idle")?;
+        let old = temp.playtime_begin(400, 400)?;
+        temp.playtime_finish(old, 700, 300, 700)?;
+        let desktop = Rc::new(FakeDesktop::new(vec![
+            sample(1_000, 0, false),
+            sample(1_000, 0, false),
+        ]));
+
+        let mut tracker = Tracker::open(Ok((*temp).clone()), desktop);
+        assert_eq!(tracker.sessions.len(), 1);
+        tracker.clear();
+
+        assert!(tracker.live.is_none());
+        assert_eq!(tracker.sessions.len(), 0);
+        assert!(tracker.board().empty());
+        assert_eq!(tracker.board().error, None);
+        assert_eq!(temp.playtime_sessions()?.len(), 0);
+        assert_eq!(temp.playtime_open_sessions()?.len(), 0);
+        Ok(())
     }
 
     #[test]
