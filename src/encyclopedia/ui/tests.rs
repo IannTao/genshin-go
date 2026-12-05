@@ -33,6 +33,18 @@ fn tabs_and_metadata_keep_one_ordered_source() {
 }
 
 #[test]
+fn detail_state_starts_at_base_level_and_first_refinement() {
+    let detail = Detail::new(EntryRef {
+        category: Category::Characters,
+        index: 0,
+    });
+    assert_eq!(
+        (detail.level, detail.phase, detail.rank, detail.talent_level),
+        (1, 0, 1, 1)
+    );
+}
+
+#[test]
 fn filter_fields_map_to_distinct_slots() {
     for (index, field) in [Field::Element, Field::Weapon, Field::Rarity, Field::Kind]
         .into_iter()

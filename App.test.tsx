@@ -83,6 +83,84 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   expect(app.shows("id:encyclopedia-search-results")).toBe(false);
 });
 
+windowsTest("opens encyclopedia details with live calculations and a nested return stack", async () => {
+  const app = await open(".", { width: 1040, height: 900, platform: "windows" });
+  await app.press("id:nav-encyclopedia");
+  await app.press("id:encyclopedia-filter-element >> text:火");
+  await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
+  await app.press("id:encyclopedia-filter-rarity >> text:5 星");
+  await app.press("id:encyclopedia-card-characters-hutao");
+
+  expect(app.shows("id:encyclopedia-detail-characters-hutao")).toBe(true);
+  expect(app.shows("id:encyclopedia-detail-trail")).toBe(true);
+  expect(app.texts().join("\n")).toContain("角色 胡桃");
+  expect(app.texts()).toContain("1210.7");
+  await app.press("id:encyclopedia-level-90");
+  await app.press("id:encyclopedia-phase-6");
+  expect(app.texts()).toContain("15552.3");
+  expect(app.texts()).toContain("106.4");
+  expect(app.texts()).toContain("876.2");
+  expect(app.texts()).toContain("暴击伤害 38.4%");
+  expect(app.shows("id:encyclopedia-detail-talents")).toBe(true);
+  expect(app.texts().join("\n")).toContain("往生秘传枪法");
+  expect(app.texts().join("\n")).toContain("安神秘法");
+  expect(app.texts().join("\n")).toContain("幽蝶能留一缕芳");
+
+  await app.press("id:encyclopedia-material-link-lvl3-guidetodiligence");
+  expect(app.shows("id:encyclopedia-detail-materials-guidetodiligence")).toBe(true);
+  const materialTexts = app.texts().join("\n");
+  expect(materialTexts).toContain("角色天赋素材");
+  expect(materialTexts).toContain("周二");
+  expect(materialTexts).toContain("周五");
+  expect(materialTexts).toContain("周日");
+  expect(materialTexts).toContain("精通秘境：深炎之底");
+  expect(app.shows("id:encyclopedia-link-characters-hutao")).toBe(true);
+
+  await app.press("id:encyclopedia-link-domains-domainofmasteryheartoftheflamesii");
+  expect(app.shows("id:encyclopedia-detail-domains-domainofmasteryheartoftheflamesii")).toBe(true);
+  expect(app.texts().join("\n")).toContain("开放日");
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:encyclopedia-detail-materials-guidetodiligence")).toBe(true);
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:encyclopedia-detail-characters-hutao")).toBe(true);
+  expect(app.texts()).toContain("15552.3");
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:encyclopedia-card-characters-hutao")).toBe(true);
+
+  await app.press("id:encyclopedia-tab-weapons");
+  await app.type("encyclopedia-search", "护摩");
+  await app.press("id:encyclopedia-result-weapons-staffofhoma");
+  expect(app.shows("id:encyclopedia-detail-weapons-staffofhoma")).toBe(true);
+  expect(app.texts()).toContain("45.9");
+  await app.press("id:encyclopedia-level-90");
+  await app.press("id:encyclopedia-phase-6");
+  expect(app.texts()).toContain("608.1");
+  expect(app.texts().join("\n")).toContain("66.2%");
+  await app.press("id:encyclopedia-refinement-5");
+  expect(app.texts().join("\n")).toContain("生命值提升40%");
+
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:encyclopedia-search-results")).toBe(true);
+  expect(app.shows("id:encyclopedia-result-weapons-staffofhoma")).toBe(true);
+
+  const details = [
+    ["artifacts", "artifacts-adaycarvedfromrisingwinds", "套装效果"],
+    ["domains", "domains-domainofblessingautumnhunti", "开放与推荐"],
+    ["enemies", "enemies-abyssheraldfrostfall", "元素抗性"],
+    ["foods", "foods-aarumixedrice", "品质与配方"],
+    ["crafts", "crafts-aberrantcoreofthedeepshadow", "合成配方"],
+    ["achievements", "achievements-25gansas", "成就信息"],
+  ] as const;
+  for (const [tab, card, section] of details) {
+    await app.press(`id:encyclopedia-tab-${tab}`);
+    await app.press(`id:encyclopedia-card-${card}`);
+    expect(app.shows(`id:encyclopedia-detail-${card}`)).toBe(true);
+    expect(app.texts().join("\n")).toContain(section);
+    await app.press("id:encyclopedia-detail-back");
+    expect(app.shows(`id:encyclopedia-card-${card}`)).toBe(true);
+  }
+});
+
 windowsTest("syncs light/dark theme and sidebar state between the topbar and Settings Appearance", async () => {
   const app = await open(".", { width: 1040, height: 720, platform: "windows", colorScheme: "light" });
   expect(app.shows("id:launcher-topbar >> id:launcher-sidebar-toggle")).toBe(true);
