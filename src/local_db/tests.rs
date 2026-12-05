@@ -2,6 +2,7 @@ use super::cipher::{ToggleFailingCipher, XorTestCipher, encrypt_cookie};
 use super::files::{AppDataDir, ArchiveBucket, atomic_write, random_u32, random_uuid};
 use super::{GrantScope, LocalDb, TempDb};
 use crate::accounts::Authorization;
+use crate::game_sign_in::{GameSignInRecord, GameSignInStatus};
 use crate::profile::VerifiedAccount;
 use rusqlite::{Connection, ErrorCode};
 use std::fs;
@@ -385,6 +386,47 @@ fn migrates_uid_spaces_and_preserves_their_separate_history()
     );
     drop(db);
     fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn persists_game_sign_in_preference_and_daily_records_per_account_and_uid()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::open("genshin-go-game-signin")?;
+    let profile = temp.save_authorization(grant("10001", "test-cookie"), "123456789", None)?;
+    let account = profile.account.ok_or("no saved account")?;
+    assert!(temp.game_sign_in_enabled()?);
+
+    let record = GameSignInRecord {
+        day: 20,
+        status: GameSignInStatus::Signed,
+        reward_name: Some("原石".into()),
+        reward_count: Some(20),
+        month_signed_days: Some(12),
+        updated_at: 100,
+    };
+    temp.save_game_sign_in_record(&account, &record)?;
+    assert_eq!(
+        temp.game_sign_in_records(&account, 14, 20)?,
+        vec![record.clone()]
+    );
+
+    let other = VerifiedAccount {
+        account_id: "10002".into(),
+        uid: "987654321".into(),
+        revision: "other".into(),
+    };
+    assert_eq!(
+        temp.game_sign_in_records(&other, 14, 20)?,
+        Vec::<GameSignInRecord>::new()
+    );
+
+    let reopened = LocalDb::open(temp.app_data().clone())?;
+    assert!(reopened.game_sign_in_enabled()?);
+    assert_eq!(
+        reopened.game_sign_in_records(&account, 14, 20)?,
+        vec![record]
+    );
     Ok(())
 }
 

@@ -5,7 +5,7 @@ use crate::{
 };
 use reqwest::header;
 use serde_json::Value;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use windows::Win32::System::WindowsProgramming::{
     QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
 };
@@ -17,23 +17,12 @@ const MAX_REPLY_BYTES: usize = 64 * 1024;
 const SIGN_MISSION_ID: u64 = 58;
 const SIGN_MISSION_KEY: &str = "continuous_sign";
 
-fn unix_seconds() -> Option<u64> {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|elapsed| elapsed.as_secs())
-}
-
-fn service_day(seconds: u64) -> u64 {
-    (seconds + 8 * 3600) / 86_400
-}
-
 #[expect(
     unsafe_code,
     reason = "Windows clock queries take no arguments and return counts by value"
 )]
 pub(crate) fn clock() -> Option<Clock> {
-    let day = service_day(unix_seconds()?);
+    let day = miyoushe::beijing_day(miyoushe::unix_seconds()?);
     // These clocks share the same epoch and tick size. Only the first includes sleep.
     let ticks =
         unsafe { QueryInterruptTimePrecise().saturating_sub(QueryUnbiasedInterruptTimePrecise()) };
@@ -213,8 +202,9 @@ async fn submit(
     {
         return Err(Failure::Authorization);
     }
-    let timestamp = unix_seconds().ok_or_else(|| Failure::Other("系统时间异常".into()))?;
-    if service_day(timestamp) != day {
+    let timestamp =
+        miyoushe::unix_seconds().ok_or_else(|| Failure::Other("系统时间异常".into()))?;
+    if miyoushe::beijing_day(timestamp) != day {
         return Err(Failure::Other("签到日期已变更".into()));
     }
     let ds = miyoushe::ds2(SIGN_IN_SALT, timestamp, SIGN_BODY, "")
@@ -248,9 +238,9 @@ mod tests {
 
     #[test]
     fn beijing_day_changes_at_1600_utc() {
-        assert_eq!(service_day(57_599), 0);
-        assert_eq!(service_day(57_600), 1);
-        assert_eq!(service_day(143_999), 1);
+        assert_eq!(miyoushe::beijing_day(57_599), 0);
+        assert_eq!(miyoushe::beijing_day(57_600), 1);
+        assert_eq!(miyoushe::beijing_day(143_999), 1);
     }
 
     #[test]

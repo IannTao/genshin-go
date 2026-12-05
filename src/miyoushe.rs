@@ -7,7 +7,7 @@
 use azure_core::http::Response as SdkResponse;
 use reqwest::{Client as HttpClient, RequestBuilder, Response, StatusCode, header};
 use serde_json::Value;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uigf_mihoyo::ds::{DsGeneration, DsSigningOptions};
 
 /// `MiYouShe` application identifier shared by Passport and risk-control headers.
@@ -151,6 +151,19 @@ pub(crate) const fn is_timeout_status(status: u16) -> bool {
     matches!(status, 408 | 504)
 }
 
+/// Reads the current Unix time, or `None` when the system clock predates the epoch.
+pub(crate) fn unix_seconds() -> Option<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|elapsed| elapsed.as_secs())
+}
+
+/// Converts Unix seconds to the Beijing calendar day (UTC+08:00).
+pub(crate) const fn beijing_day(seconds: u64) -> u64 {
+    (seconds + 8 * 3600) / 86_400
+}
+
 /// Reads the numeric `retcode` shared by `MiYouShe` JSON replies.
 pub(crate) fn retcode(value: &Value) -> Result<i64, Failure> {
     value["retcode"].as_i64().ok_or(Failure::MissingCode)
@@ -177,6 +190,14 @@ pub(crate) fn ds2(salt: &str, timestamp: u64, body: &str, query: &str) -> Result
             .with_timestamp(timestamp)
             .with_body(body)
             .with_query(query),
+    )
+    .map_err(|_| Failure::Signing)
+}
+
+/// Creates the DS1 header used by the legacy game sign-in activity endpoints.
+pub(crate) fn ds1(salt: &str, timestamp: u64) -> Result<String, Failure> {
+    uigf_mihoyo::ds::create_header(
+        &DsSigningOptions::new(salt, DsGeneration::V1).with_timestamp(timestamp),
     )
     .map_err(|_| Failure::Signing)
 }
@@ -245,6 +266,28 @@ mod tests {
                 "salt={SIGN_IN_SALT}&t={timestamp}&r={}&b={{\"gids\":2}}&q=",
                 parts[1]
             ))
+        );
+        assert_eq!(parts[2], expected);
+    }
+
+    #[test]
+    fn signs_ds1_with_a_six_character_nonce() {
+        let timestamp = 1_700_000_000;
+        let Ok(header) = ds1(BINDING_SALT, timestamp) else {
+            panic!("DS1 signing failed");
+        };
+        let parts: Vec<&str> = header.split(',').collect();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0], timestamp.to_string());
+        assert_eq!(parts[1].len(), 6);
+        assert!(
+            parts[1]
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte.is_ascii_lowercase())
+        );
+        let expected = format!(
+            "{:x}",
+            md5::compute(format!("salt={BINDING_SALT}&t={timestamp}&r={}", parts[1]))
         );
         assert_eq!(parts[2], expected);
     }
