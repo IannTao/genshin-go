@@ -10,6 +10,10 @@ use nsh_core::prelude::*;
 use serde_json::Value;
 use std::{collections::BTreeSet, rc::Rc};
 
+mod detail;
+
+use detail::Detail;
+
 const PAGE_SIZE: usize = 8;
 const CARD_IMAGE_SIZE: f32 = 56.0;
 const ROW_IMAGE_SIZE: f32 = 32.0;
@@ -241,16 +245,45 @@ pub(crate) fn section(
         filters: signal(Filters::default()),
         page: signal(0_usize),
     };
+    let route: Signal<Vec<Detail>> = signal(Vec::new());
+    let open: Rc<dyn Fn(EntryRef)> = Rc::new(move |entry| {
+        route.update(|stack| {
+            if stack.last().is_none_or(|top| top.entry != entry) {
+                stack.push(Detail::new(entry));
+            }
+        });
+    });
+    let back: Rc<dyn Fn()> = Rc::new(move || {
+        route.update(|stack| {
+            stack.pop();
+        });
+    });
+    let controls = view()
+        .test_id("encyclopedia-controls")
+        .gap_3()
+        .child(category_tabs(browse))
+        .child(search_row(browse.query))
+        .style_when(move || !route.get().is_empty(), Styled::hidden);
     let content = dynamic({
         let data = data.clone();
-        move || page_body(&data, image_cache.as_ref(), columns.as_ref(), browse)
+        let open = open.clone();
+        let back = back.clone();
+        move || {
+            let stack = route.get();
+            if stack.is_empty() {
+                page_body(&data, image_cache.as_ref(), columns.as_ref(), browse, &open)
+                    .into_element()
+            } else {
+                detail::page(&data, image_cache.as_ref(), &stack, route, &open, &back)
+                    .into_element()
+            }
+        }
     });
     view()
         .test_id("encyclopedia-page")
         .gap_3()
         .child(header(&data))
-        .child(category_tabs(browse))
-        .child(search_row(browse.query))
+        .child(controls)
         .child(content)
 }
 
@@ -364,13 +397,14 @@ fn page_body(
     images: Option<&ImageCache>,
     columns: &dyn Fn() -> u16,
     browse: Browse,
+    open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let text = browse.query.get();
     let text = text.trim();
     if text.is_empty() {
-        browse_body(data, images, columns, browse)
+        browse_body(data, images, columns, browse, open)
     } else {
-        search(data, images, text)
+        search(data, images, text, open)
     }
 }
 
@@ -379,6 +413,7 @@ fn browse_body(
     images: Option<&ImageCache>,
     columns: &dyn Fn() -> u16,
     browse: Browse,
+    open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let tab = browse.tab.get();
     let selected = browse.filters.get();
@@ -398,7 +433,7 @@ fn browse_body(
     if total == 0 {
         return content.child(empty(tab, browse, &selected));
     }
-    content = content.child(cards(data, images, columns, &entries[start..end]));
+    content = content.child(cards(data, images, columns, &entries[start..end], open));
     if pages > 1 {
         content = content.child(pagination(browse, current, pages, total, tab.unit()));
     }
@@ -443,6 +478,7 @@ fn cards(
     images: Option<&ImageCache>,
     columns: &dyn Fn() -> u16,
     entries: &[EntryRef],
+    open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     view()
         .test_id("encyclopedia-list")
@@ -452,7 +488,7 @@ fn cards(
         .children(
             entries
                 .iter()
-                .map(|&entry| card(data, images, entry).into_element()),
+                .map(|&entry| card(data, images, entry, open).into_element()),
         )
 }
 
@@ -465,7 +501,12 @@ fn entry_summary(data: &Data, entry: EntryRef) -> (String, String) {
     (display_name(item), fact)
 }
 
-fn card(data: &Data, images: Option<&ImageCache>, entry: EntryRef) -> View {
+fn card(
+    data: &Data,
+    images: Option<&ImageCache>,
+    entry: EntryRef,
+    open: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let item = data.entry(entry);
     let (name, fact) = entry_summary(data, entry);
     let mut card = view()
@@ -482,6 +523,7 @@ fn card(data: &Data, images: Option<&ImageCache>, entry: EntryRef) -> View {
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
+        .role(AccessibilityRole::Button)
         .child(
             view()
                 .flex_row()
@@ -518,10 +560,23 @@ fn card(data: &Data, images: Option<&ImageCache>, entry: EntryRef) -> View {
                 .min_w(px(0.0)),
         );
     }
-    card
+    crate::keyboard::register_button(
+        card,
+        Rc::new({
+            let open = open.clone();
+            move || open(entry)
+        }),
+        None,
+    )
+    .0
 }
 
-fn search(data: &Data, images: Option<&ImageCache>, query: &str) -> View {
+fn search(
+    data: &Data,
+    images: Option<&ImageCache>,
+    query: &str,
+    open: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let groups = grouped_search(data, query);
     let total = groups.iter().map(Vec::len).sum::<usize>();
     if total == 0 {
@@ -553,11 +608,17 @@ fn search(data: &Data, images: Option<&ImageCache>, query: &str) -> View {
                 .iter()
                 .enumerate()
                 .filter(|(_, entries)| !entries.is_empty())
-                .map(|(index, entries)| search_group(data, images, Tab::ALL[index], entries)),
+                .map(|(index, entries)| search_group(data, images, Tab::ALL[index], entries, open)),
         )
 }
 
-fn search_group(data: &Data, images: Option<&ImageCache>, tab: Tab, entries: &[EntryRef]) -> View {
+fn search_group(
+    data: &Data,
+    images: Option<&ImageCache>,
+    tab: Tab,
+    entries: &[EntryRef],
+    open: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let shown = entries.len().min(PAGE_SIZE);
     let mut group = view()
         .test_id(&format!("encyclopedia-search-group-{}", tab.key()))
@@ -573,7 +634,7 @@ fn search_group(data: &Data, images: Option<&ImageCache>, tab: Tab, entries: &[E
                 .text_color(ACCENT),
         );
     for &entry in &entries[..shown] {
-        group = group.child(search_row_item(data, images, entry));
+        group = group.child(search_row_item(data, images, entry, open));
     }
     if entries.len() > shown {
         group = group.child(
@@ -588,10 +649,15 @@ fn search_group(data: &Data, images: Option<&ImageCache>, tab: Tab, entries: &[E
     group
 }
 
-fn search_row_item(data: &Data, images: Option<&ImageCache>, entry: EntryRef) -> View {
+fn search_row_item(
+    data: &Data,
+    images: Option<&ImageCache>,
+    entry: EntryRef,
+    open: &Rc<dyn Fn(EntryRef)>,
+) -> View {
     let item = data.entry(entry);
     let (name, fact) = entry_summary(data, entry);
-    view()
+    let row = view()
         .test_id(&format!(
             "encyclopedia-result-{}-{}",
             entry.category().key(),
@@ -601,6 +667,7 @@ fn search_row_item(data: &Data, images: Option<&ImageCache>, entry: EntryRef) ->
         .items_center()
         .gap_2()
         .py_2()
+        .role(AccessibilityRole::Button)
         .child(image_slot(images, item, entry.category(), ROW_IMAGE_SIZE))
         .child(
             view()
@@ -614,7 +681,16 @@ fn search_row_item(data: &Data, images: Option<&ImageCache>, entry: EntryRef) ->
                         .text_color(MUTED_INK)
                         .min_w(px(0.0)),
                 ),
-        )
+        );
+    crate::keyboard::register_button(
+        row,
+        Rc::new({
+            let open = open.clone();
+            move || open(entry)
+        }),
+        None,
+    )
+    .0
 }
 
 fn filter_bar(data: &Data, tab: Tab, browse: Browse) -> View {

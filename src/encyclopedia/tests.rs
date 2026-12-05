@@ -233,6 +233,100 @@ fn weapon_growth_and_refinement_cover_all_steps() -> Result<(), String> {
 }
 
 #[test]
+fn enemy_resistances_cover_elements_in_player_order() -> Result<(), String> {
+    let data = bundled_data()?;
+    let resistances = data.enemy_resistances("pyroslime")?;
+    assert_eq!(resistances.len(), 8);
+    assert_eq!(resistances[0].label, "物理");
+    assert!(
+        resistances
+            .iter()
+            .any(|entry| entry.label == "火" && (entry.value - 0.1).abs() < 0.001)
+    );
+    assert!(data.enemy_resistances("unknown").is_err());
+    Ok(())
+}
+
+#[test]
+fn material_users_cross_link_characters_and_weapons() -> Result<(), String> {
+    let data = bundled_data()?;
+    let silk = data
+        .by_slug(Category::Materials, "silkflower")
+        .ok_or("未找到霓裳花")?;
+    let silk_users = data.material_users(silk);
+    assert!(
+        silk_users
+            .characters
+            .iter()
+            .any(|&entry| data.entry(entry).slug() == "hutao"),
+        "霓裳花应关联胡桃"
+    );
+    assert_eq!(silk_users.weapons.len(), 0);
+
+    let branch = data
+        .by_slug(Category::Materials, "deadleylinebranch")
+        .ok_or("未找到地脉的旧枝")?;
+    let branch_users = data.material_users(branch);
+    assert_ne!(branch_users.weapons.len(), 0);
+
+    let guide = data
+        .by_slug(Category::Materials, "guidetodiligence")
+        .ok_or("未找到「勤劳」的指引")?;
+    assert!(
+        data.material_users(guide)
+            .characters
+            .iter()
+            .any(|&entry| data.entry(entry).slug() == "hutao"),
+        "天赋材料应关联胡桃"
+    );
+    assert_eq!(
+        data.find_name(Category::Materials, "地脉的旧枝")
+            .map(|entry| data.entry(entry).slug()),
+        Some("deadleylinebranch")
+    );
+    Ok(())
+}
+
+#[test]
+fn growth_caps_expose_every_ascension_phase() -> Result<(), String> {
+    let data = bundled_data()?;
+    assert_eq!(
+        data.character_level_caps("hutao")?,
+        [20_u8, 40, 50, 60, 70, 80, 90]
+    );
+    assert_eq!(
+        data.weapon_level_caps("staffofhoma")?,
+        [20_u8, 40, 50, 60, 70, 80, 90]
+    );
+    assert!(data.character_level_caps("unknown").is_err());
+    assert!(data.weapon_level_caps("unknown").is_err());
+    Ok(())
+}
+
+#[test]
+fn linked_lookups_cross_reference_details() -> Result<(), String> {
+    let data = bundled_data()?;
+    assert_eq!(
+        data.find_linked(Some(100_029), "霓裳花")
+            .map(|entry| data.entry(entry).slug()),
+        Some("silkflower")
+    );
+    let artifact = data
+        .by_slug(Category::Artifacts, "crimsonwitchofflames")
+        .ok_or("未找到炽烈的炎之魔女")?;
+    assert!(
+        data.artifact_domains(artifact)
+            .iter()
+            .any(|&entry| data.entry(entry).slug() == "domainofblessingroaringfirei")
+    );
+    let group = data
+        .by_slug(Category::AchievementGroups, "arealmbeyondseriesi")
+        .ok_or("未找到成就合辑")?;
+    assert_ne!(data.achievement_group_members(group).len(), 0);
+    Ok(())
+}
+
+#[test]
 fn talent_multipliers_cover_levels_one_to_fifteen() -> Result<(), String> {
     let data = bundled_data()?;
     let level_one = data.talent_rows("hutao", Talent::NormalAttack, 1)?;
