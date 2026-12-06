@@ -336,6 +336,23 @@ scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=1
 
 新构建 `GenshinGoAgent.dll` 21:54:52、1,163,264 字节；35 个 agent 测试通过、clippy 干净。需要再次重启游戏验证。
 
+#### 第二次聚焦采样（2026-12-06，291,218 样本）与主线程修复（22:00:26）
+
+这次数据完整：`candidates=6 attempts=70050 ok=70049 errors=0 empty=1 samples=291218 unique=23`。但 `logic_frames` 全为 0，说明选中的 6 个线程仍是**线程池/协程工作线程**，不是游戏主线程。
+
+- `## NEW DURING WINDOW` 只有 `YS+0x19C0A31B count=657 first_ms=5974` 较显著。反汇编该地址所在函数（起点约 `0x19C0A240`）：比较 `-1/-2`、把参数存到对象 `+0x28/+0x38`、使用 `0x989680`（10,000,000，TimeSpan 每秒 tick 数）与 `0x2710`（10,000 ms）做换算，最后 `movb $0x1,%al` 返回 true——这是 **TimeSpan/计时器换算**，不是装备。
+- 最高频 `YS+0x19C304AE count=70049`（每个样本都出现）所在函数通过 `callq *0x18(%r12)` 调委托，并把状态写到对象 `+0x40/+0x48`（`xorb $0x1` 翻转布尔），是**迭代器/协程状态机 MoveNext**的等待点；`0x19C304AE` 及其他高频地址属于工作线程等待栈，不是渲染/物理主循环。
+
+根因：主线程在采样瞬间停在原生 `Present`/等待，128 个栈字内没有托管帧，因此没进候选；候选全是栈顶带 mscorlib 等待帧的工作线程。
+
+修复：
+
+- `select_candidates` 始终把**进程中 TID 最小的线程**（主线程）作为第一候选，即使它当前 `managed=0`；其余按 `logic_frames`/`managed_frames` 取最多 2 个。
+- 栈扫描从 128 加深到 **512 个字**（4 KiB），足以越过原生 `Present` 栈帧。
+- 输出头新增 `main_thread=<tid>`，候选行用 `main` 标记主线程。
+
+新构建 `GenshinGoAgent.dll` 22:00:26、1,166,336 字节；35 个测试通过、clippy 干净。需要再次重启验证主线程是否被采到。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。

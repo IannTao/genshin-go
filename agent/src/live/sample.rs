@@ -42,11 +42,11 @@ const LOGIC_RANGES: &[(u64, u64)] = &[(0x0F42_8110, 0x0F42_A626), (0x117B_C600, 
 /// Sampling cadence and stack depth.
 const INTERVAL: Duration = Duration::from_millis(2);
 /// Scan deep enough to reach managed frames below native `Present` frames.
-const STACK_WORDS: usize = 128;
+const STACK_WORDS: usize = 512;
 /// Maximum addresses buffered per thread sample while it is suspended.
-const MAX_SAMPLES: usize = 4096;
+const MAX_SAMPLES: usize = 2048;
 /// How many candidate threads to sample per tick.
-const MAX_CANDIDATES: usize = 6;
+const MAX_CANDIDATES: usize = 3;
 /// Attempt a full thread re-selection at most this often while sampling yields nothing.
 const RESELECT_INTERVAL: Duration = Duration::from_millis(500);
 /// Methods first seen after this point are marked as new during the window.
@@ -100,7 +100,7 @@ fn run(duration: Duration) {
         }
         let mut produced = 0_u64;
         let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        for &(thread_id, _, _) in &candidates {
+        for &(thread_id, _, _, _) in &candidates {
             attempts += 1;
             match read_thread_samples(thread_id, &mem, &mut buffer) {
                 Some(len) => {
@@ -145,10 +145,15 @@ fn run(duration: Duration) {
 /// Threads that cannot be opened are skipped; threads with `managed == 0` are
 /// not candidates at all, which prevents the previous "first thread with zero
 /// score wins" failure. Candidates are ranked by logic frames, then IL2CPP frames.
-fn select_candidates(mem: &CurrentProcessMemory, buffer: &mut [u64]) -> Vec<(u32, usize, usize)> {
+fn select_candidates(
+    mem: &CurrentProcessMemory,
+    buffer: &mut [u64],
+) -> Vec<(u32, usize, usize, bool)> {
     let base = CURRENT_BASE.load(Ordering::Relaxed);
     let mut candidates = Vec::new();
+    let mut min_thread = u32::MAX;
     for_each_thread(|thread_id| {
+        min_thread = min_thread.min(thread_id);
         let Some(len) = read_thread_samples(thread_id, mem, buffer) else {
             return;
         };
@@ -166,13 +171,21 @@ fn select_candidates(mem: &CurrentProcessMemory, buffer: &mut [u64]) -> Vec<(u32
             }
         }
         if managed > 0 {
-            candidates.push((thread_id, logic, managed));
+            candidates.push((thread_id, logic, managed, false));
         }
     });
+    if min_thread != u32::MAX {
+        if let Some(entry) = candidates.iter_mut().find(|(tid, ..)| *tid == min_thread) {
+            entry.3 = true;
+        } else {
+            candidates.push((min_thread, 0, 0, true));
+        }
+    }
     candidates.sort_by(|left, right| {
         right
-            .1
-            .cmp(&left.1)
+            .3
+            .cmp(&left.3)
+            .then(right.1.cmp(&left.1))
             .then(right.2.cmp(&left.2))
             .then(left.0.cmp(&right.0))
     });
@@ -366,7 +379,7 @@ fn resolve_name(rva: u64, entries: &[(u64, String)]) -> Option<&str> {
 )]
 fn build_report(
     duration: Duration,
-    candidates: &[(u32, usize, usize)],
+    candidates: &[(u32, usize, usize, bool)],
     attempts: u64,
     ok: u64,
     errors: u64,
@@ -379,19 +392,24 @@ fn build_report(
     let mut report = String::from("# Genshin-Go in-process call sample\n");
     let top = candidates
         .first()
-        .map_or_else(|| "?".to_owned(), |(thread, _, _)| thread.to_string());
+        .map_or_else(|| "?".to_owned(), |(thread, _, _, _)| thread.to_string());
+    let main = candidates
+        .iter()
+        .find(|(_, _, _, is_main)| *is_main)
+        .map_or_else(|| "?".to_owned(), |(thread, _, _, _)| thread.to_string());
     let _ = writeln!(
         report,
-        "duration_ms={} logic_thread={top} candidates={} attempts={attempts} ok={ok} \
-         errors={errors} empty={empty} samples={samples} unique={} baseline_ms={BASELINE_MS}",
+        "duration_ms={} main_thread={main} logic_thread={top} candidates={} attempts={attempts} \
+         ok={ok} errors={errors} empty={empty} samples={samples} unique={} baseline_ms={BASELINE_MS}",
         duration.as_millis(),
         candidates.len(),
         counts.len()
     );
-    for (thread, logic, managed) in candidates {
+    for (thread, logic, managed, is_main) in candidates {
+        let marker = if *is_main { " main" } else { "" };
         let _ = writeln!(
             report,
-            "candidate={thread} logic_frames={logic} managed_frames={managed}"
+            "candidate={thread}{marker} logic_frames={logic} managed_frames={managed}"
         );
     }
     let mut ordered: Vec<(u64, u32)> = counts.iter().map(|(rva, count)| (*rva, *count)).collect();
