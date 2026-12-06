@@ -37,7 +37,7 @@ preset repository to that file instead of GitHub.
 
 ### Built-in in-game agent
 
-The first-party read-only agent lives in `agent/` and is built as a `cdylib`.
+The first-party read-only agent lives in `crates/agent/` and is built as a `cdylib`.
 Run `./scripts/build-agent.ps1 -Release -Destination <launcher directory>` to
 stage it at `<launcher directory>/GenshinGoAgent/GenshinGoAgent.dll`. When
 **启用注入** and the built-in **游戏内代理（圣遗物穿戴）** entry are both enabled,
@@ -46,8 +46,8 @@ loads a same-name file from the user `Plugins` folder and never downloads an
 agent from the network.
 
 The agent listens only on the private local named pipe with a current-user-only
-ACL and serves the protocol in `proxy-protocol/`. `cargo run --example
-proxy_probe` dumps its read-only handshake, status, characters, artifact
+ACL and serves the protocol in `crates/proxy-protocol/`. `cargo run -p
+genshin-go-workbench --example proxy_probe` dumps its read-only handshake, status, characters, artifact
 warehouse, and equipment; add `--watch-events` to wait for UID, scene, and team
 events. The agent keeps the game snapshot fail-closed when the running client
 build has no verified live reader: it reports the real build and never
@@ -286,7 +286,7 @@ bad-pack and timeout sequence, and set `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH` to
 start from the bundled encyclopedia and only the explicit update test performs the
 fixture refresh, set `GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty so image requests are disabled and fall
 back to inline SVG placeholders, and point `GENSHIN_GO_CAPTURE_FIXTURE` at
-`src/capture/testdata/login_handshake.json` so
+`crates/core/src/capture/testdata/login_handshake.json` so
 the built-in packet source replays fixture frames instead of starting the
 elevated pktmon helper. NSH keeps its normal cache location. Real `pktmon`, UAC prompts
 and game logins remain manual validation steps. When running
@@ -304,7 +304,7 @@ The isolated fixture suite also runs the built-in capture decoder, so the
 script points `GENSHIN_GO_GAME_DATA` and `GENSHIN_GO_ENCYCLOPEDIA` at the same
 snapshots there; set them too when running `nsh test` from `tests/.fixture`
 directly. The fixture replays
-`src/capture/testdata/recorded_inventory.json` instead of starting the elevated
+`crates/core/src/capture/testdata/recorded_inventory.json` instead of starting the elevated
 helper. Its capture scenarios cover denied elevation, a listener that is never
 ready or times out, a skipped or cancelled sync, a recorded session that ends
 before all four categories arrive, partial categories, and launch coordination
@@ -332,7 +332,7 @@ and `target/` remain generated directories. Windows launch validation steps are
 recorded separately in `docs/validation/t01-windows-launch.js`; running them
 requests a real game launch and changes the launcher's default directory.
 
-An app written in Rust: its UI is `src/lib.rs`, and `nsh.json` names the root component (`"root": "App"`).
+The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/workbench` holds the shared NSH workbench UI; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. An app written in Rust: the shared UI lives in `crates/workbench/src/lib.rs`, `apps/desktop/src/lib.rs` re-exports it as the root, and `nsh.json` names that root component (`"root": "App"`).
 
 ```sh
 nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
@@ -346,11 +346,11 @@ nsh package --target web     # or ios, android, macos, linux, windows
 and native code from start to end (in the browser, with NSH's page script). Rust edits rebuild and restart the app.
 
 ```sh
-cargo run
+cargo run -p nsh-app-genshin-go
 ```
 
-This starts the root directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS, Win32 on
-Windows. Install the backend's development libraries before building.
+This starts the desktop entry directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS,
+Win32 on Windows. Install the backend's development libraries before building.
 
 The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
 the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.
@@ -358,7 +358,7 @@ the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrad
 ## Adding a TSX entry
 
 TSX screens can use the Rust components and modules, with hot reloading for the TSX. The crate's set,
-`#[native_module("genshin-go/native")]` in `src/lib.rs`, already exports `App`. Add an `App.tsx`:
+`#[native_module("genshin-go/native")]` in `apps/desktop/src/lib.rs` already exports `App` from the shared workbench crate. Add an `App.tsx`:
 
 ```tsx
 import { mount } from "nsh";

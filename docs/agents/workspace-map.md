@@ -16,12 +16,21 @@
   - `docs/specs/launcher-tickets/`：一期 T01–T28 票稿与发布/同步脚本。
 - **历史规格（非实现基准）**：`docs/launcher-scope.md`、`docs/specs/launcher-phase-one.md`、[docs/specs/ggscanner-launch-sync.md](../specs/ggscanner-launch-sync.md)。
 
+## 工作区布局
+
+- **应用入口**：[apps/desktop](../../apps/desktop/)（Windows 桌面原生入口；`src/main.rs` 启动原生后端，`src/lib.rs` 重新导出共享 `App` 并注册 `nsh.json` 的根组件）。
+- **共享领域与存储**：`crates/core`（无 NSH UI 依赖；本机 SQLite、领域模型与表结构、米游社传输、账号服务、游戏内代理、抓包数据、资料包运行时，以及愿望 / 成就 / 背包 / 角色仓库的存储层）。
+- **共享 UI**：`crates/workbench`（NSH 工作台壳层与页面，向上承接桌面入口，向下调用 core）。
+- **独立组件**：`crates/agent`（第一方 `cdylib` 游戏内代理）与 `crates/proxy-protocol`（启动器与代理共享的线格式与握手策略）。
+
 ## 源码与测试入口
 
-- **工作台壳层**：[src/launcher.rs](../../src/launcher.rs) 与 `src/launcher/{home,launch,sidebar,topbar,settings,tests}.rs`（含启动编排 `GameLauncher` 与无头布局验证工具 `LayoutHarness`）。
-- **业务模块**：`src/` 下的 `game_install`（官方安装任务、`sophon` 传输接缝与暂停/校验流水线）、`accounts`、`community_sign_in`、`profile`、`roster`、`wishes`、`inventory`、`achievements`、`growth`、`plugins`（`config.rs` 统一 `config.ini` 引擎与升级合并、`state.rs` 持久化注入开关、`store.rs` 管理插件目录与压缩包）、`capture`（内置抓包的包来源接缝与录制夹具回放、pktmon 提权 helper 原始包回传、登录解密与密钥加载；`pipeline/` 字段号无关匹配、GUID 聚合与 GOOD v3 导出；`sync.rs` 普通启动编排、按 UID 逐类落库与四类收齐自动结束；`game_data.rs` 自托管映射表的下载、TTL 缓存、完整性校验与缺失映射告警；KCP、XOR 解密与 protobuf 定义来自 `vendor/auto-artifactarium`）。
-- **游戏资料包运行时**：`src/encyclopedia.rs`（覆盖路径 / 缓存 / 内置基线加载、校验和与 12 类阈值校验、24 小时 TTL 后台原子更新、自然中文检索、GOOD 键与内部 ID 静默反查、角色/武器成长与精炼试算、敌人抗性与材料适用角色/武器反查）与 `src/encyclopedia/ui.rs`（9 分类浏览、组合筛选、分页与跨类中文检索）、`src/encyclopedia/ui/detail.rs`（角色/武器实时试算、材料与跨类详情、带来源记忆的多级返回栈）；`src/image_cache.rs`（白名单 HTTPS 按需图片加载、`<应用数据目录>` 独立磁盘缓存、持久化容量上限与 LRU 淘汰、一键清理、SVG 静默回退；已接入游戏资料库列表与搜索结果）；`src/launcher/settings.rs`（外观 / 资料库 / 关于三页签、资料版本与手动更新、图片缓存上限与清理）。资料包与图片缓存由壳层各打开一次，资料库页与系统设置共用同一实例。
-- **基础设施**：`local_db.rs`（本机 SQLite 库、迁移、凭据保护与归档写盘）、`role_data.rs`（按域角色数据通知，供抓包分类同步与删除历史共用变化集合）、`game_proxy.rs`（与桌面、米游社同层的游戏内代理端口、五状态模型与注入/内置开关门控；`game_proxy/protocol.rs` 重导出 `proxy-protocol/` 的私有长度前缀帧、请求/响应/事件编解码与握手允许列表，`game_proxy/pipe.rs` 当前用户 ACL 本机命名管道客户端与握手状态映射，`game_proxy/agent.rs` 只从启动器安装目录解析内置代理）、`agent/`（第一方 `cdylib` 代理：当前用户 ACL 命名管道服务端、夹具/实机快照源、UID/场景/队伍事件与只读穿戴拒绝）、`proxy-protocol/`（启动器与代理共享的线格式和握手策略）、`miyoushe.rs`（米游社 HTTP 传输、DS2 签名与 retcode/风控分类）、`native_environment.rs`（含 `elevation.rs` 提权握手）、`archive_json.rs`、`keyboard.rs`。
+- **工作台壳层**：[crates/workbench/src/launcher.rs](../../crates/workbench/src/launcher.rs) 与 `crates/workbench/src/launcher/{home,launch,sidebar,topbar,settings,tests}.rs`（含启动编排 `GameLauncher` 与无头布局验证工具 `LayoutHarness`）。
+- **工作台业务模块**：`crates/workbench/src/` 下的 `game_install`（官方安装任务、`sophon` 传输接缝与暂停/校验流水线）、`accounts`、`community_sign_in`、`game_sign_in`、`profile`、`roster`（UI）、`wishes`（UI）、`inventory`（UI）、`achievements`（UI）、`growth`、`presets`、`plugins`（页面与安装交互）、`image_cache`、`role_data`、`native_environment`（含 `elevation.rs` 提权握手）、`playtime`、`keyboard`。
+- **core 存储与数据层**：`crates/core/src/local_db.rs`（本机 SQLite 库、迁移、凭据保护与归档写盘）、`schema.rs`（全部业务表 DDL）、`model.rs`（跨 crate 共享的账号 / UID / 签到领域类型）、`roster.rs`（角色仓库存储）、`wishes` / `achievements` / `inventory`（各域 `archive`、`store` 与统计）、`plugins`（`config.rs` 统一 `config.ini` 引擎与升级合并、`state.rs` 持久化注入开关、`store.rs` 管理插件目录与压缩包、`remote.rs` 预置仓库）、`capture`（包来源之外的抓包数据层：pktmon 原始包回传解析、登录解密与密钥加载；`pipeline/` 字段号无关匹配、GUID 聚合与 GOOD v3 导出；`game_data.rs` 自托管映射表的下载、TTL 缓存、完整性校验与缺失映射告警；KCP、XOR 解密与 protobuf 定义来自 `vendor/auto-artifactarium`）。
+- **core 服务与运行时**：`crates/core/src/miyoushe.rs`（米游社 HTTP 传输、DS2 签名与 retcode/风控分类）、`account_service.rs`（Passport 扫码与 UID 校验）、`game_proxy.rs`（游戏内代理端口、五状态模型与注入/内置开关门控；`game_proxy/protocol.rs` 重导出 `crates/proxy-protocol` 的私有长度前缀帧、请求/响应/事件编解码与握手允许列表，`game_proxy/pipe.rs` 当前用户 ACL 本机命名管道客户端与握手状态映射，`game_proxy/agent.rs` 只从启动器安装目录解析内置代理）、`encyclopedia.rs`（覆盖路径 / 缓存 / 内置基线加载、校验和与 12 类阈值校验、24 小时 TTL 后台原子更新、自然中文检索、GOOD 键与内部 ID 静默反查、角色/武器成长与精炼试算、敌人抗性与材料适用角色/武器反查）。
+- **工作台 UI 运行时**：`crates/workbench/src/encyclopedia/ui.rs`（9 分类浏览、组合筛选、分页与跨类中文检索）、`encyclopedia/ui/detail.rs`（角色/武器实时试算、材料与跨类详情、带来源记忆的多级返回栈）、`image_cache.rs`（白名单 HTTPS 按需图片加载、`<应用数据目录>` 独立磁盘缓存、持久化容量上限与 LRU 淘汰、一键清理、SVG 静默回退；已接入游戏资料库列表与搜索结果）、`launcher/settings.rs`（外观 / 资料库 / 关于三页签、资料版本与手动更新、图片缓存上限与清理）。资料包与图片缓存由壳层各打开一次，资料库页与系统设置共用同一实例。
+- **独立组件**：`crates/agent/`（第一方 `cdylib` 代理：当前用户 ACL 命名管道服务端、夹具/实机快照源、UID/场景/队伍事件与只读穿戴拒绝）、`crates/proxy-protocol/`（启动器与代理共享的线格式和握手策略）。
 - **端到端交互测试**：[App.test.tsx](../../App.test.tsx) 与 `tests/.fixture/`（隔离夹具、`capture.test.ts`、`plugins-launch.test.ts` 与 `.windows/`）。隔离数据目录、离线外部来源、路径输入与异步等待的接缝见 [nsh-test-seams.md](nsh-test-seams.md)。
 
 ## NSH UI 约定（Clippy 会拦截，先写对更省时）

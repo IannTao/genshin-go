@@ -1,17 +1,17 @@
-use nsh_app_genshin_go::accounts::{AccountOperation, Authorization, QrSession, QrStatus};
-use nsh_app_genshin_go::community_sign_in::{
+use genshin_go_workbench::accounts::{AccountOperation, Authorization, QrSession, QrStatus};
+use genshin_go_workbench::community_sign_in::{
     Clock, Completion, Failure, Operation, SignInRequest, SignInResult,
 };
-use nsh_app_genshin_go::game_install::{InstallControl, InstallOperation};
-use nsh_app_genshin_go::game_proxy::NoopGameProxyPort;
-use nsh_app_genshin_go::game_sign_in::{
+use genshin_go_workbench::game_install::{InstallControl, InstallOperation};
+use genshin_go_workbench::game_proxy::NoopGameProxyPort;
+use genshin_go_workbench::game_sign_in::{
     GameSignInRequest, GameSignInResult, Operation as GameSignInOperation,
 };
-use nsh_app_genshin_go::launcher::{
+use genshin_go_workbench::launcher::{
     DesktopHost, DirectoryChoice, DirectoryPurpose, GameInstaller, GameLaunch, GameProcess,
     MiyoushePort, PlaytimeSample, WorkbenchRuntime, launcher,
 };
-use nsh_app_genshin_go::local_db::{AppDataDir, LocalDb};
+use genshin_go_workbench::local_db::{AppDataDir, LocalDb};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -329,7 +329,7 @@ impl DesktopHost for Environment {
     }
 
     #[cfg(target_os = "windows")]
-    fn start_capture(&self) -> nsh_app_genshin_go::launcher::CaptureLaunch {
+    fn start_capture(&self) -> genshin_go_workbench::launcher::CaptureLaunch {
         self.capture.launch()
     }
 

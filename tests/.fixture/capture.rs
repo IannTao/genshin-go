@@ -1,6 +1,6 @@
 //! Replays the recorded built-in capture login without starting a real helper.
 
-use nsh_app_genshin_go::launcher::{CaptureLaunch, CaptureSession, CapturedFrame};
+use genshin_go_workbench::launcher::{CaptureLaunch, CaptureSession, CapturedFrame};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -9,7 +9,8 @@ use std::{
     time::Duration,
 };
 
-const FULL_LOGIN: &str = include_str!("../../src/capture/testdata/recorded_inventory.json");
+const FULL_LOGIN: &str =
+    include_str!("../../crates/core/src/capture/testdata/recorded_inventory.json");
 /// The recorded login and item batches precede the first character frame.
 const FIRST_CHARACTER_FRAME: u32 = 5;
 

@@ -3,8 +3,9 @@
 ## 入口与边界
 
 - 使用中文沟通。以当前源码与配置文件为准；仅在涉及运行、打包或新增 TSX 入口时查阅 `README.md`。
-- `src/lib.rs` 定义 Rust UI 根组件 `App`，并通过 `#[native_module("genshin-go/native")]` 注册供 TSX 使用的组件；`nsh.json` 的 `root` 与其对应。
-- `src/main.rs` 是桌面原生启动入口，修改平台逻辑时保留各平台条件编译边界。默认入口保持 Rust UI；新增 TSX 入口见 `README.md` 的 “Adding a TSX entry”。
+- 工作区按层次拆分：`crates/core`（无 UI 的领域、存储、抓包与服务）、`crates/workbench`（共享 NSH UI）、`crates/agent`（游戏内代理）与 `crates/proxy-protocol`（共享线格式）；平台应用入口在 `apps/desktop`。
+- `crates/workbench/src/lib.rs` 定义共享 UI 根组件 `App`，并通过 `#[native_module("genshin-go/workbench")]` 注册供 TSX 使用的组件；`apps/desktop/src/lib.rs` 重新导出 `App`，并以 `#[native_module("genshin-go/native")]` 注册 `nsh.json` 的 `root`。
+- `apps/desktop/src/main.rs` 是桌面原生启动入口，修改平台逻辑时保留各平台条件编译边界。默认入口保持 Rust UI；新增 TSX 入口见 `README.md` 的 “Adding a TSX entry”。
 - `.nsh/`、`target/`、`tests/.fixture/.nsh/`、`tests/.fixture/target/` 是生成目录，修改源码与根目录配置而非生成产物；递归检索时排除这些目录；升级 NSH 时保持 `nsh-*` 依赖与 `nsh` CLI 版本一致。
 - Windows 缺少 `rg` 时，用 `git grep -n` 定位已跟踪源码，用 `git log -G` 查找旧格式或旧路径。
 - 修改工作区文件一律使用 `edit` / `write` 工具，不要用 shell（`Set-Content`、`Out-File`、`Add-Content`、`sed -i`、`tee`、`>` 重定向）写入；生成物或批量脚本产物除外。
@@ -23,4 +24,4 @@
 - **Issue 跟踪与回写**：仓库 `IannTao/genshin-go`，读取与回写规则见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)；标签映射见 [docs/agents/triage-labels.md](docs/agents/triage-labels.md)。
 - **领域术语与架构决策**：单领域布局（`GLOSSARY.md` 与 `docs/adr/`），读取规则见 [docs/agents/domain.md](docs/agents/domain.md)。
 - **模块与文档索引**：查找权威规格、评审稿或源码入口时查阅 [docs/agents/workspace-map.md](docs/agents/workspace-map.md)。
-- **代码审查（`code-review` 阶段读取）**：判断性规范见 [CODING_STANDARDS.md](CODING_STANDARDS.md)（机械门禁见 `Cargo.toml`、`src/launcher/tests.rs` 与 `scripts/check-windows.ps1`）。
+- **代码审查（`code-review` 阶段读取）**：判断性规范见 [CODING_STANDARDS.md](CODING_STANDARDS.md)（机械门禁见 `Cargo.toml`、`crates/workbench/src/launcher/tests.rs` 与 `scripts/check-windows.ps1`）。

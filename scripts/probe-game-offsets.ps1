@@ -1041,7 +1041,7 @@ function Invoke-Probe {
         Add-Check 'PE TimeDateStamp' ($null -ne $peSignature) "可读（参考 $(Format-Hex64 $expectedPe)，仅记录）" $(if ($null -eq $peSignature) { '不可读' } else { Format-Hex64 $peSignature })
     }
     else {
-        Add-Check 'PE TimeDateStamp' $peOk (Format-Hex64 $expectedPe) $(if ($null -eq $peSignature) { '不可读' } else { Format-Hex64 $peSignature }) '客户端更新后请同步 profile 与 agent/src/live/schema.rs'
+        Add-Check 'PE TimeDateStamp' $peOk (Format-Hex64 $expectedPe) $(if ($null -eq $peSignature) { '不可读' } else { Format-Hex64 $peSignature }) '客户端更新后请同步 profile 与 crates/agent/src/live/schema.rs'
     }
 
     $script:GlobalStatic = Read-U64 (Add-Address $script:Base ((ConvertTo-U64 $script:Profile.rvAs.globalStatic)))

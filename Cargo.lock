@@ -1174,11 +1174,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "genshin-go-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "auto-artifactarium",
+ "azure_core",
+ "base64 0.22.1",
+ "chrono",
+ "etherparse",
+ "futures-util",
+ "genshin-go-proxy-protocol",
+ "log",
+ "md5",
+ "protobuf",
+ "reqwest",
+ "rsa",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "uigf-mihoyo",
+ "url",
+ "windows",
+ "zip",
+]
+
+[[package]]
 name = "genshin-go-proxy-protocol"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "genshin-go-workbench"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "auto-artifactarium",
+ "azure_core",
+ "base64 0.22.1",
+ "chrono",
+ "etherparse",
+ "futures-util",
+ "genshin-go-core",
+ "genshin-go-proxy-protocol",
+ "log",
+ "md5",
+ "nsh-base",
+ "nsh-core",
+ "prost",
+ "protobuf",
+ "qrcodegen",
+ "reqwest",
+ "rsa",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "uigf-mihoyo",
+ "url",
+ "windows",
+ "zip",
+ "zstd",
 ]
 
 [[package]]
@@ -2231,37 +2293,12 @@ dependencies = [
 name = "nsh-app-genshin-go"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "auto-artifactarium",
- "azure_core",
- "base64 0.22.1",
- "chrono",
  "env_logger",
- "etherparse",
- "futures-util",
- "genshin-go-proxy-protocol",
- "log",
- "md5",
- "nsh-base",
+ "genshin-go-workbench",
  "nsh-core",
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
- "prost",
- "protobuf",
- "qrcodegen",
- "reqwest",
- "rsa",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "uigf-mihoyo",
- "url",
- "windows",
- "zip",
- "zstd",
 ]
 
 [[package]]

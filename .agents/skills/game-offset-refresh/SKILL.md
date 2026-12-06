@@ -1,6 +1,6 @@
 ---
 name: game-offset-refresh
-description: 游戏客户端更新后重新定位 Genshin-Go 代理的只读内存偏移表（单例、模块链、解码表、圣遗物锚点）并同步 agent/src/live 与构建允许列表。当客户端版本或 PE 时间戳变化、握手构建校验失败、live 测试报「玩家模块尚未初始化」或既有偏移失效时使用。
+description: 游戏客户端更新后重新定位 Genshin-Go 代理的只读内存偏移表（单例、模块链、解码表、圣遗物锚点）并同步 crates/agent/src/live 与构建允许列表。当客户端版本或 PE 时间戳变化、握手构建校验失败、live 测试报「玩家模块尚未初始化」或既有偏移失效时使用。
 ---
 
 # 游戏更新后的代理偏移刷新
@@ -13,7 +13,7 @@ description: 游戏客户端更新后重新定位 Genshin-Go 代理的只读内�
 - **不联网**：不抓包、不请求服务器、不上传快照；参考数据只读本机已有导出。
 - **失败关闭**：偏移没验证通过时保持代理只读，绝不以旧偏移强读或伪造数据。
 - **只改偏移与允许列表**：读取语义、协议编解码、UI 行为不在本技能范围；产品行为变更走 [genshin-go-workflow](../genshin-go-workflow/SKILL.md)。
-- **产物位置**：探针脚本与 profile 在 `scripts/`，验证记录在 `docs/validation/issue-<编号>.md`，Rust 偏移在 [agent/src/live/schema.rs](../../../agent/src/live/schema.rs)。
+- **产物位置**：探针脚本与 profile 在 `scripts/`，验证记录在 `docs/validation/issue-<编号>.md`，Rust 偏移在 [crates/agent/src/live/schema.rs](../../../crates/agent/src/live/schema.rs)。
 
 ## 触发条件
 
@@ -60,7 +60,7 @@ description: 游戏客户端更新后重新定位 Genshin-Go 代理的只读内�
    } finally { $fs.Dispose() }
    ```
 
-4. 对照三处版本钉死值：`proxy-protocol/src/lib.rs` 的 `SUPPORTED_GAME_BUILDS`、`agent/src/live/schema.rs` 的 `PINNED_GAME_BUILD` 与 `PINNED_PE_TIMESTAMP`、profile 的 `version` 与 `peTimestamp`。
+4. 对照三处版本钉死值：`crates/proxy-protocol/src/lib.rs` 的 `SUPPORTED_GAME_BUILDS`、`crates/agent/src/live/schema.rs` 的 `PINNED_GAME_BUILD` 与 `PINNED_PE_TIMESTAMP`、profile 的 `version` 与 `peTimestamp`。
 5. 若版本未变但 PE 变了，按热更新处理：仍要重新核验 RVA 与偏移，不能只改版本字符串。
 
 ## 2. 跑只读探针
@@ -133,7 +133,7 @@ pwsh -NoProfile -File .\scripts\probe-game-offsets.ps1 `
 
 ## 6. 同步 Rust 偏移与允许列表
 
-profile 与 [agent/src/live/schema.rs](../../../agent/src/live/schema.rs) 的对应关系：
+profile 与 [crates/agent/src/live/schema.rs](../../../crates/agent/src/live/schema.rs) 的对应关系：
 
 | profile | `schema.rs` 常量 |
 |---|---|
@@ -148,8 +148,8 @@ profile 与 [agent/src/live/schema.rs](../../../agent/src/live/schema.rs) 的对
 
 同时更新：
 
-- `agent/src/live/schema.rs`：`PINNED_GAME_BUILD`、`PINNED_PE_TIMESTAMP`。
-- `proxy-protocol/src/lib.rs`：`SUPPORTED_GAME_BUILDS`（握手允许列表）。
+- `crates/agent/src/live/schema.rs`：`PINNED_GAME_BUILD`、`PINNED_PE_TIMESTAMP`。
+- `crates/proxy-protocol/src/lib.rs`：`SUPPORTED_GAME_BUILDS`（握手允许列表）。
 - 若字段偏移变化，补/改 `schema.rs` 的单元测试断言；不要只改常量。
 - 只改偏移与类名；读取顺序、失败关闭、事件语义保持不变。需要改行为时另开 issue。
 

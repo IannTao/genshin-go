@@ -1,0 +1,23 @@
+//! Inventory snapshot UI for the shared inventory store.
+
+pub(crate) use genshin_go_core::inventory::*;
+
+mod ui;
+
+use crate::{local_db::LocalDb, profile::Profile};
+use nsh_core::prelude::*;
+use std::rc::Rc;
+
+/// Runtime inputs for the inventory page.
+#[derive(Clone)]
+pub(crate) struct InventoryContext {
+    pub(crate) db: Result<LocalDb, String>,
+    pub(crate) profile: Signal<Profile>,
+    pub(crate) revision: Signal<u64>,
+    pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    pub(crate) open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)>,
+}
+
+pub(crate) fn section(context: InventoryContext) -> View {
+    ui::section(context)
+}

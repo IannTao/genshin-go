@@ -1,6 +1,6 @@
 # Coding Standards
 
-仅保留编译器与 Clippy 无法替代的判断性标准，供 `code-review` 阶段核对。机械门禁见 `Cargo.toml`（`[workspace.lints]`）、`src/launcher/tests.rs` 与 `scripts/check-windows.ps1`。
+仅保留编译器与 Clippy 无法替代的判断性标准，供 `code-review` 阶段核对。机械门禁见根 `Cargo.toml`（`[workspace.lints]`）、`crates/workbench/src/launcher/tests.rs` 与 `scripts/check-windows.ps1`。
 
 ## Rust 模块与接口
 

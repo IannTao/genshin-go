@@ -4,7 +4,7 @@
     以只读方式对运行中的国服原神执行 agent 实机快照验证。
 
 .DESCRIPTION
-    这是 agent/src/live 的 live_ro_verify_running_process 集成测试包装脚本：
+    这是 crates/agent/src/live 的 live_ro_verify_running_process 集成测试包装脚本：
     仅以 PROCESS_VM_READ | PROCESS_QUERY_INFORMATION 打开游戏进程并读取内存，
     零注入、零写入、不联网。需要管理员 PowerShell 与已登录大世界的 7.2.0 客户端。
 

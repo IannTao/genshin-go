@@ -7,7 +7,7 @@
 - 仓库内快照：`assets/encyclopedia.json`。编译期内嵌为首次完全离线启动的基线。
 - 许可声明：`assets/encyclopedia-LICENSE.txt`（上游 genshin-db 的 MIT 许可与成就版本数据声明）。
 - GitHub 发布资产：`https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json`。固定标签 `genshin-db`，每次更新覆盖同名资产。
-- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `src/encyclopedia.rs` 实现）。
+- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `crates/core/src/encyclopedia.rs` 实现）。
 
 投影只读取上游 `src/data/ChineseSimplified/` 下的 12 类目录：
 
@@ -60,7 +60,7 @@
 
 ## 运行时加载与更新
 
-启动器根组件会打开 `src/encyclopedia.rs`，同步选择一份立即可用的快照；需要更新时由后台任务下载，网络更新永不阻塞首屏：
+启动器根组件会打开 `crates/core/src/encyclopedia.rs`，同步选择一份立即可用的快照；需要更新时由后台任务下载，网络更新永不阻塞首屏：
 
 1. `GENSHIN_GO_ENCYCLOPEDIA` 指向的本地资料包（离线测试与排查；命中后不再联网）。
 2. `<应用数据目录>/encyclopedia.json` 中通过完整校验的缓存。
@@ -80,7 +80,7 @@
 
 ## 图片缓存
 
-`src/image_cache.rs` 为游戏资料库与业务模块的头像/图标提供按需加载与独立磁盘缓存（已接入游戏资料库列表与搜索结果，「系统设置 → 资料库」提供已用空间、上限与清理控制）：
+`crates/workbench/src/image_cache.rs` 为游戏资料库与业务模块的头像/图标提供按需加载与独立磁盘缓存（已接入游戏资料库列表与搜索结果，「系统设置 → 资料库」提供已用空间、上限与清理控制）：
 
 - 仅接受 `https` 且主机属于 `mihoyo.com`、`hoyoverse.com`、`hoyolab.com`、`yuanshen.com` 及其子域的地址；重定向直接视为失败。未设置 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` 时使用该生产白名单；设置为 `http(s)://127.0.0.1:端口`（或 `localhost` / `::1`）时改为只允许该回环源；设置为空、`off`、`none` 或无效值时完全禁用图片请求，供离线测试静默回退占位图标。
 - 成功响应需通过 PNG/JPEG/GIF/WebP 容器与尺寸校验，随后写入 `<应用数据目录>/image-cache/objects/`；`<应用数据目录>/image-cache/index.json` 记录来源 URL、字节数与最近访问时间，重复访问直接命中磁盘缓存。
@@ -132,4 +132,4 @@ pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更
 - `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
 - 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；缓存上限切换与「清理图片缓存」分别调用 `ImageCache::set_limit()` / `clear()`，上限随 `<应用数据目录>/image-cache/index.json` 持久化。
 - `scripts/test-encyclopedia.ps1` 不访问网络，使用仓库内夹具与基线副本验证投影和发布脚本。
-- `src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则；成就管理改为从资料包构建合辑、版本、原石与隐藏元数据，并保留目录外成就。
+- `crates/core/src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则；成就管理改为从资料包构建合辑、版本、原石与隐藏元数据，并保留目录外成就。
