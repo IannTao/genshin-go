@@ -227,11 +227,20 @@ scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=1
 | `BJFFLFDFGGC` | `0x10806B20` | `(this, object, object)` | `movq %r8,%r9; movq %rdx,%r8` 后两者都按对象解引用 `+0x10` |
 | `PJHKKECAFBI` | `0x10809CB0` | `(this, u64)` 级 | r8 只是 `%rdx` 的临时中转，非入参 |
 
-其余 61 个方法的序言只保存 `%rcx`（`this`）或 `%rcx + %rdx`，即 0/1 参数。结论：**65 个候选里没有一个等价于 `Avatar::SetRelic(u64,u64)->bool`**。`HDAGEENEGPJ` 的调用图指向 `IOHHDBCNLPJ`、`LFEMMJADHPE` 等基类/全局管理器，本类更像装备/背包模块或页面，而不是头像装备 setter。`Miscs.SelectEquipTargets` 的序言只保存 `%rcx`，实际是 `(this)`，不是双 GUID 方法。
+其余 61 个方法的序言只保存 `%rcx`（`this`）或 `%rcx + %rdx`，即 0/1 参数。结论：**65 个候选里没有一个等价于 `Avatar::SetRelic(u64,u64)->bool`**。`HDAGEENEGPJ` 的调用图指向 `IOHHDBCNLPJ`、`LFEMMJADHPE` 等基类/全局管理器；按 schema 常量它实际是 **ItemModule**（`SINGLETON_ITEM_MODULE`），不是 UI 页面。`Miscs.SelectEquipTargets` 的序言只保存 `%rcx`，实际是 `(this)`，不是双 GUID 方法。
 
 对全量方法映射做同样的序言扫描（12,036 个有效 entry，合并区间反汇编）：真实“第二个参数在 `%r8`”的方法约 1,039 个，其中混淆游戏类约 790 个；按类计数最多的是 `OLGAOPDJCBM`(162)、`KEBLPHHECCI`(58)、`GCGEJOPPGAE`(51)、`InteractionManager`(46) 等。仅凭签名仍然无法唯一确定装备入口，必须结合运行时单例/字段上下文。
 
-因此下一步改为：在 agent 内枚举**所有单例模块类**（类名、单例指针、方法数、父类链），并对每个方法读取入口前 32 字节做同样的 `%r8/%rdx` 序言判定，只输出 `(u64,u64)`/`(this,u64,u64)` 形态的方法。这样得到的是“运行时已实例化的模块 + 双 GUID 入口”的交集，才能作为唯一候选。仍不调用、不写内存。
+因此下一步改为：在 agent 内枚举**所有单例模块类**（类名、单例指针、方法数），并用活对象的 `klass`（对象头 `+0`）枚举 `AvatarData`/`ReliquaryItem` 的真实方法表，对每个方法读取入口前 24 字节做 `%r8/%rdx` 序言判定，输出 `sig=maybe(this,u64,u64)` 等提示与原始机器码字节。这样得到的是“运行时已实例化的模块 + 双 GUID 入口”的交集，才能作为唯一候选。仍不调用、不写内存。
+
+该能力已在 `collect_live_object_methods` 实现（构建 `GenshinGoAgent.dll` 21:18:41，1,107,456 字节），探针新增 `## LIVE OBJECT METHOD TABLES`：
+
+- `singleton=<key> class=<class> obj=0x.. klass=0x.. methods=N`：全部单例键；schema 已确认 `HDAGEENEGPJ=ItemModule`、`PIDAHDPFKBG=EntityModule`、`HBIJFOJIFAH=PlayerModule`、`NGCHJLOGLKJ=TeamModule`，所以 `HDAGEENEGPJ` 不是 UI 页面而是道具模块。
+- `live_class=LOPOKBINJOP instances=N klass=0x..`：从 EntityModule 字典按对象头 `klass` 统计到的 `AvatarData` 实例。
+- `live_class=CJJDJJNDMEP ...`：从 ItemModule 字典（wrapper `+0x10` 取内层对象）统计到的 `ReliquaryItem` 实例。
+- `### class=... klass=... methods=N` 及逐方法 `entry=YS+0x.. sig=.. code=.. mi=.. mdef=..`。
+
+由于游戏正在运行且已加载旧 DLL，新 agent 必须重启游戏才能生效；`target\debug` 中的旧文件被占用，复制会在游戏退出后进行。
 
 ### 状态闪烁与无 UI 探针触发
 

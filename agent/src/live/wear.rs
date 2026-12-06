@@ -20,7 +20,14 @@ use genshin_go_proxy_protocol::ArtifactSlot;
 use genshin_go_proxy_protocol::{CharacterEquipment, EquippedArtifact};
 
 #[cfg(target_os = "windows")]
-use std::{collections::HashSet, env, fmt::Write as _, fs, path::PathBuf, sync::OnceLock};
+use std::{
+    collections::{HashMap, HashSet},
+    env,
+    fmt::Write as _,
+    fs,
+    path::PathBuf,
+    sync::OnceLock,
+};
 
 #[cfg(target_os = "windows")]
 use super::{
@@ -442,6 +449,11 @@ fn probe_current_process_to(path: &std::path::Path) -> Result<(), String> {
                 let _ = writeln!(report, "metadata scan failed: {error}");
             }
         }
+        report.push_str("\n## LIVE OBJECT METHOD TABLES\n");
+        for line in collect_live_object_methods(&mem) {
+            report.push_str(&line);
+            report.push('\n');
+        }
     }
     fs::write(path, report).map_err(|error| format!("无法写入 {}：{error}", path.display()))?;
     Ok(())
@@ -806,11 +818,223 @@ fn is_wear_candidate_name(name: &str) -> bool {
         || lower.contains("setrelic")
 }
 
+/// Records one live object's runtime class and `Il2CppClass*` (object header at `+0`).
+#[cfg(target_os = "windows")]
+fn record_live_class(
+    mem: &CurrentProcessMemory,
+    inspector: &mut Il2CppInspector<'_, CurrentProcessMemory>,
+    classes: &mut HashMap<String, (u64, usize)>,
+    object: u64,
+) {
+    let Some(class_name) = inspector.object_class_name(object) else {
+        return;
+    };
+    let Some(klass) = mem.read_u64(object) else {
+        return;
+    };
+    if !is_plausible_pointer(klass) {
+        return;
+    }
+    classes
+        .entry(class_name)
+        .and_modify(|(_, count)| *count += 1)
+        .or_insert((klass, 1));
+}
+
+/// Coarse, read-only signature hint from the first 24 machine-code bytes.
+///
+/// It is deliberately labelled `maybe`: it detects a 64-bit `mov` from `%r8` /
+/// `%rdx` before `%r8` is overwritten, which is the prologue shape of a
+/// two-`u64` method. The raw bytes are also emitted so offline disassembly can
+/// confirm the exact signature.
+#[cfg(target_os = "windows")]
+fn prologue_signature<M: MemoryReader>(mem: &M, entry: u64) -> (&'static str, String) {
+    let mut buf = [0_u8; 24];
+    if mem.read_bytes(entry, &mut buf).is_none() {
+        return ("?", String::new());
+    }
+    let mut saves_rdx = false;
+    let mut saves_r8 = false;
+    let mut r8_written = false;
+    for index in 1..buf.len().saturating_sub(1) {
+        if buf[index] != 0x89 {
+            continue;
+        }
+        let rex = buf[index - 1];
+        let modrm = buf[index + 1];
+        let reg = (modrm >> 3) & 0x07;
+        let dest_is_reg = modrm >> 6 == 0x03;
+        let dest_reg = modrm & 0x07;
+        if (0x4C..=0x4F).contains(&rex) && reg == 0 && !r8_written {
+            saves_r8 = true;
+        }
+        if (0x48..=0x4B).contains(&rex) && reg == 2 {
+            saves_rdx = true;
+        }
+        if rex & 0x01 != 0 && dest_is_reg && dest_reg == 0 {
+            r8_written = true;
+        }
+    }
+    let signature = if saves_r8 && saves_rdx {
+        "maybe(this,u64,u64)"
+    } else if saves_rdx {
+        "maybe(this,u64)"
+    } else {
+        "maybe(this)"
+    };
+    let mut code = String::with_capacity(buf.len() * 3);
+    for (index, byte) in buf.iter().enumerate() {
+        if index > 0 {
+            code.push(' ');
+        }
+        let _ = write!(code, "{byte:02X}");
+    }
+    (signature, code)
+}
+
+/// Enumerates live objects and their real runtime method tables.
+///
+/// The metadata class table left `AvatarData` / `ReliquaryItem` method tables
+/// empty during external scans, so this walks the live singleton table and the
+/// entity/item module dictionaries, reads each object's `Il2CppClass*` from the
+/// object header (`+0`), and dumps the methods of the classes the launcher cares
+/// about. It never invokes a method.
+#[cfg(target_os = "windows")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Read-only diagnostic walks singleton, entity, and item containers in one pass"
+)]
+fn collect_live_object_methods(mem: &CurrentProcessMemory) -> Vec<String> {
+    let Some(mut inspector) = Il2CppInspector::new(mem, mem.module_base()) else {
+        return vec!["(IL2CPP 元数据池尚未就绪)".to_owned()];
+    };
+    let Some(singletons) = singleton_entries(mem, &mut inspector) else {
+        return vec!["(单例表不可读)".to_owned()];
+    };
+
+    let find = |name: &str| {
+        singletons
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, object)| *object)
+    };
+
+    let mut classes: HashMap<String, (u64, usize)> = HashMap::new();
+
+    if let Some(module) = find(schema::SINGLETON_ENTITY_MODULE)
+        && let Some(dict) = mem
+            .read_u64(module.wrapping_add(schema::ENTITY_MODULE_DICT_OFF))
+            .filter(|&address| is_plausible_pointer(address))
+    {
+        let mut objects = Vec::new();
+        inspector.for_each_dict_entry(dict, 8192, |layout, entry| {
+            if let Some(object) = mem.read_u64(entry.wrapping_add(layout.val_off))
+                && is_plausible_pointer(object)
+            {
+                objects.push(object);
+            }
+        });
+        for object in objects {
+            record_live_class(mem, &mut inspector, &mut classes, object);
+        }
+    }
+
+    if let Some(module) = find(schema::SINGLETON_ITEM_MODULE)
+        && let Some(dict) = mem
+            .read_u64(module.wrapping_add(schema::ITEM_MODULE_DICT_OFF))
+            .filter(|&address| is_plausible_pointer(address))
+    {
+        let mut objects = Vec::new();
+        inspector.for_each_dict_entry(dict, 8192, |layout, entry| {
+            let Some(wrapper) = mem.read_u64(entry.wrapping_add(layout.val_off)) else {
+                return;
+            };
+            if !is_plausible_pointer(wrapper) {
+                return;
+            }
+            if let Some(item) = mem
+                .read_u64(wrapper.wrapping_add(schema::ITEM_WRAPPER_INNER_OFF))
+                .filter(|&address| is_plausible_pointer(address))
+            {
+                objects.push(item);
+            }
+        });
+        for object in objects {
+            record_live_class(mem, &mut inspector, &mut classes, object);
+        }
+    }
+
+    let mut lines = Vec::new();
+    lines.push(format!("singletons={}", singletons.len()));
+    for (key, object) in &singletons {
+        let class_name = inspector
+            .object_class_name(*object)
+            .unwrap_or_else(|| "?".to_owned());
+        let klass = mem.read_u64(*object).unwrap_or(0);
+        let method_count = if is_plausible_pointer(klass) {
+            inspector
+                .read_methods(klass)
+                .map_or(0, |methods| methods.len())
+        } else {
+            0
+        };
+        lines.push(format!(
+            "singleton={key} class={class_name} obj=0x{object:X} klass=0x{klass:X} methods={method_count}"
+        ));
+    }
+
+    let mut wanted: Vec<(String, u64)> = Vec::new();
+    for (class_name, (klass, count)) in &classes {
+        lines.push(format!(
+            "live_class={class_name} instances={count} klass=0x{klass:X}"
+        ));
+        if PROBE_CLASSES.contains(&class_name.as_str()) {
+            wanted.push((class_name.clone(), *klass));
+        }
+    }
+    for (_, object) in &singletons {
+        if let Some(class_name) = inspector.object_class_name(*object)
+            && PROBE_CLASSES.contains(&class_name.as_str())
+            && let Some(klass) = mem.read_u64(*object)
+        {
+            wanted.push((class_name, klass));
+        }
+    }
+    wanted.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
+    wanted.dedup_by(|left, right| left.1 == right.1);
+
+    for (class_name, klass) in wanted {
+        let Some(methods) = inspector.read_methods(klass) else {
+            lines.push(format!(
+                "### class={class_name} klass=0x{klass:X} methods=0"
+            ));
+            continue;
+        };
+        lines.push(format!(
+            "### class={class_name} klass=0x{klass:X} methods={}",
+            methods.len()
+        ));
+        for method in methods {
+            if method.pointer == 0 {
+                continue;
+            }
+            let rva = method.pointer.saturating_sub(mem.module_base());
+            let (signature, code) = prologue_signature(mem, method.pointer);
+            lines.push(format!(
+                "class={class_name} method={} entry=YS+0x{rva:X} sig={signature} \
+                 code={code} mi=0x{:X} mdef=0x{:X}",
+                method.name, method.method_info, method.method_def
+            ));
+        }
+    }
+    lines
+}
+
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::{
-        SlotState, WearBackend, execute_wear, is_wear_candidate_name, probe_current_process_to,
-        slot_from_snapshot,
+        MemoryReader, SlotState, WearBackend, execute_wear, is_wear_candidate_name,
+        probe_current_process_to, prologue_signature, slot_from_snapshot,
     };
     use crate::source::Snapshot;
     use genshin_go_proxy_protocol::{ArtifactSlot, CharacterEquipment, EquippedArtifact};
@@ -964,5 +1188,52 @@ mod tests {
         };
         assert!(error.contains("未自动清空"));
         assert_eq!(backend.calls, vec![0xBB]);
+    }
+
+    struct CodeMemory {
+        address: u64,
+        bytes: [u8; 24],
+    }
+
+    impl MemoryReader for CodeMemory {
+        fn read_bytes(&self, address: u64, out: &mut [u8]) -> Option<()> {
+            if address != self.address {
+                return None;
+            }
+            let len = out.len().min(self.bytes.len());
+            out[..len].copy_from_slice(&self.bytes[..len]);
+            Some(())
+        }
+    }
+
+    fn code_memory(prefix: &[u8]) -> CodeMemory {
+        let mut bytes = [0_u8; 24];
+        bytes[..prefix.len()].copy_from_slice(prefix);
+        CodeMemory {
+            address: 0x1000,
+            bytes,
+        }
+    }
+
+    #[test]
+    fn prologue_signature_detects_two_u64_spills() {
+        let mem = code_memory(&[0x4C, 0x89, 0xC6, 0x48, 0x89, 0xD0, 0x48, 0x89, 0xCB]);
+        let (signature, code) = prologue_signature(&mem, 0x1000);
+        assert_eq!(signature, "maybe(this,u64,u64)");
+        assert!(code.starts_with("4C 89 C6"));
+    }
+
+    #[test]
+    fn prologue_signature_ignores_r8_after_it_is_overwritten() {
+        let mem = code_memory(&[0x49, 0x89, 0xD0, 0x4C, 0x89, 0xC2]);
+        let (signature, _) = prologue_signature(&mem, 0x1000);
+        assert_eq!(signature, "maybe(this,u64)");
+    }
+
+    #[test]
+    fn prologue_signature_marks_plain_this_method() {
+        let mem = code_memory(&[0x48, 0x89, 0xCB]);
+        let (signature, _) = prologue_signature(&mem, 0x1000);
+        assert_eq!(signature, "maybe(this)");
     }
 }
