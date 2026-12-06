@@ -6,7 +6,9 @@
 //! client and [`protocol`] the framed request/response/event protocol shared
 //! with the in-game agent.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc, time::Duration};
+
+use nsh_core::prelude::Signal;
 
 mod agent;
 pub mod protocol;
@@ -226,6 +228,12 @@ pub trait GameProxyPort {
     /// Returns the latest agent handshake state.
     fn status(&self) -> GameProxyStatus;
 
+    /// Refreshes the cached handshake and status from the agent.
+    fn refresh(&self) {}
+
+    /// Polls buffered unsolicited agent events for up to `wait`.
+    fn poll_events(&self, _wait: Duration) {}
+
     /// Returns the verified UID reported by the connected agent, when readable.
     fn active_uid(&self) -> Option<String> {
         None
@@ -288,6 +296,7 @@ pub(crate) struct GameProxyAccess {
     port: Rc<dyn GameProxyPort>,
     injection_enabled: Rc<dyn Fn() -> bool>,
     agent_enabled: Rc<dyn Fn() -> bool>,
+    status_revision: Cell<Option<Signal<u64>>>,
 }
 
 impl GameProxyAccess {
@@ -301,11 +310,33 @@ impl GameProxyAccess {
             port,
             injection_enabled,
             agent_enabled,
+            status_revision: Cell::new(None),
         }
+    }
+
+    /// Attaches the UI revision signal used to refresh status labels.
+    pub(crate) fn attach_status_revision(&self, revision: Signal<u64>) {
+        self.status_revision.set(Some(revision));
+    }
+
+    /// Refreshes the cached agent handshake and bumps the UI revision.
+    pub(crate) fn refresh(&self) {
+        self.port.refresh();
+        if let Some(revision) = self.status_revision.get() {
+            revision.set(revision.get_untracked().wrapping_add(1));
+        }
+    }
+
+    /// Polls buffered unsolicited agent events.
+    pub(crate) fn poll_events(&self, wait: Duration) {
+        self.port.poll_events(wait);
     }
 
     /// Returns the effective status after applying both plugin switches.
     pub(crate) fn status(&self) -> GameProxyStatus {
+        if let Some(revision) = self.status_revision.get() {
+            let _ = revision.get();
+        }
         effective_status(
             self.port.status(),
             (self.injection_enabled)(),
@@ -315,6 +346,9 @@ impl GameProxyAccess {
 
     /// Returns the verified in-game UID reported by the agent.
     pub(crate) fn active_uid(&self) -> Option<String> {
+        if let Some(revision) = self.status_revision.get() {
+            let _ = revision.get();
+        }
         self.port.active_uid()
     }
 

@@ -25,15 +25,18 @@ use tokio::{
 };
 use windows::{
     Win32::{
-        Foundation::{HLOCAL, LocalFree},
+        Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree},
         Security::{
             Authorization::{
-                ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+                ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+                SDDL_REVISION_1,
             },
-            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+            GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
+            TOKEN_USER, TokenUser,
         },
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
     },
-    core::PCWSTR,
+    core::{PCWSTR, PWSTR},
 };
 
 use crate::source::{GameSource, Snapshot, SourceError, open};
@@ -284,11 +287,88 @@ fn pipe_error(error: &io::Error) -> ProxyError {
     }
 }
 
+/// Returns the current process user SID in SDDL form.
+///
+/// The elevated game token's owner is often `BUILTIN\Administrators`; using
+/// `OW` in the pipe DACL would then grant the owner SID, not the filtered
+/// medium-integrity launcher. Granting the explicit user SID keeps the pipe
+/// current-user-only and still lets the launcher connect.
+fn current_user_sid() -> Result<String, String> {
+    let mut token = HANDLE::default();
+    #[expect(
+        unsafe_code,
+        reason = "Opens the current process token to resolve the pipe DACL user SID"
+    )]
+    unsafe {
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token)
+            .map_err(|error| format!("无法打开当前进程令牌：{error}"))?;
+    }
+    let mut needed = 0_u32;
+    #[expect(
+        unsafe_code,
+        reason = "Queries the required size of the current token user record"
+    )]
+    unsafe {
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &raw mut needed);
+    }
+    if needed == 0 {
+        #[expect(unsafe_code, reason = "Closes the process token handle")]
+        unsafe {
+            let _ = CloseHandle(token);
+        }
+        return Err("当前令牌用户记录长度为 0".to_owned());
+    }
+    let words = usize::try_from(needed).unwrap_or(0).div_ceil(8);
+    let mut buffer = vec![0_u64; words.max(1)];
+    #[expect(unsafe_code, reason = "Reads the current process token user record")]
+    let query = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buffer.as_mut_ptr().cast()),
+            needed,
+            &raw mut needed,
+        )
+    };
+    #[expect(unsafe_code, reason = "Closes the process token handle")]
+    unsafe {
+        let _ = CloseHandle(token);
+    }
+    query.map_err(|error| format!("无法读取当前令牌用户：{error}"))?;
+    // SAFETY: the buffer is 8-byte aligned and TOKEN_USER is the leading record.
+    #[expect(
+        unsafe_code,
+        reason = "Reads the TOKEN_USER header from the token buffer"
+    )]
+    let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+    let mut sid_string = PWSTR::null();
+    #[expect(unsafe_code, reason = "Converts the token user SID to its SDDL string")]
+    unsafe {
+        ConvertSidToStringSidW(user.User.Sid, &raw mut sid_string)
+            .map_err(|error| format!("无法转换用户 SID：{error}"))?;
+    }
+    #[expect(unsafe_code, reason = "Reads the SID string allocated by Windows")]
+    let value = unsafe { sid_string.to_string().unwrap_or_default() };
+    #[expect(unsafe_code, reason = "Frees the SID string allocated by Windows")]
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(sid_string.as_ptr().cast())));
+    }
+    if value.is_empty() {
+        return Err("用户 SID 为空".to_owned());
+    }
+    Ok(value)
+}
+
 fn create_restricted_pipe(path: &str, first_instance: bool) -> Result<NamedPipeServer, ProxyError> {
-    let sddl: Vec<u16> = "D:P(A;;GA;;;OW)(A;;GA;;;SY)"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    // The game is launched elevated so the agent runs at high integrity, while
+    // the launcher UI stays at medium integrity. The elevated token's owner is
+    // usually BUILTIN\Administrators, so an `OW` ACE alone denies the filtered
+    // medium token. Grant the explicit current-user SID, keep LocalSystem, and
+    // mark the pipe medium with no-write-up so the same user can connect from
+    // either integrity level.
+    let user_sid = current_user_sid().unwrap_or_else(|_| "OW".to_owned());
+    let sddl_text = format!("D:P(A;;GA;;;{user_sid})(A;;GA;;;SY)S:(ML;;NW;;;ME)");
+    let sddl: Vec<u16> = sddl_text.encode_utf16().chain(std::iter::once(0)).collect();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     #[expect(
         unsafe_code,

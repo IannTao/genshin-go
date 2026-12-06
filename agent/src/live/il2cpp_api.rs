@@ -19,7 +19,10 @@ use windows::{
     core::PCSTR,
 };
 
-use super::memory::{CurrentProcessMemory, MemoryReader};
+use super::{
+    memory::{CurrentProcessMemory, MemoryReader},
+    schema,
+};
 
 /// IL2CPP runtime entry points the wear bridge can use.
 const CANDIDATE_EXPORTS: &[&str] = &[
@@ -140,6 +143,10 @@ impl Il2CppApi {
     }
 
     /// Lists every method of one class with decoded parameter and return names.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Walks method metadata and decodes name, parameters, return type, flags and entry"
+    )]
     pub(crate) fn describe_class(
         &self,
         image: *mut c_void,
@@ -190,6 +197,7 @@ impl Il2CppApi {
             return Err("IL2CPP 中找不到该类".to_owned());
         }
 
+        let mem = CurrentProcessMemory::open();
         let mut out = Vec::new();
         let mut iterator = std::ptr::null_mut();
         loop {
@@ -251,11 +259,20 @@ impl Il2CppApi {
                 Some(get_flags) => unsafe { get_flags(method, &raw mut iflags) },
                 None => 0,
             };
+            let entry = mem
+                .as_ref()
+                .and_then(|mem| {
+                    mem.read_u64(
+                        (method as usize as u64).saturating_add(schema::METHOD_POINTER_OFF),
+                    )
+                })
+                .map_or(0, |value| usize::try_from(value).unwrap_or(0));
             out.push(MethodSignature {
                 name,
                 params,
                 return_name,
                 is_static: (flags & 0x0010) != 0,
+                entry,
             });
         }
         Ok(out)
@@ -715,6 +732,8 @@ pub(crate) struct MethodSignature {
     pub(crate) return_name: String,
     /// Whether the method is static.
     pub(crate) is_static: bool,
+    /// Runtime method entry pointer, when it could be read.
+    pub(crate) entry: usize,
 }
 
 impl MethodSignature {
@@ -819,6 +838,7 @@ mod tests {
             params: vec!["System.UInt64".to_owned(), "System.UInt64".to_owned()],
             return_name: "System.Boolean".to_owned(),
             is_static: false,
+            entry: 0,
         };
         assert!(signature.takes_two_u64());
         assert_eq!(
@@ -842,6 +862,7 @@ mod tests {
             ],
             return_name: "System.Void".to_owned(),
             is_static: true,
+            entry: 0,
         };
         assert!(!three.takes_two_u64());
     }

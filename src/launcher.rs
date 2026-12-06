@@ -302,12 +302,25 @@ impl WorkbenchRuntime {
         let desktop: Option<Rc<dyn DesktopHost>> = Some(Rc::new(
             crate::native_environment::NativeDesktopHost::new(app_data.clone()),
         ));
+        #[cfg(target_os = "windows")]
+        let game_proxy: Rc<dyn GameProxyPort> =
+            match crate::game_proxy::pipe::GameProxyClient::new() {
+                Ok(client) => Rc::new(crate::game_proxy::pipe::NamedPipeGameProxyPort::new(
+                    client.with_timeouts(crate::game_proxy::pipe::ProxyTimeouts {
+                        connect: std::time::Duration::from_millis(250),
+                        request: std::time::Duration::from_secs(10),
+                    }),
+                )),
+                Err(_) => Rc::new(crate::game_proxy::NoopGameProxyPort),
+            };
+        #[cfg(not(target_os = "windows"))]
+        let game_proxy: Rc<dyn GameProxyPort> = Rc::new(crate::game_proxy::NoopGameProxyPort);
         Self {
             app_data,
             local_db,
             miyoushe,
             desktop,
-            game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            game_proxy,
         }
     }
 
@@ -1003,6 +1016,19 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
                 .is_none_or(crate::plugins::PluginsSession::is_builtin_agent_enabled)
         }),
     );
+    #[cfg(target_os = "windows")]
+    {
+        let status_revision = signal(0_u64);
+        game_proxy.attach_status_revision(status_revision);
+        let poller = game_proxy.clone();
+        spawn(async move {
+            loop {
+                poller.refresh();
+                poller.poll_events(std::time::Duration::ZERO);
+                timer(std::time::Duration::from_secs(1)).await;
+            }
+        });
+    }
     #[cfg(target_os = "windows")]
     let auto_wear = crate::presets::auto_wear::AutoWearSession::new(
         local_db.as_ref().ok().cloned(),

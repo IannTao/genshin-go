@@ -28,6 +28,9 @@ use super::{
     },
 };
 
+/// Consecutive failed polls before a connected status is downgraded.
+const DISCONNECT_GRACE: u32 = 5;
+
 /// Connect and request deadlines used by [`GameProxyClient`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProxyTimeouts {
@@ -297,6 +300,7 @@ pub struct NamedPipeGameProxyPort {
     uid_reported: Cell<bool>,
     event_revision: Cell<u64>,
     session: RefCell<Option<AgentSession>>,
+    misses: Cell<u32>,
 }
 
 impl NamedPipeGameProxyPort {
@@ -313,14 +317,37 @@ impl NamedPipeGameProxyPort {
             uid_reported: Cell::new(false),
             event_revision: Cell::new(0),
             session: RefCell::new(None),
+            misses: Cell::new(0),
         }
     }
 
-    /// Reconnects, performs one handshake and status read, and caches the resulting state.
+    /// Refreshes over the existing session, reconnecting only when it is gone.
+    ///
+    /// The agent accepts one client at a time, so dropping and reconnecting on
+    /// every poll races the agent's next `CreateNamedPipe` instance and shows a
+    /// false disconnected state. A transient busy/timeout keeps the previous
+    /// status for up to [`DISCONNECT_GRACE`] polls.
     pub fn refresh(&self) {
-        self.session.borrow_mut().take();
+        let mut session_slot = self.session.borrow_mut();
+        if let Some(session) = session_slot.as_mut() {
+            match session.status() {
+                Ok(status) => {
+                    self.misses.set(0);
+                    self.remember(session);
+                    self.apply_status(&status);
+                    let buffered = session.drain_buffered_events();
+                    self.push_events(buffered);
+                    return;
+                }
+                Err(_) => {
+                    session_slot.take();
+                }
+            }
+        }
+        drop(session_slot);
         match self.client.connect() {
             Ok(mut session) => {
+                self.misses.set(0);
                 self.remember(&session);
                 if let Ok(status) = session.status() {
                     self.apply_status(&status);
@@ -330,7 +357,11 @@ impl NamedPipeGameProxyPort {
                 *self.session.borrow_mut() = Some(session);
             }
             Err(error) => {
-                self.reset_disconnected(GameProxyStatus::from(error.status()));
+                let misses = self.misses.get().saturating_add(1);
+                self.misses.set(misses);
+                if misses >= DISCONNECT_GRACE {
+                    self.reset_disconnected(GameProxyStatus::from(error.status()));
+                }
             }
         }
     }
@@ -476,6 +507,14 @@ impl NamedPipeGameProxyPort {
 impl GameProxyPort for NamedPipeGameProxyPort {
     fn status(&self) -> GameProxyStatus {
         self.status.borrow().clone()
+    }
+
+    fn refresh(&self) {
+        NamedPipeGameProxyPort::refresh(self);
+    }
+
+    fn poll_events(&self, wait: Duration) {
+        NamedPipeGameProxyPort::poll_events(self, wait);
     }
 
     fn active_uid(&self) -> Option<String> {

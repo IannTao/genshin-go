@@ -51,35 +51,14 @@ pub(crate) struct MethodDesc {
     pub(crate) name: String,
     pub(crate) pointer: u64,
     /// Runtime `MethodInfo*` that owns this method descriptor.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "method metadata is used by the Windows wear bridge and entry scan"
-        )
-    )]
     pub(crate) method_info: u64,
     /// Runtime method-definition record decoded from `method_info + 0x30`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "method metadata is used by the Windows wear bridge and entry scan"
-        )
-    )]
     pub(crate) method_def: u64,
 }
 
 /// Caches IL2CPP class names and generic container layouts for one snapshot read.
 pub(crate) struct Il2CppInspector<'a, M: MemoryReader> {
     mem: &'a M,
-    #[cfg_attr(
-        not(any(target_os = "windows", test)),
-        expect(
-            dead_code,
-            reason = "runtime class/method resolution is used by the Windows wear bridge"
-        )
-    )]
     module_base: u64,
     pool_base: u64,
     class_names: HashMap<u64, String>,
@@ -114,13 +93,7 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     }
 
     /// Finds one runtime class by its (possibly obfuscated) name.
-    #[cfg_attr(
-        not(any(target_os = "windows", test)),
-        expect(
-            dead_code,
-            reason = "runtime class/method resolution is used by the Windows wear bridge"
-        )
-    )]
+    #[cfg(test)]
     pub(crate) fn find_class(&mut self, name: &str) -> Option<u64> {
         let table = self
             .mem
@@ -208,7 +181,6 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     /// The table contains one slot per metadata type definition, so the same
     /// class pointer can appear more than once. Callers that scan the whole
     /// table should deduplicate before walking methods.
-    #[cfg(all(test, target_os = "windows"))]
     pub(crate) fn type_def_classes(&self) -> Option<Vec<(usize, u64)>> {
         let table = self
             .mem
@@ -238,7 +210,6 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     }
 
     /// Reads the full runtime type-info table (`metaTbl`) that holds one class pointer per slot.
-    #[cfg(all(test, target_os = "windows"))]
     pub(crate) fn meta_type_classes(&self) -> Option<Vec<(usize, u64)>> {
         let registration = self.mem.read_u64(
             self.module_base
@@ -285,7 +256,6 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     ///
     /// This is the table the game's lazy class initializer populates with the
     /// runtime `Il2CppClass` instances, including their method tables.
-    #[cfg(all(test, target_os = "windows"))]
     pub(crate) fn runtime_type_classes(&self) -> Option<Vec<(usize, u64)>> {
         let tbl1 = self
             .mem

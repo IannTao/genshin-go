@@ -20,7 +20,7 @@ use genshin_go_proxy_protocol::ArtifactSlot;
 use genshin_go_proxy_protocol::{CharacterEquipment, EquippedArtifact};
 
 #[cfg(target_os = "windows")]
-use std::{env, fmt::Write as _, fs, path::PathBuf, sync::OnceLock};
+use std::{collections::HashSet, env, fmt::Write as _, fs, path::PathBuf, sync::OnceLock};
 
 #[cfg(target_os = "windows")]
 use super::{
@@ -538,7 +538,7 @@ fn probe_api_class_signatures(
                     let marker = if markers.is_empty() {
                         String::new()
                     } else {
-                        format!(" [{}]", markers.join(","))
+                        format!(" [{}] entry=0x{:X}", markers.join(","), method.entry)
                     };
                     let _ = writeln!(report, "{} {}{}", method.name, method.display(), marker);
                 }
@@ -626,63 +626,185 @@ fn probe_api_candidates(report: &mut String, candidates: &[(String, MethodSignat
         return;
     }
     for (class_name, method) in candidates {
-        let _ = writeln!(report, "{class_name}.{} {}", method.name, method.display());
+        let _ = writeln!(
+            report,
+            "{class_name}.{} {} entry=0x{:X}",
+            method.name,
+            method.display(),
+            method.entry
+        );
     }
 }
 
-/// Collects candidate methods from the runtime metadata tables.
+/// Collects in-process class/method candidates from the runtime metadata tables.
+///
+/// The CN 7.2.0 client has no exported `il2cpp_*` API, so this scans the type
+/// definition table, the runtime type-info array, and `metaTbl` directly. It
+/// reads class names, then methods only for equipment/UI candidate classes and
+/// for methods whose name looks like an equip entry. Every candidate includes
+/// its `methodPointer` RVA plus raw parameter-count hints.
 #[cfg(target_os = "windows")]
 fn collect_metadata_candidates(mem: &CurrentProcessMemory) -> Result<Vec<String>, String> {
     let mut inspector = Il2CppInspector::new(mem, mem.module_base())
         .ok_or_else(|| "IL2CPP 元数据池尚未就绪".to_owned())?;
+    let mut classes = Vec::new();
+    let mut seen = HashSet::new();
+    for source in [
+        inspector.type_def_classes(),
+        inspector.runtime_type_classes(),
+        inspector.meta_type_classes(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for (_, klass) in source {
+            if seen.insert(klass) {
+                classes.push(klass);
+            }
+        }
+    }
+
     let mut lines = Vec::new();
+    let mut scanned_classes = 0_usize;
+    let mut candidate_classes = 0_usize;
+    let mut candidate_methods = 0_usize;
+    let mut entries_by_class: Vec<(String, u64)> = Vec::new();
     if let Some(entries) = singleton_entries(mem, &mut inspector) {
         for (key, value) in entries {
             let Some(class_name) = inspector.object_class_name(value) else {
                 continue;
             };
-            let Some(klass) = mem.read_u64(value) else {
-                continue;
-            };
-            let Some(methods) = inspector.read_methods(klass) else {
-                continue;
-            };
-            for method in methods {
-                if is_wear_candidate_name(&method.name) && method.pointer != 0 {
-                    lines.push(format!(
-                        "singleton={key} class={class_name} method={} entry=0x{:X}",
-                        method.name, method.pointer
-                    ));
-                }
-            }
+            entries_by_class.push((class_name, value));
+            let _ = key;
         }
     }
-    for class_name in PROBE_CLASSES {
-        let Some(klass) = inspector.find_class(class_name) else {
+
+    for klass in classes {
+        let Some(class_name) = inspector.class_name(klass) else {
             continue;
         };
+        scanned_classes += 1;
+        if !is_candidate_class(&class_name) {
+            continue;
+        }
+        candidate_classes += 1;
         let Some(methods) = inspector.read_methods(klass) else {
             continue;
         };
+        let singleton = entries_by_class
+            .iter()
+            .find(|(name, _)| name == &class_name)
+            .map(|(_, value)| *value);
         for method in methods {
-            if is_wear_candidate_name(&method.name) && method.pointer != 0 {
-                lines.push(format!(
-                    "class={class_name} method={} entry=0x{:X}",
-                    method.name, method.pointer
-                ));
+            if method.pointer == 0 {
+                continue;
             }
+            let (hints, has_two) = method_param_hints(mem, method.method_info, method.method_def);
+            let name_match = is_wear_candidate_name(&method.name);
+            if !known_equipment_class(&class_name) && !name_match && !has_two {
+                continue;
+            }
+            candidate_methods += 1;
+            let rva = method.pointer.saturating_sub(mem.module_base());
+            let marker = if has_two { " [PARAM2-HINT]" } else { "" };
+            let singleton_text =
+                singleton.map_or_default(|value| format!(" singleton=0x{value:X}"));
+            lines.push(format!(
+                "class={class_name} method={} entry=YS+0x{rva:X} abs=0x{:X} mi=0x{:X} \
+                 mdef=0x{:X} hints={hints}{singleton_text}{marker}",
+                method.name, method.pointer, method.method_info, method.method_def
+            ));
         }
     }
     lines.sort();
     lines.dedup();
+    lines.insert(
+        0,
+        format!(
+            "scan classes={scanned_classes} candidate_classes={candidate_classes} \
+             candidate_methods={candidate_methods} unique_classes={}",
+            seen.len()
+        ),
+    );
     Ok(lines)
+}
+
+/// Returns whether a class is worth walking for equip candidates.
+#[cfg(target_os = "windows")]
+fn is_candidate_class(name: &str) -> bool {
+    if known_equipment_class(name) {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    [
+        "relic",
+        "equip",
+        "avatar",
+        "item",
+        "artifact",
+        "reliquary",
+        "wear",
+        "bag",
+    ]
+    .iter()
+    .any(|keyword| lower.contains(keyword))
+}
+
+/// Returns whether a class is one of the known gameplay/UI classes.
+#[cfg(target_os = "windows")]
+fn known_equipment_class(name: &str) -> bool {
+    PROBE_CLASSES.contains(&name)
+        || [
+            "HDAGEENEGPJ",
+            "CJJDJJNDMEP",
+            "LOPOKBINJOP",
+            "HBIJFOJIFAH",
+            "NGCHJLOGLKJ",
+            "PIDAHDPFKBG",
+        ]
+        .contains(&name)
+}
+
+/// Reads best-effort parameter-count fields from `MethodInfo`/method definition.
+///
+/// The 7.2.0 build uses a transformed layout, so this prints several candidate
+/// u16 fields instead of claiming one definitive offset. `has_two` marks any
+/// field equal to 2 so a two-GUID candidate is never missed.
+#[cfg(target_os = "windows")]
+fn method_param_hints(mem: &CurrentProcessMemory, mi: u64, mdef: u64) -> (String, bool) {
+    let mut parts = Vec::new();
+    let mut has_two = false;
+    for (label, base, offset) in [
+        ("mdef+1E", mdef, 0x1E_u64),
+        ("mi+2C", mi, 0x2C_u64),
+        ("mi+3A", mi, 0x3A_u64),
+        ("mi+3C", mi, 0x3C_u64),
+        ("mi+40", mi, 0x40_u64),
+        ("mi+42", mi, 0x42_u64),
+    ] {
+        if base == 0 {
+            continue;
+        }
+        if let Some(value) = mem.read_u16(base.saturating_add(offset)) {
+            if value == 2 {
+                has_two = true;
+            }
+            parts.push(format!("{label}={value}"));
+        }
+    }
+    (parts.join(","), has_two)
 }
 
 /// Returns whether a method name looks like a client equip entry point.
 #[cfg(target_os = "windows")]
 fn is_wear_candidate_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower.contains("equip") || lower.contains("relic") || lower.contains("wear")
+    lower.contains("equip")
+        || lower.contains("relic")
+        || lower.contains("wear")
+        || lower.contains("artifact")
+        || lower.contains("reliquary")
+        || lower.contains("setrelic")
 }
 
 #[cfg(all(test, target_os = "windows"))]

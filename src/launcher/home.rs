@@ -4,6 +4,8 @@ use super::{
     InstallationState, MUTED_INK, Page, SavedDirectory, WorkbenchAppearance, action_button,
     action_button_with, button, find_installations, reactive_action_button, select, toggle_switch,
 };
+#[cfg(debug_assertions)]
+use crate::game_proxy::{WearCommand, WearSlotCommand};
 #[cfg(target_os = "windows")]
 use crate::keyboard::{FocusHandle, register_button_with_handle, restore_focus, with_modal_scope};
 #[cfg(target_os = "windows")]
@@ -428,6 +430,10 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
         move || auto_toggle.toggle_global(),
     );
     auto_wear.set_switch_handle(switch_handle);
+    #[cfg(debug_assertions)]
+    let probe_row = probe_diagnostic_row(proxy, signal(String::new()));
+    #[cfg(not(debug_assertions))]
+    let probe_row = view();
     view()
         .test_id("home-preset-card")
         .w_full()
@@ -551,6 +557,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                 .text_size(px(11.5))
                 .text_color(MUTED_INK),
         )
+        .child(probe_row)
         .child(
             view()
                 .flex_row()
@@ -576,6 +583,65 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
             move || confirm_session.is_confirming(),
             move || auto_wear_confirm_dialog(confirm_dialog_session.clone()),
         ))
+}
+
+/// Debug-only one-click read-only wear probe trigger.
+#[cfg(debug_assertions)]
+fn probe_diagnostic_row(proxy: &GameProxyAccess, result: Signal<String>) -> View {
+    let action_proxy = proxy.clone();
+    view()
+        .test_id("home-preset-probe-diagnostics")
+        .gap_2()
+        .child(
+            action_button("运行只读穿戴探针（诊断）", move || {
+                result.set(run_probe_via_equipped_instance(&action_proxy));
+            })
+            .test_id("home-preset-run-probe"),
+        )
+        .child(
+            text(move || result.get())
+                .test_id("home-preset-probe-result")
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(11.5))
+                .text_color(MUTED_INK),
+        )
+}
+
+/// Sends one no-op wear command for an already equipped instance.
+///
+/// The agent's `VERIFIED_WEAR_ENTRIES` is empty, so it only runs the read-only
+/// probe and returns a per-slot failure containing the probe result path.
+#[cfg(debug_assertions)]
+fn run_probe_via_equipped_instance(proxy: &GameProxyAccess) -> String {
+    let artifacts = match proxy.artifacts() {
+        Ok(artifacts) => artifacts,
+        Err(error) => return format!("读取圣遗物仓库失败：{error}"),
+    };
+    let Some(artifact) = artifacts
+        .iter()
+        .find(|artifact| artifact.equipped_by.is_some())
+    else {
+        return "仓库中没有已装备的圣遗物实例，无法构造只读探针请求".to_owned();
+    };
+    let Some(character_guid) = artifact.equipped_by else {
+        return "目标实例没有角色归属".to_owned();
+    };
+    let command = WearCommand {
+        character_guid,
+        slots: vec![WearSlotCommand {
+            slot: artifact.slot,
+            artifact_guid: artifact.guid,
+            fingerprint: artifact.fingerprint.clone(),
+        }],
+    };
+    match proxy.wear(command) {
+        Ok(report) => report.slots.first().map_or_else(
+            || "代理没有返回逐部位结果".to_owned(),
+            |slot| format!("探针请求已发送：{}；{}", slot.status.label(), slot.detail),
+        ),
+        Err(error) => format!("探针请求失败：{error}"),
+    }
 }
 
 #[cfg(target_os = "windows")]

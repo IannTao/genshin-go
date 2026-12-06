@@ -106,7 +106,7 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
   - `## IL2CPP API`：每个导出是否解析、地址、缺失项；
   - `## ASSEMBLIES`：已加载程序集、image 名与类数量；
   - `## BUILD`：主模块基址、PE、钉死 PE；
-  - `## CLASS METHODS`：探针类的全部方法签名与字段偏移，`(System.UInt64, System.UInt64)` 标记为 `[GUID-PAIR]`，名字/字段命中标记 `[NAME-MATCH]`/`[FIELD-MATCH]`；
+  - `## CLASS METHODS`：探针类的全部方法签名与字段偏移，`(System.UInt64, System.UInt64)` 标记为 `[GUID-PAIR]` 并附 `entry=0x...`（运行时方法入口，供反汇编），名字/字段命中标记 `[NAME-MATCH]`/`[FIELD-MATCH]`；
   - `## LIVE INSTANCES`：对每个探针类调用 `FindObjectsOfType`，输出活对象指针与运行时类名；
   - `## GUID-PAIR CANDIDATES`：汇总所有双 GUID 候选，供下一轮实机定位；
   - `## METADATA TABLE CANDIDATES`：API 不可用时的运行时方法表回退结果。
@@ -117,6 +117,74 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
 ### 未接入的部分
 
 `VerifiedWearEntry` 的字段（类名、方法名、参数数量、静态/单例接收者、程序集）已经能被 `invoke` 使用，但当前构建没有填入任何条目。填入条件见下节。
+
+## 注入后“未连接”排查与修复（2026-12-06 真机窗口）
+
+老板按启动器步骤注入后，首页一直显示「未连接」，但代理实际已注入。排查结果与修复如下：
+
+### 现象与证据
+
+- `YuanShen.exe` 在运行，`\\.\pipe\genshin-go-agent` 存在，说明 `GenshinGoAgent.dll` 已加载。
+- 普通（Medium）PowerShell 运行 `proxy_probe.exe` 报 `无法连接游戏内代理管道：拒绝访问 (os error 5)`。
+- 进程令牌实测：
+  - 游戏：user=`S-1-5-21-...-1001`，integrity=High（`S-1-16-12288`），**token owner=BUILTIN\Administrators（`S-1-5-32-544`）**。
+  - 启动器：user 同上，integrity=Medium（`S-1-16-8192`），token owner=用户。
+- 旧管道 DACL 是 `D:P(A;;GA;;;OW)(A;;GA;;;SY)`；`OW` 解析为对象 owner，即 **Administrators**，不是当前用户。UAC 过滤后的 Medium 令牌里 Administrators 是 deny-only，因此 Medium 客户端被拒。
+- 启动器侧还有第二个独立问题：`WorkbenchRuntime::native()` 把 `game_proxy` 固定为 `NoopGameProxyPort`，生产代码从未实例化 `NamedPipeGameProxyPort`，所以即使 `proxy_probe` 成功，首页也永远显示「未连接」。
+
+### 修复
+
+1. **agent 管道 DACL**（`agent/src/server.rs`）：
+   - 运行时用 `GetTokenInformation(TokenUser)` + `ConvertSidToStringSidW` 取出当前用户 SID；
+   - DACL 改为显式 `D:P(A;;GA;;;<当前用户 SID>)(A;;GA;;;SY)`，并保留 `S:(ML;;NW;;;ME)` Medium 完整性标签；
+   - 不再使用 `OW`，避免高完整性游戏令牌 owner=Administrators 时挡住 Medium 启动器。
+2. **启动器真实端口与轮询**（`src/launcher.rs`、`src/game_proxy.rs`、`src/game_proxy/pipe.rs`）：
+   - `WorkbenchRuntime::native()` 在 Windows 上创建真实 `NamedPipeGameProxyPort`（连接超时 250ms、请求 2s），失败才回退 Noop；
+   - `GameProxyPort` 增加 `refresh` / `poll_events`，`GameProxyAccess` 增加 `status_revision` 信号；
+   - `launcher()` 启动 1 秒轮询：`refresh()` + `poll_events(0)`，状态变化会驱动首页状态标签重绘。
+3. **验证**：
+   - 新 agent（显式用户 SID + Medium 标签）加载后，普通 Medium `proxy_probe` 的错误从 `os error 5` 变为 `os error 231（所有管道实例都在使用中）`：说明 DACL 已放行，只是高完整性启动器已占用唯一实例；
+   - 高完整性启动器（PID 10592）运行新代码，首页应显示 **已连接**；
+   - 由于 agent 一次只创建一个管道实例，启动器在线时 `proxy_probe` 报 busy 是预期现象，不能作为未连接证据。
+
+### 进程内自解析元数据（IL2CPP 导出不可用时）
+
+真机探针的 `## IL2CPP API` 为 `resolved=0 missing=36 complete=false`，证实 7.2.0 没有可用的 `il2cpp_*` 导出。代理因此改为**在进程内直接解析 #125 已验证的元数据结构**，不再依赖 IL2CPP API：
+
+- 类型定义表：`*(YuanShen + 0x5BC8F18)`，89,746 槽位；
+- 运行时类型信息表：`tbl1 = *(YuanShen + 0x5BC8AD8)`，`arr = *(tbl1 + 8)`，`arr + index*0x20 + 0x18`；
+- 完整 `metaTbl`：`*(YuanShen + 0x5BC8F10)`，槽位数 = `*(u32*)(*(YuanShen+0x5BC8EE0)+0x8C) + 0xCE67355C`（本机约 69 万）；
+- `Il2CppClass`：name `+0x70`、methods `+0x98`、method count `+0xC2`、fields `+0x60`、typedef `+0x58`；
+- `MethodInfo`：`methodPointer +0x08`、`method_def +0x30`；名称在 `method_def +0x08`，用 `+0xBAC097F389642A26` 反解。
+
+新增的 `collect_metadata_candidates` 会合并三张表、去重，读取全部类的名称，然后只对以下类读取方法表：
+- 已知装备/实体类：`HDAGEENEGPJ`、`CJJDJJNDMEP`、`LOPOKBINJOP`、`HBIJFOJIFAH`、`NGCHJLOGLKJ`、`PIDAHDPFKBG`；
+- 类名包含 `relic/equip/avatar/item/artifact/reliquary/wear/bag` 的类；
+- 方法名包含 `equip/relic/wear/artifact/reliquary/setrelic` 的方法（即使类名不匹配）。
+
+输出格式（`## METADATA TABLE CANDIDATES`）：
+
+```text
+scan classes=... candidate_classes=... candidate_methods=... unique_classes=...
+class=HDAGEENEGPJ method=XXXX entry=YS+0x10803600 abs=0x7FF7... mi=0x... mdef=0x... hints=mdef+1E=?,mi+2C=?,... [PARAM2-HINT]
+```
+
+- `entry=YS+...` 是 `methodPointer - YuanShen.exe` 基址，可直接用于反汇编；
+- `hints` 打印 `MethodInfo`/`method_def` 中多个候选 u16 参数计数字段；7.2.0 布局经过变换，不能只信一个偏移，`[PARAM2-HINT]` 表示至少一个候选字段为 2（可能对应两个 GUID 参数），需结合反汇编确认；
+- 原生 `Avatar::SetRelic(u64,u64)->bool` 是 C++ 层函数，不会出现在 IL2CPP 类方法表；这里枚举的是托管层等价装备方法/设备模块方法，作为可调用候选。真正的 `SetRelic` 仍需后续通过反汇编/调用上下文确认。
+
+该扫描是只读的，不调用任何候选方法；由于扫描三类表/类名可能超过 10 秒，启动器按钮可能先显示超时或失败，但代理仍会在后台完成任务并写入文件；以文件时间戳/内容为准。
+
+### 状态闪烁与无 UI 探针触发
+
+- 状态闪烁根因：旧 `NamedPipeGameProxyPort::refresh()` 每次轮询都 `session.take()` 后重新连接；agent 只创建一个管道实例，重连与 agent 新建实例竞态，遇到 `ERROR_PIPE_BUSY(231)`/超时就把状态重置为「未连接」。
+- 修复：`refresh()` 复用现有长连接并在会话上请求 `status()`，只有会话出错才重连；连续 5 次失败才降级「未连接」；启动器请求超时放宽到 10 秒，避免穿戴/探针长请求被误判。
+- 无 UI 探针触发：首页「圣遗物预设与游戏内代理」卡片增加 `debug_assertions` 专用的「运行只读穿戴探针（诊断）」按钮。它从 agent 仓库挑一个已装备实例，构造“同实例再穿到同一角色同一部位”的 no-op `WearCommand`；agent 的 `VERIFIED_WEAR_ENTRIES` 为空，只会运行只读探针并返回失败，不产生写入。
+- 该按钮只在 debug 启动器出现，release 构建不会包含；不需要独立客户端，避免 `os error 231`，也不需要重启游戏或重建 agent。
+
+### 内置抓包同步失败
+
+首页同时出现「内置抓包同步失败：内置抓包角色记录无效」。这是 `src/roster.rs::validate_characters` 对抓包角色记录的校验失败，属于内置抓包/旧记录链路，与 agent 管道连接和注入无关；本轮不清理、不改写本机数据，等探针完成后再单独处理。
 
 ## ETW 动态确认尝试与结果
 
@@ -147,7 +215,7 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
    - 若 `## IL2CPP API` 显示 `complete=true`，先看 `## ASSEMBLIES` 确认 `Assembly-CSharp`/`UnityEngine.CoreModule` 已打开；
    - 从 `## GUID-PAIR CANDIDATES` 和 `## CLASS METHODS` 找 `[GUID-PAIR]` 方法；打开圣遗物选择/替换弹窗后，`## LIVE INSTANCES` 会给出 `MonoBehaviour` 实例指针与类名；
    - 若仍缺失，记录缺失项，改用受保护 `GetProcAddress`/特征码方案，并保留反汇编证据。
-3. 对候选方法做反汇编/调用约定确认：参数是否为两个 `u64`、是否为静态/实例方法、接收者用 `Singleton` 还是 `LiveInstance`（`FindObjectsOfType` 找到的弹窗实例）、是否要求游戏主线程；不确定就不写。
+3. 对候选方法做反汇编/调用约定确认：用 `## GUID-PAIR CANDIDATES` 的 `entry=0x...` 减去 `YuanShen.exe` 基址得到 RVA，反汇编确认参数是否为两个 `u64`、返回/异常语义、是否为静态/实例方法、接收者用 `Singleton` 还是 `LiveInstance`（`FindObjectsOfType` 找到的弹窗实例）、是否要求游戏主线程；不确定就不写。
 4. 把确认的类名、方法名、参数数量、接收者写入 `VERIFIED_WEAR_ENTRIES`（`ObjectSource::Static`、`Singleton` 或 `LiveInstance`），只对当前角色换一个“花”部位；调用前记录角色/原实例/目标实例 GUID 与指纹，调用后立即只读复核，失败回滚或明确失败。
 5. 实机通过后再更新 #85/#86 的穿戴实机项并接入自动换装触发路径；在此之前 #127 保持打开。
 
