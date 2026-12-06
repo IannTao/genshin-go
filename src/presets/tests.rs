@@ -417,3 +417,246 @@ fn deleting_a_preset_removes_its_bindings_and_automation() -> Result<(), Box<dyn
     assert_eq!((bindings, automation), (0, 0));
     Ok(())
 }
+
+#[test]
+fn global_auto_wear_persists_per_data_dir_and_survives_uid_history_delete()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-global-auto-wear", &[UID_A, UID_B])?;
+    let initial = super::global_auto_wear(&temp)?;
+    assert!(!initial.enabled);
+    assert!(!initial.risk_confirmed);
+    assert!(initial.last_summary.is_none());
+
+    super::save_global_auto_wear(
+        &temp,
+        AutoWear {
+            enabled: true,
+            risk_confirmed: true,
+        },
+    )?;
+    let summary = super::AutoWearSummary {
+        uid: UID_A.into(),
+        scene_id: Some(1001),
+        entries: vec![super::AutoWearEntry {
+            preset_id: 1,
+            preset_name: "深渊输出".into(),
+            character_name: "空".into(),
+            outcome: WearOutcome::Partial,
+            affected_characters: vec!["安柏".into()],
+        }],
+        recorded_at: 99,
+    };
+    super::save_global_auto_wear_summary(&temp, Some(&summary))?;
+
+    temp.delete_uid_history(UID_A)?;
+    let reopened = LocalDb::open(temp.app_data().clone())?;
+    let loaded = super::global_auto_wear(&reopened)?;
+    assert!(loaded.enabled);
+    assert!(loaded.risk_confirmed);
+    assert_eq!(loaded.last_summary, Some(summary));
+    Ok(())
+}
+
+#[test]
+fn scene_and_team_conditions_normalize_deduplicate_and_match_sets()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::auto_wear::{
+        add_scene_id, matches_conditions, normalize_scene_ids, normalize_team_members,
+        remove_scene_id, toggle_team_member,
+    };
+
+    let scenes = normalize_scene_ids(&[" 01001 ".into(), "1001".into(), "2002".into()])?;
+    assert_eq!(scenes, ["1001", "2002"]);
+    assert!(normalize_scene_ids(&["abc".into()]).is_err());
+    let scenes = add_scene_id(&scenes, "2002")?;
+    assert_eq!(scenes, ["1001", "2002"]);
+    let scenes = add_scene_id(&scenes, "3003")?;
+    assert_eq!(scenes, ["1001", "2002", "3003"]);
+    assert_eq!(remove_scene_id(&scenes, "2002"), ["1001", "3003"]);
+
+    let team = normalize_team_members(
+        "1001",
+        &[
+            "1001".into(),
+            "1002".into(),
+            "1002".into(),
+            "1003".into(),
+            "1004".into(),
+        ],
+    )?;
+    assert_eq!(team, ["1002", "1003", "1004"]);
+    assert!(toggle_team_member("1001", &team, "1005").is_err());
+    let reduced = toggle_team_member("1001", &team, "1003")?;
+    assert_eq!(reduced, ["1002", "1004"]);
+
+    let make_preset = |scene_ids: &[&str], team_members: &[&str]| super::Preset {
+        id: 1,
+        uid: UID_A.into(),
+        character_guid: "1001".into(),
+        config_id: "10000005".into(),
+        character_name: "空".into(),
+        name: "自动配装".into(),
+        slots: vec![binding(Slot::Flower, "7001")],
+        automation: Automation {
+            enabled: true,
+            scene_ids: scene_ids.iter().map(|s| (*s).to_owned()).collect(),
+            team_members: team_members.iter().map(|s| (*s).to_owned()).collect(),
+        },
+        result: None,
+    };
+
+    let unrestricted = make_preset(&[], &[]);
+    assert!(matches_conditions(&unrestricted, None, &[]));
+    assert!(matches_conditions(&unrestricted, Some(999), &[1001]));
+
+    let scene_only = make_preset(&["1001", "2002"], &[]);
+    assert!(matches_conditions(&scene_only, Some(2002), &[]));
+    assert!(!matches_conditions(&scene_only, Some(3003), &[]));
+    assert!(!matches_conditions(&scene_only, None, &[]));
+
+    let team_only = make_preset(&[], &["1002", "1003"]);
+    assert!(matches_conditions(&team_only, None, &[1003, 1001, 1002]));
+    assert!(!matches_conditions(&team_only, None, &[1001, 1002]));
+    assert!(!matches_conditions(
+        &team_only,
+        None,
+        &[1001, 1002, 1003, 1004]
+    ));
+    assert!(!matches_conditions(&team_only, None, &[1002, 1003]));
+
+    let both = make_preset(&["1001"], &["1002"]);
+    assert!(matches_conditions(&both, Some(1001), &[1002, 1001]));
+    assert!(!matches_conditions(&both, Some(1001), &[1001, 1003]));
+    assert!(!matches_conditions(&both, Some(2002), &[1002, 1001]));
+    Ok(())
+}
+
+#[test]
+fn trigger_tracker_handles_first_uid_and_dedup() {
+    use super::auto_wear::{TriggerSignature, TriggerTracker};
+    use crate::game_proxy::protocol::AgentEvent;
+
+    let mut tracker = TriggerTracker::default();
+    assert_eq!(
+        tracker.observe(
+            true,
+            false,
+            Some(UID_A.into()),
+            Some(3),
+            vec![1001, 1002],
+            &[]
+        ),
+        None
+    );
+
+    let first = tracker.observe(
+        true,
+        true,
+        Some(UID_A.into()),
+        Some(3),
+        vec![1002, 1001],
+        &[AgentEvent::UidReadable { uid: 123_450_111 }],
+    );
+    assert_eq!(
+        first,
+        Some(TriggerSignature::new(
+            UID_A.into(),
+            Some(3),
+            vec![1001, 1002]
+        ))
+    );
+
+    // Repeating the same UID or reordering the same team does not re-trigger.
+    assert_eq!(
+        tracker.observe(
+            true,
+            true,
+            Some(UID_A.into()),
+            Some(3),
+            vec![1001, 1002],
+            &[AgentEvent::UidReadable { uid: 123_450_111 }],
+        ),
+        None
+    );
+    assert_eq!(
+        tracker.observe(
+            true,
+            true,
+            Some(UID_A.into()),
+            Some(3),
+            vec![1002, 1001],
+            &[AgentEvent::TeamChanged {
+                members: vec![1002, 1001],
+            }],
+        ),
+        None
+    );
+}
+
+#[test]
+fn trigger_tracker_coalesces_changes_and_stops_after_shutdown() {
+    use super::auto_wear::{TriggerSignature, TriggerTracker};
+    use crate::game_proxy::protocol::AgentEvent;
+
+    let mut tracker = TriggerTracker::default();
+    let _ = tracker.observe(
+        true,
+        true,
+        Some(UID_A.into()),
+        Some(3),
+        vec![1001, 1002],
+        &[AgentEvent::UidReadable { uid: 123_450_111 }],
+    );
+
+    let coalesced = tracker.observe(
+        true,
+        true,
+        Some(UID_A.into()),
+        Some(2002),
+        vec![1003, 1001],
+        &[
+            AgentEvent::SceneChanged { scene_id: 2001 },
+            AgentEvent::SceneChanged { scene_id: 2002 },
+            AgentEvent::TeamChanged {
+                members: vec![1003, 1001],
+            },
+        ],
+    );
+    assert_eq!(
+        coalesced,
+        Some(TriggerSignature::new(
+            UID_A.into(),
+            Some(2002),
+            vec![1001, 1003]
+        ))
+    );
+
+    // Rapid bounce back to the already-evaluated signature is suppressed.
+    assert_eq!(
+        tracker.observe(
+            true,
+            true,
+            Some(UID_A.into()),
+            Some(2002),
+            vec![1001, 1003],
+            &[
+                AgentEvent::SceneChanged { scene_id: 9999 },
+                AgentEvent::SceneChanged { scene_id: 2002 },
+            ],
+        ),
+        None
+    );
+
+    tracker.stop();
+    assert_eq!(
+        tracker.observe(
+            true,
+            true,
+            Some(UID_A.into()),
+            Some(3003),
+            vec![1001],
+            &[AgentEvent::SceneChanged { scene_id: 3003 }],
+        ),
+        None
+    );
+}

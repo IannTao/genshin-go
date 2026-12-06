@@ -21,9 +21,10 @@ pub(super) fn section(context: RosterContext) -> View {
         open_home,
         open_library,
         game_proxy,
+        auto_wear,
     } = context;
     let selected = signal(None::<String>);
-    let preset_signals = detail::PresetSignals::new();
+    let preset_signals = detail::PresetSignals::new(auto_wear.presets_revision());
     effect(move || {
         profile.get();
         if selected.get_untracked().is_some() {
@@ -71,6 +72,7 @@ pub(super) fn section(context: RosterContext) -> View {
                         data.as_deref(),
                         &open_library,
                         &game_proxy,
+                        &auto_wear,
                         encyclopedia.clone(),
                         &preset_signals,
                         move || selected.set(None),

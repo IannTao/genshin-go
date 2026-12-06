@@ -1,15 +1,23 @@
 use super::launch::GameLauncher;
 use super::{
-    ACCENT, BORDER, CARD, CONTROL, DesktopHost, DirectoryPurpose, INK, InstallationState,
-    MUTED_INK, Page, SavedDirectory, WorkbenchAppearance, action_button, action_button_with,
-    button, find_installations, reactive_action_button, select, toggle_switch,
+    ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, DesktopHost, DirectoryPurpose, INK,
+    InstallationState, MUTED_INK, Page, SavedDirectory, WorkbenchAppearance, action_button,
+    action_button_with, button, find_installations, reactive_action_button, select, toggle_switch,
 };
+#[cfg(target_os = "windows")]
+use crate::keyboard::{FocusHandle, register_button_with_handle, restore_focus, with_modal_scope};
+#[cfg(target_os = "windows")]
+use crate::presets::auto_wear::AutoWearSession;
 use crate::{
     community_sign_in::CommunitySignIn, game_install::InstallSession, game_proxy::GameProxyAccess,
     game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nsh_core::element::input;
+#[cfg(target_os = "windows")]
+use nsh_core::element::{KeyOptions, on_key_with};
+#[cfg(target_os = "windows")]
+use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
 
@@ -48,6 +56,7 @@ pub(super) fn home(
     playtime: Option<View>,
     open_install: impl Fn() + Copy + 'static,
     game_proxy: &GameProxyAccess,
+    #[cfg(target_os = "windows")] auto_wear: &AutoWearSession,
 ) -> View {
     let state = directory.state;
     let hero = view()
@@ -126,7 +135,12 @@ pub(super) fn home(
             game_sign_in,
             directory,
         ))
-        .child(preset_card(page, game_proxy))
+        .child(preset_card(
+            page,
+            game_proxy,
+            #[cfg(target_os = "windows")]
+            auto_wear,
+        ))
 }
 
 fn home_cards(
@@ -386,27 +400,34 @@ fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> V
         )
 }
 
+#[cfg(target_os = "windows")]
 #[expect(
     clippy::too_many_lines,
-    reason = "one card keeps the proxy status, placeholder switch, risk note, and entry points together"
+    reason = "one card keeps the proxy status, global auto-wear switch, risk confirmation, latest result, and entry points together"
 )]
-fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
-    let auto_wear = signal(false);
+fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWearSession) -> View {
     let badge_proxy = proxy.clone();
     let status_proxy = proxy.clone();
     let detail_proxy = proxy.clone();
     let readonly_proxy = proxy.clone();
     let auto_proxy = proxy.clone();
+    let state_proxy = proxy.clone();
     let buttons_proxy = proxy.clone();
-    let auto_checked = auto_wear;
-    let auto_toggle = auto_wear;
-    let auto_state = auto_wear;
-    let (auto_switch, _) = toggle_switch(
+    let auto_checked = auto_wear.clone();
+    let auto_toggle = auto_wear.clone();
+    let auto_state = auto_wear.clone();
+    let result_session = auto_wear.clone();
+    let error_session = auto_wear.clone();
+    let error_visibility = auto_wear.clone();
+    let confirm_session = auto_wear.clone();
+    let confirm_dialog_session = auto_wear.clone();
+    let (auto_switch, switch_handle) = toggle_switch(
         "home-preset-auto-wear",
-        "全局自动换装（占位）",
-        move || auto_checked.get(),
-        move || auto_toggle.update(|enabled| *enabled = !*enabled),
+        "全局自动换装",
+        move || auto_checked.is_enabled(),
+        move || auto_toggle.toggle_global(),
     );
+    auto_wear.set_switch_handle(switch_handle);
     view()
         .test_id("home-preset-card")
         .w_full()
@@ -450,7 +471,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
                 .items_center()
                 .gap_2()
                 .child(
-                    text("全局自动换装（占位，默认关闭）")
+                    text("全局自动换装（默认关闭）")
                         .flex_1()
                         .min_w(px(160.0))
                         .text_size(px(13.0))
@@ -464,14 +485,46 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
                 )
                 .child(auto_switch)
                 .child(
-                    text(move || if auto_state.get() { "已开启" } else { "已关闭" })
-                        .test_id("home-preset-auto-wear-state")
-                        .text_size(px(12.0))
+                    text(move || {
+                        let enabled = auto_state.is_enabled();
+                        let writable = state_proxy.status().writable();
+                        match (enabled, writable) {
+                            (true, true) => "已开启",
+                            (true, false) => "已开启（等待代理连接，可关闭）",
+                            (false, true) => "已关闭",
+                            (false, false) => "已关闭（代理离线不可开启）",
+                        }
+                    })
+                    .test_id("home-preset-auto-wear-state")
+                    .text_size(px(12.0))
+                    .text_color(MUTED_INK),
+                ),
+        )
+        .child(property_row(
+            "home-preset-auto-result",
+            "最近自动换装",
+            "home-preset-auto-result-value",
+            move || {
+                result_session.last_summary().map_or_else(
+                    || "暂无自动换装记录".to_owned(),
+                    |summary| summary.display_text(),
+                )
+            },
+        ))
+        .child(
+            view()
+                .test_id("home-preset-auto-error")
+                .style_when(move || error_visibility.error().is_none(), Styled::hidden)
+                .child(
+                    text(move || error_session.error().unwrap_or_default())
+                        .w_full()
+                        .min_w(px(0.0))
+                        .text_size(px(11.5))
                         .text_color(MUTED_INK),
                 ),
         )
         .child(
-            text("自动换装会写入游戏内装备状态，并可能移动其他角色正在使用的圣遗物；首次开启需确认风险。")
+            text("自动换装会写入游戏内装备状态，可能移动其他角色正在使用的圣遗物，并可能仅部分成功；仅在启动器与游戏同时运行且代理可用时生效，首次开启需独立确认风险。")
                 .test_id("home-preset-risk")
                 .w_full()
                 .min_w(px(0.0))
@@ -518,6 +571,174 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
                             Styled::hidden,
                         ),
                 ),
+        )
+        .child(when(
+            move || confirm_session.is_confirming(),
+            move || auto_wear_confirm_dialog(confirm_dialog_session.clone()),
+        ))
+}
+
+#[cfg(target_os = "windows")]
+fn auto_wear_confirm_dialog(session: AutoWearSession) -> nsh_core::element::Modal {
+    with_modal_scope(session.switch_handle(), move || {
+        let escape_session = session.clone();
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: When::Always,
+                ..KeyOptions::default()
+            },
+            move |_| escape_session.cancel_risk(),
+        );
+
+        let cancel_session = session.clone();
+        let (cancel_btn, cancel_handle) = confirm_dialog_button(
+            "home-auto-wear-confirm-cancel",
+            "取消",
+            false,
+            move || {
+                cancel_session.cancel_risk();
+            },
+        );
+        restore_focus(cancel_handle);
+
+        let accept_session = session.clone();
+        let (accept_btn, _) = confirm_dialog_button(
+            "home-auto-wear-confirm-accept",
+            "确认开启",
+            true,
+            move || {
+                accept_session.confirm_risk();
+            },
+        );
+
+        let backdrop_color = DIALOG_BACKDROP.opacity(0.45);
+        let cancel_modal = session;
+        nsh_base::dialog()
+            .test_id("home-auto-wear-confirm-dialog")
+            .role(AccessibilityRole::AlertDialog)
+            .label("开启全局自动换装？")
+            .close_on_escape(true)
+            .close_on_backdrop_press(false)
+            .on_cancel(move || cancel_modal.cancel_risk())
+            .flex_1()
+            .w_full()
+            .h_full()
+            .bg(backdrop_color)
+            .items_center()
+            .justify_center()
+            .p_4()
+            .child(
+                view()
+                    .test_id("home-auto-wear-confirm-card")
+                    .w_full()
+                    .max_w(px(460.0))
+                    .p(px(24.0))
+                    .gap(px(14.0))
+                    .rounded(px(12.0))
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER)
+                    .child(
+                        text("开启全局自动换装？")
+                            .w_full()
+                            .min_w(px(0.0))
+                            .text_size(px(19.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(INK),
+                    )
+                    .child(
+                        text(
+                            "开启全局自动换装后，启动器会在实际登录 UID 可读以及场景或队伍变化时自动写入游戏内装备状态。该操作可能移动其他角色正在使用的圣遗物，也可能因实例缺失或指纹不符仅部分成功；并且仅在启动器与游戏同时运行且游戏内代理可用时生效。此确认独立于插件注入，确认后将按本机数据目录保存。",
+                        )
+                        .test_id("home-auto-wear-confirm-body")
+                        .w_full()
+                        .min_w(px(0.0))
+                        .text_size(px(13.5))
+                        .text_color(MUTED_INK),
+                    )
+                    .child(
+                        view()
+                            .w_full()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(10.0))
+                            .child(cancel_btn)
+                            .child(accept_btn),
+                    ),
+            )
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn confirm_dialog_button(
+    test_id: &'static str,
+    label: &'static str,
+    primary: bool,
+    action: impl Fn() + 'static,
+) -> (View, Option<FocusHandle>) {
+    let frame = view()
+        .test_id(test_id)
+        .px_3()
+        .py_2()
+        .rounded(px(8.0))
+        .bg(if primary { ACCENT } else { CONTROL })
+        .role(AccessibilityRole::Button)
+        .label(label)
+        .child(
+            text(label)
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .font_weight(if primary {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if primary { white().into() } else { INK }),
+        );
+    register_button_with_handle(frame, move |_| action(), None)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
+    let badge_proxy = proxy.clone();
+    let status_proxy = proxy.clone();
+    let detail_proxy = proxy.clone();
+    view()
+        .test_id("home-preset-card")
+        .w_full()
+        .min_w(px(0.0))
+        .p(px(16.0))
+        .rounded(px(12.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .gap_2()
+        .child(card_header(
+            "home-preset-title",
+            "圣遗物预设与游戏内代理",
+            "home-preset-badge",
+            move || badge_proxy.status().label(),
+        ))
+        .child(property_row(
+            "home-preset-proxy",
+            "代理状态",
+            "home-preset-proxy-status",
+            move || status_proxy.status().label(),
+        ))
+        .child(property_row(
+            "home-preset-proxy-detail",
+            "连接信息",
+            "home-preset-proxy-detail-value",
+            move || detail_proxy.status().detail(),
+        ))
+        .child(
+            view().flex_row().flex_wrap().gap_2().child(
+                home_button("打开角色资料", move || page.set(Page::Profile))
+                    .test_id("home-preset-open"),
+            ),
         )
 }
 

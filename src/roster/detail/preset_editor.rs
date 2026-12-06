@@ -4,9 +4,12 @@ use crate::{
     game_proxy::{EquippedSlot, GameProxyAccess},
     inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label},
     keyboard::register_input,
-    launcher::{MUTED_INK, action_button},
+    launcher::{MUTED_INK, action_button, toggle_switch_sized},
     local_db::LocalDb,
-    presets::{self, Preset, PresetDraft, PresetSlotBinding, Slot, WearResult},
+    presets::{
+        self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearResult,
+        auto_wear::{self, AutoWearSession},
+    },
 };
 use nsh_base::theme;
 use nsh_core::element::input;
@@ -50,18 +53,22 @@ pub(in crate::roster) struct PresetSignals {
     revision: Signal<u64>,
     wear: Signal<Option<WearState>>,
     refreshed: Signal<Option<RefreshedEquipment>>,
+    auto_config: Signal<Option<i64>>,
+    scene_input: Signal<String>,
 }
 
 impl PresetSignals {
-    pub(in crate::roster) fn new() -> Self {
+    pub(in crate::roster) fn new(revision: Signal<u64>) -> Self {
         Self {
             editor: signal(None::<EditorState>),
             name: signal(String::new()),
             confirm_delete: signal(None::<i64>),
             error: signal(None::<String>),
-            revision: signal(0_u64),
+            revision,
             wear: signal(None::<WearState>),
             refreshed: signal(None::<RefreshedEquipment>),
+            auto_config: signal(None::<i64>),
+            scene_input: signal(String::new()),
         }
     }
 
@@ -84,6 +91,12 @@ impl PresetSignals {
         }
         if self.refreshed.get_untracked().is_some() {
             self.refreshed.set(None);
+        }
+        if self.auto_config.get_untracked().is_some() {
+            self.auto_config.set(None);
+        }
+        if !self.scene_input.get_untracked().is_empty() {
+            self.scene_input.set(String::new());
         }
     }
 
@@ -133,6 +146,10 @@ impl PresetSignals {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "preset section shares the character detail database, roster, proxy, and auto-wear session"
+)]
 pub(super) fn section(
     db: &LocalDb,
     uid: &str,
@@ -140,6 +157,7 @@ pub(super) fn section(
     roster: &[Character],
     encyclopedia: Option<Encyclopedia>,
     game_proxy: &GameProxyAccess,
+    auto_wear: &AutoWearSession,
     signals: &PresetSignals,
 ) -> View {
     let db = db.clone();
@@ -147,6 +165,7 @@ pub(super) fn section(
     let character = character.clone();
     let roster = roster.to_vec();
     let proxy = game_proxy.clone();
+    let auto_wear = auto_wear.clone();
     let signals = *signals;
     view()
         .test_id("profile-character-detail-presets")
@@ -159,11 +178,16 @@ pub(super) fn section(
                 &roster,
                 data.as_deref(),
                 &proxy,
+                &auto_wear,
                 &signals,
             )
         }))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "rendering the preset list coordinates storage, proxy status, auto-wear session, and editor state"
+)]
 fn render(
     db: &LocalDb,
     uid: &str,
@@ -171,14 +195,17 @@ fn render(
     roster: &[Character],
     data: Option<&Data>,
     proxy: &GameProxyAccess,
+    auto_wear: &AutoWearSession,
     signals: &PresetSignals,
 ) -> View {
     let _ = signals.revision.get();
     let editor = signals.editor.get();
     let confirm_delete = signals.confirm_delete.get();
     let wear = signals.wear.get();
+    let auto_config = signals.auto_config.get();
     let error = signals.error.get();
     let writable = proxy.status().writable();
+    let current_scene_id = proxy.scene_id();
     let gate = wear_gate(proxy, uid);
     let warehouse = artifact_warehouse(db, uid).unwrap_or_default();
     let mut section = view().gap_2().child(
@@ -235,9 +262,14 @@ fn render(
                     roster,
                     data,
                     proxy,
-                    writable,
+                    auto_wear,
+                    CardFlags {
+                        writable,
+                        confirm_delete: confirm_delete == Some(preset.id),
+                        configuring_auto: auto_config == Some(preset.id),
+                    },
+                    current_scene_id,
                     &gate,
-                    confirm_delete == Some(preset.id),
                     wear.as_ref().filter(|wear| wear.preset_id == preset.id),
                     &warehouse,
                     signals,
@@ -306,6 +338,13 @@ fn create_control(writable: bool, editing: bool, signals: &PresetSignals) -> Vie
         .bg(move || theme().secondary)
 }
 
+#[derive(Clone, Copy)]
+struct CardFlags {
+    writable: bool,
+    confirm_delete: bool,
+    configuring_auto: bool,
+}
+
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -320,13 +359,19 @@ fn preset_card(
     roster: &[Character],
     data: Option<&Data>,
     proxy: &GameProxyAccess,
-    writable: bool,
+    auto_wear: &AutoWearSession,
+    flags: CardFlags,
+    current_scene_id: Option<u32>,
     gate: &WearGate,
-    confirm_delete: bool,
     wear: Option<&WearState>,
     warehouse: &[ArtifactEntry],
     signals: &PresetSignals,
 ) -> View {
+    let CardFlags {
+        writable,
+        confirm_delete,
+        configuring_auto,
+    } = flags;
     let mut card = view()
         .test_id(&format!("profile-character-detail-preset-{index}"))
         .gap_1()
@@ -343,13 +388,19 @@ fn preset_card(
             &format!("profile-character-detail-preset-{index}-slots"),
             slot_summary(preset, data, warehouse),
         ))
-        .child(labeled(
-            &format!("profile-character-detail-preset-{index}-automation"),
-            if preset.automation.enabled {
-                "自动换装：已开启"
-            } else {
-                "自动换装：未开启"
-            },
+        .child(automation_section(
+            index,
+            db,
+            uid,
+            preset,
+            character,
+            roster,
+            data,
+            auto_wear,
+            writable,
+            current_scene_id,
+            configuring_auto,
+            signals,
         ));
     if let Some(result) = &preset.result {
         card = card
@@ -474,6 +525,11 @@ fn preset_card(
                                         {
                                             confirm_signals.editor.set(None);
                                             confirm_signals.name.set(String::new());
+                                        }
+                                        if confirm_signals.auto_config.get_untracked()
+                                            == Some(preset_id)
+                                        {
+                                            confirm_signals.auto_config.set(None);
                                         }
                                         confirm_signals.error.set(None);
                                         confirm_signals.confirm_delete.set(None);
@@ -1207,4 +1263,531 @@ fn substat_summary(artifact: &ArtifactEntry) -> String {
         .map(|stat| format!("{} +{}", stat_label(&stat.key), stat.value))
         .collect::<Vec<_>>()
         .join("、")
+}
+
+fn automation_status_text(
+    enabled: bool,
+    writable: bool,
+    global_auto_enabled: bool,
+) -> &'static str {
+    match (enabled, writable, global_auto_enabled) {
+        (true, true, true) => "自动换装：已开启",
+        (true, true, false) => "自动换装：已开启（等待首页开启全局总开关）",
+        (true, false, _) => "自动换装：已开启（代理离线，仅可关闭）",
+        (false, true, _) => "自动换装：未开启",
+        (false, false, _) => "自动换装：未开启（代理离线不可开启）",
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one automation block coordinates switch gating, summaries, and the scene/team panel"
+)]
+fn automation_section(
+    index: usize,
+    db: &LocalDb,
+    uid: &str,
+    preset: &Preset,
+    character: &Character,
+    roster: &[Character],
+    data: Option<&Data>,
+    auto_wear: &AutoWearSession,
+    writable: bool,
+    current_scene_id: Option<u32>,
+    configuring_auto: bool,
+    signals: &PresetSignals,
+) -> View {
+    let enabled = preset.automation.enabled;
+    let status_text = automation_status_text(enabled, writable, auto_wear.is_enabled());
+    let toggle_db = db.clone();
+    let toggle_uid = uid.to_owned();
+    let toggle_preset_id = preset.id;
+    let toggle_automation = preset.automation.clone();
+    let toggle_auto_wear = auto_wear.clone();
+    let toggle_signals = *signals;
+    let (auto_switch, _) = toggle_switch_sized(
+        &format!("profile-character-detail-preset-{index}-auto-toggle"),
+        format!("切换预设「{}」自动换装", preset.name),
+        move || enabled,
+        move || {
+            if !enabled && !writable {
+                toggle_signals.error.set(Some(
+                    "游戏内代理离线或版本不匹配，无法开启预设自动换装。".into(),
+                ));
+                return;
+            }
+            let mut next = toggle_automation.clone();
+            next.enabled = !enabled;
+            save_preset_automation(
+                &toggle_db,
+                &toggle_uid,
+                toggle_preset_id,
+                &next,
+                &toggle_auto_wear,
+                toggle_signals,
+            );
+        },
+        (38.0, 22.0, 3.0, 16.0),
+    );
+    let mut section = view()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(labeled(
+                    &format!("profile-character-detail-preset-{index}-automation"),
+                    status_text,
+                ))
+                .child(auto_switch),
+        )
+        .child(labeled(
+            &format!("profile-character-detail-preset-{index}-auto-scenes"),
+            scene_summary(&preset.automation),
+        ))
+        .child(labeled(
+            &format!("profile-character-detail-preset-{index}-auto-team"),
+            team_summary(preset, character, roster, data),
+        ));
+    if writable {
+        let config_signals = *signals;
+        let preset_id = preset.id;
+        section = section.child(
+            action_button(
+                if configuring_auto {
+                    "收起自动条件"
+                } else {
+                    "配置自动条件"
+                },
+                move || {
+                    config_signals.error.set(None);
+                    if configuring_auto {
+                        config_signals.auto_config.set(None);
+                    } else {
+                        config_signals.scene_input.set(String::new());
+                        config_signals.auto_config.set(Some(preset_id));
+                    }
+                },
+            )
+            .test_id(&format!(
+                "profile-character-detail-preset-{index}-auto-config"
+            ))
+            .bg(move || theme().background),
+        );
+        if configuring_auto {
+            section = section.child(automation_config_panel(
+                index,
+                db,
+                uid,
+                preset,
+                character,
+                roster,
+                data,
+                auto_wear,
+                current_scene_id,
+                signals,
+            ));
+        }
+    }
+    section
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the condition editor coordinates scene IDs and teammate picks for one preset"
+)]
+fn automation_config_panel(
+    index: usize,
+    db: &LocalDb,
+    uid: &str,
+    preset: &Preset,
+    character: &Character,
+    roster: &[Character],
+    data: Option<&Data>,
+    auto_wear: &AutoWearSession,
+    current_scene_id: Option<u32>,
+    signals: &PresetSignals,
+) -> View {
+    view()
+        .key(format!("profile-preset-auto-panel-{}", preset.id))
+        .test_id(&format!(
+            "profile-character-detail-preset-{index}-auto-panel"
+        ))
+        .gap_2()
+        .p(px(10.0))
+        .rounded(px(8.0))
+        .bg(move || theme().background)
+        .child(scene_condition_editor(
+            index,
+            db,
+            uid,
+            preset,
+            auto_wear,
+            current_scene_id,
+            signals,
+        ))
+        .child(team_condition_editor(
+            index, db, uid, preset, character, roster, data, auto_wear, signals,
+        ))
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the scene editor keeps current-scene button, manual input, and removable chips together"
+)]
+fn scene_condition_editor(
+    index: usize,
+    db: &LocalDb,
+    uid: &str,
+    preset: &Preset,
+    auto_wear: &AutoWearSession,
+    current_scene_id: Option<u32>,
+    signals: &PresetSignals,
+) -> View {
+    let mut block = view()
+        .gap_1()
+        .child(text("场景 ID 条件（留空表示不限制）").font_weight(FontWeight::BOLD));
+
+    if let Some(scene_id) = current_scene_id {
+        let add_db = db.clone();
+        let add_uid = uid.to_owned();
+        let preset_id = preset.id;
+        let automation = preset.automation.clone();
+        let add_auto_wear = auto_wear.clone();
+        let add_signals = *signals;
+        block = block.child(
+            action_button(format!("加入当前场景（{scene_id}）"), move || {
+                match auto_wear::add_scene_id(&automation.scene_ids, &scene_id.to_string()) {
+                    Ok(scene_ids) => {
+                        let mut next = automation.clone();
+                        next.scene_ids = scene_ids;
+                        save_preset_automation(
+                            &add_db,
+                            &add_uid,
+                            preset_id,
+                            &next,
+                            &add_auto_wear,
+                            add_signals,
+                        );
+                    }
+                    Err(error) => add_signals.error.set(Some(error)),
+                }
+            })
+            .test_id(&format!(
+                "profile-character-detail-preset-{index}-scene-add-current"
+            ))
+            .bg(move || theme().secondary),
+        );
+    } else {
+        block = block.child(
+            view()
+                .test_id(&format!(
+                    "profile-character-detail-preset-{index}-scene-current-empty"
+                ))
+                .child(text("当前代理尚未上报场景 ID"))
+                .text_color(MUTED_INK),
+        );
+    }
+
+    let input_signals = *signals;
+    let manual_db = db.clone();
+    let manual_uid = uid.to_owned();
+    let preset_id = preset.id;
+    let manual_automation = preset.automation.clone();
+    let manual_auto_wear = auto_wear.clone();
+    let manual_signals = *signals;
+    block = block.child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(register_input(
+                input()
+                    .test_id(&format!(
+                        "profile-character-detail-preset-{index}-scene-input"
+                    ))
+                    .label("手动输入场景 ID")
+                    .placeholder("输入场景 ID，如 1001")
+                    .h_10()
+                    .px_3()
+                    .rounded(px(8.0))
+                    .bg(move || theme().secondary)
+                    .value(move || input_signals.scene_input.get())
+                    .on_change(move |value: &str| {
+                        input_signals.scene_input.set(value.to_owned());
+                    }),
+            ))
+            .child(
+                action_button("添加场景", move || {
+                    let raw = manual_signals.scene_input.get_untracked();
+                    match auto_wear::add_scene_id(&manual_automation.scene_ids, &raw) {
+                        Ok(scene_ids) => {
+                            let mut next = manual_automation.clone();
+                            next.scene_ids = scene_ids;
+                            if save_preset_automation(
+                                &manual_db,
+                                &manual_uid,
+                                preset_id,
+                                &next,
+                                &manual_auto_wear,
+                                manual_signals,
+                            ) {
+                                manual_signals.scene_input.set(String::new());
+                            }
+                        }
+                        Err(error) => manual_signals.error.set(Some(error)),
+                    }
+                })
+                .test_id(&format!(
+                    "profile-character-detail-preset-{index}-scene-add"
+                ))
+                .bg(move || theme().secondary),
+            ),
+    );
+
+    if !preset.automation.scene_ids.is_empty() {
+        let mut chips = view().flex_row().flex_wrap().gap_2();
+        for scene_id in &preset.automation.scene_ids {
+            let remove_db = db.clone();
+            let remove_uid = uid.to_owned();
+            let scene_to_remove = scene_id.clone();
+            let remove_automation = preset.automation.clone();
+            let remove_auto_wear = auto_wear.clone();
+            let remove_signals = *signals;
+            chips = chips.child(
+                action_button(format!("移除 {scene_id}"), move || {
+                    let mut next = remove_automation.clone();
+                    next.scene_ids =
+                        auto_wear::remove_scene_id(&remove_automation.scene_ids, &scene_to_remove);
+                    save_preset_automation(
+                        &remove_db,
+                        &remove_uid,
+                        preset_id,
+                        &next,
+                        &remove_auto_wear,
+                        remove_signals,
+                    );
+                })
+                .test_id(&format!(
+                    "profile-character-detail-preset-{index}-scene-remove-{scene_id}"
+                ))
+                .bg(move || theme().secondary),
+            );
+        }
+        block = block.child(chips);
+    }
+
+    block
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "teammate selection needs the preset character, roster, encyclopedia names, and shared signals"
+)]
+fn team_condition_editor(
+    index: usize,
+    db: &LocalDb,
+    uid: &str,
+    preset: &Preset,
+    character: &Character,
+    roster: &[Character],
+    data: Option<&Data>,
+    auto_wear: &AutoWearSession,
+    signals: &PresetSignals,
+) -> View {
+    let owner_name = display_name(character, data);
+    let mut block = view()
+        .gap_1()
+        .child(text("队伍条件（完整集合匹配，顺序无关）").font_weight(FontWeight::BOLD))
+        .child(
+            text(format!(
+                "预设角色「{owner_name}」固定包含在队伍中；最多再选 {} 名队友，未选队友时不限制队伍。",
+                auto_wear::MAX_TEAMMATES
+            ))
+            .text_color(MUTED_INK),
+        );
+
+    let preset_id = preset.id;
+    let candidates: Vec<&Character> = roster
+        .iter()
+        .filter(|member| identity(member) != preset.character_guid)
+        .collect();
+    if candidates.is_empty() {
+        block = block.child(text("暂无其他已拥有角色可选为队友").text_color(MUTED_INK));
+    } else {
+        let mut buttons = view().flex_row().flex_wrap().gap_2();
+        for (member_index, member) in candidates.iter().enumerate() {
+            buttons = buttons.child(teammate_toggle_button(
+                index,
+                member_index,
+                db,
+                uid,
+                preset,
+                member,
+                data,
+                auto_wear,
+                signals,
+            ));
+        }
+        block = block.child(buttons);
+    }
+
+    if !preset.automation.team_members.is_empty() {
+        let clear_db = db.clone();
+        let clear_uid = uid.to_owned();
+        let clear_automation = preset.automation.clone();
+        let clear_auto_wear = auto_wear.clone();
+        let clear_signals = *signals;
+        block = block.child(
+            action_button("清空队友（不限制）", move || {
+                let mut next = clear_automation.clone();
+                next.team_members.clear();
+                save_preset_automation(
+                    &clear_db,
+                    &clear_uid,
+                    preset_id,
+                    &next,
+                    &clear_auto_wear,
+                    clear_signals,
+                );
+            })
+            .test_id(&format!(
+                "profile-character-detail-preset-{index}-team-clear"
+            ))
+            .bg(move || theme().secondary),
+        );
+    }
+
+    block
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one teammate toggle button updates the preset automation record and shared signals"
+)]
+fn teammate_toggle_button(
+    index: usize,
+    member_index: usize,
+    db: &LocalDb,
+    uid: &str,
+    preset: &Preset,
+    member: &Character,
+    data: Option<&Data>,
+    auto_wear: &AutoWearSession,
+    signals: &PresetSignals,
+) -> View {
+    let member_guid = identity(member);
+    let selected = preset
+        .automation
+        .team_members
+        .iter()
+        .any(|saved| saved.trim() == member_guid);
+    let member_name = display_name(member, data);
+    let label = if selected {
+        format!("已选：{member_name}")
+    } else {
+        member_name
+    };
+    let toggle_db = db.clone();
+    let toggle_uid = uid.to_owned();
+    let preset_id = preset.id;
+    let toggle_char_guid = preset.character_guid.clone();
+    let toggle_automation = preset.automation.clone();
+    let toggle_auto_wear = auto_wear.clone();
+    let toggle_signals = *signals;
+    action_button(label, move || {
+        match auto_wear::toggle_team_member(
+            &toggle_char_guid,
+            &toggle_automation.team_members,
+            &member_guid,
+        ) {
+            Ok(team_members) => {
+                let mut next = toggle_automation.clone();
+                next.team_members = team_members;
+                save_preset_automation(
+                    &toggle_db,
+                    &toggle_uid,
+                    preset_id,
+                    &next,
+                    &toggle_auto_wear,
+                    toggle_signals,
+                );
+            }
+            Err(error) => toggle_signals.error.set(Some(error)),
+        }
+    })
+    .test_id(&format!(
+        "profile-character-detail-preset-{index}-team-member-{member_index}"
+    ))
+    .bg(move || {
+        if selected {
+            theme().accent
+        } else {
+            theme().secondary
+        }
+    })
+}
+
+fn save_preset_automation(
+    db: &LocalDb,
+    uid: &str,
+    preset_id: i64,
+    automation: &Automation,
+    auto_wear: &AutoWearSession,
+    signals: PresetSignals,
+) -> bool {
+    match presets::save_automation(db, uid, preset_id, automation) {
+        Ok(()) => {
+            signals.error.set(None);
+            auto_wear.notify_preset_automation_changed();
+            true
+        }
+        Err(error) => {
+            signals
+                .error
+                .set(Some(format!("无法保存自动换装配置：{error}")));
+            false
+        }
+    }
+}
+
+fn scene_summary(automation: &Automation) -> String {
+    if automation.scene_ids.is_empty() {
+        "场景条件：不限制".into()
+    } else {
+        format!("场景条件：{}", automation.scene_ids.join("、"))
+    }
+}
+
+fn team_summary(
+    preset: &Preset,
+    character: &Character,
+    roster: &[Character],
+    data: Option<&Data>,
+) -> String {
+    let teammates: Vec<String> = preset
+        .automation
+        .team_members
+        .iter()
+        .map(|member| member.trim())
+        .filter(|member| !member.is_empty() && *member != preset.character_guid.trim())
+        .map(|guid| {
+            roster
+                .iter()
+                .find(|member| identity(member) == guid)
+                .map_or_else(|| guid.to_owned(), |member| display_name(member, data))
+        })
+        .collect();
+    if teammates.is_empty() {
+        "队伍条件：不限制".into()
+    } else {
+        format!(
+            "队伍条件：{} + {}（完整集合，顺序无关）",
+            display_name(character, data),
+            teammates.join("、")
+        )
+    }
 }

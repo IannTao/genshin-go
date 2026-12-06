@@ -1,5 +1,6 @@
 use super::{
-    AutoWear, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome, WearResult,
+    AutoWear, AutoWearSummary, Automation, GlobalAutoWear, Preset, PresetDraft, PresetSlotBinding,
+    Slot, WearOutcome, WearResult,
 };
 use crate::local_db::{DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
@@ -49,6 +50,16 @@ pub(super) const SCHEMA: &str = "
         enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
         risk_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(risk_confirmed IN (0, 1))
     );";
+
+pub(super) const GLOBAL_AUTO_WEAR_SCHEMA: &str = "
+    CREATE TABLE artifact_auto_wear_global (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+        risk_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(risk_confirmed IN (0, 1)),
+        last_result_json TEXT NOT NULL DEFAULT ''
+    );
+    INSERT INTO artifact_auto_wear_global (singleton, enabled, risk_confirmed, last_result_json)
+    VALUES (1, 0, 0, '');";
 
 struct PresetRow {
     id: i64,
@@ -295,6 +306,78 @@ pub(crate) fn save_auto_wear(db: &LocalDb, uid: &str, settings: AutoWear) -> Res
                  enabled = excluded.enabled,
                  risk_confirmed = excluded.risk_confirmed",
             params![uid, settings.enabled, settings.risk_confirmed],
+        )?;
+        Ok(())
+    })
+}
+
+/// Loads the machine-wide automatic wear switch, risk confirmation, and latest summary.
+pub(crate) fn global_auto_wear(db: &LocalDb) -> Result<GlobalAutoWear, String> {
+    db.read(|tx| {
+        let row = tx.query_optional(
+            "SELECT enabled, risk_confirmed, last_result_json
+             FROM artifact_auto_wear_global
+             WHERE singleton = 1",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, bool>(0)?,
+                    row.get::<_, bool>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )?;
+        let Some((enabled, risk_confirmed, last_json)) = row else {
+            return Ok(GlobalAutoWear::default());
+        };
+        let last_summary = if last_json.trim().is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::from_str::<AutoWearSummary>(&last_json)
+                    .map_err(|_| DbError::from("本机自动换装结果记录无效"))?,
+            )
+        };
+        Ok(GlobalAutoWear {
+            enabled,
+            risk_confirmed,
+            last_summary,
+        })
+    })
+}
+
+/// Saves the machine-wide automatic wear switch and risk confirmation without overwriting the last summary.
+pub(crate) fn save_global_auto_wear(db: &LocalDb, settings: AutoWear) -> Result<(), String> {
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO artifact_auto_wear_global (singleton, enabled, risk_confirmed, last_result_json)
+             VALUES (1, ?1, ?2, '')
+             ON CONFLICT(singleton) DO UPDATE SET
+                 enabled = excluded.enabled,
+                 risk_confirmed = excluded.risk_confirmed",
+            params![settings.enabled, settings.risk_confirmed],
+        )?;
+        Ok(())
+    })
+}
+
+/// Persists the latest machine-wide automatic wear summary for display on the home card.
+pub(crate) fn save_global_auto_wear_summary(
+    db: &LocalDb,
+    summary: Option<&AutoWearSummary>,
+) -> Result<(), String> {
+    let encoded = match summary {
+        Some(summary) => serde_json::to_string(summary)
+            .map_err(|error| format!("无法保存自动换装结果：{error}"))?,
+        None => String::new(),
+    };
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO artifact_auto_wear_global (singleton, enabled, risk_confirmed, last_result_json)
+             VALUES (1, 0, 0, ?1)
+             ON CONFLICT(singleton) DO UPDATE SET
+                 last_result_json = excluded.last_result_json",
+            [encoded],
         )?;
         Ok(())
     })

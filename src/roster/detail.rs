@@ -5,7 +5,7 @@ use crate::{
     inventory::{EquippedArtifact, equipped_artifacts, stat_label},
     launcher::{MUTED_INK, action_button},
     local_db::LocalDb,
-    presets::Slot,
+    presets::{Slot, auto_wear::AutoWearSession},
 };
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -104,6 +104,7 @@ pub(super) fn character(
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
     game_proxy: &GameProxyAccess,
+    auto_wear: &AutoWearSession,
     encyclopedia: Option<Encyclopedia>,
     preset_signals: &PresetSignals,
     back: impl Fn() + 'static,
@@ -170,6 +171,7 @@ pub(super) fn character(
             roster,
             encyclopedia,
             game_proxy,
+            auto_wear,
             preset_signals,
         ))
 }
