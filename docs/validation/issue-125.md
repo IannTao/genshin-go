@@ -12,7 +12,7 @@
 - `HDAGEENEGPJ`（ItemModule）可读出 64 个方法（16 字段），除 `Init` / `InitByLocalData` / `ClearOnBackHome` 外均为 11 位混淆名；`PlayerModule`（`HBIJFOJIFAH`）只有 1 个方法（RVA `0x107CC240`），是一个按 `+0x22` 的 `u16` 分派约 200 个处理分支的通知分发器，但没有找到换装请求发送路径。
 - 本地参考工具 `ApiServer.dll` 的 RTTI 中出现 `Avatar::SetRelic(unsigned __int64, unsigned __int64) -> bool` 的成员函数指针签名，可作为“两个 GUID 的换装调用”方向的旁证；但该二进制是第三方加壳参考实现，未使用、未打包，不能作为第一方入口证据。
 - 按老板条件第 3 条「执行前确认候选入口已由离线反汇编证明（参数、调用约定、线程要求）；不确定就不要写」，本轮**没有执行最小写入实验**，#125 保持打开。
-- 老板随后选择路线 1（他手动换一件圣遗物、我们只读捕获换装调用栈）。该路线的只读 ETW 采样脚本与「换装后方法表复扫」已准备好并落在 [`scripts/capture-wear-stack.ps1`](../../scripts/capture-wear-stack.ps1)，但本轮协调者会话中途停止，操作步骤未能转达给老板，**采样尚未执行**；入口仍未确认，也没有任何写入，详见文末「路线 1」一节。
+- 老板随后选择路线 1（他手动换一件圣遗物、我们只读捕获换装调用栈）。该路线的只读 ETW 采样脚本落在 [`scripts/capture-wear-stack.ps1`](../../scripts/capture-wear-stack.ps1)；老板已执行并产出 605 MB 的 `%TEMP%\genshin_go_wear_trace.etl`，本轮完成了逐帧 RVA 的栈级解析（1.41M 个含 YuanShen 帧的样本），但换装回调仍缺「换装后方法表复扫」来命名，入口未确认，也没有任何写入，详见文末「采样结果」一节。
 
 ## 只读扫描方法与产物
 
@@ -250,6 +250,94 @@ rva = frame_va - YuanShen_image_base
 ### 本轮状态与卡点
 
 - 采样脚本、复扫开关（`GENSHIN_GO_WEAR_FULL_METHODS=1`）与完整方法表导出已实现；脚本本身是只读操作。
-- 本轮协调者会话在转达操作步骤前停止，脚本**没有执行**，所以没有新的栈证据；入口仍未确认。
-- 因此没有生成装备备份、没有改任何字段、没有实现真实写入路径；`agent/src/live/wear.rs` 维持 fail-closed，#125 保持打开。
-- 解除卡点只需要老板在游戏里按上面的操作协议跑一次脚本，然后把 `%TEMP%` 下的 trace、profile、stacks、复扫文件交给代理分析。
+- 老板已用 `pwsh` 执行过采样，产出 `%TEMP%\genshin_go_wear_trace.etl`（605 MB，15:43:48），本轮已完成栈级解析，结果见下一节。
+- 入口仍未确认：栈里还没有把「换装回调」与其它 UI/网络刷新区分开的唯一证据；也仍未生成装备备份、没有改任何字段、没有实现真实写入路径；`agent/src/live/wear.rs` 维持 fail-closed，#125 保持打开。
+- 解除卡点需要一次**换装后的只读复扫**（不是再采样），把点击后已被 IL2CPP 编译的圣遗物弹窗方法映射成类/方法名，再与已有栈帧交叉。
+
+## 采样结果：605 MB ETL 的栈级解析（2026-12-06）
+
+老板用 `pwsh` 执行采样脚本后，`%TEMP%\genshin_go_wear_trace.etl` 为 634,388,480 字节（15:43:48）。本轮没有再次采样，直接离线解析这份 trace。
+
+### 为什么不能直接用 xperf 的分析输出
+
+- `xperf -i trace.etl -a stack -process YuanShen -butterfly 3` 在没有符号（YuanShen 无 PDB）时只输出 `YuanShen.exe!***unknown***`，按模块聚合，拿不到 RVA。
+- `xperf -i trace.etl -a dumper` 的 `SampledProfile` 行只给采样叶子的绝对地址；逐帧的 `Stack` 行虽然存在，但同样没有模块基址/RVA，且完整 dump 约 4 GB 以上。
+
+因此本轮写了一个只读的 ETW 解码器，直接读 `EVENT_RECORD`，确认了这份 trace 的实际布局（与文档常见描述不同，务必按实测）：
+
+- 内核 logger 的栈事件 `EventDescriptor.Id = 0`，payload 为：
+  - `u64` 采样时间戳；
+  - `u32` 进程 ID（实测 `0x74E0` = 29920）；
+  - `u32` 线程 ID（实测 `0x25F4` = 9716）；
+  - 之后是 `u64[]` 绝对地址，叶子在前。
+- 模块表来自 trace 开头的 `ImageId` 事件：payload 为 `u64 image_base`、`u32 image_size`、`u32 time_date_stamp`，随后是 UTF-16 模块路径；`ImageId` 的 `EVENT_HEADER.ProcessId` 就是加载进程。
+
+解码器输出（`%TEMP%\opencode\etw-out\`）：
+
+| 文件 | 内容 |
+|---|---|
+| `gg_samples.txt` | 每行 `时间戳\t线程\tRVA,列表`（只保留 YuanShen 帧），164 MB |
+| `gg_frames.csv` | 每个 RVA 的命中数、时间簇数、线程 |
+| `gg_net_sends.txt` | 经过 `ws2_32`/`mswsock` 的采样栈（含模块名） |
+| `gg_wndproc.txt` | 经过 `user32.dll` 的采样栈（窗口消息路径） |
+| `gg_named.txt` | 用 15:02 旧方法表标注后的方法命中与冷帧 |
+
+### 解析结果
+
+```text
+pid=29920 base=0x7FF709B40000 size=0x1B65F000
+trace events=6,297,432
+栈事件=1,890,279   含 YuanShen 帧的样本=1,409,734   最大栈深=66   时间跨度=81.29s
+不同 YuanShen 帧=98,256（其中 RVA≥0x6D2B000 的 il2cpp 帧=32,602）
+```
+
+这次终于拿到了逐帧 RVA：栈帧是绝对地址，减去同一 trace 的 `ImageId` 基址 `0x7FF709B40000` 即得 RVA；与 15:02 扫描时的基址一致（游戏进程 29920 自 14:12 起未重启）。
+
+### 交互窗口可以从 trace 本身看出来
+
+按 `user32.dll` 栈样本的密度分秒统计：
+
+```text
+ 0–23s  约 20–30 个/秒     （baseline，界面静止）
+24–77s  约 100–180 个/秒   （老板在界面里操作）
+78–81s  回落到约 29–34 个/秒（操作结束）
+```
+
+这给出了本轮采样的真实操作窗口约 **24–77 秒**，与脚本的 20 秒 baseline + 60 秒点击窗口吻合，可作为下一轮切窗口的依据。
+
+### 已能确认的事实
+
+- 旧方法表（4,196 个可读方法）里，换装路径上真正被采样到的只有少数几个：
+  - `HDAGEENEGPJ.HEOPEODMKJP` 累计 204 次、`PEPHKLMMLBC` 162 次、`OCFFOPJPACH` 12 次（`ItemModule`，混淆名）；
+  - `Miscs.GetAvatarEquipPattern` 23 次。它的样本出现在 4.8s、5.9s 等 baseline 时段，说明它是装备面板刷新/显示字符串构造，**不是点击回调**；
+  - `PlayerModule` 的 `u16` 分发器 `0x107CC240` 在整段 trace 里只命中 3–4 帧（`0x107CC58C` 3 次、`0x107CD8AF` 4 次），说明这类短回调被 8 kHz 采样命中的概率很低。
+- 网络侧的发送栈可以稳定抓到：网络线程 32608 通过 `ws2_32 → mswsock → ntdll` 发送，单条链约 1,717 个样本；但它是收发循环，不能区分「换装请求」和「其它请求」。
+- 服务端通知的处理链能看到 `NBOJKDMGIEF`（29 个方法）与 `132D6xxx/132ECxxx` 一带，但热门方法 `EKNALBDDJGM`(921)、`PGKDDDOAHLE`(732)、`HJBKJLHLDKK`(737) 是所有包共用的分发，冷方法里没有出现「只出现约 10 次」的明显换装响应处理。
+
+### 卡点：栈有了，名字没有
+
+15:02 的扫描发生在老板这次操作之前，`MonoRelicSelectEquipDialog`、`AvatarEquipSlot`、`VCAvatarEquipController`、`LOPOKBINJOP`、`CJJDJJNDMEP` 等类当时方法数为 0。IL2CPP 的方法入口是首次调用时才写 `MethodInfo::methodPointer`，老板点过「装备」后这些方法已被编译；本轮缺少的正是**把这些方法映射回 RVA** 的那次复扫。
+
+拿到方法表后，下一步是机械的：
+
+1. 在 `gg_samples.txt` 中取 24–77s 窗口内、命中数 ≤ 50、时间簇 6–16 的帧；
+2. 用新方法表把帧 RVA 落到 `MonoRelicSelectEquipDialog` / 相关 `ItemModule` 方法上；
+3. 对落在弹窗类里的候选做 `llvm-objdump` 反汇编，确认它是否读取角色 GUID + 实例 GUID、是否构造并发送换装请求；
+4. 只有「栈 + 反汇编」同时成立才进入 `wear.rs` 与只换花部位的最小写入实验。
+
+复扫命令（只读，约 6–7 分钟，游戏保持运行、PID 不要重启）：
+
+```powershell
+cd C:\Users\tyc\orca\workspaces\Genshin-Go\125
+$env:GENSHIN_GO_RO_PID = "29920"
+$env:GENSHIN_GO_WEAR_FULL_METHODS = "1"
+cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear_entry_scan_running_process
+```
+
+产物是 `%TEMP%\genshin_go_wear_entry_scan.txt` 与 `%TEMP%\genshin_go_wear_method_map.txt`；后者每行是 `entry=YS+0x...` + 类名 + 方法名，直接与 `gg_samples.txt` 的 RVA 对齐。
+
+### 本轮结论
+
+- 采样链路与栈解码已经打通：这是 #125 第一次拿到 YuanShen.exe 的逐帧 RVA 栈，且方法可重复。
+- 但换装入口仍未确认，因此没有写入、没有生成备份，`wear.rs` 保持 fail-closed，#125 保持打开。
+- 下一步只需要老板跑一次上面的只读复扫（不采样、不写游戏），把弹窗方法名补上即可继续定位。
