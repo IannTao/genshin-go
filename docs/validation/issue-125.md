@@ -12,7 +12,7 @@
 - `HDAGEENEGPJ`（ItemModule）可读出 64 个方法（16 字段），除 `Init` / `InitByLocalData` / `ClearOnBackHome` 外均为 11 位混淆名；`PlayerModule`（`HBIJFOJIFAH`）只有 1 个方法（RVA `0x107CC240`），是一个按 `+0x22` 的 `u16` 分派约 200 个处理分支的通知分发器，但没有找到换装请求发送路径。
 - 本地参考工具 `ApiServer.dll` 的 RTTI 中出现 `Avatar::SetRelic(unsigned __int64, unsigned __int64) -> bool` 的成员函数指针签名，可作为“两个 GUID 的换装调用”方向的旁证；但该二进制是第三方加壳参考实现，未使用、未打包，不能作为第一方入口证据。
 - 按老板条件第 3 条「执行前确认候选入口已由离线反汇编证明（参数、调用约定、线程要求）；不确定就不要写」，本轮**没有执行最小写入实验**，#125 保持打开。
-- 老板随后选择路线 1（他手动换一件圣遗物、我们只读捕获换装调用栈）。该路线的只读 ETW 采样脚本落在 [`scripts/capture-wear-stack.ps1`](../../scripts/capture-wear-stack.ps1)；老板已执行并产出 605 MB 的 `%TEMP%\genshin_go_wear_trace.etl`，本轮完成了逐帧 RVA 的栈级解析（1.41M 个含 YuanShen 帧的样本），但换装回调仍缺「换装后方法表复扫」来命名，入口未确认，也没有任何写入，详见文末「采样结果」一节。
+- 老板随后选择路线 1（他手动换一件圣遗物、我们只读捕获换装调用栈）。该路线的只读 ETW 采样脚本落在 [`scripts/capture-wear-stack.ps1`](../../scripts/capture-wear-stack.ps1)；老板已执行并产出 605 MB 的 `%TEMP%\genshin_go_wear_trace.etl`，本轮完成逐帧 RVA 栈解析（1.41M 个含 YuanShen 帧的样本）并叠加了 25,924 条方法的复扫结果，定位到与 10 次点击严格吻合的 `OHDINDGBLPP.PPHIEGKJKMG`（0x134A90D0），但反汇编显示它是 UI 列表查找而不是写入/发送；入口仍未确认，也没有任何写入，详见文末两节。
 
 ## 只读扫描方法与产物
 
@@ -341,3 +341,58 @@ cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear
 - 采样链路与栈解码已经打通：这是 #125 第一次拿到 YuanShen.exe 的逐帧 RVA 栈，且方法可重复。
 - 但换装入口仍未确认，因此没有写入、没有生成备份，`wear.rs` 保持 fail-closed，#125 保持打开。
 - 下一步只需要老板跑一次上面的只读复扫（不采样、不写游戏），把弹窗方法名补上即可继续定位。
+
+## 复扫后的映射结果：点击指纹找到了，写入入口仍无法唯一确认
+
+老板随后完成了只读复扫（348.75 s，1 passed）：
+
+```text
+%TEMP%\genshin_go_wear_method_map.txt   25,924 行
+%TEMP%\genshin_go_wear_entry_scan.txt   classes=123,454 methods=25,924 method_matches=2
+```
+
+复扫前（15:02）methods=25,920，复扫后只多 4 个方法；`MonoRelicSelectEquipDialog`、`VCAvatarEquipController`、`MonoEquipOverviewPage`、`AvatarEquipSlot` 仍然是 **0 方法**。所以 0 方法不是「没打开弹窗所以没懒编译」，而是这些 MonoBehaviour 的 `klass+0x98` 方法表在本进程里确实为空，无法靠复扫拿到它们的回调名。
+
+### 用全量方法表扫出的点击指纹
+
+按「叶子方法 + 24 s 之后 + 6–16 个时间簇」扫描 1.41M 个样本，唯一与 10 次点击严格吻合的是：
+
+```text
+OHDINDGBLPP.PPHIEGKJKMG  RVA 0x134A90D0
+149 个样本，恰好 10 个时间簇：
+28.37 34.26 40.42 45.17 51.04 55.18 59.92 67.26 73.47 81.11 s
+```
+
+老板确认点击发生在 15:43 前后、全程不到一分钟，与这 10 个簇（trace 起点约 15:42:27）一致。`OHDINDGBLPP` 是一个 626 方法的混淆类，该类在整段 trace 里只有 5 个方法被采样到，其中 `PPHIEGKJKMG` 的 10 簇是最干净的「每次点击一次」信号。
+
+### 反汇编该指纹：是列表查找，不是写入/发送
+
+`0x134A90D0`（入口基址 `0x140000000`）：签名 `bool f(this, int)`，`rdx` 是 32 位参数。流程：
+
+1. 取 `this+0x80`，按 `List<T>.Enumerator` 结构遍历（`MoveNext` 在 `0x1593859b0`）；
+2. 对每个元素检查 `+0x28`、`+0x30` 两个指针非空；
+3. 读状态：`+0xd0 → +0x38`，否则 `+0xfc`，要求等于 `2`；
+4. 调用 `0x150012d20(element)` 取一个 id，再按 id 查全局表（`0x14e479840`）；
+5. 对命中对象的 `+0x50` 和 `+0x18` 两个子对象调用 `0x1545e9910(subobj, arg, 0, 0)`，任一返回 true 即整体返回 true。
+
+这是「按槽位/类型在 UI 列表里找条目」的命中/查找逻辑：不构造请求、不写 `AvatarData+0x68`、不调用装备管理器或网络发送。它更像换装响应回来后的 UI 行刷新，而不是点击时的请求发送。
+
+其它被采样到的相关方法也都是只读查表：
+
+- `HDAGEENEGPJ.PEPHKLMMLBC`（`0x10807640`，ItemModule）：在 28.22/34.14/44.94/81.00 s 出现；反汇编是按 `u64` 键的字典查找（hash 桶遍历 + 数组索引），即 guid → item；
+- `Miscs.GetAvatarEquipPattern`（上一轮已确认）在 4.8 s、5.9 s 等 baseline 时段就出现，与点击无关。
+
+### 为什么仍不能确认写入入口
+
+- 点击时刻的预窗口（簇中心前 250 ms）里，出现频率高、命中数低的帧**全部落在 native `.text`（RVA < 0x6D2B000）**，即引擎输入/事件分发代码，没有映射到托管方法；托管侧只剩下通用的 `CinemachineBrain` / `Scheduler` / `CameraStateMgr` 帧。
+- 弹窗回调所在的 MonoBehaviour 类方法表为 0，无法用类.方法名把它与其它 UI 刷新区分开。
+- 游戏主线程上的请求构造/入队代码很短，8 kHz 采样下每次点击只能命中个位数样本，且与 UI 刷新混在同几个时间簇里，无法单凭栈结构区分「选遗物」与「点装备」。
+
+因此本轮**没有唯一候选入口**：不满足「栈证据 + 反汇编」同时成立的条件，所以没有实现 `wear.rs`、没有生成装备备份、没有任何写入。
+
+### 解除卡点的下一步
+
+1. 在只读扫描里增加一次「全量 method_def → method_info」导出：按 type_def 的 `methodStart`/`methodCount` 遍历 method_def 名称，再用 `method_info + 0x30 = method_def` 反查入口指针。这样不依赖 `klass+0x98`，可以拿到 `MonoRelicSelectEquipDialog` 等 UI 类的方法名与 RVA；拿到后与本次 `gg_samples.txt` 的 10 簇直接对齐即可确认回调。
+2. 或者等第一方代理能在进程内运行时，做一次只读的「函数入口列表 + 调用方」核对，避免只依赖采样。
+
+在入口被反汇编唯一确认之前，#125 继续保持打开，不进行任何写入。
