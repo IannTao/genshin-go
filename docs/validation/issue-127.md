@@ -353,6 +353,22 @@ scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=1
 
 新构建 `GenshinGoAgent.dll` 22:00:26、1,166,336 字节；35 个测试通过、clippy 干净。需要再次重启验证主线程是否被采到。
 
+#### 第三次采样（2026-12-06 22:06，154,711 样本）与 0xF426FB4 结论
+
+头：`main_thread=560 logic_thread=560 candidates=3 attempts=34719 ok=15424 errors=0 empty=19295 samples=154711 unique=3845`。候选：560（main，`managed=0`）、38212（`logic=2, managed=10`）、31440（`managed=10`）。
+
+- **`0xF426FB4` 不是装备入口**：它位于 `GameManager.OnApplicationFocus`（方法入口 `0xF426E80`，偏移 `+0x134`）。反汇编显示它处理焦点参数（`testb %r8b`）、记录时间戳、调用 UI 通知，最后 `callq ...; cmpl $0xB,%eax` 判断屏幕/显示状态。它对应老板从启动器点回游戏时的焦点切换，不是换装。
+- **`0xF428110` / `0xF42A626` / `0x117BC74B`**：分别是 `GameManager.Update`（entry `0xF4280E0`）、`LateUpdate`（entry `0xF42A560`）与 `LFEMMJADHPE.Tick` 的帧，来自候选 38212，属于基线循环。
+- 其他 NEW 解析为 `BHBBNHFEPPB.Tick`、`CameraStateMgr.Flush/FlushStateData`、`JFFEIBPPPJB.DLDGHBJPKAK`、`NBOJKDMGIEF.EKNALBDDJGM`，仍是相机/UI tick，没有装备写入。
+- **主线程选择仍然错误**：TID 560 是最小 TID，但 `managed=0` 且 512 字栈内没有托管帧，说明它是启动器/反作弊/引导线程，不是 Unity 逻辑线程；真正的逻辑线程是 38212（`logic_frames=2`，栈里有 Update/Tick）。
+- `OLGAOPDJCBM.HandleInputActionEvent`（`0x127F7E70`）从 201ms 起就在基线栈里，是 UI 输入分发器，可作为向上找页面的根。
+
+下一步建议（仍未调用、未写内存）：
+
+1. 采样器改为优先选 `logic_frames > 0` 的线程（即 38212），主线程只作兜底；间隔降到 0.5ms，并用“与上一帧栈相比新出现的帧”计数，减少长期驻留帧的噪声。
+2. 同步构建**全量方法入口表**（遍历所有类的方法入口，只对命中 RVA 解码名称），这样 UI 页面/对话框的方法也能显示为 `类.方法`，而不是 `?`。
+3. 若仍抓不到，再评估硬件断点：读取目标 AvatarData 的 `+0x68` 列表内部数组，对花部位元素设只读监视（不改游戏内存，但需要异常处理与安全评估）。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。
