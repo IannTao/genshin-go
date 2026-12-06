@@ -469,6 +469,42 @@ warning=veh_left_installed
 
 结论：**可以在不加大风险的前提下补一次最小实验**——范围从 196 线程/2 个断点降到 1 线程/1 个断点，命中即停。若这次 `self_test=ok`、`arm=ok` 仍 `hits=0`，就停止这条线，不再重启。若老板不愿再开窗口，则按现有证据收尾。
 
+## 三条路线的最终结论（2026-12-06 收尾）
+
+### 1. 外部扫描（#125 路线）
+
+- 做到：用外部 `OpenProcess(PROCESS_VM_READ|PROCESS_QUERY_INFORMATION)` 验证了类型定义表 `0x5BC8F18`、运行时类型表 `0x5BC8AD8`、`metaTbl 0x5BC8F10`、`method_info+0x30 -> method_def` 与名称反解；生成了 25,924 个方法的映射（`%TEMP%\genshin_go_wear_method_map.txt`），并按类/方法名找过候选。
+- 卡在：medium 完整性下对高完整性 `YuanShen.exe` 读取返回 `os error 5`；外部扫描里 `AvatarData`/`ReliquaryItem` 的 methods 为 0；所有托管装备方法名混淆，名称匹配只找到 `Miscs.GetAvatarEquipPattern`/`SelectEquipTargets` 两个只读辅助；参数布局无法从外部可靠确认。
+- 证据：`docs/validation/issue-125.md`、方法映射文件、`OpenProcess` 失败记录。
+
+### 2. 协议层（#126 路线）
+
+- 做到：确认了参考语义与协议方向（`PUT /avatar/{guid}/equip`、双 GUID），明确了客户端最终会走请求/回包刷新。
+- 卡在：不能伪造服务器请求、不能修改账号/数据；没有可验证的测试服务器；客户端网络发送入口未确认；在只读与不伪造请求的边界内无法闭环。
+- 证据：issue #126 与协议文档。
+
+### 3. 进程内采样与硬件监视（#127 主线）
+
+- 进程内元数据自解析：合并类型定义表/运行时类型表/metaTbl，扫描 123,097 个类，产出 65 个装备类候选与 entry RVA；活对象 `klass` 路径确认 `AvatarData`/`ReliquaryItem` methods=0（纯数据类），`HDAGEENEGPJ` 是 ItemModule；65 个候选反汇编后没有 `(u64,u64)->bool`，`BJFFLFDFGGC` 是排序比较器。
+- 调用采样：多轮 30 秒窗口（最高 456,484 样本）只看到 `GameManager.Update/LateUpdate`、`LFEMMJADHPE.Tick`、相机、线程池/网络等待帧；`0xF426FB4` 是 `GameManager.OnApplicationFocus`；`0x19C0A31B` 是 TimeSpan/计时器；`OLGAOPDJCBM.HandleInputActionEvent` 链未出现装备帧。
+- 硬件监视：VEH + DR0/DR1 的 22:29 全线程版本得到 `self_test=false`（`GetCurrentThread()` 伪句柄调用 `SetThreadContext` 的测试缺陷，已改真句柄）、`armed=196`、`restore_failed=4`（线程池线程退出）、`hits=0`；随后按约定停止，未再追加最小实验。
+- 卡在：装备写入点没有被任何只读手段捕获；可能是先 `Remove` 再 `Add` 导致索引变化、替换整个列表对象、写不同容器、或客户端只发请求由服务器回包刷新。安全边界内无法继续确认。
+
+### 结论与建议
+
+- **只读枚举可用**：进程内元数据/活对象/方法表/仓库与快照读取已经能稳定工作，足以支撑角色、圣遗物、装备状态的只读展示与校验。
+- **写入入口在安全边界内无法确认**：在不伪造请求、不写内存、不做未授权侵入式调试、且无法使用测试账号/反作弊豁免的前提下，无法把“真实游戏内穿戴”钉到唯一入口。
+- **建议把游戏内真实穿戴移出本期范围**：保持 `VERIFIED_WEAR_ENTRIES` 为空、代理对穿戴请求继续 fail-closed（只读探针/诊断）；#127 保持打开，不勾选实机穿戴验收项；自动换装继续走只读/预设展示或后续重新立项。
+- 本轮不合并新代码、不关闭 issue；分支 `IannTao/127` 保留全部实验提交，供后续有测试环境时复用。
+
+### 未来若要做，需要的前提
+
+- 专用测试账号与测试服务器（允许发送真实装备请求并验证回包）。
+- 反作弊/安全团队书面豁免或白名单，明确允许调试寄存器、VEH、调试器附加。
+- 专用客户端构建：保留 IL2CPP 导出/符号或提供官方调试接口，避免依赖混淆偏移。
+- 受控的测试环境与可回滚的账号数据；明确的法律/ToS 评审与负责人签核。
+- 更合适的观测手段：官方/授权服务器 API，或在允许调试的构建上用 trace/hook 取代盲采样与硬件断点。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。
