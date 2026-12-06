@@ -27,6 +27,18 @@ pub(crate) const RVA_TYPE_DEF_TABLE: u64 = 0x05BC_8F18;
 /// Pointer to the runtime type-info array (`tbl1 + 8`, stride `0x20`, class at `+0x18`).
 #[cfg(all(test, target_os = "windows"))]
 pub(crate) const RVA_TYPE_INFO_TABLE: u64 = 0x05BC_8AD8;
+/// Pointer to the full runtime type-info table (`metaTbl`, one class pointer per slot).
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) const RVA_META_TABLE: u64 = 0x05BC_8F10;
+/// Pointer to the runtime metadata registration block holding the type count.
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) const RVA_META_REGISTRATION: u64 = 0x05BC_8EE0;
+/// Offset inside the metadata registration block holding the encoded type count.
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) const META_REG_COUNT_OFF: u64 = 0x8C;
+/// Constant added to the encoded runtime type count for this build.
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) const META_TYPE_COUNT_ADD: u32 = 0xCE67_355C;
 /// Number of slots in the runtime type-info definition table for this build.
 pub(crate) const TYPE_DEF_TABLE_LEN: usize = 89_746;
 

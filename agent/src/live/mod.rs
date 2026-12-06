@@ -603,6 +603,9 @@ mod wear_entry_scan_tests {
         if let Some(runtime) = inspector.runtime_type_classes() {
             entries.extend(runtime);
         }
+        if let Some(meta) = inspector.meta_type_classes() {
+            entries.extend(meta);
+        }
 
         let mut seen = HashSet::new();
         let mut unique_classes = Vec::new();

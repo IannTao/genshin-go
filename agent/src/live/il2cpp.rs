@@ -237,6 +237,50 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
         Some(classes)
     }
 
+    /// Reads the full runtime type-info table (`metaTbl`) that holds one class pointer per slot.
+    #[cfg(all(test, target_os = "windows"))]
+    pub(crate) fn meta_type_classes(&self) -> Option<Vec<(usize, u64)>> {
+        let registration = self.mem.read_u64(
+            self.module_base
+                .checked_add(schema::RVA_META_REGISTRATION)?,
+        )?;
+        if !is_plausible_pointer(registration) {
+            return None;
+        }
+        let raw_count = self
+            .mem
+            .read_u32(registration.checked_add(schema::META_REG_COUNT_OFF)?)?;
+        let count = usize::try_from(raw_count.wrapping_add(schema::META_TYPE_COUNT_ADD)).ok()?;
+        if count == 0 || count > 2_000_000 {
+            return None;
+        }
+        let table = self
+            .mem
+            .read_u64(self.module_base.checked_add(schema::RVA_META_TABLE)?)?;
+        if !is_plausible_pointer(table) {
+            return None;
+        }
+        let mut classes = Vec::with_capacity(count);
+        let mut buffer = vec![0_u8; 8 * 1024];
+        let mut index = 0_usize;
+        while index < count {
+            let batch = (count - index).min(1024);
+            let byte_len = batch.checked_mul(8)?;
+            let address = table.checked_add(u64::try_from(index).ok()?.checked_mul(8)?)?;
+            self.mem.read_bytes(address, &mut buffer[..byte_len])?;
+            for offset in 0..batch {
+                let start = offset.checked_mul(8)?;
+                let bytes = buffer.get(start..start + 8)?;
+                let klass = u64::from_le_bytes(bytes.try_into().ok()?);
+                if is_plausible_pointer(klass) {
+                    classes.push((index + offset, klass));
+                }
+            }
+            index += batch;
+        }
+        Some(classes)
+    }
+
     /// Reads the runtime type-info array where each `0x20`-byte slot stores a class at `+0x18`.
     ///
     /// This is the table the game's lazy class initializer populates with the
