@@ -19,6 +19,7 @@
 
 - 类型定义表：`*(YuanShen + 0x05BC8F18)`，89,746 槽位。
 - 运行时类型信息表：`tbl1 = *(YuanShen + 0x05BC8AD8)`，`arr = *(tbl1 + 8)`，`arr + index*0x20 + 0x18` 为运行时 `Il2CppClass*`。
+- 完整运行时类型信息表：`*(YuanShen + 0x05BC8F10)`，槽位数 = `*(u32*)(*(YuanShen+0x05BC8EE0)+0x8C) + 0xCE67355C`（本机约 69 万）。
 - 对每个类读取方法表（`klass+0x98`、`klass+0xC2`）、字段表、类名，并输出：
   - 方法名含 `equip/relic/wear/artifact/reliquary` 的方法；
   - 类名字段含 `equipGuid/equipList/equipType/wearEquip/avatarGuid/relicGuid/itemGuid` 的类、字段偏移与全部方法；
@@ -38,9 +39,11 @@ cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear
 
 ```text
 pid=29920 base=0x7FF709B40000 pe=0x6AD886FB
-type_defs=89746 unique_classes=113449 methods=12489
-class_matches=345 method_matches=2 field_matches=14
+type_defs=89746 unique_classes=123445 methods=25920
+class_matches=358 method_matches=2 field_matches=14
 ```
+
+最后一次（15:02:52）已合并 `metaTbl` 全量运行时类型信息表，唯一类数从 113,449 增至 123,445、可读方法数从 12,489 增至 25,920；下表四个关键类仍为 0，说明不是只缺一张表。
 
 ## 两个名称命中：均不是写入入口
 
@@ -96,6 +99,25 @@ class_matches=345 method_matches=2 field_matches=14
 - 它是第三方加壳实现，字符串/方法名在运行时才解密，静态无法得到它调用的游戏方法名；
 - 项目 ADR-0013 明确不随包分发或调用该二进制；
 - 因此只作为旁证记录，不作为 #125 的实现依据。
+
+### 待执行的最后一次字符串/名称反解扫描
+
+最新分支 `c8c7ea4` 在同一个 ignored 测试中增加了两步纯只读逻辑，尚未在真机执行（等待老板决定是否再跑最后一次）：
+
+1. 扫描游戏进程可读内存中已解密的 IL2CPP 元数据字符串，收集名称含 `equip` / `relic` / `wear` / `reliquary` 的字符串及地址，输出 `## PROCESS EQUIPMENT STRINGS`；
+2. 按 `method_def + 0x08 = name_address - METHOD_NAME_ADD` 找到 `method_def`，再按 `method_info + 0x30 = method_def` 找到 `method_info`，读取 `method_info + 0x08` 的入口指针，输出 `## RESOLVED EQUIP METHODS`。
+
+该方案不依赖 `klass+0x98` 方法表是否初始化，可直接把 `OnEquip` / `SetRelic` / `EquipRelic` 之类的元数据名称映射到 RVA；如果老板执行，应在同一文件看到这两段。命令：
+
+```powershell
+cd C:\Users\tyc\orca\workspaces\Genshin-Go\125
+cargo clean -p genshin-go-agent
+$p=(Get-Process YuanShen | Select-Object -First 1).Id
+$env:GENSHIN_GO_RO_PID="$p"
+cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear_entry_scan_running_process
+```
+
+如果该扫描仍无法给出唯一入口，或老板决定不再跑，则维持本文档结论：入口未确认，不做写入实验。
 
 ## 为什么没有做写入实验
 
