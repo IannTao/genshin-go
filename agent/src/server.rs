@@ -1,11 +1,18 @@
-//! Local named-pipe server served by the injected read-only agent.
+//! Local named-pipe server served by the injected first-party agent.
 //!
 //! The launcher is always the client and the agent is the pipe server. The
 //! pipe is created with a DACL that grants only the current user and
 //! `LocalSystem`, rejects remote clients, and never opens TCP or HTTP
 //! endpoints.
 
-use std::{collections::VecDeque, io, mem::size_of, sync::Arc, time::Duration};
+use std::{
+    collections::VecDeque,
+    io,
+    mem::size_of,
+    sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use genshin_go_proxy_protocol::{
     AGENT_PROTOCOL_VERSION, AgentEvent, AgentStatus, CharacterEquipment, DEFAULT_PIPE_PATH,
@@ -37,6 +44,18 @@ const EVENT_POLL: Duration = Duration::from_millis(750);
 /// Deadline for the launcher to send its handshake request.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Set when the game process is unloading the agent DLL.
+static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+/// Stops accepting requests when the game process unloads the agent.
+pub(crate) fn request_shutdown() {
+    SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+fn shutdown_requested() -> bool {
+    SHUTDOWN.load(Ordering::SeqCst)
+}
+
 /// Starts the agent runtime on the configured local pipe.
 pub(crate) fn run() -> Result<(), ProxyError> {
     let path = match std::env::var(crate::source::PIPE_ENV) {
@@ -52,9 +71,9 @@ pub(crate) fn run() -> Result<(), ProxyError> {
     runtime.block_on(serve(path, source))
 }
 
-/// Serves one pipe path until the process exits.
+/// Serves one pipe path until the process unloads the agent.
 pub(crate) async fn serve(path: String, source: Arc<dyn GameSource>) -> Result<(), ProxyError> {
-    loop {
+    while !shutdown_requested() {
         let mut server = create_restricted_pipe(&path, false)?;
         server
             .connect()
@@ -63,6 +82,7 @@ pub(crate) async fn serve(path: String, source: Arc<dyn GameSource>) -> Result<(
         let _ = handle_client(&mut server, source.as_ref()).await;
         let _ = server.disconnect();
     }
+    Ok(())
 }
 
 async fn handle_client(
@@ -93,7 +113,7 @@ async fn handle_client(
     )
     .await?;
 
-    loop {
+    while !shutdown_requested() {
         match tokio::time::timeout(
             EVENT_POLL,
             next_envelope(server, &mut decoder, &mut pending),
@@ -116,6 +136,9 @@ async fn handle_client(
             }
             Ok(Err(error)) => return Err(error),
             Err(_) => {
+                if shutdown_requested() {
+                    break;
+                }
                 if let Ok(snapshot) = source.snapshot() {
                     if let Some(previous) = &last {
                         write_events(server, previous, &snapshot).await?;
@@ -128,6 +151,7 @@ async fn handle_client(
             }
         }
     }
+    Ok(())
 }
 
 fn hello(source: &dyn GameSource, snapshot: Option<&Snapshot>) -> HelloInfo {

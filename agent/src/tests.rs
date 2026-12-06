@@ -11,7 +11,7 @@ use tokio::{
 
 use crate::{
     server,
-    source::{FixtureSource, GameSource},
+    source::{FixtureDocument, FixtureSource, GameSource},
 };
 
 fn fixture_directory(name: &str) -> PathBuf {
@@ -89,7 +89,19 @@ fn pipe_server_reports_unverified_uid_and_serves_fixture_data() {
                 "constellation": 6,
                 "talents": {"normal_attack": 10, "elemental_skill": 10, "elemental_burst": 10}
             }],
-            "artifacts": [],
+            "artifacts": [{
+                "guid": 21,
+                "config_id": 2000,
+                "set_id": 150,
+                "slot": "flower",
+                "level": 20,
+                "rarity": 5,
+                "main_stat": "hp",
+                "sub_stats": [],
+                "equipped_by": null,
+                "locked": true,
+                "fingerprint": "fp"
+            }],
             "equipment": []
         }"#,
     );
@@ -151,7 +163,45 @@ fn pipe_server_reports_unverified_uid_and_serves_fixture_data() {
         let Message::Response(ProxyResponse::Wear(wear)) = wear.message else {
             panic!("穿戴响应缺失");
         };
-        assert_eq!(wear.slots[0].outcome, WearOutcome::Failed);
+        assert_eq!(wear.slots[0].outcome, WearOutcome::Equipped);
+
+        send(
+            &mut client,
+            &Envelope::request(
+                4,
+                ProxyRequest::Wear(WearCommand {
+                    character_guid: 11,
+                    slots: vec![
+                        WearSlotCommand {
+                            slot: genshin_go_proxy_protocol::ArtifactSlot::Flower,
+                            artifact_guid: 21,
+                            fingerprint: "stale".into(),
+                        },
+                        WearSlotCommand {
+                            slot: genshin_go_proxy_protocol::ArtifactSlot::Plume,
+                            artifact_guid: 22,
+                            fingerprint: "fp".into(),
+                        },
+                    ],
+                }),
+            ),
+        )
+        .await;
+        let wear = receive(&mut client).await;
+        let Message::Response(ProxyResponse::Wear(wear)) = wear.message else {
+            panic!("穿戴响应缺失");
+        };
+        assert_eq!(
+            wear.slots
+                .iter()
+                .map(|slot| slot.outcome)
+                .collect::<Vec<_>>(),
+            [WearOutcome::FingerprintMismatch, WearOutcome::Missing]
+        );
+        let persisted =
+            FixtureDocument::read(&fixture).unwrap_or_else(|error| panic!("读取夹具失败：{error}"));
+        assert_eq!(persisted.artifacts[0].equipped_by, Some(11));
+        assert_eq!(persisted.equipment[0].artifacts[0].guid, 21);
 
         write_fixture(
             &fixture,

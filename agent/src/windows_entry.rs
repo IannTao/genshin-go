@@ -11,12 +11,14 @@ use windows::{
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
+const DLL_PROCESS_DETACH: u32 = 0;
 
 /// Windows DLL entry point.
 ///
 /// The game loader calls this while holding the loader lock, so the agent only
 /// spawns a worker thread here; all pipe and snapshot work happens after the
-/// lock is released.
+/// lock is released. On process detach the worker is told to stop accepting or
+/// executing further launcher commands before the client tears the DLL down.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
@@ -29,6 +31,8 @@ pub extern "system" fn DllMain(_instance: HINSTANCE, reason: u32, _reserved: *mu
         if thread.is_err() {
             return BOOL(0);
         }
+    } else if reason == DLL_PROCESS_DETACH {
+        crate::server::request_shutdown();
     }
     TRUE
 }

@@ -304,6 +304,39 @@ fn named_pipe_port_resolves_artifacts_wears_and_refreshes_equipment() {
 }
 
 #[test]
+fn wear_on_a_dropped_pipe_reports_each_slot_as_failed_without_retrying() {
+    let server = start(TestAgent {
+        behavior: ServerBehavior::DisconnectAfterHandshake,
+        ..TestAgent::normal()
+    });
+    let port = NamedPipeGameProxyPort::new(client_for(&server));
+    let report = port
+        .wear(DomainWearCommand {
+            character_guid: 11,
+            slots: vec![
+                DomainWearSlotCommand {
+                    slot: ArtifactSlot::Flower,
+                    artifact_guid: 21,
+                    fingerprint: "fp-21".into(),
+                },
+                DomainWearSlotCommand {
+                    slot: ArtifactSlot::Plume,
+                    artifact_guid: 22,
+                    fingerprint: "fp-22".into(),
+                },
+            ],
+        })
+        .unwrap_or_else(|error| panic!("断管时不应返回整单错误：{error}"));
+    assert_eq!(report.slots.len(), 2);
+    assert!(
+        report
+            .slots
+            .iter()
+            .all(|slot| slot.status == WearSlotStatus::Failed && !slot.detail.is_empty())
+    );
+}
+
+#[test]
 fn test_server_can_restart_on_the_same_pipe_name() {
     let path = format!(r"\\.\pipe\genshin-go-test-restart-{}", std::process::id());
     {
