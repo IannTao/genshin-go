@@ -448,6 +448,27 @@ watch    = items + 0x20 + flower_index * 8
 
 若 30 秒无命中，说明该路径未写这个元素（可能替换列表指针或走网络确认），按约定停止这条线。
 
+#### 22:29 全线程监视结果分析（hits=0 / self_test=false）
+
+老板实际运行的是 22:29 的全线程构建，报告：
+
+```text
+target avatar=0x7002265B000 guid=0xEE56F2E000299F2 list=0x70022664800 items=0x70023DA87E0 index=3
+watch_field=0x7002265B068 watch_element=0x70023DA8818
+self_test=false
+veh_install=ok armed=196 arm_failed=0
+window_ms=30000
+restored=192 restore_failed=4 hits=0
+warning=veh_left_installed
+```
+
+- `self_test=false` 是**测试自身的问题**：当时用 `GetCurrentThread()` 伪句柄调用 `SetThreadContext`；伪句柄可用于读取，但写入不可靠。已改为 `OpenThread(THREAD_GET_CONTEXT|THREAD_SET_CONTEXT|...)` 真句柄。`armed=196 arm_failed=0` 说明对其它线程的真句柄 `SetThreadContext` 是成功的。
+- `restore_failed=4`：196 个线程中 4 个在 30 秒内退出（线程池常见）；死线程的 Dr 不再生效，但代码无法区分“退出”与“受保护”，因此保留 VEH 是安全选择。最小构建只监视一个线程，恢复失败预期为 0。
+- `hits=0` 的可能原因：`index=3` 是按当前花 GUID 找到的位置，但装备可能先 `Remove` 再 `Add`（索引变化）、替换整个 `List` 对象、写的是别的容器，或客户端只是发请求、由服务器回包刷新。全线程构建的断点确实已装（arm 成功），所以不是“没装上”，更可能是写地址/写入方式不同。
+- 修正后的 feature 构建 22:35:24、1,184,256 字节：只选一个逻辑线程、只监视花部位元素一个 8 字节写、命中即清 Dr0/L0 并立即恢复/卸载；self_test 改用真句柄。已复制到 `target\debug` 并校验 SHA256 `83232149…4EBED1`。
+
+结论：**可以在不加大风险的前提下补一次最小实验**——范围从 196 线程/2 个断点降到 1 线程/1 个断点，命中即停。若这次 `self_test=ok`、`arm=ok` 仍 `hits=0`，就停止这条线，不再重启。若老板不愿再开窗口，则按现有证据收尾。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。

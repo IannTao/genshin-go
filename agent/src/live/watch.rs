@@ -523,33 +523,53 @@ fn restore_thread(saved: &SavedContext) -> bool {
     reason = "Round-trips debug registers on the current thread to verify SetThreadContext"
 )]
 fn self_test_debug_registers() -> bool {
-    use windows::Win32::System::{
-        Diagnostics::Debug::{
-            CONTEXT, CONTEXT_DEBUG_REGISTERS_AMD64, GetThreadContext, SetThreadContext,
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            Diagnostics::Debug::{
+                CONTEXT, CONTEXT_DEBUG_REGISTERS_AMD64, GetThreadContext, SetThreadContext,
+            },
+            Threading::{
+                GetCurrentThreadId, OpenThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION,
+                THREAD_SET_CONTEXT,
+            },
         },
-        Threading::GetCurrentThread,
     };
 
+    let Ok(handle) = (unsafe {
+        OpenThread(
+            THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION,
+            false,
+            GetCurrentThreadId(),
+        )
+    }) else {
+        return false;
+    };
     let mut context: CONTEXT = unsafe { std::mem::zeroed() };
     context.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
-    if unsafe { GetThreadContext(GetCurrentThread(), &raw mut context) }.is_err() {
-        return false;
-    }
-    let original_dr0 = context.Dr0;
-    let original_dr7 = context.Dr7;
-    context.Dr0 = 0x1234_5678;
-    if unsafe { SetThreadContext(GetCurrentThread(), &raw const context) }.is_err() {
-        return false;
-    }
-    let mut check: CONTEXT = unsafe { std::mem::zeroed() };
-    check.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
-    if unsafe { GetThreadContext(GetCurrentThread(), &raw mut check) }.is_err() {
-        return false;
-    }
-    let ok = check.Dr0 == 0x1234_5678 && check.Dr7 == original_dr7;
-    check.Dr0 = original_dr0;
-    check.Dr7 = original_dr7;
-    let _ = unsafe { SetThreadContext(GetCurrentThread(), &raw const check) };
+    let ok = if unsafe { GetThreadContext(handle, &raw mut context) }.is_ok() {
+        let original_dr0 = context.Dr0;
+        let original_dr7 = context.Dr7;
+        context.Dr0 = 0x1234_5678;
+        if unsafe { SetThreadContext(handle, &raw const context) }.is_ok() {
+            let mut check: CONTEXT = unsafe { std::mem::zeroed() };
+            check.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
+            if unsafe { GetThreadContext(handle, &raw mut check) }.is_ok() {
+                let matched = check.Dr0 == 0x1234_5678 && check.Dr7 == original_dr7;
+                check.Dr0 = original_dr0;
+                check.Dr7 = original_dr7;
+                let _ = unsafe { SetThreadContext(handle, &raw const check) };
+                matched
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    let _ = unsafe { CloseHandle(handle) };
     ok
 }
 
