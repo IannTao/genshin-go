@@ -6,7 +6,7 @@
 
 ## 结论摘要
 
-- 7.2.0 的换装写入入口**没有被可靠确认**：方法名混淆、关键类方法表在当前进程为 0（IL2CPP 懒初始化/未命中运行时类实例），现有只读数据无法在不猜测的前提下给出唯一入口、参数、调用约定与线程要求。
+- 7.2.0 的换装写入入口**没有被可靠确认**：方法名混淆、关键类方法表在当前进程为 0（IL2CPP 懒初始化/未命中运行时类实例），15:15 的进程内字符串/名称反解扫描也只反解出两个已知的只读方法，现有只读数据无法在不猜测的前提下给出唯一入口、参数、调用约定与线程要求。
 - 名称过滤只命中 2 个方法：`Miscs.SelectEquipTargets`（RVA `0x131C4640`）与 `Miscs.GetAvatarEquipPattern`（RVA `0x131E86D0`）。离线反汇编确认二者都是只读的列表筛选/装备模式字符串构造，不是写入入口。
 - 读取了 89,746 个类型定义槽位与运行时类型信息表，共 113,449 个唯一运行时类、12,489 个可读出名称的方法；`LOPOKBINJOP`（AvatarData，74 字段）、`CJJDJJNDMEP`（ReliquaryItem，5 字段）、`MonoRelicSelectEquipDialog`、`NetworkManager` 在当前快照中方法数均为 0，无法取得其方法名/方法体关联。
 - `HDAGEENEGPJ`（ItemModule）可读出 64 个方法（16 字段），除 `Init` / `InitByLocalData` / `ClearOnBackHome` 外均为 11 位混淆名；`PlayerModule`（`HBIJFOJIFAH`）只有 1 个方法（RVA `0x107CC240`），是一个按 `+0x22` 的 `u16` 分派约 200 个处理分支的通知分发器，但没有找到换装请求发送路径。
@@ -100,14 +100,14 @@ class_matches=358 method_matches=2 field_matches=14
 - 项目 ADR-0013 明确不随包分发或调用该二进制；
 - 因此只作为旁证记录，不作为 #125 的实现依据。
 
-### 待执行的最后一次字符串/名称反解扫描
+### 已执行的最后一次字符串/名称反解扫描（2026-12-06 15:15:04）
 
-最新分支 `c8c7ea4` 在同一个 ignored 测试中增加了两步纯只读逻辑，尚未在真机执行（等待老板决定是否再跑最后一次）：
+最新分支 `c8c7ea4` 在同一个 ignored 测试中增加了两步纯只读逻辑，已由老板在管理员窗口执行（测试耗时 383s，输出文件 `807,532` 字节）：
 
 1. 扫描游戏进程可读内存中已解密的 IL2CPP 元数据字符串，收集名称含 `equip` / `relic` / `wear` / `reliquary` 的字符串及地址，输出 `## PROCESS EQUIPMENT STRINGS`；
 2. 按 `method_def + 0x08 = name_address - METHOD_NAME_ADD` 找到 `method_def`，再按 `method_info + 0x30 = method_def` 找到 `method_info`，读取 `method_info + 0x08` 的入口指针，输出 `## RESOLVED EQUIP METHODS`。
 
-该方案不依赖 `klass+0x98` 方法表是否初始化，可直接把 `OnEquip` / `SetRelic` / `EquipRelic` 之类的元数据名称映射到 RVA；如果老板执行，应在同一文件看到这两段。命令：
+该方案不依赖 `klass+0x98` 方法表是否初始化，可直接把 `OnEquip` / `SetRelic` / `EquipRelic` 之类的元数据名称映射到 RVA；如果老板执行，应在同一文件看到这两段。执行命令：
 
 ```powershell
 cd C:\Users\tyc\orca\workspaces\Genshin-Go\125
@@ -117,7 +117,22 @@ $env:GENSHIN_GO_RO_PID="$p"
 cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear_entry_scan_running_process
 ```
 
-如果该扫描仍无法给出唯一入口，或老板决定不再跑，则维持本文档结论：入口未确认，不做写入实验。
+执行结果：
+
+- 两段均已出现：`## PROCESS EQUIPMENT STRINGS` 与 `## RESOLVED EQUIP METHODS`。
+- `## RESOLVED EQUIP METHODS` 仅反解出 2 个方法，仍是已知的 `Miscs.SelectEquipTargets`（RVA `0x131C4640`）与 `Miscs.GetAvatarEquipPattern`（RVA `0x131E86D0`），没有出现 `SetRelic` / `EquipRelic` / `OnEquip` / `WearEquip` 的入口。
+- `## PROCESS EQUIPMENT STRINGS` 有 1,729 行，包含 `PlayerModule.RelicRecommend`、`ItemModule.RelicIterations`、`GoToRelicQuickEquipPage`、`OnGetRelicRecommendData`、`MonoRelicSelectEquipDialog` 等类名/UI 方法名/资源名，但这些字符串没有被解析成唯一的“写入装备”方法入口；其中多数是类名、字段名、资源路径或 UI 导航名，方法表仍为 0 的关键类也无法仅凭字符串定位方法体。
+- 结论：字符串/名称反解没有给出可直接确认参数与线程要求的写入入口；维持“入口未确认，不做写入实验”。
+
+## 最后一轮离线交叉引用结论（2026-12-06）
+
+用 `c8c7ea4` 字符串段与已有方法表做离线反汇编，得到：
+
+- `Miscs.SelectEquipTargets`（RVA `0x131C4640`）的直接调用者是 `Miscs.SelectOtherTargets`（RVA `0x131C2500`）中的尾跳（调用点 RVA `0x131C2962`）；`SelectOtherTargets` 本身是候选目标筛选/遍历，不是装备写入。
+- `Miscs.SelectEquipTargets` 内部的虚调用槽位是 `*0xf0(%rax)` 与 `*0x4e8(%rax)`，形态与 `IEnumerable`/容器枚举一致；没有出现从角色 GUID 到 ItemModule/AvatarData 装备字段的写路径。
+- `Miscs.GetAvatarEquipPattern`（RVA `0x131E86D0`）的调用者在 RVA `0x131E3418`，是字符串/数组拼接方法，只读取 `globalStatic+0x11B20/0x11BF8/0x11B50` 等静态数组；没有写装备或发送请求。
+- 字符串段中的 `PlayerModule.RelicRecommend`、`ItemModule.RelicIterations`、`RelicIterationHelper`、`GoToRelicQuickEquipPage`、`OnGetRelicRecommendData` 等是元数据/资源/嵌套类型/UI 名称；对应的运行时 UI 类（`MonoRelicRecommendDialog`、`MonoRelicRecommendComponent`、`MonoRelicSelectEquipDialog` 等）在当前快照中方法表均为 0，无法从这些名称反解出方法体。`## RESOLVED EQUIP METHODS` 也只把 `SelectEquipTargets` 与 `GetAvatarEquipPattern` 两个方法名映射到了 RVA，没有映射出 `SetRelic`/`EquipRelic`/`OnEquip`/`WearEquip`。
+- 因此无法确认“构造 `WearEquipReq` → 调用网络发送”或“调用装备管理器虚方法”的唯一链路；也没有可验证的参数形态、调用约定与线程要求。
 
 ## 为什么没有做写入实验
 
@@ -147,6 +162,13 @@ cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear
 
 ## 本轮验证记录
 
+- `./scripts/check-windows.ps1`（退出码 0）：
+  - `cargo fmt --check`、零宽字符检查、协作与技能文档链接检查通过。
+  - `cargo clippy --locked --workspace --all-targets -- -D warnings` 通过。
+  - `cargo test --locked --lib`：347 passed / 0 failed / 6 ignored。
+  - 游戏资料包投影、Issue 同步、通用子任务发布脚本离线检查通过。
+  - `nsh check`、NSH 根项目 `nsh test`：385 tests，379 passed / 0 failed / 6 skipped。
+  - NSH 隔离夹具 `nsh check` 与 `nsh test`：71 tests，71 passed / 0 failed。
 - `cargo test --locked -p genshin-go-agent --lib`：24 passed / 0 failed / 2 ignored（两个 ignored 均为需要管理员权限与运行中游戏的只读测试）。
 - `cargo clippy --locked -p genshin-go-agent --all-targets -- -D warnings`：通过。
 - `cargo fmt --all`：通过。
