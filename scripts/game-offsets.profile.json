@@ -1,0 +1,155 @@
+{
+  "version": "7.2.0",
+  "processName": "YuanShen",
+  "moduleName": "YuanShen.exe",
+  "peTimestamp": "0x6AD886FB",
+  "rvAs": {
+    "globalStatic": "0x0586B600",
+    "nativeNegBase": "0x0586E970",
+    "sboxXorKey": "0x05872D30",
+    "pool0": "0x05BC8AD0"
+  },
+  "globalStaticOffsets": {
+    "singletonManager": "0x8D30",
+    "nativePools": "0x8D50",
+    "safeU32Table": "0xBED0",
+    "sboxTable": "0xE970",
+    "mainPropExcel": "0x179D0",
+    "skillDepotExcel": "0x212B8",
+    "affixExcel": "0x259A0",
+    "textMapDelegate": "0x2BBF8",
+    "avatarExcel": "0x30870",
+    "safeF64Table": "0x31E60",
+    "reliquaryExcel": "0x35470"
+  },
+  "il2cpp": {
+    "klassTypedef": "0x58",
+    "klassFields": "0x60",
+    "klassName": "0x70",
+    "klassElemClass": "0xAC",
+    "klassArrayElemSize": "0xB8",
+    "typedefFieldCount": "0x38",
+    "typedefFieldCountAdd": "0x3664",
+    "fieldNameXor": "0x577522FA3015CD48",
+    "fieldTypeAdd": "0xDFD7E210ED01BA90",
+    "fieldOffsetAdd": "0x002DA7B1"
+  },
+  "singletons": {
+    "managerDict": "0x10",
+    "player": "HBIJFOJIFAH",
+    "team": "NGCHJLOGLKJ",
+    "entity": "PIDAHDPFKBG",
+    "item": "HDAGEENEGPJ"
+  },
+  "playerModule": {
+    "data": "0x180",
+    "sceneId": "0x1D0",
+    "uid": "0x1D8",
+    "playerDataUid": "0x168",
+    "playerDataNickname": "0x70",
+    "playerDataCustomNames": "0x40"
+  },
+  "teamModule": {
+    "activeTeam": "0x10",
+    "ownedAvatars": "0xC8"
+  },
+  "entityModule": {
+    "dict": "0x10",
+    "avatarClass": "LOPOKBINJOP"
+  },
+  "avatarFields": {
+    "propMap": "0x18",
+    "guid": "0x38",
+    "equipGuids": "0x68",
+    "talentWrapper": "0x1C0",
+    "skillLevelMap": "0x1F8",
+    "configId": "0x250",
+    "skillDepotId": "0x2B8",
+    "propLevelKey": 4001
+  },
+  "itemModule": {
+    "dict": "0x68",
+    "wrapperInner": "0x10",
+    "reliquaryClass": "CJJDJJNDMEP"
+  },
+  "reliquaryFields": {
+    "configId": "0x10",
+    "guid": "0x18",
+    "itemCfgFallback": "0x30",
+    "lockState": "0x38",
+    "data": "0x48",
+    "cfg": "0x80"
+  },
+  "reliquaryDataFields": {
+    "appendProps": "0x18",
+    "mainPropId": "0x34",
+    "level": "0x40"
+  },
+  "reliquaryCfgFields": {
+    "handle": "0x08",
+    "managed": "0x20",
+    "managedRank": "0x78",
+    "managedEquipType": "0x7C",
+    "managedSetId": "0x88",
+    "nativeRank": "0x39",
+    "nativeEquipType": "0x45",
+    "nativeSetId": "0x49"
+  },
+  "mainPropExcelFields": {
+    "fightProp": "0x10"
+  },
+  "affixExcelFields": {
+    "propValue": "0x1C",
+    "fightProp": "0x20"
+  },
+  "skillDepotFields": {
+    "arrays": ["0x28", "0x30", "0x38"],
+    "energySkill": "0x6C"
+  },
+  "anchors": {
+    "affixes": [
+      { "id": 501201, "fightProp": 20, "value": 0.0272 },
+      { "id": 501221, "fightProp": 22, "value": 0.0544 }
+    ],
+    "avatarConfigIds": [10000007, 10000030, 10000106],
+    "skillDepotIds": [702, 3001, 10601],
+    "artifacts": [
+      {
+        "guid": "0x0EE56F2E00143B12",
+        "configId": 38543,
+        "setId": 15038,
+        "slot": "Flower",
+        "slotId": 1,
+        "level": 20,
+        "rarity": 5,
+        "mainStat": "hp",
+        "locked": true,
+        "subStats": ["critDMG_:20.2%", "atk_:4.1%", "critRate_:10.1%", "def:23"]
+      },
+      {
+        "guid": "0x0EE56F2E001CB442",
+        "configId": 46544,
+        "setId": 15046,
+        "slot": "Flower",
+        "slotId": 1,
+        "level": 16,
+        "rarity": 5,
+        "mainStat": "hp",
+        "locked": true,
+        "subStats": ["critDMG_:16.3%", "hp_:4.1%", "critRate_:5.8%", "atk:33"]
+      },
+      {
+        "guid": "0x0EE56F2E001973E0",
+        "configId": 38524,
+        "setId": 15038,
+        "slot": "Plume",
+        "slotId": 2,
+        "level": 20,
+        "rarity": 5,
+        "mainStat": "atk",
+        "locked": true,
+        "subStats": ["eleMas:19", "def:19", "critDMG_:34.2%", "critRate_:6.2%"]
+      }
+    ]
+  }
+}

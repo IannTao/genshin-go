@@ -19,6 +19,7 @@
 
 - **开工前工作区检查**：先运行 `git status --porcelain`；发现非本人改动时先确认归属，再在既有改动之上叠加修改，并在交付说明中注明混合的文件范围。
 - **新需求立项 / 需求访谈 / 拆票**：先读取并遵循 [.agents/skills/genshin-go-workflow/SKILL.md](.agents/skills/genshin-go-workflow/SKILL.md)；执行已有 Issue 时不进入此流程。
+- **客户端更新后代理偏移失效**：先读取并遵循 [.agents/skills/game-offset-refresh/SKILL.md](.agents/skills/game-offset-refresh/SKILL.md)，用只读探针重新核验后再改偏移。
 - **Issue 跟踪与回写**：仓库 `IannTao/genshin-go`，读取与回写规则见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)；标签映射见 [docs/agents/triage-labels.md](docs/agents/triage-labels.md)。
 - **领域术语与架构决策**：单领域布局（`GLOSSARY.md` 与 `docs/adr/`），读取规则见 [docs/agents/domain.md](docs/agents/domain.md)。
 - **模块与文档索引**：查找权威规格、评审稿或源码入口时查阅 [docs/agents/workspace-map.md](docs/agents/workspace-map.md)。
