@@ -142,6 +142,14 @@ $script:Failure = $null
 $script:U64Max = [Convert]::ToUInt64('FFFFFFFFFFFFFFFF', 16)
 $script:U32Mask = [uint64]4294967295
 
+function ConvertTo-U32 {
+    # PowerShell 的 [uint32] 直接 Cast 会拒绝负数；内存读到的 32 位值必须按位截断。
+    param([Parameter(Mandatory = $false)] $Value)
+    if ($null -eq $Value) { return [uint32]0 }
+    if ($Value -is [uint32]) { return $Value }
+    return [uint32]([int64]$Value -band [int64]4294967295)
+}
+
 function ConvertTo-U64 {
     param([Parameter(Mandatory = $false)] $Value)
     if ($null -eq $Value) { return [uint64]0 }
@@ -151,6 +159,10 @@ function ConvertTo-U64 {
             return [Convert]::ToUInt64($text.Substring(2), 16)
         }
         return [uint64]::Parse($text)
+    }
+    if (($Value -is [int]) -or ($Value -is [long])) {
+        $signed = [int64]$Value
+        if ($signed -lt 0) { return [uint64]($signed -band [int64]4294967295) }
     }
     return [uint64]$Value
 }
@@ -555,17 +567,17 @@ function Wrap-Mod12 {
 function Decode-SboxU32 {
     param([uint32]$Raw)
     $xored = $Raw -bxor $script:SboxKey
-    $b3 = [int]$script:SboxTable[0x400 -bor [int](($xored -shr 24) -band 0xFF)]
-    $b2 = [int]$script:SboxTable[0x500 -bor [int](($xored -shr 16) -band 0xFF)]
-    $b1 = [int]$script:SboxTable[0x600 -bor [int](($xored -shr 8) -band 0xFF)]
-    $b0 = [int]$script:SboxTable[0x700 -bor [int]($xored -band 0xFF)]
-    return [uint32](($b3 -shl 24) -bor ($b2 -shl 16) -bor ($b1 -shl 8) -bor $b0)
+    $b3 = [uint64]$script:SboxTable[0x400 -bor [int](($xored -shr 24) -band 0xFF)]
+    $b2 = [uint64]$script:SboxTable[0x500 -bor [int](($xored -shr 16) -band 0xFF)]
+    $b1 = [uint64]$script:SboxTable[0x600 -bor [int](($xored -shr 8) -band 0xFF)]
+    $b0 = [uint64]$script:SboxTable[0x700 -bor [int]($xored -band 0xFF)]
+    return ConvertTo-U32 (($b3 -shl 24) -bor ($b2 -shl 16) -bor ($b1 -shl 8) -bor $b0)
 }
 
 function Decode-SboxF32 {
     param([uint32]$Raw)
     $decoded = Decode-SboxU32 $Raw
-    return [BitConverter]::ToSingle([BitConverter]::GetBytes([uint32]$decoded), 0)
+    return [BitConverter]::ToSingle([BitConverter]::GetBytes((ConvertTo-U32 $decoded)), 0)
 }
 
 function Decode-SafeU32 {
@@ -593,7 +605,7 @@ function Decode-SafeU32 {
     $value = [BitConverter]::ToUInt32($k1, 0) -bxor [BitConverter]::ToUInt32($v1, 0)
     $expected = [BitConverter]::ToUInt32($k2, 0) -bxor $value
     if ($expected -ne [BitConverter]::ToUInt32($v2, 0)) { return $null }
-    return [uint32]$value
+    return ConvertTo-U32 $value
 }
 
 function Decode-SafeF64 {
@@ -760,8 +772,8 @@ function Get-AffixMap {
         $rawValue = Read-U32 (Add-Address $valueObject ([uint64](ConvertTo-U64 $script:Profile.affixExcelFields.propValue)))
         if ($null -eq $fightProp -or $null -eq $rawValue) { continue }
         $map[[uint32]($entry.key -band $script:U32Mask)] = @{
-            fightProp = [uint32]$fightProp
-            value     = Decode-SboxF32 ([uint32]$rawValue)
+            fightProp = ConvertTo-U32 $fightProp
+            value     = Decode-SboxF32 (ConvertTo-U32 $rawValue)
         }
     }
     return $map
@@ -776,7 +788,7 @@ function Get-MainPropMap {
         $valueObject = [uint64]$entry.value
         if (-not (Test-PlausiblePointer $valueObject)) { continue }
         $fightProp = Read-U32 (Add-Address $valueObject ([uint64](ConvertTo-U64 $script:Profile.mainPropExcelFields.fightProp)))
-        if ($null -ne $fightProp) { $map[[uint32]($entry.key -band $script:U32Mask)] = [uint32]$fightProp }
+        if ($null -ne $fightProp) { $map[[uint32]($entry.key -band $script:U32Mask)] = (ConvertTo-U32 $fightProp) }
     }
     return $map
 }
@@ -870,8 +882,9 @@ function Get-SubStats {
     $ids = Read-RepeatedFieldU32 $appendList 16
     $totals = [Collections.Generic.List[object]]::new()
     foreach ($affixId in $ids) {
-        if (-not $AffixMap.ContainsKey([uint32]$affixId)) { continue }
-        $affix = $AffixMap[[uint32]$affixId]
+        $affixKey = ConvertTo-U32 $affixId
+        if (-not $AffixMap.ContainsKey($affixKey)) { continue }
+        $affix = $AffixMap[$affixKey]
         $existing = $null
         for ($i = 0; $i -lt $totals.Count; $i++) {
             if ($totals[$i].fightProp -eq $affix.fightProp) { $existing = $i; break }
@@ -880,7 +893,7 @@ function Get-SubStats {
             $totals[$existing].sum += [double]$affix.value
         }
         else {
-            $totals.Add([pscustomobject]@{ fightProp = [uint32]$affix.fightProp; sum = [double]$affix.value })
+            $totals.Add([pscustomobject]@{ fightProp = (ConvertTo-U32 $affix.fightProp); sum = [double]$affix.value })
         }
     }
     $formatted = [Collections.Generic.List[string]]::new()
@@ -986,11 +999,11 @@ function Assert-ArtifactAnchor {
 
     $ok = $true
     $details = [Collections.Generic.List[string]]::new()
-    if ($null -ne $Anchor.configId -and $actual.configId -ne [uint32]$Anchor.configId) { $ok = $false; $details.Add("configId=$($actual.configId)") }
-    if ($null -ne $Anchor.setId -and $actual.setId -ne [uint32]$Anchor.setId) { $ok = $false; $details.Add("setId=$($actual.setId)") }
-    if ($null -ne $Anchor.slotId -and $actual.slotId -ne [uint32]$Anchor.slotId) { $ok = $false; $details.Add("slot=$($actual.slot)") }
-    if ($null -ne $Anchor.level -and $actual.level -ne [uint32]$Anchor.level) { $ok = $false; $details.Add("level=$($actual.level)") }
-    if ($null -ne $Anchor.rarity -and $actual.rarity -ne [uint32]$Anchor.rarity) { $ok = $false; $details.Add("rarity=$($actual.rarity)") }
+    if ($null -ne $Anchor.configId -and $actual.configId -ne (ConvertTo-U32 $Anchor.configId)) { $ok = $false; $details.Add("configId=$($actual.configId)") }
+    if ($null -ne $Anchor.setId -and $actual.setId -ne (ConvertTo-U32 $Anchor.setId)) { $ok = $false; $details.Add("setId=$($actual.setId)") }
+    if ($null -ne $Anchor.slotId -and $actual.slotId -ne (ConvertTo-U32 $Anchor.slotId)) { $ok = $false; $details.Add("slot=$($actual.slot)") }
+    if ($null -ne $Anchor.level -and $actual.level -ne (ConvertTo-U32 $Anchor.level)) { $ok = $false; $details.Add("level=$($actual.level)") }
+    if ($null -ne $Anchor.rarity -and $actual.rarity -ne (ConvertTo-U32 $Anchor.rarity)) { $ok = $false; $details.Add("rarity=$($actual.rarity)") }
     if ($null -ne $Anchor.mainStat -and $actual.mainStat -ne [string]$Anchor.mainStat) { $ok = $false; $details.Add("mainStat=$($actual.mainStat)") }
     if ($null -ne $Anchor.locked -and $actual.locked -ne [bool]$Anchor.locked) { $ok = $false; $details.Add("locked=$($actual.locked)") }
     Add-Check $name $ok 'GUID/config/set/slot/level/rarity/lock 一致' ($actual | ConvertTo-Json -Compress) ($details -join ', ')
@@ -1025,10 +1038,10 @@ function Invoke-Probe {
     $expectedPe = ConvertTo-U64 $ExpectedPeTimestamp
     $peOk = ($pe -eq 0x5A4D) -and ($null -ne $peSignature) -and ($peSignature -eq $expectedPe)
     if ($SkipPeCheck) {
-        Add-Check 'PE TimeDateStamp' ($null -ne $peSignature) "可读（参考 $(Format-Hex64 $expectedPe)，仅记录）" (if ($null -eq $peSignature) { '不可读' } else { Format-Hex64 $peSignature })
+        Add-Check 'PE TimeDateStamp' ($null -ne $peSignature) "可读（参考 $(Format-Hex64 $expectedPe)，仅记录）" $(if ($null -eq $peSignature) { '不可读' } else { Format-Hex64 $peSignature })
     }
     else {
-        Add-Check 'PE TimeDateStamp' $peOk (Format-Hex64 $expectedPe) (if ($null -eq $peSignature) { '不可读' } else { Format-Hex64 $peSignature }) '客户端更新后请同步 profile 与 agent/src/live/schema.rs'
+        Add-Check 'PE TimeDateStamp' $peOk (Format-Hex64 $expectedPe) $(if ($null -eq $peSignature) { '不可读' } else { Format-Hex64 $peSignature }) '客户端更新后请同步 profile 与 agent/src/live/schema.rs'
     }
 
     $script:GlobalStatic = Read-U64 (Add-Address $script:Base ((ConvertTo-U64 $script:Profile.rvAs.globalStatic)))
@@ -1142,9 +1155,9 @@ function Invoke-Probe {
                 if ($ownedSet.Count -gt 0 -and -not $ownedSet.Contains($guid)) { continue }
                 $avatarCount++
                 $configId = Read-SafeU32 (Add-Address $object ([uint64](ConvertTo-U64 $script:Profile.avatarFields.configId)))
-                if ($null -ne $configId) { $avatarConfigIds.Add([uint32]$configId) }
+                if ($null -ne $configId) { $avatarConfigIds.Add((ConvertTo-U32 $configId)) }
                 $depotId = Read-SafeU32 (Add-Address $object ([uint64](ConvertTo-U64 $script:Profile.avatarFields.skillDepotId)))
-                if ($null -ne $depotId) { $skillDepotIds.Add([uint32]$depotId) }
+                if ($null -ne $depotId) { $skillDepotIds.Add((ConvertTo-U32 $depotId)) }
 
                 $propMap = Read-U64 (Add-Address $object ([uint64](ConvertTo-U64 $script:Profile.avatarFields.propMap)))
                 $propEntries = Get-DictEntries $propMap 128
@@ -1166,11 +1179,13 @@ function Invoke-Probe {
     Add-Check 'SafeDouble 解等级' ($levelMismatch -eq 0) '全部在 1..120' ("异常 {0} 名" -f $levelMismatch) '等级来自 propMap[4001] 的 SafeDouble'
 
     foreach ($expectedConfigId in @($script:Profile.anchors.avatarConfigIds)) {
-        $found = @($avatarConfigIds | Where-Object { $_ -eq [uint32]$expectedConfigId }).Count -gt 0
+        $expectedKey = ConvertTo-U32 $expectedConfigId
+        $found = @($avatarConfigIds | Where-Object { $_ -eq $expectedKey }).Count -gt 0
         Add-Check "角色 configId $expectedConfigId" $found '已拥有角色中出现' '未找到' '若账号未拥有该角色，请替换 profile 锚点'
     }
     foreach ($expectedDepotId in @($script:Profile.anchors.skillDepotIds)) {
-        $found = @($skillDepotIds | Where-Object { $_ -eq [uint32]$expectedDepotId }).Count -gt 0
+        $expectedKey = ConvertTo-U32 $expectedDepotId
+        $found = @($skillDepotIds | Where-Object { $_ -eq $expectedKey }).Count -gt 0
         Add-Check "技能库 $expectedDepotId" $found '已拥有角色中出现' '未找到' '若账号未拥有对应角色，请替换 profile 锚点'
     }
 
@@ -1178,27 +1193,29 @@ function Invoke-Probe {
     $affixMap = Get-AffixMap
     $mainPropMap = Get-MainPropMap
     foreach ($expectedConfigId in @($script:Profile.anchors.avatarConfigIds)) {
-        Add-Check "AvatarExcelConfig $expectedConfigId" $tables.avatar.ContainsKey([uint32]$expectedConfigId) 'Excel 表中存在' '未找到'
+        $expectedKey = ConvertTo-U32 $expectedConfigId
+        Add-Check "AvatarExcelConfig $expectedConfigId" $tables.avatar.ContainsKey($expectedKey) 'Excel 表中存在' '未找到'
     }
     foreach ($anchor in @($script:Profile.anchors.affixes)) {
-        $affixId = [uint32]$anchor.id
+        $affixId = ConvertTo-U32 $anchor.id
         if (-not $affixMap.ContainsKey($affixId)) {
             Add-Check "Affix $affixId" $false '表中存在' '未找到'
             continue
         }
         $actual = $affixMap[$affixId]
         $valueOk = [Math]::Abs([double]$actual.value - [double]$anchor.value) -lt 0.0005
-        Add-Check "Affix $affixId" (([uint32]$actual.fightProp -eq [uint32]$anchor.fightProp) -and $valueOk) `
+        Add-Check "Affix $affixId" (($actual.fightProp -eq (ConvertTo-U32 $anchor.fightProp)) -and $valueOk) `
             ("prop={0} value={1}" -f $anchor.fightProp, $anchor.value) `
             ("prop={0} value={1}" -f $actual.fightProp, $actual.value) `
             'S-box u32/f32 自检'
     }
     foreach ($depotId in @($script:Profile.anchors.skillDepotIds)) {
-        if (-not $tables.skill.ContainsKey([uint32]$depotId)) {
+        $depotKey = ConvertTo-U32 $depotId
+        if (-not $tables.skill.ContainsKey($depotKey)) {
             Add-Check "技能库表 $depotId" $false 'Excel 表中存在' '未找到'
             continue
         }
-        $valueObject = [uint64]$tables.skill[[uint32]$depotId]
+        $valueObject = [uint64]$tables.skill[$depotKey]
         if (-not (Test-PlausiblePointer $valueObject)) {
             Add-Check "技能库表 $depotId" $false '记录对象可读' '不可读'
             continue
@@ -1290,6 +1307,14 @@ if ($SelfTest) {
     $script:SboxKey = [uint32]0x328FC119
     $rawU32 = [uint32](([uint32]501201) -bxor ([uint32]0x5A5A5A5A) -bxor ([uint32]$script:SboxKey))
     Add-Check 'SelfTest S-box u32' ((Decode-SboxU32 $rawU32) -eq [uint32]501201) '501201' (Decode-SboxU32 $rawU32)
+    # 高位置 1 的解码结果必须按无符号 32 位返回，不能被 PowerShell 的 Int32 移位变成负数。
+    $highBitValue = [Convert]::ToUInt32('80000001', 16)
+    $highBitXored = [uint32]($highBitValue -bxor [uint32]0x5A5A5A5A)
+    $highBitRaw = [uint32]($highBitXored -bxor [uint32]$script:SboxKey)
+    Add-Check 'SelfTest S-box 高位' ((Decode-SboxU32 $highBitRaw) -eq $highBitValue) '0x80000001' (Decode-SboxU32 $highBitRaw)
+    $allOnes = [Convert]::ToUInt32('FFFFFFFF', 16)
+    Add-Check 'SelfTest u32 负值截断' ((ConvertTo-U32 (-1)) -eq $allOnes) '0xFFFFFFFF' (ConvertTo-U32 (-1))
+    Add-Check 'SelfTest u64 负值截断' ((ConvertTo-U64 (-1)) -eq [Convert]::ToUInt64('FFFFFFFF', 16)) '0xFFFFFFFF' (ConvertTo-U64 (-1))
     $expectedF32 = [single]0.0272
     $rawF32Bits = [BitConverter]::ToUInt32([BitConverter]::GetBytes($expectedF32), 0)
     $rawF32 = [uint32](($rawF32Bits -bxor ([uint32]0x5A5A5A5A)) -bxor ([uint32]$script:SboxKey))
