@@ -6,11 +6,11 @@
 //! to the client routine for the verified build. Unsupported builds, unreadable
 //! state, and unknown entry points fail closed.
 //!
-//! The first unverified wear attempt performs a read-only scan of the in-game
-//! singleton managers and writes the candidate methods to
-//! `%TEMP%\genshin_go_wear_scan.txt`. That gives the next build-pinning step
-//! real method names, parameter owners, and entry addresses without writing to
-//! the game or fabricating a server request.
+//! Until the 7.2.0 client entry is confirmed, the first wear attempt performs a
+//! read-only scan of the in-game singleton managers and writes the candidate
+//! methods to `%TEMP%\genshin_go_wear_scan.txt`. That gives the next
+//! build-pinning step real method names, parameter owners, and entry addresses
+//! without writing to the game or fabricating a server request.
 
 use genshin_go_proxy_protocol::ArtifactSlot;
 
