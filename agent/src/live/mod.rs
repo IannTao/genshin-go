@@ -294,6 +294,21 @@ mod wear_entry_scan_tests {
         "CJJDJJNDMEP",
         "LOPOKBINJOP",
         "DFHAIDJGOEG",
+        "NetworkManager",
+    ];
+
+    /// Method-name fragments that may mark a network request or equipment update.
+    const OBJECT_METHOD_KEYWORDS: &[&str] = &[
+        "equip",
+        "relic",
+        "wear",
+        "artifact",
+        "reliquary",
+        "send",
+        "req",
+        "rpc",
+        "packet",
+        "network",
     ];
 
     fn matches_any(name: &str, keywords: &[&str]) -> bool {
@@ -317,28 +332,51 @@ mod wear_entry_scan_tests {
         )
     }
 
-    /// Dumps every method of one runtime class into `out`.
+    /// Dumps every field and method of one runtime class into `out`.
     fn dump_class_methods<M: MemoryReader>(
         inspector: &mut Il2CppInspector<'_, M>,
         klass: u64,
         class_name: &str,
         module_base: u64,
         out: &mut String,
+        object_matches: &mut String,
     ) {
+        let fields = inspector.read_fields(klass).unwrap_or_default();
         let Some(methods) = inspector.read_methods(klass) else {
+            let _ = writeln!(
+                out,
+                "### class={class_name} klass=0x{klass:X} fields={} methods=0",
+                fields.len()
+            );
+            for field in &fields {
+                let static_mark = if field.is_static { " [static]" } else { "" };
+                let _ = writeln!(out, "  f +0x{:X} {}{static_mark}", field.offset, field.name);
+            }
             return;
         };
         let _ = writeln!(
             out,
-            "### class={class_name} klass=0x{klass:X} methods={}",
+            "### class={class_name} klass=0x{klass:X} fields={} methods={}",
+            fields.len(),
             methods.len()
         );
+        for field in &fields {
+            let static_mark = if field.is_static { " [static]" } else { "" };
+            let _ = writeln!(out, "  f +0x{:X} {}{static_mark}", field.offset, field.name);
+        }
         for (method_index, method) in methods.iter().enumerate() {
             let _ = write!(
                 out,
                 "{}",
                 format_entry(0, class_name, klass, method_index, method, module_base)
             );
+            if matches_any(&method.name, OBJECT_METHOD_KEYWORDS) {
+                let _ = write!(
+                    object_matches,
+                    "{}",
+                    format_entry(0, class_name, klass, method_index, method, module_base)
+                );
+            }
         }
     }
 
@@ -351,25 +389,26 @@ mod wear_entry_scan_tests {
         mem: &M,
         inspector: &mut Il2CppInspector<'_, M>,
         module_base: u64,
-    ) -> String {
+    ) -> (String, String) {
         let mut out = String::new();
+        let mut object_matches = String::new();
         let Some(global_static) = mem
             .read_u64(module_base.saturating_add(schema::RVA_GLOBAL_STATIC))
             .filter(|&address| is_plausible_pointer(address))
         else {
-            return "# globalStatic 不可读\n".to_owned();
+            return ("# globalStatic 不可读\n".to_owned(), object_matches);
         };
         let Some(manager) = mem
             .read_u64(global_static.saturating_add(schema::GSTATIC_SINGLETON_MANAGER))
             .filter(|&address| is_plausible_pointer(address))
         else {
-            return "# SingletonManager 不可读\n".to_owned();
+            return ("# SingletonManager 不可读\n".to_owned(), object_matches);
         };
         let Some(dict) = mem
             .read_u64(manager.saturating_add(schema::SINGLETON_MGR_DICT_OFF))
             .filter(|&address| is_plausible_pointer(address))
         else {
-            return "# SingletonManager 字典不可读\n".to_owned();
+            return ("# SingletonManager 字典不可读\n".to_owned(), object_matches);
         };
 
         let mut singletons: Vec<(String, u64)> = Vec::new();
@@ -398,7 +437,14 @@ mod wear_entry_scan_tests {
                 continue;
             };
             if dumped.insert(klass) {
-                dump_class_methods(inspector, klass, &class_name, module_base, &mut out);
+                dump_class_methods(
+                    inspector,
+                    klass,
+                    &class_name,
+                    module_base,
+                    &mut out,
+                    &mut object_matches,
+                );
             }
             let _ = writeln!(out, "singleton={key} class={class_name} obj=0x{value:X}");
         }
@@ -449,7 +495,14 @@ mod wear_entry_scan_tests {
                 ordered.sort_by_key(|(_, (_, count))| std::cmp::Reverse(*count));
                 for (klass, (class_name, count)) in ordered {
                     let _ = writeln!(out, "\nitem_class={class_name} count={count}");
-                    dump_class_methods(inspector, klass, &class_name, module_base, &mut out);
+                    dump_class_methods(
+                        inspector,
+                        klass,
+                        &class_name,
+                        module_base,
+                        &mut out,
+                        &mut object_matches,
+                    );
                 }
             }
         }
@@ -489,12 +542,19 @@ mod wear_entry_scan_tests {
                 ordered.sort_by_key(|(_, (_, count))| std::cmp::Reverse(*count));
                 for (klass, (class_name, count)) in ordered {
                     let _ = writeln!(out, "\nentity_class={class_name} count={count}");
-                    dump_class_methods(inspector, klass, &class_name, module_base, &mut out);
+                    dump_class_methods(
+                        inspector,
+                        klass,
+                        &class_name,
+                        module_base,
+                        &mut out,
+                        &mut object_matches,
+                    );
                 }
             }
         }
 
-        out
+        (out, object_matches)
     }
 
     #[test]
@@ -601,7 +661,8 @@ mod wear_entry_scan_tests {
             }
         }
 
-        let object_tables = scan_object_method_tables(&mem, &mut inspector, module_base);
+        let (object_tables, object_matches) =
+            scan_object_method_tables(&mem, &mut inspector, module_base);
 
         let out_dir = env::var("GENSHIN_GO_WEAR_SCAN_OUT_DIR")
             .map_or_else(|_| env::temp_dir(), PathBuf::from);
@@ -622,6 +683,8 @@ mod wear_entry_scan_tests {
         report.push_str(&class_tables);
         report.push_str("\n## KNOWN GAMEPLAY CLASSES\n");
         report.push_str(&known_tables);
+        report.push_str("\n## OBJECT METHOD NAME MATCHES\n");
+        report.push_str(&object_matches);
         report.push_str("\n## OBJECT METHOD TABLES\n");
         report.push_str(&object_tables);
 
