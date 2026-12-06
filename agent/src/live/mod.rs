@@ -392,9 +392,13 @@ mod wear_entry_scan_tests {
     }
 
     /// Scans readable process memory for decrypted equipment-related metadata strings.
-    fn scan_process_strings(mem: &ExternalProcessMemory) -> String {
+    ///
+    /// Returns the human-readable report and every `(string address, suffix)` pair
+    /// that may be an IL2CPP method name, so a second pass can map it to a method.
+    fn scan_process_strings(mem: &ExternalProcessMemory) -> (String, Vec<(u64, String)>) {
         let mut out = String::new();
         let mut seen = HashSet::new();
+        let mut candidates = HashMap::new();
         for (base, size) in mem.readable_regions() {
             let mut chunk = vec![0_u8; 1 << 20];
             let mut offset = 0_usize;
@@ -425,14 +429,27 @@ mod wear_entry_scan_tests {
                             if ["equip", "relic", "wear", "reliquary"]
                                 .iter()
                                 .any(|keyword| lower.contains(keyword))
-                                && seen.insert(text.to_owned())
                             {
-                                let _ = writeln!(
-                                    out,
-                                    "0x{:X} {text}",
-                                    base.saturating_add(offset as u64)
-                                        .saturating_add(run_start as u64)
-                                );
+                                let address = base
+                                    .saturating_add(offset as u64)
+                                    .saturating_add(run_start as u64);
+                                if seen.insert(text.to_owned()) {
+                                    let _ = writeln!(out, "0x{address:X} {text}");
+                                }
+                                for (position, _) in text.char_indices() {
+                                    let suffix = &text[position..];
+                                    if suffix.len() >= 5
+                                        && suffix
+                                            .bytes()
+                                            .next()
+                                            .is_some_and(|byte| byte.is_ascii_alphabetic())
+                                    {
+                                        candidates.insert(
+                                            address.saturating_add(position as u64),
+                                            suffix.to_owned(),
+                                        );
+                                    }
+                                }
                             }
                         }
                         in_run = false;
@@ -443,6 +460,107 @@ mod wear_entry_scan_tests {
                     break;
                 }
                 if out.lines().count() >= 8_000 {
+                    return (out, candidates.into_iter().collect());
+                }
+            }
+        }
+        (out, candidates.into_iter().collect())
+    }
+
+    /// Maps candidate metadata strings to runtime methods through encoded name pointers.
+    ///
+    /// IL2CPP stores `method_def + 0x08 = name_address - METHOD_NAME_ADD` and
+    /// `method_info + 0x30 = method_def`. This resolves names even when the
+    /// owning class's method table has not been initialized yet.
+    fn resolve_named_methods(
+        mem: &ExternalProcessMemory,
+        candidates: &[(u64, String)],
+        module_base: u64,
+    ) -> String {
+        let mut encoded: HashMap<u64, &str> = HashMap::new();
+        for (address, name) in candidates {
+            encoded.insert(address.wrapping_sub(schema::METHOD_NAME_ADD), name);
+        }
+        if encoded.is_empty() {
+            return "# 没有候选方法名字符串\n".to_owned();
+        }
+
+        let mut method_defs: HashMap<u64, &str> = HashMap::new();
+        for (base, size) in mem.readable_regions() {
+            let mut chunk = vec![0_u8; 1 << 20];
+            let mut offset = 0_usize;
+            while offset < size {
+                let len = (size - offset).min(chunk.len());
+                let address = base.saturating_add(offset as u64);
+                if mem.read_bytes(address, &mut chunk[..len]).is_some() {
+                    for (index, bytes) in chunk[..len].as_chunks::<8>().0.iter().enumerate() {
+                        let value = u64::from_le_bytes(*bytes);
+                        if let Some(name) = encoded.get(&value) {
+                            let Some(method_def) = address
+                                .checked_add(index as u64 * 8)
+                                .and_then(|address| address.checked_sub(0x08))
+                            else {
+                                continue;
+                            };
+                            if is_plausible_pointer(method_def) {
+                                method_defs.insert(method_def, name);
+                            }
+                        }
+                    }
+                }
+                offset = offset.saturating_add(len);
+                if len < chunk.len() {
+                    break;
+                }
+            }
+        }
+        if method_defs.is_empty() {
+            return "# 未找到 method_def 名称指针\n".to_owned();
+        }
+
+        let mut out = String::new();
+        let mut seen = HashSet::new();
+        for (base, size) in mem.readable_regions() {
+            let mut chunk = vec![0_u8; 1 << 20];
+            let mut offset = 0_usize;
+            while offset < size {
+                let len = (size - offset).min(chunk.len());
+                let address = base.saturating_add(offset as u64);
+                if mem.read_bytes(address, &mut chunk[..len]).is_some() {
+                    for (index, bytes) in chunk[..len].as_chunks::<8>().0.iter().enumerate() {
+                        let value = u64::from_le_bytes(*bytes);
+                        let Some(name) = method_defs.get(&value) else {
+                            continue;
+                        };
+                        let Some(method_info) = address
+                            .checked_add(index as u64 * 8)
+                            .and_then(|address| address.checked_sub(schema::METHOD_DEF_OFF))
+                        else {
+                            continue;
+                        };
+                        let Some(pointer) =
+                            mem.read_u64(method_info.saturating_add(schema::METHOD_POINTER_OFF))
+                        else {
+                            continue;
+                        };
+                        if !is_plausible_pointer(pointer)
+                            || !seen.insert((name.to_string(), pointer))
+                        {
+                            continue;
+                        }
+                        let rva = pointer.saturating_sub(module_base);
+                        let _ = writeln!(
+                            out,
+                            "name={name} mdef=0x{value:X} mi=0x{method_info:X} \
+                             entry=YS+0x{rva:X} ptr=0x{pointer:X}"
+                        );
+                    }
+                }
+                offset = offset.saturating_add(len);
+                if len < chunk.len() {
+                    break;
+                }
+                if out.lines().count() >= 512 {
                     return out;
                 }
             }
@@ -769,7 +887,8 @@ mod wear_entry_scan_tests {
 
         let (object_tables, object_matches) =
             scan_object_method_tables(&mem, &mut inspector, module_base);
-        let process_strings = scan_process_strings(&mem);
+        let (process_strings, string_candidates) = scan_process_strings(&mem);
+        let resolved_methods = resolve_named_methods(&mem, &string_candidates, module_base);
 
         let out_dir = env::var("GENSHIN_GO_WEAR_SCAN_OUT_DIR")
             .map_or_else(|_| env::temp_dir(), PathBuf::from);
@@ -798,6 +917,8 @@ mod wear_entry_scan_tests {
         report.push_str(&object_tables);
         report.push_str("\n## PROCESS EQUIPMENT STRINGS\n");
         report.push_str(&process_strings);
+        report.push_str("\n## RESOLVED EQUIP METHODS\n");
+        report.push_str(&resolved_methods);
 
         fs::write(&path, &report)
             .unwrap_or_else(|error| panic!("写入 {} 失败：{error}", path.display()));
