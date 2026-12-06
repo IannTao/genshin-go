@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::{
     AutoWear, Automation, PresetDraft, PresetSlotBinding, Slot, SlotResult, SlotStatus,
     WearOutcome, WearResult, auto_wear, clear_uid, delete_preset, finish_wear,
@@ -5,7 +8,8 @@ use super::{
     save_automation, save_preset, save_result, update_preset,
 };
 use crate::game_proxy::{
-    WearReport, WearSlotReport, WearSlotStatus,
+    AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
+    WearCommand, WearReport, WearSlotReport, WearSlotStatus,
     protocol::{Artifact, ArtifactSlot},
 };
 use crate::local_db::{LocalDb, TempDb};
@@ -772,84 +776,84 @@ fn automatic_wear_conflict_summary_lists_both_presets_and_shared_count() {
     assert!(text.contains("同组其他预设冲突，整组未执行"));
 }
 
-#[test]
-fn scene_trigger_executes_resolved_wear_through_the_proxy_port()
--> Result<(), Box<dyn std::error::Error>> {
-    use std::cell::RefCell;
-    use std::rc::Rc;
+#[derive(Default)]
+struct FakeWearPort {
+    commands: RefCell<Vec<WearCommand>>,
+}
 
-    use crate::game_proxy::{
-        AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
-        WearCommand,
-    };
-
-    #[derive(Default)]
-    struct FakeWearPort {
-        commands: RefCell<Vec<WearCommand>>,
+impl GameProxyPort for FakeWearPort {
+    fn status(&self) -> GameProxyStatus {
+        GameProxyStatus::Connected(ProxyConnection {
+            agent_version: "0.1.0".into(),
+            game_build: "7.2.0".into(),
+            protocol_version: AGENT_PROTOCOL_VERSION.into(),
+        })
     }
 
-    impl GameProxyPort for FakeWearPort {
-        fn status(&self) -> GameProxyStatus {
-            GameProxyStatus::Connected(ProxyConnection {
-                agent_version: "0.1.0".into(),
-                game_build: "7.2.0".into(),
-                protocol_version: AGENT_PROTOCOL_VERSION.into(),
+    fn artifacts(&self) -> Result<Vec<Artifact>, String> {
+        Ok([(7001, ArtifactSlot::Flower), (7002, ArtifactSlot::Plume)]
+            .into_iter()
+            .map(|(guid, slot)| Artifact {
+                guid,
+                config_id: 2000,
+                set_id: 150,
+                slot,
+                level: 20,
+                rarity: 5,
+                main_stat: "hp".into(),
+                sub_stats: Vec::new(),
+                equipped_by: None,
+                locked: false,
+                fingerprint: format!("fp-{guid}"),
             })
-        }
-
-        fn artifacts(&self) -> Result<Vec<Artifact>, String> {
-            Ok([(7001, ArtifactSlot::Flower), (7002, ArtifactSlot::Plume)]
-                .into_iter()
-                .map(|(guid, slot)| Artifact {
-                    guid,
-                    config_id: 2000,
-                    set_id: 150,
-                    slot,
-                    level: 20,
-                    rarity: 5,
-                    main_stat: "hp".into(),
-                    sub_stats: Vec::new(),
-                    equipped_by: None,
-                    locked: false,
-                    fingerprint: format!("fp-{guid}"),
-                })
-                .collect())
-        }
-
-        fn wear(&self, command: WearCommand) -> Result<WearReport, String> {
-            let slots = command
-                .slots
-                .iter()
-                .map(|slot| WearSlotReport {
-                    slot: slot.slot,
-                    status: WearSlotStatus::Equipped,
-                    detail: String::new(),
-                })
-                .collect();
-            self.commands.borrow_mut().push(command);
-            Ok(WearReport { slots })
-        }
+            .collect())
     }
 
-    let temp = TempDb::with_uids("genshin-go-auto-wear-exec", &[UID_A])?;
+    fn wear(&self, command: WearCommand) -> Result<WearReport, String> {
+        let slots = command
+            .slots
+            .iter()
+            .map(|slot| WearSlotReport {
+                slot: slot.slot,
+                status: WearSlotStatus::Equipped,
+                detail: String::new(),
+            })
+            .collect();
+        self.commands.borrow_mut().push(command);
+        Ok(WearReport { slots })
+    }
+}
+
+fn save_auto_wear_preset(
+    temp: &TempDb,
+    name: &str,
+    automation: &Automation,
+) -> Result<(), Box<dyn std::error::Error>> {
     let preset_id = save_preset(
-        &temp,
+        temp,
         &PresetDraft {
             uid: UID_A.into(),
             character_guid: "1001".into(),
             config_id: "10000005".into(),
             character_name: "空".into(),
-            name: "场景套".into(),
+            name: name.into(),
             slots: vec![
                 resolved_binding(Slot::Flower, "7001", "fp-7001"),
                 resolved_binding(Slot::Plume, "7002", "fp-7002"),
             ],
         },
     )?;
-    save_automation(
+    save_automation(temp, UID_A, preset_id, automation)?;
+    Ok(())
+}
+
+#[test]
+fn scene_trigger_executes_resolved_wear_through_the_proxy_port()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-auto-wear-exec", &[UID_A])?;
+    save_auto_wear_preset(
         &temp,
-        UID_A,
-        preset_id,
+        "场景套",
         &Automation {
             enabled: true,
             scene_ids: vec!["100".into()],
@@ -874,5 +878,38 @@ fn scene_trigger_executes_resolved_wear_through_the_proxy_port()
     let other_scene = super::auto_wear::TriggerSignature::new(UID_A.into(), Some(200), vec![1001]);
     assert!(super::auto_wear::execute_trigger(&temp, &proxy, None, &other_scene)?.is_none());
     assert_eq!(port.commands.borrow().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn team_trigger_executes_resolved_wear_and_ignores_other_teams()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-auto-wear-team", &[UID_A])?;
+    save_auto_wear_preset(
+        &temp,
+        "队伍套",
+        &Automation {
+            enabled: true,
+            scene_ids: Vec::new(),
+            team_members: vec!["1002".into()],
+        },
+    )?;
+
+    let port = Rc::new(FakeWearPort::default());
+    let proxy = GameProxyAccess::new(port.clone(), Rc::new(|| true), Rc::new(|| true));
+    let not_matching =
+        super::auto_wear::TriggerSignature::new(UID_A.into(), None, vec![1001, 2002]);
+    assert!(super::auto_wear::execute_trigger(&temp, &proxy, None, &not_matching)?.is_none());
+    assert!(port.commands.borrow().is_empty());
+
+    let signature = super::auto_wear::TriggerSignature::new(UID_A.into(), None, vec![1001, 1002]);
+    let summary = super::auto_wear::execute_trigger(&temp, &proxy, None, &signature)?
+        .ok_or("队伍命中时应执行自动换装")?;
+    assert_eq!(summary.entries.len(), 1);
+    assert_eq!(summary.entries[0].outcome, WearOutcome::Complete);
+    let commands = port.commands.borrow();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].character_guid, 1001);
+    assert_eq!(commands[0].slots.len(), 2);
     Ok(())
 }
