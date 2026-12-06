@@ -5,6 +5,8 @@ on:
     # 03:00 Asia/Shanghai (UTC+8) is 19:00 UTC on the previous day.
     - cron: '0 19 * * *'
   workflow_dispatch:
+  push:
+    branches: ['IannTao/129-nightly-check']
 
 permissions:
   contents: read
