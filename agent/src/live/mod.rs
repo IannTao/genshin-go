@@ -255,11 +255,17 @@ mod external_verify_tests {
 /// Read-only scan of every runtime IL2CPP method name to locate wear entry points.
 #[cfg(all(test, target_os = "windows"))]
 mod wear_entry_scan_tests {
-    use std::{collections::HashSet, env, fmt::Write as _, fs, path::PathBuf};
+    use std::{
+        collections::{HashMap, HashSet},
+        env,
+        fmt::Write as _,
+        fs,
+        path::PathBuf,
+    };
 
     use super::{
         il2cpp::Il2CppInspector,
-        memory::{ExternalProcessMemory, MemoryReader},
+        memory::{ExternalProcessMemory, MemoryReader, is_plausible_pointer},
         schema,
     };
 
@@ -309,6 +315,186 @@ mod wear_entry_scan_tests {
              name={} entry=YS+0x{rva:X} mi=0x{:X} mdef=0x{:X}\n",
             method.name, method.method_info, method.method_def
         )
+    }
+
+    /// Dumps every method of one runtime class into `out`.
+    fn dump_class_methods<M: MemoryReader>(
+        inspector: &mut Il2CppInspector<'_, M>,
+        klass: u64,
+        class_name: &str,
+        module_base: u64,
+        out: &mut String,
+    ) {
+        let Some(methods) = inspector.read_methods(klass) else {
+            return;
+        };
+        let _ = writeln!(
+            out,
+            "### class={class_name} klass=0x{klass:X} methods={}",
+            methods.len()
+        );
+        for (method_index, method) in methods.iter().enumerate() {
+            let _ = write!(
+                out,
+                "{}",
+                format_entry(0, class_name, klass, method_index, method, module_base)
+            );
+        }
+    }
+
+    /// Reads the singleton table, then dumps actual item/avatar/entity class methods.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Read-only diagnostic walks singleton, item, and entity containers in one pass"
+    )]
+    fn scan_object_method_tables<M: MemoryReader>(
+        mem: &M,
+        inspector: &mut Il2CppInspector<'_, M>,
+        module_base: u64,
+    ) -> String {
+        let mut out = String::new();
+        let Some(global_static) = mem
+            .read_u64(module_base.saturating_add(schema::RVA_GLOBAL_STATIC))
+            .filter(|&address| is_plausible_pointer(address))
+        else {
+            return "# globalStatic 不可读\n".to_owned();
+        };
+        let Some(manager) = mem
+            .read_u64(global_static.saturating_add(schema::GSTATIC_SINGLETON_MANAGER))
+            .filter(|&address| is_plausible_pointer(address))
+        else {
+            return "# SingletonManager 不可读\n".to_owned();
+        };
+        let Some(dict) = mem
+            .read_u64(manager.saturating_add(schema::SINGLETON_MGR_DICT_OFF))
+            .filter(|&address| is_plausible_pointer(address))
+        else {
+            return "# SingletonManager 字典不可读\n".to_owned();
+        };
+
+        let mut singletons: Vec<(String, u64)> = Vec::new();
+        inspector.for_each_dict_entry(dict, 4096, |layout, entry| {
+            let Some(key_ptr) = mem.read_u64(entry.saturating_add(layout.key_off)) else {
+                return;
+            };
+            let Some(value) = mem.read_u64(entry.saturating_add(layout.val_off)) else {
+                return;
+            };
+            if !is_plausible_pointer(value) {
+                return;
+            }
+            if let Some(key) = mem.read_il2cpp_string(key_ptr) {
+                singletons.push((key, value));
+            }
+        });
+
+        let _ = writeln!(out, "singletons={}", singletons.len());
+        let mut dumped: HashSet<u64> = HashSet::new();
+        for (key, value) in &singletons {
+            let Some(class_name) = inspector.object_class_name(*value) else {
+                continue;
+            };
+            let Some(klass) = mem.read_u64(*value) else {
+                continue;
+            };
+            if dumped.insert(klass) {
+                dump_class_methods(inspector, klass, &class_name, module_base, &mut out);
+            }
+            let _ = writeln!(out, "singleton={key} class={class_name} obj=0x{value:X}");
+        }
+
+        if let Some((_, item_module)) = singletons
+            .iter()
+            .find(|(key, _)| key == schema::SINGLETON_ITEM_MODULE)
+        {
+            let item_dict = mem
+                .read_u64(item_module.saturating_add(schema::ITEM_MODULE_DICT_OFF))
+                .filter(|&address| is_plausible_pointer(address));
+            if let Some(item_dict) = item_dict {
+                let mut item_objects: Vec<u64> = Vec::new();
+                inspector.for_each_dict_entry(item_dict, 8192, |layout, entry| {
+                    let Some(wrapper) = mem.read_u64(entry.saturating_add(layout.val_off)) else {
+                        return;
+                    };
+                    if !is_plausible_pointer(wrapper) {
+                        return;
+                    }
+                    if let Some(item) = mem
+                        .read_u64(wrapper.saturating_add(schema::ITEM_WRAPPER_INNER_OFF))
+                        .filter(|&address| is_plausible_pointer(address))
+                    {
+                        item_objects.push(item);
+                    }
+                });
+                let mut classes: HashMap<u64, (String, usize)> = HashMap::new();
+                for item in &item_objects {
+                    let Some(class_name) = inspector.object_class_name(*item) else {
+                        continue;
+                    };
+                    let Some(klass) = mem.read_u64(*item) else {
+                        continue;
+                    };
+                    classes
+                        .entry(klass)
+                        .and_modify(|(_, count)| *count += 1)
+                        .or_insert((class_name, 1));
+                }
+                let _ = writeln!(
+                    out,
+                    "\nitem_objects={} item_classes={}",
+                    item_objects.len(),
+                    classes.len()
+                );
+                let mut ordered: Vec<_> = classes.into_iter().collect();
+                ordered.sort_by_key(|(_, (_, count))| std::cmp::Reverse(*count));
+                for (klass, (class_name, count)) in ordered {
+                    let _ = writeln!(out, "\nitem_class={class_name} count={count}");
+                    dump_class_methods(inspector, klass, &class_name, module_base, &mut out);
+                }
+            }
+        }
+
+        if let Some((_, entity_module)) = singletons
+            .iter()
+            .find(|(key, _)| key == schema::SINGLETON_ENTITY_MODULE)
+        {
+            let entity_dict = mem
+                .read_u64(entity_module.saturating_add(schema::ENTITY_MODULE_DICT_OFF))
+                .filter(|&address| is_plausible_pointer(address));
+            if let Some(entity_dict) = entity_dict {
+                let mut entities: Vec<u64> = Vec::new();
+                inspector.for_each_dict_entry(entity_dict, 8192, |layout, entry| {
+                    let Some(value) = mem.read_u64(entry.saturating_add(layout.val_off)) else {
+                        return;
+                    };
+                    if is_plausible_pointer(value) {
+                        entities.push(value);
+                    }
+                });
+                let mut classes: HashMap<u64, (String, usize)> = HashMap::new();
+                for entity in entities {
+                    let Some(klass) = mem.read_u64(entity) else {
+                        continue;
+                    };
+                    let Some(class_name) = inspector.class_name(klass) else {
+                        continue;
+                    };
+                    classes
+                        .entry(klass)
+                        .and_modify(|(_, count)| *count += 1)
+                        .or_insert((class_name, 1));
+                }
+                let _ = writeln!(out, "\nentity_classes={}", classes.len());
+                let mut ordered: Vec<_> = classes.into_iter().collect();
+                ordered.sort_by_key(|(_, (_, count))| std::cmp::Reverse(*count));
+                for (klass, (class_name, count)) in ordered {
+                    let _ = writeln!(out, "\nentity_class={class_name} count={count}");
+                    dump_class_methods(inspector, klass, &class_name, module_base, &mut out);
+                }
+            }
+        }
+
+        out
     }
 
     #[test]
@@ -415,6 +601,8 @@ mod wear_entry_scan_tests {
             }
         }
 
+        let object_tables = scan_object_method_tables(&mem, &mut inspector, module_base);
+
         let out_dir = env::var("GENSHIN_GO_WEAR_SCAN_OUT_DIR")
             .map_or_else(|_| env::temp_dir(), PathBuf::from);
         let path = out_dir.join("genshin_go_wear_entry_scan.txt");
@@ -434,6 +622,8 @@ mod wear_entry_scan_tests {
         report.push_str(&class_tables);
         report.push_str("\n## KNOWN GAMEPLAY CLASSES\n");
         report.push_str(&known_tables);
+        report.push_str("\n## OBJECT METHOD TABLES\n");
+        report.push_str(&object_tables);
 
         fs::write(&path, &report)
             .unwrap_or_else(|error| panic!("写入 {} 失败：{error}", path.display()));
