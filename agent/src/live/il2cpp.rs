@@ -40,10 +40,10 @@ pub(crate) struct FieldDesc {
 
 /// One runtime method resolved from an `Il2CppClass`.
 #[cfg_attr(
-    not(test),
+    not(any(target_os = "windows", test)),
     expect(
         dead_code,
-        reason = "runtime class/method resolution is staged for the live wear bridge"
+        reason = "runtime class/method resolution is used by the Windows wear bridge"
     )
 )]
 #[derive(Clone, Debug)]
@@ -56,10 +56,10 @@ pub(crate) struct MethodDesc {
 pub(crate) struct Il2CppInspector<'a, M: MemoryReader> {
     mem: &'a M,
     #[cfg_attr(
-        not(test),
+        not(any(target_os = "windows", test)),
         expect(
             dead_code,
-            reason = "runtime class/method resolution is staged for the live wear bridge"
+            reason = "runtime class/method resolution is used by the Windows wear bridge"
         )
     )]
     module_base: u64,
@@ -97,10 +97,10 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
 
     /// Finds one runtime class by its (possibly obfuscated) name.
     #[cfg_attr(
-        not(test),
+        not(any(target_os = "windows", test)),
         expect(
             dead_code,
-            reason = "runtime class/method resolution is staged for the live wear bridge"
+            reason = "runtime class/method resolution is used by the Windows wear bridge"
         )
     )]
     pub(crate) fn find_class(&mut self, name: &str) -> Option<u64> {
@@ -133,10 +133,10 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
 
     /// Reads every runtime method of `klass` with its decoded name and entry pointer.
     #[cfg_attr(
-        not(test),
+        not(any(target_os = "windows", test)),
         expect(
             dead_code,
-            reason = "runtime class/method resolution is staged for the live wear bridge"
+            reason = "runtime class/method resolution is used by the Windows wear bridge"
         )
     )]
     pub(crate) fn read_methods(&self, klass: u64) -> Option<Vec<MethodDesc>> {
@@ -152,9 +152,15 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
         }
         let mut out = Vec::with_capacity(count);
         for index in 0..count {
-            let mi = self
-                .mem
-                .read_u64(methods_ptr.checked_add(u64::try_from(index).ok()?.checked_mul(8)?)?)?;
+            let Some(method_index) = u64::try_from(index)
+                .ok()
+                .and_then(|index| index.checked_mul(8))
+            else {
+                continue;
+            };
+            let Some(mi) = self.mem.read_u64(methods_ptr.checked_add(method_index)?) else {
+                continue;
+            };
             if !is_plausible_pointer(mi) {
                 continue;
             }
@@ -171,14 +177,8 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     }
 
     /// Finds one method of `klass` by name.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "runtime class/method resolution is staged for the live wear bridge"
-        )
-    )]
-    pub(crate) fn find_method(&self, klass: u64, name: &str) -> Option<MethodDesc> {
+    #[cfg(test)]
+    fn find_method(&self, klass: u64, name: &str) -> Option<MethodDesc> {
         self.read_methods(klass)?
             .into_iter()
             .find(|method| method.name == name)

@@ -21,7 +21,7 @@
 | 夹具穿戴后装备归属与当前装备一致 | `agent::source::tests::fixture_wear_persists_equipment_and_moves_instance_owner` |
 | 事件到达后执行核心下发的自动命令 | `presets::tests::scene_trigger_executes_resolved_wear_through_the_proxy_port` |
 | 管道断开逐件返回失败、不自行重试 | `game_proxy::pipe::tests::wear_on_a_dropped_pipe_reports_each_slot_as_failed_without_retrying` |
-| 未验证客户端构建或入口时失败关闭 | `agent::source::tests::live_source_fails_closed_when_the_build_is_not_verified` |
+| 未验证客户端构建或入口时失败关闭 | `agent::source::tests::live_source_fails_closed_when_the_build_is_not_verified`、`agent::live::wear::tests::wear_candidate_filter_matches_equip_and_relic_names` |
 | 代理卸载/断开后停止接收执行 | `agent::server::request_shutdown` 的门控与 `agent` 管道测试；游戏退出由 `DllMain(DLL_PROCESS_DETACH)` 触发 |
 
 ## 实机步骤与观察表
@@ -50,7 +50,7 @@
 ## 当前实现状态与阻塞
 
 - 已完成并进入代码：代理侧逐部位命令解析与校验（角色、实例、部位、指纹）、缺失/指纹不符跳过并继续、单部位失败隔离、夹具穿戴后的装备与归属落盘、断管逐件失败、游戏退出 `DLL_PROCESS_DETACH` 停止接收、场景/队伍事件到核心自动命令再到代理执行的离线路径。
-- 未完成：真实客户端的穿戴写入入口。国服 `7.2.0` 客户端受保护，非管理员无法读取进程内存；已尝试的管理员只读探测没有获得 UAC 授权，因此尚未确认客户端内部换装函数的方法名、调用约定与线程要求。`agent/src/live/wear.rs` 当前保持失败关闭：真实穿戴会逐件返回「失败：当前构建尚未确认穿戴入口」，不会误写、不会伪造请求、不会自行重试。
-- 下一步：`Il2CppInspector::find_class` / `find_method` 已可按运行时类名与方法名解析入口；在有管理员权限或经启动器正常注入后，先扫描 Reliquary/Avatar 管理器的穿戴方法并记录方法名、参数个数与线程要求，再填充 `agent/src/live/wear.rs`。入口确认前不进行任何写入调用。
+- 未完成：真实客户端的穿戴写入入口。国服 `7.2.0` 客户端受保护，非管理员无法读取进程内存；已尝试的管理员只读探测没有获得 UAC 授权，因此尚未确认客户端内部换装函数的方法名、调用约定与线程要求。`agent/src/live/wear.rs` 当前保持失败关闭：首次真实穿戴会做一次只读扫描并把候选方法写入 `%TEMP%\genshin_go_wear_scan.txt`，随后逐件返回「失败：当前构建尚未确认穿戴入口」；不会误写、不会伪造请求、不会自行重试。
+- 下一步：在经启动器正常注入后触发一次穿戴，读取扫描文件中的 singleton/class/method/entry，确认参数个数与线程要求，再填充 `agent/src/live/wear.rs`。入口确认前不进行任何写入调用。
 - 结论：验收项 1–4 与 7 必须在入口确认后按上表复测；在此之前不合并 main、不勾选验收项、不关闭 #85。
 
