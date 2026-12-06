@@ -198,6 +198,41 @@ class=Miscs name=GetAvatarEquipPattern entry=YS+0x131E86D0
 
 `HDAGEENEGPJ`（装备/物品模块候选）、`GCGEJOPPGAE`、`OLGAOPDJCBM` 等游戏类的类名与方法名都已混淆（如 `JHPPHDAPKMG`），因此**不能依赖名称过滤**。定位真正等价于 `Avatar::SetRelic(u64,u64)->bool` 的托管方法只能靠：已知装备类归属 + 两个 GUID 参数 hints（`[PARAM2-HINT]`）+ entry RVA 反汇编。进程内扫描会在真机运行时给出这些类的单例地址，务必结合单例确认调用上下文。
 
+### 2026-12-06 20:56 全类扫描实机结果
+
+新 agent（20:44:17 构建）已在真机加载并完成只读扫描：
+
+```text
+## BUILD
+base=0x7FF709B40000 pe=0x6AD886FB pinned=0x6AD886FB
+## METADATA TABLE CANDIDATES
+scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=123097
+```
+
+- 65 个候选几乎全部来自 `HDAGEENEGPJ`（64 个方法）与 `HBIJFOJIFAH`（1 个 `HGAPJLHBOGA`）。
+- `HDAGEENEGPJ` 含未混淆方法名 `ClearOnBackHome`、`Init`、`InitByLocalData`，是 UI 页面生命周期方法，说明它更像装备/背包**界面控制器**，不是 `Avatar` 数据模块；`HBIJFOJIFAH` 同样不是。
+- **没有任何 `[PARAM2-HINT]`**。输出中的 `mdef+1E≈17000–20000`、`mi+3A=1744`、`mi+3C=1280` 在各方法间几乎恒定，显然不是参数计数；`mi+2C`、`mi+40` 也不符合 0–5 的元数。结论：当前 `method_param_hints` 的偏移猜测在本构建无效，不能据此判定双参数方法。
+- 因此本轮仍**不调用任何候选**。下一步需要：验证 `MethodInfo`/`method_def` 真实布局后再做参数过滤，或改为枚举单例模块的全部方法并带上入口机器码字节，供离线反汇编定位头像装备数据模块。
+
+> 注：外部只读探针在本机 medium 完整性下对高完整性 `YuanShen.exe` 调用 `OpenProcess(PROCESS_VM_READ)` 返回 `os error 5`，因此布局验证必须在进程内（agent）完成，不能再用外部脚本。
+
+### 2026-12-06 21:0x 对 65 个候选的反汇编结论
+
+用 `llvm-objdump` 按稳定 entry RVA（`YS+0x...`）逐个函数反汇编，并用“函数序言是否真实保存 `%r8` / `%rdx`”推断参数形态。只有 4 个函数在序言里出现 `%r8`，且没有一个是 `(u64,u64)`：
+
+| 方法 | RVA | 推断签名 | 证据 |
+| --- | --- | --- | --- |
+| `DOOOECAJANJ` | `0x10803790` | `(this, int32, int32*)` | `movq %r8,%rsi` 后 `movl $0,(%rsi)`，r8 是输出指针 |
+| `HEOPEODMKJP` | `0x10803C60` | `(this, int32, ptr, int32)` | 保存 `%edx` 为 32 位、`%r8` 为指针、`%r9d` 为 int |
+| `BJFFLFDFGGC` | `0x10806B20` | `(this, object, object)` | `movq %r8,%r9; movq %rdx,%r8` 后两者都按对象解引用 `+0x10` |
+| `PJHKKECAFBI` | `0x10809CB0` | `(this, u64)` 级 | r8 只是 `%rdx` 的临时中转，非入参 |
+
+其余 61 个方法的序言只保存 `%rcx`（`this`）或 `%rcx + %rdx`，即 0/1 参数。结论：**65 个候选里没有一个等价于 `Avatar::SetRelic(u64,u64)->bool`**。`HDAGEENEGPJ` 的调用图指向 `IOHHDBCNLPJ`、`LFEMMJADHPE` 等基类/全局管理器，本类更像装备/背包模块或页面，而不是头像装备 setter。`Miscs.SelectEquipTargets` 的序言只保存 `%rcx`，实际是 `(this)`，不是双 GUID 方法。
+
+对全量方法映射做同样的序言扫描（12,036 个有效 entry，合并区间反汇编）：真实“第二个参数在 `%r8`”的方法约 1,039 个，其中混淆游戏类约 790 个；按类计数最多的是 `OLGAOPDJCBM`(162)、`KEBLPHHECCI`(58)、`GCGEJOPPGAE`(51)、`InteractionManager`(46) 等。仅凭签名仍然无法唯一确定装备入口，必须结合运行时单例/字段上下文。
+
+因此下一步改为：在 agent 内枚举**所有单例模块类**（类名、单例指针、方法数、父类链），并对每个方法读取入口前 32 字节做同样的 `%r8/%rdx` 序言判定，只输出 `(u64,u64)`/`(this,u64,u64)` 形态的方法。这样得到的是“运行时已实例化的模块 + 双 GUID 入口”的交集，才能作为唯一候选。仍不调用、不写内存。
+
 ### 状态闪烁与无 UI 探针触发
 
 - 状态闪烁根因：旧 `NamedPipeGameProxyPort::refresh()` 每次轮询都 `session.take()` 后重新连接；agent 只创建一个管道实例，重连与 agent 新建实例竞态，遇到 `ERROR_PIPE_BUSY(231)`/超时就把状态重置为「未连接」。
