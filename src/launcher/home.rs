@@ -593,7 +593,7 @@ fn probe_diagnostic_row(proxy: &GameProxyAccess, result: Signal<String>) -> View
         .test_id("home-preset-probe-diagnostics")
         .gap_2()
         .child(
-            action_button("运行只读穿戴探针（诊断）", move || {
+            action_button("开始调用采样 + 只读探针（30 秒）", move || {
                 result.set(run_probe_via_equipped_instance(&action_proxy));
             })
             .test_id("home-preset-run-probe"),
@@ -638,7 +638,13 @@ fn run_probe_via_equipped_instance(proxy: &GameProxyAccess) -> String {
     match proxy.wear(command) {
         Ok(report) => report.slots.first().map_or_else(
             || "代理没有返回逐部位结果".to_owned(),
-            |slot| format!("探针请求已发送：{}；{}", slot.status.label(), slot.detail),
+            |slot| {
+                format!(
+                    "探针请求已发送（agent 已开启 30 秒调用采样）：{}；{}",
+                    slot.status.label(),
+                    slot.detail
+                )
+            },
         ),
         Err(error) => format!("探针请求失败：{error}"),
     }

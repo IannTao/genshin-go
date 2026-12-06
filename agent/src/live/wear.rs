@@ -153,6 +153,7 @@ pub(crate) fn equip(
         return Err(format!("PE=0x{timestamp:08X} 不在已验证列表，代理保持只读"));
     }
     let Some(entry) = VERIFIED_WEAR_ENTRIES.first() else {
+        super::sample::start(std::time::Duration::from_secs(30));
         return match PROBE.get_or_init(probe_current_process) {
             Ok(path) => Err(format!(
                 "当前构建尚未确认穿戴入口，代理保持只读；只读探针结果已写入 {}",
@@ -362,7 +363,7 @@ fn read_singleton_object(key: &str) -> Result<Option<u64>, String> {
 
 /// Reads every initialized singleton as `(key, object)`.
 #[cfg(target_os = "windows")]
-fn singleton_entries(
+pub(super) fn singleton_entries(
     mem: &CurrentProcessMemory,
     inspector: &mut Il2CppInspector<'_, CurrentProcessMemory>,
 ) -> Option<Vec<(String, u64)>> {

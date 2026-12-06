@@ -286,9 +286,23 @@ scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=1
 4. 把确认的类名、方法名、参数数量、接收者写入 `VERIFIED_WEAR_ENTRIES`（`ObjectSource::Static`、`Singleton` 或 `LiveInstance`），只对当前角色换一个“花”部位；调用前记录角色/原实例/目标实例 GUID 与指纹，调用后立即只读复核，失败回滚或明确失败。
 5. 实机通过后再更新 #85/#86 的穿戴实机项并接入自动换装触发路径；在此之前 #127 保持打开。
 
+### 手动换装进程内调用采样（2026-12-06，待真机）
+
+新增 `agent/src/live/sample.rs`，用于在老板手动换装时定位实际被调用的方法：
+
+- 调试按钮触发 `wear` 请求后，agent 在无已验证入口时启动一个 **30 秒**采样窗口（20ms 一次）。
+- 每次枚举本进程其它线程，短暂 `SuspendThread` 后 `GetThreadContext` 读取 `RIP/RSP`，从 `RSP` 向上最多扫描 48 个栈字；采样到的地址先写入**预分配的固定缓冲区**，所有线程恢复后才写入 `HashMap`，避免线程挂起时持有堆锁造成死锁。
+- 只统计落在 `YuanShen.exe` 的 `.text` 与 `il2cpp` 可执行区间内的地址；用单例模块的方法表把地址归到最近的 `类.方法`，无法归属时保留 `YS+0x...`。
+- 输出 `%TEMP%\genshin_go_call_sample.txt`：
+  - `## HOT METHODS`：按出现次数排序（最多 300 条），`NEW` 表示首次出现在 3 秒基线之后；
+  - `## NEW DURING WINDOW`：换装窗口内新出现的方法。
+- 仍然只读：不调用任何游戏方法、不写游戏内存。
+
+按钮文案改为「开始调用采样 + 只读探针（30 秒）」（需重建启动器；旧启动器上按钮文案不变但功能相同）。操作流程：打开圣遗物替换界面 → 点该按钮 → 30 秒内在游戏里点几次「装备」→ 等文件生成。
+
 ## 本轮验证
 
-- `cargo test --locked -p genshin-go-agent --lib`：30 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。
+- `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。
 - `cargo clippy --locked -p genshin-go-agent --all-targets -- -D warnings`：通过。
 - 全量 `./scripts/check-windows.ps1`：通过（退出码 0）。`cargo fmt --check`、零宽字符与文档链接检查、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --lib`、游戏资料包/Issue 同步/子任务发布脚本离线测试、`nsh check`、NSH 根项目 `nsh test`、NSH 隔离夹具 `nsh check` 与 `nsh test`（71 tests，71 passed，0 failed）均通过。
 

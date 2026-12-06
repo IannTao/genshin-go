@@ -11,6 +11,8 @@ mod il2cpp;
 mod il2cpp_api;
 mod memory;
 mod reader;
+#[cfg(target_os = "windows")]
+mod sample;
 mod schema;
 mod wear;
 
