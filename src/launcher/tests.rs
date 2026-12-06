@@ -3107,18 +3107,55 @@ fn save_wear_preset(
     name: &str,
     slots: Vec<crate::presets::PresetSlotBinding>,
 ) -> Result<(), String> {
+    save_wear_preset_for(db, uid, "1001", "10000005", "Traveler", name, slots).map(|_| ())
+}
+
+#[cfg(target_os = "windows")]
+fn save_wear_preset_for(
+    db: &LocalDb,
+    uid: &str,
+    character_guid: &str,
+    config_id: &str,
+    character_name: &str,
+    name: &str,
+    slots: Vec<crate::presets::PresetSlotBinding>,
+) -> Result<i64, String> {
     crate::presets::save_preset(
         db,
         &crate::presets::PresetDraft {
             uid: uid.into(),
-            character_guid: "1001".into(),
-            config_id: "10000005".into(),
-            character_name: "Traveler".into(),
+            character_guid: character_guid.into(),
+            config_id: config_id.into(),
+            character_name: character_name.into(),
             name: name.into(),
             slots,
         },
     )
-    .map(|_| ())
+}
+
+#[cfg(target_os = "windows")]
+fn enable_auto_wear_for_preset(db: &LocalDb, uid: &str, preset_id: i64) -> Result<(), String> {
+    crate::presets::save_automation(
+        db,
+        uid,
+        preset_id,
+        &crate::presets::Automation {
+            enabled: true,
+            scene_ids: Vec::new(),
+            team_members: Vec::new(),
+        },
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn enable_global_auto_wear(db: &LocalDb) -> Result<(), String> {
+    crate::presets::save_global_auto_wear(
+        db,
+        crate::presets::AutoWear {
+            enabled: true,
+            risk_confirmed: true,
+        },
+    )
 }
 
 #[cfg(target_os = "windows")]
@@ -3951,5 +3988,359 @@ fn auto_wear_uses_actual_login_uid_ignores_browsed_uid_and_stops_on_exit() -> Re
         },
     ]);
     assert_eq!(control.wear_commands().len(), 1);
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_shared_instance_conflict_abandons_group_and_persists() -> Result<(), String> {
+    const UID: &str = "123450817";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[
+                    wear_character("1001", "Traveler", "Anemo"),
+                    wear_character("1002", "Amber", "Pyro"),
+                ],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            let first = save_wear_preset_for(
+                db,
+                UID,
+                "1001",
+                "10000005",
+                "Traveler",
+                "共享甲",
+                vec![
+                    wear_binding(crate::presets::Slot::Flower, "7001", "fp-7001"),
+                    wear_binding(crate::presets::Slot::Plume, "7005", "fp-7005"),
+                ],
+            )?;
+            let second = save_wear_preset_for(
+                db,
+                UID,
+                "1002",
+                "10000021",
+                "Amber",
+                "共享乙",
+                vec![wear_binding(
+                    crate::presets::Slot::Flower,
+                    "7001",
+                    "fp-7001",
+                )],
+            )?;
+            enable_auto_wear_for_preset(db, UID, first)?;
+            enable_auto_wear_for_preset(db, UID, second)?;
+            enable_global_auto_wear(db)?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.push_proxy_events(&[AgentEvent::UidReadable { uid: 123_450_817 }]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    let home_result = app.text("home-preset-auto-result-value");
+    assert!(home_result.contains("整组放弃"));
+    assert!(home_result.contains("共享甲"));
+    assert!(home_result.contains("共享乙"));
+    assert!(home_result.contains("共享 1 件圣遗物"));
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：冲突放弃"
+    );
+    let first_conflict = app.text("profile-character-detail-preset-0-result-conflicts");
+    assert!(first_conflict.contains("共享乙"));
+    assert!(first_conflict.contains("共享 1 件圣遗物"));
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result-slot-flower"),
+        "生之花：冲突：整组放弃，未写入游戏"
+    );
+
+    app.press("profile-character-detail-back");
+    app.press("roster-character-open-Amber-Pyro");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：冲突放弃"
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-conflicts")
+            .contains("共享甲")
+    );
+
+    let mut reopened = app.reopen(1200.0, 1100.0)?;
+    let reopened_home = reopened.text("home-preset-auto-result-value");
+    assert!(reopened_home.contains("整组放弃"));
+    assert!(reopened_home.contains("共享 1 件圣遗物"));
+    reopened.press("nav-profile");
+    reopened.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        reopened.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：冲突放弃"
+    );
+    assert!(
+        reopened
+            .text("profile-character-detail-preset-0-result-conflicts")
+            .contains("共享乙")
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_same_character_conflict_abandons_group_with_reason() -> Result<(), String> {
+    const UID: &str = "123450818";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[wear_character("1001", "Traveler", "Anemo")],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            let first = save_wear_preset_for(
+                db,
+                UID,
+                "1001",
+                "10000005",
+                "Traveler",
+                "同角色甲",
+                vec![wear_binding(
+                    crate::presets::Slot::Flower,
+                    "7001",
+                    "fp-7001",
+                )],
+            )?;
+            let second = save_wear_preset_for(
+                db,
+                UID,
+                "1001",
+                "10000005",
+                "Traveler",
+                "同角色乙",
+                vec![wear_binding(crate::presets::Slot::Plume, "7005", "fp-7005")],
+            )?;
+            enable_auto_wear_for_preset(db, UID, first)?;
+            enable_auto_wear_for_preset(db, UID, second)?;
+            enable_global_auto_wear(db)?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.push_proxy_events(&[AgentEvent::UidReadable { uid: 123_450_818 }]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    let home_result = app.text("home-preset-auto-result-value");
+    assert!(home_result.contains("整组放弃"));
+    assert!(home_result.contains("同一角色命中"));
+    assert!(home_result.contains("同角色甲"));
+    assert!(home_result.contains("同角色乙"));
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：冲突放弃"
+    );
+    let first_conflict = app.text("profile-character-detail-preset-0-result-conflicts");
+    assert!(first_conflict.contains("同角色乙"));
+    assert!(first_conflict.contains("同一角色命中"));
+    assert!(
+        app.text("profile-character-detail-preset-1-result-conflicts")
+            .contains("同角色甲")
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_non_conflicting_presets_apply_independently_without_rollback() -> Result<(), String> {
+    const UID: &str = "123450819";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[
+                    wear_character("1001", "Traveler", "Anemo"),
+                    wear_character("1002", "Amber", "Pyro"),
+                ],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            let success = save_wear_preset_for(
+                db,
+                UID,
+                "1001",
+                "10000005",
+                "Traveler",
+                "独立成功",
+                vec![wear_binding(
+                    crate::presets::Slot::Flower,
+                    "7001",
+                    "fp-7001",
+                )],
+            )?;
+            let failure = save_wear_preset_for(
+                db,
+                UID,
+                "1002",
+                "10000021",
+                "Amber",
+                "独立失败",
+                vec![wear_binding(
+                    crate::presets::Slot::Circlet,
+                    "7004",
+                    "fp-7004",
+                )],
+            )?;
+            enable_auto_wear_for_preset(db, UID, success)?;
+            enable_auto_wear_for_preset(db, UID, failure)?;
+            enable_global_auto_wear(db)?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.push_proxy_events(&[AgentEvent::UidReadable { uid: 123_450_819 }]);
+    let commands = app.wear_commands();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0].character_guid, 1001);
+    assert_eq!(commands[1].character_guid, 1002);
+
+    let home_result = app.text("home-preset-auto-result-value");
+    assert!(!home_result.contains("整组放弃"));
+    assert!(home_result.contains("独立成功"));
+    assert!(home_result.contains("完成"));
+    assert!(home_result.contains("独立失败"));
+    assert!(home_result.contains("失败"));
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：完成"
+    );
+    app.press("profile-character-detail-back");
+    app.press("roster-character-open-Amber-Pyro");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：失败"
+    );
+
+    let mut reopened = app.reopen(1200.0, 1100.0)?;
+    let reopened_home = reopened.text("home-preset-auto-result-value");
+    assert!(reopened_home.contains("独立成功"));
+    assert!(reopened_home.contains("完成"));
+    assert!(reopened_home.contains("独立失败"));
+    assert!(reopened_home.contains("失败"));
+    reopened.press("nav-profile");
+    reopened.press("roster-character-open-Amber-Pyro");
+    assert_eq!(
+        reopened.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：失败"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_missing_shared_instance_still_conflicts() -> Result<(), String> {
+    const UID: &str = "123450820";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[
+                    wear_character("1001", "Traveler", "Anemo"),
+                    wear_character("1002", "Amber", "Pyro"),
+                ],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            let first = save_wear_preset_for(
+                db,
+                UID,
+                "1001",
+                "10000005",
+                "Traveler",
+                "缺失甲",
+                vec![wear_binding(
+                    crate::presets::Slot::Flower,
+                    "7999",
+                    "fp-7999",
+                )],
+            )?;
+            let second = save_wear_preset_for(
+                db,
+                UID,
+                "1002",
+                "10000021",
+                "Amber",
+                "缺失乙",
+                vec![wear_binding(crate::presets::Slot::Plume, "7999", "fp-7999")],
+            )?;
+            enable_auto_wear_for_preset(db, UID, first)?;
+            enable_auto_wear_for_preset(db, UID, second)?;
+            enable_global_auto_wear(db)?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.push_proxy_events(&[AgentEvent::UidReadable { uid: 123_450_820 }]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    let home_result = app.text("home-preset-auto-result-value");
+    assert!(home_result.contains("整组放弃"));
+    assert!(home_result.contains("共享 1 件圣遗物"));
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：冲突放弃"
+    );
+    assert!(
+        app.text("profile-character-detail-preset-0-result-conflicts")
+            .contains("共享 1 件圣遗物")
+    );
     Ok(())
 }

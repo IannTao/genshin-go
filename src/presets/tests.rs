@@ -146,6 +146,7 @@ fn presets_round_trip_and_stay_visible_after_reopening() -> Result<(), Box<dyn s
                 detail: String::new(),
             }],
             affected_characters: vec!["Amber".into()],
+            conflicts: Vec::new(),
             recorded_at: 42,
         },
     )?;
@@ -326,6 +327,7 @@ fn deleting_one_uid_history_cascades_its_presets_and_auto_wear()
             outcome: WearOutcome::Complete,
             slots: Vec::new(),
             affected_characters: Vec::new(),
+            conflicts: Vec::new(),
             recorded_at: 1,
         },
     )?;
@@ -443,6 +445,7 @@ fn global_auto_wear_persists_per_data_dir_and_survives_uid_history_delete()
             character_name: "空".into(),
             outcome: WearOutcome::Partial,
             affected_characters: vec!["安柏".into()],
+            conflicts: Vec::new(),
         }],
         recorded_at: 99,
     };
@@ -659,4 +662,112 @@ fn trigger_tracker_coalesces_changes_and_stops_after_shutdown() {
         ),
         None
     );
+}
+
+#[test]
+fn automatic_wear_conflict_detection_covers_shared_same_character_and_clean_groups() {
+    use super::auto_wear::detect_conflicts;
+
+    let preset = |id: i64, character_guid: &str, name: &str, instances: &[&str]| super::Preset {
+        id,
+        uid: UID_A.into(),
+        character_guid: character_guid.into(),
+        config_id: "10000005".into(),
+        character_name: name.into(),
+        name: name.into(),
+        slots: instances
+            .iter()
+            .enumerate()
+            .map(|(index, instance)| binding(Slot::ALL[index], instance))
+            .collect(),
+        automation: Automation::default(),
+        result: None,
+    };
+
+    let shared = detect_conflicts(
+        &[
+            preset(1, "1001", "甲", &["7001", "7005"]),
+            preset(2, "1002", "乙", &["7005", "7006"]),
+        ],
+        &[(1001, "旅行者".into()), (1002, "安柏".into())],
+    );
+    assert_eq!(shared[0].len(), 1);
+    assert_eq!(shared[0][0].other_preset_id, 2);
+    assert_eq!(shared[0][0].other_character_name, "安柏");
+    assert_eq!(shared[0][0].shared_instances, 1);
+    assert!(!shared[0][0].same_character);
+    assert!(shared[0][0].description().contains("共享 1 件圣遗物"));
+    assert_eq!(shared[1][0].shared_instances, 1);
+
+    let same_character = detect_conflicts(
+        &[
+            preset(3, "1001", "丙", &["7101"]),
+            preset(4, "1001", "丁", &["7102"]),
+        ],
+        &[],
+    );
+    assert_eq!(same_character[0].len(), 1);
+    assert!(same_character[0][0].same_character);
+    assert_eq!(same_character[0][0].shared_instances, 0);
+    assert!(same_character[0][0].description().contains("同一角色命中"));
+
+    let clean = detect_conflicts(
+        &[
+            preset(5, "1001", "戊", &["7201"]),
+            preset(6, "1002", "己", &["7202"]),
+        ],
+        &[],
+    );
+    assert!(clean.iter().all(Vec::is_empty));
+
+    // Bindings for instances absent from the live warehouse still count as occupied.
+    let missing = detect_conflicts(
+        &[
+            preset(7, "1001", "庚", &["7999"]),
+            preset(8, "1002", "辛", &["7999"]),
+        ],
+        &[],
+    );
+    assert_eq!(missing[0][0].shared_instances, 1);
+    assert_eq!(missing[1][0].shared_instances, 1);
+}
+
+#[test]
+fn automatic_wear_conflict_summary_lists_both_presets_and_shared_count() {
+    let summary = super::AutoWearSummary {
+        uid: UID_A.into(),
+        scene_id: Some(1001),
+        entries: vec![
+            super::AutoWearEntry {
+                preset_id: 1,
+                preset_name: "甲配装".into(),
+                character_name: "旅行者".into(),
+                outcome: WearOutcome::Conflict,
+                affected_characters: Vec::new(),
+                conflicts: vec![super::PresetConflict {
+                    other_preset_id: 2,
+                    other_preset_name: "乙配装".into(),
+                    other_character_name: "安柏".into(),
+                    shared_instances: 2,
+                    same_character: false,
+                }],
+            },
+            super::AutoWearEntry {
+                preset_id: 2,
+                preset_name: "乙配装".into(),
+                character_name: "安柏".into(),
+                outcome: WearOutcome::Conflict,
+                affected_characters: Vec::new(),
+                conflicts: Vec::new(),
+            },
+        ],
+        recorded_at: 1,
+    };
+
+    let text = summary.display_text();
+    assert!(text.contains("整组放弃"));
+    assert!(text.contains("甲配装"));
+    assert!(text.contains("乙配装"));
+    assert!(text.contains("共享 2 件圣遗物"));
+    assert!(text.contains("同组其他预设冲突，整组未执行"));
 }

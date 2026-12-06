@@ -1,9 +1,9 @@
 //! Scene and team automatic artifact wear evaluation, persistence, and session state.
 
 use super::{
-    AutoWear, AutoWearEntry, AutoWearSummary, GlobalAutoWear, Preset, WearOutcome, WearResult,
-    finish_wear, global_auto_wear, list_presets, resolve_wear, save_global_auto_wear,
-    save_global_auto_wear_summary, save_result,
+    AutoWear, AutoWearEntry, AutoWearSummary, GlobalAutoWear, Preset, PresetConflict, Slot,
+    SlotResult, SlotStatus, WearOutcome, WearResult, finish_wear, global_auto_wear, list_presets,
+    resolve_wear, save_global_auto_wear, save_global_auto_wear_summary, save_result,
 };
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Encyclopedia},
@@ -13,7 +13,11 @@ use crate::{
 };
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::prelude::*;
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    rc::Rc,
+};
 
 /// Maximum number of teammates selectable alongside the preset's own character.
 pub(crate) const MAX_TEAMMATES: usize = 3;
@@ -315,6 +319,54 @@ fn canonical_team(mut team: Vec<u64>) -> Vec<u64> {
     team
 }
 
+/// Detects conflicts between the presets matched by one automatic wear trigger.
+///
+/// Every returned list is aligned with `presets`. A pair conflicts when their saved
+/// bindings share at least one artifact instance, or when both target the same
+/// character instance. Bindings are used instead of the live warehouse so missing
+/// instances still count as occupied.
+#[must_use]
+pub(crate) fn detect_conflicts(
+    presets: &[Preset],
+    character_names: &[(u64, String)],
+) -> Vec<Vec<PresetConflict>> {
+    let bindings: Vec<BTreeSet<&str>> = presets
+        .iter()
+        .map(|preset| {
+            preset
+                .slots
+                .iter()
+                .map(|binding| binding.instance_guid.trim())
+                .filter(|instance| !instance.is_empty())
+                .collect()
+        })
+        .collect();
+    (0..presets.len())
+        .map(|index| {
+            (0..presets.len())
+                .filter(|other| *other != index)
+                .filter_map(|other| {
+                    let shared_instances = bindings[index].intersection(&bindings[other]).count();
+                    let same_character = {
+                        let left = presets[index].character_guid.trim();
+                        !left.is_empty() && left == presets[other].character_guid.trim()
+                    };
+                    (shared_instances > 0 || same_character).then(|| PresetConflict {
+                        other_preset_id: presets[other].id,
+                        other_preset_name: presets[other].name.clone(),
+                        other_character_name: resolve_character_name(
+                            &presets[other],
+                            character_names,
+                        ),
+                        shared_instances,
+                        same_character,
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Evaluates and executes every enabled preset of `signature.uid` matching the trigger.
 ///
 /// Only presets belonging to the agent-reported `signature.uid` are read, so
@@ -340,18 +392,31 @@ pub(crate) fn execute_trigger(
 
     let character_names = load_character_names(db, &signature.uid, encyclopedia);
     let recorded_at = chrono::Utc::now().timestamp();
+    let conflicts = detect_conflicts(&matched, &character_names);
     let mut entries = Vec::with_capacity(matched.len());
 
-    for preset in matched {
-        let entry = execute_one_preset(
-            db,
-            proxy,
-            &signature.uid,
-            &preset,
-            &character_names,
-            recorded_at,
-        )?;
-        entries.push(entry);
+    if conflicts.iter().any(|peers| !peers.is_empty()) {
+        for (preset, peers) in matched.iter().zip(conflicts) {
+            entries.push(save_conflict_entry(
+                db,
+                &signature.uid,
+                preset,
+                resolve_character_name(preset, &character_names),
+                &peers,
+                recorded_at,
+            )?);
+        }
+    } else {
+        for preset in matched {
+            entries.push(execute_one_preset(
+                db,
+                proxy,
+                &signature.uid,
+                &preset,
+                &character_names,
+                recorded_at,
+            )?);
+        }
     }
 
     let summary = AutoWearSummary {
@@ -421,6 +486,7 @@ fn execute_one_preset(
             outcome,
             slots,
             affected_characters: affected_characters.clone(),
+            conflicts: Vec::new(),
             recorded_at,
         },
     )?;
@@ -430,6 +496,57 @@ fn execute_one_preset(
         character_name,
         outcome,
         affected_characters,
+        conflicts: Vec::new(),
+    })
+}
+
+fn save_conflict_entry(
+    db: &LocalDb,
+    uid: &str,
+    preset: &Preset,
+    character_name: String,
+    conflicts: &[PresetConflict],
+    recorded_at: i64,
+) -> Result<AutoWearEntry, String> {
+    let detail = if conflicts.is_empty() {
+        "冲突：同组其他预设冲突，整组放弃，未写入游戏"
+    } else {
+        "冲突：整组放弃，未写入游戏"
+    };
+    let slots = Slot::ALL
+        .into_iter()
+        .map(|slot| match preset.slot(slot) {
+            Some(_) => SlotResult {
+                slot,
+                status: SlotStatus::Conflict,
+                detail: detail.to_owned(),
+            },
+            None => SlotResult {
+                slot,
+                status: SlotStatus::Preserved,
+                detail: "空位：保留原装备".into(),
+            },
+        })
+        .collect();
+    save_result(
+        db,
+        uid,
+        preset.id,
+        &WearResult {
+            outcome: WearOutcome::Conflict,
+            slots,
+            affected_characters: Vec::new(),
+            conflicts: conflicts.to_vec(),
+            recorded_at,
+        },
+    )?;
+    Ok(AutoWearEntry {
+        preset_id: preset.id,
+        preset_name: preset.name.clone(),
+        character_name,
+        outcome: WearOutcome::Conflict,
+        affected_characters: Vec::new(),
+        conflicts: conflicts.to_vec(),
     })
 }
 
@@ -464,6 +581,7 @@ fn save_failed_entry(
             outcome: WearOutcome::Failed,
             slots,
             affected_characters: Vec::new(),
+            conflicts: Vec::new(),
             recorded_at,
         },
     )?;
@@ -473,6 +591,7 @@ fn save_failed_entry(
         character_name,
         outcome: WearOutcome::Failed,
         affected_characters: Vec::new(),
+        conflicts: Vec::new(),
     })
 }
 
@@ -530,7 +649,7 @@ pub(crate) struct AutoWearSession {
     switch_handle: Signal<Option<FocusHandle>>,
     error: Signal<Option<String>>,
     presets_revision: Signal<u64>,
-    stopped: Signal<bool>,
+    stopped: Rc<Cell<bool>>,
     tracker: Rc<RefCell<TriggerTracker>>,
 }
 
@@ -557,17 +676,16 @@ impl AutoWearSession {
             switch_handle: signal(None),
             error: signal(initial_error),
             presets_revision: signal(0_u64),
-            stopped: signal(false),
+            stopped: Rc::new(Cell::new(false)),
             tracker: Rc::new(RefCell::new(TriggerTracker::default())),
         };
         let reactive = session.clone();
         effect(move || {
-            let status = reactive.proxy.status();
-            let _ = reactive.proxy.event_revision();
-            let stopped = reactive.stopped.get();
-            if stopped {
+            if reactive.stopped.get() {
                 return;
             }
+            let status = reactive.proxy.status();
+            let _ = reactive.proxy.event_revision();
             untracked(|| reactive.evaluate_pending(status.writable()));
         });
         let quitting = session.clone();
@@ -677,8 +795,8 @@ impl AutoWearSession {
 
     /// Stops automatic wear permanently and disconnects the agent pipe.
     pub(crate) fn shutdown(&self) {
-        if !self.stopped.get_untracked() {
-            self.stopped.set(true);
+        if self.stopped.replace(true) {
+            return;
         }
         self.tracker.borrow_mut().stop();
         self.proxy.disconnect();

@@ -120,6 +120,41 @@ pub(crate) struct AutoWear {
     pub(crate) risk_confirmed: bool,
 }
 
+/// One preset that conflicts with another preset in the same automatic wear trigger.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub(crate) struct PresetConflict {
+    pub(crate) other_preset_id: i64,
+    pub(crate) other_preset_name: String,
+    pub(crate) other_character_name: String,
+    #[serde(default)]
+    pub(crate) shared_instances: usize,
+    /// Both presets target the same character instance.
+    #[serde(default)]
+    pub(crate) same_character: bool,
+}
+
+impl PresetConflict {
+    /// Formats the conflicting peer and why the two presets cannot run together.
+    #[must_use]
+    pub(crate) fn description(&self) -> String {
+        use std::fmt::Write as _;
+
+        let mut text = format!(
+            "「{}」（{}）",
+            self.other_preset_name, self.other_character_name
+        );
+        if self.same_character {
+            text.push_str("同一角色命中");
+            if self.shared_instances > 0 {
+                let _ = write!(text, "，共享 {} 件圣遗物", self.shared_instances);
+            }
+        } else {
+            let _ = write!(text, "共享 {} 件圣遗物", self.shared_instances);
+        }
+        text
+    }
+}
+
 /// One preset executed during an automatic wear trigger.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) struct AutoWearEntry {
@@ -128,6 +163,8 @@ pub(crate) struct AutoWearEntry {
     pub(crate) character_name: String,
     pub(crate) outcome: WearOutcome,
     pub(crate) affected_characters: Vec<String>,
+    #[serde(default)]
+    pub(crate) conflicts: Vec<PresetConflict>,
 }
 
 /// Summary of the latest automatic wear trigger, shown on the home card.
@@ -155,16 +192,43 @@ impl AutoWearSummary {
                     entry.character_name,
                     entry.outcome.label()
                 );
-                if !entry.affected_characters.is_empty() {
+                if entry.outcome == WearOutcome::Conflict {
+                    if entry.conflicts.is_empty() {
+                        text.push_str(" · 同组其他预设冲突，整组未执行");
+                    } else {
+                        let peers = entry
+                            .conflicts
+                            .iter()
+                            .map(PresetConflict::description)
+                            .collect::<Vec<_>>()
+                            .join("；");
+                        let _ = write!(text, " · 与 {peers}");
+                    }
+                } else if !entry.affected_characters.is_empty() {
                     let _ = write!(text, " · 转移自 {}", entry.affected_characters.join("、"));
                 }
                 text
             })
             .collect::<Vec<_>>()
             .join("；");
+        let prefix = if self
+            .entries
+            .iter()
+            .any(|entry| entry.outcome == WearOutcome::Conflict)
+        {
+            "整组放弃"
+        } else {
+            ""
+        };
         match self.scene_id {
-            Some(scene_id) => format!("UID {} · 场景 {scene_id} · {items}", self.uid),
-            None => format!("UID {} · {items}", self.uid),
+            Some(scene_id) if prefix.is_empty() => {
+                format!("UID {} · 场景 {scene_id} · {items}", self.uid)
+            }
+            Some(scene_id) => {
+                format!("UID {} · 场景 {scene_id} · {prefix} · {items}", self.uid)
+            }
+            None if prefix.is_empty() => format!("UID {} · {items}", self.uid),
+            None => format!("UID {} · {prefix} · {items}", self.uid),
         }
     }
 }
@@ -184,6 +248,8 @@ pub(crate) enum WearOutcome {
     Complete,
     Partial,
     Failed,
+    /// The automatic wear group was abandoned because its presets conflict.
+    Conflict,
 }
 
 impl WearOutcome {
@@ -192,11 +258,12 @@ impl WearOutcome {
             Self::Complete => "complete",
             Self::Partial => "partial",
             Self::Failed => "failed",
+            Self::Conflict => "conflict",
         }
     }
 
     pub(crate) fn from_key(value: &str) -> Option<Self> {
-        [Self::Complete, Self::Partial, Self::Failed]
+        [Self::Complete, Self::Partial, Self::Failed, Self::Conflict]
             .into_iter()
             .find(|outcome| outcome.key() == value)
     }
@@ -207,6 +274,7 @@ impl WearOutcome {
             Self::Complete => "完成",
             Self::Partial => "部分装备",
             Self::Failed => "失败",
+            Self::Conflict => "冲突放弃",
         }
     }
 }
@@ -220,6 +288,8 @@ pub(crate) enum SlotStatus {
     FingerprintMismatch,
     Failed,
     Preserved,
+    /// The automatic wear group was abandoned before writing this slot.
+    Conflict,
 }
 
 impl SlotStatus {
@@ -231,6 +301,7 @@ impl SlotStatus {
             Self::FingerprintMismatch => "指纹不符",
             Self::Failed => "失败",
             Self::Preserved => "空位保留",
+            Self::Conflict => "冲突未执行",
         }
     }
 }
@@ -249,6 +320,7 @@ pub(crate) struct WearResult {
     pub(crate) outcome: WearOutcome,
     pub(crate) slots: Vec<SlotResult>,
     pub(crate) affected_characters: Vec<String>,
+    pub(crate) conflicts: Vec<PresetConflict>,
     pub(crate) recorded_at: i64,
 }
 
