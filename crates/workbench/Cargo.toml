@@ -28,7 +28,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 etherparse = "0.16"
-rsa = "0.9"
+rsa = "0.10"
 genshin-go-core = { path = "../core", features = ["test-support"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
