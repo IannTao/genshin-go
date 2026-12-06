@@ -293,6 +293,50 @@ impl ExternalProcessMemory {
     pub(crate) const fn module_base(&self) -> u64 {
         self.module_base
     }
+
+    /// Enumerates committed, readable, non-guard virtual memory regions.
+    ///
+    /// The scanner uses this to search the game's decrypted IL2CPP metadata
+    /// strings for equipment-related method and field names without writing.
+    pub(crate) fn readable_regions(&self) -> Vec<(u64, usize)> {
+        use windows::Win32::System::Memory::{
+            MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, VirtualQueryEx,
+        };
+
+        let mut regions = Vec::new();
+        let mut address = 0_u64;
+        loop {
+            let mut info = MEMORY_BASIC_INFORMATION::default();
+            #[expect(
+                unsafe_code,
+                reason = "Queries one read-only virtual memory region descriptor"
+            )]
+            let written = unsafe {
+                VirtualQueryEx(
+                    self.handle,
+                    Some(usize::try_from(address).unwrap_or(0) as *const c_void),
+                    &raw mut info,
+                    std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+                )
+            };
+            if written == 0 {
+                break;
+            }
+            let base = info.BaseAddress as usize as u64;
+            let size = info.RegionSize;
+            let no_access = (info.Protect & PAGE_NOACCESS).0 != 0;
+            let guard = (info.Protect & PAGE_GUARD).0 != 0;
+            if info.State == MEM_COMMIT && !no_access && !guard && size > 0 {
+                regions.push((base, size));
+            }
+            let next = base.saturating_add(size as u64);
+            if next <= address || next > 0x7FFF_FFFF_FFFF {
+                break;
+            }
+            address = next;
+        }
+        regions
+    }
 }
 
 #[cfg(all(test, target_os = "windows"))]

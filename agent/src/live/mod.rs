@@ -391,6 +391,65 @@ mod wear_entry_scan_tests {
         }
     }
 
+    /// Scans readable process memory for decrypted equipment-related metadata strings.
+    fn scan_process_strings(mem: &ExternalProcessMemory) -> String {
+        let mut out = String::new();
+        let mut seen = HashSet::new();
+        for (base, size) in mem.readable_regions() {
+            let mut chunk = vec![0_u8; 1 << 20];
+            let mut offset = 0_usize;
+            while offset < size {
+                let len = (size - offset).min(chunk.len());
+                if mem
+                    .read_bytes(base.saturating_add(offset as u64), &mut chunk[..len])
+                    .is_none()
+                {
+                    offset = offset.saturating_add(len);
+                    continue;
+                }
+                let mut run_start = 0_usize;
+                let mut in_run = false;
+                for index in 0..len {
+                    let byte = chunk[index];
+                    let printable = (0x20..=0x7E).contains(&byte);
+                    if printable && !in_run {
+                        run_start = index;
+                        in_run = true;
+                    }
+                    if (!printable || index + 1 == len) && in_run {
+                        let end = if printable { index + 1 } else { index };
+                        if end.saturating_sub(run_start) >= 6
+                            && let Ok(text) = std::str::from_utf8(&chunk[run_start..end])
+                        {
+                            let lower = text.to_ascii_lowercase();
+                            if ["equip", "relic", "wear", "reliquary"]
+                                .iter()
+                                .any(|keyword| lower.contains(keyword))
+                                && seen.insert(text.to_owned())
+                            {
+                                let _ = writeln!(
+                                    out,
+                                    "0x{:X} {text}",
+                                    base.saturating_add(offset as u64)
+                                        .saturating_add(run_start as u64)
+                                );
+                            }
+                        }
+                        in_run = false;
+                    }
+                }
+                offset = offset.saturating_add(len.saturating_sub(256));
+                if len < chunk.len() {
+                    break;
+                }
+                if out.lines().count() >= 8_000 {
+                    return out;
+                }
+            }
+        }
+        out
+    }
+
     /// Reads the singleton table, then dumps actual item/avatar/entity class methods.
     #[expect(
         clippy::too_many_lines,
@@ -710,6 +769,7 @@ mod wear_entry_scan_tests {
 
         let (object_tables, object_matches) =
             scan_object_method_tables(&mem, &mut inspector, module_base);
+        let process_strings = scan_process_strings(&mem);
 
         let out_dir = env::var("GENSHIN_GO_WEAR_SCAN_OUT_DIR")
             .map_or_else(|_| env::temp_dir(), PathBuf::from);
@@ -736,6 +796,8 @@ mod wear_entry_scan_tests {
         report.push_str(&object_matches);
         report.push_str("\n## OBJECT METHOD TABLES\n");
         report.push_str(&object_tables);
+        report.push_str("\n## PROCESS EQUIPMENT STRINGS\n");
+        report.push_str(&process_strings);
 
         fs::write(&path, &report)
             .unwrap_or_else(|error| panic!("写入 {} 失败：{error}", path.display()));
