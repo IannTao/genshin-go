@@ -8,7 +8,7 @@ use crate::{
     game_proxy::{
         DisabledReason, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
         ProxyMismatch, WearCommand, WearReport, WearSlotReport, WearSlotStatus,
-        protocol::{Artifact, ArtifactSlot},
+        protocol::{AgentEvent, Artifact, ArtifactSlot},
     },
     game_sign_in::{
         GameSignInRecord, GameSignInResult, GameSignInStatus, Operation as GameOperation,
@@ -25,6 +25,10 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, UNIX_EPOCH},
 };
 
@@ -101,21 +105,121 @@ impl DesktopHost for LayoutDesktop {
     }
 }
 
+#[derive(Default)]
+struct LayoutProxyControl {
+    staged_events: Mutex<Vec<AgentEvent>>,
+    wear_log: Mutex<Vec<WearCommand>>,
+    disconnected: AtomicBool,
+}
+
+impl LayoutProxyControl {
+    fn stage_events(&self, events: &[AgentEvent]) {
+        self.staged_events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(events.iter().cloned());
+    }
+
+    fn take_staged_events(&self) -> Vec<AgentEvent> {
+        self.staged_events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+            .collect()
+    }
+
+    fn record_wear(&self, command: WearCommand) {
+        self.wear_log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(command);
+    }
+
+    fn wear_commands(&self) -> Vec<WearCommand> {
+        self.wear_log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn mark_disconnected(&self) {
+        self.disconnected.store(true, Ordering::SeqCst);
+    }
+
+    fn is_disconnected(&self) -> bool {
+        self.disconnected.load(Ordering::SeqCst)
+    }
+}
+
+static NEXT_PROXY_CONTROL_ID: AtomicU64 = AtomicU64::new(1);
+static PROXY_CONTROLS: LazyLock<Mutex<HashMap<u64, Arc<LayoutProxyControl>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn register_proxy_control() -> (u64, Arc<LayoutProxyControl>) {
+    let id = NEXT_PROXY_CONTROL_ID.fetch_add(1, Ordering::Relaxed);
+    let control = Arc::new(LayoutProxyControl::default());
+    PROXY_CONTROLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(id, Arc::clone(&control));
+    (id, control)
+}
+
+fn take_proxy_control(id: u64) -> Arc<LayoutProxyControl> {
+    PROXY_CONTROLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&id)
+        .unwrap_or_else(|| Arc::new(LayoutProxyControl::default()))
+}
+
 struct LayoutGameProxy {
     status: Signal<GameProxyStatus>,
     active_uid: Signal<Option<String>>,
-    wear_log: RefCell<Vec<WearCommand>>,
+    scene_id: Signal<Option<u32>>,
+    team: Signal<Vec<u64>>,
+    pending_events: RefCell<Vec<AgentEvent>>,
+    event_revision: Signal<u64>,
+    control: Arc<LayoutProxyControl>,
     equipment: RefCell<HashMap<u64, Vec<EquippedSlot>>>,
 }
 
 impl LayoutGameProxy {
-    fn new(status: Signal<GameProxyStatus>, active_uid: Option<String>) -> Self {
+    fn new(
+        status: Signal<GameProxyStatus>,
+        active_uid: Signal<Option<String>>,
+        scene_id: Signal<Option<u32>>,
+        team: Signal<Vec<u64>>,
+        event_revision: Signal<u64>,
+        control: Arc<LayoutProxyControl>,
+    ) -> Self {
         Self {
             status,
-            active_uid: signal(active_uid),
-            wear_log: RefCell::new(Vec::new()),
+            active_uid,
+            scene_id,
+            team,
+            pending_events: RefCell::new(Vec::new()),
+            event_revision,
+            control,
             equipment: RefCell::new(HashMap::new()),
         }
+    }
+
+    fn flush_staged(&self) {
+        let events = self.control.take_staged_events();
+        if events.is_empty() {
+            return;
+        }
+        for event in &events {
+            match event {
+                AgentEvent::UidReadable { uid } => self.active_uid.set(Some(uid.to_string())),
+                AgentEvent::SceneChanged { scene_id } => self.scene_id.set(Some(*scene_id)),
+                AgentEvent::TeamChanged { members } => self.team.set(members.clone()),
+            }
+        }
+        self.pending_events.borrow_mut().extend(events);
+        self.event_revision
+            .update(|revision| *revision = revision.wrapping_add(1));
     }
 }
 
@@ -139,7 +243,7 @@ impl GameProxyPort for LayoutGameProxy {
         if !self.status.get().writable() {
             return Err("测试代理未连接".into());
         }
-        self.wear_log.borrow_mut().push(command.clone());
+        self.control.record_wear(command.clone());
         let slots = command
             .slots
             .iter()
@@ -184,6 +288,26 @@ impl GameProxyPort for LayoutGameProxy {
             .get(&character_guid)
             .cloned()
             .unwrap_or_else(|| layout_agent_equipment(character_guid)))
+    }
+
+    fn scene_id(&self) -> Option<u32> {
+        self.scene_id.get()
+    }
+
+    fn team(&self) -> Vec<u64> {
+        self.team.get()
+    }
+
+    fn drain_events(&self) -> Vec<AgentEvent> {
+        self.pending_events.borrow_mut().drain(..).collect()
+    }
+
+    fn event_revision(&self) -> u64 {
+        self.event_revision.get()
+    }
+
+    fn disconnect(&self) {
+        self.control.mark_disconnected();
     }
 }
 
@@ -263,6 +387,7 @@ struct TestLauncherProps {
     saved: Prop<Option<String>>,
     running: Prop<bool>,
     proxy: Prop<String>,
+    proxy_control_id: Prop<u64>,
 }
 
 #[component]
@@ -278,9 +403,21 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
         running: props.running.get_untracked(),
     });
     let miyoushe: Rc<dyn MiyoushePort> = Rc::new(LayoutMiyoushe { day: SAMPLE_DAY });
-    let (initial_status, active_uid) = proxy_config(&props.proxy.get_untracked());
+    let (initial_status, initial_uid) = proxy_config(&props.proxy.get_untracked());
     let status = signal(initial_status);
-    let game_proxy: Rc<dyn GameProxyPort> = Rc::new(LayoutGameProxy::new(status, active_uid));
+    let active_uid = signal(initial_uid);
+    let scene_id = signal(None::<u32>);
+    let team = signal(Vec::<u64>::new());
+    let event_revision = signal(0_u64);
+    let proxy = Rc::new(LayoutGameProxy::new(
+        status,
+        active_uid,
+        scene_id,
+        team,
+        event_revision,
+        take_proxy_control(props.proxy_control_id.get_untracked()),
+    ));
+    let game_proxy: Rc<dyn GameProxyPort> = proxy.clone();
     let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
         Ok(directory) => WorkbenchRuntime::headless(Ok(directory))
             .with_desktop(desktop)
@@ -292,10 +429,10 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
         .w_full()
         .h_full()
         .child(launcher(runtime))
-        .child(proxy_test_controls(status))
+        .child(proxy_test_controls(status, proxy))
 }
 
-fn proxy_test_controls(status: Signal<GameProxyStatus>) -> View {
+fn proxy_test_controls(status: Signal<GameProxyStatus>, proxy: Rc<LayoutGameProxy>) -> View {
     view()
         .test_id("proxy-test-controls")
         .w(px(0.0))
@@ -319,6 +456,13 @@ fn proxy_test_controls(status: Signal<GameProxyStatus>) -> View {
                     .on_press(move || status.set(value.clone()))
                     .into_element()
             }),
+        )
+        .child(
+            view()
+                .test_id("proxy-flush-events")
+                .w(px(0.0))
+                .h(px(0.0))
+                .on_press(move || proxy.flush_staged()),
         )
 }
 
@@ -359,6 +503,7 @@ struct LayoutHarness {
     saved: Option<PathBuf>,
     running: bool,
     proxy: String,
+    proxy_control: Arc<LayoutProxyControl>,
 }
 
 impl LayoutHarness {
@@ -460,12 +605,14 @@ impl LayoutHarness {
             .map(|path| path.to_string_lossy().into_owned());
         let mut core = Core::new(ApproxTextEngine, size(px(width), px(height)));
         let proxy_props = proxy.clone();
+        let (proxy_control_id, proxy_control) = register_proxy_control();
         core.mount_root(&Root::new::<TestLauncher>(move || TestLauncherProps {
             data_dir: Prop::new(data_dir.clone()),
             discovered: Prop::new(discovered_props.clone()),
             saved: Prop::new(saved_props.clone()),
             running: Prop::new(running),
             proxy: Prop::new(proxy_props.clone()),
+            proxy_control_id: Prop::new(proxy_control_id),
         }));
         let mut harness = Self {
             core,
@@ -481,6 +628,7 @@ impl LayoutHarness {
             saved,
             running,
             proxy,
+            proxy_control,
         };
         harness.sync();
         Ok(harness)
@@ -501,6 +649,24 @@ impl LayoutHarness {
 
     fn set_proxy_status(&mut self, key: &str) {
         self.press(&format!("proxy-set-{key}"));
+    }
+
+    fn push_proxy_events(&mut self, events: &[AgentEvent]) {
+        self.proxy_control.stage_events(events);
+        self.press("proxy-flush-events");
+    }
+
+    fn wear_commands(&self) -> Vec<WearCommand> {
+        self.proxy_control.wear_commands()
+    }
+
+    fn proxy_control(&self) -> Arc<LayoutProxyControl> {
+        Arc::clone(&self.proxy_control)
+    }
+
+    fn quit(&mut self) {
+        let _ = self.core.start_quit();
+        self.sync();
     }
 
     fn sync(&mut self) {
@@ -3301,5 +3467,489 @@ fn mounted_pages_keep_unique_test_ids() -> Result<(), String> {
     ] {
         app.press(nav_id);
     }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn seed_auto_wear_fixture(db: &LocalDb, uid: &str) -> Result<(), String> {
+    seed_injection_enabled(db)?;
+    crate::roster::save_captured(
+        db,
+        uid,
+        &[
+            wear_character("1001", "Traveler", "Anemo"),
+            wear_character("1002", "Amber", "Pyro"),
+            wear_character("1003", "Kaeya", "Cryo"),
+            wear_character("1004", "Lisa", "Electro"),
+            wear_character("1005", "Barbara", "Hydro"),
+        ],
+        1_760_000_000_000,
+        1_760_000_000_100,
+    )?;
+    save_wear_preset(
+        db,
+        uid,
+        "自动配装",
+        vec![
+            wear_binding(crate::presets::Slot::Flower, "7001", "fp-7001"),
+            wear_binding(crate::presets::Slot::Plume, "7005", "fp-7005"),
+        ],
+    )?;
+    db.select_uid(uid, false)?;
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_first_enable_risk_confirmation_and_offline_switch_gating() -> Result<(), String> {
+    const UID: &str = "123450811";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "disconnected",
+        |db| seed_auto_wear_fixture(db, UID),
+    )?;
+
+    // Global switch defaults off and cannot be enabled while offline.
+    assert!(app.text("home-preset-auto-wear-state").contains("已关闭"));
+    app.press("home-preset-auto-wear");
+    assert!(!app.has("home-auto-wear-confirm-dialog"));
+    assert!(app.text("home-preset-auto-wear-state").contains("已关闭"));
+
+    // First online enable opens an independent risk confirmation dialog.
+    app.set_proxy_status("connected");
+    app.press("home-preset-auto-wear");
+    assert!(app.has("home-auto-wear-confirm-dialog"));
+    let body = app.text("home-auto-wear-confirm-body");
+    assert!(body.contains("写入游戏内装备状态"));
+    assert!(body.contains("移动其他角色正在使用的圣遗物"));
+    assert!(body.contains("部分成功"));
+    assert!(body.contains("启动器与游戏同时运行"));
+
+    // Declining keeps the switch off and does not persist confirmation.
+    app.press("home-auto-wear-confirm-cancel");
+    assert!(!app.has("home-auto-wear-confirm-dialog"));
+    assert_eq!(app.text("home-preset-auto-wear-state"), "已关闭");
+
+    // Re-trying shows the dialog again; accepting persists across restarts.
+    app.press("home-preset-auto-wear");
+    assert!(app.has("home-auto-wear-confirm-dialog"));
+    app.press("home-auto-wear-confirm-accept");
+    assert!(!app.has("home-auto-wear-confirm-dialog"));
+    assert_eq!(app.text("home-preset-auto-wear-state"), "已开启");
+
+    // Closing and re-enabling does not repeat the risk confirmation.
+    app.press("home-preset-auto-wear");
+    assert_eq!(app.text("home-preset-auto-wear-state"), "已关闭");
+    app.press("home-preset-auto-wear");
+    assert!(!app.has("home-auto-wear-confirm-dialog"));
+    assert_eq!(app.text("home-preset-auto-wear-state"), "已开启");
+
+    // Turn on per-preset switch while online, then go offline: both switches can turn off but not on.
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    app.press("profile-character-detail-preset-0-auto-toggle");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-automation"),
+        "自动换装：已开启"
+    );
+
+    app.set_proxy_status("disconnected");
+    app.press("profile-character-detail-preset-0-auto-toggle");
+    assert!(
+        app.text("profile-character-detail-preset-0-automation")
+            .contains("未开启")
+    );
+    app.press("profile-character-detail-preset-0-auto-toggle");
+    assert!(
+        app.text("profile-character-detail-preset-0-automation")
+            .contains("未开启")
+    );
+
+    app.press("nav-home");
+    assert!(app.text("home-preset-auto-wear-state").contains("已开启"));
+    app.press("home-preset-auto-wear");
+    assert!(app.text("home-preset-auto-wear-state").contains("已关闭"));
+    app.press("home-preset-auto-wear");
+    assert!(app.text("home-preset-auto-wear-state").contains("已关闭"));
+
+    // Confirmation state stays persisted across reopen.
+    let mut reopened = app.reopen(1200.0, 1100.0)?;
+    reopened.set_proxy_status("connected");
+    reopened.press("home-preset-auto-wear");
+    assert!(!reopened.has("home-auto-wear-confirm-dialog"));
+    assert_eq!(reopened.text("home-preset-auto-wear-state"), "已开启");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_four_switch_combinations_only_run_when_both_enabled() -> Result<(), String> {
+    const UID: &str = "123450812";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| seed_auto_wear_fixture(db, UID),
+    )?;
+
+    // 1) global off + preset off -> does not run.
+    app.push_proxy_events(&[
+        AgentEvent::UidReadable { uid: 123_450_812 },
+        AgentEvent::SceneChanged { scene_id: 1001 },
+    ]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    // 2) global off + preset on -> does not run, preserves preset toggle.
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    app.press("profile-character-detail-preset-0-auto-toggle");
+    assert!(
+        app.text("profile-character-detail-preset-0-automation")
+            .contains("已开启")
+    );
+    app.push_proxy_events(&[AgentEvent::SceneChanged { scene_id: 1002 }]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    // 3) global on + preset off -> does not run.
+    app.press("profile-character-detail-preset-0-auto-toggle");
+    app.press("nav-home");
+    app.press("home-preset-auto-wear");
+    app.press("home-auto-wear-confirm-accept");
+    app.push_proxy_events(&[AgentEvent::SceneChanged { scene_id: 1003 }]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    // 4) global on + preset on -> runs on next trigger and shows on home & preset card.
+    app.press("nav-profile");
+    app.press("profile-character-detail-preset-0-auto-toggle");
+    app.push_proxy_events(&[AgentEvent::SceneChanged { scene_id: 1004 }]);
+    assert_eq!(app.wear_commands().len(), 1);
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：完成"
+    );
+    app.press("nav-home");
+    let home_result = app.text("home-preset-auto-result-value");
+    assert!(home_result.contains(UID));
+    assert!(home_result.contains("自动配装"));
+    assert!(home_result.contains("完成"));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_scene_and_team_conditions_ui_and_matching() -> Result<(), String> {
+    const UID: &str = "123450813";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_auto_wear_fixture(db, UID)?;
+            crate::presets::save_global_auto_wear(
+                db,
+                crate::presets::AutoWear {
+                    enabled: true,
+                    risk_confirmed: true,
+                },
+            )
+        },
+    )?;
+
+    app.push_proxy_events(&[
+        AgentEvent::UidReadable { uid: 123_450_813 },
+        AgentEvent::SceneChanged { scene_id: 2001 },
+    ]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    app.press("nav-profile");
+    app.press("roster-character-open-Traveler-Anemo");
+    app.press("profile-character-detail-preset-0-auto-toggle");
+    app.press("profile-character-detail-preset-0-auto-config");
+
+    // Current scene add + dedup, manual add + dedup + remove.
+    app.press("profile-character-detail-preset-0-scene-add-current");
+    app.press("profile-character-detail-preset-0-scene-add-current");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-auto-scenes"),
+        "场景条件：2001"
+    );
+    app.type_text("profile-character-detail-preset-0-scene-input", "3002");
+    app.press("profile-character-detail-preset-0-scene-add");
+    app.type_text("profile-character-detail-preset-0-scene-input", "3002");
+    app.press("profile-character-detail-preset-0-scene-add");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-auto-scenes"),
+        "场景条件：2001、3002"
+    );
+    app.press("profile-character-detail-preset-0-scene-remove-2001");
+    assert_eq!(
+        app.text("profile-character-detail-preset-0-auto-scenes"),
+        "场景条件：3002"
+    );
+
+    // Team condition: up to 3 teammates, order-independent set matching.
+    app.press("profile-character-detail-preset-0-team-member-0"); // Amber (1002)
+    app.press("profile-character-detail-preset-0-team-member-1"); // Kaeya (1003)
+    app.press("profile-character-detail-preset-0-team-member-2"); // Lisa (1004)
+    app.press("profile-character-detail-preset-0-team-member-3"); // 4th rejected
+    assert!(
+        app.text("profile-preset-error")
+            .contains("最多选择 3 名队友")
+    );
+    app.press("profile-character-detail-preset-0-team-member-2"); // deselect Lisa -> {1001, 1002, 1003}
+    let team_label = app.text("profile-character-detail-preset-0-auto-team");
+    assert!(team_label.contains("安柏") && team_label.contains("凯亚"));
+
+    // Scene matches but team differs -> no wear.
+    app.push_proxy_events(&[
+        AgentEvent::SceneChanged { scene_id: 3002 },
+        AgentEvent::TeamChanged {
+            members: vec![1001, 1002],
+        },
+    ]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    // Team matches in different order but scene differs -> no wear.
+    app.push_proxy_events(&[
+        AgentEvent::SceneChanged { scene_id: 9999 },
+        AgentEvent::TeamChanged {
+            members: vec![1003, 1001, 1002],
+        },
+    ]);
+    assert_eq!(app.wear_commands(), Vec::new());
+
+    // Both scene and order-independent team match -> wears once.
+    app.push_proxy_events(&[AgentEvent::SceneChanged { scene_id: 3002 }]);
+    assert_eq!(app.wear_commands().len(), 1);
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_triggers_on_uid_coalesces_changes_and_deduplicates_signatures() -> Result<(), String> {
+    const UID: &str = "123450814";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[
+                    wear_character("1001", "Traveler", "Anemo"),
+                    wear_character("1002", "Amber", "Pyro"),
+                ],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            let preset_id = crate::presets::save_preset(
+                db,
+                &crate::presets::PresetDraft {
+                    uid: UID.into(),
+                    character_guid: "1001".into(),
+                    config_id: "10000005".into(),
+                    character_name: "空".into(),
+                    name: "部分结果配装".into(),
+                    slots: vec![
+                        wear_binding(crate::presets::Slot::Flower, "7001", "fp-7001"),
+                        wear_binding(crate::presets::Slot::Sands, "7002", "fp-7002"),
+                    ],
+                },
+            )?;
+            crate::presets::save_automation(
+                db,
+                UID,
+                preset_id,
+                &crate::presets::Automation {
+                    enabled: true,
+                    scene_ids: Vec::new(),
+                    team_members: Vec::new(),
+                },
+            )?;
+            crate::presets::save_global_auto_wear(
+                db,
+                crate::presets::AutoWear {
+                    enabled: true,
+                    risk_confirmed: true,
+                },
+            )?;
+            db.select_uid(UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    // First readable UID evaluates once.
+    app.push_proxy_events(&[AgentEvent::UidReadable { uid: 123_450_814 }]);
+    assert_eq!(app.wear_commands().len(), 1);
+    assert!(
+        app.text("home-preset-auto-result-value")
+            .contains("部分装备")
+    );
+
+    // Duplicate UID event does not re-execute.
+    app.push_proxy_events(&[AgentEvent::UidReadable { uid: 123_450_814 }]);
+    assert_eq!(app.wear_commands().len(), 1);
+
+    // Consecutive scene/team events coalesce into a single evaluation.
+    app.push_proxy_events(&[
+        AgentEvent::SceneChanged { scene_id: 2001 },
+        AgentEvent::SceneChanged { scene_id: 2002 },
+        AgentEvent::TeamChanged {
+            members: vec![1002, 1001],
+        },
+    ]);
+    assert_eq!(app.wear_commands().len(), 2);
+
+    // Same team set in another order and bounce back to the same scene do not re-execute.
+    app.push_proxy_events(&[AgentEvent::TeamChanged {
+        members: vec![1001, 1002],
+    }]);
+    app.push_proxy_events(&[
+        AgentEvent::SceneChanged { scene_id: 3001 },
+        AgentEvent::SceneChanged { scene_id: 2002 },
+    ]);
+    assert_eq!(app.wear_commands().len(), 2);
+
+    // Both home and preset card keep the automatic result after reopening.
+    let mut reopened = app.reopen(1200.0, 1100.0)?;
+    assert!(
+        reopened
+            .text("home-preset-auto-result-value")
+            .contains("部分装备")
+    );
+    reopened.press("nav-profile");
+    reopened.press("roster-character-open-Traveler-Anemo");
+    assert_eq!(
+        reopened.text("profile-character-detail-preset-0-result"),
+        "上次穿戴：部分装备"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_wear_uses_actual_login_uid_ignores_browsed_uid_and_stops_on_exit() -> Result<(), String> {
+    const ACTUAL_UID: &str = "123450815";
+    const BROWSED_UID: &str = "123450816";
+
+    let mut app = LayoutHarness::open_prepared_proxy(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        "connected",
+        |db| {
+            seed_injection_enabled(db)?;
+            // ACTUAL_UID intentionally has no achievements or roster synced to prove
+            // automatic wear does not wait for profile or achievement synchronization.
+            let actual_preset = crate::presets::save_preset(
+                db,
+                &crate::presets::PresetDraft {
+                    uid: ACTUAL_UID.into(),
+                    character_guid: "1001".into(),
+                    config_id: "10000005".into(),
+                    character_name: "空".into(),
+                    name: "实际账号配装".into(),
+                    slots: vec![wear_binding(
+                        crate::presets::Slot::Flower,
+                        "7001",
+                        "fp-7001",
+                    )],
+                },
+            )?;
+            crate::presets::save_automation(
+                db,
+                ACTUAL_UID,
+                actual_preset,
+                &crate::presets::Automation {
+                    enabled: true,
+                    scene_ids: Vec::new(),
+                    team_members: Vec::new(),
+                },
+            )?;
+            crate::roster::save_captured(
+                db,
+                BROWSED_UID,
+                &[wear_character("2001", "Amber", "Pyro")],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            let browsed_preset = crate::presets::save_preset(
+                db,
+                &crate::presets::PresetDraft {
+                    uid: BROWSED_UID.into(),
+                    character_guid: "2001".into(),
+                    config_id: "10000021".into(),
+                    character_name: "安柏".into(),
+                    name: "浏览账号配装".into(),
+                    slots: vec![wear_binding(crate::presets::Slot::Plume, "7005", "fp-7005")],
+                },
+            )?;
+            crate::presets::save_automation(
+                db,
+                BROWSED_UID,
+                browsed_preset,
+                &crate::presets::Automation {
+                    enabled: true,
+                    scene_ids: Vec::new(),
+                    team_members: Vec::new(),
+                },
+            )?;
+            crate::presets::save_global_auto_wear(
+                db,
+                crate::presets::AutoWear {
+                    enabled: true,
+                    risk_confirmed: true,
+                },
+            )?;
+            db.select_uid(BROWSED_UID, false)?;
+            Ok(())
+        },
+    )?;
+
+    // User is actively browsing BROWSED_UID while ACTUAL_UID logs in.
+    app.press("nav-profile");
+    assert_eq!(
+        app.text("profile-active-uid"),
+        format!("当前游戏 UID：{BROWSED_UID}")
+    );
+    app.push_proxy_events(&[AgentEvent::UidReadable { uid: 123_450_815 }]);
+    let commands = app.wear_commands();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].character_guid, 1001);
+
+    app.press("nav-home");
+    let home_result = app.text("home-preset-auto-result-value");
+    assert!(home_result.contains(ACTUAL_UID));
+    assert!(home_result.contains("实际账号配装"));
+    assert!(!home_result.contains("浏览账号配装"));
+
+    // Exiting the launcher disconnects the proxy pipe and stops further execution.
+    let control = app.proxy_control();
+    assert!(!control.is_disconnected());
+    app.quit();
+    assert!(control.is_disconnected());
+    app.push_proxy_events(&[
+        AgentEvent::SceneChanged { scene_id: 9001 },
+        AgentEvent::TeamChanged {
+            members: vec![1001, 1002],
+        },
+    ]);
+    assert_eq!(control.wear_commands().len(), 1);
     Ok(())
 }

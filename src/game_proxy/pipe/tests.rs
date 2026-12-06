@@ -315,3 +315,35 @@ fn test_server_can_restart_on_the_same_pipe_name() {
         .unwrap_or_else(|error| panic!("重启失败：{error}"));
     let _session = connect(&server);
 }
+
+#[test]
+fn named_pipe_port_tracks_scene_team_events_and_clears_on_disconnect() {
+    let mut agent = TestAgent::normal();
+    agent.events = vec![
+        AgentEvent::SceneChanged { scene_id: 20_005 },
+        AgentEvent::TeamChanged {
+            members: vec![11, 12],
+        },
+    ];
+    let server = start(agent);
+    let port = NamedPipeGameProxyPort::new(client_for(&server));
+    port.refresh();
+    assert!(port.status().writable());
+    assert_eq!(port.active_uid().as_deref(), Some("800000000"));
+    assert_eq!(port.scene_id(), Some(20_005));
+    assert_eq!(port.team(), vec![11, 12]);
+    assert!(port.event_revision() > 0);
+    let events = port.drain_events();
+    assert!(events.contains(&AgentEvent::UidReadable { uid: 800_000_000 }));
+    assert!(events.contains(&AgentEvent::SceneChanged { scene_id: 20_005 }));
+    assert!(events.contains(&AgentEvent::TeamChanged {
+        members: vec![11, 12]
+    }));
+    assert_eq!(port.drain_events(), Vec::new());
+
+    port.disconnect();
+    assert_eq!(port.status(), GameProxyStatus::Disconnected);
+    assert_eq!(port.active_uid(), None);
+    assert_eq!(port.scene_id(), None);
+    assert_eq!(port.team(), Vec::<u64>::new());
+}

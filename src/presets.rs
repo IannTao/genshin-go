@@ -1,4 +1,5 @@
 //! UID-scoped artifact presets, slot bindings, automation settings, and wear results.
+pub(crate) mod auto_wear;
 #[cfg_attr(
     not(test),
     expect(
@@ -19,12 +20,14 @@ mod wear;
     )
 )]
 pub(crate) use store::{
-    auto_wear, clear_uid, delete_preset, list_character_presets, list_presets, read_preset,
-    replace_slots, save_auto_wear, save_automation, save_preset, save_result, update_preset,
+    auto_wear, clear_uid, delete_preset, global_auto_wear, list_character_presets, list_presets,
+    read_preset, replace_slots, save_auto_wear, save_automation, save_global_auto_wear,
+    save_global_auto_wear_summary, save_preset, save_result, update_preset,
 };
 pub(crate) use wear::{finish as finish_wear, resolve as resolve_wear};
 
 pub(crate) const SCHEMA: &str = store::SCHEMA;
+pub(crate) const GLOBAL_AUTO_WEAR_SCHEMA: &str = store::GLOBAL_AUTO_WEAR_SCHEMA;
 
 /// One of the five artifact slots a preset can bind.
 #[derive(
@@ -115,6 +118,63 @@ pub(crate) struct Automation {
 pub(crate) struct AutoWear {
     pub(crate) enabled: bool,
     pub(crate) risk_confirmed: bool,
+}
+
+/// One preset executed during an automatic wear trigger.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub(crate) struct AutoWearEntry {
+    pub(crate) preset_id: i64,
+    pub(crate) preset_name: String,
+    pub(crate) character_name: String,
+    pub(crate) outcome: WearOutcome,
+    pub(crate) affected_characters: Vec<String>,
+}
+
+/// Summary of the latest automatic wear trigger, shown on the home card.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub(crate) struct AutoWearSummary {
+    pub(crate) uid: String,
+    pub(crate) scene_id: Option<u32>,
+    pub(crate) entries: Vec<AutoWearEntry>,
+    pub(crate) recorded_at: i64,
+}
+
+impl AutoWearSummary {
+    /// Formats a concise Chinese summary suitable for the home status card.
+    #[must_use]
+    pub(crate) fn display_text(&self) -> String {
+        use std::fmt::Write as _;
+
+        let items = self
+            .entries
+            .iter()
+            .map(|entry| {
+                let mut text = format!(
+                    "{}（{}）：{}",
+                    entry.preset_name,
+                    entry.character_name,
+                    entry.outcome.label()
+                );
+                if !entry.affected_characters.is_empty() {
+                    let _ = write!(text, " · 转移自 {}", entry.affected_characters.join("、"));
+                }
+                text
+            })
+            .collect::<Vec<_>>()
+            .join("；");
+        match self.scene_id {
+            Some(scene_id) => format!("UID {} · 场景 {scene_id} · {items}", self.uid),
+            None => format!("UID {} · {items}", self.uid),
+        }
+    }
+}
+
+/// Machine-wide automatic wear master switch, risk confirmation, and latest summary.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct GlobalAutoWear {
+    pub(crate) enabled: bool,
+    pub(crate) risk_confirmed: bool,
+    pub(crate) last_summary: Option<AutoWearSummary>,
 }
 
 /// The aggregate result of one manual or automatic wear.

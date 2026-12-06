@@ -5,7 +5,7 @@ pub(crate) mod ui;
 
 use crate::{
     encyclopedia::Encyclopedia, encyclopedia::EntryRef, game_proxy::GameProxyAccess,
-    local_db::LocalDb, profile::Profile,
+    local_db::LocalDb, presets::auto_wear::AutoWearSession, profile::Profile,
 };
 use nsh_core::prelude::*;
 use rusqlite::params;
@@ -70,6 +70,7 @@ pub(crate) struct RosterContext {
     pub(crate) open_home: Option<Rc<dyn Fn()>>,
     pub(crate) open_library: Rc<dyn Fn(EntryRef)>,
     pub(crate) game_proxy: GameProxyAccess,
+    pub(crate) auto_wear: AutoWearSession,
 }
 
 /// Renders the per-UID owned-character roster panel.

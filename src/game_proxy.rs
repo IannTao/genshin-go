@@ -257,6 +257,29 @@ pub trait GameProxyPort {
         let _ = character_guid;
         Err("游戏内代理未连接，无法读取当前装备".into())
     }
+
+    /// Returns the latest scene ID reported by the connected agent, when known.
+    fn scene_id(&self) -> Option<u32> {
+        None
+    }
+
+    /// Returns the latest active team member character GUIDs reported by the agent.
+    fn team(&self) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// Drains pending unsolicited agent events accumulated since the last call.
+    fn drain_events(&self) -> Vec<protocol::AgentEvent> {
+        Vec::new()
+    }
+
+    /// Returns a reactive revision counter bumped whenever new agent events arrive.
+    fn event_revision(&self) -> u64 {
+        0
+    }
+
+    /// Closes any open agent transport when the launcher exits.
+    fn disconnect(&self) {}
 }
 
 /// Default [`GameProxyPort`] adapter for platforms without a named-pipe client.
@@ -318,6 +341,38 @@ impl GameProxyAccess {
     /// Reads the current equipment of one character after a wear.
     pub(crate) fn equipment(&self, character_guid: u64) -> Result<Vec<EquippedSlot>, String> {
         self.port.equipment(character_guid)
+    }
+
+    /// Returns the current scene ID when the effective proxy state allows writes.
+    pub(crate) fn scene_id(&self) -> Option<u32> {
+        self.status()
+            .writable()
+            .then(|| self.port.scene_id())
+            .flatten()
+    }
+
+    /// Returns the current team character GUIDs when the effective proxy state allows writes.
+    pub(crate) fn team(&self) -> Vec<u64> {
+        if self.status().writable() {
+            self.port.team()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Drains pending agent events from the underlying port.
+    pub(crate) fn drain_events(&self) -> Vec<protocol::AgentEvent> {
+        self.port.drain_events()
+    }
+
+    /// Returns the reactive event revision counter exposed by the underlying port.
+    pub(crate) fn event_revision(&self) -> u64 {
+        self.port.event_revision()
+    }
+
+    /// Closes the underlying agent connection when the launcher stops.
+    pub(crate) fn disconnect(&self) {
+        self.port.disconnect();
     }
 }
 

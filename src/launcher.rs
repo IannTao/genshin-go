@@ -832,6 +832,8 @@ struct WorkbenchSession {
     library: LibraryLinks,
     desktop: Option<DesktopUi>,
     game_proxy: GameProxyAccess,
+    #[cfg(target_os = "windows")]
+    auto_wear: crate::presets::auto_wear::AutoWearSession,
 }
 
 /// Runtime services shared by the encyclopedia page and the Settings library tab.
@@ -1001,6 +1003,12 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
                 .is_none_or(crate::plugins::PluginsSession::is_builtin_agent_enabled)
         }),
     );
+    #[cfg(target_os = "windows")]
+    let auto_wear = crate::presets::auto_wear::AutoWearSession::new(
+        local_db.as_ref().ok().cloned(),
+        game_proxy.clone(),
+        encyclopedia.clone(),
+    );
     let session = WorkbenchSession {
         page,
         appearance,
@@ -1015,6 +1023,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         library,
         desktop: desktop_ui,
         game_proxy,
+        #[cfg(target_os = "windows")]
+        auto_wear,
     };
     let content = workbench_content(session, game_panel, open_install);
     view()
@@ -1049,6 +1059,7 @@ fn desktop_pages(
     community_sign_in: &crate::community_sign_in::CommunitySignIn,
     game_sign_in: &crate::game_sign_in::GameSignIn,
     game_proxy: &GameProxyAccess,
+    #[cfg(target_os = "windows")] auto_wear: &crate::presets::auto_wear::AutoWearSession,
 ) -> Vec<Scroll> {
     #[cfg(target_os = "windows")]
     let playtime_summary = Some(ui.playtime.summary(move || page.set(Page::Game)));
@@ -1067,6 +1078,8 @@ fn desktop_pages(
                 playtime_summary,
                 open_install,
                 game_proxy,
+                #[cfg(target_os = "windows")]
+                auto_wear,
             )
         }),
         panel(page, Page::Game, appearance, || {
@@ -1117,6 +1130,8 @@ fn workbench_content(
         library,
         desktop,
         game_proxy,
+        #[cfg(target_os = "windows")]
+        auto_wear,
     } = session;
     let community_db = local_db.clone();
     let community_miyoushe = miyoushe.clone();
@@ -1154,6 +1169,8 @@ fn workbench_content(
             &community_sign_in,
             &game_sign_in,
             &game_proxy,
+            #[cfg(target_os = "windows")]
+            &auto_wear,
         ));
     } else {
         let _ = (game_panel, open_install);
@@ -1184,6 +1201,8 @@ fn workbench_content(
                 encyclopedia: encyclopedia.clone(),
                 library_open: library.open.clone(),
                 game_proxy: game_proxy.clone(),
+                #[cfg(target_os = "windows")]
+                auto_wear,
                 #[cfg(target_os = "windows")]
                 has_desktop,
             },
@@ -1218,6 +1237,8 @@ struct ProfilePageContext {
     library_open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
     game_proxy: GameProxyAccess,
     #[cfg(target_os = "windows")]
+    auto_wear: crate::presets::auto_wear::AutoWearSession,
+    #[cfg(target_os = "windows")]
     has_desktop: bool,
 }
 
@@ -1234,6 +1255,8 @@ fn profile_panel(
         encyclopedia,
         library_open,
         game_proxy,
+        #[cfg(target_os = "windows")]
+        auto_wear,
         #[cfg(target_os = "windows")]
         has_desktop,
     } = context;
@@ -1263,6 +1286,7 @@ fn profile_panel(
                         open_home,
                         open_library,
                         game_proxy,
+                        auto_wear,
                     })
                 })
             },
