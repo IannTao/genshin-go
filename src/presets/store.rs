@@ -259,19 +259,29 @@ pub(crate) fn save_result(
         .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
     let affected = serde_json::to_string(&result.affected_characters)
         .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
+    let conflicts = serde_json::to_string(&result.conflicts)
+        .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
     let outcome = result.outcome.key();
     db.write(|tx| {
         ensure_preset(tx, uid, preset_id)?;
         tx.execute(
             "INSERT INTO artifact_preset_results
-                 (preset_id, outcome, slots_json, affected_json, recorded_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+                 (preset_id, outcome, slots_json, affected_json, conflicts_json, recorded_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(preset_id) DO UPDATE SET
                  outcome = excluded.outcome,
                  slots_json = excluded.slots_json,
                  affected_json = excluded.affected_json,
+                 conflicts_json = excluded.conflicts_json,
                  recorded_at = excluded.recorded_at",
-            params![preset_id, outcome, slots, affected, result.recorded_at],
+            params![
+                preset_id,
+                outcome,
+                slots,
+                affected,
+                conflicts,
+                result.recorded_at
+            ],
         )?;
         Ok(())
     })
@@ -531,7 +541,8 @@ fn hydrate(tx: &ReadTx<'_>, row: PresetRow) -> Result<Preset, DbError> {
         .unwrap_or_default();
     let result = tx
         .query_optional(
-            "SELECT outcome, slots_json, affected_json, recorded_at FROM artifact_preset_results
+            "SELECT outcome, slots_json, affected_json, conflicts_json, recorded_at
+             FROM artifact_preset_results
              WHERE preset_id = ?1",
             [row.id],
             |row| {
@@ -539,17 +550,20 @@ fn hydrate(tx: &ReadTx<'_>, row: PresetRow) -> Result<Preset, DbError> {
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
-                    row.get::<_, i64>(3)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
                 ))
             },
         )?
-        .map(|(outcome, slots, affected, recorded_at)| {
+        .map(|(outcome, slots, affected, conflicts, recorded_at)| {
             Ok::<_, DbError>(WearResult {
                 outcome: WearOutcome::from_key(&outcome)
                     .ok_or_else(|| DbError::from("本机圣遗物穿戴结果无效"))?,
                 slots: serde_json::from_str(&slots)
                     .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
                 affected_characters: serde_json::from_str(&affected)
+                    .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
+                conflicts: serde_json::from_str(&conflicts)
                     .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
                 recorded_at,
             })

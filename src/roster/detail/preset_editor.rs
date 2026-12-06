@@ -7,7 +7,7 @@ use crate::{
     launcher::{MUTED_INK, action_button, toggle_switch_sized},
     local_db::LocalDb,
     presets::{
-        self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearResult,
+        self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome, WearResult,
         auto_wear::{self, AutoWearSession},
     },
 };
@@ -435,6 +435,25 @@ fn preset_card(
             card = card.child(labeled(
                 &format!("profile-character-detail-preset-{index}-result-affected"),
                 format!("受影响角色：{}", result.affected_characters.join("、")),
+            ));
+        }
+        if !result.conflicts.is_empty() {
+            card = card.child(labeled(
+                &format!("profile-character-detail-preset-{index}-result-conflicts"),
+                format!(
+                    "冲突：{}",
+                    result
+                        .conflicts
+                        .iter()
+                        .map(presets::PresetConflict::description)
+                        .collect::<Vec<_>>()
+                        .join("；")
+                ),
+            ));
+        } else if result.outcome == WearOutcome::Conflict {
+            card = card.child(labeled(
+                &format!("profile-character-detail-preset-{index}-result-conflicts"),
+                "冲突：同组其他预设冲突，整组放弃，未写入游戏",
             ));
         }
     }
@@ -1183,6 +1202,7 @@ fn execute_wear(
             outcome,
             slots,
             affected_characters,
+            conflicts: Vec::new(),
             recorded_at: chrono::Utc::now().timestamp(),
         },
     )?;
