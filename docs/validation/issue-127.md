@@ -175,6 +175,29 @@ class=HDAGEENEGPJ method=XXXX entry=YS+0x10803600 abs=0x7FF7... mi=0x... mdef=0x
 
 该扫描是只读的，不调用任何候选方法；由于扫描三类表/类名可能超过 10 秒，启动器按钮可能先显示超时或失败，但代理仍会在后台完成任务并写入文件；以文件时间戳/内容为准。
 
+2026-12-06 20:30 的实机探针输出（旧 agent，未含全类扫描）确认了本构建的 API 情况：
+
+```text
+## IL2CPP API
+resolved=0 missing=36 complete=false
+## BUILD
+base=0x7FF709B40000 pe=0x6AD886FB pinned=0x6AD886FB
+## METADATA TABLE CANDIDATES
+class=Miscs method=GetAvatarEquipPattern entry=0x7FF71CD286D0
+class=Miscs method=SelectEquipTargets entry=0x7FF71CD04640
+```
+
+这与 #125 的结论一致：导出 API 全部缺失，旧探针只能从单例/已知类名称命中两个只读 Miscs 方法。新的全类扫描 agent 需要重启游戏后加载才能产出 `HDAGEENEGPJ` 等装备类的完整方法候选与 entry RVA。
+
+对同构建的外部方法映射（25,924 个方法）复核得到同样的结论：**全库只有两个方法名含 equip/relic**，均为 `Miscs` 辅助方法：
+
+```text
+class=Miscs name=SelectEquipTargets entry=YS+0x131C4640
+class=Miscs name=GetAvatarEquipPattern entry=YS+0x131E86D0
+```
+
+`HDAGEENEGPJ`（装备/物品模块候选）、`GCGEJOPPGAE`、`OLGAOPDJCBM` 等游戏类的类名与方法名都已混淆（如 `JHPPHDAPKMG`），因此**不能依赖名称过滤**。定位真正等价于 `Avatar::SetRelic(u64,u64)->bool` 的托管方法只能靠：已知装备类归属 + 两个 GUID 参数 hints（`[PARAM2-HINT]`）+ entry RVA 反汇编。进程内扫描会在真机运行时给出这些类的单例地址，务必结合单例确认调用上下文。
+
 ### 状态闪烁与无 UI 探针触发
 
 - 状态闪烁根因：旧 `NamedPipeGameProxyPort::refresh()` 每次轮询都 `session.take()` 后重新连接；agent 只创建一个管道实例，重连与 agent 新建实例竞态，遇到 `ERROR_PIPE_BUSY(231)`/超时就把状态重置为「未连接」。

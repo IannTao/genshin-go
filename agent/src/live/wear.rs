@@ -732,7 +732,7 @@ fn collect_metadata_candidates(mem: &CurrentProcessMemory) -> Result<Vec<String>
 /// Returns whether a class is worth walking for equip candidates.
 #[cfg(target_os = "windows")]
 fn is_candidate_class(name: &str) -> bool {
-    if known_equipment_class(name) {
+    if known_equipment_class(name) || name.starts_with("Mono") {
         return true;
     }
     let lower = name.to_ascii_lowercase();
@@ -753,16 +753,15 @@ fn is_candidate_class(name: &str) -> bool {
 /// Returns whether a class is one of the known gameplay/UI classes.
 #[cfg(target_os = "windows")]
 fn known_equipment_class(name: &str) -> bool {
-    PROBE_CLASSES.contains(&name)
-        || [
-            "HDAGEENEGPJ",
-            "CJJDJJNDMEP",
-            "LOPOKBINJOP",
-            "HBIJFOJIFAH",
-            "NGCHJLOGLKJ",
-            "PIDAHDPFKBG",
-        ]
-        .contains(&name)
+    [
+        "HDAGEENEGPJ",
+        "CJJDJJNDMEP",
+        "LOPOKBINJOP",
+        "HBIJFOJIFAH",
+        "NGCHJLOGLKJ",
+        "PIDAHDPFKBG",
+    ]
+    .contains(&name)
 }
 
 /// Reads best-effort parameter-count fields from `MethodInfo`/method definition.
