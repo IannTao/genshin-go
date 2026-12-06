@@ -119,7 +119,7 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
 
 - `cargo test --locked -p genshin-go-agent --lib`：30 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。
 - `cargo clippy --locked -p genshin-go-agent --all-targets -- -D warnings`：通过。
-- 全量 `./scripts/check-windows.ps1`：见交付说明；本轮只改 Rust 代理与本文档，未改 NSH/UI。
+- 全量 `./scripts/check-windows.ps1`：通过（退出码 0）。`cargo fmt --check`、零宽字符与文档链接检查、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --lib`、游戏资料包/Issue 同步/子任务发布脚本离线测试、`nsh check`、NSH 根项目 `nsh test`、NSH 隔离夹具 `nsh check` 与 `nsh test`（71 tests，71 passed，0 failed）均通过。
 
 ## 只读与范围声明
 
