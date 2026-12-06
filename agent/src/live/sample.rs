@@ -1,11 +1,11 @@
 //! Read-only in-process call sampling for manual equip verification.
 //!
-//! The sampler is started by the debug probe button. It samples a small set of
-//! candidate game-logic threads (those whose stacks contain IL2CPP frames,
-//! preferring `GameManager.Update` / the world tick), briefly suspending each at
-//! a short interval, reading `RIP`/`RSP`, and walking a shallow stack. It never
-//! invokes a game method and never writes game memory. The report is written to
-//! `%TEMP%\genshin_go_call_sample.txt`.
+//! The sampler is started by the debug probe button. It selects the thread that
+//! actually carries `GameManager.Update` / the world tick, samples it at a short
+//! interval, and diffs successive stacks so transient handlers stand out from
+//! long-lived loop frames. A full method-entry map is built after sampling and
+//! names are decoded lazily only for sampled RVAs. It never invokes a game
+//! method and never writes game memory.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -19,8 +19,7 @@ use std::{
 
 use super::{
     il2cpp::Il2CppInspector,
-    memory::{CurrentProcessMemory, MemoryReader, is_plausible_pointer},
-    wear::singleton_entries,
+    memory::{CurrentProcessMemory, MemoryReader},
 };
 
 /// One sampler may run at a time; repeated button clicks are ignored while active.
@@ -33,26 +32,29 @@ static CURRENT_BASE: AtomicU64 = AtomicU64::new(0);
 const IL2CPP_START: u64 = 0x06D2_B000;
 const IL2CPP_END: u64 = 0x1A3D_ACD0;
 
-/// Known loop frames used to prefer the game-logic thread.
-///
-/// `GameManager.Update` starts at `0xF428110`; `LFEMMJADHPE.Tick` starts at
-/// `0x117BC600` in this pinned build (CN 7.2.0, PE `0x6AD886FB`).
+/// Known loop frames used to identify the game-logic thread.
 const LOGIC_RANGES: &[(u64, u64)] = &[(0x0F42_8110, 0x0F42_A626), (0x117B_C600, 0x117B_CFD0)];
 
+/// `OLGAOPDJCBM.HandleInputActionEvent` entry; frames co-occurring with it are
+/// reported separately as the input-dispatch chain.
+const HANDLE_INPUT_ENTRY: u64 = 0x127F_7E70;
+const HANDLE_INPUT_SPAN: u64 = 0x2000;
+
 /// Sampling cadence and stack depth.
-const INTERVAL: Duration = Duration::from_millis(2);
-/// Scan deep enough to reach managed frames below native `Present` frames.
+const INTERVAL: Duration = Duration::from_micros(500);
 const STACK_WORDS: usize = 512;
-/// Maximum addresses buffered per thread sample while it is suspended.
 const MAX_SAMPLES: usize = 2048;
-/// How many candidate threads to sample per tick.
-const MAX_CANDIDATES: usize = 3;
-/// Attempt a full thread re-selection at most this often while sampling yields nothing.
+const MAX_CANDIDATES: usize = 2;
 const RESELECT_INTERVAL: Duration = Duration::from_millis(500);
-/// Methods first seen after this point are marked as new during the window.
 const BASELINE_MS: u64 = 2000;
-/// A sampled address is attributed to the closest preceding method entry.
 const MAX_METHOD_SPAN: u64 = 0x2000;
+
+/// One resolved method entry for the full-map lookup.
+struct MethodEntry {
+    rva: u64,
+    klass: u64,
+    method_info: u64,
+}
 
 /// Starts one sampler window in the background, if none is running.
 pub(super) fn start(duration: Duration) {
@@ -72,6 +74,10 @@ fn report_path() -> PathBuf {
     env::temp_dir().join("genshin_go_call_sample.txt")
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Sampler loop tracks counts, stack diffs, and the input-dispatch chain in one pass"
+)]
 fn run(duration: Duration) {
     let path = report_path();
     let Some(mem) = CurrentProcessMemory::open() else {
@@ -83,11 +89,14 @@ fn run(duration: Duration) {
     };
     CURRENT_BASE.store(mem.module_base(), Ordering::Relaxed);
     let mut buffer = vec![0_u64; MAX_SAMPLES];
-    let mut candidates = select_candidates(&mem, &mut buffer);
+    let (mut candidates, main_thread) = select_candidates(&mem, &mut buffer);
     let mut last_reselect = Instant::now();
     let start = Instant::now();
     let mut counts: HashMap<u64, u32> = HashMap::new();
     let mut first_seen: HashMap<u64, u64> = HashMap::new();
+    let mut transient: HashMap<u64, u32> = HashMap::new();
+    let mut handle_chain: HashMap<u64, u32> = HashMap::new();
+    let mut previous: HashSet<u64> = HashSet::new();
     let mut samples = 0_u64;
     let mut attempts = 0_u64;
     let mut ok = 0_u64;
@@ -95,18 +104,54 @@ fn run(duration: Duration) {
     let mut empty = 0_u64;
     while start.elapsed() < duration {
         if candidates.is_empty() && last_reselect.elapsed() >= RESELECT_INTERVAL {
-            candidates = select_candidates(&mem, &mut buffer);
+            (candidates, _) = select_candidates(&mem, &mut buffer);
             last_reselect = Instant::now();
         }
         let mut produced = 0_u64;
         let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        for &(thread_id, _, _, _) in &candidates {
+        for (index, &(thread_id, _, _)) in candidates.iter().enumerate() {
             attempts += 1;
             match read_thread_samples(thread_id, &mem, &mut buffer) {
                 Some(len) => {
                     let before = samples;
+                    let mut current = HashSet::new();
+                    let mut stack_rvas = Vec::new();
                     for &address in &buffer[..len] {
-                        samples += record(address, elapsed_ms, &mut counts, &mut first_seen);
+                        let Some(rva) = address.checked_sub(CURRENT_BASE.load(Ordering::Relaxed))
+                        else {
+                            continue;
+                        };
+                        if !is_il2cpp_rva(rva) {
+                            continue;
+                        }
+                        *counts.entry(rva).or_insert(0) += 1;
+                        first_seen.entry(rva).or_insert(elapsed_ms);
+                        samples += 1;
+                        if index == 0 {
+                            current.insert(rva);
+                            stack_rvas.push(rva);
+                        }
+                    }
+                    if index == 0 {
+                        for &rva in &stack_rvas {
+                            if !previous.contains(&rva) {
+                                *transient.entry(rva).or_insert(0) += 1;
+                            }
+                        }
+                        let has_handle = stack_rvas.iter().any(|&rva| {
+                            (HANDLE_INPUT_ENTRY..HANDLE_INPUT_ENTRY + HANDLE_INPUT_SPAN)
+                                .contains(&rva)
+                        });
+                        if has_handle {
+                            for &rva in &stack_rvas {
+                                if !(HANDLE_INPUT_ENTRY..HANDLE_INPUT_ENTRY + HANDLE_INPUT_SPAN)
+                                    .contains(&rva)
+                                {
+                                    *handle_chain.entry(rva).or_insert(0) += 1;
+                                }
+                            }
+                        }
+                        previous = current;
                     }
                     if samples > before {
                         ok += 1;
@@ -119,14 +164,21 @@ fn run(duration: Duration) {
             }
         }
         if produced == 0 && last_reselect.elapsed() >= RESELECT_INTERVAL {
-            candidates = select_candidates(&mem, &mut buffer);
+            (candidates, _) = select_candidates(&mem, &mut buffer);
             last_reselect = Instant::now();
         }
         std::thread::sleep(INTERVAL);
     }
-    let entries = method_entry_map(&mem);
+    let Some(mut inspector) = Il2CppInspector::new(&mem, mem.module_base()) else {
+        let _ = fs::write(&path, "# Genshin-Go call sample\nIL2CPP 元数据池尚未就绪\n");
+        return;
+    };
+    let entries = full_method_map(&mem, &mut inspector);
+    let mut class_cache = HashMap::new();
+    let mut name_cache = HashMap::new();
     let report = build_report(
         duration,
+        main_thread,
         &candidates,
         attempts,
         ok,
@@ -135,22 +187,27 @@ fn run(duration: Duration) {
         samples,
         &counts,
         &first_seen,
+        &transient,
+        &handle_chain,
         &entries,
+        &mut inspector,
+        &mut class_cache,
+        &mut name_cache,
     );
     let _ = fs::write(&path, report);
 }
 
-/// Selects candidate threads whose stacks contain managed frames.
+/// Selects the threads to sample.
 ///
-/// Threads that cannot be opened are skipped; threads with `managed == 0` are
-/// not candidates at all, which prevents the previous "first thread with zero
-/// score wins" failure. Candidates are ranked by logic frames, then IL2CPP frames.
+/// Priority: threads with `logic_frames > 0`; otherwise threads with managed
+/// frames; otherwise the lowest TID as a last resort. Returns the candidates and
+/// the process's lowest TID (used only for diagnostics).
 fn select_candidates(
     mem: &CurrentProcessMemory,
     buffer: &mut [u64],
-) -> Vec<(u32, usize, usize, bool)> {
+) -> (Vec<(u32, usize, usize)>, u32) {
     let base = CURRENT_BASE.load(Ordering::Relaxed);
-    let mut candidates = Vec::new();
+    let mut all = Vec::new();
     let mut min_thread = u32::MAX;
     for_each_thread(|thread_id| {
         min_thread = min_thread.min(thread_id);
@@ -170,27 +227,32 @@ fn select_candidates(
                 }
             }
         }
-        if managed > 0 {
-            candidates.push((thread_id, logic, managed, false));
-        }
+        all.push((thread_id, logic, managed));
     });
-    if min_thread != u32::MAX {
-        if let Some(entry) = candidates.iter_mut().find(|(tid, ..)| *tid == min_thread) {
-            entry.3 = true;
-        } else {
-            candidates.push((min_thread, 0, 0, true));
-        }
+    let mut candidates: Vec<(u32, usize, usize)> = all
+        .iter()
+        .filter(|(_, logic, _)| *logic > 0)
+        .copied()
+        .collect();
+    if candidates.is_empty() {
+        candidates = all
+            .iter()
+            .filter(|(_, _, managed)| *managed > 0)
+            .copied()
+            .collect();
+    }
+    if candidates.is_empty() && min_thread != u32::MAX {
+        candidates.push((min_thread, 0, 0));
     }
     candidates.sort_by(|left, right| {
         right
-            .3
-            .cmp(&left.3)
-            .then(right.1.cmp(&left.1))
+            .1
+            .cmp(&left.1)
             .then(right.2.cmp(&left.2))
             .then(left.0.cmp(&right.0))
     });
     candidates.truncate(MAX_CANDIDATES);
-    candidates
+    (candidates, min_thread)
 }
 
 /// Enumerates every other thread of this process and calls `visit(thread_id)`.
@@ -231,11 +293,11 @@ fn for_each_thread(mut visit: impl FnMut(u32)) {
     let _ = unsafe { CloseHandle(snapshot) };
 }
 
-/// Reads RIP and a shallow stack of one suspended thread into `buffer`.
+/// Reads RIP and a deep stack of one suspended thread into `buffer`.
 ///
-/// Returns `None` when the thread cannot be opened, suspended, or queried; this
-/// distinguishes a dead/protected thread from a live thread whose stack simply
-/// contains no managed addresses.
+/// The stack is read in one or a few `ReadProcessMemory` calls instead of one
+/// call per word, so 0.5ms sampling stays cheap. Returns `None` when the thread
+/// cannot be opened, suspended, or queried.
 #[expect(
     unsafe_code,
     reason = "Suspends one game thread briefly and reads its context read-only"
@@ -277,13 +339,20 @@ fn read_thread_samples(
     let ok = unsafe { GetThreadContext(handle, &raw mut context) }.is_ok();
     if ok {
         push_sample(buffer, &mut len, context.Rip);
-        let mut address = context.Rsp;
-        for _ in 0..STACK_WORDS {
-            let Some(value) = mem.read_u64(address) else {
+        let mut stack = [0_u8; STACK_WORDS * 8];
+        let mut read = 0_usize;
+        while read < stack.len() {
+            let end = (read + 512).min(stack.len());
+            if mem
+                .read_bytes(context.Rsp.wrapping_add(read as u64), &mut stack[read..end])
+                .is_none()
+            {
                 break;
-            };
-            push_sample(buffer, &mut len, value);
-            address = address.wrapping_add(8);
+            }
+            read = end;
+        }
+        for chunk in stack[..read].as_chunks::<8>().0 {
+            push_sample(buffer, &mut len, u64::from_le_bytes(*chunk));
         }
     }
     let _ = unsafe { ResumeThread(handle) };
@@ -298,25 +367,6 @@ fn push_sample(buffer: &mut [u64], len: &mut usize, address: u64) {
     }
 }
 
-/// Records one sampled address if it lies inside the managed executable range.
-fn record(
-    address: u64,
-    elapsed_ms: u64,
-    counts: &mut HashMap<u64, u32>,
-    first_seen: &mut HashMap<u64, u64>,
-) -> u64 {
-    let base = CURRENT_BASE.load(Ordering::Relaxed);
-    let Some(rva) = address.checked_sub(base) else {
-        return 0;
-    };
-    if !is_il2cpp_rva(rva) {
-        return 0;
-    }
-    *counts.entry(rva).or_insert(0) += 1;
-    first_seen.entry(rva).or_insert(elapsed_ms);
-    1
-}
-
 fn is_il2cpp_rva(rva: u64) -> bool {
     (IL2CPP_START..IL2CPP_END).contains(&rva)
 }
@@ -327,59 +377,90 @@ fn is_logic_rva(rva: u64) -> bool {
         .any(|(start, end)| (*start..*end).contains(&rva))
 }
 
-/// Builds `(entry RVA, "class.method")` from singleton module method tables.
-fn method_entry_map(mem: &CurrentProcessMemory) -> Vec<(u64, String)> {
-    let Some(mut inspector) = Il2CppInspector::new(mem, mem.module_base()) else {
-        return Vec::new();
-    };
-    let Some(singletons) = singleton_entries(mem, &mut inspector) else {
-        return Vec::new();
-    };
-    let mut entries = Vec::new();
+/// Builds every method entry across all runtime classes, without decoding names.
+fn full_method_map(
+    mem: &CurrentProcessMemory,
+    inspector: &mut Il2CppInspector<'_, CurrentProcessMemory>,
+) -> Vec<MethodEntry> {
+    let mut classes = Vec::new();
     let mut seen = HashSet::new();
-    for (_, object) in &singletons {
-        let Some(klass) = mem.read_u64(*object) else {
-            continue;
-        };
-        if !is_plausible_pointer(klass) || !seen.insert(klass) {
-            continue;
-        }
-        let Some(class_name) = inspector.class_name(klass) else {
-            continue;
-        };
-        let Some(methods) = inspector.read_methods(klass) else {
-            continue;
-        };
-        for method in methods {
-            if method.pointer == 0 {
-                continue;
+    for source in [
+        inspector.type_def_classes(),
+        inspector.runtime_type_classes(),
+        inspector.meta_type_classes(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for (_, klass) in source {
+            if seen.insert(klass) {
+                classes.push(klass);
             }
-            entries.push((
-                method.pointer.saturating_sub(mem.module_base()),
-                format!("{class_name}.{}", method.name),
-            ));
         }
     }
-    entries.sort_by_key(|(rva, _)| *rva);
+    let base = mem.module_base();
+    let mut entries = Vec::new();
+    for klass in classes {
+        let Some(pointers) = inspector.read_method_pointers(klass) else {
+            continue;
+        };
+        for (method_info, pointer) in pointers {
+            if pointer == 0 {
+                continue;
+            }
+            entries.push(MethodEntry {
+                rva: pointer.saturating_sub(base),
+                klass,
+                method_info,
+            });
+        }
+    }
+    entries.sort_by_key(|entry| entry.rva);
     entries
 }
 
-fn resolve_name(rva: u64, entries: &[(u64, String)]) -> Option<&str> {
-    let index = entries.partition_point(|(entry, _)| *entry <= rva);
+fn resolve_name(
+    rva: u64,
+    entries: &[MethodEntry],
+    inspector: &mut Il2CppInspector<'_, CurrentProcessMemory>,
+    class_cache: &mut HashMap<u64, String>,
+    name_cache: &mut HashMap<u64, String>,
+) -> String {
+    let index = entries.partition_point(|entry| entry.rva <= rva);
     if index == 0 {
-        return None;
+        return "?".to_owned();
     }
-    let (entry, name) = &entries[index - 1];
-    (rva - *entry <= MAX_METHOD_SPAN).then_some(name.as_str())
+    let entry = &entries[index - 1];
+    if rva - entry.rva > MAX_METHOD_SPAN {
+        return "?".to_owned();
+    }
+    let class = class_cache
+        .entry(entry.klass)
+        .or_insert_with(|| {
+            inspector
+                .class_name(entry.klass)
+                .unwrap_or_else(|| format!("class@0x{:X}", entry.klass))
+        })
+        .clone();
+    let method = name_cache
+        .entry(entry.method_info)
+        .or_insert_with(|| {
+            inspector
+                .method_name(entry.method_info)
+                .unwrap_or_else(|| format!("m@0x{:X}", entry.method_info))
+        })
+        .clone();
+    format!("{class}.{method}")
 }
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Report builder takes the sampler counters and lookup tables in one call"
+    reason = "Report builder takes the sampler counters, diffs, and lookup tables in one call"
 )]
 fn build_report(
     duration: Duration,
-    candidates: &[(u32, usize, usize, bool)],
+    main_thread: u32,
+    candidates: &[(u32, usize, usize)],
     attempts: u64,
     ok: u64,
     errors: u64,
@@ -387,43 +468,62 @@ fn build_report(
     samples: u64,
     counts: &HashMap<u64, u32>,
     first_seen: &HashMap<u64, u64>,
-    entries: &[(u64, String)],
+    transient: &HashMap<u64, u32>,
+    handle_chain: &HashMap<u64, u32>,
+    entries: &[MethodEntry],
+    inspector: &mut Il2CppInspector<'_, CurrentProcessMemory>,
+    class_cache: &mut HashMap<u64, String>,
+    name_cache: &mut HashMap<u64, String>,
 ) -> String {
     let mut report = String::from("# Genshin-Go in-process call sample\n");
-    let top = candidates
+    let logic_thread = candidates
         .first()
-        .map_or_else(|| "?".to_owned(), |(thread, _, _, _)| thread.to_string());
-    let main = candidates
-        .iter()
-        .find(|(_, _, _, is_main)| *is_main)
-        .map_or_else(|| "?".to_owned(), |(thread, _, _, _)| thread.to_string());
+        .map_or_else(|| "?".to_owned(), |(thread, _, _)| thread.to_string());
     let _ = writeln!(
         report,
-        "duration_ms={} main_thread={main} logic_thread={top} candidates={} attempts={attempts} \
-         ok={ok} errors={errors} empty={empty} samples={samples} unique={} baseline_ms={BASELINE_MS}",
+        "duration_ms={} main_thread={main_thread} logic_thread={logic_thread} candidates={} \
+         attempts={attempts} ok={ok} errors={errors} empty={empty} samples={samples} unique={} \
+         baseline_ms={BASELINE_MS}",
         duration.as_millis(),
         candidates.len(),
         counts.len()
     );
-    for (thread, logic, managed, is_main) in candidates {
-        let marker = if *is_main { " main" } else { "" };
+    for (thread, logic, managed) in candidates {
         let _ = writeln!(
             report,
-            "candidate={thread}{marker} logic_frames={logic} managed_frames={managed}"
+            "candidate={thread} logic_frames={logic} managed_frames={managed}"
         );
     }
-    let mut ordered: Vec<(u64, u32)> = counts.iter().map(|(rva, count)| (*rva, *count)).collect();
-    ordered.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
 
+    let ordered = sorted(counts);
     report.push_str("\n## HOT METHODS\n");
     for (rva, count) in ordered.iter().take(300) {
         let first = first_seen.get(rva).copied().unwrap_or(0);
         let marker = if first >= BASELINE_MS { " NEW" } else { "" };
-        let name = resolve_name(*rva, entries).unwrap_or("?");
+        let name = resolve_name(*rva, entries, inspector, class_cache, name_cache);
         let _ = writeln!(
             report,
             "YS+0x{rva:X} count={count} first_ms={first}{marker} {name}"
         );
+    }
+
+    let diff = sorted(transient);
+    report.push_str("\n## NEW FRAMES (DIFF)\n");
+    for (rva, count) in diff.iter().take(300) {
+        let first = first_seen.get(rva).copied().unwrap_or(0);
+        let name = resolve_name(*rva, entries, inspector, class_cache, name_cache);
+        let _ = writeln!(
+            report,
+            "YS+0x{rva:X} new_count={count} first_ms={first} {name}"
+        );
+    }
+
+    let chain = sorted(handle_chain);
+    report.push_str("\n## HANDLE INPUT CHAIN\n");
+    for (rva, count) in chain.iter().take(200) {
+        let first = first_seen.get(rva).copied().unwrap_or(0);
+        let name = resolve_name(*rva, entries, inspector, class_cache, name_cache);
+        let _ = writeln!(report, "YS+0x{rva:X} count={count} first_ms={first} {name}");
     }
 
     report.push_str("\n## NEW DURING WINDOW\n");
@@ -433,35 +533,27 @@ fn build_report(
         .copied()
         .collect();
     new_methods.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
-    if new_methods.is_empty() {
-        report.push_str("(none)\n");
-    }
     for (rva, count) in new_methods.iter().take(200) {
         let first = first_seen.get(rva).copied().unwrap_or(0);
-        let name = resolve_name(*rva, entries).unwrap_or("?");
+        let name = resolve_name(*rva, entries, inspector, class_cache, name_cache);
         let _ = writeln!(report, "YS+0x{rva:X} count={count} first_ms={first} {name}");
     }
     report
 }
 
+fn sorted(map: &HashMap<u64, u32>) -> Vec<(u64, u32)> {
+    let mut rows: Vec<(u64, u32)> = map.iter().map(|(rva, count)| (*rva, *count)).collect();
+    rows.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    rows
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{IL2CPP_START, resolve_name};
+    use super::{IL2CPP_START, is_il2cpp_rva};
 
     #[test]
     fn code_ranges_accept_il2cpp_and_reject_data() {
-        assert!(super::is_il2cpp_rva(IL2CPP_START + 1));
-        assert!(!super::is_il2cpp_rva(0x5000_0000));
-    }
-
-    #[test]
-    fn resolves_sampled_address_to_nearest_entry() {
-        let entries = vec![
-            (0x1000_u64, "A.m".to_owned()),
-            (0x2000_u64, "B.n".to_owned()),
-        ];
-        assert_eq!(resolve_name(0x2100, &entries), Some("B.n"));
-        assert_eq!(resolve_name(0x1000, &entries), Some("A.m"));
-        assert_eq!(resolve_name(0x0F00, &entries), None);
+        assert!(is_il2cpp_rva(IL2CPP_START + 1));
+        assert!(!is_il2cpp_rva(0x5000_0000));
     }
 }

@@ -369,6 +369,21 @@ scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=1
 2. 同步构建**全量方法入口表**（遍历所有类的方法入口，只对命中 RVA 解码名称），这样 UI 页面/对话框的方法也能显示为 `类.方法`，而不是 `?`。
 3. 若仍抓不到，再评估硬件断点：读取目标 AvatarData 的 `+0x68` 列表内部数组，对花部位元素设只读监视（不改游戏内存，但需要异常处理与安全评估）。
 
+#### 最后一版采样器（2026-12-06 22:13:16）
+
+按“最后一版采样迭代”实现：
+
+- **线程选择**：优先 `logic_frames > 0` 的线程（这次应是 38212），没有则选 `managed_frames > 0`，最后才用最小 TID 兜底；不再强制主线程优先。
+- **0.5ms 采样**：`INTERVAL = 500µs`；栈读取改为一次/分块 `read_bytes`（每次最多 512 字节），不再逐字 `read_u64`，避免高频采样开销。
+- **新帧差分**：对主候选线程维护上一帧的 RVA 集合，统计“相对上一帧新出现的帧”到 `## NEW FRAMES (DIFF)`，抑制长期驻留的 Update/Tick 帧。
+- **输入分发链**：把 `OLGAOPDJCBM.HandleInputActionEvent`（`0x127F7E70`，span `0x2000`）作为关注点；当它出现在主候选栈里时，把同栈其它帧计入 `## HANDLE INPUT CHAIN`。
+- **全量方法入口表**：采样后遍历类型定义表/运行时类型表/metaTbl 的所有类，用新增的 `read_method_pointers` 只读方法入口（不解码名称），建立完整 entry RVA 表；报告阶段只对命中的 RVA 懒解码 `类.方法`，因此 UI 页面/对话框方法也能显示名称。
+- 输出包含 `## HOT METHODS`、`## NEW FRAMES (DIFF)`、`## HANDLE INPUT CHAIN`、`## NEW DURING WINDOW`；头含 `main_thread`、`logic_thread` 与 attempts/ok/errors/empty/samples。
+
+构建 `GenshinGoAgent.dll` 22:13:16、1,186,304 字节，34 个 agent 测试通过、clippy 干净；已复制到 `target\debug`（游戏关闭时）并校验 SHA256 一致。
+
+这是最后一版采样迭代：若仍抓不到装备写入链，就停止采样线，改评估对目标 `AvatarData + 0x68` 列表数组的硬件监视，或按当前证据收尾。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。

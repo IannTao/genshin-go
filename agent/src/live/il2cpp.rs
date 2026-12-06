@@ -176,6 +176,46 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
         Some(out)
     }
 
+    /// Reads only `(method_info, method_pointer)` pairs, skipping name decoding.
+    ///
+    /// The sampler builds a full entry map across all classes; decoding every
+    /// method name would be too slow, so names are decoded lazily only for the
+    /// sampled RVAs.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn read_method_pointers(&self, klass: u64) -> Option<Vec<(u64, u64)>> {
+        let methods_ptr = self
+            .mem
+            .read_u64(klass.checked_add(schema::KLASS_METHODS_OFF)?)?;
+        let count = usize::from(
+            self.mem
+                .read_u16(klass.checked_add(schema::KLASS_METHOD_COUNT_OFF)?)?,
+        );
+        if !is_plausible_pointer(methods_ptr) || count == 0 || count > 1024 {
+            return None;
+        }
+        let mut out = Vec::with_capacity(count);
+        for index in 0..count {
+            let Some(method_index) = u64::try_from(index)
+                .ok()
+                .and_then(|index| index.checked_mul(8))
+            else {
+                continue;
+            };
+            let Some(mi) = self.mem.read_u64(methods_ptr.checked_add(method_index)?) else {
+                continue;
+            };
+            if !is_plausible_pointer(mi) {
+                continue;
+            }
+            let pointer = self
+                .mem
+                .read_u64(mi.checked_add(schema::METHOD_POINTER_OFF)?)
+                .unwrap_or(0);
+            out.push((mi, pointer));
+        }
+        Some(out)
+    }
+
     /// Reads every `Il2CppClass*` slot from the runtime type-definition table.
     ///
     /// The table contains one slot per metadata type definition, so the same
@@ -300,7 +340,7 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     }
 
     /// Decodes one runtime method name.
-    fn method_name(&self, mi: u64) -> Option<String> {
+    pub(crate) fn method_name(&self, mi: u64) -> Option<String> {
         let method_def = self.mem.read_u64(mi.checked_add(schema::METHOD_DEF_OFF)?)?;
         let encoded = self
             .mem
