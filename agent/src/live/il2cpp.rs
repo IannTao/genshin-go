@@ -181,6 +181,7 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     /// The table contains one slot per metadata type definition, so the same
     /// class pointer can appear more than once. Callers that scan the whole
     /// table should deduplicate before walking methods.
+    #[cfg(target_os = "windows")]
     pub(crate) fn type_def_classes(&self) -> Option<Vec<(usize, u64)>> {
         let table = self
             .mem
@@ -210,6 +211,7 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     }
 
     /// Reads the full runtime type-info table (`metaTbl`) that holds one class pointer per slot.
+    #[cfg(target_os = "windows")]
     pub(crate) fn meta_type_classes(&self) -> Option<Vec<(usize, u64)>> {
         let registration = self.mem.read_u64(
             self.module_base
@@ -256,6 +258,7 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     ///
     /// This is the table the game's lazy class initializer populates with the
     /// runtime `Il2CppClass` instances, including their method tables.
+    #[cfg(target_os = "windows")]
     pub(crate) fn runtime_type_classes(&self) -> Option<Vec<(usize, u64)>> {
         let tbl1 = self
             .mem
