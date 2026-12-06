@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub(super) const SCHEMA_VERSION: u32 = 20;
+pub(super) const SCHEMA_VERSION: u32 = 23;
 
 pub(super) fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error
@@ -169,6 +169,44 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                 .execute_batch(schema)
                 .map_err(|error| database_error(&error))?;
         }
+    }
+    if version < 21 {
+        migration
+            .execute_batch(
+                "ALTER TABLE artifact_preset_slots
+                     ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE artifact_preset_results
+                     ADD COLUMN affected_json TEXT NOT NULL DEFAULT '[]';",
+            )
+            .map_err(|error| database_error(&error))?;
+    }
+    if version < 22 {
+        migration
+            .execute_batch(crate::presets::GLOBAL_AUTO_WEAR_SCHEMA)
+            .map_err(|error| database_error(&error))?;
+    }
+    if version < 23 {
+        migration
+            .execute_batch(
+                "CREATE TABLE artifact_preset_results_v23 (
+                     preset_id INTEGER PRIMARY KEY
+                         REFERENCES artifact_presets(id) ON DELETE CASCADE,
+                     outcome TEXT NOT NULL
+                         CHECK(outcome IN ('complete', 'partial', 'failed', 'conflict')),
+                     slots_json TEXT NOT NULL,
+                     affected_json TEXT NOT NULL DEFAULT '[]',
+                     conflicts_json TEXT NOT NULL DEFAULT '[]',
+                     recorded_at INTEGER NOT NULL
+                 );
+                 INSERT INTO artifact_preset_results_v23
+                     (preset_id, outcome, slots_json, affected_json, conflicts_json, recorded_at)
+                 SELECT preset_id, outcome, slots_json, affected_json, '[]', recorded_at
+                 FROM artifact_preset_results;
+                 DROP TABLE artifact_preset_results;
+                 ALTER TABLE artifact_preset_results_v23
+                     RENAME TO artifact_preset_results;",
+            )
+            .map_err(|error| database_error(&error))?;
     }
     migration
         .pragma_update(None, "user_version", SCHEMA_VERSION)

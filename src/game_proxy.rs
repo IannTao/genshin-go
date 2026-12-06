@@ -148,10 +148,128 @@ pub fn effective_status(
     }
 }
 
+/// One resolved per-slot artifact wear instruction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WearSlotCommand {
+    /// Target slot.
+    pub slot: protocol::ArtifactSlot,
+    /// Artifact instance GUID to equip.
+    pub artifact_guid: u64,
+    /// Fingerprint expected at execution time.
+    pub fingerprint: String,
+}
+
+/// One resolved wear request containing only the preset's non-empty slots.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WearCommand {
+    /// Target character instance GUID.
+    pub character_guid: u64,
+    /// Per-slot instructions; empty preset slots are omitted.
+    pub slots: Vec<WearSlotCommand>,
+}
+
+/// One per-slot execution outcome reported by the in-game agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WearSlotStatus {
+    /// The artifact was equipped.
+    Equipped,
+    /// The instance no longer exists.
+    Missing,
+    /// The instance fingerprint no longer matches.
+    FingerprintMismatch,
+    /// The in-game write failed for another reason.
+    Failed,
+}
+
+impl WearSlotStatus {
+    /// Returns the Chinese label shown in preset wear results.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Equipped => "已装备",
+            Self::Missing => "缺失",
+            Self::FingerprintMismatch => "指纹不符",
+            Self::Failed => "失败",
+        }
+    }
+}
+
+/// One per-slot result reported by the in-game agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WearSlotReport {
+    /// Slot the command targeted.
+    pub slot: protocol::ArtifactSlot,
+    /// Per-slot outcome.
+    pub status: WearSlotStatus,
+    /// Optional agent detail for failures.
+    pub detail: String,
+}
+
+/// Per-slot results of one resolved wear request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WearReport {
+    /// Results in the same order as the submitted commands.
+    pub slots: Vec<WearSlotReport>,
+}
+
+/// One artifact equipped by a character after a wear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EquippedSlot {
+    /// Equipment slot.
+    pub slot: protocol::ArtifactSlot,
+    /// Equipped artifact instance GUID.
+    pub artifact_guid: u64,
+}
+
 /// Narrow in-game agent port used by the workbench UI.
 pub trait GameProxyPort {
     /// Returns the latest agent handshake state.
     fn status(&self) -> GameProxyStatus;
+
+    /// Returns the verified UID reported by the connected agent, when readable.
+    fn active_uid(&self) -> Option<String> {
+        None
+    }
+
+    /// Reads the agent's artifact warehouse snapshot for wear resolution.
+    fn artifacts(&self) -> Result<Vec<protocol::Artifact>, String> {
+        Err("游戏内代理未连接，无法读取圣遗物仓库".into())
+    }
+
+    /// Executes one already resolved wear command.
+    fn wear(&self, command: WearCommand) -> Result<WearReport, String> {
+        let _ = command;
+        Err("游戏内代理未连接，无法穿戴".into())
+    }
+
+    /// Reads the current equipment of one character after a wear.
+    fn equipment(&self, character_guid: u64) -> Result<Vec<EquippedSlot>, String> {
+        let _ = character_guid;
+        Err("游戏内代理未连接，无法读取当前装备".into())
+    }
+
+    /// Returns the latest scene ID reported by the connected agent, when known.
+    fn scene_id(&self) -> Option<u32> {
+        None
+    }
+
+    /// Returns the latest active team member character GUIDs reported by the agent.
+    fn team(&self) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// Drains pending unsolicited agent events accumulated since the last call.
+    fn drain_events(&self) -> Vec<protocol::AgentEvent> {
+        Vec::new()
+    }
+
+    /// Returns a reactive revision counter bumped whenever new agent events arrive.
+    fn event_revision(&self) -> u64 {
+        0
+    }
+
+    /// Closes any open agent transport when the launcher exits.
+    fn disconnect(&self) {}
 }
 
 /// Default [`GameProxyPort`] adapter for platforms without a named-pipe client.
@@ -193,6 +311,58 @@ impl GameProxyAccess {
             (self.injection_enabled)(),
             (self.agent_enabled)(),
         )
+    }
+
+    /// Returns the verified in-game UID reported by the agent.
+    pub(crate) fn active_uid(&self) -> Option<String> {
+        self.port.active_uid()
+    }
+
+    /// Reads the agent's artifact warehouse snapshot.
+    pub(crate) fn artifacts(&self) -> Result<Vec<protocol::Artifact>, String> {
+        self.port.artifacts()
+    }
+
+    /// Executes one already resolved wear command.
+    pub(crate) fn wear(&self, command: WearCommand) -> Result<WearReport, String> {
+        self.port.wear(command)
+    }
+
+    /// Reads the current equipment of one character after a wear.
+    pub(crate) fn equipment(&self, character_guid: u64) -> Result<Vec<EquippedSlot>, String> {
+        self.port.equipment(character_guid)
+    }
+
+    /// Returns the current scene ID when the effective proxy state allows writes.
+    pub(crate) fn scene_id(&self) -> Option<u32> {
+        self.status()
+            .writable()
+            .then(|| self.port.scene_id())
+            .flatten()
+    }
+
+    /// Returns the current team character GUIDs when the effective proxy state allows writes.
+    pub(crate) fn team(&self) -> Vec<u64> {
+        if self.status().writable() {
+            self.port.team()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Drains pending agent events from the underlying port.
+    pub(crate) fn drain_events(&self) -> Vec<protocol::AgentEvent> {
+        self.port.drain_events()
+    }
+
+    /// Returns the reactive event revision counter exposed by the underlying port.
+    pub(crate) fn event_revision(&self) -> u64 {
+        self.port.event_revision()
+    }
+
+    /// Closes the underlying agent connection when the launcher stops.
+    pub(crate) fn disconnect(&self) {
+        self.port.disconnect();
     }
 }
 

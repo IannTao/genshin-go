@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use super::*;
 use crate::game_proxy::{
-    AGENT_PROTOCOL_VERSION, GameProxyStatus,
+    AGENT_PROTOCOL_VERSION, EquippedSlot, GameProxyStatus, WearCommand as DomainWearCommand,
+    WearSlotCommand as DomainWearSlotCommand, WearSlotStatus,
     protocol::{ArtifactSlot, HandshakeFailureKind, WearCommand, WearOutcome, WearSlotCommand},
     test_server::{ServerBehavior, TestAgent, TestServer},
 };
@@ -233,6 +234,73 @@ fn named_pipe_port_caches_the_latest_handshake_status() {
     port.refresh();
     assert!(matches!(port.status(), GameProxyStatus::Connected(_)));
     assert!(port.status().writable());
+    assert_eq!(port.active_uid().as_deref(), Some("800000000"));
+}
+
+#[test]
+fn named_pipe_port_resolves_artifacts_wears_and_refreshes_equipment() {
+    let agent = TestAgent::normal();
+    let path = format!(r"\\.\pipe\genshin-go-test-port-{}", std::process::id());
+    let client = || {
+        GameProxyClient::for_pipe(&path)
+            .unwrap_or_else(|error| panic!("测试管道无效：{error}"))
+            .with_timeouts(ProxyTimeouts {
+                connect: Duration::from_secs(1),
+                request: TEST_REQUEST_TIMEOUT,
+            })
+    };
+
+    {
+        let server = TestServer::start_at(&path, agent.clone())
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        port.refresh();
+        assert_eq!(port.active_uid().as_deref(), Some("800000000"));
+        drop(server);
+    }
+    {
+        let server = TestServer::start_at(&path, agent.clone())
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        assert_eq!(
+            port.artifacts()
+                .unwrap_or_else(|error| panic!("仓库读取失败：{error}")),
+            agent.artifacts
+        );
+        drop(server);
+    }
+    {
+        let server = TestServer::start_at(&path, agent.clone())
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        let report = port
+            .wear(DomainWearCommand {
+                character_guid: 11,
+                slots: vec![DomainWearSlotCommand {
+                    slot: ArtifactSlot::Flower,
+                    artifact_guid: 21,
+                    fingerprint: "fp-21".into(),
+                }],
+            })
+            .unwrap_or_else(|error| panic!("穿戴失败：{error}"));
+        assert_eq!(report.slots.len(), 1);
+        assert_eq!(report.slots[0].status, WearSlotStatus::Equipped);
+        drop(server);
+    }
+    {
+        let server = TestServer::start_at(&path, agent)
+            .unwrap_or_else(|error| panic!("测试服务端启动失败：{error}"));
+        let port = NamedPipeGameProxyPort::new(client());
+        assert_eq!(
+            port.equipment(11)
+                .unwrap_or_else(|error| panic!("装备刷新失败：{error}")),
+            vec![EquippedSlot {
+                slot: ArtifactSlot::Flower,
+                artifact_guid: 21,
+            }]
+        );
+        drop(server);
+    }
 }
 
 #[test]
@@ -246,4 +314,36 @@ fn test_server_can_restart_on_the_same_pipe_name() {
     let server = TestServer::start_at(&path, TestAgent::normal())
         .unwrap_or_else(|error| panic!("重启失败：{error}"));
     let _session = connect(&server);
+}
+
+#[test]
+fn named_pipe_port_tracks_scene_team_events_and_clears_on_disconnect() {
+    let mut agent = TestAgent::normal();
+    agent.events = vec![
+        AgentEvent::SceneChanged { scene_id: 20_005 },
+        AgentEvent::TeamChanged {
+            members: vec![11, 12],
+        },
+    ];
+    let server = start(agent);
+    let port = NamedPipeGameProxyPort::new(client_for(&server));
+    port.refresh();
+    assert!(port.status().writable());
+    assert_eq!(port.active_uid().as_deref(), Some("800000000"));
+    assert_eq!(port.scene_id(), Some(20_005));
+    assert_eq!(port.team(), vec![11, 12]);
+    assert!(port.event_revision() > 0);
+    let events = port.drain_events();
+    assert!(events.contains(&AgentEvent::UidReadable { uid: 800_000_000 }));
+    assert!(events.contains(&AgentEvent::SceneChanged { scene_id: 20_005 }));
+    assert!(events.contains(&AgentEvent::TeamChanged {
+        members: vec![11, 12]
+    }));
+    assert_eq!(port.drain_events(), Vec::new());
+
+    port.disconnect();
+    assert_eq!(port.status(), GameProxyStatus::Disconnected);
+    assert_eq!(port.active_uid(), None);
+    assert_eq!(port.scene_id(), None);
+    assert_eq!(port.team(), Vec::<u64>::new());
 }

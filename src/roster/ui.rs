@@ -21,13 +21,16 @@ pub(super) fn section(context: RosterContext) -> View {
         open_home,
         open_library,
         game_proxy,
+        auto_wear,
     } = context;
     let selected = signal(None::<String>);
+    let preset_signals = detail::PresetSignals::new(auto_wear.presets_revision());
     effect(move || {
         profile.get();
         if selected.get_untracked().is_some() {
             selected.set(None);
         }
+        preset_signals.reset();
     });
     view().child(dynamic(move || {
         revision.get();
@@ -65,9 +68,13 @@ pub(super) fn section(context: RosterContext) -> View {
                         local_db,
                         &uid,
                         character,
+                        &roster.characters,
                         data.as_deref(),
                         &open_library,
                         &game_proxy,
+                        &auto_wear,
+                        encyclopedia.clone(),
+                        &preset_signals,
                         move || selected.set(None),
                     );
                 }

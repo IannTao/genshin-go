@@ -1,10 +1,14 @@
 use super::{
-    EquippedArtifact, EquippedArtifacts, MaterialSnapshot,
+    ArtifactEntry, ArtifactSubstat, EquippedArtifact, EquippedArtifacts, MaterialSnapshot,
     archive::{Artifact, CaptureTime, Inventory},
 };
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt::Write as _,
+    path::PathBuf,
+};
 
 pub(super) const SCHEMA: &str = "
     CREATE TABLE inventory_snapshots (
@@ -107,36 +111,112 @@ pub(super) fn equipped_artifacts(
     character_key: &str,
 ) -> Result<Option<EquippedArtifacts>, String> {
     db.read(|tx| {
-        let Some((id, captured_at)) = tx.query_optional(
-            "SELECT id, captured_at FROM inventory_snapshots
-             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
-            params![uid, super::ARTIFACTS],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )?
-        else {
+        let Some((captured_at, artifacts)) = latest_artifacts(tx, uid)? else {
             return Ok(None);
         };
-        let json: String = tx.query_row(
-            "SELECT artifacts_json FROM inventory_snapshots WHERE id = ?1 AND uid = ?2",
-            params![id, uid],
-            |row| row.get(0),
-        )?;
-        let artifacts: Vec<Artifact> = serde_json::from_str(&json)
-            .map_err(|error| DbError::from(format!("无法读取已保存的圣遗物快照：{error}")))?;
         Ok(Some(EquippedArtifacts {
             captured_at,
             artifacts: artifacts
                 .into_iter()
                 .filter(|artifact| artifact.location.as_deref() == Some(character_key))
                 .map(|artifact| EquippedArtifact {
+                    instance_guid: artifact.instance_guid,
                     slot_key: artifact.slot_key,
                     set_key: artifact.set_key,
+                    rarity: artifact.rarity,
                     level: artifact.level,
                     main_stat_key: artifact.main_stat_key,
                 })
                 .collect(),
         }))
     })
+}
+
+/// Loads every artifact from the latest artifact snapshot for preset selection.
+pub(super) fn artifact_warehouse(db: &LocalDb, uid: &str) -> Result<Vec<ArtifactEntry>, String> {
+    db.read(|tx| Ok(latest_artifacts(tx, uid)?.map_or_else(Vec::new, |(_, artifacts)| artifacts)))
+}
+
+fn latest_artifacts(
+    tx: &ReadTx<'_>,
+    uid: &str,
+) -> Result<Option<(String, Vec<ArtifactEntry>)>, DbError> {
+    let Some((id, captured_at)) = tx.query_optional(
+        "SELECT id, captured_at FROM inventory_snapshots
+         WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
+        params![uid, super::ARTIFACTS],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+    )?
+    else {
+        return Ok(None);
+    };
+    let json: String = tx.query_row(
+        "SELECT artifacts_json FROM inventory_snapshots WHERE id = ?1 AND uid = ?2",
+        params![id, uid],
+        |row| row.get(0),
+    )?;
+    let artifacts: Vec<Artifact> = serde_json::from_str(&json)
+        .map_err(|error| DbError::from(format!("无法读取已保存的圣遗物快照：{error}")))?;
+    Ok(Some((captured_at, artifact_entries(&artifacts))))
+}
+
+fn artifact_entries(artifacts: &[Artifact]) -> Vec<ArtifactEntry> {
+    let mut occurrences: HashMap<String, usize> = HashMap::new();
+    artifacts
+        .iter()
+        .map(|artifact| {
+            let base = artifact_identity(artifact);
+            let occurrence = occurrences.entry(base.clone()).or_insert(0);
+            let instance_guid = if *occurrence == 0 {
+                base
+            } else {
+                format!("{base}-{occurrence}")
+            };
+            *occurrence += 1;
+            ArtifactEntry {
+                instance_guid,
+                slot_key: artifact.slot_key.clone(),
+                set_key: artifact.set_key.clone(),
+                rarity: artifact.rarity,
+                level: artifact.level,
+                main_stat_key: artifact.main_stat_key.clone(),
+                substats: artifact
+                    .substats
+                    .iter()
+                    .map(|stat| ArtifactSubstat {
+                        key: stat.key.clone(),
+                        value: stat.value,
+                    })
+                    .collect(),
+                location: artifact.location.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Hashes the artifact content into a stable identity because GOOD v3 has no instance GUID.
+fn artifact_identity(artifact: &Artifact) -> String {
+    let mut canonical = format!(
+        "{}|{}|{}|{}|{}",
+        artifact.set_key,
+        artifact.slot_key,
+        artifact.rarity,
+        artifact.level,
+        artifact.main_stat_key
+    );
+    for stat in artifact
+        .substats
+        .iter()
+        .chain(&artifact.unactivated_substats)
+    {
+        let _ = write!(canonical, "|{}={}", stat.key, stat.value.to_bits());
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in canonical.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("artifact-{hash:016x}")
 }
 
 pub(super) fn inventory(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<Inventory, DbError> {

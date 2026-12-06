@@ -1,5 +1,6 @@
 use super::{
-    AutoWear, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome, WearResult,
+    AutoWear, AutoWearSummary, Automation, GlobalAutoWear, Preset, PresetDraft, PresetSlotBinding,
+    Slot, WearOutcome, WearResult,
 };
 use crate::local_db::{DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
@@ -49,6 +50,16 @@ pub(super) const SCHEMA: &str = "
         enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
         risk_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(risk_confirmed IN (0, 1))
     );";
+
+pub(super) const GLOBAL_AUTO_WEAR_SCHEMA: &str = "
+    CREATE TABLE artifact_auto_wear_global (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+        risk_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(risk_confirmed IN (0, 1)),
+        last_result_json TEXT NOT NULL DEFAULT ''
+    );
+    INSERT INTO artifact_auto_wear_global (singleton, enabled, risk_confirmed, last_result_json)
+    VALUES (1, 0, 0, '');";
 
 struct PresetRow {
     id: i64,
@@ -100,6 +111,51 @@ pub(crate) fn save_preset(db: &LocalDb, draft: &PresetDraft) -> Result<i64, Stri
         let preset_id = tx.last_insert_rowid();
         insert_slots(tx, preset_id, &draft.slots)?;
         Ok(preset_id)
+    })
+}
+
+/// Renames one preset owned by `uid` and replaces every slot binding.
+pub(crate) fn update_preset(
+    db: &LocalDb,
+    uid: &str,
+    preset_id: i64,
+    name: &str,
+    slots: &[PresetSlotBinding],
+) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("请输入圣遗物预设名称".into());
+    }
+    validate_slots(slots)?;
+    db.write(|tx| {
+        ensure_preset(tx, uid, preset_id)?;
+        let character_guid: String = tx.query_row(
+            "SELECT character_guid FROM artifact_presets WHERE id = ?1 AND uid = ?2",
+            params![preset_id, uid],
+            |row| row.get(0),
+        )?;
+        let duplicate: bool = tx.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM artifact_presets
+                WHERE uid = ?1 AND character_guid = ?2 AND name = ?3 AND id <> ?4
+            )",
+            params![uid, character_guid, name, preset_id],
+            |row| row.get(0),
+        )?;
+        if duplicate {
+            return Err("同一角色下已存在同名圣遗物预设".into());
+        }
+        tx.execute(
+            "UPDATE artifact_presets SET name = ?3, updated_at = unixepoch()
+             WHERE id = ?1 AND uid = ?2",
+            params![preset_id, uid, name],
+        )?;
+        tx.execute(
+            "DELETE FROM artifact_preset_slots WHERE preset_id = ?1",
+            [preset_id],
+        )?;
+        insert_slots(tx, preset_id, slots)?;
+        Ok(())
     })
 }
 
@@ -201,17 +257,31 @@ pub(crate) fn save_result(
 ) -> Result<(), String> {
     let slots = serde_json::to_string(&result.slots)
         .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
+    let affected = serde_json::to_string(&result.affected_characters)
+        .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
+    let conflicts = serde_json::to_string(&result.conflicts)
+        .map_err(|error| format!("无法保存圣遗物穿戴结果：{error}"))?;
     let outcome = result.outcome.key();
     db.write(|tx| {
         ensure_preset(tx, uid, preset_id)?;
         tx.execute(
-            "INSERT INTO artifact_preset_results (preset_id, outcome, slots_json, recorded_at)
-             VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO artifact_preset_results
+                 (preset_id, outcome, slots_json, affected_json, conflicts_json, recorded_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(preset_id) DO UPDATE SET
                  outcome = excluded.outcome,
                  slots_json = excluded.slots_json,
+                 affected_json = excluded.affected_json,
+                 conflicts_json = excluded.conflicts_json,
                  recorded_at = excluded.recorded_at",
-            params![preset_id, outcome, slots, result.recorded_at],
+            params![
+                preset_id,
+                outcome,
+                slots,
+                affected,
+                conflicts,
+                result.recorded_at
+            ],
         )?;
         Ok(())
     })
@@ -246,6 +316,78 @@ pub(crate) fn save_auto_wear(db: &LocalDb, uid: &str, settings: AutoWear) -> Res
                  enabled = excluded.enabled,
                  risk_confirmed = excluded.risk_confirmed",
             params![uid, settings.enabled, settings.risk_confirmed],
+        )?;
+        Ok(())
+    })
+}
+
+/// Loads the machine-wide automatic wear switch, risk confirmation, and latest summary.
+pub(crate) fn global_auto_wear(db: &LocalDb) -> Result<GlobalAutoWear, String> {
+    db.read(|tx| {
+        let row = tx.query_optional(
+            "SELECT enabled, risk_confirmed, last_result_json
+             FROM artifact_auto_wear_global
+             WHERE singleton = 1",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, bool>(0)?,
+                    row.get::<_, bool>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )?;
+        let Some((enabled, risk_confirmed, last_json)) = row else {
+            return Ok(GlobalAutoWear::default());
+        };
+        let last_summary = if last_json.trim().is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::from_str::<AutoWearSummary>(&last_json)
+                    .map_err(|_| DbError::from("本机自动换装结果记录无效"))?,
+            )
+        };
+        Ok(GlobalAutoWear {
+            enabled,
+            risk_confirmed,
+            last_summary,
+        })
+    })
+}
+
+/// Saves the machine-wide automatic wear switch and risk confirmation without overwriting the last summary.
+pub(crate) fn save_global_auto_wear(db: &LocalDb, settings: AutoWear) -> Result<(), String> {
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO artifact_auto_wear_global (singleton, enabled, risk_confirmed, last_result_json)
+             VALUES (1, ?1, ?2, '')
+             ON CONFLICT(singleton) DO UPDATE SET
+                 enabled = excluded.enabled,
+                 risk_confirmed = excluded.risk_confirmed",
+            params![settings.enabled, settings.risk_confirmed],
+        )?;
+        Ok(())
+    })
+}
+
+/// Persists the latest machine-wide automatic wear summary for display on the home card.
+pub(crate) fn save_global_auto_wear_summary(
+    db: &LocalDb,
+    summary: Option<&AutoWearSummary>,
+) -> Result<(), String> {
+    let encoded = match summary {
+        Some(summary) => serde_json::to_string(summary)
+            .map_err(|error| format!("无法保存自动换装结果：{error}"))?,
+        None => String::new(),
+    };
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO artifact_auto_wear_global (singleton, enabled, risk_confirmed, last_result_json)
+             VALUES (1, 0, 0, ?1)
+             ON CONFLICT(singleton) DO UPDATE SET
+                 last_result_json = excluded.last_result_json",
+            [encoded],
         )?;
         Ok(())
     })
@@ -299,12 +441,13 @@ fn insert_slots(
         };
         tx.execute(
             "INSERT INTO artifact_preset_slots
-                 (preset_id, slot, instance_guid, set_key, rarity, level, main_stat_key)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 (preset_id, slot, instance_guid, fingerprint, set_key, rarity, level, main_stat_key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 preset_id,
                 slot.key(),
                 binding.instance_guid.trim(),
+                binding.fingerprint.trim(),
                 binding.set_key.trim(),
                 binding.rarity,
                 binding.level,
@@ -398,22 +541,29 @@ fn hydrate(tx: &ReadTx<'_>, row: PresetRow) -> Result<Preset, DbError> {
         .unwrap_or_default();
     let result = tx
         .query_optional(
-            "SELECT outcome, slots_json, recorded_at FROM artifact_preset_results
+            "SELECT outcome, slots_json, affected_json, conflicts_json, recorded_at
+             FROM artifact_preset_results
              WHERE preset_id = ?1",
             [row.id],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
                 ))
             },
         )?
-        .map(|(outcome, slots, recorded_at)| {
+        .map(|(outcome, slots, affected, conflicts, recorded_at)| {
             Ok::<_, DbError>(WearResult {
                 outcome: WearOutcome::from_key(&outcome)
                     .ok_or_else(|| DbError::from("本机圣遗物穿戴结果无效"))?,
                 slots: serde_json::from_str(&slots)
+                    .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
+                affected_characters: serde_json::from_str(&affected)
+                    .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
+                conflicts: serde_json::from_str(&conflicts)
                     .map_err(|_| DbError::from("本机圣遗物穿戴结果无效"))?,
                 recorded_at,
             })
@@ -434,7 +584,7 @@ fn hydrate(tx: &ReadTx<'_>, row: PresetRow) -> Result<Preset, DbError> {
 
 fn load_slots(tx: &ReadTx<'_>, preset_id: i64) -> Result<Vec<PresetSlotBinding>, DbError> {
     let mut bindings: Vec<PresetSlotBinding> = tx.query_try_collect(
-        "SELECT slot, instance_guid, set_key, rarity, level, main_stat_key
+        "SELECT slot, instance_guid, fingerprint, set_key, rarity, level, main_stat_key
          FROM artifact_preset_slots WHERE preset_id = ?1",
         [preset_id],
         |row| {
@@ -442,17 +592,19 @@ fn load_slots(tx: &ReadTx<'_>, preset_id: i64) -> Result<Vec<PresetSlotBinding>,
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
-                row.get::<_, u8>(3)?,
+                row.get::<_, String>(3)?,
                 row.get::<_, u8>(4)?,
-                row.get::<_, String>(5)?,
+                row.get::<_, u8>(5)?,
+                row.get::<_, String>(6)?,
             ))
         },
-        |(slot, instance_guid, set_key, rarity, level, main_stat_key)| {
+        |(slot, instance_guid, fingerprint, set_key, rarity, level, main_stat_key)| {
             let slot =
                 Slot::from_key(&slot).ok_or_else(|| DbError::from("本机圣遗物预设部位无效"))?;
             Ok(PresetSlotBinding {
                 slot,
                 instance_guid,
+                fingerprint,
                 set_key,
                 rarity,
                 level,

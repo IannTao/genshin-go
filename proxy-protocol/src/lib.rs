@@ -54,6 +54,41 @@ pub enum ArtifactSlot {
     Circlet,
 }
 
+impl ArtifactSlot {
+    /// Every slot in the order the game displays them.
+    pub const ALL: [Self; 5] = [
+        Self::Flower,
+        Self::Plume,
+        Self::Sands,
+        Self::Goblet,
+        Self::Circlet,
+    ];
+
+    /// Returns the stable `GOOD` slot key.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Flower => "flower",
+            Self::Plume => "plume",
+            Self::Sands => "sands",
+            Self::Goblet => "goblet",
+            Self::Circlet => "circlet",
+        }
+    }
+
+    /// Returns the Chinese slot name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Flower => "生之花",
+            Self::Plume => "死之羽",
+            Self::Sands => "时之沙",
+            Self::Goblet => "空之杯",
+            Self::Circlet => "理之冠",
+        }
+    }
+}
+
 /// Talent levels reported for one owned character.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TalentLevels {

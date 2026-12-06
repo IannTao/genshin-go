@@ -45,6 +45,8 @@ use super::{
 
 static NEXT_PIPE: AtomicU32 = AtomicU32::new(0);
 const CLOSE_POLL: Duration = Duration::from_millis(20);
+/// Keeps a rejected handshake pipe open long enough for the client to read it before EOF.
+const HANDSHAKE_GRACE: Duration = Duration::from_millis(500);
 
 /// Scripted behaviour of one test agent connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,10 +267,12 @@ async fn handle(
         }
         ServerBehavior::MalformedJsonHandshake => {
             write_raw(server, &3_u32.to_le_bytes(), b"{{{").await?;
+            tokio::time::sleep(HANDSHAKE_GRACE).await;
             return Ok(());
         }
         ServerBehavior::OversizedHandshake => {
             write_raw(server, &u32::MAX.to_le_bytes(), &[]).await?;
+            tokio::time::sleep(HANDSHAKE_GRACE).await;
             return Ok(());
         }
         ServerBehavior::TruncatedHandshake => {

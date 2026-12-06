@@ -903,6 +903,7 @@ fn fresh_database_creates_artifact_preset_schema_and_reopens_idempotently()
     let temp = TempDb::with_uids("genshin-go-presets-migration-fresh", &["123456789"])?;
     let expected: Vec<String> = [
         "artifact_auto_wear",
+        "artifact_auto_wear_global",
         "artifact_preset_automation",
         "artifact_preset_results",
         "artifact_preset_slots",
@@ -934,7 +935,7 @@ fn upgrades_v18_database_with_artifact_presets_without_losing_existing_history()
     let db = LocalDb::open(app_data.clone())?;
     let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
     assert_eq!(version, super::migrations::SCHEMA_VERSION);
-    assert_eq!(preset_tables(&db)?.len(), 5);
+    assert_eq!(preset_tables(&db)?.len(), 6);
     let snapshots: i64 = db.read(|tx| {
         tx.query_row("SELECT COUNT(*) FROM inventory_snapshots", [], |row| {
             row.get(0)
