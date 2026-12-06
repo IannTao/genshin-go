@@ -330,7 +330,7 @@ impl NamedPipeGameProxyPort {
                 *self.session.borrow_mut() = Some(session);
             }
             Err(error) => {
-                self.reset_disconnected(error.status());
+                self.reset_disconnected(GameProxyStatus::from(error.status()));
             }
         }
     }
