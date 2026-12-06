@@ -311,6 +311,17 @@ mod wear_entry_scan_tests {
         "network",
     ];
 
+    /// Field-name fragments that identify equipment state and request payload classes.
+    const FIELD_KEYWORDS: &[&str] = &[
+        "equipguid",
+        "equiplist",
+        "equiptype",
+        "wearequip",
+        "avatarguid",
+        "relicguid",
+        "itemguid",
+    ];
+
     fn matches_any(name: &str, keywords: &[&str]) -> bool {
         let lower = name.to_ascii_lowercase();
         keywords.iter().any(|keyword| lower.contains(keyword))
@@ -601,8 +612,10 @@ mod wear_entry_scan_tests {
         let mut method_matches = String::new();
         let mut class_tables = String::new();
         let mut known_tables = String::new();
+        let mut field_matches = String::new();
         let mut method_count = 0_usize;
         let mut class_match_count = 0_usize;
+        let mut field_match_count = 0_usize;
 
         for (scanned, &(index, klass)) in unique_classes.iter().enumerate() {
             if scanned % 4096 == 0 {
@@ -618,6 +631,34 @@ mod wear_entry_scan_tests {
                 continue;
             };
             method_count += methods.len();
+
+            let fields = inspector.read_fields(klass).unwrap_or_default();
+            if fields
+                .iter()
+                .any(|field| matches_any(&field.name, FIELD_KEYWORDS))
+            {
+                field_match_count += 1;
+                let _ = writeln!(
+                    field_matches,
+                    "### idx={index} class={class_name} klass=0x{klass:X} fields={}",
+                    fields.len()
+                );
+                for field in &fields {
+                    let static_mark = if field.is_static { " [static]" } else { "" };
+                    let _ = writeln!(
+                        field_matches,
+                        "  f +0x{:X} {}{static_mark}",
+                        field.offset, field.name
+                    );
+                }
+                for (method_index, method) in methods.iter().enumerate() {
+                    let _ = write!(
+                        field_matches,
+                        "{}",
+                        format_entry(index, &class_name, klass, method_index, method, module_base)
+                    );
+                }
+            }
 
             if matches_any(&class_name, CLASS_KEYWORDS) {
                 class_match_count += 1;
@@ -672,13 +713,15 @@ mod wear_entry_scan_tests {
             report,
             "# Genshin-Go wear entry scan\npid={pid} base=0x{module_base:X} \
              pe=0x{timestamp:08X} type_defs={} unique_classes={} methods={method_count} \
-             class_matches={class_match_count} method_matches={}",
+             class_matches={class_match_count} method_matches={} field_matches={field_match_count}",
             schema::TYPE_DEF_TABLE_LEN,
             unique_classes.len(),
             method_matches.lines().count()
         );
         report.push_str("\n## METHOD NAME MATCHES\n");
         report.push_str(&method_matches);
+        report.push_str("\n## CLASS FIELD MATCHES\n");
+        report.push_str(&field_matches);
         report.push_str("\n## CLASS NAME MATCHES\n");
         report.push_str(&class_tables);
         report.push_str("\n## KNOWN GAMEPLAY CLASSES\n");
