@@ -251,3 +251,198 @@ mod external_verify_tests {
         );
     }
 }
+
+/// Read-only scan of every runtime IL2CPP method name to locate wear entry points.
+#[cfg(all(test, target_os = "windows"))]
+mod wear_entry_scan_tests {
+    use std::{collections::HashSet, env, fmt::Write as _, fs, path::PathBuf};
+
+    use super::{
+        il2cpp::Il2CppInspector,
+        memory::{ExternalProcessMemory, MemoryReader},
+        schema,
+    };
+
+    /// Method-name fragments that may mark an equip/wear entry point.
+    const METHOD_KEYWORDS: &[&str] = &[
+        "equip",
+        "relic",
+        "wear",
+        "artifact",
+        "takeoff",
+        "take_off",
+        "puton",
+        "put_on",
+        "reliquary",
+    ];
+
+    /// Class-name fragments whose complete method table is worth reviewing.
+    const CLASS_KEYWORDS: &[&str] = &["relic", "equip", "wear", "artifact", "avatar"];
+
+    /// Gameplay classes that hold equipment state even when method names are opaque.
+    const KNOWN_CLASSES: &[&str] = &[
+        "HDAGEENEGPJ",
+        "PIDAHDPFKBG",
+        "NGCHJLOGLKJ",
+        "HBIJFOJIFAH",
+        "CJJDJJNDMEP",
+        "LOPOKBINJOP",
+        "DFHAIDJGOEG",
+    ];
+
+    fn matches_any(name: &str, keywords: &[&str]) -> bool {
+        let lower = name.to_ascii_lowercase();
+        keywords.iter().any(|keyword| lower.contains(keyword))
+    }
+
+    fn format_entry(
+        class_index: usize,
+        class_name: &str,
+        klass: u64,
+        method_index: usize,
+        method: &super::il2cpp::MethodDesc,
+        module_base: u64,
+    ) -> String {
+        let rva = method.pointer.saturating_sub(module_base);
+        format!(
+            "idx={class_index} class={class_name} klass=0x{klass:X} m={method_index} \
+             name={} entry=YS+0x{rva:X} mi=0x{:X} mdef=0x{:X}\n",
+            method.name, method.method_info, method.method_def
+        )
+    }
+
+    #[test]
+    #[ignore = "需要管理员权限只读访问本机运行中的国服 7.2.0 YuanShen.exe（零注入、零写入）"]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Read-only scan formats method candidates, class tables, and known gameplay classes"
+    )]
+    fn live_wear_entry_scan_running_process() {
+        let pid_str = env::var("GENSHIN_GO_RO_PID").unwrap_or_else(|_| {
+            panic!("请设置环境变量 GENSHIN_GO_RO_PID 为 YuanShen.exe 进程 PID")
+        });
+        let pid: u32 = pid_str
+            .trim()
+            .parse()
+            .unwrap_or_else(|error| panic!("GENSHIN_GO_RO_PID 无效（{pid_str}）：{error}"));
+
+        let mem = ExternalProcessMemory::open(pid)
+            .unwrap_or_else(|error| panic!("只读打开进程失败：{error}"));
+        let module_base = mem.module_base();
+        let timestamp = mem
+            .read_pe_timestamp(module_base)
+            .unwrap_or_else(|| panic!("无法读取 YuanShen.exe PE 时间戳"));
+        assert!(
+            timestamp == schema::PINNED_PE_TIMESTAMP,
+            "PE=0x{timestamp:08X} 不在已验证列表（期望 0x{:08X}）",
+            schema::PINNED_PE_TIMESTAMP
+        );
+
+        let mut inspector = Il2CppInspector::new(&mem, module_base)
+            .unwrap_or_else(|| panic!("IL2CPP 元数据池尚未就绪"));
+        let entries = inspector
+            .type_def_classes()
+            .unwrap_or_else(|| panic!("无法读取运行时类型定义表"));
+
+        let mut seen = HashSet::new();
+        let mut unique_classes = Vec::new();
+        for (index, klass) in entries {
+            if seen.insert(klass) {
+                unique_classes.push((index, klass));
+            }
+        }
+
+        let mut method_matches = String::new();
+        let mut class_tables = String::new();
+        let mut known_tables = String::new();
+        let mut method_count = 0_usize;
+        let mut class_match_count = 0_usize;
+
+        for (scanned, &(index, klass)) in unique_classes.iter().enumerate() {
+            if scanned % 4096 == 0 {
+                eprintln!(
+                    "wear scan: {scanned}/{} classes, {method_count} methods",
+                    unique_classes.len()
+                );
+            }
+            let Some(class_name) = inspector.class_name(klass) else {
+                continue;
+            };
+            let Some(methods) = inspector.read_methods(klass) else {
+                continue;
+            };
+            method_count += methods.len();
+
+            if matches_any(&class_name, CLASS_KEYWORDS) {
+                class_match_count += 1;
+                let _ = writeln!(
+                    class_tables,
+                    "### idx={index} class={class_name} klass=0x{klass:X} methods={}",
+                    methods.len()
+                );
+                for (method_index, method) in methods.iter().enumerate() {
+                    let _ = write!(
+                        class_tables,
+                        "{}",
+                        format_entry(index, &class_name, klass, method_index, method, module_base)
+                    );
+                }
+            }
+
+            if KNOWN_CLASSES.contains(&class_name.as_str()) {
+                let _ = writeln!(
+                    known_tables,
+                    "### idx={index} class={class_name} klass=0x{klass:X} methods={}",
+                    methods.len()
+                );
+                for (method_index, method) in methods.iter().enumerate() {
+                    let _ = write!(
+                        known_tables,
+                        "{}",
+                        format_entry(index, &class_name, klass, method_index, method, module_base)
+                    );
+                }
+            }
+
+            for (method_index, method) in methods.iter().enumerate() {
+                if matches_any(&method.name, METHOD_KEYWORDS) {
+                    let _ = write!(
+                        method_matches,
+                        "{}",
+                        format_entry(index, &class_name, klass, method_index, method, module_base)
+                    );
+                }
+            }
+        }
+
+        let out_dir = env::var("GENSHIN_GO_WEAR_SCAN_OUT_DIR")
+            .map_or_else(|_| env::temp_dir(), PathBuf::from);
+        let path = out_dir.join("genshin_go_wear_entry_scan.txt");
+        let mut report = String::new();
+        let _ = writeln!(
+            report,
+            "# Genshin-Go wear entry scan\npid={pid} base=0x{module_base:X} \
+             pe=0x{timestamp:08X} type_defs={} unique_classes={} methods={method_count} \
+             class_matches={class_match_count} method_matches={}",
+            schema::TYPE_DEF_TABLE_LEN,
+            unique_classes.len(),
+            method_matches.lines().count()
+        );
+        report.push_str("\n## METHOD NAME MATCHES\n");
+        report.push_str(&method_matches);
+        report.push_str("\n## CLASS NAME MATCHES\n");
+        report.push_str(&class_tables);
+        report.push_str("\n## KNOWN GAMEPLAY CLASSES\n");
+        report.push_str(&known_tables);
+
+        fs::write(&path, &report)
+            .unwrap_or_else(|error| panic!("写入 {} 失败：{error}", path.display()));
+        eprintln!(
+            "OK: {} (classes={}, methods={}, method_matches={})",
+            path.display(),
+            unique_classes.len(),
+            method_count,
+            method_matches.lines().count()
+        );
+    }
+}

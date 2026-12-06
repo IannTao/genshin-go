@@ -50,6 +50,24 @@ pub(crate) struct FieldDesc {
 pub(crate) struct MethodDesc {
     pub(crate) name: String,
     pub(crate) pointer: u64,
+    /// Runtime `MethodInfo*` that owns this method descriptor.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "method metadata is used by the Windows wear bridge and entry scan"
+        )
+    )]
+    pub(crate) method_info: u64,
+    /// Runtime method-definition record decoded from `method_info + 0x30`.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "method metadata is used by the Windows wear bridge and entry scan"
+        )
+    )]
+    pub(crate) method_def: u64,
 }
 
 /// Caches IL2CPP class names and generic container layouts for one snapshot read.
@@ -171,9 +189,52 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
                 .mem
                 .read_u64(mi.checked_add(schema::METHOD_POINTER_OFF)?)
                 .unwrap_or(0);
-            out.push(MethodDesc { name, pointer });
+            let method_def = self
+                .mem
+                .read_u64(mi.checked_add(schema::METHOD_DEF_OFF)?)
+                .unwrap_or(0);
+            out.push(MethodDesc {
+                name,
+                pointer,
+                method_info: mi,
+                method_def,
+            });
         }
         Some(out)
+    }
+
+    /// Reads every `Il2CppClass*` slot from the runtime type-definition table.
+    ///
+    /// The table contains one slot per metadata type definition, so the same
+    /// class pointer can appear more than once. Callers that scan the whole
+    /// table should deduplicate before walking methods.
+    #[cfg(all(test, target_os = "windows"))]
+    pub(crate) fn type_def_classes(&self) -> Option<Vec<(usize, u64)>> {
+        let table = self
+            .mem
+            .read_u64(self.module_base.checked_add(schema::RVA_TYPE_DEF_TABLE)?)?;
+        if !is_plausible_pointer(table) {
+            return None;
+        }
+        let mut classes = Vec::with_capacity(schema::TYPE_DEF_TABLE_LEN);
+        let mut buffer = vec![0_u8; 8 * 512];
+        let mut index = 0_usize;
+        while index < schema::TYPE_DEF_TABLE_LEN {
+            let batch = (schema::TYPE_DEF_TABLE_LEN - index).min(512);
+            let byte_len = batch.checked_mul(8)?;
+            let address = table.checked_add(u64::try_from(index).ok()?.checked_mul(8)?)?;
+            self.mem.read_bytes(address, &mut buffer[..byte_len])?;
+            for offset in 0..batch {
+                let start = offset.checked_mul(8)?;
+                let bytes = buffer.get(start..start + 8)?;
+                let klass = u64::from_le_bytes(bytes.try_into().ok()?);
+                if is_plausible_pointer(klass) {
+                    classes.push((index + offset, klass));
+                }
+            }
+            index += batch;
+        }
+        Some(classes)
     }
 
     /// Finds one method of `klass` by name.
