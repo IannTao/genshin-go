@@ -107,7 +107,11 @@ async fn handle_client(
                 let Message::Request(request) = envelope.message else {
                     continue;
                 };
-                let response = respond(source, last.as_ref(), request);
+                let fresh = match request {
+                    ProxyRequest::Wear(_) => None,
+                    _ => source.snapshot().ok(),
+                };
+                let response = respond(source, fresh.as_ref().or(last.as_ref()), request);
                 write_envelope(server, &Envelope::response(id, response)).await?;
             }
             Ok(Err(error)) => return Err(error),

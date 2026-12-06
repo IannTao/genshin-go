@@ -10,6 +10,8 @@ use std::{
     collections::BTreeMap,
     env, fmt, fs,
     path::{Path, PathBuf},
+    sync::Mutex,
+    time::{Duration, Instant},
 };
 
 use genshin_go_proxy_protocol::{
@@ -215,28 +217,23 @@ impl GameSource for FixtureSource {
     }
 }
 
+/// Maximum age of a cached live snapshot reused across bursty queries.
+const LIVE_CACHE_TTL: Duration = Duration::from_millis(250);
+
 /// Production source backed by the live game process.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct LiveSource {
     game_build: String,
-    unavailable: String,
+    cache: Mutex<Option<(Instant, Snapshot)>>,
 }
 
 impl LiveSource {
-    /// Detects the game build and keeps the live bridge fail-closed.
+    /// Detects the game build and initializes the build-pinned live reader.
     pub(crate) fn new() -> Self {
         let game_build = detect_game_build().unwrap_or_else(|| "unknown".to_owned());
-        let unavailable = if SUPPORTED_GAME_BUILDS
-            .iter()
-            .any(|build| build == &game_build)
-        {
-            "当前构建缺少实时读取桥接，代理不会伪造角色、圣遗物、场景或队伍数据".to_owned()
-        } else {
-            format!("游戏构建 {game_build} 不在已验证列表中，代理保持只读")
-        };
         Self {
             game_build,
-            unavailable,
+            cache: Mutex::new(None),
         }
     }
 }
@@ -247,14 +244,23 @@ impl GameSource for LiveSource {
     }
 
     fn snapshot(&self) -> Result<Snapshot, SourceError> {
-        if SUPPORTED_GAME_BUILDS
+        if !SUPPORTED_GAME_BUILDS
             .iter()
             .any(|build| build == &self.game_build)
         {
-            Err(SourceError::Unavailable(self.unavailable.clone()))
-        } else {
-            Err(SourceError::UnsupportedBuild(self.game_build.clone()))
+            return Err(SourceError::UnsupportedBuild(self.game_build.clone()));
         }
+        if let Ok(guard) = self.cache.lock()
+            && let Some((captured_at, cached)) = guard.as_ref()
+            && captured_at.elapsed() < LIVE_CACHE_TTL
+        {
+            return Ok(cached.clone());
+        }
+        let snapshot = crate::live::read_current_process_snapshot()?;
+        if let Ok(mut guard) = self.cache.lock() {
+            *guard = Some((Instant::now(), snapshot.clone()));
+        }
+        Ok(snapshot)
     }
 }
 

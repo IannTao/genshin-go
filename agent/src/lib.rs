@@ -5,6 +5,7 @@
 //! implemented by `genshin-go-proxy-protocol`. It never opens a network socket,
 //! captures packets, or fabricates server requests.
 
+mod live;
 mod server;
 mod source;
 
