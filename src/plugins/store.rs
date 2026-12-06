@@ -41,7 +41,9 @@ pub(super) fn discover_plugins(plugins_root: &Path) -> Result<Vec<PluginMeta>, S
         let Some(dir_name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if dir_name.starts_with('.') {
+        if dir_name.starts_with('.')
+            || dir_name.eq_ignore_ascii_case(crate::game_proxy::BUILTIN_AGENT_DIR)
+        {
             continue;
         }
         if let Some(meta) = inspect_plugin_dir(&path, dir_name) {
@@ -862,6 +864,37 @@ mod tests {
             Vec::<PathBuf>::new()
         );
 
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn excludes_a_user_directory_named_like_the_builtin_agent() -> Result<(), String> {
+        let root = temp_workspace("builtin-agent-shadow")?;
+        let plugins_root = root.join("Plugins");
+        let shadow = plugins_root.join(crate::game_proxy::BUILTIN_AGENT_DIR);
+        fs::create_dir_all(&shadow).map_err(|error| error.to_string())?;
+        fs::write(
+            shadow.join("config.ini"),
+            b"[General]\nName=ShadowAgent\nFile=shadow.dll\n",
+        )
+        .map_err(|error| error.to_string())?;
+        fs::write(shadow.join("shadow.dll"), b"shadow").map_err(|error| error.to_string())?;
+
+        let normal = plugins_root.join("AlphaTool");
+        fs::create_dir_all(&normal).map_err(|error| error.to_string())?;
+        fs::write(
+            normal.join("config.ini"),
+            b"[General]\nName=AlphaTool\nFile=alpha.dll\n",
+        )
+        .map_err(|error| error.to_string())?;
+        fs::write(normal.join("alpha.dll"), b"alpha").map_err(|error| error.to_string())?;
+
+        let names: Vec<String> = discover_plugins(&plugins_root)?
+            .into_iter()
+            .map(|meta| meta.dir_name)
+            .collect();
+        assert_eq!(names, vec!["AlphaTool".to_owned()]);
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }

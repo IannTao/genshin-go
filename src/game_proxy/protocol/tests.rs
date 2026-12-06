@@ -245,7 +245,7 @@ fn handshake_policy_accepts_matching_agents() {
         HandshakeOutcome::Accepted(hello())
     );
     assert!(matches!(
-        policy.validate(&hello(), AGENT_PROTOCOL_VERSION).status(),
+        GameProxyStatus::from(policy.validate(&hello(), AGENT_PROTOCOL_VERSION).status()),
         GameProxyStatus::Connected(_)
     ));
 }
@@ -261,7 +261,7 @@ fn handshake_policy_distinguishes_protocol_and_build_mismatches() {
     };
     assert_eq!(failure.kind, HandshakeFailureKind::Protocol);
     assert_eq!(failure.supported_protocol, AGENT_PROTOCOL_VERSION);
-    let status = rejected.status();
+    let status = GameProxyStatus::from(rejected.status());
     assert_eq!(status.label(), "版本不匹配");
     assert!(!status.writable());
     assert!(status.read_only_hint().is_some());
@@ -274,7 +274,7 @@ fn handshake_policy_distinguishes_protocol_and_build_mismatches() {
     };
     assert_eq!(failure.kind, HandshakeFailureKind::GameBuild);
     assert_eq!(failure.game_build, "0.0.0");
-    assert!(!rejected.status().writable());
+    assert!(!GameProxyStatus::from(rejected.status()).writable());
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn handshake_policy_rejects_inconsistent_uid_and_envelope_versions() {
     };
     assert_eq!(failure.kind, HandshakeFailureKind::Inconsistent);
     assert!(matches!(
-        rejected.status(),
+        GameProxyStatus::from(rejected.status()),
         GameProxyStatus::VersionMismatch(_)
     ));
 
@@ -308,7 +308,7 @@ fn proxy_errors_map_to_readonly_statuses() {
         panic!("协议不匹配应被拒绝");
     };
     let mismatch = ProxyError::Handshake(Box::new(failure));
-    let status = mismatch.status();
+    let status = GameProxyStatus::from(mismatch.status());
     assert_eq!(status.label(), "版本不匹配");
     assert!(!status.writable());
 
@@ -319,8 +319,11 @@ fn proxy_errors_map_to_readonly_statuses() {
         ProxyError::Connect("缺失".into()),
         ProxyError::MalformedFrame("坏帧".into()),
     ] {
-        assert!(matches!(error.status(), GameProxyStatus::Disconnected));
-        assert!(!error.status().writable());
+        assert!(matches!(
+            GameProxyStatus::from(error.status()),
+            GameProxyStatus::Disconnected
+        ));
+        assert!(!GameProxyStatus::from(error.status()).writable());
     }
 }
 

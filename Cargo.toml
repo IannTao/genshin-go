@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [workspace]
+members = ["agent", "proxy-protocol"]
 exclude = ["vendor/auto-artifactarium", "vendor/mhy-kcp"]
 
 [features]
@@ -18,6 +19,7 @@ workspace = true
 nsh-core = { version = "=0.6.1", features = ["svg"] }
 nsh-base = "=0.6.1"
 auto-artifactarium = { path = "vendor/auto-artifactarium" }
+genshin-go-proxy-protocol = { path = "proxy-protocol" }
 base64 = "0.22"
 env_logger = "0.11"
 log = "0.4"
