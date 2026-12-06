@@ -12,6 +12,7 @@
 - `HDAGEENEGPJ`（ItemModule）可读出 64 个方法（16 字段），除 `Init` / `InitByLocalData` / `ClearOnBackHome` 外均为 11 位混淆名；`PlayerModule`（`HBIJFOJIFAH`）只有 1 个方法（RVA `0x107CC240`），是一个按 `+0x22` 的 `u16` 分派约 200 个处理分支的通知分发器，但没有找到换装请求发送路径。
 - 本地参考工具 `ApiServer.dll` 的 RTTI 中出现 `Avatar::SetRelic(unsigned __int64, unsigned __int64) -> bool` 的成员函数指针签名，可作为“两个 GUID 的换装调用”方向的旁证；但该二进制是第三方加壳参考实现，未使用、未打包，不能作为第一方入口证据。
 - 按老板条件第 3 条「执行前确认候选入口已由离线反汇编证明（参数、调用约定、线程要求）；不确定就不要写」，本轮**没有执行最小写入实验**，#125 保持打开。
+- 老板随后选择路线 1（他手动换一件圣遗物、我们只读捕获换装调用栈）。该路线的只读 ETW 采样脚本与「换装后方法表复扫」已准备好并落在 [`scripts/capture-wear-stack.ps1`](../../scripts/capture-wear-stack.ps1)，但本轮协调者会话中途停止，操作步骤未能转达给老板，**采样尚未执行**；入口仍未确认，也没有任何写入，详见文末「路线 1」一节。
 
 ## 只读扫描方法与产物
 
@@ -151,7 +152,7 @@ cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear
 ## 解除卡点的下一步
 
 1. **打开圣遗物选择弹窗后重扫**：进入「角色 → 圣遗物 → 选择/替换」并停留在弹窗，再执行上面的扫描命令，重点看 `MonoRelicSelectEquipDialog`、`LOPOKBINJOP`、`CJJDJJNDMEP` 的方法表是否从 0 变为非 0；若变为非 0，优先分析弹窗的确认/装备回调，沿调用链找 ItemModule/AvatarData 方法。
-2. **动态确认调用链**：在老板同意的窗口内，用只读 ETW CPU 栈采样或第一方诊断钩子，捕获一次手动换装（游戏 UI 点击或参考工具）期间的调用栈，映射到 `il2cpp` 方法与 RVA；这是不写游戏内存的前提下最可靠的入口确认方式。
+2. **动态确认调用链**：在老板同意的窗口内，用只读 ETW CPU 栈采样或第一方诊断钩子，捕获一次手动换装（游戏 UI 点击或参考工具）期间的调用栈，映射到 `il2cpp` 方法与 RVA；这是不写游戏内存的前提下最可靠的入口确认方式。具体脚本与操作协议见文末「路线 1」一节。
 3. **入口确认后再实现 `wear.rs`**：
    - 版本钉死类名/方法名/RVA；
    - 复用现有 `wear_from_snapshot` 的角色/实例/部位/指纹校验；
@@ -174,8 +175,81 @@ cargo test --locked -p genshin-go-agent --lib -- --ignored --nocapture live_wear
 - `cargo fmt --all`：通过。
 - 只读扫描：`%TEMP%\genshin_go_wear_entry_scan.txt`，快照头见上；未发生写入。
 
+### 路线 1 准备与回归（2026-12-06 16:00 前后）
+
+- 新增 [`scripts/capture-wear-stack.ps1`](../../scripts/capture-wear-stack.ps1)：只在内核 ETW 层采样（`PROFILE` 栈采样 + 网络事件），脚本自带管理员检查、`xperf -m` 点击窗口标记，并在同一次执行里串上「换装后只读复扫」。
+- `agent/src/live/mod.rs` 的只读扫描新增 `GENSHIN_GO_WEAR_FULL_METHODS=1` 开关：额外写出 `%TEMP%\genshin_go_wear_method_map.txt`（每行 `entry=YS+0x...` 的完整方法表）；不设置该变量时输出与之前一致，行为不变。
+- `cargo test --locked -p genshin-go-agent --lib`：24 passed / 0 failed / 2 ignored。
+- `cargo clippy --locked -p genshin-go-agent --all-targets -- -D warnings`：通过。
+- `./scripts/check-windows.ps1`（退出码 0）：`cargo fmt --check`、零宽字符与文档链接检查、clippy、`cargo test --locked --lib`（347 passed / 6 ignored）、资料包/Issue/子任务脚本离线检查、`nsh check` 与 `nsh test` 及隔离夹具（71 passed / 0 failed）全部通过。
+- 未执行 ETW 采样、未做任何写入；#125 仍待老板完成一次手动换装采样。
+
 ## 只读与范围声明
 
 - 未调用 `WriteProcessMemory`、未创建远程线程、未注入 DLL、未修改游戏文件或账号状态。
 - 未联网、未伪造服务器请求、未调用或打包第三方 `ApiServer.dll`。
 - 未勾选 #125 的真实客户端写入验收项；#125 保持打开，#85/#86 的实机穿戴项继续按原约定处理。
+
+## 路线 1：手动换装期间的只读 ETW 采样（已备好，待老板执行）
+
+老板选择路线 1：他手动在游戏里穿一件圣遗物，我们只读捕获这次换装的调用栈。下面是本轮准备的采样方法、操作协议与后续分析步骤。
+
+### 采样手段与参数
+
+只用 Windows 自带的 ETW（`C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit\xperf.exe`，本机版本 `10.0.26100`），不打开游戏进程句柄、不读写游戏内存、不注入：
+
+```text
+xperf -SetProfInt 1221
+xperf -on PROC_THREAD+LOADER+PROFILE+NETWORKTRACE -stackwalk Profile ^
+      -BufferSize 1024 -MinBuffers 64 -MaxBuffers 512 -MaxFile 4096 ^
+      -FileMode Sequential -f %TEMP%\genshin_go_wear_trace.raw.etl
+```
+
+- `PROFILE`：CPU 采样；`-SetProfInt 1221` 把采样间隔压到 0.1221 ms（约 8.2 kHz，xperf 允许的 [1221, 10000000] 下限），尽量命中短促的点击处理路径。
+- `PROC_THREAD+LOADER`：进程/线程与模块加载事件，用于从同一份 trace 取 `YuanShen.exe` 基址和线程归属。
+- `NETWORKTRACE`：网络收发事件，用于把「这次换装请求」的时间和采样栈对齐。
+- `-stackwalk Profile`：采样事件带用户栈+内核栈。
+
+脚本在 baseline 与点击窗口分别写入 `xperf -m` 标记（`genshin-go baseline start` / `click window start` / `click window end`），分析时可用 `-range` 只取点击窗口。
+
+### 操作协议（老板）
+
+1. 进入游戏，打开「角色 → 圣遗物 → 选择/替换」，停在「装备」按钮前，先选好一件要换上的圣遗物。
+2. 用「以管理员身份运行」的 PowerShell 执行：
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\capture-wear-stack.ps1
+   ```
+
+3. 按回车后前 20 秒保持界面不动；看到「现在开始」后每约 3 秒点一次「装备」，共 10 次；不要移动镜头、不要关闭界面。60 秒后脚本自动停止并合并 trace。
+4. 脚本随后自动生成 `profile` / `stacks` 汇总，并提示是否继续「换装后只读复扫」（约 6-7 分钟，可离开）。复扫会把本次实际编译的方法导出成完整方法表。
+
+### 为什么采样后必须复扫
+
+IL2CPP 的方法入口（`MethodInfo::methodPointer`）是**首次调用时才写入**的。上一轮快照中 `MonoRelicSelectEquipDialog`、`LOPOKBINJOP`、`CJJDJJNDMEP`、`NetworkManager` 的方法数都是 0，正是因为没打开过弹窗、没走过换装路径；这也解释了「打开弹窗后重扫」为何是上一节列出的首要解除条件。
+
+老板点过「装备」之后，这条链上的方法会被编译并出现在方法表里。此时复扫（`scripts/capture-wear-stack.ps1` 的第二段）就能把采样栈中的 RVA 映射回「类名.方法名」，再配合离线反汇编确认参数、调用约定和线程要求。复扫新增的 `GENSHIN_GO_WEAR_FULL_METHODS=1` 会额外输出 `%TEMP%\genshin_go_wear_method_map.txt`，内容是全部非空类的 `entry=YS+0x...` 行（RVA + 类名 + 方法名），可直接当符号表用。
+
+### 栈帧到 RVA 的换算
+
+同一 trace 中采到的帧是进程虚拟地址；模块基址每轮启动随机（ASLR），必须从这一份 trace 里取，不能沿用上一轮的 `0x7FF709B40000`：
+
+```text
+rva = frame_va - YuanShen_image_base
+```
+
+`YuanShen_image_base` 可从 trace 的 `ImageLoad` 事件（`LOADER` 标志）读取，或在管理员 PowerShell 里 `(Get-Process YuanShen).MainModule.BaseAddress` 读取；两者应一致。换算后与方法表的 `YS+0x...` 直接比对。
+
+### 后续分析步骤（拿到 trace 后）
+
+1. `xperf -i trace.etl -a stack -process YuanShen -butterfly 3 -o stacks.txt`，先看 call tree 是否按 `模块+偏移` 展开；如果需要逐样本栈，用 `xperf -i trace.etl -o dump.csv` 导出原始事件（`Stack` 列）。
+2. 用 `xperf -m` 标记切出点击窗口，对比 baseline 与点击窗口的「冷帧」：重复出现的渲染/空闲帧剔除，只在点击窗口里出现、且三次点击都复现的帧即换装路径候选。
+3. 把候选帧 RVA 与 `genshin_go_wear_method_map.txt`、已有 4,196 条 `class.method` 映射、`## OBJECT METHOD TABLES` 交叉比对；对无名称的候选，用 `llvm-objdump`（`C:\Program Files\LLVM\bin\llvm-objdump.exe`，镜像基址 `0x140000000`）离线反汇编，确认是否构造换装请求、是否调用装备管理器、参数是否包含角色 GUID 与实例 GUID。
+4. 只有「栈证据 + 反汇编」同时指向同一个入口，才进入 `wear.rs` 实现与「只换花部位」的最小写入实验。
+
+### 本轮状态与卡点
+
+- 采样脚本、复扫开关（`GENSHIN_GO_WEAR_FULL_METHODS=1`）与完整方法表导出已实现；脚本本身是只读操作。
+- 本轮协调者会话在转达操作步骤前停止，脚本**没有执行**，所以没有新的栈证据；入口仍未确认。
+- 因此没有生成装备备份、没有改任何字段、没有实现真实写入路径；`agent/src/live/wear.rs` 维持 fail-closed，#125 保持打开。
+- 解除卡点只需要老板在游戏里按上面的操作协议跑一次脚本，然后把 `%TEMP%` 下的 trace、profile、stacks、复扫文件交给代理分析。

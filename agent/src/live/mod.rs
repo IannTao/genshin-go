@@ -799,6 +799,11 @@ mod wear_entry_scan_tests {
         let mut method_count = 0_usize;
         let mut class_match_count = 0_usize;
         let mut field_match_count = 0_usize;
+        // Optional complete `RVA class.method` map. Enabled with
+        // `GENSHIN_GO_WEAR_FULL_METHODS=1`; the ETW stack analysis uses it to
+        // name every frame of a captured call stack.
+        let full_map_enabled = env::var("GENSHIN_GO_WEAR_FULL_METHODS").as_deref() == Ok("1");
+        let mut full_map = String::new();
 
         for (scanned, &(index, klass)) in unique_classes.iter().enumerate() {
             if scanned % 4096 == 0 {
@@ -883,6 +888,16 @@ mod wear_entry_scan_tests {
                     );
                 }
             }
+
+            if full_map_enabled {
+                for (method_index, method) in methods.iter().enumerate() {
+                    let _ = write!(
+                        full_map,
+                        "{}",
+                        format_entry(index, &class_name, klass, method_index, method, module_base)
+                    );
+                }
+            }
         }
 
         let (object_tables, object_matches) =
@@ -922,6 +937,18 @@ mod wear_entry_scan_tests {
 
         fs::write(&path, &report)
             .unwrap_or_else(|error| panic!("写入 {} 失败：{error}", path.display()));
+
+        if full_map_enabled {
+            let map_path = out_dir.join("genshin_go_wear_method_map.txt");
+            fs::write(&map_path, &full_map)
+                .unwrap_or_else(|error| panic!("写入 {} 失败：{error}", map_path.display()));
+            eprintln!(
+                "OK full method map: {} (methods={})",
+                map_path.display(),
+                full_map.lines().count()
+            );
+        }
+
         eprintln!(
             "OK: {} (classes={}, methods={}, method_matches={})",
             path.display(),
