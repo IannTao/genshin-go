@@ -1,11 +1,11 @@
 //! Read-only in-process call sampling for manual equip verification.
 //!
-//! The sampler is started by the debug probe button. It picks the game-logic
-//! thread (the one currently inside `GameManager.Update` / the world tick),
-//! briefly suspends it at a short interval, reads `RIP`/`RSP`, walks a shallow
-//! stack, and counts return addresses inside the IL2CPP executable section. It
-//! never invokes a game method and never writes game memory. The report is
-//! written to `%TEMP%\genshin_go_call_sample.txt`.
+//! The sampler is started by the debug probe button. It samples a small set of
+//! candidate game-logic threads (those whose stacks contain IL2CPP frames,
+//! preferring `GameManager.Update` / the world tick), briefly suspending each at
+//! a short interval, reading `RIP`/`RSP`, and walking a shallow stack. It never
+//! invokes a game method and never writes game memory. The report is written to
+//! `%TEMP%\genshin_go_call_sample.txt`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -33,7 +33,7 @@ static CURRENT_BASE: AtomicU64 = AtomicU64::new(0);
 const IL2CPP_START: u64 = 0x06D2_B000;
 const IL2CPP_END: u64 = 0x1A3D_ACD0;
 
-/// Known loop frames used to identify the game-logic thread.
+/// Known loop frames used to prefer the game-logic thread.
 ///
 /// `GameManager.Update` starts at `0xF428110`; `LFEMMJADHPE.Tick` starts at
 /// `0x117BC600` in this pinned build (CN 7.2.0, PE `0x6AD886FB`).
@@ -41,9 +41,14 @@ const LOGIC_RANGES: &[(u64, u64)] = &[(0x0F42_8110, 0x0F42_A626), (0x117B_C600, 
 
 /// Sampling cadence and stack depth.
 const INTERVAL: Duration = Duration::from_millis(2);
-const STACK_WORDS: usize = 32;
-/// Maximum addresses buffered per sample while the thread is suspended.
-const MAX_SAMPLES: usize = 1024;
+/// Scan deep enough to reach managed frames below native `Present` frames.
+const STACK_WORDS: usize = 128;
+/// Maximum addresses buffered per thread sample while it is suspended.
+const MAX_SAMPLES: usize = 4096;
+/// How many candidate threads to sample per tick.
+const MAX_CANDIDATES: usize = 6;
+/// Attempt a full thread re-selection at most this often while sampling yields nothing.
+const RESELECT_INTERVAL: Duration = Duration::from_millis(500);
 /// Methods first seen after this point are marked as new during the window.
 const BASELINE_MS: u64 = 2000;
 /// A sampled address is attributed to the closest preceding method entry.
@@ -78,25 +83,55 @@ fn run(duration: Duration) {
     };
     CURRENT_BASE.store(mem.module_base(), Ordering::Relaxed);
     let mut buffer = vec![0_u64; MAX_SAMPLES];
-    let logic_thread = select_logic_thread(&mem, &mut buffer);
+    let mut candidates = select_candidates(&mem, &mut buffer);
+    let mut last_reselect = Instant::now();
     let start = Instant::now();
     let mut counts: HashMap<u64, u32> = HashMap::new();
     let mut first_seen: HashMap<u64, u64> = HashMap::new();
     let mut samples = 0_u64;
+    let mut attempts = 0_u64;
+    let mut ok = 0_u64;
+    let mut errors = 0_u64;
+    let mut empty = 0_u64;
     while start.elapsed() < duration {
-        if let Some(thread_id) = logic_thread {
-            let len = read_thread_samples(thread_id, &mem, &mut buffer);
-            let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-            for &address in &buffer[..len] {
-                samples += record(address, elapsed_ms, &mut counts, &mut first_seen);
+        if candidates.is_empty() && last_reselect.elapsed() >= RESELECT_INTERVAL {
+            candidates = select_candidates(&mem, &mut buffer);
+            last_reselect = Instant::now();
+        }
+        let mut produced = 0_u64;
+        let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        for &(thread_id, _, _) in &candidates {
+            attempts += 1;
+            match read_thread_samples(thread_id, &mem, &mut buffer) {
+                Some(len) => {
+                    let before = samples;
+                    for &address in &buffer[..len] {
+                        samples += record(address, elapsed_ms, &mut counts, &mut first_seen);
+                    }
+                    if samples > before {
+                        ok += 1;
+                        produced += 1;
+                    } else {
+                        empty += 1;
+                    }
+                }
+                None => errors += 1,
             }
+        }
+        if produced == 0 && last_reselect.elapsed() >= RESELECT_INTERVAL {
+            candidates = select_candidates(&mem, &mut buffer);
+            last_reselect = Instant::now();
         }
         std::thread::sleep(INTERVAL);
     }
     let entries = method_entry_map(&mem);
     let report = build_report(
         duration,
-        logic_thread,
+        &candidates,
+        attempts,
+        ok,
+        errors,
+        empty,
         samples,
         &counts,
         &first_seen,
@@ -105,13 +140,18 @@ fn run(duration: Duration) {
     let _ = fs::write(&path, report);
 }
 
-/// Picks the thread with the most game-logic frames, falling back to the most
-/// IL2CPP frames. Samples each thread once with a suspend/read/resume cycle.
-fn select_logic_thread(mem: &CurrentProcessMemory, buffer: &mut [u64]) -> Option<u32> {
+/// Selects candidate threads whose stacks contain managed frames.
+///
+/// Threads that cannot be opened are skipped; threads with `managed == 0` are
+/// not candidates at all, which prevents the previous "first thread with zero
+/// score wins" failure. Candidates are ranked by logic frames, then IL2CPP frames.
+fn select_candidates(mem: &CurrentProcessMemory, buffer: &mut [u64]) -> Vec<(u32, usize, usize)> {
     let base = CURRENT_BASE.load(Ordering::Relaxed);
-    let mut best: Option<(u32, usize, usize)> = None;
+    let mut candidates = Vec::new();
     for_each_thread(|thread_id| {
-        let len = read_thread_samples(thread_id, mem, buffer);
+        let Some(len) = read_thread_samples(thread_id, mem, buffer) else {
+            return;
+        };
         let mut logic = 0_usize;
         let mut managed = 0_usize;
         for &address in &buffer[..len] {
@@ -125,13 +165,19 @@ fn select_logic_thread(mem: &CurrentProcessMemory, buffer: &mut [u64]) -> Option
                 }
             }
         }
-        if best.is_none_or(|(_, best_logic, best_managed)| {
-            logic > best_logic || (logic == best_logic && managed > best_managed)
-        }) {
-            best = Some((thread_id, logic, managed));
+        if managed > 0 {
+            candidates.push((thread_id, logic, managed));
         }
     });
-    best.map(|(thread_id, _, _)| thread_id)
+    candidates.sort_by(|left, right| {
+        right
+            .1
+            .cmp(&left.1)
+            .then(right.2.cmp(&left.2))
+            .then(left.0.cmp(&right.0))
+    });
+    candidates.truncate(MAX_CANDIDATES);
+    candidates
 }
 
 /// Enumerates every other thread of this process and calls `visit(thread_id)`.
@@ -173,11 +219,19 @@ fn for_each_thread(mut visit: impl FnMut(u32)) {
 }
 
 /// Reads RIP and a shallow stack of one suspended thread into `buffer`.
+///
+/// Returns `None` when the thread cannot be opened, suspended, or queried; this
+/// distinguishes a dead/protected thread from a live thread whose stack simply
+/// contains no managed addresses.
 #[expect(
     unsafe_code,
     reason = "Suspends one game thread briefly and reads its context read-only"
 )]
-fn read_thread_samples(thread_id: u32, mem: &CurrentProcessMemory, buffer: &mut [u64]) -> usize {
+fn read_thread_samples(
+    thread_id: u32,
+    mem: &CurrentProcessMemory,
+    buffer: &mut [u64],
+) -> Option<usize> {
     use windows::Win32::{
         Foundation::CloseHandle,
         System::{
@@ -197,28 +251,31 @@ fn read_thread_samples(thread_id: u32, mem: &CurrentProcessMemory, buffer: &mut 
         )
     };
     let Ok(handle) = handle else {
-        return 0;
+        return None;
     };
     let suspended = unsafe { SuspendThread(handle) };
-    let mut len = 0_usize;
-    if suspended != u32::MAX {
-        let mut context: CONTEXT = unsafe { std::mem::zeroed() };
-        context.ContextFlags = CONTEXT_CONTROL_AMD64;
-        if unsafe { GetThreadContext(handle, &raw mut context) }.is_ok() {
-            push_sample(buffer, &mut len, context.Rip);
-            let mut address = context.Rsp;
-            for _ in 0..STACK_WORDS {
-                let Some(value) = mem.read_u64(address) else {
-                    break;
-                };
-                push_sample(buffer, &mut len, value);
-                address = address.wrapping_add(8);
-            }
-        }
-        let _ = unsafe { ResumeThread(handle) };
+    if suspended == u32::MAX {
+        let _ = unsafe { CloseHandle(handle) };
+        return None;
     }
+    let mut context: CONTEXT = unsafe { std::mem::zeroed() };
+    context.ContextFlags = CONTEXT_CONTROL_AMD64;
+    let mut len = 0_usize;
+    let ok = unsafe { GetThreadContext(handle, &raw mut context) }.is_ok();
+    if ok {
+        push_sample(buffer, &mut len, context.Rip);
+        let mut address = context.Rsp;
+        for _ in 0..STACK_WORDS {
+            let Some(value) = mem.read_u64(address) else {
+                break;
+            };
+            push_sample(buffer, &mut len, value);
+            address = address.wrapping_add(8);
+        }
+    }
+    let _ = unsafe { ResumeThread(handle) };
     let _ = unsafe { CloseHandle(handle) };
-    len
+    ok.then_some(len)
 }
 
 fn push_sample(buffer: &mut [u64], len: &mut usize, address: u64) {
@@ -303,22 +360,40 @@ fn resolve_name(rva: u64, entries: &[(u64, String)]) -> Option<&str> {
     (rva - *entry <= MAX_METHOD_SPAN).then_some(name.as_str())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Report builder takes the sampler counters and lookup tables in one call"
+)]
 fn build_report(
     duration: Duration,
-    logic_thread: Option<u32>,
+    candidates: &[(u32, usize, usize)],
+    attempts: u64,
+    ok: u64,
+    errors: u64,
+    empty: u64,
     samples: u64,
     counts: &HashMap<u64, u32>,
     first_seen: &HashMap<u64, u64>,
     entries: &[(u64, String)],
 ) -> String {
     let mut report = String::from("# Genshin-Go in-process call sample\n");
+    let top = candidates
+        .first()
+        .map_or_else(|| "?".to_owned(), |(thread, _, _)| thread.to_string());
     let _ = writeln!(
         report,
-        "duration_ms={} logic_thread={} samples={samples} unique={} baseline_ms={BASELINE_MS}",
+        "duration_ms={} logic_thread={top} candidates={} attempts={attempts} ok={ok} \
+         errors={errors} empty={empty} samples={samples} unique={} baseline_ms={BASELINE_MS}",
         duration.as_millis(),
-        logic_thread.map_or_else(|| "?".to_owned(), |thread| thread.to_string()),
+        candidates.len(),
         counts.len()
     );
+    for (thread, logic, managed) in candidates {
+        let _ = writeln!(
+            report,
+            "candidate={thread} logic_frames={logic} managed_frames={managed}"
+        );
+    }
     let mut ordered: Vec<(u64, u32)> = counts.iter().map(|(rva, count)| (*rva, *count)).collect();
     ordered.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
 

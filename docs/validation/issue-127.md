@@ -319,6 +319,23 @@ scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=1
 
 这样装备点击（主线程上持续的请求构造/发送）应能在 2ms 粒度下被捕获。需要用一次新的 30 秒窗口验证。
 
+#### 聚焦版第一次采样失败（samples=0）与修复（2026-12-06 21:54:52）
+
+第一次聚焦采样输出 `logic_thread=19292 samples=0 unique=0`。根因有两点：
+
+1. 选线程时把“第一个线程”也当成了候选：如果所有线程在采样瞬间 `managed=0`，`best` 会保留首线程；之后每轮都采到它，自然 0 帧。
+2. 即使选对逻辑线程，它大部分时间停在原生 `Present`/等待，栈顶部 32 个字里没有托管帧。
+
+修复：
+
+- 只接受 `managed_frames > 0` 的线程作为候选，按 `logic_frames`、`managed_frames` 排序，最多取 6 个。
+- 每轮采样全部候选；若整轮 0 帧，最多每 500ms 重新扫描一次候选。
+- 栈扫描从 32 个加深到 **128 个**字，足以越过原生 `Present` 帧到达托管调用者。
+- `read_thread_samples` 返回 `Option<usize>`：`None` 表示 `OpenThread`/`SuspendThread`/`GetThreadContext` 失败（线程退出或受保护），与“读到了但没有托管地址”区分开。
+- 输出头新增 `candidates= attempts= ok= errors= empty=`，并逐行输出 `candidate=<tid> logic_frames=.. managed_frames=..`，便于判断是选错线程、线程退出还是权限问题。
+
+新构建 `GenshinGoAgent.dll` 21:54:52、1,163,264 字节；35 个 agent 测试通过、clippy 干净。需要再次重启游戏验证。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。
