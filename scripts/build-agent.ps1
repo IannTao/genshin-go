@@ -1,7 +1,8 @@
 #requires -Version 7.2
 param(
     [switch]$Release,
-    [string]$Destination
+    [string]$Destination,
+    [string[]]$Features
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,12 +10,14 @@ $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 Push-Location $repository
 try {
+    $featureArgs = @()
+    if ($Features) { $featureArgs = @('--features', ($Features -join ',')) }
     if ($Release) {
-        cargo build --locked -p genshin-go-agent --release
+        cargo build --locked -p genshin-go-agent @featureArgs --release
         if ($LASTEXITCODE -ne 0) { throw "构建游戏内代理失败（退出码 $LASTEXITCODE）" }
         $profileDir = Join-Path $repository 'target' 'release'
     } else {
-        cargo build --locked -p genshin-go-agent
+        cargo build --locked -p genshin-go-agent @featureArgs
         if ($LASTEXITCODE -ne 0) { throw "构建游戏内代理失败（退出码 $LASTEXITCODE）" }
         $profileDir = Join-Path $repository 'target' 'debug'
     }

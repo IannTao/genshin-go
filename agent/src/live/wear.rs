@@ -156,19 +156,7 @@ pub(crate) fn equip(
         if std::env::var_os("GENSHIN_GO_ENABLE_SAMPLER").is_some() {
             super::sample::start(std::time::Duration::from_secs(30));
         }
-        let watch_path =
-            super::watch::start(std::time::Duration::from_secs(30), character_guid, slot);
-        return match PROBE.get_or_init(probe_current_process) {
-            Ok(path) => Err(format!(
-                "当前构建尚未确认穿戴入口，代理保持只读；硬件监视已开始（{}）；只读探针结果已写入 {}",
-                watch_path.display(),
-                path.display()
-            )),
-            Err(error) => Err(format!(
-                "当前构建尚未确认穿戴入口，代理保持只读；硬件监视已开始（{}）；只读探针失败：{error}",
-                watch_path.display()
-            )),
-        };
+        return Err(unverified_wear_message(character_guid, slot));
     };
     let mut backend = LiveWearBackend { entry };
     execute_wear(
@@ -189,6 +177,35 @@ pub(crate) fn equip(
     _expected_fingerprint: &str,
 ) -> Result<(), String> {
     Err("实时穿戴仅支持 Windows 客户端".to_owned())
+}
+
+/// Builds the fail-closed message, optionally starting the hardware watch.
+#[cfg(all(target_os = "windows", feature = "watch-probe"))]
+fn unverified_wear_message(character_guid: u64, slot: ArtifactSlot) -> String {
+    let watch_path = super::watch::start(std::time::Duration::from_secs(30), character_guid, slot);
+    match PROBE.get_or_init(probe_current_process) {
+        Ok(path) => format!(
+            "当前构建尚未确认穿戴入口，代理保持只读；硬件监视已开始（{}）；只读探针结果已写入 {}",
+            watch_path.display(),
+            path.display()
+        ),
+        Err(error) => format!(
+            "当前构建尚未确认穿戴入口，代理保持只读；硬件监视已开始（{}）；只读探针失败：{error}",
+            watch_path.display()
+        ),
+    }
+}
+
+/// Builds the fail-closed message for the normal build.
+#[cfg(all(target_os = "windows", not(feature = "watch-probe")))]
+fn unverified_wear_message(_character_guid: u64, _slot: ArtifactSlot) -> String {
+    match PROBE.get_or_init(probe_current_process) {
+        Ok(path) => format!(
+            "当前构建尚未确认穿戴入口，代理保持只读；只读探针结果已写入 {}",
+            path.display()
+        ),
+        Err(error) => format!("当前构建尚未确认穿戴入口，代理保持只读；只读探针失败：{error}"),
+    }
 }
 
 /// One slot's current owner and fingerprint.

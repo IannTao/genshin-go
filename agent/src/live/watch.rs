@@ -1,11 +1,11 @@
-//! Read-only hardware write watch on `AvatarData`'s equip list.
+//! Opt-in hardware write watch on `AvatarData`'s equip list.
 //!
-//! On request this module reads the target avatar's `+0x68` list, arms an 8-byte
-//! write breakpoint on the list pointer field and on the current slot element,
-//! and records the instruction that writes them. It modifies only debug
-//! registers and installs a vectored exception handler; it never writes game
-//! memory and never invokes a game method. The report is written to
-//! `%TEMP%\genshin_go_watch_probe.txt`.
+//! Built only with the `watch-probe` feature. It picks the game-logic thread,
+//! arms a single 8-byte write breakpoint on the current slot's list element,
+//! records the first writing instruction, then immediately clears the breakpoint
+//! and restores the thread. It modifies only debug registers and installs a
+//! vectored exception handler; it never writes game memory and never invokes a
+//! game method. The report is written to `%TEMP%\genshin_go_watch_probe.txt`.
 
 use std::{
     ffi::c_void,
@@ -14,7 +14,7 @@ use std::{
     path::PathBuf,
     ptr::null_mut,
     sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use genshin_go_proxy_protocol::ArtifactSlot;
@@ -27,19 +27,19 @@ use super::{
     wear::singleton_entries,
 };
 
-/// One watch window at a time.
 static RUNNING: AtomicBool = AtomicBool::new(false);
-/// True while threads are armed; the VEH only handles exceptions in this phase.
 static ARMED: AtomicBool = AtomicBool::new(false);
 static VEH: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-
 static HITS: AtomicU32 = AtomicU32::new(0);
 static HIT_RIP: AtomicU64 = AtomicU64::new(0);
 static HIT_RSP: AtomicU64 = AtomicU64::new(0);
 static HIT_TID: AtomicU32 = AtomicU32::new(0);
-static HIT_DR6: AtomicU64 = AtomicU64::new(0);
 static STACK_LEN: AtomicU32 = AtomicU32::new(0);
 static STACK_WORDS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
+
+/// Game-logic frames used to pick the watched thread.
+const LOGIC_RANGES: &[(u64, u64)] = &[(0x0F42_8110, 0x0F42_A626), (0x117B_C600, 0x117B_CFD0)];
+const STACK_SCAN_WORDS: usize = 256;
 
 struct SavedContext {
     tid: u32,
@@ -55,7 +55,6 @@ struct Target {
     list: u64,
     items: u64,
     index: usize,
-    field: u64,
     element: u64,
 }
 
@@ -87,7 +86,7 @@ fn run(duration: Duration, character_guid: u64, slot: ArtifactSlot, path: &PathB
         AddVectoredExceptionHandler, RemoveVectoredExceptionHandler,
     };
 
-    let mut report = String::from("# Genshin-Go hardware watch probe\n");
+    let mut report = String::from("# Genshin-Go hardware watch probe (watch-probe feature)\n");
     let Some(mem) = CurrentProcessMemory::open() else {
         let _ = fs::write(path, "无法定位当前游戏模块基址\n");
         return true;
@@ -102,23 +101,27 @@ fn run(duration: Duration, character_guid: u64, slot: ArtifactSlot, path: &PathB
     };
     let _ = writeln!(
         report,
-        "target avatar=0x{:X} guid=0x{character_guid:X} list=0x{:X} items=0x{:X} index={}",
-        target.avatar, target.list, target.items, target.index
-    );
-    let _ = writeln!(
-        report,
-        "watch_field=0x{:X} watch_element=0x{:X}",
-        target.field, target.element
+        "target avatar=0x{:X} guid=0x{character_guid:X} list=0x{:X} items=0x{:X} index={} watch_element=0x{:X}",
+        target.avatar, target.list, target.items, target.index, target.element
     );
     let self_test = self_test_debug_registers();
     let _ = writeln!(report, "self_test={self_test}");
 
+    let mut scan = vec![0_u64; 2048];
+    let Some(thread_id) = select_thread(&mem, &mut scan) else {
+        let _ = fs::write(path, "未找到可监视的逻辑线程\n");
+        return true;
+    };
     HITS.store(0, Ordering::Relaxed);
     HIT_RIP.store(0, Ordering::Relaxed);
     HIT_RSP.store(0, Ordering::Relaxed);
     HIT_TID.store(0, Ordering::Relaxed);
-    HIT_DR6.store(0, Ordering::Relaxed);
     STACK_LEN.store(0, Ordering::Relaxed);
+    let _ = writeln!(
+        report,
+        "watched_thread={thread_id} watch_element=0x{:X}",
+        target.element
+    );
 
     let handler = unsafe { AddVectoredExceptionHandler(1, Some(exception_handler)) };
     if handler.is_null() {
@@ -129,25 +132,36 @@ fn run(duration: Duration, character_guid: u64, slot: ArtifactSlot, path: &PathB
     VEH.store(handler, Ordering::SeqCst);
     ARMED.store(true, Ordering::SeqCst);
 
-    let mut saved = Vec::new();
-    let (armed, arm_failed) = arm_all_threads(target.field, target.element, &mut saved);
+    let Some(saved) = arm_thread(thread_id, target.element) else {
+        let handle = VEH.swap(null_mut(), Ordering::SeqCst);
+        if !handle.is_null() {
+            let _ = unsafe { RemoveVectoredExceptionHandler(handle) };
+        }
+        ARMED.store(false, Ordering::SeqCst);
+        let _ = writeln!(report, "veh_install=ok arm=failed");
+        let _ = fs::write(path, report);
+        return true;
+    };
     let _ = writeln!(
         report,
-        "veh_install=ok armed={armed} arm_failed={arm_failed}"
+        "veh_install=ok arm=ok window_ms={}",
+        duration.as_millis()
     );
-    let _ = writeln!(report, "window_ms={}", duration.as_millis());
 
-    std::thread::sleep(duration);
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline {
+        if HITS.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
-    let (restored, restore_failed) = restore_all_threads(&saved);
+    let restored = restore_thread(&saved);
     let hits = HITS.load(Ordering::Relaxed);
-    let _ = writeln!(
-        report,
-        "restored={restored} restore_failed={restore_failed} hits={hits}"
-    );
+    let _ = writeln!(report, "restored={restored} hits={hits}");
     append_hit(&mem, &mut report);
 
-    let clean = if restore_failed == 0 {
+    let clean = if restored {
         let handle = VEH.swap(null_mut(), Ordering::SeqCst);
         if !handle.is_null() {
             let _ = unsafe { RemoveVectoredExceptionHandler(handle) };
@@ -155,11 +169,9 @@ fn run(duration: Duration, character_guid: u64, slot: ArtifactSlot, path: &PathB
         ARMED.store(false, Ordering::SeqCst);
         true
     } else {
-        // Keep the handler installed so an unrestored thread cannot crash on a
-        // single-step after we return. The game should be closed after this.
         let _ = writeln!(
             report,
-            "warning=veh_left_installed because {restore_failed} threads could not be restored"
+            "warning=veh_left_installed because the watched thread could not be restored"
         );
         false
     };
@@ -173,21 +185,12 @@ fn append_hit(mem: &CurrentProcessMemory, report: &mut String) {
         report.push_str("hit=none\n");
         return;
     }
-    let base = mem.module_base();
-    let rva = rip.saturating_sub(base);
+    let rva = rip.saturating_sub(mem.module_base());
     let tid = HIT_TID.load(Ordering::Relaxed);
     let rsp = HIT_RSP.load(Ordering::Relaxed);
-    let dr6 = HIT_DR6.load(Ordering::Relaxed);
-    let slot = if dr6 & 0x1 != 0 {
-        "element"
-    } else if dr6 & 0x2 != 0 {
-        "field"
-    } else {
-        "?"
-    };
     let _ = writeln!(
         report,
-        "hit_slot={slot} hits={} hit_rip=YS+0x{rva:X} tid={tid} rsp=0x{rsp:X}",
+        "hit_rip=YS+0x{rva:X} tid={tid} rsp=0x{rsp:X} hits={}",
         HITS.load(Ordering::Relaxed)
     );
     let mut code = [0_u8; 48];
@@ -204,14 +207,14 @@ fn append_hit(mem: &CurrentProcessMemory, report: &mut String) {
     let mut stack = String::new();
     for word in STACK_WORDS.iter().take(len) {
         let address = word.load(Ordering::Relaxed);
-        if let Some(rva) = address.checked_sub(base) {
+        if let Some(rva) = address.checked_sub(mem.module_base()) {
             let _ = write!(stack, "YS+0x{rva:X} ");
         }
     }
     let _ = writeln!(report, "hit_stack={stack}");
 }
 
-/// Reads the avatar's equip list and picks the watched element for `slot`.
+/// Reads the avatar's equip list and picks the current slot's element.
 fn find_target(
     mem: &CurrentProcessMemory,
     inspector: &mut Il2CppInspector<'_, CurrentProcessMemory>,
@@ -268,7 +271,6 @@ fn find_target(
         list,
         items,
         index,
-        field: avatar.wrapping_add(schema::AVATAR_EQUIP_GUIDS_OFF),
         element,
     })
 }
@@ -290,32 +292,122 @@ fn slot_index(
     values.iter().position(|&value| value == guid)
 }
 
-/// Arms one 8-byte write watch on slot 0 and (optionally) slot 1.
-fn dr7_mask_value(has_second: bool) -> (u64, u64) {
-    let mask = if has_second { 0x00F0_0005 } else { 0x000F_0001 };
-    let value = if has_second { 0x0099_0005 } else { 0x0009_0001 };
-    (mask, value)
-}
-
-fn arm_all_threads(watch0: u64, watch1: u64, saved: &mut Vec<SavedContext>) -> (usize, usize) {
-    let mut armed = 0_usize;
-    let mut failed = 0_usize;
+/// Picks the game-logic thread: most logic frames, then most managed frames.
+fn select_thread(mem: &CurrentProcessMemory, buffer: &mut [u64]) -> Option<u32> {
+    let base = mem.module_base();
+    let mut rows = Vec::new();
+    let mut min_thread = u32::MAX;
     for_each_thread(|thread_id| {
-        if let Some(context) = arm_thread(thread_id, watch0, watch1) {
-            saved.push(context);
-            armed += 1;
-        } else {
-            failed += 1;
+        min_thread = min_thread.min(thread_id);
+        let Some(len) = read_thread_snapshot(thread_id, mem, buffer) else {
+            return;
+        };
+        let mut logic = 0_usize;
+        let mut managed = 0_usize;
+        for &address in &buffer[..len] {
+            let Some(rva) = address.checked_sub(base) else {
+                continue;
+            };
+            if (0x06D2_B000..0x1A3D_ACD0).contains(&rva) {
+                managed += 1;
+                if LOGIC_RANGES
+                    .iter()
+                    .any(|(start, end)| (*start..*end).contains(&rva))
+                {
+                    logic += 1;
+                }
+            }
         }
+        rows.push((thread_id, logic, managed));
     });
-    (armed, failed)
+    rows.sort_by(|left, right| {
+        right
+            .1
+            .cmp(&left.1)
+            .then(right.2.cmp(&left.2))
+            .then(left.0.cmp(&right.0))
+    });
+    rows.first()
+        .map(|(tid, _, _)| *tid)
+        .or({ (min_thread != u32::MAX).then_some(min_thread) })
 }
 
 #[expect(
     unsafe_code,
-    reason = "Suspends one thread and sets its hardware debug registers"
+    reason = "Suspends one thread briefly to read its context and stack read-only"
 )]
-fn arm_thread(thread_id: u32, watch0: u64, watch1: u64) -> Option<SavedContext> {
+fn read_thread_snapshot(
+    thread_id: u32,
+    mem: &CurrentProcessMemory,
+    buffer: &mut [u64],
+) -> Option<usize> {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            Diagnostics::Debug::{CONTEXT, CONTEXT_CONTROL_AMD64, GetThreadContext},
+            Threading::{
+                OpenThread, ResumeThread, SuspendThread, THREAD_GET_CONTEXT,
+                THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME,
+            },
+        },
+    };
+
+    let handle = unsafe {
+        OpenThread(
+            THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+            false,
+            thread_id,
+        )
+    }
+    .ok()?;
+    if unsafe { SuspendThread(handle) } == u32::MAX {
+        let _ = unsafe { CloseHandle(handle) };
+        return None;
+    }
+    let mut context: CONTEXT = unsafe { std::mem::zeroed() };
+    context.ContextFlags = CONTEXT_CONTROL_AMD64;
+    let mut len = 0_usize;
+    let ok = unsafe { GetThreadContext(handle, &raw mut context) }.is_ok();
+    if ok {
+        push(buffer, &mut len, context.Rip);
+        let mut stack = [0_u8; STACK_SCAN_WORDS * 8];
+        let mut read = 0_usize;
+        while read < stack.len() {
+            let end = (read + 512).min(stack.len());
+            if mem
+                .read_bytes(context.Rsp.wrapping_add(read as u64), &mut stack[read..end])
+                .is_none()
+            {
+                break;
+            }
+            read = end;
+        }
+        for chunk in stack[..read].as_chunks::<8>().0 {
+            push(buffer, &mut len, u64::from_le_bytes(*chunk));
+        }
+    }
+    let _ = unsafe { ResumeThread(handle) };
+    let _ = unsafe { CloseHandle(handle) };
+    ok.then_some(len)
+}
+
+fn push(buffer: &mut [u64], len: &mut usize, address: u64) {
+    if *len < buffer.len() {
+        buffer[*len] = address;
+        *len += 1;
+    }
+}
+
+/// One 8-byte write watch on Dr0.
+fn dr7_mask_value() -> (u64, u64) {
+    (0x000F_0001, 0x0009_0001)
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Suspends the watched thread and sets Dr0 for one 8-byte write watch"
+)]
+fn arm_thread(thread_id: u32, watch: u64) -> Option<SavedContext> {
     use windows::Win32::{
         Foundation::CloseHandle,
         System::{
@@ -356,9 +448,8 @@ fn arm_thread(thread_id: u32, watch0: u64, watch1: u64) -> Option<SavedContext> 
             dr3: context.Dr3,
             dr7: context.Dr7,
         };
-        let (mask, value) = dr7_mask_value(watch1 != 0);
-        context.Dr0 = watch0;
-        context.Dr1 = watch1;
+        let (mask, value) = dr7_mask_value();
+        context.Dr0 = watch;
         context.Dr7 = (context.Dr7 & !mask) | value;
         if unsafe { SetThreadContext(handle, &raw const context) }.is_ok() {
             Some(saved)
@@ -373,22 +464,9 @@ fn arm_thread(thread_id: u32, watch0: u64, watch1: u64) -> Option<SavedContext> 
     result
 }
 
-fn restore_all_threads(saved: &[SavedContext]) -> (usize, usize) {
-    let mut restored = 0_usize;
-    let mut failed = 0_usize;
-    for context in saved {
-        if restore_thread(context) {
-            restored += 1;
-        } else {
-            failed += 1;
-        }
-    }
-    (restored, failed)
-}
-
 #[expect(
     unsafe_code,
-    reason = "Suspends one thread and restores its original debug registers"
+    reason = "Suspends the watched thread and restores its original debug registers"
 )]
 fn restore_thread(saved: &SavedContext) -> bool {
     use windows::Win32::{
@@ -438,8 +516,8 @@ fn restore_thread(saved: &SavedContext) -> bool {
     ok
 }
 
-/// Sets and restores a harmless DR0 value on the current thread, without
-/// enabling a breakpoint, to prove the context API works on this build.
+/// Round-trips a harmless Dr0 value on the current thread without enabling a
+/// breakpoint, proving `SetThreadContext` works on this build.
 #[expect(
     unsafe_code,
     reason = "Round-trips debug registers on the current thread to verify SetThreadContext"
@@ -477,7 +555,7 @@ fn self_test_debug_registers() -> bool {
 
 #[expect(
     unsafe_code,
-    reason = "Records the data-breakpoint hit and returns EXCEPTION_CONTINUE_EXECUTION"
+    reason = "Records the first breakpoint hit, clears Dr0/L0, and continues execution"
 )]
 unsafe extern "system" fn exception_handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     use windows::Win32::{
@@ -502,22 +580,23 @@ unsafe extern "system" fn exception_handler(info: *mut EXCEPTION_POINTERS) -> i3
     if context.is_null() {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    let context = unsafe { &*context };
-    if context.Dr6.trailing_zeros() >= 2 {
+    let dr6 = unsafe { (*context).Dr6 };
+    if dr6 & 0x1 == 0 {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     let count = HITS.fetch_add(1, Ordering::Relaxed);
     if count == 0 {
-        HIT_RIP.store(context.Rip, Ordering::Relaxed);
-        HIT_RSP.store(context.Rsp, Ordering::Relaxed);
+        let rip = unsafe { (*context).Rip };
+        let rsp = unsafe { (*context).Rsp };
+        HIT_RIP.store(rip, Ordering::Relaxed);
+        HIT_RSP.store(rsp, Ordering::Relaxed);
         HIT_TID.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
-        HIT_DR6.store(context.Dr6, Ordering::Relaxed);
         let mut buffer = [0_u8; 64 * 8];
         let mut got = 0_usize;
         let ok = unsafe {
             ReadProcessMemory(
                 GetCurrentProcess(),
-                context.Rsp as *const c_void,
+                rsp as *const c_void,
                 buffer.as_mut_ptr().cast(),
                 buffer.len(),
                 Some(&raw mut got),
@@ -536,6 +615,11 @@ unsafe extern "system" fn exception_handler(info: *mut EXCEPTION_POINTERS) -> i3
             }
             STACK_LEN.store(u32::try_from(len).unwrap_or(0), Ordering::Relaxed);
         }
+    }
+    // One watch only: clear Dr0 and L0 so this trap cannot repeat.
+    unsafe {
+        (*context).Dr0 = 0;
+        (*context).Dr7 &= !0x1;
     }
     EXCEPTION_CONTINUE_EXECUTION
 }
@@ -581,8 +665,7 @@ fn for_each_thread(mut visit: impl FnMut(u32)) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn dr7_encodes_eight_byte_write_watch() {
-        assert_eq!(super::dr7_mask_value(false), (0x000F_0001, 0x0009_0001));
-        assert_eq!(super::dr7_mask_value(true), (0x00F0_0005, 0x0099_0005));
+    fn dr7_encodes_one_eight_byte_write_watch() {
+        assert_eq!(super::dr7_mask_value(), (0x000F_0001, 0x0009_0001));
     }
 }

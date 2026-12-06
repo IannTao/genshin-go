@@ -14,7 +14,7 @@ mod reader;
 #[cfg(target_os = "windows")]
 mod sample;
 mod schema;
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", feature = "watch-probe"))]
 mod watch;
 mod wear;
 

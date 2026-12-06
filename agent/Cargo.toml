@@ -7,6 +7,11 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []
+# Experimental hardware watch on the AvatarData equip list; off by default.
+watch-probe = []
+
 [dependencies]
 genshin-go-proxy-protocol = { path = "../proxy-protocol" }
 serde = { version = "1", features = ["derive"] }
