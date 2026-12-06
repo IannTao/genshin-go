@@ -19,28 +19,54 @@ use windows::{
     core::PCSTR,
 };
 
+use super::memory::{CurrentProcessMemory, MemoryReader};
+
 /// IL2CPP runtime entry points the wear bridge can use.
 const CANDIDATE_EXPORTS: &[&str] = &[
     "il2cpp_domain_get",
+    "il2cpp_domain_get_assemblies",
     "il2cpp_domain_assembly_open",
     "il2cpp_assembly_get_image",
+    "il2cpp_image_get_name",
+    "il2cpp_image_get_class_count",
+    "il2cpp_image_get_class",
     "il2cpp_class_from_name",
     "il2cpp_class_get_name",
     "il2cpp_class_get_namespace",
+    "il2cpp_class_get_type",
     "il2cpp_class_get_methods",
     "il2cpp_class_get_method_from_name",
     "il2cpp_class_get_fields",
+    "il2cpp_class_get_field_from_name",
+    "il2cpp_field_get_name",
+    "il2cpp_field_get_type",
     "il2cpp_field_get_offset",
     "il2cpp_method_get_name",
     "il2cpp_method_get_param_count",
     "il2cpp_method_get_param",
     "il2cpp_method_get_return_type",
     "il2cpp_method_get_class",
+    "il2cpp_method_get_flags",
     "il2cpp_type_get_name",
+    "il2cpp_type_get_object",
+    "il2cpp_object_get_class",
+    "il2cpp_array_length",
+    "il2cpp_string_new",
+    "il2cpp_object_new",
+    "il2cpp_gchandle_new",
+    "il2cpp_gchandle_free",
     "il2cpp_thread_attach",
     "il2cpp_thread_detach",
     "il2cpp_runtime_invoke",
     "il2cpp_resolve_icall",
+];
+
+/// Assemblies that expose `UnityEngine.Object`.
+const UNITY_ASSEMBLIES: &[&str] = &[
+    "UnityEngine.CoreModule",
+    "UnityEngine.CoreModule.dll",
+    "UnityEngine",
+    "UnityEngine.dll",
 ];
 
 /// Names the wear bridge needs before it can enumerate and invoke methods.
@@ -86,6 +112,11 @@ impl Il2CppApi {
         REQUIRED_EXPORTS
             .iter()
             .all(|name| self.address(name).is_some())
+    }
+
+    /// Returns whether one optional entry point resolved.
+    pub(crate) fn supports(&self, name: &str) -> bool {
+        self.address(name).is_some()
     }
 
     /// Returns the address of one resolved entry point.
@@ -140,6 +171,8 @@ impl Il2CppApi {
         let method_get_return_type: unsafe extern "C" fn(*const c_void) -> *const c_void = self
             .function("il2cpp_method_get_return_type")
             .ok_or_else(|| "缺少 il2cpp_method_get_return_type".to_owned())?;
+        let method_get_flags: Option<unsafe extern "C" fn(*const c_void, *mut u32) -> u32> =
+            self.function("il2cpp_method_get_flags");
         let type_get_name: unsafe extern "C" fn(*const c_void) -> *const c_char = self
             .function("il2cpp_type_get_name")
             .ok_or_else(|| "缺少 il2cpp_type_get_name".to_owned())?;
@@ -211,10 +244,18 @@ impl Il2CppApi {
                     c_string(type_get_name(return_type))
                 }
             };
+            let mut iflags = 0_u32;
+            let flags = match method_get_flags {
+                // SAFETY: `method` is a valid MethodInfo pointer; `iflags` is writable.
+                #[expect(unsafe_code, reason = "Reads method flags through the IL2CPP API")]
+                Some(get_flags) => unsafe { get_flags(method, &raw mut iflags) },
+                None => 0,
+            };
             out.push(MethodSignature {
                 name,
                 params,
                 return_name,
+                is_static: (flags & 0x0010) != 0,
             });
         }
         Ok(out)
@@ -326,6 +367,244 @@ impl Il2CppApi {
         Err(format!("无法打开托管程序集：{assembly_names:?}"))
     }
 
+    /// Returns every assembly loaded in the IL2CPP domain.
+    pub(crate) fn assemblies(&self) -> Result<Vec<*mut c_void>, String> {
+        let domain_get: unsafe extern "C" fn() -> *mut c_void = self
+            .function("il2cpp_domain_get")
+            .ok_or_else(|| "缺少 il2cpp_domain_get".to_owned())?;
+        let get_assemblies: unsafe extern "C" fn(*mut c_void, *mut usize) -> *const *mut c_void =
+            self.function("il2cpp_domain_get_assemblies")
+                .ok_or_else(|| "缺少 il2cpp_domain_get_assemblies".to_owned())?;
+        // SAFETY: both calls operate on the current process' IL2CPP domain.
+        #[expect(unsafe_code, reason = "Enumerates the in-process IL2CPP assemblies")]
+        let domain = unsafe { domain_get() };
+        if domain.is_null() {
+            return Err("il2cpp_domain_get 返回空".to_owned());
+        }
+        let mut count = 0_usize;
+        // SAFETY: `domain` is valid and `count` is writable.
+        #[expect(unsafe_code, reason = "Enumerates the in-process IL2CPP assemblies")]
+        let array = unsafe { get_assemblies(domain, &raw mut count) };
+        if array.is_null() || count == 0 {
+            return Ok(Vec::new());
+        }
+        let cap = count.min(512);
+        let mut out = Vec::with_capacity(cap);
+        for index in 0..cap {
+            // SAFETY: `index` is below the count reported by IL2CPP.
+            #[expect(unsafe_code, reason = "Reads one IL2CPP assembly pointer")]
+            let assembly = unsafe { *array.add(index) };
+            if !assembly.is_null() {
+                out.push(assembly);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Returns the image of one loaded assembly.
+    pub(crate) fn assembly_image(&self, assembly: *mut c_void) -> Result<*mut c_void, String> {
+        let assembly_get_image: unsafe extern "C" fn(*mut c_void) -> *mut c_void = self
+            .function("il2cpp_assembly_get_image")
+            .ok_or_else(|| "缺少 il2cpp_assembly_get_image".to_owned())?;
+        // SAFETY: `assembly` comes from `assemblies`.
+        #[expect(unsafe_code, reason = "Reads the image of one IL2CPP assembly")]
+        let image = unsafe { assembly_get_image(assembly) };
+        if image.is_null() {
+            return Err("il2cpp_assembly_get_image 返回空".to_owned());
+        }
+        Ok(image)
+    }
+
+    /// Reads one image name from the IL2CPP domain.
+    pub(crate) fn image_name(&self, image: *mut c_void) -> Result<String, String> {
+        let get_name: unsafe extern "C" fn(*mut c_void) -> *const c_char = self
+            .function("il2cpp_image_get_name")
+            .ok_or_else(|| "缺少 il2cpp_image_get_name".to_owned())?;
+        // SAFETY: `image` comes from `open_image` or `assemblies`.
+        #[expect(unsafe_code, reason = "Reads one IL2CPP image name")]
+        let pointer = unsafe { get_name(image) };
+        // SAFETY: IL2CPP owns the returned NUL-terminated string.
+        #[expect(unsafe_code, reason = "Reads one IL2CPP image name")]
+        let name = unsafe { c_string(pointer) };
+        Ok(name)
+    }
+
+    /// Returns every class defined in one IL2CPP image.
+    pub(crate) fn image_classes(&self, image: *mut c_void) -> Result<Vec<*mut c_void>, String> {
+        let get_count: unsafe extern "C" fn(*mut c_void) -> usize = self
+            .function("il2cpp_image_get_class_count")
+            .ok_or_else(|| "缺少 il2cpp_image_get_class_count".to_owned())?;
+        let get_class: unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void = self
+            .function("il2cpp_image_get_class")
+            .ok_or_else(|| "缺少 il2cpp_image_get_class".to_owned())?;
+        // SAFETY: `image` comes from `open_image` or `assemblies`.
+        #[expect(unsafe_code, reason = "Enumerates the classes of one IL2CPP image")]
+        let count = unsafe { get_count(image) };
+        let cap = count.min(200_000);
+        let mut out = Vec::with_capacity(cap);
+        for index in 0..cap {
+            // SAFETY: `index` is below the count reported by IL2CPP.
+            #[expect(unsafe_code, reason = "Reads one IL2CPP class pointer")]
+            let class = unsafe { get_class(image, index) };
+            if !class.is_null() {
+                out.push(class);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Returns the managed `System.Type` object for one class.
+    pub(crate) fn class_type_object(&self, class: *mut c_void) -> Result<*mut c_void, String> {
+        let get_type: unsafe extern "C" fn(*mut c_void) -> *const c_void = self
+            .function("il2cpp_class_get_type")
+            .ok_or_else(|| "缺少 il2cpp_class_get_type".to_owned())?;
+        let type_get_object: unsafe extern "C" fn(*const c_void) -> *mut c_void = self
+            .function("il2cpp_type_get_object")
+            .ok_or_else(|| "缺少 il2cpp_type_get_object".to_owned())?;
+        // SAFETY: `class` comes from `find_class` or `image_classes`.
+        #[expect(unsafe_code, reason = "Resolves the System.Type of one IL2CPP class")]
+        let type_pointer = unsafe { get_type(class) };
+        if type_pointer.is_null() {
+            return Err("il2cpp_class_get_type 返回空".to_owned());
+        }
+        // SAFETY: `type_pointer` is a valid Il2CppType pointer.
+        #[expect(unsafe_code, reason = "Resolves the System.Type of one IL2CPP class")]
+        let object = unsafe { type_get_object(type_pointer) };
+        if object.is_null() {
+            return Err("il2cpp_type_get_object 返回空".to_owned());
+        }
+        Ok(object)
+    }
+
+    /// Calls the standard Unity `FindObjectsOfType(Type)` query.
+    ///
+    /// The caller must have attached the current thread to the IL2CPP domain.
+    /// The returned pointers are live managed objects; this function only reads
+    /// the managed array and never mutates game state.
+    pub(crate) fn find_objects_of_type(
+        &self,
+        type_object: *mut c_void,
+    ) -> Result<Vec<*mut c_void>, String> {
+        let image = self.open_image(UNITY_ASSEMBLIES)?;
+        let object_class = self.find_class(image, "UnityEngine", "Object")?;
+        let method = self
+            .find_method(object_class, "FindObjectsOfType", 1)
+            .or_else(|_| {
+                let resources = self.find_class(image, "UnityEngine", "Resources")?;
+                self.find_method(resources, "FindObjectsOfTypeAll", 1)
+            })?;
+        let mut params = [type_object];
+        let array = self.invoke(method, std::ptr::null_mut(), &mut params)?;
+        if array.is_null() {
+            return Ok(Vec::new());
+        }
+        let array_length: unsafe extern "C" fn(*mut c_void) -> u32 = self
+            .function("il2cpp_array_length")
+            .ok_or_else(|| "缺少 il2cpp_array_length".to_owned())?;
+        // SAFETY: `array` is the managed array returned by the Unity query.
+        #[expect(unsafe_code, reason = "Reads the length of the managed object array")]
+        let length = unsafe { array_length(array) } as usize;
+        let mem =
+            CurrentProcessMemory::open().ok_or_else(|| "无法定位当前游戏主模块基址".to_owned())?;
+        let mut out = Vec::with_capacity(length.min(1024));
+        for index in 0..length.min(1024) {
+            let address = (array as usize)
+                .checked_add(0x20)
+                .and_then(|base| base.checked_add(index.checked_mul(8)?))
+                .and_then(|value| u64::try_from(value).ok());
+            let Some(object) = address.and_then(|address| mem.read_u64(address)) else {
+                continue;
+            };
+            if object != 0 {
+                out.push(object as *mut c_void);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Lists every field of one class with its runtime offset.
+    pub(crate) fn describe_fields(
+        &self,
+        class: *mut c_void,
+    ) -> Result<Vec<FieldSignature>, String> {
+        let class_get_fields: unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> *const c_void =
+            self.function("il2cpp_class_get_fields")
+                .ok_or_else(|| "缺少 il2cpp_class_get_fields".to_owned())?;
+        let field_get_name: unsafe extern "C" fn(*const c_void) -> *const c_char = self
+            .function("il2cpp_field_get_name")
+            .ok_or_else(|| "缺少 il2cpp_field_get_name".to_owned())?;
+        let field_get_type: unsafe extern "C" fn(*const c_void) -> *const c_void = self
+            .function("il2cpp_field_get_type")
+            .ok_or_else(|| "缺少 il2cpp_field_get_type".to_owned())?;
+        let field_get_offset: unsafe extern "C" fn(*const c_void) -> usize = self
+            .function("il2cpp_field_get_offset")
+            .ok_or_else(|| "缺少 il2cpp_field_get_offset".to_owned())?;
+        let type_get_name: unsafe extern "C" fn(*const c_void) -> *const c_char = self
+            .function("il2cpp_type_get_name")
+            .ok_or_else(|| "缺少 il2cpp_type_get_name".to_owned())?;
+
+        let mut out = Vec::new();
+        let mut iterator = std::ptr::null_mut();
+        loop {
+            // SAFETY: `iterator` is owned by this loop and `class` is a live class.
+            #[expect(unsafe_code, reason = "Calls the in-process IL2CPP field iterator")]
+            let field = unsafe { class_get_fields(class, &raw mut iterator) };
+            if field.is_null() {
+                break;
+            }
+            // SAFETY: `field` is a non-null FieldInfo pointer returned by IL2CPP.
+            #[expect(unsafe_code, reason = "Reads field metadata through the IL2CPP API")]
+            let name = unsafe { c_string(field_get_name(field)) };
+            // SAFETY: see above.
+            #[expect(unsafe_code, reason = "Reads field metadata through the IL2CPP API")]
+            let type_pointer = unsafe { field_get_type(field) };
+            // SAFETY: `type_pointer` is a TypeInfo pointer owned by IL2CPP.
+            #[expect(unsafe_code, reason = "Reads a field type name through the IL2CPP API")]
+            let type_name = unsafe {
+                if type_pointer.is_null() {
+                    "?".to_owned()
+                } else {
+                    c_string(type_get_name(type_pointer))
+                }
+            };
+            // SAFETY: `field` is a valid FieldInfo pointer.
+            #[expect(
+                unsafe_code,
+                reason = "Reads a field runtime offset through the IL2CPP API"
+            )]
+            let offset = unsafe { field_get_offset(field) };
+            out.push(FieldSignature {
+                name,
+                type_name,
+                offset,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Reads the runtime class name of one managed object.
+    pub(crate) fn object_class_name(&self, object: *mut c_void) -> Result<String, String> {
+        let object_get_class: unsafe extern "C" fn(*mut c_void) -> *mut c_void = self
+            .function("il2cpp_object_get_class")
+            .ok_or_else(|| "缺少 il2cpp_object_get_class".to_owned())?;
+        let class_get_name: unsafe extern "C" fn(*mut c_void) -> *const c_char = self
+            .function("il2cpp_class_get_name")
+            .ok_or_else(|| "缺少 il2cpp_class_get_name".to_owned())?;
+        // SAFETY: `object` is a live managed object returned by the Unity query.
+        #[expect(unsafe_code, reason = "Reads the runtime class of a managed object")]
+        let class = unsafe { object_get_class(object) };
+        if class.is_null() {
+            return Err("il2cpp_object_get_class 返回空".to_owned());
+        }
+        // SAFETY: `class` is a valid Il2CppClass pointer.
+        #[expect(
+            unsafe_code,
+            reason = "Reads the runtime class name of a managed object"
+        )]
+        let name = unsafe { c_string(class_get_name(class)) };
+        Ok(name)
+    }
+
     /// Attaches the caller thread to the IL2CPP domain before a managed call.
     pub(crate) fn attach_thread(&self) -> Result<*mut c_void, String> {
         let domain_get: unsafe extern "C" fn() -> *mut c_void = self
@@ -434,6 +713,8 @@ pub(crate) struct MethodSignature {
     pub(crate) params: Vec<String>,
     /// Managed return type name.
     pub(crate) return_name: String,
+    /// Whether the method is static.
+    pub(crate) is_static: bool,
 }
 
 impl MethodSignature {
@@ -448,7 +729,30 @@ impl MethodSignature {
 
     /// Formats one signature for the probe report.
     pub(crate) fn display(&self) -> String {
-        format!("({}) -> {}", self.params.join(", "), self.return_name)
+        format!(
+            "{}({}) -> {}",
+            if self.is_static { "static " } else { "" },
+            self.params.join(", "),
+            self.return_name
+        )
+    }
+}
+
+/// One managed field signature reported by the probe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FieldSignature {
+    /// Managed field name.
+    pub(crate) name: String,
+    /// Managed field type name.
+    pub(crate) type_name: String,
+    /// Runtime instance field offset.
+    pub(crate) offset: usize,
+}
+
+impl FieldSignature {
+    /// Formats one field for the probe report.
+    pub(crate) fn display(&self) -> String {
+        format!("+0x{:X} {} {}", self.offset, self.type_name, self.name)
     }
 }
 
@@ -514,11 +818,20 @@ mod tests {
             name: "EquipRelic".to_owned(),
             params: vec!["System.UInt64".to_owned(), "System.UInt64".to_owned()],
             return_name: "System.Boolean".to_owned(),
+            is_static: false,
         };
         assert!(signature.takes_two_u64());
         assert_eq!(
             signature.display(),
             "(System.UInt64, System.UInt64) -> System.Boolean"
+        );
+        let static_signature = MethodSignature {
+            is_static: true,
+            ..signature.clone()
+        };
+        assert_eq!(
+            static_signature.display(),
+            "static (System.UInt64, System.UInt64) -> System.Boolean"
         );
         let three = MethodSignature {
             name: "Other".to_owned(),
@@ -528,6 +841,7 @@ mod tests {
                 "System.UInt32".to_owned(),
             ],
             return_name: "System.Void".to_owned(),
+            is_static: true,
         };
         assert!(!three.takes_two_u64());
     }

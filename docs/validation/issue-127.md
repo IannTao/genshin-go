@@ -2,13 +2,13 @@
 
 验证日期：2026-12-06。验证对象：国服官服原神 `7.2.0` 客户端（`YuanShen.exe`，PE `TimeDateStamp=0x6AD886FB`）与第一方游戏内代理 `genshin-go-agent`。本轮完成**进程内只读探针与调用框架**，但未获得可调用的换装入口，未执行任何真实换装；#127 保持打开。
 
-> 安全声明：本轮只读取本机已安装的游戏文件、`%TEMP%` 下既有的只读扫描产物与 ETW 跟踪，以及本地参考工具 `ApiServer.dll` 的静态字符串/RTTI。没有注入、没有调用游戏方法、没有 `WriteProcessMemory`、没有联网、没有修改账号数据，也没有把第三方二进制打包进仓库。真实调用仍需老板明确同意的真机窗口。
+> 安全声明：本轮只读取本机已安装的游戏文件、`%TEMP%` 下既有的只读扫描产物与 ETW 跟踪，以及本地参考工具 `ApiServer.dll` 的静态字符串/RTTI。本轮没有在运行中的游戏进程内执行探针或换装调用；代码实现的探针只调用只读的 IL2CPP 元数据接口与 Unity `FindObjectsOfType` 查询，不写内存、不构造换装参数。没有 `WriteProcessMemory`、没有联网、没有修改账号数据，也没有把第三方二进制打包进仓库。真实换装调用仍需老板明确同意的真机窗口。
 
 ## 结论摘要
 
 - **GameAssembly 导出 IL2CPP API 的假设不成立**：7.2.0 没有独立的 `GameAssembly.dll`；`YuanShen.exe` 是约 450 MB 的单体镜像，IL2CPP 代码在名为 `il2cpp` 的 PE 段（`VirtualSize=0x136A2AD0`，约 325 MB）。`YuanShen.exe` 的 PE 导出表只有 `AmdPowerXpressRequestHighPerformance`、`D3D12SDKPath`、`D3D12SDKVersion`、`NvOptimusEnablement` 四个符号，没有 `il2cpp_*`；`mhypbase.dll` 与 `rtlbase.dll` 也没有 `il2cpp_*` 导出。
 - **参考工具确实在进程内使用完整 IL2CPP API**：本地 `ApiServer.dll` 解包后包含 `il2cpp_domain_get`、`il2cpp_class_from_name`、`il2cpp_class_get_methods`、`il2cpp_resolve_icall`、`il2cpp_runtime_invoke`、`il2cpp_thread_attach` 等名称表，并有 `Avatar::SetRelic(unsigned __int64, unsigned __int64) -> bool` 的 RTTI。它通过 `SetWindowsHookEx` 注入游戏线程，内部用 oatpp 提供 `http://localhost:27115`，换装接口为 `PUT /avatar/{guid}/equip`，请求体 `{"relicGuid": ...}`。这支持“两个 GUID 的进程内调用”方向，但不能作为第一方入口地址证据；二进制未随仓库分发。
-- **代理侧已实现进程内探针**：首次真实穿戴时，代理会在当前进程内向 Windows 加载器查询 `il2cpp_*` 导出；若可用，用运行时 API 枚举 `HDAGEENEGPJ`、`CJJDJJNDMEP`、`LOPOKBINJOP`、`MonoRelicSelectEquipDialog`、`NetworkManager` 等类的全部方法签名，并标记 `(System.UInt64, System.UInt64)` 候选；若不可用，回退到现有运行时元数据表扫描。结果写入 `%TEMP%\genshin_go_wear_probe.txt`，不调用任何游戏方法。
+- **代理侧已按 Unity/IL2CPP 标准做法实现进程内探针**：首次真实穿戴时，代理在当前进程内解析 `il2cpp_*` 导出，枚举程序集/image，按类输出方法签名（参数、返回、静态标记）与字段偏移，并调用 `UnityEngine.Object.FindObjectsOfType(System.Type)` 获取圣遗物弹窗/槽位等 `MonoBehaviour` 活实例；结果写入 `%TEMP%\genshin_go_wear_probe.txt`。探针只读，不调用候选换装方法；API 不可用时回退到运行时元数据表。
 - **调用路径已接入但仍失败关闭**：`agent/src/live/wear.rs` 的 `equip` 已改为“读取当前部位 → 调用已验证入口 → 立即只读复核 → 必要时回滚”的通用流程，`VERIFIED_WEAR_ENTRIES` 为空时逐件返回明确失败。只有探针与实机实验确认类、方法、参数、线程要求后，才允许把入口写入该表。
 - **未执行最小调用实验**：当前游戏未运行，且本会话没有管理员权限/注入窗口；按安全边界不在老板未同意的窗口内调用内部方法，也不自行弹 UAC。ETW 跟踪（PID `29920`，81.3 秒，1.37M 个 YuanShen 样本）没有捕获到换装动作：`ApiServer.dll` 未加载，`HDAGEENEGPJ` 等方法没有出现在栈中，无法据此确认入口。
 
@@ -56,15 +56,47 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
 
 参考结论：**进程内换装确实是“角色 GUID + 实例 GUID”的调用方向**，与 #125 记录的 RTTI 一致；但参考实现是加壳、版本强绑定的第三方二进制，不能提供第一方可直接使用的 RVA、签名或线程契约。本轮没有运行它，也没有把它加入构建。
 
+## 进程内定位方法（Unity/IL2CPP 标准做法）
+
+按老板补充，定位方案从“硬扫偏移”改为优先使用 Unity/IL2CPP 运行时标准能力；代理只作为进程内调用方，不依赖外部进程扫描，也不把混淆名或偏移写死。
+
+| 能力 | 标准 API | 代理用途 |
+|---|---|---|
+| 域与程序集 | `il2cpp_domain_get`、`il2cpp_domain_get_assemblies`、`il2cpp_domain_assembly_open`、`il2cpp_assembly_get_image`、`il2cpp_image_get_name` | 打开 `Assembly-CSharp`/`GenshinImpact`/`UnityEngine.CoreModule`，列出程序集与 image |
+| 类枚举 | `il2cpp_image_get_class_count`、`il2cpp_image_get_class`、`il2cpp_class_from_name`、`il2cpp_class_get_name`、`il2cpp_class_get_namespace` | 按名定位装备模块/UI 类；可用 image 枚举做补充 |
+| 方法签名 | `il2cpp_class_get_methods`、`il2cpp_class_get_method_from_name`、`il2cpp_method_get_name`、`il2cpp_method_get_param_count`、`il2cpp_method_get_param`、`il2cpp_method_get_return_type`、`il2cpp_method_get_flags` | 遍历方法，按两个 `System.UInt64` 参数、返回 `Boolean`/`Void`、静态/实例标记筛选 |
+| 字段偏移 | `il2cpp_class_get_fields`、`il2cpp_class_get_field_from_name`、`il2cpp_field_get_name`、`il2cpp_field_get_type`、`il2cpp_field_get_offset` | 读取 `equipGuid`/`relicGuid`/`avatarGuid`/`slot` 等字段，替代手写偏移 |
+| 活对象 | `il2cpp_class_get_type`、`il2cpp_type_get_object`、`UnityEngine.Object.FindObjectsOfType(System.Type)`（失败时 `UnityEngine.Resources.FindObjectsOfTypeAll(System.Type)`）、`il2cpp_runtime_invoke`、`il2cpp_array_length`、`il2cpp_object_get_class` | 在游戏内找到圣遗物选择/推荐弹窗、装备槽位等 `MonoBehaviour` 实例，再枚举实例类的方法；**不需要外部偏移** |
+| 调用 | `il2cpp_thread_attach(il2cpp_domain_get())`、`il2cpp_runtime_invoke`、`il2cpp_thread_detach` | 在附加线程上调用，检查返回的 `Il2CppException*`；异常立即返回失败，不重试 |
+| 参数/引用（后续扩展） | `il2cpp_string_new`、`il2cpp_object_new`、`il2cpp_gchandle_new`/`free`、`il2cpp_resolve_icall` | 处理字符串、对象参数与托管引用；当前探针只读，不构造参数 |
+
+### 混淆名与候选筛选
+
+- 方法名可能是 11 位混淆名：先用 `il2cpp_class_get_methods` + `il2cpp_method_get_name` 遍历，再按参数类型/数量、返回类型、静态标记筛选；`[GUID-PAIR]` 表示两个 `System.UInt64` 参数。
+- 字段名也可能是混淆名：用 `il2cpp_field_get_offset` 拿到真实运行时偏移，并输出字段名/类型，供人工或下一轮按 `equip/relic/avatar/guid/slot` 语义筛选。
+- 对 UI 控制器：用 `FindObjectsOfType(Type)` 找到当前打开的弹窗/槽位实例，枚举该实例的类方法；这比静态猜测类名可靠。
+- 对单例模块：保留 `globalStatic` + `SingletonManager` 读取，作为 `FindObjectsOfType` 返回 0 时的对照。
+- 所有候选只写入探针报告；`VERIFIED_WEAR_ENTRIES` 仍为空，探针不会调用候选方法。
+
+### 护栏
+
+- `il2cpp_thread_attach` 后再调用，`il2cpp_thread_detach` 收尾；托管异常通过 `Il2CppException*` 转成明确错误，不 panic、不重试。
+- `FindObjectsOfType` 只读；探针只对 `Mono*` UI/控制器类调用，失败（类型不是 `UnityEngine.Object`、API 缺失、异常）只记录到探针，不中断其他类。Unity 若要求主线程，当前附加线程上的查询可能返回异常/空结果；这属于下一步主线程调度的范围，不会触发换装。
+- 真实调用仍要求：先只读探针 → 人工确认类/方法/参数/线程 → 写入 `VERIFIED_WEAR_ENTRIES` → 老板同意的真机窗口内做单花实验；失败回滚或明确失败。
+- 本构建 `il2cpp_*` 是否可由 `GetProcAddress` 解析尚未在实机确认；探针会列出每个导出是否解析，缺失时回退到元数据表并记录。
+
 ## 代理实现
 
 ### 新增 `agent/src/live/il2cpp_api.rs`
 
-- `Il2CppApi::load()`：对当前主模块与 `GameAssembly.dll` 调用 `GetModuleHandleW` + `GetProcAddress`，收集 `il2cpp_*` 地址与缺失项。
-- `is_complete()` / `address()`：判断枚举所需的最小 API 集合。
-- `open_image(&["Assembly-CSharp.dll", "GenshinImpact.dll"])`：打开托管程序集并取 image。
+- `Il2CppApi::load()`：对当前主模块与 `GameAssembly.dll` 调用 `GetModuleHandleW` + `GetProcAddress`，收集 `il2cpp_*` 地址与缺失项；候选列表补充 `il2cpp_domain_get_assemblies`、`il2cpp_image_get_*`、`il2cpp_class_get_type`、`il2cpp_type_get_object`、`il2cpp_array_length`、`il2cpp_object_get_class`、字段/方法 flags、`il2cpp_string_new`/`object_new`/`gchandle_*` 等标准 API。
+- `is_complete()` / `supports()` / `address()`：判断枚举所需的最小 API 集合，并报告可选的 Unity 发现能力。
+- `open_image(&["Assembly-CSharp", "Assembly-CSharp.dll", "GenshinImpact", "GenshinImpact.dll"])`：打开托管程序集并取 image；`UNITY_ASSEMBLIES` 覆盖 `UnityEngine.CoreModule`。
+- `assemblies` / `assembly_image` / `image_name` / `image_classes`：枚举程序集与 image 类数量。
 - `find_class` / `find_method`：按类名/方法名解析 `MethodInfo*`。
-- `describe_class`：通过 `il2cpp_class_get_methods`、`il2cpp_method_get_name`、`il2cpp_method_get_param_count`、`il2cpp_method_get_param`、`il2cpp_method_get_return_type`、`il2cpp_type_get_name` 输出方法名、参数类型与返回类型。
+- `describe_class`：通过 `il2cpp_class_get_methods`、`il2cpp_method_get_name`、`il2cpp_method_get_param_count`、`il2cpp_method_get_param`、`il2cpp_method_get_return_type`、`il2cpp_method_get_flags`、`il2cpp_type_get_name` 输出方法名、参数、返回类型与静态标记。
+- `describe_fields`：通过 `il2cpp_class_get_fields`、`il2cpp_field_get_name`、`il2cpp_field_get_type`、`il2cpp_field_get_offset` 输出字段名、类型与真实偏移。
+- `class_type_object` / `find_objects_of_type` / `object_class_name`：用 `il2cpp_class_get_type` + `il2cpp_type_get_object` + `UnityEngine.Object.FindObjectsOfType(Type)`（或 `Resources.FindObjectsOfTypeAll(Type)`）拿到活对象，再用 `il2cpp_array_length`/`il2cpp_object_get_class` 读取。
 - `attach_thread` / `detach_thread` / `invoke`：为已验证入口准备线程附加、参数数组与托管异常检查。
 - 单元测试：识别 `(System.UInt64, System.UInt64)` 的 GUID 对签名。
 
@@ -72,10 +104,13 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
 
 - 首次真实穿戴不再只写旧的候选方法表，而是运行进程内探针，输出到 `%TEMP%\genshin_go_wear_probe.txt`：
   - `## IL2CPP API`：每个导出是否解析、地址、缺失项；
+  - `## ASSEMBLIES`：已加载程序集、image 名与类数量；
   - `## BUILD`：主模块基址、PE、钉死 PE；
-  - `## CLASS METHODS`：探针类的全部方法签名，`(System.UInt64, System.UInt64)` 标记为 `[GUID-PAIR]`；
+  - `## CLASS METHODS`：探针类的全部方法签名与字段偏移，`(System.UInt64, System.UInt64)` 标记为 `[GUID-PAIR]`，名字/字段命中标记 `[NAME-MATCH]`/`[FIELD-MATCH]`；
+  - `## LIVE INSTANCES`：对每个探针类调用 `FindObjectsOfType`，输出活对象指针与运行时类名；
+  - `## GUID-PAIR CANDIDATES`：汇总所有双 GUID 候选，供下一轮实机定位；
   - `## METADATA TABLE CANDIDATES`：API 不可用时的运行时方法表回退结果。
-- `VERIFIED_WEAR_ENTRIES` 是唯一的调用白名单，当前为空。没有实机证据就不构造 `VerifiedWearEntry`，因此不会调用游戏方法。
+- `VERIFIED_WEAR_ENTRIES` 是唯一的调用白名单，当前为空。没有实机证据就不构造 `VerifiedWearEntry`，因此不会调用游戏方法；`ObjectSource` 已支持 `Static`、`Singleton` 与 `LiveInstance`（`FindObjectsOfType` 找到的实例），为下一轮 UI 控制器调用预留。
 - 已实现通用 `execute_wear`：调用前读取当前部位（GUID/指纹），调用后重新读取并同时比对目标实例 GUID 与启动器下发的期望指纹；不一致时若原部位有实例则调用原实例回滚，原部位为空则明确报告“未自动清空”，不伪造成功。`GameSource::equip` 与 `live::equip` 已增加 `expected_fingerprint` 参数，由 #85 的逐部位命令透传。
 - 离线测试覆盖：GUID 对签名识别、部位状态读取、GUID 与指纹均匹配的成功路径、调用后不一致回滚、空位无法回滚、探针在非游戏进程中的只读输出。
 
@@ -103,16 +138,17 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
 2. 本会话不是管理员；代理注入需要管理员创建挂起进程/远程加载，且本机没有已打包的启动器与 `GenshinGoAgent.dll`。
 3. 没有老板当前授权的真机窗口；按约定不自行弹 UAC、不猜测入口写内存。
 
-因此本轮只完成“只读定位 + 调用框架”，没有对任何角色/实例执行写入，也没有生成装备备份或改动账号数据。
+因此本轮只完成“只读定位 + 调用框架”，没有在运行中的游戏里执行探针或对任何角色/实例执行写入，也没有生成装备备份或改动账号数据；探针代码的 `FindObjectsOfType` 查询本身是只读的，等真机窗口再运行。
 
 ## 解除卡点的下一步（需要老板真机窗口）
 
 1. 构建并注入代理：`./scripts/build-agent.ps1 -Release -Destination <启动器目录>`，由启动器以管理员权限启动游戏并加载 `GenshinGoAgent/GenshinGoAgent.dll`。
 2. 在游戏内触发一次穿戴（或调用代理的 `wear` 请求），读取 `%TEMP%\genshin_go_wear_probe.txt`：
-   - 若 `## IL2CPP API` 显示 `complete=true`，从 `## CLASS METHODS` 找 `[GUID-PAIR]` 方法；
+   - 若 `## IL2CPP API` 显示 `complete=true`，先看 `## ASSEMBLIES` 确认 `Assembly-CSharp`/`UnityEngine.CoreModule` 已打开；
+   - 从 `## GUID-PAIR CANDIDATES` 和 `## CLASS METHODS` 找 `[GUID-PAIR]` 方法；打开圣遗物选择/替换弹窗后，`## LIVE INSTANCES` 会给出 `MonoBehaviour` 实例指针与类名；
    - 若仍缺失，记录缺失项，改用受保护 `GetProcAddress`/特征码方案，并保留反汇编证据。
-3. 对候选方法做反汇编/调用约定确认：参数是否为两个 `u64`、是否为实例方法、接收者来自哪个单例、是否要求游戏主线程；不确定就不写。
-4. 把确认的类名、方法名、参数数量、接收者写入 `VERIFIED_WEAR_ENTRIES`，只对当前角色换一个“花”部位；调用前记录角色/原实例/目标实例 GUID 与指纹，调用后立即只读复核，失败回滚或明确失败。
+3. 对候选方法做反汇编/调用约定确认：参数是否为两个 `u64`、是否为静态/实例方法、接收者用 `Singleton` 还是 `LiveInstance`（`FindObjectsOfType` 找到的弹窗实例）、是否要求游戏主线程；不确定就不写。
+4. 把确认的类名、方法名、参数数量、接收者写入 `VERIFIED_WEAR_ENTRIES`（`ObjectSource::Static`、`Singleton` 或 `LiveInstance`），只对当前角色换一个“花”部位；调用前记录角色/原实例/目标实例 GUID 与指纹，调用后立即只读复核，失败回滚或明确失败。
 5. 实机通过后再更新 #85/#86 的穿戴实机项并接入自动换装触发路径；在此之前 #127 保持打开。
 
 ## 本轮验证
@@ -123,6 +159,6 @@ llvm-strings -n 8 YuanShen.exe | findstr il2cpp_ -> 仅命中 PDB 路径，无 A
 
 ## 只读与范围声明
 
-- 未调用 `WriteProcessMemory`、未创建远程线程、未注入 DLL、未调用任何游戏内部方法、未修改游戏文件或账号状态。
+- 未调用 `WriteProcessMemory`、未创建远程线程、未注入 DLL、未在运行中的游戏里执行探针或换装调用、未修改游戏文件或账号状态；探针代码只调用只读的 IL2CPP 元数据接口与 Unity `FindObjectsOfType` 查询。
 - 未联网、未伪造服务器请求、未调用或打包第三方 `ApiServer.dll`；参考工具仅用于静态字符串/RTTI 对照。
 - 未勾选 #127 的真实换装验收项；#127 保持打开，#85/#86 的实机穿戴项继续按原约定处理。

@@ -25,7 +25,7 @@ use std::{env, fmt::Write as _, fs, path::PathBuf, sync::OnceLock};
 #[cfg(target_os = "windows")]
 use super::{
     il2cpp::Il2CppInspector,
-    il2cpp_api::Il2CppApi,
+    il2cpp_api::{Il2CppApi, MethodSignature},
     memory::{CurrentProcessMemory, MemoryReader, is_plausible_pointer},
     schema,
 };
@@ -70,6 +70,9 @@ enum ObjectSource {
     Static,
     /// Instance method on the singleton registered under this manager key.
     Singleton(&'static str),
+    /// Instance method on the first live object found by
+    /// `UnityEngine.Object.FindObjectsOfType`.
+    LiveInstance,
 }
 
 /// Thread contract for a verified entry.
@@ -104,6 +107,9 @@ const PROBE_CLASSES: &[&str] = &[
     "MonoRelicSelectEquipDialog",
     "MonoRelicRecommendDialog",
     "MonoRelicRecommendComponent",
+    "MonoBagRelic",
+    "MonoEquipRelic",
+    "MonoAvatarEquip",
     "NetworkManager",
     "Miscs",
     "ItemModule",
@@ -273,22 +279,40 @@ impl VerifiedWearEntry {
         let image = api.open_image(self.assembly_names)?;
         let class = api.find_class(image, "", self.class_name)?;
         let method = api.find_method(class, self.method_name, self.parameter_count)?;
-        let object = match self.object {
-            ObjectSource::Static => std::ptr::null_mut(),
-            ObjectSource::Singleton(key) => read_singleton_object(key)?
-                .ok_or_else(|| format!("单例 {key} 尚未初始化"))?
-                as *mut std::ffi::c_void,
-        };
         let thread = api.attach_thread()?;
-        let mut avatar = character_guid;
-        let mut relic = artifact_guid;
-        let mut params = [
-            (&raw mut avatar).cast::<std::ffi::c_void>(),
-            (&raw mut relic).cast::<std::ffi::c_void>(),
-        ];
-        let result = api.invoke(method, object, &mut params);
+        let result = self.resolve_object(&api, class).and_then(|object| {
+            let mut avatar = character_guid;
+            let mut relic = artifact_guid;
+            let mut params = [
+                (&raw mut avatar).cast::<std::ffi::c_void>(),
+                (&raw mut relic).cast::<std::ffi::c_void>(),
+            ];
+            api.invoke(method, object, &mut params)
+        });
         api.detach_thread(thread);
         result.map(|_| ())
+    }
+
+    /// Resolves the managed receiver for the pinned method.
+    fn resolve_object(
+        &self,
+        api: &Il2CppApi,
+        class: *mut std::ffi::c_void,
+    ) -> Result<*mut std::ffi::c_void, String> {
+        match self.object {
+            ObjectSource::Static => Ok(std::ptr::null_mut()),
+            ObjectSource::Singleton(key) => Ok(read_singleton_object(key)?
+                .ok_or_else(|| format!("单例 {key} 尚未初始化"))?
+                as *mut std::ffi::c_void),
+            ObjectSource::LiveInstance => {
+                let type_object = api.class_type_object(class)?;
+                let objects = api.find_objects_of_type(type_object)?;
+                objects
+                    .first()
+                    .copied()
+                    .ok_or_else(|| format!("{} 没有打开或存活的实例", self.class_name))
+            }
+        }
     }
 }
 
@@ -423,7 +447,7 @@ fn probe_current_process_to(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds the resolved-class method signatures to the probe report.
+/// Adds the IL2CPP/Unity discovery report to the probe output.
 #[cfg(target_os = "windows")]
 fn probe_api_classes(api: &Il2CppApi, report: &mut String) {
     if !api.is_complete() {
@@ -434,26 +458,10 @@ fn probe_api_classes(api: &Il2CppApi, report: &mut String) {
         Ok(image) => {
             let _ = writeln!(report, "image=0x{:X}", image as usize);
             let thread = api.attach_thread().ok();
-            for class_name in PROBE_CLASSES {
-                let _ = writeln!(report, "\n### class={class_name}");
-                match api.describe_class(image, "", class_name) {
-                    Ok(methods) if methods.is_empty() => report.push_str("(no methods)\n"),
-                    Ok(methods) => {
-                        for method in methods {
-                            let marker = if method.takes_two_u64() {
-                                " [GUID-PAIR]"
-                            } else {
-                                ""
-                            };
-                            let _ =
-                                writeln!(report, "{} {}{}", method.name, method.display(), marker);
-                        }
-                    }
-                    Err(error) => {
-                        let _ = writeln!(report, "describe failed: {error}");
-                    }
-                }
-            }
+            probe_api_assemblies(api, report);
+            let candidates = probe_api_class_signatures(api, image, report);
+            probe_api_instances(api, image, report);
+            probe_api_candidates(report, &candidates);
             if let Some(thread) = thread {
                 api.detach_thread(thread);
             }
@@ -461,6 +469,164 @@ fn probe_api_classes(api: &Il2CppApi, report: &mut String) {
         Err(error) => {
             let _ = writeln!(report, "open_image failed: {error}");
         }
+    }
+}
+
+/// Lists loaded IL2CPP assemblies and their image sizes.
+#[cfg(target_os = "windows")]
+fn probe_api_assemblies(api: &Il2CppApi, report: &mut String) {
+    report.push_str("\n## ASSEMBLIES\n");
+    if !api.supports("il2cpp_domain_get_assemblies")
+        || !api.supports("il2cpp_assembly_get_image")
+        || !api.supports("il2cpp_image_get_name")
+    {
+        report.push_str("缺少 il2cpp_domain_get_assemblies / image 导出\n");
+        return;
+    }
+    match api.assemblies() {
+        Ok(assemblies) => {
+            let _ = writeln!(report, "count={}", assemblies.len());
+            for assembly in assemblies.iter().take(64) {
+                let Ok(image) = api.assembly_image(*assembly) else {
+                    continue;
+                };
+                let name = api.image_name(image).unwrap_or_else(|_| "?".to_owned());
+                let interesting = ["Assembly-CSharp", "GenshinImpact", "UnityEngine.CoreModule"]
+                    .iter()
+                    .any(|prefix| name.contains(prefix));
+                let class_count = if interesting
+                    && api.supports("il2cpp_image_get_class_count")
+                    && api.supports("il2cpp_image_get_class")
+                {
+                    api.image_classes(image)
+                        .map_or_else(|_| "?".to_owned(), |classes| classes.len().to_string())
+                } else {
+                    "?".to_owned()
+                };
+                let _ = writeln!(report, "assembly={name} classes={class_count}");
+            }
+        }
+        Err(error) => {
+            let _ = writeln!(report, "assemblies failed: {error}");
+        }
+    }
+}
+
+/// Writes methods and fields of the known gameplay classes.
+#[cfg(target_os = "windows")]
+fn probe_api_class_signatures(
+    api: &Il2CppApi,
+    image: *mut std::ffi::c_void,
+    report: &mut String,
+) -> Vec<(String, MethodSignature)> {
+    let mut candidates = Vec::new();
+    report.push_str("\n## CLASS METHODS\n");
+    for class_name in PROBE_CLASSES {
+        let _ = writeln!(report, "\n### class={class_name}");
+        match api.describe_class(image, "", class_name) {
+            Ok(methods) if methods.is_empty() => report.push_str("(no methods)\n"),
+            Ok(methods) => {
+                for method in methods {
+                    let mut markers = Vec::new();
+                    if method.takes_two_u64() {
+                        markers.push("GUID-PAIR");
+                        candidates.push(((*class_name).to_owned(), method.clone()));
+                    }
+                    if is_wear_candidate_name(&method.name) {
+                        markers.push("NAME-MATCH");
+                    }
+                    let marker = if markers.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{}]", markers.join(","))
+                    };
+                    let _ = writeln!(report, "{} {}{}", method.name, method.display(), marker);
+                }
+            }
+            Err(error) => {
+                let _ = writeln!(report, "describe failed: {error}");
+            }
+        }
+        let Ok(class) = api.find_class(image, "", class_name) else {
+            continue;
+        };
+        match api.describe_fields(class) {
+            Ok(fields) if fields.is_empty() => report.push_str("(no fields)\n"),
+            Ok(fields) => {
+                for field in fields {
+                    let marker = if is_wear_candidate_name(&field.name) {
+                        " [FIELD-MATCH]"
+                    } else {
+                        ""
+                    };
+                    let _ = writeln!(report, "field {}{}", field.display(), marker);
+                }
+            }
+            Err(error) => {
+                let _ = writeln!(report, "fields failed: {error}");
+            }
+        }
+    }
+    candidates
+}
+
+/// Finds live `MonoBehaviour` instances through `UnityEngine.Object.FindObjectsOfType`.
+#[cfg(target_os = "windows")]
+fn probe_api_instances(api: &Il2CppApi, image: *mut std::ffi::c_void, report: &mut String) {
+    report.push_str("\n## LIVE INSTANCES\n");
+    if !api.supports("il2cpp_class_get_type")
+        || !api.supports("il2cpp_type_get_object")
+        || !api.supports("il2cpp_runtime_invoke")
+        || !api.supports("il2cpp_array_length")
+        || !api.supports("il2cpp_object_get_class")
+    {
+        report.push_str("缺少 FindObjectsOfType 所需的 IL2CPP 导出\n");
+        return;
+    }
+    let mut probed = 0_usize;
+    for class_name in PROBE_CLASSES.iter().filter(|name| name.starts_with("Mono")) {
+        let Ok(class) = api.find_class(image, "", class_name) else {
+            continue;
+        };
+        probed += 1;
+        let Ok(type_object) = api.class_type_object(class) else {
+            let _ = writeln!(report, "class={class_name} type_object failed");
+            continue;
+        };
+        match api.find_objects_of_type(type_object) {
+            Ok(objects) => {
+                let _ = writeln!(report, "class={class_name} instances={}", objects.len());
+                for object in objects.iter().take(16) {
+                    let runtime_name = api
+                        .object_class_name(*object)
+                        .unwrap_or_else(|_| "?".to_owned());
+                    let _ = writeln!(
+                        report,
+                        "  object=0x{:X} class={runtime_name}",
+                        *object as usize
+                    );
+                }
+            }
+            Err(error) => {
+                let _ = writeln!(report, "class={class_name} find failed: {error}");
+            }
+        }
+    }
+    if probed == 0 {
+        report.push_str("(no Mono classes found)\n");
+    }
+}
+
+/// Writes the collected two-GUID candidates.
+#[cfg(target_os = "windows")]
+fn probe_api_candidates(report: &mut String, candidates: &[(String, MethodSignature)]) {
+    report.push_str("\n## GUID-PAIR CANDIDATES\n");
+    if candidates.is_empty() {
+        report.push_str("(none)\n");
+        return;
+    }
+    for (class_name, method) in candidates {
+        let _ = writeln!(report, "{class_name}.{} {}", method.name, method.display());
     }
 }
 
