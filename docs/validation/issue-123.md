@@ -9,7 +9,7 @@
 - 新增 [scripts/verify-game-live.ps1](../../scripts/verify-game-live.ps1)：管理员下运行 `live_ro_verify_running_process` 的包装脚本。
 - 探针离线自检通过：S-box u32/f32、SafeUInt32、SafeDouble、NativeClass 正/负句柄共 16 项全绿，校验和拒绝路径也通过。
 - `cargo test --locked -p genshin-go-agent` 通过：18 passed / 0 failed / 1 ignored（ignored 项即需要管理员与运行中游戏的 live 测试）。
-- **7.2.0 实机探针本轮未完成**：普通会话 `OpenProcess` 返回 Win32 错误 5；已通过 `Start-Process -Verb RunAs` 发起管理员运行，但 UAC 在 5 分钟等待窗口内未获批准，未生成新的 `genshin_go_offsets_probe.json`。因此本轮没有把 live 演练标记为通过，验收项「用 7.2.0 客户端完整演练一次，live 验证测试通过并留下记录」保持未勾选。
+- **7.2.0 实机演练按老板决定并入 #86 统一执行**：本轮不等待 UAC、不再运行管理员脚本；普通会话 `OpenProcess` 返回 Win32 错误 5，因此 live 项保持未勾选，#123 暂不关闭。
 
 ## 现场基线
 
@@ -75,13 +75,13 @@ pwsh -NoProfile -File .\scripts\probe-game-offsets.ps1 -SelfTest
 | 步骤 | 状态 | 说明 |
 |---|---|---|
 | 确认客户端版本与 PE | 通过 | `7.2.0` / `0x6AD886FB`，与 profile、`schema.rs`、`SUPPORTED_GAME_BUILDS` 一致 |
-| 只读打开进程 | **阻塞** | `OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION)` 返回 Win32 错误 5 |
-| 只读探针 | **未执行** | 管理员运行已发起，UAC 在 5 分钟窗口内未批准；未生成新报告 |
-| 单例/模块链/解码/锚点 | **未执行** | 依赖上一步 |
-| live 验证测试 | **本轮未重跑** | 依赖上一步；#84 在 2026-12-06 11:05 对同一 PID/客户端的记录已存在，但生成于副词条修复前，不能替代本轮复验 |
+| 只读打开进程 | **留到 #86** | 普通会话 `OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION)` 返回 Win32 错误 5 |
+| 只读探针 | **留到 #86** | 按老板决定与管理员只读探测一起在 #86 统一执行 |
+| 单例/模块链/解码/锚点 | **留到 #86** | 依赖上一步 |
+| live 验证测试 | **留到 #86** | 依赖上一步；#84 在 2026-12-06 11:05 对同一 PID/客户端的记录已存在，但生成于副词条修复前，不能替代复验 |
 | 写验证记录 | 完成 | 本文件 |
 
-管理员命令模板（拿到权限后即可补跑）：
+留给 #86 的演练步骤（管理员 PowerShell）：
 
 ```powershell
 cd <仓库根目录>
@@ -93,7 +93,7 @@ pwsh -NoProfile -File .\scripts\verify-game-live.ps1
 
 ## 与 #84 的关系
 
-#84 已经在同一客户端（`7.2.0` / `0x6AD886FB`）上完成过真实只读枚举，记录见 [issue-84.md](issue-84.md)。本 issue 不重复实现读取逻辑，只把当时的探针与踩坑整理成可复用技能和参数化脚本；#84 的实机快照生成于副词条 `RepeatedField<u32>` 修复之前，因此本轮的 live 复验还应顺带确认副词条非空。由于管理员权限未获批准，这一步留待下一次管理员会话补跑。
+#84 已经在同一客户端（`7.2.0` / `0x6AD886FB`）上完成过真实只读枚举，记录见 [issue-84.md](issue-84.md)。本 issue 不重复实现读取逻辑，只把当时的探针与踩坑整理成可复用技能和参数化脚本；#84 的实机快照生成于副词条 `RepeatedField<u32>` 修复之前，因此 #86 的 live 复验还应顺带确认副词条非空。按老板决定，实机演练并入 #86 统一执行，#123 暂不关闭。
 
 ## 只读与范围声明
 
