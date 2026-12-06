@@ -14,6 +14,8 @@ mod reader;
 #[cfg(target_os = "windows")]
 mod sample;
 mod schema;
+#[cfg(target_os = "windows")]
+mod watch;
 mod wear;
 
 pub(crate) use wear::equip;

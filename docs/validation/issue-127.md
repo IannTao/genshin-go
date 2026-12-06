@@ -431,6 +431,20 @@ watch    = items + 0x20 + flower_index * 8
 - 风险中高，主要来自反作弊与 VEH 稳定性；需要一次短窗口、只换花、单次点击、严格失败即停。
 - 建议：**只有当老板明确接受反作弊/账号风险时再做**；否则停止在这条线，按现有只读证据收尾，并记录“未在不使用侵入式调试的前提下确认装备写入入口”。若批准，单独构建一个仅用于该实验的 agent，默认关闭，不进入生产路径。
 
+### 硬件监视实现（2026-12-06 22:29:11，老板已批准）
+
+评估通过后已实现 `agent/src/live/watch.rs`：
+
+- 调试按钮触发 `wear` 请求时，用请求里的 `character_guid` 与 `slot` 找到目标 `AvatarData`，读取 `+0x68` 的 `List<u64>`，解析 `_items`，并用当前快照的该部位 GUID 在列表中的下标定位花部位元素。
+- 安装 `AddVectoredExceptionHandler`，对**本进程所有其它线程** `GetThreadContext`/`SetThreadContext`：`Dr0 = avatar+0x68`（列表指针字段），`Dr1 = items+0x20+index*8`（当前部位元素），`Dr7` 设为 8 字节写断点（RW=01、LEN=10）；保存每个线程原来的 Dr0–Dr3/Dr7。
+- 命中 `EXCEPTION_SINGLE_STEP` 时记录首个命中的 RIP、线程 id、RSP、Dr6（判断命中字段还是元素）、命中次数，并复制最多 64 个栈字；返回 `EXCEPTION_CONTINUE_EXECUTION`，游戏继续运行。
+- 窗口 30 秒；结束后先恢复所有线程的 Dr 寄存器，再卸载 VEH。若任一保存的线程恢复失败，则**保留 VEH 与 ARMED**，防止该线程在 VEH 卸载后因单步异常崩溃，并在报告里写 `warning=veh_left_installed`；此时应关闭游戏。
+- `self_test_debug_registers` 在当前线程上往返设置/恢复 Dr0（不启用 L0），证明 `SetThreadContext` 在本构建可用；结果写入 `self_test=ok/false`。
+- 输出 `%TEMP%\genshin_go_watch_probe.txt`：目标地址、watch 地址、self_test、armed/arm_failed、restored/restore_failed、hits、hit_slot、hit_rip=YS+0x..、tid、rsp、命中指令前后 48 字节机器码、命中时栈。
+- 采样器仅在设置 `GENSHIN_GO_ENABLE_SAMPLER=1` 时仍启动；默认只做硬件监视，避免两者互相干扰。
+
+构建 22:29:11、1,182,720 字节，35 个 agent 测试通过、clippy 干净；已复制到 `target\debug` 并校验 SHA256 一致。若命中，`hit_rip` 的机器码可直接离线反汇编定位写入函数；若 30 秒无命中，说明该路径未写这两个地址（例如走了网络确认或不同的容器），按约定停止这条线。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。

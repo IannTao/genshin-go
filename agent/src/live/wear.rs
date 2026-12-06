@@ -153,14 +153,20 @@ pub(crate) fn equip(
         return Err(format!("PE=0x{timestamp:08X} 不在已验证列表，代理保持只读"));
     }
     let Some(entry) = VERIFIED_WEAR_ENTRIES.first() else {
-        super::sample::start(std::time::Duration::from_secs(30));
+        if std::env::var_os("GENSHIN_GO_ENABLE_SAMPLER").is_some() {
+            super::sample::start(std::time::Duration::from_secs(30));
+        }
+        let watch_path =
+            super::watch::start(std::time::Duration::from_secs(30), character_guid, slot);
         return match PROBE.get_or_init(probe_current_process) {
             Ok(path) => Err(format!(
-                "当前构建尚未确认穿戴入口，代理保持只读；只读探针结果已写入 {}",
+                "当前构建尚未确认穿戴入口，代理保持只读；硬件监视已开始（{}）；只读探针结果已写入 {}",
+                watch_path.display(),
                 path.display()
             )),
             Err(error) => Err(format!(
-                "当前构建尚未确认穿戴入口，代理保持只读；只读探针失败：{error}"
+                "当前构建尚未确认穿戴入口，代理保持只读；硬件监视已开始（{}）；只读探针失败：{error}",
+                watch_path.display()
             )),
         };
     };
