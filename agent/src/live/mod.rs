@@ -10,6 +10,9 @@ mod il2cpp;
 mod memory;
 mod reader;
 mod schema;
+mod wear;
+
+pub(crate) use wear::equip;
 
 use crate::source::{Snapshot, SourceError};
 

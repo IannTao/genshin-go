@@ -1,9 +1,10 @@
-//! First-party read-only in-game agent for Genshin-Go.
+//! First-party in-game agent for Genshin-Go.
 //!
 //! The launcher injects this crate as a `cdylib` at game start. On load the
 //! agent starts a current-user-only named pipe and serves the private protocol
-//! implemented by `genshin-go-proxy-protocol`. It never opens a network socket,
-//! captures packets, or fabricates server requests.
+//! implemented by `genshin-go-proxy-protocol`. It answers read-only snapshots
+//! and executes already resolved wear commands; it never opens a network
+//! socket, captures packets, or fabricates server requests.
 
 mod live;
 mod server;

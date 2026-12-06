@@ -1,24 +1,25 @@
-//! Read-only game snapshot providers used by the in-game agent.
+//! Game snapshot providers and validated wear execution used by the in-game agent.
 //!
 //! The agent serves one snapshot source at a time. Tests and fixture-driven
 //! validation use [`FixtureSource`], which reads a JSON document from disk on
-//! every poll. Production uses [`LiveSource`], which reports the real client
-//! build and fails closed until a build-pinned live bridge is present: it never
-//! fabricates character, artifact, scene, or team data.
+//! every poll and applies wear mutations back to it. Production uses
+//! [`LiveSource`], which reports the real client build and fails closed until a
+//! build-pinned live bridge is present: it never fabricates character,
+//! artifact, scene, or team data.
 
 use std::{
     collections::BTreeMap,
     env, fmt, fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use genshin_go_proxy_protocol::{
-    AgentStatus, Artifact, Character, CharacterEquipment, SUPPORTED_GAME_BUILDS, WearCommand,
-    WearOutcome, WearResult, WearSlotResult,
+    AgentStatus, Artifact, ArtifactSlot, Character, CharacterEquipment, SUPPORTED_GAME_BUILDS,
+    WearCommand, WearOutcome, WearResult, WearSlotCommand, WearSlotResult,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Environment variable pointing at a fixture snapshot for offline validation.
 pub(crate) const FIXTURE_ENV: &str = "GENSHIN_GO_AGENT_FIXTURE";
@@ -89,7 +90,7 @@ impl fmt::Display for SourceError {
     }
 }
 
-/// Read-only source the pipe server serves from.
+/// Game source the pipe server serves from.
 pub(crate) trait GameSource: Send + Sync {
     /// Returns the game build reported in the handshake.
     fn game_build(&self) -> String;
@@ -97,25 +98,129 @@ pub(crate) trait GameSource: Send + Sync {
     /// Reads one complete snapshot.
     fn snapshot(&self) -> Result<Snapshot, SourceError>;
 
-    /// Executes one wear command. The read-only agent always fails each slot.
+    /// Executes one wear command against a fresh snapshot.
+    ///
+    /// Validation (character, instance, slot, and fingerprint) is repeated here
+    /// so a stale launcher cache can never write an instance the agent no longer
+    /// sees. A bad slot is reported and skipped without preventing later slots
+    /// from executing.
     fn wear(&self, command: &WearCommand) -> WearResult {
-        readonly_wear(command)
+        let snapshot = match self.snapshot() {
+            Ok(snapshot) => snapshot,
+            Err(error) => return failed_wear(command, error.to_string()),
+        };
+        wear_from_snapshot(&snapshot, command, |character_guid, slot, artifact_guid| {
+            self.equip(character_guid, slot, artifact_guid)
+        })
+    }
+
+    /// Equips one already validated artifact.
+    ///
+    /// Sources that cannot call the client routine fail closed with a detail
+    /// message instead of pretending the slot was written.
+    fn equip(
+        &self,
+        _character_guid: u64,
+        _slot: ArtifactSlot,
+        _artifact_guid: u64,
+    ) -> Result<(), String> {
+        Err("当前代理未实现穿戴执行".to_owned())
     }
 }
 
-/// Builds the `Wear` response used by the read-only agent.
-pub(crate) fn readonly_wear(command: &WearCommand) -> WearResult {
+/// Validates one command against a snapshot and executes every ready slot.
+pub(crate) fn wear_from_snapshot<F>(
+    snapshot: &Snapshot,
+    command: &WearCommand,
+    mut equip: F,
+) -> WearResult
+where
+    F: FnMut(u64, ArtifactSlot, u64) -> Result<(), String>,
+{
+    let slots = command
+        .slots
+        .iter()
+        .map(
+            |slot| match validate_slot(snapshot, command.character_guid, slot) {
+                Err(result) => result,
+                Ok(()) => match equip(command.character_guid, slot.slot, slot.artifact_guid) {
+                    Ok(()) => WearSlotResult {
+                        slot: slot.slot,
+                        outcome: WearOutcome::Equipped,
+                        detail: None,
+                    },
+                    Err(detail) => failed_slot(slot.slot, detail),
+                },
+            },
+        )
+        .collect();
+    WearResult {
+        character_guid: command.character_guid,
+        slots,
+    }
+}
+
+/// Returns `Ok` when the character, instance, slot, and fingerprint all match.
+fn validate_slot(
+    snapshot: &Snapshot,
+    character_guid: u64,
+    slot: &WearSlotCommand,
+) -> Result<(), WearSlotResult> {
+    if !snapshot
+        .characters
+        .iter()
+        .any(|character| character.guid == character_guid)
+    {
+        return Err(failed_slot(slot.slot, "目标角色不存在"));
+    }
+    let Some(artifact) = snapshot
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.guid == slot.artifact_guid)
+    else {
+        return Err(WearSlotResult {
+            slot: slot.slot,
+            outcome: WearOutcome::Missing,
+            detail: Some("代理仓库中找不到该实例".to_owned()),
+        });
+    };
+    if artifact.slot != slot.slot {
+        return Err(failed_slot(
+            slot.slot,
+            format!(
+                "实例部位不符：请求{}，实例为{}",
+                slot.slot.label(),
+                artifact.slot.label()
+            ),
+        ));
+    }
+    if artifact.fingerprint != slot.fingerprint {
+        return Err(WearSlotResult {
+            slot: slot.slot,
+            outcome: WearOutcome::FingerprintMismatch,
+            detail: Some("实例指纹已变化".to_owned()),
+        });
+    }
+    Ok(())
+}
+
+fn failed_wear(command: &WearCommand, detail: impl Into<String>) -> WearResult {
+    let detail = detail.into();
     WearResult {
         character_guid: command.character_guid,
         slots: command
             .slots
             .iter()
-            .map(|slot| WearSlotResult {
-                slot: slot.slot,
-                outcome: WearOutcome::Failed,
-                detail: Some("只读代理尚未实现穿戴执行（#85）".to_owned()),
-            })
+            .map(|slot| failed_slot(slot.slot, detail.clone()))
             .collect(),
+    }
+}
+
+fn failed_slot(slot: ArtifactSlot, detail: impl Into<String>) -> WearSlotResult {
+    WearSlotResult {
+        slot,
+        outcome: WearOutcome::Failed,
+        detail: Some(detail.into()),
     }
 }
 
@@ -128,7 +233,7 @@ pub(crate) fn open() -> Box<dyn GameSource> {
 }
 
 /// JSON document used by fixture-driven tests and manual validation.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct FixtureDocument {
     /// Build identifier reported to the launcher.
     pub(crate) game_build: String,
@@ -191,18 +296,31 @@ impl FixtureDocument {
                 .collect(),
         }
     }
+
+    /// Persists the document after a fixture wear so later reads observe it.
+    fn write(&self, path: &Path) -> Result<(), SourceError> {
+        let bytes = serde_json::to_vec_pretty(self)
+            .map_err(|error| SourceError::InvalidFixture(error.to_string()))?;
+        fs::write(path, bytes).map_err(|error| {
+            SourceError::InvalidFixture(format!("无法写入 {}：{error}", path.display()))
+        })
+    }
 }
 
 /// Fixture-backed source for tests and offline protocol validation.
 #[derive(Clone, Debug)]
 pub(crate) struct FixtureSource {
     path: PathBuf,
+    lock: Arc<Mutex<()>>,
 }
 
 impl FixtureSource {
     /// Creates a fixture source for one JSON document.
     pub(crate) fn new(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            lock: Arc::new(Mutex::new(())),
+        }
     }
 }
 
@@ -215,6 +333,110 @@ impl GameSource for FixtureSource {
     fn snapshot(&self) -> Result<Snapshot, SourceError> {
         FixtureDocument::read(&self.path).map(|document| document.snapshot())
     }
+
+    fn wear(&self, command: &WearCommand) -> WearResult {
+        let Ok(_guard) = self.lock.lock() else {
+            return failed_wear(command, "代理夹具锁不可用");
+        };
+        let mut document = match FixtureDocument::read(&self.path) {
+            Ok(document) => document,
+            Err(error) => return failed_wear(command, error.to_string()),
+        };
+        let snapshot = document.snapshot();
+        let prepared: Vec<PreparedSlot> = command
+            .slots
+            .iter()
+            .map(
+                |slot| match validate_slot(&snapshot, command.character_guid, slot) {
+                    Ok(()) => PreparedSlot::Ready(slot.clone()),
+                    Err(result) => PreparedSlot::Settled(result),
+                },
+            )
+            .collect();
+        let results = prepared
+            .into_iter()
+            .map(|prepared| match prepared {
+                PreparedSlot::Ready(slot) => {
+                    match apply_fixture_wear(&mut document, command.character_guid, &slot) {
+                        Ok(()) => WearSlotResult {
+                            slot: slot.slot,
+                            outcome: WearOutcome::Equipped,
+                            detail: None,
+                        },
+                        Err(detail) => failed_slot(slot.slot, detail),
+                    }
+                }
+                PreparedSlot::Settled(result) => result,
+            })
+            .collect();
+        if let Err(error) = document.write(&self.path) {
+            return failed_wear(command, error.to_string());
+        }
+        WearResult {
+            character_guid: command.character_guid,
+            slots: results,
+        }
+    }
+}
+
+/// One fixture slot that either needs a write or is already settled.
+enum PreparedSlot {
+    Ready(WearSlotCommand),
+    Settled(WearSlotResult),
+}
+
+/// Applies one validated fixture wear to the in-memory document.
+fn apply_fixture_wear(
+    document: &mut FixtureDocument,
+    character_guid: u64,
+    slot: &WearSlotCommand,
+) -> Result<(), String> {
+    let fingerprint = document
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.guid == slot.artifact_guid)
+        .map(|artifact| artifact.fingerprint.clone())
+        .ok_or_else(|| "代理仓库中找不到该实例".to_owned())?;
+    for artifact in &mut document.artifacts {
+        if artifact.guid == slot.artifact_guid {
+            artifact.equipped_by = Some(character_guid);
+        } else if artifact.equipped_by == Some(character_guid) && artifact.slot == slot.slot {
+            artifact.equipped_by = None;
+        }
+    }
+    for equipment in &mut document.equipment {
+        if equipment.character_guid == character_guid {
+            equipment
+                .artifacts
+                .retain(|artifact| artifact.slot != slot.slot);
+        } else {
+            equipment
+                .artifacts
+                .retain(|artifact| artifact.guid != slot.artifact_guid);
+        }
+    }
+    let position = if let Some(position) = document
+        .equipment
+        .iter()
+        .position(|equipment| equipment.character_guid == character_guid)
+    {
+        position
+    } else {
+        document.equipment.push(CharacterEquipment {
+            character_guid,
+            artifacts: Vec::new(),
+        });
+        document.equipment.len() - 1
+    };
+    let target = &mut document.equipment[position];
+    target
+        .artifacts
+        .push(genshin_go_proxy_protocol::EquippedArtifact {
+            slot: slot.slot,
+            guid: slot.artifact_guid,
+            fingerprint,
+        });
+    Ok(())
 }
 
 /// Maximum age of a cached live snapshot reused across bursty queries.
@@ -261,6 +483,19 @@ impl GameSource for LiveSource {
             *guard = Some((Instant::now(), snapshot.clone()));
         }
         Ok(snapshot)
+    }
+
+    fn equip(
+        &self,
+        character_guid: u64,
+        slot: ArtifactSlot,
+        artifact_guid: u64,
+    ) -> Result<(), String> {
+        crate::live::equip(character_guid, slot, artifact_guid)?;
+        if let Ok(mut guard) = self.cache.lock() {
+            *guard = None;
+        }
+        Ok(())
     }
 }
 
@@ -349,18 +584,242 @@ mod tests {
     }
 
     #[test]
-    fn read_only_wear_reports_every_slot_as_failed() {
+    fn wear_skips_missing_and_mismatched_slots_and_equips_the_rest() {
         let command = WearCommand {
-            character_guid: 1,
-            slots: vec![genshin_go_proxy_protocol::WearSlotCommand {
-                slot: genshin_go_proxy_protocol::ArtifactSlot::Flower,
-                artifact_guid: 2,
-                fingerprint: "fp".into(),
+            character_guid: 11,
+            slots: vec![
+                WearSlotCommand {
+                    slot: ArtifactSlot::Flower,
+                    artifact_guid: 99,
+                    fingerprint: "missing".into(),
+                },
+                WearSlotCommand {
+                    slot: ArtifactSlot::Flower,
+                    artifact_guid: 21,
+                    fingerprint: "stale".into(),
+                },
+                WearSlotCommand {
+                    slot: ArtifactSlot::Sands,
+                    artifact_guid: 22,
+                    fingerprint: "fp-22".into(),
+                },
+            ],
+        };
+        let mut written = Vec::new();
+        let result = wear_from_snapshot(&sample_snapshot(), &command, |character, slot, guid| {
+            written.push((character, slot, guid));
+            Ok(())
+        });
+        assert_eq!(
+            result
+                .slots
+                .iter()
+                .map(|slot| slot.outcome)
+                .collect::<Vec<_>>(),
+            [
+                WearOutcome::Missing,
+                WearOutcome::FingerprintMismatch,
+                WearOutcome::Equipped
+            ]
+        );
+        assert_eq!(written, vec![(11, ArtifactSlot::Sands, 22)]);
+        assert!(result.slots[0].detail.is_some());
+        assert!(result.slots[1].detail.is_some());
+        assert!(result.slots[2].detail.is_none());
+    }
+
+    #[test]
+    fn wear_rejects_unknown_character_and_wrong_slot_before_writing() {
+        let command = WearCommand {
+            character_guid: 77,
+            slots: vec![WearSlotCommand {
+                slot: ArtifactSlot::Flower,
+                artifact_guid: 21,
+                fingerprint: "fp-21".into(),
             }],
         };
-        let result = readonly_wear(&command);
-        assert_eq!(result.character_guid, 1);
+        let mut calls = 0;
+        let result = wear_from_snapshot(&sample_snapshot(), &command, |_, _, _| {
+            calls += 1;
+            Ok(())
+        });
+        assert_eq!(calls, 0);
         assert_eq!(result.slots[0].outcome, WearOutcome::Failed);
-        assert!(result.slots[0].detail.is_some());
+        assert!(
+            result.slots[0]
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("角色"))
+        );
+
+        let wrong_slot = WearCommand {
+            character_guid: 11,
+            slots: vec![WearSlotCommand {
+                slot: ArtifactSlot::Circlet,
+                artifact_guid: 21,
+                fingerprint: "fp-21".into(),
+            }],
+        };
+        let result = wear_from_snapshot(&sample_snapshot(), &wrong_slot, |_, _, _| {
+            calls += 1;
+            Ok(())
+        });
+        assert_eq!(calls, 0);
+        assert_eq!(result.slots[0].outcome, WearOutcome::Failed);
+    }
+
+    #[test]
+    fn wear_reports_a_real_equip_failure_for_that_slot_only() {
+        let command = WearCommand {
+            character_guid: 11,
+            slots: vec![
+                WearSlotCommand {
+                    slot: ArtifactSlot::Flower,
+                    artifact_guid: 21,
+                    fingerprint: "fp-21".into(),
+                },
+                WearSlotCommand {
+                    slot: ArtifactSlot::Sands,
+                    artifact_guid: 22,
+                    fingerprint: "fp-22".into(),
+                },
+            ],
+        };
+        let result = wear_from_snapshot(&sample_snapshot(), &command, |_, _, guid| {
+            if guid == 21 {
+                Err("客户端拒绝换装".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(result.slots[0].outcome, WearOutcome::Failed);
+        assert_eq!(result.slots[0].detail.as_deref(), Some("客户端拒绝换装"));
+        assert_eq!(result.slots[1].outcome, WearOutcome::Equipped);
+    }
+
+    #[test]
+    fn fixture_wear_persists_equipment_and_moves_instance_owner() {
+        let path = fixture_directory("fixture-wear").join("snapshot.json");
+        fs::write(
+            &path,
+            br#"{
+                "game_build": "7.2.0",
+                "uid_readable": true,
+                "uid": 800000001,
+                "characters": [
+                    {"guid": 11, "config_id": 1000, "name": "A", "level": 90,
+                     "constellation": 0, "talents": {"normal_attack": 1, "elemental_skill": 1, "elemental_burst": 1}},
+                    {"guid": 12, "config_id": 1001, "name": "B", "level": 90,
+                     "constellation": 0, "talents": {"normal_attack": 1, "elemental_skill": 1, "elemental_burst": 1}}
+                ],
+                "artifacts": [
+                    {"guid": 21, "config_id": 2000, "set_id": 150, "slot": "flower", "level": 20,
+                     "rarity": 5, "main_stat": "hp", "sub_stats": [], "equipped_by": 12,
+                     "locked": true, "fingerprint": "fp-21"}
+                ],
+                "equipment": [
+                    {"character_guid": 12, "artifacts": [{"slot": "flower", "guid": 21, "fingerprint": "fp-21"}]}
+                ]
+            }"#,
+        )
+        .unwrap_or_else(|error| panic!("写入夹具失败：{error}"));
+        let source = FixtureSource::new(path.clone());
+        let result = source.wear(&WearCommand {
+            character_guid: 11,
+            slots: vec![WearSlotCommand {
+                slot: ArtifactSlot::Flower,
+                artifact_guid: 21,
+                fingerprint: "fp-21".into(),
+            }],
+        });
+        assert_eq!(result.slots[0].outcome, WearOutcome::Equipped);
+        let reopened = FixtureDocument::read(&path)
+            .unwrap_or_else(|error| panic!("重新读取夹具失败：{error}"));
+        assert_eq!(reopened.artifacts[0].equipped_by, Some(11));
+        let target = reopened
+            .equipment
+            .iter()
+            .find(|equipment| equipment.character_guid == 11)
+            .unwrap_or_else(|| panic!("缺少目标角色装备记录"));
+        assert_eq!(target.artifacts.len(), 1);
+        assert_eq!(target.artifacts[0].guid, 21);
+        let transferred = reopened
+            .equipment
+            .iter()
+            .find(|equipment| equipment.character_guid == 12)
+            .unwrap_or_else(|| panic!("缺少原角色装备记录"));
+        assert_eq!(transferred.artifacts.len(), 0);
+    }
+
+    #[test]
+    fn live_source_fails_closed_when_the_build_is_not_verified() {
+        let source = LiveSource {
+            game_build: "9.9.9".into(),
+            cache: Mutex::new(None),
+        };
+        let result = source.wear(&WearCommand {
+            character_guid: 11,
+            slots: vec![WearSlotCommand {
+                slot: ArtifactSlot::Flower,
+                artifact_guid: 21,
+                fingerprint: "fp-21".into(),
+            }],
+        });
+        assert_eq!(result.slots[0].outcome, WearOutcome::Failed);
+        assert!(
+            result.slots[0]
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("不在已验证列表"))
+        );
+    }
+
+    fn sample_snapshot() -> Snapshot {
+        Snapshot {
+            uid: Some(800_000_000),
+            scene_id: Some(10_001),
+            team: vec![11],
+            characters: vec![Character {
+                guid: 11,
+                config_id: 1000,
+                name: "A".into(),
+                level: 90,
+                constellation: 0,
+                talents: genshin_go_proxy_protocol::TalentLevels {
+                    normal_attack: 1,
+                    elemental_skill: 1,
+                    elemental_burst: 1,
+                },
+            }],
+            artifacts: vec![
+                Artifact {
+                    guid: 21,
+                    config_id: 2000,
+                    set_id: 150,
+                    slot: ArtifactSlot::Flower,
+                    level: 20,
+                    rarity: 5,
+                    main_stat: "hp".into(),
+                    sub_stats: Vec::new(),
+                    equipped_by: None,
+                    locked: true,
+                    fingerprint: "fp-21".into(),
+                },
+                Artifact {
+                    guid: 22,
+                    config_id: 2001,
+                    set_id: 150,
+                    slot: ArtifactSlot::Sands,
+                    level: 20,
+                    rarity: 5,
+                    main_stat: "atk_".into(),
+                    sub_stats: Vec::new(),
+                    equipped_by: None,
+                    locked: true,
+                    fingerprint: "fp-22".into(),
+                },
+            ],
+            equipment: std::collections::BTreeMap::new(),
+        }
     }
 }

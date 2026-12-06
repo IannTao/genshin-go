@@ -38,9 +38,31 @@ pub(crate) struct FieldDesc {
     pub(crate) is_static: bool,
 }
 
+/// One runtime method resolved from an `Il2CppClass`.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "runtime class/method resolution is staged for the live wear bridge"
+    )
+)]
+#[derive(Clone, Debug)]
+pub(crate) struct MethodDesc {
+    pub(crate) name: String,
+    pub(crate) pointer: u64,
+}
+
 /// Caches IL2CPP class names and generic container layouts for one snapshot read.
 pub(crate) struct Il2CppInspector<'a, M: MemoryReader> {
     mem: &'a M,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "runtime class/method resolution is staged for the live wear bridge"
+        )
+    )]
+    module_base: u64,
     pool_base: u64,
     class_names: HashMap<u64, String>,
     dict_layouts: HashMap<u64, DictLayout>,
@@ -60,6 +82,7 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
         }
         Some(Self {
             mem,
+            module_base,
             pool_base,
             class_names: HashMap::new(),
             dict_layouts: HashMap::new(),
@@ -70,6 +93,105 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
     /// Returns the dereferenced `Il2CppClass` pool base address.
     pub(crate) const fn pool_base(&self) -> u64 {
         self.pool_base
+    }
+
+    /// Finds one runtime class by its (possibly obfuscated) name.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "runtime class/method resolution is staged for the live wear bridge"
+        )
+    )]
+    pub(crate) fn find_class(&mut self, name: &str) -> Option<u64> {
+        let table = self
+            .mem
+            .read_u64(self.module_base.checked_add(schema::RVA_TYPE_DEF_TABLE)?)?;
+        if !is_plausible_pointer(table) {
+            return None;
+        }
+        let mut buffer = vec![0_u8; 8 * 512];
+        let mut index = 0_usize;
+        while index < schema::TYPE_DEF_TABLE_LEN {
+            let batch = (schema::TYPE_DEF_TABLE_LEN - index).min(512);
+            let byte_len = batch.checked_mul(8)?;
+            let address = table.checked_add(u64::try_from(index).ok()?.checked_mul(8)?)?;
+            self.mem.read_bytes(address, &mut buffer[..byte_len])?;
+            for offset in buffer[..byte_len].as_chunks::<8>().0 {
+                let klass = u64::from_le_bytes(*offset);
+                if !is_plausible_pointer(klass) {
+                    continue;
+                }
+                if self.class_name(klass).as_deref() == Some(name) {
+                    return Some(klass);
+                }
+            }
+            index += batch;
+        }
+        None
+    }
+
+    /// Reads every runtime method of `klass` with its decoded name and entry pointer.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "runtime class/method resolution is staged for the live wear bridge"
+        )
+    )]
+    pub(crate) fn read_methods(&self, klass: u64) -> Option<Vec<MethodDesc>> {
+        let methods_ptr = self
+            .mem
+            .read_u64(klass.checked_add(schema::KLASS_METHODS_OFF)?)?;
+        let count = usize::from(
+            self.mem
+                .read_u16(klass.checked_add(schema::KLASS_METHOD_COUNT_OFF)?)?,
+        );
+        if !is_plausible_pointer(methods_ptr) || count == 0 || count > 1024 {
+            return None;
+        }
+        let mut out = Vec::with_capacity(count);
+        for index in 0..count {
+            let mi = self
+                .mem
+                .read_u64(methods_ptr.checked_add(u64::try_from(index).ok()?.checked_mul(8)?)?)?;
+            if !is_plausible_pointer(mi) {
+                continue;
+            }
+            let Some(name) = self.method_name(mi) else {
+                continue;
+            };
+            let pointer = self
+                .mem
+                .read_u64(mi.checked_add(schema::METHOD_POINTER_OFF)?)
+                .unwrap_or(0);
+            out.push(MethodDesc { name, pointer });
+        }
+        Some(out)
+    }
+
+    /// Finds one method of `klass` by name.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "runtime class/method resolution is staged for the live wear bridge"
+        )
+    )]
+    pub(crate) fn find_method(&self, klass: u64, name: &str) -> Option<MethodDesc> {
+        self.read_methods(klass)?
+            .into_iter()
+            .find(|method| method.name == name)
+    }
+
+    /// Decodes one runtime method name.
+    fn method_name(&self, mi: u64) -> Option<String> {
+        let method_def = self.mem.read_u64(mi.checked_add(schema::METHOD_DEF_OFF)?)?;
+        let encoded = self
+            .mem
+            .read_u64(method_def.checked_add(schema::METHOD_DEF_NAME_OFF)?)?;
+        self.mem
+            .read_c_string(encoded.wrapping_add(schema::METHOD_NAME_ADD))
     }
 
     /// Reads the unobfuscated ASCII class name from an `Il2CppClass*`.
@@ -383,5 +505,121 @@ mod tests {
         let inspector =
             Il2CppInspector::new(&mem, mem.base).unwrap_or_else(|| panic!("初始化失败"));
         assert_eq!(inspector.pool_base(), mem.pool_base);
+    }
+
+    struct MapMemory {
+        ranges: Vec<(u64, Vec<u8>)>,
+    }
+
+    impl MapMemory {
+        fn new(ranges: Vec<(u64, Vec<u8>)>) -> Self {
+            Self { ranges }
+        }
+
+        fn put_u64(&mut self, address: u64, value: u64) {
+            let bytes = value.to_le_bytes();
+            for (start, data) in &mut self.ranges {
+                let end = *start + u64::try_from(data.len()).unwrap_or(0);
+                if address >= *start && address + 8 <= end {
+                    let offset = usize::try_from(address - *start).unwrap_or(0);
+                    data[offset..offset + 8].copy_from_slice(&bytes);
+                    return;
+                }
+            }
+        }
+    }
+
+    impl MemoryReader for MapMemory {
+        fn read_bytes(&self, address: u64, out: &mut [u8]) -> Option<()> {
+            let end = address.checked_add(u64::try_from(out.len()).ok()?)?;
+            for (start, data) in &self.ranges {
+                let range_end = start.checked_add(u64::try_from(data.len()).ok()?)?;
+                if address >= *start && end <= range_end {
+                    let offset = usize::try_from(address - *start).ok()?;
+                    out.copy_from_slice(&data[offset..offset + out.len()]);
+                    return Some(());
+                }
+            }
+            None
+        }
+    }
+
+    fn ascii(bytes: &[u8]) -> Vec<u8> {
+        let mut out = vec![0_u8; 64];
+        out[..bytes.len()].copy_from_slice(bytes);
+        out
+    }
+
+    #[test]
+    fn inspector_resolves_a_class_and_method_by_name() {
+        let base = 0x0000_0000_1000_0000_u64;
+        let table = 0x0000_0000_6000_0000_u64;
+        let pool_ptr = 0x0000_0000_2000_0000_u64;
+        let pool_base = 0x0000_0000_5000_0000_u64;
+        let klass = 0x0000_0000_3000_0000_u64;
+        let name = 0x0000_0000_3000_1000_u64;
+        let methods = 0x0000_0000_3000_2000_u64;
+        let mi = 0x0000_0000_3000_3000_u64;
+        let mdef = 0x0000_0000_3000_4000_u64;
+        let method_name = 0x0000_0000_3000_5000_u64;
+        let class_name = 0x0000_0000_3000_6000_u64;
+        let code = 0x0000_7FF7_0000_1234_u64;
+
+        let mut mem = MapMemory::new(vec![
+            (base + schema::RVA_POOL0, vec![0_u8; 8]),
+            (base + schema::RVA_TYPE_DEF_TABLE, vec![0_u8; 8]),
+            (pool_ptr, vec![0_u8; 0x10]),
+            (table, vec![0_u8; 8 * 512]),
+            (klass, vec![0_u8; 0x100]),
+            (name, vec![0_u8; 0x100]),
+            (methods, vec![0_u8; 0x10]),
+            (mi, vec![0_u8; 0x40]),
+            (mdef, vec![0_u8; 0x10]),
+            (method_name, ascii(b"EquipReliquary")),
+            (class_name, ascii(b"ReliquaryManager")),
+        ]);
+        mem.put_u64(base + schema::RVA_POOL0, pool_ptr);
+        mem.put_u64(pool_ptr, pool_base);
+        mem.put_u64(base + schema::RVA_TYPE_DEF_TABLE, table);
+        mem.put_u64(table, klass);
+        mem.put_u64(klass + schema::KLASS_NAME_OFF, name);
+        mem.put_u64(klass + schema::KLASS_METHODS_OFF, methods);
+        let count = 1_u16.to_le_bytes();
+        for (start, data) in &mut mem.ranges {
+            if *start == klass {
+                data[usize::try_from(schema::KLASS_METHOD_COUNT_OFF).unwrap_or(0)] = count[0];
+                data[usize::try_from(schema::KLASS_METHOD_COUNT_OFF).unwrap_or(0) + 1] = count[1];
+            }
+            if *start == name {
+                data[.."ReliquaryManager".len()].copy_from_slice(b"ReliquaryManager");
+            }
+            if *start == method_name {
+                data[.."EquipReliquary".len()].copy_from_slice(b"EquipReliquary");
+            }
+        }
+        mem.put_u64(methods, mi);
+        mem.put_u64(mi + schema::METHOD_POINTER_OFF, code);
+        mem.put_u64(mi + schema::METHOD_DEF_OFF, mdef);
+        mem.put_u64(
+            mdef + schema::METHOD_DEF_NAME_OFF,
+            method_name.wrapping_sub(schema::METHOD_NAME_ADD),
+        );
+
+        let mut inspector =
+            Il2CppInspector::new(&mem, base).unwrap_or_else(|| panic!("初始化失败"));
+        let found = inspector
+            .find_class("ReliquaryManager")
+            .unwrap_or_else(|| panic!("未找到类"));
+        assert_eq!(found, klass);
+        let methods = inspector
+            .read_methods(found)
+            .unwrap_or_else(|| panic!("未读取方法表"));
+        assert_eq!(methods.len(), 1);
+        assert_eq!(methods[0].name, "EquipReliquary");
+        let method = inspector
+            .find_method(found, "EquipReliquary")
+            .unwrap_or_else(|| panic!("未找到方法"));
+        assert_eq!(method.pointer, code);
+        assert!(inspector.find_method(found, "Missing").is_none());
     }
 }

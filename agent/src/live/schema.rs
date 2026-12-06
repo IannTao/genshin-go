@@ -22,19 +22,33 @@ pub(crate) const RVA_NATIVE_NEG_BASE: u64 = 0x0586_E970;
 pub(crate) const RVA_SBOX_XOR_KEY: u64 = 0x0587_2D30;
 /// Base pointer for IL2CPP type-info pool (`pool0`).
 pub(crate) const RVA_POOL0: u64 = 0x05BC_8AD0;
+/// Pointer to the runtime type-info definition table used to resolve classes by name.
+pub(crate) const RVA_TYPE_DEF_TABLE: u64 = 0x05BC_8F18;
+/// Number of slots in the runtime type-info definition table for this build.
+pub(crate) const TYPE_DEF_TABLE_LEN: usize = 89_746;
 
 // --- IL2CPP metadata layout constants (7.2.0) ---
 
 pub(crate) const KLASS_TYPEDEF_OFF: u64 = 0x58;
 pub(crate) const KLASS_FIELDS_OFF: u64 = 0x60;
 pub(crate) const KLASS_NAME_OFF: u64 = 0x70;
+pub(crate) const KLASS_METHODS_OFF: u64 = 0x98;
 pub(crate) const KLASS_ELEM_CLASS_OFF: u64 = 0xAC;
 pub(crate) const KLASS_ARRAY_ELEM_SIZE_OFF: u64 = 0xB8;
+pub(crate) const KLASS_METHOD_COUNT_OFF: u64 = 0xC2;
 pub(crate) const TYPEDEF_FIELD_COUNT_OFF: u64 = 0x38;
 pub(crate) const TYPEDEF_FIELD_COUNT_ADD: u16 = 0x3664;
 pub(crate) const FIELD_NAME_XOR: u64 = 0x5775_22FA_3015_CD48;
 pub(crate) const FIELD_TYPE_ADD: u64 = 0xDFD7_E210_ED01_BA90;
 pub(crate) const FIELD_OFFSET_ADD: u32 = 0x002D_A7B1;
+/// Offset of `MethodInfo::methodPointer` inside the decoded method descriptor.
+pub(crate) const METHOD_POINTER_OFF: u64 = 0x08;
+/// Offset of the runtime method definition pointer inside `MethodInfo`.
+pub(crate) const METHOD_DEF_OFF: u64 = 0x30;
+/// Offset of the encoded method name inside the runtime method definition.
+pub(crate) const METHOD_DEF_NAME_OFF: u64 = 0x08;
+/// Addition constant used by the build to encode 7.2.0 method names.
+pub(crate) const METHOD_NAME_ADD: u64 = 0xBAC0_97F3_8964_2A26;
 
 // --- globalStatic table offsets ---
 
