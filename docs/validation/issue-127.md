@@ -505,6 +505,19 @@ warning=veh_left_installed
 - 受控的测试环境与可回滚的账号数据；明确的法律/ToS 评审与负责人签核。
 - 更合适的观测手段：官方/授权服务器 API，或在允许调试的构建上用 trace/hook 取代盲采样与硬件断点。
 
+### 最小实验构建交接（feature `watch-probe`，22:35:24）
+
+给 #128/agy 复用的最后一次实验构建：
+
+- 构建命令：`./scripts/build-agent.ps1 -Release -Destination <启动器目录> -Features watch-probe`（`scripts/build-agent.ps1` 已支持 `-Features`）。
+- 产物：`target\release\GenshinGoAgent\GenshinGoAgent.dll`，22:35:24、1,184,256 字节，SHA256 `832321494AB5F29B6795DFFAEDCFA5A86F0C5B4F6C543037C8BEC098F74EBED1`；已复制到 `target\debug\GenshinGoAgent\GenshinGoAgent.dll` 并校验一致。
+- 相对 22:29 全线程版的改动：`watch-probe` feature 默认关闭；只选一个逻辑线程；只设一个 8 字节写监视（当前花部位元素 `items+0x20+index*8`）；`self_test` 改用 `OpenThread` 真句柄；命中时在 ContextRecord 里清除 Dr0/L0，记录后立即恢复 Dr 并卸载 VEH；最长 30 秒；恢复失败时保留 VEH 防止单步崩溃。
+- 源码位置（分支 `IannTao/127`，未合并）：`agent/src/live/watch.rs`、`agent/src/live/mod.rs`、`agent/src/live/wear.rs`、`agent/Cargo.toml`、`scripts/build-agent.ps1`；提交 `f26654e`、`a76a163`。
+- 操作步骤：启动游戏并注入 → 打开圣遗物替换界面（花部位）→ 点调试按钮（开启 30 秒监视）→ 点一次“装备” → 等 `%TEMP%\genshin_go_watch_probe.txt`。
+- 报告字段：`target`、`watch_element`、`self_test`、`watched_thread`、`veh_install/arm`、`restored/hits`、`hit_rip=YS+0x..`、`tid`、`rsp`、`hit_code`（命中指令前后 48 字节）、`hit_stack`。
+- 已知风险：调试寄存器/VEH 可能被反作弊检测；恢复失败会保留 VEH，此时必须关闭游戏；`hits=0` 可能是列表替换、Remove/Add 索引变化、不同容器或服务器回包刷新；`self_test` 必须为 `ok` 才说明 `SetThreadContext` 在本机可靠。
+- #127 已关闭；该分支与构建仅作为 #128 的离线研究/复现素材，不合并到 main。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。
