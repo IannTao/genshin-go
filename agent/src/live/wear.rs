@@ -3,30 +3,121 @@
 //! The launcher never sends item IDs or raw packets. It sends the instance
 //! GUID, slot, and the fingerprint it resolved from the agent warehouse. This
 //! module re-validates the instance and delegates the actual equipment change
-//! to the client routine for the verified build. Unsupported builds, unreadable
-//! state, and unknown entry points fail closed.
+//! to a build-pinned client entry. Unsupported builds, unreadable state, and
+//! unknown entry points fail closed.
 //!
-//! Until the 7.2.0 client entry is confirmed, the first wear attempt performs a
-//! read-only scan of the in-game singleton managers and writes the candidate
-//! methods to `%TEMP%\genshin_go_wear_scan.txt`. That gives the next
-//! build-pinning step real method names, parameter owners, and entry addresses
-//! without writing to the game or fabricating a server request.
+//! The CN 7.2.0 client statically links IL2CPP into `YuanShen.exe` and does not
+//! export the public `il2cpp_*` API from the PE export table. The first wear
+//! attempt therefore runs an in-process, read-only probe: it asks the Windows
+//! loader for the IL2CPP API, dumps the signatures of the equipment classes,
+//! and falls back to the runtime metadata tables. The result is written to
+//! `%TEMP%\genshin_go_wear_probe.txt` for the next build-pinning step. No game
+//! method is invoked until a verified entry is pinned in
+//! [`VERIFIED_WEAR_ENTRIES`].
 
 use genshin_go_proxy_protocol::ArtifactSlot;
+#[cfg(target_os = "windows")]
+use genshin_go_proxy_protocol::{CharacterEquipment, EquippedArtifact};
 
 #[cfg(target_os = "windows")]
-use std::{env, fs, path::PathBuf, sync::Once};
+use std::{env, fmt::Write as _, fs, path::PathBuf, sync::OnceLock};
 
 #[cfg(target_os = "windows")]
 use super::{
     il2cpp::Il2CppInspector,
+    il2cpp_api::Il2CppApi,
     memory::{CurrentProcessMemory, MemoryReader, is_plausible_pointer},
     schema,
 };
-
-/// One-time guard so a failed wear only probes the client once.
 #[cfg(target_os = "windows")]
-static SCAN: Once = Once::new();
+use crate::source::Snapshot;
+
+/// One-time probe result so a failed wear only probes the client once.
+#[cfg(target_os = "windows")]
+static PROBE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+
+/// A pinned, live-verified managed method that performs one artifact equip.
+///
+/// Entries are added only after the in-process probe, disassembly, and a
+/// one-slot live experiment confirm the class, method, parameter types,
+/// calling convention, and thread requirement. An empty table means the
+/// current build is not ready and every wear fails closed.
+#[cfg(target_os = "windows")]
+struct VerifiedWearEntry {
+    /// Managed class that declares the equip method.
+    class_name: &'static str,
+    /// Managed method name.
+    method_name: &'static str,
+    /// Declared parameter count, expected to be two GUIDs.
+    parameter_count: usize,
+    /// How to obtain the method receiver.
+    object: ObjectSource,
+    /// Thread the client routine must run on.
+    thread: ThreadRequirement,
+    /// Managed assemblies to try when resolving the class image.
+    assembly_names: &'static [&'static str],
+}
+
+/// Receiver source for a verified entry.
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy)]
+#[expect(
+    dead_code,
+    reason = "Variants are constructed once #127 pins a live-verified entry"
+)]
+enum ObjectSource {
+    /// Static method; pass a null receiver.
+    Static,
+    /// Instance method on the singleton registered under this manager key.
+    Singleton(&'static str),
+}
+
+/// Thread contract for a verified entry.
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy)]
+#[expect(
+    dead_code,
+    reason = "Variants are constructed once #127 pins a live-verified entry"
+)]
+enum ThreadRequirement {
+    /// Safe to run on the agent worker after `il2cpp_thread_attach`.
+    WorkerAttached,
+    /// Must be marshalled to the game main thread, which the agent has no
+    /// supported dispatcher for yet.
+    GameMain,
+}
+
+/// Live-verified wear entries for this build. Intentionally empty until #127
+/// pins a method with runtime evidence.
+#[cfg(target_os = "windows")]
+const VERIFIED_WEAR_ENTRIES: &[VerifiedWearEntry] = &[];
+
+/// Classes whose method signatures are dumped by the in-process probe.
+#[cfg(target_os = "windows")]
+const PROBE_CLASSES: &[&str] = &[
+    "HDAGEENEGPJ",
+    "CJJDJJNDMEP",
+    "LOPOKBINJOP",
+    "HBIJFOJIFAH",
+    "NGCHJLOGLKJ",
+    "PIDAHDPFKBG",
+    "MonoRelicSelectEquipDialog",
+    "MonoRelicRecommendDialog",
+    "MonoRelicRecommendComponent",
+    "NetworkManager",
+    "Miscs",
+    "ItemModule",
+    "AvatarData",
+];
+
+/// Assemblies that may contain the gameplay classes.
+#[cfg(target_os = "windows")]
+const ASSEMBLY_NAMES: &[&str] = &[
+    "Assembly-CSharp",
+    "Assembly-CSharp.dll",
+    "GenshinImpact",
+    "GenshinImpact.dll",
+];
 
 /// Equips one artifact onto one owned character through the client routine.
 ///
@@ -35,43 +126,11 @@ static SCAN: Once = Once::new();
 /// only performs the write and reports the client result.
 #[cfg(target_os = "windows")]
 pub(crate) fn equip(
-    _character_guid: u64,
-    _slot: ArtifactSlot,
-    _artifact_guid: u64,
+    character_guid: u64,
+    slot: ArtifactSlot,
+    artifact_guid: u64,
+    expected_fingerprint: &str,
 ) -> Result<(), String> {
-    SCAN.call_once(|| {
-        if let Err(error) = scan_candidates() {
-            eprintln!("genshin-go agent wear scan failed: {error}");
-        }
-    });
-    Err(format!(
-        "当前构建尚未确认穿戴入口，代理保持只读；只读扫描结果已写入 {}",
-        scan_path().display()
-    ))
-}
-
-/// Fails closed on platforms where the game client does not run.
-#[cfg(not(target_os = "windows"))]
-pub(crate) fn equip(
-    _character_guid: u64,
-    _slot: ArtifactSlot,
-    _artifact_guid: u64,
-) -> Result<(), String> {
-    Err("实时穿戴仅支持 Windows 客户端".to_owned())
-}
-
-/// Returns the diagnostic path used by the one-time wear scan.
-#[cfg(target_os = "windows")]
-fn scan_path() -> PathBuf {
-    env::temp_dir().join("genshin_go_wear_scan.txt")
-}
-
-/// Scans singleton managers and known gameplay modules for wear-like methods.
-///
-/// The scan is read-only and intentionally fails closed: it never invokes a
-/// candidate. It exists to pin the next verified client entry.
-#[cfg(target_os = "windows")]
-fn scan_candidates() -> Result<PathBuf, String> {
     let mem =
         CurrentProcessMemory::open().ok_or_else(|| "无法定位当前游戏主模块基址".to_owned())?;
     let timestamp = mem
@@ -80,22 +139,212 @@ fn scan_candidates() -> Result<PathBuf, String> {
     if timestamp != schema::PINNED_PE_TIMESTAMP {
         return Err(format!("PE=0x{timestamp:08X} 不在已验证列表，代理保持只读"));
     }
-    let global_static = mem
-        .read_u64(mem.module_base().wrapping_add(schema::RVA_GLOBAL_STATIC))
-        .filter(|&address| is_plausible_pointer(address))
-        .ok_or_else(|| "游戏全局静态表尚未初始化".to_owned())?;
+    let Some(entry) = VERIFIED_WEAR_ENTRIES.first() else {
+        return match PROBE.get_or_init(probe_current_process) {
+            Ok(path) => Err(format!(
+                "当前构建尚未确认穿戴入口，代理保持只读；只读探针结果已写入 {}",
+                path.display()
+            )),
+            Err(error) => Err(format!(
+                "当前构建尚未确认穿戴入口，代理保持只读；只读探针失败：{error}"
+            )),
+        };
+    };
+    let mut backend = LiveWearBackend { entry };
+    execute_wear(
+        &mut backend,
+        character_guid,
+        slot,
+        artifact_guid,
+        expected_fingerprint,
+    )
+}
+
+/// Fails closed on platforms where the game client does not run.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn equip(
+    _character_guid: u64,
+    _slot: ArtifactSlot,
+    _artifact_guid: u64,
+    _expected_fingerprint: &str,
+) -> Result<(), String> {
+    Err("实时穿戴仅支持 Windows 客户端".to_owned())
+}
+
+/// One slot's current owner and fingerprint.
+#[cfg(target_os = "windows")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SlotState {
+    /// Instance GUID currently equipped in the slot, if any.
+    guid: Option<u64>,
+    /// Warehouse fingerprint of that instance, when known.
+    fingerprint: Option<String>,
+}
+
+/// Read and write operations needed to execute one verified wear.
+#[cfg(target_os = "windows")]
+trait WearBackend {
+    /// Reads the current state of one character slot.
+    fn read(&self, character_guid: u64, slot: ArtifactSlot) -> Result<SlotState, String>;
+
+    /// Calls the verified client routine for one artifact.
+    fn equip(&mut self, character_guid: u64, artifact_guid: u64) -> Result<(), String>;
+}
+
+/// Executes one wear with a read-back check and a best-effort rollback.
+#[cfg(target_os = "windows")]
+fn execute_wear<B: WearBackend>(
+    backend: &mut B,
+    character_guid: u64,
+    slot: ArtifactSlot,
+    artifact_guid: u64,
+    expected_fingerprint: &str,
+) -> Result<(), String> {
+    let before = backend.read(character_guid, slot)?;
+    backend.equip(character_guid, artifact_guid)?;
+    let after = backend.read(character_guid, slot)?;
+    if after.guid == Some(artifact_guid)
+        && after.fingerprint.as_deref() == Some(expected_fingerprint)
+    {
+        return Ok(());
+    }
+    if let Some(previous) = before.guid {
+        match backend.equip(character_guid, previous) {
+            Ok(()) => {
+                return Err(format!(
+                    "调用后复核失败：{} 仍为 {:?}（fp={:?}）；已回滚到 0x{previous:X}",
+                    slot.label(),
+                    after.guid,
+                    after.fingerprint
+                ));
+            }
+            Err(rollback) => {
+                return Err(format!(
+                    "调用后复核失败：{} 仍为 {:?}（fp={:?}）；回滚也失败：{rollback}",
+                    slot.label(),
+                    after.guid,
+                    after.fingerprint
+                ));
+            }
+        }
+    }
+    Err(format!(
+        "调用后复核失败：{} 仍为 {:?}（fp={:?}）；原部位为空，未自动清空",
+        slot.label(),
+        after.guid,
+        after.fingerprint
+    ))
+}
+
+/// Backend that reads the live process and calls the pinned method.
+#[cfg(target_os = "windows")]
+struct LiveWearBackend<'a> {
+    entry: &'a VerifiedWearEntry,
+}
+
+#[cfg(target_os = "windows")]
+impl WearBackend for LiveWearBackend<'_> {
+    fn read(&self, character_guid: u64, slot: ArtifactSlot) -> Result<SlotState, String> {
+        read_slot_state(character_guid, slot)
+    }
+
+    fn equip(&mut self, character_guid: u64, artifact_guid: u64) -> Result<(), String> {
+        self.entry.invoke(character_guid, artifact_guid)
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl VerifiedWearEntry {
+    /// Invokes the pinned managed method with the two GUID arguments.
+    fn invoke(&self, character_guid: u64, artifact_guid: u64) -> Result<(), String> {
+        if self.parameter_count != 2 {
+            return Err(format!(
+                "已验证入口参数数量为 {}，不是两个 GUID",
+                self.parameter_count
+            ));
+        }
+        if matches!(self.thread, ThreadRequirement::GameMain) {
+            return Err("已验证入口要求游戏主线程，代理尚未实现主线程调度".to_owned());
+        }
+        let api = Il2CppApi::load();
+        if !api.is_complete() {
+            return Err("IL2CPP API 未完整解析，无法调用已验证入口".to_owned());
+        }
+        let image = api.open_image(self.assembly_names)?;
+        let class = api.find_class(image, "", self.class_name)?;
+        let method = api.find_method(class, self.method_name, self.parameter_count)?;
+        let object = match self.object {
+            ObjectSource::Static => std::ptr::null_mut(),
+            ObjectSource::Singleton(key) => read_singleton_object(key)?
+                .ok_or_else(|| format!("单例 {key} 尚未初始化"))?
+                as *mut std::ffi::c_void,
+        };
+        let thread = api.attach_thread()?;
+        let mut avatar = character_guid;
+        let mut relic = artifact_guid;
+        let mut params = [
+            (&raw mut avatar).cast::<std::ffi::c_void>(),
+            (&raw mut relic).cast::<std::ffi::c_void>(),
+        ];
+        let result = api.invoke(method, object, &mut params);
+        api.detach_thread(thread);
+        result.map(|_| ())
+    }
+}
+
+/// Reads one character slot from the live snapshot.
+#[cfg(target_os = "windows")]
+fn read_slot_state(character_guid: u64, slot: ArtifactSlot) -> Result<SlotState, String> {
+    let snapshot = super::read_current_process_snapshot().map_err(|error| error.to_string())?;
+    Ok(slot_from_snapshot(&snapshot, character_guid, slot))
+}
+
+/// Extracts one slot state from a snapshot without touching game memory.
+#[cfg(target_os = "windows")]
+fn slot_from_snapshot(snapshot: &Snapshot, character_guid: u64, slot: ArtifactSlot) -> SlotState {
+    let equipment: CharacterEquipment = snapshot.equipment_for(character_guid);
+    let equipped: Option<&EquippedArtifact> = equipment
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.slot == slot);
+    SlotState {
+        guid: equipped.map(|artifact| artifact.guid),
+        fingerprint: equipped.map(|artifact| artifact.fingerprint.clone()),
+    }
+}
+
+/// Reads the singleton object registered under `key`, if it is initialized.
+#[cfg(target_os = "windows")]
+fn read_singleton_object(key: &str) -> Result<Option<u64>, String> {
+    let mem =
+        CurrentProcessMemory::open().ok_or_else(|| "无法定位当前游戏主模块基址".to_owned())?;
     let mut inspector = Il2CppInspector::new(&mem, mem.module_base())
         .ok_or_else(|| "IL2CPP 元数据池尚未就绪".to_owned())?;
+    let Some(entries) = singleton_entries(&mem, &mut inspector) else {
+        return Ok(None);
+    };
+    Ok(entries
+        .into_iter()
+        .find(|(entry_key, _)| entry_key == key)
+        .map(|(_, value)| value))
+}
+
+/// Reads every initialized singleton as `(key, object)`.
+#[cfg(target_os = "windows")]
+fn singleton_entries(
+    mem: &CurrentProcessMemory,
+    inspector: &mut Il2CppInspector<'_, CurrentProcessMemory>,
+) -> Option<Vec<(String, u64)>> {
+    let global_static = mem
+        .read_u64(mem.module_base().wrapping_add(schema::RVA_GLOBAL_STATIC))
+        .filter(|&address| is_plausible_pointer(address))?;
     let manager = mem
         .read_u64(global_static.wrapping_add(schema::GSTATIC_SINGLETON_MANAGER))
-        .filter(|&address| is_plausible_pointer(address))
-        .ok_or_else(|| "SingletonManager 尚未初始化".to_owned())?;
+        .filter(|&address| is_plausible_pointer(address))?;
     let dict = mem
         .read_u64(manager.wrapping_add(schema::SINGLETON_MGR_DICT_OFF))
-        .filter(|&address| is_plausible_pointer(address))
-        .ok_or_else(|| "SingletonManager 字典尚未初始化".to_owned())?;
-
-    let mut entries: Vec<(String, u64)> = Vec::new();
+        .filter(|&address| is_plausible_pointer(address))?;
+    let mut entries = Vec::new();
     inspector.for_each_dict_entry(dict, 4096, |layout, entry| {
         let Some(key_ptr) = mem.read_u64(entry.wrapping_add(layout.key_off)) else {
             return;
@@ -110,36 +359,139 @@ fn scan_candidates() -> Result<PathBuf, String> {
             entries.push((key, value));
         }
     });
+    Some(entries)
+}
 
-    let mut lines = Vec::new();
-    for (key, value) in entries {
-        let Some(class_name) = inspector.object_class_name(value) else {
-            continue;
-        };
-        let Some(klass) = mem.read_u64(value) else {
-            continue;
-        };
-        let Some(methods) = inspector.read_methods(klass) else {
-            continue;
-        };
-        for method in methods {
-            if is_wear_candidate_name(&method.name) && method.pointer != 0 {
-                lines.push(format!(
-                    "singleton={key} class={class_name} method={} entry=0x{:X}",
-                    method.name, method.pointer
-                ));
+/// Returns the diagnostic path used by the one-time in-process probe.
+#[cfg(target_os = "windows")]
+fn probe_path() -> PathBuf {
+    env::temp_dir().join("genshin_go_wear_probe.txt")
+}
+
+/// Runs the read-only in-process probe and writes its report.
+///
+/// The probe never invokes a game method. It reports the IL2CPP API that the
+/// Windows loader can resolve, the signatures of the equipment classes when
+/// the API is available, and the runtime metadata-table candidates otherwise.
+#[cfg(target_os = "windows")]
+fn probe_current_process() -> Result<PathBuf, String> {
+    let path = probe_path();
+    probe_current_process_to(&path)?;
+    Ok(path)
+}
+
+/// Runs the probe and writes its report to `path`.
+#[cfg(target_os = "windows")]
+fn probe_current_process_to(path: &std::path::Path) -> Result<(), String> {
+    let mut report = String::from("# Genshin-Go in-process wear probe\n");
+    let api = Il2CppApi::load();
+    report.push_str("\n## IL2CPP API\n");
+    report.push_str(&api.report());
+    probe_api_classes(&api, &mut report);
+
+    let Some(mem) = CurrentProcessMemory::open() else {
+        report.push_str("\n## BUILD\n无法定位当前游戏主模块基址\n");
+        fs::write(path, report).map_err(|error| format!("无法写入 {}：{error}", path.display()))?;
+        return Ok(());
+    };
+    let timestamp = mem.read_pe_timestamp(mem.module_base()).unwrap_or(0);
+    let _ = write!(
+        report,
+        "\n## BUILD\nbase=0x{:X} pe=0x{timestamp:08X} pinned=0x{:08X}\n",
+        mem.module_base(),
+        schema::PINNED_PE_TIMESTAMP
+    );
+    if timestamp == schema::PINNED_PE_TIMESTAMP {
+        report.push_str("\n## METADATA TABLE CANDIDATES\n");
+        match collect_metadata_candidates(&mem) {
+            Ok(lines) => {
+                if lines.is_empty() {
+                    report.push_str("(no candidate method names)\n");
+                } else {
+                    for line in lines {
+                        report.push_str(&line);
+                        report.push('\n');
+                    }
+                }
+            }
+            Err(error) => {
+                let _ = writeln!(report, "metadata scan failed: {error}");
             }
         }
     }
+    fs::write(path, report).map_err(|error| format!("无法写入 {}：{error}", path.display()))?;
+    Ok(())
+}
 
-    for class_name in [
-        "HDAGEENEGPJ",
-        "PIDAHDPFKBG",
-        "NGCHJLOGLKJ",
-        "HBIJFOJIFAH",
-        "CJJDJJNDMEP",
-        "LOPOKBINJOP",
-    ] {
+/// Adds the resolved-class method signatures to the probe report.
+#[cfg(target_os = "windows")]
+fn probe_api_classes(api: &Il2CppApi, report: &mut String) {
+    if !api.is_complete() {
+        report.push_str("缺少必需导出，跳过类签名枚举\n");
+        return;
+    }
+    match api.open_image(ASSEMBLY_NAMES) {
+        Ok(image) => {
+            let _ = writeln!(report, "image=0x{:X}", image as usize);
+            let thread = api.attach_thread().ok();
+            for class_name in PROBE_CLASSES {
+                let _ = writeln!(report, "\n### class={class_name}");
+                match api.describe_class(image, "", class_name) {
+                    Ok(methods) if methods.is_empty() => report.push_str("(no methods)\n"),
+                    Ok(methods) => {
+                        for method in methods {
+                            let marker = if method.takes_two_u64() {
+                                " [GUID-PAIR]"
+                            } else {
+                                ""
+                            };
+                            let _ =
+                                writeln!(report, "{} {}{}", method.name, method.display(), marker);
+                        }
+                    }
+                    Err(error) => {
+                        let _ = writeln!(report, "describe failed: {error}");
+                    }
+                }
+            }
+            if let Some(thread) = thread {
+                api.detach_thread(thread);
+            }
+        }
+        Err(error) => {
+            let _ = writeln!(report, "open_image failed: {error}");
+        }
+    }
+}
+
+/// Collects candidate methods from the runtime metadata tables.
+#[cfg(target_os = "windows")]
+fn collect_metadata_candidates(mem: &CurrentProcessMemory) -> Result<Vec<String>, String> {
+    let mut inspector = Il2CppInspector::new(mem, mem.module_base())
+        .ok_or_else(|| "IL2CPP 元数据池尚未就绪".to_owned())?;
+    let mut lines = Vec::new();
+    if let Some(entries) = singleton_entries(mem, &mut inspector) {
+        for (key, value) in entries {
+            let Some(class_name) = inspector.object_class_name(value) else {
+                continue;
+            };
+            let Some(klass) = mem.read_u64(value) else {
+                continue;
+            };
+            let Some(methods) = inspector.read_methods(klass) else {
+                continue;
+            };
+            for method in methods {
+                if is_wear_candidate_name(&method.name) && method.pointer != 0 {
+                    lines.push(format!(
+                        "singleton={key} class={class_name} method={} entry=0x{:X}",
+                        method.name, method.pointer
+                    ));
+                }
+            }
+        }
+    }
+    for class_name in PROBE_CLASSES {
         let Some(klass) = inspector.find_class(class_name) else {
             continue;
         };
@@ -155,13 +507,9 @@ fn scan_candidates() -> Result<PathBuf, String> {
             }
         }
     }
-
     lines.sort();
     lines.dedup();
-    let path = scan_path();
-    fs::write(&path, lines.join("\n"))
-        .map_err(|error| format!("无法写入 {}：{error}", path.display()))?;
-    Ok(path)
+    Ok(lines)
 }
 
 /// Returns whether a method name looks like a client equip entry point.
@@ -173,7 +521,39 @@ fn is_wear_candidate_name(name: &str) -> bool {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::is_wear_candidate_name;
+    use super::{
+        SlotState, WearBackend, execute_wear, is_wear_candidate_name, probe_current_process_to,
+        slot_from_snapshot,
+    };
+    use crate::source::Snapshot;
+    use genshin_go_proxy_protocol::{ArtifactSlot, CharacterEquipment, EquippedArtifact};
+    use std::{collections::BTreeMap, fs};
+
+    struct FakeBackend {
+        slot: SlotState,
+        original: SlotState,
+        calls: Vec<u64>,
+        report_equipped: bool,
+    }
+
+    impl WearBackend for FakeBackend {
+        fn read(&self, _character_guid: u64, _slot: ArtifactSlot) -> Result<SlotState, String> {
+            Ok(self.slot.clone())
+        }
+
+        fn equip(&mut self, _character_guid: u64, artifact_guid: u64) -> Result<(), String> {
+            self.calls.push(artifact_guid);
+            if artifact_guid == self.original.guid.unwrap_or(u64::MAX) {
+                self.slot = self.original.clone();
+            } else if self.report_equipped {
+                self.slot = SlotState {
+                    guid: Some(artifact_guid),
+                    fingerprint: Some("new".to_owned()),
+                };
+            }
+            Ok(())
+        }
+    }
 
     #[test]
     fn wear_candidate_filter_matches_equip_and_relic_names() {
@@ -182,5 +562,120 @@ mod tests {
         assert!(is_wear_candidate_name("GetRelicData"));
         assert!(!is_wear_candidate_name("UpdateAvatarData"));
         assert!(!is_wear_candidate_name("get_Instance"));
+    }
+
+    #[test]
+    fn execute_wear_rolls_back_when_readback_mismatches() {
+        let original = SlotState {
+            guid: Some(0xAA),
+            fingerprint: Some("old".to_owned()),
+        };
+        let mut backend = FakeBackend {
+            slot: original.clone(),
+            original: original.clone(),
+            calls: Vec::new(),
+            report_equipped: false,
+        };
+        let error = match execute_wear(&mut backend, 7, ArtifactSlot::Flower, 0xBB, "new") {
+            Ok(()) => panic!("预期失败"),
+            Err(error) => error,
+        };
+        assert!(error.contains("已回滚"));
+        assert_eq!(backend.calls, vec![0xBB, 0xAA]);
+        assert_eq!(backend.slot, original);
+    }
+
+    #[test]
+    fn slot_from_snapshot_returns_guid_and_fingerprint() {
+        let snapshot = Snapshot {
+            equipment: BTreeMap::from([(
+                7,
+                CharacterEquipment {
+                    character_guid: 7,
+                    artifacts: vec![EquippedArtifact {
+                        slot: ArtifactSlot::Flower,
+                        guid: 0xAA,
+                        fingerprint: "fp-aa".to_owned(),
+                    }],
+                },
+            )]),
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            slot_from_snapshot(&snapshot, 7, ArtifactSlot::Flower),
+            SlotState {
+                guid: Some(0xAA),
+                fingerprint: Some("fp-aa".to_owned()),
+            }
+        );
+        assert_eq!(
+            slot_from_snapshot(&snapshot, 7, ArtifactSlot::Sands),
+            SlotState {
+                guid: None,
+                fingerprint: None,
+            }
+        );
+    }
+
+    #[test]
+    fn probe_outside_game_writes_diagnostics_and_does_not_touch_memory() {
+        let path = std::env::temp_dir().join(format!(
+            "genshin-go-wear-probe-test-{}.txt",
+            std::process::id()
+        ));
+        probe_current_process_to(&path).unwrap_or_else(|error| panic!("探针失败：{error}"));
+        let report =
+            fs::read_to_string(&path).unwrap_or_else(|error| panic!("读取探针失败：{error}"));
+        assert!(report.contains("## IL2CPP API"));
+        assert!(report.contains("## BUILD"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn execute_wear_accepts_matching_guid_and_fingerprint() {
+        let mut backend = FakeBackend {
+            slot: SlotState {
+                guid: None,
+                fingerprint: None,
+            },
+            original: SlotState {
+                guid: None,
+                fingerprint: None,
+            },
+            calls: Vec::new(),
+            report_equipped: true,
+        };
+        execute_wear(&mut backend, 7, ArtifactSlot::Flower, 0xBB, "new")
+            .unwrap_or_else(|error| panic!("预期成功：{error}"));
+        assert_eq!(backend.calls, vec![0xBB]);
+        assert_eq!(
+            backend.slot,
+            SlotState {
+                guid: Some(0xBB),
+                fingerprint: Some("new".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn execute_wear_reports_when_empty_slot_cannot_be_rolled_back() {
+        let mut backend = FakeBackend {
+            slot: SlotState {
+                guid: None,
+                fingerprint: None,
+            },
+            original: SlotState {
+                guid: None,
+                fingerprint: None,
+            },
+            calls: Vec::new(),
+            report_equipped: false,
+        };
+        let error = match execute_wear(&mut backend, 7, ArtifactSlot::Flower, 0xBB, "new") {
+            Ok(()) => panic!("预期失败"),
+            Err(error) => error,
+        };
+        assert!(error.contains("未自动清空"));
+        assert_eq!(backend.calls, vec![0xBB]);
     }
 }

@@ -7,6 +7,8 @@
 
 mod decoders;
 mod il2cpp;
+#[cfg(target_os = "windows")]
+mod il2cpp_api;
 mod memory;
 mod reader;
 mod schema;

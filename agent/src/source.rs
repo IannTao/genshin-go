@@ -109,13 +109,20 @@ pub(crate) trait GameSource: Send + Sync {
             Ok(snapshot) => snapshot,
             Err(error) => return failed_wear(command, error.to_string()),
         };
-        wear_from_snapshot(&snapshot, command, |character_guid, slot, artifact_guid| {
-            self.equip(character_guid, slot, artifact_guid)
+        wear_from_snapshot(&snapshot, command, |character_guid, slot| {
+            self.equip(
+                character_guid,
+                slot.slot,
+                slot.artifact_guid,
+                &slot.fingerprint,
+            )
         })
     }
 
     /// Equips one already validated artifact.
     ///
+    /// `expected_fingerprint` is the fingerprint the fresh snapshot reported for
+    /// the target instance; the client read-back must observe the same value.
     /// Sources that cannot call the client routine fail closed with a detail
     /// message instead of pretending the slot was written.
     fn equip(
@@ -123,6 +130,7 @@ pub(crate) trait GameSource: Send + Sync {
         _character_guid: u64,
         _slot: ArtifactSlot,
         _artifact_guid: u64,
+        _expected_fingerprint: &str,
     ) -> Result<(), String> {
         Err("当前代理未实现穿戴执行".to_owned())
     }
@@ -135,7 +143,7 @@ pub(crate) fn wear_from_snapshot<F>(
     mut equip: F,
 ) -> WearResult
 where
-    F: FnMut(u64, ArtifactSlot, u64) -> Result<(), String>,
+    F: FnMut(u64, &WearSlotCommand) -> Result<(), String>,
 {
     let slots = command
         .slots
@@ -143,7 +151,7 @@ where
         .map(
             |slot| match validate_slot(snapshot, command.character_guid, slot) {
                 Err(result) => result,
-                Ok(()) => match equip(command.character_guid, slot.slot, slot.artifact_guid) {
+                Ok(()) => match equip(command.character_guid, slot) {
                     Ok(()) => WearSlotResult {
                         slot: slot.slot,
                         outcome: WearOutcome::Equipped,
@@ -490,8 +498,9 @@ impl GameSource for LiveSource {
         character_guid: u64,
         slot: ArtifactSlot,
         artifact_guid: u64,
+        expected_fingerprint: &str,
     ) -> Result<(), String> {
-        crate::live::equip(character_guid, slot, artifact_guid)?;
+        crate::live::equip(character_guid, slot, artifact_guid, expected_fingerprint)?;
         if let Ok(mut guard) = self.cache.lock() {
             *guard = None;
         }
@@ -606,8 +615,8 @@ mod tests {
             ],
         };
         let mut written = Vec::new();
-        let result = wear_from_snapshot(&sample_snapshot(), &command, |character, slot, guid| {
-            written.push((character, slot, guid));
+        let result = wear_from_snapshot(&sample_snapshot(), &command, |character, slot| {
+            written.push((character, slot.slot, slot.artifact_guid));
             Ok(())
         });
         assert_eq!(
@@ -639,7 +648,7 @@ mod tests {
             }],
         };
         let mut calls = 0;
-        let result = wear_from_snapshot(&sample_snapshot(), &command, |_, _, _| {
+        let result = wear_from_snapshot(&sample_snapshot(), &command, |_, _| {
             calls += 1;
             Ok(())
         });
@@ -660,7 +669,7 @@ mod tests {
                 fingerprint: "fp-21".into(),
             }],
         };
-        let result = wear_from_snapshot(&sample_snapshot(), &wrong_slot, |_, _, _| {
+        let result = wear_from_snapshot(&sample_snapshot(), &wrong_slot, |_, _| {
             calls += 1;
             Ok(())
         });
@@ -685,8 +694,8 @@ mod tests {
                 },
             ],
         };
-        let result = wear_from_snapshot(&sample_snapshot(), &command, |_, _, guid| {
-            if guid == 21 {
+        let result = wear_from_snapshot(&sample_snapshot(), &command, |_, slot| {
+            if slot.artifact_guid == 21 {
                 Err("客户端拒绝换装".to_owned())
             } else {
                 Ok(())
