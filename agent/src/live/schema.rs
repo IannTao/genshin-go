@@ -24,6 +24,9 @@ pub(crate) const RVA_SBOX_XOR_KEY: u64 = 0x0587_2D30;
 pub(crate) const RVA_POOL0: u64 = 0x05BC_8AD0;
 /// Pointer to the runtime type-info definition table used to resolve classes by name.
 pub(crate) const RVA_TYPE_DEF_TABLE: u64 = 0x05BC_8F18;
+/// Pointer to the runtime type-info array (`tbl1 + 8`, stride `0x20`, class at `+0x18`).
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) const RVA_TYPE_INFO_TABLE: u64 = 0x05BC_8AD8;
 /// Number of slots in the runtime type-info definition table for this build.
 pub(crate) const TYPE_DEF_TABLE_LEN: usize = 89_746;
 

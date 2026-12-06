@@ -237,6 +237,43 @@ impl<'a, M: MemoryReader> Il2CppInspector<'a, M> {
         Some(classes)
     }
 
+    /// Reads the runtime type-info array where each `0x20`-byte slot stores a class at `+0x18`.
+    ///
+    /// This is the table the game's lazy class initializer populates with the
+    /// runtime `Il2CppClass` instances, including their method tables.
+    #[cfg(all(test, target_os = "windows"))]
+    pub(crate) fn runtime_type_classes(&self) -> Option<Vec<(usize, u64)>> {
+        let tbl1 = self
+            .mem
+            .read_u64(self.module_base.checked_add(schema::RVA_TYPE_INFO_TABLE)?)?;
+        if !is_plausible_pointer(tbl1) {
+            return None;
+        }
+        let array = self.mem.read_u64(tbl1.checked_add(8)?)?;
+        if !is_plausible_pointer(array) {
+            return None;
+        }
+        let mut classes = Vec::with_capacity(schema::TYPE_DEF_TABLE_LEN);
+        let mut buffer = vec![0_u8; 0x20 * 256];
+        let mut index = 0_usize;
+        while index < schema::TYPE_DEF_TABLE_LEN {
+            let batch = (schema::TYPE_DEF_TABLE_LEN - index).min(256);
+            let byte_len = batch.checked_mul(0x20)?;
+            let address = array.checked_add(u64::try_from(index).ok()?.checked_mul(0x20)?)?;
+            self.mem.read_bytes(address, &mut buffer[..byte_len])?;
+            for offset in 0..batch {
+                let start = offset.checked_mul(0x20)?.checked_add(0x18)?;
+                let bytes = buffer.get(start..start + 8)?;
+                let klass = u64::from_le_bytes(bytes.try_into().ok()?);
+                if is_plausible_pointer(klass) {
+                    classes.push((index + offset, klass));
+                }
+            }
+            index += batch;
+        }
+        Some(classes)
+    }
+
     /// Finds one method of `klass` by name.
     #[cfg(test)]
     fn find_method(&self, klass: u64, name: &str) -> Option<MethodDesc> {

@@ -597,9 +597,12 @@ mod wear_entry_scan_tests {
 
         let mut inspector = Il2CppInspector::new(&mem, module_base)
             .unwrap_or_else(|| panic!("IL2CPP 元数据池尚未就绪"));
-        let entries = inspector
+        let mut entries = inspector
             .type_def_classes()
             .unwrap_or_else(|| panic!("无法读取运行时类型定义表"));
+        if let Some(runtime) = inspector.runtime_type_classes() {
+            entries.extend(runtime);
+        }
 
         let mut seen = HashSet::new();
         let mut unique_classes = Vec::new();
