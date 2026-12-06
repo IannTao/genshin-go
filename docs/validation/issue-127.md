@@ -300,6 +300,25 @@ scan classes=123097 candidate_classes=7543 candidate_methods=65 unique_classes=1
 
 按钮文案改为「开始调用采样 + 只读探针（30 秒）」（需重建启动器；旧启动器上按钮文案不变但功能相同）。操作流程：打开圣遗物替换界面 → 点该按钮 → 30 秒内在游戏里点几次「装备」→ 等文件生成。
 
+#### 第一次采样结果（2026-12-06 21:43:50）
+
+`%TEMP%\genshin_go_call_sample.txt`：`duration_ms=30000 samples=36272 threads=196 unique=910`。结果**没有定位到装备入口**，原因如下：
+
+- 热点几乎都在原生 `.text`/空闲线程栈上（`0x1CBEACE`、`0x56BCE8` 等，均为 `?`），说明 20ms、全 196 线程、含 `.text` 的采样方式被渲染/空闲栈淹没。
+- 可翻译的 il2cpp 热点是 `GameManager.Update/LateUpdate`、`LFEMMJADHPE.Tick`、`CameraStateMgr`、`CinemachineBrain`、`Scheduler`、`GCGEJOPPGAE` 的相机/坐标方法；装备窗口里的 `GCGEJOPPGAE` 命中经反汇编确认是相机/位置计算。
+- 唯一出现在换装窗口的模块方法是 `OHDINDGBLPP.KAGEOFOJIAN`；反汇编显示它从 `+0xE0` 取 Dictionary、按 `+0x30` 步长查表并返回元素，是**字典 getter**，不是装备 setter。
+- 没有任何方法在窗口中表现出写 `AvatarData+0x68` 或调用网络发送的特征。
+
+#### 聚焦版采样（2026-12-06 21:48:23）
+
+为避免上面的噪声，采样器改为：
+
+- 先用一次全线程扫描，选**游戏逻辑线程**：优先选栈里出现 `GameManager.Update`（`0xF428110..0xF42A626`）或 `LFEMMJADHPE.Tick`（`0x117BC600..0x117BCFD0`）最多的线程；没有则选 il2cpp 栈帧最多的线程。
+- 之后**只采这一个线程**，2ms 一次，只记录 `il2cpp` 段地址，扫 32 个栈字；基线 2 秒。
+- 输出头增加 `logic_thread=<tid>`，其余仍是 `## HOT METHODS` / `## NEW DURING WINDOW`。
+
+这样装备点击（主线程上持续的请求构造/发送）应能在 2ms 粒度下被捕获。需要用一次新的 30 秒窗口验证。
+
 ## 本轮验证
 
 - `cargo test --locked -p genshin-go-agent --lib`：35 passed / 0 failed / 2 ignored（ignored 为需要管理员与运行中游戏的只读测试）。

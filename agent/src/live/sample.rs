@@ -1,10 +1,11 @@
 //! Read-only in-process call sampling for manual equip verification.
 //!
-//! The sampler is started by the debug probe button. It briefly suspends each
-//! other thread of the game process, reads `RIP`/`RSP`, walks a shallow stack,
-//! and counts return addresses that fall inside `YuanShen.exe` executable
-//! ranges. It never invokes a game method and never writes game memory. The
-//! report is written to `%TEMP%\genshin_go_call_sample.txt`.
+//! The sampler is started by the debug probe button. It picks the game-logic
+//! thread (the one currently inside `GameManager.Update` / the world tick),
+//! briefly suspends it at a short interval, reads `RIP`/`RSP`, walks a shallow
+//! stack, and counts return addresses inside the IL2CPP executable section. It
+//! never invokes a game method and never writes game memory. The report is
+//! written to `%TEMP%\genshin_go_call_sample.txt`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -28,20 +29,23 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Base address captured when the sampler starts.
 static CURRENT_BASE: AtomicU64 = AtomicU64::new(0);
 
-/// `.text` executable range (RVA).
-const TEXT_START: u64 = 0x1000;
-const TEXT_END: u64 = 0x021C_1096;
-/// `il2cpp` executable range (RVA).
+/// Managed (`il2cpp` section) executable range (RVA).
 const IL2CPP_START: u64 = 0x06D2_B000;
 const IL2CPP_END: u64 = 0x1A3D_ACD0;
 
+/// Known loop frames used to identify the game-logic thread.
+///
+/// `GameManager.Update` starts at `0xF428110`; `LFEMMJADHPE.Tick` starts at
+/// `0x117BC600` in this pinned build (CN 7.2.0, PE `0x6AD886FB`).
+const LOGIC_RANGES: &[(u64, u64)] = &[(0x0F42_8110, 0x0F42_A626), (0x117B_C600, 0x117B_CFD0)];
+
 /// Sampling cadence and stack depth.
-const INTERVAL: Duration = Duration::from_millis(20);
-const STACK_WORDS: usize = 48;
-/// Maximum addresses buffered per sample while threads are suspended.
-const MAX_SAMPLES: usize = 4096;
+const INTERVAL: Duration = Duration::from_millis(2);
+const STACK_WORDS: usize = 32;
+/// Maximum addresses buffered per sample while the thread is suspended.
+const MAX_SAMPLES: usize = 1024;
 /// Methods first seen after this point are marked as new during the window.
-const BASELINE_MS: u64 = 3000;
+const BASELINE_MS: u64 = 2000;
 /// A sampled address is attributed to the closest preceding method entry.
 const MAX_METHOD_SPAN: u64 = 0x2000;
 
@@ -73,30 +77,27 @@ fn run(duration: Duration) {
         return;
     };
     CURRENT_BASE.store(mem.module_base(), Ordering::Relaxed);
+    let mut buffer = vec![0_u64; MAX_SAMPLES];
+    let logic_thread = select_logic_thread(&mem, &mut buffer);
     let start = Instant::now();
     let mut counts: HashMap<u64, u32> = HashMap::new();
     let mut first_seen: HashMap<u64, u64> = HashMap::new();
-    let mut sample_buffer = vec![0_u64; MAX_SAMPLES];
     let mut samples = 0_u64;
-    let mut threads_seen = 0_usize;
     while start.elapsed() < duration {
-        let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (sampled_threads, sampled_frames) = sample_once(
-            &mem,
-            &mut sample_buffer,
-            &mut counts,
-            &mut first_seen,
-            elapsed_ms,
-        );
-        threads_seen = threads_seen.max(sampled_threads);
-        samples += sampled_frames;
+        if let Some(thread_id) = logic_thread {
+            let len = read_thread_samples(thread_id, &mem, &mut buffer);
+            let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            for &address in &buffer[..len] {
+                samples += record(address, elapsed_ms, &mut counts, &mut first_seen);
+            }
+        }
         std::thread::sleep(INTERVAL);
     }
     let entries = method_entry_map(&mem);
     let report = build_report(
         duration,
+        logic_thread,
         samples,
-        threads_seen,
         &counts,
         &first_seen,
         &entries,
@@ -104,22 +105,41 @@ fn run(duration: Duration) {
     let _ = fs::write(&path, report);
 }
 
-/// Samples every other thread of this process once.
-///
-/// Addresses are buffered on the stack while threads are suspended and inserted
-/// into the maps only after every thread has been resumed, so a suspended thread
-/// can never hold the process heap lock needed by `HashMap` allocation.
+/// Picks the thread with the most game-logic frames, falling back to the most
+/// IL2CPP frames. Samples each thread once with a suspend/read/resume cycle.
+fn select_logic_thread(mem: &CurrentProcessMemory, buffer: &mut [u64]) -> Option<u32> {
+    let base = CURRENT_BASE.load(Ordering::Relaxed);
+    let mut best: Option<(u32, usize, usize)> = None;
+    for_each_thread(|thread_id| {
+        let len = read_thread_samples(thread_id, mem, buffer);
+        let mut logic = 0_usize;
+        let mut managed = 0_usize;
+        for &address in &buffer[..len] {
+            let Some(rva) = address.checked_sub(base) else {
+                continue;
+            };
+            if is_il2cpp_rva(rva) {
+                managed += 1;
+                if is_logic_rva(rva) {
+                    logic += 1;
+                }
+            }
+        }
+        if best.is_none_or(|(_, best_logic, best_managed)| {
+            logic > best_logic || (logic == best_logic && managed > best_managed)
+        }) {
+            best = Some((thread_id, logic, managed));
+        }
+    });
+    best.map(|(thread_id, _, _)| thread_id)
+}
+
+/// Enumerates every other thread of this process and calls `visit(thread_id)`.
 #[expect(
     unsafe_code,
-    reason = "Suspends each game thread briefly to read RIP/RSP and a shallow stack read-only"
+    reason = "Enumerates this process's threads read-only with a Toolhelp snapshot"
 )]
-fn sample_once(
-    mem: &CurrentProcessMemory,
-    buffer: &mut [u64],
-    counts: &mut HashMap<u64, u32>,
-    first_seen: &mut HashMap<u64, u64>,
-    elapsed_ms: u64,
-) -> (usize, u64) {
+fn for_each_thread(mut visit: impl FnMut(u32)) {
     use windows::Win32::{
         Foundation::CloseHandle,
         System::{
@@ -131,11 +151,9 @@ fn sample_once(
         },
     };
 
-    let mut len = 0_usize;
-
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
     let Ok(snapshot) = snapshot else {
-        return (0, 0);
+        return;
     };
     let process_id = unsafe { GetCurrentProcessId() };
     let current_thread = unsafe { GetCurrentThreadId() };
@@ -143,31 +161,23 @@ fn sample_once(
         dwSize: u32::try_from(std::mem::size_of::<THREADENTRY32>()).unwrap_or(0),
         ..Default::default()
     };
-    let mut threads = 0_usize;
     let mut has_entry = unsafe { Thread32First(snapshot, &raw mut entry) }.is_ok();
     while has_entry {
         let thread_id = entry.th32ThreadID;
         if entry.th32OwnerProcessID == process_id && thread_id != current_thread {
-            threads += 1;
-            sample_thread(thread_id, mem, buffer, &mut len);
+            visit(thread_id);
         }
         has_entry = unsafe { Thread32Next(snapshot, &raw mut entry) }.is_ok();
     }
     let _ = unsafe { CloseHandle(snapshot) };
-
-    let mut frames = 0_u64;
-    for &address in &buffer[..len] {
-        frames += record(address, elapsed_ms, counts, first_seen);
-    }
-    (threads, frames)
 }
 
-/// Reads RIP and a shallow stack of one suspended thread into the buffer.
+/// Reads RIP and a shallow stack of one suspended thread into `buffer`.
 #[expect(
     unsafe_code,
     reason = "Suspends one game thread briefly and reads its context read-only"
 )]
-fn sample_thread(thread_id: u32, mem: &CurrentProcessMemory, buffer: &mut [u64], len: &mut usize) {
+fn read_thread_samples(thread_id: u32, mem: &CurrentProcessMemory, buffer: &mut [u64]) -> usize {
     use windows::Win32::{
         Foundation::CloseHandle,
         System::{
@@ -187,26 +197,28 @@ fn sample_thread(thread_id: u32, mem: &CurrentProcessMemory, buffer: &mut [u64],
         )
     };
     let Ok(handle) = handle else {
-        return;
+        return 0;
     };
     let suspended = unsafe { SuspendThread(handle) };
+    let mut len = 0_usize;
     if suspended != u32::MAX {
         let mut context: CONTEXT = unsafe { std::mem::zeroed() };
         context.ContextFlags = CONTEXT_CONTROL_AMD64;
         if unsafe { GetThreadContext(handle, &raw mut context) }.is_ok() {
-            push_sample(buffer, len, context.Rip);
+            push_sample(buffer, &mut len, context.Rip);
             let mut address = context.Rsp;
             for _ in 0..STACK_WORDS {
                 let Some(value) = mem.read_u64(address) else {
                     break;
                 };
-                push_sample(buffer, len, value);
+                push_sample(buffer, &mut len, value);
                 address = address.wrapping_add(8);
             }
         }
         let _ = unsafe { ResumeThread(handle) };
     }
     let _ = unsafe { CloseHandle(handle) };
+    len
 }
 
 fn push_sample(buffer: &mut [u64], len: &mut usize, address: u64) {
@@ -216,7 +228,7 @@ fn push_sample(buffer: &mut [u64], len: &mut usize, address: u64) {
     }
 }
 
-/// Records one sampled address if it lies inside an executable section.
+/// Records one sampled address if it lies inside the managed executable range.
 fn record(
     address: u64,
     elapsed_ms: u64,
@@ -227,7 +239,7 @@ fn record(
     let Some(rva) = address.checked_sub(base) else {
         return 0;
     };
-    if !is_code_rva(rva) {
+    if !is_il2cpp_rva(rva) {
         return 0;
     }
     *counts.entry(rva).or_insert(0) += 1;
@@ -235,8 +247,14 @@ fn record(
     1
 }
 
-fn is_code_rva(rva: u64) -> bool {
-    (TEXT_START..TEXT_END).contains(&rva) || (IL2CPP_START..IL2CPP_END).contains(&rva)
+fn is_il2cpp_rva(rva: u64) -> bool {
+    (IL2CPP_START..IL2CPP_END).contains(&rva)
+}
+
+fn is_logic_rva(rva: u64) -> bool {
+    LOGIC_RANGES
+        .iter()
+        .any(|(start, end)| (*start..*end).contains(&rva))
 }
 
 /// Builds `(entry RVA, "class.method")` from singleton module method tables.
@@ -287,8 +305,8 @@ fn resolve_name(rva: u64, entries: &[(u64, String)]) -> Option<&str> {
 
 fn build_report(
     duration: Duration,
+    logic_thread: Option<u32>,
     samples: u64,
-    threads: usize,
     counts: &HashMap<u64, u32>,
     first_seen: &HashMap<u64, u64>,
     entries: &[(u64, String)],
@@ -296,8 +314,9 @@ fn build_report(
     let mut report = String::from("# Genshin-Go in-process call sample\n");
     let _ = writeln!(
         report,
-        "duration_ms={} samples={samples} threads={threads} unique={} baseline_ms={BASELINE_MS}",
+        "duration_ms={} logic_thread={} samples={samples} unique={} baseline_ms={BASELINE_MS}",
         duration.as_millis(),
+        logic_thread.map_or_else(|| "?".to_owned(), |thread| thread.to_string()),
         counts.len()
     );
     let mut ordered: Vec<(u64, u32)> = counts.iter().map(|(rva, count)| (*rva, *count)).collect();
@@ -338,8 +357,8 @@ mod tests {
 
     #[test]
     fn code_ranges_accept_il2cpp_and_reject_data() {
-        assert!(super::is_code_rva(IL2CPP_START + 1));
-        assert!(!super::is_code_rva(0x5000_0000));
+        assert!(super::is_il2cpp_rva(IL2CPP_START + 1));
+        assert!(!super::is_il2cpp_rva(0x5000_0000));
     }
 
     #[test]
