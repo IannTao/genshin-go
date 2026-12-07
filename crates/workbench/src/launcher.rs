@@ -487,6 +487,12 @@ pub(crate) const TABLE_HEADER: AdaptiveColor = AdaptiveColor::rgb(0x00f7_f8f7, 0
 /// 选中浅 tint：明度关系参考 .fig `#DEF0E9/#E1EFEA`，色相按 Terminal Green。
 pub(crate) const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e4_efe9, 0x001b_332e);
 pub(crate) const NAV_ACTIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
+/// 业务危险色：全仓唯一一套（DESIGN.md 01 节未定义，取 .fig 深色语义色推导）。
+pub(crate) const DANGER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fa_eceb, 0x003d_2225);
+pub(crate) const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00d8_a2a0, 0x0070_454a);
+pub(crate) const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b8_3c36, 0x00f2_9b95);
+pub(crate) const DANGER_SOLID_BG: AdaptiveColor = AdaptiveColor::rgb(0x00b8_3c36, 0x00a3_453f);
+pub(crate) const DANGER_SOLID_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f0ee, 0x00ff_f0ee);
 const NAV_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f3_f5f4, 0x001a_2530);
 const TOOLTIP_BG: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00eb_ebeb);
 const TOOLTIP_INK: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fafa, 0x0017_1717);
@@ -646,6 +652,107 @@ pub(crate) fn primary_button(label: impl Into<String>, action: impl Fn() + 'stat
 
 pub(crate) fn primary_button_style(button: View) -> View {
     button.bg(PRIMARY_BG).text_color(PRIMARY_INK)
+}
+
+/// 一组不可再分内容的卡片表面：`CARD` + 发丝边 + `6px` 圆角 + `16px` 内边距。
+pub(crate) fn card_surface() -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .p(px(16.0))
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .gap_2()
+}
+
+/// 卡片与区块标题：`16px` / `SEMIBOLD` / `INK`。
+pub(crate) fn card_heading(label: impl Into<SharedString>) -> impl IntoElement {
+    text(label.into())
+        .text_size(px(16.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(INK)
+}
+
+/// 一行「标签：值」，标签固定宽度并弱化为 `MUTED_INK`。
+pub(crate) fn property_line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_baseline()
+        .gap_2()
+        .child(
+            text(label)
+                .w(px(96.0))
+                .flex_shrink_0()
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            text(value)
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(INK),
+        )
+}
+
+/// 页内状态条：一条发丝边卡片容纳 UID、来源、时间与条目数。
+pub(crate) fn status_strip(
+    entries: impl IntoIterator<Item = (SharedString, SharedString)>,
+) -> View {
+    view()
+        .test_id("page-status-strip")
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_3()
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .children(entries.into_iter().map(|(label, value)| {
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
+                .child(
+                    text(value)
+                        .text_size(px(13.0))
+                        .text_color(INK)
+                        .tabular_nums(),
+                )
+                .into_element()
+        }))
+}
+
+/// 轻量标签：默认中性底，不抢主操作权重。
+pub(crate) fn quiet_badge(label: impl Into<SharedString>) -> View {
+    view()
+        .flex_shrink_0()
+        .px(px(8.0))
+        .py(px(2.0))
+        .rounded_full()
+        .bg(CONTROL)
+        .child(
+            text(label.into())
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(MUTED_INK),
+        )
+}
+
+/// 页面内的一行发丝分隔线。
+pub(crate) fn hairline() -> View {
+    view().w_full().h(px(1.0)).bg(BORDER)
 }
 
 pub(crate) fn focusable_button(

@@ -1,6 +1,9 @@
 //! Community sign-in for the locally authorized account.
 use crate::{
-    launcher::{MiyoushePort, button},
+    launcher::{
+        BORDER, INK, MUTED_INK, MiyoushePort, TABLE_HEADER, button, card_heading, card_surface,
+        hairline, property_line,
+    },
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
@@ -205,25 +208,84 @@ impl Calendar {
             .retain(|saved, _| (day.saturating_sub(6)..=day).contains(saved));
     }
 
-    fn history_rows(&self) -> impl Iterator<Item = String> + '_ {
-        let today = i32::try_from(self.day)
+    /// 近七个北京日期（含今日）的表格行，供签到日历表使用。
+    fn calendar_days(&self) -> Vec<CalendarDay> {
+        let Some(today) = i32::try_from(self.day)
             .ok()
-            .and_then(chrono::NaiveDate::from_epoch_days);
-        (1..=6).filter_map(move |offset| {
-            let date = today?.checked_sub_days(chrono::Days::new(offset))?;
-            let label = self
-                .day
-                .checked_sub(offset)
-                .and_then(|day| self.entries.get(&day))
-                .map_or_else(|| "未检查".into(), Status::reward_label);
-            Some(format!("{date} · {label}"))
-        })
+            .and_then(chrono::NaiveDate::from_epoch_days)
+        else {
+            return Vec::new();
+        };
+        (0..7)
+            .filter_map(|offset| {
+                let date = today.checked_sub_days(chrono::Days::new(offset))?;
+                let (status, reward) = self
+                    .day
+                    .checked_sub(offset)
+                    .and_then(|day| self.entries.get(&day))
+                    .map_or_else(
+                        || ("未检查".to_owned(), "—".to_owned()),
+                        |status| split_reward(&status.reward_label()),
+                    );
+                Some(CalendarDay {
+                    date: date.to_string(),
+                    status,
+                    reward,
+                    today: offset == 0,
+                })
+            })
+            .collect()
     }
 }
 
-fn calendar_row(day: u64, status: &Status) -> Option<String> {
-    let date = chrono::NaiveDate::from_epoch_days(i32::try_from(day).ok()?)?;
-    Some(format!("{date} · {}", status.reward_label()))
+/// One row of the seven-day Beijing calendar.
+struct CalendarDay {
+    date: String,
+    status: String,
+    reward: String,
+    today: bool,
+}
+
+fn split_reward(label: &str) -> (String, String) {
+    label.split_once(" · ").map_or_else(
+        || (label.to_owned(), "—".to_owned()),
+        |(status, reward)| (status.to_owned(), reward.to_owned()),
+    )
+}
+
+fn calendar_header() -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(14.0))
+        .py(px(8.0))
+        .bg(TABLE_HEADER)
+        .child(
+            text("北京日期 · 签到状态 · 当日奖励")
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(MUTED_INK),
+        )
+}
+
+fn calendar_row_view(day: &CalendarDay) -> View {
+    let row_id = format!("community-sign-in-day-{}", day.date);
+    let today = if day.today { "（今日）" } else { "" };
+    view()
+        .test_id(&row_id)
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(14.0))
+        .py(px(6.0))
+        .child(
+            text(format!(
+                "{}　{} · {} · {}",
+                day.date, today, day.status, day.reward
+            ))
+            .text_size(px(13.0))
+            .text_color(INK)
+            .tabular_nums(),
+        )
 }
 
 /// Owns the live community sign-in state shared by the community page and home summary.
@@ -317,56 +379,77 @@ impl CommunitySignIn {
         let visible = move || supported && account.get().is_some();
         let today = when(visible, move || {
             let renew_button = renew_button.clone();
-            view()
-                .test_id("community-sign-in-today")
-                .gap_2()
-                .child(
-                    text("社区签到（米游币）")
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text(move || calendar.with(Calendar::status_label))
-                        .test_id("community-sign-in-status"),
-                )
-                .child(
-                    text("社区签到奖励日历")
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(text("北京时间"))
-                .child(
-                    view()
-                        .test_id("community-sign-in-reward")
-                        .child(dynamic(move || {
-                            calendar
-                                .with(|calendar| calendar_row(calendar.day, calendar.today()))
-                                .map(text)
-                        })),
-                )
-                .child(dynamic(move || {
-                    if needs_renewal.get() {
-                        return account.get().map(|saved| renew_button(&saved.account_id));
-                    }
-                    calendar
-                        .with(|calendar| calendar.retry_label().map(|label| (calendar.day, label)))
-                        .map(|(day, label)| {
-                            button(label, move || retry.set(Some(day))).into_element()
-                        })
-                }))
+            view().test_id("community-sign-in-today").child(
+                card_surface()
+                    .child(card_heading("社区签到（米游币）"))
+                    .child(
+                        text(move || calendar.with(Calendar::status_label))
+                            .test_id("community-sign-in-status")
+                            .text_size(px(14.0))
+                            .text_color(INK),
+                    )
+                    .child(property_line("今日奖励", move || {
+                        calendar.with(Calendar::reward_label)
+                    }))
+                    .child(property_line("时区", "北京时间（UTC+08:00）"))
+                    .child(
+                        view()
+                            .w_full()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(dynamic(move || {
+                                if needs_renewal.get() {
+                                    return account
+                                        .get()
+                                        .map(|saved| renew_button(&saved.account_id));
+                                }
+                                calendar
+                                    .with(|calendar| {
+                                        calendar.retry_label().map(|label| (calendar.day, label))
+                                    })
+                                    .map(|(day, label)| {
+                                        button(label, move || retry.set(Some(day))).into_element()
+                                    })
+                            })),
+                    ),
+            )
         });
         let history = when(visible, move || {
-            view()
-                .test_id("community-sign-in-history")
-                .gap_2()
-                .child(dynamic(move || {
-                    calendar.with(|calendar| {
-                        calendar
-                            .history_rows()
-                            .map(|row| text(row).into_element())
-                            .collect::<Vec<_>>()
-                    })
-                }))
+            view().test_id("community-sign-in-history").child(
+                card_surface()
+                    .gap_1()
+                    .child(card_heading("社区签到奖励日历"))
+                    .child(
+                        text("近七个北京日期 · 北京时间（UTC+08:00）")
+                            .text_size(px(13.0))
+                            .text_color(MUTED_INK),
+                    )
+                    .child(
+                        view()
+                            .test_id("community-sign-in-calendar")
+                            .w_full()
+                            .min_w(px(0.0))
+                            .flex_col()
+                            .rounded(px(6.0))
+                            .border_1()
+                            .border_color(BORDER)
+                            .overflow_hidden()
+                            .child(calendar_header())
+                            .child(dynamic(move || {
+                                let days = calendar.with(Calendar::calendar_days);
+                                let mut children = Vec::new();
+                                for (index, day) in days.into_iter().enumerate() {
+                                    if index > 0 {
+                                        children.push(hairline().into_element());
+                                    }
+                                    children.push(calendar_row_view(&day).into_element());
+                                }
+                                view().w_full().min_w(px(0.0)).children(children)
+                            })),
+                    ),
+            )
         });
         (today, history)
     }
@@ -534,16 +617,25 @@ mod tests {
         };
         calendar.record(Status::Complete(claimed_result(Some(30))));
 
-        let rows: Vec<String> = calendar.history_rows().collect();
+        let rows = calendar
+            .calendar_days()
+            .into_iter()
+            .map(|day| (day.date, day.status, day.reward))
+            .collect::<Vec<_>>();
         assert_eq!(
             rows,
             vec![
-                "2026-11-21 · 未检查",
-                "2026-11-20 · 未检查",
-                "2026-11-19 · 未检查",
-                "2026-11-18 · 未检查",
-                "2026-11-17 · 未检查",
-                "2026-11-16 · 未检查",
+                (
+                    "2026-11-22".to_owned(),
+                    "已领取".to_owned(),
+                    "30 米游币".to_owned()
+                ),
+                ("2026-11-21".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-20".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-19".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-18".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-17".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-16".to_owned(), "未检查".to_owned(), "—".to_owned()),
             ]
         );
     }
@@ -564,20 +656,29 @@ mod tests {
             reward_points: None,
         }));
 
-        assert_eq!(
-            calendar_row(calendar.day, calendar.today()).as_deref(),
-            Some("2026-11-22 · 已签到 · 领取待确认")
-        );
-        let rows: Vec<String> = calendar.history_rows().collect();
+        let rows = calendar
+            .calendar_days()
+            .into_iter()
+            .map(|day| (day.date, day.status, day.reward))
+            .collect::<Vec<_>>();
         assert_eq!(
             rows,
             vec![
-                "2026-11-21 · 未检查",
-                "2026-11-20 · 失败",
-                "2026-11-19 · 已领取 · 30 米游币",
-                "2026-11-18 · 未检查",
-                "2026-11-17 · 未检查",
-                "2026-11-16 · 未检查",
+                (
+                    "2026-11-22".to_owned(),
+                    "已签到".to_owned(),
+                    "领取待确认".to_owned()
+                ),
+                ("2026-11-21".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-20".to_owned(), "失败".to_owned(), "—".to_owned()),
+                (
+                    "2026-11-19".to_owned(),
+                    "已领取".to_owned(),
+                    "30 米游币".to_owned()
+                ),
+                ("2026-11-18".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-17".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                ("2026-11-16".to_owned(), "未检查".to_owned(), "—".to_owned()),
             ]
         );
     }

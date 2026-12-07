@@ -5,8 +5,8 @@
 //! the machine suspended is never counted.
 
 use crate::launcher::{
-    ACCENT, BORDER, CARD, CONTROL, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
-    PlaytimeSample, SURFACE, action_button_with,
+    ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, DesktopHost, INK,
+    MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PlaytimeSample, SURFACE, action_button_with,
 };
 use crate::local_db::LocalDb;
 use chrono::Datelike;
@@ -31,9 +31,6 @@ const RECENT_SESSIONS: usize = 20;
 /// panels scroll horizontally instead of wrapping each column character by character.
 pub(crate) const SESSIONS_TABLE_MIN_WIDTH: f32 = 420.0;
 
-const DANGER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fb_e9e9, 0x003d_1f24);
-const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00f1_c4c4, 0x006b_2d35);
-const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b4_2318, 0x00f5_9e9e);
 const DISABLED_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f1_f3f2, 0x001b_2733);
 const TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00ea_edeb, 0x002a_3a48);
 const PROGRESS: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
