@@ -15,6 +15,7 @@
 
 - 全量验收入口：`./scripts/check-windows.ps1`（完整检查步骤见脚本本身）。
 - 增量开发按需运行 `cargo fmt`、`cargo test --locked --lib <filter>`、`./scripts/check-windows.ps1 -OnlyNsh -Filter <pattern>` 或 `nsh check`。
+- 长跑全量检查前先 `./scripts/target-usage.ps1`；对不再使用的工作区执行 `./scripts/clean-targets.ps1 -Apply -Worktree <路径>`（默认只列出）。
 
 ## 规范与工作流指针
 
