@@ -526,4 +526,130 @@ mod tests {
         assert_eq!(format_sub_stat(2, 298.75), "hp:299");
         assert_eq!(format_sub_stat(28, 23.31), "eleMas:23");
     }
+
+    fn parse_hex_u64(value: &serde_json::Value, path: &str) -> u64 {
+        let Some(raw) = value.as_str() else {
+            panic!("profile field {path} must be a hex string");
+        };
+        let stripped = raw.trim_start_matches("0x").trim_start_matches("0X");
+        match u64::from_str_radix(stripped, 16) {
+            Ok(parsed) => parsed,
+            Err(error) => panic!("profile field {path} has invalid hex '{raw}': {error}"),
+        }
+    }
+
+    fn assert_hex_table(section: &serde_json::Value, prefix: &str, entries: &[(&str, u64)]) {
+        for &(key, expected) in entries {
+            assert_eq!(
+                parse_hex_u64(&section[key], &format!("{prefix}.{key}")),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn pinned_offsets_match_profile_and_allowlist() {
+        assert!(
+            genshin_go_proxy_protocol::SUPPORTED_GAME_BUILDS.contains(&PINNED_GAME_BUILD),
+            "PINNED_GAME_BUILD ({PINNED_GAME_BUILD}) must appear in SUPPORTED_GAME_BUILDS"
+        );
+
+        let profile: serde_json::Value = match serde_json::from_str(include_str!(
+            "../../../../scripts/game-offsets.profile.json"
+        )) {
+            Ok(parsed) => parsed,
+            Err(error) => panic!("scripts/game-offsets.profile.json must be valid JSON: {error}"),
+        };
+
+        assert_eq!(profile["version"].as_str(), Some(PINNED_GAME_BUILD));
+        assert_eq!(
+            parse_hex_u64(&profile["peTimestamp"], "peTimestamp"),
+            u64::from(PINNED_PE_TIMESTAMP)
+        );
+        assert_hex_table(
+            &profile["rvAs"],
+            "rvAs",
+            &[
+                ("globalStatic", RVA_GLOBAL_STATIC),
+                ("nativeNegBase", RVA_NATIVE_NEG_BASE),
+                ("sboxXorKey", RVA_SBOX_XOR_KEY),
+                ("pool0", RVA_POOL0),
+            ],
+        );
+        assert_hex_table(
+            &profile["globalStaticOffsets"],
+            "globalStaticOffsets",
+            &[
+                ("singletonManager", GSTATIC_SINGLETON_MANAGER),
+                ("nativePools", GSTATIC_NATIVE_POOLS),
+                ("safeU32Table", GSTATIC_SAFE_U32_TABLE),
+                ("sboxTable", GSTATIC_SBOX_TABLE),
+                ("mainPropExcel", GSTATIC_MAIN_PROP_EXCEL),
+                ("skillDepotExcel", GSTATIC_SKILL_DEPOT_EXCEL),
+                ("affixExcel", GSTATIC_AFFIX_EXCEL),
+                ("textMapDelegate", GSTATIC_TEXTMAP_DELEGATE),
+                ("avatarExcel", GSTATIC_AVATAR_EXCEL),
+                ("safeF64Table", GSTATIC_SAFE_F64_TABLE),
+                ("reliquaryExcel", GSTATIC_RELIQUARY_EXCEL),
+            ],
+        );
+        assert_hex_table(
+            &profile["il2cpp"],
+            "il2cpp",
+            &[
+                ("klassTypedef", KLASS_TYPEDEF_OFF),
+                ("klassFields", KLASS_FIELDS_OFF),
+                ("klassName", KLASS_NAME_OFF),
+                ("klassElemClass", KLASS_ELEM_CLASS_OFF),
+                ("klassArrayElemSize", KLASS_ARRAY_ELEM_SIZE_OFF),
+                ("typedefFieldCount", TYPEDEF_FIELD_COUNT_OFF),
+                ("typedefFieldCountAdd", u64::from(TYPEDEF_FIELD_COUNT_ADD)),
+                ("fieldNameXor", FIELD_NAME_XOR),
+                ("fieldTypeAdd", FIELD_TYPE_ADD),
+                ("fieldOffsetAdd", u64::from(FIELD_OFFSET_ADD)),
+            ],
+        );
+        assert_hex_table(
+            &profile["singletons"],
+            "singletons",
+            &[("managerDict", SINGLETON_MGR_DICT_OFF)],
+        );
+        assert_eq!(
+            profile["singletons"]["player"].as_str(),
+            Some(SINGLETON_PLAYER_MODULE)
+        );
+        assert_eq!(
+            profile["singletons"]["team"].as_str(),
+            Some(SINGLETON_TEAM_MODULE)
+        );
+        assert_eq!(
+            profile["singletons"]["entity"].as_str(),
+            Some(SINGLETON_ENTITY_MODULE)
+        );
+        assert_eq!(
+            profile["singletons"]["item"].as_str(),
+            Some(SINGLETON_ITEM_MODULE)
+        );
+        assert_hex_table(
+            &profile["entityModule"],
+            "entityModule",
+            &[("dict", ENTITY_MODULE_DICT_OFF)],
+        );
+        assert_eq!(
+            profile["entityModule"]["avatarClass"].as_str(),
+            Some(CLASS_AVATAR_DATA)
+        );
+        assert_hex_table(
+            &profile["itemModule"],
+            "itemModule",
+            &[
+                ("dict", ITEM_MODULE_DICT_OFF),
+                ("wrapperInner", ITEM_WRAPPER_INNER_OFF),
+            ],
+        );
+        assert_eq!(
+            profile["itemModule"]["reliquaryClass"].as_str(),
+            Some(CLASS_RELIQUARY_ITEM)
+        );
+    }
 }

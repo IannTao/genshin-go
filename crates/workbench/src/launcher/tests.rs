@@ -4346,3 +4346,103 @@ fn auto_wear_missing_shared_instance_still_conflicts() -> Result<(), String> {
     );
     Ok(())
 }
+
+fn srgb_channel_luminance(channel: f32) -> f64 {
+    let c = f64::from(channel);
+    if c <= 0.03928 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn relative_luminance(color: Hsla) -> f64 {
+    let rgba: Rgba = color.into();
+    0.2126 * srgb_channel_luminance(rgba.r)
+        + 0.7152 * srgb_channel_luminance(rgba.g)
+        + 0.0722 * srgb_channel_luminance(rgba.b)
+}
+
+fn contrast_ratio(a: Hsla, b: Hsla) -> f64 {
+    let l1 = relative_luminance(a);
+    let l2 = relative_luminance(b);
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+#[test]
+fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
+    let tokens = [
+        ("PAPER", super::PAPER),
+        ("SURFACE", super::SURFACE),
+        ("CARD", super::CARD),
+        ("BORDER", super::BORDER),
+        ("INK", super::INK),
+        ("BODY_INK", super::BODY_INK),
+        ("MUTED_INK", super::MUTED_INK),
+        ("ACCENT", super::ACCENT),
+        ("PRIMARY_BG", super::PRIMARY_BG),
+        ("PRIMARY_INK", super::PRIMARY_INK),
+        ("CONTROL", super::CONTROL),
+        ("TABLE_HEADER", super::TABLE_HEADER),
+        ("NAV_ACTIVE_BG", super::NAV_ACTIVE_BG),
+        ("NAV_ACTIVE_INK", super::NAV_ACTIVE_INK),
+        ("TOOLTIP_BG", super::TOOLTIP_BG),
+        ("TOOLTIP_INK", super::TOOLTIP_INK),
+    ];
+
+    for (name, token) in tokens {
+        assert_ne!(
+            token.light, token.dark,
+            "core theme token {name} must define distinct light and dark colors"
+        );
+    }
+
+    let text_pairs = [
+        ("INK/PAPER", super::INK, super::PAPER),
+        ("INK/SURFACE", super::INK, super::SURFACE),
+        ("INK/CARD", super::INK, super::CARD),
+        ("BODY_INK/PAPER", super::BODY_INK, super::PAPER),
+        ("BODY_INK/CARD", super::BODY_INK, super::CARD),
+        ("MUTED_INK/PAPER", super::MUTED_INK, super::PAPER),
+        ("MUTED_INK/CARD", super::MUTED_INK, super::CARD),
+        (
+            "PRIMARY_INK/PRIMARY_BG",
+            super::PRIMARY_INK,
+            super::PRIMARY_BG,
+        ),
+        (
+            "NAV_ACTIVE_INK/NAV_ACTIVE_BG",
+            super::NAV_ACTIVE_INK,
+            super::NAV_ACTIVE_BG,
+        ),
+        (
+            "TOOLTIP_INK/TOOLTIP_BG",
+            super::TOOLTIP_INK,
+            super::TOOLTIP_BG,
+        ),
+    ];
+
+    for (pair, fg, bg) in text_pairs {
+        let light_ratio = contrast_ratio(fg.light, bg.light);
+        let dark_ratio = contrast_ratio(fg.dark, bg.dark);
+        assert!(
+            light_ratio >= 4.5,
+            "{pair} light contrast {light_ratio:.2} is below WCAG AA 4.5"
+        );
+        assert!(
+            dark_ratio >= 4.5,
+            "{pair} dark contrast {dark_ratio:.2} is below WCAG AA 4.5"
+        );
+    }
+
+    assert!(
+        relative_luminance(super::CARD.light) > relative_luminance(super::PAPER.light),
+        "light CARD must be brighter than light PAPER"
+    );
+    assert!(
+        relative_luminance(super::PAPER.dark) < relative_luminance(super::SURFACE.dark)
+            && relative_luminance(super::SURFACE.dark) < relative_luminance(super::CARD.dark),
+        "dark surface luminance must ascend PAPER < SURFACE < CARD"
+    );
+}
