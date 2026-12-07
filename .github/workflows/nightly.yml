@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install NSH
         uses: ./.github/actions/install-nsh
       - name: Package nightly build
@@ -26,7 +26,7 @@ jobs:
           ./scripts/package-nightly.ps1 -ZipPath $zip
           "zip=$zip" >> $env:GITHUB_OUTPUT
       - name: Upload nightly artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: genshin-go-nightly
           path: ${{ steps.package.outputs.zip }}
@@ -37,7 +37,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # 发布资产是唯一的数据更新通道：标签或资产缺失时这里先失败，不再静默 404。
       - name: Verify the published encyclopedia pack
         shell: pwsh
