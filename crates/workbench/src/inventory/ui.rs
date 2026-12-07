@@ -7,8 +7,8 @@ use super::{
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
     launcher::{
-        INK, MUTED_INK, action_button, button, secondary_button_style, segment_button,
-        segmented_control,
+        BODY_INK, CONTROL, INK, MUTED_INK, action_button, button, card_surface, quiet_badge,
+        secondary_button_style, segment_button, segmented_control, status_strip,
     },
     local_db::LocalDb,
     profile::Profile,
@@ -164,14 +164,20 @@ fn snapshot_browser(
                 }
             };
             view()
-                .gap_2()
-                .child(text(match (index, header.coverage) {
-                    (0, ALL) => "最新完整快照",
-                    (0, _) => "最新分类快照",
-                    _ => "正在查看旧快照",
-                }))
-                .child(text(format!("采集时间：{}", header.captured_at)))
-                .child(text("来源：内置抓包导入"))
+                .gap_3()
+                .child(status_strip([
+                    ("UID".into(), uid.clone().into()),
+                    ("来源".into(), "内置抓包导入".into()),
+                    ("采集时间".into(), header.captured_at.clone().into()),
+                    (
+                        "快照".into(),
+                        match (index, header.coverage) {
+                            (0, ALL) => "最新完整快照".into(),
+                            (0, _) => "最新分类快照".into(),
+                            _ => "历史快照".into(),
+                        },
+                    ),
+                ]))
                 .child(content)
         }))
 }
@@ -257,16 +263,43 @@ fn inventory_rows(
         ),
     };
     if total == 0 {
-        return view().child(text(format!("此快照无{label}记录")));
+        return card_surface().child(
+            text(format!("此快照无{label}记录"))
+                .text_size(px(14.0))
+                .text_color(MUTED_INK),
+        );
     }
     view()
         .gap_2()
-        .child(text(format!(
-            "{label} · 共 {total} 项 · 第 {}/{} 页",
-            page + 1,
-            total.div_ceil(PAGE_SIZE)
-        )))
-        .children(rows.into_iter().map(IntoElement::into_element))
+        .child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    text(format!(
+                        "{label} · 共 {total} 项 · 第 {}/{} 页",
+                        page + 1,
+                        total.div_ceil(PAGE_SIZE)
+                    ))
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK)
+                    .tabular_nums(),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_stretch()
+                .gap_3()
+                .children(rows.into_iter().map(IntoElement::into_element)),
+        )
         .child(
             view()
                 .flex_row()
@@ -292,14 +325,31 @@ fn weapon_row(
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let (name, target) = resolved(data, &weapon.key, Category::Weapons);
-    let label = format!(
-        "{name} · 等级 {} · 突破 {} · 精炼 {}{}",
-        weapon.level,
-        weapon.ascension,
-        weapon.refinement,
-        equipment_status(weapon.location.as_deref(), weapon.lock),
+    let subtitle = format!(
+        "等级 {} · 突破 {} · 精炼 {}",
+        weapon.level, weapon.ascension, weapon.refinement
     );
-    item_row(label, "weapon", index, target, data, open_library)
+    let detail = weapon.location.as_deref().map_or_else(
+        || {
+            if weapon.lock == Some(true) {
+                "未装备 · 已锁定".to_owned()
+            } else {
+                "未装备".to_owned()
+            }
+        },
+        |owner| format!("装备于 {owner}"),
+    );
+    item_card(
+        name,
+        subtitle,
+        detail,
+        "武器",
+        "weapon",
+        index,
+        target,
+        data,
+        open_library,
+    )
 }
 
 fn artifact_row(
@@ -319,19 +369,47 @@ fn artifact_row(
         })
         .collect::<Vec<_>>()
         .join("、");
-    let mut label = format!(
-        "{name} · {} · {} 星 · +{} · 主词条 {}{}",
+    let subtitle = format!(
+        "{} · {} 星 · +{}",
         slot_label(&artifact.slot_key),
         artifact.rarity,
-        artifact.level,
-        stat_label(&artifact.main_stat_key),
-        equipment_status(artifact.location.as_deref(), artifact.lock),
+        artifact.level
     );
-    if !stats.is_empty() {
-        label.push_str(" · 副词条 ");
-        label.push_str(&stats);
+    let mut detail = format!(
+        "主词条 {}{}",
+        stat_label(&artifact.main_stat_key),
+        if artifact.main_stat_key.ends_with('_') {
+            "%"
+        } else {
+            ""
+        }
+    );
+    if let Some(owner) = artifact
+        .location
+        .as_deref()
+        .filter(|owner| !owner.is_empty())
+    {
+        detail.push_str(" · 装备于 ");
+        detail.push_str(owner);
     }
-    item_row(label, "artifact", index, target, data, open_library)
+    if artifact.lock == Some(true) {
+        detail.push_str(" · 已锁定");
+    }
+    if !stats.is_empty() {
+        detail.push_str(" · 副词条 ");
+        detail.push_str(&stats);
+    }
+    item_card(
+        name,
+        subtitle,
+        detail,
+        "圣遗物",
+        "artifact",
+        index,
+        target,
+        data,
+        open_library,
+    )
 }
 
 fn material_row(
@@ -342,28 +420,101 @@ fn material_row(
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let (name, target) = resolved(data, key, Category::Materials);
-    let label = format!("{name} · 数量 {amount}");
-    item_row(label, "material", index, target, data, open_library)
+    item_card(
+        name,
+        format!("数量 {amount}"),
+        "背包材料".to_owned(),
+        "材料",
+        "material",
+        index,
+        target,
+        data,
+        open_library,
+    )
 }
 
-fn item_row(
-    label: String,
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one item card keeps its identity, kind, page index, and library target together"
+)]
+fn item_card(
+    title: String,
+    subtitle: String,
+    detail: String,
+    tag: &'static str,
     kind: &str,
     index: usize,
     target: Option<EntryRef>,
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
-    let mut row = view().gap_1().child(text(label).w_full().min_w(px(0.0)));
+    let symbol = title.chars().next().unwrap_or('·').to_string();
+    let mut card = card_surface()
+        .flex_1()
+        .min_w(px(220.0))
+        .max_w(px(260.0))
+        .min_h(px(190.0))
+        .child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .items_start()
+                .gap_2()
+                .child(
+                    view()
+                        .w(px(36.0))
+                        .h(px(36.0))
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.0))
+                        .bg(CONTROL)
+                        .child(
+                            text(symbol)
+                                .text_size(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(INK),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(
+                            text(title)
+                                .w_full()
+                                .min_w(px(0.0))
+                                .text_size(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(INK)
+                                .truncate(),
+                        )
+                        .child(
+                            text(subtitle)
+                                .w_full()
+                                .min_w(px(0.0))
+                                .text_size(px(13.0))
+                                .text_color(BODY_INK),
+                        ),
+                ),
+        )
+        .child(view().flex_row().child(quiet_badge(tag)))
+        .child(
+            text(detail)
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(12.0))
+                .text_color(MUTED_INK),
+        )
+        .child(view().flex_1());
     if let (Some(entry), Some(data)) = (target, data) {
         let open_library = open_library.clone();
-        row = row.child(
-            secondary_button_style(action_button(
-                format!("查看{}资料", data.name(entry)),
-                move || {
-                    open_library(entry);
-                },
-            ))
+        card = card.child(
+            secondary_button_style(action_button("查看资料", move || {
+                open_library(entry);
+            }))
             .test_id(&format!(
                 "inventory-{kind}-link-{}-{index}",
                 data.entry(entry).slug()
@@ -373,13 +524,13 @@ fn item_row(
             .py_1(),
         );
     } else {
-        row = row.child(
+        card = card.child(
             text("暂无对应资料")
                 .text_size(px(12.0))
                 .text_color(MUTED_INK),
         );
     }
-    row
+    card
 }
 
 fn resolve(data: Option<&Data>, key: &str, category: Category) -> Option<(String, EntryRef)> {
@@ -394,16 +545,4 @@ fn resolved(data: Option<&Data>, key: &str, category: Category) -> (String, Opti
         || (key.to_owned(), None),
         |(name, entry)| (name, Some(entry)),
     )
-}
-
-fn equipment_status(location: Option<&str>, locked: Option<bool>) -> String {
-    let mut status = String::new();
-    if let Some(owner) = location.filter(|owner| !owner.is_empty()) {
-        status.push_str(" · 装备于 ");
-        status.push_str(owner);
-    }
-    if locked == Some(true) {
-        status.push_str(" · 已锁定");
-    }
-    status
 }

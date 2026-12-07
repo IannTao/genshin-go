@@ -9,8 +9,9 @@ use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
 use crate::launcher::{
-    BORDER, CARD, DIALOG_BACKDROP, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
-    PRIMARY_BG, PRIMARY_INK, SURFACE, toggle_switch, toggle_switch_sized,
+    BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
+    DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SURFACE,
+    toggle_switch, toggle_switch_sized,
 };
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
@@ -56,10 +57,6 @@ const RISK_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0086_5715, 0x00f1_c58
 const RISK_INK: AdaptiveColor = AdaptiveColor::rgb(0x006e_4811, 0x00e8_cfa3);
 
 const VERSION_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ee_f3f1, 0x0024_3440);
-const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00e8_c5c6, 0x005c_2b2e);
-const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00a6_262a, 0x00f2_8b8e);
-const DANGER_BTN_BG: AdaptiveColor = AdaptiveColor::rgb(0x00a6_262a, 0x0084_373a);
-const DANGER_BTN_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f0ee, 0x00ff_f0ee);
 const DIALOG_CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x001b_2733);
 
 const SETTING_CELL_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_faf7, 0x001f_2b35);
@@ -2067,11 +2064,11 @@ fn dialog_button(
 ) -> (View, Option<FocusHandle>) {
     let label = label.into();
     let bg = if destructive {
-        DANGER_BTN_BG
+        DANGER_SOLID_BG
     } else {
         DIALOG_CARD
     };
-    let ink = if destructive { DANGER_BTN_INK } else { INK };
+    let ink = if destructive { DANGER_SOLID_INK } else { INK };
     let mut frame = view()
         .test_id(test_id)
         .px(px(16.0))
