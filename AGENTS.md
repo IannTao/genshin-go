@@ -25,3 +25,4 @@
 - **领域术语与架构决策**：单领域布局（`GLOSSARY.md` 与 `docs/adr/`），读取规则见 [docs/agents/domain.md](docs/agents/domain.md)。
 - **模块与文档索引**：查找权威规格、评审稿或源码入口时查阅 [docs/agents/workspace-map.md](docs/agents/workspace-map.md)。
 - **代码审查（`code-review` 阶段读取）**：判断性规范见 [CODING_STANDARDS.md](CODING_STANDARDS.md)（机械门禁见 `Cargo.toml`、`crates/workbench/src/launcher/tests.rs` 与 `scripts/check-windows.ps1`）。
+- **UI 审查与精修（改 `crates/workbench` 界面前后读取）**：审查词汇、P0–P3 自检与交付报告格式见 [.agents/skills/ui-review/SKILL.md](.agents/skills/ui-review/SKILL.md)。

@@ -1,27 +1,34 @@
 ---
 name: ui-review
-description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按 spec 修改 crates/workbench 界面后做交付前自检、评审 UI 改动、把「太乱 / 太重 / 再精致点」拆成可执行的修正动作，或排查色板漂移、选中态过重、页头层级重复、混用 theme() 灰块、纯文本堆叠与状态反馈缺失。先读 DESIGN.md；通用 NSH 设计规范、交互状态与无障碍底线仍以 nsh-design-guides 为准。'
+description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于编写 UI spec/拆票、按 spec 修改 crates/workbench 界面后做交付前自检、评审 UI 改动、把「太乱 / 太重 / 再精致点」拆成可执行的修正动作，或排查色板漂移、选中态过重、页头层级重复、混用 theme() 灰块、纯文本堆叠与状态反馈缺失。先读 DESIGN.md；通用 NSH 设计规范、交互状态与无障碍底线仍以 nsh-design-guides 为准。'
 ---
 
 # Genshin-Go UI 审查与精修
 
 这份 Skill 不定义新的视觉语言，也不替代通用设计规范。它只回答三件事：当前界面偏离 [DESIGN.md](../../../DESIGN.md) 的哪一层、该用哪个修正动作、改完怎么判定可以交付。现状差距的逐条记录在 [docs/design/fig-vs-app-style-gaps.md](../../../docs/design/fig-vs-app-style-gaps.md)，本页只引用，不复制。
 
-优先级固定为：**DESIGN.md（长什么样）> nsh-design-guides（NSH 怎么写、状态与无障碍底线）> 本 Skill（怎么审、怎么改、怎么报）**。三者冲突时按此顺序服从；无法判断时停下来问，不要自创第四套规范。
+优先级固定为：**DESIGN.md（长什么样）> nsh-design-guides（NSH 怎么写、状态与无障碍底线）> 本 Skill（怎么审、怎么改、怎么报）**。`nsh-design-guides` 的通用默认项受下面「本仓库显式覆盖」约束；除此之外三者冲突时按此顺序服从，无法判断时停下来问，不要自创第四套规范。
 
 ## 边界与分工
 
 - [DESIGN.md](../../../DESIGN.md) 是目标视觉：色板、8 档字号、2/6/9999 圆角、发丝边框、按钮与卡片规格。不要在本页重述这些数值。
-- [nsh-design-guides](../nsh-design-guides/SKILL.md) 是通用 NSH 规范：`nsh/base` 组件、`ui` 层、交互状态、Motion inventory、反馈浮层、无障碍与 Finishing checklist。那些仍是交付门禁，本页不重复。
+- `docs/genshin-go.fig` 与 [docs/design/fig-vs-app-style-gaps.md](../../../docs/design/fig-vs-app-style-gaps.md) 只作为**页面信息骨架与现状差距索引**；涉及颜色、圆角、字号与描边时一律以 [DESIGN.md](../../../DESIGN.md) 为准，不得从旧 `.fig` 抄入绿灰/薄荷色值。
+- [nsh-design-guides](../nsh-design-guides/SKILL.md) 是通用 NSH 规范：`nsh/base` 组件、`ui` 层、交互状态、Motion inventory、反馈浮层、无障碍与 Finishing checklist。除下方显式覆盖外，那些仍是交付门禁，本页不重复。
 - 本 Skill 只做仓库内收敛：项目专属的修正词汇、P0–P3 分级、漂移归因、三层 token 落地、状态闭环与评审报告格式。
 - 不适用于：从零发散视觉风格、品牌与营销页设计、动效编排、完整无障碍审计。遇到这些任务，回到 [nsh-design-guides](../nsh-design-guides/SKILL.md) 或先补 DESIGN.md。
+
+### 本仓库显式覆盖（优于通用 `nsh-design-guides` 默认项）
+
+1. **令牌承载方式**：在完成 NSH 主题文件覆写前，本仓库以 `crates/workbench/src/launcher.rs`（未来 `ui::tokens`）中的 `AdaptiveColor` 常量为唯一语义令牌源；覆盖 `nsh-design-guides` 中直接调用默认 `theme()` 的写法，禁止新增默认 `theme()` 颜色调用。
+2. **圆角体系**：遵循 `DESIGN.md` 固定 `2 / 6 / 9999` 规则，覆盖 `nsh-design-guides` 的「大容器圆角大于控件圆角 / 同心圆角推算」条款。
+3. **Finishing checklist 阶段性豁免**：交付门禁仅检查本次改动触及的页面与控件；以下三项为全仓架构债，在专项立项前在报告中记为「项目豁免」而非阻断单次 PR：自绘隐藏式标题栏、`ui` 全量组件 gallery 页、未涉及动效改造页面的 Motion inventory。
 
 ## 铁律
 
 1. **不新增视觉语言。** 新颜色、新字体、新字号、新圆角、新阴影都视为规范变更：先改 DESIGN.md，再改代码。审查只做收敛，不做换皮。
 2. **先结构，后颜色。** 把 ACCENT 和所有彩色暂时拿掉，主任务、当前选中、结果与下一步仍应一眼可见；否则问题在层级，不在配色。
 3. **一个表面一个主操作。** 实心近黑主按钮每屏最多一个；选中态不是主操作，不能用同一权重。
-4. **数值来自标尺。** 间距走 4px 网格，字号走 8 档，圆角只用 2/6/9999，文字明度只用 INK / MUTED_INK / 禁用三档。
+4. **数值来自标尺。** 间距走 4px 网格，字号按 `DESIGN.md` 8 档收敛（桌面页头在 `DESIGN.md` 未补充桌面中间档前，保留 `launcher/sidebar.rs` 唯一页头作为存量过渡态，内容区不得再新增 8 档之外的字号），圆角只用 2/6/9999，文字明度遵循 `DESIGN.md` 阶梯（标题 `INK` `#171717` / 正文 `BODY_INK` `#4d4d4d`（未拆出前暂用 `INK`） / 辅助 `MUTED_INK` `#666666` / 禁用 `Ash` `#c9c9c9`；均按 `DESIGN.md` 目标值，存量常量逐步迁移）。
 5. **页面代码不碰颜色。** 业务页只组合控件与布局；裸色值、`AdaptiveColor` 和 NSH 默认 `theme()` 都不应出现在页面装配代码里。
 6. **结论要有证据。** 每条意见写成「级别 + 页面 + `file:line` + 对应 token 或函数 + 修法」，不接受「感觉不对」「再精致一点」。
 
@@ -34,6 +41,7 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 - **含义**：按任务清晰度、层级、一致性、状态完整度给现状定位，产出带级别的 findings。用于评审、接管陌生页面、拆 Issue。
 - **典型症状**：评审意见只有形容词；同一页有人说「太挤」有人说「太空」；不知道先修哪个。
 - **改法**：按「用户会为此提工单或问客服吗」判定级别；每条落到 `file:line` 与具体 token/函数；先给 P0/P1 清单，再决定是否进入 `polish`。
+- **认知负荷快检（Operate 模式）**：① 单屏主焦点/主操作 ≤ 1 个；② 同一表单或筛选组的并列选项超过 4 项时必须分块或折叠进菜单/次级区域；③ 页面只暴露当前任务决策所需信息，低频配置进设置页或菜单（渐进披露）；④ 不追求“炫技/入场仪式感”，熟悉、稳定、可扫读优先。
 
 ### `polish`：不换风格，收口漂移
 
@@ -44,14 +52,14 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 ### `quieter`：降低噪音，把权重还给主操作
 
 - **含义**：页面到处都在喊，导致真正的主操作不突出时，逐级降权。
-- **典型症状**：`selectable_button` 选中态填 `ACCENT` + 白字 + BOLD（页签、筛选 chip、分段控件都像主按钮）；同页两个 24px 大标题（如页头「游戏管理」与内容里的「游戏目录」）；Hero 标题比页面标题还大；整排彩色 badge。
-- **改法**：选中态改为浅色 tint（`NAV_ACTIVE_BG` + `INK`，或新增同等语义的 selected token），去掉 BOLD；重复的同级标题降为 16px / 500 的区块标题；实心近黑只留给唯一主操作；badge 默认中性，语义色只给成功/警告/危险。
+- **典型症状**：`selectable_button` 选中态填 `ACCENT` + 白字 + BOLD（页签、筛选 chip、分段控件都像主按钮）；同页两个同级大标题（如页头「游戏管理」与内容里的「游戏目录」，存量页头 `24px` 过渡）；Hero 标题比页面标题还大；整排彩色 badge。
+- **改法**：选中态按 P1「选中态成对修改」成对降权，不能只改选中分支；重复的同级标题按 P1「Windows 中文字号与字重」改为 `16px` + `INK` 区块标题。实心近黑只留给唯一主操作；badge 默认中性，语义色只给成功/警告/危险。
 
 ### `bolder`：拉开主次，救回扁平页
 
 - **含义**：页面所有文字同一号、同一色、同一字重，用户扫不出重点时，用明度与字重建立对比，而不是加大字号或加彩色。
-- **典型症状**：标题与正文都是 `INK` + 400；字段名与字段值同权重；主按钮和次按钮都是 `CONTROL` 实心；整页只有一种灰。
-- **改法**：标题用 `INK` + 500，正文用 `INK` 或 `MUTED_INK` + 400；一屏最多 3 个字号、2 个字重；主按钮用近黑实心，次按钮用白底发丝描边；组间距从 `gap_3` 提到 `gap_4`/`gap_6`，靠留白分组。
+- **典型症状**：标题与正文都是 `INK` + 400，正文层没有 `BODY_INK`；字段名与字段值同权重；主按钮和次按钮都是 `CONTROL` 实心；整页只有一种灰。
+- **改法**：标题用 `INK`，正文用 `BODY_INK`（未拆出前暂用 `INK`），辅助用 `MUTED_INK`；一屏最多 3–4 个字号、2 个字重。Windows 微软雅黑缺少 `500`，禁止只靠 `FontWeight::MEDIUM` 拉层级，必须同时叠加字号阶梯（`16px` vs `14px`）与明度差，或对小号区块标题使用 `FontWeight::SEMIBOLD`（仅限 ≤16px 桌面工作台标题）。主按钮用近黑实心，次按钮用白底发丝描边；组间距从 `gap_3` 提到 `gap_4`/`gap_6`，靠留白分组。
 
 ### `distill`：删结构与决策项
 
@@ -69,7 +77,7 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 
 - **含义**：正常路径已经能跑，补齐长内容、空数据、失败、并发和窗口缩放。
 - **典型症状**：超长中文、路径、UID 撑破卡片；空列表只剩一片空白；1000+ 条抽卡记录卡顿；启动按钮连点会拉起两次；离线或接口报错没有任何提示；窄窗下按钮换行错位。
-- **改法**：文本设最小宽度并允许省略或换行；列表用虚拟化；空/加载/失败三态都有文案与下一步；在途操作禁用入口并防重复触发；在默认 `1040×720` 与最小窗口宽度各看一次；长任务给进度或阶段，而不是只转圈。
+- **改法**：文本设最小宽度并允许省略或换行；可增长列表（如 1000+ 抽卡记录）用 `virtual_list`，有界小列表用 `Scroll + Each`；空/加载/失败三态都有文案与下一步；在途操作禁用入口并防重复触发；在默认 `1040×720` 与窄窗基线 `760×600` 各看一次；长任务给进度或阶段，而不是只转圈。
 
 ### `clarify`：把模糊文案改成下一步
 
@@ -85,37 +93,38 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 
 ### P0 — 阻断交付
 
-- [ ] **纯黑文本或容器**：`text_color` / `.bg` 使用 `#000000` 或 `0x0000_0000`。判定：全仓检索后只允许 `▲` 与单色图标；正文必须是 `INK`。
-- [ ] **色板漂移**：新增颜色不在 [DESIGN.md](../../../DESIGN.md) 第 01 节色板内，或新增 `AdaptiveColor` 没有成对的浅/深值。判定：裸 `AdaptiveColor::rgb(...)` 只能出现在主题常量区；页面里出现即 P0。
-- [ ] **圆角超限**：矩形卡片、按钮、输入框、描边容器圆角大于 6px。判定：`.rounded(px(n))` 中 `n > 6` 且不是导航胶囊；`button_frame` 当前 8px、部分卡片 10–12px 属于待迁移现状，新增代码不得再引入。
-- [ ] **装饰彩色**：ACCENT 或语义色用于纯装饰、非主操作、非选中、非状态。判定：临时把 ACCENT 换成 `INK`，页面若只是变灰而没有信息损失，说明原用法是装饰。
-- [ ] **页面代码混用 `theme()`**：本次新增或改动处，输入框、表头、容器底直接 `.bg(theme().secondary)` / `.bg(theme().background)`。判定：深色下出现 `#404040` 一类中性灰块，与 `CARD`/`SURFACE` 不同色系即 P0。
-- [ ] **可用性破坏**：主要任务无法用键盘完成、控件无名称、对比度不足、点击区域被遮挡，或以颜色作为唯一状态提示。无障碍底线见 [Accessibility checklist](../nsh-design-guides/references/design-guides.md#accessibility-checklist)。
+- [ ] **纯黑文本或容器**：`text_color` / `.bg` 使用 `black()`、`rgb(0)`、`0x0000_0000` 或 `#000000`（`DIALOG_BACKDROP` 半透明遮罩及 `▲`/单色图标除外）。判定：`git grep -nE "black\(\)|0x0000_0000|#000000"` 仅允许上述豁免项；正文必须是 `INK`。
+- [ ] **色板漂移**：浅色新增颜色不在 [DESIGN.md](../../../DESIGN.md) 第 01 节色板内，或深色分支/业务语义色（危险、风险、星级）未登记在主题常量区（`crates/workbench/src/launcher.rs` 常量区或后续 `ui::tokens`）且未经浅/深双色成对定义。判定：页面与组件装配代码中出现裸 `AdaptiveColor::rgb(...)` 即 P0；新增 `AdaptiveColor::rgb(light, dark)` 无业务理由填同值即 P0。
+- [ ] **圆角超限**：矩形卡片、按钮、输入框、描边容器圆角大于 6px。判定：出现 `.rounded(px(n))`（`n > 6`）或 `.rounded_lg()` / `.rounded_xl()` / `.rounded_2xl()` 即 P0；`.rounded_full()` 仅限导航胶囊、Switch 轨/滑块、圆形头像与细进度轨；`button_frame` 当前 8px、部分卡片 10–12px 属于待迁移现状，新增代码不得再引入。
+- [ ] **装饰彩色**：ACCENT 或语义色用于纯装饰、非主操作、非选中、非状态。判定：临时把所有彩色（Terminal Green、语义色及存量绿 ACCENT）降为 INK / MUTED_INK，若页面无状态或信息损失，说明原用法是装饰。
+- [ ] **页面代码混用 `theme()`**：本次新增或改动处，输入框、表头、容器底直接 `.bg(theme().secondary)` / `.bg(theme().background)`。判定：对本次改动文件执行 `git grep -n "theme()"`，不得新增任何 `theme()` 颜色调用；存量页面见「当前 theme() 怎么收敛」。
+- [ ] **可用性破坏**：主要任务无法用键盘完成、控件无名称、对比度不足、点击区域被遮挡，或以颜色作为唯一状态提示。对比度满足 WCAG AA：正文 ≥ 4.5:1，大字与边框/控件边界 ≥ 3:1。无障碍底线见 [Accessibility checklist](../nsh-design-guides/references/design-guides.md#accessibility-checklist)。
 
 ### P1 — 本次修完或开 Issue
 
-- [ ] **同页重复同级标题**：页头 24px 与内容里再出现 24px / BOLD 标题。判定：`sidebar.rs:127`、`accounts.rs:132`、`launcher/home.rs:897` 同类组合；一个页面只能有一个页面级标题。
-- [ ] **选中态抢主按钮权重**：页签、chip、分段控件选中时使用 `ACCENT` 实心 + 白字 + BOLD。判定：`selectable_button` 的选中分支；选中应是浅 tint + 主色/近黑文字。
+- [ ] **同页重复同级标题**：页头（存量过渡 `24px`，唯一）与内容里再出现同级大标题（如 `launcher/home.rs` 的 `management()`「游戏目录」、`accounts.rs` 的「米哈游账号」）。判定：一个页面只能有一个页面级标题；内容标题按「Windows 中文字号与字重」改为 `16px` + `INK`。
+- [ ] **选中态成对修改（页签 / chip / 分段控件）**：页签、chip、分段控件选中时使用 `ACCENT` 实心 + 白字 + BOLD。判定：改造 `selectable_button` 时必须成对修改选中态与未选中态。筛选 chip / 轻页签：未选中 = `CARD`（或透明）+ `1px BORDER` 描边 + `MUTED_INK`；选中 = 浅色 tint（`NAV_ACTIVE_BG`，目标视觉收敛后按 `DESIGN.md` 用高对比中性底 + `1px` 清晰描边）+ `INK`（可配 `FontWeight::MEDIUM`/`SEMIBOLD` 或状态色指示，不再填实心主色 + 白字）。分段控件（`launcher/settings.rs`、`profile.rs`、`inventory/ui.rs`）属于概念不匹配，应拆出独立分段控件（浅色轨道 + `CARD` 白底带 `BORDER` 描边的选中段），不再复用 `selectable_button`。
 - [ ] **一屏多个主操作**：多个 `Filled Black` 或大面积 ACCENT 色块。判定：数一数当前表面有几个「最重」的按钮，超过一个就降权。
-- [ ] **层级只靠字号**：标题、正文、辅助文字同色同字重，只靠 1–2px 字号差区分。判定：是否存在 `MUTED_INK` 辅助层与 500 字重标题。
+- [ ] **Windows 中文字号与字重**：标题、正文、辅助文字同色同字重，只靠 1–2px 字号差区分。判定：区块标题统一为 `16px` + `INK`（Rust 写 `.text_size(px(16.0))`），正文 `14px` + `BODY_INK`（未拆出前用 `INK`），辅助 `13px` + `MUTED_INK`。在全仓引入 `Noto Sans SC` 前，Windows 微软雅黑缺少 `500` 字重，禁止单靠 `FontWeight::MEDIUM` 拉开标题与正文，必须同时叠加字号阶梯（`16px` vs `14px`）与明度差，或对小号区块标题使用 `FontWeight::SEMIBOLD`（仅限 ≤16px 桌面工作台标题，大标题仍严守 `DESIGN.md` `NO LIGHT / SEMIBOLD`）。
 - [ ] **纯文本堆叠无分组**：角色列表、背包仓库、米游社账号与日历等仍以多行文本代替状态条、卡片网格或表格。判定：对照 [差距清单](../../../docs/design/fig-vs-app-style-gaps.md) 的 E1–E3、F1–F2、H1–H2；至少要有容器、分组与稳定的行/列结构。
-- [ ] **卡片边界不统一**：同一页面有的卡片 `CARD` + `BORDER`，有的只有 `CARD`。判定：`settings.rs`、`wishes/ui.rs` 等无描边卡片；同层级卡片必须同一边界策略。
-- [ ] **语义色跨页不一致**：危险红、风险黄、星级色在不同模块各写一套。判定：`playtime.rs`、`plugins.rs`、`wishes/ui.rs`、`encyclopedia/ui.rs` 的 DANGER / RISK / STAR 常量应收敛为同一组语义 token。
+- [ ] **卡片边界不统一**：同一页面有的卡片 `CARD` + `BORDER`，有的只有 `CARD`。判定：`launcher/settings.rs` 的设置卡、`wishes/ui.rs` 的卡池总览卡/明细卡等无描边卡片；同层级卡片必须同一边界策略。
+- [ ] **语义色跨页不一致**：危险红、风险黄、星级色在不同模块各写一套。判定：`playtime.rs`、`plugins.rs`、`wishes/ui.rs`、`encyclopedia/ui.rs`、`achievements/progress.rs` 的 DANGER / RISK / STAR 常量应收敛为同一组语义 token；`launcher/home.rs` 等处的内联裸 `AdaptiveColor::rgb(...)` 一并清除。
 - [ ] **关键流程无状态反馈**：启动、下载/安装、签到、代理开关、祈愿导入缺 loading、禁用、失败提示或重试。判定：按下一节逐流程检查。
-- [ ] **长内容或窄窗破坏布局**：超长中文、路径、UID 溢出，或默认/最小窗口下换行错位。判定：在 `1040×720` 与最小宽度各看一次。
+- [ ] **长内容或窄窗破坏布局**：超长中文、路径、UID 溢出，或默认/窄窗下换行错位。判定：在 `1040×720` 与窄窗基线 `760×600`（触发 `launcher.rs` 的 `NARROW_CONTENT_WIDTH = 560px` 断点）各看一次。
 
 ### P2 — 记录，随后收敛
 
-- [ ] **页头结构不全**：缺 12–13px 副标题或右侧页面级操作区。判定：页面标题下没有说明行，或页头右侧没有操作组，动作散落在内容卡片里。
-- [ ] **尺寸不在网格**：控件高度、padding、间距不是 4px 倍数。判定：`.px_*` / `.py_*` / `.h(px(...))` 出现非 4 倍数，或同尺寸按钮高度不一致。
-- [ ] **表格读感弱**：缺表头色带、行分隔线、固定列宽。判定：表头与行同底、行间无分隔线，数字列未右对齐或未用等宽字体。
+- [ ] **页头结构不全**：有页面说明或页面级主操作的页面，缺 `13px`（`MUTED_INK`）副标题，或页面级操作散落在正文深处；无页面级操作的设置/展示页不强凑右侧按钮。判定：页面标题下没有说明行，或页头右侧没有操作组，动作散落在内容卡片里。
+- [ ] **尺寸不在网格**：控件高度、padding、间距不是 4px 倍数。判定：`.p(px(n))` / `.px(px(n))` / `.py(px(n))` / `.gap(px(n))` / `.h(px(n))` 出现非 4 倍数（1px 发丝线与 2px 细件除外），或同规格按钮高度不一致。
+- [ ] **表格读感弱**：缺表头色带、行分隔线、固定列宽。判定：表头与行同底、行间无分隔线，数字列未右对齐或未调用 `.tabular_nums()`（如已配置等宽族再叠加 `font_mono`）。
 - [ ] **间距亲疏不分**：判定：同页标题与正文、组与组、区块与区块使用同一个 `gap_*`。
-- [ ] **图标不统一**：判定：`icon_svg` 尺寸不是 20/24，或同一区域混用不同线宽、不同视觉重心，或用文字符号代替图标。
+- [ ] **图标不统一**：判定：`icon_svg` 尺寸未落在 16（按钮/行内）/ 20（导航/工具栏）/ 24（大标识）三档，同一区域 `stroke-width` 不一致（注意 `launcher/icons.rs` 当前 1.8 与 2 混用），或用文字符号代替图标。
 - [ ] **文案冗长**：判定：说明重复标题；按钮标签不是动词；错误只写「失败」而没有原因或下一步。
+- [ ] **hover / pressed 改变尺寸**：悬停或按下改变宽高、字重、padding 导致邻居位移；若造成点击目标错位或遮挡升为 P0/P1。判定：对比静止与 hover/pressed 的布局边界。
 
 ### P3 — 锦上添花
 
-- [ ] **hover 微调**：判定：hover 洗色与选中态同权重，或按下/悬停改变尺寸导致邻居位移。动效规范见 [Motion](../nsh-design-guides/references/design-guides.md#motion)。
+- [ ] **hover 洗色微调**：判定：hover 洗色与选中态同权重；只调强度，不改布局。动效规范见 [Motion](../nsh-design-guides/references/design-guides.md#motion)。
 - [ ] **页面级快捷操作**：判定：主操作需要滚动才出现，或高频动作藏在二级页面。
 - [ ] **装饰性入场或过渡**：默认不做；确需动效时回到 [nsh-design-guides](../nsh-design-guides/SKILL.md) 的 Motion 规范，不在本 Skill 里发明。
 
@@ -126,37 +135,36 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 ### 1. 灰度优先建层级
 
 - **症状**：页面靠彩色块区分区域；去掉颜色后所有内容糊成一片。
-- **做法**：先用页面底 `PAPER`、卡片 `CARD`、发丝 `BORDER`、正文 `INK`、辅助 `MUTED_INK` 建立 3–4 层；ACCENT 只留给主操作、当前选中和真实状态。区域之间优先用间距与一条发丝线，而不是换底色。
-- **判定**：把 ACCENT 临时替换为 `INK`，主任务、当前选中、结果摘要与下一步仍清楚。
+- **做法**：先用页面底 `PAPER`、卡片 `CARD`、发丝 `BORDER`、正文 `INK`、辅助 `MUTED_INK` 建立 3–4 层；主操作交给主按钮组件（目标近黑 `Obsidian`，存量过渡期走统一主按钮 helper，不再直接写 `ACCENT`）；存量 ACCENT/Terminal Green 与语义色只留给当前选中和真实状态。区域之间优先用间距与一条发丝线，而不是换底色。
+- **判定**：临时把所有彩色（Terminal Green、语义色及存量绿 ACCENT）降为 INK / MUTED_INK，主任务、当前选中、结果摘要与下一步仍清楚。
 
 ### 2. 靠字重与明度，不只靠字号
 
-- **症状**：标题越加越大，正文仍是同一明度；一页出现 24/20/18/16 四五个相邻字号。
-- **做法**：在 8 档字号内选层级；标题用 `INK` + 500，正文用 `INK` + 400，辅助用 `MUTED_INK` + 400；一屏最多 3 个字号、2 个字重。中文标题不加负字距；UID、版本号、抽数、时间与日志走等宽字体。
-- **判定**：把彩色全部去掉后，标题、正文、辅助三层仍能靠明度与字重分开；没有为了「看起来重要」而新增字号。
+- **症状**：标题越加越大，正文仍是同一明度；一页出现 30/24/20/18/16 多个相邻字号。
+- **做法**：在 8 档字号内选层级；标题用 `INK`，正文用 `BODY_INK`（未拆出前暂用 `INK`），辅助用 `MUTED_INK`；一屏最多 3–4 个字号、2 个字重。中文标题不加负字距；UID、版本号、抽数、时间与日志走等宽字体。Windows 微软雅黑缺少 `500`，禁止只靠 `FontWeight::MEDIUM` 拉层级。
+- **判定**：把彩色全部去掉后，标题、正文、辅助三层仍能靠明度与字号阶梯分开；没有为了「看起来重要」而新增字号。
 
 ### 3. 按亲疏设间距
 
-- **症状**：标签与值离得远，组与组离得近；全页一个间距；卡片内外边距叠加。
-- **做法**：标签与值 `gap_1`，图标与文字 `gap_2`，同一组控件 `gap_3`，组与组 `gap_4`，区块与区块 `gap_6`；padding 属于组件，gap 属于父容器；卡片放进已 padding 的面板时不要再加一整层内边距。
-- **判定**：任意两段内容的间距能说明它们的关系；标题→正文 < 正文→下一组 < 组→下一区块。
+- **做法**：标签/值 `gap_1`，图标/文字 `gap_2`，同组控件 `gap_3`，组间 `gap_4`，区块间 `gap_6`；padding 属于组件，gap 属于父容器，不做双倍内边距。完整空间语法见 [Spatial grammar](../nsh-design-guides/references/design-guides.md#spatial-grammar)。
+- **判定**：任意两段内容的间距能说明关系；标题→正文 < 正文→下一组 < 组→下一区块。
 
 ### 4. 主 / 次 / 三级按钮降权
 
 - **症状**：所有按钮都是实心灰绿；筛选与页签做成主按钮；删除与取消一样重；一屏找不到主操作。
-- **做法**：主操作只用一种近黑实心（白字）；次操作白底 + `BORDER` 发丝描边 + `INK`/`MUTED_INK` 文字；三级操作使用文字按钮或图标按钮；危险操作才用 DANGER 语义色。当前 `button()` 的 `CONTROL` 实心底应降为次按钮样式，`selectable_button` 的选中分支应降为 tint。
+- **做法**：主操作只用一种近黑实心（白字）；次操作白底 + `BORDER` 发丝描边 + `INK`/`MUTED_INK` 文字；三级操作使用文字按钮或图标按钮；危险操作才用 DANGER 语义色。当前 `button()` 的 `CONTROL` 实心底应降为次按钮样式；`selectable_button` 必须按 P1「选中态成对修改」同时改选中与未选中分支，不能只改选中分支。
 - **判定**：遮住按钮文字只看形状，仍能分出「唯一主操作 / 次操作 / 轻操作」；页签与 chip 不再像主按钮。
 
 ### 5. 减少无意义卡片与嵌套边框
 
 - **症状**：每个文本块都包一张卡；卡片里再套卡片；每层都加边框；页面像一堆盒子。
 - **做法**：只有「一组不可再分的内容」才用 `CARD` + `BORDER`；同一区域用区块标题 + 间距分组，不再加容器；卡片内不再套同权重卡片；边框只由边界的所有者画一次。
-- **判定**：删掉一层卡片后信息关系仍成立，就说明那层卡片是多余的；页面不存在同方向的双层描边。
+- **判定**：页面不存在 `CARD` 套 `CARD` 的二层嵌套，也不为单行纯文本套独立卡片；同方向不存在双层描边。
 
 ### 6. 数据对齐与表单分组
 
 - **症状**：属性行「标签在上、值在下」导致卡片变高；表格数字不右对齐；表单字段混排、错误提示离字段很远。
-- **做法**：同一对象的属性用一行「标签：值」，标签固定宽度、弱化为 `MUTED_INK`，值用 `INK`；表格固定列宽、数字列右对齐并用等宽字体；表单按业务分组，组内字段 `gap_3`，组间 `gap_6`，标签位置全页一致，错误提示紧贴字段下方。
+- **做法**：同一对象的属性用一行「标签：值」，标签固定宽度、弱化为 `MUTED_INK`，值用 `INK`；表格固定列宽、数字列右对齐并调用 `.tabular_nums()`（如已配置等宽族再叠加 `font_mono`）；表单按业务分组，组内字段 `gap_3`，组间 `gap_6`，标签位置全页一致，错误提示紧贴字段下方。
 - **判定**：扫一列值不需要横向找标签；同行数字个位对齐；表单能看出哪些字段属于同一组。
 
 ## 三层令牌与 `theme()` 收敛
@@ -164,7 +172,7 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 ### 三层职责
 
 1. **基础层**：原始色阶、8 档字号、4px 间距、2/6/9999 圆角、字重。只定义在主题/令牌模块里，业务代码不直接引用原始值。当前这些常量集中在 `crates/workbench/src/launcher.rs` 的 `AdaptiveColor` 区；后续触碰时可收进独立的 `ui::tokens`，但不要另造第二套值。
-2. **语义层**：按角色命名，并成对提供浅/深值——`PAPER`、`SURFACE`、`CARD`、`BORDER`、`INK`、`MUTED_INK`、`ACCENT`、`CONTROL`、`NAV_ACTIVE_BG`、`NAV_ACTIVE_INK`、`DIALOG_BACKDROP`，以及业务语义 `DANGER_*`、`RISK_*`、`STAR_*`、表头、输入态等。组件只读这一层。
+2. **语义层**：按角色命名，并成对提供浅/深值——`PAPER`、`SURFACE`、`CARD`、`BORDER`、`INK`、`BODY_INK`（目标正文层，未拆出前用 `INK`）、`MUTED_INK`、`ACCENT`、`CONTROL`、`NAV_ACTIVE_BG`、`NAV_ACTIVE_INK`、`DIALOG_BACKDROP`，以及业务语义 `DANGER_*`、`RISK_*`、`STAR_*`、表头、输入态等。组件只读这一层。
 3. **组件层**：按钮、可选按钮、开关、输入框、卡片、表格、badge 的变体与状态。组件对外只暴露 `variant` / `size` / 状态，不接收颜色或圆角；状态的深浅由语义 token 推导。
 
 ### 落地规则
@@ -177,16 +185,17 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 
 ### 当前 `theme()` 怎么收敛
 
-`crates/workbench/src` 里仍有 60 余处 NSH 默认 `theme()`，多数扮演的是「中性灰块」。按角色替换，不要按颜色替换：
+`crates/workbench/src` 里仍有 61 处 NSH 默认 `theme()`，多数扮演的是「中性灰块」。按角色替换，不要按颜色替换：
 
 | 现在（示例） | 扮演的角色 | 收敛到 |
 | --- | --- | --- |
-| `profile.rs:168`、`wishes/ui.rs` 搜索框、`encyclopedia/ui.rs:396` | 输入框底 | 输入组件内固定 `CARD` + `BORDER`；聚焦/错误态由组件变体给出 |
-| `wishes/ui.rs:1683` | 表头底 | 新增 `TABLE_HEADER` 语义 token（目标值从设计稿取），不要直接拿 `SURFACE` 顶替 |
-| `encyclopedia/ui.rs:396`、`roster/detail/preset_editor.rs` 的 `theme().background` | 页面或容器底 | 页面用 `PAPER`，卡片/浮层用 `CARD`，侧栏/区域用 `SURFACE` |
-| `roster/detail/preset_editor.rs` 的 `theme().accent` | 选中/强调 | `ACCENT`（主操作）或 `NAV_ACTIVE_BG` + `INK`（选中 tint） |
-| 任意 `theme().border` | 描边 | `BORDER` |
+| `profile.rs` UID 输入、`wishes/ui.rs` 搜索框、`encyclopedia/ui.rs` 搜索框 | 输入框底 | 输入组件内固定 `CARD` + `BORDER`；聚焦/错误态由组件变体给出 |
+| `wishes/ui.rs` 抽卡明细表头 | 表头底 | 新增 `TABLE_HEADER` 语义 token：浅色在 `DESIGN.md` 中性阶内取值（如 Paper White `#fafafa` 配 `1px #ebebeb` 底边线），深色同步补成对暗色中性值并登记到 `DESIGN.md` 第 07 节，禁止抄入旧 `.fig` 的 `#EFF5F2` |
+| `encyclopedia/ui/detail.rs`、`roster/detail/preset_editor.rs` 的 `theme().background` | 页面或容器底 | 页面用 `PAPER`，卡片/浮层用 `CARD`，侧栏/区域用 `SURFACE` |
+| `roster/detail/preset_editor.rs` 的 `theme().accent` | 选中/强调 | 主操作迁至主按钮组件（目标近黑 `Obsidian` `#171717` 白字，存量过渡期走统一主按钮 helper，不再直接写 `ACCENT`）；选中态迁至选中 tint 组合（见 P1「选中态成对修改」） |
 | 其余 `theme().secondary` | 未分类灰块 | 先判定是页面、卡片、控件还是禁用态，再选 `PAPER` / `SURFACE` / `CARD` / `CONTROL`；判不出就补语义 token |
+
+**已知高频清零清单与注意事项**：`roster/detail/preset_editor.rs`（35 处）、`encyclopedia/ui/detail.rs`（8 处）、`achievements/progress.rs`（4 处）为存量重灾区；后两者存在未包 `move ||` 闭包的非响应式 `theme()` 快照，统一替换为 `AdaptiveColor` 常量后可一并修复深浅切换不生效问题。输入框替换时优先在 `crates/workbench/src/launcher.rs`（或后续 `ui` 层）抽出共享 `text_input` 封装，再收口调用点。
 
 收敛顺序：**新增与本次触碰的代码不再新增 `theme()`** → 先修深色下最显眼的表头、输入框、容器 → 再清旧调用 → 最后用检索做门禁。不要为了清零而一次性大改无关页面；每次只收口本次改动涉及的角色。
 
@@ -212,7 +221,7 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 | 祈愿导入 | 导入按钮/文件选择 | 大文件后台处理、保留原数据 | 解析进度、导入条数、失败行 | 失败可重试，不破坏已有记录 |
 | 抓包同步 | 同步按钮 | 长任务在途、可诊断 | 阶段进度、缺失映射告警 | 重试、导出诊断、完成后刷新 |
 
-判定时优先看 `disabled` 是否真的拦住了再次触发、失败文案是否给出下一步、长任务是否有持续反馈；`test_id` 与布局断言仍按 `crates/workbench/src/launcher/tests.rs` 的约定维护。
+判定时优先看 `.disabled(...)` 或 `action_button_with(..., Some(enabled))` 是否真正拦住再次触发，且禁用态有对应的 `.disabled_style(...)` 视觉反馈；失败文案是否给出下一步、长任务是否有持续反馈；`test_id` 与布局断言仍按 `crates/workbench/src/launcher/tests.rs` 的约定维护。
 
 ## 在 spec 与评审里怎么用
 
@@ -224,22 +233,24 @@ description: 'Genshin-Go 桌面工作台的 UI 审查与精修协议。用于按
 - 「对祈愿筛选做 `quieter`：选中态改 tint，不动筛选逻辑；P0=0，选中态 P1 归零。」
 - 「对导入流程做 `harden`：补空/失败/大文件三态；P0=0，状态闭环逐项通过。」
 
-spec 里同时写明要看的界面与状态：浅色/深色、`1040×720`、最小窗口、空/加载/失败、长内容。不要只写「优化 UI」。
+spec 里同时写明要看的界面与状态：浅色/深色、`1040×720`、窄窗基线 `760×600`、空/加载/失败、长内容。不要只写「优化 UI」。
 
 ### 改完自检
+
+**验证边界**：禁止使用 Playwright / 浏览器 DOM 脚本；`cargo test` 与 `nsh_testing::Headless` 只证明行为与 `test_id` 布局断言，**不替代视觉验收**。所有可见改动须通过 `nsh run` 实机窗口在浅/深双色下人工或截图核验；环境无法起窗时必须在交付报告「未验证」中显式列出。
 
 1. 先跑 P0：纯黑、裸色、圆角、装饰色、`theme()`、可用性。P0 不为 0 不交付。
 2. 再跑 P1：重复标题、选中态、主操作数量、层级、分组、卡片边界、语义色、状态反馈、窄窗。
 3. 用 `critique` 的视角复核一次：拿掉颜色后是否仍读得懂；一个表面是否只有一个主操作。
-4. 最后跑 [nsh-design-guides](../nsh-design-guides/references/design-guides.md) 的 Finishing checklist 与 Accessibility checklist；本 Skill 不替代它们。
+4. 最后按「本仓库显式覆盖」的范围跑 [nsh-design-guides](../nsh-design-guides/references/design-guides.md#finishing-checklist) 的 Finishing checklist 与 Accessibility checklist；本 Skill 不替代它们。
 
 ### 评审输出格式
 
 每条 finding 用同一格式，便于直接转 Issue 或改代码：
 
 ```text
-P1 | 游戏管理 | crates/workbench/src/launcher/home.rs:897 | 同页重复 24px 标题 | 降为 16px/500 区块标题，保留页头唯一标题
-P0 | 祈愿分析 | crates/workbench/src/wishes/ui.rs:1683 | 表头使用 theme().secondary，深色出现中性灰块 | 新增 TABLE_HEADER 语义 token 并在表头组件内使用
+P1 | 游戏管理 | crates/workbench/src/launcher/home.rs:897 | 同页重复 24px 标题 | 降为 16px + INK 区块标题，保留页头唯一标题（Windows 中文不单靠 500）
+P0 | 祈愿分析 | crates/workbench/src/wishes/ui.rs:1683 | 表头使用 theme().secondary，深色出现中性灰块 | 新增 TABLE_HEADER 语义 token（浅色中性阶取值，深色成对登记 DESIGN.md 第 07 节）
 P1 | 角色资料 | crates/workbench/src/roster/ui.rs:81 | 纯文本行代替角色卡网格 | 按设计稿补状态条 + 3 列卡片，先做 P1 骨架
 ```
 
@@ -252,7 +263,7 @@ UI 审查：<页面/流程>（<commit>）
 - P1：<数量>（已修 / 已开 Issue #）
 - P2：<数量>（记录）
 - P3：<数量>（可选）
-- 自检：浅色/深色、1040×720、最小窗口、空/加载/失败、长内容
+- 自检：浅色/深色、1040×720、窄窗 760×600、空/加载/失败、长内容
 - 未验证：<无法在本机确认的项，例如实机窗口截图>
 ```
 
@@ -262,8 +273,8 @@ UI 审查：<页面/流程>（<commit>）
 
 - [ ] P0 为 0，且每条 P1 已修或已开 Issue。
 - [ ] 本次改动没有新增 `theme()`、裸色值、超过 6px 的矩形圆角或装饰彩色。
-- [ ] 改动页面在浅色与深色下都看过，默认 `1040×720` 与最小窗口都不溢出。
+- [ ] 改动页面在浅色与深色下都看过，默认 `1040×720` 与窄窗基线 `760×600` 都不溢出。
 - [ ] 每屏只有一个实心主操作；选中态是 tint，不是第二个主按钮。
 - [ ] 空、加载、失败、长内容四类状态都有可感知反馈。
 - [ ] 报告列出了 P0–P3 计数、证据与未验证项。
-- [ ] 已跑 [nsh-design-guides](../nsh-design-guides/references/design-guides.md) 的 Finishing checklist 与 Accessibility checklist。
+- [ ] 已按「本仓库显式覆盖」的范围跑 [nsh-design-guides](../nsh-design-guides/references/design-guides.md#finishing-checklist) 的 Finishing checklist 与 Accessibility checklist。
