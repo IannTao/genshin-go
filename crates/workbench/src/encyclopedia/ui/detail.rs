@@ -6,10 +6,11 @@
 
 use super::super::trim_float;
 use super::{
-    ACCENT, BORDER, CARD, Category, Data, Entry, EntryRef, INK, ImageCache, MUTED_INK, Rc,
-    action_button, blurb, display_name, entry_facts, image_slot, player_blurb, px, rarity_badge,
-    readable, text, theme, view, white,
+    ACCENT, BORDER, CARD, Category, Data, Entry, EntryRef, INK, ImageCache, MUTED_INK,
+    NAV_ACTIVE_BG, NAV_ACTIVE_INK, Rc, action_button, blurb, display_name, entry_facts, image_slot,
+    player_blurb, px, rarity_badge, readable, text, view,
 };
+use crate::launcher::CONTROL;
 use nsh_core::prelude::*;
 use serde_json::Value;
 
@@ -271,7 +272,7 @@ fn section_card(test_id: &str, title: &str) -> View {
         .test_id(test_id)
         .gap_2()
         .p_3()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -317,8 +318,10 @@ fn chip(label: String, test_id: &str, selected: bool, action: impl Fn() + 'stati
         .px_2()
         .py_1()
         .rounded(px(6.0))
-        .bg(if selected { ACCENT } else { theme().secondary })
-        .text_color(if selected { white().into() } else { INK })
+        .border_1()
+        .border_color(BORDER)
+        .bg(if selected { NAV_ACTIVE_BG } else { CARD })
+        .text_color(if selected { NAV_ACTIVE_INK } else { MUTED_INK })
 }
 
 fn update_top(route: Signal<Vec<Detail>>, entry: EntryRef, update: impl FnOnce(&mut Detail)) {
@@ -601,8 +604,8 @@ fn talents(context: &DetailContext, top: Detail) -> View {
         let mut block = view()
             .gap_1()
             .p_2()
-            .rounded(px(8.0))
-            .bg(theme().background)
+            .rounded(px(6.0))
+            .bg(CARD)
             .child(text(name.to_owned()).font_weight(FontWeight::BOLD))
             .child(
                 text(player_blurb(description))
@@ -638,8 +641,8 @@ fn talents(context: &DetailContext, top: Detail) -> View {
             view()
                 .gap_1()
                 .p_2()
-                .rounded(px(8.0))
-                .bg(theme().background)
+                .rounded(px(6.0))
+                .bg(CARD)
                 .child(text(format!("固有天赋 · {name}")).font_weight(FontWeight::BOLD))
                 .child(
                     text(player_blurb(description))
@@ -710,8 +713,8 @@ fn constellations(context: &DetailContext, top: Detail) -> View {
             view()
                 .gap_1()
                 .p_2()
-                .rounded(px(8.0))
-                .bg(theme().background)
+                .rounded(px(6.0))
+                .bg(CARD)
                 .child(text(format!("{} 命 · {name}", index + 1)).font_weight(FontWeight::BOLD))
                 .child(
                     text(player_blurb(description))
@@ -995,8 +998,8 @@ fn artifact(context: &DetailContext, top: Detail) -> View {
             view()
                 .gap_1()
                 .p_2()
-                .rounded(px(8.0))
-                .bg(theme().background)
+                .rounded(px(6.0))
+                .bg(CARD)
                 .child(text(format!("{relic} · {name}")).font_weight(FontWeight::BOLD))
                 .child(
                     text(player_blurb(description))
@@ -1179,8 +1182,8 @@ fn food(context: &DetailContext, top: Detail) -> View {
             view()
                 .gap_1()
                 .p_2()
-                .rounded(px(8.0))
-                .bg(theme().background)
+                .rounded(px(6.0))
+                .bg(CARD)
                 .child(text(format!("{label}品质")).font_weight(FontWeight::BOLD))
                 .child(text(effect.to_owned()).text_size(px(12.0)).text_color(INK))
                 .child(
@@ -1430,7 +1433,7 @@ fn item_chip(context: &DetailContext, item: &Value, prefix: &str) -> View {
             .px_2()
             .py_1()
             .rounded(px(6.0))
-            .bg(theme().secondary)
+            .bg(CONTROL)
             .child(text(label).text_size(px(12.0)).text_color(INK)),
     }
 }
@@ -1458,7 +1461,7 @@ fn link_chip(context: &DetailContext, label: String, test_id: &str, target: Entr
         .px_2()
         .py_1()
         .rounded(px(6.0))
-        .bg(theme().secondary)
+        .bg(CONTROL)
         .text_color(INK)
 }
 

@@ -1518,6 +1518,6 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
 
   await app.press("id:nav-settings");
   expect(app.shows("id:launcher-page-title >> text:系统设置")).toBe(true);
-  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(700);
-  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(700);
+  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
 });

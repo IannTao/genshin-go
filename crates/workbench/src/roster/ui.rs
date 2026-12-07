@@ -1,10 +1,9 @@
 use super::{RosterContext, detail, load};
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Encyclopedia},
-    launcher::{MUTED_INK, action_button, button},
+    launcher::{INK, MUTED_INK, action_button, button, secondary_button_style},
 };
 use chrono::DateTime;
-use nsh_base::theme;
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -39,7 +38,12 @@ pub(super) fn section(context: RosterContext) -> View {
         };
         let mut section = view()
             .gap_2()
-            .child(text(format!("UID {uid} 的已拥有角色")).font_weight(FontWeight::BOLD));
+            .child(
+                text(format!("UID {uid} 的已拥有角色"))
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(INK),
+            );
         let local_db = match &db {
             Ok(local_db) => local_db,
             Err(error) => return section.child(text(error.clone())),
@@ -112,20 +116,20 @@ pub(super) fn section(context: RosterContext) -> View {
                     )));
                     let open_detail = format!("查看{name}详情");
                     let character_identity = detail::identity(character);
-                    row = row.child(
-                        action_button(open_detail, move || {
+                    row = row.child(secondary_button_style(action_button(
+                        open_detail,
+                        move || {
                             selected.set(Some(character_identity.clone()));
-                        })
-                        .test_id(&open_id)
-                        .bg(move || theme().secondary),
-                    );
+                        },
+                    ))
+                    .test_id(&open_id));
                     if let Some(target) = target {
                         let open_library = open_library.clone();
-                        row = row.child(
-                            action_button(format!("查看{name}资料"), move || open_library(target))
-                                .test_id(&link_id)
-                                .bg(move || theme().secondary),
-                        );
+                        row = row.child(secondary_button_style(action_button(
+                            format!("查看{name}资料"),
+                            move || open_library(target),
+                        ))
+                        .test_id(&link_id));
                     } else {
                         row = row.child(text("暂无对应资料").text_color(MUTED_INK));
                     }

@@ -9,8 +9,8 @@ use crate::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
 use crate::launcher::{
-    ACCENT, BORDER, CARD, DIALOG_BACKDROP, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG,
-    NAV_ACTIVE_INK, SURFACE, toggle_switch, toggle_switch_sized,
+    BORDER, CARD, DIALOG_BACKDROP, DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
+    PRIMARY_BG, PRIMARY_INK, SURFACE, toggle_switch, toggle_switch_sized,
 };
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
@@ -64,7 +64,6 @@ const DIALOG_CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x001b_2733);
 
 const SETTING_CELL_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_faf7, 0x001f_2b35);
 const SETTING_CELL_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00de_e7e1, 0x0034_4652);
-const PRIMARY_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00ff_ffff);
 
 /// The loaded settings of one plugin whose inline panel is expanded.
 struct SettingsPanel {
@@ -670,7 +669,7 @@ fn risk_card(controller: &PluginsSession) -> View {
         .flex_shrink_0()
         .child(
             text("风险提示")
-                .text_size(px(11.5))
+                .text_size(px(12.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(RISK_BADGE_INK),
         );
@@ -700,7 +699,7 @@ fn risk_card(controller: &PluginsSession) -> View {
         .flex_shrink_0()
         .child(
             text("启用注入")
-                .text_size(px(13.5))
+                .text_size(px(13.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(INK),
         )
@@ -712,7 +711,7 @@ fn risk_card(controller: &PluginsSession) -> View {
         .min_w(px(0.0))
         .px(px(16.0))
         .py(px(14.0))
-        .rounded(px(11.0))
+        .rounded(px(6.0))
         .bg(RISK_BG)
         .border_1()
         .border_color(RISK_BORDER)
@@ -749,14 +748,14 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
         .px(px(8.0))
         .py(px(2.0))
         .rounded_full()
-        .bg(ACCENT)
+        .bg(NAV_ACTIVE_BG)
         .flex_shrink_0()
         .child(
             text("内置")
                 .test_id("plugins-builtin-agent-badge")
-                .text_size(px(11.5))
-                .font_weight(FontWeight::BOLD)
-                .text_color(white()),
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(NAV_ACTIVE_INK),
         );
     let version_badge = view()
         .px(px(8.0))
@@ -767,7 +766,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
         .child(
             text(format!("v{AGENT_VERSION} · 协议 {AGENT_PROTOCOL_VERSION}"))
                 .test_id("plugins-builtin-agent-version")
-                .text_size(px(11.5))
+                .text_size(px(12.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(MUTED_INK),
         );
@@ -778,7 +777,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
         .min_w(px(0.0))
         .px(px(16.0))
         .py(px(14.0))
-        .rounded(px(11.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -794,7 +793,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
                     text(BUILTIN_AGENT_NAME)
                         .test_id("plugins-builtin-agent-name")
                         .min_w(px(0.0))
-                        .text_size(px(15.0))
+                        .text_size(px(16.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(INK),
                 )
@@ -803,7 +802,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
                 .child(
                     text("随启动器更新")
                         .test_id("plugins-builtin-agent-update")
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .text_color(MUTED_INK),
                 )
                 .child(view().flex_1().min_w(px(0.0)))
@@ -830,7 +829,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
                         "已启用"
                     }
                 }))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(INK),
         )
@@ -838,7 +837,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
             view()
                 .test_id("plugins-builtin-agent-proxy-status")
                 .child(text(move || format!("代理状态：{}", status.status().label())))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
         )
         .child(
@@ -847,7 +846,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
                 .child(text(move || detail.status().detail()))
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(11.5))
+                .text_size(px(12.0))
                 .text_color(MUTED_INK),
         )
         .child(when(
@@ -947,14 +946,14 @@ fn empty_state_card() -> View {
         .min_w(px(0.0))
         .px(px(16.0))
         .py(px(14.0))
-        .rounded(px(11.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
         .gap_1()
         .child(
             text("暂未发现游戏插件")
-                .text_size(px(15.0))
+                .text_size(px(16.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(INK),
         )
@@ -1041,7 +1040,7 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
         .min_w(px(0.0))
         .px(px(16.0))
         .py(px(14.0))
-        .rounded(px(11.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -1067,7 +1066,7 @@ fn plugin_info(meta: &PluginMeta) -> View {
         .child(
             text(meta.name.clone())
                 .min_w(px(0.0))
-                .text_size(px(15.0))
+                .text_size(px(16.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(INK),
         );
@@ -1080,7 +1079,7 @@ fn plugin_info(meta: &PluginMeta) -> View {
                 .bg(VERSION_BG)
                 .child(
                     text(version.clone())
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(MUTED_INK),
                 ),
@@ -1090,7 +1089,7 @@ fn plugin_info(meta: &PluginMeta) -> View {
         title_row = title_row.child(
             text(developer.clone())
                 .min_w(px(0.0))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
         );
     }
@@ -1124,7 +1123,7 @@ fn plugin_settings_button(
         .test_id(test_id)
         .h(px(32.0))
         .px(px(11.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .flex_row()
         .items_center()
         .justify_center()
@@ -1147,7 +1146,7 @@ fn plugin_settings_button(
             move || expanded_label(),
             || {
                 text("插件设置 ▴")
-                    .text_size(px(12.5))
+                    .text_size(px(13.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(NAV_ACTIVE_INK)
                     .min_w(px(0.0))
@@ -1157,7 +1156,7 @@ fn plugin_settings_button(
             move || !collapsed_label(),
             || {
                 text("插件设置 ▾")
-                    .text_size(px(12.5))
+                    .text_size(px(13.0))
                     .text_color(INK)
                     .min_w(px(0.0))
             },
@@ -1176,7 +1175,7 @@ fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel)
     if panel.entries.is_empty() {
         grid = grid.child(
             text("暂无可调整的参数")
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
         );
     } else {
@@ -1189,7 +1188,7 @@ fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel)
         .w_full()
         .min_w(px(0.0))
         .p(px(10.0))
-        .rounded(px(8.0))
+        .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
         .border_color(BORDER)
@@ -1225,7 +1224,7 @@ fn setting_name(entry: &SettingControl) -> nsh_core::element::Text {
     text(entry.name.clone())
         .flex_1()
         .min_w(px(0.0))
-        .text_size(px(12.5))
+        .text_size(px(13.0))
         .text_color(INK)
 }
 
@@ -1269,7 +1268,7 @@ fn setting_field(
         .bg(SETTING_CELL_BG)
         .border_1()
         .border_color(SETTING_CELL_BORDER)
-        .text_size(px(12.5))
+        .text_size(px(13.0))
 }
 
 fn text_setting_input(
@@ -1434,7 +1433,7 @@ fn enum_trigger(
                     .map_or_else(|| current.clone(), |option| option.label.clone())
             })
             .min_w(px(0.0))
-            .text_size(px(12.5))
+            .text_size(px(13.0))
             .text_color(INK)
             .text_overflow(nsh_core::EllipsizeMode::Tail),
         )
@@ -1599,7 +1598,7 @@ fn confirm_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
                     .max_w(px(440.0))
                     .p(px(24.0))
                     .gap(px(14.0))
-                    .rounded(px(12.0))
+                    .rounded(px(6.0))
                     .bg(DIALOG_CARD)
                     .border_1()
                     .border_color(BORDER)
@@ -1607,15 +1606,15 @@ fn confirm_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
                         text("开启插件注入？")
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(19.0))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(INK),
                     )
                     .child(
                         text("注入第三方插件需要管理员权限，可能触发反作弊检测或带来账号风险。确认在游戏启动时注入插件吗？")
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(13.5))
+                            .text_size(px(13.0))
                             .text_color(MUTED_INK),
                     )
                     .child(
@@ -1680,7 +1679,7 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
                     .max_w(px(560.0))
                     .p(px(24.0))
                     .gap(px(14.0))
-                    .rounded(px(12.0))
+                    .rounded(px(6.0))
                     .bg(DIALOG_CARD)
                     .border_1()
                     .border_color(BORDER)
@@ -1688,8 +1687,8 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
                         text("获取插件")
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(19.0))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(INK),
                     )
                     .child(
@@ -1793,7 +1792,7 @@ fn catalog_asset_row(controller: &PluginsSession, index: usize, asset: PluginAss
         .child(
             text(name)
                 .min_w(px(0.0))
-                .text_size(px(13.5))
+                .text_size(px(13.0))
                 .text_color(INK),
         )
         .child(install_btn)
@@ -1982,7 +1981,7 @@ fn card_button_with_handle(
         .test_id(test_id)
         .h(px(32.0))
         .px(px(11.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .flex_row()
         .items_center()
         .justify_center()
@@ -1993,7 +1992,7 @@ fn card_button_with_handle(
         .label(accessibility_label.into())
         .child(
             text(visible_label.into())
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(if destructive { DANGER_INK } else { INK })
                 .min_w(px(0.0)),
         );
@@ -2036,16 +2035,16 @@ fn toolbar_button_with_handle(
         .test_id(test_id)
         .h(px(36.0))
         .px(px(15.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .flex_row()
         .items_center()
         .justify_center()
-        .bg(if primary { ACCENT } else { CARD })
+        .bg(if primary { PRIMARY_BG } else { CARD })
         .role(AccessibilityRole::Button)
         .label(accessibility_label.into())
         .child(
             text(visible_label.into())
-                .text_size(px(13.5))
+                .text_size(px(13.0))
                 .font_weight(if primary {
                     FontWeight::BOLD
                 } else {
@@ -2077,13 +2076,13 @@ fn dialog_button(
         .test_id(test_id)
         .px(px(16.0))
         .py(px(7.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .bg(bg)
         .role(AccessibilityRole::Button)
         .label(label.clone())
         .child(
             text(label)
-                .text_size(px(13.5))
+                .text_size(px(13.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(ink)
                 .min_w(px(0.0)),

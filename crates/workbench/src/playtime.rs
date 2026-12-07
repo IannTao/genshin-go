@@ -34,9 +34,9 @@ pub(crate) const SESSIONS_TABLE_MIN_WIDTH: f32 = 420.0;
 const DANGER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fb_e9e9, 0x003d_1f24);
 const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00f1_c4c4, 0x006b_2d35);
 const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b4_2318, 0x00f5_9e9e);
-const DISABLED_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f1_f5f4, 0x0018_2622);
-const TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00e2_eae7, 0x002b_3b4b);
-const PROGRESS: AdaptiveColor = AdaptiveColor::rgb(0x0012_6650, 0x007d_e2c6);
+const DISABLED_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f1_f3f2, 0x001b_2733);
+const TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00ea_edeb, 0x002a_3a48);
+const PROGRESS: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
 
 /// One persisted playtime session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -720,7 +720,7 @@ impl PlaytimeSession {
             .w_full()
             .min_w(px(0.0))
             .p(px(16.0))
-            .rounded(px(11.0))
+            .rounded(px(6.0))
             .bg(CARD)
             .border_1()
             .border_color(BORDER)
@@ -730,14 +730,14 @@ impl PlaytimeSession {
                 text(
                     "启动器运行期间自动检测本机 YuanShen.exe（含外部启动），自动扣除系统休眠时长；独立于游戏 UID，不受移除账号或删除历史记录影响。",
                 )
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
             )
             .child(dynamic(move || {
                 board.with(|board| board.error.clone()).map(|error| {
                     text(error)
                         .test_id("playtime-error")
-                        .text_size(px(12.5))
+                        .text_size(px(13.0))
                         .text_color(DANGER_INK)
                         .into_element()
                 })
@@ -776,7 +776,7 @@ impl PlaytimeSession {
             .test_id("playtime-clear")
             .px(px(12.0))
             .py(px(6.0))
-            .rounded(px(7.0))
+            .rounded(px(6.0))
             .border_1()
             .border_color(move || {
                 if board.with(PlaytimeBoard::empty) {
@@ -893,7 +893,7 @@ fn badge(board: Signal<PlaytimeBoard>) -> View {
         .child(
             text(move || board.with(PlaytimeBoard::badge_label))
                 .test_id("playtime-badge-text")
-                .text_size(px(11.5))
+                .text_size(px(12.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(move || {
                     if board.with(PlaytimeBoard::running) {
@@ -917,7 +917,7 @@ fn metric(
         .flex_1()
         .min_w(px(118.0))
         .p(px(10.0))
-        .rounded(px(8.0))
+        .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
         .border_color(BORDER)
@@ -936,7 +936,7 @@ fn days_panel(board: Signal<PlaytimeBoard>) -> View {
     view()
         .test_id("playtime-days")
         .p(px(14.0))
-        .rounded(px(9.0))
+        .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
         .border_color(BORDER)
@@ -1036,7 +1036,7 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
     view()
         .test_id("playtime-sessions")
         .p(px(14.0))
-        .rounded(px(9.0))
+        .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
         .border_color(BORDER)
@@ -1103,7 +1103,7 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 .test_id(&format!("playtime-session-{index}-start"))
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(ink)
                 .style_when(
                     move || row.running,
@@ -1115,7 +1115,7 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 .test_id(&format!("playtime-session-{index}-end"))
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(if row.running { PROGRESS } else { MUTED_INK }),
         )
         .child(
@@ -1127,7 +1127,7 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 .child(
                     text(row.duration_label())
                         .test_id(&format!("playtime-session-{index}-duration"))
-                        .text_size(px(12.5))
+                        .text_size(px(13.0))
                         .text_color(ink),
                 ),
         )
@@ -1138,7 +1138,7 @@ fn empty_state() -> View {
         .test_id("playtime-empty")
         .w_full()
         .py(px(28.0))
-        .rounded(px(9.0))
+        .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
         .border_color(BORDER)
@@ -1154,7 +1154,7 @@ fn empty_state() -> View {
                 "启动《原神》（含外部直接启动）后将自动记录时长，不足 10 秒的瞬时退出不计入历史。",
             )
             .test_id("playtime-empty-text")
-            .text_size(px(12.5))
+            .text_size(px(13.0))
             .text_color(MUTED_INK),
         )
 }

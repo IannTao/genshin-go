@@ -4,14 +4,13 @@ use crate::{
     game_proxy::{EquippedSlot, GameProxyAccess},
     inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label},
     keyboard::register_input,
-    launcher::{MUTED_INK, action_button, toggle_switch_sized},
+    launcher::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG, action_button, toggle_switch_sized},
     local_db::LocalDb,
     presets::{
         self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome, WearResult,
         auto_wear::{self, AutoWearSession},
     },
 };
-use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -335,7 +334,9 @@ fn create_control(writable: bool, editing: bool, signals: &PresetSignals) -> Vie
     let signals = *signals;
     action_button("新建圣遗物预设", move || signals.open_create())
         .test_id("profile-character-detail-preset-create")
-        .bg(move || theme().secondary)
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
 }
 
 #[derive(Clone, Copy)]
@@ -376,8 +377,10 @@ fn preset_card(
         .test_id(&format!("profile-character-detail-preset-{index}"))
         .gap_1()
         .p(px(12.0))
-        .rounded(px(8.0))
-        .bg(move || theme().secondary)
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .child(
             view()
                 .test_id(&format!("profile-character-detail-preset-{index}-name"))
@@ -470,7 +473,9 @@ fn preset_card(
                 }));
             })
             .test_id(&format!("profile-character-detail-preset-{index}-wear"))
-            .bg(move || theme().background),
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER),
         );
         if let Some(wear) = wear {
             card = card.child(wear_picker(
@@ -501,14 +506,18 @@ fn preset_card(
                 .child(
                     action_button("编辑预设", move || edit_signals.open_edit(&edit_preset))
                         .test_id(&format!("profile-character-detail-preset-{index}-edit"))
-                        .bg(move || theme().background),
+                        .bg(CARD)
+                        .border_1()
+                        .border_color(BORDER),
                 )
                 .child(
                     action_button("删除预设", move || {
                         delete_signals.confirm_delete.set(Some(delete_id));
                     })
                     .test_id(&format!("profile-character-detail-preset-{index}-delete"))
-                    .bg(move || theme().background),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
                 ),
         );
     }
@@ -564,7 +573,9 @@ fn preset_card(
                             .test_id(&format!(
                                 "profile-character-detail-preset-{index}-delete-confirm"
                             ))
-                            .bg(move || theme().secondary),
+                            .bg(CARD)
+                            .border_1()
+                            .border_color(BORDER),
                         )
                         .child(
                             action_button("取消删除", move || {
@@ -573,7 +584,9 @@ fn preset_card(
                             .test_id(&format!(
                                 "profile-character-detail-preset-{index}-delete-cancel"
                             ))
-                            .bg(move || theme().background),
+                            .bg(CARD)
+                            .border_1()
+                            .border_color(BORDER),
                         ),
                 ),
         );
@@ -604,8 +617,10 @@ fn wear_picker(
         ))
         .gap_2()
         .p(px(10.0))
-        .rounded(px(8.0))
-        .bg(move || theme().background)
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .child(
             view()
                 .test_id(&format!(
@@ -636,13 +651,7 @@ fn wear_picker(
             .test_id(&format!(
                 "profile-character-detail-preset-{index}-wear-target-{target_index}"
             ))
-            .bg(move || {
-                if selected {
-                    theme().accent
-                } else {
-                    theme().secondary
-                }
-            }),
+            .bg(move || if selected { NAV_ACTIVE_BG } else { CARD }),
         );
     }
     let valid = roster
@@ -704,7 +713,9 @@ fn wear_picker(
             .test_id(&format!(
                 "profile-character-detail-preset-{index}-wear-confirm"
             ))
-            .bg(move || theme().secondary),
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER),
         );
     }
     actions = actions.child(
@@ -714,11 +725,17 @@ fn wear_picker(
         .test_id(&format!(
             "profile-character-detail-preset-{index}-wear-cancel"
         ))
-        .bg(move || theme().background),
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER),
     );
     picker.child(actions)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the editor view wires the preset header, slot rows, picker, and save actions together"
+)]
 fn editor_view(
     db: &LocalDb,
     uid: &str,
@@ -738,8 +755,10 @@ fn editor_view(
         .test_id("profile-preset-editor")
         .gap_2()
         .p(px(12.0))
-        .rounded(px(8.0))
-        .bg(move || theme().secondary)
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .child(text(title).font_weight(FontWeight::BOLD))
         .child(
             view().gap_1().child(text("预设名称")).child(register_input(
@@ -749,8 +768,10 @@ fn editor_view(
                     .placeholder("例如：深渊输出")
                     .h_10()
                     .px_3()
-                    .rounded(px(8.0))
-                    .bg(move || theme().background)
+                    .rounded(px(6.0))
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER)
                     .value(move || name_signals.name.get())
                     .on_change(move |value: &str| {
                         name_signals.name.set(value.to_owned());
@@ -816,12 +837,16 @@ fn editor_view(
                     }
                 })
                 .test_id("profile-preset-editor-save")
-                .bg(move || theme().background),
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER),
             )
             .child(
                 action_button("取消编辑", move || cancel_signals.close())
                     .test_id("profile-preset-editor-cancel")
-                    .bg(move || theme().background),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
             ),
     );
     if let Some(picker) = &state.picker {
@@ -833,6 +858,10 @@ fn editor_view(
 #[expect(
     clippy::too_many_arguments,
     reason = "one slot row needs its database context, character, theme data, and shared editor state"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one slot row keeps the picker, warehouse actions, and equipped preview in one place"
 )]
 fn slot_row(
     slot: Slot,
@@ -888,7 +917,9 @@ fn slot_row(
                         });
                     })
                     .test_id(&format!("profile-preset-editor-warehouse-{}", slot.key()))
-                    .bg(move || theme().background),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
                 )
                 .child(
                     action_button("把当前装备填入", move || {
@@ -932,7 +963,9 @@ fn slot_row(
                         }
                     })
                     .test_id(&format!("profile-preset-editor-current-{}", slot.key()))
-                    .bg(move || theme().background),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
                 )
                 .child(
                     action_button("清空为空位", move || {
@@ -941,7 +974,9 @@ fn slot_row(
                         });
                     })
                     .test_id(&format!("profile-preset-editor-clear-{}", slot.key()))
-                    .bg(move || theme().background),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
                 ),
         )
 }
@@ -1023,7 +1058,9 @@ fn picker_view(
                 .gap_1()
                 .p(px(8.0))
                 .rounded(px(6.0))
-                .bg(move || theme().background)
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER)
                 .child(labeled(
                     &format!("profile-preset-picker-artifact-{index}-summary"),
                     format!(
@@ -1060,7 +1097,9 @@ fn picker_view(
                         },
                     )
                     .test_id(&format!("profile-preset-picker-artifact-{index}-select"))
-                    .bg(move || theme().secondary),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
                 ),
         );
     }
@@ -1069,8 +1108,10 @@ fn picker_view(
         .test_id("profile-preset-picker")
         .gap_2()
         .p(px(10.0))
-        .rounded(px(8.0))
-        .bg(move || theme().secondary)
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .child(
             view()
                 .test_id("profile-preset-picker-title")
@@ -1099,14 +1140,18 @@ fn picker_view(
                         },
                     )
                     .test_id("profile-preset-picker-sort")
-                    .bg(move || theme().background),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
                 )
                 .child(
                     action_button("关闭仓库选择", move || {
                         picker_signals.update(|state| state.picker = None);
                     })
                     .test_id("profile-preset-picker-close")
-                    .bg(move || theme().background),
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER),
                 ),
         )
         .child(list)
@@ -1129,13 +1174,7 @@ fn filter_button(
         });
     })
     .test_id(test_id)
-    .bg(move || {
-        if active {
-            theme().accent
-        } else {
-            theme().background
-        }
-    })
+    .bg(move || if active { NAV_ACTIVE_BG } else { CARD })
 }
 
 #[expect(
@@ -1394,7 +1433,9 @@ fn automation_section(
             .test_id(&format!(
                 "profile-character-detail-preset-{index}-auto-config"
             ))
-            .bg(move || theme().background),
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER),
         );
         if configuring_auto {
             section = section.child(automation_config_panel(
@@ -1437,8 +1478,10 @@ fn automation_config_panel(
         ))
         .gap_2()
         .p(px(10.0))
-        .rounded(px(8.0))
-        .bg(move || theme().background)
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .child(scene_condition_editor(
             index,
             db,
@@ -1498,7 +1541,9 @@ fn scene_condition_editor(
             .test_id(&format!(
                 "profile-character-detail-preset-{index}-scene-add-current"
             ))
-            .bg(move || theme().secondary),
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER),
         );
     } else {
         block = block.child(
@@ -1533,8 +1578,10 @@ fn scene_condition_editor(
                     .placeholder("输入场景 ID，如 1001")
                     .h_10()
                     .px_3()
-                    .rounded(px(8.0))
-                    .bg(move || theme().secondary)
+                    .rounded(px(6.0))
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER)
                     .value(move || input_signals.scene_input.get())
                     .on_change(move |value: &str| {
                         input_signals.scene_input.set(value.to_owned());
@@ -1564,7 +1611,9 @@ fn scene_condition_editor(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-scene-add"
                 ))
-                .bg(move || theme().secondary),
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER),
             ),
     );
 
@@ -1594,7 +1643,9 @@ fn scene_condition_editor(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-scene-remove-{scene_id}"
                 ))
-                .bg(move || theme().secondary),
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER),
             );
         }
         block = block.child(chips);
@@ -1677,7 +1728,9 @@ fn team_condition_editor(
             .test_id(&format!(
                 "profile-character-detail-preset-{index}-team-clear"
             ))
-            .bg(move || theme().secondary),
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER),
         );
     }
 
@@ -1742,13 +1795,7 @@ fn teammate_toggle_button(
     .test_id(&format!(
         "profile-character-detail-preset-{index}-team-member-{member_index}"
     ))
-    .bg(move || {
-        if selected {
-            theme().accent
-        } else {
-            theme().secondary
-        }
-    })
+    .bg(move || if selected { NAV_ACTIVE_BG } else { CARD })
 }
 
 fn save_preset_automation(

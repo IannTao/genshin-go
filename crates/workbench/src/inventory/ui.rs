@@ -6,11 +6,13 @@ use super::{
 };
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
-    launcher::{MUTED_INK, action_button, button},
+    launcher::{
+        INK, MUTED_INK, action_button, button, secondary_button_style, segment_button,
+        segmented_control,
+    },
     local_db::LocalDb,
     profile::Profile,
 };
-use nsh_base::theme;
 use nsh_core::prelude::*;
 use std::{rc::Rc, sync::Arc};
 
@@ -58,7 +60,12 @@ fn browser(
         };
         let heading = view()
             .gap_1()
-            .child(text(format!("UID {uid} 的背包仓库")).font_weight(FontWeight::BOLD))
+            .child(
+                text(format!("UID {uid} 的背包仓库"))
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(INK),
+            )
             .child(
                 text("数据来源：内置抓包导入")
                     .text_size(px(13.0))
@@ -119,15 +126,16 @@ fn snapshot_browser(
                     }))
             })
         }))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .children(Category::ALL.into_iter().map(|category| {
-                    button(category.label(), move || position.set((category, 0))).into_element()
-                })),
-        )
+        .child(segmented_control(Category::ALL.into_iter().map(
+            |category| {
+                segment_button(
+                    category.test_id(),
+                    category.label(),
+                    move || position.get().0 == category,
+                    move || position.set((category, 0)),
+                )
+            },
+        )))
         .child(dynamic(move || {
             let index = selected.get();
             let (category, page) = position.get();
@@ -183,6 +191,14 @@ impl Category {
             Self::Weapons => "武器",
             Self::Artifacts => "圣遗物",
             Self::Materials => "材料",
+        }
+    }
+
+    fn test_id(self) -> &'static str {
+        match self {
+            Self::Weapons => "inventory-category-weapons",
+            Self::Artifacts => "inventory-category-artifacts",
+            Self::Materials => "inventory-category-materials",
         }
     }
 
@@ -342,17 +358,19 @@ fn item_row(
     if let (Some(entry), Some(data)) = (target, data) {
         let open_library = open_library.clone();
         row = row.child(
-            action_button(format!("查看{}资料", data.name(entry)), move || {
-                open_library(entry);
-            })
+            secondary_button_style(action_button(
+                format!("查看{}资料", data.name(entry)),
+                move || {
+                    open_library(entry);
+                },
+            ))
             .test_id(&format!(
                 "inventory-{kind}-link-{}-{index}",
                 data.entry(entry).slug()
             ))
             .h(px(30.0))
             .px_2()
-            .py_1()
-            .bg(move || theme().secondary),
+            .py_1(),
         );
     } else {
         row = row.child(

@@ -322,14 +322,18 @@ impl CommunitySignIn {
                 .gap_2()
                 .child(
                     text("社区签到（米游币）")
-                        .text_size(px(20.0))
-                        .font_weight(FontWeight::BOLD),
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(
                     text(move || calendar.with(Calendar::status_label))
                         .test_id("community-sign-in-status"),
                 )
-                .child(text("社区签到奖励日历").text_size(px(18.0)))
+                .child(
+                    text("社区签到奖励日历")
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
                 .child(text("北京时间"))
                 .child(
                     view()

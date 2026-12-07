@@ -183,25 +183,25 @@ windowsTest("syncs light/dark theme and sidebar state between the topbar and Set
 
   await app.press("id:launcher-sidebar >> text:系统设置");
   expect(app.shows("id:launcher-page-title >> text:系统设置")).toBe(true);
-  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(700);
+  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
   expect(app.spanStyle("id:theme-option-light >> text:浅色").fontWeight).toBe(400);
-  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(700);
+  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(600);
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(400);
 
   await app.press("id:theme-option-light");
   expect(app.shows("id:launcher-topbar >> label:切换深色模式")).toBe(true);
-  expect(app.spanStyle("id:theme-option-light >> text:浅色").fontWeight).toBe(700);
+  expect(app.spanStyle("id:theme-option-light >> text:浅色").fontWeight).toBe(600);
   expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(400);
   expect(app.spanStyle("id:launcher-page-title >> text:系统设置").color).toBe(lightTitleColor);
 
   await app.press("id:launcher-sidebar-toggle");
   expect(app.shows("id:launcher-topbar >> label:展开侧栏")).toBe(true);
-  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(700);
+  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
   expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(400);
 
   await app.press("id:sidebar-option-expanded");
   expect(app.shows("id:launcher-topbar >> label:收起侧栏")).toBe(true);
-  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(700);
+  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(600);
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(400);
 });
 
@@ -343,8 +343,8 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
     expect(app.shows("id:launcher-topbar >> label:切换浅色模式")).toBe(true);
   }
 
-  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(700);
-  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(700);
+  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
 });
 
 windowsTest("keeps the active profile tab and refreshes data when switching between 9- and 10-digit UIDs", async () => {
@@ -371,7 +371,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.press("创建 UID 数据空间");
 
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
   expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
   expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无已拥有角色记录。下一步："))).toBe(true);
@@ -380,20 +380,20 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await app.press("切换至 UID：123450531");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
-  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 123450531 的已拥有角色");
   expect(app.texts().some(t => t.startsWith("UID 123450531 暂无已拥有角色记录。下一步："))).toBe(true);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
 
   await app.press("切换至 UID：1234505320");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
 
   await app.press("角色资料");
   await app.press("养成计划");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
   expect(app.texts()).not.toContain("已拥有角色尚未同步");
   expect(app.texts()).toContain("UID 1234505320 的角色养成计划");
   expect(app.texts()).toContain("暂无角色养成计划");
@@ -401,7 +401,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await app.press("切换至 UID：123450531");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 123450531 的角色养成计划");
 
   await app.type("growth-search", "安柏");
@@ -438,15 +438,15 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.waitFor("已保存白缨枪的养成计划");
 
   await app.press("切换至 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
-  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 1234505320 的武器养成计划");
   expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无武器养成计划。下一步："))).toBe(true);
   expect(app.texts()).not.toContain("查看白缨枪的计划（等级 1 → 21）");
 
   await app.press("切换至 UID：123450531");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(700);
-  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(700);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(600);
   expect(app.texts()).toContain("查看白缨枪的计划（等级 1 → 21）");
   await app.press("角色养成计划");
   expect(app.texts()).toContain("查看安柏的计划（等级 40 → 41）");
