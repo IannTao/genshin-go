@@ -377,4 +377,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## 设计稿
 
-桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。文字化功能清单与评审入口见 [docs/launcher-workbench.md](docs/launcher-workbench.md)。
+桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。

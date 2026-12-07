@@ -155,6 +155,21 @@ try {
             if ($inConstBlock -and $code -match '^\s*\];') {
                 $inConstBlock = $false
             }
+
+            # 5. 禁止自建独立深浅主题 Signal<bool>（必须使用 nsh_core::prelude::dark() 单源状态）
+            if ($code -match '\b(is_dark|dark_mode|theme_dark)\s*:\s*Signal<\s*bool\s*>') {
+                $uiViolations.Add("${file}:${lineNo}: 禁止缓存独立深浅主题 Signal<bool>，请直接读取 dark() 并通过 set_color_scheme 切换")
+            }
+
+            # 6. 已收敛工作台页面强制 4px 间距/内边距网格（豁免 0/1/2 细件）
+            if ($file -eq 'crates/workbench/src/launcher/settings.rs' -or $file -eq 'crates/workbench/src/launcher/topbar.rs') {
+                foreach ($sm in [regex]::Matches($code, '\.(p|px|py|gap)\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
+                    $val = [double]$sm.Groups[2].Value
+                    if ($val -gt 2.0 -and ($val % 4.0) -ne 0.0) {
+                        $uiViolations.Add("${file}:${lineNo}: .$($sm.Groups[1].Value)(px(${val})) 不在 4px 间距网格内")
+                    }
+                }
+            }
         }
     }
 
@@ -211,7 +226,7 @@ try {
     }
     foreach ($dir in @('docs/agents', 'docs/adr')) {
         if (Test-Path -LiteralPath $dir -PathType Container) {
-            Get-ChildItem -LiteralPath $dir -File -Filter '*.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
+            Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
         }
     }
     if (Test-Path -LiteralPath '.agents/skills' -PathType Container) {

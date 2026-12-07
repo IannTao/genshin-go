@@ -1,11 +1,6 @@
----
-name: genshin-go-workflow
-description: Genshin-Go 新需求立项的五阶段门禁工作流（需求基线、访谈建模、UI/UE 定稿、发布规格、拆票发布）。当用户提出尚未立项的新功能、产品行为变更，或要求开展需求访谈、沉淀规格与拆分任务时使用。
----
-
 # Genshin-Go 需求工作流
 
-- **代码与文档基线**：以当前源码与配置为准；按 `docs/agents/domain.md` 查阅 `GLOSSARY.md` 与相关 `docs/adr/`，按 `docs/agents/workspace-map.md` 定位权威规格、评审稿与源码入口（仅以其中标注的权威文档与当前源码作为设计讨论依据）。
+- **代码与文档基线**：以当前源码与配置为准；探索业务代码前查阅根目录 `GLOSSARY.md` 与相关 `docs/adr/`。
 - **外部技能加载**：优先通过当前环境已注册的技能入口或路径加载；若目标技能未列出或限制模型直接调用（如 `to-spec`、`to-tickets`），直接读取 `~/.agents/skills/<skill>/SKILL.md` 并遵循其流程。若技能缺失，报告缺失的名称与路径并停留在当前阶段。
 
 ## 阶段门禁
@@ -37,7 +32,7 @@ description: Genshin-Go 新需求立项的五阶段门禁工作流（需求基�
 按阶段 2 确认的范围处理界面与交互：
 
 - **有界面/交互变更**：在权威载体上落地关键路径与本次涉及的全部状态——使用 `figcraft` MCP 修改权威设计稿 `docs/genshin-go.fig`、构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如导出关键画板 PNG 截图）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
-  - 使用 `figcraft` MCP 编辑权威设计稿前，查阅 [docs/agents/figcraft-recipes.md](../../../docs/agents/figcraft-recipes.md) 遵循参数约束、全变体齐套与零残留自检流程。
+  - 使用 `figcraft` MCP 编辑权威设计稿前，查阅 [docs/agents/figcraft-recipes.md](../figcraft-recipes.md) 遵循参数约束、全变体齐套与零残留自检流程。
 - **无界面影响**：逐一核对相关现有页面与用户路径，记录无需改动 UI/UE 的代码与设计依据供用户确认。
 
 完成条件：阶段 2 约定的验收行为已在可查看产物中落实并通过相应检查（或无界面影响依据已核实）；改动页面已覆盖全部受影响的外观变体（浅色/深色 × 展开/仅图标），对本次移除的功能词与实现术语执行 `node.find` 零残留核验且界面文案面向普通玩家只陈述可感知的状态与操作；导出关键画板 PNG 截图并视觉核验后提交设计稿或界面代码产物（若暂不提交，交接消息须列出未提交文件与原因）。交接消息须附上可查看产物与验证结果（用户尚未验收 UI/UE 时可一并请求验收），并明确提示阶段 4 将向 GitHub 仓库 `IannTao/genshin-go` 发布规格 Issue。
@@ -50,7 +45,6 @@ description: Genshin-Go 新需求立项的五阶段门禁工作流（需求基�
 - 保留 `to-spec` 模板英文小节标题，Issue 标题与正文使用中文及 `GLOSSARY.md` 规范术语。
 - 按 `docs/agents/issue-tracker.md` 与 `docs/agents/triage-labels.md` 先查重再发布至 `IannTao/genshin-go`（默认标记 `ready-for-agent`）。
 - 发布前核对规格引用的术语、ADR 与设计稿已在当前分支中提交；未提交则先提交或改为可访问链接，避免子任务拿到悬空引用。
-- 若本次规格变更了工作台全局契约（如导航入口数量或移除一级功能），同步更新 [docs/agents/workspace-map.md](../../../docs/agents/workspace-map.md) 的可信边界注释。
 
 完成条件：已按 `docs/agents/issue-tracker.md` 回读新创建的 GitHub Issue，核对标题、全部章节内容与标签一致，并记录 Issue 编号与链接。交接消息须说明阶段 5 将以该规格 Issue 为父项拆分并发布子任务。
 

@@ -498,6 +498,7 @@ struct LayoutHarness {
     attached: HashSet<NodeId>,
     hidden: HashSet<NodeId>,
     texts: HashMap<NodeId, String>,
+    labels: HashMap<NodeId, String>,
     root: Rc<TempDirGuard>,
     discovered: Vec<PathBuf>,
     saved: Option<PathBuf>,
@@ -623,6 +624,7 @@ impl LayoutHarness {
             attached: HashSet::new(),
             hidden: HashSet::new(),
             texts: HashMap::new(),
+            labels: HashMap::new(),
             root,
             discovered,
             saved,
@@ -682,6 +684,9 @@ impl LayoutHarness {
                     if let Some(test_id) = props.test_id {
                         self.node_test_ids.insert(id, test_id.to_string());
                     }
+                    if let Some(label) = props.accessibility.label {
+                        self.labels.insert(id, label.to_string());
+                    }
                 }
                 MountItem::Insert { parent, child, .. } => {
                     self.parents.insert(child, parent);
@@ -710,6 +715,7 @@ impl LayoutHarness {
                     self.hidden.remove(&id);
                     self.node_test_ids.remove(&id);
                     self.texts.remove(&id);
+                    self.labels.remove(&id);
                 }
                 _ => {}
             }
@@ -811,6 +817,13 @@ impl LayoutHarness {
         self.ids.contains_key(test_id)
     }
 
+    fn label(&self, test_id: &str) -> String {
+        let Some(&id) = self.ids.get(test_id) else {
+            panic!("missing node for test_id {test_id}");
+        };
+        self.labels.get(&id).cloned().unwrap_or_default()
+    }
+
     fn text(&self, test_id: &str) -> String {
         let Some(&id) = self.ids.get(test_id) else {
             panic!("missing node for test_id {test_id}");
@@ -853,6 +866,24 @@ impl LayoutHarness {
                 .then_with(|| first_id.cmp(second_id))
         });
         frames
+    }
+
+    fn assert_prefix_within_viewport(&self, prefix: &str, viewport_width: f32) {
+        let frames = self.absolute_frames_with_prefix(prefix);
+        assert!(
+            !frames.is_empty(),
+            "expected at least one visible node with prefix '{prefix}'"
+        );
+        let mut seen = HashSet::new();
+        for (test_id, frame) in &frames {
+            assert!(seen.insert(test_id.clone()), "duplicate test_id {test_id}");
+            let right = frame.origin.x.0 + frame.size.width.0;
+            assert!(
+                frame.origin.x.0 >= -0.5 && right <= viewport_width + 1.0,
+                "node {test_id} overflows viewport width {viewport_width}: x={}, right={right}",
+                frame.origin.x.0
+            );
+        }
     }
 }
 
@@ -4445,4 +4476,37 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
             && relative_luminance(super::SURFACE.dark) < relative_luminance(super::CARD.dark),
         "dark surface luminance must ascend PAPER < SURFACE < CARD"
     );
+}
+
+#[test]
+fn settings_appearance_updates_in_place_via_topbar_toggle() -> Result<(), String> {
+    for (width, height) in [(1040.0, 720.0), (760.0, 600.0)] {
+        let mut app = LayoutHarness::open(
+            width,
+            height,
+            Vec::new(),
+            Some(PathBuf::from(r"D:\Genshin")),
+            &[],
+        )?;
+        app.press("nav-settings");
+        app.press("theme-option-light");
+        assert_eq!(app.label("launcher-theme-toggle"), "切换深色模式");
+
+        app.press("launcher-theme-toggle");
+        assert_eq!(
+            app.label("launcher-theme-toggle"),
+            "切换浅色模式",
+            "topbar toggle must switch theme in place without leaving Settings"
+        );
+        app.assert_prefix_within_viewport("settings-", width);
+        app.assert_prefix_within_viewport("theme-option-", width);
+
+        app.press("launcher-theme-toggle");
+        assert_eq!(
+            app.label("launcher-theme-toggle"),
+            "切换深色模式",
+            "second topbar toggle must restore light mode"
+        );
+    }
+    Ok(())
 }

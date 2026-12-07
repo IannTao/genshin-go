@@ -1,8 +1,3 @@
----
-name: game-offset-refresh
-description: 游戏客户端更新后重新定位 Genshin-Go 代理的只读内存偏移表（单例、模块链、解码表、圣遗物锚点）并同步 crates/agent/src/live 与构建允许列表。当客户端版本或 PE 时间戳变化、握手构建校验失败、live 测试报「玩家模块尚未初始化」或既有偏移失效时使用。
----
-
 # 游戏更新后的代理偏移刷新
 
 面向新 agent 的独立操作手册：按本文从头执行，不需要本次会话或 #84 的上下文。只沉淀只读流程与脚本，不改代理读取语义、不碰 #85/#86 范围。
@@ -12,7 +7,7 @@ description: 游戏客户端更新后重新定位 Genshin-Go 代理的只读内�
 - **只读**：只允许 `OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION)` 与 `ReadProcessMemory`。禁止 `WriteProcessMemory`、远程线程、DLL 注入、调试附加、修改游戏文件或账号状态。
 - **不联网**：不抓包、不请求服务器、不上传快照；参考数据只读本机已有导出。
 - **失败关闭**：偏移没验证通过时保持代理只读，绝不以旧偏移强读或伪造数据。
-- **只改偏移与允许列表**：读取语义、协议编解码、UI 行为不在本技能范围；产品行为变更走 [genshin-go-workflow](../genshin-go-workflow/SKILL.md)。
+- **只改偏移与允许列表**：读取语义、协议编解码、UI 行为不在本手册范围；产品行为变更走 [new-feature.md](new-feature.md)。
 - **产物位置**：探针脚本与 profile 在 `scripts/`，验证记录在 `docs/validation/issue-<编号>.md`，Rust 偏移在 [crates/agent/src/live/schema.rs](../../../crates/agent/src/live/schema.rs)。
 
 ## 触发条件
@@ -133,25 +128,7 @@ pwsh -NoProfile -File .\scripts\probe-game-offsets.ps1 `
 
 ## 6. 同步 Rust 偏移与允许列表
 
-profile 与 [crates/agent/src/live/schema.rs](../../../crates/agent/src/live/schema.rs) 的对应关系：
-
-| profile | `schema.rs` 常量 |
-|---|---|
-| `rvAs.globalStatic` / `nativeNegBase` / `sboxXorKey` / `pool0` | `RVA_GLOBAL_STATIC` / `RVA_NATIVE_NEG_BASE` / `RVA_SBOX_XOR_KEY` / `RVA_POOL0` |
-| `globalStaticOffsets.*` | `GSTATIC_*` |
-| `il2cpp.*` | `KLASS_*` / `TYPEDEF_*` / `FIELD_*` |
-| `singletons.*` | `SINGLETON_*` 与 `SINGLETON_MGR_DICT_OFF` |
-| `playerModule` / `teamModule` / `entityModule` / `itemModule` | `PLAYER_*` / `TEAM_*` / `ENTITY_*` / `ITEM_*` |
-| `avatarFields` / `reliquaryFields` / `reliquaryDataFields` / `reliquaryCfgFields` | `AVATAR_*` / `RELIQUARY_*` / `REL_DATA_*` / `REL_CFG_*` |
-| `mainPropExcelFields` / `affixExcelFields` / `skillDepotFields` | `MAIN_PROP_*` / `AFFIX_*` / `SKILL_DEPOT_*` |
-| `anchors` | live 测试锚点与人工抽样，不写入产品常量 |
-
-同时更新：
-
-- `crates/agent/src/live/schema.rs`：`PINNED_GAME_BUILD`、`PINNED_PE_TIMESTAMP`。
-- `crates/proxy-protocol/src/lib.rs`：`SUPPORTED_GAME_BUILDS`（握手允许列表）。
-- 若字段偏移变化，补/改 `schema.rs` 的单元测试断言；不要只改常量。
-- 只改偏移与类名；读取顺序、失败关闭、事件语义保持不变。需要改行为时另开 issue。
+`scripts/game-offsets.profile.json`、`crates/agent/src/live/schema.rs` 与 `crates/proxy-protocol/src/lib.rs`（`SUPPORTED_GAME_BUILDS`）的三方一致性已由单元测试 `live::schema::tests::pinned_offsets_match_profile_and_allowlist` 机械强检；更新任一处后直接运行 `cargo test --locked -p genshin-go-agent --lib pinned_offsets_match_profile_and_allowlist` 校验全量字段同步。仅改偏移与类名；读取顺序、失败关闭、事件语义保持不变。
 
 ## 7. 跑 live 验证
 
@@ -249,4 +226,4 @@ cargo test --locked -p genshin-go-agent
 - [ ] `./scripts/check-windows.ps1` 全绿。
 - [ ] `docs/validation/issue-<编号>.md` 已写，未验证项明确标注。
 - [ ] 只改偏移/允许列表/文档/脚本，未改读取语义或 #85/#86 范围。
-- [ ] 合并 `main`、推送 remote，按 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md) 回写 issue 验收项与交付评论。
+- [ ] 合并 `main`、推送 remote，按 [docs/agents/issue-tracker.md](../issue-tracker.md) 回写 issue 验收项与交付评论。
