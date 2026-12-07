@@ -116,12 +116,29 @@ pwsh -NoProfile -File ./scripts/test-encyclopedia.ps1
 
 ## 发布
 
+`genshin-db` 是一个固定标签的 GitHub Release，仓库里只有 `game-data` 的自动化发布通道；资料包始终按 `tag = genshin-db`、`asset = encyclopedia.json` 手工或脚本发布，代码中的下载地址与之一一对应。标签不存在时下载地址会稳定返回 404，因此每次改动基线后都必须执行本节的发布步骤。
+
 ```powershell
 pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1          # 只读预览：格式、最低条目数、内容校验和、文件 SHA256
 pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更新 genshin-db 发布并上传 encyclopedia.json
 ```
 
-发布脚本要求待上传文件名为 `encyclopedia.json`，校验通过后使用 `gh release upload genshin-db ... --clobber` 覆盖固定资产，并回读确认。发布后可用 `gh release view genshin-db --repo IannTao/genshin-go --json assets` 核对。该流程不会创建、读取或修改 `game-data` 发布。
+发布脚本要求待上传文件名为 `encyclopedia.json`，校验通过后使用 `gh release upload genshin-db ... --clobber` 覆盖固定资产，并回读确认。发布后依次核对：
+
+```powershell
+gh release view genshin-db --repo IannTao/genshin-go --json assets
+cargo test --locked --lib published_release_asset -- --ignored  # 真实网络拉取并走生产校验
+```
+
+第二条命令从发布地址下载资料包，断言 HTTP 成功、大小上限、格式、必要字段、分类最低条目数与校验和全部通过，并把已生效的来源切到 `在线更新`。该测试默认被忽略（不参与离线全量检查），发布后手动运行。该流程不会创建、读取或修改 `game-data` 发布。
+
+## 更新数据
+
+1. 检出新版 [`theBowja/genshin-db`](https://github.com/theBowja/genshin-db)，按需修改 `-GameVersion` / `-SourceRevision`。
+2. 用「生成流程」重写 `assets/encyclopedia.json`，运行 `./scripts/test-encyclopedia.ps1` 与全量 `./scripts/check-windows.ps1`。
+3. 运行 `publish-encyclopedia.ps1 -Apply` 覆盖 `genshin-db` 的同名资产；已有客户端在 24 小时 TTL 后或手动「检查更新」时自动拿到新包，无需发版。
+
+`.github/workflows/nightly.yml` 的 `verify-data-packs` 任务每晚下载该资产并复用 `scripts/encyclopedia.ps1` 校验格式、最低条目数与校验和，标签或资产再缺失时会在 CI 直接失败。
 
 ## 测试接缝
 

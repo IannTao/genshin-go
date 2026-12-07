@@ -412,6 +412,15 @@ fn cache_ttl_controls_refresh_eligibility() -> Result<(), String> {
 }
 
 #[test]
+fn data_url_points_at_the_published_release_asset() {
+    assert_eq!(
+        DATA_URL,
+        "https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json"
+    );
+    assert!(DATA_URL.ends_with("/genshin-db/encyclopedia.json"));
+}
+
+#[test]
 fn override_path_must_be_absolute() -> Result<(), String> {
     assert!(local_path(None)?.is_none());
     let error = local_path(Some("relative.json".into()))
@@ -619,5 +628,29 @@ fn invalid_override_falls_back_to_bundled_without_network() -> Result<(), String
     assert!(!encyclopedia.needs_refresh_at(1_000));
     let warning = encyclopedia.status().warning.ok_or("缺少覆盖告警")?;
     assert!(warning.contains("自定义游戏资料包不可用"));
+    Ok(())
+}
+
+/// Opt-in real-network check that the release behind `DATA_URL` exists and
+/// still passes the production validation. Run it after publishing a pack:
+/// `cargo test --locked --lib published_release_asset -- --ignored`.
+#[tokio::test]
+#[ignore = "需要访问 GitHub 发布资产：cargo test -- --ignored"]
+async fn published_release_asset_refreshes_from_the_network() -> Result<(), String> {
+    let dir = TempDir::new("published-release")?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+
+    let outcome = encyclopedia.refresh().await;
+    assert_eq!(outcome, RefreshOutcome::Updated);
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Downloaded);
+    assert_eq!(status.source.label(), "在线更新");
+    assert!(status.warning.is_none());
+    assert_ne!(status.game_version, "");
+    assert_eq!(status.game_version, encyclopedia.data().game_version());
+    assert_eq!(status.fetched_at, status.checked_at);
+    assert!(status.fetched_at.is_some());
+    assert!(dir.cache_path().is_file(), "更新后应写入本地缓存");
     Ok(())
 }
