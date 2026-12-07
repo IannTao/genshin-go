@@ -3,9 +3,10 @@ use super::{
     requirements, store, weapon,
 };
 use crate::encyclopedia::{Data, EntryRef};
-use crate::launcher::{button, selectable_button};
+use crate::launcher::{
+    BORDER, CARD, action_button, button, secondary_button_style, selectable_button,
+};
 use crate::local_db::LocalDb;
-use nsh_base::theme;
 use nsh_core::{element::input, prelude::*};
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
@@ -488,12 +489,13 @@ fn materials(
 
 fn material_link(planner: &Planner, id: i32, name: &str, target: EntryRef) -> View {
     let open = planner.open_library.clone();
-    crate::launcher::action_button(format!("查看{name}资料"), move || open(target))
-        .test_id(&format!("growth-material-link-{id}"))
-        .h(px(30.0))
-        .px_2()
-        .py_1()
-        .bg(move || theme().secondary)
+    secondary_button_style(action_button(format!("查看{name}资料"), move || {
+        open(target);
+    }))
+    .test_id(&format!("growth-material-link-{id}"))
+    .h(px(30.0))
+    .px_2()
+    .py_1()
 }
 
 fn experience_fields(
@@ -555,9 +557,12 @@ fn field(id: impl Into<String>, label: impl Into<String>) -> Input {
         .test_id(&id.into())
         .label(label.clone())
         .placeholder(label)
-        .h_10()
+        .h(px(36.0))
         .px_3()
-        .bg(move || theme().secondary)
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
 }
 
 fn button_row() -> View {

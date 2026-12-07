@@ -2,10 +2,12 @@
 use crate::keyboard::{
     FocusHandle, current_focus, register_input, restore_focus, restore_focus_with,
 };
-use crate::launcher::{CONTROL, INK, button, focusable_button, selectable_button};
+use crate::launcher::{
+    BORDER, CARD, INK, button, focusable_button, segment_button, segmented_control,
+};
 use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
-use nsh_base::{alert_dialog, theme};
+use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
 
 pub use genshin_go_core::model::{Profile, VerifiedAccount, validate_uid};
@@ -97,8 +99,10 @@ pub(crate) fn spaces(
                                 },
                             )
                             .test_id(&switch_id)
-                            .bg(CONTROL)
+                            .bg(CARD)
                             .text_color(INK)
+                            .border_1()
+                            .border_color(BORDER)
                             .into_element()
                         })
                         .collect::<Vec<_>>()
@@ -112,21 +116,15 @@ pub(crate) fn spaces(
 
 fn profile_tabs(panels: ProfilePanels) -> View {
     let tab = signal(ProfileTab::Roster);
-    let tabs = view()
-        .test_id("profile-tabs")
-        .flex_row()
-        .flex_wrap()
-        .gap_2()
-        .children(ProfileTab::ALL.into_iter().map(|target| {
-            let meta = target.meta();
-            selectable_button(
-                meta.test_id,
-                meta.label,
-                move || tab.get() == target,
-                move || tab.set(target),
-            )
-            .into_element()
-        }));
+    let tabs = segmented_control(ProfileTab::ALL.into_iter().map(|target| {
+        let meta = target.meta();
+        segment_button(
+            meta.test_id,
+            meta.label,
+            move || tab.get() == target,
+            move || tab.set(target),
+        )
+    }));
     view()
         .gap_3()
         .child(tabs)
@@ -163,9 +161,12 @@ fn uid_creation(
             nsh_core::element::input()
                 .test_id("game-uid")
                 .label("游戏 UID")
-                .h_10()
+                .h(px(36.0))
                 .px_3()
-                .bg(move || theme().secondary)
+                .rounded(px(6.0))
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER)
                 .placeholder("输入要添加的游戏 UID")
                 .value(move || input.get())
                 .on_change(move |value: &str| input.set(value.to_owned())),

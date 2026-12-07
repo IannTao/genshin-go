@@ -22,13 +22,11 @@ impl TempDir {
             .duration_since(UNIX_EPOCH)
             .map_err(|error| error.to_string())?
             .as_nanos();
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join("image-cache-tests")
-            .join(format!(
-                "genshin-go-image-cache-{name}-{}-{unique}",
-                std::process::id()
-            ));
+        // A short system-temp root keeps the atomic-write temp names under the
+        // Windows MAX_PATH limit; a deep `CARGO_MANIFEST_DIR/target` path pushes
+        // the 68-character object names past it.
+        let root =
+            std::env::temp_dir().join(format!("gg-img-{name}-{}-{unique}", std::process::id()));
         fs::create_dir_all(&root).map_err(|error| format!("{}：{error}", root.display()))?;
         Ok(Self { root })
     }

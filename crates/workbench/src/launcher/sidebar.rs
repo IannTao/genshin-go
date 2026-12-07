@@ -46,7 +46,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
     let button = view()
         .test_id(meta.test_id)
         .h(px(38.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .flex_row()
         .items_center()
         .px(move || px(if appearance.is_collapsed() { 4.0 } else { 8.0 }))
@@ -105,6 +105,17 @@ pub(super) fn panel<E: IntoElement>(
     appearance: WorkbenchAppearance,
     content: impl FnOnce() -> E,
 ) -> Scroll {
+    panel_with_actions(page, target, appearance, || None, content)
+}
+
+/// 页面骨架：唯一页头（标题 + 13px 副标题 + 可选右侧操作区）与内容区。
+pub(super) fn panel_with_actions<E: IntoElement>(
+    page: Signal<Page>,
+    target: Page,
+    appearance: WorkbenchAppearance,
+    actions: impl FnOnce() -> Option<View>,
+    content: impl FnOnce() -> E,
+) -> Scroll {
     let body = crate::keyboard::with_scope(move || page.get_untracked() == target, content);
     scroll()
         .flex_1()
@@ -122,11 +133,28 @@ pub(super) fn panel<E: IntoElement>(
                 })
                 .gap_3()
                 .child(
-                    view().test_id("launcher-page-title").child(
-                        text(target.label())
-                            .text_size(px(24.0))
-                            .font_weight(FontWeight::BOLD),
-                    ),
+                    view()
+                        .test_id("launcher-page-title")
+                        .w_full()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_start()
+                        .gap_3()
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .gap_1()
+                                .child(text(target.label()).text_size(px(30.0)).text_color(INK))
+                                .child(
+                                    text(target.subtitle())
+                                        .w_full()
+                                        .min_w(px(0.0))
+                                        .text_size(px(13.0))
+                                        .text_color(MUTED_INK),
+                                ),
+                        )
+                        .child(actions()),
                 )
                 .child(body.into_element()),
         )

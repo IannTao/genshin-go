@@ -1,6 +1,4 @@
-use super::{
-    ACCENT, INK, NAV_HOVER_BG, SURFACE, WorkbenchAppearance, icon_svg, icons, styled_tooltip,
-};
+use super::{INK, NAV_HOVER_BG, SURFACE, WorkbenchAppearance, icon_svg, icons, styled_tooltip};
 use nsh_core::Checked;
 use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
@@ -104,11 +102,11 @@ pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(icon_svg(icons::COMPASS, 20.0).text_color(ACCENT))
+                .child(icon_svg(icons::COMPASS, 20.0).text_color(INK))
                 .child(
                     text("Genshin Go")
-                        .text_size(px(15.0))
-                        .font_weight(FontWeight::BOLD),
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::SEMIBOLD),
                 ),
         )
         .child(view().flex_1())

@@ -1,6 +1,6 @@
 //! Connects the launcher UI to resumable installation operations.
 
-use crate::launcher::{DesktopHost, DirectoryPurpose, button};
+use crate::launcher::{DesktopHost, DirectoryPurpose, button, primary_button};
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -225,7 +225,7 @@ impl InstallSession {
             .mt(auto())
             .px_1()
             .py_2()
-            .rounded(px(8.0))
+            .rounded(px(6.0))
             .text_size(px(12.0))
             .role(AccessibilityRole::Button)
             .style_when(
@@ -305,7 +305,7 @@ impl InstallSession {
                 },
                 move || {
                     let starter = starter.clone();
-                    button("开始下载", move || starter.start())
+                    primary_button("开始下载", move || starter.start())
                 },
             ))
     }

@@ -9,7 +9,6 @@ use crate::launcher::{BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, button, foc
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
-use nsh_base::theme;
 use nsh_core::element::{KeyOptions, input, on_key_with, open_url};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -129,9 +128,12 @@ impl ImportControls {
                         .test_id("uiaf-file")
                         .label("UIAF JSON 文件路径")
                         .placeholder("UIAF JSON 文件路径")
-                        .h_10()
+                        .h(px(36.0))
                         .px_3()
-                        .bg(move || theme().secondary)
+                        .rounded(px(6.0))
+                        .bg(CARD)
+                        .border_1()
+                        .border_color(BORDER)
                         .value(move || path.get())
                         .on_change(move |value: &str| edit.set_path(value.to_owned())),
                 )
@@ -182,7 +184,7 @@ impl ImportControls {
                 .max_w(px(440.0))
                 .p(px(24.0))
                 .gap(px(14.0))
-                .rounded(px(12.0))
+                .rounded(px(6.0))
                 .bg(CARD)
                 .border_1()
                 .border_color(BORDER);
@@ -216,8 +218,8 @@ impl ImportControls {
             content = content
                 .child(
                     text("导入 UIAF")
-                        .text_size(px(19.0))
-                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(INK),
                 )
                 .child(text(format!("已读取 {} 项成就", archive.records.len())));
@@ -290,7 +292,7 @@ pub(super) fn dialog_button(
             .test_id(test_id)
             .px_4()
             .py_2()
-            .rounded(px(7.0))
+            .rounded(px(6.0))
             .bg(CARD)
             .border_1()
             .border_color(BORDER)

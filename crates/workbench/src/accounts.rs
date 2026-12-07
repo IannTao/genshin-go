@@ -129,8 +129,8 @@ pub(crate) fn community_page(
                     )
                 })
             })
-            .text_size(px(24.0))
-            .font_weight(FontWeight::BOLD),
+            .text_size(px(16.0))
+            .font_weight(FontWeight::SEMIBOLD),
         )
         .child(today)
         .child(when(

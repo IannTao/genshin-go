@@ -3,11 +3,10 @@ use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef},
     game_proxy::GameProxyAccess,
     inventory::{EquippedArtifact, equipped_artifacts, stat_label},
-    launcher::{MUTED_INK, action_button},
+    launcher::{MUTED_INK, action_button, secondary_button_style},
     local_db::LocalDb,
     presets::{Slot, auto_wear::AutoWearSession},
 };
-use nsh_base::theme;
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -158,9 +157,10 @@ pub(super) fn character(
         let name = identity.name.clone();
         let open_library = open_library.clone();
         page = page.child(
-            action_button(format!("查看{name}资料"), move || open_library(entry))
-                .test_id("profile-character-detail-library-link")
-                .bg(move || theme().secondary),
+            secondary_button_style(action_button(format!("查看{name}资料"), move || {
+                open_library(entry);
+            }))
+            .test_id("profile-character-detail-library-link"),
         );
     }
     page.child(artifacts(db, uid, character, identity.data, preset_signals))

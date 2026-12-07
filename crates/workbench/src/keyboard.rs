@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
 };
 
-const FOCUS_RING: AdaptiveColor = AdaptiveColor::rgb(0x0013_6658, 0x007e_e0c5);
+const FOCUS_RING: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FocusHandle {
