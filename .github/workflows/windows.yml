@@ -10,6 +10,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust checks
         run: rustup component add clippy rustfmt
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          # 默认键已包含 rustc 与 Cargo.lock/manifest 哈希；shared-key 固定检查 job 维度，重命名 job 后仍能命中同一份缓存。
+          shared-key: windows-checks
       - name: Install NSH
         uses: ./.github/actions/install-nsh
       - name: Run Windows checks
