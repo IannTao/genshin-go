@@ -7,6 +7,7 @@
 - 使用中文沟通，以当前源码与配置文件为准；涉及运行、打包或 TSX 入口时查 `README.md`。
 - 开工前运行 `git status --porcelain`，勿覆盖非本人改动；不要修改 `.nsh/`、`target/`、`tests/.fixture/.nsh/`、`tests/.fixture/target/` 生成目录。
 - 全量验收：`./scripts/check-windows.ps1`；快速门禁：`./scripts/check-static.ps1`；增量开发：`cargo fmt`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --lib <filter>`。
+- 长跑全量检查前先 `./scripts/target-usage.ps1`；对不再使用的工作区执行 `./scripts/clean-targets.ps1 -Apply -Worktree <路径>`（默认只列出）。
 
 ## 实证保留的判断性规范（按需读取）
 

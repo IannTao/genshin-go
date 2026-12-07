@@ -1,6 +1,9 @@
 //! Connects the launcher UI to resumable installation operations.
 
-use crate::launcher::{DesktopHost, DirectoryPurpose, button, primary_button};
+use crate::launcher::{
+    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, INK, MUTED_INK, button, card_heading,
+    card_surface, primary_button,
+};
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -164,16 +167,47 @@ impl InstallView {
         !self.picking && !self.phase.in_progress() && self.pending.is_none()
     }
 
+    fn phase_label(&self) -> &'static str {
+        match self.phase {
+            InstallPhase::Setup => "尚未开始",
+            InstallPhase::Downloading => "下载中",
+            InstallPhase::Pausing => "正在暂停",
+            InstallPhase::Paused => "已暂停",
+            InstallPhase::Interrupted(_) => "已中断",
+            InstallPhase::Restored => "待继续",
+            InstallPhase::Complete => "已完成",
+        }
+    }
+
+    fn progress_ratio(&self) -> f32 {
+        self.progress.map_or(0.0, |progress| {
+            #[expect(
+                clippy::cast_precision_loss,
+                clippy::cast_possible_truncation,
+                reason = "进度轨只需要 0 到 1 的近似比例"
+            )]
+            {
+                (progress.written as f64 / progress.total.max(1) as f64).clamp(0.0, 1.0) as f32
+            }
+        })
+    }
+
+    fn notice_or_boundary(&self) -> String {
+        self.notice.clone().unwrap_or_else(|| {
+            if self.phase == InstallPhase::Setup {
+                "尚未开始下载".into()
+            } else {
+                self.phase.message(true).to_owned()
+            }
+        })
+    }
+
     fn can_continue(&self) -> bool {
         self.phase.can_continue() && !self.picking && self.has_destination()
     }
 
     fn has_destination(&self) -> bool {
         self.pending.is_some() || self.parent.is_some()
-    }
-
-    fn show_at_top(&self) -> bool {
-        self.phase.has_task() || self.has_destination()
     }
 }
 
@@ -254,60 +288,187 @@ impl InstallSession {
                 .with(|view| view.can_pick() && !view.phase.has_task())
     }
 
-    pub(crate) fn details(self: &Rc<Self>) -> If {
-        let state = self.state;
-        let session = self.clone();
-        when(
-            move || state.with(InstallView::show_at_top),
-            move || session.game_controls(),
-        )
-    }
-
-    pub(crate) fn setup(self: &Rc<Self>) -> If {
-        let state = self.state;
+    /// Renders the install task card with progress, destination, and actions.
+    pub(crate) fn task_card(self: &Rc<Self>) -> If {
         let enabled = self.desktop.installer().is_some();
         let session = self.clone();
-        when(
-            move || enabled && !state.with(InstallView::show_at_top),
-            move || session.game_controls(),
-        )
+        when(enabled, move || session.game_controls())
+    }
+
+    /// Renders the three status cards below the install task card.
+    pub(crate) fn status_cards(self: &Rc<Self>) -> View {
+        let state = self.state;
+        let (first, second, third) = (state, state, state);
+        view()
+            .test_id("game-status-cards")
+            .w_full()
+            .min_w(px(0.0))
+            .flex_row()
+            .flex_wrap()
+            .items_stretch()
+            .gap_3()
+            .child(
+                card_surface()
+                    .flex_1()
+                    .min_w(px(220.0))
+                    .child(card_heading("安装状态"))
+                    .child(
+                        text(move || first.with(InstallView::phase_label))
+                            .text_size(px(14.0))
+                            .text_color(INK),
+                    )
+                    .child(
+                        text(move || {
+                            first.with(|view| {
+                                view.progress.map_or_else(
+                                    || view.phase.message(false).to_owned(),
+                                    |progress| {
+                                        format!(
+                                            "已写入 {}%（{} / {} 字节）",
+                                            progress.percent(),
+                                            progress.written,
+                                            progress.total
+                                        )
+                                    },
+                                )
+                            })
+                        })
+                        .text_size(px(12.0))
+                        .text_color(MUTED_INK)
+                        .tabular_nums(),
+                    ),
+            )
+            .child(
+                card_surface()
+                    .flex_1()
+                    .min_w(px(220.0))
+                    .child(card_heading("目标位置"))
+                    .child(
+                        text(move || {
+                            let destination = second.with(InstallView::destination);
+                            if destination.is_empty() {
+                                "尚未选择安装位置".to_owned()
+                            } else {
+                                destination
+                            }
+                        })
+                        .w_full()
+                        .min_w(px(0.0))
+                        .text_size(px(13.0))
+                        .text_color(INK),
+                    )
+                    .child(
+                        text("下载完成后会写入默认游戏目录。")
+                            .text_size(px(12.0))
+                            .text_color(MUTED_INK),
+                    ),
+            )
+            .child(
+                card_surface()
+                    .flex_1()
+                    .min_w(px(220.0))
+                    .child(card_heading("系统边界"))
+                    .child(
+                        text(move || third.with(InstallView::notice_or_boundary))
+                            .w_full()
+                            .min_w(px(0.0))
+                            .text_size(px(13.0))
+                            .text_color(INK),
+                    )
+                    .child(
+                        text("仅国服官服 · 不修改游戏文件")
+                            .text_size(px(12.0))
+                            .text_color(MUTED_INK),
+                    ),
+            )
     }
 
     fn game_controls(self: &Rc<Self>) -> View {
         let state = self.state;
         let picker = self.clone();
         let starter = self.clone();
-        view()
-            .gap_2()
+        let progress_state = state;
+        card_surface()
+            .test_id("game-install-task-card")
             .items_start()
-            .child(text("下载国服官服").font_weight(FontWeight::BOLD))
-            .child(when(
-                move || state.with(InstallView::has_destination),
-                move || text(move || state.with(InstallView::destination)),
-            ))
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(card_heading("下载国服官服"))
+                    .child(
+                        view()
+                            .flex_shrink_0()
+                            .px(px(8.0))
+                            .py(px(2.0))
+                            .rounded_full()
+                            .bg(CONTROL)
+                            .child(
+                                text(move || progress_state.with(InstallView::phase_label))
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(MUTED_INK),
+                            ),
+                    ),
+            )
+            .child(
+                text(move || {
+                    let destination = state.with(InstallView::destination);
+                    if destination.is_empty() {
+                        "尚未选择安装位置".to_owned()
+                    } else {
+                        destination
+                    }
+                })
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(INK),
+            )
+            .child(
+                view().w_full().h(px(9.0)).rounded_full().bg(CONTROL).child(
+                    view()
+                        .h_full()
+                        .rounded_full()
+                        .bg(ACCENT)
+                        .w(move || relative(progress_state.with(InstallView::progress_ratio))),
+                ),
+            )
             .child(self.task_status(true))
             .child(when(
                 move || state.with(|view| view.notice.is_some()),
                 move || text(move || state.with(|view| view.notice.clone().unwrap_or_default())),
             ))
-            .child(when(
-                move || state.with(InstallView::can_pick),
-                move || {
-                    let picker = picker.clone();
-                    button("选择安装位置", move || picker.pick())
-                },
-            ))
-            .child(when(
-                move || {
-                    state.with(|view| {
-                        view.parent.is_some() && !view.phase.has_task() && view.can_pick()
-                    })
-                },
-                move || {
-                    let starter = starter.clone();
-                    primary_button("开始下载", move || starter.start())
-                },
-            ))
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(when(
+                        move || state.with(InstallView::can_pick),
+                        move || {
+                            let picker = picker.clone();
+                            button("选择安装位置", move || picker.pick())
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            state.with(|view| {
+                                view.parent.is_some() && !view.phase.has_task() && view.can_pick()
+                            })
+                        },
+                        move || {
+                            let starter = starter.clone();
+                            primary_button("开始下载", move || starter.start())
+                        },
+                    )),
+            )
     }
 
     fn task_status(self: &Rc<Self>, show_reason: bool) -> View {

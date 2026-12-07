@@ -2,7 +2,7 @@ use super::launch::GameLauncher;
 use super::{
     BODY_INK, BORDER, CARD, CONTROL, DIALOG_BACKDROP, DesktopHost, DirectoryPurpose, INK,
     InstallationState, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, Page,
-    SavedDirectory, WorkbenchAppearance, action_button, action_button_with, button,
+    SavedDirectory, WorkbenchAppearance, action_button, action_button_with, button, card_surface,
     find_installations, primary_button_style, reactive_action_button, secondary_button_style,
     select, toggle_switch,
 };
@@ -38,9 +38,9 @@ pub(super) fn game_management(
     view()
         .gap_4()
         .child(playtime)
-        .child(install.details())
+        .child(install.task_card())
+        .child(install.status_cards())
         .child(directory.management())
-        .child(install.setup())
 }
 
 #[expect(
@@ -910,7 +910,8 @@ impl DirectoryControls {
         let manual = signal(String::new());
         let refresh_desktop = self.desktop.clone();
         let path_desktop = self.desktop.clone();
-        view()
+        card_surface()
+            .test_id("game-directory-card")
             .gap_2()
             .child(
                 text("游戏目录")

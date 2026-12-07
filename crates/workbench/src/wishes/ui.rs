@@ -28,7 +28,7 @@ const DETAIL_RARITY_WIDTH: f32 = 72.0;
 const DETAIL_WATERMARK_WIDTH: f32 = 104.0;
 const DETAIL_TIME_WIDTH: f32 = 170.0;
 
-const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00d9_7706, 0x00fb_bf24);
+const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00fb_bf24);
 const FOUR_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00a7_8bfa);
 const THREE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
 
@@ -38,7 +38,7 @@ const THREE_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0025_6
 const UP_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00dc_fce7, 0x001f_4031);
 const UP_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0016_6534, 0x0086_efac);
 const OFF_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_e2e2, 0x004a_2626);
-const OFF_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b9_1c1c, 0x00fc_a5a5);
+const OFF_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00dc_2626, 0x00fc_a5a5);
 
 const GREEN_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cf_e8d9, 0x001f_4a37);
 const BLUE_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cc_d8e8, 0x0029_405c);

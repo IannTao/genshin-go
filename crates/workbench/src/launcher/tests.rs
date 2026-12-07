@@ -672,7 +672,7 @@ impl LayoutHarness {
     }
 
     fn sync(&mut self) {
-        if let Some(batch) = self.core.commit() {
+        while let Some(batch) = self.core.commit() {
             self.record(batch);
         }
     }
@@ -683,6 +683,8 @@ impl LayoutHarness {
                 MountItem::ViewProps { id, props } => {
                     if let Some(test_id) = props.test_id {
                         self.node_test_ids.insert(id, test_id.to_string());
+                    } else {
+                        self.node_test_ids.remove(&id);
                     }
                     if let Some(label) = props.accessibility.label {
                         self.labels.insert(id, label.to_string());

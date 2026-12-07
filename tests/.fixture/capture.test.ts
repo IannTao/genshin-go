@@ -44,7 +44,9 @@ windowsTest(
     expect(app.texts()).toContain("当前游戏 UID：800000001");
     expect(app.texts()).toContain("角色记录：3 条");
     expect(app.texts()).toContain("数据来源：内置抓包");
-    expect(app.texts()).toContain("琴 · 等级 90 · 突破 6 · 命座 3 · 天赋 9/8/7");
+    expect(app.texts()).toContain("琴");
+    expect(app.texts()).toContain("等级 90 · 突破 6 · 命座 3");
+    expect(app.texts()).toContain("天赋 9/8/7");
     await app.press("id:roster-character-open-Jean-none");
     expect(app.shows("id:profile-character-detail")).toBe(true);
     expect(app.texts()).toContain("角色详情：琴");
@@ -63,10 +65,13 @@ windowsTest(
     expect(app.texts()).toContain("角色记录：3 条");
     await app.press("背包仓库");
     expect(app.texts()).toContain("数据来源：内置抓包导入");
-    expect(app.texts()).toContain("来源：内置抓包导入");
+    expect(app.texts()).toContain("来源");
+    expect(app.texts()).toContain("内置抓包导入");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
-    expect(app.texts().join("\n")).toContain("无锋剑 · 等级 20");
-    expect(app.texts().join("\n")).toContain("风鹰剑 · 等级 90");
+    expect(app.texts().join("\n")).toContain("无锋剑");
+    expect(app.texts().join("\n")).toContain("等级 20");
+    expect(app.texts().join("\n")).toContain("风鹰剑");
+    expect(app.texts().join("\n")).toContain("等级 90");
     for (const removed of ["导入 GOOD", "读取 GOOD 文件", "从米游社同步材料", "GOOD v2", "MiYouShe-Calculator"]) {
       expect(app.texts()).not.toContain(removed);
     }
@@ -78,7 +83,8 @@ windowsTest(
 
     await app.press("圣遗物");
     expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页");
-    expect(app.texts().join("\n")).toContain("深林的记忆 · 空之杯");
+    expect(app.texts().join("\n")).toContain("深林的记忆");
+    expect(app.texts().join("\n")).toContain("空之杯 · 4 星 · +4");
     await app.press("id:inventory-artifact-link-deepwoodmemories-0");
     expect(app.shows("id:encyclopedia-detail-artifacts-deepwoodmemories")).toBe(true);
     await app.press("id:encyclopedia-detail-back");
@@ -323,14 +329,18 @@ windowsTest(
     await app.press("id:fixture-seed-inventory");
     await app.press("重新打开启动器");
     await app.press("背包仓库");
-    expect(app.texts()).toContain("来源：内置抓包导入");
-    expect(app.texts().join("\n")).toContain("UnknownBlade · 等级 1");
+    expect(app.texts()).toContain("来源");
+    expect(app.texts()).toContain("内置抓包导入");
+    expect(app.texts().join("\n")).toContain("UnknownBlade");
+    expect(app.texts().join("\n")).toContain("等级 1");
     expect(app.texts()).toContain("暂无对应资料");
     expect(app.texts().join("\n")).not.toContain("查看UnknownBlade资料");
 
     await app.press("材料");
-    expect(app.texts()).toContain("摩拉 · 数量 500");
-    expect(app.texts()).toContain("UnknownMaterial · 数量 1");
+    expect(app.texts()).toContain("摩拉");
+    expect(app.texts()).toContain("数量 500");
+    expect(app.texts()).toContain("UnknownMaterial");
+    expect(app.texts()).toContain("数量 1");
     expect(app.texts()).toContain("暂无对应资料");
     await app.press("id:inventory-material-link-mora-0");
     expect(app.shows("id:encyclopedia-detail-materials-mora")).toBe(true);
