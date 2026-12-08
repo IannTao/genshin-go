@@ -1,4 +1,18 @@
 //! Community sign-in for the locally authorized account.
+//!
+//! 奖励与日期来源（核实方式：公开接口实测响应、[T13 验证记录] 与 UIGF 协议定义）：
+//! - 奖励数量来自公开任务接口 `GET /apihub/wapi/getMissions?point_sn=myb` 的任务
+//!   `58`（`continuous_sign`，「打卡」）字段 `points`，单位是 `point_sn=myb`
+//!   对应的米游币；接口不返回独立的奖励名称。
+//! - 领取确认来自 `GET /apihub/wapi/getUserMissionsState?point_sn=myb` 同一任务的
+//!   `is_get_award=true`；只有该字段为真才显示「已领取」，`happened_times>0`
+//!   只表示当天已签到，奖励仍需等待服务端确认。
+//! - 任务状态响应不包含任务日期。日历日期取本机北京日（UTC+08:00）并冻结在单次
+//!   签到请求内，返回时若已跨日则丢弃结果；「今日」徽标与状态行使用同一个日号。
+//! - 社区签到不支持补签：漏签日期无法事后补领，因此未观测或未确认的日期一律显示
+//!   明确状态（`未知` / `不可用`），不以任务定义的数量回填，也不显示 0。
+//!
+//! [T13 验证记录]: ../../../docs/validation/t13.md
 use crate::{
     launcher::{
         BORDER, INK, MUTED_INK, MiyoushePort, TABLE_HEADER, button, card_heading, card_surface,
@@ -83,15 +97,32 @@ pub enum Completion {
     AlreadySigned,
 }
 
+/// Describes the reward associated with one community sign-in day.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reward {
+    /// Contains the point currency name reported by the mission definition.
+    pub name: String,
+    /// Contains the confirmed point amount from the mission definition.
+    pub count: u64,
+}
+
+impl Reward {
+    /// Returns the amount followed by the currency name, for example `30 米游币`.
+    #[must_use]
+    pub fn label(&self) -> String {
+        format!("{} {}", self.count, self.name)
+    }
+}
+
 /// Describes the confirmed sign-in and its reward status for the checked day.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignInResult {
     /// Indicates how sign-in completed.
     pub completion: Completion,
     /// Indicates whether the service confirmed that the award was received.
     pub reward_claimed: bool,
-    /// Contains the claimed reward amount when the mission definition is available.
-    pub reward_points: Option<u64>,
+    /// Contains the reward when both the task state and definition are available.
+    pub reward: Option<Reward>,
 }
 
 /// Describes a community sign-in failure and its recovery path.
@@ -137,11 +168,34 @@ impl Status {
         match self {
             Self::Pending => "待处理".into(),
             Self::Failed(_) => "失败".into(),
-            Self::Complete(result) if result.reward_claimed => match result.reward_points {
-                Some(points) => format!("已领取 · {points} 米游币"),
-                None => "已领取 · 奖励数量暂不可用".into(),
+            Self::Complete(result) if result.reward_claimed => match &result.reward {
+                Some(reward) => format!("已领取 · {}", reward.label()),
+                None => "已领取 · 奖励数量未知".into(),
             },
             Self::Complete(_) => "已签到 · 领取待确认".into(),
+        }
+    }
+
+    /// Returns the calendar status column without implying an unconfirmed reward.
+    fn status_text(&self) -> &'static str {
+        match self {
+            Self::Pending => "待处理",
+            Self::Complete(result) if result.reward_claimed => "已领取",
+            Self::Complete(_) => "已签到",
+            Self::Failed(_) => "失败",
+        }
+    }
+
+    /// Returns the calendar reward column, keeping unknown and unavailable explicit.
+    fn reward_text(&self) -> String {
+        match self {
+            Self::Pending => "未知".into(),
+            Self::Failed(_) => "不可用".into(),
+            Self::Complete(result) if !result.reward_claimed => "领取待确认".into(),
+            Self::Complete(result) => result
+                .reward
+                .as_ref()
+                .map_or_else(|| "未知".into(), Reward::label),
         }
     }
 }
@@ -181,9 +235,7 @@ impl Calendar {
         match (&self.blocked, self.today()) {
             (Some(Failure::Authorization), _) => None,
             (Some(Failure::Verification), _) | (_, Status::Failed(_)) => Some("重试社区签到"),
-            (_, Status::Complete(result))
-                if !result.reward_claimed || result.reward_points.is_none() =>
-            {
+            (_, Status::Complete(result)) if !result.reward_claimed || result.reward.is_none() => {
                 Some("检查奖励领取")
             }
             _ => None,
@@ -224,8 +276,8 @@ impl Calendar {
                     .checked_sub(offset)
                     .and_then(|day| self.entries.get(&day))
                     .map_or_else(
-                        || ("未检查".to_owned(), "—".to_owned()),
-                        |status| split_reward(&status.reward_label()),
+                        || ("未检查".to_owned(), "未知".to_owned()),
+                        |status| (status.status_text().to_owned(), status.reward_text()),
                     );
                 Some(CalendarDay {
                     date: date.to_string(),
@@ -244,13 +296,6 @@ struct CalendarDay {
     status: String,
     reward: String,
     today: bool,
-}
-
-fn split_reward(label: &str) -> (String, String) {
-    label.split_once(" · ").map_or_else(
-        || (label.to_owned(), "—".to_owned()),
-        |(status, reward)| (status.to_owned(), reward.to_owned()),
-    )
 }
 
 const CALENDAR_DATE_WIDTH: f32 = 150.0;
@@ -545,7 +590,7 @@ async fn run(
     loop {
         if check {
             let completed = calendar.with_untracked(|calendar| match calendar.today() {
-                Status::Complete(result) => Some(*result),
+                Status::Complete(result) => Some(result.clone()),
                 _ => None,
             });
             if completed.is_none() {
@@ -572,7 +617,7 @@ async fn run(
                                 result.completion = previous.completion;
                             }
                             result.reward_claimed |= previous.reward_claimed;
-                            result.reward_points = previous.reward_points.or(result.reward_points);
+                            result.reward = previous.reward.or(result.reward);
                         }
                         calendar.update(|calendar| calendar.record(Status::Complete(result)));
                     }
@@ -642,11 +687,26 @@ async fn attempt(
 mod tests {
     use super::*;
 
+    fn reward(count: u64) -> Reward {
+        Reward {
+            name: "米游币".into(),
+            count,
+        }
+    }
+
     fn claimed_result(points: Option<u64>) -> SignInResult {
         SignInResult {
             completion: Completion::Signed,
             reward_claimed: true,
-            reward_points: points,
+            reward: points.map(reward),
+        }
+    }
+
+    fn unconfirmed_result(completion: Completion) -> SignInResult {
+        SignInResult {
+            completion,
+            reward_claimed: false,
+            reward: None,
         }
     }
 
@@ -677,12 +737,36 @@ mod tests {
                     "已领取".to_owned(),
                     "30 米游币".to_owned()
                 ),
-                ("2026-11-21".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-20".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-19".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-18".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-17".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-16".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                (
+                    "2026-11-21".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-20".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-19".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-18".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-17".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-16".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
             ]
         );
     }
@@ -697,11 +781,9 @@ mod tests {
         calendar.advance(beijing_epoch_day(2026, 11, 20));
         calendar.record(Status::Failed(Failure::Timeout));
         calendar.advance(beijing_epoch_day(2026, 11, 22));
-        calendar.record(Status::Complete(SignInResult {
-            completion: Completion::AlreadySigned,
-            reward_claimed: false,
-            reward_points: None,
-        }));
+        calendar.record(Status::Complete(unconfirmed_result(
+            Completion::AlreadySigned,
+        )));
 
         let rows = calendar
             .calendar_days()
@@ -716,17 +798,87 @@ mod tests {
                     "已签到".to_owned(),
                     "领取待确认".to_owned()
                 ),
-                ("2026-11-21".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-20".to_owned(), "失败".to_owned(), "—".to_owned()),
+                (
+                    "2026-11-21".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-20".to_owned(),
+                    "失败".to_owned(),
+                    "不可用".to_owned()
+                ),
                 (
                     "2026-11-19".to_owned(),
                     "已领取".to_owned(),
                     "30 米游币".to_owned()
                 ),
-                ("2026-11-18".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-17".to_owned(), "未检查".to_owned(), "—".to_owned()),
-                ("2026-11-16".to_owned(), "未检查".to_owned(), "—".to_owned()),
+                (
+                    "2026-11-18".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-17".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
+                (
+                    "2026-11-16".to_owned(),
+                    "未检查".to_owned(),
+                    "未知".to_owned()
+                ),
             ]
         );
+    }
+
+    #[test]
+    fn reward_column_distinguishes_confirmed_pending_failed_and_missing_values() {
+        assert_eq!(
+            Status::Complete(claimed_result(Some(30))).reward_text(),
+            "30 米游币"
+        );
+        assert_eq!(Status::Complete(claimed_result(None)).reward_text(), "未知");
+        assert_eq!(
+            Status::Complete(unconfirmed_result(Completion::Signed)).reward_text(),
+            "领取待确认"
+        );
+        assert_eq!(Status::Pending.reward_text(), "未知");
+        assert_eq!(Status::Failed(Failure::Timeout).reward_text(), "不可用");
+    }
+
+    #[test]
+    fn failure_never_counts_as_a_claimed_reward_for_the_day() {
+        let mut calendar = Calendar {
+            day: beijing_epoch_day(2026, 12, 8),
+            ..Calendar::default()
+        };
+        calendar.record(Status::Failed(Failure::Other("网络异常".into())));
+
+        let today = calendar.today();
+        assert_eq!(today.status_text(), "失败");
+        assert_eq!(today.reward_text(), "不可用");
+        assert!(!calendar.complete());
+        assert_eq!(calendar.retry_label(), Some("重试社区签到"));
+    }
+
+    #[test]
+    fn today_badge_and_calendar_rows_share_the_beijing_day_boundary() {
+        let before = Calendar {
+            day: crate::miyoushe::beijing_day(57_599),
+            ..Calendar::default()
+        };
+        let before_rows = before.calendar_days();
+        assert_eq!(before_rows[0].date, "1970-01-01");
+        assert!(before_rows[0].today);
+        assert!(!before_rows[1].today);
+
+        let after = Calendar {
+            day: crate::miyoushe::beijing_day(57_600),
+            ..Calendar::default()
+        };
+        let after_rows = after.calendar_days();
+        assert_eq!(after_rows[0].date, "1970-01-02");
+        assert!(after_rows[0].today);
     }
 }
