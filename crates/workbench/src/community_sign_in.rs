@@ -2,7 +2,7 @@
 use crate::{
     launcher::{
         BORDER, INK, MUTED_INK, MiyoushePort, TABLE_HEADER, button, card_heading, card_surface,
-        hairline, property_line,
+        hairline, property_line, quiet_badge,
     },
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
@@ -253,38 +253,84 @@ fn split_reward(label: &str) -> (String, String) {
     )
 }
 
+const CALENDAR_DATE_WIDTH: f32 = 150.0;
+const CALENDAR_STATUS_WIDTH: f32 = 96.0;
+
 fn calendar_header() -> View {
     view()
         .w_full()
         .min_w(px(0.0))
+        .flex_row()
+        .items_center()
+        .gap_2()
         .px(px(14.0))
         .py(px(8.0))
         .bg(TABLE_HEADER)
+        .child(calendar_header_cell("北京日期", CALENDAR_DATE_WIDTH))
+        .child(calendar_header_cell("签到状态", CALENDAR_STATUS_WIDTH))
         .child(
-            text("北京日期 · 签到状态 · 当日奖励")
+            text("当日奖励")
+                .flex_1()
+                .min_w(px(0.0))
                 .text_size(px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(MUTED_INK),
         )
 }
 
+fn calendar_header_cell(label: &'static str, width: f32) -> impl IntoElement {
+    text(label)
+        .w(px(width))
+        .flex_shrink_0()
+        .text_size(px(12.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(MUTED_INK)
+}
+
 fn calendar_row_view(day: &CalendarDay) -> View {
     let row_id = format!("community-sign-in-day-{}", day.date);
-    let today = if day.today { "（今日）" } else { "" };
+    let date = view()
+        .w(px(CALENDAR_DATE_WIDTH))
+        .flex_shrink_0()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(
+            text(day.date.clone())
+                .text_size(px(13.0))
+                .text_color(INK)
+                .tabular_nums(),
+        );
+    let date = if day.today {
+        date.child(quiet_badge("今日"))
+    } else {
+        date
+    };
     view()
         .test_id(&row_id)
         .w_full()
         .min_w(px(0.0))
+        .flex_row()
+        .items_center()
+        .gap_2()
         .px(px(14.0))
         .py(px(6.0))
+        .child(date)
         .child(
-            text(format!(
-                "{}　{} · {} · {}",
-                day.date, today, day.status, day.reward
-            ))
-            .text_size(px(13.0))
-            .text_color(INK)
-            .tabular_nums(),
+            text(day.status.clone())
+                .w(px(CALENDAR_STATUS_WIDTH))
+                .flex_shrink_0()
+                .text_size(px(13.0))
+                .text_color(INK)
+                .tabular_nums(),
+        )
+        .child(
+            text(day.reward.clone())
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(INK)
+                .tabular_nums(),
         )
 }
 
@@ -437,6 +483,7 @@ impl CommunitySignIn {
                             .border_color(BORDER)
                             .overflow_hidden()
                             .child(calendar_header())
+                            .child(hairline())
                             .child(dynamic(move || {
                                 let days = calendar.with(Calendar::calendar_days);
                                 let mut children = Vec::new();
