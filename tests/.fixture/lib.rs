@@ -1,6 +1,6 @@
 use genshin_go_workbench::accounts::{AccountOperation, Authorization, QrSession, QrStatus};
 use genshin_go_workbench::community_sign_in::{
-    Clock, Completion, Failure, Operation, SignInRequest, SignInResult,
+    Clock, Completion, Failure, Operation, Reward, SignInRequest, SignInResult,
 };
 use genshin_go_workbench::game_install::{InstallControl, InstallOperation};
 use genshin_go_workbench::game_proxy::NoopGameProxyPort;
@@ -45,7 +45,10 @@ fn claimed(completion: Completion) -> SignInResult {
     SignInResult {
         completion,
         reward_claimed: true,
-        reward_points: Some(30),
+        reward: Some(Reward {
+            name: "米游币".into(),
+            count: 30,
+        }),
     }
 }
 
@@ -622,7 +625,7 @@ pub fn Fixture() -> impl IntoElement {
                     sign_in_reply.set(Ok(SignInResult {
                         completion: Completion::AlreadySigned,
                         reward_claimed: false,
-                        reward_points: None,
+                        reward: None,
                     }))
                 })
                 .child(text("模拟签到已完成但奖励未确认")),
@@ -631,6 +634,17 @@ pub fn Fixture() -> impl IntoElement {
             view()
                 .on_press(move || sign_in_reply.set(Ok(claimed(Completion::AlreadySigned))))
                 .child(text("模拟签到状态已确认领取")),
+        )
+        .child(
+            view()
+                .on_press(move || {
+                    sign_in_reply.set(Ok(SignInResult {
+                        completion: Completion::AlreadySigned,
+                        reward_claimed: true,
+                        reward: None,
+                    }));
+                })
+                .child(text("模拟签到奖励数量缺失")),
         )
         .child(
             view()
