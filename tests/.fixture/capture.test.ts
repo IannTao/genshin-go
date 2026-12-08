@@ -64,32 +64,30 @@ windowsTest(
     expect(app.texts()).toContain("当前游戏 UID：800000001");
     expect(app.texts()).toContain("角色记录：3 条");
     await app.press("背包仓库");
-    expect(app.texts()).toContain("数据来源：内置抓包导入");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("内置抓包导入");
-    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("Genshin-Go · GOOD v3");
+    expect(app.texts()).toContain("导入 GOOD 背包快照");
+    expect(app.texts()).toContain("从米游社同步材料");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     expect(app.texts().join("\n")).toContain("无锋剑");
     expect(app.texts().join("\n")).toContain("等级 20");
     expect(app.texts().join("\n")).toContain("风鹰剑");
     expect(app.texts().join("\n")).toContain("等级 90");
-    for (const removed of ["导入 GOOD", "读取 GOOD 文件", "从米游社同步材料", "GOOD v2", "MiYouShe-Calculator"]) {
-      expect(app.texts()).not.toContain(removed);
-    }
     await app.press("id:inventory-weapon-link-dullblade-0");
     expect(app.shows("id:encyclopedia-detail-weapons-dullblade")).toBe(true);
     await app.press("id:encyclopedia-detail-back");
     expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
-    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
 
     await app.press("圣遗物");
-    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页 · 品质");
     expect(app.texts().join("\n")).toContain("深林的记忆");
     expect(app.texts().join("\n")).toContain("空之杯 · 4 星 · +4");
     await app.press("id:inventory-artifact-link-deepwoodmemories-0");
     expect(app.shows("id:encyclopedia-detail-artifacts-deepwoodmemories")).toBe(true);
     await app.press("id:encyclopedia-detail-back");
     expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
-    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("材料");
     expect(app.texts()).toContain("材料记录尚未采集");
     await app.press("成就管理");
@@ -169,7 +167,7 @@ windowsTest(
     await app.press("角色资料");
     expect(app.texts()).toContain("角色记录：3 条");
     await app.press("背包仓库");
-    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("成就管理");
     expect(app.texts().some(line => line.startsWith("已完成 3 项"))).toBe(true);
   },
@@ -234,9 +232,9 @@ windowsTest(
     await app.press("角色资料");
     expect(app.texts()).toContain("已拥有角色尚未同步");
     await app.press("背包仓库");
-    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("圣遗物");
-    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("成就管理");
     expect(app.texts()).toContain("暂无成就进度");
 
@@ -256,7 +254,7 @@ windowsTest(
     expect(app.texts()).toContain("当前游戏 UID：800000001");
     expect(app.texts()).toContain("角色记录：3 条");
     await app.press("背包仓库");
-    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("成就管理");
     expect(app.texts().some(line => line.startsWith("已完成 3 项"))).toBe(true);
   },
@@ -287,7 +285,7 @@ windowsTest(
     await app.press("角色资料");
     expect(app.texts()).toContain("已拥有角色尚未同步");
     await app.press("背包仓库");
-    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("成就管理");
     expect(app.texts()).toContain("暂无成就进度");
   },
@@ -314,7 +312,7 @@ windowsTest(
     await app.press("角色资料");
     expect(app.texts()).toContain("已拥有角色尚未同步");
     await app.press("背包仓库");
-    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页");
+    expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
   },
   60000,
 );
@@ -330,7 +328,7 @@ windowsTest(
     await app.press("重新打开启动器");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("内置抓包导入");
+    expect(app.texts()).toContain("Genshin-Go · GOOD v3");
     expect(app.texts().join("\n")).toContain("UnknownBlade");
     expect(app.texts().join("\n")).toContain("等级 1");
     expect(app.texts()).toContain("暂无对应资料");
@@ -346,10 +344,10 @@ windowsTest(
     expect(app.shows("id:encyclopedia-detail-materials-mora")).toBe(true);
     await app.press("id:encyclopedia-detail-back");
     expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
-    expect(app.texts()).toContain("材料 · 共 2 项 · 第 1/1 页");
+    expect(app.texts()).toContain("材料 · 共 2 项 · 第 1/1 页 · 品质");
 
     await app.press("背包快照历史");
-    expect(app.texts()).toContain("查看旧快照：2026-12-04T00:00:00Z · 内置抓包导入");
+    expect(app.texts()).toContain("旧快照：2026-12-04T00:00:00Z · Genshin-Go · 武器");
   },
   60000,
 );

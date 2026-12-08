@@ -71,6 +71,18 @@ impl MiyoushePort for LayoutMiyoushe {
             })
         })
     }
+
+    fn sync_mihoyo_materials(
+        &self,
+        _request: crate::launcher::MaterialSyncRequest,
+    ) -> crate::launcher::MaterialSyncOperation {
+        Box::pin(async {
+            Ok(std::collections::BTreeMap::from([
+                ("Mora".to_owned(), 500),
+                ("Wolfhook".to_owned(), 42),
+            ]))
+        })
+    }
 }
 
 struct LayoutDesktop {
@@ -4510,5 +4522,361 @@ fn settings_appearance_updates_in_place_via_topbar_toggle() -> Result<(), String
             "second topbar toggle must restore light mode"
         );
     }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn write_good_materials_fixture(
+    path: &Path,
+    uid: &str,
+    captured_at: &str,
+    mora: u32,
+) -> Result<(), String> {
+    let value = serde_json::json!({
+        "format": "GOOD",
+        "version": 3,
+        "source": "Test-Export",
+        "metadata": {
+            "uid": uid,
+            "capturedAt": captured_at
+        },
+        "materials": { "Mora": mora }
+    });
+    std::fs::write(
+        path,
+        serde_json::to_vec(&value).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn backup_paths_from_message(message: &str) -> Vec<PathBuf> {
+    message
+        .split_once("备份：")
+        .map_or_else(Vec::new, |(_, paths)| {
+            paths
+                .split('、')
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+                .collect()
+        })
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one seeded inventory proves browsing, search, sorting, GOOD import, backup, history, cancellation, and UID isolation"
+)]
+fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Result<(), String> {
+    const UID_A: &str = "123450901";
+    const UID_B: &str = "123450902";
+    const CAPTURED_MS: i64 = 1_760_000_000_000;
+
+    let mut app = LayoutHarness::open_prepared(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            let inventory = crate::inventory::archive::Inventory {
+                weapons: vec![
+                    crate::inventory::archive::Weapon {
+                        key: "DullBlade".into(),
+                        level: 20,
+                        ascension: 1,
+                        refinement: 1,
+                        location: None,
+                        lock: Some(false),
+                        extra: std::collections::BTreeMap::default(),
+                    },
+                    crate::inventory::archive::Weapon {
+                        key: "Absolution".into(),
+                        level: 60,
+                        ascension: 3,
+                        refinement: 1,
+                        location: Some("Traveler".into()),
+                        lock: Some(true),
+                        extra: std::collections::BTreeMap::default(),
+                    },
+                    crate::inventory::archive::Weapon {
+                        key: "AmosBow".into(),
+                        level: 70,
+                        ascension: 4,
+                        refinement: 1,
+                        location: None,
+                        lock: Some(false),
+                        extra: std::collections::BTreeMap::default(),
+                    },
+                ],
+                artifacts: vec![preset_artifact(
+                    "GladiatorsFinale",
+                    "flower",
+                    20,
+                    "hp",
+                    Some("Traveler"),
+                    &[("critRate_", 6.6)],
+                )],
+                materials: std::collections::BTreeMap::from([("Mora".into(), 100)]),
+            };
+            crate::inventory::save_captured_inventory(db, UID_A, &inventory, CAPTURED_MS)?;
+            db.select_uid(UID_B, true)?;
+            db.select_uid(UID_A, false)?;
+            Ok(())
+        },
+    )?;
+
+    let path = app.root.0.join("good-materials.json");
+    write_good_materials_fixture(&path, UID_A, "2026-10-09T08:00:00+08:00", 500)?;
+
+    app.press("nav-inventory");
+    assert_eq!(
+        app.text("inventory-view-captured-at"),
+        format!(
+            "原始采集时间：{}",
+            crate::inventory::archive::CaptureTime::from_millis(CAPTURED_MS)?.original
+        )
+    );
+    assert!(app.text("inventory-summary").contains("武器 · 共 3 项"));
+
+    app.type_text("inventory-search", "弓");
+    assert!(app.text("inventory-summary").contains("共 1 项"));
+    assert!(app.text("inventory-weapon-title-0").contains("阿莫斯之弓"));
+    app.type_text("inventory-search", "5星");
+    assert!(app.text("inventory-summary").contains("共 2 项"));
+
+    app.press("inventory-category-artifacts");
+    assert!(
+        app.text("inventory-artifact-title-0")
+            .contains("角斗士的终幕礼")
+    );
+    app.press("inventory-sort-name");
+    assert!(app.text("inventory-summary").contains("名称"));
+
+    app.press("inventory-category-materials");
+    app.type_text("inventory-search", "");
+    assert_eq!(app.text("inventory-material-title-0"), "摩拉");
+    assert_eq!(app.text("inventory-material-subtitle-0"), "数量 100");
+
+    app.press("inventory-import-toggle");
+    app.type_text("inventory-file", &path.to_string_lossy());
+    app.press("inventory-import-read");
+    assert_eq!(
+        app.text("inventory-import-message"),
+        "",
+        "GOOD file should load without error"
+    );
+    assert!(
+        app.text("inventory-import-source")
+            .contains("Test-Export · GOOD v3")
+    );
+    assert!(app.text("inventory-import-uid").contains(UID_A));
+    assert!(
+        app.text("inventory-import-captured-at")
+            .contains("2026-10-09T08:00:00+08:00")
+    );
+    assert_eq!(app.text("inventory-import-timezone"), "时区：+08:00");
+    assert_eq!(app.text("inventory-import-coverage"), "覆盖类别：材料");
+
+    app.press(&format!("inventory-import-preview-{UID_A}"));
+    assert!(
+        app.text("inventory-import-preview-summary")
+            .contains("材料 1 种")
+    );
+    app.press("inventory-import-cancel");
+    assert!(
+        app.text("inventory-import-message")
+            .contains("已取消 GOOD 导入")
+    );
+    assert!(
+        app.has("inventory-material-subtitle-0"),
+        "inventory ids after cancel: {:?}",
+        app.ids
+            .keys()
+            .filter(|id| id.starts_with("inventory-"))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(app.text("inventory-material-subtitle-0"), "数量 100");
+
+    app.type_text("inventory-file", &path.to_string_lossy());
+    app.press("inventory-import-read");
+    app.press(&format!("inventory-import-preview-{UID_A}"));
+    app.press("inventory-import-confirm");
+    let message = app.text("inventory-import-message");
+    assert!(message.contains(&format!("已导入 UID {UID_A} 的背包快照")));
+    let backups = backup_paths_from_message(&message);
+    assert!(!backups.is_empty() && backups.iter().all(|path| path.is_file()));
+    app.press("inventory-category-weapons");
+    assert!(app.has("inventory-weapon-title-0"));
+    app.press("inventory-category-artifacts");
+    assert!(
+        app.text("inventory-artifact-title-0")
+            .contains("角斗士的终幕礼")
+    );
+    app.press("inventory-category-materials");
+    assert_eq!(app.text("inventory-material-subtitle-0"), "数量 500");
+
+    app.press("inventory-history-toggle");
+    app.press("inventory-history-1");
+    assert!(app.text("inventory-view-captured-at").contains("2025-"));
+    app.press("inventory-history-0");
+    assert!(
+        app.text("inventory-view-captured-at")
+            .contains("2026-10-09T08:00:00+08:00")
+    );
+
+    app.press("nav-profile");
+    app.press(&format!("profile-switch-uid-{UID_B}"));
+    app.press("nav-inventory");
+    assert!(!app.has("inventory-summary"));
+    assert!(app.text("launcher-content").contains("暂无背包快照"));
+    app.press(&format!("profile-switch-uid-{UID_A}"));
+    app.press("nav-inventory");
+    assert!(app.has("inventory-summary"));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn inventory_import_feeds_growth_gap_and_stays_scoped_to_each_uid() -> Result<(), String> {
+    const UID_A: &str = "123450911";
+    const UID_B: &str = "123450912";
+
+    let mut app = LayoutHarness::open_prepared(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            db.select_uid(UID_A, true)?;
+            db.select_uid(UID_B, true)?;
+            crate::growth::seed_weapon_plan_for_test(db, UID_A, "11515", (1, 0), (20, 1))?;
+            crate::growth::seed_weapon_plan_for_test(db, UID_B, "11515", (1, 0), (20, 1))?;
+            db.select_uid(UID_A, false)?;
+            Ok(())
+        },
+    )?;
+
+    let path_a = app.root.0.join("good-a.json");
+    let path_b = app.root.0.join("good-b.json");
+    write_good_materials_fixture(&path_a, UID_A, "2026-10-09T08:00:00+08:00", 1_000_000)?;
+    write_good_materials_fixture(&path_b, UID_B, "2026-11-09T08:00:00+08:00", 42)?;
+
+    app.press("nav-inventory");
+    app.press("inventory-import-toggle");
+    app.type_text("inventory-file", &path_a.to_string_lossy());
+    app.press("inventory-import-read");
+    app.press(&format!("inventory-import-preview-{UID_A}"));
+    app.press("inventory-import-confirm");
+
+    app.press("nav-profile");
+    app.press("profile-tab-growth");
+    app.press("growth-tab-weapon");
+    app.press("growth-plan-weapon-growth-11515");
+    assert!(
+        app.text("growth-stock-captured-at")
+            .contains("2026-10-09T08:00:00+08:00")
+    );
+    let mora = app.text("growth-material-202");
+    assert!(mora.contains("库存 1000000"), "{mora}");
+    assert!(mora.contains("缺口 0"), "{mora}");
+
+    app.press(&format!("profile-switch-uid-{UID_B}"));
+    app.press("nav-inventory");
+    app.type_text("inventory-file", &path_b.to_string_lossy());
+    app.press("inventory-import-read");
+    app.press(&format!("inventory-import-preview-{UID_B}"));
+    app.press("inventory-import-confirm");
+
+    app.press("nav-profile");
+    app.press("profile-tab-growth");
+    app.press("growth-tab-weapon");
+    app.press("growth-plan-weapon-growth-11515");
+    assert!(
+        app.text("growth-stock-captured-at")
+            .contains("2026-11-09T08:00:00+08:00")
+    );
+    let mora = app.text("growth-material-202");
+    assert!(mora.contains("库存 42"), "{mora}");
+    assert!(mora.contains("缺口 "), "{mora}");
+    assert!(!mora.contains("库存 1000000"), "{mora}");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn inventory_miyoushe_sync_requires_the_browsed_uid_and_keeps_equipment_visible()
+-> Result<(), String> {
+    const UID_A: &str = "100000001";
+    const UID_B: &str = "100000002";
+
+    let mut app = LayoutHarness::open_prepared(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            seed_sign_in_account(db)?;
+            let inventory = crate::inventory::archive::Inventory {
+                weapons: vec![crate::inventory::archive::Weapon {
+                    key: "DullBlade".into(),
+                    level: 20,
+                    ascension: 1,
+                    refinement: 1,
+                    location: None,
+                    lock: Some(false),
+                    extra: std::collections::BTreeMap::default(),
+                }],
+                artifacts: vec![preset_artifact(
+                    "GladiatorsFinale",
+                    "flower",
+                    20,
+                    "hp",
+                    Some("Traveler"),
+                    &[],
+                )],
+                materials: std::collections::BTreeMap::default(),
+            };
+            crate::inventory::save_captured_inventory(db, UID_A, &inventory, 1_760_000_000_000)?;
+            db.select_uid(UID_B, true)?;
+            db.select_uid(UID_A, false)?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-inventory");
+    app.press("inventory-sync-toggle");
+    assert!(app.has("inventory-sync-materials"));
+    app.press("inventory-sync-materials");
+    for _ in 0..4 {
+        app.core.run_component_tasks();
+        app.sync();
+    }
+    let status = app.text("inventory-sync-status");
+    assert!(
+        status.contains(&format!("已从米游社同步 UID {UID_A} 的 2 种材料")),
+        "{status}"
+    );
+    let backups = backup_paths_from_message(&status);
+    assert!(!backups.is_empty() && backups.iter().all(|path| path.is_file()));
+
+    app.press("inventory-category-weapons");
+    assert_eq!(app.text("inventory-weapon-title-0"), "无锋剑");
+    app.press("inventory-category-artifacts");
+    assert!(
+        app.text("inventory-artifact-title-0")
+            .contains("角斗士的终幕礼")
+    );
+    app.press("inventory-category-materials");
+    assert_eq!(app.text("inventory-material-title-0"), "摩拉");
+    assert_eq!(app.text("inventory-material-subtitle-0"), "数量 500");
+
+    app.press("nav-profile");
+    app.press(&format!("profile-switch-uid-{UID_B}"));
+    app.press("nav-inventory");
+    assert!(!app.has("inventory-sync-materials"));
+    assert!(app.has("inventory-sync-unavailable"));
+    assert!(!app.has("inventory-summary"));
     Ok(())
 }

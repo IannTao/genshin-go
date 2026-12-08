@@ -115,6 +115,20 @@ impl Drop for CaptureSession {
 #[cfg(target_os = "windows")]
 pub type CaptureLaunch = Pin<Box<dyn Future<Output = Result<CaptureSession, String>>>>;
 
+/// Preloaded credentials for one `MiYouShe` calculator material sync.
+#[derive(Clone)]
+pub struct MaterialSyncRequest {
+    /// Verified game account that owns the materials.
+    pub account: crate::profile::VerifiedAccount,
+    /// Web Cookie header used for the calculator endpoints.
+    pub web_cookie: String,
+}
+
+/// Outstanding `MiYouShe` calculator material sync keyed to GOOD material counts.
+pub type MaterialSyncOperation = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<std::collections::BTreeMap<String, u32>, String>>>,
+>;
+
 /// Narrow remote `MiYouShe` port used for account authorization and sign-in.
 pub trait MiyoushePort {
     /// Creates a new QR authorization session for the given local device identifier.
@@ -178,6 +192,11 @@ pub trait MiyoushePort {
                 crate::game_sign_in::UNSUPPORTED.into(),
             ))
         })
+    }
+
+    /// Fetches the authorized UID's growth materials from the `MiYouShe` calculator.
+    fn sync_mihoyo_materials(&self, _request: MaterialSyncRequest) -> MaterialSyncOperation {
+        Box::pin(async { Err("本期仅支持 Windows 米游社材料同步".into()) })
     }
 }
 
@@ -704,8 +723,16 @@ pub(crate) fn property_line(label: &'static str, value: impl IntoReactive<Shared
 pub(crate) fn status_strip(
     entries: impl IntoIterator<Item = (SharedString, SharedString)>,
 ) -> View {
+    status_strip_with_id("page-status-strip", entries)
+}
+
+/// Builds the shared metadata strip with a page-specific test identifier.
+pub(crate) fn status_strip_with_id(
+    test_id: &'static str,
+    entries: impl IntoIterator<Item = (SharedString, SharedString)>,
+) -> View {
     view()
-        .test_id("page-status-strip")
+        .test_id(test_id)
         .w_full()
         .min_w(px(0.0))
         .flex_row()
@@ -1378,6 +1405,7 @@ fn workbench_content(
         profile,
         revisions,
         encyclopedia.clone(),
+        community_miyoushe.clone(),
         &library.open,
     );
     #[cfg(not(target_os = "windows"))]
@@ -1555,6 +1583,10 @@ fn load_profile(
 }
 
 #[cfg(target_os = "windows")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one table lists the record pages sharing the workbench session"
+)]
 fn record_pages(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
@@ -1562,6 +1594,7 @@ fn record_pages(
     profile: Signal<crate::profile::Profile>,
     revisions: RoleDataRevisions,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    miyoushe: Rc<dyn MiyoushePort>,
     library_open: &Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
 ) -> [Scroll; 3] {
     let inventory_db = (*local_db).clone();
@@ -1606,6 +1639,8 @@ fn record_pages(
                         profile,
                         revision: revisions.inventory,
                         encyclopedia: inventory_encyclopedia.clone(),
+                        miyoushe: miyoushe.clone(),
+                        open_profile: Rc::new(move || page.set(Page::Profile)),
                         open_library: inventory_library_open.clone(),
                     })
                 },

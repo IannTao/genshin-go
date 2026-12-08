@@ -40,6 +40,10 @@ pub struct SnapshotHeader {
     pub id: i64,
     /// Original capture time.
     pub captured_at: String,
+    /// Data source that produced the snapshot.
+    pub source: String,
+    /// GOOD schema version recorded for the snapshot.
+    pub version: u8,
     /// Captured category coverage bitfield.
     pub coverage: u8,
 }
@@ -63,6 +67,8 @@ pub fn list_snapshots(db: &LocalDb, uid: &str) -> Result<Vec<SnapshotHeader>, St
         .map(|header| SnapshotHeader {
             id: header.id,
             captured_at: header.captured_at,
+            source: header.source,
+            version: header.version,
             coverage: header.coverage,
         })
         .collect())

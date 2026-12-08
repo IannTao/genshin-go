@@ -17,3 +17,14 @@
 命令为 `nsh test Style2Shots.test.tsx --target windows --foreground`
 （`GENSHIN_GO_DATA_DIR` 指向预先写入角色、背包与账号的临时目录）。
 第一批同法生成，尺寸为 `1040×720`。
+
+## 第三批（#55 背包快照浏览与 GOOD 导入）
+
+- `inventory-55-light.png`：真实 UID 249917230 的最新内置抓包快照，浅色 `1240×1000`
+- `inventory-55-light-import.png`：载入真实 GOOD v3 备份后的 UID、采集时间、时区与覆盖类别核对
+- `inventory-55-dark.png`：同一导入核对状态，深色
+- `inventory-55-narrow.png`：同一状态，窄窗 `760×600`
+
+生成命令：临时 TSX 测试用 `nsh test InventoryShots.test.tsx --target windows`，
+`GENSHIN_GO_DATA_DIR` 指向从本机真实应用数据复制的隔离目录（活动 UID 249917230），
+通过 `app.screenshot(path)` 输出。

@@ -157,8 +157,9 @@ impl Planner {
         let plans = self.plans;
         let selected = self.selected;
         let catalog = self.catalog.clone();
-        let subject = self.kind.subject();
-        let meta = self.kind.meta();
+        let kind = self.kind;
+        let subject = kind.subject();
+        let meta = kind.meta();
         let uid = self.uid.clone();
         dynamic(move || {
             plans.with(|plans| {
@@ -169,13 +170,14 @@ impl Planner {
                     .filter_map(|(index, item)| {
                         let plan = plans.get(&item.key)?;
                         Some(
-                            button(
+                            secondary_button_style(action_button(
                                 format!(
                                     "查看{}的计划（等级 {} → {}）",
                                     item.name, plan.current.level, plan.target.level
                                 ),
                                 move || selected.set(Some(index)),
-                            )
+                            ))
+                            .test_id(&format!("growth-plan-{}-{}", kind.field_prefix(), item.key))
                             .into_element(),
                         )
                     })
@@ -360,23 +362,29 @@ fn snapshot_source(
     planner: &Planner,
     captured: &Result<Option<Rc<CapturedStock>>, String>,
 ) -> View {
-    let mut column = view().gap_1().child(text("库存来源：内置抓包材料快照"));
+    let mut column = view()
+        .gap_1()
+        .child(text("库存来源：最新材料快照").test_id("growth-stock-source"));
     match captured {
         Ok(Some(stock)) => {
-            column = column.child(text(format!("抓包库存采集时间：{}", stock.captured_at)));
+            column = column.child(
+                text(format!("材料快照采集时间：{}", stock.captured_at))
+                    .test_id("growth-stock-captured-at"),
+            );
         }
         Ok(None) => {
             let open_inventory = planner.open_inventory.clone();
             column = column
-                .child(text("当前 UID 暂无可用的抓包材料快照"))
+                .child(text("当前 UID 暂无可用的材料快照").test_id("growth-stock-empty"))
                 .child(text(format!(
-                    "UID {} 暂无可用的抓包材料快照。下一步：前往「背包仓库」查看内置抓包导入的材料记录。",
+                    "UID {} 暂无可用的材料快照。下一步：前往「背包仓库」导入 GOOD 文件、同步米游社材料或使用内置抓包。",
                     planner.uid
                 )))
                 .child(button("前往背包仓库", move || open_inventory()));
         }
         Err(error) => {
-            column = column.child(text(format!("无法读取抓包材料快照：{error}")));
+            column = column
+                .child(text(format!("无法读取材料快照：{error}")).test_id("growth-stock-error"));
         }
     }
     column
@@ -466,9 +474,12 @@ fn materials(
             let name = planner.catalog.material_name(id).to_owned();
             let available = stock.map_or(0, |stock| stock.quantity(id));
             let shortfall = amount.saturating_sub(available);
-            let mut row = view().gap_1().child(text(format!(
-                "{name} · 需求 {amount} · 抓包库存 {available} · 缺口 {shortfall}"
-            )));
+            let mut row = view()
+                .gap_1()
+                .test_id(&format!("growth-material-{id}"))
+                .child(text(format!(
+                    "{name} · 需求 {amount} · 库存 {available} · 缺口 {shortfall}"
+                )));
             if shortfall > 0
                 && let Some(target) = planner.data.find_linked(Some(i64::from(id)), &name)
             {
@@ -539,9 +550,10 @@ fn experience_fields(
         .child(
             button_row().children(materials.iter().map(|&(id, name, exp)| {
                 let available = stock.map_or(0, |stock| stock.quantity(id));
-                let mut row = view().gap_1().child(text(format!(
-                    "{name}（每{unit} {exp}） · 抓包库存 {available}"
-                )));
+                let mut row = view()
+                    .gap_1()
+                    .test_id(&format!("growth-experience-{id}"))
+                    .child(text(format!("{name}（每{unit} {exp}） · 库存 {available}")));
                 if missing && let Some(target) = planner.data.find_linked(Some(i64::from(id)), name)
                 {
                     row = row.child(material_link(planner, id, name, target));
