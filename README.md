@@ -222,7 +222,7 @@ To clear local records, select the UID in **角色资料**, open **资料管理*
 
 The sole saved 米哈游账号 is the sign-in account. The launcher shows **社区签到（米游币）** and checks for the day's unfinished community sign-in when opened, at Beijing midnight, and after Windows resumes. Switch UID data spaces independently. The launcher only runs checks while it is open.
 
-Open **米游社** to see the current 米哈游账号, today's sign-in result, and the **社区签到奖励日历** at the top of the page. The calendar shows the past seven Beijing dates, including results checked during the current session and `未检查` for unchecked dates. It displays the reward amount from the 米游社 task definition when 米游社 confirms delivery. If sign-in succeeds and delivery is still unconfirmed, use **检查奖励领取** next to today's result to refresh the reward status.
+Open **米游社** to see the current 米哈游账号, today's sign-in result, and the **社区签到奖励日历** at the top of the page. The calendar shows the past seven Beijing dates, including results checked during the current session and `未检查` for unchecked dates. Each row names the day's reward amount and currency only after 米游社 confirms delivery; unchecked or unobserved days show `未知`, and failed days show `不可用` instead of a zero or an inferred reward. The task state carries no per-day reward history, so the launcher never backfills past dates from the current mission definition. If sign-in succeeds and delivery is still unconfirmed, use **检查奖励领取** next to today's result to refresh the reward status.
 
 Use **重试社区签到** next to today's result after a failure. If 米游社 requires verification, complete verification or sign-in in the app, then retry. If the launcher asks you to scan again, use **重新扫码** next to the result to renew the same account. Older authorizations may need a fresh scan to supply the separately encrypted community sign-in session. See the [T11 sign-in validation](docs/validation/t11.md) and [T13 calendar validation](docs/validation/t13.md).
 
@@ -377,4 +377,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## 设计稿
 
-桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。文字化功能清单与评审入口见 [docs/launcher-workbench.md](docs/launcher-workbench.md)。
+桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。

@@ -406,3 +406,58 @@ fn character_requirements(
     }
     Ok(needed)
 }
+
+/// Seeds one weapon growth plan for launcher integration tests.
+#[cfg(test)]
+pub(crate) fn seed_weapon_plan_for_test(
+    db: &LocalDb,
+    uid: &str,
+    key: &str,
+    current: (u8, u8),
+    target: (u8, u8),
+) -> Result<(), String> {
+    store::save(
+        db,
+        uid,
+        Kind::Weapon,
+        key,
+        Plan {
+            current: Progress {
+                level: current.0,
+                phase: current.1,
+                talents: None,
+            },
+            target: Progress {
+                level: target.0,
+                phase: target.1,
+                talents: None,
+            },
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::weapon::ORES;
+    use super::*;
+
+    #[test]
+    fn experience_shortfall_subtracts_imported_stock_and_keeps_the_remaining_gap()
+    -> Result<(), String> {
+        let requirement = Experience {
+            needed: 5_000,
+            rounded: 6_000,
+        };
+        let stock = BTreeMap::from([(ORES[1].0, 2)]);
+        let shortfall =
+            requirement.shortfall(&ORES, |id| Ok(stock.get(&id).copied().unwrap_or_default()))?;
+        assert_eq!(shortfall, 2_000);
+
+        let full = BTreeMap::from([(ORES[0].0, 1)]);
+        assert_eq!(
+            requirement.shortfall(&ORES, |id| Ok(full.get(&id).copied().unwrap_or_default()))?,
+            0
+        );
+        Ok(())
+    }
+}

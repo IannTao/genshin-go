@@ -574,8 +574,8 @@ impl GameSignInView {
         .gap_2()
         .child(
             text(move || board.with(GameSignInBoard::title))
-                .text_size(px(20.0))
-                .font_weight(FontWeight::BOLD),
+                .text_size(px(16.0))
+                .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
             text(move || board.with(GameSignInBoard::status_label))

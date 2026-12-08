@@ -17,6 +17,8 @@ workspace = true
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
 genshin-go-proxy-protocol = { path = "../proxy-protocol" }
 base64 = "0.22"
+# Inflates the embedded data packs (see `src/assets.rs`).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 log = "0.4"
 protobuf = "3.7.1"
 serde = { version = "1", features = ["derive"] }

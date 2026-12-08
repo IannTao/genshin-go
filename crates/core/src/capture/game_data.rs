@@ -18,7 +18,8 @@ use std::{
 
 const DATA_URL: &str =
     "https://github.com/IannTao/genshin-go/releases/download/game-data/game-data.json";
-const BUNDLED: &str = include_str!("../../../../assets/game-data.json");
+/// The bundled tables, raw-deflate compressed (see [`bundled_bytes`]).
+const BUNDLED: &[u8] = include_bytes!("../../../../assets/game-data.json.deflate");
 const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 const MAX_DOCUMENT_BYTES: u64 = 8 * 1024 * 1024;
 const FORMAT: &str = "genshin-go-game-data";
@@ -483,7 +484,7 @@ fn fallback_or_bundled(fallback: Option<GameData>, message: &str) -> Loaded {
             warning: Some(format!("{message}；已继续使用本地缓存")),
         };
     }
-    match GameData::parse(BUNDLED.as_bytes()) {
+    match bundled_bytes().and_then(|bytes| GameData::parse(&bytes)) {
         Ok(data) => Loaded {
             data,
             source: Source::Bundled,
@@ -495,6 +496,12 @@ fn fallback_or_bundled(fallback: Option<GameData>, message: &str) -> Loaded {
             warning: Some(format!("{message}；内置基础映射不可用：{error}")),
         },
     }
+}
+
+/// Inflates the game data tables shipped inside the executable.
+fn bundled_bytes() -> Result<Vec<u8>, String> {
+    let limit = usize::try_from(MAX_DOCUMENT_BYTES).unwrap_or(usize::MAX);
+    crate::assets::inflate(BUNDLED, limit)
 }
 
 fn read_cache(path: &Path) -> Result<Option<CacheFile>, String> {

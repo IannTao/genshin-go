@@ -171,8 +171,10 @@ impl Transfer for HttpTransfer {
     }
 }
 
+const RETRY_DELAYS: [u64; 4] = [500, 2_000, 5_000, 10_000];
+
 async fn get_http(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, String> {
-    for delay in [Some(500), Some(1500), None] {
+    for (attempt, delay) in RETRY_DELAYS.iter().copied().chain(Some(0)).enumerate() {
         match get_once(client, url, limit).await {
             Ok(Some(bytes)) => return Ok(bytes),
             Ok(None) => return Err("下载内容超出清单声明的大小".into()),
@@ -183,11 +185,10 @@ async fn get_http(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, Str
                     || error
                         .status()
                         .is_some_and(|status| status.as_u16() == 429 || status.is_server_error());
-                if let Some(delay) = delay.filter(|_| retryable) {
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
-                } else {
+                if !retryable || attempt == RETRY_DELAYS.len() {
                     return Err(error.without_url().to_string());
                 }
+                tokio::time::sleep(Duration::from_millis(delay)).await;
             }
         }
     }
@@ -365,4 +366,129 @@ fn unpack(
         return Err("解压后内容长度或 MD5 与清单不符".into());
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn download(prefix: &str, compression: u32) -> Result<Download, String> {
+        serde_json::from_value(json!({
+            "url_prefix": prefix,
+            "url_suffix": "",
+            "compression": compression,
+            "encryption": 0
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    fn category(matching_field: &str) -> Result<Category, String> {
+        serde_json::from_value(json!({
+            "matching_field": matching_field,
+            "manifest": {
+                "id": "manifest_fixture",
+                "checksum": "d41d8cd98f00b204e9800998ecf8427e",
+                "compressed_size": "1",
+                "uncompressed_size": "1"
+            },
+            "manifest_download": {
+                "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/manifests/fixture",
+                "url_suffix": "",
+                "compression": 1,
+                "encryption": 0
+            },
+            "chunk_download": {
+                "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/chunks/fixture",
+                "url_suffix": "",
+                "compression": 1,
+                "encryption": 0
+            }
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn rejects_download_urls_outside_the_official_sophon_cdn() -> Result<(), String> {
+        let prefix = "https://autopatchcn.yuanshen.com/client_app/sophon/chunks/fixture";
+        assert_eq!(
+            download(prefix, 1)?
+                .url("chunk_1")
+                .map(|url| url.as_str().to_owned()),
+            Ok(format!("{prefix}/chunk_1"))
+        );
+        assert!(
+            download(
+                "http://autopatchcn.yuanshen.com/client_app/sophon/chunks/fixture",
+                1
+            )?
+            .url("chunk")
+            .is_err()
+        );
+        assert!(
+            download("https://example.com/client_app/sophon/chunks/fixture", 1)?
+                .url("chunk")
+                .is_err()
+        );
+        assert!(
+            download("https://autopatchcn.yuanshen.com/other/chunks/fixture", 1)?
+                .url("chunk")
+                .is_err()
+        );
+        assert!(download(prefix, 2)?.url("chunk").is_err());
+        assert!(download(prefix, 1)?.url("bad-id").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn unpack_rejects_wrong_lengths_and_checksums() -> Result<(), String> {
+        let raw = b"fixture bytes";
+        let compressed =
+            zstd::stream::encode_all(raw.as_slice(), 1).map_err(|error| error.to_string())?;
+        let size = u64::try_from(raw.len()).map_err(|error| error.to_string())?;
+        let compressed_size = u64::try_from(compressed.len()).map_err(|error| error.to_string())?;
+        let checksum = format!("{:x}", md5::compute(raw));
+        assert_eq!(
+            unpack(&compressed, compressed_size, size, &checksum)?,
+            raw.as_slice()
+        );
+        assert!(unpack(&compressed, compressed_size + 1, size, &checksum).is_err());
+        assert!(unpack(&compressed, compressed_size, size + 1, &checksum).is_err());
+        assert!(unpack(&compressed, compressed_size, size + 1, &"0".repeat(32)).is_err());
+        assert!(unpack(&compressed, compressed_size, size, &"0".repeat(32)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn build_requires_a_release_version_with_game_and_chinese_voice_manifests() -> Result<(), String>
+    {
+        let valid = Build {
+            tag: "7.2.0".into(),
+            id: "build".into(),
+            manifests: vec![category("game")?, category("zh-cn")?],
+        };
+        assert!(valid.validate().is_ok());
+
+        let missing_voice = Build {
+            tag: "7.2.0".into(),
+            id: "build".into(),
+            manifests: vec![category("game")?],
+        };
+        assert!(missing_voice.validate().is_err());
+
+        let wrong_voice = Build {
+            tag: "7.2.0".into(),
+            id: "build".into(),
+            manifests: vec![category("game")?, category("en-us")?],
+        };
+        assert!(wrong_voice.validate().is_err());
+
+        let bad_version = Build {
+            tag: "7.2".into(),
+            id: "build".into(),
+            manifests: vec![category("game")?, category("zh-cn")?],
+        };
+        assert!(bad_version.validate().is_err());
+        Ok(())
+    }
 }

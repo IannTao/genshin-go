@@ -4,6 +4,21 @@ members = ["apps/desktop", "crates/*"]
 default-members = ["apps/desktop", "crates/core", "crates/workbench"]
 exclude = ["vendor/auto-artifactarium", "vendor/mhy-kcp", "tests/.fixture"]
 
+# Release packaging runs `cargo build --release` here and in `nsh package`: one
+# codegen unit and fat LTO let the linker drop unreachable runtime code, and
+# symbols are only needed for the side-by-side `.pdb`. The launcher is a UI
+# process whose cost is drawing, not number crunching: optimizing for size costs
+# no measurable start-up time (see docs/performance/optimizations.md) and keeps
+# the shipped executable and zip small.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# Nothing in the workspace catches panics (`catch_unwind`): aborting keeps the
+# launcher and the in-game agent from unwinding across their FFI boundaries.
+panic = "abort"
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

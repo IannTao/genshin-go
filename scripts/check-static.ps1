@@ -4,6 +4,32 @@ $ErrorActionPreference = 'Stop'
 # Keep Chinese check output readable in Windows terminals.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
+function Strip-RustLineComment([string]$line) {
+    $inStr = $false
+    $escaped = $false
+    for ($i = 0; $i -lt $line.Length; $i++) {
+        $ch = $line[$i]
+        if ($inStr) {
+            if ($escaped) {
+                $escaped = $false
+            } elseif ($ch -eq '\') {
+                $escaped = $true
+            } elseif ($ch -eq '"') {
+                $inStr = $false
+            }
+            continue
+        }
+        if ($ch -eq '"') {
+            $inStr = $true
+            continue
+        }
+        if ($ch -eq '/' -and ($i + 1) -lt $line.Length -and $line[$i + 1] -eq '/') {
+            return $line.Substring(0, $i)
+        }
+    }
+    return $line
+}
+
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     Write-Host 'Rust 格式检查'
@@ -34,18 +60,180 @@ try {
         throw '检测到源码或文档包含零宽字符（U+200B..U+200D）'
     }
 
+    Write-Host '架构边界与依赖分层检查'
+    $archViolations = [Collections.Generic.List[string]]::new()
+
+    # 1. crates/core 禁止依赖任何 nsh-* crate
+    if (Select-String -LiteralPath 'crates/core/Cargo.toml' -Pattern '(?m)^\s*nsh-') {
+        $archViolations.Add('crates/core/Cargo.toml 不得依赖任何 nsh-* UI crate')
+    }
+
+    # 2. 禁止已退役脚本或闭源第三方二进制残留
+    foreach ($forbidden in @('inject-process.ps1', 'scanner-process.ps1', 'ApiServer.dll', 'RelicService.db')) {
+        $found = @(git ls-files "*$forbidden" 2>$null)
+        if ($found.Count -gt 0) {
+            $archViolations.Add("仓库不得保留已退役/闭源产物：$($found -join ', ')")
+        }
+    }
+
+    # 3. 源码边界：只读核心/工作台禁止游戏内存 API；禁止绕过 local_db 直连 SQLite；game_install 禁止嵌套 tokio runtime
+    $rustSources = @(
+        git ls-files 'apps/*.rs' 'crates/*.rs'
+        git ls-files --others --exclude-standard 'apps/*.rs' 'crates/*.rs'
+    ) | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+
+    foreach ($file in $rustSources) {
+        $lines = Get-Content -LiteralPath $file -Encoding UTF8
+        $isCoreOrWorkbench = $file.StartsWith('crates/core/src/') -or $file.StartsWith('crates/workbench/src/')
+        $isPluginInjector = $file -eq 'crates/workbench/src/native_environment/inject.rs'
+        $isLocalDb = $file -eq 'crates/core/src/local_db.rs' -or $file.StartsWith('crates/core/src/local_db/')
+        $isGameInstall = $file -eq 'crates/workbench/src/game_install.rs' -or $file.StartsWith('crates/workbench/src/game_install/')
+
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $code = Strip-RustLineComment $lines[$idx]
+            $lineNo = $idx + 1
+            if ($isCoreOrWorkbench -and -not $isPluginInjector -and $code -match '\b(ReadProcessMemory|WriteProcessMemory)\b') {
+                $archViolations.Add("${file}:${lineNo}: 仅 crates/agent 与 native_environment/inject.rs 可调用进程内存读写 API")
+            }
+            if (-not $isLocalDb -and $code -match '\bConnection::open(_with_flags)?\b') {
+                $archViolations.Add("${file}:${lineNo}: 禁止绕过 crates/core/src/local_db 直接调用 rusqlite Connection::open")
+            }
+            if ($isGameInstall -and $code -match '\bnew_current_thread\b') {
+                $archViolations.Add("${file}:${lineNo}: game_install 禁止自建嵌套 tokio current-thread runtime，应复用传入 Handle")
+            }
+        }
+    }
+
+    if ($archViolations.Count) {
+        $archViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($archViolations.Count) 处架构边界违规"
+    }
+
+    Write-Host '工作台 UI 规范门禁检查'
+    $uiViolations = [Collections.Generic.List[string]]::new()
+    $workbenchSources = $rustSources | Where-Object { $_.StartsWith('crates/workbench/src/') }
+
+    foreach ($file in $workbenchSources) {
+        $lines = Get-Content -LiteralPath $file -Encoding UTF8
+        $inConstBlock = $false
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $raw = $lines[$idx]
+            $code = Strip-RustLineComment $raw
+            $lineNo = $idx + 1
+
+            # 1. 禁止 NSH 默认 theme() 调用回流
+            if ($code -match '\btheme\(\)') {
+                $uiViolations.Add("${file}:${lineNo}: 禁止调用 NSH 默认 theme()，请使用 launcher.rs 语义令牌")
+            }
+
+            # 2. 禁止纯黑文本/背景（豁免 DIALOG_BACKDROP 常量定义）
+            if ($code -match '\bblack\(\)' -or ($code -match '0x0000_0000|#000000' -and $code -notmatch '\bDIALOG_BACKDROP\b')) {
+                $uiViolations.Add("${file}:${lineNo}: 禁止使用纯黑 black() / 0x0000_0000 / #000000（正文/主操作用 INK/PRIMARY_BG）")
+            }
+
+            # 3. 禁止矩形圆角超限（> 6px 或 rounded_lg/xl/2xl）
+            if ($code -match '\.rounded_(lg|xl|2xl)\s*\(') {
+                $uiViolations.Add("${file}:${lineNo}: 禁止使用大于 6px 的圆角辅助方法（.rounded_lg/xl/2xl）")
+            }
+            foreach ($rm in [regex]::Matches($code, '\.rounded\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
+                $radius = [double]$rm.Groups[1].Value
+                if ($radius -gt 6.0) {
+                    $uiViolations.Add("${file}:${lineNo}: 矩形圆角 ${radius}px 超出 6px 上限")
+                }
+            }
+
+            # 4. 禁止在函数体内内联 AdaptiveColor::rgb(...)（仅允许顶层 const 语义令牌声明）
+            if ($code -match '^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+[A-Z0-9_]+.*\[') {
+                $inConstBlock = $true
+            }
+            if ($code -match '\bAdaptiveColor::rgb\s*\(') {
+                $isTopLevelConst = $code -match '^(?:pub(?:\([^)]*\))?\s+)?const\s+[A-Z0-9_]+:'
+                if (-not $isTopLevelConst -and -not $inConstBlock) {
+                    $uiViolations.Add("${file}:${lineNo}: 禁止在函数体或组件装配代码中内联 AdaptiveColor::rgb(...)，请抽为语义 const 令牌")
+                }
+            }
+            if ($inConstBlock -and $code -match '^\s*\];') {
+                $inConstBlock = $false
+            }
+
+            # 5. 禁止自建独立深浅主题 Signal<bool>（必须使用 nsh_core::prelude::dark() 单源状态）
+            if ($code -match '\b(is_dark|dark_mode|theme_dark)\s*:\s*Signal<\s*bool\s*>') {
+                $uiViolations.Add("${file}:${lineNo}: 禁止缓存独立深浅主题 Signal<bool>，请直接读取 dark() 并通过 set_color_scheme 切换")
+            }
+
+            # 6. 已收敛工作台页面强制 4px 间距/内边距网格（豁免 0/1/2 细件）
+            if ($file -eq 'crates/workbench/src/launcher/settings.rs' -or $file -eq 'crates/workbench/src/launcher/topbar.rs') {
+                foreach ($sm in [regex]::Matches($code, '\.(p|px|py|gap)\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
+                    $val = [double]$sm.Groups[2].Value
+                    if ($val -gt 2.0 -and ($val % 4.0) -ne 0.0) {
+                        $uiViolations.Add("${file}:${lineNo}: .$($sm.Groups[1].Value)(px(${val})) 不在 4px 间距网格内")
+                    }
+                }
+            }
+        }
+    }
+
+    if ($uiViolations.Count) {
+        $uiViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($uiViolations.Count) 处工作台 UI 规范违规"
+    }
+
+    Write-Host 'NSH 版本与 MCP 配置同步检查'
+    $syncViolations = [Collections.Generic.List[string]]::new()
+
+    $nshVersions = [Collections.Generic.HashSet[string]]::new()
+    foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
+        if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
+        $content = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8
+        foreach ($m in [regex]::Matches($content, '(?m)^\s*nsh-[a-z0-9-]+\s*=\s*\{[^}]*version\s*=\s*"=?([0-9]+\.[0-9]+\.[0-9]+)"|^\s*nsh-[a-z0-9-]+\s*=\s*"=?([0-9]+\.[0-9]+\.[0-9]+)"')) {
+            $ver = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+            [void]$nshVersions.Add($ver)
+        }
+    }
+    if ($nshVersions.Count -gt 1) {
+        $syncViolations.Add("工作区 Cargo.toml 中 nsh-* 依赖版本不一致：$($nshVersions -join ', ')")
+    } elseif ($nshVersions.Count -eq 1 -and (Get-Command nsh -ErrorAction SilentlyContinue)) {
+        $cliVerOut = (& nsh --version 2>$null | Out-String).Trim()
+        if ($cliVerOut -match '([0-9]+\.[0-9]+\.[0-9]+)') {
+            $cliVer = $Matches[1]
+            $depVer = @($nshVersions)[0]
+            if ($cliVer -ne $depVer) {
+                $syncViolations.Add("nsh CLI 版本 ($cliVer) 与 Cargo.toml 中 nsh-* 依赖版本 ($depVer) 不一致")
+            }
+        }
+    }
+
+    if ((Test-Path -LiteralPath '.agents/mcp.json' -PathType Leaf) -and (Test-Path -LiteralPath 'opencode.jsonc' -PathType Leaf)) {
+        $mcpAuth = Get-Content -LiteralPath '.agents/mcp.json' -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+        $opencodeRaw = Get-Content -LiteralPath 'opencode.jsonc' -Raw -Encoding UTF8
+        $opencodeJson = [regex]::Replace($opencodeRaw, '(?m)^\s*//.*$', '') | ConvertFrom-Json -AsHashtable
+        $authKeys = @($mcpAuth.servers.Keys | Sort-Object) -join ','
+        $ocKeys = @($opencodeJson.mcp.servers.Keys | Sort-Object) -join ','
+        if ($authKeys -ne $ocKeys) {
+            $syncViolations.Add("opencode.jsonc MCP servers ($ocKeys) 与 .agents/mcp.json ($authKeys) 不一致，请运行 ./scripts/sync-mcp.ps1")
+        }
+    }
+
+    if ($syncViolations.Count) {
+        $syncViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($syncViolations.Count) 处配置同步违规"
+    }
+
     Write-Host '协作与技能文档链接检查'
     $docCandidates = [Collections.Generic.List[string]]::new()
-    foreach ($single in @('AGENTS.md', 'CODING_STANDARDS.md', 'GLOSSARY.md')) {
+    foreach ($single in @('AGENTS.md', 'CODING_STANDARDS.md', 'DESIGN.md', 'GLOSSARY.md', 'README.md')) {
         if (Test-Path -LiteralPath $single -PathType Leaf) { $docCandidates.Add((Resolve-Path -LiteralPath $single).Path) }
     }
     foreach ($dir in @('docs/agents', 'docs/adr')) {
         if (Test-Path -LiteralPath $dir -PathType Container) {
-            Get-ChildItem -LiteralPath $dir -File -Filter '*.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
+            Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
         }
     }
     if (Test-Path -LiteralPath '.agents/skills' -PathType Container) {
         Get-ChildItem -LiteralPath '.agents/skills' -Recurse -File -Filter 'SKILL.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
+    }
+    if (Test-Path -LiteralPath 'crates' -PathType Container) {
+        Get-ChildItem -LiteralPath 'crates' -Recurse -File -Filter 'README.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
     }
 
     $brokenLinks = [Collections.Generic.List[string]]::new()

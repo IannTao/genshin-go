@@ -901,6 +901,7 @@ dependencies = [
  "azure_core",
  "base64 0.22.1",
  "chrono",
+ "flate2",
  "futures-util",
  "genshin-go-proxy-protocol",
  "log",

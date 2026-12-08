@@ -5,11 +5,10 @@ use crate::keyboard::{
     with_modal_scope,
 };
 use crate::launcher::{
-    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button,
-    focusable_button, selectable_button,
+    ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
+    button, focusable_button, selectable_button,
 };
 use crate::profile::Profile;
-use nsh_base::theme;
 use nsh_core::element::{KeyOptions, input, on_key_with};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -226,9 +225,12 @@ impl Browse {
                 .test_id("achievement-search")
                 .label("搜索成就名称、描述或 ID")
                 .placeholder("搜索成就名称、描述或 ID")
-                .h_10()
+                .h(px(36.0))
                 .px_3()
-                .bg(move || theme().secondary)
+                .rounded(px(6.0))
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER)
                 .style_when(move || no_uid.get(), Styled::hidden)
                 .value(move || self.query.get())
                 .on_change(move |value: &str| {
@@ -297,7 +299,8 @@ pub(super) fn section(context: Context) -> View {
     } = context;
     let catalog = encyclopedia
         .as_ref()
-        .map(|encyclopedia| Catalog::from_encyclopedia(&encyclopedia.data()).map(Rc::new))
+        .and_then(|encyclopedia| encyclopedia.data().ok())
+        .map(|data| Catalog::from_encyclopedia(&data).map(Rc::new))
         .transpose();
     let browse = Browse {
         query: signal(String::new()),
@@ -449,7 +452,7 @@ fn batch_dialog(
                     .max_w(px(440.0))
                     .p(px(24.0))
                     .gap(px(14.0))
-                    .rounded(px(12.0))
+                    .rounded(px(6.0))
                     .bg(CARD)
                     .border_1()
                     .border_color(BORDER)
@@ -532,7 +535,7 @@ fn workspace_right(state: &WorkspaceState) -> View {
             view()
                 .test_id("achievement-filter-card")
                 .p_3()
-                .rounded(px(10.0))
+                .rounded(px(6.0))
                 .bg(CARD)
                 .gap_2()
                 .child(dynamic({
@@ -549,7 +552,7 @@ fn workspace_right(state: &WorkspaceState) -> View {
             view()
                 .test_id("achievement-list-card")
                 .p_3()
-                .rounded(px(10.0))
+                .rounded(px(6.0))
                 .bg(CARD)
                 .gap_2()
                 .child(dynamic({
@@ -633,7 +636,7 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
         .min_w(px(0.0))
         .px_3()
         .py_2()
-        .rounded(px(8.0))
+        .rounded(px(6.0))
         .role(AccessibilityRole::Button)
         .label(collection_label(entries, category))
         .flex_row()
@@ -673,13 +676,16 @@ fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
         .w(px(252.0))
         .flex_shrink_0()
         .p_3()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .gap_2()
         .child(
             text("成就合辑")
                 .text_size(px(16.0))
-                .font_weight(FontWeight::BOLD),
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(INK),
         )
         .child(collection_button(
             entries,
@@ -718,7 +724,7 @@ fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
     view()
         .test_id("achievement-collection-switch")
         .p_3()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .gap_2()
         .child(
@@ -727,8 +733,10 @@ fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
                     .test_id("achievement-collection-switch-toggle")
                     .px_3()
                     .py_2()
-                    .rounded(px(8.0))
-                    .bg(theme().secondary)
+                    .rounded(px(6.0))
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER)
                     .role(AccessibilityRole::Button)
                     .child(
                         text(format!("当前合辑 · {}", category_name(&entries, current)))
@@ -784,7 +792,7 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
     view()
         .test_id("achievement-overview")
         .p_4()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .gap_2()
         .child(
@@ -826,7 +834,7 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
                             "隐藏成就 {}/{}",
                             stats.hidden_completed, stats.hidden_total
                         ))
-                        .text_size(px(12.5))
+                        .text_size(px(13.0))
                         .text_color(HIDDEN_INK),
                     ),
                 ),
@@ -857,7 +865,7 @@ fn progress_bar(completed: usize, total: usize) -> View {
 fn reward_badge(earned: u32, total: u32) -> View {
     view().px_2().py_1().rounded(px(6.0)).bg(REWARD_BG).child(
         text(format!("原石 {earned}/{total}"))
-            .text_size(px(12.5))
+            .text_size(px(13.0))
             .font_weight(FontWeight::BOLD)
             .text_color(REWARD_INK),
     )
@@ -904,8 +912,10 @@ fn filter_controls(
                 .test_id("achievement-batch-toggle")
                 .px_3()
                 .py_2()
-                .rounded(px(8.0))
-                .bg(theme().secondary)
+                .rounded(px(6.0))
+                .bg(CARD)
+                .border_1()
+                .border_color(BORDER)
                 .role(AccessibilityRole::Button)
                 .child(text(label).min_w(px(0.0))),
             move |_| {
@@ -1132,8 +1142,8 @@ fn group_view(
     view()
         .test_id(&format!("achievement-group-{id}"))
         .p_3()
-        .rounded(px(8.0))
-        .bg(theme().secondary)
+        .rounded(px(6.0))
+        .bg(CONTROL)
         .gap_2()
         .child(heading)
         .child(
@@ -1158,7 +1168,7 @@ fn stage_badge(number: u32) -> View {
     };
     view().px_2().py_1().rounded(px(5.0)).bg(BORDER).child(
         text(label)
-            .text_size(px(11.5))
+            .text_size(px(12.0))
             .font_weight(FontWeight::BOLD)
             .text_color(MUTED_INK),
     )
@@ -1167,7 +1177,7 @@ fn stage_badge(number: u32) -> View {
 fn achievement_reward_badge(reward: u32) -> View {
     view().px_2().py_1().rounded(px(5.0)).bg(REWARD_BG).child(
         text(format!("原石 {reward}"))
-            .text_size(px(11.5))
+            .text_size(px(12.0))
             .font_weight(FontWeight::BOLD)
             .text_color(REWARD_INK),
     )
@@ -1176,7 +1186,7 @@ fn achievement_reward_badge(reward: u32) -> View {
 fn hidden_badge() -> View {
     view().px_2().py_1().rounded(px(5.0)).bg(HIDDEN_BG).child(
         text("隐藏")
-            .text_size(px(11.5))
+            .text_size(px(12.0))
             .font_weight(FontWeight::BOLD)
             .text_color(HIDDEN_INK),
     )

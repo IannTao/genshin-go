@@ -3,8 +3,10 @@
 use super::{Category, Data, Encyclopedia, Entry, EntryRef};
 use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
 use crate::keyboard::register_input;
-use crate::launcher::{ACCENT, BORDER, CARD, INK, MUTED_INK, action_button, selectable_button};
-use nsh_base::theme;
+use crate::launcher::{
+    ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, action_button,
+    secondary_button_style, selectable_button,
+};
 use nsh_core::element::{image, input};
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -247,7 +249,9 @@ pub(crate) fn section(
     let Some(encyclopedia) = encyclopedia else {
         return unavailable();
     };
-    let data = encyclopedia.data();
+    let Ok(data) = encyclopedia.data() else {
+        return unavailable();
+    };
     let browse = Browse {
         tab: signal(Tab::Characters),
         query: signal(String::new()),
@@ -336,19 +340,11 @@ fn header(data: &Data) -> View {
         .items_center()
         .gap_2()
         .child(
-            text(format!(
-                "原神 {} 简体中文游戏资料，离线也可随时查阅",
-                data.game_version()
-            ))
-            .text_color(MUTED_INK)
-            .min_w(px(0.0)),
-        )
-        .child(
             view()
                 .test_id("encyclopedia-version")
                 .px_3()
                 .py_1()
-                .rounded(px(14.0))
+                .rounded(px(6.0))
                 .bg(CARD)
                 .border_1()
                 .border_color(BORDER)
@@ -363,9 +359,17 @@ fn header(data: &Data) -> View {
 fn category_tabs(browse: Browse) -> View {
     view()
         .test_id("encyclopedia-tabs")
+        .w_full()
+        .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
+        .items_center()
         .gap_2()
+        .p(px(6.0))
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .children(Tab::ALL.into_iter().map(|target| {
             selectable_button(
                 target.test_id(),
@@ -388,12 +392,12 @@ fn search_row(query: Signal<String>) -> View {
             .test_id("encyclopedia-search")
             .label("搜索中文名称、称号、材料或效果关键词")
             .placeholder("搜索中文名称、称号、材料或效果关键词")
-            .h(px(38.0))
+            .h(px(36.0))
             .flex_1()
             .min_w(px(200.0))
             .px_3()
-            .rounded(px(8.0))
-            .bg(move || theme().background)
+            .rounded(px(6.0))
+            .bg(CARD)
             .border_1()
             .border_color(BORDER)
             .value(move || query.get())
@@ -412,12 +416,13 @@ fn search_row(query: Signal<String>) -> View {
             } else {
                 action_button("清除搜索", move || query.set(String::new()))
                     .test_id("encyclopedia-search-clear")
-                    .h(px(38.0))
+                    .h(px(36.0))
                     .px_3()
                     .bg(CARD)
                     .text_color(INK)
                     .border_1()
                     .border_color(BORDER)
+                    .rounded(px(6.0))
                     .into_element()
             }
         }))
@@ -482,7 +487,7 @@ fn empty(tab: Tab, browse: Browse, selected: &Filters) -> View {
         .gap_2()
         .items_start()
         .p_4()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -490,15 +495,13 @@ fn empty(tab: Tab, browse: Browse, selected: &Filters) -> View {
         .child(text("可以调整筛选条件，或换一个分类继续浏览。").text_color(MUTED_INK));
     if selected.is_active() {
         empty = empty.child(
-            action_button("清除筛选", move || {
+            secondary_button_style(action_button("清除筛选", move || {
                 browse.filters.set(Filters::default());
-            })
+            }))
             .test_id("encyclopedia-clear-filters")
             .px_3()
             .py_2()
-            .rounded(px(7.0))
-            .bg(theme().secondary)
-            .text_color(INK),
+            .rounded(px(6.0)),
         );
     }
     empty
@@ -550,7 +553,7 @@ fn card(
         .min_w(px(0.0))
         .gap_3()
         .p_3()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -655,7 +658,7 @@ fn search_group(
         .test_id(&format!("encyclopedia-search-group-{}", tab.key()))
         .gap_1()
         .p_3()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -764,14 +767,22 @@ fn filter_chip(field: Field, value: Option<String>, label: String, browse: Brows
     .px_2()
     .py_1()
     .rounded(px(6.0))
+    .border_1()
+    .border_color(BORDER)
     .bg(move || {
         if background_selected() {
-            ACCENT
+            NAV_ACTIVE_BG
         } else {
-            theme().secondary
+            CARD
         }
     })
-    .text_color(move || if text_selected() { white().into() } else { INK })
+    .text_color(move || {
+        if text_selected() {
+            NAV_ACTIVE_INK
+        } else {
+            MUTED_INK
+        }
+    })
     .accessibility_state(move || AccessibilityState {
         selected: selected(),
         ..Default::default()
@@ -793,7 +804,7 @@ fn pagination(
         .justify_between()
         .gap_2()
         .p_3()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -840,7 +851,7 @@ fn pager_button(
     let base = view()
         .px_3()
         .py_1()
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .role(AccessibilityRole::Button)
         .child(text(label).min_w(px(0.0)))
         .test_id(test_id)
@@ -1317,7 +1328,7 @@ fn image_slot(images: Option<&ImageCache>, entry: &Entry, category: Category, si
         image(move || src.get())
             .w(px(size))
             .h(px(size))
-            .rounded(px(10.0))
+            .rounded(px(6.0))
             .overflow_hidden(),
     )
 }

@@ -1,6 +1,9 @@
 //! Account authorization UI; external effects use the application's environment.
 use crate::keyboard::{FocusHandle, current_focus, restore_focus_with};
-use crate::launcher::{MiyoushePort, button, focusable_button};
+use crate::launcher::{
+    CONTROL, INK, MUTED_INK, MiyoushePort, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button, card_heading,
+    card_surface, focusable_button,
+};
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
 use nsh_base::alert_dialog;
@@ -119,7 +122,7 @@ pub(crate) fn community_page(
     let refresh_miyoushe = miyoushe.clone();
     let feedback = move || controls.feedback(refresh_db.clone(), refresh_miyoushe.clone());
     view()
-        .gap_2()
+        .gap_3()
         .child(
             text(move || {
                 profile.with(|profile| {
@@ -129,8 +132,9 @@ pub(crate) fn community_page(
                     )
                 })
             })
-            .text_size(px(24.0))
-            .font_weight(FontWeight::BOLD),
+            .text_size(px(16.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(INK),
         )
         .child(today)
         .child(when(
@@ -138,7 +142,11 @@ pub(crate) fn community_page(
             feedback.clone(),
         ))
         .child(history)
-        .child(game_section)
+        .child(
+            card_surface()
+                .test_id("game-sign-in-card")
+                .child(game_section),
+        )
         .child(saved_account_view(
             controls,
             db,
@@ -160,6 +168,10 @@ pub(crate) fn community_page(
     clippy::too_many_arguments,
     reason = "keeps the account state signals explicit at the single render site"
 )]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps the authorization status, attributes, and actions together"
+)]
 fn saved_account_view(
     controls: AccountControls,
     db: Result<LocalDb, String>,
@@ -176,9 +188,19 @@ fn saved_account_view(
         let start_db = db.clone();
         let start_miyoushe = miyoushe.clone();
         let Some(account) = profile.get().account else {
-            return view()
-                .gap_2()
-                .child(text("尚未保存米哈游账号"))
+            return card_surface()
+                .test_id("account-authorization-card")
+                .child(card_heading("米哈游授权"))
+                .child(
+                    text("尚未保存米哈游账号")
+                        .text_size(px(14.0))
+                        .text_color(INK),
+                )
+                .child(
+                    text("扫码添加米哈游账号后，社区签到与游戏签到会自动检查并保存到本机。")
+                        .text_size(px(13.0))
+                        .text_color(MUTED_INK),
+                )
                 .child(idle.then(|| {
                     let (add_button, handle) =
                         focusable_button("扫码添加米哈游账号", move |_| {
@@ -190,34 +212,98 @@ fn saved_account_view(
                         crate::keyboard::restore_focus(handle);
                     }
                     add_button
-                }));
+                }))
+                .into_element();
         };
         let id = account.account_id.clone();
         let manage_db = db.clone();
         let manage_miyoushe = miyoushe.clone();
-        view()
-            .gap_2()
-            .child(text(format!("已验证游戏 UID：{}", account.uid)))
-            .child(text(
-                "自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。",
-            ))
-            .child((idle && !needs_renewal.get()).then(|| {
-                button(format!("重新扫码：{id}"), move || {
-                    entry.set(AuthorizationEntry::Account);
-                    controls.start(start_db.clone(), start_miyoushe.clone());
-                })
-            }))
-            .child(idle.then(|| {
-                button("管理授权", move || {
-                    managing.update(|open| *open = !*open);
-                })
-            }))
-            .child(when(
-                move || idle && managing.get(),
+        let mut actions = view()
+            .w_full()
+            .min_w(px(0.0))
+            .flex_row()
+            .flex_wrap()
+            .gap_2();
+        if idle && !needs_renewal.get() {
+            actions = actions.child(button(format!("重新扫码：{id}"), {
+                let db = start_db.clone();
+                let miyoushe = start_miyoushe.clone();
                 move || {
-                    controls.management(manage_db.clone(), manage_miyoushe.clone(), account.clone())
-                },
-            ))
+                    entry.set(AuthorizationEntry::Account);
+                    controls.start(db.clone(), miyoushe.clone());
+                }
+            }));
+        }
+        if idle {
+            actions = actions.child(button("管理授权", move || {
+                managing.update(|open| *open = !*open);
+            }));
+        }
+        view()
+            .test_id("account-authorization-card")
+            .child(
+                card_surface()
+                    .child(
+                        view()
+                            .w_full()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(card_heading("米哈游授权"))
+                            .child(
+                                view()
+                                    .flex_shrink_0()
+                                    .px(px(8.0))
+                                    .py(px(2.0))
+                                    .rounded_full()
+                                    .bg(if needs_renewal.get() {
+                                        CONTROL
+                                    } else {
+                                        NAV_ACTIVE_BG
+                                    })
+                                    .child(
+                                        text(if needs_renewal.get() {
+                                            "需续期"
+                                        } else {
+                                            "有效"
+                                        })
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if needs_renewal.get() {
+                                            MUTED_INK
+                                        } else {
+                                            NAV_ACTIVE_INK
+                                        }),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        text(format!("已验证游戏 UID：{}", account.uid))
+                            .text_size(px(13.0))
+                            .text_color(INK),
+                    )
+                    .child(
+                        text("自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。")
+                            .w_full()
+                            .min_w(px(0.0))
+                            .text_size(px(13.0))
+                            .text_color(MUTED_INK),
+                    )
+                    .child(actions)
+                    .child(when(
+                        move || idle && managing.get(),
+                        move || {
+                            controls.management(
+                                manage_db.clone(),
+                                manage_miyoushe.clone(),
+                                account.clone(),
+                            )
+                        },
+                    )),
+            )
+            .into_element()
     })
 }
 

@@ -75,6 +75,13 @@ impl MiyoushePort for NativeMiyousheAdapter {
     ) -> crate::game_sign_in::Operation {
         Box::pin(crate::game_sign_in_service::sign_in(request))
     }
+
+    fn sync_mihoyo_materials(
+        &self,
+        request: crate::launcher::MaterialSyncRequest,
+    ) -> crate::launcher::MaterialSyncOperation {
+        Box::pin(crate::inventory::fetch_materials(request))
+    }
 }
 
 pub(crate) struct NativeDesktopHost {

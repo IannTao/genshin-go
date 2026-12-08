@@ -1,8 +1,10 @@
 use super::launch::GameLauncher;
 use super::{
-    ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, DesktopHost, DirectoryPurpose, INK,
-    InstallationState, MUTED_INK, Page, SavedDirectory, WorkbenchAppearance, action_button,
-    action_button_with, button, find_installations, reactive_action_button, select, toggle_switch,
+    BODY_INK, BORDER, CARD, CONTROL, DIALOG_BACKDROP, DesktopHost, DirectoryPurpose, INK,
+    InstallationState, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, Page,
+    SavedDirectory, WorkbenchAppearance, action_button, action_button_with, button, card_surface,
+    find_installations, primary_button_style, reactive_action_button, secondary_button_style,
+    select, toggle_switch,
 };
 #[cfg(target_os = "windows")]
 use crate::keyboard::{FocusHandle, register_button_with_handle, restore_focus, with_modal_scope};
@@ -36,9 +38,9 @@ pub(super) fn game_management(
     view()
         .gap_4()
         .child(playtime)
-        .child(install.details())
+        .child(install.task_card())
+        .child(install.status_cards())
         .child(directory.management())
-        .child(install.setup())
 }
 
 #[expect(
@@ -64,9 +66,11 @@ pub(super) fn home(
         .w_full()
         .min_w(px(0.0))
         .flex_row()
-        .rounded(px(12.0))
+        .rounded(px(6.0))
         .overflow_hidden()
-        .bg(AdaptiveColor::rgb(0x00e5_ecdb, 0x0025_3b32))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .child(
             view()
                 .test_id("launcher-home-copy")
@@ -93,26 +97,31 @@ pub(super) fn home(
                 .gap_3()
                 .justify_center()
                 .items_start()
-                .child(text("Windows · 国服官服").text_size(px(13.0)))
+                .child(
+                    text("Windows · 国服官服")
+                        .text_size(px(13.0))
+                        .text_color(MUTED_INK),
+                )
                 .child(
                     text("原神启动器")
                         .text_size(move || {
                             px(if appearance.narrow_content() {
-                                25.0
+                                24.0
                             } else {
-                                38.0
+                                30.0
                             })
                         })
-                        .font_weight(FontWeight::BOLD),
+                        .text_color(INK),
                 )
                 .child(
                     text(move || state.with(|state| state.message.clone()))
                         .w_full()
-                        .min_w(px(0.0)),
+                        .min_w(px(0.0))
+                        .text_size(px(14.0))
+                        .text_color(BODY_INK),
                 )
                 .child(playtime)
                 .child(directory.home_actions(install, open_install))
-                .child(button("管理游戏", move || page.set(Page::Game)))
                 .child(install.home_status()),
         )
         .child(
@@ -168,7 +177,7 @@ fn card(test_id: &'static str) -> View {
         .flex_1()
         .min_w(px(220.0))
         .p(px(16.0))
-        .rounded(px(11.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -190,7 +199,8 @@ fn card_header(
             text(title)
                 .test_id(title_id)
                 .text_size(px(16.0))
-                .font_weight(FontWeight::BOLD),
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(INK),
         )
         .child(view().flex_1().min_w(px(0.0)))
         .child(
@@ -200,19 +210,19 @@ fn card_header(
                 .px(px(8.0))
                 .py(px(2.0))
                 .rounded_full()
-                .bg(CONTROL)
+                .bg(NAV_ACTIVE_BG)
                 .child(
                     text(badge)
                         .test_id(&format!("{badge_id}-text"))
-                        .text_size(px(11.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(ACCENT),
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(NAV_ACTIVE_INK),
                 ),
         )
 }
 
 fn home_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
-    action_button(label, action).bg(CONTROL).text_color(INK)
+    secondary_button_style(action_button(label, action))
 }
 
 fn property_row(
@@ -231,7 +241,7 @@ fn property_row(
                 .w_full()
                 .min_w(px(0.0))
                 .text_size(px(13.0))
-                .text_color(INK),
+                .text_color(BODY_INK),
         )
 }
 
@@ -270,7 +280,7 @@ fn sign_in_card(
         ))
         .child(
             text("同时追踪社区签到（米游币）与原神游戏签到（游戏福利）。")
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
         )
         .child(property_row(
@@ -316,7 +326,7 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
         ))
         .child(
             text("不同游戏 UID 的数据独立隔离，切换后立即刷新当前页签。")
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
         )
         .child(property_row(
@@ -369,7 +379,7 @@ fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> V
         ))
         .child(
             text("游戏目录、下载安装与插件注入统一在游戏管理和插件管理中维护。")
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
         )
         .child(property_row(
@@ -433,7 +443,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
         .w_full()
         .min_w(px(0.0))
         .p(px(16.0))
-        .rounded(px(12.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -448,7 +458,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
             text("逐件挑选圣遗物保存预设；代理在线时可一键穿戴，并按场景或队伍自动换装。")
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(MUTED_INK),
         )
         .child(property_row(
@@ -519,7 +529,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                     text(move || error_session.error().unwrap_or_default())
                         .w_full()
                         .min_w(px(0.0))
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .text_color(MUTED_INK),
                 ),
         )
@@ -548,7 +558,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                         .unwrap_or_default()
                         .to_owned()
                 }))
-                .text_size(px(11.5))
+                .text_size(px(12.0))
                 .text_color(MUTED_INK),
         )
         .child(
@@ -635,7 +645,7 @@ fn auto_wear_confirm_dialog(session: AutoWearSession) -> nsh_core::element::Moda
                     .max_w(px(460.0))
                     .p(px(24.0))
                     .gap(px(14.0))
-                    .rounded(px(12.0))
+                    .rounded(px(6.0))
                     .bg(CARD)
                     .border_1()
                     .border_color(BORDER)
@@ -643,8 +653,8 @@ fn auto_wear_confirm_dialog(session: AutoWearSession) -> nsh_core::element::Moda
                         text("开启全局自动换装？")
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(19.0))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(INK),
                     )
                     .child(
@@ -654,7 +664,7 @@ fn auto_wear_confirm_dialog(session: AutoWearSession) -> nsh_core::element::Moda
                         .test_id("home-auto-wear-confirm-body")
                         .w_full()
                         .min_w(px(0.0))
-                        .text_size(px(13.5))
+                        .text_size(px(13.0))
                         .text_color(MUTED_INK),
                     )
                     .child(
@@ -679,12 +689,11 @@ fn confirm_dialog_button(
     primary: bool,
     action: impl Fn() + 'static,
 ) -> (View, Option<FocusHandle>) {
-    let frame = view()
+    let mut frame = view()
         .test_id(test_id)
-        .px_3()
-        .py_2()
-        .rounded(px(8.0))
-        .bg(if primary { ACCENT } else { CONTROL })
+        .px(px(16.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
         .role(AccessibilityRole::Button)
         .label(label)
         .child(
@@ -692,12 +701,16 @@ fn confirm_dialog_button(
                 .min_w(px(0.0))
                 .text_size(px(13.0))
                 .font_weight(if primary {
-                    FontWeight::BOLD
+                    FontWeight::SEMIBOLD
                 } else {
                     FontWeight::NORMAL
-                })
-                .text_color(if primary { white().into() } else { INK }),
+                }),
         );
+    frame = if primary {
+        primary_button_style(frame)
+    } else {
+        secondary_button_style(frame)
+    };
     register_button_with_handle(frame, move |_| action(), None)
 }
 
@@ -711,7 +724,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
         .w_full()
         .min_w(px(0.0))
         .p(px(16.0))
-        .rounded(px(12.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
@@ -787,10 +800,10 @@ impl DirectoryControls {
                 reactive_action_button(launch_label, move || controls.launcher.request())
                     .test_id("launcher-ordinary-launch")
                     .max_w(relative(1.0))
-                    .bg(ACCENT)
-                    .text_color(white())
-                    .px_4()
-                    .py_3()
+                    .bg(PRIMARY_BG)
+                    .text_color(PRIMARY_INK)
+                    .px(px(20.0))
+                    .py(px(8.0))
                     .style_when(move || !ready(), Styled::hidden)
             }))
             .child(self.launcher.status())
@@ -856,9 +869,16 @@ impl DirectoryControls {
                             selected: state.with(|s| s.candidate.as_ref() == Some(&selected_path)),
                             ..Default::default()
                         })
-                        .bg(CONTROL)
-                        .text_color(INK)
-                        .selected(|style| style.bg(ACCENT).text_color(white()))
+                        .bg(CARD)
+                        .border_1()
+                        .border_color(BORDER)
+                        .text_color(MUTED_INK)
+                        .selected(|style| {
+                            style
+                                .bg(NAV_ACTIVE_BG)
+                                .text_color(NAV_ACTIVE_INK)
+                                .border_color(NAV_ACTIVE_BG)
+                        })
                         .into_element()
                     })
                     .collect::<Vec<_>>()
@@ -879,9 +899,9 @@ impl DirectoryControls {
                 )
                 .0
                 .disabled(move || state.with(|s| s.chosen_candidate().is_none()))
-                .bg(ACCENT)
-                .text_color(white())
-                .disabled_style(|style| style.bg(CONTROL).text_color(INK)),
+                .bg(PRIMARY_BG)
+                .text_color(PRIMARY_INK)
+                .disabled_style(|style| style.bg(CONTROL).text_color(MUTED_INK)),
             )
     }
 
@@ -890,12 +910,14 @@ impl DirectoryControls {
         let manual = signal(String::new());
         let refresh_desktop = self.desktop.clone();
         let path_desktop = self.desktop.clone();
-        view()
+        card_surface()
+            .test_id("game-directory-card")
             .gap_2()
             .child(
                 text("游戏目录")
-                    .text_size(px(24.0))
-                    .font_weight(FontWeight::BOLD),
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(INK),
             )
             .child(
                 text(move || {
@@ -937,9 +959,12 @@ impl DirectoryControls {
                             input()
                                 .test_id("game-directory")
                                 .label("游戏目录")
-                                .h_10()
+                                .h(px(36.0))
                                 .px_3()
-                                .bg(CONTROL)
+                                .rounded(px(6.0))
+                                .bg(CARD)
+                                .border_1()
+                                .border_color(BORDER)
                                 .placeholder("游戏目录（含 YuanShen.exe）")
                                 .value(move || manual.get())
                                 .on_change(move |value: &str| manual.set(value.to_owned())),
@@ -988,8 +1013,10 @@ impl DirectoryControls {
             Some(Rc::new(move || !picking.get_untracked())),
         )
         .0
-        .bg(CONTROL)
+        .bg(CARD)
         .text_color(INK)
+        .border_1()
+        .border_color(BORDER)
         .disabled(move || picking.get())
     }
 }

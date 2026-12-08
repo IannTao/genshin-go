@@ -3,3 +3,4 @@
 *.jpg binary
 *.png binary
 *.dll binary
+*.deflate binary

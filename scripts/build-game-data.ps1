@@ -251,6 +251,9 @@ if (-not [string]::IsNullOrEmpty($parent)) {
 }
 $json = $document | ConvertTo-Json -Depth 16
 [IO.File]::WriteAllText($output, $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+if ([IO.Path]::GetFullPath($output) -eq [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..' 'assets' 'game-data.json'))) {
+    & (Join-Path $PSScriptRoot 'compress-assets.ps1') -Only game-data
+}
 
 Write-Host ("已生成游戏数据表：{0}" -f $output)
 Write-Host ("武器 {0} · 圣遗物 {1} · 词条 {2} · 角色 {3} · 技能 {4}" -f

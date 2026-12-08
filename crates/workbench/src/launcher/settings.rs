@@ -1,6 +1,6 @@
 use super::{
-    ACCENT, BORDER, CARD, CONTROL, INK, LibraryServices, MUTED_INK, WorkbenchAppearance,
-    selectable_button,
+    ACCENT, BORDER, CARD, CONTROL, INK, LibraryServices, MUTED_INK, PRIMARY_BG, PRIMARY_INK,
+    WorkbenchAppearance, segment_button, segmented_control,
 };
 #[cfg(target_os = "windows")]
 use crate::{
@@ -162,13 +162,16 @@ impl LibraryRuntime {
 fn settings_card(title: &'static str, description: &'static str, controls: View) -> View {
     view()
         .p_4()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .gap_2()
         .child(
             text(title)
                 .text_size(px(16.0))
-                .font_weight(FontWeight::BOLD),
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(INK),
         )
         .child(text(description).text_size(px(13.0)).text_color(MUTED_INK))
         .child(controls)
@@ -196,14 +199,14 @@ fn settings_tab(
                 .px_3()
                 .text_size(px(14.0))
                 .text_color(move || if selected() { INK } else { MUTED_INK })
-                .style_when(selected, |style| style.font_weight(FontWeight::BOLD)),
+                .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD)),
         )
         .child(
             view()
                 .test_id(indicator_id)
-                .h(px(2.0))
+                .h(px(3.0))
                 .w_full()
-                .rounded(px(1.0))
+                .rounded(px(2.0))
                 .bg(move || {
                     if selected() {
                         ACCENT
@@ -222,42 +225,38 @@ fn appearance_settings(appearance: WorkbenchAppearance) -> View {
         .child(settings_card(
             "界面主题",
             "选择浅色或深色。顶栏与此处反映同一主题状态。",
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(selectable_button(
+            view().flex_row().child(segmented_control([
+                segment_button(
                     "theme-option-light",
                     "浅色",
                     move || !WorkbenchAppearance::is_dark(),
                     move || WorkbenchAppearance::set_dark(false),
-                ))
-                .child(selectable_button(
+                ),
+                segment_button(
                     "theme-option-dark",
                     "深色",
                     WorkbenchAppearance::is_dark,
                     move || WorkbenchAppearance::set_dark(true),
-                )),
+                ),
+            ])),
         ))
         .child(settings_card(
             "左侧导航",
             "收起后仅显示图标，悬停可查看模块名称。",
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(selectable_button(
+            view().flex_row().child(segmented_control([
+                segment_button(
                     "sidebar-option-expanded",
                     "展开",
                     move || !appearance.is_collapsed(),
                     move || appearance.set_sidebar_collapsed(false),
-                ))
-                .child(selectable_button(
+                ),
+                segment_button(
                     "sidebar-option-collapsed",
                     "仅图标",
                     move || appearance.is_collapsed(),
                     move || appearance.set_sidebar_collapsed(true),
-                )),
+                ),
+            ])),
         ))
 }
 
@@ -278,25 +277,34 @@ fn encyclopedia_card(library: &LibraryRuntime) -> View {
     let status = library.status;
     let refresh_button = view()
         .test_id("encyclopedia-refresh")
-        .px_3()
-        .py_2()
-        .rounded(px(8.0))
+        .px(px(16.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
         .role(AccessibilityRole::Button)
-        .bg(move || if refreshing.get() { CONTROL } else { ACCENT })
+        .bg(move || {
+            if refreshing.get() {
+                CONTROL
+            } else {
+                PRIMARY_BG
+            }
+        })
         .text_color(move || {
             if refreshing.get() {
                 MUTED_INK
             } else {
-                white().into()
+                PRIMARY_INK
             }
         })
-        .child(text(move || {
-            if refreshing.get() {
-                "正在检查更新…".to_owned()
-            } else {
-                "检查更新".to_owned()
-            }
-        }));
+        .child(
+            text(move || {
+                if refreshing.get() {
+                    "正在检查更新…".to_owned()
+                } else {
+                    "检查更新".to_owned()
+                }
+            })
+            .text_size(px(14.0)),
+        );
     let refresh_button = crate::keyboard::register_button(
         refresh_button,
         Rc::new(move || refresh.refresh()),
@@ -347,7 +355,7 @@ fn encyclopedia_card(library: &LibraryRuntime) -> View {
                             .test_id("encyclopedia-warning")
                             .w_full()
                             .p_3()
-                            .rounded(px(8.0))
+                            .rounded(px(6.0))
                             .bg(CONTROL)
                             .child(text(warning).text_size(px(13.0)).text_color(INK))
                     })
@@ -373,23 +381,23 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
         super::action_button_with("清理图片缓存", move || clear.clear_cache(), None);
     let clear_button = clear_button
         .test_id("image-cache-clear")
-        .bg(CONTROL)
-        .text_color(INK);
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER);
     let limit_row = view()
-        .test_id("image-cache-limits")
         .flex_row()
-        .flex_wrap()
-        .gap_2()
-        .children(CACHE_LIMIT_OPTIONS.map(|(target, test_id, label)| {
-            let set_limit = set_limit.clone();
-            selectable_button(
-                test_id,
-                label,
-                move || limit.get() == target,
-                move || set_limit.set_limit(target),
-            )
-            .into_element()
-        }));
+        .child(segmented_control(CACHE_LIMIT_OPTIONS.map(
+            |(target, test_id, label)| {
+                let set_limit = set_limit.clone();
+                segment_button(
+                    test_id,
+                    label,
+                    move || limit.get() == target,
+                    move || set_limit.set_limit(target),
+                )
+            },
+        )));
 
     settings_card(
         "图片缓存",

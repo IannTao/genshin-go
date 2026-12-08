@@ -20,7 +20,7 @@ use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
 use settings::{SettingsRuntime, settings_page};
-use sidebar::{panel, sidebar};
+use sidebar::{panel, panel_with_actions, sidebar};
 use std::{
     future::Future,
     path::{Path, PathBuf},
@@ -115,6 +115,20 @@ impl Drop for CaptureSession {
 #[cfg(target_os = "windows")]
 pub type CaptureLaunch = Pin<Box<dyn Future<Output = Result<CaptureSession, String>>>>;
 
+/// Preloaded credentials for one `MiYouShe` calculator material sync.
+#[derive(Clone)]
+pub struct MaterialSyncRequest {
+    /// Verified game account that owns the materials.
+    pub account: crate::profile::VerifiedAccount,
+    /// Web Cookie header used for the calculator endpoints.
+    pub web_cookie: String,
+}
+
+/// Outstanding `MiYouShe` calculator material sync keyed to GOOD material counts.
+pub type MaterialSyncOperation = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<std::collections::BTreeMap<String, u32>, String>>>,
+>;
+
 /// Narrow remote `MiYouShe` port used for account authorization and sign-in.
 pub trait MiyoushePort {
     /// Creates a new QR authorization session for the given local device identifier.
@@ -178,6 +192,11 @@ pub trait MiyoushePort {
                 crate::game_sign_in::UNSUPPORTED.into(),
             ))
         })
+    }
+
+    /// Fetches the authorized UID's growth materials from the `MiYouShe` calculator.
+    fn sync_mihoyo_materials(&self, _request: MaterialSyncRequest) -> MaterialSyncOperation {
+        Box::pin(async { Err("本期仅支持 Windows 米游社材料同步".into()) })
     }
 }
 
@@ -456,24 +475,51 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
     });
 }
 
-pub(crate) const ACCENT: AdaptiveColor = AdaptiveColor::rgb(0x0021_5b49, 0x002f_7d65);
-const PAPER: AdaptiveColor = AdaptiveColor::rgb(0x00f4_f5ef, 0x0017_2420);
-pub(crate) const SURFACE: AdaptiveColor = AdaptiveColor::rgb(0x00f5_f8f7, 0x0012_1d1a);
-pub(crate) const CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_fef8, 0x001d_2d28);
-pub(crate) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00dc_e4ea, 0x0029_4038);
-pub(crate) const INK: AdaptiveColor = AdaptiveColor::rgb(0x0020_3832, 0x00f4_f5ef);
-pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0058_6e65, 0x009d_b5ac);
+// ---------------------------------------------------------------------------
+// 语义令牌（DESIGN.md 第 01/07 节）
+//
+// 浅色：以 DESIGN.md 第 01 节色板为准，仅按 .fig 的绿灰色相做 1–3 点的微调
+//       （纸白 #fafafa → #fafbfa，发丝边 #ebebeb → #eaedeb），明度关系不变。
+// 深色：DESIGN.md 未定义。推导依据：
+//   1. 底色取 .fig 深色页底 #101720，卡片 #17232D，顶栏/侧栏 #151F29
+//      （docs/design/fig-vs-app-style-gaps.md 第 1 节深色对照表）；
+//   2. 明度关系沿用 DESIGN.md：页面 < 侧栏 < 卡片，卡片比页底亮一档，
+//      文字 INK 对纸底 ≥ 12:1、MUTED_INK ≥ 4.5:1；
+//   3. 色相统一收在 .fig 的冷石板蓝（200°–210°）与终端绿（ACCENT）两支，
+//      不再引入绿灰以外的第三套色相。
+// ---------------------------------------------------------------------------
+const PAPER: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fbfa, 0x0010_1720);
+pub(crate) const SURFACE: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fbfa, 0x0015_1f29);
+pub(crate) const CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0017_232d);
+pub(crate) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00ea_edeb, 0x0030_4452);
+pub(crate) const INK: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00e6_f0f5);
+pub(crate) const BODY_INK: AdaptiveColor = AdaptiveColor::rgb(0x004d_4d4d, 0x00b9_c8d2);
+pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0066_6666, 0x00a6_b8c6);
+pub(crate) const ACCENT: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
+/// 主操作：浅色近黑底白字，深色亮底深字（DESIGN.md 主操作语义）。
+pub(crate) const PRIMARY_BG: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00e8_eef0);
+pub(crate) const PRIMARY_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0010_1720);
+/// 轻控件底：用纸白与卡片之间的中性阶替代 NSH `theme()` 灰块。
+pub(crate) const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00f1_f3f2, 0x001b_2733);
+/// 表头 / 输入底：浅色回到纸白中性阶，深色用卡片同族的深一档。
+pub(crate) const TABLE_HEADER: AdaptiveColor = AdaptiveColor::rgb(0x00f7_f8f7, 0x001b_2733);
+/// 选中浅 tint：明度关系参考 .fig `#DEF0E9/#E1EFEA`，色相按 Terminal Green。
+pub(crate) const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e4_efe9, 0x001b_332e);
+pub(crate) const NAV_ACTIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
+/// 业务危险色：全仓唯一一套（DESIGN.md 01 节未定义，取 .fig 深色语义色推导）。
+pub(crate) const DANGER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fa_eceb, 0x003d_2225);
+pub(crate) const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00d8_a2a0, 0x0070_454a);
+pub(crate) const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b8_3c36, 0x00f2_9b95);
+pub(crate) const DANGER_SOLID_BG: AdaptiveColor = AdaptiveColor::rgb(0x00b8_3c36, 0x00a3_453f);
+pub(crate) const DANGER_SOLID_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f0ee, 0x00ff_f0ee);
+const NAV_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f3_f5f4, 0x001a_2530);
+const TOOLTIP_BG: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00eb_ebeb);
+const TOOLTIP_INK: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fafa, 0x0017_1717);
 /// Defines the shared modal scrim drawn behind every workbench dialog.
-pub(crate) const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0026_3744, 0x0009_0e14);
+pub(crate) const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x0000_0000);
 const NARROW_CONTENT_WIDTH: f32 = 560.0;
 const OVERVIEW_ONE_COLUMN_WIDTH: f32 = 480.0;
 const OVERVIEW_TWO_COLUMN_WIDTH: f32 = 800.0;
-pub(crate) const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00e0_e8da, 0x002a_473d);
-pub(crate) const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e1_efea, 0x0021_4439);
-pub(crate) const NAV_ACTIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0013_6658, 0x008b_e0c5);
-const NAV_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ea_f4ef, 0x001b_352d);
-const TOOLTIP_BG: AdaptiveColor = AdaptiveColor::rgb(0x0015_2822, 0x00eb_f4f0);
-const TOOLTIP_INK: AdaptiveColor = AdaptiveColor::rgb(0x00f4_f5ef, 0x0015_2822);
 
 const SIDEBAR_EXPANDED_WIDTH: f32 = 212.0;
 const SIDEBAR_COLLAPSED_WIDTH: f32 = 72.0;
@@ -572,11 +618,11 @@ fn styled_tooltip<M>(
 
 fn button_frame(label: impl Into<String>) -> View {
     view()
-        .px_3()
-        .py_2()
-        .rounded(px(8.0))
+        .px(px(16.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
         .role(AccessibilityRole::Button)
-        .child(text(label.into()).min_w(px(0.0)))
+        .child(text(label.into()).text_size(px(14.0)).min_w(px(0.0)))
 }
 
 pub(crate) fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
@@ -588,11 +634,11 @@ fn reactive_action_button(
     action: impl Fn() + 'static,
 ) -> View {
     let base = view()
-        .px_3()
-        .py_2()
-        .rounded(px(8.0))
+        .px(px(16.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
         .role(AccessibilityRole::Button)
-        .child(text(label).min_w(px(0.0)));
+        .child(text(label).text_size(px(14.0)).min_w(px(0.0)));
     crate::keyboard::register_button(base, Rc::new(action), None).0
 }
 
@@ -604,20 +650,148 @@ pub(crate) fn action_button_with(
     crate::keyboard::register_button(button_frame(label), Rc::new(action), enabled)
 }
 
+/// 次操作：白底（深色为卡片底）+ 发丝边 + 正文色文字，替代旧的灰绿实心底。
 pub(crate) fn button(label: impl Into<String>, action: impl Fn() + 'static) -> impl IntoElement {
-    action_button(label, action).bg(CONTROL).text_color(INK)
+    secondary_button_style(action_button(label, action))
+}
+
+pub(crate) fn secondary_button_style(button: View) -> View {
+    button
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER)
+}
+
+/// 唯一高权重主操作：浅色近黑底白字，深色亮底深字。
+pub(crate) fn primary_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
+    let button = primary_button_style(button_frame(label));
+    crate::keyboard::register_button(button, Rc::new(action), None).0
+}
+
+pub(crate) fn primary_button_style(button: View) -> View {
+    button.bg(PRIMARY_BG).text_color(PRIMARY_INK)
+}
+
+/// 一组不可再分内容的卡片表面：`CARD` + 发丝边 + `6px` 圆角 + `16px` 内边距。
+pub(crate) fn card_surface() -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .p(px(16.0))
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .gap_2()
+}
+
+/// 卡片与区块标题：`16px` / `SEMIBOLD` / `INK`。
+pub(crate) fn card_heading(label: impl Into<SharedString>) -> impl IntoElement {
+    text(label.into())
+        .text_size(px(16.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(INK)
+}
+
+/// 一行「标签：值」，标签固定宽度并弱化为 `MUTED_INK`。
+pub(crate) fn property_line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_baseline()
+        .gap_2()
+        .child(
+            text(label)
+                .w(px(96.0))
+                .flex_shrink_0()
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            text(value)
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(INK),
+        )
+}
+
+/// 页内状态条：一条发丝边卡片容纳 UID、来源、时间与条目数。
+pub(crate) fn status_strip(
+    entries: impl IntoIterator<Item = (SharedString, SharedString)>,
+) -> View {
+    status_strip_with_id("page-status-strip", entries)
+}
+
+/// Builds the shared metadata strip with a page-specific test identifier.
+pub(crate) fn status_strip_with_id(
+    test_id: &'static str,
+    entries: impl IntoIterator<Item = (SharedString, SharedString)>,
+) -> View {
+    view()
+        .test_id(test_id)
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_3()
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .children(entries.into_iter().map(|(label, value)| {
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
+                .child(
+                    text(value)
+                        .text_size(px(13.0))
+                        .text_color(INK)
+                        .tabular_nums(),
+                )
+                .into_element()
+        }))
+}
+
+/// 轻量标签：默认中性底，不抢主操作权重。
+pub(crate) fn quiet_badge(label: impl Into<SharedString>) -> View {
+    view()
+        .flex_shrink_0()
+        .px(px(8.0))
+        .py(px(2.0))
+        .rounded_full()
+        .bg(CONTROL)
+        .child(
+            text(label.into())
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(MUTED_INK),
+        )
+}
+
+/// 页面内的一行发丝分隔线。
+pub(crate) fn hairline() -> View {
+    view().w_full().h(px(1.0)).bg(BORDER)
 }
 
 pub(crate) fn focusable_button(
     label: impl Into<String>,
     action: impl Fn(Option<crate::keyboard::FocusHandle>) + 'static,
 ) -> (View, Option<crate::keyboard::FocusHandle>) {
-    let base = button_frame(label).bg(CONTROL).text_color(INK);
+    let base = secondary_button_style(button_frame(label));
     crate::keyboard::register_button_with_handle(base, action, None)
 }
 
-const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00cb_d5e1, 0x0033_4656);
-const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0012_6650, 0x0083_dfc3);
+const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00e4_e6e5, 0x002a_3a48);
+const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
 const SWITCH_OFF_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00e6_f0f5);
 const SWITCH_ON_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0014_2821);
 
@@ -698,9 +872,63 @@ pub(crate) fn selectable_button(
             selected: selected(),
             ..Default::default()
         })
-        .bg(move || if selected() { ACCENT } else { CONTROL })
-        .text_color(move || if selected() { white().into() } else { INK })
-        .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
+        .border_1()
+        .border_color(BORDER)
+        .bg(move || if selected() { NAV_ACTIVE_BG } else { CARD })
+        .text_color(move || {
+            if selected() {
+                NAV_ACTIVE_INK
+            } else {
+                MUTED_INK
+            }
+        })
+        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
+}
+
+/// 分段控件轨道：浅色轨道 + 白色选中段，替代「两个实心主色按钮」。
+pub(crate) fn segmented_control(segments: impl IntoIterator<Item = View>) -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .p(px(2.0))
+        .gap(px(2.0))
+        .rounded(px(6.0))
+        .bg(CONTROL)
+        .border_1()
+        .border_color(BORDER)
+        .children(segments)
+}
+
+pub(crate) fn segment_button(
+    test_id: &'static str,
+    label: impl Into<String>,
+    selected: impl Fn() -> bool + Copy + 'static,
+    action: impl Fn() + 'static,
+) -> View {
+    let base = view()
+        .test_id(test_id)
+        .px(px(12.0))
+        .py(px(5.0))
+        .rounded(px(6.0))
+        .role(AccessibilityRole::Button)
+        .accessibility_state(move || AccessibilityState {
+            selected: selected(),
+            ..Default::default()
+        })
+        .bg(move || {
+            if selected() {
+                CARD
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .border_1()
+        .border_color(BORDER)
+        .text_color(move || if selected() { INK } else { MUTED_INK })
+        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
+        .child(text(label.into()).text_size(px(13.0)).min_w(px(0.0)));
+    crate::keyboard::register_button(base, Rc::new(action), None).0
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -808,6 +1036,25 @@ impl Page {
     pub(crate) fn label(self) -> &'static str {
         self.meta().label
     }
+
+    /// 页面级说明，作为页头副标题（DESIGN.md `caption` 13px）。
+    pub(crate) fn subtitle(self) -> &'static str {
+        match self {
+            Self::Home => "国服官服工作台入口，集中启动、签到与本地数据。",
+            Self::Game => "游戏目录、下载安装与运行状态。",
+            Self::Community => "米游社账号、社区签到与游戏福利。",
+            Self::Profile => "本机 UID 数据空间、已拥有角色与养成计划。",
+            #[cfg(target_os = "windows")]
+            Self::Wishes => "四池总览、保底水位与抽卡明细。",
+            #[cfg(target_os = "windows")]
+            Self::Inventory => "武器、圣遗物与材料快照。",
+            #[cfg(target_os = "windows")]
+            Self::Achievements => "成就进度、合辑筛选与 UIAF 导入导出。",
+            Self::Encyclopedia => "原神简体中文资料，离线也能随时查阅。",
+            Self::Plugins => "插件注入、游戏内代理与风险确认。",
+            Self::Settings => "外观、资料库与关于。",
+        }
+    }
 }
 
 struct DesktopUi {
@@ -878,7 +1125,7 @@ struct LibraryLinks {
 fn capture_material_keys(
     encyclopedia: Option<&crate::encyclopedia::Encyclopedia>,
 ) -> std::collections::BTreeMap<u32, String> {
-    let Some(data) = encyclopedia.map(crate::encyclopedia::Encyclopedia::data) else {
+    let Some(data) = encyclopedia.and_then(|encyclopedia| encyclopedia.data().ok()) else {
         return std::collections::BTreeMap::new();
     };
     data.entries(crate::encyclopedia::Category::Materials)
@@ -951,12 +1198,16 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let (profile, profile_error) = load_profile(local_db.as_ref());
     let revisions = RoleDataRevisions::new();
     #[cfg(target_os = "windows")]
-    let material_keys = capture_material_keys(encyclopedia.as_ref());
-    #[cfg(target_os = "windows")]
     let playtime_db = local_db.clone();
     let desktop_ui = desktop.map(|host| {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
+        #[cfg(target_os = "windows")]
+        let material_keys = {
+            let encyclopedia = encyclopedia.clone();
+            Rc::new(move || capture_material_keys(encyclopedia.as_ref()))
+                as Rc<dyn Fn() -> std::collections::BTreeMap<u32, String>>
+        };
         #[cfg(target_os = "windows")]
         let capture = crate::capture::sync::Sync::new(
             local_db.clone(),
@@ -1066,22 +1317,33 @@ fn desktop_pages(
     #[cfg(not(target_os = "windows"))]
     let playtime_summary = None::<View>;
     vec![
-        panel(page, Page::Home, appearance, || {
-            home(
-                page,
-                appearance,
-                &ui.directory,
-                &ui.install,
-                profile,
-                community_sign_in,
-                game_sign_in,
-                playtime_summary,
-                open_install,
-                game_proxy,
-                #[cfg(target_os = "windows")]
-                auto_wear,
-            )
-        }),
+        panel_with_actions(
+            page,
+            Page::Home,
+            appearance,
+            || {
+                Some(secondary_button_style(action_button(
+                    "管理游戏",
+                    move || page.set(Page::Game),
+                )))
+            },
+            || {
+                home(
+                    page,
+                    appearance,
+                    &ui.directory,
+                    &ui.install,
+                    profile,
+                    community_sign_in,
+                    game_sign_in,
+                    playtime_summary,
+                    open_install,
+                    game_proxy,
+                    #[cfg(target_os = "windows")]
+                    auto_wear,
+                )
+            },
+        ),
         panel(page, Page::Game, appearance, || {
             #[cfg(target_os = "windows")]
             let playtime = Some(ui.playtime.section());
@@ -1147,6 +1409,7 @@ fn workbench_content(
         profile,
         revisions,
         encyclopedia.clone(),
+        community_miyoushe.clone(),
         &library.open,
     );
     #[cfg(not(target_os = "windows"))]
@@ -1324,6 +1587,10 @@ fn load_profile(
 }
 
 #[cfg(target_os = "windows")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one table lists the record pages sharing the workbench session"
+)]
 fn record_pages(
     page: Signal<Page>,
     appearance: WorkbenchAppearance,
@@ -1331,6 +1598,7 @@ fn record_pages(
     profile: Signal<crate::profile::Profile>,
     revisions: RoleDataRevisions,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    miyoushe: Rc<dyn MiyoushePort>,
     library_open: &Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
 ) -> [Scroll; 3] {
     let inventory_db = (*local_db).clone();
@@ -1375,6 +1643,8 @@ fn record_pages(
                         profile,
                         revision: revisions.inventory,
                         encyclopedia: inventory_encyclopedia.clone(),
+                        miyoushe: miyoushe.clone(),
+                        open_profile: Rc::new(move || page.set(Page::Profile)),
                         open_library: inventory_library_open.clone(),
                     })
                 },

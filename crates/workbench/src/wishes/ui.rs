@@ -6,11 +6,10 @@ use crate::archive_json::file_button;
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::keyboard::{FocusHandle, register_input, restore_focus, with_modal_scope, with_scope};
 use crate::launcher::{
-    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, action_button, button, focusable_button,
-    selectable_button,
+    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, TABLE_HEADER, action_button, button,
+    focusable_button, segment_button, segmented_control, selectable_button,
 };
 use crate::profile::Profile;
-use nsh_base::theme;
 use nsh_core::element::{
     KeyOptions, SignalEquals, input, on_key_with, open_url, pick_paths, signal_with,
 };
@@ -29,7 +28,7 @@ const DETAIL_RARITY_WIDTH: f32 = 72.0;
 const DETAIL_WATERMARK_WIDTH: f32 = 104.0;
 const DETAIL_TIME_WIDTH: f32 = 170.0;
 
-const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00d9_7706, 0x00fb_bf24);
+const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00fb_bf24);
 const FOUR_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00a7_8bfa);
 const THREE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
 
@@ -39,7 +38,7 @@ const THREE_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0025_6
 const UP_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00dc_fce7, 0x001f_4031);
 const UP_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0016_6534, 0x0086_efac);
 const OFF_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_e2e2, 0x004a_2626);
-const OFF_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b9_1c1c, 0x00fc_a5a5);
+const OFF_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00dc_2626, 0x00fc_a5a5);
 
 const GREEN_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cf_e8d9, 0x001f_4a37);
 const BLUE_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cc_d8e8, 0x0029_405c);
@@ -323,7 +322,7 @@ impl ImportControls {
         view()
             .test_id("wish-import-panel")
             .p_3()
-            .rounded(px(10.0))
+            .rounded(px(6.0))
             .bg(CARD)
             .gap_2()
             .style_when(move || !panel_open.get(), Styled::hidden)
@@ -338,9 +337,12 @@ impl ImportControls {
                     .test_id("uigf-file")
                     .label("UIGF JSON 文件路径")
                     .placeholder("UIGF v4.0–v4.2 JSON 文件路径")
-                    .h_10()
+                    .h(px(36.0))
                     .px_3()
-                    .bg(move || theme().secondary)
+                    .rounded(px(6.0))
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER)
                     .value(move || value.get())
                     .on_change(move |value: &str| edit.set_input(value.to_owned())),
             ))
@@ -561,7 +563,7 @@ impl ImportControls {
                         .max_w(px(560.0))
                         .p(px(24.0))
                         .gap(px(14.0))
-                        .rounded(px(12.0))
+                        .rounded(px(6.0))
                         .bg(CARD)
                         .border_1()
                         .border_color(BORDER)
@@ -569,8 +571,8 @@ impl ImportControls {
                             text("选择 UIGF 导入归属")
                                 .w_full()
                                 .min_w(px(0.0))
-                                .text_size(px(19.0))
-                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(INK),
                         )
                         .child(
@@ -683,7 +685,7 @@ pub(super) fn section(context: WishesContext) -> View {
     let data = context
         .encyclopedia
         .as_ref()
-        .map(crate::encyclopedia::Encyclopedia::data);
+        .and_then(|encyclopedia| encyclopedia.data().ok());
     let open_library = context.open_library;
 
     let controls = ImportControls {
@@ -850,7 +852,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
 fn empty_banner(uid: &str) -> View {
     view()
         .p_4()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
         .gap_2()
         .child(
@@ -948,8 +950,10 @@ fn pool_card(
         .w_full()
         .min_w(px(0.0))
         .p_4()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .gap_2();
 
     card = card
@@ -1013,13 +1017,13 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
                 .child(
                     text(meta.label)
                         .text_size(px(16.0))
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .min_w(px(0.0)),
                 )
                 .child(
                     text(format!("{total} 抽"))
-                        .text_size(px(18.0))
-                        .font_weight(FontWeight::BOLD),
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD),
                 ),
         )
         .child(
@@ -1067,28 +1071,21 @@ fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View 
 
 fn rarity_toggle(pool: Pool, selected: Signal<Rarity>) -> View {
     let meta = pool.meta();
-    view()
-        .w_full()
-        .flex_row()
-        .gap_1()
-        .child(
-            selectable_button(
-                meta.five_toggle_test_id,
-                "5★",
-                move || selected.get() == Rarity::Five,
-                move || selected.set(Rarity::Five),
-            )
-            .flex_1(),
-        )
-        .child(
-            selectable_button(
-                meta.four_toggle_test_id,
-                "4★",
-                move || selected.get() == Rarity::Four,
-                move || selected.set(Rarity::Four),
-            )
-            .flex_1(),
-        )
+    segmented_control([
+        segment_button(
+            meta.five_toggle_test_id,
+            "5★",
+            move || selected.get() == Rarity::Five,
+            move || selected.set(Rarity::Five),
+        ),
+        segment_button(
+            meta.four_toggle_test_id,
+            "4★",
+            move || selected.get() == Rarity::Four,
+            move || selected.set(Rarity::Four),
+        ),
+    ])
+    .w_full()
 }
 
 #[derive(Clone)]
@@ -1430,12 +1427,16 @@ fn records_section(
     view()
         .test_id("wish-detail-card")
         .p_4()
-        .rounded(px(10.0))
+        .rounded(px(6.0))
         .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
         .gap_2()
         .child(
             text(format!("UID {uid} 的抽卡明细"))
-                .font_weight(FontWeight::BOLD)
+                .text_size(px(16.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(INK)
                 .w_full()
                 .min_w(px(0.0)),
         )
@@ -1566,9 +1567,12 @@ fn filter_search_input(browser: RecordBrowserState) -> impl IntoElement {
             .test_id("wish-search")
             .label("筛选抽卡明细")
             .placeholder("按名称、物品 ID 或记录 ID 搜索")
-            .h_10()
+            .h(px(36.0))
             .px_3()
-            .bg(move || theme().secondary)
+            .rounded(px(6.0))
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER)
             .value(move || browser.search_query.get())
             .on_change(move |value: &str| {
                 browser.search_query.set(value.to_owned());
@@ -1680,7 +1684,9 @@ fn detail_header() -> View {
         .px_2()
         .py_2()
         .rounded(px(6.0))
-        .bg(move || theme().secondary)
+        .bg(TABLE_HEADER)
+        .border_1()
+        .border_color(BORDER)
         .child(
             text("物品")
                 .flex_1()

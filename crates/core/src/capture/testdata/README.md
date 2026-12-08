@@ -2,7 +2,7 @@
 
 ## 登录握手
 
-`login_handshake.json` 是合成但完全按真实格式分帧的登录握手录制：以太网/IPv4/UDP 帧按捕获顺序保存为 Base64，包含握手请求、握手确认与一条 KCP 承载的登录响应。字段号来自公开的 7.2 `GetPlayerTokenRsp` 定义（见 `src/capture/login.rs` 顶部链接），不是由被测解析器反向推导。
+`login_handshake.json` 是合成但完全按真实格式分帧的登录握手录制：以太网/IPv4/UDP 帧按捕获顺序保存为 Base64，包含握手请求、握手确认与一条 KCP 承载的登录响应。字段号来自公开的 7.2 `GetPlayerTokenRsp` 定义（见 `crates/core/src/capture/login.rs` 顶部链接），不是由被测解析器反向推导。
 
 - 分发密钥使用 `vendor/auto-artifactarium/keys/gi.json` 中版本最高的内置密钥；测试通过 `DispatchKeys` 与 `LoginDecoder` 走真实的内嵌密钥加载路径。
 - 登录响应含合成游戏 UID `800000001`、独立账号标识 `900000002`、密钥编号 `4`，并携带用 vendored 登录 RSA 私钥对合成种子 `123456789` 的加密结果。
@@ -12,7 +12,7 @@
 重新生成：
 
 ```powershell
-cargo run --example generate_login_fixture
+cargo run -p genshin-go-workbench --example generate_login_fixture
 ```
 
 生成器从内置密钥表选择版本最高的密钥，按固定以太网/IPv4/UDP 与 KCP 分帧写入本文件。
@@ -24,7 +24,7 @@ cargo run --example generate_login_fixture
 重新生成：
 
 ```powershell
-cargo run --example generate_capture_fixture
+cargo run -p genshin-go-workbench --example generate_capture_fixture
 ```
 
 生成器只写入帧序列；期望导出需按 GOOD 语义人工维护。
