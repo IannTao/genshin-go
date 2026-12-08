@@ -15,8 +15,25 @@ $zip = [IO.Path]::GetFullPath($ZipPath)
 $outputRoot = Join-Path ([IO.Path]::GetDirectoryName($zip)) ('nightly-' + [guid]::NewGuid().ToString('N'))
 $appName = 'Genshin-Go'
 
+# `nsh package` builds its generated runner in `.nsh/rust`, a workspace of its
+# own, so this repository's `[profile.release]` does not reach it: the release
+# settings go to that cargo run through Cargo's profile overrides instead.
+# `panic = "abort"` stays off there because NSH draws its component error
+# boundaries with `catch_unwind`.
+$releaseOverrides = [ordered]@{
+    CARGO_PROFILE_RELEASE_OPT_LEVEL   = 's'
+    CARGO_PROFILE_RELEASE_LTO          = 'fat'
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
+    CARGO_PROFILE_RELEASE_STRIP        = 'symbols'
+}
+$previousOverrides = @{}
 Push-Location $repository
 try {
+    foreach ($name in $releaseOverrides.Keys) {
+        $previousOverrides[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $releaseOverrides[$name], 'Process')
+    }
+
     New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
     $appDir = Join-Path $outputRoot $appName
 
@@ -56,5 +73,8 @@ try {
     }
 } finally {
     Pop-Location
+    foreach ($name in $previousOverrides.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $previousOverrides[$name], 'Process')
+    }
     if (Test-Path -LiteralPath $outputRoot) { Remove-Item -LiteralPath $outputRoot -Recurse -Force }
 }
