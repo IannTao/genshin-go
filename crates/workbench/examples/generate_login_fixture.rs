@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use protobuf::CodedOutputStream;
-use rsa::{Pkcs1v15Encrypt, RsaPublicKey, pkcs1::DecodeRsaPrivateKey, rand_core::OsRng};
+use rsa::{PublicKey, pkcs1::DecodeRsaPrivateKey};
 use serde_json::json;
 
 const KEY_BYTES: usize = 4096;
@@ -24,9 +24,8 @@ fn token_body(
             .join("keys")
             .join("private_key_4.pem"),
     )?;
-    let private = rsa::RsaPrivateKey::from_pkcs1_pem(&pem)?;
-    let encrypted =
-        RsaPublicKey::from(&private).encrypt(&mut OsRng, Pkcs1v15Encrypt, &seed.to_be_bytes())?;
+    let private = rsa::PrivateKey::from_pkcs1_pem(&pem)?;
+    let encrypted = PublicKey::from(&private).pkcs1v15_encrypt(&seed.to_be_bytes())?;
 
     let mut body = Vec::new();
     let mut output = CodedOutputStream::vec(&mut body);

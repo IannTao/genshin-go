@@ -371,19 +371,13 @@ mod tests {
     #[test]
     fn moved_token_fields_are_discovered_from_the_rsa_seed()
     -> Result<(), Box<dyn std::error::Error>> {
-        use rsa::{
-            Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey, pkcs1::DecodeRsaPrivateKey,
-            rand_core::OsRng,
-        };
+        use rsa::{PrivateKey, PublicKey, pkcs1::DecodeRsaPrivateKey};
 
-        let private = RsaPrivateKey::from_pkcs1_pem(include_str!(
+        let private = PrivateKey::from_pkcs1_pem(include_str!(
             "../../../../vendor/auto-artifactarium/keys/private_key_4.pem"
         ))?;
-        let encrypted = RsaPublicKey::from(&private).encrypt(
-            &mut OsRng,
-            Pkcs1v15Encrypt,
-            &123_456_789u64.to_be_bytes(),
-        )?;
+        let encrypted =
+            PublicKey::from(&private).pkcs1v15_encrypt(&123_456_789u64.to_be_bytes())?;
         let mut body = Vec::new();
         let mut output = CodedOutputStream::vec(&mut body);
         write_ok!(output.write_uint64(7, 249_917_230));
@@ -401,19 +395,13 @@ mod tests {
 
     #[test]
     fn discovered_uid_must_be_unique() -> Result<(), Box<dyn std::error::Error>> {
-        use rsa::{
-            Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey, pkcs1::DecodeRsaPrivateKey,
-            rand_core::OsRng,
-        };
+        use rsa::{PrivateKey, PublicKey, pkcs1::DecodeRsaPrivateKey};
 
-        let private = RsaPrivateKey::from_pkcs1_pem(include_str!(
+        let private = PrivateKey::from_pkcs1_pem(include_str!(
             "../../../../vendor/auto-artifactarium/keys/private_key_4.pem"
         ))?;
-        let encrypted = RsaPublicKey::from(&private).encrypt(
-            &mut OsRng,
-            Pkcs1v15Encrypt,
-            &123_456_789u64.to_be_bytes(),
-        )?;
+        let encrypted =
+            PublicKey::from(&private).pkcs1v15_encrypt(&123_456_789u64.to_be_bytes())?;
         let mut body = Vec::new();
         let mut output = CodedOutputStream::vec(&mut body);
         write_ok!(output.write_uint64(7, 249_917_230));
@@ -525,16 +513,13 @@ mod tests {
 
     #[test]
     fn seed_must_match_the_reported_key_id() -> Result<(), Box<dyn std::error::Error>> {
-        use rsa::{Pkcs1v15Encrypt, RsaPublicKey, pkcs1::DecodeRsaPrivateKey, rand_core::OsRng};
+        use rsa::{PublicKey, pkcs1::DecodeRsaPrivateKey};
 
-        let private = rsa::RsaPrivateKey::from_pkcs1_pem(include_str!(
+        let private = rsa::PrivateKey::from_pkcs1_pem(include_str!(
             "../../../../vendor/auto-artifactarium/keys/private_key_4.pem"
         ))?;
-        let encrypted = RsaPublicKey::from(&private).encrypt(
-            &mut OsRng,
-            Pkcs1v15Encrypt,
-            &123_456_789u64.to_be_bytes(),
-        )?;
+        let encrypted =
+            PublicKey::from(&private).pkcs1v15_encrypt(&123_456_789u64.to_be_bytes())?;
         let encoded = BASE64_STANDARD.encode(encrypted);
         let sniffer = GameSniffer::new();
 
