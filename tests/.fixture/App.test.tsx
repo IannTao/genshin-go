@@ -50,7 +50,7 @@ test("navigates launcher pages and launches from a reopened home without authori
 });
 
 test("shows the account, today's sign-in and the reward calendar before authorization controls", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟当天签到尚未完成");
   await app.press("扫码添加米哈游账号");
@@ -85,7 +85,7 @@ test("automatically checks community sign-in for the saved account when reopenin
 });
 
 test("checks community sign-in again after a new day and a same-day resume", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
@@ -122,7 +122,7 @@ test("checks community sign-in again after a new day and a same-day resume", asy
 });
 
 test("bounds community sign-in timeout retries and lets the user retry unfinished sign-in", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到超时");
   await app.press("扫码添加米哈游账号");
@@ -147,7 +147,7 @@ test("bounds community sign-in timeout retries and lets the user retry unfinishe
 });
 
 test("keeps the reward unconfirmed when only community sign-in is confirmed", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到已完成但奖励未确认");
   await app.press("扫码添加米哈游账号");
@@ -185,7 +185,7 @@ test("keeps the reward unconfirmed when only community sign-in is confirmed", as
 });
 
 test("does not carry a verification retry into the next day's blocked sign-in", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到已完成但奖励未确认");
   await app.press("扫码添加米哈游账号");
@@ -205,7 +205,7 @@ test("does not carry a verification retry into the next day's blocked sign-in", 
 });
 
 test("waits for the user when community sign-in requires verification or a new scan", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到需要人工验证");
   await app.press("扫码添加米哈游账号");
@@ -1292,7 +1292,7 @@ test("edits plugin settings inline and saves each control to config.ini without 
 });
 
 test("shows all seven Beijing dates including unchecked days on the sign-in calendar", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
