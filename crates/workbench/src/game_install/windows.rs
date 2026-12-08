@@ -7,10 +7,11 @@ use std::{
     collections::BTreeMap,
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::windows::fs::MetadataExt,
+    os::windows::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::PCWSTR};
 
 #[path = "sophon.rs"]
 mod sophon;
@@ -236,6 +237,13 @@ async fn download(
         }
         resources.push((category, manifest));
     }
+
+    let parts = stage.join("parts");
+    ensure_capacity(
+        remaining_bytes(&resources, &game, &parts, total)?,
+        available_bytes(&job.parent)?,
+        &job.parent,
+    )?;
 
     let mut written = 0;
     control.report(written, total);
@@ -516,6 +524,69 @@ fn ensure_directory(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Returns the bytes that still need free space, discounting finished files and
+/// the verified prefixes already staged on disk.
+fn remaining_bytes(
+    resources: &[(&sophon::Category, sophon::Manifest)],
+    game: &Path,
+    parts: &Path,
+    total: u64,
+) -> Result<u64, String> {
+    let mut remaining = total;
+    for (_, manifest) in resources {
+        for asset in &manifest.assets {
+            if asset.directory {
+                continue;
+            }
+            let path = game.join(&asset.path);
+            if let Some(metadata) = regular_file(&path)?
+                && metadata.len() == asset.size
+            {
+                remaining = remaining.saturating_sub(asset.size);
+                continue;
+            }
+            // Resuming reuses a staged partial, so only the bytes beyond what
+            // is already on disk need free space.
+            let partial = parts.join(format!("{:x}.part", md5::compute(asset.path.as_bytes())));
+            if let Some(metadata) = regular_file(&partial)? {
+                remaining = remaining.saturating_sub(metadata.len().min(asset.size));
+            }
+        }
+    }
+    Ok(remaining)
+}
+
+/// Reports the bytes still needed before the install finishes.
+fn ensure_capacity(remaining: u64, available: u64, directory: &Path) -> Result<(), String> {
+    if remaining > available {
+        return Err(format!(
+            "安装位置空间不足：还需要 {remaining} 字节，{} 仅有 {available} 字节可用",
+            directory.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Reads the free space of the volume that holds the installation staging directory.
+fn available_bytes(directory: &Path) -> Result<u64, String> {
+    let directory: Vec<u16> = directory.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut available = 0_u64;
+    #[expect(
+        unsafe_code,
+        reason = "Queries the free space of the selected installation volume"
+    )]
+    let result = unsafe {
+        GetDiskFreeSpaceExW(
+            PCWSTR(directory.as_ptr()),
+            Some(&raw mut available),
+            None,
+            None,
+        )
+    };
+    result.map_err(|error| format!("无法读取安装位置的可用空间：{error}"))?;
+    Ok(available)
+}
+
 fn regular_file(path: &Path) -> Result<Option<Metadata>, String> {
     optional(fs::symlink_metadata(path))?
         .map(|metadata| {
@@ -692,6 +763,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one fixture covers pause, a failed default save, and a retry after publishing"
+    )]
     fn retries_default_save_after_publishing_without_redownloading() -> Result<(), String> {
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -760,6 +835,20 @@ mod tests {
         job.save(&journal)?;
         let runtime = test_runtime()?;
 
+        let paused = InstallControl::default();
+        paused.pause();
+        let outcome = install_with_transfer(
+            &app_data,
+            None,
+            &paused,
+            runtime.handle(),
+            Some(&NoNetwork),
+            |_| Ok(()),
+        )?;
+        assert_eq!(outcome, None);
+        assert_eq!(pending(&app_data)?, Some(destination.clone()));
+        assert!(!destination.exists());
+
         let outcome = install_with_transfer(
             &app_data,
             None,
@@ -786,6 +875,376 @@ mod tests {
         assert!(!stage.exists());
         assert!(!destination.join(MARKER).exists());
         remove_installed_fixture(&root, &settings, &journal, &destination)?;
+        Ok(())
+    }
+
+    #[test]
+    fn capacity_check_reports_the_missing_install_bytes() -> Result<(), String> {
+        assert!(ensure_capacity(0, 0, Path::new("C:\\game")).is_ok());
+        assert!(ensure_capacity(10, 10, Path::new("C:\\game")).is_ok());
+        let error = match ensure_capacity(11, 10, Path::new("C:\\game")) {
+            Ok(()) => return Err("容量检查未拒绝超出可用空间的安装".into()),
+            Err(error) => error,
+        };
+        assert!(error.contains("还需要 11 字节"), "{error}");
+        assert!(error.contains("10 字节可用"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_a_journal_with_a_relative_parent() -> Result<(), String> {
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let journal = std::env::temp_dir().join(format!("genshin-go-journal-{seed}.json"));
+        fs::write(
+            &journal,
+            br#"{"id":"1","parent":"relative-games","build":null}"#,
+        )
+        .map_err(io_error)?;
+        assert!(Job::load(&journal).is_err());
+        fs::remove_file(&journal).map_err(io_error)?;
+        Ok(())
+    }
+
+    #[derive(prost::Message)]
+    struct FixtureManifest {
+        #[prost(message, repeated, tag = "1")]
+        assets: Vec<FixtureAsset>,
+    }
+
+    #[derive(prost::Message)]
+    struct FixtureAsset {
+        #[prost(string, tag = "1")]
+        path: String,
+        #[prost(message, repeated, tag = "2")]
+        chunks: Vec<FixtureChunk>,
+        #[prost(uint64, tag = "4")]
+        size: u64,
+        #[prost(string, tag = "5")]
+        md5: String,
+    }
+
+    #[derive(prost::Message)]
+    struct FixtureChunk {
+        #[prost(string, tag = "1")]
+        id: String,
+        #[prost(string, tag = "2")]
+        md5: String,
+        #[prost(uint64, tag = "3")]
+        offset: u64,
+        #[prost(uint64, tag = "4")]
+        compressed_size: u64,
+        #[prost(uint64, tag = "5")]
+        size: u64,
+    }
+
+    struct ChunkTransfer(BTreeMap<String, Vec<u8>>);
+
+    impl sophon::Transfer for ChunkTransfer {
+        fn get<'a>(
+            &'a self,
+            url: &'a Url,
+            _limit: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            let id = url
+                .path_segments()
+                .and_then(|mut segments| segments.next_back())
+                .unwrap_or_default()
+                .to_owned();
+            Box::pin(async move {
+                self.0
+                    .get(&id)
+                    .cloned()
+                    .ok_or_else(|| format!("不应请求分块：{id}"))
+            })
+        }
+    }
+
+    /// One three-chunk asset and the category metadata naming its CDN.
+    struct ChunkedAsset {
+        asset: sophon::Asset,
+        category: sophon::Category,
+        raw: Vec<Vec<u8>>,
+        compressed: Vec<Vec<u8>>,
+    }
+
+    impl ChunkedAsset {
+        fn full(&self) -> Vec<u8> {
+            self.raw.concat()
+        }
+
+        fn chunks(&self) -> impl Iterator<Item = (String, Vec<u8>)> + '_ {
+            self.compressed
+                .iter()
+                .enumerate()
+                .map(|(index, bytes)| (format!("chunk{index}"), bytes.clone()))
+        }
+    }
+
+    fn chunked_asset() -> Result<ChunkedAsset, String> {
+        let raw = [
+            b"first chunk".to_vec(),
+            b"second chunk".to_vec(),
+            b"third chunk".to_vec(),
+        ];
+        let compressed = raw
+            .iter()
+            .map(|bytes| zstd::stream::encode_all(bytes.as_slice(), 1).map_err(io_error))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut offset = 0;
+        let mut chunks = Vec::new();
+        for (index, (bytes, packed)) in raw.iter().zip(&compressed).enumerate() {
+            let size = u64::try_from(bytes.len()).map_err(|error| error.to_string())?;
+            chunks.push(FixtureChunk {
+                id: format!("chunk{index}"),
+                md5: format!("{:x}", md5::compute(bytes)),
+                offset,
+                compressed_size: u64::try_from(packed.len()).map_err(|error| error.to_string())?,
+                size,
+            });
+            offset = offset.checked_add(size).ok_or("夹具大小溢出")?;
+        }
+        let full = raw.concat();
+        let mut manifest = sophon::Manifest::decode(
+            FixtureManifest {
+                assets: vec![FixtureAsset {
+                    path: "YuanShen.exe".into(),
+                    chunks,
+                    size: u64::try_from(full.len()).map_err(|error| error.to_string())?,
+                    md5: format!("{:x}", md5::compute(&full)),
+                }],
+            }
+            .encode_to_vec()
+            .as_slice(),
+        )
+        .map_err(|error| error.to_string())?;
+        let mut asset = manifest.assets.pop().ok_or("夹具清单为空")?;
+        asset.validate_chunks()?;
+        let source = serde_json::json!({
+            "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/chunks/fixture",
+            "url_suffix": "",
+            "compression": 1,
+            "encryption": 0
+        });
+        let category: sophon::Category = serde_json::from_value(serde_json::json!({
+            "matching_field": "game",
+            "manifest": {
+                "id": "manifest_fixture",
+                "checksum": "d41d8cd98f00b204e9800998ecf8427e",
+                "compressed_size": "1",
+                "uncompressed_size": "1"
+            },
+            "manifest_download": source.clone(),
+            "chunk_download": source
+        }))
+        .map_err(|error| error.to_string())?;
+        Ok(ChunkedAsset {
+            asset,
+            category,
+            raw: raw.to_vec(),
+            compressed,
+        })
+    }
+
+    struct AssetRun {
+        root: PathBuf,
+        destination: PathBuf,
+        partial: PathBuf,
+        written: u64,
+    }
+
+    impl AssetRun {
+        fn clean(self) -> Result<(), String> {
+            fs::remove_dir_all(&self.root).map_err(io_error)
+        }
+    }
+
+    /// Runs one asset transfer against a fresh staging directory.
+    ///
+    /// The outer error only covers fixture setup; the inner result is the
+    /// transfer outcome under test.
+    async fn run_asset(
+        fixture: &ChunkedAsset,
+        partial_bytes: Option<&[u8]>,
+        served: impl IntoIterator<Item = (String, Vec<u8>)>,
+    ) -> Result<(Result<bool, String>, AssetRun), String> {
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("genshin-go-resume-{seed}"));
+        let stage = root.join("stage");
+        let game = stage.join("game");
+        fs::create_dir_all(&game).map_err(io_error)?;
+        fs::create_dir(stage.join("parts")).map_err(io_error)?;
+        let partial = stage.join("parts").join(format!(
+            "{:x}.part",
+            md5::compute(fixture.asset.path.as_bytes())
+        ));
+        if let Some(bytes) = partial_bytes {
+            fs::write(&partial, bytes).map_err(io_error)?;
+        }
+
+        let transfer = ChunkTransfer(served.into_iter().collect());
+        let control = InstallControl::default();
+        let asset_transfer = AssetTransfer {
+            transfer: &transfer,
+            category: &fixture.category,
+            control: &control,
+            total: fixture.asset.size,
+        };
+        let destination = game.join(&fixture.asset.path);
+        let mut written = 0;
+        let outcome = asset_transfer
+            .file(&stage, &fixture.asset, &destination, &mut written)
+            .await;
+        Ok((
+            outcome,
+            AssetRun {
+                root,
+                destination,
+                partial,
+                written,
+            },
+        ))
+    }
+
+    #[tokio::test]
+    async fn resumes_a_partial_asset_from_the_last_verified_chunk() -> Result<(), String> {
+        let fixture = chunked_asset()?;
+        let mut partial = fixture.raw[0].clone();
+        partial.extend_from_slice(&fixture.raw[1]);
+        partial.extend_from_slice(b"unverified tail");
+        let served = [("chunk2".to_owned(), fixture.compressed[2].clone())];
+        let (outcome, run) = run_asset(&fixture, Some(&partial), served).await?;
+        assert_eq!(outcome, Ok(true));
+        assert_eq!(run.written, fixture.asset.size);
+        assert_eq!(
+            fs::read(&run.destination).map_err(io_error)?,
+            fixture.full()
+        );
+        assert!(!run.partial.exists());
+        run.clean()
+    }
+
+    #[tokio::test]
+    async fn restarts_a_partial_asset_at_the_first_chunk_that_fails_checksum() -> Result<(), String>
+    {
+        let fixture = chunked_asset()?;
+        let mut corrupt = fixture.raw[1].clone();
+        if let Some(first) = corrupt.first_mut() {
+            *first ^= 0xff;
+        }
+        let mut partial = fixture.raw[0].clone();
+        partial.extend_from_slice(&corrupt);
+        let served = [
+            ("chunk1".to_owned(), fixture.compressed[1].clone()),
+            ("chunk2".to_owned(), fixture.compressed[2].clone()),
+        ];
+        let (outcome, run) = run_asset(&fixture, Some(&partial), served).await?;
+        assert_eq!(outcome, Ok(true));
+        assert_eq!(run.written, fixture.asset.size);
+        assert_eq!(
+            fs::read(&run.destination).map_err(io_error)?,
+            fixture.full()
+        );
+        run.clean()
+    }
+
+    #[tokio::test]
+    async fn rejects_a_chunk_that_fails_validation_without_publishing() -> Result<(), String> {
+        let fixture = chunked_asset()?;
+        let mut corrupt = fixture.compressed[1].clone();
+        if let Some(first) = corrupt.first_mut() {
+            *first ^= 0xff;
+        }
+        let mut served = fixture.chunks().collect::<Vec<_>>();
+        for (id, bytes) in &mut served {
+            if id == "chunk1" {
+                *bytes = corrupt.clone();
+            }
+        }
+        let (outcome, run) = run_asset(&fixture, None, served).await?;
+        let Err(error) = outcome else {
+            return Err("损坏的分块没有被拒绝".into());
+        };
+        assert!(error.contains("资源分块 chunk1"), "{error}");
+        assert!(!run.destination.exists());
+        run.clean()
+    }
+
+    #[tokio::test]
+    async fn rejects_a_published_asset_whose_full_md5_differs() -> Result<(), String> {
+        let mut fixture = chunked_asset()?;
+        fixture.asset.md5 = "00000000000000000000000000000000".into();
+        let partial = fixture.full();
+        let (outcome, run) = run_asset(&fixture, Some(&partial), std::iter::empty()).await?;
+        let Err(error) = outcome else {
+            return Err("整文件校验不符仍被标记完成".into());
+        };
+        assert!(error.contains("文件 MD5 与官方清单不符"), "{error}");
+        assert!(!run.destination.exists());
+        run.clean()
+    }
+
+    #[test]
+    fn refuses_a_competing_install_that_holds_the_journal_lock() -> Result<(), String> {
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("genshin-go-lock-{seed}"));
+        fs::create_dir(&root).map_err(io_error)?;
+        let app_data = AppDataDir::new(root.join("profile"))?;
+        let journal = app_data.install_journal_path();
+        let directory = journal.parent().ok_or("安装任务缺少父目录")?;
+        fs::create_dir_all(directory).map_err(io_error)?;
+        let held = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(journal.with_extension("lock"))
+            .map_err(io_error)?;
+        held.try_lock().map_err(|error| error.to_string())?;
+        let target = root.join("games");
+        fs::create_dir(&target).map_err(io_error)?;
+        let runtime = test_runtime()?;
+        let outcome = install_with_transfer(
+            &app_data,
+            Some(&target),
+            &InstallControl::default(),
+            runtime.handle(),
+            Some(&NoNetwork),
+            |_| Ok(()),
+        );
+        let Err(error) = outcome else {
+            return Err("并发的第二个安装任务没有被拒绝".into());
+        };
+        assert!(error.contains("无法锁定本机安装任务"), "{error}");
+        drop(held);
+        fs::remove_dir_all(&root).map_err(io_error)?;
+        Ok(())
+    }
+
+    #[test]
+    fn an_install_directory_is_reserved_by_its_own_marker() -> Result<(), String> {
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("genshin-go-marker-{seed}"));
+        fs::create_dir(&root).map_err(io_error)?;
+        let job = Job::new(&root)?;
+        let destination = job.destination();
+        fs::create_dir(&destination).map_err(io_error)?;
+        assert!(job.owns_destination(&destination).is_err());
+        fs::write(destination.join(MARKER), b"another-install").map_err(io_error)?;
+        assert!(job.owns_destination(&destination).is_err());
+        fs::write(destination.join(MARKER), job.id.as_bytes()).map_err(io_error)?;
+        assert!(job.owns_destination(&destination)?);
+        fs::remove_dir_all(&root).map_err(io_error)?;
         Ok(())
     }
 

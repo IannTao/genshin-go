@@ -36,7 +36,7 @@ struct Control {
     progress: Mutex<Option<Progress>>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Progress {
     written: u64,
     total: u64,
@@ -83,7 +83,7 @@ struct InstallView {
     notice: Option<String>,
 }
 
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 enum InstallPhase {
     #[default]
     Setup,
@@ -208,6 +208,32 @@ impl InstallView {
 
     fn has_destination(&self) -> bool {
         self.pending.is_some() || self.parent.is_some()
+    }
+
+    /// Applies one finished install operation and the journal read back afterwards.
+    ///
+    /// A completed install clears the task; a pause or failure keeps the pending
+    /// destination so the same task can be continued manually.
+    fn settle(
+        &mut self,
+        pending: Result<Option<PathBuf>, String>,
+        result: &Result<Option<PathBuf>, String>,
+        progress: Option<Progress>,
+    ) {
+        if let Ok(pending) = pending {
+            self.pending = pending;
+        }
+        self.progress = progress.or(self.progress);
+        self.phase = match result {
+            Ok(Some(_)) => {
+                self.parent = None;
+                self.pending = None;
+                self.progress = None;
+                InstallPhase::Complete
+            }
+            Ok(None) => InstallPhase::Paused,
+            Err(error) => InstallPhase::Interrupted(format!("下载或安装失败：{error}")),
+        };
     }
 }
 
@@ -565,22 +591,9 @@ impl InstallSession {
             .installer()
             .map_or(Ok(None), crate::launcher::GameInstaller::pending_install);
         self.active.replace(None);
-        self.state.update(|view| {
-            if let Ok(pending) = pending {
-                view.pending = pending;
-            }
-            view.progress = control.progress().or(view.progress);
-            view.phase = match &result {
-                Ok(Some(_)) => {
-                    view.parent = None;
-                    view.pending = None;
-                    view.progress = None;
-                    InstallPhase::Complete
-                }
-                Ok(None) => InstallPhase::Paused,
-                Err(error) => InstallPhase::Interrupted(format!("下载或安装失败：{error}")),
-            };
-        });
+        let progress = control.progress();
+        self.state
+            .update(|view| view.settle(pending, &result, progress));
         if let Ok(Some(path)) = result {
             (self.on_installed)(path);
         }
@@ -613,5 +626,130 @@ impl InstallSession {
                 });
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn progress(written: u64, total: u64) -> Progress {
+        Progress { written, total }
+    }
+
+    #[test]
+    fn install_phases_distinguish_running_from_resumable_tasks() {
+        assert!(!InstallPhase::Setup.in_progress());
+        assert!(!InstallPhase::Setup.has_task());
+        for phase in [InstallPhase::Downloading, InstallPhase::Pausing] {
+            assert!(phase.in_progress());
+            assert!(phase.has_task());
+            assert!(!phase.can_continue());
+        }
+        for phase in [
+            InstallPhase::Paused,
+            InstallPhase::Interrupted("网络断开".into()),
+            InstallPhase::Restored,
+        ] {
+            assert!(!phase.in_progress());
+            assert!(phase.can_continue());
+            assert!(phase.has_task());
+        }
+        assert!(!InstallPhase::Complete.has_task());
+        assert!(!InstallPhase::Complete.can_continue());
+    }
+
+    #[test]
+    fn a_paused_download_keeps_progress_and_waits_for_manual_continue() {
+        let mut view = InstallView {
+            parent: Some(PathBuf::from(r"D:\games")),
+            phase: InstallPhase::Downloading,
+            progress: Some(progress(40, 100)),
+            ..InstallView::default()
+        };
+        assert!(!view.can_pick());
+        view.settle(Ok(None), &Ok(None), Some(progress(40, 100)));
+        assert_eq!(view.phase, InstallPhase::Paused);
+        assert_eq!(view.phase_label(), "已暂停");
+        assert_eq!(view.progress_label(), "已写入 40%（40 / 100 字节）");
+        assert!(view.can_continue());
+    }
+
+    #[test]
+    fn a_restored_task_shows_the_pending_destination_without_progress() {
+        let view = InstallView {
+            pending: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+            phase: InstallPhase::Restored,
+            ..InstallView::default()
+        };
+        assert!(view.can_continue());
+        assert!(!view.can_pick());
+        assert_eq!(view.sidebar_label(), "下载待继续");
+        assert_eq!(view.progress_label(), "继续下载后将校验已下载的进度");
+        assert_eq!(
+            view.destination(),
+            r"安装目录：D:\games\Genshin Impact Game"
+        );
+        assert_eq!(view.notice_or_boundary(), "有未完成的安装，等待手动继续");
+    }
+
+    #[test]
+    fn an_interrupted_download_keeps_the_reason_for_the_task_page() {
+        let mut view = InstallView {
+            parent: Some(PathBuf::from(r"D:\games")),
+            phase: InstallPhase::Downloading,
+            ..InstallView::default()
+        };
+        view.settle(Ok(None), &Err("下载连接断开".into()), None);
+        assert_eq!(
+            view.phase,
+            InstallPhase::Interrupted("下载或安装失败：下载连接断开".into())
+        );
+        assert!(view.can_continue());
+        assert_eq!(view.sidebar_label(), "下载中断 · 查看原因");
+        assert_eq!(
+            view.phase.message(false),
+            "下载中断，请前往游戏管理查看原因"
+        );
+        assert_eq!(view.notice_or_boundary(), "下载或安装失败：下载连接断开");
+    }
+
+    #[test]
+    fn a_completed_install_clears_the_task_and_pending_destination() {
+        let directory = PathBuf::from(r"D:\games\Genshin Impact Game");
+        let mut view = InstallView {
+            parent: Some(PathBuf::from(r"D:\games")),
+            pending: Some(directory.clone()),
+            phase: InstallPhase::Downloading,
+            progress: Some(progress(100, 100)),
+            ..InstallView::default()
+        };
+        view.settle(Ok(None), &Ok(Some(directory)), Some(progress(100, 100)));
+        assert_eq!(view.phase, InstallPhase::Complete);
+        assert_eq!(view.phase_label(), "已完成");
+        assert_eq!(view.parent, None);
+        assert_eq!(view.pending, None);
+        assert_eq!(view.progress, None);
+        assert!(!view.phase.has_task());
+    }
+
+    #[test]
+    fn a_journal_read_error_keeps_the_previous_pending_destination() {
+        let pending = PathBuf::from(r"D:\games\Genshin Impact Game");
+        let mut view = InstallView {
+            pending: Some(pending.clone()),
+            phase: InstallPhase::Downloading,
+            ..InstallView::default()
+        };
+        view.settle(Err("损坏的任务记录".into()), &Ok(None), None);
+        assert_eq!(view.pending, Some(pending));
+        assert_eq!(view.phase, InstallPhase::Paused);
+    }
+
+    #[test]
+    fn progress_percent_never_divides_by_zero() {
+        assert_eq!(progress(40, 100).percent(), 40);
+        assert_eq!(progress(1, 0).percent(), 0);
+        assert_eq!(progress(0, 0).percent(), 0);
     }
 }
