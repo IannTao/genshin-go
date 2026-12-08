@@ -28,7 +28,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 etherparse = "0.16"
-rsa = "0.10"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", features = [
