@@ -7,18 +7,15 @@ jobs:
   check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust checks
         run: rustup component add clippy rustfmt
-      - name: Install NSH 0.6.1
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'nsh-windows.zip'
-          Invoke-WebRequest https://github.com/longbridge/nsh/releases/download/v0.6.1/nsh-windows-x86_64.zip -OutFile $archive
-          if ((Get-FileHash $archive).Hash -ne '7952c84b165e13515bd2ad2787ef22622e49ce88cb8d877825e40b40f3aff4be') { throw 'NSH checksum mismatch' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
-          $bin = Join-Path $env:RUNNER_TEMP 'nsh/bin'
-          & (Join-Path $bin 'nsh.exe') --version
-          $bin >> $env:GITHUB_PATH
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          # 默认键已包含 rustc 与 Cargo.lock/manifest 哈希；shared-key 固定检查 job 维度，重命名 job 后仍能命中同一份缓存。
+          shared-key: windows-checks
+      - name: Install NSH
+        uses: ./.github/actions/install-nsh
       - name: Run Windows checks
         run: ./scripts/check-windows.ps1

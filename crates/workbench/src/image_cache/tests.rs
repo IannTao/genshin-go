@@ -1,0 +1,449 @@
+use super::*;
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use std::{
+    fs,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+struct TempDir {
+    root: PathBuf,
+}
+
+impl TempDir {
+    fn new(name: &str) -> Result<Self, String> {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        // A short system-temp root keeps the atomic-write temp names under the
+        // Windows MAX_PATH limit; a deep `CARGO_MANIFEST_DIR/target` path pushes
+        // the 68-character object names past it.
+        let root =
+            std::env::temp_dir().join(format!("gg-img-{name}-{}-{unique}", std::process::id()));
+        fs::create_dir_all(&root).map_err(|error| format!("{}：{error}", root.display()))?;
+        Ok(Self { root })
+    }
+
+    fn root(&self) -> PathBuf {
+        self.root.clone()
+    }
+
+    fn index_path(&self) -> PathBuf {
+        self.root.join(INDEX_FILE)
+    }
+
+    fn objects_dir(&self) -> PathBuf {
+        self.root.join(OBJECTS_DIR)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn png() -> Result<Vec<u8>, String> {
+    STANDARD
+        .decode(PNG_BASE64)
+        .map_err(|error| error.to_string())
+}
+
+fn placeholder() -> Placeholder {
+    Placeholder::new(ImageCategory::Character)
+        .with_element(ImageElement::Pyro)
+        .with_rarity(5)
+}
+
+fn read_index(temp: &TempDir) -> Result<IndexFile, String> {
+    match fs::read(temp.index_path()) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(IndexFile::default()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn cache_with(temp: &TempDir, origin: Option<TrustedOrigin>) -> ImageCache {
+    let policy = origin.map_or(OriginPolicy::Production, OriginPolicy::Loopback);
+    ImageCache::open_with(&temp.root(), policy, None)
+}
+
+async fn store_image(cache: &ImageCache, url: &str, bytes: &[u8], now: u64) -> ImageOutcome {
+    let bytes = bytes.to_vec();
+    cache
+        .load_with(
+            url,
+            placeholder(),
+            now,
+            move |_url| async move { Ok(bytes) },
+        )
+        .await
+}
+
+#[test]
+fn supported_limits_match_the_settings_choices() {
+    assert_eq!(
+        CacheLimit::ALL.map(CacheLimit::megabytes),
+        [128, 256, 512, 1024]
+    );
+    assert_eq!(CacheLimit::DEFAULT, CacheLimit::Mb256);
+    for limit in CacheLimit::ALL {
+        assert_eq!(CacheLimit::from_megabytes(limit.megabytes()), Some(limit));
+    }
+    assert_eq!(CacheLimit::from_megabytes(300), None);
+    for limit in CacheLimit::ALL {
+        assert_eq!(
+            CacheLimit::from_bytes(limit.megabytes().saturating_mul(megabyte())),
+            Some(limit)
+        );
+    }
+}
+
+#[test]
+fn origin_policy_disables_empty_invalid_and_explicit_off_values() {
+    assert!(matches!(policy_from_value(""), OriginPolicy::Disabled));
+    assert!(matches!(policy_from_value(" off "), OriginPolicy::Disabled));
+    assert!(matches!(policy_from_value("none"), OriginPolicy::Disabled));
+    assert!(matches!(
+        policy_from_value("ftp://127.0.0.1:9000"),
+        OriginPolicy::Disabled
+    ));
+    assert!(matches!(
+        policy_from_value("https://example.com"),
+        OriginPolicy::Disabled
+    ));
+    assert!(matches!(
+        policy_from_value("http://127.0.0.1:9000"),
+        OriginPolicy::Loopback(_)
+    ));
+}
+
+#[test]
+fn placeholder_uses_element_rarity_and_category() {
+    let svg = placeholder().svg();
+    assert!(svg.starts_with("<svg xmlns="));
+    assert!(svg.contains("火"));
+    assert!(svg.contains("角"));
+    assert!(svg.contains("#E2604F"));
+    assert!(svg.contains("#C89B3C"));
+    assert!(svg.contains("5 星"));
+    let plain = Placeholder::new(ImageCategory::Achievement).svg();
+    assert!(plain.contains("成"));
+    assert!(!plain.contains("星"));
+}
+
+#[tokio::test]
+async fn unsupported_urls_never_start_a_request() -> Result<(), String> {
+    let temp = TempDir::new("unsupported")?;
+    let cache = cache_with(&temp, None);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let file = png()?;
+    let urls = [
+        "http://upload-os-bbs.mihoyo.com/a.png",
+        "https://example.com/a.png",
+        "https://mihoyo.com.evil.example/a.png",
+        "https://evil-mihoyo.com/a.png",
+        "file:///C:/a.png",
+        "not a url",
+    ];
+    for url in urls {
+        let calls = calls.clone();
+        let file = file.clone();
+        let outcome = cache
+            .load_with(url, placeholder(), 1_000, move |_url| async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(file)
+            })
+            .await;
+        assert!(outcome.is_placeholder(), "{url} 不应被加载");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(cache.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn trusted_https_and_injected_loopback_origin_are_allowed() -> Result<(), String> {
+    let temp = TempDir::new("allowed")?;
+    let cache = cache_with(&temp, None);
+    let file = png()?;
+    let outcome = cache
+        .load_with(
+            "https://upload-os-bbs.mihoyo.com/a.png",
+            placeholder(),
+            1_000,
+            |_url| {
+                let file = file.clone();
+                async move { Ok(file) }
+            },
+        )
+        .await;
+    assert!(outcome.cached_path().is_some());
+
+    let origin = TrustedOrigin::from_origin_str("http://127.0.0.1:9000").ok_or("回环源应可用")?;
+    let loopback = cache_with(&temp, Some(origin));
+    let allowed = loopback
+        .load_with(
+            "http://127.0.0.1:9000/a.png",
+            placeholder(),
+            1_000,
+            |_url| {
+                let file = file.clone();
+                async move { Ok(file) }
+            },
+        )
+        .await;
+    assert!(allowed.cached_path().is_some());
+    for url in [
+        "http://127.0.0.1:9001/a.png",
+        "http://localhost:9000/a.png",
+        "https://127.0.0.1:9000/a.png",
+    ] {
+        let rejected = loopback
+            .load_with(url, placeholder(), 1_000, |_url| async {
+                Err("不应发起请求".to_owned())
+            })
+            .await;
+        assert!(rejected.is_placeholder(), "{url} 不应被注入源允许");
+    }
+    assert!(
+        TrustedOrigin::from_origin_str("https://example.com").is_none(),
+        "非回环注入源必须被拒绝"
+    );
+    assert!(
+        TrustedOrigin::from_origin_str("ftp://127.0.0.1:9000").is_none(),
+        "注入源只允许 http(s)"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn disabled_policy_never_fetches_trusted_urls() -> Result<(), String> {
+    let temp = TempDir::new("disabled")?;
+    let cache = ImageCache::open_with(&temp.root(), OriginPolicy::Disabled, None);
+    let file = png()?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_for_fetch = calls.clone();
+    let outcome = cache
+        .load_with(
+            "https://upload-os-bbs.mihoyo.com/a.png",
+            placeholder(),
+            1_000,
+            move |_url| async move {
+                calls_for_fetch.fetch_add(1, Ordering::SeqCst);
+                Ok(file)
+            },
+        )
+        .await;
+    assert!(outcome.is_placeholder());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn successful_load_persists_and_reuses_the_disk_cache() -> Result<(), String> {
+    let temp = TempDir::new("persist")?;
+    let cache = cache_with(&temp, None);
+    let file = png()?;
+    let url = "https://upload-os-bbs.mihoyo.com/persist.png";
+    let first = cache
+        .load_with(url, placeholder(), 1_000, |_url| {
+            let file = file.clone();
+            async move { Ok(file) }
+        })
+        .await;
+    let path = first.cached_path().ok_or("首次加载应落盘")?.to_owned();
+    assert!(path.is_file());
+    assert_eq!(cache.used_bytes(), file.len() as u64);
+    assert_eq!(read_index(&temp)?.entries[url].last_accessed, 1_000);
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_for_fetch = calls.clone();
+    let second = cache
+        .load_with(url, placeholder(), 2_000, move |_url| async move {
+            calls_for_fetch.fetch_add(1, Ordering::SeqCst);
+            Err("缓存命中不应下载".to_owned())
+        })
+        .await;
+    assert_eq!(second.cached_path(), Some(path.as_path()));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    let reopened = cache_with(&temp, None);
+    assert_eq!(reopened.used_bytes(), file.len() as u64);
+    assert_eq!(read_index(&temp)?.entries[url].last_accessed, 2_000);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_or_invalid_downloads_show_the_placeholder() -> Result<(), String> {
+    let temp = TempDir::new("fallback")?;
+    let cache = cache_with(&temp, None);
+    let invalid = cache
+        .load_with(
+            "https://upload-os-bbs.mihoyo.com/bad.png",
+            placeholder(),
+            1_000,
+            |_url| async { Ok(b"<html>not an image</html>".to_vec()) },
+        )
+        .await;
+    assert!(invalid.is_placeholder());
+    let offline = cache
+        .load_with(
+            "https://upload-os-bbs.mihoyo.com/offline.png",
+            placeholder(),
+            1_000,
+            |_url| async { Err("离线".to_owned()) },
+        )
+        .await;
+    assert!(offline.is_placeholder());
+    let truncated = cache
+        .load_with(
+            "https://upload-os-bbs.mihoyo.com/truncated.png",
+            placeholder(),
+            1_000,
+            |_url| async { Ok(b"\x89PNG\r\n\x1a\n".to_vec()) },
+        )
+        .await;
+    assert!(truncated.is_placeholder(), "损坏图片应静默回退");
+    assert_eq!(cache.used_bytes(), 0);
+    assert!(read_index(&temp)?.entries.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn over_capacity_evicts_the_least_recently_used_image() -> Result<(), String> {
+    let temp = TempDir::new("lru")?;
+    let file = png()?;
+    let limit = file.len() as u64 * 2;
+    let cache = ImageCache::open_with(&temp.root(), OriginPolicy::Production, Some(limit));
+    let urls = [
+        "https://upload-os-bbs.mihoyo.com/a.png",
+        "https://upload-os-bbs.mihoyo.com/b.png",
+        "https://upload-os-bbs.mihoyo.com/c.png",
+    ];
+    for (index, url) in urls.iter().enumerate() {
+        let outcome = store_image(&cache, url, &file, 1_000 + index as u64).await;
+        assert!(outcome.cached_path().is_some());
+    }
+    let _ = store_image(&cache, urls[0], &file, 3_000).await;
+    let outcome = store_image(&cache, urls[2], &file, 4_000).await;
+    assert!(outcome.cached_path().is_some());
+    assert!(cache.used_bytes() <= limit);
+    let index = read_index(&temp)?;
+    assert!(index.entries.contains_key(urls[0]), "刚访问的图片应保留");
+    assert!(
+        !index.entries.contains_key(urls[1]),
+        "最久未访问的图片应被淘汰"
+    );
+    assert!(index.entries.contains_key(urls[2]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn same_second_write_never_evicts_itself() -> Result<(), String> {
+    let temp = TempDir::new("same-second")?;
+    let file = png()?;
+    let limit = file.len() as u64 * 2;
+    let cache = ImageCache::open_with(&temp.root(), OriginPolicy::Production, Some(limit));
+    let older = "https://upload-os-bbs.mihoyo.com/z.png";
+    let newer = "https://upload-os-bbs.mihoyo.com/a.png";
+    let _ = store_image(&cache, older, &file, 1_000).await;
+    let outcome = store_image(&cache, newer, &file, 1_000).await;
+    assert!(outcome.cached_path().is_some(), "同秒写入不应淘汰自身");
+    assert!(read_index(&temp)?.entries.contains_key(newer));
+    Ok(())
+}
+
+#[tokio::test]
+async fn lowering_the_limit_evicts_until_the_cache_fits() -> Result<(), String> {
+    let temp = TempDir::new("lower")?;
+    let file = png()?;
+    let limit = file.len() as u64 * 3;
+    let cache = ImageCache::open_with(&temp.root(), OriginPolicy::Production, Some(limit));
+    let urls = [
+        "https://upload-os-bbs.mihoyo.com/a.png",
+        "https://upload-os-bbs.mihoyo.com/b.png",
+        "https://upload-os-bbs.mihoyo.com/c.png",
+    ];
+    for (index, url) in urls.iter().enumerate() {
+        let _ = store_image(&cache, url, &file, 1_000 + index as u64).await;
+    }
+    cache.set_limit_bytes(file.len() as u64 * 2)?;
+    assert!(cache.used_bytes() <= file.len() as u64 * 2);
+    let index = read_index(&temp)?;
+    assert!(!index.entries.contains_key(urls[0]));
+    assert_eq!(index.entries.len(), 2);
+
+    cache.set_limit(CacheLimit::Mb512)?;
+    let reopened = cache_with(&temp, None);
+    assert_eq!(reopened.limit(), CacheLimit::Mb512);
+    Ok(())
+}
+
+#[tokio::test]
+async fn clearing_removes_files_and_resets_usage_but_keeps_the_limit() -> Result<(), String> {
+    let temp = TempDir::new("clear")?;
+    let cache = cache_with(&temp, None);
+    let file = png()?;
+    for url in [
+        "https://upload-os-bbs.mihoyo.com/a.png",
+        "https://upload-os-bbs.mihoyo.com/b.png",
+    ] {
+        let _ = store_image(&cache, url, &file, 1_000).await;
+    }
+    cache.set_limit(CacheLimit::Mb1024)?;
+    assert_ne!(cache.used_bytes(), 0);
+    cache.clear()?;
+    assert_eq!(cache.used_bytes(), 0);
+    let objects = fs::read_dir(temp.objects_dir()).map_err(|error| error.to_string())?;
+    assert_eq!(objects.count(), 0);
+    let reopened = cache_with(&temp, None);
+    assert_eq!(reopened.used_bytes(), 0);
+    assert_eq!(reopened.limit(), CacheLimit::Mb1024);
+    Ok(())
+}
+
+#[tokio::test]
+async fn loopback_origin_serves_an_image_over_http() -> Result<(), String> {
+    let temp = TempDir::new("loopback")?;
+    let file = png()?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|error| error.to_string())?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    let payload = file.clone();
+    let server = tokio::spawn(async move {
+        let Ok((mut socket, _)) = listener.accept().await else {
+            return;
+        };
+        let mut request = [0_u8; 2048];
+        let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut request).await;
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n",
+            payload.len()
+        );
+        let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, header.as_bytes()).await;
+        let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, &payload).await;
+        let _ = tokio::io::AsyncWriteExt::shutdown(&mut socket).await;
+    });
+    let origin =
+        TrustedOrigin::from_origin_str(&format!("http://{address}")).ok_or("回环源应可用")?;
+    let cache = cache_with(&temp, Some(origin));
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        cache.load(&format!("http://{address}/image.png"), placeholder()),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    server.await.map_err(|error| error.to_string())?;
+    let path = outcome.cached_path().ok_or("回环图片应落盘")?;
+    assert_eq!(fs::read(path).map_err(|error| error.to_string())?, file);
+    Ok(())
+}

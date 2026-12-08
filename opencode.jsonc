@@ -1,0 +1,27 @@
+// 本文件由 scripts/sync-mcp.ps1 从 .agents/mcp.json 生成，请勿手改。
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "timeout": {
+      "startup": 60000
+    },
+    "servers": {
+      "nsh": {
+        "type": "remote",
+        "url": "https://mcp.nsh.dev"
+      },
+      "figcraft": {
+        "type": "local",
+        "command": [
+          "C:\\softwares\\ArtCraft\\FigCraft\\FigCraft\\figcraft-cli.exe",
+          "mcp"
+        ]
+      },
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp"
+      }
+    }
+  }
+}
+

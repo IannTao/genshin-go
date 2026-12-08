@@ -32,7 +32,7 @@ $encyclopedia = Join-Path $PSScriptRoot '..' 'assets' 'encyclopedia.json'
 if (-not (Test-Path -LiteralPath $encyclopedia -PathType Leaf)) {
     throw "未找到游戏资料包：$encyclopedia"
 }
-$captureFixture = Join-Path $PSScriptRoot '..' 'src' 'capture' 'testdata' 'login_handshake.json'
+$captureFixture = Join-Path $PSScriptRoot '..' 'crates' 'core' 'src' 'capture' 'testdata' 'login_handshake.json'
 if (-not (Test-Path -LiteralPath $captureFixture -PathType Leaf)) {
     throw "未找到内置抓包夹具：$captureFixture"
 }

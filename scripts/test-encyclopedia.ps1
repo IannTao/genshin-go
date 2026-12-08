@@ -176,6 +176,11 @@ try {
     Assert-Equal (@($document.growth.weapons).Count) 1 '投影养成武器'
     Assert-Equal (@($document.growth.weapons)[0].key) '13501' '养成武器内部 ID'
 
+    $runtimeSource = Join-Path $repo 'crates' 'core' 'src' 'encyclopedia.rs'
+    $runtimeText = [IO.File]::ReadAllText($runtimeSource, [Text.UTF8Encoding]::new($false, $true))
+    $publishedUrl = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json'
+    Assert-True ($runtimeText.Contains($publishedUrl)) "运行时下载地址应与发布资产的 tag/资产名一致：$publishedUrl"
+
     $previewBaseline = Join-Path $work 'baseline-preview'
     $null = New-Item -ItemType Directory -Path $previewBaseline -Force
     $previewPath = Join-Path $previewBaseline 'encyclopedia.json'

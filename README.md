@@ -35,6 +35,26 @@ disappear. Setting the `GENSHIN_GO_PLUGIN_CATALOG` environment variable to an
 absolute catalog JSON file (with `name` plus `path` or `url` entries) pins the
 preset repository to that file instead of GitHub.
 
+### Built-in in-game agent
+
+The first-party read-only agent lives in `crates/agent/` and is built as a `cdylib`.
+Run `./scripts/build-agent.ps1 -Release -Destination <launcher directory>` to
+stage it at `<launcher directory>/GenshinGoAgent/GenshinGoAgent.dll`. When
+**启用注入** and the built-in **游戏内代理（圣遗物穿戴）** entry are both enabled,
+the launcher injects that install-directory binary before user plugins. It never
+loads a same-name file from the user `Plugins` folder and never downloads an
+agent from the network.
+
+The agent listens only on the private local named pipe with a current-user-only
+ACL and serves the protocol in `crates/proxy-protocol/`. `cargo run -p
+genshin-go-workbench --example proxy_probe` dumps its read-only handshake, status, characters, artifact
+warehouse, and equipment; add `--watch-events` to wait for UID, scene, and team
+events. The agent keeps the game snapshot fail-closed when the running client
+build has no verified live reader: it reports the real build and never
+fabricates character, artifact, scene, or team data. Real-client enumeration and
+event validation are recorded in
+[docs/validation/issue-84.md](docs/validation/issue-84.md).
+
 When **启用注入** is active and at least one valid plugin is enabled, the home
 launch button updates to **启动游戏（已启用注入）**. Clicking it prepares
 built-in packet capture first, creates `YuanShen.exe` suspended with
@@ -202,7 +222,7 @@ To clear local records, select the UID in **角色资料**, open **资料管理*
 
 The sole saved 米哈游账号 is the sign-in account. The launcher shows **社区签到（米游币）** and checks for the day's unfinished community sign-in when opened, at Beijing midnight, and after Windows resumes. Switch UID data spaces independently. The launcher only runs checks while it is open.
 
-Open **米游社** to see the current 米哈游账号, today's sign-in result, and the **社区签到奖励日历** at the top of the page. The calendar shows the past seven Beijing dates, including results checked during the current session and `未检查` for unchecked dates. It displays the reward amount from the 米游社 task definition when 米游社 confirms delivery. If sign-in succeeds and delivery is still unconfirmed, use **检查奖励领取** next to today's result to refresh the reward status.
+Open **米游社** to see the current 米哈游账号, today's sign-in result, and the **社区签到奖励日历** at the top of the page. The calendar shows the past seven Beijing dates, including results checked during the current session and `未检查` for unchecked dates. Each row names the day's reward amount and currency only after 米游社 confirms delivery; unchecked or unobserved days show `未知`, and failed days show `不可用` instead of a zero or an inferred reward. The task state carries no per-day reward history, so the launcher never backfills past dates from the current mission definition. If sign-in succeeds and delivery is still unconfirmed, use **检查奖励领取** next to today's result to refresh the reward status.
 
 Use **重试社区签到** next to today's result after a failure. If 米游社 requires verification, complete verification or sign-in in the app, then retry. If the launcher asks you to scan again, use **重新扫码** next to the result to renew the same account. Older authorizations may need a fresh scan to supply the separately encrypted community sign-in session. See the [T11 sign-in validation](docs/validation/t11.md) and [T13 calendar validation](docs/validation/t13.md).
 
@@ -266,7 +286,7 @@ bad-pack and timeout sequence, and set `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH` to
 start from the bundled encyclopedia and only the explicit update test performs the
 fixture refresh, set `GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty so image requests are disabled and fall
 back to inline SVG placeholders, and point `GENSHIN_GO_CAPTURE_FIXTURE` at
-`src/capture/testdata/login_handshake.json` so
+`crates/core/src/capture/testdata/login_handshake.json` so
 the built-in packet source replays fixture frames instead of starting the
 elevated pktmon helper. NSH keeps its normal cache location. Real `pktmon`, UAC prompts
 and game logins remain manual validation steps. When running
@@ -284,7 +304,7 @@ The isolated fixture suite also runs the built-in capture decoder, so the
 script points `GENSHIN_GO_GAME_DATA` and `GENSHIN_GO_ENCYCLOPEDIA` at the same
 snapshots there; set them too when running `nsh test` from `tests/.fixture`
 directly. The fixture replays
-`src/capture/testdata/recorded_inventory.json` instead of starting the elevated
+`crates/core/src/capture/testdata/recorded_inventory.json` instead of starting the elevated
 helper. Its capture scenarios cover denied elevation, a listener that is never
 ready or times out, a skipped or cancelled sync, a recorded session that ends
 before all four categories arrive, partial categories, and launch coordination
@@ -312,7 +332,7 @@ and `target/` remain generated directories. Windows launch validation steps are
 recorded separately in `docs/validation/t01-windows-launch.js`; running them
 requests a real game launch and changes the launcher's default directory.
 
-An app written in Rust: its UI is `src/lib.rs`, and `nsh.json` names the root component (`"root": "App"`).
+The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/workbench` holds the shared NSH workbench UI; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. An app written in Rust: the shared UI lives in `crates/workbench/src/lib.rs`, `apps/desktop/src/lib.rs` re-exports it as the root, and `nsh.json` names that root component (`"root": "App"`).
 
 ```sh
 nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
@@ -326,11 +346,11 @@ nsh package --target web     # or ios, android, macos, linux, windows
 and native code from start to end (in the browser, with NSH's page script). Rust edits rebuild and restart the app.
 
 ```sh
-cargo run
+cargo run -p nsh-app-genshin-go
 ```
 
-This starts the root directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS, Win32 on
-Windows. Install the backend's development libraries before building.
+This starts the desktop entry directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS,
+Win32 on Windows. Install the backend's development libraries before building.
 
 The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
 the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.
@@ -338,7 +358,7 @@ the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrad
 ## Adding a TSX entry
 
 TSX screens can use the Rust components and modules, with hot reloading for the TSX. The crate's set,
-`#[native_module("genshin-go/native")]` in `src/lib.rs`, already exports `App`. Add an `App.tsx`:
+`#[native_module("genshin-go/native")]` in `apps/desktop/src/lib.rs` already exports `App` from the shared workbench crate. Add an `App.tsx`:
 
 ```tsx
 import { mount } from "nsh";
@@ -357,4 +377,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## 设计稿
 
-桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。文字化功能清单与评审入口见 [docs/launcher-workbench.md](docs/launcher-workbench.md)。
+桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。

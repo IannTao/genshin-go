@@ -1,5 +1,18 @@
 import { expect, open, test } from "nsh/test";
 
+function expectCalendar(
+  app: Awaited<ReturnType<typeof open>>,
+  date: string,
+  status: string,
+  reward?: string,
+) {
+  expect(app.shows(`id:community-sign-in-day-${date}`)).toBe(true);
+  expect(app.texts().some((line) => line.includes(status))).toBe(true);
+  if (reward) {
+    expect(app.texts().some((line) => line.includes(reward))).toBe(true);
+  }
+}
+
 async function setGameSignInMode(
   app: Awaited<ReturnType<typeof open>>,
   label: string,
@@ -37,22 +50,22 @@ test("navigates launcher pages and launches from a reopened home without authori
 });
 
 test("shows the account, today's sign-in and the reward calendar before authorization controls", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟当天签到尚未完成");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
   await app.waitFor("社区签到奖励日历");
-  await app.waitFor("1970-01-02 · 待处理");
-  await app.waitFor("1970-01-02 · 已领取 · 30 米游币");
+  await app.waitFor("社区签到：待处理");
+  await app.waitFor("社区签到：成功");
   const expected = [
     "米哈游账号：10001",
     "社区签到：成功",
     "社区签到奖励日历",
-    "1970-01-02 · 已领取 · 30 米游币",
     "管理授权",
   ];
   expect(app.texts().filter(text => expected.includes(text))).toEqual(expected);
+  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
   expect(app.texts()).not.toContain("重试社区签到");
 });
 
@@ -72,7 +85,7 @@ test("automatically checks community sign-in for the saved account when reopenin
 });
 
 test("checks community sign-in again after a new day and a same-day resume", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
@@ -88,9 +101,11 @@ test("checks community sign-in again after a new day and a same-day resume", asy
   await app.waitFor("签到请求次数：3");
   await app.press("米游社");
   await app.waitFor("社区签到：失败，无法连接米游社");
-  expect(app.texts()).toContain("1970-01-03 · 失败");
-  expect(app.texts()).toContain("1970-01-02 · 已领取 · 30 米游币");
-  expect(app.texts()).not.toContain("1970-01-03 · 已领取 · 30 米游币");
+  expectCalendar(app, "1970-01-03", "失败");
+  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
+  expect(
+    app.shows("id:community-sign-in-day-1970-01-03 >> text:已领取"),
+  ).toBe(false);
   await app.press("模拟当天签到尚未完成");
   await app.press("模拟休眠恢复");
   await app.waitFor("社区签到：成功");
@@ -107,38 +122,41 @@ test("checks community sign-in again after a new day and a same-day resume", asy
 });
 
 test("bounds community sign-in timeout retries and lets the user retry unfinished sign-in", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到超时");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
   await app.waitFor("社区签到：待处理");
-  expect(app.texts()).toContain("1970-01-02 · 待处理");
+  expectCalendar(app, "1970-01-02", "待处理");
   await app.wait(7000);
   const recovery = [
     "社区签到：失败，网络超时，请重试",
-    "1970-01-02 · 失败",
     "重试社区签到",
     "管理授权",
   ];
   expect(app.texts().filter(text => recovery.includes(text))).toEqual(recovery);
+  expectCalendar(app, "1970-01-02", "失败");
   expect(app.texts()).toContain("签到请求次数：3");
   await app.press("模拟当天签到尚未完成");
   await app.press("重试社区签到");
   await app.waitFor("社区签到：成功");
-  expect(app.texts()).toContain("1970-01-02 · 已领取 · 30 米游币");
+  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
   expect(app.texts()).toContain("签到请求次数：4");
   expect(app.texts()).not.toContain("重试社区签到");
 });
 
 test("keeps the reward unconfirmed when only community sign-in is confirmed", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到已完成但奖励未确认");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
-  await app.waitFor("1970-01-02 · 已签到 · 领取待确认");
-  expect(app.texts()).not.toContain("1970-01-02 · 已领取 · 30 米游币");
+  await app.waitFor("社区签到：已签到");
+  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
+  expect(
+    app.shows("id:community-sign-in-day-1970-01-02 >> text:已领取"),
+  ).toBe(false);
   expect(app.texts()).not.toContain("重试社区签到");
   await app.press("角色资料");
   await app.type("game-uid", "987654321");
@@ -148,30 +166,48 @@ test("keeps the reward unconfirmed when only community sign-in is confirmed", as
   await app.press("米游社");
   const pending = [
     "米哈游账号：10001",
-    "1970-01-02 · 已签到 · 领取待确认",
     "检查奖励领取",
     "管理授权",
   ];
   expect(app.texts().filter(text => pending.includes(text))).toEqual(pending);
+  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
   expect(app.texts()).toContain("签到请求次数：1");
   await app.press("模拟当天签到尚未完成");
   await app.press("检查奖励领取");
   await app.waitFor("签到请求次数：2");
   await app.wait(2000);
-  expect(app.texts()).toContain("1970-01-02 · 已签到 · 领取待确认");
+  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
   await app.press("模拟签到状态已确认领取");
   await app.press("检查奖励领取");
-  await app.waitFor("1970-01-02 · 已领取 · 30 米游币");
+  await app.waitFor("已领取 · 30 米游币");
+  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
   expect(app.texts()).not.toContain("检查奖励领取");
 });
 
+test("shows an explicit unknown reward when the mission definition omits the amount", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("米游社");
+  await app.press("模拟签到奖励数量缺失");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("社区签到：已签到");
+  expect(
+    app.shows("id:community-sign-in-day-1970-01-02 >> text:已领取"),
+  ).toBe(true);
+  expect(
+    app.shows("id:community-sign-in-day-1970-01-02 >> text:未知"),
+  ).toBe(true);
+  expect(app.texts()).toContain("检查奖励领取");
+  expect(app.texts()).not.toContain("0 米游币");
+});
+
 test("does not carry a verification retry into the next day's blocked sign-in", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到已完成但奖励未确认");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
-  await app.waitFor("1970-01-02 · 已签到 · 领取待确认");
+  await app.waitFor("已签到 · 领取待确认");
   await app.press("模拟签到需要人工验证");
   await app.press("检查奖励领取");
   await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试");
@@ -180,14 +216,13 @@ test("does not carry a verification retry into the next day's blocked sign-in", 
   await app.press("模拟当天签到尚未完成");
   await app.press("重试社区签到");
   await app.press("模拟签到跨日");
-  await app.waitFor("1970-01-03 · 待处理");
   await app.wait(4000);
-  expect(app.texts()).toContain("1970-01-02 · 已签到 · 领取待确认");
+  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
   expect(app.texts()).toContain("签到请求次数：2");
 });
 
 test("waits for the user when community sign-in requires verification or a new scan", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("模拟签到需要人工验证");
   await app.press("扫码添加米哈游账号");
@@ -214,8 +249,9 @@ test("waits for the user when community sign-in requires verification or a new s
   await app.press("模拟当天签到尚未完成");
   await app.press("重新扫码：10001");
   await app.waitFor("id:authorization-qr");
-  const scan = ["重新扫码：10001", "等待扫描：请使用米游社扫码", "1970-01-02 · 失败"];
+  const scan = ["重新扫码：10001", "等待扫描：请使用米游社扫码"];
   expect(app.texts().filter(text => scan.includes(text))).toEqual(scan);
+  expectCalendar(app, "1970-01-02", "失败");
   await app.press("模拟扫码确认新凭据");
   await app.waitFor("社区签到：成功");
   expect(app.texts()).toContain("签到请求次数：3");
@@ -742,7 +778,7 @@ test("confirms history deletion for the current UID and preserves spaces and aut
   await app.press("删除历史记录");
   expect(app.dialogs()[0]).toMatchObject({
     title: "删除 UID 987654321 的历史记录？",
-    message: "将清除 UID 987654321 在本机数据库中的祈愿、成就、已拥有角色、背包快照与养成计划。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
+    message: "将清除 UID 987654321 在本机数据库中的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
     buttons: ["取消", "确认删除 UID：987654321"],
   });
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
@@ -1273,40 +1309,44 @@ test("edits plugin settings inline and saves each control to config.ini without 
 });
 
 test("shows all seven Beijing dates including unchecked days on the sign-in calendar", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("米游社");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
-  await app.waitFor("1970-01-02 · 已领取 · 30 米游币");
-  const initialSeven = [
-    "1970-01-02 · 已领取 · 30 米游币",
-    "1970-01-01 · 未检查",
-    "1969-12-31 · 未检查",
-    "1969-12-30 · 未检查",
-    "1969-12-29 · 未检查",
-    "1969-12-28 · 未检查",
-    "1969-12-27 · 未检查",
-  ];
-  expect(app.texts().filter(line => initialSeven.includes(line))).toEqual(initialSeven);
+  await app.waitFor("社区签到奖励日历");
+  await app.waitFor("社区签到：已签到");
+  for (const [date, status, reward] of [
+    ["1970-01-02", "已领取", "30 米游币"],
+    ["1970-01-01", "未检查", "未知"],
+    ["1969-12-31", "未检查", "未知"],
+    ["1969-12-30", "未检查", "未知"],
+    ["1969-12-29", "未检查", "未知"],
+    ["1969-12-28", "未检查", "未知"],
+    ["1969-12-27", "未检查", "未知"],
+  ] as const) {
+    expectCalendar(app, date, status, reward);
+  }
 
   await app.press("模拟签到网络失败");
   await app.press("模拟签到跨日");
-  await app.waitFor("1970-01-03 · 失败");
+  await app.waitFor("社区签到：失败，无法连接米游社");
+  expectCalendar(app, "1970-01-03", "失败");
   await app.press("模拟签到已完成但奖励未确认");
   await app.press("模拟签到跨日");
   await app.press("模拟签到跨日");
-  await app.waitFor("1970-01-05 · 已签到 · 领取待确认");
-  const afterSkip = [
-    "1970-01-05 · 已签到 · 领取待确认",
-    "1970-01-04 · 未检查",
-    "1970-01-03 · 失败",
-    "1970-01-02 · 已领取 · 30 米游币",
-    "1970-01-01 · 未检查",
-    "1969-12-31 · 未检查",
-    "1969-12-30 · 未检查",
-  ];
-  expect(app.texts().filter(line => afterSkip.includes(line))).toEqual(afterSkip);
-  expect(app.texts()).not.toContain("1969-12-29 · 未检查");
+  await app.waitFor("社区签到：已签到");
+  for (const [date, status, reward] of [
+    ["1970-01-05", "已签到", "领取待确认"],
+    ["1970-01-04", "未检查", "未知"],
+    ["1970-01-03", "失败", "不可用"],
+    ["1970-01-02", "已领取", "30 米游币"],
+    ["1970-01-01", "未检查", "未知"],
+    ["1969-12-31", "未检查", "未知"],
+    ["1969-12-30", "未检查", "未知"],
+  ] as const) {
+    expectCalendar(app, date, status, reward);
+  }
+  expect(app.shows("id:community-sign-in-day-1969-12-29")).toBe(false);
 });
 
 test("navigates removal and history dialogs in reading order and restores focus after cancel", async () => {
@@ -1314,7 +1354,7 @@ test("navigates removal and history dialogs in reading order and restores focus 
   await app.press("米游社");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
-  await app.waitFor("1970-01-02 · 已领取 · 30 米游币");
+  await app.waitFor("签到请求次数：1");
   expect(app.texts()).toContain("签到请求次数：1");
 
   await app.press("管理授权");
@@ -1518,6 +1558,6 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
 
   await app.press("id:nav-settings");
   expect(app.shows("id:launcher-page-title >> text:系统设置")).toBe(true);
-  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(700);
-  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(700);
+  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
 });
