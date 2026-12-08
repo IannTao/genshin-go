@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     accounts::Authorization,
-    community_sign_in::{Clock, Completion, Operation as CommunityOperation, SignInResult},
+    community_sign_in::{Clock, Completion, Operation as CommunityOperation, Reward, SignInResult},
     game_proxy::{
         DisabledReason, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
         ProxyMismatch, WearCommand, WearReport, WearSlotReport, WearSlotStatus,
@@ -56,7 +56,10 @@ impl MiyoushePort for LayoutMiyoushe {
             Ok(SignInResult {
                 completion: Completion::AlreadySigned,
                 reward_claimed: true,
-                reward_points: Some(30),
+                reward: Some(Reward {
+                    name: "米游币".into(),
+                    count: 30,
+                }),
             })
         })
     }

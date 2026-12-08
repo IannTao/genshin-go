@@ -205,27 +205,7 @@ pub(super) fn section(context: RosterContext) -> View {
                             .flex_wrap()
                             .items_center()
                             .gap_2()
-                            .child(card_heading(format!("UID {uid} 的已拥有角色")))
-                            .child(quiet_count(count)),
-                    )
-                    .child(
-                        view()
-                            .w_full()
-                            .min_w(px(0.0))
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_3()
-                            .child(
-                                text(format!("角色记录：{count} 条"))
-                                    .text_size(px(13.0))
-                                    .text_color(MUTED_INK)
-                                    .tabular_nums(),
-                            )
-                            .child(
-                                text("数据来源：内置抓包")
-                                    .text_size(px(13.0))
-                                    .text_color(MUTED_INK),
-                            ),
+                            .child(card_heading(format!("UID {uid} 的已拥有角色"))),
                     )
                     .child(strip)
                     .child(
@@ -254,22 +234,6 @@ pub(super) fn section(context: RosterContext) -> View {
                 .child(card_surface().child(text(error))),
         }
     }))
-}
-
-fn quiet_count(count: usize) -> View {
-    view()
-        .flex_shrink_0()
-        .px(px(8.0))
-        .py(px(2.0))
-        .rounded_full()
-        .bg(NAV_ACTIVE_BG)
-        .child(
-            text(format!("{count} 条"))
-                .text_size(px(12.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(NAV_ACTIVE_INK)
-                .tabular_nums(),
-        )
 }
 
 fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {

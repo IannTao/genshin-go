@@ -1,5 +1,7 @@
 use crate::{
-    community_sign_in::{AuthGuard, Clock, Completion, Failure, SignInRequest, SignInResult},
+    community_sign_in::{
+        AuthGuard, Clock, Completion, Failure, Reward, SignInRequest, SignInResult,
+    },
     local_db::CommunityGrant,
     miyoushe::{self, APP_ID, SIGN_IN_SALT},
 };
@@ -16,6 +18,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 const SIGN_MISSION_ID: u64 = 58;
 const SIGN_MISSION_KEY: &str = "continuous_sign";
+/// The `point_sn=myb` currency that the community sign-in mission awards.
+const REWARD_NAME: &str = "米游币";
 
 #[expect(
     unsafe_code,
@@ -113,7 +117,31 @@ async fn fetch_mission_state(
     mission_state(&reply)
 }
 
-async fn fetch_reward_points(client: &miyoushe::Client) -> Option<u64> {
+/// Reads the reward from the public task definition.
+///
+/// The signed-in state response has no reward amount or task date. The public
+/// definition's `points` is only used after [`mission_state`] confirms
+/// `is_get_award=true`; a missing mission or `points` field stays unknown.
+fn mission_reward(reply: &Value) -> Result<Option<Reward>, Failure> {
+    let code = reply_code(reply)?;
+    if code != 0 {
+        return Err(rejected(code));
+    }
+    let Some(mission) = reply["data"]["missions"].as_array().and_then(|missions| {
+        missions.iter().find(|mission| {
+            mission["id"].as_u64() == Some(SIGN_MISSION_ID)
+                && mission["mission_key"].as_str() == Some(SIGN_MISSION_KEY)
+        })
+    }) else {
+        return Ok(None);
+    };
+    Ok(mission["points"].as_u64().map(|count| Reward {
+        name: REWARD_NAME.into(),
+        count,
+    }))
+}
+
+async fn fetch_reward(client: &miyoushe::Client) -> Option<Reward> {
     let reply = client
         .send_json(
             client.get(&format!("{HOST}/apihub/wapi/getMissions?point_sn=myb")),
@@ -122,17 +150,7 @@ async fn fetch_reward_points(client: &miyoushe::Client) -> Option<u64> {
         )
         .await
         .ok()?;
-    if reply_code(&reply).ok()? != 0 {
-        return None;
-    }
-    let mission = reply["data"]["missions"]
-        .as_array()?
-        .iter()
-        .find(|mission| {
-            mission["id"].as_u64() == Some(SIGN_MISSION_ID)
-                && mission["mission_key"].as_str() == Some(SIGN_MISSION_KEY)
-        })?;
-    mission["points"].as_u64()
+    mission_reward(&reply).ok().flatten()
 }
 
 fn completion(reply: &Value) -> Result<Completion, Failure> {
@@ -173,15 +191,15 @@ pub(crate) async fn sign_in(request: SignInRequest) -> Result<SignInResult, Fail
     } else {
         return Err(Failure::Other("米游社尚未确认签到结果".into()));
     };
-    let reward_points = if claimed {
-        fetch_reward_points(&client).await
+    let reward = if claimed {
+        fetch_reward(&client).await
     } else {
         None
     };
     Ok(SignInResult {
         completion,
         reward_claimed: claimed,
-        reward_points,
+        reward,
     })
 }
 
@@ -270,6 +288,59 @@ mod tests {
             })
         ));
         assert!(mission_state(&json!({"retcode":0,"data":null})).is_err());
+    }
+
+    #[test]
+    fn reads_the_reward_from_the_public_sign_in_mission_definition() {
+        let reply = json!({
+            "retcode": 0,
+            "message": "OK",
+            "data": {
+                "missions": [
+                    {"id": 59, "mission_key": "view_post_0", "points": 20},
+                    {
+                        "id": 58,
+                        "name": "打卡",
+                        "threshold": 1,
+                        "limit": 1,
+                        "points": 30,
+                        "is_auto_send_award": true,
+                        "mission_key": "continuous_sign"
+                    }
+                ],
+                "more_missions": []
+            }
+        });
+        assert_eq!(
+            mission_reward(&reply),
+            Ok(Some(Reward {
+                name: "米游币".into(),
+                count: 30
+            }))
+        );
+    }
+
+    #[test]
+    fn leaves_the_reward_unknown_when_the_mission_or_points_are_missing() {
+        assert_eq!(
+            mission_reward(&json!({"retcode": 0, "data": {"missions": []}})),
+            Ok(None)
+        );
+        assert_eq!(
+            mission_reward(&json!({
+                "retcode": 0,
+                "data": {"missions": [{"id": 58, "mission_key": "continuous_sign"}]}
+            })),
+            Ok(None)
+        );
+        assert_eq!(
+            mission_reward(&json!({
+                "retcode": 0,
+                "data": {"missions": [{"id": 58, "mission_key": "view_post_0", "points": 30}]}
+            })),
+            Ok(None)
+        );
+        assert!(mission_reward(&json!({"retcode": -1, "data": {}})).is_err());
     }
 
     #[test]
