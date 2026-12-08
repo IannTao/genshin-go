@@ -360,6 +360,20 @@ name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+dependencies = [
+ "bytemuck_derive",
+]
+
+[[package]]
+name = "bytemuck_derive"
+version = "1.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "byteorder-lite"
@@ -1052,6 +1066,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "font-types"
+version = "0.12.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "fontconfig-parser"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1328,8 +1351,8 @@ dependencies = [
  "genshin-go-proxy-protocol",
  "log",
  "md5",
- "nsh-base",
- "nsh-core",
+ "nsh-base 0.8.1",
+ "nsh-core 0.6.1",
  "prost",
  "protobuf",
  "qrcodegen",
@@ -2417,7 +2440,7 @@ version = "0.1.0"
 dependencies = [
  "env_logger",
  "genshin-go-workbench",
- "nsh-core",
+ "nsh-core 0.6.1",
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
@@ -2431,11 +2454,31 @@ checksum = "e083cbd14b906efbd94076939c7effd43fa3d1574f1d555919d099e9e0ec3e1c"
 dependencies = [
  "chrono",
  "html5ever",
+ "log",
+ "markdown",
+ "markup5ever_rcdom",
+ "nsh-core 0.6.1",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
+name = "nsh-base"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1b3a7027e64e2c3eb90011eac9ba2a5153612fc94ce708a82b3dbcd4d341e92"
+dependencies = [
+ "chrono",
+ "html5ever",
  "imara-diff",
  "log",
  "markdown",
  "markup5ever_rcdom",
- "nsh-core",
+ "nsh-core 0.8.1",
  "regex",
  "ropey",
  "rustc-hash",
@@ -2443,6 +2486,7 @@ dependencies = [
  "serde_json",
  "syntect",
  "two-face",
+ "unicode-linebreak",
  "unicode-segmentation",
  "unicode-width",
  "vte",
@@ -2463,7 +2507,7 @@ dependencies = [
  "imagesize 0.15.0",
  "libc",
  "log",
- "nsh-macros",
+ "nsh-macros 0.6.1",
  "ordered-float",
  "resvg",
  "rust-i18n",
@@ -2473,9 +2517,40 @@ dependencies = [
  "sha2 0.10.9",
  "simplecss",
  "slab",
- "taffy",
+ "taffy 0.15.1",
  "tokio",
  "ttf-parser",
+ "unicode-linebreak",
+ "unicode-properties",
+ "url",
+ "windows-sys 0.61.2",
+ "wuff",
+]
+
+[[package]]
+name = "nsh-core"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad4d1b16bf80a42175276b5e918fe38babab810f735cad7b72a7253d9d7515b3"
+dependencies = [
+ "cap-std",
+ "crc32fast",
+ "httpdate",
+ "imagesize 0.15.0",
+ "libc",
+ "log",
+ "nsh-macros 0.8.1",
+ "ordered-float",
+ "percent-encoding",
+ "rust-i18n",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "skrifa",
+ "slab",
+ "taffy 0.16.1",
+ "tokio",
  "unicode-linebreak",
  "unicode-properties",
  "url",
@@ -2493,7 +2568,7 @@ dependencies = [
  "env_filter",
  "libc",
  "log",
- "nsh-core",
+ "nsh-core 0.6.1",
  "nsh-updater",
  "objc2-io-surface",
  "rustc-hash",
@@ -2517,6 +2592,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nsh-macros"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17f709be388ca04b7ea856357b3ebbfb7f3970b655ed0793439a28be4b08553d"
+dependencies = [
+ "imagesize 0.15.0",
+ "proc-macro2",
+ "quote",
+ "skrifa",
+ "syn 2.0.119",
+ "wuff",
+]
+
+[[package]]
 name = "nsh-platform-apple"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2527,7 +2616,7 @@ dependencies = [
  "dispatch2",
  "libc",
  "log",
- "nsh-core",
+ "nsh-core 0.6.1",
  "nsh-engine",
  "objc2",
  "objc2-app-kit",
@@ -2549,8 +2638,8 @@ dependencies = [
  "gtk4",
  "image",
  "log",
- "nsh-base",
- "nsh-core",
+ "nsh-base 0.6.1",
+ "nsh-core 0.6.1",
  "nsh-engine",
  "pango",
  "pangocairo",
@@ -2570,8 +2659,8 @@ dependencies = [
  "dispatch2",
  "libc",
  "log",
- "nsh-base",
- "nsh-core",
+ "nsh-base 0.6.1",
+ "nsh-core 0.6.1",
  "nsh-engine",
  "nsh-platform-apple",
  "objc2",
@@ -2597,8 +2686,8 @@ dependencies = [
  "crossbeam-channel",
  "image",
  "log",
- "nsh-base",
- "nsh-core",
+ "nsh-base 0.6.1",
+ "nsh-core 0.6.1",
  "nsh-engine",
  "rustc-hash",
  "serde_json",
@@ -3409,6 +3498,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "read-fonts"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
+dependencies = [
+ "bytemuck",
+ "font-types",
+ "once_cell",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4040,6 +4140,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
+name = "skrifa"
+version = "0.44.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
+dependencies = [
+ "bytemuck",
+ "read-fonts",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4249,6 +4359,17 @@ name = "taffy"
 version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d"
+dependencies = [
+ "serde",
+ "slotmap",
+ "smallvec",
+]
+
+[[package]]
+name = "taffy"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0540afe6467b1fe9ac55f748212d517f3ae349e77c00aaafb3e57095576c2c8b"
 dependencies = [
  "serde",
  "slotmap",
