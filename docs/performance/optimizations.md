@@ -124,7 +124,9 @@ release 进程私有字节 122.4 MB 中，本仓库代码能支配的只有约 3
 - `cargo test --locked --lib`：核心 196 + 工作台 176 全通过（含新增的压缩块守护测试与惰性解析测试）。
 - `nsh test`：32 个 TSX 用例全通过（`Perf.test.tsx` 的截图用例需要真实窗口，已从仓库根目录移除，仅作为
   测量夹具保留在本目录）。
-- `./scripts/check-windows.ps1`：全量通过（静态检查、clippy `-D warnings`、单元测试、NSH 检查与两套 TSX 测试）。
+- `./scripts/check-windows.ps1`：全量通过——格式、零宽字符、架构分层、工作台 UI 门禁、NSH 版本同步、
+  文档链接、clippy `-D warnings`、单元测试、资料包与 issue 脚本离线测试、NSH 根项目 32 个用例、
+  隔离夹具 72 个用例。
 - 页面截图对比：同一 harness 在优化前后各截 6 张（首页、游戏资料库、祈愿分析、背包仓库、角色资料、成就管理），
   SHA256 **逐张完全相同**，说明 UI 像素级无差异；截图未入库（`__perf_shots__/` 已被 `.gitignore` 之外的临时目录覆盖）。
 
