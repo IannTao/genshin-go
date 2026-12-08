@@ -26,7 +26,8 @@ use std::{
 
 const DATA_URL: &str =
     "https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json";
-pub const BUNDLED: &str = include_str!("../../../assets/encyclopedia.json");
+/// The bundled pack, raw-deflate compressed (see [`bundled_bytes`]).
+const BUNDLED: &[u8] = include_bytes!("../../../assets/encyclopedia.json.deflate");
 const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 const FORMAT: &str = "genshin-go-encyclopedia";
@@ -1022,7 +1023,7 @@ pub struct Encyclopedia {
 }
 
 struct Inner {
-    snapshot: RwLock<Arc<Data>>,
+    snapshot: RwLock<Snapshot>,
     status: Mutex<Status>,
     cache_path: PathBuf,
     url: String,
@@ -1035,11 +1036,68 @@ struct Startup {
     cache_path: PathBuf,
     url: String,
     local: bool,
-    data: Arc<Data>,
+    snapshot: Snapshot,
     source: Source,
+    game_version: String,
     fetched_at: Option<u64>,
     checked_at: Option<u64>,
     warning: Option<String>,
+}
+
+/// The active snapshot, parsed only when a page first asks for it.
+enum Snapshot {
+    /// Not parsed yet: `open` only resolved where the pack comes from.
+    Pending(Pending),
+    Ready(Arc<Data>),
+}
+
+/// Where a pending snapshot loads its pack from.
+#[derive(Clone, Debug)]
+enum Pending {
+    /// The pack embedded in the executable.
+    Bundled,
+    /// The cache file written by an earlier download.
+    Cache(PathBuf),
+}
+
+/// What loading one pending pack produced.
+struct Loaded {
+    data: Arc<Data>,
+    source: Source,
+    warning: Option<String>,
+}
+
+impl Pending {
+    /// Parses the pending pack, falling back to the bundled baseline exactly as
+    /// an eager `open` did when a cache turned out to be unusable.
+    fn load(&self) -> Result<Loaded, String> {
+        match self {
+            Self::Bundled => Ok(Loaded {
+                data: bundled_data()?,
+                source: Source::Bundled,
+                warning: None,
+            }),
+            Self::Cache(path) => match read_cache(path) {
+                Ok(Some((_fetched_at, data))) => Ok(Loaded {
+                    data,
+                    source: Source::Cache,
+                    warning: None,
+                }),
+                Ok(None) => Ok(Loaded {
+                    data: bundled_data()?,
+                    source: Source::Bundled,
+                    warning: Some("本地游戏资料包缓存已不存在；已使用内置资料包".into()),
+                }),
+                Err(error) => Ok(Loaded {
+                    data: bundled_data()?,
+                    source: Source::Bundled,
+                    warning: Some(format!(
+                        "本地游戏资料包缓存不可用：{error}；已使用内置资料包"
+                    )),
+                }),
+            },
+        }
+    }
 }
 
 impl Encyclopedia {
@@ -1048,12 +1106,47 @@ impl Encyclopedia {
         Self::open_with(app_data.encyclopedia_path(), local_override())
     }
 
-    /// Returns the active validated snapshot.
-    pub fn data(&self) -> Arc<Data> {
-        self.inner.snapshot.read().map_or_else(
-            |poisoned| Arc::clone(&poisoned.into_inner()),
-            |guard| Arc::clone(&guard),
-        )
+    /// Returns the active validated snapshot, parsing a pending pack on first use.
+    ///
+    /// `open` reads only the pack's header; the pack is parsed the first time a
+    /// page asks for it, and every later call clones the same snapshot. The
+    /// workbench builds every page at startup today, so the first ask happens
+    /// during the first frame instead of inside `open`.
+    pub fn data(&self) -> Result<Arc<Data>, String> {
+        {
+            let guard = match self.inner.snapshot.read() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if let Snapshot::Ready(data) = &*guard {
+                return Ok(Arc::clone(data));
+            }
+        }
+
+        let mut guard = match self.inner.snapshot.write() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let pending = match &*guard {
+            Snapshot::Ready(data) => return Ok(Arc::clone(data)),
+            Snapshot::Pending(pending) => pending.clone(),
+        };
+        // Parse while holding the write lock: a second caller waits for this
+        // result instead of parsing the same pack again.
+        log::info!("首次解析游戏资料包");
+        let loaded = pending.load()?;
+        self.update_status(|status| {
+            status.source = loaded.source;
+            loaded
+                .data
+                .game_version()
+                .clone_into(&mut status.game_version);
+            if loaded.warning.is_some() {
+                status.warning = loaded.warning;
+            }
+        });
+        *guard = Snapshot::Ready(Arc::clone(&loaded.data));
+        Ok(loaded.data)
     }
 
     /// Returns the current visible status.
@@ -1090,6 +1183,10 @@ impl Encyclopedia {
     }
 
     /// Creates the runtime handle for an explicit cache path and override.
+    ///
+    /// Only a local override is parsed here (it is a developer hook whose
+    /// validity the caller wants to see immediately); the cache and bundled
+    /// packs stay pending until a page asks for [`Encyclopedia::data`].
     fn open_with(
         cache_path: PathBuf,
         local_override: Result<Option<PathBuf>, String>,
@@ -1105,30 +1202,39 @@ impl Encyclopedia {
                         cache_path,
                         url,
                         local: true,
-                        data: Arc::new(data),
+                        game_version: data.game_version.clone(),
+                        snapshot: Snapshot::Ready(Arc::new(data)),
                         source: Source::Local,
                         fetched_at: None,
                         checked_at: None,
                         warning: None,
                     })),
-                    Err(error) => Ok(Self::new(Startup {
-                        cache_path,
-                        url,
-                        local: true,
-                        data: bundled_data()?,
-                        source: Source::Bundled,
-                        fetched_at: None,
-                        checked_at: None,
-                        warning: Some(format!("自定义游戏资料包不可用：{error}；已使用内置资料包")),
-                    })),
+                    Err(error) => {
+                        let data = bundled_data()?;
+                        Ok(Self::new(Startup {
+                            cache_path,
+                            url,
+                            local: true,
+                            game_version: data.game_version.clone(),
+                            snapshot: Snapshot::Ready(data),
+                            source: Source::Bundled,
+                            fetched_at: None,
+                            checked_at: None,
+                            warning: Some(format!(
+                                "自定义游戏资料包不可用：{error}；已使用内置资料包"
+                            )),
+                        }))
+                    }
                 };
             }
             Err(error) => {
+                let data = bundled_data()?;
                 return Ok(Self::new(Startup {
                     cache_path,
                     url,
                     local: true,
-                    data: bundled_data()?,
+                    game_version: data.game_version.clone(),
+                    snapshot: Snapshot::Ready(data),
                     source: Source::Bundled,
                     fetched_at: None,
                     checked_at: None,
@@ -1138,14 +1244,15 @@ impl Encyclopedia {
             Ok(None) => {}
         }
 
-        match read_cache(&cache_path) {
-            Ok(Some((fetched_at, data))) => Ok(Self::new(Startup {
-                cache_path,
+        match read_cache_meta(&cache_path) {
+            Ok(Some(meta)) => Ok(Self::new(Startup {
+                cache_path: cache_path.clone(),
                 url,
                 local: false,
-                data,
+                game_version: meta.game_version,
+                snapshot: Snapshot::Pending(Pending::Cache(cache_path)),
                 source: Source::Cache,
-                fetched_at: Some(fetched_at),
+                fetched_at: Some(meta.fetched_at),
                 checked_at: None,
                 warning: None,
             })),
@@ -1153,7 +1260,8 @@ impl Encyclopedia {
                 cache_path,
                 url,
                 local: false,
-                data: bundled_data()?,
+                game_version: bundled_game_version().unwrap_or_default(),
+                snapshot: Snapshot::Pending(Pending::Bundled),
                 source: Source::Bundled,
                 fetched_at: None,
                 checked_at: None,
@@ -1163,7 +1271,8 @@ impl Encyclopedia {
                 cache_path,
                 url,
                 local: false,
-                data: bundled_data()?,
+                game_version: bundled_game_version().unwrap_or_default(),
+                snapshot: Snapshot::Pending(Pending::Bundled),
                 source: Source::Bundled,
                 fetched_at: None,
                 checked_at: None,
@@ -1179,15 +1288,16 @@ impl Encyclopedia {
             cache_path,
             url,
             local,
-            data,
+            snapshot,
             source,
+            game_version,
             fetched_at,
             checked_at,
             warning,
         } = startup;
         let status = Status {
             source,
-            game_version: data.game_version.clone(),
+            game_version,
             fetched_at,
             checked_at,
             warning,
@@ -1195,7 +1305,7 @@ impl Encyclopedia {
         };
         Self {
             inner: Arc::new(Inner {
-                snapshot: RwLock::new(data),
+                snapshot: RwLock::new(snapshot),
                 status: Mutex::new(status),
                 cache_path,
                 url,
@@ -1275,8 +1385,8 @@ impl Encyclopedia {
 
     fn swap(&self, data: Arc<Data>) {
         match self.inner.snapshot.write() {
-            Ok(mut guard) => *guard = data,
-            Err(poisoned) => *poisoned.into_inner() = data,
+            Ok(mut guard) => *guard = Snapshot::Ready(data),
+            Err(poisoned) => *poisoned.into_inner() = Snapshot::Ready(data),
         }
     }
 
@@ -1887,6 +1997,64 @@ fn sha256_hex(bytes: &[u8]) -> String {
     output
 }
 
+/// What `open` needs from a cache file before parsing its pack.
+struct CacheMeta {
+    fetched_at: u64,
+    game_version: String,
+}
+
+/// Reads only the cache wrapper (download time and pack version), so the pack
+/// itself is parsed on first use instead of at startup.
+fn read_cache_meta(path: &Path) -> Result<Option<CacheMeta>, String> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("读取本地游戏资料包缓存失败：{error}")),
+    };
+    if bytes.len() > MAX_DOCUMENT_BYTES * 2 {
+        return Err("本地游戏资料包缓存超过大小限制".into());
+    }
+    let cache: CacheFile = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("本地游戏资料包缓存格式无效：{error}"))?;
+    if cache.fetched_at == 0 {
+        return Err("本地游戏资料包缓存缺少下载时间".into());
+    }
+    let game_version = document_game_version(cache.document.as_bytes())
+        .ok_or_else(|| "本地游戏资料包缓存缺少 gameVersion".to_owned())?;
+    Ok(Some(CacheMeta {
+        fetched_at: cache.fetched_at,
+        game_version,
+    }))
+}
+
+/// Reads `gameVersion` from the head of one pack document.
+fn document_game_version(bytes: &[u8]) -> Option<String> {
+    const MARKER: &[u8] = b"\"gameVersion\":\"";
+    let start = bytes
+        .windows(MARKER.len())
+        .position(|window| window == MARKER)?
+        + MARKER.len();
+    let rest = &bytes[start..];
+    let end = rest.iter().position(|&byte| byte == b'"')?;
+    std::str::from_utf8(&rest[..end]).ok().map(str::to_owned)
+}
+
+/// Reads the bundled pack's version by inflating only its first block.
+fn bundled_game_version() -> Option<String> {
+    use std::io::Read as _;
+
+    let mut head = [0_u8; 512];
+    let mut decoder = flate2::read::DeflateDecoder::new(BUNDLED);
+    let mut filled = 0_usize;
+    while filled < head.len() {
+        match decoder.read(&mut head[filled..]) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => filled += read,
+        }
+    }
+    document_game_version(&head[..filled])
+}
+
 fn read_cache(path: &Path) -> Result<Option<(u64, Arc<Data>)>, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -1920,8 +2088,17 @@ fn bundled_data() -> Result<Arc<Data>, String> {
     static BUNDLED_DATA: std::sync::OnceLock<Result<Arc<Data>, String>> =
         std::sync::OnceLock::new();
     BUNDLED_DATA
-        .get_or_init(|| Data::parse(BUNDLED.as_bytes()).map(Arc::new))
+        .get_or_init(|| {
+            bundled_bytes()
+                .and_then(|bytes| Data::parse(&bytes))
+                .map(Arc::new)
+        })
         .clone()
+}
+
+/// Inflates the data pack shipped inside the executable.
+pub fn bundled_bytes() -> Result<Vec<u8>, String> {
+    crate::assets::inflate(BUNDLED, MAX_DOCUMENT_BYTES)
 }
 
 fn local_override() -> Result<Option<PathBuf>, String> {
@@ -1982,7 +2159,8 @@ fn fixture_response() -> Option<Result<Vec<u8>, String>> {
 /// Re-stamps the bundled pack as version 7.3 with a matching checksum so the
 /// update card can prove it replaced the visible snapshot.
 fn fixture_pack() -> Result<Vec<u8>, String> {
-    let document = trim_newlines(BUNDLED.as_bytes());
+    let bundled = bundled_bytes()?;
+    let document = trim_newlines(&bundled);
     let (payload, _) = checksum_parts(document)?;
     let payload = std::str::from_utf8(&payload)
         .map_err(|error| format!("资料包夹具不是有效的 UTF-8：{error}"))?;

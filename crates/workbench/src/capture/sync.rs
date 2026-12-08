@@ -73,7 +73,7 @@ pub(crate) struct Sync {
     desktop: Rc<dyn DesktopHost>,
     profile: Signal<Profile>,
     revisions: RoleDataRevisions,
-    material_keys: BTreeMap<u32, String>,
+    material_keys: Rc<dyn Fn() -> BTreeMap<u32, String>>,
     phase: Signal<Phase>,
     interrupt: RefCell<Option<oneshot::Sender<()>>>,
     message: Signal<String>,
@@ -86,7 +86,7 @@ impl Sync {
         desktop: Rc<dyn DesktopHost>,
         profile: Signal<Profile>,
         revisions: RoleDataRevisions,
-        material_keys: BTreeMap<u32, String>,
+        material_keys: Rc<dyn Fn() -> BTreeMap<u32, String>>,
     ) -> Rc<Self> {
         Rc::new(Self {
             db,
@@ -206,7 +206,7 @@ impl Sync {
             session: session?,
             keys,
             data: loaded.data,
-            material_keys: self.material_keys.clone(),
+            material_keys: (self.material_keys)(),
             started: now_ms()?,
         })
     }

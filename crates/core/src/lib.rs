@@ -16,6 +16,7 @@ pub mod account_service;
 pub mod achievements;
 #[doc(hidden)]
 pub mod archive_json;
+mod assets;
 #[doc(hidden)]
 pub mod capture;
 #[doc(hidden)]

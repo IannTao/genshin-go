@@ -169,7 +169,9 @@ pub(super) fn section(
     view()
         .test_id("profile-character-detail-presets")
         .child(dynamic(move || {
-            let data = encyclopedia.as_ref().map(Encyclopedia::data);
+            let data = encyclopedia
+                .as_ref()
+                .and_then(|encyclopedia| encyclopedia.data().ok());
             render(
                 &db,
                 &uid,

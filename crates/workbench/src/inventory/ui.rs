@@ -54,7 +54,7 @@ fn warehouse(
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let db = db.clone();
-    let data = encyclopedia.map(crate::encyclopedia::Encyclopedia::data);
+    let data = encyclopedia.and_then(|encyclopedia| encyclopedia.data().ok());
     let import = ImportControls::new(db.clone(), profile, revision, open_profile);
     let sync = SyncControls {
         db: db.clone(),

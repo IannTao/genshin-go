@@ -299,7 +299,8 @@ pub(super) fn section(context: Context) -> View {
     } = context;
     let catalog = encyclopedia
         .as_ref()
-        .map(|encyclopedia| Catalog::from_encyclopedia(&encyclopedia.data()).map(Rc::new))
+        .and_then(|encyclopedia| encyclopedia.data().ok())
+        .map(|data| Catalog::from_encyclopedia(&data).map(Rc::new))
         .transpose();
     let browse = Browse {
         query: signal(String::new()),

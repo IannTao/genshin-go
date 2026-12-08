@@ -685,7 +685,7 @@ pub(super) fn section(context: WishesContext) -> View {
     let data = context
         .encyclopedia
         .as_ref()
-        .map(crate::encyclopedia::Encyclopedia::data);
+        .and_then(|encyclopedia| encyclopedia.data().ok());
     let open_library = context.open_library;
 
     let controls = ImportControls {

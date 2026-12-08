@@ -307,6 +307,9 @@ $document['growth'] = ConvertTo-EncyclopediaGrowth `
 
 Test-EncyclopediaDocument -Document $document
 Write-EncyclopediaDocument -Document $document -Path $OutputPath
+if ([IO.Path]::GetFullPath($OutputPath) -eq [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..' 'assets' 'encyclopedia.json'))) {
+    & (Join-Path $PSScriptRoot 'compress-assets.ps1') -Only encyclopedia
+}
 
 Write-Host ("已生成游戏资料包：{0}" -f ([IO.Path]::GetFullPath($OutputPath)))
 foreach ($spec in $EncyclopediaCategories) {

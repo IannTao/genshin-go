@@ -121,8 +121,15 @@ fn corrupted(case: &str) -> Result<Vec<u8>, String> {
 }
 
 #[test]
+fn bundled_blob_decodes_to_the_asset_file() -> Result<(), String> {
+    let asset = include_bytes!("../../../../../assets/game-data.json");
+    assert_eq!(super::bundled_bytes()?.as_slice(), asset.as_slice());
+    Ok(())
+}
+
+#[test]
 fn bundled_document_passes_production_validation() -> Result<(), String> {
-    let data = GameData::parse(BUNDLED.as_bytes())?;
+    let data = GameData::parse(&super::bundled_bytes()?)?;
     assert_eq!(data.version, SCHEMA_VERSION);
     assert!(data.weapons.len() >= MINIMUMS.weapons);
     assert!(data.artifacts.len() >= MINIMUMS.artifacts);

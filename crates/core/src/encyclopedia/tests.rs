@@ -43,12 +43,12 @@ impl Drop for TempDir {
 }
 
 fn bundled_data() -> Result<Arc<Data>, String> {
-    let data = Data::parse(BUNDLED.as_bytes())?;
+    let data = Data::parse(&super::bundled_bytes()?)?;
     Ok(Arc::new(data))
 }
 
 fn bundled_value() -> Result<Value, String> {
-    serde_json::from_slice(BUNDLED.as_bytes()).map_err(|error| error.to_string())
+    serde_json::from_slice(&super::bundled_bytes()?).map_err(|error| error.to_string())
 }
 
 fn resign(value: &Value) -> Result<Vec<u8>, String> {
@@ -73,7 +73,8 @@ fn modified(mutate: impl FnOnce(&mut Map<String, Value>)) -> Result<Vec<u8>, Str
 }
 
 fn bundled_document() -> Result<String, String> {
-    String::from_utf8(trim_newlines(BUNDLED.as_bytes()).to_vec()).map_err(|error| error.to_string())
+    String::from_utf8(trim_newlines(&super::bundled_bytes()?).to_vec())
+        .map_err(|error| error.to_string())
 }
 
 fn approx(actual: f64, expected: f64) {
@@ -81,6 +82,13 @@ fn approx(actual: f64, expected: f64) {
         (actual - expected).abs() < 0.01,
         "期望 {expected}，实际 {actual}"
     );
+}
+
+#[test]
+fn bundled_blob_decodes_to_the_asset_file() -> Result<(), String> {
+    let asset = include_bytes!("../../../../assets/encyclopedia.json");
+    assert_eq!(super::bundled_bytes()?.as_slice(), asset.as_slice());
+    Ok(())
 }
 
 #[test]
@@ -465,7 +473,7 @@ async fn successful_refresh_swaps_snapshot_and_rewrites_cache() -> Result<(), St
     assert_eq!(encyclopedia.status().fetched_at, Some(now));
     assert_eq!(encyclopedia.status().checked_at, Some(now));
     assert_eq!(encyclopedia.revision(), 1);
-    assert_eq!(encyclopedia.data().game_version(), "9.9-test");
+    assert_eq!(encyclopedia.data()?.game_version(), "9.9-test");
     assert!(!encyclopedia.needs_refresh_at(now));
 
     let cached = crate::encyclopedia::read_cache(&dir.cache_path())?.ok_or("更新后未写入缓存")?;
@@ -481,7 +489,7 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
     write_cache(&dir.cache_path(), 1_000, &document)?;
     let before = fs::read(dir.cache_path()).map_err(|error| error.to_string())?;
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
-    let baseline = encyclopedia.data();
+    let baseline = encyclopedia.data()?;
     let now = 1_000 + CACHE_TTL_SECS;
 
     let mut tampered = modified(|object| {
@@ -529,7 +537,7 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
         };
         assert!(message.contains(expected), "告警缺少 {expected}：{message}");
         assert_eq!(encyclopedia.status().source, Source::Cache);
-        assert_eq!(encyclopedia.data().game_version(), baseline.game_version());
+        assert_eq!(encyclopedia.data()?.game_version(), baseline.game_version());
         assert_eq!(encyclopedia.revision(), 0);
         let after = fs::read(dir.cache_path()).map_err(|error| error.to_string())?;
         assert_eq!(after, before, "失败刷新改写了缓存字节");
@@ -549,7 +557,7 @@ async fn cache_write_failure_rejects_the_new_pack() -> Result<(), String> {
     write_cache(&dir.cache_path(), 1_000, &document)?;
     let before = fs::read(dir.cache_path()).map_err(|error| error.to_string())?;
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
-    let baseline = encyclopedia.data();
+    let baseline = encyclopedia.data()?;
     let next = modified(|object| {
         object.insert("gameVersion".into(), Value::String("9.9-test".into()));
     })?;
@@ -570,7 +578,7 @@ async fn cache_write_failure_rejects_the_new_pack() -> Result<(), String> {
     assert_eq!(encyclopedia.status().source, Source::Cache);
     assert_eq!(encyclopedia.status().fetched_at, Some(1_000));
     assert_eq!(encyclopedia.revision(), 0);
-    assert_eq!(encyclopedia.data().game_version(), baseline.game_version());
+    assert_eq!(encyclopedia.data()?.game_version(), baseline.game_version());
     let after = fs::read(dir.cache_path()).map_err(|error| error.to_string())?;
     assert_eq!(after, before);
     Ok(())
@@ -579,7 +587,7 @@ async fn cache_write_failure_rejects_the_new_pack() -> Result<(), String> {
 #[tokio::test]
 async fn local_override_never_downloads() -> Result<(), String> {
     let dir = TempDir::new("override")?;
-    fs::write(dir.fixture_path(), BUNDLED.as_bytes()).map_err(|error| error.to_string())?;
+    fs::write(dir.fixture_path(), super::bundled_bytes()?).map_err(|error| error.to_string())?;
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(Some(dir.fixture_path())))?;
     assert_eq!(encyclopedia.status().source, Source::Local);
     assert!(!encyclopedia.needs_refresh_at(1_000));
@@ -604,6 +612,40 @@ fn relative_override_falls_back_without_network() -> Result<(), String> {
     let warning = encyclopedia.status().warning.ok_or("缺少覆盖告警")?;
     assert!(warning.contains("绝对路径"));
     assert!(warning.contains("内置资料包"));
+    Ok(())
+}
+
+#[test]
+fn open_defers_parsing_until_the_first_page_asks() -> Result<(), String> {
+    let dir = TempDir::new("lazy-open")?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+    assert_eq!(encyclopedia.status().game_version, "7.2");
+    let data = encyclopedia.data()?;
+    assert_eq!(data.game_version(), encyclopedia.status().game_version);
+    // A second ask hands out the same parsed snapshot instead of parsing again.
+    assert!(Arc::ptr_eq(&data, &encyclopedia.data()?));
+    Ok(())
+}
+
+#[test]
+fn corrupt_cached_document_falls_back_when_the_pack_is_first_used() -> Result<(), String> {
+    let dir = TempDir::new("corrupt-document")?;
+    write_cache(
+        &dir.cache_path(),
+        1_000,
+        r#"{"format":"broken","version":2,"gameVersion":"9.9-cache"}"#,
+    )?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    assert_eq!(encyclopedia.status().source, Source::Cache);
+    assert_eq!(encyclopedia.status().game_version, "9.9-cache");
+    assert_eq!(
+        encyclopedia.data()?.game_version(),
+        bundled_data()?.game_version()
+    );
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+    let warning = encyclopedia.status().warning.ok_or("缺少缓存告警")?;
+    assert!(warning.contains("本地游戏资料包缓存不可用"));
     Ok(())
 }
 
@@ -648,7 +690,7 @@ async fn published_release_asset_refreshes_from_the_network() -> Result<(), Stri
     assert_eq!(status.source.label(), "在线更新");
     assert!(status.warning.is_none());
     assert_ne!(status.game_version, "");
-    assert_eq!(status.game_version, encyclopedia.data().game_version());
+    assert_eq!(status.game_version, encyclopedia.data()?.game_version());
     assert_eq!(status.fetched_at, status.checked_at);
     assert!(status.fetched_at.is_some());
     assert!(dir.cache_path().is_file(), "更新后应写入本地缓存");

@@ -1125,7 +1125,7 @@ struct LibraryLinks {
 fn capture_material_keys(
     encyclopedia: Option<&crate::encyclopedia::Encyclopedia>,
 ) -> std::collections::BTreeMap<u32, String> {
-    let Some(data) = encyclopedia.map(crate::encyclopedia::Encyclopedia::data) else {
+    let Some(data) = encyclopedia.and_then(|encyclopedia| encyclopedia.data().ok()) else {
         return std::collections::BTreeMap::new();
     };
     data.entries(crate::encyclopedia::Category::Materials)
@@ -1198,12 +1198,16 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let (profile, profile_error) = load_profile(local_db.as_ref());
     let revisions = RoleDataRevisions::new();
     #[cfg(target_os = "windows")]
-    let material_keys = capture_material_keys(encyclopedia.as_ref());
-    #[cfg(target_os = "windows")]
     let playtime_db = local_db.clone();
     let desktop_ui = desktop.map(|host| {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
+        #[cfg(target_os = "windows")]
+        let material_keys = {
+            let encyclopedia = encyclopedia.clone();
+            Rc::new(move || capture_material_keys(encyclopedia.as_ref()))
+                as Rc<dyn Fn() -> std::collections::BTreeMap<u32, String>>
+        };
         #[cfg(target_os = "windows")]
         let capture = crate::capture::sync::Sync::new(
             local_db.clone(),

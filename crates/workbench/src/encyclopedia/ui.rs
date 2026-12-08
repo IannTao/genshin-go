@@ -249,7 +249,9 @@ pub(crate) fn section(
     let Some(encyclopedia) = encyclopedia else {
         return unavailable();
     };
-    let data = encyclopedia.data();
+    let Ok(data) = encyclopedia.data() else {
+        return unavailable();
+    };
     let browse = Browse {
         tab: signal(Tab::Characters),
         query: signal(String::new()),

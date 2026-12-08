@@ -1,6 +1,6 @@
 use super::{RosterContext, detail, load};
 use crate::{
-    encyclopedia::{Category as EncyclopediaCategory, Encyclopedia},
+    encyclopedia::Category as EncyclopediaCategory,
     launcher::{
         BODY_INK, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, action_button, button,
         card_heading, card_surface, secondary_button_style, status_strip,
@@ -60,7 +60,9 @@ pub(super) fn section(context: RosterContext) -> View {
                 if count == 0 {
                     return empty_roster_view(&uid, strip, open_home.clone());
                 }
-                let data = encyclopedia.as_ref().map(Encyclopedia::data);
+                let data = encyclopedia
+                    .as_ref()
+                    .and_then(|encyclopedia| encyclopedia.data().ok());
                 if let Some(selected_identity) = selected.get()
                     && let Some(character) = roster
                         .characters

@@ -114,7 +114,9 @@ fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext
     let Some(encyclopedia) = context.encyclopedia.as_ref() else {
         return view().child(text("游戏资料包暂不可用，无法读取养成规则"));
     };
-    let data = encyclopedia.data();
+    let Ok(data) = encyclopedia.data() else {
+        return view().child(text("游戏资料包暂不可用，无法读取成长规划"));
+    };
     let loaded = context.db.as_ref().map_err(Clone::clone).and_then(|db| {
         Ok((
             Rc::new(Catalog::from_data(&data, kind)),

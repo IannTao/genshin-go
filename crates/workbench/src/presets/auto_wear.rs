@@ -603,7 +603,7 @@ fn load_character_names(
     let Ok(Some(roster)) = crate::roster::load(db, uid) else {
         return Vec::new();
     };
-    let data = encyclopedia.map(Encyclopedia::data);
+    let data = encyclopedia.and_then(|encyclopedia| encyclopedia.data().ok());
     roster
         .characters
         .iter()

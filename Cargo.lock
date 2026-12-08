@@ -1183,6 +1183,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "etherparse",
+ "flate2",
  "futures-util",
  "genshin-go-proxy-protocol",
  "log",

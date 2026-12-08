@@ -1,7 +1,7 @@
 use super::*;
 
 fn data() -> Result<Data, String> {
-    Data::parse(super::super::BUNDLED.as_bytes())
+    Data::parse(&super::super::bundled_bytes()?)
 }
 
 fn slug(data: &Data, entry: EntryRef) -> &str {
