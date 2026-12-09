@@ -3,7 +3,8 @@ use genshin_go_workbench::community_sign_in::{
     Clock, Completion, Failure, Operation, Reward, SignInRequest, SignInResult,
 };
 use genshin_go_workbench::game_install::{
-    ExpectedFile, InstallControl, InstallOperation, Issue, IssueKind, RepairOperation,
+    ClearPreloadOperation, ExpectedFile, InstallControl, InstallOperation, Issue, IssueKind,
+    PendingPreload, PreloadControl, PreloadOperation, PreloadReport, RepairOperation,
     RepairReport, RollbackReport, ScanReport, VerifyControl, VerifyOperation, VerifyReport,
 };
 use genshin_go_workbench::game_proxy::NoopGameProxyPort;
@@ -101,6 +102,13 @@ struct Environment {
     installed: Rc<RefCell<Option<PathBuf>>>,
     verify_outcome: Signal<u32>,
     repair_outcome: Signal<u32>,
+    preload_released: Signal<bool>,
+    preload_expired: Signal<bool>,
+    preload_stored: Rc<RefCell<Option<PendingPreload>>>,
+    preload_downloaded: Rc<Cell<bool>>,
+    preload_complete: Rc<Cell<bool>>,
+    preload_progress: Rc<Cell<u64>>,
+    previous_preload: RefCell<Option<PreloadControl>>,
 }
 
 impl MiyoushePort for Environment {
@@ -452,6 +460,129 @@ impl GameInstaller for Environment {
             })
         })
     }
+
+    fn pending_preload(&self) -> Result<Option<PendingPreload>, String> {
+        Ok(self.preload_stored.borrow().clone())
+    }
+
+    fn check_preload(&self, _directory: PathBuf, _control: PreloadControl) -> PreloadOperation {
+        let released = self.preload_released.get_untracked();
+        let expired = self.preload_expired.get_untracked();
+        let downloaded = self.preload_downloaded.get();
+        Box::pin(async move {
+            nsh_core::element::timer(Duration::from_millis(200)).await;
+            if expired {
+                return Ok(PreloadReport::Expired {
+                    target: "7.3.0".into(),
+                    released: "7.4.0".into(),
+                });
+            }
+            let staged_bytes = if downloaded { 100 } else { 0 };
+            if released {
+                Ok(PreloadReport::Released {
+                    current: "7.2.0".into(),
+                    target: "7.3.0".into(),
+                    download_bytes: 100,
+                    staged_bytes,
+                })
+            } else {
+                Ok(PreloadReport::Available {
+                    current: "7.2.0".into(),
+                    released: "7.2.0".into(),
+                    target: "7.3.0".into(),
+                    download_bytes: 100,
+                    staged_bytes,
+                })
+            }
+        })
+    }
+
+    fn download_preload(&self, directory: PathBuf, control: PreloadControl) -> PreloadOperation {
+        if self
+            .previous_preload
+            .borrow()
+            .as_ref()
+            .is_some_and(|previous| !previous.is_paused())
+        {
+            return Box::pin(async { Err("上次预下载仍在运行".into()) });
+        }
+        self.previous_preload.replace(Some(control.clone()));
+        self.preload_stored.replace(Some(PendingPreload {
+            directory,
+            current: "7.2.0".into(),
+            target: "7.3.0".into(),
+            downloaded: false,
+        }));
+        let progress = self.preload_progress.clone();
+        let complete = self.preload_complete.clone();
+        let released = self.preload_released;
+        let downloaded = self.preload_downloaded.clone();
+        let stored = self.preload_stored.clone();
+        Box::pin(async move {
+            loop {
+                if control.is_paused() {
+                    return Ok(PreloadReport::Paused);
+                }
+                if complete.get() {
+                    downloaded.set(true);
+                    if let Some(saved) = stored.borrow_mut().as_mut() {
+                        saved.downloaded = true;
+                    }
+                    control.report(100, 100);
+                    return Ok(if released.get_untracked() {
+                        PreloadReport::ReadyToInstall {
+                            current: "7.2.0".into(),
+                            target: "7.3.0".into(),
+                            download_bytes: 100,
+                        }
+                    } else {
+                        PreloadReport::Downloaded {
+                            current: "7.2.0".into(),
+                            target: "7.3.0".into(),
+                            download_bytes: 100,
+                        }
+                    });
+                }
+                progress.set((progress.get() + 20).min(80));
+                control.report(progress.get(), 100);
+                nsh_core::element::timer(Duration::from_millis(200)).await;
+            }
+        })
+    }
+
+    fn install_preload(&self, directory: PathBuf, _control: PreloadControl) -> PreloadOperation {
+        let expired = self.preload_expired.get_untracked();
+        let downloaded = self.preload_downloaded.clone();
+        let stored = self.preload_stored.clone();
+        let installed = self.installed.clone();
+        let selected = self.selected.clone();
+        Box::pin(async move {
+            nsh_core::element::timer(Duration::from_millis(200)).await;
+            if expired {
+                return Ok(PreloadReport::Expired {
+                    target: "7.3.0".into(),
+                    released: "7.4.0".into(),
+                });
+            }
+            downloaded.set(false);
+            *stored.borrow_mut() = None;
+            installed.replace(Some(directory.clone()));
+            selected.replace(Some(directory));
+            Ok(PreloadReport::Applied {
+                target: "7.3.0".into(),
+            })
+        })
+    }
+
+    fn clear_preload(&self, _directory: PathBuf) -> ClearPreloadOperation {
+        let downloaded = self.preload_downloaded.clone();
+        let stored = self.preload_stored.clone();
+        Box::pin(async move {
+            downloaded.set(false);
+            *stored.borrow_mut() = None;
+            Ok(())
+        })
+    }
 }
 
 fn verify_expected(path: &str) -> ExpectedFile {
@@ -573,6 +704,13 @@ pub fn Fixture() -> impl IntoElement {
         installed: Rc::default(),
         verify_outcome: signal(0),
         repair_outcome: signal(0),
+        preload_released: signal(false),
+        preload_expired: signal(false),
+        preload_stored: Rc::default(),
+        preload_downloaded: Rc::default(),
+        preload_complete: Rc::default(),
+        preload_progress: Rc::default(),
+        previous_preload: RefCell::new(None),
     });
     let runtime = WorkbenchRuntime {
         app_data: Ok(app_data),
@@ -658,6 +796,10 @@ pub fn Fixture() -> impl IntoElement {
     let verify_clean = environment.verify_outcome;
     let repair_succeeds = environment.repair_outcome;
     let repair_fails = environment.repair_outcome;
+    let preload_available = environment.preload_released;
+    let preload_released = environment.preload_released;
+    let preload_expired = environment.preload_expired;
+    let preload_complete = environment.preload_complete.clone();
     view()
         .flex_1()
         .child(capture_controls)
@@ -950,6 +1092,36 @@ pub fn Fixture() -> impl IntoElement {
                     view()
                         .on_press(move || repair_fails.set(1))
                         .child(text("模拟修复失败回退")),
+                )
+                .child(
+                    view()
+                        .on_press({
+                            let released = preload_available;
+                            let expired = preload_expired;
+                            move || {
+                                released.set(false);
+                                expired.set(false);
+                            }
+                        })
+                        .child(text("模拟预下载可用")),
+                )
+                .child(
+                    view()
+                        .on_press({
+                            let complete = preload_complete.clone();
+                            move || complete.set(true)
+                        })
+                        .child(text("模拟预下载完成")),
+                )
+                .child(
+                    view()
+                        .on_press(move || preload_released.set(true))
+                        .child(text("模拟预下载已发布")),
+                )
+                .child(
+                    view()
+                        .on_press(move || preload_expired.set(true))
+                        .child(text("模拟预下载过期")),
                 ),
         )
         .child(

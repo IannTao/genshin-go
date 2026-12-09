@@ -26,9 +26,12 @@ const DIRECTORY_NAME: &str = "Genshin Impact Game";
 pub(super) const MARKER: &str = ".genshin-go-install-id";
 
 pub(crate) mod paths;
+pub(crate) mod preload;
 pub(crate) mod update;
 pub(crate) mod verify;
 
+#[cfg(target_os = "windows")]
+pub(crate) mod preload_windows;
 #[cfg(target_os = "windows")]
 pub(crate) mod verify_windows;
 
@@ -37,6 +40,9 @@ pub(crate) mod hdiff;
 #[cfg(target_os = "windows")]
 pub(crate) mod update_windows;
 
+pub use preload::{
+    ClearPreloadOperation, PendingPreload, PreloadControl, PreloadOperation, PreloadReport,
+};
 pub use update::{RollbackReport, UpdateControl, UpdateOperation, UpdateProgress, UpdateReport};
 pub use verify::{
     ExpectedFile, Issue, IssueKind, RepairOperation, RepairReport, ScanReport, VerifyControl,
@@ -98,6 +104,10 @@ impl Progress {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool names one independently resumable task flag"
+)]
 #[derive(Clone, Default, PartialEq)]
 struct InstallView {
     parent: Option<PathBuf>,
@@ -118,6 +128,15 @@ struct InstallView {
     verify_report: Option<verify::ScanReport>,
     verify_notice: Option<String>,
     verify_resumable: bool,
+    preload_directory: Option<PathBuf>,
+    preload_phase: preload::PreloadPhase,
+    preload_progress: Option<update::UpdateProgress>,
+    preload_notice: Option<String>,
+    preload_current: Option<String>,
+    preload_released: Option<String>,
+    preload_target: Option<String>,
+    preload_download_bytes: u64,
+    preload_downloaded: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -130,6 +149,14 @@ enum InstallPhase {
     Interrupted(String),
     Restored,
     Complete,
+}
+
+/// Which preload operation a start action runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PreloadOpKind {
+    Check,
+    Download,
+    Install,
 }
 
 impl InstallPhase {
@@ -161,7 +188,10 @@ impl InstallPhase {
 
 impl InstallView {
     fn has_sidebar_task(&self) -> bool {
-        self.phase.has_task() || self.update_phase.has_task() || self.verify_phase.has_task()
+        self.phase.has_task()
+            || self.update_phase.has_task()
+            || self.verify_phase.has_task()
+            || self.preload_phase.has_task()
     }
 
     fn sidebar_label(&self) -> String {
@@ -181,6 +211,39 @@ impl InstallView {
                 || status.into(),
                 |progress| format!("{status} · {}%", progress.percent()),
             );
+        }
+        if !self.phase.has_task()
+            && !self.update_phase.has_task()
+            && !self.verify_phase.has_task()
+            && self.preload_phase.has_task()
+        {
+            let status = match self.preload_phase {
+                preload::PreloadPhase::Checking => "正在检查预下载…",
+                preload::PreloadPhase::Downloading => "预下载中",
+                preload::PreloadPhase::Pausing => "正在暂停预下载…",
+                preload::PreloadPhase::Paused => "预下载已暂停",
+                preload::PreloadPhase::Downloaded => "预下载已下载，等待发布",
+                preload::PreloadPhase::ReadyToInstall => "预下载完成，可安装更新",
+                preload::PreloadPhase::Installing => "正在安装预下载…",
+                preload::PreloadPhase::WaitingForExit => "等待退出游戏后安装预下载",
+                preload::PreloadPhase::Expired => return "预下载已过期 · 查看原因".into(),
+                preload::PreloadPhase::Failed => return "预下载失败 · 查看原因".into(),
+                preload::PreloadPhase::Idle | preload::PreloadPhase::Applied => {
+                    return String::new();
+                }
+            };
+            let percent = if matches!(
+                self.preload_phase,
+                preload::PreloadPhase::Downloading
+                    | preload::PreloadPhase::Installing
+                    | preload::PreloadPhase::Paused
+            ) {
+                self.preload_progress.map(update::UpdateProgress::percent)
+            } else {
+                None
+            };
+            return percent
+                .map_or_else(|| status.into(), |percent| format!("{status} · {percent}%"));
         }
         if !self.phase.has_task() && !self.update_phase.has_task() && self.verify_phase.has_task() {
             let status = match self.verify_phase {
@@ -385,6 +448,7 @@ impl InstallView {
             && !self.verify_phase.in_progress()
             && !self.phase.in_progress()
             && !self.update_phase.in_progress()
+            && !self.preload_phase.in_progress()
             && !self.can_resume_repair()
     }
 
@@ -395,6 +459,7 @@ impl InstallView {
             && !self.verify_phase.in_progress()
             && !self.phase.in_progress()
             && !self.update_phase.in_progress()
+            && !self.preload_phase.in_progress()
             && !self.verify_resumable
     }
 
@@ -607,6 +672,289 @@ impl InstallView {
         }
     }
 
+    fn preload_phase_label(&self) -> &'static str {
+        match self.preload_phase {
+            preload::PreloadPhase::Idle => "尚未检查",
+            preload::PreloadPhase::Checking => "检查中",
+            preload::PreloadPhase::Downloading => "下载中",
+            preload::PreloadPhase::Pausing => "正在暂停",
+            preload::PreloadPhase::Paused => "已暂停",
+            preload::PreloadPhase::Downloaded => "已下载",
+            preload::PreloadPhase::ReadyToInstall => "可安装",
+            preload::PreloadPhase::Installing => "安装中",
+            preload::PreloadPhase::WaitingForExit => "等待退出游戏",
+            preload::PreloadPhase::Applied => "已安装",
+            preload::PreloadPhase::Expired => "已过期",
+            preload::PreloadPhase::Failed => "已失败",
+        }
+    }
+
+    fn preload_notice_or_default(&self) -> String {
+        self.preload_notice.clone().unwrap_or_else(|| {
+            "将检查官方是否已发布可预下载的下一版本；下载只写入暂存区，不会立即安装".into()
+        })
+    }
+
+    fn preload_versions_label(&self) -> String {
+        let Some(current) = &self.preload_current else {
+            return String::new();
+        };
+        let mut label = match &self.preload_target {
+            Some(target) => format!(
+                "当前版本 {current} → 预下载版本 {target}（约 {} 字节）",
+                self.preload_download_bytes
+            ),
+            None => format!("当前版本 {current}"),
+        };
+        if let Some(released) = &self.preload_released
+            && self.preload_target.as_deref() != Some(released.as_str())
+        {
+            use std::fmt::Write as _;
+            let _ = write!(label, "，官方当前版本 {released}");
+        }
+        label
+    }
+
+    fn preload_progress_label(&self) -> String {
+        self.preload_progress.map_or_else(String::new, |progress| {
+            format!(
+                "已下载 {}%（{} / {} 字节）",
+                progress.percent(),
+                progress.written,
+                progress.total
+            )
+        })
+    }
+
+    fn preload_others_block(&self) -> bool {
+        self.phase.in_progress()
+            || self.update_phase.in_progress()
+            || self.verify_phase.in_progress()
+    }
+
+    fn can_check_preload(&self) -> bool {
+        self.preload_directory.is_some()
+            && !self.preload_phase.in_progress()
+            && !self.preload_others_block()
+            && self.preload_phase != preload::PreloadPhase::Paused
+    }
+
+    fn can_start_preload_download(&self) -> bool {
+        self.preload_directory.is_some()
+            && self.preload_phase == preload::PreloadPhase::Idle
+            && self.preload_target.is_some()
+            && !self.preload_downloaded
+            && !self.preload_others_block()
+    }
+
+    fn can_install_preload(&self) -> bool {
+        self.preload_directory.is_some()
+            && self.preload_phase == preload::PreloadPhase::ReadyToInstall
+            && !self.preload_others_block()
+    }
+
+    fn can_continue_preload(&self) -> bool {
+        self.preload_directory.is_some()
+            && self.preload_phase.can_continue()
+            && !self.preload_others_block()
+    }
+
+    fn preload_continue_label(&self) -> &'static str {
+        match self.preload_phase {
+            preload::PreloadPhase::WaitingForExit => "继续安装",
+            preload::PreloadPhase::Failed if self.preload_downloaded => "重试安装",
+            preload::PreloadPhase::Failed => "重新预下载",
+            _ => "继续预下载",
+        }
+    }
+
+    fn can_clear_preload(&self) -> bool {
+        self.preload_directory.is_some()
+            && !self.preload_phase.in_progress()
+            && !self.preload_others_block()
+            && matches!(
+                self.preload_phase,
+                preload::PreloadPhase::Paused
+                    | preload::PreloadPhase::Downloaded
+                    | preload::PreloadPhase::ReadyToInstall
+                    | preload::PreloadPhase::Expired
+                    | preload::PreloadPhase::Failed
+            )
+    }
+
+    /// Applies one finished preload operation to the view.
+    ///
+    /// Only an `Applied` report completes an install and only a `Downloaded`
+    /// or `ReadyToInstall` report marks bundles staged; pauses, expiry, and
+    /// failures keep their reason visible and never claim progress was made.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one settlement spans check, download, install, expiry, and failure reports"
+    )]
+    fn preload_settle(
+        &mut self,
+        result: &Result<preload::PreloadReport, String>,
+        progress: Option<update::UpdateProgress>,
+    ) {
+        self.preload_progress = progress.or(self.preload_progress);
+        match result {
+            Ok(preload::PreloadReport::Available {
+                current,
+                released,
+                target,
+                download_bytes,
+                staged_bytes,
+            }) => {
+                self.preload_current = Some(current.clone());
+                self.preload_released = Some(released.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_download_bytes = *download_bytes;
+                self.preload_downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
+                if self.preload_phase == preload::PreloadPhase::Paused {
+                    self.preload_notice =
+                        Some("预下载已暂停，可继续下载（尚未写入游戏文件）".into());
+                } else if self.preload_downloaded {
+                    self.preload_phase = preload::PreloadPhase::Downloaded;
+                    self.preload_notice = Some("预下载资源已在暂存区，尚未安装".into());
+                } else {
+                    self.preload_phase = preload::PreloadPhase::Idle;
+                    self.preload_notice =
+                        Some(format!("可预下载 {target}，下载完成后不会立即安装"));
+                }
+            }
+            Ok(preload::PreloadReport::NotAvailable { current, released }) => {
+                self.preload_phase = preload::PreloadPhase::Idle;
+                self.preload_current = Some(current.clone());
+                self.preload_released = Some(released.clone());
+                self.preload_target = None;
+                self.preload_download_bytes = 0;
+                self.preload_downloaded = false;
+                self.preload_notice =
+                    Some(format!("当前没有可预下载的版本，官方最新版本 {released}"));
+            }
+            Ok(preload::PreloadReport::Released {
+                current,
+                target,
+                download_bytes,
+                staged_bytes,
+            }) => {
+                self.preload_current = Some(current.clone());
+                self.preload_released = Some(target.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_download_bytes = *download_bytes;
+                self.preload_downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
+                if self.preload_downloaded {
+                    self.preload_phase = preload::PreloadPhase::ReadyToInstall;
+                    self.preload_notice = Some(format!(
+                        "{target} 已正式发布，预下载资源可直接安装（不会重复下载）"
+                    ));
+                } else {
+                    if self.preload_phase != preload::PreloadPhase::Paused {
+                        self.preload_phase = preload::PreloadPhase::Idle;
+                    }
+                    self.preload_notice = Some(format!(
+                        "{target} 已正式发布，可使用增量更新安装，或先预下载到暂存区"
+                    ));
+                }
+            }
+            Ok(preload::PreloadReport::Unavailable {
+                current,
+                released,
+                target,
+                reason,
+            }) => {
+                self.preload_phase = preload::PreloadPhase::Idle;
+                self.preload_current = Some(current.clone());
+                self.preload_released = Some(released.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_download_bytes = 0;
+                self.preload_downloaded = false;
+                self.preload_notice = Some(format!("无法预下载 {target}：{reason}"));
+            }
+            Ok(preload::PreloadReport::Paused) => {
+                self.preload_phase = preload::PreloadPhase::Paused;
+                self.preload_notice = Some(
+                    "预下载已暂停，已下载部分保留在暂存区，可继续下载（尚未写入游戏文件）".into(),
+                );
+            }
+            Ok(preload::PreloadReport::Downloaded {
+                current,
+                target,
+                download_bytes,
+            }) => {
+                self.preload_phase = preload::PreloadPhase::Downloaded;
+                self.preload_current = Some(current.clone());
+                self.preload_released = Some(current.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_download_bytes = *download_bytes;
+                self.preload_downloaded = true;
+                self.preload_notice = Some(format!(
+                    "预下载完成：{target} 已下载到暂存区，尚未安装，等待正式发布"
+                ));
+            }
+            Ok(preload::PreloadReport::ReadyToInstall {
+                current,
+                target,
+                download_bytes,
+            }) => {
+                self.preload_phase = preload::PreloadPhase::ReadyToInstall;
+                self.preload_current = Some(current.clone());
+                self.preload_released = Some(target.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_download_bytes = *download_bytes;
+                self.preload_downloaded = true;
+                self.preload_notice = Some(format!(
+                    "预下载完成：{target} 已正式发布，可安装更新（将复用已下载资源）"
+                ));
+            }
+            Ok(preload::PreloadReport::NotReleased { target, released }) => {
+                self.preload_phase = preload::PreloadPhase::Downloaded;
+                self.preload_released = Some(released.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_downloaded = true;
+                self.preload_notice = Some(format!(
+                    "预下载已完成，尚未安装：等待 {target} 正式发布（官方当前 {released}）"
+                ));
+            }
+            Ok(preload::PreloadReport::WaitingForExit) => {
+                self.preload_phase = preload::PreloadPhase::WaitingForExit;
+                self.preload_notice = Some("预下载资源已准备好，退出游戏后点击继续安装".into());
+            }
+            Ok(preload::PreloadReport::Applied { target }) => {
+                self.preload_phase = preload::PreloadPhase::Applied;
+                self.preload_current = Some(target.clone());
+                self.preload_released = Some(target.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_downloaded = false;
+                self.preload_notice = Some(format!("已安装到 {target}"));
+            }
+            Ok(preload::PreloadReport::Expired { target, released }) => {
+                self.preload_phase = preload::PreloadPhase::Expired;
+                self.preload_released = Some(released.clone());
+                self.preload_target = Some(target.clone());
+                self.preload_downloaded = false;
+                self.preload_notice = Some(format!(
+                    "预下载资源已过期：官方已不再提供 {target}（官方当前版本 {released}），可清理暂存后重新检查"
+                ));
+            }
+            Ok(preload::PreloadReport::Failed { error, rollback }) => {
+                self.preload_phase = preload::PreloadPhase::Failed;
+                self.preload_notice = Some(match rollback {
+                    update::RollbackReport::RolledBack => {
+                        format!("预下载失败：{error}。未标记完成，已回退到操作前状态")
+                    }
+                    update::RollbackReport::ManualRepair(message) => {
+                        format!("预下载失败：{error}。{message}")
+                    }
+                });
+            }
+            Err(error) => {
+                self.preload_phase = preload::PreloadPhase::Failed;
+                self.preload_notice = Some(format!("预下载失败：{error}，未标记完成"));
+            }
+        }
+    }
+
     /// Applies one finished install operation and the journal read back afterwards.
     ///
     /// A completed install clears the task; a pause or failure keeps the pending
@@ -641,11 +989,16 @@ pub(crate) struct InstallSession {
     active_update: RefCell<Option<update::UpdateControl>>,
     active_verify: RefCell<Option<verify::VerifyControl>>,
     active_repair: RefCell<Option<verify::VerifyControl>>,
+    active_preload: RefCell<Option<preload::PreloadControl>>,
     desktop: Rc<dyn DesktopHost>,
     on_installed: Box<dyn Fn(PathBuf)>,
 }
 
 impl InstallSession {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one constructor restores install, update, repair, and preload tasks"
+    )]
     pub(crate) fn new(
         desktop: Rc<dyn DesktopHost>,
         on_installed: impl Fn(PathBuf) + 'static,
@@ -687,6 +1040,32 @@ impl InstallSession {
                     }
                 }
             }
+            match installer.pending_preload() {
+                Ok(Some(saved)) => {
+                    initial.preload_directory = Some(saved.directory);
+                    if !saved.current.is_empty() {
+                        initial.preload_current = Some(saved.current);
+                    }
+                    if !saved.target.is_empty() {
+                        initial.preload_target = Some(saved.target);
+                    }
+                    initial.preload_downloaded = saved.downloaded;
+                    initial.preload_phase = preload::restored_phase(if saved.downloaded {
+                        preload::PreloadJournalPhase::Downloaded
+                    } else {
+                        preload::PreloadJournalPhase::Downloading
+                    });
+                    initial.preload_notice = Some(if saved.downloaded {
+                        "有已下载的预下载资源，尚未安装，等待手动继续".into()
+                    } else {
+                        "有未完成的预下载，等待手动继续".into()
+                    });
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    initial.preload_notice = Some(format!("读取预下载任务失败：{error}"));
+                }
+            }
         }
         if initial.update_directory.is_none() {
             initial.update_directory = desktop.load_default().ok().flatten();
@@ -696,6 +1075,11 @@ impl InstallSession {
                 .verify_directory
                 .clone_from(&initial.update_directory);
         }
+        if initial.preload_directory.is_none() {
+            initial
+                .preload_directory
+                .clone_from(&initial.update_directory);
+        }
         let session = Rc::new(Self {
             owner: Owner::current(),
             state: signal(initial),
@@ -703,6 +1087,7 @@ impl InstallSession {
             active_update: RefCell::default(),
             active_verify: RefCell::default(),
             active_repair: RefCell::default(),
+            active_preload: RefCell::default(),
             desktop,
             on_installed: Box::new(on_installed),
         });
@@ -718,6 +1103,9 @@ impl InstallSession {
                 control.pause();
             }
             if let Some(control) = cleanup_session.active_repair.borrow_mut().take() {
+                control.pause();
+            }
+            if let Some(control) = cleanup_session.active_preload.borrow_mut().take() {
                 control.pause();
             }
         });
@@ -854,15 +1242,21 @@ impl InstallSession {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one card stacks install, update, preload, and verify sections"
+    )]
     fn game_controls(self: &Rc<Self>) -> View {
         let state = self.state;
         let picker = self.clone();
         let starter = self.clone();
         let updater = self.clone();
         let verifier = self.clone();
+        let preloader = self.clone();
         let progress_state = state;
         let update_state = state;
         let verify_state = state;
+        let preload_state = state;
         card_surface()
             .test_id("game-install-task-card")
             .items_start()
@@ -947,6 +1341,10 @@ impl InstallSession {
             .child(when(
                 move || update_state.with(|view| view.update_directory.is_some()),
                 move || updater.update_controls(),
+            ))
+            .child(when(
+                move || preload_state.with(|view| view.preload_directory.is_some()),
+                move || preloader.preload_controls(),
             ))
             .child(when(
                 move || verify_state.with(|view| view.verify_directory.is_some()),
@@ -1280,6 +1678,146 @@ impl InstallSession {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one card spans discovery versions, staging progress, and actions"
+    )]
+    fn preload_controls(self: &Rc<Self>) -> View {
+        let state = self.state;
+        let checker = self.clone();
+        let downloader = self.clone();
+        let installer = self.clone();
+        let continuer = self.clone();
+        let pauser = self.clone();
+        let clearer = self.clone();
+        let badge_state = state;
+        let notice_state = state;
+        let versions_state = state;
+        let progress_state = state;
+        view()
+            .test_id("game-preload-task-card")
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
+            .items_start()
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(card_heading("预下载更新"))
+                    .child(
+                        view()
+                            .flex_shrink_0()
+                            .px(px(8.0))
+                            .py(px(2.0))
+                            .rounded_full()
+                            .bg(CONTROL)
+                            .child(
+                                text(move || badge_state.with(InstallView::preload_phase_label))
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(MUTED_INK),
+                            ),
+                    ),
+            )
+            .child(when(
+                move || versions_state.with(|view| !view.preload_versions_label().is_empty()),
+                move || {
+                    text(move || versions_state.with(InstallView::preload_versions_label))
+                        .text_size(px(13.0))
+                        .text_color(INK)
+                },
+            ))
+            .child(text(move || {
+                notice_state.with(InstallView::preload_notice_or_default)
+            }))
+            .child(when(
+                move || {
+                    progress_state.with(|view| {
+                        view.preload_progress.is_some()
+                            && matches!(
+                                view.preload_phase,
+                                preload::PreloadPhase::Downloading
+                                    | preload::PreloadPhase::Paused
+                                    | preload::PreloadPhase::Installing
+                                    | preload::PreloadPhase::Downloaded
+                                    | preload::PreloadPhase::ReadyToInstall
+                            )
+                    })
+                },
+                move || text(move || progress_state.with(InstallView::preload_progress_label)),
+            ))
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(when(
+                        move || state.with(InstallView::can_check_preload),
+                        move || {
+                            let checker = checker.clone();
+                            primary_button("检查预下载", move || checker.start_preload_check())
+                        },
+                    ))
+                    .child(when(
+                        move || state.with(InstallView::can_start_preload_download),
+                        move || {
+                            let downloader = downloader.clone();
+                            primary_button("开始预下载", move || {
+                                downloader.start_preload_download();
+                            })
+                        },
+                    ))
+                    .child(when(
+                        move || state.with(InstallView::can_install_preload),
+                        move || {
+                            let installer = installer.clone();
+                            primary_button("安装更新", move || {
+                                installer.start_preload_install();
+                            })
+                        },
+                    ))
+                    .child(when(
+                        move || state.with(InstallView::can_continue_preload),
+                        move || {
+                            let continuer = continuer.clone();
+                            primary_button(
+                                state.with(InstallView::preload_continue_label),
+                                move || continuer.start_preload_continue(),
+                            )
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            state.with(|view| {
+                                matches!(
+                                    view.preload_phase,
+                                    preload::PreloadPhase::Checking
+                                        | preload::PreloadPhase::Downloading
+                                )
+                            })
+                        },
+                        move || {
+                            let pauser = pauser.clone();
+                            button("暂停预下载", move || pauser.pause_preload())
+                        },
+                    ))
+                    .child(when(
+                        move || state.with(InstallView::can_clear_preload),
+                        move || {
+                            let clearer = clearer.clone();
+                            button("清理预下载", move || clearer.clear_preload())
+                        },
+                    )),
+            )
+    }
+
     fn task_status(self: &Rc<Self>, show_reason: bool) -> View {
         let state = self.state;
         let pauser = self.clone();
@@ -1331,7 +1869,7 @@ impl InstallSession {
         };
         let state = self.state;
         let current = state.get_untracked();
-        if current.phase.in_progress() || current.picking {
+        if current.phase.in_progress() || current.picking || current.preload_phase.in_progress() {
             return;
         }
         let parent = if current.pending.is_some() {
@@ -1380,6 +1918,7 @@ impl InstallSession {
             if let Ok(Some(path)) = &result {
                 view.update_directory = Some(path.clone());
                 view.verify_directory = Some(path.clone());
+                view.preload_directory = Some(path.clone());
             }
         });
         if let Ok(Some(path)) = result {
@@ -1403,6 +1942,7 @@ impl InstallSession {
         let current = state.get_untracked();
         if current.phase.in_progress()
             || current.update_phase.in_progress()
+            || current.preload_phase.in_progress()
             || self.active_update.borrow().is_some()
         {
             return;
@@ -1499,6 +2039,7 @@ impl InstallSession {
         let current = state.get_untracked();
         if current.phase.in_progress()
             || current.update_phase.in_progress()
+            || current.preload_phase.in_progress()
             || current.verify_phase.in_progress()
             || self.active_verify.borrow().is_some()
             || self.active_repair.borrow().is_some()
@@ -1570,6 +2111,7 @@ impl InstallSession {
         let current = state.get_untracked();
         if current.phase.in_progress()
             || current.update_phase.in_progress()
+            || current.preload_phase.in_progress()
             || current.verify_phase.in_progress()
             || self.active_verify.borrow().is_some()
             || self.active_repair.borrow().is_some()
@@ -1670,6 +2212,175 @@ impl InstallSession {
         if applied && let Some(directory) = directory {
             (self.on_installed)(directory);
         }
+    }
+
+    fn pause_preload(&self) {
+        if let Some(control) = self.active_preload.borrow().as_ref() {
+            control.pause();
+            self.state
+                .update(|view| view.preload_phase = preload::PreloadPhase::Pausing);
+        }
+    }
+
+    fn start_preload_check(self: &Rc<Self>) {
+        self.run_preload(PreloadOpKind::Check, preload::PreloadPhase::Checking);
+    }
+
+    fn start_preload_download(self: &Rc<Self>) {
+        self.run_preload(PreloadOpKind::Download, preload::PreloadPhase::Downloading);
+    }
+
+    fn start_preload_install(self: &Rc<Self>) {
+        self.run_preload(PreloadOpKind::Install, preload::PreloadPhase::Installing);
+    }
+
+    fn start_preload_continue(self: &Rc<Self>) {
+        let current = self.state.get_untracked();
+        if current.preload_phase == preload::PreloadPhase::Paused
+            || (current.preload_phase == preload::PreloadPhase::Failed
+                && !current.preload_downloaded)
+        {
+            self.start_preload_download();
+        } else if current.preload_phase == preload::PreloadPhase::WaitingForExit
+            || (current.preload_phase == preload::PreloadPhase::Failed
+                && current.preload_downloaded)
+        {
+            self.start_preload_install();
+        }
+    }
+
+    fn run_preload(self: &Rc<Self>, kind: PreloadOpKind, initial: preload::PreloadPhase) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        let current = state.get_untracked();
+        if current.preload_others_block()
+            || current.preload_phase.in_progress()
+            || self.active_preload.borrow().is_some()
+        {
+            return;
+        }
+        let Some(directory) = current.preload_directory.clone() else {
+            return;
+        };
+        let control = preload::PreloadControl::default();
+        self.active_preload.replace(Some(control.clone()));
+        state.update(|view| {
+            view.preload_phase = initial;
+            view.preload_progress = None;
+            view.preload_notice = None;
+        });
+        let operation = match kind {
+            PreloadOpKind::Check => installer.check_preload(directory, control.clone()),
+            PreloadOpKind::Download => installer.download_preload(directory, control.clone()),
+            PreloadOpKind::Install => installer.install_preload(directory, control.clone()),
+        };
+        let installing = kind == PreloadOpKind::Install;
+        let session = self.clone();
+        self.owner.run(|| {
+            let progress_control = control.clone();
+            spawn(async move {
+                while !progress_control.is_paused() {
+                    let next_stage = progress_control.stage();
+                    let progress = progress_control.progress();
+                    if next_stage.is_some() || progress.is_some() {
+                        state.update(|view| {
+                            if let Some(stage) = next_stage {
+                                let mapped = if installing {
+                                    Some(match stage {
+                                        update::UpdateStage::WaitingForExit => {
+                                            preload::PreloadPhase::WaitingForExit
+                                        }
+                                        update::UpdateStage::Checking
+                                        | update::UpdateStage::Downloading
+                                        | update::UpdateStage::Applying
+                                        | update::UpdateStage::Verifying => {
+                                            preload::PreloadPhase::Installing
+                                        }
+                                    })
+                                } else {
+                                    match stage {
+                                        update::UpdateStage::Checking => {
+                                            Some(preload::PreloadPhase::Checking)
+                                        }
+                                        update::UpdateStage::Downloading => {
+                                            Some(preload::PreloadPhase::Downloading)
+                                        }
+                                        update::UpdateStage::WaitingForExit
+                                        | update::UpdateStage::Applying
+                                        | update::UpdateStage::Verifying => None,
+                                    }
+                                };
+                                if let Some(mapped) = mapped {
+                                    view.preload_phase = mapped;
+                                }
+                            }
+                            if progress.is_some() {
+                                view.preload_progress = progress;
+                            }
+                        });
+                    }
+                    timer(Duration::from_millis(200)).await;
+                }
+            });
+            spawn(async move {
+                let result = operation.await;
+                control.pause();
+                session.finish_preload(&control, &result);
+            });
+        });
+    }
+
+    fn finish_preload(
+        &self,
+        control: &preload::PreloadControl,
+        result: &Result<preload::PreloadReport, String>,
+    ) {
+        self.active_preload.replace(None);
+        let progress = control.progress();
+        let applied = matches!(result, Ok(preload::PreloadReport::Applied { .. }));
+        let directory = self
+            .state
+            .with_untracked(|view| view.preload_directory.clone());
+        self.state
+            .update(|view| view.preload_settle(result, progress));
+        if applied && let Some(directory) = directory {
+            (self.on_installed)(directory);
+        }
+    }
+
+    fn clear_preload(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        let current = state.get_untracked();
+        if !current.can_clear_preload() {
+            return;
+        }
+        let Some(directory) = current.preload_directory.clone() else {
+            return;
+        };
+        let operation = installer.clear_preload(directory);
+        self.owner.run(|| {
+            spawn(async move {
+                let result = operation.await;
+                state.update(|view| match result {
+                    Ok(()) => {
+                        view.preload_phase = preload::PreloadPhase::Idle;
+                        view.preload_downloaded = false;
+                        view.preload_target = None;
+                        view.preload_download_bytes = 0;
+                        view.preload_progress = None;
+                        view.preload_notice = Some("预下载暂存已清理".into());
+                    }
+                    Err(error) => {
+                        view.preload_notice = Some(format!("清理预下载失败：{error}，暂存仍保留"));
+                    }
+                });
+            })
+        });
     }
 
     pub(crate) fn pick(&self) {
@@ -2155,5 +2866,163 @@ mod tests {
         });
         assert!(view.has_sidebar_task());
         assert_eq!(view.sidebar_label(), "校验中 · 25%");
+    }
+
+    fn preload_view() -> InstallView {
+        InstallView {
+            preload_directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+            ..InstallView::default()
+        }
+    }
+
+    #[test]
+    fn a_preload_check_stores_versions_without_downloading() {
+        let mut view = preload_view();
+        assert!(view.can_check_preload());
+        view.preload_settle(
+            &Ok(preload::PreloadReport::Available {
+                current: "7.2.0".into(),
+                released: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: 64,
+                staged_bytes: 0,
+            }),
+            None,
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Idle);
+        assert!(view.can_start_preload_download());
+        assert!(!view.preload_downloaded);
+        let label = view.preload_versions_label();
+        assert!(
+            label.contains("当前版本 7.2.0 → 预下载版本 7.3.0"),
+            "{label}"
+        );
+        assert!(label.contains("64 字节"), "{label}");
+        assert!(view.preload_notice_or_default().contains("不会立即安装"));
+    }
+
+    #[test]
+    fn a_downloaded_preload_is_staged_but_never_installed() {
+        let mut view = preload_view();
+        view.preload_settle(
+            &Ok(preload::PreloadReport::Downloaded {
+                current: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: 64,
+            }),
+            Some(update::UpdateProgress {
+                written: 64,
+                total: 64,
+            }),
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Downloaded);
+        assert_ne!(view.preload_phase, preload::PreloadPhase::Applied);
+        assert!(view.preload_downloaded);
+        assert!(!view.can_install_preload());
+        assert!(view.can_clear_preload());
+        assert!(view.preload_notice_or_default().contains("尚未安装"));
+        assert_eq!(view.sidebar_label(), "预下载已下载，等待发布");
+    }
+
+    #[test]
+    fn a_released_target_offers_install_only_with_staged_bundles() {
+        let mut view = preload_view();
+        view.preload_settle(
+            &Ok(preload::PreloadReport::ReadyToInstall {
+                current: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: 64,
+            }),
+            None,
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::ReadyToInstall);
+        assert!(view.can_install_preload());
+        assert!(view.preload_notice_or_default().contains("复用已下载资源"));
+
+        // Released but nothing staged: the update card owns installing.
+        let mut view = preload_view();
+        view.preload_settle(
+            &Ok(preload::PreloadReport::Released {
+                current: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: 64,
+                staged_bytes: 0,
+            }),
+            None,
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Idle);
+        assert!(!view.can_install_preload());
+        assert!(view.preload_notice_or_default().contains("已正式发布"));
+    }
+
+    #[test]
+    fn only_an_applied_report_completes_a_preload_install() {
+        let mut view = preload_view();
+        view.preload_downloaded = true;
+        view.preload_settle(
+            &Ok(preload::PreloadReport::Applied {
+                target: "7.3.0".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Applied);
+        assert_eq!(view.preload_notice_or_default(), "已安装到 7.3.0");
+        assert!(!view.preload_phase.has_task());
+
+        let mut view = preload_view();
+        view.preload_downloaded = true;
+        view.preload_settle(
+            &Ok(preload::PreloadReport::Failed {
+                error: "写入后的文件校验失败：a.bin".into(),
+                rollback: update::RollbackReport::RolledBack,
+            }),
+            None,
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Failed);
+        assert_ne!(view.preload_phase, preload::PreloadPhase::Applied);
+        assert!(view.can_continue_preload());
+        assert_eq!(view.preload_continue_label(), "重试安装");
+        assert!(view.preload_notice_or_default().contains("未标记完成"));
+
+        let mut view = preload_view();
+        view.preload_settle(&Err("安装位置空间不足".into()), None);
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Failed);
+        assert_eq!(view.preload_continue_label(), "重新预下载");
+    }
+
+    #[test]
+    fn expired_preload_offers_cleanup_not_install() {
+        let mut view = preload_view();
+        view.preload_downloaded = true;
+        view.preload_settle(
+            &Ok(preload::PreloadReport::Expired {
+                target: "7.3.0".into(),
+                released: "7.4.0".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Expired);
+        assert!(!view.can_install_preload());
+        assert!(view.can_clear_preload());
+        assert!(view.preload_notice_or_default().contains("已过期"));
+        assert_eq!(view.sidebar_label(), "预下载已过期 · 查看原因");
+    }
+
+    #[test]
+    fn paused_preload_stays_resumable_and_shows_progress() {
+        let mut view = preload_view();
+        view.preload_settle(
+            &Ok(preload::PreloadReport::Paused),
+            Some(update::UpdateProgress {
+                written: 40,
+                total: 100,
+            }),
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Paused);
+        assert!(view.can_continue_preload());
+        assert_eq!(view.preload_continue_label(), "继续预下载");
+        assert!(!view.can_check_preload());
+        assert_eq!(view.preload_progress_label(), "已下载 40%（40 / 100 字节）");
+        assert_eq!(view.sidebar_label(), "预下载已暂停 · 40%");
     }
 }

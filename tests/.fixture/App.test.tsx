@@ -1595,6 +1595,70 @@ test("verifies game files, lists each issue, and repairs only the problem files"
   expect(app.texts()).not.toContain("修复 2 个问题文件");
 });
 
+test("preloads without installing, then installs staged resources after release", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("预下载更新");
+  expect(app.shows("id:game-preload-task-card")).toBe(true);
+
+  await app.press("检查预下载");
+  await app.waitFor("当前版本 7.2.0 → 预下载版本 7.3.0（约 100 字节），官方当前版本 7.2.0");
+  expect(app.texts()).toContain("可预下载 7.3.0，下载完成后不会立即安装");
+
+  await app.press("开始预下载");
+  await app.waitFor("暂停预下载");
+  await app.press("模拟预下载完成");
+  await app.waitFor("预下载完成：7.3.0 已下载到暂存区，尚未安装，等待正式发布");
+  // Downloaded is not installed: no install offer, no completion claim.
+  expect(app.texts()).not.toContain("安装更新");
+  expect(app.texts()).not.toContain("已安装到 7.3.0");
+
+  await app.press("模拟预下载已发布");
+  await app.press("检查预下载");
+  await app.waitFor("7.3.0 已正式发布，预下载资源可直接安装（不会重复下载）");
+
+  await app.press("安装更新");
+  await app.waitFor("已安装到 7.3.0");
+});
+
+test("restores a paused preload after restart and cleans up expired staging", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("预下载更新");
+
+  await app.press("检查预下载");
+  await app.waitFor("可预下载 7.3.0，下载完成后不会立即安装");
+  await app.press("开始预下载");
+  await app.waitFor("暂停预下载");
+  await app.press("暂停预下载");
+  await app.waitFor("预下载已暂停，已下载部分保留在暂存区，可继续下载（尚未写入游戏文件）");
+
+  // A restart restores the paused task for manual resume only.
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("有未完成的预下载，等待手动继续");
+
+  await app.press("模拟预下载完成");
+  await app.press("继续预下载");
+  await app.waitFor("预下载完成：7.3.0 已下载到暂存区，尚未安装，等待正式发布");
+
+  await app.press("模拟预下载过期");
+  await app.press("检查预下载");
+  await app.waitFor("预下载资源已过期：官方已不再提供 7.3.0（官方当前版本 7.4.0），可清理暂存后重新检查");
+
+  await app.press("清理预下载");
+  await app.waitFor("预下载暂存已清理");
+  expect(app.texts()).not.toContain("预下载版本 7.3.0");
+});
+
 test("shows a rolled-back repair failure without marking it complete", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("模拟仅发现一处安装");

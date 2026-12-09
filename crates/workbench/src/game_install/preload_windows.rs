@@ -1,0 +1,1002 @@
+//! Windows executor for preloading the next version without applying it.
+//!
+//! Discovery compares the installed version, the release branch tag, and the
+//! patch build tag. Downloading reuses the incremental bundle transfer into
+//! an independent staging area beside the game directory, so it may run
+//! while the game is open and never rewrites game files. Installing seeds
+//! the verified staged bundles into the incremental update task, which then
+//! owns waiting for exit, the directory lock, backups, applying, verifying,
+//! and rollback. Whether the official service publishes an ahead-of-release
+//! patch build during a preload window is pending real-service verification.
+
+use super::{
+    preload::{
+        PendingPreload, PreloadControl, PreloadDecision, PreloadJournalPhase, PreloadReport,
+        decide_preload, is_staged_target_expired, remaining_to_download,
+    },
+    update::{PatchPlan, RollbackReport, UpdateReport, verify_bundle},
+    update_windows::{
+        download_bundles, fetch_manifests, local_tag, open_transfer, patch_input, update_with_seed,
+    },
+    windows::{
+        available_bytes, ensure_capacity, ensure_directory, io_error, optional, regular_file,
+        sophon,
+    },
+};
+use crate::{
+    local_db::{AppDataDir, atomic_write},
+    native_environment::validate_installation,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const JOURNAL: &str = "game-preload.json";
+
+/// Persisted preload task, enough to resume downloads or install after a restart.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PreloadJob {
+    id: String,
+    directory: PathBuf,
+    from_tag: String,
+    to_tag: String,
+    phase: PreloadJournalPhase,
+}
+
+impl PreloadJob {
+    fn load(path: &Path) -> Result<Option<Self>, String> {
+        let Some(bytes) = optional(fs::read(path))? else {
+            return Ok(None);
+        };
+        let job: Self = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        if !job.directory.is_absolute()
+            || job.id.is_empty()
+            || !job.id.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err("本机预下载任务记录无效".into());
+        }
+        Ok(Some(job))
+    }
+
+    fn save(&self, path: &Path) -> Result<(), String> {
+        let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
+        atomic_write(path, &bytes)
+    }
+
+    fn new(directory: &Path) -> Self {
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or_else(|_| "0".to_owned(), |span| span.as_nanos().to_string());
+        Self {
+            id,
+            directory: directory.to_path_buf(),
+            from_tag: String::new(),
+            to_tag: String::new(),
+            phase: PreloadJournalPhase::Downloading,
+        }
+    }
+
+    /// Staging lives beside the game directory on the same volume, so the
+    /// install step can hard-link verified bundles into the update staging.
+    fn stage(&self) -> Result<PathBuf, String> {
+        self.directory
+            .parent()
+            .map(|parent| parent.join(format!(".genshin-go-preload-{}", self.id)))
+            .ok_or_else(|| "游戏目录缺少上一级目录".into())
+    }
+
+    fn bundles(&self) -> Result<PathBuf, String> {
+        Ok(self.stage()?.join("bundles"))
+    }
+}
+
+fn journal_path(app_data: &AppDataDir) -> PathBuf {
+    app_data.root().join(JOURNAL)
+}
+
+fn lock_journal(journal: &Path) -> Result<File, String> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(journal.with_extension("lock"))
+        .map_err(io_error)?;
+    lock.try_lock().map_err(|error| {
+        format!("无法锁定本机预下载任务，请在另一启动器停止预下载后重试：{error}")
+    })?;
+    Ok(lock)
+}
+
+fn cleanup(job: &PreloadJob, journal: &Path) {
+    if let Ok(stage) = job.stage() {
+        let _ = fs::remove_dir_all(stage);
+    }
+    let _ = fs::remove_file(journal);
+}
+
+/// Whether a preload is writing `directory` files right now.
+///
+/// Preload staging never touches game files, so this is always false today;
+/// it mirrors the repair guard so the launch seam stays explicit.
+pub(crate) fn blocks_launch(app_data: &AppDataDir, directory: &Path) -> Result<bool, String> {
+    Ok(
+        PreloadJob::load(&journal_path(app_data))?.is_some_and(|job| {
+            job.directory == directory && super::preload::journal_blocks_launch(job.phase)
+        }),
+    )
+}
+
+/// Reads a saved preload task back at startup, if present.
+pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PendingPreload>, String> {
+    Ok(
+        PreloadJob::load(&journal_path(app_data))?.map(|job| PendingPreload {
+            directory: job.directory,
+            current: job.from_tag,
+            target: job.to_tag,
+            downloaded: job.phase == PreloadJournalPhase::Downloaded,
+        }),
+    )
+}
+
+struct Discovery {
+    released: String,
+    patch_target: String,
+    decision: PreloadDecision,
+    build: sophon::PatchBuild,
+    plan: Option<PatchPlan>,
+}
+
+/// Fetches the release tag and the patch build, then decides preloadability.
+async fn discover(transfer: &dyn sophon::Transfer, current: &str) -> Result<Discovery, String> {
+    let (release, build) = sophon::patch_build(transfer).await?;
+    let released = release.tag;
+    let patch_target = build.tag.clone();
+    let plan_result = match fetch_manifests(transfer, &build, current).await {
+        Ok(manifests) => PatchPlan::build(current, &patch_input(&build, &manifests, current)),
+        Err(reason) => Err(reason),
+    };
+    let decision = decide_preload(current, &released, Some(&patch_target), plan_result.clone());
+    Ok(Discovery {
+        released,
+        patch_target,
+        decision,
+        build,
+        plan: plan_result.ok(),
+    })
+}
+
+/// Verified bundle bytes already staged for `plan`.
+fn staged_verified(plan: &PatchPlan, bundles: &Path) -> Result<u64, String> {
+    let mut staged = 0_u64;
+    for (id, bundle) in &plan.bundles {
+        let path = bundles.join(id);
+        if let Some(metadata) = regular_file(&path)?
+            && metadata.len() == bundle.size
+        {
+            let bytes = fs::read(&path).map_err(io_error)?;
+            if verify_bundle(bundle, &bytes).is_ok() {
+                staged = staged.saturating_add(bundle.size);
+            }
+        }
+    }
+    Ok(staged)
+}
+
+fn staged_bytes_for(
+    job: Option<&PreloadJob>,
+    directory: &Path,
+    current: &str,
+    target: &str,
+    plan: Option<&PatchPlan>,
+) -> Result<u64, String> {
+    let (Some(job), Some(plan)) = (job, plan) else {
+        return Ok(0);
+    };
+    if job.directory != directory || job.from_tag != current || job.to_tag != target {
+        return Ok(0);
+    }
+    staged_verified(plan, &job.bundles()?)
+}
+
+fn expired_report(
+    job: Option<&PreloadJob>,
+    directory: &Path,
+    current: &str,
+    discovery: &Discovery,
+) -> Option<PreloadReport> {
+    let job = job.filter(|job| job.directory == directory)?;
+    if job.to_tag.is_empty()
+        || !is_staged_target_expired(
+            &job.to_tag,
+            current,
+            &discovery.released,
+            Some(&discovery.patch_target),
+        )
+    {
+        return None;
+    }
+    Some(PreloadReport::Expired {
+        target: job.to_tag.clone(),
+        released: discovery.released.clone(),
+    })
+}
+
+fn decision_report(
+    discovery: &Discovery,
+    directory: &Path,
+    current: &str,
+    job: Option<&PreloadJob>,
+) -> Result<PreloadReport, String> {
+    Ok(match &discovery.decision {
+        PreloadDecision::UpToDate { .. } | PreloadDecision::NotAvailable { .. } => {
+            PreloadReport::NotAvailable {
+                current: current.to_owned(),
+                released: discovery.released.clone(),
+            }
+        }
+        PreloadDecision::Available {
+            target,
+            download_bytes,
+            ..
+        } => PreloadReport::Available {
+            current: current.to_owned(),
+            released: discovery.released.clone(),
+            target: target.clone(),
+            download_bytes: *download_bytes,
+            staged_bytes: staged_bytes_for(
+                job,
+                directory,
+                current,
+                target,
+                discovery.plan.as_ref(),
+            )?,
+        },
+        PreloadDecision::Released {
+            target,
+            download_bytes,
+            ..
+        } => PreloadReport::Released {
+            current: current.to_owned(),
+            target: target.clone(),
+            download_bytes: *download_bytes,
+            staged_bytes: staged_bytes_for(
+                job,
+                directory,
+                current,
+                target,
+                discovery.plan.as_ref(),
+            )?,
+        },
+        PreloadDecision::Unavailable { target, reason, .. } => PreloadReport::Unavailable {
+            current: current.to_owned(),
+            released: discovery.released.clone(),
+            target: target.clone(),
+            reason: reason.message(),
+        },
+    })
+}
+
+/// Checks whether a preload target exists, without downloading anything.
+pub(crate) fn check(
+    app_data: &AppDataDir,
+    directory: &Path,
+    control: &PreloadControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
+) -> Result<PreloadReport, String> {
+    let directory = validate_installation(directory)?;
+    let current = local_tag(&directory)?;
+    let journal = journal_path(app_data);
+    let job = PreloadJob::load(&journal)?;
+    control.set_stage(super::update::UpdateStage::Checking);
+    let mut owned = None;
+    let discovery = runtime.block_on(async {
+        let transfer = open_transfer(transfer, &mut owned)?;
+        discover(transfer, &current).await
+    })?;
+    if let Some(report) = expired_report(job.as_ref(), &directory, &current, &discovery) {
+        return Ok(report);
+    }
+    decision_report(&discovery, &directory, &current, job.as_ref())
+}
+
+/// Downloads every bundle of the preload target into staging, never applying.
+pub(crate) fn download(
+    app_data: &AppDataDir,
+    directory: &Path,
+    control: &PreloadControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
+) -> Result<PreloadReport, String> {
+    let journal = journal_path(app_data);
+    fs::create_dir_all(app_data.root()).map_err(io_error)?;
+    let _lock = lock_journal(&journal)?;
+
+    let directory = directory.to_path_buf();
+    let mut job = match PreloadJob::load(&journal)? {
+        Some(existing) if existing.directory != directory => {
+            return Err("已有未完成的其他游戏预下载，请先继续该任务".into());
+        }
+        Some(existing) => existing,
+        None => PreloadJob::new(&directory),
+    };
+    let directory = validate_installation(&directory)?;
+    let current = local_tag(&directory)?;
+    if !job.from_tag.is_empty() && job.from_tag != current {
+        // The installation changed behind our back; the old staging no
+        // longer describes this directory.
+        if let Ok(stage) = job.stage() {
+            let _ = fs::remove_dir_all(stage);
+        }
+        job = PreloadJob::new(&directory);
+    }
+
+    control.set_stage(super::update::UpdateStage::Checking);
+    let mut owned = None;
+    let discovery = runtime.block_on(async {
+        let transfer = open_transfer(transfer, &mut owned)?;
+        discover(transfer, &current).await
+    })?;
+    if let Some(report) = expired_report(Some(&job), &directory, &current, &discovery) {
+        return Ok(report);
+    }
+    let plan = match &discovery.decision {
+        PreloadDecision::Available { .. } | PreloadDecision::Released { .. } => discovery
+            .plan
+            .clone()
+            .ok_or_else(|| "预下载清单不可用".to_owned())?,
+        _ => return decision_report(&discovery, &directory, &current, Some(&job)),
+    };
+    let target = discovery.patch_target.clone();
+    let bundles = job.bundles()?;
+    ensure_directory(&job.stage()?)?;
+    ensure_directory(&bundles)?;
+    let staged = staged_verified(&plan, &bundles)?;
+    ensure_capacity(
+        remaining_to_download(plan.download_bytes, staged),
+        available_bytes(&directory)?,
+        &directory,
+    )?;
+
+    job.from_tag.clone_from(&current);
+    job.to_tag.clone_from(&target);
+    job.phase = PreloadJournalPhase::Downloading;
+    job.save(&journal)?;
+
+    let downloaded = runtime.block_on(download_bundles(
+        transfer,
+        &discovery.build,
+        &plan,
+        &bundles,
+        &control.update_control(),
+    ))?;
+    if !downloaded {
+        return Ok(PreloadReport::Paused);
+    }
+    job.phase = PreloadJournalPhase::Downloaded;
+    job.save(&journal)?;
+    if discovery.released == target {
+        Ok(PreloadReport::ReadyToInstall {
+            current,
+            target,
+            download_bytes: plan.download_bytes,
+        })
+    } else {
+        Ok(PreloadReport::Downloaded {
+            current,
+            target,
+            download_bytes: plan.download_bytes,
+        })
+    }
+}
+
+/// Installs staged bundles once the target is officially released.
+///
+/// The incremental update task owns the whole apply: it reuses the seeded
+/// verified bundles, downloads only what is missing, waits for the game to
+/// exit, and rewrites files under the directory lock with rollback.
+pub(crate) fn install(
+    app_data: &AppDataDir,
+    directory: &Path,
+    control: &PreloadControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
+    game_running: &dyn Fn() -> Result<bool, String>,
+) -> Result<PreloadReport, String> {
+    let journal = journal_path(app_data);
+    fs::create_dir_all(app_data.root()).map_err(io_error)?;
+    let _lock = lock_journal(&journal)?;
+
+    let job = PreloadJob::load(&journal)?
+        .filter(|job| job.directory == directory)
+        .ok_or_else(|| "没有已下载的预下载资源，请先完成预下载".to_owned())?;
+    let directory = validate_installation(directory)?;
+    let current = local_tag(&directory)?;
+    if job.from_tag != current {
+        return Ok(PreloadReport::Expired {
+            target: job.to_tag.clone(),
+            released: current,
+        });
+    }
+
+    control.set_stage(super::update::UpdateStage::Checking);
+    let mut owned = None;
+    let discovery = runtime.block_on(async {
+        let transfer = open_transfer(transfer, &mut owned)?;
+        discover(transfer, &current).await
+    })?;
+    if let Some(report) = expired_report(Some(&job), &directory, &current, &discovery) {
+        return Ok(report);
+    }
+    if discovery.released != job.to_tag {
+        return Ok(PreloadReport::NotReleased {
+            target: job.to_tag.clone(),
+            released: discovery.released,
+        });
+    }
+
+    let seed = job.bundles()?;
+    let report = update_with_seed(
+        app_data,
+        &directory,
+        &control.update_control(),
+        runtime,
+        transfer,
+        Some(&seed),
+        game_running,
+    )?;
+    Ok(match report {
+        UpdateReport::Applied { target } => {
+            cleanup(&job, &journal);
+            PreloadReport::Applied { target }
+        }
+        UpdateReport::UpToDate { current, .. } => {
+            cleanup(&job, &journal);
+            PreloadReport::Applied { target: current }
+        }
+        UpdateReport::WaitingForExit => PreloadReport::WaitingForExit,
+        UpdateReport::Paused => PreloadReport::Paused,
+        UpdateReport::Failed { error, rollback } => PreloadReport::Failed { error, rollback },
+        UpdateReport::FullOnly { reason, .. } => PreloadReport::Failed {
+            error: format!("预下载无法安装：{reason}"),
+            rollback: RollbackReport::RolledBack,
+        },
+    })
+}
+
+/// Clears staged bundles and the preload journal for `directory`.
+pub(crate) fn clear(app_data: &AppDataDir, directory: &Path) -> Result<(), String> {
+    let journal = journal_path(app_data);
+    fs::create_dir_all(app_data.root()).map_err(io_error)?;
+    let _lock = lock_journal(&journal)?;
+    let Some(job) = PreloadJob::load(&journal)? else {
+        return Ok(());
+    };
+    if job.directory != directory {
+        return Err("已有未完成的其他游戏预下载，请先处理该任务".into());
+    }
+    cleanup(&job, &journal);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message as _;
+    use reqwest::Url;
+    use std::{
+        future::Future,
+        pin::Pin,
+        sync::atomic::{AtomicUsize, Ordering},
+        time::SystemTime,
+    };
+
+    const OLD_EXE: &[u8] = b"old-exe-virtual-content";
+    const NEW_EXE: &[u8] = b"new-exe-virtual-content-v2x";
+    const NEW_DATA: &[u8] = b"brand-new-file-bytes";
+    const OBSOLETE: &[u8] = b"obsolete";
+    const CONFIG_OLD: &str =
+        "[General]\nchannel=1\nsub_channel=1\ngame_biz=hk4e_cn\ngame_version=7.2.0\n";
+
+    fn packed(value: u64, out: &mut Vec<u8>) {
+        let mut value = value;
+        while value >= 0x80 {
+            out.push(u8::try_from(value & 0x7F).unwrap_or_default() | 0x80);
+            value >>= 7;
+        }
+        out.push(u8::try_from(value).unwrap_or_default());
+    }
+
+    /// Literal-only HDIFF13 patch replacing the whole old file.
+    fn hdiff_literal(old: &[u8], new: &[u8]) -> Vec<u8> {
+        assert!(new.len() <= 32, "fixture ctrl byte encodes runs up to 32");
+        let mut out = b"HDIFF13&".to_vec();
+        out.push(0);
+        packed(new.len() as u64, &mut out);
+        packed(old.len() as u64, &mut out);
+        packed(0, &mut out);
+        for (raw, compressed) in [
+            (0_u64, 0_u64),
+            (1_u64, 0_u64),
+            (0_u64, 0_u64),
+            (new.len() as u64, 0_u64),
+        ] {
+            packed(raw, &mut out);
+            packed(compressed, &mut out);
+        }
+        out.push(u8::try_from(new.len() - 1).unwrap_or_default());
+        out.extend_from_slice(new);
+        out
+    }
+
+    fn md5_hex(bytes: &[u8]) -> String {
+        format!("{:x}", md5::compute(bytes))
+    }
+
+    fn branches_json(tag: &str) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(&serde_json::json!({
+            "retcode": 0, "message": "OK",
+            "data": {"game_branches": [{
+                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+                "main": {"branch": "main", "package_id": "package", "password": "password", "tag": tag}
+            }]}
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    fn build_json(tag: &str) -> Result<Vec<u8>, String> {
+        let source = serde_json::json!({
+            "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/manifests/fixture",
+            "url_suffix": "", "compression": 1, "encryption": 0
+        });
+        serde_json::to_vec(&serde_json::json!({
+            "retcode": 0, "message": "OK",
+            "data": {"tag": tag, "build_id": "build", "manifests": [
+                {
+                    "matching_field": "game",
+                    "manifest": {"id": "game", "checksum": "unused", "compressed_size": "1", "uncompressed_size": "1"},
+                    "manifest_download": source.clone(), "chunk_download": source.clone()
+                },
+                {
+                    "matching_field": "zh-cn",
+                    "manifest": {"id": "voice", "checksum": "unused", "compressed_size": "1", "uncompressed_size": "1"},
+                    "manifest_download": source, "chunk_download": source
+                }
+            ]}
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    fn patch_build_json(tag: &str) -> Result<Vec<u8>, String> {
+        let source = serde_json::json!({
+            "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/manifests/fixture",
+            "url_suffix": "", "compression": 1, "encryption": 0
+        });
+        serde_json::to_vec(&serde_json::json!({
+            "retcode": 0, "message": "OK",
+            "data": {
+            "tag": tag, "build_id": "patchbuild",
+            "manifests": [{
+                "matching_field": "game",
+                "manifest": {
+                    "id": "patchmanifest", "checksum": "unused",
+                    "compressed_size": "1", "uncompressed_size": "1"
+                },
+                "manifest_download": source,
+                "diff_download": {
+                    "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/diff/fixture",
+                    "url_suffix": "", "compression": 0, "encryption": 0
+                },
+                "stats": {"7.2.0": {}}
+            }]
+            }
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    struct FixtureTransfer {
+        branches: Vec<u8>,
+        build: Vec<u8>,
+        patch_build: Vec<u8>,
+        manifest: Vec<u8>,
+        bundle: Vec<u8>,
+        bundle_requests: AtomicUsize,
+    }
+
+    impl sophon::Transfer for FixtureTransfer {
+        fn get<'a>(
+            &'a self,
+            url: &'a Url,
+            _limit: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            let path = url.path().to_owned();
+            let result = if path.ends_with("getGameBranches") {
+                Ok(self.branches.clone())
+            } else if path.ends_with("getBuild") {
+                Ok(self.build.clone())
+            } else if path.ends_with("patchmanifest") {
+                Ok(self.manifest.clone())
+            } else if path.ends_with("bundle1") {
+                self.bundle_requests.fetch_add(1, Ordering::SeqCst);
+                Ok(self.bundle.clone())
+            } else {
+                Err(format!("unexpected fixture URL: {path}"))
+            };
+            Box::pin(async move { result })
+        }
+
+        fn post<'a>(
+            &'a self,
+            _url: &'a Url,
+            _limit: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            let bytes = self.patch_build.clone();
+            Box::pin(async move { Ok(bytes) })
+        }
+    }
+
+    struct Fixture {
+        root: PathBuf,
+        game: PathBuf,
+        app_data: AppDataDir,
+        runtime: tokio::runtime::Runtime,
+        transfer: FixtureTransfer,
+        bundle_len: u64,
+    }
+
+    impl Fixture {
+        fn clean(self) -> Result<(), String> {
+            fs::remove_dir_all(&self.root).map_err(io_error)
+        }
+
+        fn set_release(&mut self, tag: &str) -> Result<(), String> {
+            self.transfer.branches = branches_json(tag)?;
+            self.transfer.build = build_json(tag)?;
+            Ok(())
+        }
+
+        fn set_patch_tag(&mut self, tag: &str) -> Result<(), String> {
+            self.transfer.patch_build = patch_build_json(tag)?;
+            Ok(())
+        }
+
+        fn check(&self) -> Result<PreloadReport, String> {
+            check(
+                &self.app_data,
+                &self.game,
+                &PreloadControl::default(),
+                self.runtime.handle(),
+                Some(&self.transfer),
+            )
+        }
+
+        fn download(&self, control: &PreloadControl) -> Result<PreloadReport, String> {
+            download(
+                &self.app_data,
+                &self.game,
+                control,
+                self.runtime.handle(),
+                Some(&self.transfer),
+            )
+        }
+
+        fn install(&self) -> Result<PreloadReport, String> {
+            install(
+                &self.app_data,
+                &self.game,
+                &PreloadControl::default(),
+                self.runtime.handle(),
+                Some(&self.transfer),
+                &|| Ok(false),
+            )
+        }
+
+        fn bundle_requests(&self) -> usize {
+            self.transfer.bundle_requests.load(Ordering::SeqCst)
+        }
+
+        fn assert_untouched(&self) -> Result<(), String> {
+            assert_eq!(
+                fs::read(self.game.join("YuanShen.exe")).map_err(io_error)?,
+                OLD_EXE
+            );
+            assert!(!self.game.join("new.bin").exists());
+            assert!(self.game.join("obsolete.bin").exists());
+            let config = fs::read_to_string(self.game.join("config.ini")).map_err(io_error)?;
+            assert!(config.contains("game_version=7.2.0"), "{config}");
+            Ok(())
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one fixture builds the complete official response set"
+    )]
+    fn fixture(bundle_size: Option<u64>) -> Result<Fixture, String> {
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("genshin-go-preload-test-{seed}"));
+        fs::create_dir(&root).map_err(io_error)?;
+        let game = root.join("Genshin Impact Game");
+        fs::create_dir_all(game.join("YuanShen_Data")).map_err(io_error)?;
+        fs::write(game.join("config.ini"), CONFIG_OLD).map_err(io_error)?;
+        fs::write(game.join("YuanShen.exe"), OLD_EXE).map_err(io_error)?;
+        fs::write(game.join("obsolete.bin"), OBSOLETE).map_err(io_error)?;
+
+        let hdiff = hdiff_literal(OLD_EXE, NEW_EXE);
+        let mut bundle = NEW_DATA.to_vec();
+        bundle.extend_from_slice(&hdiff);
+        let bundle_md5 = md5_hex(&bundle);
+        let bundle_size = bundle_size.unwrap_or(bundle.len() as u64);
+        let diff = |offset: u64, length: u64, original: Option<(&str, u64, String)>| {
+            let (name, size, md5) = original.unwrap_or_default();
+            sophon::DiffFile {
+                id: "bundle1".into(),
+                tag: "7.3.0".into(),
+                build_id: "patchbuild".into(),
+                bundle_size,
+                bundle_md5: bundle_md5.clone(),
+                offset,
+                length,
+                original_file_name: name.to_owned(),
+                original_file_size: size,
+                original_file_md5: md5,
+            }
+        };
+        let manifest = sophon::PatchManifest {
+            files: vec![
+                sophon::PatchFile {
+                    path: "new.bin".into(),
+                    size: NEW_DATA.len() as u64,
+                    md5: md5_hex(NEW_DATA),
+                    diffs: vec![sophon::DiffInfo {
+                        tag: "7.2.0".into(),
+                        diff: Some(diff(0, NEW_DATA.len() as u64, None)),
+                    }],
+                },
+                sophon::PatchFile {
+                    path: "YuanShen.exe".into(),
+                    size: NEW_EXE.len() as u64,
+                    md5: md5_hex(NEW_EXE),
+                    diffs: vec![sophon::DiffInfo {
+                        tag: "7.2.0".into(),
+                        diff: Some(diff(
+                            NEW_DATA.len() as u64,
+                            hdiff.len() as u64,
+                            Some(("YuanShen.exe", OLD_EXE.len() as u64, md5_hex(OLD_EXE))),
+                        )),
+                    }],
+                },
+            ],
+            delete_tags: vec![sophon::DeleteTag {
+                tag: "7.2.0".into(),
+                delete: Some(sophon::DeleteCollection {
+                    files: vec![sophon::DeleteFile {
+                        path: "obsolete.bin".into(),
+                        size: OBSOLETE.len() as u64,
+                        md5: md5_hex(OBSOLETE),
+                    }],
+                }),
+            }],
+            patch_mode: 0,
+        }
+        .encode_to_vec();
+        let compressed = zstd::stream::encode_all(manifest.as_slice(), 1).map_err(io_error)?;
+        let manifest_source = serde_json::json!({
+            "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/manifests/fixture",
+            "url_suffix": "", "compression": 1, "encryption": 0
+        });
+        let patch_build = serde_json::to_vec(&serde_json::json!({
+            "retcode": 0, "message": "OK",
+            "data": {
+            "tag": "7.3.0", "build_id": "patchbuild",
+            "manifests": [{
+                "matching_field": "game",
+                "manifest": {
+                    "id": "patchmanifest", "checksum": md5_hex(&manifest),
+                    "compressed_size": compressed.len().to_string(),
+                    "uncompressed_size": manifest.len().to_string()
+                },
+                "manifest_download": manifest_source.clone(),
+                "diff_download": {
+                    "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/diff/fixture",
+                    "url_suffix": "", "compression": 0, "encryption": 0
+                },
+                "stats": {"7.2.0": {}}
+            }]
+            }
+        }))
+        .map_err(|error| error.to_string())?;
+        let app_data = AppDataDir::new(&root)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Fixture {
+            bundle_len: bundle.len() as u64,
+            root,
+            game,
+            app_data,
+            runtime,
+            transfer: FixtureTransfer {
+                branches: branches_json("7.2.0")?,
+                build: build_json("7.2.0")?,
+                patch_build,
+                manifest: compressed,
+                bundle,
+                bundle_requests: AtomicUsize::new(0),
+            },
+        })
+    }
+
+    #[test]
+    fn check_reports_available_then_download_stages_without_applying() -> Result<(), String> {
+        let fixture = fixture(None)?;
+        assert_eq!(
+            fixture.check()?,
+            PreloadReport::Available {
+                current: "7.2.0".into(),
+                released: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: fixture.bundle_len,
+                staged_bytes: 0,
+            }
+        );
+        assert_eq!(pending(&fixture.app_data)?, None);
+        assert_eq!(fixture.bundle_requests(), 0);
+
+        assert_eq!(
+            fixture.download(&PreloadControl::default())?,
+            PreloadReport::Downloaded {
+                current: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: fixture.bundle_len,
+            }
+        );
+        fixture.assert_untouched()?;
+        assert_eq!(fixture.bundle_requests(), 1);
+        let saved =
+            pending(&fixture.app_data)?.ok_or_else(|| "missing preload journal".to_owned())?;
+        assert!(saved.downloaded);
+        assert_eq!(saved.target, "7.3.0");
+        // A later check sees the staged bytes and still applies nothing.
+        assert_eq!(
+            fixture.check()?,
+            PreloadReport::Available {
+                current: "7.2.0".into(),
+                released: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: fixture.bundle_len,
+                staged_bytes: fixture.bundle_len,
+            }
+        );
+        // Preload staging never blocks launching the game.
+        assert!(
+            super::super::update_windows::launch_guard(&fixture.app_data, &fixture.game)?.is_none()
+        );
+        fixture.clean()
+    }
+
+    #[test]
+    fn a_paused_download_resumes_from_verified_staging() -> Result<(), String> {
+        let mut fixture = fixture(None)?;
+        let paused = PreloadControl::default();
+        paused.pause();
+        assert_eq!(fixture.download(&paused)?, PreloadReport::Paused);
+        assert_eq!(fixture.bundle_requests(), 0);
+        let saved =
+            pending(&fixture.app_data)?.ok_or_else(|| "missing preload journal".to_owned())?;
+        assert!(!saved.downloaded);
+
+        // Stage the correct bundle by hand, then make the network copy fail:
+        // the resume must reuse the verified staging instead of fetching.
+        let job = PreloadJob::load(&journal_path(&fixture.app_data))?
+            .ok_or_else(|| "missing preload job".to_owned())?;
+        let staged = job.bundles()?.join("bundle1");
+        fs::write(&staged, &fixture.transfer.bundle).map_err(io_error)?;
+        fixture.transfer.bundle = vec![0xFF; fixture.transfer.bundle.len()];
+        assert!(matches!(
+            fixture.download(&PreloadControl::default())?,
+            PreloadReport::Downloaded { .. }
+        ));
+        assert_eq!(fixture.bundle_requests(), 0);
+        fixture.assert_untouched()?;
+        fixture.clean()
+    }
+
+    #[test]
+    fn install_reuses_staged_bundles_once_the_target_is_released() -> Result<(), String> {
+        let mut fixture = fixture(None)?;
+        assert!(matches!(
+            fixture.download(&PreloadControl::default())?,
+            PreloadReport::Downloaded { .. }
+        ));
+        // Before the release switches, installing is refused without writes.
+        assert_eq!(
+            fixture.install()?,
+            PreloadReport::NotReleased {
+                target: "7.3.0".into(),
+                released: "7.2.0".into(),
+            }
+        );
+        fixture.assert_untouched()?;
+
+        fixture.set_release("7.3.0")?;
+        let requests = fixture.bundle_requests();
+        // A fresh download would now fail verification; the staged copy wins.
+        fixture.transfer.bundle = vec![0xFF; fixture.transfer.bundle.len()];
+        assert_eq!(
+            fixture.install()?,
+            PreloadReport::Applied {
+                target: "7.3.0".into()
+            }
+        );
+        assert_eq!(fixture.bundle_requests(), requests);
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            NEW_EXE
+        );
+        assert_eq!(
+            fs::read(fixture.game.join("new.bin")).map_err(io_error)?,
+            NEW_DATA
+        );
+        assert!(!fixture.game.join("obsolete.bin").exists());
+        let config = fs::read_to_string(fixture.game.join("config.ini")).map_err(io_error)?;
+        assert!(config.contains("game_version=7.3.0"), "{config}");
+        assert_eq!(pending(&fixture.app_data)?, None);
+        fixture.clean()
+    }
+
+    #[test]
+    fn expired_staging_is_reported_and_can_be_cleared() -> Result<(), String> {
+        let mut fixture = fixture(None)?;
+        assert!(matches!(
+            fixture.download(&PreloadControl::default())?,
+            PreloadReport::Downloaded { .. }
+        ));
+        fixture.set_patch_tag("7.4.0")?;
+        assert_eq!(
+            fixture.check()?,
+            PreloadReport::Expired {
+                target: "7.3.0".into(),
+                released: "7.2.0".into(),
+            }
+        );
+        assert_eq!(
+            fixture.install()?,
+            PreloadReport::Expired {
+                target: "7.3.0".into(),
+                released: "7.2.0".into(),
+            }
+        );
+        fixture.assert_untouched()?;
+        let job = PreloadJob::load(&journal_path(&fixture.app_data))?
+            .ok_or_else(|| "missing preload job".to_owned())?;
+        let stage = job.stage()?;
+        assert!(stage.exists());
+        clear(&fixture.app_data, &fixture.game)?;
+        assert!(!stage.exists());
+        assert_eq!(pending(&fixture.app_data)?, None);
+        fixture.clean()
+    }
+
+    #[test]
+    fn insufficient_space_blocks_the_download_before_any_fetch() -> Result<(), String> {
+        let fixture = fixture(Some(10_000_000_000_000))?;
+        let outcome = fixture.download(&PreloadControl::default());
+        let Err(error) = outcome else {
+            return Err("oversized preload unexpectedly proceeded".into());
+        };
+        assert!(error.contains("空间不足"), "{error}");
+        assert!(error.contains("10000000000000 字节"), "{error}");
+        assert_eq!(fixture.bundle_requests(), 0);
+        fixture.assert_untouched()?;
+        fixture.clean()
+    }
+}
