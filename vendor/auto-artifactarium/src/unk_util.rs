@@ -4,7 +4,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use protobuf::Message;
 use protobuf::UnknownValueRef::*;
-use rsa::{Pkcs1v15Encrypt, RsaPrivateKey};
+use rsa::PrivateKey;
 
 use crate::r#gen::protos::AvatarDataNotify;
 use crate::r#gen::protos::AvatarInfo;
@@ -14,7 +14,7 @@ use crate::r#gen::protos::Unk;
 
 pub fn matches_get_player_token_rsp(
     data: Vec<u8>,
-    rsa_keys: Vec<RsaPrivateKey>,
+    rsa_keys: Vec<PrivateKey>,
 ) -> Option<Vec<u64>> {
     let d_msg = Unk::parse_from_bytes(&data);
     match d_msg {
@@ -36,7 +36,7 @@ pub fn matches_get_player_token_rsp(
                 let possible_seeds: Vec<u64> = match possible_encrypted {
                     Some(possible_encrypted) => rsa_keys
                         .iter()
-                        .filter_map(|key| key.decrypt(Pkcs1v15Encrypt, &possible_encrypted).ok())
+                        .filter_map(|key| key.pkcs1v15_decrypt(&possible_encrypted).ok())
                         .collect::<Vec<Vec<u8>>>()
                         .iter()
                         .filter(|&seed| seed.len() == 8)

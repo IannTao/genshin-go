@@ -48,7 +48,7 @@ use std::fmt::Write;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use rsa::{Pkcs1v15Encrypt, RsaPrivateKey, pkcs1::DecodeRsaPrivateKey};
+use rsa::{PrivateKey, pkcs1::DecodeRsaPrivateKey};
 use tracing::{error, info, info_span, instrument, trace, warn};
 
 use crate::connection::parse_connection_packet;
@@ -216,7 +216,7 @@ pub struct GameSniffer {
     client_seed: Option<u64>,
     key: Option<Key>,
     initial_keys: HashMap<u16, Vec<u8>>,
-    rsa_keys: Vec<(u32, RsaPrivateKey)>,
+    rsa_keys: Vec<(u32, PrivateKey)>,
     sent_time: Option<u64>,
     possible_seeds: Vec<u64>,
 }
@@ -226,10 +226,10 @@ impl GameSniffer {
         let pem_data_4 = include_str!("../keys/private_key_4.pem");
         let pem_data_5 = include_str!("../keys/private_key_5.pem");
 
-        let rsa_4 = RsaPrivateKey::from_pkcs1_pem(pem_data_4)
+        let rsa_4 = PrivateKey::from_pkcs1_pem(pem_data_4)
             .ok()
             .map(|key| (4, key));
-        let rsa_5 = RsaPrivateKey::from_pkcs1_pem(pem_data_5)
+        let rsa_5 = PrivateKey::from_pkcs1_pem(pem_data_5)
             .ok()
             .map(|key| (5, key));
 
@@ -250,7 +250,7 @@ impl GameSniffer {
             .iter()
             .find(|(id, _)| *id == key_id)
             .is_some_and(|(_, key)| {
-                key.decrypt(Pkcs1v15Encrypt, encrypted_seed)
+                key.pkcs1v15_decrypt(encrypted_seed)
                     .is_ok_and(|seed| seed.len() == 8)
             })
     }
