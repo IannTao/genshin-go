@@ -117,6 +117,9 @@ pub(crate) fn launch_guard(
     if super::verify_windows::blocks_launch(app_data, directory)? {
         return Err(super::verify::REPAIR_BLOCKS_LAUNCH.into());
     }
+    if super::preload_windows::blocks_launch(app_data, directory)? {
+        return Err(super::preload::PRELOAD_BLOCKS_LAUNCH.into());
+    }
     // The apply phase creates the lock file, so an absent file means nobody
     // holds the directory; not creating it here keeps normal launches clean.
     let Ok(lock) = OpenOptions::new()
@@ -159,6 +162,17 @@ async fn fetch_plan(
     let build = sophon::patch(transfer).await.map_err(|error| {
         update::FullReason::InvalidPatch(format!("无法读取官方增量构建：{error}"))
     })?;
+    let manifests = fetch_manifests(transfer, &build, current).await?;
+    let input = patch_input(&build, &manifests, current);
+    PatchPlan::build(current, &input).map(|plan| (build, plan))
+}
+
+/// Fetches every patch manifest of `build` for a diff from `current`.
+pub(super) async fn fetch_manifests(
+    transfer: &dyn sophon::Transfer,
+    build: &sophon::PatchBuild,
+    current: &str,
+) -> Result<Vec<(String, sophon::PatchManifest)>, update::FullReason> {
     let mut manifests = Vec::new();
     for category in &build.manifests {
         if !category.might_have_diff_from(current) {
@@ -178,11 +192,10 @@ async fn fetch_plan(
         })?;
         manifests.push((category.matching_field.clone(), manifest));
     }
-    let input = patch_input(&build, &manifests, current);
-    PatchPlan::build(current, &input).map(|plan| (build, plan))
+    Ok(manifests)
 }
 
-fn patch_input(
+pub(super) fn patch_input(
     build: &sophon::PatchBuild,
     manifests: &[(String, sophon::PatchManifest)],
     current: &str,
@@ -245,16 +258,44 @@ fn patch_input(
 
 /// Runs one incremental update task: check, download, wait for the game to
 /// exit, apply with backups, verify, and roll back on any failure.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one task spans recovery, download, waiting, applying, and rollback"
-)]
+/// Runs one incremental update task without pre-staged bundles.
 pub(crate) fn update(
     app_data: &AppDataDir,
     directory: &Path,
     control: &UpdateControl,
     runtime: &tokio::runtime::Handle,
     transfer: Option<&dyn sophon::Transfer>,
+    game_running: &dyn Fn() -> Result<bool, String>,
+) -> Result<UpdateReport, String> {
+    update_with_seed(
+        app_data,
+        directory,
+        control,
+        runtime,
+        transfer,
+        None,
+        game_running,
+    )
+}
+
+/// Runs one incremental update task, reusing verified bundles pre-staged by
+/// preload when `seed_bundles` names their directory.
+///
+/// Seeded bundles are copied (hard-linked first) into the update staging
+/// area only when no bundle is staged yet; the shared download step verifies
+/// every staged bundle by size and MD5 before reuse and downloads only what
+/// is missing, so a stale or corrupt seed can never be applied blindly.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one task spans recovery, download, waiting, applying, and rollback"
+)]
+pub(crate) fn update_with_seed(
+    app_data: &AppDataDir,
+    directory: &Path,
+    control: &UpdateControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
+    seed_bundles: Option<&Path>,
     game_running: &dyn Fn() -> Result<bool, String>,
 ) -> Result<UpdateReport, String> {
     let journal = journal_path(app_data);
@@ -343,6 +384,9 @@ pub(crate) fn update(
     ensure_directory(&bundles)?;
     let backup_dir = stage.join("backups");
     ensure_directory(&backup_dir)?;
+    if let Some(seed) = seed_bundles {
+        copy_seed_bundles(&plan, seed, &bundles)?;
+    }
 
     let downloaded = runtime.block_on(download_bundles(
         transfer,
@@ -483,7 +527,28 @@ fn cleanup(job: &UpdateJob, journal: &Path) {
     let _ = fs::remove_file(journal);
 }
 
-async fn download_bundles(
+/// Copies pre-staged preload bundles into the update staging area.
+///
+/// Only bundles the current plan needs are seeded, and only when nothing is
+/// staged yet; the download step that follows re-verifies each seeded bundle
+/// before reuse.
+fn copy_seed_bundles(plan: &PatchPlan, seed: &Path, bundles: &Path) -> Result<(), String> {
+    for id in plan.bundles.keys() {
+        let source = seed.join(id);
+        let destination = bundles.join(id);
+        if optional(fs::symlink_metadata(&destination))?.is_some()
+            || optional(fs::symlink_metadata(&source))?.is_none()
+        {
+            continue;
+        }
+        fs::hard_link(&source, &destination)
+            .or_else(|_| fs::copy(&source, &destination).map(drop))
+            .map_err(|error| format!("无法复用预下载文件 {id}：{error}"))?;
+    }
+    Ok(())
+}
+
+pub(super) async fn download_bundles(
     transfer: Option<&dyn sophon::Transfer>,
     build: &sophon::PatchBuild,
     plan: &PatchPlan,

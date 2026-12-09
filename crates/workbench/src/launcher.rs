@@ -259,6 +259,57 @@ pub trait GameInstaller {
     ) -> crate::game_install::verify::RepairOperation {
         Box::pin(async { Err("当前环境不支持修复游戏文件".into()) })
     }
+
+    /// Reads a saved preload task for `pending_preload` callers, if present.
+    fn pending_preload(
+        &self,
+    ) -> Result<Option<crate::game_install::preload::PendingPreload>, String> {
+        Err("当前环境不支持预下载".into())
+    }
+
+    /// Discovers whether an ahead-of-release preload target exists.
+    ///
+    /// Discovery only reads official manifests; it downloads and installs
+    /// nothing.
+    fn check_preload(
+        &self,
+        _directory: PathBuf,
+        _control: crate::game_install::preload::PreloadControl,
+    ) -> crate::game_install::preload::PreloadOperation {
+        Box::pin(async { Err("当前环境不支持预下载检查".into()) })
+    }
+
+    /// Downloads preload bundles into independent staging without applying.
+    ///
+    /// Downloading may run while the game is open; a finished download is
+    /// staged only and never installs itself.
+    fn download_preload(
+        &self,
+        _directory: PathBuf,
+        _control: crate::game_install::preload::PreloadControl,
+    ) -> crate::game_install::preload::PreloadOperation {
+        Box::pin(async { Err("当前环境不支持预下载".into()) })
+    }
+
+    /// Installs staged preload bundles once the target is released.
+    ///
+    /// Installing reuses the verified staged bundles and rewrites files only
+    /// after the game exits, under the same directory lock as an update.
+    fn install_preload(
+        &self,
+        _directory: PathBuf,
+        _control: crate::game_install::preload::PreloadControl,
+    ) -> crate::game_install::preload::PreloadOperation {
+        Box::pin(async { Err("当前环境不支持安装预下载".into()) })
+    }
+
+    /// Clears staged preload bundles and their saved task.
+    fn clear_preload(
+        &self,
+        _directory: PathBuf,
+    ) -> crate::game_install::preload::ClearPreloadOperation {
+        Box::pin(async { Err("当前环境不支持清理预下载".into()) })
+    }
 }
 
 /// One read-only sample of the game process and both system clocks.

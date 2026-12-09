@@ -46,11 +46,11 @@ struct Branch {
 
 /// Official release channel shared by full and incremental downloads.
 #[derive(Clone)]
-pub(super) struct Release {
+pub(crate) struct Release {
     pub(super) branch: String,
     pub(super) package_id: String,
     pub(super) password: String,
-    pub(super) tag: String,
+    pub(crate) tag: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -546,8 +546,13 @@ pub(crate) struct DeleteFile {
     pub(crate) md5: String,
 }
 
-/// Fetches the official patch-mode build for the current release branch.
-pub(crate) async fn patch(transfer: &dyn Transfer) -> Result<PatchBuild, String> {
+/// Fetches the patch build without requiring its tag to equal the release
+/// branch tag.
+///
+/// Preload discovery uses this shape: the patch build may publish the next
+/// version before the release branch switches to it. The incremental update
+/// path keeps the stricter [`patch`] contract.
+pub(crate) async fn patch_build(transfer: &dyn Transfer) -> Result<(Release, PatchBuild), String> {
     let release = release(transfer).await?;
     let url = Url::parse_with_params(
         PATCH_BUILD,
@@ -559,13 +564,19 @@ pub(crate) async fn patch(transfer: &dyn Transfer) -> Result<PatchBuild, String>
     )
     .map_err(|error| error.to_string())?;
     let mut build: PatchBuild = api_post(transfer, &url).await?;
-    if build.tag != release.tag {
-        return Err("国服官服分支与增量构建的版本不一致".into());
-    }
     build
         .manifests
         .retain(|category| matches!(category.matching_field.as_str(), "game" | "zh-cn"));
     build.validate()?;
+    Ok((release, build))
+}
+
+/// Fetches the official patch-mode build for the current release branch.
+pub(crate) async fn patch(transfer: &dyn Transfer) -> Result<PatchBuild, String> {
+    let (release, build) = patch_build(transfer).await?;
+    if build.tag != release.tag {
+        return Err("国服官服分支与增量构建的版本不一致".into());
+    }
     Ok(build)
 }
 
