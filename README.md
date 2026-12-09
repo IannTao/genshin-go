@@ -263,6 +263,27 @@ the verified data. On reopening, click **继续下载** to resume the saved task
 the install finishes, the new game directory becomes the default for **普通启动**.
 See the [T06 protocol and Windows validation record](docs/validation/t06.md).
 
+## Windows launcher: verify and repair game files
+
+In **游戏管理**, the **校验并修复游戏文件** card checks the default installation
+against the checksum-verified official manifest for its recorded version:
+files with a matching size are hashed, and the result separates **缺失**,
+**大小不符**, and **哈希不符** with a per-file list. Use **开始校验** to scan
+(read-only, so it may run while the game is open) and **暂停校验** /
+**取消校验** to stop at a boundary. A scan whose installed version differs
+from the official release reports the mismatch instead of marking the whole
+installation damaged; update first, then verify again.
+
+When problems are found, **修复 N 个问题文件** re-downloads only those files.
+Replacements are staged beside the game directory and verified before any
+game file changes; writing waits until the game has exited, runs under the
+directory lock that also blocks launching, and backs up every replaced file
+first. After rewriting, the full check runs again: only a clean recheck is
+reported as complete, and any failure explicitly rolls back to the
+pre-repair state (or says where the backups are) without marking completion.
+Files outside the manifest are never touched. A clean scan says
+**校验通过，全部完整，无需修复**.
+
 The isolated interaction suite runs the same Rust launcher with a controlled
 application environment. It never launches the real game or writes the user's
 settings:

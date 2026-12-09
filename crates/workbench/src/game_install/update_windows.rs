@@ -27,7 +27,7 @@ use std::{
 };
 
 const JOURNAL: &str = "game-update.json";
-const DIRECTORY_LOCK: &str = ".genshin-go-update.lock";
+pub(super) const DIRECTORY_LOCK: &str = ".genshin-go-update.lock";
 const CONFIG: &str = "config.ini";
 
 /// Persisted update task, enough to recover or resume after a restart.
@@ -114,6 +114,9 @@ pub(crate) fn launch_guard(
     {
         return Err(update::UPDATE_BLOCKS_LAUNCH.into());
     }
+    if super::verify_windows::blocks_launch(app_data, directory)? {
+        return Err(super::verify::REPAIR_BLOCKS_LAUNCH.into());
+    }
     // The apply phase creates the lock file, so an absent file means nobody
     // holds the directory; not creating it here keeps normal launches clean.
     let Ok(lock) = OpenOptions::new()
@@ -128,14 +131,14 @@ pub(crate) fn launch_guard(
     Ok(Some(lock))
 }
 
-fn local_tag(directory: &Path) -> Result<String, String> {
+pub(super) fn local_tag(directory: &Path) -> Result<String, String> {
     let config = fs::read_to_string(directory.join(CONFIG)).map_err(io_error)?;
     ini_value(&config, "General", "game_version")
         .map(ToOwned::to_owned)
         .ok_or_else(|| "游戏目录的 config.ini 缺少版本号".into())
 }
 
-fn open_transfer<'a>(
+pub(super) fn open_transfer<'a>(
     transfer: Option<&'a dyn sophon::Transfer>,
     owned: &'a mut Option<sophon::HttpTransfer>,
 ) -> Result<&'a dyn sophon::Transfer, String> {
@@ -521,7 +524,7 @@ async fn download_bundles(
     Ok(true)
 }
 
-fn file_md5(path: &Path) -> Result<String, String> {
+pub(super) fn file_md5(path: &Path) -> Result<String, String> {
     let mut file = File::open(path).map_err(io_error)?;
     let mut context = md5::Context::new();
     let mut buffer = vec![0_u8; 1024 * 1024];
@@ -615,7 +618,7 @@ fn prepare_apply(
 }
 
 /// Copies one existing file to a backup, preferring a space-free hard link.
-fn backup_existing(path: &Path, backup: &Path) -> Result<Option<String>, String> {
+pub(super) fn backup_existing(path: &Path, backup: &Path) -> Result<Option<String>, String> {
     if optional(fs::symlink_metadata(path))?.is_none() {
         return Ok(None);
     }
@@ -723,7 +726,25 @@ fn verify(directory: &Path, plan: &PatchPlan, target: &str) -> Result<(), String
 
 fn rollback(job: &UpdateJob, directory: &Path) -> Result<(), String> {
     let mut failures = Vec::new();
-    for action in update::rollback_actions(&job.records) {
+    if let Err(error) = rollback_records(&job.records, directory) {
+        failures.push(error);
+    }
+    if let Some(backup) = &job.config_backup
+        && let Err(error) = fs::copy(backup, directory.join(CONFIG))
+    {
+        failures.push(format!("恢复 config.ini 失败：{error}"));
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("；"))
+    }
+}
+
+/// Executes the reverse-order rollback of recorded files, shared with repair.
+pub(super) fn rollback_records(records: &[ApplyRecord], directory: &Path) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for action in update::rollback_actions(records) {
         let result = match action {
             RollbackAction::Restore { path, backup } => {
                 let target = directory.join(&path);
@@ -747,11 +768,6 @@ fn rollback(job: &UpdateJob, directory: &Path) -> Result<(), String> {
         if let Err(error) = result {
             failures.push(error);
         }
-    }
-    if let Some(backup) = &job.config_backup
-        && let Err(error) = fs::copy(backup, directory.join(CONFIG))
-    {
-        failures.push(format!("恢复 config.ini 失败：{error}"));
     }
     if failures.is_empty() {
         Ok(())

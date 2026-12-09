@@ -288,7 +288,7 @@ async fn download(
     Ok(true)
 }
 
-async fn load_manifest(
+pub(super) async fn load_manifest(
     transfer: &dyn sophon::Transfer,
     category: &sophon::Category,
     cache: &Path,
@@ -341,11 +341,11 @@ impl StagedAsset {
     }
 }
 
-struct AssetTransfer<'a> {
-    transfer: &'a dyn sophon::Transfer,
-    category: &'a sophon::Category,
-    control: &'a InstallControl,
-    total: u64,
+pub(super) struct AssetTransfer<'a> {
+    pub(super) transfer: &'a dyn sophon::Transfer,
+    pub(super) category: &'a sophon::Category,
+    pub(super) control: &'a InstallControl,
+    pub(super) total: u64,
 }
 
 impl AssetTransfer<'_> {
@@ -382,7 +382,7 @@ impl AssetTransfer<'_> {
         }))
     }
 
-    async fn file(
+    pub(super) async fn file(
         &self,
         stage: &Path,
         asset: &sophon::Asset,
