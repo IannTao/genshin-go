@@ -29,7 +29,7 @@ md5 = "0.8"
 
 [dev-dependencies]
 etherparse = "0.16"
-rsa = "0.9"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 genshin-go-core = { path = "../core", features = ["test-support"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

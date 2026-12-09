@@ -178,6 +178,88 @@ try {
         throw "检测到 $($uiViolations.Count) 处工作台 UI 规范违规"
     }
 
+    Write-Host '测试与脚本真实数据目录隔离检查'
+    $isolationViolations = [Collections.Generic.List[string]]::new()
+
+    # 1. 脚本（.ps1）禁止默认指向用户真实数据目录；显式 -UseLiveData 分支用 live-ok 标记豁免。
+    $scriptFiles = @(
+        git ls-files '*.ps1'
+        git ls-files --others --exclude-standard '*.ps1'
+    ) | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+    foreach ($file in $scriptFiles) {
+        if ($file -eq 'scripts/check-static.ps1') { continue }
+        $lines = @(Get-Content -LiteralPath $file -Encoding UTF8)
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $line = $lines[$idx]
+            $lineNo = $idx + 1
+            if ($line -match 'live-ok' -or $line -match 'UseLiveData') { continue }
+            if ($line -match '\$env:LOCALAPPDATA\b' -and $line -match 'Genshin-Go|launcher\.sqlite3') {
+                $isolationViolations.Add("${file}:${lineNo}: 禁止脚本默认指向用户真实数据目录，请改用隔离临时目录或显式 -UseLiveData 分支")
+            }
+            if ($line -match 'AppData[/\\]Local[/\\]Genshin-Go') {
+                $isolationViolations.Add("${file}:${lineNo}: 禁止硬编码用户真实数据目录绝对路径")
+            }
+        }
+    }
+
+    # 2. Rust：只有生产默认解析（local_db/files.rs）可引用 LOCALAPPDATA；
+    #    测试源码禁止 resolve_default / WorkbenchRuntime::native()（会落到真实目录）。
+    foreach ($file in $rustSources) {
+        $isTestSource = $file -match '(^|/)tests\.rs$' -or $file -match '(^|/)tests/'
+        $lines = @(Get-Content -LiteralPath $file -Encoding UTF8)
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $code = Strip-RustLineComment $lines[$idx]
+            $lineNo = $idx + 1
+            if ($file -ne 'crates/core/src/local_db/files.rs' -and $code -match '"LOCALAPPDATA"') {
+                $isolationViolations.Add("${file}:${lineNo}: 禁止在生产默认解析之外引用 LOCALAPPDATA，测试应使用隔离临时目录")
+            }
+            if ($isTestSource -and $code -match '\bresolve_default\b') {
+                $isolationViolations.Add("${file}:${lineNo}: 测试源码禁止调用 AppDataDir::resolve_default，请用 AppDataDir::new(临时目录)")
+            }
+            if ($isTestSource -and $code -match 'WorkbenchRuntime::native\s*\(\s*\)') {
+                $isolationViolations.Add("${file}:${lineNo}: 测试源码禁止 WorkbenchRuntime::native()，请用 headless(Ok(AppDataDir::new(临时目录)))")
+            }
+            if ($code -match 'AppData[/\\]Local[/\\]Genshin-Go') {
+                $isolationViolations.Add("${file}:${lineNo}: 禁止硬编码用户真实数据目录绝对路径")
+            }
+        }
+    }
+
+    # 3. TS/TSX 测试禁止引用真实数据目录。
+    foreach ($file in ($allFiles | Where-Object { $_ -match '\.(ts|tsx)$' })) {
+        $lines = @(Get-Content -LiteralPath $file -Encoding UTF8)
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $line = $lines[$idx]
+            $lineNo = $idx + 1
+            if ($line -match '\bLOCALAPPDATA\b' -or $line -match 'AppData[/\\]Local[/\\]Genshin-Go') {
+                $isolationViolations.Add("${file}:${lineNo}: TS 测试禁止指向用户真实数据目录，请由宿主注入隔离目录")
+            }
+        }
+    }
+
+    # 4. 正向守卫：关键脚本的隔离/显式开关不得被删改。
+    $inspectRaw = Get-Content -LiteralPath 'scripts/inspect-sqlite.ps1' -Raw -Encoding UTF8
+    if ($inspectRaw -notmatch '\[switch\]\$UseLiveData') {
+        $isolationViolations.Add('scripts/inspect-sqlite.ps1 必须提供显式 -UseLiveData 开关')
+    }
+    if ($inspectRaw -notmatch 'OpenReadOnly') {
+        $isolationViolations.Add('scripts/inspect-sqlite.ps1 必须以只读方式打开数据库')
+    }
+    $checkWindowsRaw = Get-Content -LiteralPath 'scripts/check-windows.ps1' -Raw -Encoding UTF8
+    if ($checkWindowsRaw -notmatch '\$env:GENSHIN_GO_DATA_DIR\s*=') {
+        $isolationViolations.Add('scripts/check-windows.ps1 必须用隔离 GENSHIN_GO_DATA_DIR 运行根测试')
+    }
+    $measureRaw = Get-Content -LiteralPath 'scripts/measure-memory.ps1' -Raw -Encoding UTF8
+    $measureAssign = $measureRaw.IndexOf('$env:GENSHIN_GO_DATA_DIR =')
+    if ($measureAssign -lt 0 -or $measureAssign -gt $measureRaw.IndexOf('Start-Process')) {
+        $isolationViolations.Add('scripts/measure-memory.ps1 必须在启动应用前设置隔离 GENSHIN_GO_DATA_DIR')
+    }
+
+    if ($isolationViolations.Count) {
+        $isolationViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($isolationViolations.Count) 处真实数据目录隔离违规"
+    }
+
     Write-Host 'NSH 版本与 MCP 配置同步检查'
     $syncViolations = [Collections.Generic.List[string]]::new()
 

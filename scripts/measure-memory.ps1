@@ -10,7 +10,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Samples one launcher process from a cold, offline data directory so the
-# working set and private bytes are comparable between builds.
+# working set and private bytes are comparable between builds. The script
+# never uses the live %LOCALAPPDATA%\Genshin-Go directory: without -DataDir it
+# creates (and after sampling removes) a fresh temp directory, and an explicit
+# -DataDir equal to the live directory is rejected.
 #
 # Environment pinned by this script (same knobs scripts/check-windows.ps1 uses):
 #   GENSHIN_GO_DATA_DIR                     fresh temp directory per run
@@ -23,11 +26,25 @@ $repository = Split-Path -Parent $PSScriptRoot
 $app = [IO.Path]::GetFullPath($AppPath)
 if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw "未找到应用：$app" }
 
+$createdDataDir = $null
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
     $DataDir = Join-Path ([IO.Path]::GetTempPath()) ('genshin-go-memory-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+    $createdDataDir = [IO.Path]::GetFullPath($DataDir)
+} else {
+    $DataDir = [IO.Path]::GetFullPath($DataDir)
+}
+if ($env:LOCALAPPDATA) {
+    $liveDataDir = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Genshin-Go')) # live-ok: 仅用于拒绝真实目录
+    if ($DataDir.Equals($liveDataDir, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝把用户真实数据目录用作采样数据目录：$DataDir。请改用 -DataDir 指定隔离目录，或省略参数由脚本新建临时目录"
+    }
 }
 
+$previousEnv = @{}
+foreach ($name in @('GENSHIN_GO_DATA_DIR', 'GENSHIN_GO_ENCYCLOPEDIA_URL', 'GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH', 'GENSHIN_GO_IMAGE_CACHE_ORIGIN', 'GENSHIN_GO_GAME_DATA', 'GENSHIN_GO_PLUGIN_CATALOG')) {
+    $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+}
 $env:GENSHIN_GO_DATA_DIR = $DataDir
 $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia.json'
 $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
@@ -80,4 +97,21 @@ try {
     $samples | Format-Table -AutoSize | Out-String -Width 120 | Write-Host
 } finally {
     if (-not $process.HasExited) { $process.Kill() ; $process.WaitForExit(5000) | Out-Null }
+    foreach ($name in $previousEnv.Keys) {
+        if ($null -eq $previousEnv[$name]) {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $previousEnv[$name])
+        }
+    }
+    if ($createdDataDir) {
+        $tempRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
+        $resolved = Get-Item -LiteralPath $createdDataDir -Force
+        if (-not $resolved.PSIsContainer -or $resolved.FullName -ne $createdDataDir -or
+            $resolved.Parent.FullName -ne $tempRoot -or
+            ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "无法确认采样数据位于临时目录下：$createdDataDir"
+        }
+        Remove-Item -LiteralPath $resolved.FullName -Recurse -Force
+    }
 }
