@@ -350,7 +350,9 @@ cargo run -p nsh-app-genshin-go
 ```
 
 This starts the desktop entry directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS,
-Win32 on Windows. Install the backend's development libraries before building.
+Win32 on Windows. Install the backend's development libraries before building. `nsh run` and `cargo run` launch the
+real application against `%LOCALAPPDATA%/Genshin-Go`; test commands (`nsh test`, `cargo test`) must first point
+`GENSHIN_GO_DATA_DIR` at an isolated directory as described above, so they never touch live data.
 
 The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
 the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.

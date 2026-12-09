@@ -1,6 +1,19 @@
 ﻿#requires -Version 7.2
+<#
+.SYNOPSIS
+    只读检查 Genshin-Go SQLite 数据库结构（UserVersion、各表列名，可选 UID 数据空间存在性）。
+
+.DESCRIPTION
+    脚本以 SQLITE_OPEN_READONLY 方式打开数据库，不写入、不建表、不修改任何数据，
+    输出只包含结构版本、列名与存在性结论。默认不打开任何文件：必须显式传入
+    -DatabasePath 指向隔离测试库或备份副本，或显式传入 -UseLiveData 只读打开
+    用户真实库 %LOCALAPPDATA%\Genshin-Go\launcher.sqlite3（会打印警告）。
+#>
 param(
     [string]$DatabasePath,
+
+    # 显式打开用户真实数据库（%LOCALAPPDATA%\Genshin-Go\launcher.sqlite3，只读）。
+    [switch]$UseLiveData,
 
     [ValidatePattern('\A[1-9][0-9]{8,9}\z')]
     [string]$Uid
@@ -8,12 +21,24 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw '此脚本需要 Windows 自带的 winsqlite3.dll' }
-if (-not $DatabasePath) {
-    if (-not $env:LOCALAPPDATA) { throw '请通过 -DatabasePath 指定数据库路径' }
-    $DatabasePath = Join-Path $env:LOCALAPPDATA 'Genshin-Go/launcher.sqlite3'
+if ($UseLiveData -and $DatabasePath) { throw '-DatabasePath 与 -UseLiveData 不能同时使用' }
+$liveDatabasePath = $null
+if ($env:LOCALAPPDATA) {
+    $liveDatabasePath = Join-Path $env:LOCALAPPDATA 'Genshin-Go/launcher.sqlite3' # live-ok: 仅 -UseLiveData 显式分支
+}
+if ($UseLiveData) {
+    if (-not $liveDatabasePath) { throw '无法确定真实数据库路径：LOCALAPPDATA 未设置' }
+    $DatabasePath = $liveDatabasePath
+    Write-Warning "正在以只读方式打开用户真实数据库：$DatabasePath"
+} elseif (-not $DatabasePath) {
+    throw '默认不打开用户真实数据库。请通过 -DatabasePath 指定隔离测试库或备份路径，或显式传入 -UseLiveData 只读打开真实库'
 }
 $database = Get-Item -LiteralPath $DatabasePath
 if ($database.PSIsContainer) { throw '请指定 SQLite 数据库文件' }
+if ($liveDatabasePath -and [IO.Path]::GetFullPath($database.FullName).Equals(
+        [IO.Path]::GetFullPath($liveDatabasePath), [StringComparison]::OrdinalIgnoreCase)) {
+    Write-Warning "目标即用户真实数据库（只读打开）：$($database.FullName)"
+}
 
 if (-not ('GenshinGo.SqliteInspection' -as [type])) {
     Add-Type @'

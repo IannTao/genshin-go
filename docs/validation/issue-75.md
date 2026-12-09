@@ -30,7 +30,7 @@
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 Copy-Item "$env:LOCALAPPDATA\Genshin-Go\launcher.sqlite3" `
   "$env:LOCALAPPDATA\Genshin-Go\launcher-before-issue-75-$stamp.sqlite3"
-./scripts/inspect-sqlite.ps1 -Uid <UID>
+./scripts/inspect-sqlite.ps1 -UseLiveData -Uid <UID>
 ```
 
 `inspect-sqlite.ps1` 应输出 `UserVersion`、各表列名与 `UidSpaceExists=True`。若本机已安装 `sqlite3`，可用以下只读查询记录基线；没有该命令时直接记录各页面显示值与「从未更新」状态。武器与圣遗物按 `coverage` 位分别取最新快照（`1` 为武器、`2` 为圣遗物），成就只统计状态为已完成或已领取（`status >= 2`）的记录：
