@@ -118,7 +118,7 @@ struct Settings {
     default_directory: PathBuf,
 }
 
-fn ini_value<'a>(contents: &'a str, section: &str, key: &str) -> Option<&'a str> {
+pub(crate) fn ini_value<'a>(contents: &'a str, section: &str, key: &str) -> Option<&'a str> {
     let mut current = "";
     for line in contents
         .trim_start_matches('\u{feff}')
@@ -263,16 +263,30 @@ impl DesktopHost for NativeDesktopHost {
     fn launch_game(&self, directory: &Path, plugins: &[PathBuf]) -> GameLaunch {
         #[cfg(target_os = "windows")]
         {
+            // An incremental update applying to this directory holds the same
+            // lock, so launching while files are rewritten is refused here.
+            let guard = match self
+                .app_data
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|app_data| {
+                    crate::game_install::update_windows::launch_guard(app_data, directory)
+                }) {
+                Ok(guard) => guard,
+                Err(error) => return GameLaunch::Ready(Err(error)),
+            };
             if plugins.is_empty() {
-                GameLaunch::Ready(
-                    validate_installation(directory).and_then(|dir| process::launch_game(&dir)),
-                )
+                let result =
+                    validate_installation(directory).and_then(|dir| process::launch_game(&dir));
+                drop(guard);
+                GameLaunch::Ready(result)
             } else {
                 let directory = directory.to_path_buf();
                 let plugins = plugins.to_vec();
-                GameLaunch::Pending(Box::pin(process::launch_game_with_plugins(
-                    directory, plugins,
-                )))
+                GameLaunch::Pending(Box::pin(async move {
+                    let _guard = guard;
+                    process::launch_game_with_plugins(directory, plugins).await
+                }))
             }
         }
         #[cfg(not(target_os = "windows"))]
@@ -344,6 +358,35 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
             })
             .await
             .map_err(|error| format!("安装任务意外停止：{error}"))?
+        })
+    }
+
+    fn pending_update(&self) -> Result<Option<PathBuf>, String> {
+        let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
+        crate::game_install::update_windows::pending(app_data)
+    }
+
+    fn update_game(
+        &self,
+        directory: PathBuf,
+        control: crate::game_install::update::UpdateControl,
+    ) -> crate::game_install::update::UpdateOperation {
+        let app_data = self.app_data.clone();
+        Box::pin(async move {
+            let app_data = app_data?;
+            let runtime = tokio::runtime::Handle::current();
+            tokio::task::spawn_blocking(move || {
+                crate::game_install::update_windows::update(
+                    &app_data,
+                    &directory,
+                    &control,
+                    &runtime,
+                    None,
+                    &process::game_running,
+                )
+            })
+            .await
+            .map_err(|error| format!("增量更新任务意外停止：{error}"))?
         })
     }
 }

@@ -191,6 +191,11 @@ fn process_running(name: &str) -> windows::core::Result<bool> {
     }
 }
 
+/// Reports whether a local `YuanShen.exe` process in this session is alive.
+pub(super) fn game_running() -> Result<bool, String> {
+    process_running("YuanShen.exe").map_err(|error| format!("无法检查原神进程：{error}"))
+}
+
 /// Samples whether the local game client is alive and both system clocks.
 #[expect(
     unsafe_code,

@@ -213,6 +213,23 @@ pub trait GameInstaller {
 
     /// Starts an installation under the given parent or resumes the saved task.
     fn install_game(&self, parent: Option<PathBuf>, control: InstallControl) -> InstallOperation;
+
+    /// Reads the directory of an unfinished incremental update, if present.
+    fn pending_update(&self) -> Result<Option<PathBuf>, String> {
+        Err("当前环境不支持增量更新检查".into())
+    }
+
+    /// Checks, downloads, and applies an incremental update for `directory`.
+    ///
+    /// Downloading may run while the game is open; files are only rewritten
+    /// after the game exits.
+    fn update_game(
+        &self,
+        _directory: PathBuf,
+        _control: crate::game_install::update::UpdateControl,
+    ) -> crate::game_install::update::UpdateOperation {
+        Box::pin(async { Err("当前环境不支持增量更新".into()) })
+    }
 }
 
 /// One read-only sample of the game process and both system clocks.

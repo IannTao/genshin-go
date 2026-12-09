@@ -1,4 +1,4 @@
-use super::{DIRECTORY_NAME, InstallControl};
+use super::{DIRECTORY_NAME, InstallControl, MARKER};
 use crate::local_db::{AppDataDir, atomic_write};
 use crate::native_environment::validate_installation;
 use futures_util::{StreamExt, pin_mut};
@@ -14,9 +14,7 @@ use std::{
 use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::PCWSTR};
 
 #[path = "sophon.rs"]
-mod sophon;
-
-const MARKER: &str = ".genshin-go-install-id";
+pub(super) mod sophon;
 
 #[derive(Deserialize, Serialize)]
 struct Job {
@@ -225,7 +223,7 @@ async fn download(
             () = wait_for_pause(control) => return Ok(false),
         };
         for asset in &mut manifest.assets {
-            validate_path(&asset.path)?;
+            super::paths::validate(&asset.path)?;
             asset.validate_chunks()?;
             let key = asset.path.replace('\\', "/").to_lowercase();
             if let Some(previous) = files.insert(key, asset.directory)
@@ -465,43 +463,7 @@ async fn wait_for_pause(control: &InstallControl) {
     }
 }
 
-fn validate_path(path: &str) -> Result<(), String> {
-    for name in path.split(['/', '\\']) {
-        if name.is_empty()
-            || name.ends_with(['.', ' '])
-            || name.eq_ignore_ascii_case(MARKER)
-            || name
-                .chars()
-                .any(|c| c.is_control() || ":*?\"<>|".contains(c))
-        {
-            return Err(format!("官方清单包含不安全的 Windows 路径：{path}"));
-        }
-        let stem = name
-            .split('.')
-            .next()
-            .unwrap_or_default()
-            .trim_end()
-            .to_ascii_uppercase();
-        if matches!(
-            stem.as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-        ) || stem
-            .strip_prefix("COM")
-            .or_else(|| stem.strip_prefix("LPT"))
-            .is_some_and(|suffix| {
-                matches!(
-                    suffix,
-                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-                )
-            })
-        {
-            return Err(format!("官方清单包含 Windows 保留设备名：{path}"));
-        }
-    }
-    Ok(())
-}
-
-fn create_subdirectories(root: &Path, path: &Path) -> Result<(), String> {
+pub(super) fn create_subdirectories(root: &Path, path: &Path) -> Result<(), String> {
     let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
     let mut current = root.to_path_buf();
     for part in relative.components() {
@@ -511,12 +473,12 @@ fn create_subdirectories(root: &Path, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn is_reparse_point(metadata: &Metadata) -> bool {
+pub(super) fn is_reparse_point(metadata: &Metadata) -> bool {
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
-fn ensure_directory(path: &Path) -> Result<(), String> {
+pub(super) fn ensure_directory(path: &Path) -> Result<(), String> {
     match optional(fs::symlink_metadata(path))? {
         Some(metadata) if metadata.is_dir() && !is_reparse_point(&metadata) => Ok(()),
         Some(_) => Err(format!("安装路径不是普通目录：{}", path.display())),
@@ -557,7 +519,11 @@ fn remaining_bytes(
 }
 
 /// Reports the bytes still needed before the install finishes.
-fn ensure_capacity(remaining: u64, available: u64, directory: &Path) -> Result<(), String> {
+pub(super) fn ensure_capacity(
+    remaining: u64,
+    available: u64,
+    directory: &Path,
+) -> Result<(), String> {
     if remaining > available {
         return Err(format!(
             "安装位置空间不足：还需要 {remaining} 字节，{} 仅有 {available} 字节可用",
@@ -568,7 +534,7 @@ fn ensure_capacity(remaining: u64, available: u64, directory: &Path) -> Result<(
 }
 
 /// Reads the free space of the volume that holds the installation staging directory.
-fn available_bytes(directory: &Path) -> Result<u64, String> {
+pub(super) fn available_bytes(directory: &Path) -> Result<u64, String> {
     let directory: Vec<u16> = directory.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut available = 0_u64;
     #[expect(
@@ -587,7 +553,7 @@ fn available_bytes(directory: &Path) -> Result<u64, String> {
     Ok(available)
 }
 
-fn regular_file(path: &Path) -> Result<Option<Metadata>, String> {
+pub(super) fn regular_file(path: &Path) -> Result<Option<Metadata>, String> {
     optional(fs::symlink_metadata(path))?
         .map(|metadata| {
             if metadata.is_file() && !is_reparse_point(&metadata) {
@@ -599,14 +565,14 @@ fn regular_file(path: &Path) -> Result<Option<Metadata>, String> {
         .transpose()
 }
 
-fn require_absent(path: &Path) -> Result<(), String> {
+pub(super) fn require_absent(path: &Path) -> Result<(), String> {
     if optional(fs::symlink_metadata(path))?.is_some() {
         return Err(format!("安装路径已存在：{}", path.display()));
     }
     Ok(())
 }
 
-fn optional<T>(result: io::Result<T>) -> Result<Option<T>, String> {
+pub(super) fn optional<T>(result: io::Result<T>) -> Result<Option<T>, String> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -618,7 +584,7 @@ fn optional<T>(result: io::Result<T>) -> Result<Option<T>, String> {
     clippy::needless_pass_by_value,
     reason = "Converts owned io::Error values in Result::map_err."
 )]
-fn io_error(error: io::Error) -> String {
+pub(super) fn io_error(error: io::Error) -> String {
     error.to_string()
 }
 

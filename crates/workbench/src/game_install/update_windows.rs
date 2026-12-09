@@ -1,0 +1,1304 @@
+//! Windows executor for incremental game updates.
+//!
+//! It reuses the full-install transfer, staging layout, pause checks, journal
+//! lock, and free-space check, and adds patch-mode manifests, an apply phase
+//! that only runs after the game exits, and a rollback journal.
+
+use super::{
+    update::{
+        self, ApplyKind, ApplyRecord, JournalPhase, PatchInput, PatchPlan, Recovery,
+        RollbackAction, RollbackReport, UpdateControl, UpdateDecision, UpdateReport, UpdateStage,
+    },
+    windows::{
+        available_bytes, create_subdirectories, ensure_capacity, ensure_directory, io_error,
+        optional, regular_file, require_absent, sophon,
+    },
+};
+use crate::{
+    local_db::{AppDataDir, atomic_write},
+    native_environment::{ini_value, validate_installation},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+const JOURNAL: &str = "game-update.json";
+const DIRECTORY_LOCK: &str = ".genshin-go-update.lock";
+const CONFIG: &str = "config.ini";
+
+/// Persisted update task, enough to recover or resume after a restart.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct UpdateJob {
+    id: String,
+    directory: PathBuf,
+    from_tag: String,
+    to_tag: String,
+    phase: JournalPhase,
+    #[serde(default)]
+    records: Vec<ApplyRecord>,
+    #[serde(default)]
+    config_backup: Option<String>,
+}
+
+impl UpdateJob {
+    fn load(path: &Path) -> Result<Option<Self>, String> {
+        let Some(bytes) = optional(fs::read(path))? else {
+            return Ok(None);
+        };
+        let job: Self = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        if !job.directory.is_absolute()
+            || job.id.is_empty()
+            || !job.id.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err("本机更新任务记录无效".into());
+        }
+        Ok(Some(job))
+    }
+
+    fn save(&self, path: &Path) -> Result<(), String> {
+        let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
+        atomic_write(path, &bytes)
+    }
+
+    fn new(directory: &Path) -> Result<Self, String> {
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos()
+            .to_string();
+        Ok(Self {
+            id,
+            directory: directory.to_path_buf(),
+            from_tag: String::new(),
+            to_tag: String::new(),
+            phase: JournalPhase::Downloading,
+            records: Vec::new(),
+            config_backup: None,
+        })
+    }
+
+    /// Staging and backups live beside the game directory on the same volume,
+    /// so publishing uses atomic renames and backups can be hard links.
+    fn stage(&self) -> Result<PathBuf, String> {
+        self.directory
+            .parent()
+            .map(|parent| parent.join(format!(".genshin-go-update-{}", self.id)))
+            .ok_or_else(|| "游戏目录缺少上一级目录".into())
+    }
+}
+
+fn journal_path(app_data: &AppDataDir) -> PathBuf {
+    app_data.root().join(JOURNAL)
+}
+
+/// Reads the destination of an unfinished update task, if present.
+pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> {
+    Ok(UpdateJob::load(&journal_path(app_data))?.map(|job| job.directory))
+}
+
+/// Holds the per-directory update lock while a game process starts.
+///
+/// The apply phase takes the same lock for its whole duration, so a launch can
+/// never interleave with files being rewritten.
+pub(crate) fn launch_guard(
+    app_data: &AppDataDir,
+    directory: &Path,
+) -> Result<Option<File>, String> {
+    if let Some(job) = UpdateJob::load(&journal_path(app_data))?
+        && job.directory == directory
+        && update::journal_blocks_launch(job.phase)
+    {
+        return Err(update::UPDATE_BLOCKS_LAUNCH.into());
+    }
+    // The apply phase creates the lock file, so an absent file means nobody
+    // holds the directory; not creating it here keeps normal launches clean.
+    let Ok(lock) = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(directory.join(DIRECTORY_LOCK))
+    else {
+        return Ok(None);
+    };
+    lock.try_lock()
+        .map_err(|_| update::UPDATE_BLOCKS_LAUNCH.to_owned())?;
+    Ok(Some(lock))
+}
+
+fn local_tag(directory: &Path) -> Result<String, String> {
+    let config = fs::read_to_string(directory.join(CONFIG)).map_err(io_error)?;
+    ini_value(&config, "General", "game_version")
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| "游戏目录的 config.ini 缺少版本号".into())
+}
+
+fn open_transfer<'a>(
+    transfer: Option<&'a dyn sophon::Transfer>,
+    owned: &'a mut Option<sophon::HttpTransfer>,
+) -> Result<&'a dyn sophon::Transfer, String> {
+    if let Some(transfer) = transfer {
+        return Ok(transfer);
+    }
+    *owned = Some(sophon::HttpTransfer::new()?);
+    owned
+        .as_ref()
+        .map(|transfer| transfer as &dyn sophon::Transfer)
+        .ok_or_else(|| "无法创建官方下载通道".into())
+}
+
+async fn fetch_plan(
+    transfer: &dyn sophon::Transfer,
+    current: &str,
+) -> Result<(sophon::PatchBuild, PatchPlan), update::FullReason> {
+    let build = sophon::patch(transfer).await.map_err(|error| {
+        update::FullReason::InvalidPatch(format!("无法读取官方增量构建：{error}"))
+    })?;
+    let mut manifests = Vec::new();
+    for category in &build.manifests {
+        if !category.might_have_diff_from(current) {
+            return Err(update::FullReason::NoDiffFromCurrent);
+        }
+        let bytes = category.fetch_manifest(transfer).await.map_err(|error| {
+            update::FullReason::InvalidPatch(format!(
+                "无法下载 {} 增量清单：{error}",
+                category.matching_field
+            ))
+        })?;
+        let manifest = category.decode_manifest(&bytes).map_err(|error| {
+            update::FullReason::InvalidPatch(format!(
+                "无法解析 {} 增量清单：{error}",
+                category.matching_field
+            ))
+        })?;
+        manifests.push((category.matching_field.clone(), manifest));
+    }
+    let input = patch_input(&build, &manifests, current);
+    PatchPlan::build(current, &input).map(|plan| (build, plan))
+}
+
+fn patch_input(
+    build: &sophon::PatchBuild,
+    manifests: &[(String, sophon::PatchManifest)],
+    current: &str,
+) -> PatchInput {
+    let mut files = Vec::new();
+    let mut deletes = Vec::new();
+    let mut patch_mode = None;
+    for (matching_field, manifest) in manifests {
+        patch_mode = Some(patch_mode.map_or(manifest.patch_mode, |mode: i32| {
+            if mode == manifest.patch_mode {
+                mode
+            } else {
+                -1
+            }
+        }));
+        for file in &manifest.files {
+            files.push(update::PatchFileInput {
+                category: matching_field.clone(),
+                path: file.path.clone(),
+                size: file.size,
+                md5: file.md5.clone(),
+                diffs: file
+                    .diffs
+                    .iter()
+                    .filter_map(|info| {
+                        let diff = info.diff.as_ref()?;
+                        Some(update::DiffInput {
+                            tag: info.tag.clone(),
+                            bundle: diff.id.clone(),
+                            bundle_size: diff.bundle_size,
+                            bundle_md5: diff.bundle_md5.clone(),
+                            offset: diff.offset,
+                            length: diff.length,
+                            original: (!diff.original_file_name.is_empty()).then(|| {
+                                update::OriginalInput {
+                                    path: diff.original_file_name.clone(),
+                                    size: diff.original_file_size,
+                                    md5: diff.original_file_md5.clone(),
+                                }
+                            }),
+                        })
+                    })
+                    .collect(),
+            });
+        }
+        if let Some(tag) = manifest.delete_tags.iter().find(|tag| tag.tag == current)
+            && let Some(collection) = &tag.delete
+        {
+            deletes.extend(collection.files.iter().map(|file| file.path.clone()));
+        }
+    }
+    PatchInput {
+        target: build.tag.clone(),
+        build_id: build.id.clone(),
+        patch_mode: patch_mode.unwrap_or(-1),
+        files,
+        deletes,
+    }
+}
+
+/// Runs one incremental update task: check, download, wait for the game to
+/// exit, apply with backups, verify, and roll back on any failure.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one task spans recovery, download, waiting, applying, and rollback"
+)]
+pub(crate) fn update(
+    app_data: &AppDataDir,
+    directory: &Path,
+    control: &UpdateControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
+    game_running: &dyn Fn() -> Result<bool, String>,
+) -> Result<UpdateReport, String> {
+    let journal = journal_path(app_data);
+    fs::create_dir_all(app_data.root()).map_err(io_error)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(journal.with_extension("lock"))
+        .map_err(io_error)?;
+    lock.try_lock()
+        .map_err(|error| format!("无法锁定本机更新任务，请在另一启动器停止更新后重试：{error}"))?;
+
+    let directory = directory.to_path_buf();
+    let mut job = match UpdateJob::load(&journal)? {
+        Some(job) if job.directory == directory => {
+            if let Some(report) = recover(&job, &journal) {
+                return Ok(report);
+            }
+            job
+        }
+        Some(_) => return Err("已有未完成的其他游戏更新，请先继续该任务".into()),
+        None => UpdateJob::new(&directory)?,
+    };
+    let directory = validate_installation(&directory)?;
+    let current = local_tag(&directory)?;
+    let mut owned = None;
+    control.set_stage(UpdateStage::Checking);
+
+    let (target, plan) = runtime.block_on(async {
+        let transfer = open_transfer(transfer, &mut owned)?;
+        let build = sophon::latest(transfer).await?;
+        let target = build.tag.clone();
+        if current == target {
+            return Ok::<_, String>((target, None));
+        }
+        match fetch_plan(transfer, &current).await {
+            Ok((patch_build, plan)) => Ok((target, Some((patch_build, plan)))),
+            Err(reason) => Err(update::decide(&current, &target, Err(reason)).summary()),
+        }
+    })?;
+
+    if job.from_tag != current {
+        // The installation changed behind our back; the old staging and
+        // backups no longer describe this directory.
+        if let Ok(stage) = job.stage() {
+            let _ = fs::remove_dir_all(stage);
+        }
+        job = UpdateJob::new(&directory)?;
+    }
+    if job.from_tag.is_empty() || job.to_tag != target {
+        job.from_tag.clone_from(&current);
+        job.to_tag.clone_from(&target);
+        job.phase = JournalPhase::Downloading;
+        job.save(&journal)?;
+    }
+
+    let Some((patch_build, plan)) = plan else {
+        cleanup(&job, &journal);
+        return Ok(UpdateReport::UpToDate { current, target });
+    };
+
+    let decision = update::decide(&current, &target, Ok(plan));
+    let plan = match decision {
+        UpdateDecision::Incremental { plan, .. } => *plan,
+        UpdateDecision::UpToDate { current, target } => {
+            cleanup(&job, &journal);
+            return Ok(UpdateReport::UpToDate { current, target });
+        }
+        UpdateDecision::FullOnly {
+            current,
+            target,
+            reason,
+        } => {
+            cleanup(&job, &journal);
+            return Ok(UpdateReport::FullOnly {
+                current,
+                target,
+                reason: reason.message(),
+            });
+        }
+    };
+    let stage = job.stage()?;
+    ensure_directory(&stage)?;
+    let bundles = stage.join("bundles");
+    ensure_directory(&bundles)?;
+    let backup_dir = stage.join("backups");
+    ensure_directory(&backup_dir)?;
+
+    let downloaded = runtime.block_on(download_bundles(
+        transfer,
+        &patch_build,
+        &plan,
+        &bundles,
+        control,
+    ))?;
+    if !downloaded {
+        return Ok(UpdateReport::Paused);
+    }
+
+    if game_running()? {
+        job.phase = JournalPhase::WaitingForExit;
+        job.save(&journal)?;
+        control.set_stage(UpdateStage::WaitingForExit);
+        while game_running()? {
+            if control.is_paused() {
+                return Ok(UpdateReport::WaitingForExit);
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    }
+
+    let directory_lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(directory.join(DIRECTORY_LOCK))
+        .map_err(io_error)?;
+    directory_lock
+        .try_lock()
+        .map_err(|error| format!("游戏目录正在被其他任务使用：{error}"))?;
+    if game_running()? {
+        job.phase = JournalPhase::WaitingForExit;
+        job.save(&journal)?;
+        return Ok(UpdateReport::WaitingForExit);
+    }
+
+    control.set_stage(UpdateStage::Applying);
+    job.phase = JournalPhase::Applying;
+    let records = prepare_apply(&directory, &plan, &backup_dir)?;
+    job.records.clone_from(&records);
+    let config = directory.join(CONFIG);
+    let config_backup = backup_dir.join("config.ini");
+    fs::copy(&config, &config_backup).map_err(io_error)?;
+    job.config_backup = Some(config_backup.to_string_lossy().into_owned());
+    // The complete plan is on disk before the first game file changes.
+    job.save(&journal)?;
+
+    let applied = apply(&directory, &plan, &bundles);
+    let verified = applied.and_then(|()| {
+        control.set_stage(UpdateStage::Verifying);
+        job.phase = JournalPhase::Verifying;
+        job.save(&journal)?;
+        verify(&directory, &plan, &target)
+    });
+    match verified {
+        Ok(()) => {
+            job.phase = JournalPhase::Complete;
+            job.save(&journal)?;
+            cleanup(&job, &journal);
+            let _ = fs::remove_file(directory.join(DIRECTORY_LOCK));
+            Ok(UpdateReport::Applied { target })
+        }
+        Err(error) => match rollback(&job, &directory) {
+            Ok(()) => {
+                cleanup(&job, &journal);
+                let _ = fs::remove_file(directory.join(DIRECTORY_LOCK));
+                Ok(UpdateReport::Failed {
+                    error,
+                    rollback: RollbackReport::RolledBack,
+                })
+            }
+            Err(rollback_error) => Ok(UpdateReport::Failed {
+                error,
+                rollback: RollbackReport::ManualRepair(format!(
+                    "回退未完全成功：{rollback_error}。备份保存在 {}，请手动修复或重新全量安装",
+                    stage.display()
+                )),
+            }),
+        },
+    }
+}
+
+/// Recovers a saved task that was interrupted by a restart.
+fn recover(job: &UpdateJob, journal: &Path) -> Option<UpdateReport> {
+    match update::recovery(job.phase) {
+        Recovery::ResumeDownload | Recovery::WaitForExit => None,
+        Recovery::RollBack => {
+            let report = match rollback(job, &job.directory) {
+                Ok(()) => {
+                    cleanup(job, journal);
+                    UpdateReport::Failed {
+                        error: "上次应用更新被中断".into(),
+                        rollback: RollbackReport::RolledBack,
+                    }
+                }
+                Err(error) => UpdateReport::Failed {
+                    error: "上次应用更新被中断".into(),
+                    rollback: RollbackReport::ManualRepair(error),
+                },
+            };
+            Some(report)
+        }
+        Recovery::Verify => {
+            let verified = local_tag(&job.directory).as_deref() == Ok(job.to_tag.as_str())
+                && validate_installation(&job.directory).is_ok();
+            if verified {
+                cleanup(job, journal);
+                Some(UpdateReport::Applied {
+                    target: job.to_tag.clone(),
+                })
+            } else {
+                let rollback = match rollback(job, &job.directory) {
+                    Ok(()) => RollbackReport::RolledBack,
+                    Err(error) => RollbackReport::ManualRepair(error),
+                };
+                Some(UpdateReport::Failed {
+                    error: "上次更新未能通过完成校验".into(),
+                    rollback,
+                })
+            }
+        }
+        Recovery::CleanUp => {
+            cleanup(job, journal);
+            Some(UpdateReport::Applied {
+                target: job.to_tag.clone(),
+            })
+        }
+    }
+}
+
+fn cleanup(job: &UpdateJob, journal: &Path) {
+    if let Ok(stage) = job.stage() {
+        let _ = fs::remove_dir_all(stage);
+    }
+    let _ = fs::remove_file(journal);
+}
+
+async fn download_bundles(
+    transfer: Option<&dyn sophon::Transfer>,
+    build: &sophon::PatchBuild,
+    plan: &PatchPlan,
+    bundles: &Path,
+    control: &UpdateControl,
+) -> Result<bool, String> {
+    let mut owned = None;
+    let transfer = open_transfer(transfer, &mut owned)?;
+    let mut written = 0_u64;
+    control.set_stage(UpdateStage::Downloading);
+    control.report(written, plan.download_bytes);
+    for (id, bundle) in &plan.bundles {
+        if control.is_paused() {
+            return Ok(false);
+        }
+        let path = bundles.join(id);
+        if let Some(metadata) = regular_file(&path)?
+            && metadata.len() == bundle.size
+        {
+            let bytes = fs::read(&path).map_err(io_error)?;
+            if update::verify_bundle(bundle, &bytes).is_ok() {
+                written = written.saturating_add(bundle.size);
+                control.report(written, plan.download_bytes);
+                continue;
+            }
+            fs::remove_file(&path).map_err(io_error)?;
+        }
+        let category = build
+            .category(&bundle.category)
+            .ok_or_else(|| format!("增量构建缺少 {} 资源", bundle.category))?;
+        let url = category.diff_url(id)?;
+        let bytes = transfer.get(&url, bundle.size).await?;
+        update::verify_bundle(bundle, &bytes)?;
+        atomic_write(&path, &bytes)?;
+        written = written.saturating_add(bundle.size);
+        control.report(written, plan.download_bytes);
+    }
+    Ok(true)
+}
+
+fn file_md5(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path).map_err(io_error)?;
+    let mut context = md5::Context::new();
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buffer).map_err(io_error)?;
+        if read == 0 {
+            break;
+        }
+        context.consume(&buffer[..read]);
+    }
+    Ok(format!("{:x}", context.finalize()))
+}
+
+fn temp_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".genshin-go.tmp");
+    PathBuf::from(name)
+}
+
+/// Backs up every target and verifies every original before any write.
+fn prepare_apply(
+    directory: &Path,
+    plan: &PatchPlan,
+    backup_dir: &Path,
+) -> Result<Vec<ApplyRecord>, String> {
+    for entry in &plan.entries {
+        let target = directory.join(&entry.path);
+        if let Some(original) = &entry.original {
+            let source = directory.join(&original.path);
+            let metadata = regular_file(&source)?
+                .ok_or_else(|| format!("缺少待更新的原文件：{}", original.path))?;
+            if metadata.len() != original.size
+                || file_md5(&source)? != original.md5.to_ascii_lowercase()
+            {
+                return Err(format!("原文件与增量清单不符：{}", original.path));
+            }
+        } else {
+            require_absent(&target)?;
+        }
+        let parent = target.parent().ok_or("官方文件缺少父目录")?;
+        create_subdirectories(directory, parent)?;
+    }
+    let largest = plan
+        .entries
+        .iter()
+        .map(|entry| entry.size)
+        .max()
+        .unwrap_or(0);
+    ensure_capacity(
+        plan.needed_space(largest),
+        available_bytes(directory)?,
+        directory,
+    )?;
+
+    let mut records = Vec::new();
+    for (index, entry) in plan.entries.iter().enumerate() {
+        let target = directory.join(&entry.path);
+        let backup = backup_existing(&target, &backup_dir.join(format!("file-{index}")))?;
+        records.push(ApplyRecord {
+            path: entry.path.clone(),
+            existed: backup.is_some(),
+            backup,
+            target_md5: entry.md5.clone(),
+        });
+        if let Some(original) = &entry.original
+            && update::folded_path(&original.path) != update::folded_path(&entry.path)
+        {
+            let source = directory.join(&original.path);
+            let backup = backup_existing(&source, &backup_dir.join(format!("original-{index}")))?;
+            records.push(ApplyRecord {
+                path: original.path.clone(),
+                existed: backup.is_some(),
+                backup,
+                target_md5: String::new(),
+            });
+        }
+    }
+    for (index, path) in plan.deletes.iter().enumerate() {
+        let target = directory.join(path);
+        let backup = backup_existing(&target, &backup_dir.join(format!("deleted-{index}")))?;
+        if backup.is_some() {
+            records.push(ApplyRecord {
+                path: path.clone(),
+                existed: true,
+                backup,
+                target_md5: String::new(),
+            });
+        }
+    }
+    Ok(records)
+}
+
+/// Copies one existing file to a backup, preferring a space-free hard link.
+fn backup_existing(path: &Path, backup: &Path) -> Result<Option<String>, String> {
+    if optional(fs::symlink_metadata(path))?.is_none() {
+        return Ok(None);
+    }
+    if optional(fs::symlink_metadata(backup))?.is_some() {
+        fs::remove_file(backup).map_err(io_error)?;
+    }
+    fs::hard_link(path, backup)
+        .or_else(|_| fs::copy(path, backup).map(drop))
+        .map_err(|error| format!("无法备份 {}：{error}", path.display()))?;
+    Ok(Some(backup.to_string_lossy().into_owned()))
+}
+
+fn apply(directory: &Path, plan: &PatchPlan, bundles: &Path) -> Result<(), String> {
+    for entry in &plan.entries {
+        let target = directory.join(&entry.path);
+        let bundle_path = bundles.join(&entry.bundle);
+        let temp = temp_path(&target);
+        let outcome = (|| -> Result<(), String> {
+            let mut output = File::create(&temp).map_err(io_error)?;
+            match entry.apply_kind(plan.patch_mode) {
+                ApplyKind::Copy => {
+                    let mut bundle = File::open(&bundle_path).map_err(io_error)?;
+                    bundle
+                        .seek(SeekFrom::Start(entry.offset))
+                        .map_err(io_error)?;
+                    std::io::copy(&mut bundle.take(entry.length), &mut output).map_err(io_error)?;
+                }
+                ApplyKind::Hdiff => {
+                    let mut bundle = File::open(&bundle_path).map_err(io_error)?;
+                    let mut old = entry
+                        .original
+                        .as_ref()
+                        .map(|original| {
+                            File::open(directory.join(&original.path)).map_err(io_error)
+                        })
+                        .transpose()?;
+                    super::hdiff::apply(
+                        old.as_mut(),
+                        &mut bundle,
+                        entry.offset,
+                        entry.length,
+                        &mut output,
+                    )?;
+                }
+            }
+            output.sync_all().map_err(io_error)
+        })();
+        if let Err(error) = outcome {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("{}：{error}", entry.path));
+        }
+        if file_md5(&temp)? != entry.md5.to_ascii_lowercase() {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("写入后的文件校验失败：{}", entry.path));
+        }
+        fs::rename(&temp, &target).map_err(io_error)?;
+    }
+    // A patch may rename a file; the old name is removed after publishing.
+    for entry in &plan.entries {
+        if let Some(original) = &entry.original
+            && update::folded_path(&original.path) != update::folded_path(&entry.path)
+        {
+            let source = directory.join(&original.path);
+            if optional(fs::symlink_metadata(&source))?.is_some() {
+                fs::remove_file(&source).map_err(io_error)?;
+            }
+        }
+    }
+    // Files absent from the target version are removed after publishing;
+    // their backups let a failed verification restore them.
+    for path in &plan.deletes {
+        let target = directory.join(path);
+        if optional(fs::symlink_metadata(&target))?.is_some() {
+            fs::remove_file(&target).map_err(io_error)?;
+        }
+    }
+    let config = directory.join(CONFIG);
+    let contents = fs::read_to_string(&config).map_err(io_error)?;
+    atomic_write(
+        &config,
+        update::set_game_version(&contents, &plan.target).as_bytes(),
+    )
+}
+
+fn verify(directory: &Path, plan: &PatchPlan, target: &str) -> Result<(), String> {
+    if local_tag(directory)? != target {
+        return Err("更新后的版本号与目标版本不一致".into());
+    }
+    for entry in &plan.entries {
+        let path = directory.join(&entry.path);
+        let metadata =
+            regular_file(&path)?.ok_or_else(|| format!("更新后缺少文件：{}", entry.path))?;
+        if metadata.len() != entry.size || file_md5(&path)? != entry.md5.to_ascii_lowercase() {
+            return Err(format!("更新后文件校验失败：{}", entry.path));
+        }
+    }
+    for path in &plan.deletes {
+        if optional(fs::symlink_metadata(directory.join(path)))?.is_some() {
+            return Err(format!("更新后仍存在应删除的文件：{path}"));
+        }
+    }
+    validate_installation(directory)?;
+    Ok(())
+}
+
+fn rollback(job: &UpdateJob, directory: &Path) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for action in update::rollback_actions(&job.records) {
+        let result = match action {
+            RollbackAction::Restore { path, backup } => {
+                let target = directory.join(&path);
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent).map_err(io_error)?;
+                }
+                fs::rename(Path::new(&backup), &target).map_err(io_error)
+            }
+            RollbackAction::RemoveIfMatches { path, md5 } => {
+                let target = directory.join(&path);
+                match fs::symlink_metadata(&target) {
+                    Ok(_) if file_md5(&target)? == md5.to_ascii_lowercase() => {
+                        fs::remove_file(&target).map_err(io_error)
+                    }
+                    Ok(_) => Err(format!("{} 已被其他程序修改，未删除", target.display())),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(error.to_string()),
+                }
+            }
+        };
+        if let Err(error) = result {
+            failures.push(error);
+        }
+    }
+    if let Some(backup) = &job.config_backup
+        && let Err(error) = fs::copy(backup, directory.join(CONFIG))
+    {
+        failures.push(format!("恢复 config.ini 失败：{error}"));
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("；"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message as _;
+    use reqwest::Url;
+    use std::{
+        future::Future,
+        pin::Pin,
+        sync::atomic::{AtomicUsize, Ordering},
+        time::SystemTime,
+    };
+
+    fn patch_build() -> Result<sophon::PatchBuild, String> {
+        serde_json::from_value(serde_json::json!({
+            "tag": "7.3.0",
+            "build_id": "patch-build",
+            "manifests": [{
+                "matching_field": "game",
+                "manifest": {
+                    "id": "manifest",
+                    "checksum": "d41d8cd98f00b204e9800998ecf8427e",
+                    "compressed_size": "1",
+                    "uncompressed_size": "1"
+                },
+                "manifest_download": {
+                    "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/manifests/fixture",
+                    "url_suffix": "", "compression": 1, "encryption": 0
+                },
+                "diff_download": {
+                    "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/diff/fixture",
+                    "url_suffix": "", "compression": 0, "encryption": 0
+                },
+                "stats": {"7.2.0": {"compressed_size": "1"}}
+            }]
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn converts_official_patch_manifests_into_a_domain_plan() -> Result<(), String> {
+        let build = patch_build()?;
+        let manifest = sophon::PatchManifest {
+            files: vec![sophon::PatchFile {
+                path: "a.bin".into(),
+                size: 24,
+                md5: "900150983cd24fb0d6963f7d28e17f72".into(),
+                diffs: vec![sophon::DiffInfo {
+                    tag: "7.2.0".into(),
+                    diff: Some(sophon::DiffFile {
+                        id: "bundle".into(),
+                        tag: "7.3.0".into(),
+                        build_id: "patch-build".into(),
+                        bundle_size: 64,
+                        bundle_md5: "d41d8cd98f00b204e9800998ecf8427e".into(),
+                        offset: 0,
+                        length: 16,
+                        original_file_name: String::new(),
+                        original_file_size: 0,
+                        original_file_md5: String::new(),
+                    }),
+                }],
+            }],
+            delete_tags: Vec::new(),
+            patch_mode: 2,
+        };
+        let input = patch_input(&build, &[("game".to_owned(), manifest)], "7.2.0");
+        assert_eq!(input.target, "7.3.0");
+        assert_eq!(input.patch_mode, 2);
+        assert_eq!(input.files.len(), 1);
+        let plan = PatchPlan::build("7.2.0", &input).map_err(|reason| reason.message())?;
+        assert_eq!(plan.download_bytes, 64);
+        assert_eq!(plan.bundles.len(), 1);
+        assert_eq!(plan.entries[0].size, 24);
+        Ok(())
+    }
+
+    const OLD_EXE: &[u8] = b"old-exe-virtual-content";
+    const NEW_EXE: &[u8] = b"new-exe-virtual-content-v2x";
+    const NEW_DATA: &[u8] = b"brand-new-file-bytes";
+    const OBSOLETE: &[u8] = b"obsolete";
+    const CONFIG_OLD: &str =
+        "[General]\nchannel=1\nsub_channel=1\ngame_biz=hk4e_cn\ngame_version=7.2.0\n";
+
+    fn packed(value: u64, out: &mut Vec<u8>) {
+        let mut value = value;
+        while value >= 0x80 {
+            out.push(u8::try_from(value & 0x7F).unwrap_or_default() | 0x80);
+            value >>= 7;
+        }
+        out.push(u8::try_from(value).unwrap_or_default());
+    }
+
+    /// Literal-only HDIFF13 patch replacing the whole old file.
+    fn hdiff_literal(old: &[u8], new: &[u8]) -> Vec<u8> {
+        assert!(new.len() <= 32, "fixture ctrl byte encodes runs up to 32");
+        let mut out = b"HDIFF13&".to_vec();
+        out.push(0);
+        packed(new.len() as u64, &mut out);
+        packed(old.len() as u64, &mut out);
+        packed(0, &mut out);
+        for (raw, compressed) in [
+            (0_u64, 0_u64),
+            (1_u64, 0_u64),
+            (0_u64, 0_u64),
+            (new.len() as u64, 0_u64),
+        ] {
+            packed(raw, &mut out);
+            packed(compressed, &mut out);
+        }
+        out.push(u8::try_from(new.len() - 1).unwrap_or_default());
+        out.extend_from_slice(new);
+        out
+    }
+
+    fn md5_hex(bytes: &[u8]) -> String {
+        format!("{:x}", md5::compute(bytes))
+    }
+
+    struct FixtureTransfer {
+        branches: Vec<u8>,
+        build: Vec<u8>,
+        patch_build: Vec<u8>,
+        manifest: Vec<u8>,
+        bundle: Vec<u8>,
+    }
+
+    impl sophon::Transfer for FixtureTransfer {
+        fn get<'a>(
+            &'a self,
+            url: &'a Url,
+            _limit: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            let path = url.path().to_owned();
+            let result = if path.ends_with("getGameBranches") {
+                Ok(self.branches.clone())
+            } else if path.ends_with("getBuild") {
+                Ok(self.build.clone())
+            } else if path.ends_with("patchmanifest") {
+                Ok(self.manifest.clone())
+            } else if path.ends_with("bundle1") {
+                Ok(self.bundle.clone())
+            } else {
+                Err(format!("unexpected fixture URL: {path}"))
+            };
+            Box::pin(async move { result })
+        }
+
+        fn post<'a>(
+            &'a self,
+            _url: &'a Url,
+            _limit: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            let bytes = self.patch_build.clone();
+            Box::pin(async move { Ok(bytes) })
+        }
+    }
+
+    struct UpdateFixture {
+        root: PathBuf,
+        game: PathBuf,
+        app_data: AppDataDir,
+        runtime: tokio::runtime::Runtime,
+        transfer: FixtureTransfer,
+        bundle: Vec<u8>,
+    }
+
+    impl UpdateFixture {
+        fn clean(self) -> Result<(), String> {
+            fs::remove_dir_all(&self.root).map_err(io_error)
+        }
+
+        fn run(
+            &self,
+            control: &UpdateControl,
+            running: &dyn Fn() -> Result<bool, String>,
+        ) -> Result<UpdateReport, String> {
+            update(
+                &self.app_data,
+                &self.game,
+                control,
+                self.runtime.handle(),
+                Some(&self.transfer),
+                running,
+            )
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one fixture builds the complete official response set"
+    )]
+    fn update_fixture() -> Result<UpdateFixture, String> {
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("genshin-go-update-test-{seed}"));
+        fs::create_dir(&root).map_err(io_error)?;
+        let game = root.join("Genshin Impact Game");
+        fs::create_dir_all(game.join("YuanShen_Data")).map_err(io_error)?;
+        fs::write(game.join(CONFIG), CONFIG_OLD).map_err(io_error)?;
+        fs::write(game.join("YuanShen.exe"), OLD_EXE).map_err(io_error)?;
+        fs::write(game.join("obsolete.bin"), OBSOLETE).map_err(io_error)?;
+
+        let hdiff = hdiff_literal(OLD_EXE, NEW_EXE);
+        let mut bundle = NEW_DATA.to_vec();
+        bundle.extend_from_slice(&hdiff);
+        let bundle_md5 = md5_hex(&bundle);
+        let bundle_size = bundle.len() as u64;
+        let diff = |offset: u64, length: u64, original: Option<(&str, u64, String)>| {
+            let (name, size, md5) = original.unwrap_or_default();
+            sophon::DiffFile {
+                id: "bundle1".into(),
+                tag: "7.3.0".into(),
+                build_id: "patchbuild".into(),
+                bundle_size,
+                bundle_md5: bundle_md5.clone(),
+                offset,
+                length,
+                original_file_name: name.to_owned(),
+                original_file_size: size,
+                original_file_md5: md5,
+            }
+        };
+        let manifest = sophon::PatchManifest {
+            files: vec![
+                sophon::PatchFile {
+                    path: "new.bin".into(),
+                    size: NEW_DATA.len() as u64,
+                    md5: md5_hex(NEW_DATA),
+                    diffs: vec![sophon::DiffInfo {
+                        tag: "7.2.0".into(),
+                        diff: Some(diff(0, NEW_DATA.len() as u64, None)),
+                    }],
+                },
+                sophon::PatchFile {
+                    path: "YuanShen.exe".into(),
+                    size: NEW_EXE.len() as u64,
+                    md5: md5_hex(NEW_EXE),
+                    diffs: vec![sophon::DiffInfo {
+                        tag: "7.2.0".into(),
+                        diff: Some(diff(
+                            NEW_DATA.len() as u64,
+                            hdiff.len() as u64,
+                            Some(("YuanShen.exe", OLD_EXE.len() as u64, md5_hex(OLD_EXE))),
+                        )),
+                    }],
+                },
+            ],
+            delete_tags: vec![sophon::DeleteTag {
+                tag: "7.2.0".into(),
+                delete: Some(sophon::DeleteCollection {
+                    files: vec![sophon::DeleteFile {
+                        path: "obsolete.bin".into(),
+                        size: OBSOLETE.len() as u64,
+                        md5: md5_hex(OBSOLETE),
+                    }],
+                }),
+            }],
+            patch_mode: 0,
+        }
+        .encode_to_vec();
+        let compressed = zstd::stream::encode_all(manifest.as_slice(), 1).map_err(io_error)?;
+        let manifest_source = serde_json::json!({
+            "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/manifests/fixture",
+            "url_suffix": "", "compression": 1, "encryption": 0
+        });
+        let patch_build = serde_json::to_vec(&serde_json::json!({
+            "retcode": 0, "message": "OK",
+            "data": {
+            "tag": "7.3.0", "build_id": "patchbuild",
+            "manifests": [{
+                "matching_field": "game",
+                "manifest": {
+                    "id": "patchmanifest", "checksum": md5_hex(&manifest),
+                    "compressed_size": compressed.len().to_string(),
+                    "uncompressed_size": manifest.len().to_string()
+                },
+                "manifest_download": manifest_source.clone(),
+                "diff_download": {
+                    "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/diff/fixture",
+                    "url_suffix": "", "compression": 0, "encryption": 0
+                },
+                "stats": {"7.2.0": {}}
+            }]
+            }
+        }))
+        .map_err(|error| error.to_string())?;
+        let branches = serde_json::to_vec(&serde_json::json!({
+            "retcode": 0, "message": "OK",
+            "data": {"game_branches": [{
+                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+                "main": {"branch": "main", "package_id": "package", "password": "password", "tag": "7.3.0"}
+            }]}
+        }))
+        .map_err(|error| error.to_string())?;
+        let build = serde_json::to_vec(&serde_json::json!({
+            "retcode": 0, "message": "OK",
+            "data": {"tag": "7.3.0", "build_id": "build", "manifests": [
+                {
+                    "matching_field": "game",
+                    "manifest": {"id": "game", "checksum": "unused", "compressed_size": "1", "uncompressed_size": "1"},
+                    "manifest_download": manifest_source.clone(), "chunk_download": manifest_source.clone()
+                },
+                {
+                    "matching_field": "zh-cn",
+                    "manifest": {"id": "voice", "checksum": "unused", "compressed_size": "1", "uncompressed_size": "1"},
+                    "manifest_download": manifest_source, "chunk_download": manifest_source
+                }
+            ]}
+        }))
+        .map_err(|error| error.to_string())?;
+        let app_data = AppDataDir::new(&root)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(UpdateFixture {
+            root,
+            game,
+            app_data,
+            runtime,
+            transfer: FixtureTransfer {
+                branches,
+                build,
+                patch_build,
+                manifest: compressed,
+                bundle: bundle.clone(),
+            },
+            bundle,
+        })
+    }
+
+    #[test]
+    fn downloads_while_running_then_applies_after_the_game_exits() -> Result<(), String> {
+        let fixture = update_fixture()?;
+        let checks = AtomicUsize::new(0);
+        // First check reports the game running (download may proceed); the
+        // game has exited by the time the apply phase rechecks.
+        let running = || Ok(checks.fetch_add(1, Ordering::SeqCst) == 0);
+        let report = fixture.run(&UpdateControl::default(), &running)?;
+        assert_eq!(
+            report,
+            UpdateReport::Applied {
+                target: "7.3.0".into()
+            }
+        );
+        assert_eq!(
+            fs::read(fixture.game.join("new.bin")).map_err(io_error)?,
+            NEW_DATA
+        );
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            NEW_EXE
+        );
+        assert!(!fixture.game.join("obsolete.bin").exists());
+        let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
+        assert!(config.contains("game_version=7.3.0"), "{config}");
+        assert!(config.contains("channel=1"), "{config}");
+        assert_eq!(pending(&fixture.app_data)?, None);
+        fixture.clean()
+    }
+
+    #[test]
+    fn never_applies_while_the_game_is_running() -> Result<(), String> {
+        let fixture = update_fixture()?;
+        let control = UpdateControl::default();
+        let checks = AtomicUsize::new(0);
+        let running = || {
+            // Once past the download, request a pause inside the wait loop.
+            if checks.fetch_add(1, Ordering::SeqCst) >= 1 {
+                control.pause();
+            }
+            Ok(true)
+        };
+        let report = fixture.run(&control, &running)?;
+        assert_eq!(report, UpdateReport::WaitingForExit);
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            OLD_EXE
+        );
+        assert!(!fixture.game.join("new.bin").exists());
+        assert!(fixture.game.join("obsolete.bin").exists());
+        let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
+        assert!(config.contains("game_version=7.2.0"), "{config}");
+        assert_eq!(pending(&fixture.app_data)?, Some(fixture.game.clone()));
+        fixture.clean()
+    }
+
+    #[test]
+    fn a_corrupt_bundle_fails_before_any_game_file_changes() -> Result<(), String> {
+        let mut fixture = update_fixture()?;
+        fixture.transfer.bundle = vec![0xFF; fixture.bundle.len()];
+        let outcome = fixture.run(&UpdateControl::default(), &|| Ok(false));
+        let Err(error) = outcome else {
+            return Err("corrupt bundle unexpectedly succeeded".into());
+        };
+        assert!(error.contains("校验失败"), "{error}");
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            OLD_EXE
+        );
+        assert!(!fixture.game.join("new.bin").exists());
+        let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
+        assert!(config.contains("game_version=7.2.0"), "{config}");
+        fixture.clean()
+    }
+
+    #[test]
+    fn a_verified_bundle_in_staging_is_reused_without_redownloading() -> Result<(), String> {
+        let mut fixture = update_fixture()?;
+        let paused = UpdateControl::default();
+        paused.pause();
+        assert_eq!(fixture.run(&paused, &|| Ok(false))?, UpdateReport::Paused);
+        let job =
+            UpdateJob::load(&journal_path(&fixture.app_data))?.ok_or("missing update journal")?;
+        let staged = job.stage()?.join("bundles").join("bundle1");
+        fs::write(&staged, &fixture.bundle).map_err(io_error)?;
+        // A fresh download would now fail verification; the staged copy must win.
+        fixture.transfer.bundle = vec![0xFF; fixture.bundle.len()];
+        let report = fixture.run(&UpdateControl::default(), &|| Ok(false))?;
+        assert_eq!(
+            report,
+            UpdateReport::Applied {
+                target: "7.3.0".into()
+            }
+        );
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            NEW_EXE
+        );
+        fixture.clean()
+    }
+
+    #[test]
+    fn an_interrupted_apply_rolls_back_on_the_next_run() -> Result<(), String> {
+        let fixture = update_fixture()?;
+        let stage = fixture.root.join(".genshin-go-update-4242");
+        let backups = stage.join("backups");
+        fs::create_dir_all(&backups).map_err(io_error)?;
+        let exe_backup = backups.join("file-0");
+        fs::write(&exe_backup, OLD_EXE).map_err(io_error)?;
+        let deleted_backup = backups.join("deleted-0");
+        fs::write(&deleted_backup, OBSOLETE).map_err(io_error)?;
+        let config_backup = backups.join(CONFIG);
+        fs::write(&config_backup, CONFIG_OLD).map_err(io_error)?;
+        // Simulate a half-applied directory: exe half-written, new file
+        // published, obsolete file already deleted, version already bumped.
+        fs::write(fixture.game.join("YuanShen.exe"), b"half").map_err(io_error)?;
+        fs::write(fixture.game.join("new.bin"), NEW_DATA).map_err(io_error)?;
+        fs::remove_file(fixture.game.join("obsolete.bin")).map_err(io_error)?;
+        fs::write(
+            fixture.game.join(CONFIG),
+            update::set_game_version(CONFIG_OLD, "7.3.0"),
+        )
+        .map_err(io_error)?;
+        let job = UpdateJob {
+            id: "4242".into(),
+            directory: fixture.game.clone(),
+            from_tag: "7.2.0".into(),
+            to_tag: "7.3.0".into(),
+            phase: JournalPhase::Applying,
+            records: vec![
+                ApplyRecord {
+                    path: "YuanShen.exe".into(),
+                    existed: true,
+                    backup: Some(exe_backup.to_string_lossy().into_owned()),
+                    target_md5: md5_hex(NEW_EXE),
+                },
+                ApplyRecord {
+                    path: "new.bin".into(),
+                    existed: false,
+                    backup: None,
+                    target_md5: md5_hex(NEW_DATA),
+                },
+                ApplyRecord {
+                    path: "obsolete.bin".into(),
+                    existed: true,
+                    backup: Some(deleted_backup.to_string_lossy().into_owned()),
+                    target_md5: String::new(),
+                },
+            ],
+            config_backup: Some(config_backup.to_string_lossy().into_owned()),
+        };
+        job.save(&journal_path(&fixture.app_data))?;
+        let report = fixture.run(&UpdateControl::default(), &|| Ok(false))?;
+        assert_eq!(
+            report,
+            UpdateReport::Failed {
+                error: "上次应用更新被中断".into(),
+                rollback: RollbackReport::RolledBack,
+            }
+        );
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            OLD_EXE
+        );
+        assert!(!fixture.game.join("new.bin").exists());
+        assert_eq!(
+            fs::read(fixture.game.join("obsolete.bin")).map_err(io_error)?,
+            OBSOLETE
+        );
+        let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
+        assert!(config.contains("game_version=7.2.0"), "{config}");
+        assert_eq!(pending(&fixture.app_data)?, None);
+        fixture.clean()
+    }
+
+    #[test]
+    fn launch_is_blocked_only_while_applying() -> Result<(), String> {
+        let fixture = update_fixture()?;
+        assert!(launch_guard(&fixture.app_data, &fixture.game)?.is_none());
+        let mut job = UpdateJob::new(&fixture.game)?;
+        job.phase = JournalPhase::Applying;
+        job.save(&journal_path(&fixture.app_data))?;
+        let blocked = launch_guard(&fixture.app_data, &fixture.game).map(|_| "launched".to_owned());
+        let Err(blocked) = blocked else {
+            return Err("launch unexpectedly allowed while applying".into());
+        };
+        assert_eq!(blocked, update::UPDATE_BLOCKS_LAUNCH);
+        job.phase = JournalPhase::Downloading;
+        job.save(&journal_path(&fixture.app_data))?;
+        assert!(launch_guard(&fixture.app_data, &fixture.game)?.is_none());
+        // A held per-directory lock also blocks launching.
+        let lock_path = fixture.game.join(DIRECTORY_LOCK);
+        let held = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .map_err(io_error)?;
+        held.try_lock().map_err(|error| error.to_string())?;
+        let locked = launch_guard(&fixture.app_data, &fixture.game).map(|_| "launched".to_owned());
+        let Err(locked) = locked else {
+            return Err("launch unexpectedly allowed under the directory lock".into());
+        };
+        assert_eq!(locked, update::UPDATE_BLOCKS_LAUNCH);
+        drop(held);
+        fixture.clean()
+    }
+}

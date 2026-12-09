@@ -6,6 +6,7 @@ use std::{future::Future, io::Read, pin::Pin, time::Duration};
 
 const BRANCHES: &str = "https://hyp-api.mihoyo.com/hyp/hyp-connect/api/getGameBranches?launcher_id=jGHBHlcOq1&game_ids%5B%5D=1Z8W5NHUQb";
 const BUILD: &str = "https://api-takumi.mihoyo.com/downloader/sophon_chunk/api/getBuild";
+const PATCH_BUILD: &str = "https://api-takumi.mihoyo.com/downloader/sophon_chunk/api/getPatchBuild";
 const MANIFEST_LIMIT: u64 = 64 * 1024 * 1024;
 const CHUNK_LIMIT: u64 = 16 * 1024 * 1024;
 const CONCURRENCY: usize = 12;
@@ -43,9 +44,18 @@ struct Branch {
     tag: String,
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct Build {
+/// Official release channel shared by full and incremental downloads.
+#[derive(Clone)]
+pub(super) struct Release {
+    pub(super) branch: String,
+    pub(super) package_id: String,
+    pub(super) password: String,
     pub(super) tag: String,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct Build {
+    pub(crate) tag: String,
     #[serde(rename = "build_id")]
     id: String,
     pub(super) manifests: Vec<Category>,
@@ -69,11 +79,16 @@ struct Download {
 
 impl Download {
     fn url(&self, id: &str) -> Result<Url, String> {
+        self.url_with_compression(id, 1)
+    }
+
+    /// Builds a CDN URL for a resource that must use `compression` (0 raw, 1 zstd).
+    fn url_with_compression(&self, id: &str, compression: u32) -> Result<Url, String> {
         let valid_id = !id.is_empty()
             && id
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
-        if !valid_id || self.compression != 1 || self.encryption != 0 {
+        if !valid_id || self.compression != compression || self.encryption != 0 {
             return Err("官方资源使用了未知的 Sophon 下载格式".into());
         }
         let url = Url::parse(&format!("{}/{id}{}", self.url_prefix, self.url_suffix))
@@ -141,6 +156,16 @@ pub(crate) trait Transfer {
         url: &'a Url,
         limit: u64,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>>;
+
+    /// Sends an empty POST to `url` and reads at most `limit` response bytes.
+    fn post<'a>(
+        &'a self,
+        url: &'a Url,
+        limit: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+        let _ = (url, limit);
+        Box::pin(async { Err("当前下载通道不支持官方增量清单请求".into()) })
+    }
 }
 
 /// Production HTTP transport for the official Sophon CDN.
@@ -169,6 +194,14 @@ impl Transfer for HttpTransfer {
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
         Box::pin(get_http(&self.client, url, limit))
     }
+
+    fn post<'a>(
+        &'a self,
+        url: &'a Url,
+        limit: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+        Box::pin(post_http(&self.client, url, limit))
+    }
 }
 
 const RETRY_DELAYS: [u64; 4] = [500, 2_000, 5_000, 10_000];
@@ -193,6 +226,44 @@ async fn get_http(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, Str
         }
     }
     Err("无法下载官方资源".into())
+}
+
+async fn post_http(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, String> {
+    for (attempt, delay) in RETRY_DELAYS.iter().copied().chain(Some(0)).enumerate() {
+        match post_once(client, url, limit).await {
+            Ok(Some(bytes)) => return Ok(bytes),
+            Ok(None) => return Err("官方清单响应超出支持的大小".into()),
+            Err(error) => {
+                let retryable = error.is_timeout()
+                    || error.is_connect()
+                    || error.is_body()
+                    || error
+                        .status()
+                        .is_some_and(|status| status.as_u16() == 429 || status.is_server_error());
+                if !retryable || attempt == RETRY_DELAYS.len() {
+                    return Err(error.without_url().to_string());
+                }
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+            }
+        }
+    }
+    Err("无法请求官方增量清单".into())
+}
+
+async fn post_once(
+    client: &Client,
+    url: &Url,
+    limit: u64,
+) -> Result<Option<Vec<u8>>, reqwest::Error> {
+    let mut response = client.post(url.clone()).send().await?.error_for_status()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len() as u64 + chunk.len() as u64 > limit {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Some(bytes))
 }
 
 async fn get_once(
@@ -226,7 +297,7 @@ async fn api<T: DeserializeOwned>(transfer: &dyn Transfer, url: &Url) -> Result<
         .ok_or_else(|| "官方清单服务没有返回数据".into())
 }
 
-pub(super) async fn latest(transfer: &dyn Transfer) -> Result<Build, String> {
+pub(super) async fn release(transfer: &dyn Transfer) -> Result<Release, String> {
     let url = Url::parse(BRANCHES).map_err(|error| error.to_string())?;
     let branches: Branches = api(transfer, &url).await?;
     let branch = branches
@@ -238,19 +309,28 @@ pub(super) async fn latest(transfer: &dyn Transfer) -> Result<Build, String> {
     if branch.name != "main" {
         return Err("官方清单未返回国服官服正式分支".into());
     }
+    Ok(Release {
+        branch: branch.name,
+        package_id: branch.package_id,
+        password: branch.password,
+        tag: branch.tag,
+    })
+}
 
+pub(crate) async fn latest(transfer: &dyn Transfer) -> Result<Build, String> {
+    let release = release(transfer).await?;
     let url = Url::parse_with_params(
         BUILD,
         [
-            ("package_id", branch.package_id.as_str()),
-            ("branch", branch.name.as_str()),
-            ("password", branch.password.as_str()),
-            ("tag", branch.tag.as_str()),
+            ("package_id", release.package_id.as_str()),
+            ("branch", release.branch.as_str()),
+            ("password", release.password.as_str()),
+            ("tag", release.tag.as_str()),
         ],
     )
     .map_err(|error| error.to_string())?;
     let mut build: Build = api(transfer, &url).await?;
-    if build.tag != branch.tag {
+    if build.tag != release.tag {
         return Err("国服官服分支与构建的版本不一致".into());
     }
     build
@@ -311,8 +391,201 @@ impl Category {
     }
 }
 
+/// Patch-mode build returned by `getPatchBuild`.
+#[derive(Deserialize)]
+pub(crate) struct PatchBuild {
+    pub(crate) tag: String,
+    #[serde(rename = "build_id")]
+    pub(crate) id: String,
+    pub(crate) manifests: Vec<PatchCategory>,
+}
+
+/// One resource category of a patch build.
+#[derive(Deserialize)]
+pub(crate) struct PatchCategory {
+    pub(crate) matching_field: String,
+    manifest: ManifestId,
+    manifest_download: Download,
+    diff_download: Download,
+    #[serde(default)]
+    stats: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl PatchBuild {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.id.is_empty()
+            || self.tag.split('.').count() != 3
+            || self.tag.split('.').any(|part| part.parse::<u32>().is_err())
+            || self.manifests.is_empty()
+            || self
+                .manifests
+                .iter()
+                .any(|category| !matches!(category.matching_field.as_str(), "game" | "zh-cn"))
+            || self.manifests.len()
+                != self
+                    .manifests
+                    .iter()
+                    .map(|category| category.matching_field.as_str())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+        {
+            return Err("官方增量构建缺少可用的版本或资源清单".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn category(&self, matching_field: &str) -> Option<&PatchCategory> {
+        self.manifests
+            .iter()
+            .find(|category| category.matching_field == matching_field)
+    }
+}
+
+impl PatchCategory {
+    /// Reports whether the official service may publish a diff from `tag`.
+    ///
+    /// Empty stats mean the field was omitted, so the manifest decides.
+    pub(crate) fn might_have_diff_from(&self, tag: &str) -> bool {
+        self.stats.is_empty() || self.stats.contains_key(tag)
+    }
+
+    pub(crate) async fn fetch_manifest(&self, transfer: &dyn Transfer) -> Result<Vec<u8>, String> {
+        let url = self.manifest_download.url(&self.manifest.id)?;
+        let limit = declared_size(&self.manifest.compressed_size, MANIFEST_LIMIT)?;
+        transfer.get(&url, limit).await
+    }
+
+    pub(crate) fn decode_manifest(&self, compressed: &[u8]) -> Result<PatchManifest, String> {
+        let compressed_size = declared_size(&self.manifest.compressed_size, MANIFEST_LIMIT)?;
+        let size = declared_size(&self.manifest.uncompressed_size, MANIFEST_LIMIT)?;
+        let bytes = unpack(compressed, compressed_size, size, &self.manifest.checksum)?;
+        PatchManifest::decode(bytes.as_slice()).map_err(|error| error.to_string())
+    }
+
+    /// Builds the raw CDN URL of one diff bundle.
+    pub(crate) fn diff_url(&self, id: &str) -> Result<Url, String> {
+        self.diff_download.url_with_compression(id, 0)
+    }
+}
+
+#[derive(Message)]
+pub(crate) struct PatchManifest {
+    #[prost(message, repeated, tag = "1")]
+    pub(crate) files: Vec<PatchFile>,
+    #[prost(message, repeated, tag = "2")]
+    pub(crate) delete_tags: Vec<DeleteTag>,
+    #[prost(int32, tag = "3")]
+    pub(crate) patch_mode: i32,
+}
+
+#[derive(Message)]
+pub(crate) struct PatchFile {
+    #[prost(string, tag = "1")]
+    pub(crate) path: String,
+    #[prost(uint64, tag = "2")]
+    pub(crate) size: u64,
+    #[prost(string, tag = "3")]
+    pub(crate) md5: String,
+    #[prost(message, repeated, tag = "4")]
+    pub(crate) diffs: Vec<DiffInfo>,
+}
+
+#[derive(Message)]
+pub(crate) struct DiffInfo {
+    #[prost(string, tag = "1")]
+    pub(crate) tag: String,
+    #[prost(message, tag = "2")]
+    pub(crate) diff: Option<DiffFile>,
+}
+
+#[derive(Message)]
+pub(crate) struct DiffFile {
+    #[prost(string, tag = "1")]
+    pub(crate) id: String,
+    #[prost(string, tag = "2")]
+    pub(crate) tag: String,
+    #[prost(string, tag = "3")]
+    pub(crate) build_id: String,
+    #[prost(uint64, tag = "4")]
+    pub(crate) bundle_size: u64,
+    #[prost(string, tag = "5")]
+    pub(crate) bundle_md5: String,
+    #[prost(uint64, tag = "6")]
+    pub(crate) offset: u64,
+    #[prost(uint64, tag = "7")]
+    pub(crate) length: u64,
+    #[prost(string, tag = "8")]
+    pub(crate) original_file_name: String,
+    #[prost(uint64, tag = "9")]
+    pub(crate) original_file_size: u64,
+    #[prost(string, tag = "10")]
+    pub(crate) original_file_md5: String,
+}
+
+#[derive(Message)]
+pub(crate) struct DeleteTag {
+    #[prost(string, tag = "1")]
+    pub(crate) tag: String,
+    #[prost(message, tag = "2")]
+    pub(crate) delete: Option<DeleteCollection>,
+}
+
+#[derive(Message)]
+pub(crate) struct DeleteCollection {
+    #[prost(message, repeated, tag = "1")]
+    pub(crate) files: Vec<DeleteFile>,
+}
+
+#[derive(Message)]
+pub(crate) struct DeleteFile {
+    #[prost(string, tag = "1")]
+    pub(crate) path: String,
+    #[prost(uint64, tag = "2")]
+    pub(crate) size: u64,
+    #[prost(string, tag = "3")]
+    pub(crate) md5: String,
+}
+
+/// Fetches the official patch-mode build for the current release branch.
+pub(crate) async fn patch(transfer: &dyn Transfer) -> Result<PatchBuild, String> {
+    let release = release(transfer).await?;
+    let url = Url::parse_with_params(
+        PATCH_BUILD,
+        [
+            ("package_id", release.package_id.as_str()),
+            ("branch", release.branch.as_str()),
+            ("password", release.password.as_str()),
+        ],
+    )
+    .map_err(|error| error.to_string())?;
+    let mut build: PatchBuild = api_post(transfer, &url).await?;
+    if build.tag != release.tag {
+        return Err("国服官服分支与增量构建的版本不一致".into());
+    }
+    build
+        .manifests
+        .retain(|category| matches!(category.matching_field.as_str(), "game" | "zh-cn"));
+    build.validate()?;
+    Ok(build)
+}
+
+async fn api_post<T: DeserializeOwned>(transfer: &dyn Transfer, url: &Url) -> Result<T, String> {
+    let bytes = transfer.post(url, 2 * 1024 * 1024).await?;
+    let response: Response<T> =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    if response.retcode != 0 {
+        return Err(format!(
+            "官方增量清单服务返回 {}：{}",
+            response.retcode, response.message
+        ));
+    }
+    response
+        .data
+        .ok_or_else(|| "官方增量清单服务没有返回数据".into())
+}
+
 impl Asset {
-    pub(super) fn validate_chunks(&mut self) -> Result<(), String> {
+    pub(crate) fn validate_chunks(&mut self) -> Result<(), String> {
         self.chunks.sort_unstable_by_key(|chunk| chunk.offset);
         let mut end = 0;
         for chunk in &self.chunks {

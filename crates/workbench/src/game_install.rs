@@ -22,6 +22,18 @@ use std::{
 pub(crate) mod windows;
 
 const DIRECTORY_NAME: &str = "Genshin Impact Game";
+/// Marks the installation directory created by this launcher.
+pub(super) const MARKER: &str = ".genshin-go-install-id";
+
+pub(crate) mod paths;
+pub(crate) mod update;
+
+#[cfg(target_os = "windows")]
+pub(crate) mod hdiff;
+#[cfg(target_os = "windows")]
+pub(crate) mod update_windows;
+
+pub use update::{RollbackReport, UpdateControl, UpdateOperation, UpdateProgress, UpdateReport};
 
 /// Resolves to the saved default installation, or to no path after pausing.
 pub type InstallOperation = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
@@ -81,6 +93,11 @@ struct InstallView {
     phase: InstallPhase,
     progress: Option<Progress>,
     notice: Option<String>,
+    update_directory: Option<PathBuf>,
+    update_phase: update::UpdatePhase,
+    update_progress: Option<update::UpdateProgress>,
+    update_notice: Option<String>,
+    update_offer_full: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -123,7 +140,28 @@ impl InstallPhase {
 }
 
 impl InstallView {
+    fn has_sidebar_task(&self) -> bool {
+        self.phase.has_task() || self.update_phase.has_task()
+    }
+
     fn sidebar_label(&self) -> String {
+        if !self.phase.has_task() && self.update_phase.has_task() {
+            let status = match self.update_phase {
+                update::UpdatePhase::Checking => "正在检查更新…",
+                update::UpdatePhase::Downloading => "更新下载中",
+                update::UpdatePhase::Pausing => "正在暂停更新…",
+                update::UpdatePhase::Paused => "更新已暂停",
+                update::UpdatePhase::WaitingForExit => "等待退出游戏",
+                update::UpdatePhase::Applying => "正在应用更新…",
+                update::UpdatePhase::Verifying => "正在校验更新…",
+                update::UpdatePhase::Failed => return "更新失败 · 查看原因".into(),
+                update::UpdatePhase::Idle | update::UpdatePhase::Complete => return String::new(),
+            };
+            return self.update_progress.map_or_else(
+                || status.into(),
+                |progress| format!("{status} · {}%", progress.percent()),
+            );
+        }
         let status = match self.phase {
             InstallPhase::Downloading => "下载中",
             InstallPhase::Pausing => "正在暂停…",
@@ -210,6 +248,107 @@ impl InstallView {
         self.pending.is_some() || self.parent.is_some()
     }
 
+    fn can_offer_update(&self) -> bool {
+        self.update_directory.is_some()
+            && !self.update_phase.in_progress()
+            && !self.update_phase.can_continue()
+    }
+
+    fn can_continue_update(&self) -> bool {
+        self.update_phase.can_continue()
+    }
+
+    fn update_phase_label(&self) -> &'static str {
+        match self.update_phase {
+            update::UpdatePhase::Idle => "尚未检查",
+            update::UpdatePhase::Checking => "检查中",
+            update::UpdatePhase::Downloading => "下载中",
+            update::UpdatePhase::Pausing => "正在暂停",
+            update::UpdatePhase::Paused => "已暂停",
+            update::UpdatePhase::WaitingForExit => "等待退出游戏",
+            update::UpdatePhase::Applying => "应用中",
+            update::UpdatePhase::Verifying => "校验中",
+            update::UpdatePhase::Complete => "已完成",
+            update::UpdatePhase::Failed => "已失败",
+        }
+    }
+
+    fn update_notice_or_default(&self) -> String {
+        self.update_notice.clone().unwrap_or_else(|| {
+            "将比较已安装版本与官方最新版本，游戏运行中仅下载，退出后才应用".into()
+        })
+    }
+
+    fn update_progress_label(&self) -> String {
+        self.update_progress.map_or_else(String::new, |progress| {
+            format!(
+                "已下载 {}%（{} / {} 字节）",
+                progress.percent(),
+                progress.written,
+                progress.total
+            )
+        })
+    }
+
+    fn update_continue_label(&self) -> &'static str {
+        match self.update_phase {
+            update::UpdatePhase::WaitingForExit => "继续应用更新",
+            update::UpdatePhase::Failed => "重新更新",
+            _ => "继续下载更新",
+        }
+    }
+
+    /// Applies one finished incremental update operation to the view.
+    ///
+    /// Only a verified `Applied` report marks the update complete; failures
+    /// keep the reason (and rollback outcome) visible and stay resumable.
+    fn update_settle(
+        &mut self,
+        result: &Result<update::UpdateReport, String>,
+        progress: Option<update::UpdateProgress>,
+    ) {
+        self.update_progress = progress.or(self.update_progress);
+        self.update_offer_full = false;
+        match result {
+            Ok(update::UpdateReport::UpToDate { current, .. }) => {
+                self.update_phase = update::UpdatePhase::Complete;
+                self.update_notice = Some(format!("已是最新版本 {current}"));
+            }
+            Ok(update::UpdateReport::FullOnly { reason, .. }) => {
+                self.update_phase = update::UpdatePhase::Idle;
+                self.update_notice = Some(reason.clone());
+                self.update_offer_full = true;
+            }
+            Ok(update::UpdateReport::Paused) => {
+                self.update_phase = update::UpdatePhase::Paused;
+                self.update_notice = Some("更新已暂停，可继续下载".into());
+            }
+            Ok(update::UpdateReport::WaitingForExit) => {
+                self.update_phase = update::UpdatePhase::WaitingForExit;
+                self.update_notice = Some("增量包已下载完成，退出游戏后点击继续应用更新".into());
+            }
+            Ok(update::UpdateReport::Applied { target }) => {
+                self.update_phase = update::UpdatePhase::Complete;
+                self.update_notice = Some(format!("已更新到 {target}"));
+            }
+            Ok(update::UpdateReport::Failed { error, rollback }) => {
+                self.update_phase = update::UpdatePhase::Failed;
+                self.update_notice = Some(match rollback {
+                    update::RollbackReport::RolledBack => {
+                        format!("更新失败：{error}。已回退到更新前状态，可重新尝试或全量下载")
+                    }
+                    update::RollbackReport::ManualRepair(message) => {
+                        format!("更新失败：{error}。{message}")
+                    }
+                });
+            }
+            Err(error) => {
+                self.update_phase = update::UpdatePhase::Failed;
+                self.update_notice = Some(format!("更新失败：{error}，未完成更新"));
+            }
+        }
+    }
+
     /// Applies one finished install operation and the journal read back afterwards.
     ///
     /// A completed install clears the task; a pause or failure keeps the pending
@@ -241,6 +380,7 @@ pub(crate) struct InstallSession {
     owner: Owner,
     state: Signal<InstallView>,
     active: RefCell<Option<InstallControl>>,
+    active_update: RefCell<Option<update::UpdateControl>>,
     desktop: Rc<dyn DesktopHost>,
     on_installed: Box<dyn Fn(PathBuf)>,
 }
@@ -262,17 +402,35 @@ impl InstallSession {
                     initial.notice = Some(format!("读取安装任务失败：{error}"));
                 }
             }
+            match installer.pending_update() {
+                Ok(Some(path)) => {
+                    initial.update_directory = Some(path);
+                    initial.update_phase = update::UpdatePhase::Paused;
+                    initial.update_notice = Some("有未完成的增量更新，等待手动继续".into());
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    initial.update_notice = Some(format!("读取更新任务失败：{error}"));
+                }
+            }
+        }
+        if initial.update_directory.is_none() {
+            initial.update_directory = desktop.load_default().ok().flatten();
         }
         let session = Rc::new(Self {
             owner: Owner::current(),
             state: signal(initial),
             active: RefCell::default(),
+            active_update: RefCell::default(),
             desktop,
             on_installed: Box::new(on_installed),
         });
         let cleanup_session = session.clone();
         cleanup(move || {
             if let Some(control) = cleanup_session.active.borrow_mut().take() {
+                control.pause();
+            }
+            if let Some(control) = cleanup_session.active_update.borrow_mut().take() {
                 control.pause();
             }
         });
@@ -289,7 +447,7 @@ impl InstallSession {
             .text_size(px(12.0))
             .role(AccessibilityRole::Button)
             .style_when(
-                move || !state.with(|view| view.phase.has_task()),
+                move || !state.with(InstallView::has_sidebar_task),
                 Styled::hidden,
             )
             .on_press(open_task)
@@ -402,7 +560,7 @@ impl InstallSession {
                             .text_color(INK),
                     )
                     .child(
-                        text("仅国服官服 · 不修改游戏文件")
+                        text("仅国服官服 · 退出游戏后才应用更新")
                             .text_size(px(12.0))
                             .text_color(MUTED_INK),
                     ),
@@ -413,7 +571,9 @@ impl InstallSession {
         let state = self.state;
         let picker = self.clone();
         let starter = self.clone();
+        let updater = self.clone();
         let progress_state = state;
+        let update_state = state;
         card_surface()
             .test_id("game-install-task-card")
             .items_start()
@@ -492,6 +652,113 @@ impl InstallSession {
                         move || {
                             let starter = starter.clone();
                             primary_button("开始下载", move || starter.start())
+                        },
+                    )),
+            )
+            .child(when(
+                move || update_state.with(|view| view.update_directory.is_some()),
+                move || updater.update_controls(),
+            ))
+    }
+
+    fn update_controls(self: &Rc<Self>) -> View {
+        let state = self.state;
+        let starter = self.clone();
+        let continuer = self.clone();
+        let pauser = self.clone();
+        let badge_state = state;
+        let notice_state = state;
+        let progress_state = state;
+        let hint_state = state;
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
+            .items_start()
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(card_heading("增量更新"))
+                    .child(
+                        view()
+                            .flex_shrink_0()
+                            .px(px(8.0))
+                            .py(px(2.0))
+                            .rounded_full()
+                            .bg(CONTROL)
+                            .child(
+                                text(move || badge_state.with(InstallView::update_phase_label))
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(MUTED_INK),
+                            ),
+                    ),
+            )
+            .child(text(move || {
+                notice_state.with(InstallView::update_notice_or_default)
+            }))
+            .child(when(
+                move || {
+                    progress_state.with(|view| {
+                        view.update_progress.is_some()
+                            && matches!(
+                                view.update_phase,
+                                update::UpdatePhase::Downloading
+                                    | update::UpdatePhase::Paused
+                                    | update::UpdatePhase::WaitingForExit
+                            )
+                    })
+                },
+                move || text(move || progress_state.with(InstallView::update_progress_label)),
+            ))
+            .child(when(
+                move || hint_state.with(|view| view.update_offer_full),
+                move || {
+                    text("增量更新不可用，可使用上方全量下载重新安装最新版本（需选择新的安装位置）")
+                },
+            ))
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(when(
+                        move || state.with(InstallView::can_offer_update),
+                        move || {
+                            let starter = starter.clone();
+                            primary_button("检查并更新", move || starter.start_update())
+                        },
+                    ))
+                    .child(when(
+                        move || state.with(InstallView::can_continue_update),
+                        move || {
+                            let continuer = continuer.clone();
+                            primary_button(
+                                state.with(InstallView::update_continue_label),
+                                move || continuer.start_update(),
+                            )
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            state.with(|view| {
+                                matches!(
+                                    view.update_phase,
+                                    update::UpdatePhase::Checking
+                                        | update::UpdatePhase::Downloading
+                                )
+                            })
+                        },
+                        move || {
+                            let pauser = pauser.clone();
+                            button("暂停更新", move || pauser.pause_update())
                         },
                     )),
             )
@@ -592,10 +859,104 @@ impl InstallSession {
             .map_or(Ok(None), crate::launcher::GameInstaller::pending_install);
         self.active.replace(None);
         let progress = control.progress();
-        self.state
-            .update(|view| view.settle(pending, &result, progress));
+        self.state.update(|view| {
+            view.settle(pending, &result, progress);
+            if let Ok(Some(path)) = &result {
+                view.update_directory = Some(path.clone());
+            }
+        });
         if let Ok(Some(path)) = result {
             (self.on_installed)(path);
+        }
+    }
+
+    fn pause_update(&self) {
+        if let Some(control) = self.active_update.borrow().as_ref() {
+            control.pause();
+            self.state
+                .update(|view| view.update_phase = update::UpdatePhase::Pausing);
+        }
+    }
+
+    fn start_update(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        let current = state.get_untracked();
+        if current.phase.in_progress()
+            || current.update_phase.in_progress()
+            || self.active_update.borrow().is_some()
+        {
+            return;
+        }
+        let Some(directory) = current.update_directory.clone() else {
+            return;
+        };
+        let control = update::UpdateControl::default();
+        self.active_update.replace(Some(control.clone()));
+        state.update(|view| {
+            view.update_phase = update::UpdatePhase::Checking;
+            view.update_progress = None;
+            view.update_notice = None;
+            view.update_offer_full = false;
+        });
+        let operation = installer.update_game(directory, control.clone());
+        let session = self.clone();
+        self.owner.run(|| {
+            let progress_control = control.clone();
+            spawn(async move {
+                while !progress_control.is_paused() {
+                    let next_stage = progress_control.stage();
+                    let progress = progress_control.progress();
+                    if next_stage.is_some() || progress.is_some() {
+                        state.update(|view| {
+                            if let Some(stage) = next_stage {
+                                view.update_phase = match stage {
+                                    update::UpdateStage::Checking => update::UpdatePhase::Checking,
+                                    update::UpdateStage::Downloading => {
+                                        update::UpdatePhase::Downloading
+                                    }
+                                    update::UpdateStage::WaitingForExit => {
+                                        update::UpdatePhase::WaitingForExit
+                                    }
+                                    update::UpdateStage::Applying => update::UpdatePhase::Applying,
+                                    update::UpdateStage::Verifying => {
+                                        update::UpdatePhase::Verifying
+                                    }
+                                };
+                            }
+                            if progress.is_some() {
+                                view.update_progress = progress;
+                            }
+                        });
+                    }
+                    timer(Duration::from_millis(200)).await;
+                }
+            });
+            spawn(async move {
+                let result = operation.await;
+                control.pause();
+                session.finish_update(&control, &result);
+            });
+        });
+    }
+
+    fn finish_update(
+        &self,
+        control: &update::UpdateControl,
+        result: &Result<update::UpdateReport, String>,
+    ) {
+        self.active_update.replace(None);
+        let progress = control.progress();
+        let applied = matches!(result, Ok(update::UpdateReport::Applied { .. }));
+        let directory = self
+            .state
+            .with_untracked(|view| view.update_directory.clone());
+        self.state
+            .update(|view| view.update_settle(result, progress));
+        if applied && let Some(directory) = directory {
+            (self.on_installed)(directory);
         }
     }
 
@@ -751,5 +1112,116 @@ mod tests {
         assert_eq!(progress(40, 100).percent(), 40);
         assert_eq!(progress(1, 0).percent(), 0);
         assert_eq!(progress(0, 0).percent(), 0);
+    }
+
+    fn update_view() -> InstallView {
+        InstallView {
+            update_directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+            ..InstallView::default()
+        }
+    }
+
+    #[test]
+    fn a_full_only_result_explains_the_fallback_and_keeps_full_install_available() {
+        let mut view = update_view();
+        assert!(view.can_offer_update());
+        view.update_settle(
+            &Ok(update::UpdateReport::FullOnly {
+                current: "7.2.0".into(),
+                target: "7.3.0".into(),
+                reason: "官方没有当前版本到最新版本的增量包，只能全量下载".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.update_phase, update::UpdatePhase::Idle);
+        assert!(view.update_offer_full);
+        assert!(view.can_offer_update());
+        assert!(view.update_notice_or_default().contains("只能全量下载"));
+        assert_eq!(view.update_phase_label(), "尚未检查");
+    }
+
+    #[test]
+    fn waiting_for_exit_and_paused_updates_stay_resumable_but_never_complete() {
+        let mut view = update_view();
+        view.update_settle(
+            &Ok(update::UpdateReport::Paused),
+            Some(update::UpdateProgress {
+                written: 40,
+                total: 100,
+            }),
+        );
+        assert_eq!(view.update_phase, update::UpdatePhase::Paused);
+        assert!(view.can_continue_update());
+        assert!(!view.can_offer_update());
+        assert_eq!(view.update_progress_label(), "已下载 40%（40 / 100 字节）");
+        assert_eq!(view.update_continue_label(), "继续下载更新");
+
+        view.update_settle(&Ok(update::UpdateReport::WaitingForExit), None);
+        assert_eq!(view.update_phase, update::UpdatePhase::WaitingForExit);
+        assert!(view.can_continue_update());
+        assert_eq!(view.update_continue_label(), "继续应用更新");
+        assert!(view.update_notice_or_default().contains("退出游戏后"));
+        assert_eq!(view.sidebar_label(), "等待退出游戏 · 40%");
+    }
+
+    #[test]
+    fn only_a_verified_apply_marks_the_update_complete() {
+        let mut view = update_view();
+        view.update_settle(
+            &Ok(update::UpdateReport::Applied {
+                target: "7.3.0".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.update_phase, update::UpdatePhase::Complete);
+        assert_eq!(view.update_notice_or_default(), "已更新到 7.3.0");
+
+        let mut view = update_view();
+        view.update_settle(
+            &Ok(update::UpdateReport::Failed {
+                error: "写入后的文件校验失败：a.bin".into(),
+                rollback: update::RollbackReport::RolledBack,
+            }),
+            None,
+        );
+        assert_eq!(view.update_phase, update::UpdatePhase::Failed);
+        assert_ne!(view.update_phase, update::UpdatePhase::Complete);
+        assert!(
+            view.update_notice_or_default()
+                .contains("已回退到更新前状态")
+        );
+        assert!(view.can_continue_update());
+
+        let mut view = update_view();
+        view.update_settle(
+            &Ok(update::UpdateReport::Failed {
+                error: "中断".into(),
+                rollback: update::RollbackReport::ManualRepair("备份在 D:\\stage".into()),
+            }),
+            None,
+        );
+        assert_eq!(view.update_phase_label(), "已失败");
+        assert!(view.update_notice_or_default().contains("备份在 D:\\stage"));
+
+        let mut view = update_view();
+        view.update_settle(&Err("无法下载官方资源".into()), None);
+        assert_eq!(view.update_phase, update::UpdatePhase::Failed);
+        assert!(view.update_notice_or_default().contains("未完成更新"));
+    }
+
+    #[test]
+    fn an_up_to_date_result_is_complete_without_a_task() {
+        let mut view = update_view();
+        view.update_settle(
+            &Ok(update::UpdateReport::UpToDate {
+                current: "7.3.0".into(),
+                target: "7.3.0".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.update_phase, update::UpdatePhase::Complete);
+        assert!(!view.update_phase.has_task());
+        assert_eq!(view.update_notice_or_default(), "已是最新版本 7.3.0");
+        assert!(!view.has_sidebar_task());
     }
 }
