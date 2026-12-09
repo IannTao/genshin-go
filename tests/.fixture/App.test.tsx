@@ -1561,3 +1561,53 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
 });
+
+test("verifies game files, lists each issue, and repairs only the problem files", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("校验并修复游戏文件");
+  expect(app.shows("id:game-verify-task-card")).toBe(true);
+
+  await app.press("模拟校验发现问题");
+  await app.press("模拟修复成功");
+  await app.press("开始校验");
+  await app.waitFor("共检查 4 个文件：缺失 1，大小不符 0，哈希不符 1");
+  expect(app.texts()).toContain("缺失：missing.bin");
+  expect(app.texts()).toContain("哈希不符：data.bin");
+  expect(app.texts()).toContain("发现 2 个问题文件，可以修复");
+
+  await app.press("修复 2 个问题文件");
+  await app.waitFor("修复完成：已修复 2 个文件，重新校验全部通过");
+  expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，哈希不符 0，全部完整，无需修复");
+  expect(app.texts()).not.toContain("修复 2 个问题文件");
+
+  // A clean scan says so explicitly and offers no repair.
+  await app.press("模拟校验无问题");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.press("开始校验");
+  await app.waitFor("校验通过，全部文件完整，无需修复");
+  expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，哈希不符 0，全部完整，无需修复");
+  expect(app.texts()).not.toContain("修复 2 个问题文件");
+});
+
+test("shows a rolled-back repair failure without marking it complete", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.press("模拟校验发现问题");
+  await app.press("模拟修复失败回退");
+  await app.press("开始校验");
+  await app.waitFor("发现 2 个问题文件，可以修复");
+  await app.press("修复 2 个问题文件");
+  await app.waitFor("修复失败：写入 data.bin 失败。已回退到修复前状态，可重新校验或重试修复");
+  expect(app.texts()).toContain("修复失败：写入 data.bin 失败。已回退到修复前状态，可重新校验或重试修复");
+  expect(app.texts()).not.toContain("重新校验全部通过");
+});

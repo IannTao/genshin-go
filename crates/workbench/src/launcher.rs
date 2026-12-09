@@ -230,6 +230,35 @@ pub trait GameInstaller {
     ) -> crate::game_install::update::UpdateOperation {
         Box::pin(async { Err("当前环境不支持增量更新".into()) })
     }
+
+    /// Reads the directory of an unfinished file repair, if present.
+    fn pending_repair(&self) -> Result<Option<PathBuf>, String> {
+        Err("当前环境不支持校验修复".into())
+    }
+
+    /// Scans `directory` read-only against the verified official manifest.
+    ///
+    /// Scanning may run while the game is open; it never writes game files.
+    fn verify_game(
+        &self,
+        _directory: PathBuf,
+        _control: crate::game_install::verify::VerifyControl,
+    ) -> crate::game_install::verify::VerifyOperation {
+        Box::pin(async { Err("当前环境不支持校验游戏文件".into()) })
+    }
+
+    /// Repairs exactly `files` in `directory` after the game exits.
+    ///
+    /// Only the selected problem files are rewritten, under the directory
+    /// lock, and the installation is fully rechecked afterwards.
+    fn repair_game(
+        &self,
+        _directory: PathBuf,
+        _files: Vec<crate::game_install::verify::ExpectedFile>,
+        _control: crate::game_install::verify::VerifyControl,
+    ) -> crate::game_install::verify::RepairOperation {
+        Box::pin(async { Err("当前环境不支持修复游戏文件".into()) })
+    }
 }
 
 /// One read-only sample of the game process and both system clocks.

@@ -58,12 +58,12 @@ pub(crate) struct Build {
     pub(crate) tag: String,
     #[serde(rename = "build_id")]
     id: String,
-    pub(super) manifests: Vec<Category>,
+    pub(crate) manifests: Vec<Category>,
 }
 
 #[derive(Deserialize, Serialize)]
-pub(super) struct Category {
-    pub(super) matching_field: String,
+pub(crate) struct Category {
+    pub(crate) matching_field: String,
     manifest: ManifestId,
     manifest_download: Download,
     chunk_download: Download,
@@ -115,37 +115,37 @@ struct ManifestId {
 }
 
 #[derive(Message)]
-pub(super) struct Manifest {
+pub(crate) struct Manifest {
     #[prost(message, repeated, tag = "1")]
-    pub(super) assets: Vec<Asset>,
+    pub(crate) assets: Vec<Asset>,
 }
 
 #[derive(Message)]
-pub(super) struct Asset {
+pub(crate) struct Asset {
     #[prost(string, tag = "1")]
-    pub(super) path: String,
+    pub(crate) path: String,
     #[prost(message, repeated, tag = "2")]
-    pub(super) chunks: Vec<Chunk>,
+    pub(crate) chunks: Vec<Chunk>,
     #[prost(bool, tag = "3")]
-    pub(super) directory: bool,
+    pub(crate) directory: bool,
     #[prost(uint64, tag = "4")]
-    pub(super) size: u64,
+    pub(crate) size: u64,
     #[prost(string, tag = "5")]
-    pub(super) md5: String,
+    pub(crate) md5: String,
 }
 
 #[derive(Message)]
-pub(super) struct Chunk {
+pub(crate) struct Chunk {
     #[prost(string, tag = "1")]
-    id: String,
+    pub(crate) id: String,
     #[prost(string, tag = "2")]
-    pub(super) md5: String,
+    pub(crate) md5: String,
     #[prost(uint64, tag = "3")]
-    pub(super) offset: u64,
+    pub(crate) offset: u64,
     #[prost(uint64, tag = "4")]
-    compressed_size: u64,
+    pub(crate) compressed_size: u64,
     #[prost(uint64, tag = "5")]
-    pub(super) size: u64,
+    pub(crate) size: u64,
 }
 
 /// Fetch primitive used by the official downloader.
@@ -362,20 +362,20 @@ impl Build {
 }
 
 impl Category {
-    pub(super) async fn fetch_manifest(&self, transfer: &dyn Transfer) -> Result<Vec<u8>, String> {
+    pub(crate) async fn fetch_manifest(&self, transfer: &dyn Transfer) -> Result<Vec<u8>, String> {
         let url = self.manifest_download.url(&self.manifest.id)?;
         let limit = declared_size(&self.manifest.compressed_size, MANIFEST_LIMIT)?;
         transfer.get(&url, limit).await
     }
 
-    pub(super) fn decode_manifest(&self, compressed: &[u8]) -> Result<Manifest, String> {
+    pub(crate) fn decode_manifest(&self, compressed: &[u8]) -> Result<Manifest, String> {
         let compressed_size = declared_size(&self.manifest.compressed_size, MANIFEST_LIMIT)?;
         let size = declared_size(&self.manifest.uncompressed_size, MANIFEST_LIMIT)?;
         let bytes = unpack(compressed, compressed_size, size, &self.manifest.checksum)?;
         Manifest::decode(bytes.as_slice()).map_err(|error| error.to_string())
     }
 
-    pub(super) fn download_chunks<'a>(
+    pub(crate) fn download_chunks<'a>(
         &'a self,
         transfer: &'a dyn Transfer,
         chunks: &'a [Chunk],

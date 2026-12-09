@@ -27,6 +27,10 @@ pub(super) const MARKER: &str = ".genshin-go-install-id";
 
 pub(crate) mod paths;
 pub(crate) mod update;
+pub(crate) mod verify;
+
+#[cfg(target_os = "windows")]
+pub(crate) mod verify_windows;
 
 #[cfg(target_os = "windows")]
 pub(crate) mod hdiff;
@@ -34,6 +38,10 @@ pub(crate) mod hdiff;
 pub(crate) mod update_windows;
 
 pub use update::{RollbackReport, UpdateControl, UpdateOperation, UpdateProgress, UpdateReport};
+pub use verify::{
+    ExpectedFile, Issue, IssueKind, RepairOperation, RepairReport, ScanReport, VerifyControl,
+    VerifyOperation, VerifyReport,
+};
 
 /// Resolves to the saved default installation, or to no path after pausing.
 pub type InstallOperation = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
@@ -55,7 +63,7 @@ struct Progress {
 }
 
 impl InstallControl {
-    fn pause(&self) {
+    pub(crate) fn pause(&self) {
         self.0.paused.store(true, Ordering::Relaxed);
     }
 
@@ -74,6 +82,11 @@ impl InstallControl {
 
     fn progress(&self) -> Option<Progress> {
         self.0.progress.lock().ok().and_then(|progress| *progress)
+    }
+
+    pub(crate) fn progress_tuple(&self) -> Option<(u64, u64)> {
+        self.progress()
+            .map(|progress| (progress.written, progress.total))
     }
 }
 
@@ -98,6 +111,13 @@ struct InstallView {
     update_progress: Option<update::UpdateProgress>,
     update_notice: Option<String>,
     update_offer_full: bool,
+    verify_directory: Option<PathBuf>,
+    verify_phase: verify::VerifyPhase,
+    verify_progress: Option<verify::VerifyProgress>,
+    repair_progress: Option<verify::RepairProgress>,
+    verify_report: Option<verify::ScanReport>,
+    verify_notice: Option<String>,
+    verify_resumable: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -141,7 +161,7 @@ impl InstallPhase {
 
 impl InstallView {
     fn has_sidebar_task(&self) -> bool {
-        self.phase.has_task() || self.update_phase.has_task()
+        self.phase.has_task() || self.update_phase.has_task() || self.verify_phase.has_task()
     }
 
     fn sidebar_label(&self) -> String {
@@ -161,6 +181,40 @@ impl InstallView {
                 || status.into(),
                 |progress| format!("{status} · {}%", progress.percent()),
             );
+        }
+        if !self.phase.has_task() && !self.update_phase.has_task() && self.verify_phase.has_task() {
+            let status = match self.verify_phase {
+                verify::VerifyPhase::Scanning => "校验中",
+                verify::VerifyPhase::Pausing => "正在暂停校验…",
+                verify::VerifyPhase::Paused => {
+                    if self.verify_resumable {
+                        "修复已暂停"
+                    } else {
+                        "校验已暂停"
+                    }
+                }
+                verify::VerifyPhase::Downloading => "修复下载中",
+                verify::VerifyPhase::WaitingForExit => "等待退出游戏后修复",
+                verify::VerifyPhase::Applying => "正在修复游戏文件…",
+                verify::VerifyPhase::Verifying => "正在重新校验…",
+                verify::VerifyPhase::Failed => return "校验或修复失败 · 查看原因".into(),
+                verify::VerifyPhase::Idle
+                | verify::VerifyPhase::Complete
+                | verify::VerifyPhase::Cancelled => return String::new(),
+            };
+            let percent = if self.verify_resumable
+                || matches!(
+                    self.verify_phase,
+                    verify::VerifyPhase::Downloading
+                        | verify::VerifyPhase::Applying
+                        | verify::VerifyPhase::Verifying
+                ) {
+                self.repair_progress.map(verify::RepairProgress::percent)
+            } else {
+                self.verify_progress.map(verify::VerifyProgress::percent)
+            };
+            return percent
+                .map_or_else(|| status.into(), |percent| format!("{status} · {percent}%"));
         }
         let status = match self.phase {
             InstallPhase::Downloading => "下载中",
@@ -298,6 +352,210 @@ impl InstallView {
         }
     }
 
+    fn verify_phase_label(&self) -> &'static str {
+        match self.verify_phase {
+            verify::VerifyPhase::Idle => "尚未校验",
+            verify::VerifyPhase::Scanning => "校验中",
+            verify::VerifyPhase::Pausing => "正在暂停",
+            verify::VerifyPhase::Paused => "已暂停",
+            verify::VerifyPhase::Downloading => "下载修复文件",
+            verify::VerifyPhase::WaitingForExit => "等待退出游戏",
+            verify::VerifyPhase::Applying => "修复中",
+            verify::VerifyPhase::Verifying => "重新校验中",
+            verify::VerifyPhase::Complete => "已完成",
+            verify::VerifyPhase::Failed => "已失败",
+            verify::VerifyPhase::Cancelled => "已取消",
+        }
+    }
+
+    fn verify_notice_or_default(&self) -> String {
+        if let Some(notice) = &self.verify_notice {
+            return notice.clone();
+        }
+        match &self.verify_report {
+            Some(report) if report.is_clean() => "校验通过，全部文件完整，无需修复".into(),
+            Some(report) => format!("发现 {} 个问题文件，可以修复", report.issue_count()),
+            None => "将按官方清单只读校验全部游戏文件；修复只重写问题文件，且必须在游戏退出后写入"
+                .into(),
+        }
+    }
+
+    fn can_start_verify(&self) -> bool {
+        self.verify_directory.is_some()
+            && !self.verify_phase.in_progress()
+            && !self.phase.in_progress()
+            && !self.update_phase.in_progress()
+            && !self.can_resume_repair()
+    }
+
+    fn can_offer_repair(&self) -> bool {
+        self.verify_report
+            .as_ref()
+            .is_some_and(|report| !report.is_clean())
+            && !self.verify_phase.in_progress()
+            && !self.phase.in_progress()
+            && !self.update_phase.in_progress()
+            && !self.verify_resumable
+    }
+
+    fn can_resume_repair(&self) -> bool {
+        self.verify_resumable
+            && !self.verify_phase.in_progress()
+            && (self.verify_phase.can_continue()
+                || self.verify_phase == verify::VerifyPhase::Cancelled)
+    }
+
+    fn repair_issue_count(&self) -> usize {
+        self.verify_report
+            .as_ref()
+            .map_or(0, verify::ScanReport::issue_count)
+    }
+
+    fn repair_continue_label(&self) -> &'static str {
+        match self.verify_phase {
+            verify::VerifyPhase::Failed => "重新修复",
+            _ => "继续修复",
+        }
+    }
+
+    fn scan_progress_label(&self) -> String {
+        self.verify_progress.map_or_else(String::new, |progress| {
+            format!(
+                "已校验 {}%（{} / {} 个文件）",
+                progress.percent(),
+                progress.checked,
+                progress.total
+            )
+        })
+    }
+
+    fn repair_progress_label(&self) -> String {
+        self.repair_progress.map_or_else(String::new, |progress| {
+            format!(
+                "已下载 {}%（{} / {} 字节）",
+                progress.percent(),
+                progress.written,
+                progress.total
+            )
+        })
+    }
+
+    /// Applies one finished verification scan to the view.
+    ///
+    /// Only a completed scan stores a report; pauses, cancels, version
+    /// mismatches, and errors stay visible without a conclusion.
+    fn verify_settle(
+        &mut self,
+        result: &Result<verify::VerifyReport, String>,
+        progress: Option<verify::VerifyProgress>,
+    ) {
+        self.verify_progress = progress.or(self.verify_progress);
+        match result {
+            Ok(verify::VerifyReport::Scanned(report)) => {
+                self.verify_phase = verify::VerifyPhase::Complete;
+                self.verify_resumable = false;
+                self.verify_report = Some(report.clone());
+                self.verify_notice = Some(if report.is_clean() {
+                    "校验通过，全部文件完整，无需修复".into()
+                } else {
+                    format!("发现 {} 个问题文件，可以修复", report.issue_count())
+                });
+            }
+            Ok(verify::VerifyReport::Paused) => {
+                self.verify_phase = verify::VerifyPhase::Paused;
+                self.verify_resumable = false;
+                self.verify_notice = Some("校验已暂停，可重新开始校验".into());
+            }
+            Ok(verify::VerifyReport::Cancelled) => {
+                self.verify_phase = verify::VerifyPhase::Cancelled;
+                self.verify_resumable = false;
+                self.verify_notice = Some("校验已取消，未修改任何游戏文件".into());
+            }
+            Ok(verify::VerifyReport::VersionMismatch { current, target }) => {
+                self.verify_phase = verify::VerifyPhase::Failed;
+                self.verify_resumable = false;
+                self.verify_notice = Some(format!(
+                    "无法校验：当前安装版本 {current} 与官方最新版本 {target} 不一致，请先更新后再校验"
+                ));
+            }
+            Err(error) => {
+                self.verify_phase = verify::VerifyPhase::Failed;
+                self.verify_resumable = false;
+                self.verify_notice = Some(format!("校验失败：{error}，未完成校验"));
+            }
+        }
+    }
+
+    /// Applies one finished repair operation to the view.
+    ///
+    /// Only a `Repaired` report whose recheck is clean completes; anything
+    /// else keeps the failure visible and the pre-repair report (or the
+    /// rolled-back state) available for another attempt.
+    fn repair_settle(
+        &mut self,
+        result: &Result<verify::RepairReport, String>,
+        progress: Option<verify::RepairProgress>,
+    ) {
+        self.repair_progress = progress.or(self.repair_progress);
+        match result {
+            Ok(verify::RepairReport::Repaired {
+                repaired, recheck, ..
+            }) if recheck.is_clean() && verify::repair_conclusion(recheck).is_complete() => {
+                self.verify_phase = verify::VerifyPhase::Complete;
+                self.verify_resumable = false;
+                self.verify_report = Some(recheck.clone());
+                self.verify_notice = Some(format!(
+                    "修复完成：已修复 {repaired} 个文件，重新校验全部通过"
+                ));
+            }
+            Ok(verify::RepairReport::Repaired { recheck, .. }) => {
+                self.verify_phase = verify::VerifyPhase::Failed;
+                self.verify_resumable = true;
+                self.verify_report = Some(recheck.clone());
+                self.verify_notice = Some("修复未完成：重新校验仍发现问题，请再次校验".into());
+            }
+            Ok(verify::RepairReport::Paused) => {
+                self.verify_phase = verify::VerifyPhase::Paused;
+                self.verify_resumable = true;
+                self.verify_notice =
+                    Some("修复已暂停，已下载的文件保留，可继续修复（尚未写入游戏文件）".into());
+            }
+            Ok(verify::RepairReport::WaitingForExit) => {
+                self.verify_phase = verify::VerifyPhase::WaitingForExit;
+                self.verify_resumable = true;
+                self.verify_notice = Some("修复文件已准备好，退出游戏后点击继续修复".into());
+            }
+            Ok(verify::RepairReport::Cancelled) => {
+                self.verify_phase = verify::VerifyPhase::Cancelled;
+                self.verify_resumable = true;
+                self.verify_notice =
+                    Some("修复已取消，尚未写入游戏文件，已下载的临时文件保留".into());
+            }
+            Ok(verify::RepairReport::NothingToRepair { target }) => {
+                self.verify_phase = verify::VerifyPhase::Complete;
+                self.verify_resumable = false;
+                self.verify_notice = Some(format!("版本 {target} 的游戏文件完整，无需修复"));
+            }
+            Ok(verify::RepairReport::Failed { error, rollback }) => {
+                self.verify_phase = verify::VerifyPhase::Failed;
+                self.verify_resumable = matches!(rollback, update::RollbackReport::ManualRepair(_));
+                self.verify_notice = Some(match rollback {
+                    update::RollbackReport::RolledBack => {
+                        format!("修复失败：{error}。已回退到修复前状态，可重新校验或重试修复")
+                    }
+                    update::RollbackReport::ManualRepair(message) => {
+                        format!("修复失败：{error}。{message}")
+                    }
+                });
+            }
+            Err(error) => {
+                self.verify_phase = verify::VerifyPhase::Failed;
+                self.verify_resumable = true;
+                self.verify_notice = Some(format!("修复失败：{error}，未标记完成"));
+            }
+        }
+    }
+
     /// Applies one finished incremental update operation to the view.
     ///
     /// Only a verified `Applied` report marks the update complete; failures
@@ -381,6 +639,8 @@ pub(crate) struct InstallSession {
     state: Signal<InstallView>,
     active: RefCell<Option<InstallControl>>,
     active_update: RefCell<Option<update::UpdateControl>>,
+    active_verify: RefCell<Option<verify::VerifyControl>>,
+    active_repair: RefCell<Option<verify::VerifyControl>>,
     desktop: Rc<dyn DesktopHost>,
     on_installed: Box<dyn Fn(PathBuf)>,
 }
@@ -413,15 +673,36 @@ impl InstallSession {
                     initial.update_notice = Some(format!("读取更新任务失败：{error}"));
                 }
             }
+            match installer.pending_repair() {
+                Ok(Some(path)) => {
+                    initial.verify_directory = Some(path);
+                    initial.verify_phase = verify::VerifyPhase::Paused;
+                    initial.verify_resumable = true;
+                    initial.verify_notice = Some("有未完成的修复，等待手动继续".into());
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    if initial.verify_notice.is_none() {
+                        initial.verify_notice = Some(format!("读取修复任务失败：{error}"));
+                    }
+                }
+            }
         }
         if initial.update_directory.is_none() {
             initial.update_directory = desktop.load_default().ok().flatten();
+        }
+        if initial.verify_directory.is_none() {
+            initial
+                .verify_directory
+                .clone_from(&initial.update_directory);
         }
         let session = Rc::new(Self {
             owner: Owner::current(),
             state: signal(initial),
             active: RefCell::default(),
             active_update: RefCell::default(),
+            active_verify: RefCell::default(),
+            active_repair: RefCell::default(),
             desktop,
             on_installed: Box::new(on_installed),
         });
@@ -431,6 +712,12 @@ impl InstallSession {
                 control.pause();
             }
             if let Some(control) = cleanup_session.active_update.borrow_mut().take() {
+                control.pause();
+            }
+            if let Some(control) = cleanup_session.active_verify.borrow_mut().take() {
+                control.pause();
+            }
+            if let Some(control) = cleanup_session.active_repair.borrow_mut().take() {
                 control.pause();
             }
         });
@@ -572,8 +859,10 @@ impl InstallSession {
         let picker = self.clone();
         let starter = self.clone();
         let updater = self.clone();
+        let verifier = self.clone();
         let progress_state = state;
         let update_state = state;
+        let verify_state = state;
         card_surface()
             .test_id("game-install-task-card")
             .items_start()
@@ -659,6 +948,233 @@ impl InstallSession {
                 move || update_state.with(|view| view.update_directory.is_some()),
                 move || updater.update_controls(),
             ))
+            .child(when(
+                move || verify_state.with(|view| view.verify_directory.is_some()),
+                move || verifier.verify_controls(),
+            ))
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one card spans scan state, issue list, and repair actions"
+    )]
+    fn verify_controls(self: &Rc<Self>) -> View {
+        let state = self.state;
+        let scanner = self.clone();
+        let scan_pauser = self.clone();
+        let scan_canceller = self.clone();
+        let repairer = self.clone();
+        let repair_resumer = self.clone();
+        let repair_pauser = self.clone();
+        let repair_canceller = self.clone();
+        let badge_state = state;
+        let notice_state = state;
+        let scan_progress_state = state;
+        let repair_progress_state = state;
+        let report_state = state;
+        let clean_state = state;
+        view()
+            .test_id("game-verify-task-card")
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
+            .items_start()
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(card_heading("校验并修复游戏文件"))
+                    .child(
+                        view()
+                            .flex_shrink_0()
+                            .px(px(8.0))
+                            .py(px(2.0))
+                            .rounded_full()
+                            .bg(CONTROL)
+                            .child(
+                                text(move || badge_state.with(InstallView::verify_phase_label))
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(MUTED_INK),
+                            ),
+                    ),
+            )
+            .child(text(move || {
+                notice_state.with(InstallView::verify_notice_or_default)
+            }))
+            .child(when(
+                move || {
+                    scan_progress_state.with(|view| {
+                        view.verify_progress.is_some()
+                            && matches!(
+                                view.verify_phase,
+                                verify::VerifyPhase::Scanning | verify::VerifyPhase::Pausing
+                            )
+                    })
+                },
+                move || text(move || scan_progress_state.with(InstallView::scan_progress_label)),
+            ))
+            .child(when(
+                move || {
+                    repair_progress_state.with(|view| {
+                        view.repair_progress.is_some()
+                            && matches!(
+                                view.verify_phase,
+                                verify::VerifyPhase::Downloading
+                                    | verify::VerifyPhase::Applying
+                                    | verify::VerifyPhase::Verifying
+                            )
+                    })
+                },
+                move || {
+                    text(move || repair_progress_state.with(InstallView::repair_progress_label))
+                },
+            ))
+            .child(when(
+                move || {
+                    report_state.with(|view| {
+                        view.verify_report
+                            .as_ref()
+                            .is_some_and(|report| !report.is_clean())
+                    })
+                },
+                move || {
+                    let report = report_state
+                        .with_untracked(|view| view.verify_report.clone())
+                        .unwrap_or_else(|| verify::ScanReport::build("", 0, Vec::new()));
+                    let list = report.issues.iter().take(50).fold(
+                        view().gap_1().items_start(),
+                        |list, issue| {
+                            list.child(
+                                text(format!("{}：{}", issue.kind.label(), issue.file.path))
+                                    .text_size(px(12.0))
+                                    .text_color(MUTED_INK),
+                            )
+                        },
+                    );
+                    let remainder = report.issue_count().saturating_sub(50);
+                    view()
+                        .gap_1()
+                        .items_start()
+                        .child(text(report.summary()).text_size(px(13.0)).text_color(INK))
+                        .child(list)
+                        .child(when(
+                            move || remainder > 0,
+                            move || text(format!("其余 {remainder} 个问题文件未显示，可直接修复")),
+                        ))
+                },
+            ))
+            .child(when(
+                move || {
+                    clean_state.with(|view| {
+                        view.verify_report
+                            .as_ref()
+                            .is_some_and(verify::ScanReport::is_clean)
+                    })
+                },
+                move || {
+                    text(move || {
+                        clean_state.with(|view| {
+                            view.verify_report
+                                .as_ref()
+                                .map_or_else(String::new, |report| {
+                                    format!("{}，全部完整，无需修复", report.summary())
+                                })
+                        })
+                    })
+                    .text_size(px(13.0))
+                    .text_color(INK)
+                },
+            ))
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(when(
+                        move || state.with(InstallView::can_start_verify),
+                        move || {
+                            let scanner = scanner.clone();
+                            primary_button("开始校验", move || scanner.start_verify())
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            state.with(|view| view.verify_phase == verify::VerifyPhase::Scanning)
+                        },
+                        move || {
+                            let scan_pauser = scan_pauser.clone();
+                            let scan_canceller = scan_canceller.clone();
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(button("暂停校验", move || scan_pauser.pause_verify()))
+                                .child(button("取消校验", move || {
+                                    scan_canceller.cancel_verify();
+                                }))
+                        },
+                    ))
+                    .child(when(
+                        move || state.with(InstallView::can_offer_repair),
+                        move || {
+                            let repairer = repairer.clone();
+                            let count = state.with(InstallView::repair_issue_count);
+                            primary_button(format!("修复 {count} 个问题文件"), move || {
+                                repairer.start_repair();
+                            })
+                        },
+                    ))
+                    .child(when(
+                        move || state.with(InstallView::can_resume_repair),
+                        move || {
+                            let repair_resumer = repair_resumer.clone();
+                            primary_button(
+                                state.with(InstallView::repair_continue_label),
+                                move || repair_resumer.start_repair(),
+                            )
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            state.with(|view| {
+                                matches!(
+                                    view.verify_phase,
+                                    verify::VerifyPhase::Downloading
+                                        | verify::VerifyPhase::WaitingForExit
+                                )
+                            })
+                        },
+                        move || {
+                            let repair_pauser = repair_pauser.clone();
+                            let repair_canceller = repair_canceller.clone();
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(when(
+                                    move || {
+                                        state.with(|view| {
+                                            view.verify_phase == verify::VerifyPhase::Downloading
+                                        })
+                                    },
+                                    move || {
+                                        let repair_pauser = repair_pauser.clone();
+                                        button("暂停修复", move || repair_pauser.pause_repair())
+                                    },
+                                ))
+                                .child(button("取消修复", move || {
+                                    repair_canceller.cancel_repair();
+                                }))
+                        },
+                    )),
+            )
     }
 
     fn update_controls(self: &Rc<Self>) -> View {
@@ -863,6 +1379,7 @@ impl InstallSession {
             view.settle(pending, &result, progress);
             if let Ok(Some(path)) = &result {
                 view.update_directory = Some(path.clone());
+                view.verify_directory = Some(path.clone());
             }
         });
         if let Ok(Some(path)) = result {
@@ -955,6 +1472,201 @@ impl InstallSession {
             .with_untracked(|view| view.update_directory.clone());
         self.state
             .update(|view| view.update_settle(result, progress));
+        if applied && let Some(directory) = directory {
+            (self.on_installed)(directory);
+        }
+    }
+
+    fn pause_verify(&self) {
+        if let Some(control) = self.active_verify.borrow().as_ref() {
+            control.pause();
+            self.state
+                .update(|view| view.verify_phase = verify::VerifyPhase::Pausing);
+        }
+    }
+
+    fn cancel_verify(&self) {
+        if let Some(control) = self.active_verify.borrow().as_ref() {
+            control.cancel();
+        }
+    }
+
+    fn start_verify(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        let current = state.get_untracked();
+        if current.phase.in_progress()
+            || current.update_phase.in_progress()
+            || current.verify_phase.in_progress()
+            || self.active_verify.borrow().is_some()
+            || self.active_repair.borrow().is_some()
+        {
+            return;
+        }
+        let Some(directory) = current.verify_directory.clone() else {
+            return;
+        };
+        let control = verify::VerifyControl::default();
+        self.active_verify.replace(Some(control.clone()));
+        state.update(|view| {
+            view.verify_phase = verify::VerifyPhase::Scanning;
+            view.verify_progress = None;
+            view.verify_notice = None;
+            view.verify_resumable = false;
+        });
+        let operation = installer.verify_game(directory, control.clone());
+        let session = self.clone();
+        self.owner.run(|| {
+            let progress_control = control.clone();
+            spawn(async move {
+                while !progress_control.is_paused() && !progress_control.is_cancelled() {
+                    let progress = progress_control.scan_progress();
+                    if progress.is_some() {
+                        state.update(|view| view.verify_progress = progress);
+                    }
+                    timer(Duration::from_millis(200)).await;
+                }
+            });
+            spawn(async move {
+                let result = operation.await;
+                control.pause();
+                session.finish_verify(&control, &result);
+            });
+        });
+    }
+
+    fn finish_verify(
+        &self,
+        control: &verify::VerifyControl,
+        result: &Result<verify::VerifyReport, String>,
+    ) {
+        self.active_verify.replace(None);
+        let progress = control.scan_progress();
+        self.state
+            .update(|view| view.verify_settle(result, progress));
+    }
+
+    fn pause_repair(&self) {
+        if let Some(control) = self.active_repair.borrow().as_ref() {
+            control.pause();
+            self.state
+                .update(|view| view.verify_phase = verify::VerifyPhase::Pausing);
+        }
+    }
+
+    fn cancel_repair(&self) {
+        if let Some(control) = self.active_repair.borrow().as_ref() {
+            control.cancel();
+        }
+    }
+
+    fn start_repair(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        let current = state.get_untracked();
+        if current.phase.in_progress()
+            || current.update_phase.in_progress()
+            || current.verify_phase.in_progress()
+            || self.active_verify.borrow().is_some()
+            || self.active_repair.borrow().is_some()
+        {
+            return;
+        }
+        let Some(directory) = current.verify_directory.clone() else {
+            return;
+        };
+        let files = match &current.verify_report {
+            Some(report) => {
+                if report.is_clean() {
+                    return;
+                }
+                match verify::repair_plan(report, &verify::all_issue_paths(report)) {
+                    Ok(plan) => plan.files,
+                    Err(error) => {
+                        state.update(|view| view.verify_notice = Some(error));
+                        return;
+                    }
+                }
+            }
+            None => Vec::new(),
+        };
+        let control = verify::VerifyControl::default();
+        self.active_repair.replace(Some(control.clone()));
+        state.update(|view| {
+            view.verify_phase = verify::VerifyPhase::Downloading;
+            view.repair_progress = None;
+            view.verify_notice = None;
+        });
+        let operation = installer.repair_game(directory, files, control.clone());
+        let session = self.clone();
+        self.owner.run(|| {
+            let progress_control = control.clone();
+            spawn(async move {
+                while !progress_control.is_paused() && !progress_control.is_cancelled() {
+                    let worker_stage = progress_control.stage();
+                    let progress = progress_control.repair_progress();
+                    if worker_stage.is_some() || progress.is_some() {
+                        state.update(|view| {
+                            if let Some(worker_stage) = worker_stage {
+                                view.verify_phase = match worker_stage {
+                                    verify::VerifyStage::Scanning => verify::VerifyPhase::Scanning,
+                                    verify::VerifyStage::Downloading => {
+                                        verify::VerifyPhase::Downloading
+                                    }
+                                    verify::VerifyStage::WaitingForExit => {
+                                        verify::VerifyPhase::WaitingForExit
+                                    }
+                                    verify::VerifyStage::Applying => verify::VerifyPhase::Applying,
+                                    verify::VerifyStage::Verifying => {
+                                        verify::VerifyPhase::Verifying
+                                    }
+                                };
+                            }
+                            if progress.is_some() {
+                                view.repair_progress = progress;
+                            }
+                        });
+                    }
+                    timer(Duration::from_millis(200)).await;
+                }
+            });
+            spawn(async move {
+                let result = operation.await;
+                control.pause();
+                session.finish_repair(&control, &result);
+            });
+        });
+    }
+
+    fn finish_repair(
+        &self,
+        control: &verify::VerifyControl,
+        result: &Result<verify::RepairReport, String>,
+    ) {
+        self.active_repair.replace(None);
+        let progress = control.repair_progress();
+        let cancelled_wait =
+            matches!(result, Ok(verify::RepairReport::WaitingForExit)) && control.is_cancelled();
+        let mapped;
+        let effective = if cancelled_wait {
+            mapped = Ok(verify::RepairReport::Cancelled);
+            &mapped
+        } else {
+            result
+        };
+        let applied = matches!(
+            effective,
+            Ok(verify::RepairReport::Repaired { recheck, .. }) if recheck.is_clean()
+        );
+        let directory = self
+            .state
+            .with_untracked(|view| view.verify_directory.clone());
+        self.state
+            .update(|view| view.repair_settle(effective, progress));
         if applied && let Some(directory) = directory {
             (self.on_installed)(directory);
         }
@@ -1223,5 +1935,225 @@ mod tests {
         assert!(!view.update_phase.has_task());
         assert_eq!(view.update_notice_or_default(), "已是最新版本 7.3.0");
         assert!(!view.has_sidebar_task());
+    }
+
+    fn verify_view() -> InstallView {
+        InstallView {
+            verify_directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+            ..InstallView::default()
+        }
+    }
+
+    fn scanned_report(clean: bool) -> verify::ScanReport {
+        if clean {
+            verify::ScanReport::build("7.2.0", 2, Vec::new())
+        } else {
+            verify::ScanReport::build(
+                "7.2.0",
+                4,
+                vec![
+                    verify::Issue {
+                        file: verify::ExpectedFile {
+                            category: "game".into(),
+                            path: "missing.bin".into(),
+                            size: 10,
+                            md5: "0".repeat(32),
+                        },
+                        kind: verify::IssueKind::Missing,
+                    },
+                    verify::Issue {
+                        file: verify::ExpectedFile {
+                            category: "game".into(),
+                            path: "data.bin".into(),
+                            size: 10,
+                            md5: "1".repeat(32),
+                        },
+                        kind: verify::IssueKind::HashMismatch {
+                            expected: "1".repeat(32),
+                            actual: "2".repeat(32),
+                        },
+                    },
+                ],
+            )
+        }
+    }
+
+    #[test]
+    fn a_scan_with_issues_offers_repair_and_stores_the_report() {
+        let mut view = verify_view();
+        assert!(view.can_start_verify());
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            Some(verify::VerifyProgress {
+                checked: 4,
+                total: 4,
+            }),
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert_eq!(view.verify_phase_label(), "已完成");
+        assert!(view.can_offer_repair());
+        assert!(view.can_start_verify());
+        assert_eq!(view.repair_issue_count(), 2);
+        assert!(
+            view.verify_notice_or_default()
+                .contains("发现 2 个问题文件")
+        );
+        assert_eq!(view.scan_progress_label(), "已校验 100%（4 / 4 个文件）");
+    }
+
+    #[test]
+    fn a_clean_scan_says_no_repair_is_needed() {
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(true))),
+            None,
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert!(!view.can_offer_repair());
+        assert!(view.verify_notice_or_default().contains("无需修复"));
+        assert!(view.can_start_verify());
+    }
+
+    #[test]
+    fn paused_cancelled_and_mismatched_scans_never_complete() {
+        let mut view = verify_view();
+        view.verify_settle(&Ok(verify::VerifyReport::Paused), None);
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Paused);
+        assert_ne!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert!(view.verify_notice_or_default().contains("已暂停"));
+        assert!(view.can_start_verify());
+
+        let mut view = verify_view();
+        view.verify_settle(&Ok(verify::VerifyReport::Cancelled), None);
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Cancelled);
+        assert!(view.verify_notice_or_default().contains("已取消"));
+        assert!(!view.verify_phase.has_task());
+
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::VersionMismatch {
+                current: "7.1.0".into(),
+                target: "7.2.0".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert!(view.verify_notice_or_default().contains("7.1.0"));
+        assert!(view.verify_notice_or_default().contains("请先更新"));
+
+        let mut view = verify_view();
+        view.verify_settle(&Err("无法下载官方清单".into()), None);
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert!(view.verify_notice_or_default().contains("未完成校验"));
+    }
+
+    #[test]
+    fn only_a_repaired_report_with_a_clean_recheck_completes() {
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            None,
+        );
+        view.repair_settle(
+            &Ok(verify::RepairReport::Repaired {
+                target: "7.2.0".into(),
+                repaired: 2,
+                recheck: scanned_report(true),
+            }),
+            Some(verify::RepairProgress {
+                written: 20,
+                total: 20,
+            }),
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert!(
+            view.verify_report
+                .as_ref()
+                .is_some_and(verify::ScanReport::is_clean)
+        );
+        assert!(view.verify_notice_or_default().contains("重新校验全部通过"));
+        assert_eq!(view.repair_progress_label(), "已下载 100%（20 / 20 字节）");
+
+        // A repaired report whose recheck still lists issues must not complete.
+        let mut view = verify_view();
+        view.repair_settle(
+            &Ok(verify::RepairReport::Repaired {
+                target: "7.2.0".into(),
+                repaired: 1,
+                recheck: scanned_report(false),
+            }),
+            None,
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert_ne!(view.verify_phase, verify::VerifyPhase::Complete);
+    }
+
+    #[test]
+    fn failed_repairs_stay_visible_and_rolled_back_ones_can_retry() {
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            None,
+        );
+        view.repair_settle(
+            &Ok(verify::RepairReport::Failed {
+                error: "写入后的文件校验失败：data.bin".into(),
+                rollback: update::RollbackReport::RolledBack,
+            }),
+            None,
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert!(
+            view.verify_notice_or_default()
+                .contains("已回退到修复前状态")
+        );
+        assert!(view.can_offer_repair());
+        assert!(!view.can_resume_repair());
+
+        let mut view = verify_view();
+        view.repair_settle(
+            &Ok(verify::RepairReport::Failed {
+                error: "回退失败".into(),
+                rollback: update::RollbackReport::ManualRepair("备份在 D:\\stage".into()),
+            }),
+            None,
+        );
+        assert_eq!(view.verify_phase_label(), "已失败");
+        assert!(view.verify_notice_or_default().contains("备份在 D:\\stage"));
+        assert!(view.can_resume_repair());
+        assert_eq!(view.repair_continue_label(), "重新修复");
+    }
+
+    #[test]
+    fn paused_and_waiting_repairs_stay_resumable() {
+        let mut view = verify_view();
+        view.repair_settle(&Ok(verify::RepairReport::Paused), None);
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Paused);
+        assert!(view.can_resume_repair());
+        assert!(!view.can_start_verify());
+
+        let mut view = verify_view();
+        view.repair_settle(&Ok(verify::RepairReport::WaitingForExit), None);
+        assert!(view.can_resume_repair());
+        assert_eq!(view.repair_continue_label(), "继续修复");
+        assert!(view.verify_notice_or_default().contains("退出游戏后"));
+
+        let mut view = verify_view();
+        view.repair_settle(&Ok(verify::RepairReport::Cancelled), None);
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Cancelled);
+        assert!(view.can_resume_repair());
+    }
+
+    #[test]
+    fn verify_progress_appears_in_the_sidebar_label() {
+        let mut view = verify_view();
+        assert!(!view.has_sidebar_task());
+        view.verify_phase = verify::VerifyPhase::Scanning;
+        view.verify_progress = Some(verify::VerifyProgress {
+            checked: 1,
+            total: 4,
+        });
+        assert!(view.has_sidebar_task());
+        assert_eq!(view.sidebar_label(), "校验中 · 25%");
     }
 }

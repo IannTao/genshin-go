@@ -2,7 +2,10 @@ use genshin_go_workbench::accounts::{AccountOperation, Authorization, QrSession,
 use genshin_go_workbench::community_sign_in::{
     Clock, Completion, Failure, Operation, Reward, SignInRequest, SignInResult,
 };
-use genshin_go_workbench::game_install::{InstallControl, InstallOperation};
+use genshin_go_workbench::game_install::{
+    ExpectedFile, InstallControl, InstallOperation, Issue, IssueKind, RepairOperation,
+    RepairReport, RollbackReport, ScanReport, VerifyControl, VerifyOperation, VerifyReport,
+};
 use genshin_go_workbench::game_proxy::NoopGameProxyPort;
 use genshin_go_workbench::game_sign_in::{
     GameSignInRequest, GameSignInResult, Operation as GameSignInOperation,
@@ -96,6 +99,8 @@ struct Environment {
     install_outcome: Rc<Cell<Option<DownloadOutcome>>>,
     previous_install: RefCell<Option<InstallControl>>,
     installed: Rc<RefCell<Option<PathBuf>>>,
+    verify_outcome: Signal<u32>,
+    repair_outcome: Signal<u32>,
 }
 
 impl MiyoushePort for Environment {
@@ -395,6 +400,95 @@ impl GameInstaller for Environment {
             Ok(None)
         })
     }
+
+    fn pending_repair(&self) -> Result<Option<PathBuf>, String> {
+        Ok(None)
+    }
+
+    fn verify_game(&self, _directory: PathBuf, control: VerifyControl) -> VerifyOperation {
+        let outcome = self.verify_outcome.get_untracked();
+        Box::pin(async move {
+            control.report_scan(1, 4);
+            nsh_core::element::timer(Duration::from_millis(200)).await;
+            if control.is_cancelled() {
+                return Ok(VerifyReport::Cancelled);
+            }
+            if control.is_paused() {
+                return Ok(VerifyReport::Paused);
+            }
+            Ok(VerifyReport::Scanned(if outcome == 1 {
+                verify_issues_report()
+            } else {
+                verify_clean_report()
+            }))
+        })
+    }
+
+    fn repair_game(
+        &self,
+        _directory: PathBuf,
+        files: Vec<ExpectedFile>,
+        control: VerifyControl,
+    ) -> RepairOperation {
+        let outcome = self.repair_outcome.get_untracked();
+        Box::pin(async move {
+            nsh_core::element::timer(Duration::from_millis(200)).await;
+            if control.is_cancelled() {
+                return Ok(RepairReport::Cancelled);
+            }
+            if control.is_paused() {
+                return Ok(RepairReport::Paused);
+            }
+            if outcome == 1 {
+                return Ok(RepairReport::Failed {
+                    error: "写入 data.bin 失败".into(),
+                    rollback: RollbackReport::RolledBack,
+                });
+            }
+            Ok(RepairReport::Repaired {
+                target: "7.2.0".into(),
+                repaired: files.len(),
+                recheck: verify_clean_report(),
+            })
+        })
+    }
+}
+
+fn verify_expected(path: &str) -> ExpectedFile {
+    ExpectedFile {
+        category: "game".into(),
+        path: path.into(),
+        size: 10,
+        md5: "0".repeat(32),
+    }
+}
+
+fn verify_clean_report() -> ScanReport {
+    ScanReport {
+        target: "7.2.0".into(),
+        total: 4,
+        issues: Vec::new(),
+    }
+}
+
+fn verify_issues_report() -> ScanReport {
+    ScanReport {
+        target: "7.2.0".into(),
+        total: 4,
+        issues: vec![
+            Issue {
+                file: verify_expected("missing.bin"),
+                kind: IssueKind::Missing,
+            },
+            Issue {
+                file: verify_expected("data.bin"),
+                kind: IssueKind::HashMismatch {
+                    expected: "0".repeat(32),
+                    actual: "1".repeat(32),
+                },
+            },
+        ],
+    }
 }
 
 #[native_module("genshin-go/fixture")]
@@ -477,6 +571,8 @@ pub fn Fixture() -> impl IntoElement {
         install_outcome: Rc::default(),
         previous_install: RefCell::new(None),
         installed: Rc::default(),
+        verify_outcome: signal(0),
+        repair_outcome: signal(0),
     });
     let runtime = WorkbenchRuntime {
         app_data: Ok(app_data),
@@ -558,6 +654,10 @@ pub fn Fixture() -> impl IntoElement {
     let install_progress = environment.install_progress.clone();
     let interrupted_install = environment.install_outcome.clone();
     let completed_install = environment.install_outcome.clone();
+    let verify_issues = environment.verify_outcome;
+    let verify_clean = environment.verify_outcome;
+    let repair_succeeds = environment.repair_outcome;
+    let repair_fails = environment.repair_outcome;
     view()
         .flex_1()
         .child(capture_controls)
@@ -830,6 +930,26 @@ pub fn Fixture() -> impl IntoElement {
                     view()
                         .on_press(move || completed_install.set(Some(DownloadOutcome::Complete)))
                         .child(text("模拟下载完成")),
+                )
+                .child(
+                    view()
+                        .on_press(move || verify_issues.set(1))
+                        .child(text("模拟校验发现问题")),
+                )
+                .child(
+                    view()
+                        .on_press(move || verify_clean.set(0))
+                        .child(text("模拟校验无问题")),
+                )
+                .child(
+                    view()
+                        .on_press(move || repair_succeeds.set(0))
+                        .child(text("模拟修复成功")),
+                )
+                .child(
+                    view()
+                        .on_press(move || repair_fails.set(1))
+                        .child(text("模拟修复失败回退")),
                 ),
         )
         .child(

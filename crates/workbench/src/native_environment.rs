@@ -389,6 +389,56 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
             .map_err(|error| format!("增量更新任务意外停止：{error}"))?
         })
     }
+
+    fn pending_repair(&self) -> Result<Option<PathBuf>, String> {
+        let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
+        crate::game_install::verify_windows::pending(app_data)
+    }
+
+    fn verify_game(
+        &self,
+        directory: PathBuf,
+        control: crate::game_install::verify::VerifyControl,
+    ) -> crate::game_install::verify::VerifyOperation {
+        let app_data = self.app_data.clone();
+        Box::pin(async move {
+            let app_data = app_data?;
+            let runtime = tokio::runtime::Handle::current();
+            tokio::task::spawn_blocking(move || {
+                crate::game_install::verify_windows::verify(
+                    &app_data, &directory, &control, &runtime, None,
+                )
+            })
+            .await
+            .map_err(|error| format!("校验任务意外停止：{error}"))?
+        })
+    }
+
+    fn repair_game(
+        &self,
+        directory: PathBuf,
+        files: Vec<crate::game_install::verify::ExpectedFile>,
+        control: crate::game_install::verify::VerifyControl,
+    ) -> crate::game_install::verify::RepairOperation {
+        let app_data = self.app_data.clone();
+        Box::pin(async move {
+            let app_data = app_data?;
+            let runtime = tokio::runtime::Handle::current();
+            tokio::task::spawn_blocking(move || {
+                crate::game_install::verify_windows::repair(
+                    &app_data,
+                    &directory,
+                    &files,
+                    &control,
+                    &runtime,
+                    None,
+                    &process::game_running,
+                )
+            })
+            .await
+            .map_err(|error| format!("修复任务意外停止：{error}"))?
+        })
+    }
 }
 
 fn pick_directory(title: &'static str) -> DirectoryChoice {
