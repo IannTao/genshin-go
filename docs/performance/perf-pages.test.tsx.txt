@@ -1,0 +1,49 @@
+// Performance measurement harness: one page per test so `nsh test --fps` reports
+// that page's steady-state engine memory. Run with
+//   nsh test Perf.test.tsx --filter "perf " --target windows --fps -v
+import { open, test } from "nsh/test";
+import { platform } from "process";
+
+const windowsTest = platform === "windows" ? test : test.skip;
+const shots = "__perf_shots__";
+
+windowsTest("perf home", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.wait(4000);
+  await app.screenshot(`${shots}/home.png`);
+});
+
+windowsTest("perf encyclopedia", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("id:nav-encyclopedia");
+  await app.wait(4000);
+  await app.screenshot(`${shots}/encyclopedia.png`);
+});
+
+windowsTest("perf wishes", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("id:nav-wishes");
+  await app.wait(4000);
+  await app.screenshot(`${shots}/wishes.png`);
+});
+
+windowsTest("perf inventory", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("id:nav-inventory");
+  await app.wait(4000);
+  await app.screenshot(`${shots}/inventory.png`);
+});
+
+windowsTest("perf roster", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("id:nav-profile");
+  await app.wait(4000);
+  await app.screenshot(`${shots}/roster.png`);
+});
+
+windowsTest("perf achievements", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await app.press("id:nav-achievements");
+  await app.wait(4000);
+  await app.screenshot(`${shots}/achievements.png`);
+});

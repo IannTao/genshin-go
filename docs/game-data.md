@@ -1,6 +1,6 @@
 # 游戏数据表分发
 
-内置抓包把游戏内的物品、词条、角色与技能 ID 翻译为 GOOD 导出需要的名称、套装、稀有度与属性。映射表不依赖 `ggartifact.com` 等外部数据服务，而是按游戏版本生成一个紧凑子集，自托管在本仓库的 `game-data` GitHub 发布资产中。运行时的下载、缓存、校验与回退都在 `src/capture/game_data.rs` 内完成。
+内置抓包把游戏内的物品、词条、角色与技能 ID 翻译为 GOOD 导出需要的名称、套装、稀有度与属性。映射表不依赖 `ggartifact.com` 等外部数据服务，而是按游戏版本生成一个紧凑子集，自托管在本仓库的 `game-data` GitHub 发布资产中。运行时的下载、缓存、校验与回退都在 `crates/core/src/capture/game_data.rs` 内完成。
 
 ## 文件与范围
 

@@ -7,7 +7,7 @@
 - 仓库内快照：`assets/encyclopedia.json`。编译期内嵌为首次完全离线启动的基线。
 - 许可声明：`assets/encyclopedia-LICENSE.txt`（上游 genshin-db 的 MIT 许可与成就版本数据声明）。
 - GitHub 发布资产：`https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json`。固定标签 `genshin-db`，每次更新覆盖同名资产。
-- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `src/encyclopedia.rs` 实现）。
+- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `crates/core/src/encyclopedia.rs` 实现）。
 
 投影只读取上游 `src/data/ChineseSimplified/` 下的 12 类目录：
 
@@ -60,7 +60,7 @@
 
 ## 运行时加载与更新
 
-启动器根组件会打开 `src/encyclopedia.rs`，同步选择一份立即可用的快照；需要更新时由后台任务下载，网络更新永不阻塞首屏：
+启动器根组件会打开 `crates/core/src/encyclopedia.rs`，同步选择一份立即可用的快照；需要更新时由后台任务下载，网络更新永不阻塞首屏：
 
 1. `GENSHIN_GO_ENCYCLOPEDIA` 指向的本地资料包（离线测试与排查；命中后不再联网）。
 2. `<应用数据目录>/encyclopedia.json` 中通过完整校验的缓存。
@@ -80,7 +80,7 @@
 
 ## 图片缓存
 
-`src/image_cache.rs` 为游戏资料库与业务模块的头像/图标提供按需加载与独立磁盘缓存（已接入游戏资料库列表与搜索结果，「系统设置 → 资料库」提供已用空间、上限与清理控制）：
+`crates/workbench/src/image_cache.rs` 为游戏资料库与业务模块的头像/图标提供按需加载与独立磁盘缓存（已接入游戏资料库列表与搜索结果，「系统设置 → 资料库」提供已用空间、上限与清理控制）：
 
 - 仅接受 `https` 且主机属于 `mihoyo.com`、`hoyoverse.com`、`hoyolab.com`、`yuanshen.com` 及其子域的地址；重定向直接视为失败。未设置 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` 时使用该生产白名单；设置为 `http(s)://127.0.0.1:端口`（或 `localhost` / `::1`）时改为只允许该回环源；设置为空、`off`、`none` 或无效值时完全禁用图片请求，供离线测试静默回退占位图标。
 - 成功响应需通过 PNG/JPEG/GIF/WebP 容器与尺寸校验，随后写入 `<应用数据目录>/image-cache/objects/`；`<应用数据目录>/image-cache/index.json` 记录来源 URL、字节数与最近访问时间，重复访问直接命中磁盘缓存。
@@ -116,12 +116,29 @@ pwsh -NoProfile -File ./scripts/test-encyclopedia.ps1
 
 ## 发布
 
+`genshin-db` 是一个固定标签的 GitHub Release，仓库里只有 `game-data` 的自动化发布通道；资料包始终按 `tag = genshin-db`、`asset = encyclopedia.json` 手工或脚本发布，代码中的下载地址与之一一对应。标签不存在时下载地址会稳定返回 404，因此每次改动基线后都必须执行本节的发布步骤。
+
 ```powershell
 pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1          # 只读预览：格式、最低条目数、内容校验和、文件 SHA256
 pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更新 genshin-db 发布并上传 encyclopedia.json
 ```
 
-发布脚本要求待上传文件名为 `encyclopedia.json`，校验通过后使用 `gh release upload genshin-db ... --clobber` 覆盖固定资产，并回读确认。发布后可用 `gh release view genshin-db --repo IannTao/genshin-go --json assets` 核对。该流程不会创建、读取或修改 `game-data` 发布。
+发布脚本要求待上传文件名为 `encyclopedia.json`，校验通过后使用 `gh release upload genshin-db ... --clobber` 覆盖固定资产，并回读确认。发布后依次核对：
+
+```powershell
+gh release view genshin-db --repo IannTao/genshin-go --json assets
+cargo test --locked --lib published_release_asset -- --ignored  # 真实网络拉取并走生产校验
+```
+
+第二条命令从发布地址下载资料包，断言 HTTP 成功、大小上限、格式、必要字段、分类最低条目数与校验和全部通过，并把已生效的来源切到 `在线更新`。该测试默认被忽略（不参与离线全量检查），发布后手动运行。该流程不会创建、读取或修改 `game-data` 发布。
+
+## 更新数据
+
+1. 检出新版 [`theBowja/genshin-db`](https://github.com/theBowja/genshin-db)，按需修改 `-GameVersion` / `-SourceRevision`。
+2. 用「生成流程」重写 `assets/encyclopedia.json`，运行 `./scripts/test-encyclopedia.ps1` 与全量 `./scripts/check-windows.ps1`。
+3. 运行 `publish-encyclopedia.ps1 -Apply` 覆盖 `genshin-db` 的同名资产；已有客户端在 24 小时 TTL 后或手动「检查更新」时自动拿到新包，无需发版。
+
+`.github/workflows/nightly.yml` 的 `verify-data-packs` 任务每晚下载该资产并复用 `scripts/encyclopedia.ps1` 校验格式、最低条目数与校验和，标签或资产再缺失时会在 CI 直接失败。
 
 ## 测试接缝
 
@@ -132,4 +149,4 @@ pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更
 - `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
 - 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；缓存上限切换与「清理图片缓存」分别调用 `ImageCache::set_limit()` / `clear()`，上限随 `<应用数据目录>/image-cache/index.json` 持久化。
 - `scripts/test-encyclopedia.ps1` 不访问网络，使用仓库内夹具与基线副本验证投影和发布脚本。
-- `src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则；成就管理改为从资料包构建合辑、版本、原石与隐藏元数据，并保留目录外成就。
+- `crates/core/src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则；成就管理改为从资料包构建合辑、版本、原石与隐藏元数据，并保留目录外成就。

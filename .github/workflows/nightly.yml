@@ -1,0 +1,59 @@
+name: Nightly package
+
+on:
+  schedule:
+    # 03:00 Asia/Shanghai (UTC+8) is 19:00 UTC on the previous day.
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install NSH
+        uses: ./.github/actions/install-nsh
+      - name: Package nightly build
+        id: package
+        shell: pwsh
+        run: |
+          $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyyMMdd')
+          $zip = Join-Path $env:RUNNER_TEMP "genshin-go-nightly-$date-${{ github.run_number }}.zip"
+          ./scripts/package-nightly.ps1 -ZipPath $zip
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+      - name: Upload nightly artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: genshin-go-nightly
+          path: ${{ steps.package.outputs.zip }}
+          retention-days: 14
+          if-no-files-found: error
+
+  verify-data-packs:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # 发布资产是唯一的数据更新通道：标签或资产缺失时这里先失败，不再静默 404。
+      - name: Verify the published encyclopedia pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json'
+          $path = Join-Path $env:RUNNER_TEMP 'encyclopedia.json'
+          Invoke-WebRequest -Uri $url -OutFile $path -MaximumRedirection 5
+          . ./scripts/encyclopedia.ps1
+          $document = Read-EncyclopediaJson -Path $path
+          Test-EncyclopediaDocument -Document $document -EnforceMinimums
+          if (-not (Test-EncyclopediaChecksum -Path $path)) {
+            throw "资料包校验和不符：$url"
+          }
+          if ((Get-Item -LiteralPath $path).Length -gt 16MB) {
+            throw "资料包超过 16 MiB 上限：$url"
+          }
+          "已发布资料包：版本 $($document.gameVersion)，来源 $($document.sourceRevision)"
+

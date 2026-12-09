@@ -1,0 +1,30 @@
+# 内置抓包夹具
+
+## 登录握手
+
+`login_handshake.json` 是合成但完全按真实格式分帧的登录握手录制：以太网/IPv4/UDP 帧按捕获顺序保存为 Base64，包含握手请求、握手确认与一条 KCP 承载的登录响应。字段号来自公开的 7.2 `GetPlayerTokenRsp` 定义（见 `crates/core/src/capture/login.rs` 顶部链接），不是由被测解析器反向推导。
+
+- 分发密钥使用 `vendor/auto-artifactarium/keys/gi.json` 中版本最高的内置密钥；测试通过 `DispatchKeys` 与 `LoginDecoder` 走真实的内嵌密钥加载路径。
+- 登录响应含合成游戏 UID `800000001`、独立账号标识 `900000002`、密钥编号 `4`，并携带用 vendored 登录 RSA 私钥对合成种子 `123456789` 的加密结果。
+- 登录响应的 protobuf 头含发送时间 `1700000000000`，用于覆盖包头与包体分离的帧解析。
+- 不包含真实登录流量、认证令牌或账号数据。
+
+重新生成：
+
+```powershell
+cargo run -p genshin-go-workbench --example generate_login_fixture
+```
+
+生成器从内置密钥表选择版本最高的密钥，按固定以太网/IPv4/UDP 与 KCP 分帧写入本文件。
+
+## 库存与成就聚合
+
+`recorded_inventory.json` 是在同一登录握手之后继续重放五条 KCP 数据帧的合成包序列：登录响应、两批物品（先武器后圣遗物，各带材料以越过条目阈值）、角色列表与成就列表。各数据帧使用互不相同的 command id 与任意外层字段号，用来验证识别器只依据结构特征；合成 `GUID` 以游戏 UID `800000001` 为高位，物品批次按 `GUID` 合并。`recorded_inventory_expected.json` 是人工核对过的 GOOD v3 期望导出，覆盖正式角色过滤、等级/突破/命座/天赋、武器精炼、圣遗物副词条聚合与未激活词条、半进位取整及仅带有效完成时间戳的成就。
+
+重新生成：
+
+```powershell
+cargo run -p genshin-go-workbench --example generate_capture_fixture
+```
+
+生成器只写入帧序列；期望导出需按 GOOD 语义人工维护。

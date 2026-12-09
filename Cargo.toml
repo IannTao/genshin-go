@@ -1,76 +1,23 @@
-[package]
-name = "nsh-app-genshin-go"
-version = "0.1.0"
-edition = "2024"
-publish = false
-
 [workspace]
-exclude = ["vendor/auto-artifactarium", "vendor/mhy-kcp"]
+resolver = "3"
+members = ["apps/desktop", "crates/*"]
+default-members = ["apps/desktop", "crates/core", "crates/workbench"]
+exclude = ["vendor/auto-artifactarium", "vendor/mhy-kcp", "tests/.fixture"]
 
-[features]
-# Enables test-only seeding helpers used by the isolated launcher fixture.
-fixture = []
-
-[lints]
-workspace = true
-
-[dependencies]
-nsh-core = { version = "=0.6.1", features = ["svg"] }
-nsh-base = "=0.6.1"
-auto-artifactarium = { path = "vendor/auto-artifactarium" }
-base64 = "0.22"
-env_logger = "0.11"
-log = "0.4"
-protobuf = "3.7.1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-qrcodegen = "1.8"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-zip = { version = "9", default-features = false, features = ["deflate"] }
-
-[dev-dependencies]
-etherparse = "0.16"
-rsa = "0.10"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-nsh-platform-linux = { version = "=0.6.1", default-features = false }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "=0.6.1", default-features = false }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "=0.6.1", default-features = false }
-windows = { version = "0.62.2", features = [
-    "Win32_Security",
-    "Win32_Security_Authorization",
-    "Win32_System_Registry",
-    "Win32_UI_Shell",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_Storage_FileSystem",
-    "Win32_Security_Cryptography",
-    "Win32_System_Com",
-    "Win32_System_Diagnostics_Debug",
-    "Win32_System_Diagnostics_Etw",
-    "Win32_System_Diagnostics_ToolHelp",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Memory",
-    "Win32_System_RemoteDesktop",
-    "Win32_System_Threading",
-    "Win32_System_WindowsProgramming",
-] }
-md5 = "0.8"
-sha2 = "0.10"
-futures-util = "0.3"
-prost = "0.14"
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
-zstd = "0.14"
-azure_core = { version = "1.1", default-features = false }
-async-trait = "0.1"
-uigf-mihoyo = { git = "https://github.com/UIGF-org/mihoyo-api-sdk", rev = "7c3107f95b72e7324af966b2e8989eb8375e5fc7" }
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
-url = "2"
-rusqlite = { version = "0.38", features = ["bundled"] }
-
+# Release packaging runs `cargo build --release` here and in `nsh package`: one
+# codegen unit and fat LTO let the linker drop unreachable runtime code, and
+# symbols are only needed for the side-by-side `.pdb`. The launcher is a UI
+# process whose cost is drawing, not number crunching: optimizing for size costs
+# no measurable start-up time (see docs/performance/optimizations.md) and keeps
+# the shipped executable and zip small.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# Nothing in the workspace catches panics (`catch_unwind`): aborting keeps the
+# launcher and the in-game agent from unwinding across their FFI boundaries.
+panic = "abort"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
