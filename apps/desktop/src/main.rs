@@ -9,6 +9,27 @@ use nsh_platform_macos as platform;
 #[cfg(target_os = "windows")]
 use nsh_platform_windows as platform;
 
+/// Development-build window/taskbar icon (`cargo run` and `nsh run` compile
+/// this entry directly, so no packaged `nsh\icon.ico` sits next to the exe):
+/// walk up from the exe (and the working directory) to the workspace root
+/// holding `docs/design/icons/app-icon.ico`, the export of `nsh.json`
+/// `"icon"`. The packaged runner reads its own `nsh\icon.ico` instead, and
+/// Windows prefers the executable's embedded icon when it has one, so a
+/// missing file here only falls back to the platform default icon.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn app_icon_path() -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        for ancestor in exe.ancestors() {
+            candidates.push(ancestor.join("docs/design/icons/app-icon.ico"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("docs/design/icons/app-icon.ico"));
+    }
+    candidates.into_iter().find(|path| path.is_file())
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
     env_logger::init();
@@ -22,6 +43,8 @@ fn main() -> impl std::process::Termination {
             title: "Genshin-Go".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "com.example.genshingo".to_owned(),
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            icon: app_icon_path(),
             #[cfg(target_os = "windows")]
             size: (1040, 720),
             #[cfg(not(target_os = "windows"))]
