@@ -1,0 +1,129 @@
+//! Structured failures raised by the pure game-data layer.
+//!
+//! Every fallible operation in this crate returns [`DataError`] with a variant
+//! that names the failed stage, so callers can match on the specific failure
+//! instead of inspecting strings. The type deliberately avoids
+//! `Box<dyn Error>`.
+
+use crate::container::DocumentKind;
+
+/// Failure while loading, validating, or encoding one versioned document.
+#[derive(Debug, thiserror::Error)]
+pub enum DataError {
+    /// A raw-deflate stream could not be inflated.
+    #[error("raw deflate 数据流无法解压：{source}")]
+    InvalidDeflate {
+        /// Underlying decoder failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// A document could not be compressed into a raw-deflate stream.
+    #[error("文档无法压缩为 raw deflate：{source}")]
+    Compression {
+        /// Underlying encoder failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// A document is not valid UTF-8 JSON.
+    #[error("文档不是有效的 JSON：{source}")]
+    InvalidJson {
+        /// Underlying parser failure.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// A required document field is absent.
+    #[error("文档缺少必填字段 `{field}`")]
+    MissingField {
+        /// Name of the absent field.
+        field: String,
+    },
+    /// A document does not end with a checksum member.
+    #[error("文档缺少末尾 SHA-256 校验和")]
+    MissingChecksum,
+    /// The trailing checksum member is not 64 lowercase hexadecimal digits.
+    #[error("文档末尾 SHA-256 校验和格式无效")]
+    MalformedChecksum,
+    /// The trailing checksum does not match the document bytes.
+    #[error("文档 SHA-256 校验失配：期望 {expected}，实际 {actual}")]
+    ChecksumMismatch {
+        /// Checksum recorded in the document.
+        expected: String,
+        /// Checksum computed from the document bytes.
+        actual: String,
+    },
+    /// The `format` member names a different document kind.
+    #[error("文档格式不匹配：期望 {expected}，实际 `{actual}`")]
+    FormatMismatch {
+        /// Document kind the caller tried to load.
+        expected: DocumentKind,
+        /// Format tag recorded in the document.
+        actual: String,
+    },
+    /// The `version` member is not the version this crate understands.
+    #[error("{kind} 文档版本不受支持：期望 {expected}，实际 {actual}")]
+    UnsupportedVersion {
+        /// Document kind whose version was checked.
+        kind: DocumentKind,
+        /// Version understood by this crate.
+        expected: u32,
+        /// Version recorded in the document.
+        actual: u32,
+    },
+    /// A closed enum received a value outside its known variants.
+    #[error("未知枚举值 `{value}`（{kind}）")]
+    UnknownEnumValue {
+        /// Enum or field the value belongs to.
+        kind: &'static str,
+        /// Unrecognized value.
+        value: String,
+    },
+    /// Inflated or decoded bytes exceed the accepted document size.
+    #[error("文档超过大小上限（{size} 字节，上限 {limit} 字节）")]
+    DocumentTooLarge {
+        /// Actual document size.
+        size: usize,
+        /// Maximum accepted size.
+        limit: usize,
+    },
+}
+
+impl DataError {
+    /// Maps one `serde_json` failure, lifting missing fields into their own
+    /// variant so callers can distinguish them from malformed JSON.
+    pub(crate) fn from_json(source: serde_json::Error) -> Self {
+        let message = source.to_string();
+        if let Some(field) = message
+            .strip_prefix("missing field `")
+            .and_then(|rest| rest.split('`').next())
+        {
+            return Self::MissingField {
+                field: field.to_owned(),
+            };
+        }
+        Self::InvalidJson { source }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_field_json_error_becomes_missing_field_variant() {
+        #[derive(Debug, serde::Deserialize)]
+        struct Document {
+            version: u32,
+        }
+
+        match serde_json::from_slice::<Document>(br#"{"format":"x"}"#) {
+            Ok(document) => panic!(
+                "expected a missing field, parsed version {}",
+                document.version
+            ),
+            Err(source) => {
+                let error = DataError::from_json(source);
+                assert!(matches!(error, DataError::MissingField { field } if field == "version"));
+            }
+        }
+    }
+}

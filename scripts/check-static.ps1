@@ -68,7 +68,20 @@ try {
         $archViolations.Add('crates/core/Cargo.toml 不得依赖任何 nsh-* UI crate')
     }
 
-    # 2. 禁止已退役脚本或闭源第三方二进制残留
+    # 2. crates/genshin-data 保持纯数据层：不得依赖 UI、网络或平台特定 crate
+    $genshinDataManifest = 'crates/genshin-data/Cargo.toml'
+    if (Test-Path -LiteralPath $genshinDataManifest -PathType Leaf) {
+        $genshinDataRaw = Get-Content -LiteralPath $genshinDataManifest -Raw -Encoding UTF8
+        $forbiddenDependencies = '(?m)^\s*(nsh-[a-z0-9-]+|reqwest|hyper|tokio|winit|windows|winapi|objc2|cocoa|gtk4?|glib|webkit2gtk|zbus)\s*='
+        if ($genshinDataRaw -match $forbiddenDependencies) {
+            $archViolations.Add('crates/genshin-data 不得依赖 UI、网络或平台特定 crate（见 crates/genshin-data/README.md）')
+        }
+        if ($genshinDataRaw -match '(?m)^\s*\[target\.') {
+            $archViolations.Add('crates/genshin-data 不得声明平台特定的 [target.*] 依赖')
+        }
+    }
+
+    # 3. 禁止已退役脚本或闭源第三方二进制残留
     foreach ($forbidden in @('inject-process.ps1', 'scanner-process.ps1', 'ApiServer.dll', 'RelicService.db')) {
         $found = @(git ls-files "*$forbidden" 2>$null)
         if ($found.Count -gt 0) {
@@ -76,7 +89,7 @@ try {
         }
     }
 
-    # 3. 源码边界：只读核心/工作台禁止游戏内存 API；禁止绕过 local_db 直连 SQLite；game_install 禁止嵌套 tokio runtime
+    # 4. 源码边界：只读核心/工作台禁止游戏内存 API；禁止绕过 local_db 直连 SQLite；game_install 禁止嵌套 tokio runtime；genshin-data 禁止磁盘/网络/进程 API
     $rustSources = @(
         git ls-files 'apps/*.rs' 'crates/*.rs'
         git ls-files --others --exclude-standard 'apps/*.rs' 'crates/*.rs'
@@ -88,6 +101,7 @@ try {
         $isPluginInjector = $file -eq 'crates/workbench/src/native_environment/inject.rs'
         $isLocalDb = $file -eq 'crates/core/src/local_db.rs' -or $file.StartsWith('crates/core/src/local_db/')
         $isGameInstall = $file -eq 'crates/workbench/src/game_install.rs' -or $file.StartsWith('crates/workbench/src/game_install/')
+        $isGenshinData = $file.StartsWith('crates/genshin-data/')
 
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
             $code = Strip-RustLineComment $lines[$idx]
@@ -100,6 +114,9 @@ try {
             }
             if ($isGameInstall -and $code -match '\bnew_current_thread\b') {
                 $archViolations.Add("${file}:${lineNo}: game_install 禁止自建嵌套 tokio current-thread runtime，应复用传入 Handle")
+            }
+            if ($isGenshinData -and $code -match '\bstd::(fs|net|process)\b') {
+                $archViolations.Add("${file}:${lineNo}: genshin-data 是纯数据层，不得使用 std::fs / std::net / std::process（见 crates/genshin-data/README.md）")
             }
         }
     }
