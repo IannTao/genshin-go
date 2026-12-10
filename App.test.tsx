@@ -84,7 +84,7 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
 });
 
 windowsTest("opens encyclopedia details with live calculations and a nested return stack", async () => {
-  const app = await open(".", { width: 1040, height: 900, platform: "windows" });
+  const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-encyclopedia");
   await app.press("id:encyclopedia-filter-element >> text:火");
   await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
@@ -162,7 +162,7 @@ windowsTest("opens encyclopedia details with live calculations and a nested retu
 });
 
 windowsTest("syncs light/dark theme and sidebar state between the topbar and Settings Appearance", async () => {
-  const app = await open(".", { width: 1040, height: 720, platform: "windows", colorScheme: "light" });
+  const app = await open(".", { width: 1040, height: 720, colorScheme: "light" });
   expect(app.shows("id:launcher-topbar >> id:launcher-sidebar-toggle")).toBe(true);
   expect(app.shows("id:launcher-topbar >> text:Genshin Go")).toBe(true);
   expect(app.shows("id:launcher-page-title >> text:首页")).toBe(true);
@@ -206,7 +206,7 @@ windowsTest("syncs light/dark theme and sidebar state between the topbar and Set
 });
 
 windowsTest("rebuilds Settings with underline Appearance, Library and About tabs and no backup entry", async () => {
-  const app = await open(".", { width: 1040, height: 900, platform: "windows", colorScheme: "light" });
+  const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await app.press("id:nav-settings");
   expect(app.texts()).not.toContain("备份与恢复");
   expect(app.shows("id:settings-tab-backup")).toBe(false);
@@ -258,7 +258,7 @@ windowsTest("rebuilds Settings with underline Appearance, Library and About tabs
     }
   }
 
-  const reopened = await open(".", { width: 1040, height: 900, platform: "windows" });
+  const reopened = await open(".", { width: 1040, height: 900 });
   await reopened.press("id:nav-settings");
   await reopened.press("id:settings-tab-library");
   expect(reopened.texts()).toContain("已用 0.0 MB / 512 MB");
@@ -267,7 +267,7 @@ windowsTest("rebuilds Settings with underline Appearance, Library and About tabs
 });
 
 windowsTest("checks encyclopedia updates through the local fixture and keeps offline data on failure", async () => {
-  const app = await open(".", { width: 1040, height: 900, platform: "windows" });
+  const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-settings");
   await app.press("id:settings-tab-library");
   expect(app.texts()).toContain("内置资料包");
@@ -295,7 +295,7 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
 });
 
 windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Settings, and theme across pages", async () => {
-  const app = await open(".", { width: 1040, height: 720, platform: "windows", colorScheme: "light", clock: {} });
+  const app = await open(".", { width: 1040, height: 720, colorScheme: "light", clock: {}, platform: "web" });
   const lightTitleColor = app.spanStyle("id:launcher-page-title >> text:首页").color;
 
   await app.setColorScheme("dark");
