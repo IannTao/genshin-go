@@ -54,15 +54,6 @@ mod roster;
 #[cfg(target_os = "windows")]
 mod wishes;
 
-#[native_module("genshin-go/workbench")]
-fn native(registry: &mut Registry) {
-    #[cfg(target_os = "windows")]
-    if let Some(code) = prepare_desktop_host() {
-        std::process::exit(code);
-    }
-    registry.register::<App>();
-}
-
 /// Handles the hidden elevated-helper arguments before desktop GUI startup and
 /// marks the process as supporting self-elevated helpers.
 #[cfg(target_os = "windows")]
