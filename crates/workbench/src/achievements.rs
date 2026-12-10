@@ -158,7 +158,7 @@ impl ImportControls {
         &self,
         profile: Signal<Profile>,
         archive: Rc<Archive>,
-    ) -> nsh_core::element::Modal {
+    ) -> nsh_core::element::Dialog {
         let controls = self.clone();
         with_modal_scope(self.read_handle.get(), move || {
             let escape_controls = controls.clone();

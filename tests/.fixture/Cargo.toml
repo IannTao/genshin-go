@@ -10,7 +10,7 @@ publish = false
 path = "lib.rs"
 
 [dependencies]
-nsh-core = "=0.6.1"
+nsh-core = "=0.9.0"
 genshin-go-workbench = { path = "../../crates/workbench", features = ["fixture"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

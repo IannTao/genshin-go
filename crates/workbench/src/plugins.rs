@@ -1547,7 +1547,7 @@ fn sanitize_number(text: &str) -> String {
     output
 }
 
-fn confirm_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
+fn confirm_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
     with_modal_scope(controller.master_switch_handle.get_untracked(), move || {
         let escape_controller = controller.clone();
         on_key_with(
@@ -1629,7 +1629,7 @@ fn confirm_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
     })
 }
 
-fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Modal {
+fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
     with_modal_scope(controller.get_handle.get_untracked(), move || {
         let escape_controller = controller.clone();
         on_key_with(

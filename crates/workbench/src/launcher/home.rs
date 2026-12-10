@@ -589,7 +589,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
 }
 
 #[cfg(target_os = "windows")]
-fn auto_wear_confirm_dialog(session: AutoWearSession) -> nsh_core::element::Modal {
+fn auto_wear_confirm_dialog(session: AutoWearSession) -> nsh_core::element::Dialog {
     with_modal_scope(session.switch_handle(), move || {
         let escape_session = session.clone();
         on_key_with(

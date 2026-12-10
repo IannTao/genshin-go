@@ -519,7 +519,7 @@ impl ImportControls {
         &self,
         pending: &Rc<PendingImport>,
         profile: Signal<Profile>,
-    ) -> nsh_core::element::Modal {
+    ) -> nsh_core::element::Dialog {
         let controls = self.clone();
         let trigger = controls.start_handle.get_untracked();
         with_modal_scope(trigger, move || {

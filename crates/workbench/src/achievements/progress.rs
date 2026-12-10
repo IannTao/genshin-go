@@ -382,7 +382,7 @@ fn batch_dialog(
     batch: Signal<Option<Rc<Batch>>>,
     pending: Rc<Batch>,
     restore_to: Option<FocusHandle>,
-) -> nsh_core::element::Modal {
+) -> nsh_core::element::Dialog {
     let action = if pending.completed {
         "全选本合辑"
     } else {
