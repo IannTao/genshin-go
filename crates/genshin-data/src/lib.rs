@@ -11,8 +11,12 @@
 //! - [`container`]: game resource pack v3 and game data table v2 envelopes,
 //!   raw-deflate compression, and trailing SHA-256 verification.
 //! - [`error`]: structured [`error::DataError`] variants for every stage.
-//! - [`keys`], [`entities`], [`index`], [`calc`]: reserved extension points for
-//!   GOOD v3 keys, typed entities, runtime indexes, and calculation rules.
+//! - [`keys`]: GOOD v3 open keys, closed slot/stat enums, and the internal
+//!   integer primary key.
+//! - [`index`]: GOOD key ↔ internal ID, achievement stage, material reverse,
+//!   and player-facing Chinese search indexes built from plain entity records.
+//! - [`entities`], [`calc`]: reserved extension points for typed entities and
+//!   calculation rules.
 
 pub mod calc;
 pub mod container;

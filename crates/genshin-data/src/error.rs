@@ -77,6 +77,28 @@ pub enum DataError {
         /// Unrecognized value.
         value: String,
     },
+    /// Two entities in one category declare the same internal ID.
+    #[error("内部 ID 重复（{kind}）：{id}")]
+    DuplicateInternalId {
+        /// Category whose primary key collided.
+        kind: &'static str,
+        /// Duplicated in-game integer ID.
+        id: u32,
+    },
+    /// Two entities in one category declare the same GOOD key alias.
+    #[error("GOOD 键重复（{kind}）：`{key}`")]
+    DuplicateGoodKey {
+        /// Category whose alias collided.
+        kind: &'static str,
+        /// Duplicated GOOD key.
+        key: String,
+    },
+    /// Two achievements declare the same stage ID.
+    #[error("成就阶段 ID 重复：{id}")]
+    DuplicateStageId {
+        /// Duplicated achievement stage ID.
+        id: u32,
+    },
     /// Inflated or decoded bytes exceed the accepted document size.
     #[error("文档超过大小上限（{size} 字节，上限 {limit} 字节）")]
     DocumentTooLarge {

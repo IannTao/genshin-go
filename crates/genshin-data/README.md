@@ -21,9 +21,9 @@
 | --- | --- |
 | `container` | 游戏资料包 v3 与游戏数据表 v2 容器、raw deflate 编解码、末尾 SHA-256 校验 |
 | `error` | `thiserror` 结构化错误 `DataError`，每个加载阶段一个语义变体 |
-| `keys` | GOOD v3 键与内部整数 ID（扩展位） |
+| `keys` | GOOD v3 键、封闭部位/词条枚举与内部整数主键 |
 | `entities` | 全领域强类型实体模型（扩展位） |
-| `index` | GOOD 键、内部 ID、成就阶段、材料反查与中文搜索索引（扩展位） |
+| `index` | GOOD 键 ↔ 内部 ID、成就阶段、材料反查与中文搜索索引 |
 | `calc` | 角色 / 武器 / 圣遗物试算与档位查询（扩展位） |
 
 ## 版本化文档
@@ -59,8 +59,20 @@
 - `InvalidJson` / `MissingField`：解析失败与必填字段缺失；
 - `MissingChecksum` / `MalformedChecksum` / `ChecksumMismatch`：末尾校验和的缺失、格式与失配；
 - `FormatMismatch` / `UnsupportedVersion`：文档格式或版本不符；
-- `UnknownEnumValue`：封闭枚举收到未知值，不静默回退默认值；
+- `UnknownEnumValue`：封闭枚举收到未知值（或别名不在已加载目录中），不静默回退默认值；
+- `DuplicateInternalId` / `DuplicateGoodKey` / `DuplicateStageId`：同类实体内部 ID、GOOD 键或成就阶段 ID 重复，索引拒绝构建；
 - `DocumentTooLarge`：文档超过 32 MiB 上限。
+
+## 键与索引
+
+`keys` 中的 `CharacterKey`、`WeaponKey`、`ArtifactSetKey`、`MaterialKey` 是 GOOD 开放键：解析校验 PascalCase ASCII 形状，新增版本成员无需改动 crate；`GameDataIndex::resolve_*_key` 再按已加载目录校验别名，未知值返回 `DataError::UnknownEnumValue`。`SlotKey` 与 `StatKey` 是封闭枚举，未知成员在解析时直接报错。`InternalId` 是每类实体的稳定主键，GOOD 键只作为别名。
+
+`index::GameDataIndex::build` 只接收 `IndexSource`（普通实体记录集合），不耦合容器格式，构建一次后可查询：
+
+- 角色、武器、圣遗物套装、材料的 GOOD 键 ↔ 分类内内部 ID（`BTreeMap`，`O(log n)`）；
+- 成就阶段 ID → 成就及反向阶段集合（`O(log n)`）；
+- 材料 → 消耗它的角色/武器/天赋（`O(log n)`）；
+- 面向玩家的自然中文跨类搜索（`O(log n + 命中数)`）：仅保留汉字后建立后缀索引，角色名、技能名、命座名、武器/圣遗物/材料/成就名称都可命中；GOOD 键与内部 ID 为 ASCII，天然不会成为搜索关键词。
 
 ## 验证
 
@@ -70,4 +82,4 @@ cargo clippy -p genshin-data --all-targets -- -D warnings
 cargo test -p genshin-data
 ```
 
-单元测试覆盖两种容器的明文与 raw deflate 往返，以及版本不符、SHA 失配、坏 deflate、缺必填字段、格式不符、未知格式、checksum 缺失或格式错误等失败分支；全部使用内存数据，不读磁盘或用户目录。
+单元测试覆盖两种容器的明文与 raw deflate 往返，以及版本不符、SHA 失配、坏 deflate、缺必填字段、格式不符、未知格式、checksum 缺失或格式错误等失败分支；键与索引测试覆盖未知枚举值、双向索引、重复键/ID、成就阶段、材料反查、中文搜索命中与 GOOD 键/内部 ID 不命中。全部使用内存数据，不读磁盘或用户目录。
