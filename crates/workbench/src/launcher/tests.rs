@@ -4734,6 +4734,7 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     app.press("nav-inventory");
     assert!(!app.has("inventory-summary"));
     assert!(app.text("launcher-content").contains("暂无背包快照"));
+    app.press("nav-profile");
     app.press(&format!("profile-switch-uid-{UID_A}"));
     app.press("nav-inventory");
     assert!(app.has("inventory-summary"));
