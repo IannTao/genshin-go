@@ -1530,7 +1530,7 @@ test("keeps playtime after removing the account and deleting a UID's history", a
 });
 
 test("keeps ordinary launch, full path confirmation, and data pages usable in a narrow window", async () => {
-  const app = await open(".", { width: 520, height: 640, platform: "windows", colorScheme: "light", clock: {} });
+  const app = await open(".", { width: 520, height: 640, colorScheme: "light", clock: {} });
   await app.press("模拟仅发现一处安装");
   await app.press("重新打开启动器");
   await app.setViewport(520, 640);
