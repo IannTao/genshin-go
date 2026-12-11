@@ -11,17 +11,17 @@ Genshin-Go 桌面工作台的纯 UI 设计系统 crate：提供唯一权威的�
 - 禁止依赖 `reqwest`、`hyper`、`tokio`、`rusqlite`、`windows`、`winapi`、`objc2`、`cocoa`、`gtk4`、`glib`、`webkit2gtk`、`zbus`，禁止声明 `[target.*]` 平台依赖；
 - 源码不得直接使用 `std::fs`、`std::net` 或 `std::process`。
 
-`scripts/check-static.ps1` 会校验本 crate 的依赖边界，以及全仓颜色单源（仅 `src/tokens.rs` 允许 `AdaptiveColor::rgb`）、焦点注册（仅 `src/keyboard.rs` 允许裸 `.on_press`）、胶囊圆角与 `4px` 间距规范。设计规范见 [DESIGN.md](../../DESIGN.md)。
+`scripts/check-static.ps1` **全仓零豁免强制**校验本 crate 的依赖边界，以及全仓颜色单源（仅 `src/tokens.rs` 允许 `AdaptiveColor::rgb`）、焦点注册（仅 `src/keyboard.rs` 允许裸 `.on_press`）、胶囊圆角（仅 `crates/ui/src/` 允许 `.rounded_full()`）、7 档字号白名单与 `4px` 间距网格规范。设计规范见 [DESIGN.md](../../DESIGN.md)。
 
 ## 模块
 
 | 模块 | 职责 |
 |---|---|
-| `tokens` | 全仓唯一双主题 `AdaptiveColor` 语义色板与 `Tone` 状态色映射 |
+| `tokens` | 全仓唯一双主题 `AdaptiveColor` 语义色板（中性面、交互/危险/警告、稀有度、进度统计与成就色板）与 `Tone` 映射 |
 | `spacing` | `4px` 网格步进、圆角上限（≤ `6px`）与工作台响应式断点常量 |
 | `typography` | 7 档桌面字号白名单常量与语义文本构造器（含 `.tabular_nums()` 数值对齐） |
 | `keyboard` | 全局 `Tab` / `Shift+Tab` / `Enter` / `Space` 焦点管理器、`with_modal_scope` 与输入注册 |
-| `components` | 工作台按钮、卡片、状态条、分段控件、开关、高危确认弹窗、空态卡、警示横幅与表单行原语 |
+| `components` | 工作台按钮、卡片、状态条、分段控件、开关、高危确认弹窗、空态卡、警示横幅、胶囊徽章（`pill_badge`/`reactive_tone_badge`）、状态点（`status_dot`）、进度条（`progress_bar`）与表单行原语 |
 
 ## 验证
 

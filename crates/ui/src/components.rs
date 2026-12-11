@@ -245,6 +245,49 @@ pub fn status_strip_with_id(
         }))
 }
 
+/// Builds a compact pill badge with explicit `bg` and `ink` colors.
+#[must_use]
+pub fn pill_badge(
+    label: impl IntoReactive<SharedString>,
+    bg: AdaptiveColor,
+    ink: AdaptiveColor,
+) -> View {
+    build_pill_badge(None, label, bg, ink)
+}
+
+/// Builds a compact pill badge whose inner label carries `text_test_id`.
+#[must_use]
+pub fn pill_badge_with_text_id(
+    text_test_id: &str,
+    label: impl IntoReactive<SharedString>,
+    bg: AdaptiveColor,
+    ink: AdaptiveColor,
+) -> View {
+    build_pill_badge(Some(text_test_id), label, bg, ink)
+}
+
+fn build_pill_badge(
+    text_test_id: Option<&str>,
+    label: impl IntoReactive<SharedString>,
+    bg: AdaptiveColor,
+    ink: AdaptiveColor,
+) -> View {
+    let mut text_node = text(label)
+        .text_size(px(META))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ink);
+    if let Some(id) = text_test_id {
+        text_node = text_node.test_id(id);
+    }
+    view()
+        .flex_shrink_0()
+        .px(px(SPACE_2))
+        .py(px(MICRO))
+        .rounded_full()
+        .bg(bg)
+        .child(text_node)
+}
+
 /// Builds a neutral lightweight pill badge that does not compete with primary buttons.
 #[must_use]
 pub fn quiet_badge(label: impl Into<SharedString>) -> View {
@@ -255,17 +298,61 @@ pub fn quiet_badge(label: impl Into<SharedString>) -> View {
 #[must_use]
 pub fn tone_badge(label: impl IntoReactive<SharedString>, tone: Tone) -> View {
     let (bg, _, ink) = tone.colors();
+    pill_badge(label, bg, ink)
+}
+
+/// Builds a pill badge whose semantic [`Tone`] updates reactively.
+pub fn reactive_tone_badge(
+    label: impl IntoReactive<SharedString>,
+    text_test_id: Option<&str>,
+    tone: impl Fn() -> Tone + Copy + 'static,
+) -> View {
+    let mut text_node = text(label)
+        .text_size(px(META))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(move || tone().colors().2);
+    if let Some(id) = text_test_id {
+        text_node = text_node.test_id(id);
+    }
     view()
         .flex_shrink_0()
         .px(px(SPACE_2))
         .py(px(MICRO))
         .rounded_full()
-        .bg(bg)
+        .bg(move || tone().colors().0)
+        .child(text_node)
+}
+
+/// Builds a circular semantic status indicator dot.
+#[must_use]
+pub fn status_dot(size: f32, color: AdaptiveColor) -> View {
+    view()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(color)
+}
+
+/// Builds a rounded linear progress bar clamped cleanly to `[0.0, 1.0]`.
+pub fn progress_bar(
+    height: f32,
+    track: AdaptiveColor,
+    fill: AdaptiveColor,
+    fraction: impl Fn() -> f32 + 'static,
+) -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .h(px(height))
+        .rounded_full()
+        .bg(track)
         .child(
-            text(label)
-                .text_size(px(META))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ink),
+            view()
+                .h_full()
+                .rounded_full()
+                .bg(fill)
+                .w(move || relative(fraction().clamp(0.0, 1.0))),
         )
 }
 

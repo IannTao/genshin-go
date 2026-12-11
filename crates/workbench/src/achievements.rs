@@ -183,7 +183,7 @@ impl ImportControls {
                 .w_full()
                 .max_w(px(440.0))
                 .p(px(24.0))
-                .gap(px(14.0))
+                .gap(px(12.0))
                 .rounded(px(6.0))
                 .bg(CARD)
                 .border_1()

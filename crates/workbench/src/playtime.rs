@@ -6,10 +6,12 @@
 
 use crate::launcher::{
     ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, DesktopHost, INK,
-    MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PlaytimeSample, SURFACE, action_button_with,
+    MUTED_INK, NAV_ACTIVE_BG, PlaytimeSample, SURFACE, action_button_with,
 };
 use crate::local_db::LocalDb;
 use chrono::Datelike;
+use genshin_go_ui::components::{progress_bar, reactive_tone_badge, status_dot};
+use genshin_go_ui::tokens::{PROGRESS_TRACK, Tone};
 use nsh_base::{AlertDialogOptions, alert_dialog};
 use nsh_core::element::{desktop::on_app_quit, timer};
 use nsh_core::prelude::*;
@@ -30,10 +32,6 @@ const RECENT_SESSIONS: usize = 20;
 /// Minimum width that keeps the session table's three columns readable; narrower
 /// panels scroll horizontally instead of wrapping each column character by character.
 pub(crate) const SESSIONS_TABLE_MIN_WIDTH: f32 = 420.0;
-
-const DISABLED_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f1_f3f2, 0x001b_2733);
-const TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00ea_edeb, 0x002a_3a48);
-const PROGRESS: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
 
 /// One persisted playtime session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -676,8 +674,8 @@ impl PlaytimeSession {
                 .test_id("home-playtime-summary")
                 .w_full()
                 .min_w(px(0.0))
-                .px(px(10.0))
-                .py(px(6.0))
+                .px(px(12.0))
+                .py(px(4.0))
                 .rounded(px(6.0))
                 .flex_row()
                 .items_center()
@@ -685,22 +683,16 @@ impl PlaytimeSession {
                 .role(AccessibilityRole::Button)
                 .bg(move || if running() { NAV_ACTIVE_BG } else { SURFACE })
                 .border_1()
-                .border_color(move || if running() { PROGRESS } else { BORDER })
+                .border_color(move || if running() { ACCENT } else { BORDER })
                 .child(when(running, || {
-                    view()
-                        .test_id("home-playtime-dot")
-                        .w(px(8.0))
-                        .h(px(8.0))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(PROGRESS)
+                    status_dot(8.0, ACCENT).test_id("home-playtime-dot")
                 }))
                 .child(
                     text(move || board.with(PlaytimeBoard::summary_label))
                         .test_id("home-playtime-text")
                         .min_w(px(0.0))
                         .text_size(px(12.0))
-                        .text_color(move || if running() { PROGRESS } else { MUTED_INK })
+                        .text_color(move || if running() { ACCENT } else { MUTED_INK })
                         .style_when(running, |style| style.font_weight(FontWeight::BOLD)),
                 ),
             Rc::new(open),
@@ -721,7 +713,7 @@ impl PlaytimeSession {
             .bg(CARD)
             .border_1()
             .border_color(BORDER)
-            .gap(px(14.0))
+            .gap(px(12.0))
             .child(card_header(board, self.clear_button()))
             .child(
                 text(
@@ -748,7 +740,7 @@ impl PlaytimeSession {
                         view()
                             .flex_row()
                             .flex_wrap()
-                            .gap(px(14.0))
+                            .gap(px(12.0))
                             .child(days_panel(board).flex_1().min_w(px(220.0)))
                             .child(sessions_panel(board).flex_1().min_w(px(440.0)))
                             .into_element(),
@@ -772,7 +764,7 @@ impl PlaytimeSession {
         button
             .test_id("playtime-clear")
             .px(px(12.0))
-            .py(px(6.0))
+            .py(px(8.0))
             .rounded(px(6.0))
             .border_1()
             .border_color(move || {
@@ -784,7 +776,7 @@ impl PlaytimeSession {
             })
             .bg(move || {
                 if board.with(PlaytimeBoard::empty) {
-                    DISABLED_BG
+                    CONTROL
                 } else {
                     DANGER_BG
                 }
@@ -866,7 +858,7 @@ fn metrics_row(board: Signal<PlaytimeBoard>) -> View {
             false,
         ),
     ];
-    view().flex_row().flex_wrap().gap(px(10.0)).children(
+    view().flex_row().flex_wrap().gap(px(8.0)).children(
         metrics
             .into_iter()
             .map(|(id, label, value, accent)| metric(board, id, label, value, accent)),
@@ -874,32 +866,18 @@ fn metrics_row(board: Signal<PlaytimeBoard>) -> View {
 }
 
 fn badge(board: Signal<PlaytimeBoard>) -> View {
-    view()
-        .test_id("playtime-badge")
-        .px(px(9.0))
-        .py(px(3.0))
-        .rounded_full()
-        .flex_shrink_0()
-        .bg(move || {
+    reactive_tone_badge(
+        move || board.with(PlaytimeBoard::badge_label),
+        Some("playtime-badge-text"),
+        move || {
             if board.with(PlaytimeBoard::running) {
-                NAV_ACTIVE_BG
+                Tone::Accent
             } else {
-                CONTROL
+                Tone::Neutral
             }
-        })
-        .child(
-            text(move || board.with(PlaytimeBoard::badge_label))
-                .test_id("playtime-badge-text")
-                .text_size(px(12.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(move || {
-                    if board.with(PlaytimeBoard::running) {
-                        NAV_ACTIVE_INK
-                    } else {
-                        MUTED_INK
-                    }
-                }),
-        )
+        },
+    )
+    .test_id("playtime-badge")
 }
 
 fn metric(
@@ -913,7 +891,7 @@ fn metric(
         .test_id(id)
         .flex_1()
         .min_w(px(118.0))
-        .p(px(10.0))
+        .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
@@ -932,12 +910,12 @@ fn metric(
 fn days_panel(board: Signal<PlaytimeBoard>) -> View {
     view()
         .test_id("playtime-days")
-        .p(px(14.0))
+        .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
         .border_color(BORDER)
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(
             text("近 7 天每日时长（按本地自然日）")
                 .text_size(px(14.0))
@@ -951,7 +929,7 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
         .test_id(&format!("playtime-day-{index}"))
         .flex_row()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .w_full()
         .child(
             text(move || {
@@ -963,22 +941,17 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
             .text_size(px(12.0))
             .text_color(move || {
                 if board.with(|board| board.day(index).is_some_and(|day| day.today)) {
-                    PROGRESS
+                    ACCENT
                 } else {
                     MUTED_INK
                 }
             }),
         )
         .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .h(px(8.0))
-                .rounded_full()
-                .bg(TRACK)
-                .child(view().h_full().rounded_full().bg(PROGRESS).w(move || {
-                    relative(board.with(|board| board.day(index).map_or(0.0, |day| day.fraction)))
-                })),
+            progress_bar(8.0, PROGRESS_TRACK, ACCENT, move || {
+                board.with(|board| board.day(index).map_or(0.0, |day| day.fraction))
+            })
+            .flex_1(),
         )
         .child(
             view()
@@ -996,7 +969,7 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
                     .text_size(px(12.0))
                     .text_color(move || {
                         if board.with(|board| board.day(index).is_some_and(|day| day.seconds > 0)) {
-                            PROGRESS
+                            ACCENT
                         } else {
                             MUTED_INK
                         }
@@ -1032,7 +1005,7 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
         );
     view()
         .test_id("playtime-sessions")
-        .p(px(14.0))
+        .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
@@ -1087,7 +1060,7 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
 }
 
 fn session_row(row: SessionRow, index: usize) -> View {
-    let ink = if row.running { PROGRESS } else { INK };
+    let ink = if row.running { ACCENT } else { INK };
     view()
         .test_id(&format!("playtime-session-{index}"))
         .flex_row()
@@ -1113,7 +1086,7 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(13.0))
-                .text_color(if row.running { PROGRESS } else { MUTED_INK }),
+                .text_color(if row.running { ACCENT } else { MUTED_INK }),
         )
         .child(
             view()
@@ -1140,7 +1113,7 @@ fn empty_state() -> View {
         .border_1()
         .border_color(BORDER)
         .items_center()
-        .gap(px(6.0))
+        .gap(px(8.0))
         .child(
             text("暂无游玩记录")
                 .text_size(px(14.0))

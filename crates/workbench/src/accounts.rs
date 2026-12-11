@@ -1,11 +1,12 @@
 //! Account authorization UI; external effects use the application's environment.
 use crate::launcher::{
-    CONTROL, INK, MUTED_INK, MiyoushePort, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button, card_heading,
-    card_surface, focusable_button,
+    INK, MUTED_INK, MiyoushePort, button, card_heading, card_surface, focusable_button,
 };
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
+use genshin_go_ui::components::tone_badge;
 use genshin_go_ui::keyboard::{FocusHandle, current_focus, restore_focus_with};
+use genshin_go_ui::tokens::Tone;
 use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
 use std::{future::Future, pin::Pin, rc::Rc};
@@ -252,32 +253,18 @@ fn saved_account_view(
                             .items_center()
                             .gap_2()
                             .child(card_heading("米哈游授权"))
-                            .child(
-                                view()
-                                    .flex_shrink_0()
-                                    .px(px(8.0))
-                                    .py(px(2.0))
-                                    .rounded_full()
-                                    .bg(if needs_renewal.get() {
-                                        CONTROL
-                                    } else {
-                                        NAV_ACTIVE_BG
-                                    })
-                                    .child(
-                                        text(if needs_renewal.get() {
-                                            "需续期"
-                                        } else {
-                                            "有效"
-                                        })
-                                        .text_size(px(12.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(if needs_renewal.get() {
-                                            MUTED_INK
-                                        } else {
-                                            NAV_ACTIVE_INK
-                                        }),
-                                    ),
-                            ),
+                            .child(tone_badge(
+                                if needs_renewal.get() {
+                                    "需续期"
+                                } else {
+                                    "有效"
+                                },
+                                if needs_renewal.get() {
+                                    Tone::Neutral
+                                } else {
+                                    Tone::Accent
+                                },
+                            )),
                     )
                     .child(
                         text(format!("已验证游戏 UID：{}", account.uid))

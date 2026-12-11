@@ -9,6 +9,11 @@ use genshin_go_ui::keyboard::{
     FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
     with_modal_scope,
 };
+use genshin_go_ui::tokens::{
+    CATEGORY_PALETTE, HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK,
+    SOLID_BADGE_INK,
+};
+use genshin_go_ui::typography::DETAIL_TITLE;
 use nsh_core::element::{KeyOptions, input, on_key_with};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -22,22 +27,6 @@ use std::{
 
 const PAGE_SIZE: usize = 30;
 const SIDEBAR_MAX_HEIGHT: f32 = 520.0;
-
-const HIDDEN_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f4d6, 0x004b_3d1a);
-const HIDDEN_INK: AdaptiveColor = AdaptiveColor::rgb(0x008b_6413, 0x00e8_c46a);
-const REWARD_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ea_f2ff, 0x001b_3342);
-const REWARD_INK: AdaptiveColor = AdaptiveColor::rgb(0x001d_4e89, 0x0094_c6f5);
-const BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0011_1c18);
-const BADGE_COLORS: [AdaptiveColor; 8] = [
-    AdaptiveColor::rgb(0x0037_7d6a, 0x006b_c4aa),
-    AdaptiveColor::rgb(0x0046_6a9e, 0x007f_b0d8),
-    AdaptiveColor::rgb(0x0070_5a9b, 0x00b1_9cd6),
-    AdaptiveColor::rgb(0x0085_5a2d, 0x00d4_a46c),
-    AdaptiveColor::rgb(0x0082_3b45, 0x00d8_8a92),
-    AdaptiveColor::rgb(0x004b_6b36, 0x0097_bd74),
-    AdaptiveColor::rgb(0x0073_4b23, 0x00c9_9a66),
-    AdaptiveColor::rgb(0x003d_5e7d, 0x008a_a9c4),
-];
 
 struct Catalog {
     version: String,
@@ -451,14 +440,14 @@ fn batch_dialog(
                     .w_full()
                     .max_w(px(440.0))
                     .p(px(24.0))
-                    .gap(px(14.0))
+                    .gap(px(12.0))
                     .rounded(px(6.0))
                     .bg(CARD)
                     .border_1()
                     .border_color(BORDER)
                     .child(
                         text(format!("{action}？"))
-                            .text_size(px(19.0))
+                            .text_size(px(DETAIL_TITLE))
                             .font_weight(FontWeight::BOLD)
                             .text_color(INK),
                     )
@@ -573,9 +562,9 @@ fn collection_badge(category: Category, name: &str, size: f32) -> View {
             .map_or_else(|| "辑".to_owned(), |character| character.to_string()),
     };
     let color = match category {
-        Category::All => BADGE_COLORS[0],
-        Category::Outside => BADGE_COLORS[4],
-        Category::Catalog(id) => BADGE_COLORS[id as usize % BADGE_COLORS.len()],
+        Category::All => CATEGORY_PALETTE[0],
+        Category::Outside => CATEGORY_PALETTE[4],
+        Category::Catalog(id) => CATEGORY_PALETTE[id as usize % CATEGORY_PALETTE.len()],
     };
     view()
         .w(px(size))
@@ -589,7 +578,7 @@ fn collection_badge(category: Category, name: &str, size: f32) -> View {
             text(label)
                 .text_size(px(size * 0.45))
                 .font_weight(FontWeight::BOLD)
-                .text_color(BADGE_INK),
+                .text_color(SOLID_BADGE_INK),
         )
 }
 
@@ -829,14 +818,19 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
                 .gap_2()
                 .child(reward_badge(stats.earned_reward, stats.total_reward))
                 .child(
-                    view().px_2().py_1().rounded(px(6.0)).bg(HIDDEN_BG).child(
-                        text(format!(
-                            "隐藏成就 {}/{}",
-                            stats.hidden_completed, stats.hidden_total
-                        ))
-                        .text_size(px(13.0))
-                        .text_color(HIDDEN_INK),
-                    ),
+                    view()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(6.0))
+                        .bg(HIGHLIGHT_BADGE_BG)
+                        .child(
+                            text(format!(
+                                "隐藏成就 {}/{}",
+                                stats.hidden_completed, stats.hidden_total
+                            ))
+                            .text_size(px(13.0))
+                            .text_color(HIGHLIGHT_BADGE_INK),
+                        ),
                 ),
         )
         .child(progress_bar(stats.completed, stats.total))
@@ -863,12 +857,17 @@ fn progress_bar(completed: usize, total: usize) -> View {
 }
 
 fn reward_badge(earned: u32, total: u32) -> View {
-    view().px_2().py_1().rounded(px(6.0)).bg(REWARD_BG).child(
-        text(format!("原石 {earned}/{total}"))
-            .text_size(px(13.0))
-            .font_weight(FontWeight::BOLD)
-            .text_color(REWARD_INK),
-    )
+    view()
+        .px_2()
+        .py_1()
+        .rounded(px(6.0))
+        .bg(INFO_BADGE_BG)
+        .child(
+            text(format!("原石 {earned}/{total}"))
+                .text_size(px(13.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(INFO_BADGE_INK),
+        )
 }
 
 fn version_label(version: Option<&str>) -> String {
@@ -1175,21 +1174,31 @@ fn stage_badge(number: u32) -> View {
 }
 
 fn achievement_reward_badge(reward: u32) -> View {
-    view().px_2().py_1().rounded(px(5.0)).bg(REWARD_BG).child(
-        text(format!("原石 {reward}"))
-            .text_size(px(12.0))
-            .font_weight(FontWeight::BOLD)
-            .text_color(REWARD_INK),
-    )
+    view()
+        .px_2()
+        .py_1()
+        .rounded(px(5.0))
+        .bg(INFO_BADGE_BG)
+        .child(
+            text(format!("原石 {reward}"))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(INFO_BADGE_INK),
+        )
 }
 
 fn hidden_badge() -> View {
-    view().px_2().py_1().rounded(px(5.0)).bg(HIDDEN_BG).child(
-        text("隐藏")
-            .text_size(px(12.0))
-            .font_weight(FontWeight::BOLD)
-            .text_color(HIDDEN_INK),
-    )
+    view()
+        .px_2()
+        .py_1()
+        .rounded(px(5.0))
+        .bg(HIGHLIGHT_BADGE_BG)
+        .child(
+            text("隐藏")
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(HIGHLIGHT_BADGE_INK),
+        )
 }
 
 #[derive(Clone, Copy)]

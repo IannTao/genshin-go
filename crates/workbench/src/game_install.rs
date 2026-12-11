@@ -4,6 +4,9 @@ use crate::launcher::{
     ACCENT, CONTROL, DesktopHost, DirectoryPurpose, INK, MUTED_INK, button, card_heading,
     card_surface, primary_button,
 };
+use genshin_go_ui::components::{progress_bar, tone_badge};
+use genshin_go_ui::keyboard::register_button;
+use genshin_go_ui::tokens::Tone;
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -1114,7 +1117,8 @@ impl InstallSession {
 
     pub(crate) fn sidebar_status(&self, open_task: impl Fn() + 'static) -> View {
         let state = self.state;
-        view()
+        let enabled_state = self.state;
+        let base = view()
             .mt(auto())
             .px_1()
             .py_2()
@@ -1125,8 +1129,15 @@ impl InstallSession {
                 move || !state.with(InstallView::has_sidebar_task),
                 Styled::hidden,
             )
-            .on_press(open_task)
-            .child(text(move || state.with(InstallView::sidebar_label)))
+            .child(text(move || state.with(InstallView::sidebar_label)));
+        register_button(
+            base,
+            Rc::new(open_task),
+            Some(Rc::new(move || {
+                enabled_state.with(InstallView::has_sidebar_task)
+            })),
+        )
+        .0
     }
 
     pub(crate) fn home_status(self: &Rc<Self>) -> If {
@@ -1242,10 +1253,6 @@ impl InstallSession {
             )
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one card stacks install, update, preload, and verify sections"
-    )]
     fn game_controls(self: &Rc<Self>) -> View {
         let state = self.state;
         let picker = self.clone();
@@ -1269,20 +1276,10 @@ impl InstallSession {
                     .items_center()
                     .gap_2()
                     .child(card_heading("下载国服官服"))
-                    .child(
-                        view()
-                            .flex_shrink_0()
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded_full()
-                            .bg(CONTROL)
-                            .child(
-                                text(move || progress_state.with(InstallView::phase_label))
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(MUTED_INK),
-                            ),
-                    ),
+                    .child(tone_badge(
+                        move || progress_state.with(InstallView::phase_label),
+                        Tone::Neutral,
+                    )),
             )
             .child(
                 text(move || {
@@ -1298,15 +1295,9 @@ impl InstallSession {
                 .text_size(px(13.0))
                 .text_color(INK),
             )
-            .child(
-                view().w_full().h(px(9.0)).rounded_full().bg(CONTROL).child(
-                    view()
-                        .h_full()
-                        .rounded_full()
-                        .bg(ACCENT)
-                        .w(move || relative(progress_state.with(InstallView::progress_ratio))),
-                ),
-            )
+            .child(progress_bar(8.0, CONTROL, ACCENT, move || {
+                progress_state.with(InstallView::progress_ratio)
+            }))
             .child(self.task_status(true))
             .child(when(
                 move || state.with(|view| view.notice.is_some()),
@@ -1386,20 +1377,10 @@ impl InstallSession {
                     .items_center()
                     .gap_2()
                     .child(card_heading("校验并修复游戏文件"))
-                    .child(
-                        view()
-                            .flex_shrink_0()
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded_full()
-                            .bg(CONTROL)
-                            .child(
-                                text(move || badge_state.with(InstallView::verify_phase_label))
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(MUTED_INK),
-                            ),
-                    ),
+                    .child(tone_badge(
+                        move || badge_state.with(InstallView::verify_phase_label),
+                        Tone::Neutral,
+                    )),
             )
             .child(text(move || {
                 notice_state.with(InstallView::verify_notice_or_default)
@@ -1598,20 +1579,10 @@ impl InstallSession {
                     .items_center()
                     .gap_2()
                     .child(card_heading("增量更新"))
-                    .child(
-                        view()
-                            .flex_shrink_0()
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded_full()
-                            .bg(CONTROL)
-                            .child(
-                                text(move || badge_state.with(InstallView::update_phase_label))
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(MUTED_INK),
-                            ),
-                    ),
+                    .child(tone_badge(
+                        move || badge_state.with(InstallView::update_phase_label),
+                        Tone::Neutral,
+                    )),
             )
             .child(text(move || {
                 notice_state.with(InstallView::update_notice_or_default)
@@ -1709,20 +1680,10 @@ impl InstallSession {
                     .items_center()
                     .gap_2()
                     .child(card_heading("预下载更新"))
-                    .child(
-                        view()
-                            .flex_shrink_0()
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded_full()
-                            .bg(CONTROL)
-                            .child(
-                                text(move || badge_state.with(InstallView::preload_phase_label))
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(MUTED_INK),
-                            ),
-                    ),
+                    .child(tone_badge(
+                        move || badge_state.with(InstallView::preload_phase_label),
+                        Tone::Neutral,
+                    )),
             )
             .child(when(
                 move || versions_state.with(|view| !view.preload_versions_label().is_empty()),

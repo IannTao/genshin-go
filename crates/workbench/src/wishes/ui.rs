@@ -12,6 +12,11 @@ use crate::profile::Profile;
 use genshin_go_ui::keyboard::{
     FocusHandle, register_input, restore_focus, with_modal_scope, with_scope,
 };
+use genshin_go_ui::tokens::{
+    METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK,
+    POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK,
+    RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID,
+};
 use nsh_core::element::{
     KeyOptions, SignalEquals, input, on_key_with, open_url, pick_paths, signal_with,
 };
@@ -29,22 +34,6 @@ const DETAIL_KIND_WIDTH: f32 = 72.0;
 const DETAIL_RARITY_WIDTH: f32 = 72.0;
 const DETAIL_WATERMARK_WIDTH: f32 = 104.0;
 const DETAIL_TIME_WIDTH: f32 = 170.0;
-
-const FIVE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00fb_bf24);
-const FOUR_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00a7_8bfa);
-const THREE_STAR_COLOR: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
-
-const FIVE_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00b4_5309);
-const FOUR_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x007c_3aed);
-const THREE_STAR_BADGE: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0025_63eb);
-const UP_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00dc_fce7, 0x001f_4031);
-const UP_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0016_6534, 0x0086_efac);
-const OFF_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_e2e2, 0x004a_2626);
-const OFF_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00dc_2626, 0x00fc_a5a5);
-
-const GREEN_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cf_e8d9, 0x001f_4a37);
-const BLUE_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cc_d8e8, 0x0029_405c);
-const RED_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00f0_d3d3, 0x0055_2e34);
 
 #[derive(Clone, Default, PartialEq, Eq)]
 struct PagePosition {
@@ -564,7 +553,7 @@ impl ImportControls {
                         .w_full()
                         .max_w(px(560.0))
                         .p(px(24.0))
-                        .gap(px(14.0))
+                        .gap(px(12.0))
                         .rounded(px(6.0))
                         .bg(CARD)
                         .border_1()
@@ -609,7 +598,7 @@ impl ImportControls {
                                 .flex_wrap()
                                 .items_center()
                                 .justify_end()
-                                .gap(px(10.0))
+                                .gap(px(8.0))
                                 .child(cancel_button.test_id("wish-import-cancel")),
                         ),
                 )
@@ -1039,17 +1028,17 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
         .child(metric_row(
             "5★ 统计",
             stats.stat_label(Rarity::Five),
-            FIVE_STAR_COLOR,
+            RARITY_FIVE_INK,
         ))
         .child(metric_row(
             "4★ 统计",
             stats.stat_label(Rarity::Four),
-            FOUR_STAR_COLOR,
+            RARITY_FOUR_INK,
         ))
         .child(metric_row(
             "3★ 统计",
             stats.stat_label(Rarity::Three),
-            THREE_STAR_COLOR,
+            RARITY_THREE_INK,
         ))
         .child(unknown_stat.map(|value| metric_row("星级未知", value, MUTED_INK)))
 }
@@ -1279,9 +1268,9 @@ fn progress_row(
     }
     if let Some(label) = record.up_label() {
         let (background, ink) = if label == "up!" {
-            (UP_BADGE_BG, UP_BADGE_INK)
+            (POSITIVE_BADGE_BG, POSITIVE_BADGE_INK)
         } else {
-            (OFF_BADGE_BG, OFF_BADGE_INK)
+            (NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK)
         };
         content = content.child(
             view()
@@ -1357,11 +1346,11 @@ fn statistics_ratio(draws: usize, limit: usize) -> f32 {
 fn tier_color(draws: usize, pool: Pool, rarity: Rarity) -> AdaptiveColor {
     if rarity == Rarity::Four {
         return if draws <= 4 {
-            GREEN_FILL
+            METER_GOOD_FILL
         } else if draws <= 7 {
-            BLUE_FILL
+            METER_MID_FILL
         } else {
-            RED_FILL
+            METER_HIGH_FILL
         };
     }
     let (green_max, blue_max) = if pool == Pool::Weapon {
@@ -1370,11 +1359,11 @@ fn tier_color(draws: usize, pool: Pool, rarity: Rarity) -> AdaptiveColor {
         (40, 69)
     };
     if draws <= green_max {
-        GREEN_FILL
+        METER_GOOD_FILL
     } else if draws <= blue_max {
-        BLUE_FILL
+        METER_MID_FILL
     } else {
-        RED_FILL
+        METER_HIGH_FILL
     }
 }
 
@@ -1390,26 +1379,26 @@ fn rarity_meta(rarity: Rarity) -> RarityMeta {
     match rarity {
         Rarity::Five => RarityMeta {
             label: "5★",
-            ink: FIVE_STAR_COLOR,
-            badge: FIVE_STAR_BADGE,
+            ink: RARITY_FIVE_INK,
+            badge: RARITY_FIVE_SOLID,
             filter_test_id: "wish-filter-rarity-5",
         },
         Rarity::Four => RarityMeta {
             label: "4★",
-            ink: FOUR_STAR_COLOR,
-            badge: FOUR_STAR_BADGE,
+            ink: RARITY_FOUR_INK,
+            badge: RARITY_FOUR_SOLID,
             filter_test_id: "wish-filter-rarity-4",
         },
         Rarity::Three => RarityMeta {
             label: "3★",
-            ink: THREE_STAR_COLOR,
-            badge: THREE_STAR_BADGE,
+            ink: RARITY_THREE_INK,
+            badge: RARITY_THREE_SOLID,
             filter_test_id: "wish-filter-rarity-3",
         },
         Rarity::Unknown => RarityMeta {
             label: "未知",
             ink: MUTED_INK,
-            badge: THREE_STAR_BADGE,
+            badge: RARITY_THREE_SOLID,
             filter_test_id: "",
         },
     }
@@ -1920,26 +1909,26 @@ mod tests {
     #[test]
     fn tier_colors_follow_pool_and_rarity_thresholds() {
         for (draws, expected) in [
-            (40, GREEN_FILL),
-            (41, BLUE_FILL),
-            (69, BLUE_FILL),
-            (70, RED_FILL),
+            (40, METER_GOOD_FILL),
+            (41, METER_MID_FILL),
+            (69, METER_MID_FILL),
+            (70, METER_HIGH_FILL),
         ] {
             assert_eq!(tier_color(draws, Pool::Character, Rarity::Five), expected);
         }
         for (draws, expected) in [
-            (35, GREEN_FILL),
-            (36, BLUE_FILL),
-            (62, BLUE_FILL),
-            (63, RED_FILL),
+            (35, METER_GOOD_FILL),
+            (36, METER_MID_FILL),
+            (62, METER_MID_FILL),
+            (63, METER_HIGH_FILL),
         ] {
             assert_eq!(tier_color(draws, Pool::Weapon, Rarity::Five), expected);
         }
         for (draws, expected) in [
-            (4, GREEN_FILL),
-            (5, BLUE_FILL),
-            (7, BLUE_FILL),
-            (8, RED_FILL),
+            (4, METER_GOOD_FILL),
+            (5, METER_MID_FILL),
+            (7, METER_MID_FILL),
+            (8, METER_HIGH_FILL),
         ] {
             assert_eq!(tier_color(draws, Pool::Character, Rarity::Four), expected);
         }

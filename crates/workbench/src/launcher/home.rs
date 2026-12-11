@@ -12,6 +12,7 @@ use crate::{
     game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use genshin_go_ui::components::pill_badge_with_text_id;
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::keyboard::{register_input, with_scope};
@@ -200,20 +201,13 @@ fn card_header(
         )
         .child(view().flex_1().min_w(px(0.0)))
         .child(
-            view()
-                .test_id(badge_id)
-                .flex_shrink_0()
-                .px(px(8.0))
-                .py(px(2.0))
-                .rounded_full()
-                .bg(NAV_ACTIVE_BG)
-                .child(
-                    text(badge)
-                        .test_id(&format!("{badge_id}-text"))
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(NAV_ACTIVE_INK),
-                ),
+            pill_badge_with_text_id(
+                &format!("{badge_id}-text"),
+                badge,
+                NAV_ACTIVE_BG,
+                NAV_ACTIVE_INK,
+            )
+            .test_id(badge_id),
         )
 }
 
