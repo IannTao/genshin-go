@@ -144,7 +144,8 @@ impl FileLogger {
         let needs_daily = open.as_ref().is_none_or(|current| current.date != today);
         if needs_daily {
             *open = None;
-            match self.open_segment(directory, &today, 0) {
+            let segment = latest_segment(directory, &today).unwrap_or(0);
+            match self.open_segment(directory, &today, segment) {
                 Some(log) => *open = Some(log),
                 None => return,
             }
@@ -219,6 +220,18 @@ fn timestamp() -> String {
 
 fn log_date() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn latest_segment(directory: &Path, date: &str) -> Option<u32> {
+    fs::read_dir(directory)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let (file_date, segment) = log_key(name.to_str()?)?;
+            (file_date == date).then_some(segment)
+        })
+        .max()
 }
 
 fn prune(directory: &Path, retain: usize, keep: &Path) {
@@ -459,6 +472,28 @@ mod tests {
             File::open(directory.join(name))?.read_to_string(&mut contents)?;
             assert!(contents.contains("[INFO] test:"), "{name}: {contents}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_restart_appends_to_the_latest_segment() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = sandbox("restart")?;
+        let date = log_date();
+        fs::write(
+            directory.join(format!("genshin-go-{date}.log")),
+            b"older base record\n",
+        )?;
+        fs::write(
+            directory.join(format!("genshin-go-{date}.2.log")),
+            b"older segment record\n",
+        )?;
+        let logger = FileLogger::new(Some(directory.clone()), 1_000_000, 7, false);
+        logger.write_record(log::Level::Info, "test", "重启后的记录");
+
+        let segment = fs::read_to_string(directory.join(format!("genshin-go-{date}.2.log")))?;
+        assert!(segment.contains("重启后的记录"), "{segment}");
+        let base = fs::read_to_string(directory.join(format!("genshin-go-{date}.log")))?;
+        assert!(!base.contains("重启后的记录"), "{base}");
         Ok(())
     }
 

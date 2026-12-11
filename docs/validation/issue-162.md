@@ -19,20 +19,23 @@
 
 | 检查 | 结果 |
 |---|---|
-| `cargo test --offline --locked --lib` | core 208 passed / 6 ignored；ui 3 passed；workbench 320 passed / 1 ignored |
+| `cargo test --offline --locked --lib` | core 208 passed / 6 ignored；ui 3 passed；workbench 336 passed / 1 ignored |
 | `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` | 通过 |
 | `./scripts/check-static.ps1` | 通过 |
-| `./scripts/check-windows.ps1` | 通过（含 `nsh check`、根 `nsh test` 与隔离夹具测试） |
+| `./scripts/check-windows.ps1` | 通过（含 `nsh check`、根 `nsh test` 33/33 与隔离夹具测试） |
 
 新增测试：
 
 - `logging::tests::sensitive_fields_are_redacted_from_log_lines`：构造含 Cookie、stoken、Authorization、Bearer、JSON 字段、完整 UID、代理地址与 `host:port` 的日志行，断言所有敏感串消失且替换标记存在。
 - `logging::tests::log_files_rotate_by_size_and_keep_the_newest_entries`：用 256 字节上限写 40 条记录，断言生成多个文件、保留不超过 3 份且最新文件包含最后一条记录。
+- `logging::tests::a_restart_appends_to_the_latest_segment`：同一天重启后继续写入已有最新分段，而不是回填较早的 base 文件。
 - `logging::tests::log_names_order_by_date_then_segment`：覆盖按日期与分段排序，确保轮转清理顺序稳定。
 - `logging::tests::levels_map_to_the_global_log_filter`：覆盖四级映射与 `RUST_LOG` 解析。
 - `diagnostics::tests::export_contains_environment_and_redacted_logs`：向临时日志写入原始敏感行，导出 ZIP 后断言包内包含环境信息与日志，且 Cookie/stoken/授权头/UID/代理地址均不出现。
 - `diagnostics::tests::export_without_logs_still_records_the_environment`：无日志时仍生成环境信息与占位说明。
-- `diagnostics::tests::resetting_update_state_keeps_downloaded_archives`：删除 `state.json` 后 ZIP 保留，重复重置安全。
+- `diagnostics::tests::export_keeps_only_the_newest_log_files`：日志目录超过 7 份时只导出最新 7 份。
+- `diagnostics::tests::export_failure_cleans_up_and_reports_the_error`：保存路径不可创建时返回可读错误且不留下半成品。
+- `diagnostics::tests::resetting_update_state_keeps_downloaded_archives`：删除 `state.json` 后 ZIP 保留，重复重置与目录占位错误均安全。
 - `settings::tests::log_level_round_trips_and_defaults_to_info`：缺字段默认 `info`，写入 `debug` 后可重新读取。
 - `launcher::tests::general_log_controls_stay_local_and_advanced_options_are_collapsed`：无头宿主下日志目录可读、导出入口存在、打开日志文件夹不崩溃且给出原因；高级选项初始折叠，展开后切换 `debug` 立即改变全局级别并写入 `settings.json`；确认重置后 `state.json` 消失、已下载 ZIP 保留。
 
