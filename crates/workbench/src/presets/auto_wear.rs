@@ -8,9 +8,9 @@ use super::{
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Encyclopedia},
     game_proxy::{GameProxyAccess, WearReport, protocol::AgentEvent},
-    keyboard::FocusHandle,
     local_db::LocalDb,
 };
+use genshin_go_ui::keyboard::FocusHandle;
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::prelude::*;
 use std::{

@@ -3,7 +3,6 @@ use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia},
     game_proxy::{EquippedSlot, GameProxyAccess},
     inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label},
-    keyboard::register_input,
     launcher::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG, action_button, toggle_switch_sized},
     local_db::LocalDb,
     presets::{
@@ -11,6 +10,7 @@ use crate::{
         auto_wear::{self, AutoWearSession},
     },
 };
+use genshin_go_ui::keyboard::register_input;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};

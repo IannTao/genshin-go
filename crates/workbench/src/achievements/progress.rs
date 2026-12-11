@@ -1,14 +1,14 @@
 use super::{archive::Record, dialog_button, store};
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia};
-use crate::keyboard::{
-    FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
-    with_modal_scope,
-};
 use crate::launcher::{
     ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
     button, focusable_button, selectable_button,
 };
 use crate::profile::Profile;
+use genshin_go_ui::keyboard::{
+    FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
+    with_modal_scope,
+};
 use nsh_core::element::{KeyOptions, input, on_key_with};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;

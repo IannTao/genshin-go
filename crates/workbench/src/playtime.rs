@@ -671,7 +671,7 @@ impl PlaytimeSession {
     pub(crate) fn summary(&self, open: impl Fn() + 'static) -> View {
         let board = self.board;
         let running = move || board.with(PlaytimeBoard::running);
-        let (summary, _) = crate::keyboard::register_button(
+        let (summary, _) = genshin_go_ui::keyboard::register_button(
             view()
                 .test_id("home-playtime-summary")
                 .w_full()

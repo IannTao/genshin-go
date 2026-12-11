@@ -13,5 +13,6 @@
 
 - **业务术语与架构决策**：探索业务代码或撰写玩家文案前阅读 [GLOSSARY.md](GLOSSARY.md) 与相关 [docs/adr/](docs/adr/)；严格使用术语表规范名称并避免其排除词，与既有 ADR 冲突时显式指出而非静默覆盖。
 - **判断性代码标准**：[CODING_STANDARDS.md](CODING_STANDARDS.md)。
+- **UI/UX 规范与设计稿**：修改或评审 `crates/ui/src/`、`crates/workbench/src/` 界面前阅读 [DESIGN.md](DESIGN.md) 与 [crates/ui/README.md](crates/ui/README.md)；页面布局与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威，使用 `figcraft` 编辑设计稿时遵循 [docs/agents/figcraft-recipes.md](docs/agents/figcraft-recipes.md)，并用 `./scripts/capture-ui.ps1` 核验真机四态截图。
 - **Issue 跟踪**：GitHub 仓库 `IannTao/genshin-go`，见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) 与 [docs/agents/triage-labels.md](docs/agents/triage-labels.md)。
 - **低频专项手册（仅对应任务触发时读取）**：新需求立项见 [docs/agents/workflows/new-feature.md](docs/agents/workflows/new-feature.md)；游戏更新后刷新只读代理偏移见 [docs/agents/workflows/game-offset-refresh.md](docs/agents/workflows/game-offset-refresh.md)。

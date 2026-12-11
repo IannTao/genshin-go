@@ -2,11 +2,11 @@
 
 use super::{Category, Data, Encyclopedia, Entry, EntryRef};
 use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
-use crate::keyboard::register_input;
 use crate::launcher::{
     ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, action_button,
     secondary_button_style, selectable_button,
 };
+use genshin_go_ui::keyboard::{register_button, register_input};
 use nsh_core::element::{image, input};
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -594,7 +594,7 @@ fn card(
                 .min_w(px(0.0)),
         );
     }
-    crate::keyboard::register_button(
+    register_button(
         card,
         Rc::new({
             let open = open.clone();
@@ -716,7 +716,7 @@ fn search_row_item(
                         .min_w(px(0.0)),
                 ),
         );
-    crate::keyboard::register_button(
+    register_button(
         row,
         Rc::new({
             let open = open.clone();
@@ -857,7 +857,7 @@ fn pager_button(
         .test_id(test_id)
         .bg(CARD)
         .text_color(move || if text_enabled() { INK } else { MUTED_INK });
-    crate::keyboard::register_button(base, Rc::new(action), Some(enabled)).0
+    register_button(base, Rc::new(action), Some(enabled)).0
 }
 
 fn filtered_entries(data: &Data, tab: Tab, filters: &Filters) -> Vec<EntryRef> {

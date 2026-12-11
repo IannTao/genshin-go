@@ -1,12 +1,12 @@
 //! Locally managed game UID spaces and the current verified account.
-use crate::keyboard::{
-    FocusHandle, current_focus, register_input, restore_focus, restore_focus_with,
-};
 use crate::launcher::{
     BORDER, CARD, INK, button, focusable_button, segment_button, segmented_control,
 };
 use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
+use genshin_go_ui::keyboard::{
+    FocusHandle, current_focus, register_input, restore_focus, restore_focus_with,
+};
 use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
 
@@ -137,7 +137,7 @@ fn tab_panel(
     target: ProfileTab,
     build: Box<dyn FnOnce() -> View>,
 ) -> View {
-    crate::keyboard::with_scope(
+    genshin_go_ui::keyboard::with_scope(
         move || tab.get_untracked() == target,
         || {
             view()

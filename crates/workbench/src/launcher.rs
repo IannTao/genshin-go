@@ -15,10 +15,7 @@ use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
-use nsh_base::tooltip;
-use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
-use nsh_core::{AccessibilityState, Checked};
 use settings::{SettingsRuntime, settings_page};
 use sidebar::{panel, panel_with_actions, sidebar};
 use std::{
@@ -572,54 +569,18 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
     });
 }
 
-// ---------------------------------------------------------------------------
-// 语义令牌（DESIGN.md 第 01/07 节）
-//
-// 浅色：以 DESIGN.md 第 01 节色板为准，仅按 .fig 的绿灰色相做 1–3 点的微调
-//       （纸白 #fafafa → #fafbfa，发丝边 #ebebeb → #eaedeb），明度关系不变。
-// 深色：DESIGN.md 未定义。推导依据：
-//   1. 底色取 .fig 深色页底 #101720，卡片 #17232D，顶栏/侧栏 #151F29
-//      （docs/design/fig-vs-app-style-gaps.md 第 1 节深色对照表）；
-//   2. 明度关系沿用 DESIGN.md：页面 < 侧栏 < 卡片，卡片比页底亮一档，
-//      文字 INK 对纸底 ≥ 12:1、MUTED_INK ≥ 4.5:1；
-//   3. 色相统一收在 .fig 的冷石板蓝（200°–210°）与终端绿（ACCENT）两支，
-//      不再引入绿灰以外的第三套色相。
-// ---------------------------------------------------------------------------
-const PAPER: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fbfa, 0x0010_1720);
-pub(crate) const SURFACE: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fbfa, 0x0015_1f29);
-pub(crate) const CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0017_232d);
-pub(crate) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00ea_edeb, 0x0030_4452);
-pub(crate) const INK: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00e6_f0f5);
-pub(crate) const BODY_INK: AdaptiveColor = AdaptiveColor::rgb(0x004d_4d4d, 0x00b9_c8d2);
-pub(crate) const MUTED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0066_6666, 0x00a6_b8c6);
-pub(crate) const ACCENT: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
-/// 主操作：浅色近黑底白字，深色亮底深字（DESIGN.md 主操作语义）。
-pub(crate) const PRIMARY_BG: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00e8_eef0);
-pub(crate) const PRIMARY_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0010_1720);
-/// 轻控件底：用纸白与卡片之间的中性阶替代 NSH `theme()` 灰块。
-pub(crate) const CONTROL: AdaptiveColor = AdaptiveColor::rgb(0x00f1_f3f2, 0x001b_2733);
-/// 表头 / 输入底：浅色回到纸白中性阶，深色用卡片同族的深一档。
-pub(crate) const TABLE_HEADER: AdaptiveColor = AdaptiveColor::rgb(0x00f7_f8f7, 0x001b_2733);
-/// 选中浅 tint：明度关系参考 .fig `#DEF0E9/#E1EFEA`，色相按 Terminal Green。
-pub(crate) const NAV_ACTIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e4_efe9, 0x001b_332e);
-pub(crate) const NAV_ACTIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
-/// 业务危险色：全仓唯一一套（DESIGN.md 01 节未定义，取 .fig 深色语义色推导）。
-pub(crate) const DANGER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fa_eceb, 0x003d_2225);
-pub(crate) const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00d8_a2a0, 0x0070_454a);
-pub(crate) const DANGER_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b8_3c36, 0x00f2_9b95);
-pub(crate) const DANGER_SOLID_BG: AdaptiveColor = AdaptiveColor::rgb(0x00b8_3c36, 0x00a3_453f);
-pub(crate) const DANGER_SOLID_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f0ee, 0x00ff_f0ee);
-const NAV_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f3_f5f4, 0x001a_2530);
-const TOOLTIP_BG: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00eb_ebeb);
-const TOOLTIP_INK: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fafa, 0x0017_1717);
-/// Defines the shared modal scrim drawn behind every workbench dialog.
-pub(crate) const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x0000_0000);
-const NARROW_CONTENT_WIDTH: f32 = 560.0;
-const OVERVIEW_ONE_COLUMN_WIDTH: f32 = 480.0;
-const OVERVIEW_TWO_COLUMN_WIDTH: f32 = 800.0;
-
-const SIDEBAR_EXPANDED_WIDTH: f32 = 212.0;
-const SIDEBAR_COLLAPSED_WIDTH: f32 = 72.0;
+pub(crate) use genshin_go_ui::components::{
+    action_button, action_button_with, button, card_heading, card_surface, focusable_button,
+    hairline, icon_svg, primary_button, property_line, quiet_badge, reactive_action_button,
+    secondary_button_style, segment_button, segmented_control, selectable_button, status_strip,
+    status_strip_with_id, styled_tooltip, toggle_switch, toggle_switch_sized,
+};
+pub(crate) use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
+pub(crate) use genshin_go_ui::tokens::{
+    ACCENT, BODY_INK, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG,
+    DANGER_SOLID_INK, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG,
+    PAPER, PRIMARY_BG, PRIMARY_INK, SURFACE, TABLE_HEADER,
+};
 
 #[derive(Clone, Copy)]
 struct WorkbenchAppearance {
@@ -674,358 +635,20 @@ impl WorkbenchAppearance {
     }
 
     fn narrow_content(self) -> bool {
-        self.content_width() < NARROW_CONTENT_WIDTH
+        self.content_width() < genshin_go_ui::spacing::NARROW_CONTENT_WIDTH
     }
 
     fn overview_columns(self) -> u16 {
         match self.content_width() {
-            width if width < OVERVIEW_ONE_COLUMN_WIDTH => 1,
-            width if width < OVERVIEW_TWO_COLUMN_WIDTH => 2,
+            width if width < genshin_go_ui::spacing::OVERVIEW_ONE_COLUMN_WIDTH => 1,
+            width if width < genshin_go_ui::spacing::OVERVIEW_TWO_COLUMN_WIDTH => 2,
             _ => 4,
         }
     }
 
     fn tight_content(self) -> bool {
-        self.content_width() < 280.0
+        self.content_width() < genshin_go_ui::spacing::TIGHT_CONTENT_WIDTH
     }
-}
-
-fn icon_svg(markup: &'static str, size: f32) -> Svg {
-    svg(ImageSrc::svg_markup(markup)).w(px(size)).h(px(size))
-}
-
-fn styled_tooltip<M>(
-    placement: Placement,
-    offset: f32,
-    disabled: impl nsh_core::element::IntoProp<bool, M>,
-    label: impl IntoReactive<SharedString>,
-) -> nsh_base::TooltipElement {
-    tooltip()
-        .placement(placement)
-        .offset(px(offset))
-        .delay(150.0)
-        .disabled(disabled)
-        .px_2()
-        .py_1()
-        .rounded(px(6.0))
-        .bg(TOOLTIP_BG)
-        .text_color(TOOLTIP_INK)
-        .child(text(label).text_size(px(12.0)))
-}
-
-fn button_frame(label: impl Into<String>) -> View {
-    view()
-        .px(px(16.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .role(AccessibilityRole::Button)
-        .child(text(label.into()).text_size(px(14.0)).min_w(px(0.0)))
-}
-
-pub(crate) fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
-    action_button_with(label, action, None).0
-}
-
-fn reactive_action_button(
-    label: impl IntoReactive<SharedString>,
-    action: impl Fn() + 'static,
-) -> View {
-    let base = view()
-        .px(px(16.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .role(AccessibilityRole::Button)
-        .child(text(label).text_size(px(14.0)).min_w(px(0.0)));
-    crate::keyboard::register_button(base, Rc::new(action), None).0
-}
-
-pub(crate) fn action_button_with(
-    label: impl Into<String>,
-    action: impl Fn() + 'static,
-    enabled: Option<Rc<dyn Fn() -> bool>>,
-) -> (View, Option<crate::keyboard::FocusHandle>) {
-    crate::keyboard::register_button(button_frame(label), Rc::new(action), enabled)
-}
-
-/// 次操作：白底（深色为卡片底）+ 发丝边 + 正文色文字，替代旧的灰绿实心底。
-pub(crate) fn button(label: impl Into<String>, action: impl Fn() + 'static) -> impl IntoElement {
-    secondary_button_style(action_button(label, action))
-}
-
-pub(crate) fn secondary_button_style(button: View) -> View {
-    button
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER)
-}
-
-/// 唯一高权重主操作：浅色近黑底白字，深色亮底深字。
-pub(crate) fn primary_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
-    let button = primary_button_style(button_frame(label));
-    crate::keyboard::register_button(button, Rc::new(action), None).0
-}
-
-pub(crate) fn primary_button_style(button: View) -> View {
-    button.bg(PRIMARY_BG).text_color(PRIMARY_INK)
-}
-
-/// 一组不可再分内容的卡片表面：`CARD` + 发丝边 + `6px` 圆角 + `16px` 内边距。
-pub(crate) fn card_surface() -> View {
-    view()
-        .w_full()
-        .min_w(px(0.0))
-        .p(px(16.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
-        .gap_2()
-}
-
-/// 卡片与区块标题：`16px` / `SEMIBOLD` / `INK`。
-pub(crate) fn card_heading(label: impl Into<SharedString>) -> impl IntoElement {
-    text(label.into())
-        .text_size(px(16.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(INK)
-}
-
-/// 一行「标签：值」，标签固定宽度并弱化为 `MUTED_INK`。
-pub(crate) fn property_line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
-    view()
-        .w_full()
-        .min_w(px(0.0))
-        .flex_row()
-        .flex_wrap()
-        .items_baseline()
-        .gap_2()
-        .child(
-            text(label)
-                .w(px(96.0))
-                .flex_shrink_0()
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        )
-        .child(
-            text(value)
-                .flex_1()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(INK),
-        )
-}
-
-/// 页内状态条：一条发丝边卡片容纳 UID、来源、时间与条目数。
-pub(crate) fn status_strip(
-    entries: impl IntoIterator<Item = (SharedString, SharedString)>,
-) -> View {
-    status_strip_with_id("page-status-strip", entries)
-}
-
-/// Builds the shared metadata strip with a page-specific test identifier.
-pub(crate) fn status_strip_with_id(
-    test_id: &'static str,
-    entries: impl IntoIterator<Item = (SharedString, SharedString)>,
-) -> View {
-    view()
-        .test_id(test_id)
-        .w_full()
-        .min_w(px(0.0))
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_3()
-        .px(px(12.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
-        .children(entries.into_iter().map(|(label, value)| {
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
-                .child(
-                    text(value)
-                        .text_size(px(13.0))
-                        .text_color(INK)
-                        .tabular_nums(),
-                )
-                .into_element()
-        }))
-}
-
-/// 轻量标签：默认中性底，不抢主操作权重。
-pub(crate) fn quiet_badge(label: impl Into<SharedString>) -> View {
-    view()
-        .flex_shrink_0()
-        .px(px(8.0))
-        .py(px(2.0))
-        .rounded_full()
-        .bg(CONTROL)
-        .child(
-            text(label.into())
-                .text_size(px(12.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(MUTED_INK),
-        )
-}
-
-/// 页面内的一行发丝分隔线。
-pub(crate) fn hairline() -> View {
-    view().w_full().h(px(1.0)).bg(BORDER)
-}
-
-pub(crate) fn focusable_button(
-    label: impl Into<String>,
-    action: impl Fn(Option<crate::keyboard::FocusHandle>) + 'static,
-) -> (View, Option<crate::keyboard::FocusHandle>) {
-    let base = secondary_button_style(button_frame(label));
-    crate::keyboard::register_button_with_handle(base, action, None)
-}
-
-const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00e4_e6e5, 0x002a_3a48);
-const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
-const SWITCH_OFF_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00e6_f0f5);
-const SWITCH_ON_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0014_2821);
-
-pub(crate) fn toggle_switch(
-    test_id: &str,
-    accessibility_label: impl Into<String>,
-    checked: impl Fn() -> bool + 'static,
-    on_toggle: impl Fn() + 'static,
-) -> (View, Option<crate::keyboard::FocusHandle>) {
-    toggle_switch_sized(
-        test_id,
-        accessibility_label,
-        checked,
-        on_toggle,
-        (44.0, 24.0, 3.0, 18.0),
-    )
-}
-
-pub(crate) fn toggle_switch_sized(
-    test_id: &str,
-    accessibility_label: impl Into<String>,
-    checked: impl Fn() -> bool + 'static,
-    on_toggle: impl Fn() + 'static,
-    (width, height, padding, thumb): (f32, f32, f32, f32),
-) -> (View, Option<crate::keyboard::FocusHandle>) {
-    let checked: Rc<dyn Fn() -> bool> = Rc::new(checked);
-    let checked_state = checked.clone();
-    let checked_bg = checked.clone();
-    let checked_end = checked.clone();
-    let checked_start = checked.clone();
-    let checked_thumb = checked;
-    let track = view()
-        .test_id(test_id)
-        .w(px(width))
-        .h(px(height))
-        .p(px(padding))
-        .rounded_full()
-        .flex_row()
-        .items_center()
-        .role(AccessibilityRole::Switch)
-        .label(accessibility_label.into())
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if checked_state() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
-        .bg(move || {
-            if checked_bg() {
-                SWITCH_ON_TRACK
-            } else {
-                SWITCH_OFF_TRACK
-            }
-        })
-        .style_when(move || checked_end(), Styled::justify_end)
-        .style_when(move || !checked_start(), Styled::justify_start)
-        .child(view().w(px(thumb)).h(px(thumb)).rounded_full().bg(move || {
-            if checked_thumb() {
-                SWITCH_ON_THUMB
-            } else {
-                SWITCH_OFF_THUMB
-            }
-        }));
-    crate::keyboard::register_button_with_handle(track, move |_| on_toggle(), None)
-}
-
-pub(crate) fn selectable_button(
-    test_id: &'static str,
-    label: impl Into<String>,
-    selected: impl Fn() -> bool + Copy + 'static,
-    action: impl Fn() + 'static,
-) -> View {
-    action_button(label, action)
-        .test_id(test_id)
-        .accessibility_state(move || AccessibilityState {
-            selected: selected(),
-            ..Default::default()
-        })
-        .border_1()
-        .border_color(BORDER)
-        .bg(move || if selected() { NAV_ACTIVE_BG } else { CARD })
-        .text_color(move || {
-            if selected() {
-                NAV_ACTIVE_INK
-            } else {
-                MUTED_INK
-            }
-        })
-        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
-}
-
-/// 分段控件轨道：浅色轨道 + 白色选中段，替代「两个实心主色按钮」。
-pub(crate) fn segmented_control(segments: impl IntoIterator<Item = View>) -> View {
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .p(px(2.0))
-        .gap(px(2.0))
-        .rounded(px(6.0))
-        .bg(CONTROL)
-        .border_1()
-        .border_color(BORDER)
-        .children(segments)
-}
-
-pub(crate) fn segment_button(
-    test_id: &'static str,
-    label: impl Into<String>,
-    selected: impl Fn() -> bool + Copy + 'static,
-    action: impl Fn() + 'static,
-) -> View {
-    let base = view()
-        .test_id(test_id)
-        .px(px(12.0))
-        .py(px(5.0))
-        .rounded(px(6.0))
-        .role(AccessibilityRole::Button)
-        .accessibility_state(move || AccessibilityState {
-            selected: selected(),
-            ..Default::default()
-        })
-        .bg(move || {
-            if selected() {
-                CARD
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        })
-        .border_1()
-        .border_color(BORDER)
-        .text_color(move || if selected() { INK } else { MUTED_INK })
-        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
-        .child(text(label.into()).text_size(px(13.0)).min_w(px(0.0)));
-    crate::keyboard::register_button(base, Rc::new(action), None).0
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1265,7 +888,7 @@ fn library_links(page: Signal<Page>) -> LibraryLinks {
     reason = "one shell assembles the page signal, runtime adapters, and shared services"
 )]
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
-    let _keyboard = crate::keyboard::KeyboardFocus::install();
+    let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
     let WorkbenchRuntime {
         app_data,
         local_db,
