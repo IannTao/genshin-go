@@ -51,7 +51,7 @@
    `Genshin-Go/Genshin-Go.exe`、`Genshin-Go/nsh/app.json`、`Genshin-Go/nsh/assets/nsh-updater.json`、`GenshinGoAgent/GenshinGoAgent.dll`；`app.json` 与 `nsh-updater.json` 的 id/version 必须与本次发布一致。
 6. `scripts/write-app-manifest.ps1` 计算 zip 的 SHA-256 与字节数，写出 `latest.json`。
 7. 创建或更新固定标签 Release（`--latest=false`），上传 `latest.json` 与 zip（`--clobber`）。
-8. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；并确认该 Release 的 `isLatest` 为 `false`。任一不一致即整批失败。
+8. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
 9. 无论成功失败，最后一步用 `git checkout --` 恢复被临时改写的版本文件。
 
 发布完成后人工复核：
