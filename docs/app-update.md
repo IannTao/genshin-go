@@ -132,6 +132,36 @@ gh release list -R IannTao/genshin-go
 
 **不要把个人文件（截图、存档、笔记、插件源码等）放进应用目录 `Genshin-Go/`。** 用户数据应留在 `%LOCALAPPDATA%\Genshin-Go`；需要长期保留的文件请放到应用目录之外。
 
+## 退出后安装与手动回滚
+
+下载完成（状态 `ready`）后，启动器不会在运行中替换自己：
+
+1. 直接在下载目录校验更新包的 SHA-256 与大小，再检查应用目录可写（`can_install()`）。
+2. 把当前应用目录打包为回滚包（见下），并把 `previous_version`、回滚包路径与 SHA-256 写入 `%LOCALAPPDATA%\Genshin-Go\updates\state.json`。
+3. 启动隐藏 helper：`Genshin-Go.exe --internal-update-apply <父进程 PID> <更新包路径>`，界面随后关闭启动器。
+4. helper 等父进程退出，`stage` 解压到应用目录旁的 `.nsh-updater-staged-<pid>.<seq>-Genshin-Go`，校验单一根目录与可执行文件后 `finish` 逐项替换；失败时库会回滚已完成的改名，旧版本保持可用。成功后启动新 `Genshin-Go.exe`。
+5. Windows 不能在运行时删除旧 exe，所以替换时先改名为 `.nsh-updater-old-*`；下次启动清理这些文件，以及已退出进程遗留的 staged 目录。
+
+失败只写 `%LOCALAPPDATA%\Genshin-Go\updates\helper.log`，不弹窗；旧版本继续可用。
+
+### 回滚包与清理
+
+- 路径：`%LOCALAPPDATA%\Genshin-Go\updates\rollback\Genshin-Go-<旧版本>.zip`。
+- 内容：应用目录里的程序文件（exe、`nsh/`、`GenshinGoAgent/` 等）。用户数据不在应用目录，因而不会进入回滚包，回滚也不会改动 SQLite 或 `settings.json`。
+- 只保留最近 1 份；启动时删除超过 90 天的回滚包；写新回滚包前若空间不足，先清理旧的，仍不足则拒绝安装并保留当前版本。
+- 文件名只允许 `Genshin-Go-<semver>.zip`；手动回滚前重新校验文件名、版本与 SHA-256，走同一套 stage / finish / restart。
+
+### 边界分支
+
+- 应用目录不可写（例如放在 `Program Files`）：拒绝安装并提示“当前目录不可写，请从发布页手动下载新版本”。**不提权、不弹 UAC。**
+- 文件被占用或已有另一个启动器在安装：`updates/.lock` 记录持有者 PID；活进程持锁时提示关闭其他 Genshin-Go 窗口后重试，死进程留下的锁在下次启动清理。
+- 上次安装中断：启动时把 `installing` 状态改为失败并保留当前版本，等待用户重试或手动回滚。
+- 替换会删除不属于新包的条目：任何个人文件都不要放进应用目录 `Genshin-Go/`。
+
+### 本地验证
+
+测试绝不真正安装：用临时目录，并设置 `GENSHIN_GO_APP_UPDATE_APPLY=noop`，此时只 `stage` 校验并丢弃，不执行 `finish`。
+
 ## 本地自检
 
 ```powershell

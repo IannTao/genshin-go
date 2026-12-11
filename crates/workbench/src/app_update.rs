@@ -1,13 +1,19 @@
-//! Application self-update: manifest checks and resumable downloads.
+//! Application self-update: manifest checks, resumable downloads, replacing
+//! the installed app after it quits, and the manual rollback archive.
 //!
-//! This module only covers *checking* the unsigned `latest.json` manifest and
-//! *downloading* the matching archive. Replacing the installed app is handled
-//! by a later issue. Every network request is limited to the manifest and the
-//! archive it names; there is no telemetry and no user-input URL.
+//! This module checks the unsigned `latest.json` manifest, downloads the
+//! matching archive, and prepares an install: the replacement itself runs in a
+//! hidden helper once the app process has exited (see [`install`]). Every
+//! network request is limited to the manifest and the archive it names; there
+//! is no telemetry and no user-input URL.
 //!
 //! The manifest lives on a fixed GitHub release tag (`app` for stable,
 //! `app-beta` for previews). `GENSHIN_GO_APP_UPDATE_URL` can override the
 //! manifest URL for loopback tests; production code can only choose a channel.
+
+mod install;
+
+pub(crate) use install::{HELPER_FLAG, run_helper};
 
 use crate::local_db::AppDataDir;
 use futures_util::StreamExt as _;
@@ -81,8 +87,21 @@ pub(crate) enum UpdatePhase {
     Downloading,
     /// The archive is fully downloaded and verified.
     Ready,
+    /// The downloaded archive is being applied after the app quits.
+    Installing,
+    /// The replacement finished; the new executable starts next.
+    Done,
     /// The last operation failed.
     Failed,
+}
+
+/// How an install was started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InstallOutcome {
+    /// A helper replaces the app after this process exits.
+    Started,
+    /// `GENSHIN_GO_APP_UPDATE_APPLY=noop` staged the archive without swapping.
+    Simulated,
 }
 
 /// Persisted and in-memory application update state.
@@ -115,6 +134,12 @@ pub(crate) struct UpdateState {
     pub downloaded_bytes: u64,
     /// Channel of the last check.
     pub channel: Option<UpdateChannel>,
+    /// Version replaced when the recorded rollback archive was written.
+    pub previous_version: Option<String>,
+    /// Absolute path of the rollback archive of `previous_version`.
+    pub rollback_path: Option<String>,
+    /// SHA-256 of the rollback archive.
+    pub rollback_sha256: Option<String>,
     /// Player-facing failure or cancellation message.
     pub message: Option<String>,
 }
@@ -132,6 +157,14 @@ pub(crate) enum CheckOutcome {
     Busy,
     /// The automatic schedule decided not to check.
     Skipped,
+}
+
+/// What the pending install replaces the app with.
+enum InstallIntent {
+    /// The downloaded archive of a newer version.
+    Update { version: Version },
+    /// The recorded archive of the version before the last update.
+    Rollback { version: Version },
 }
 
 #[derive(Clone, Debug)]
@@ -264,6 +297,8 @@ struct Inner {
     updates_dir: PathBuf,
     state: Mutex<UpdateState>,
     busy: AtomicBool,
+    install_busy: AtomicBool,
+    install_lock: Mutex<Option<install::InstallLock>>,
     cancel: Mutex<Option<tokio::sync::watch::Sender<bool>>>,
 }
 
@@ -285,6 +320,8 @@ impl AppUpdateService {
             updates_dir,
             state: Mutex::new(UpdateState::default()),
             busy: AtomicBool::new(false),
+            install_busy: AtomicBool::new(false),
+            install_lock: Mutex::new(None),
             cancel: Mutex::new(None),
         });
         let loaded = load_state(&inner.updates_dir.join("state.json"));
@@ -346,6 +383,188 @@ impl AppUpdateService {
         channel: UpdateChannel,
     ) -> Result<CheckOutcome, String> {
         self.check_now(channel).await
+    }
+
+    /// Replaces the installed app with the verified archive.
+    ///
+    /// The caller must close the app after [`InstallOutcome::Started`]: the
+    /// helper waits for this process to exit before swapping files. A read-only
+    /// directory is refused with a manual-download message; the launcher never
+    /// asks for elevation, so no UAC prompt appears.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the settings update card wires install in #157")
+    )]
+    pub(crate) fn install_downloaded(&self) -> Result<InstallOutcome, String> {
+        let state = self.state();
+        if state.phase != UpdatePhase::Ready {
+            return Err(self.install_failed("更新包尚未下载完成，请先检查更新"));
+        }
+        let archive = state
+            .downloaded_path
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|path| path.is_file())
+            .ok_or_else(|| self.install_failed("更新包已不存在，请重新检查更新"))?;
+        let sha256 = state
+            .sha256
+            .clone()
+            .ok_or_else(|| self.install_failed("更新包校验信息缺失，请重新检查更新"))?;
+        let version = state
+            .downloaded_version
+            .as_deref()
+            .ok_or_else(|| self.install_failed("更新包版本信息缺失，请重新检查更新"))
+            .and_then(|version| {
+                Version::parse(version)
+                    .map_err(|_| self.install_failed("更新包版本号无效，请重新检查更新"))
+            })?;
+        let size = state.total_bytes.unwrap_or_else(|| file_len(&archive));
+        if !verify_file(&archive, &sha256, size) {
+            return Err(self.install_failed("更新包校验失败，请重新检查更新"));
+        }
+        let resolved = install::current_installation().ok_or_else(|| {
+            self.install_failed("当前运行方式不支持应用内更新，请从发布页手动下载")
+        })?;
+        self.start_install(&resolved, &archive, &InstallIntent::Update { version })
+    }
+
+    /// Replaces the app with its recorded rollback archive.
+    ///
+    /// The archive's name, version and SHA-256 are checked before anything is
+    /// staged, and the swap uses the same helper as an update.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the settings update card wires rollback in #157")
+    )]
+    pub(crate) fn rollback(&self) -> Result<InstallOutcome, String> {
+        let state = self.state();
+        let archive = state
+            .rollback_path
+            .as_deref()
+            .map(PathBuf::from)
+            .ok_or_else(|| self.install_failed("没有可回滚的版本"))?;
+        let sha256 = state
+            .rollback_sha256
+            .clone()
+            .ok_or_else(|| self.install_failed("回滚包校验信息缺失"))?;
+        let version = state
+            .previous_version
+            .as_deref()
+            .ok_or_else(|| self.install_failed("回滚版本记录缺失"))
+            .and_then(|version| {
+                Version::parse(version).map_err(|_| self.install_failed("回滚版本号无效"))
+            })?;
+        install::verify_rollback(&archive, &sha256, &version)
+            .map_err(|error| self.install_failed(&error))?;
+        let resolved = install::current_installation()
+            .ok_or_else(|| self.install_failed("当前运行方式不支持应用内回滚"))?;
+        self.start_install(&resolved, &archive, &InstallIntent::Rollback { version })
+    }
+
+    fn start_install(
+        &self,
+        resolved: &install::ResolvedInstallation,
+        archive: &Path,
+        intent: &InstallIntent,
+    ) -> Result<InstallOutcome, String> {
+        if self
+            .inner
+            .install_busy
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("更新安装已经开始".into());
+        }
+        let result = self.try_start_install(resolved, archive, intent);
+        if result.is_err() {
+            self.inner.install_busy.store(false, Ordering::SeqCst);
+        }
+        result
+    }
+
+    fn try_start_install(
+        &self,
+        resolved: &install::ResolvedInstallation,
+        archive: &Path,
+        intent: &InstallIntent,
+    ) -> Result<InstallOutcome, String> {
+        if !resolved.installation.can_install() {
+            return Err(self.install_failed("当前目录不可写，请从发布页手动下载新版本"));
+        }
+        if self
+            .inner
+            .install_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+        {
+            return Err("更新安装已经开始".into());
+        }
+        let lock = install::InstallLock::acquire(&self.inner.updates_dir.join(".lock"))
+            .map_err(|error| self.install_failed(&error))?;
+        *self
+            .inner
+            .install_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(lock);
+        install::audit_archive(resolved, archive).map_err(|error| self.install_failed(&error))?;
+        let old_version = self.inner.config.current_version.clone();
+        let backup = match intent {
+            InstallIntent::Update { .. } => {
+                let directory = self.inner.updates_dir.join("rollback");
+                Some(
+                    install::backup_current(&resolved.root, &directory, &old_version)
+                        .map_err(|error| self.install_failed(&error))?,
+                )
+            }
+            InstallIntent::Rollback { .. } => None,
+        };
+        let message = match intent {
+            InstallIntent::Update { version } => format!("正在退出并安装 {version}…"),
+            InstallIntent::Rollback { version } => format!("正在退出并回滚到 {version}…"),
+        };
+        self.update_state(|state| {
+            state.phase = UpdatePhase::Installing;
+            state.message = Some(message);
+            if let Some(backup) = backup {
+                state.previous_version = Some(old_version.to_string());
+                state.rollback_path = Some(backup.path.to_string_lossy().into_owned());
+                state.rollback_sha256 = Some(backup.sha256);
+            }
+        });
+        if install::apply_is_noop() {
+            match install::apply_installation(resolved, archive) {
+                Ok(_) => {
+                    self.update_state(|state| {
+                        state.phase = UpdatePhase::Done;
+                        state.message = Some("已模拟安装（未替换文件）".into());
+                    });
+                    Ok(InstallOutcome::Simulated)
+                }
+                Err(error) => Err(self.install_failed(&error)),
+            }
+        } else {
+            match install::spawn_helper(archive) {
+                Ok(_) => Ok(InstallOutcome::Started),
+                Err(error) => Err(self.install_failed(&error)),
+            }
+        }
+    }
+
+    /// Records a failed install, releases the helper lock and returns the
+    /// message unchanged for the caller's `Result`.
+    fn install_failed(&self, message: &str) -> String {
+        self.update_state(|state| {
+            state.phase = UpdatePhase::Failed;
+            state.message = Some(message.to_owned());
+        });
+        let mut guard = self
+            .inner
+            .install_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        drop(guard.take());
+        message.to_owned()
     }
 
     /// Requests cancellation of the running check or download.
@@ -799,6 +1018,14 @@ impl AppUpdateService {
 
     fn cleanup(&self) {
         let dir = &self.inner.updates_dir;
+        // Windows cannot remove the running executable, so the helper renames
+        // it aside; this and any staging directory of a process that ended
+        // without finishing are removed by the next launch.
+        if let Some(resolved) = install::current_installation() {
+            resolved.installation.remove_leftovers();
+        }
+        install::cleanup_rollbacks(&dir.join("rollback"));
+        install::remove_stale_lock(&dir.join(".lock"));
         if let Ok(entries) = fs::read_dir(dir) {
             let now = u64::try_from(unix_now().max(0)).unwrap_or_default();
             for entry in entries.flatten() {
@@ -828,6 +1055,13 @@ impl AppUpdateService {
             } else {
                 UpdatePhase::Idle
             };
+            changed = true;
+        }
+        if state.phase == UpdatePhase::Installing {
+            // The helper never wrote a result: the app starts on the old
+            // version, which the updater's own rollback left intact.
+            state.phase = UpdatePhase::Failed;
+            state.message = Some("上次更新安装未完成，当前版本仍可使用".into());
             changed = true;
         }
         if let Some(path) = state.downloaded_path.as_deref()

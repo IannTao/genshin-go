@@ -41,6 +41,33 @@ pub enum UpdateChannel {
     Beta,
 }
 
+/// What closing the main window does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnCloseBehavior {
+    /// Ends the application.
+    #[default]
+    Quit,
+    /// Hides the window and keeps the application running in the tray.
+    Tray,
+}
+
+/// Startup and window-lifecycle preferences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartupSettings {
+    /// What closing the main window does.
+    pub on_close: OnCloseBehavior,
+}
+
+impl Default for StartupSettings {
+    fn default() -> Self {
+        Self {
+            on_close: OnCloseBehavior::Quit,
+        }
+    }
+}
+
 /// Appearance preferences shared by the top bar, sidebar, and Settings page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -113,6 +140,8 @@ pub struct LauncherSettings {
     pub default_directory: Option<String>,
     /// Appearance preferences.
     pub appearance: AppearanceSettings,
+    /// Startup and window-lifecycle preferences.
+    pub startup: StartupSettings,
     /// Update preferences.
     pub updates: UpdateSettings,
 }
@@ -123,6 +152,7 @@ impl Default for LauncherSettings {
             version: SETTINGS_VERSION,
             default_directory: None,
             appearance: AppearanceSettings::default(),
+            startup: StartupSettings::default(),
             updates: UpdateSettings::default(),
         }
     }
@@ -384,6 +414,8 @@ mod tests {
             Some(Path::new(r"D:\Genshin"))
         );
         assert_eq!(loaded.settings.appearance, AppearanceSettings::default());
+        assert_eq!(loaded.settings.startup, StartupSettings::default());
+        assert_eq!(loaded.settings.startup.on_close, OnCloseBehavior::Quit);
         assert_eq!(loaded.settings.updates, UpdateSettings::default());
         assert!(loaded.settings.updates.app.auto_check);
         assert!(loaded.settings.updates.encyclopedia.auto_check);
@@ -391,6 +423,31 @@ mod tests {
         assert!(!loaded.settings.appearance.sidebar_collapsed);
         assert!(loaded.notice.is_none());
         assert!(!loaded.read_only);
+        Ok(())
+    }
+
+    #[test]
+    fn tray_close_behavior_round_trips_and_defaults_to_quit()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("startup")?;
+        let path = root.join("settings.json");
+        let mut settings = LauncherSettings::default();
+        assert_eq!(settings.startup.on_close, OnCloseBehavior::Quit);
+        settings.startup.on_close = OnCloseBehavior::Tray;
+        save_at(&path, &settings)?;
+
+        let stored: LauncherSettings = serde_json::from_slice(&read(&path)?)?;
+        assert_eq!(stored.startup.on_close, OnCloseBehavior::Tray);
+        assert_eq!(
+            load_at(&path).settings.startup.on_close,
+            OnCloseBehavior::Tray
+        );
+
+        fs::write(&path, br#"{"version":1}"#)?;
+        assert_eq!(
+            load_at(&path).settings.startup.on_close,
+            OnCloseBehavior::Quit
+        );
         Ok(())
     }
 
@@ -550,6 +607,13 @@ mod tests {
                 .get("sidebar_collapsed")
                 .and_then(serde_json::Value::as_bool),
             Some(false)
+        );
+        let startup = value
+            .get("startup")
+            .ok_or_else(|| std::io::Error::other("startup"))?;
+        assert_eq!(
+            startup.get("on_close").and_then(|v| v.as_str()),
+            Some("quit")
         );
         let updates = value
             .get("updates")

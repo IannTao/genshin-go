@@ -8,14 +8,19 @@ mod sidebar;
 #[cfg(test)]
 mod tests;
 mod topbar;
+mod window_visibility;
 
 use crate::game_install::{InstallControl, InstallOperation, InstallSession};
 use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
-use genshin_go_core::settings::ThemePreference;
+use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
+use nsh_core::desktop::{QuitMode, WindowAttributes};
+use nsh_core::element::desktop::{
+    MenuItem, current_window, on_reopen, quit, set_quit_mode, set_tray, tray,
+};
 use nsh_core::prelude::*;
 use settings::{SettingsRuntime, SettingsStore, settings_page};
 use sidebar::{panel, panel_with_actions, sidebar};
@@ -376,7 +381,34 @@ pub trait DesktopHost {
     fn playtime_sample(&self) -> Result<PlaytimeSample, String> {
         Err("当前环境不支持检测原神运行状态".into())
     }
+
+    /// Reads the system's login-item state for this app.
+    fn login_item(&self) -> LoginItemRead {
+        Box::pin(async { LoginItemState::Unavailable })
+    }
+
+    /// Changes the system's login-item state for this app.
+    fn set_login_item(&self, _enabled: bool) -> LoginItemWrite {
+        Box::pin(async { Err("当前环境不支持开机自启".into()) })
+    }
 }
+
+/// The system's login-item state for the running application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginItemState {
+    /// The app opens when the user logs in.
+    Enabled,
+    /// No login item starts this copy of the app.
+    Disabled,
+    /// This run has no login item (development host, embedded view, or an unsupported platform).
+    Unavailable,
+}
+
+/// Asynchronous read of [`LoginItemState`].
+pub type LoginItemRead = Pin<Box<dyn Future<Output = LoginItemState>>>;
+
+/// Asynchronous change of the app's login item, reporting the state afterwards.
+pub type LoginItemWrite = Pin<Box<dyn Future<Output = Result<LoginItemState, String>>>>;
 
 /// Default [`DesktopHost`] adapter returning empty discovery state and unsupported write errors.
 #[derive(Clone, Copy, Default)]
@@ -901,6 +933,69 @@ fn library_links(page: Signal<Page>) -> LibraryLinks {
     }
 }
 
+/// Whether this process is a run whose window lifecycle is the app's:
+/// `nsh run` (`NSH_APP_DIR`) or the packaged standalone app (`nsh/app.json`
+/// beside the executable). Headless test hosts and plain `cargo run` keep
+/// their own window lifecycle and must not install close-to-tray behavior.
+fn startup_behaviour_supported() -> bool {
+    std::env::var_os("NSH_APP_DIR").is_some()
+        || std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("nsh/app.json").is_file()))
+            .unwrap_or(false)
+}
+
+/// Applies the window lifecycle the player chose: close-to-tray, tray menu and
+/// second-launch wake-up. The tray only exists while the player chose it, and
+/// quitting is explicit so hiding the window never ends the process.
+fn install_startup_behaviour(store: SettingsStore) {
+    let window = current_window();
+    let mut attributes = WindowAttributes::default();
+    attributes.close_on_press = Some(false);
+    window.set(attributes);
+    set_quit_mode(QuitMode::Explicit);
+
+    window.on_close_press(move |_reason| match store.settings().startup.on_close {
+        OnCloseBehavior::Quit => quit(),
+        OnCloseBehavior::Tray => {
+            if let Err(error) = window_visibility::hide_main_window() {
+                log::warn!("隐藏主窗口失败：{error}");
+            }
+        }
+    });
+
+    on_reopen(|| {
+        if let Err(error) = window_visibility::show_main_window() {
+            log::warn!("唤回主窗口失败：{error}");
+        }
+    });
+
+    effect(move || {
+        if store.settings().startup.on_close != OnCloseBehavior::Tray {
+            set_tray(None);
+            return;
+        }
+        set_tray(
+            tray()
+                .tooltip("Genshin-Go")
+                .menu([
+                    MenuItem::new("显示主窗口").on_select(|| {
+                        if let Err(error) = window_visibility::show_main_window() {
+                            log::warn!("显示主窗口失败：{error}");
+                        }
+                    }),
+                    MenuItem::separator(),
+                    MenuItem::new("退出").on_select(quit),
+                ])
+                .on_click(|_| {
+                    if let Err(error) = window_visibility::show_main_window() {
+                        log::warn!("显示主窗口失败：{error}");
+                    }
+                }),
+        );
+    });
+}
+
 /// Starts the delayed application-update check and follows channel changes.
 #[cfg(all(target_os = "windows", not(test)))]
 fn start_app_update(app_data: &Result<AppDataDir, String>, settings: &SettingsRuntime) {
@@ -943,6 +1038,9 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     } = runtime;
     let library = open_library(&app_data);
     let settings = SettingsRuntime::new(&app_data, library.clone());
+    if startup_behaviour_supported() {
+        install_startup_behaviour(settings.store());
+    }
     #[cfg(all(target_os = "windows", not(test)))]
     settings.auto_refresh_if_needed();
     #[cfg(all(target_os = "windows", not(test)))]
