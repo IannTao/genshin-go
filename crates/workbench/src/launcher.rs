@@ -901,6 +901,33 @@ fn library_links(page: Signal<Page>) -> LibraryLinks {
     }
 }
 
+/// Starts the delayed application-update check and follows channel changes.
+#[cfg(all(target_os = "windows", not(test)))]
+fn start_app_update(app_data: &Result<AppDataDir, String>, settings: &SettingsRuntime) {
+    let store = settings.store();
+    let preferences = store.settings().updates.app;
+    let Some(service) =
+        crate::app_update::start_background(app_data, move || store.settings().updates.app)
+    else {
+        return;
+    };
+    let last = Rc::new(std::cell::Cell::new(Some(preferences.channel)));
+    effect(move || {
+        let channel = store.settings().updates.app.channel;
+        if last.get() == Some(channel) {
+            return;
+        }
+        last.set(Some(channel));
+        let service = service.clone();
+        spawn(async move {
+            match service.check_after_channel_switch(channel).await {
+                Ok(_) => {}
+                Err(error) => log::debug!("切换更新通道后检查失败：{error}"),
+            }
+        });
+    });
+}
+
 /// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
 #[must_use]
 #[expect(
@@ -920,6 +947,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let settings = SettingsRuntime::new(&app_data, library.clone());
     #[cfg(all(target_os = "windows", not(test)))]
     settings.auto_refresh_if_needed();
+    #[cfg(all(target_os = "windows", not(test)))]
+    start_app_update(&app_data, &settings);
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });

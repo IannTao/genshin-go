@@ -6,6 +6,8 @@ mod account_service;
 pub mod accounts;
 #[cfg(target_os = "windows")]
 mod achievements;
+#[cfg(target_os = "windows")]
+mod app_update;
 mod app_version;
 #[cfg(target_os = "windows")]
 mod archive_json;
