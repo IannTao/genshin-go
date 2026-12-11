@@ -1,0 +1,29 @@
+{
+  "id": 10000046,
+  "name": "胡桃",
+  "title": "雪霁梅香",
+  "description": "「往生堂」七十七代堂主。",
+  "weaponType": "WEAPON_POLE",
+  "weaponText": "长柄武器",
+  "bodyType": "BODY_GIRL",
+  "gender": "女",
+  "qualityType": "QUALITY_ORANGE",
+  "rarity": 5,
+  "birthdaymmdd": "7/15",
+  "birthday": "7月15日",
+  "elementType": "ELEMENT_PYRO",
+  "elementText": "火",
+  "affiliation": "往生堂",
+  "associationType": "ASSOC_LIYUE",
+  "region": "璃月",
+  "substatType": "FIGHT_PROP_CRITICAL_HURT",
+  "substatText": "暴击伤害",
+  "constellation": "引蝶座",
+  "cv": { "chinese": "陶典" },
+  "costs": {
+    "ascend1": [
+      { "id": 202, "name": "摩拉", "count": 20000 },
+      { "id": 104111, "name": "燃愿玛瑙碎屑", "count": 1 }
+    ]
+  }
+}

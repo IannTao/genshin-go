@@ -1,0 +1,445 @@
+{
+  "Id": 10000046,
+  "PromoteId": 46,
+  "Sort": 29,
+  "Body": 2,
+  "Icon": "UI_AvatarIcon_Hutao",
+  "SideIcon": "UI_AvatarIcon_Side_Hutao",
+  "Name": "胡桃（快照）",
+  "Description": "Snap 描述",
+  "BeginTime": "2021-03-02T18:00:00+08:00",
+  "Quality": 5,
+  "Weapon": 13,
+  "BaseValue": {
+    "HpBase": 1210.7164,
+    "AttackBase": 8.2859,
+    "DefenseBase": 68.2062
+  },
+  "GrowCurves": [
+    {
+      "Type": 4,
+      "Value": 301
+    },
+    {
+      "Type": 21,
+      "Value": 5
+    }
+  ],
+  "SkillDepot": {
+    "Arkhe": 0,
+    "Skills": [
+      {
+        "Id": 10461,
+        "Name": "往生秘传枪法",
+        "Description": "往生秘传枪法 描述",
+        "GroupId": 4631,
+        "Proud": {
+          "Descriptions": [
+            "一段伤害|{param1:F1P}"
+          ],
+          "Parameters": [
+            {
+              "Id": 1046101,
+              "Level": 1,
+              "Parameters": [
+                0.41000000000000003
+              ]
+            },
+            {
+              "Id": 1046102,
+              "Level": 2,
+              "Parameters": [
+                0.42000000000000004
+              ]
+            },
+            {
+              "Id": 1046103,
+              "Level": 3,
+              "Parameters": [
+                0.43000000000000005
+              ]
+            },
+            {
+              "Id": 1046104,
+              "Level": 4,
+              "Parameters": [
+                0.44
+              ]
+            },
+            {
+              "Id": 1046105,
+              "Level": 5,
+              "Parameters": [
+                0.45
+              ]
+            },
+            {
+              "Id": 1046106,
+              "Level": 6,
+              "Parameters": [
+                0.46
+              ]
+            },
+            {
+              "Id": 1046107,
+              "Level": 7,
+              "Parameters": [
+                0.47000000000000003
+              ]
+            },
+            {
+              "Id": 1046108,
+              "Level": 8,
+              "Parameters": [
+                0.48000000000000004
+              ]
+            },
+            {
+              "Id": 1046109,
+              "Level": 9,
+              "Parameters": [
+                0.49
+              ]
+            },
+            {
+              "Id": 1046110,
+              "Level": 10,
+              "Parameters": [
+                0.5
+              ]
+            },
+            {
+              "Id": 1046111,
+              "Level": 11,
+              "Parameters": [
+                0.51
+              ]
+            },
+            {
+              "Id": 1046112,
+              "Level": 12,
+              "Parameters": [
+                0.52
+              ]
+            },
+            {
+              "Id": 1046113,
+              "Level": 13,
+              "Parameters": [
+                0.53
+              ]
+            },
+            {
+              "Id": 1046114,
+              "Level": 14,
+              "Parameters": [
+                0.54
+              ]
+            },
+            {
+              "Id": 1046115,
+              "Level": 15,
+              "Parameters": [
+                0.55
+              ]
+            }
+          ]
+        },
+        "SpecialEnergyType": 0,
+        "Icon": "Skill_A_03",
+        "CdTime": 0
+      },
+      {
+        "Id": 10462,
+        "Name": "蝶引来生",
+        "Description": "蝶引来生 描述",
+        "GroupId": 4632,
+        "Proud": {
+          "Descriptions": [
+            "一段伤害|{param1:F1P}"
+          ],
+          "Parameters": [
+            {
+              "Id": 1046201,
+              "Level": 1,
+              "Parameters": [
+                0.41000000000000003
+              ]
+            },
+            {
+              "Id": 1046202,
+              "Level": 2,
+              "Parameters": [
+                0.42000000000000004
+              ]
+            },
+            {
+              "Id": 1046203,
+              "Level": 3,
+              "Parameters": [
+                0.43000000000000005
+              ]
+            },
+            {
+              "Id": 1046204,
+              "Level": 4,
+              "Parameters": [
+                0.44
+              ]
+            },
+            {
+              "Id": 1046205,
+              "Level": 5,
+              "Parameters": [
+                0.45
+              ]
+            },
+            {
+              "Id": 1046206,
+              "Level": 6,
+              "Parameters": [
+                0.46
+              ]
+            },
+            {
+              "Id": 1046207,
+              "Level": 7,
+              "Parameters": [
+                0.47000000000000003
+              ]
+            },
+            {
+              "Id": 1046208,
+              "Level": 8,
+              "Parameters": [
+                0.48000000000000004
+              ]
+            },
+            {
+              "Id": 1046209,
+              "Level": 9,
+              "Parameters": [
+                0.49
+              ]
+            },
+            {
+              "Id": 1046210,
+              "Level": 10,
+              "Parameters": [
+                0.5
+              ]
+            },
+            {
+              "Id": 1046211,
+              "Level": 11,
+              "Parameters": [
+                0.51
+              ]
+            },
+            {
+              "Id": 1046212,
+              "Level": 12,
+              "Parameters": [
+                0.52
+              ]
+            },
+            {
+              "Id": 1046213,
+              "Level": 13,
+              "Parameters": [
+                0.53
+              ]
+            },
+            {
+              "Id": 1046214,
+              "Level": 14,
+              "Parameters": [
+                0.54
+              ]
+            },
+            {
+              "Id": 1046215,
+              "Level": 15,
+              "Parameters": [
+                0.55
+              ]
+            }
+          ]
+        },
+        "SpecialEnergyType": 0,
+        "Icon": "Skill_A_03",
+        "CdTime": 0
+      }
+    ],
+    "EnergySkill": {
+      "Id": 10463,
+      "Name": "安神秘法",
+      "Description": "安神秘法 描述",
+      "GroupId": 4633,
+      "Proud": {
+        "Descriptions": [
+          "一段伤害|{param1:F1P}"
+        ],
+        "Parameters": [
+          {
+            "Id": 1046301,
+            "Level": 1,
+            "Parameters": [
+              0.41000000000000003
+            ]
+          },
+          {
+            "Id": 1046302,
+            "Level": 2,
+            "Parameters": [
+              0.42000000000000004
+            ]
+          },
+          {
+            "Id": 1046303,
+            "Level": 3,
+            "Parameters": [
+              0.43000000000000005
+            ]
+          },
+          {
+            "Id": 1046304,
+            "Level": 4,
+            "Parameters": [
+              0.44
+            ]
+          },
+          {
+            "Id": 1046305,
+            "Level": 5,
+            "Parameters": [
+              0.45
+            ]
+          },
+          {
+            "Id": 1046306,
+            "Level": 6,
+            "Parameters": [
+              0.46
+            ]
+          },
+          {
+            "Id": 1046307,
+            "Level": 7,
+            "Parameters": [
+              0.47000000000000003
+            ]
+          },
+          {
+            "Id": 1046308,
+            "Level": 8,
+            "Parameters": [
+              0.48000000000000004
+            ]
+          },
+          {
+            "Id": 1046309,
+            "Level": 9,
+            "Parameters": [
+              0.49
+            ]
+          },
+          {
+            "Id": 1046310,
+            "Level": 10,
+            "Parameters": [
+              0.5
+            ]
+          },
+          {
+            "Id": 1046311,
+            "Level": 11,
+            "Parameters": [
+              0.51
+            ]
+          },
+          {
+            "Id": 1046312,
+            "Level": 12,
+            "Parameters": [
+              0.52
+            ]
+          },
+          {
+            "Id": 1046313,
+            "Level": 13,
+            "Parameters": [
+              0.53
+            ]
+          },
+          {
+            "Id": 1046314,
+            "Level": 14,
+            "Parameters": [
+              0.54
+            ]
+          },
+          {
+            "Id": 1046315,
+            "Level": 15,
+            "Parameters": [
+              0.55
+            ]
+          }
+        ]
+      },
+      "SpecialEnergyType": 0,
+      "Icon": "Skill_A_03",
+      "CdTime": 0
+    },
+    "Inherents": [
+      {
+        "Id": 461,
+        "Name": "蝶隐之时",
+        "Description": "秘传之描述"
+      }
+    ],
+    "Talents": [
+      {
+        "Id": 461,
+        "Name": "命座1",
+        "Description": "命座描述1",
+        "Icon": "UI_Talent_S_Hutao_01"
+      },
+      {
+        "Id": 462,
+        "Name": "命座2",
+        "Description": "命座描述2",
+        "Icon": "UI_Talent_S_Hutao_02"
+      },
+      {
+        "Id": 463,
+        "Name": "命座3",
+        "Description": "命座描述3",
+        "Icon": "UI_Talent_S_Hutao_03"
+      },
+      {
+        "Id": 464,
+        "Name": "命座4",
+        "Description": "命座描述4",
+        "Icon": "UI_Talent_S_Hutao_04"
+      },
+      {
+        "Id": 465,
+        "Name": "命座5",
+        "Description": "命座描述5",
+        "Icon": "UI_Talent_S_Hutao_05"
+      },
+      {
+        "Id": 466,
+        "Name": "命座6",
+        "Description": "命座描述6",
+        "Icon": "UI_Talent_S_Hutao_06"
+      }
+    ]
+  },
+  "CultivationItems": [
+    104111
+  ],
+  "NameCard": "UI_NameCard_Pres"
+}

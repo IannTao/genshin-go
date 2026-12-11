@@ -102,6 +102,27 @@ try {
         }
     }
 
+    # 2c. genshin-data-gen 保持独立：桌面启动器与工作台不得依赖生成器
+    $generatorManifest = 'crates/genshin-data-gen/Cargo.toml'
+    if (Test-Path -LiteralPath $generatorManifest -PathType Leaf) {
+        foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml', 'crates/core/Cargo.toml', 'crates/ui/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
+            if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
+            $candidate = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8
+            if ($candidate -match '(?m)^\s*genshin-data-gen\s*=') {
+                $archViolations.Add("$manifest 不得依赖 genshin-data-gen（生成器必须留在桌面端依赖图之外）")
+            }
+        }
+        foreach ($package in @('nsh-app-genshin-go', 'genshin-go-workbench')) {
+            $tree = (& cargo tree --locked -p $package -e normal --prefix none 2>$null | Out-String)
+            if ($LASTEXITCODE -ne 0) {
+                $archViolations.Add("cargo tree -p $package 失败，无法确认 genshin-data-gen 依赖隔离")
+            }
+            elseif ($tree -match '(?m)^genshin-data-gen\s') {
+                $archViolations.Add("$package 的运行时依赖图包含 genshin-data-gen")
+            }
+        }
+    }
+
     # 2b. crates/ui 保持纯 UI 设计系统层：不得依赖业务、数据、网络、数据库或平台特定 crate
     $uiManifest = 'crates/ui/Cargo.toml'
     if (Test-Path -LiteralPath $uiManifest -PathType Leaf) {

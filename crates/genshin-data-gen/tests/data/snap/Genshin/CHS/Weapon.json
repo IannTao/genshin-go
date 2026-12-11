@@ -1,0 +1,23 @@
+[
+  {
+    "Id": 13501,
+    "PromoteId": 13501,
+    "Sort": 13501,
+    "WeaponType": 13,
+    "RankLevel": 5,
+    "Name": "护摩之杖（快照）",
+    "Description": "Snap 武器描述",
+    "Icon": "UI_EquipIcon_Pole_Homa",
+    "AwakenIcon": "UI_EquipIcon_Pole_Homa_Awaken",
+    "GrowCurves": [
+      {
+        "InitValue": 45.9364,
+        "Type": 4,
+        "Value": 301
+      }
+    ],
+    "CultivationItems": [
+      104111
+    ]
+  }
+]

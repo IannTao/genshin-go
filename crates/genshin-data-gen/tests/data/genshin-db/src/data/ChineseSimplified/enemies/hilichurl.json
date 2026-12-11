@@ -1,0 +1,22 @@
+{
+  "id": 21010101,
+  "monsterId": 21010101,
+  "name": "丘丘人",
+  "specialNames": ["单纯的魔物"],
+  "monsterType": "MONSTER_ORDINARY",
+  "enemyType": "COMMON",
+  "categoryType": "CODEX_SUBTYPE_HILICHURL",
+  "categoryText": "丘丘部族",
+  "description": "提瓦特荒野中游荡的原始住民。",
+  "investigation": {
+    "investigationId": 18,
+    "name": "丘丘人",
+    "categoryType": "Common",
+    "categoryText": "普通",
+    "description": "遍布大陆的人形魔物。"
+  },
+  "rewardPreview": [
+    { "id": 202, "name": "摩拉" },
+    { "id": 112007, "name": "不祥的面具", "count": 0.028 }
+  ]
+}

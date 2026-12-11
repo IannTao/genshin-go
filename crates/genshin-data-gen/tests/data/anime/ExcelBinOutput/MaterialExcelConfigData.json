@@ -1,0 +1,32 @@
+[
+  {
+    "id": 202,
+    "nameTextMapHash": 910,
+    "descTextMapHash": 911,
+    "rankLevel": 1,
+    "materialType": "EXCHANGE",
+    "itemType": "ITEM_MATERIAL",
+    "icon": "UI_ItemIcon_202",
+    "typeDescTextMapHash": 402
+  },
+  {
+    "id": 104111,
+    "nameTextMapHash": 900,
+    "descTextMapHash": 901,
+    "rankLevel": 2,
+    "materialType": "AVATAR_MATERIAL",
+    "itemType": "ITEM_MATERIAL",
+    "icon": "UI_ItemIcon_104111",
+    "typeDescTextMapHash": 402
+  },
+  {
+    "id": 104314,
+    "nameTextMapHash": 400,
+    "descTextMapHash": 401,
+    "rankLevel": 3,
+    "materialType": "AVATAR_MATERIAL",
+    "itemType": "ITEM_MATERIAL",
+    "icon": "UI_ItemIcon_104314",
+    "typeDescTextMapHash": 402
+  }
+]

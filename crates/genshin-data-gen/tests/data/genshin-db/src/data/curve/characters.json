@@ -1,0 +1,10 @@
+{
+  "1": {
+    "GROW_CURVE_HP_S5": 1,
+    "GROW_CURVE_ATTACK_S5": 1
+  },
+  "20": {
+    "GROW_CURVE_HP_S5": 2,
+    "GROW_CURVE_ATTACK_S5": 2
+  }
+}

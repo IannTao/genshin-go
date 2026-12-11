@@ -1,0 +1,24 @@
+[
+  {
+    "id": 13501,
+    "nameTextMapHash": 200,
+    "descTextMapHash": 201,
+    "rankLevel": 5,
+    "weaponType": "WEAPON_POLE",
+    "icon": "UI_EquipIcon_Pole_Homa",
+    "awakenIcon": "UI_EquipIcon_Pole_Homa_Awaken",
+    "weaponPromoteId": 13501,
+    "weaponProp": [
+      {
+        "initValue": 45.9364,
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "type": "GROW_CURVE_ATTACK_301"
+      },
+      {
+        "initValue": 0.144,
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "type": "GROW_CURVE_CRITICAL_301"
+      }
+    ]
+  }
+]

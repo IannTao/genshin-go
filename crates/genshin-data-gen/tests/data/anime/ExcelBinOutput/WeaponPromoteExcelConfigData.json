@@ -1,0 +1,141 @@
+[
+  {
+    "weaponPromoteId": 13501,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK"
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT"
+      }
+    ],
+    "costItems": [],
+    "unlockMaxLevel": 20
+  },
+  {
+    "weaponPromoteId": 13501,
+    "promoteLevel": 1,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 2
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.05
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 1
+      }
+    ],
+    "unlockMaxLevel": 20
+  },
+  {
+    "weaponPromoteId": 13501,
+    "promoteLevel": 2,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 4
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.1
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 2
+      }
+    ],
+    "unlockMaxLevel": 40
+  },
+  {
+    "weaponPromoteId": 13501,
+    "promoteLevel": 3,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 6
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.15000000000000002
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 3
+      }
+    ],
+    "unlockMaxLevel": 50
+  },
+  {
+    "weaponPromoteId": 13501,
+    "promoteLevel": 4,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 8
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.2
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 4
+      }
+    ],
+    "unlockMaxLevel": 60
+  },
+  {
+    "weaponPromoteId": 13501,
+    "promoteLevel": 5,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 10
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.25
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 5
+      }
+    ],
+    "unlockMaxLevel": 70
+  },
+  {
+    "weaponPromoteId": 13501,
+    "promoteLevel": 6,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 12
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.30000000000000004
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 6
+      }
+    ],
+    "unlockMaxLevel": 80
+  }
+]

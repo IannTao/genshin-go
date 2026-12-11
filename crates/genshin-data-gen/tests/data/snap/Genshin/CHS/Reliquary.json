@@ -1,0 +1,19 @@
+[
+  {
+    "Ids": [
+      51110,
+      51111,
+      51112,
+      51113,
+      51114
+    ],
+    "RankLevel": 5,
+    "SetId": 15006,
+    "EquipType": 4,
+    "ItemType": 3,
+    "Name": "魔女的心之火",
+    "Description": "Snap 圣遗物描述",
+    "Icon": "UI_RelicIcon_15006_4",
+    "SortOrder": 0
+  }
+]

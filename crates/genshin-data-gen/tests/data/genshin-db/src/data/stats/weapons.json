@@ -1,0 +1,9 @@
+{
+  "staffofhoma": {
+    "base": { "attack": 46, "specialized": 0.144 },
+    "curve": { "attack": "GROW_CURVE_ATTACK_101", "specialized": "GROW_CURVE_CRITICAL_101" },
+    "promotion": [
+      { "maxlevel": 20, "attack": 0 }
+    ]
+  }
+}
