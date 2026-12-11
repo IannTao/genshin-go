@@ -33,8 +33,8 @@ cargo run -p genshin-data-gen -- fetch `
 
 ## 输入
 
-- `AnimeGameData`：`ExcelBinOutput/*.json` 与 `TextMap/TextMapCHS.json`、`TextMap/TextMapEN.json`。
-- `Snap.Metadata`：`Genshin/CHS/*.json` 与 `Genshin/CHS/Avatar/*.json`，可选 `Genshin/EN` 英文名。
+- `AnimeGameData`：`ExcelBinOutput/*.json` 与 `TextMap/TextMap_MediumCHS.json`、`TextMap_MediumEN.json`（与 Excel 哈希对齐）；同时合并 `TextMapCHS.json`、`TextMapEN.json` 作为回退。
+- `Snap.Metadata`：`Genshin/CHS/*.json` 与 `Genshin/CHS/Avatar/*.json`；`Genshin/EN` 提供角色、武器与圣遗物套装的英文名。
 - `genshin-db`：`src/data/ChineseSimplified`、`src/data/English`、`src/data/stats`、`src/data/version`。
 - 观测枢快照（可选）：`channel_id=189` 静态列表的扁平 JSON；提供秘境、敌人、材料、食物、成就合辑图标，并作为角色/武器/圣遗物缺图兜底。
 
@@ -54,8 +54,8 @@ cargo run -p genshin-data-gen -- fetch `
 | `input` | 读取三源目录、记录来源与修订号、抽取来源中立字段 |
 | `observation` | 读取并校验离线观测枢快照与官方图链白名单 |
 | `merge` | 按 `AnimeGameData > Snap.Metadata > genshin-db` 合并并生成冲突报告 |
-| `derive` | GOOD v3 键派生、极小例外表与同域碰撞 fail-closed |
-| `convert` | 强类型实体、成长表、抓包映射、图标补齐与覆盖率报告 |
+| `derive` | GOOD v3 键派生、官方变体例外表、材料 ID 后缀登记表与同域碰撞 fail-closed |
+| `convert` | 强类型实体、成长表、抓包映射、图标补齐、未发布/占位行排除与覆盖率报告 |
 | `repository` | 分目录写出、manifest SHA-256 与离线校验 |
 | `pack` | 裁剪并封装两套版本化产物，校验 deflate 往返、强类型与最低条目数 |
 | `fetch` | 数据维护者专用的上游同步与快照缓存，不进入桌面依赖图 |
@@ -68,9 +68,9 @@ cargo test -p genshin-data-gen
 cargo clippy -p genshin-data-gen --all-targets -- -D warnings
 ```
 
-仓库内夹具在 `tests/data/{anime,snap,genshin-db,observation}`，覆盖 `build → pack → verify`、五类图标补齐、第三方域名拒绝、冲突裁决、键碰撞、缺字段告警、二次构建/打包零 diff 与哈希篡改失败。
+仓库内夹具在 `tests/data/{anime,snap,genshin-db,observation}`，覆盖 `build → pack → verify`、五类图标补齐、第三方域名拒绝、冲突裁决、键碰撞、缺字段告警、二次构建/打包零 diff 与哈希篡改失败；`tests/build.rs` 另有未命名材料正/反例、`KeySigil` 正例与未登记材料同名碰撞反例。
 
-真实上游全量构建用例默认 `#[ignore]`，在本机检出三源后执行：
+真实上游全量构建用例默认 `#[ignore]`，在本机检出三源后执行（7.2 上游 `build → verify` 与 `pack → verify --release-minimums` 已实测通过）：
 
 ```powershell
 $env:GENSHIN_DATA_GEN_ANIME_GAME_DATA = 'D:\checkouts\AnimeGameData'

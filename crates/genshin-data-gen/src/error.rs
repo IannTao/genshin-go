@@ -41,7 +41,7 @@ pub enum GenError {
     OutputNotEmpty(PathBuf),
     /// Two entities in one domain derive the same GOOD key.
     #[error(
-        "GOOD 键碰撞（{domain}）：`{key}` 同时来自 {first_source}（ID {first_id}）与 {second_source}（ID {second_id}）"
+        "GOOD 键碰撞（{domain}）：`{key}` 同时来自 {first_source}（ID {first_id}）与 {second_source}（ID {second_id}）；建议：{suggestion}"
     )]
     GoodKeyCollision {
         /// Domain whose keys collided.
@@ -56,6 +56,8 @@ pub enum GenError {
         second_source: String,
         /// Second record internal ID.
         second_id: u32,
+        /// Actionable remedy shown after the two records.
+        suggestion: String,
     },
     /// A field required to build a typed entity is missing from every source.
     #[error("上游字段缺失：{domain} ID {id} 的 `{field}` 在三个来源中均不存在")]

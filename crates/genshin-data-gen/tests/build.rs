@@ -453,6 +453,241 @@ fn second_pack_is_byte_identical() {
 }
 
 #[test]
+fn unnamed_materials_use_the_explicit_exclusion_list() {
+    let source = temp_root("unnamed-material-source");
+    copy_dir(&fixture("anime"), &source);
+    append_array_rows(
+        &source.join("ExcelBinOutput/MaterialExcelConfigData.json"),
+        &[
+            // ID 2800 is on the reviewed exclusion list and must be skipped.
+            serde_json::json!({
+                "id": 2800,
+                "rankLevel": 1,
+                "itemType": "ITEM_MATERIAL",
+                "materialType": "MATERIAL_ADSORBATE"
+            }),
+        ],
+    );
+    let output = temp_root("unnamed-material-output");
+    let mut build_options = options(&output);
+    build_options.anime_game_data = source;
+    build(&build_options).expect("explicitly excluded nameless material is skipped");
+
+    let materials = read_json(&output.join("locales/zh-CN/materials.json"));
+    assert!(
+        materials["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .all(|entry| entry["id"] != 2800)
+    );
+    let coverage = read_json(&output.join("reports/coverage.json"));
+    assert!(
+        coverage["warnings"]
+            .as_array()
+            .expect("warnings")
+            .iter()
+            .any(|warning| warning["id"] == 2800 && warning["field"] == "name")
+    );
+}
+
+#[test]
+fn unlisted_nameless_material_still_fails_closed() {
+    let source = temp_root("unlisted-unnamed-source");
+    copy_dir(&fixture("anime"), &source);
+    append_array_rows(
+        &source.join("ExcelBinOutput/MaterialExcelConfigData.json"),
+        &[serde_json::json!({
+            "id": 2900,
+            "rankLevel": 1,
+            "itemType": "ITEM_MATERIAL",
+            "materialType": "MATERIAL_ADSORBATE"
+        })],
+    );
+    let output = temp_root("unlisted-unnamed-output");
+    let mut build_options = options(&output);
+    build_options.anime_game_data = source;
+    let error = build(&build_options).expect_err("unlisted nameless material must fail");
+    let message = error.to_string();
+    assert!(message.contains("2900"), "{message}");
+    assert!(message.contains("name"), "{message}");
+}
+
+#[test]
+fn key_sigil_family_uses_distinct_official_keys() {
+    let source = temp_root("key-sigil-source");
+    copy_dir(&fixture("anime"), &source);
+    let mut rows = Vec::new();
+    let mut chs = Vec::new();
+    let mut en = Vec::new();
+    for (index, id) in (100_934..=100_938).enumerate() {
+        let hash = 7_001 + u64::try_from(index).expect("small index");
+        rows.push(serde_json::json!({
+            "id": id,
+            "nameTextMapHash": hash,
+            "rankLevel": 1,
+            "itemType": "ITEM_MATERIAL",
+            "materialType": "CONSUME",
+            "icon": "UI_ItemIcon_KeySigil"
+        }));
+        chs.push((hash.to_string(), "键纹".to_owned()));
+        en.push((hash.to_string(), "Key Sigil".to_owned()));
+    }
+    append_array_rows(
+        &source.join("ExcelBinOutput/MaterialExcelConfigData.json"),
+        &rows,
+    );
+    append_text_entries(&source.join("TextMap/TextMapCHS.json"), &chs);
+    append_text_entries(&source.join("TextMap/TextMapEN.json"), &en);
+
+    let output = temp_root("key-sigil-output");
+    let mut build_options = options(&output);
+    build_options.anime_game_data = source;
+    build(&build_options).expect("Key Sigil family builds");
+
+    let materials = read_json(&output.join("locales/zh-CN/materials.json"));
+    let keys: BTreeMap<u64, String> = materials["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .filter_map(|entry| {
+            let id = entry["id"].as_u64()?;
+            if (100_934..=100_938).contains(&id) {
+                Some((id, entry["key"].as_str()?.to_owned()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    for (id, expected) in [
+        (100_934, "KeySigil0"),
+        (100_935, "KeySigil1"),
+        (100_936, "KeySigil2"),
+        (100_937, "KeySigil3"),
+        (100_938, "KeySigil4"),
+    ] {
+        assert_eq!(keys.get(&id).map(String::as_str), Some(expected), "{id}");
+    }
+}
+
+#[test]
+fn unregistered_material_name_collision_still_fails_closed() {
+    let source = temp_root("material-collision-source");
+    copy_dir(&fixture("anime"), &source);
+    append_array_rows(
+        &source.join("ExcelBinOutput/MaterialExcelConfigData.json"),
+        &[
+            serde_json::json!({
+                "id": 290_001,
+                "nameTextMapHash": 7_101,
+                "rankLevel": 1,
+                "itemType": "ITEM_MATERIAL",
+                "materialType": "CONSUME"
+            }),
+            serde_json::json!({
+                "id": 290_002,
+                "nameTextMapHash": 7_102,
+                "rankLevel": 1,
+                "itemType": "ITEM_MATERIAL",
+                "materialType": "CONSUME"
+            }),
+        ],
+    );
+    append_text_entries(
+        &source.join("TextMap/TextMapCHS.json"),
+        &[
+            ("7101".to_owned(), "双生测试素材".to_owned()),
+            ("7102".to_owned(), "双生测试素材".to_owned()),
+        ],
+    );
+    append_text_entries(
+        &source.join("TextMap/TextMapEN.json"),
+        &[
+            ("7101".to_owned(), "Twin Test Relic".to_owned()),
+            ("7102".to_owned(), "Twin Test Relic".to_owned()),
+        ],
+    );
+
+    let output = temp_root("material-collision-output");
+    let mut build_options = options(&output);
+    build_options.anime_game_data = source;
+    let error = build(&build_options).expect_err("unregistered material collision fails");
+    let message = error.to_string();
+    assert!(message.contains("TwinTestRelic"), "{message}");
+    assert!(message.contains("290001"), "{message}");
+    assert!(message.contains("290002"), "{message}");
+    assert!(message.contains("建议"), "{message}");
+}
+
+#[test]
+fn unregistered_key_sigil_variant_still_fails_closed() {
+    let source = temp_root("unregistered-key-sigil-source");
+    copy_dir(&fixture("anime"), &source);
+    append_array_rows(
+        &source.join("ExcelBinOutput/MaterialExcelConfigData.json"),
+        &[
+            serde_json::json!({
+                "id": 290_101,
+                "nameTextMapHash": 7_201,
+                "rankLevel": 1,
+                "itemType": "ITEM_MATERIAL",
+                "materialType": "CONSUME"
+            }),
+            serde_json::json!({
+                "id": 290_102,
+                "nameTextMapHash": 7_202,
+                "rankLevel": 1,
+                "itemType": "ITEM_MATERIAL",
+                "materialType": "CONSUME"
+            }),
+        ],
+    );
+    append_text_entries(
+        &source.join("TextMap/TextMapCHS.json"),
+        &[
+            ("7201".to_owned(), "新键纹变体".to_owned()),
+            ("7202".to_owned(), "新键纹变体".to_owned()),
+        ],
+    );
+    append_text_entries(
+        &source.join("TextMap/TextMapEN.json"),
+        &[
+            ("7201".to_owned(), "Brand New Key Sigil".to_owned()),
+            ("7202".to_owned(), "Brand New Key Sigil".to_owned()),
+        ],
+    );
+
+    let output = temp_root("unregistered-key-sigil-output");
+    let mut build_options = options(&output);
+    build_options.anime_game_data = source;
+    let error = build(&build_options).expect_err("unregistered Key Sigil variant fails");
+    let message = error.to_string();
+    assert!(message.contains("BrandNewKeySigil"), "{message}");
+    assert!(message.contains("290101"), "{message}");
+    assert!(message.contains("290102"), "{message}");
+}
+
+fn append_array_rows(path: &Path, rows: &[Value]) {
+    let mut document = read_json(path);
+    let array = document.as_array_mut().expect("fixture is an array");
+    array.extend(rows.iter().cloned());
+    let mut bytes = serde_json::to_vec_pretty(&document).expect("serializes fixture");
+    bytes.push(b'\n');
+    std::fs::write(path, bytes).expect("writes fixture");
+}
+
+fn append_text_entries(path: &Path, entries: &[(String, String)]) {
+    let mut document = read_json(path);
+    let object = document.as_object_mut().expect("text map is an object");
+    for (key, value) in entries {
+        object.insert(key.clone(), Value::String(value.clone()));
+    }
+    let mut bytes = serde_json::to_vec_pretty(&document).expect("serializes text map");
+    bytes.push(b'\n');
+    std::fs::write(path, bytes).expect("writes text map");
+}
+
+#[test]
 #[ignore = "需要本机检出 AnimeGameData、Snap.Metadata 与 genshin-db，并设置 GENSHIN_DATA_GEN_* 环境变量"]
 fn real_upstream_build() {
     let Ok(anime) = std::env::var("GENSHIN_DATA_GEN_ANIME_GAME_DATA") else {

@@ -24,6 +24,7 @@ mod derive;
 mod error;
 mod fetch;
 mod input;
+mod material_collision_allowlist;
 mod merge;
 mod observation;
 mod pack;

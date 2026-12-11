@@ -41,13 +41,17 @@ use genshin_data::keys::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::derive::{character_key, derive_key, material_key, register_key};
+use crate::derive::{
+    character_key, collision_suggestion, derive_key, material_key, material_variant_key,
+    register_key, weapon_key,
+};
 use crate::error::GenError;
 use crate::input::{
     CORE_AVATAR_CURVE, CORE_AVATAR_EXTRA_LEVEL, CORE_AVATAR_LEVEL, CORE_ENEMY_CURVE,
     CORE_RELIQUARY_AFFIX, CORE_RELIQUARY_LEVEL, CORE_WEAPON_CURVE, CORE_WEAPON_LEVEL,
     CoverageWarning, Domain as SourceDomain, SourceBundle, SourceName,
 };
+use crate::material_collision_allowlist::DUPLICATE_MATERIAL_BASE_KEYS;
 use crate::merge::{Conflict, MergedRecord, merge_domain};
 use crate::observation::{ObservationKind, ObservationSnapshot, validate_icon_url};
 
@@ -116,43 +120,105 @@ pub(crate) fn convert(bundle: &SourceBundle) -> Result<Converted, GenError> {
     let characters_domain = merge_domain(SourceDomain::Characters, bundle)?;
     conflicts.extend(characters_domain.conflicts);
     let mut character_records = characters_domain.records;
-    drop_duplicate_traveler(&mut character_records, &mut warnings);
+    drop_unreleased_records(
+        SourceDomain::Characters,
+        &mut character_records,
+        bundle,
+        &mut warnings,
+    );
+    drop_duplicate_character_rows(&mut character_records, &mut warnings);
+    drop_skill_depotless_characters(&mut character_records, &mut warnings);
 
     let weapons_domain = merge_domain(SourceDomain::Weapons, bundle)?;
     conflicts.extend(weapons_domain.conflicts);
     let mut weapon_records = weapons_domain.records;
+    drop_unreleased_records(
+        SourceDomain::Weapons,
+        &mut weapon_records,
+        bundle,
+        &mut warnings,
+    );
+    drop_duplicate_weapon_rows(&mut weapon_records, &mut warnings);
 
     let artifacts_domain = merge_domain(SourceDomain::ArtifactSets, bundle)?;
     conflicts.extend(artifacts_domain.conflicts);
     let mut artifact_records = artifacts_domain.records;
+    drop_unreleased_records(
+        SourceDomain::ArtifactSets,
+        &mut artifact_records,
+        bundle,
+        &mut warnings,
+    );
 
     let materials_domain = merge_domain(SourceDomain::Materials, bundle)?;
     conflicts.extend(materials_domain.conflicts);
     let mut material_records = materials_domain.records;
+    exclude_known_unnamed_records(
+        "materials",
+        &mut material_records,
+        KNOWN_UNNAMED_MATERIALS,
+        &mut warnings,
+    );
 
     let domains_domain = merge_domain(SourceDomain::Domains, bundle)?;
     conflicts.extend(domains_domain.conflicts);
     let mut domain_records = domains_domain.records;
+    drop_unreleased_records(
+        SourceDomain::Domains,
+        &mut domain_records,
+        bundle,
+        &mut warnings,
+    );
 
     let enemies_domain = merge_domain(SourceDomain::Enemies, bundle)?;
     conflicts.extend(enemies_domain.conflicts);
     let mut enemy_records = enemies_domain.records;
+    drop_unreleased_records(
+        SourceDomain::Enemies,
+        &mut enemy_records,
+        bundle,
+        &mut warnings,
+    );
 
     let achievements_domain = merge_domain(SourceDomain::Achievements, bundle)?;
     conflicts.extend(achievements_domain.conflicts);
-    let achievement_records = achievements_domain.records;
+    let mut achievement_records = achievements_domain.records;
+    drop_unreleased_records(
+        SourceDomain::Achievements,
+        &mut achievement_records,
+        bundle,
+        &mut warnings,
+    );
 
     let groups_domain = merge_domain(SourceDomain::AchievementGroups, bundle)?;
     conflicts.extend(groups_domain.conflicts);
     let mut group_records = groups_domain.records;
+    drop_unreleased_records(
+        SourceDomain::AchievementGroups,
+        &mut group_records,
+        bundle,
+        &mut warnings,
+    );
 
     let foods_domain = merge_domain(SourceDomain::Foods, bundle)?;
     conflicts.extend(foods_domain.conflicts);
     let mut food_records = foods_domain.records;
+    drop_unreleased_records(
+        SourceDomain::Foods,
+        &mut food_records,
+        bundle,
+        &mut warnings,
+    );
 
     let crafts_domain = merge_domain(SourceDomain::Crafts, bundle)?;
     conflicts.extend(crafts_domain.conflicts);
-    let craft_records = crafts_domain.records;
+    let mut craft_records = crafts_domain.records;
+    drop_unreleased_records(
+        SourceDomain::Crafts,
+        &mut craft_records,
+        bundle,
+        &mut warnings,
+    );
 
     let mut icons = BTreeMap::new();
     if let Some(snapshot) = bundle.observation.as_ref() {
@@ -215,14 +281,16 @@ pub(crate) fn convert(bundle: &SourceBundle) -> Result<Converted, GenError> {
         validate_icon_urls(records, domain)?;
     }
 
-    let material_keys = derive_material_keys(&material_records)?;
+    let material_keys = derive_material_keys(&material_records, &mut warnings)?;
     let material_names: BTreeMap<u32, String> = material_records
         .iter()
         .filter_map(|record| Some((record.id, record.trimmed(&["name"])?.to_owned())))
         .collect();
     let character_keys = derive_character_keys(&character_records)?;
     let weapon_keys = derive_simple_keys("weapons", &weapon_records, |record| {
-        record.trimmed(&["englishName"]).map(derive_key)
+        record
+            .trimmed(&["englishName"])
+            .map(|name| weapon_key(record.id, name))
     })?;
     let artifact_keys = derive_simple_keys("artifact-sets", &artifact_records, |record| {
         record.trimmed(&["englishName"]).map(derive_key)
@@ -394,40 +462,269 @@ fn validate_icon_urls(records: &[MergedRecord], domain: &'static str) -> Result<
     Ok(())
 }
 
-fn drop_duplicate_traveler(records: &mut Vec<MergedRecord>, warnings: &mut Vec<CoverageWarning>) {
-    let has_aether = records.iter().any(|record| record.id == 10_000_005);
-    let has_lumine = records.iter().any(|record| record.id == 10_000_007);
-    if has_aether && has_lumine {
-        records.retain(|record| record.id != 10_000_007);
+/// Drops AnimeGameData-only rows that neither Snap.Metadata nor genshin-db
+/// ships.
+///
+/// For every non-material domain, presence in either downstream source is the
+/// explicit release signal. The 7.2 dump contains test avatars, discarded story
+/// weapons, placeholder sets, and unreleased domains/monsters that have no
+/// player-facing release record (and often no required field). A new row is
+/// skipped with a coverage warning instead of aborting the build; a row present
+/// in Snap or genshin-db is never dropped here.
+fn drop_unreleased_records(
+    domain: SourceDomain,
+    records: &mut Vec<MergedRecord>,
+    bundle: &SourceBundle,
+    warnings: &mut Vec<CoverageWarning>,
+) {
+    let released: BTreeSet<u32> = [SourceName::SnapMetadata, SourceName::GenshinDb]
+        .into_iter()
+        .filter_map(|source| bundle.data.iter().find(|data| data.name == source))
+        .flat_map(|data| data.records(domain).iter().map(|record| record.id))
+        .collect();
+    let mut dropped = Vec::new();
+    records.retain(|record| {
+        let named =
+            record.trimmed(&["name"]).is_some() || record.trimmed(&["englishName"]).is_some();
+        if released.contains(&record.id) && named {
+            return true;
+        }
+        dropped.push(record.id);
+        false
+    });
+    for id in dropped {
         warnings.push(CoverageWarning::new(
-            "characters",
-            Some(10_000_007),
-            "traveler",
-            "空与荧共享官方 GOOD 键 `Traveler`，已保留空并跳过荧",
+            domain.as_str(),
+            Some(id),
+            "source",
+            "仅 AnimeGameData 存在或缺少汉英显示名称的未发布/测试条目，已跳过（见 docs/genshin-data-repository.md）",
         ));
     }
 }
 
-fn derive_material_keys(records: &[MergedRecord]) -> Result<BTreeMap<u32, MaterialKey>, GenError> {
+/// Special `奇偶` manekin avatars that genshin-db publishes without a talent or
+/// constellation library (`manekin.json` / `manekina.json`).
+///
+/// They are growth-rule markers (`PARITY_MALE_ID` / `PARITY_FEMALE_ID`), not
+/// playable skill-depot characters, so `core/growth-rules.json` keeps their IDs
+/// while the encyclopedia catalog skips the character row with a warning.
+const SKILL_DEPOTLESS_CHARACTERS: &[u32] = &[10_000_117, 10_000_118];
+
+fn drop_skill_depotless_characters(
+    records: &mut Vec<MergedRecord>,
+    warnings: &mut Vec<CoverageWarning>,
+) {
+    for id in SKILL_DEPOTLESS_CHARACTERS {
+        let present = records.iter().any(|record| record.id == *id);
+        if !present {
+            continue;
+        }
+        records.retain(|record| record.id != *id);
+        warnings.push(CoverageWarning::new(
+            "characters",
+            Some(*id),
+            "talents",
+            "奇偶人偶没有天赋/命座库，仅作为成长规则 ID 使用，已跳过角色目录条目",
+        ));
+    }
+}
+
+/// Explicit character rows that duplicate a canonical row under one GOOD key.
+///
+/// GOOD v3 has one alias per character. `AnimeGameData` 7.2 (build
+/// `CNRELWin7.2.0`) ships extra rows whose English names collide: male/female
+/// Traveler variants, crossbow Traveler rows without an element, and `1009xxx`
+/// test copies of Ineffa and Columbina. The canonical row is the lower,
+/// released internal ID; the duplicates are skipped with a coverage warning.
+/// An unlisted collision still reaches the fail-closed gate, so a new upstream
+/// duplicate must be reviewed and added here explicitly.
+const DUPLICATE_CHARACTER_ROWS: &[(u32, u32)] = &[
+    (10_000_007, 10_000_005),
+    (10_000_134, 10_000_005),
+    (10_000_135, 10_000_005),
+    (10_000_903, 10_000_116),
+    (10_000_904, 10_000_125),
+    (11_000_039, 11_000_017),
+];
+
+fn drop_duplicate_character_rows(
+    records: &mut Vec<MergedRecord>,
+    warnings: &mut Vec<CoverageWarning>,
+) {
+    for (duplicate, canonical) in DUPLICATE_CHARACTER_ROWS {
+        let has_canonical = records.iter().any(|record| record.id == *canonical);
+        let has_duplicate = records.iter().any(|record| record.id == *duplicate);
+        if !has_canonical || !has_duplicate {
+            continue;
+        }
+        records.retain(|record| record.id != *duplicate);
+        warnings.push(CoverageWarning::new(
+            "characters",
+            Some(*duplicate),
+            "key",
+            format!("与 ID {canonical} 共享英文名与 GOOD 键，已保留 {canonical} 并跳过该重复行"),
+        ));
+    }
+}
+
+/// Explicit weapon rows that duplicate a canonical row with no distinct
+/// `genshin-db` entry.
+///
+/// `11429` and `11506` are unreleased copies of "Sword of Narzissenkreuz" and
+/// "Primordial Jade Cutter"; genshin-db publishes only the canonical IDs
+/// `11428` and `11505`. Skipping them keeps one stable GOOD key per released
+/// weapon; any other duplicate still fails the key gate.
+const DUPLICATE_WEAPON_ROWS: &[(u32, u32)] = &[(11_429, 11_428), (11_506, 11_505)];
+
+fn drop_duplicate_weapon_rows(
+    records: &mut Vec<MergedRecord>,
+    warnings: &mut Vec<CoverageWarning>,
+) {
+    for (duplicate, canonical) in DUPLICATE_WEAPON_ROWS {
+        let has_canonical = records.iter().any(|record| record.id == *canonical);
+        let has_duplicate = records.iter().any(|record| record.id == *duplicate);
+        if !has_canonical || !has_duplicate {
+            continue;
+        }
+        records.retain(|record| record.id != *duplicate);
+        warnings.push(CoverageWarning::new(
+            "weapons",
+            Some(*duplicate),
+            "key",
+            format!(
+                "与 ID {canonical} 同名且无独立 genshin-db 条目，已保留 {canonical} 并跳过该重复行"
+            ),
+        ));
+    }
+}
+
+/// Materials that upstream ships without any display name in all three sources.
+///
+/// Verified against `AnimeGameData` 7.2 (`CNRELWin7.2.0`), `Snap.Metadata`
+/// `5acafba` and `genshin-db` `8e5badd`: these IDs are internal placeholders
+/// (`MATERIAL_QUEST` / `MATERIAL_ADSORBATE` rows) with icon names but no
+/// `nameTextMapHash` text in `TextMap_MediumCHS.json`, no Snap row and no
+/// genshin-db file. They cannot produce a truthful locale name or GOOD key, so
+/// they are skipped from the player-facing materials domain and reported in
+/// `reports/coverage.json`. Any other unnamed material is left in place and
+/// still fails `build` through the missing-`name` gate; adding an ID here is an
+/// explicit, reviewable decision rather than a silent drop.
+const KNOWN_UNNAMED_MATERIALS: &[u32] = &[2_800, 101_555, 101_556, 101_557, 121_117, 121_534];
+
+fn exclude_known_unnamed_records(
+    domain: &'static str,
+    records: &mut Vec<MergedRecord>,
+    known: &[u32],
+    warnings: &mut Vec<CoverageWarning>,
+) {
+    records.retain(|record| {
+        if known.contains(&record.id) {
+            warnings.push(CoverageWarning::new(
+                domain,
+                Some(record.id),
+                "name",
+                "上游三源均未提供可用的显示名称或英文名，已按显式排除清单跳过（见 docs/genshin-data-repository.md）",
+            ));
+            return false;
+        }
+        true
+    });
+}
+
+/// Derives every material key with a deterministic, documented disambiguation
+/// pass.
+///
+/// Materials whose English name is missing receive the stable synthetic base
+/// `VirtualMaterial<id>`; the coverage report records each one. A base key that
+/// several internal IDs share (TCG cards are named after their characters, for
+/// example) is suffixed with the internal ID by the registered
+/// [`material_variant_key`] rule. The final keys still go through
+/// [`register_key`], so any collision that survives this pass remains
+/// fail-closed.
+fn derive_material_keys(
+    records: &[MergedRecord],
+    warnings: &mut Vec<CoverageWarning>,
+) -> Result<BTreeMap<u32, MaterialKey>, GenError> {
+    let mut bases: Vec<(u32, String, &str)> = Vec::with_capacity(records.len());
+    for record in records {
+        let derived = record
+            .trimmed(&["englishName"])
+            .map(|english| material_key(record.id, english))
+            .unwrap_or_default();
+        let base = if derived.is_empty() {
+            let synthetic = format!("VirtualMaterial{}", record.id);
+            warnings.push(CoverageWarning::new(
+                "materials",
+                Some(record.id),
+                "englishName",
+                format!("上游未提供可派生的英文名，使用稳定合成键 `{synthetic}`"),
+            ));
+            synthetic
+        } else {
+            derived
+        };
+        bases.push((record.id, base, record.first_source.label()));
+    }
+
+    let mut occurrences = BTreeMap::<String, Vec<u32>>::new();
+    for (id, base, _) in &bases {
+        occurrences.entry(base.clone()).or_default().push(*id);
+    }
+    let sources: BTreeMap<u32, &str> = bases.iter().map(|(id, _, source)| (*id, *source)).collect();
+
     let mut keys = BTreeMap::new();
     let mut registry = BTreeMap::new();
-    for record in records {
-        let english = record
-            .trimmed(&["englishName"])
-            .ok_or(GenError::MissingField {
-                domain: "materials",
-                id: record.id,
-                field: "englishName",
-            })?;
-        let key = MaterialKey::from_key(&material_key(record.id, english))?;
+    for (id, base, source) in bases {
+        let key = match occurrences.get(base.as_str()) {
+            Some(ids) if ids.len() > 1 => {
+                if !DUPLICATE_MATERIAL_BASE_KEYS.contains(&base.as_str()) {
+                    let first_id = ids[0];
+                    let second_id = ids[1];
+                    return Err(GenError::GoodKeyCollision {
+                        domain: "materials",
+                        key: base,
+                        first_source: sources
+                            .get(&first_id)
+                            .copied()
+                            .unwrap_or("unknown")
+                            .to_owned(),
+                        first_id,
+                        second_source: sources
+                            .get(&second_id)
+                            .copied()
+                            .unwrap_or("unknown")
+                            .to_owned(),
+                        second_id,
+                        suggestion: collision_suggestion("materials"),
+                    });
+                }
+                if ids.last() == Some(&id) {
+                    warnings.push(CoverageWarning::new(
+                        "materials",
+                        Some(id),
+                        "key",
+                        format!(
+                            "英文名 `{base}` 被多个内部 ID 共享，按登记规则追加内部 ID：{}",
+                            ids.iter()
+                                .map(|id| format!("`{base}{id}`"))
+                                .collect::<Vec<_>>()
+                                .join("、")
+                        ),
+                    ));
+                }
+                material_variant_key(&base, id)
+            }
+            _ => base,
+        };
+        let key = MaterialKey::from_key(&key)?;
         register_key(
             "materials",
             &mut registry,
             key.as_str().to_owned(),
-            record.id,
-            record.first_source.label(),
+            id,
+            source,
         )?;
-        keys.insert(record.id, key);
+        keys.insert(id, key);
     }
     Ok(keys)
 }
@@ -553,11 +850,23 @@ fn build_characters(
         let side_icon_name = record
             .trimmed(&["sideIconName"])
             .map_or_else(String::new, ToOwned::to_owned);
+        let title = record
+            .trimmed(&["title"])
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| {
+                warnings.push(CoverageWarning::new(
+                    "characters",
+                    Some(record.id),
+                    "title",
+                    "三个来源均未提供角色称号，回退为角色名",
+                ));
+                name.clone()
+            });
         characters.push(Character {
             id: InternalId::new(record.id),
             key,
             name,
-            title: record.trimmed(&["title"]).unwrap_or_default().to_owned(),
+            title,
             description: record
                 .trimmed(&["description"])
                 .unwrap_or_default()
@@ -1650,7 +1959,17 @@ fn build_materials(
                 field: "key",
             })?;
         let name = required_text(record, "materials", &["name"])?;
-        let rarity = required_rarity(record, "materials", &["rarity"])?;
+        let rarity = if let Some(rarity) = record.text(&["rarity"]).and_then(parse_rarity) {
+            rarity
+        } else {
+            warnings.push(CoverageWarning::new(
+                "materials",
+                Some(record.id),
+                "rarity",
+                "三个来源均未提供可识别的品阶，按 1 星材料处理",
+            ));
+            Rarity::One
+        };
         let category = record
             .text(&["category"])
             .and_then(parse_material_category)
@@ -1767,12 +2086,22 @@ fn build_domains(
                             .as_u64()
                             .and_then(|raw| u32::try_from(raw).ok())
                             .or_else(|| value_u32(item, &["id", "Id"]))?;
-                        let name = item
+                        let Some(name) = item
                             .get("name")
                             .and_then(Value::as_str)
                             .map(ToOwned::to_owned)
                             .or_else(|| enemy_names.get(&id).cloned())
-                            .unwrap_or_default();
+                        else {
+                            warnings.push(CoverageWarning::new(
+                                "domains",
+                                Some(record.id),
+                                "monsters",
+                                format!(
+                                    "敌人 ID {id} 不在已发布的敌人目录中，已从秘境怪物列表跳过"
+                                ),
+                            ));
+                            return None;
+                        };
                         Some(MonsterSpawn::new(InternalId::new(id), name))
                     })
                     .collect()
@@ -2518,13 +2847,19 @@ fn overlay_weapon_experience(
         ));
         return;
     }
-    let mut curves: Vec<Vec<u32>> = vec![vec![0]; 5];
-    for level in 1..90 {
-        let values = required.get(&level).cloned().unwrap_or_default();
-        for (index, value) in values.iter().enumerate() {
-            let next = curves[index].last().copied().unwrap_or(0) + value;
-            curves[index].push(next);
+    let mut curves: Vec<Vec<u32>> = Vec::with_capacity(5);
+    for (index, max_level) in [70_usize, 70, 90, 90, 90].into_iter().enumerate() {
+        let mut curve: Vec<u32> = vec![0];
+        for level in 1..max_level {
+            let value = required
+                .get(&u64::try_from(level).unwrap_or(0))
+                .and_then(|values| values.get(index))
+                .copied()
+                .unwrap_or(0);
+            let next = curve.last().copied().unwrap_or(0).saturating_add(value);
+            curve.push(next);
         }
+        curves.push(curve);
     }
     growth["weaponExperience"] = serde_json::to_value(curves).unwrap_or(Value::Null);
 }
@@ -3212,7 +3547,7 @@ fn parse_rarity(raw: &str) -> Option<Rarity> {
         "QUALITY_GREEN" => Some(Rarity::Two),
         "QUALITY_BLUE" => Some(Rarity::Three),
         "QUALITY_PURPLE" => Some(Rarity::Four),
-        "QUALITY_ORANGE" => Some(Rarity::Five),
+        "QUALITY_ORANGE" | "QUALITY_ORANGE_SP" => Some(Rarity::Five),
         other => other
             .parse::<u8>()
             .ok()
