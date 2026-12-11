@@ -89,7 +89,9 @@ jobs:
             if ($response.StatusCode -ne 200) {
               throw "读取 $url 失败：HTTP $($response.StatusCode)"
             }
-            $existing = $response.Content | ConvertFrom-Json
+            $content = $response.Content
+            if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
+            $existing = $content | ConvertFrom-Json
             $existingVersion = [string]$existing.version
             Assert-SemVer -Version $existingVersion -Label "$($check.Label) 通道现有清单版本"
             if ((Compare-SemVer -Left $version -Right $existingVersion) -le 0) {
@@ -222,9 +224,9 @@ jobs:
             throw '回读更新包大小不一致'
           }
 
-          $isLatest = gh release view $tag --json isLatest --jq .isLatest
-          if ($LASTEXITCODE -ne 0) { throw "读取 Release $tag 状态失败" }
-          if ($isLatest.Trim() -ne 'false') { throw "Release $tag 不应成为 Latest" }
+          $latestTag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -ne 0) { throw '读取仓库 Latest Release 失败' }
+          if ($latestTag.Trim() -eq $tag) { throw "Release $tag 不应成为 Latest" }
 
           Write-Host "发布校验通过：$tag $($remote.version) size=$($remoteAsset.size) sha256=$($remoteAsset.sha256)"
 

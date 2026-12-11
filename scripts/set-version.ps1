@@ -62,10 +62,10 @@ function Set-CargoLockVersion([string]$PackageName, [string]$NewVersion) {
     $relativePath = 'Cargo.lock'
     $pattern = '(?ms)(\[\[package\]\]\r?\nname = "' + [regex]::Escape($PackageName) + '"\r?\nversion = ")[^"]*(")'
     $content = Get-RepositoryText $relativePath
-    $updated = [regex]::Replace($content, $pattern, '${1}' + $NewVersion + '${2}', 1)
-    if ($updated -eq $content) {
+    if (-not [regex]::IsMatch($content, $pattern)) {
         throw "Cargo.lock 中未找到包 $PackageName 的 version 字段"
     }
+    $updated = [regex]::Replace($content, $pattern, '${1}' + $NewVersion + '${2}', 1)
     Set-RepositoryText $relativePath $updated
 }
 
