@@ -1,6 +1,6 @@
 use super::{
-    DesktopHost, MiyoushePort, PlaytimeSample, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH,
-    WorkbenchRuntime, launcher,
+    DesktopHost, LoginItemRead, LoginItemState, LoginItemWrite, MiyoushePort, PlaytimeSample,
+    SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, WorkbenchRuntime, launcher,
 };
 use crate::{
     accounts::Authorization,
@@ -88,10 +88,74 @@ impl MiyoushePort for LayoutMiyoushe {
     }
 }
 
+struct LayoutLoginItem {
+    state: Mutex<LoginItemState>,
+    calls: Mutex<Vec<bool>>,
+}
+
+impl LayoutLoginItem {
+    fn new(state: LoginItemState) -> Self {
+        Self {
+            state: Mutex::new(state),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn state(&self) -> LoginItemState {
+        *self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn calls(&self) -> Vec<bool> {
+        self.calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+static NEXT_LOGIN_ITEM_ID: AtomicU64 = AtomicU64::new(1);
+static LOGIN_ITEMS: LazyLock<Mutex<HashMap<u64, Arc<LayoutLoginItem>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn register_login_item(state: LoginItemState) -> (u64, Arc<LayoutLoginItem>) {
+    let id = NEXT_LOGIN_ITEM_ID.fetch_add(1, Ordering::Relaxed);
+    let control = Arc::new(LayoutLoginItem::new(state));
+    LOGIN_ITEMS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(id, Arc::clone(&control));
+    (id, control)
+}
+
+fn take_login_item(id: u64) -> Arc<LayoutLoginItem> {
+    LOGIN_ITEMS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&id)
+        .unwrap_or_else(|| Arc::new(LayoutLoginItem::new(LoginItemState::Unavailable)))
+}
+
+thread_local! {
+    static NEXT_LOGIN_ITEM_STATE: std::cell::RefCell<Option<LoginItemState>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn seed_login_item(state: LoginItemState) {
+    NEXT_LOGIN_ITEM_STATE.with(|seed| *seed.borrow_mut() = Some(state));
+}
+
+fn take_seeded_login_item() -> LoginItemState {
+    NEXT_LOGIN_ITEM_STATE.with(|seed| seed.borrow_mut().take().unwrap_or(LoginItemState::Disabled))
+}
+
 struct LayoutDesktop {
     discovered: Vec<PathBuf>,
     saved: Option<PathBuf>,
     running: bool,
+    login_item: Arc<LayoutLoginItem>,
 }
 
 impl DesktopHost for LayoutDesktop {
@@ -117,6 +181,34 @@ impl DesktopHost for LayoutDesktop {
             wall_clock: UNIX_EPOCH + Duration::from_secs(SAMPLE_WALL),
             active: Duration::from_secs(SAMPLE_WALL),
         })
+    }
+
+    fn login_item(&self) -> LoginItemRead {
+        let state = self.login_item.state();
+        Box::pin(async move { state })
+    }
+
+    fn set_login_item(&self, enabled: bool) -> LoginItemWrite {
+        self.login_item
+            .calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(enabled);
+        let state = self.login_item.state();
+        if state == LoginItemState::Unavailable {
+            return Box::pin(async { Err("当前环境不支持开机自启".to_owned()) });
+        }
+        let next = if enabled {
+            LoginItemState::Enabled
+        } else {
+            LoginItemState::Disabled
+        };
+        *self
+            .login_item
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
+        Box::pin(async move { Ok(next) })
     }
 }
 
@@ -403,6 +495,7 @@ struct TestLauncherProps {
     running: Prop<bool>,
     proxy: Prop<String>,
     proxy_control_id: Prop<u64>,
+    login_item_id: Prop<u64>,
 }
 
 #[component]
@@ -416,6 +509,7 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .collect(),
         saved: props.saved.get_untracked().map(PathBuf::from),
         running: props.running.get_untracked(),
+        login_item: take_login_item(props.login_item_id.get_untracked()),
     });
     let miyoushe: Rc<dyn MiyoushePort> = Rc::new(LayoutMiyoushe { day: SAMPLE_DAY });
     let (initial_status, initial_uid) = proxy_config(&props.proxy.get_untracked());
@@ -518,6 +612,7 @@ struct LayoutHarness {
     running: bool,
     proxy: String,
     proxy_control: Arc<LayoutProxyControl>,
+    login_item: Arc<LayoutLoginItem>,
 }
 
 impl LayoutHarness {
@@ -620,6 +715,7 @@ impl LayoutHarness {
         let mut core = Core::new(ApproxTextEngine, size(px(width), px(height)));
         let proxy_props = proxy.clone();
         let (proxy_control_id, proxy_control) = register_proxy_control();
+        let (login_item_id, login_item) = register_login_item(take_seeded_login_item());
         core.mount_root(&Root::new::<TestLauncher>(move || TestLauncherProps {
             data_dir: Prop::new(data_dir.clone()),
             discovered: Prop::new(discovered_props.clone()),
@@ -627,6 +723,7 @@ impl LayoutHarness {
             running: Prop::new(running),
             proxy: Prop::new(proxy_props.clone()),
             proxy_control_id: Prop::new(proxy_control_id),
+            login_item_id: Prop::new(login_item_id),
         }));
         let mut harness = Self {
             core,
@@ -644,6 +741,7 @@ impl LayoutHarness {
             running,
             proxy,
             proxy_control,
+            login_item,
         };
         harness.sync();
         Ok(harness)
@@ -677,6 +775,29 @@ impl LayoutHarness {
 
     fn proxy_control(&self) -> Arc<LayoutProxyControl> {
         Arc::clone(&self.proxy_control)
+    }
+
+    fn login_item_calls(&self) -> Vec<bool> {
+        self.login_item.calls()
+    }
+
+    fn login_item_state(&self) -> LoginItemState {
+        self.login_item.state()
+    }
+
+    fn set_system_login_item(&self, state: LoginItemState) {
+        *self
+            .login_item
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
+    }
+
+    fn run_tasks(&mut self) {
+        for _ in 0..8 {
+            self.core.run_component_tasks();
+            self.sync();
+        }
     }
 
     fn quit(&mut self) {
@@ -4632,11 +4753,83 @@ fn settings_document(root: &Path) -> Result<serde_json::Value, String> {
 }
 
 #[test]
+fn startup_card_reads_system_login_item_and_applies_changes() -> Result<(), String> {
+    seed_login_item(LoginItemState::Disabled);
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.run_tasks();
+
+    assert!(app.has("startup-launch-at-login"));
+    assert!(
+        app.text("startup-login-status").contains("未开启"),
+        "{}",
+        app.text("startup-login-status")
+    );
+
+    app.press("startup-launch-at-login");
+    app.run_tasks();
+    assert_eq!(app.login_item_calls(), vec![true]);
+    assert_eq!(app.login_item_state(), LoginItemState::Enabled);
+    assert!(
+        app.text("startup-login-status").contains("已开启"),
+        "{}",
+        app.text("startup-login-status")
+    );
+
+    app.press("startup-launch-at-login");
+    app.run_tasks();
+    assert_eq!(app.login_item_calls(), vec![true, false]);
+    assert_eq!(app.login_item_state(), LoginItemState::Disabled);
+    assert!(
+        app.text("startup-login-status").contains("未开启"),
+        "{}",
+        app.text("startup-login-status")
+    );
+
+    // An external change to the system login item is read again on refresh;
+    // the stored settings never cache it.
+    app.set_system_login_item(LoginItemState::Enabled);
+    app.press("startup-login-refresh");
+    app.run_tasks();
+    assert_eq!(app.login_item_calls(), vec![true, false]);
+    assert!(
+        app.text("startup-login-status").contains("已开启"),
+        "{}",
+        app.text("startup-login-status")
+    );
+    Ok(())
+}
+
+#[test]
+fn startup_card_explains_an_unavailable_login_item_without_calling_it() -> Result<(), String> {
+    seed_login_item(LoginItemState::Unavailable);
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.run_tasks();
+
+    assert!(
+        app.text("startup-login-status").contains("不可用"),
+        "{}",
+        app.text("startup-login-status")
+    );
+    app.press("startup-launch-at-login");
+    app.run_tasks();
+    assert_eq!(app.login_item_calls(), Vec::<bool>::new());
+    assert!(
+        app.text("startup-login-status").contains("不可用"),
+        "{}",
+        app.text("startup-login-status")
+    );
+    Ok(())
+}
+
+#[test]
 fn settings_appearance_and_update_preferences_survive_reopen() -> Result<(), String> {
     let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
     app.press("nav-settings");
     app.press("theme-option-dark");
     app.press("sidebar-option-collapsed");
+    app.press("startup-close-tray");
     app.press("settings-tab-library");
     app.press("encyclopedia-auto-check");
 
@@ -4654,6 +4847,13 @@ fn settings_appearance_and_update_preferences_survive_reopen() -> Result<(), Str
             .and_then(|value| value.get("sidebar_collapsed"))
             .and_then(serde_json::Value::as_bool),
         Some(true)
+    );
+    assert_eq!(
+        stored
+            .get("startup")
+            .and_then(|value| value.get("on_close"))
+            .and_then(serde_json::Value::as_str),
+        Some("tray")
     );
     assert_eq!(
         stored

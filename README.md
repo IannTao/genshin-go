@@ -6,6 +6,14 @@ Open **祈愿分析**, **背包仓库**, or **成就管理** from the sidebar to
 selected UID. Open **系统设置 → 资料库** to check for encyclopedia updates, toggle
 automatic startup checks, reset the downloaded pack, or manage the local image cache.
 
+Open **系统设置 → 常规 → 启动与窗口** to choose what closing the main window does.
+**退出应用** (the default) ends the launcher as before; **最小化到托盘** hides the
+window and keeps the app running, with **显示主窗口** and **退出** in the tray menu.
+The same card toggles Windows login startup. Its switch reads the system login item
+each time it is shown and on **刷新状态** instead of caching a value in
+`settings.json`; development runs explain that only the packaged app can register it.
+The launcher starts on **显示首页** and does not offer direct game startup from Settings.
+
 ## Windows plugin management
 
 Open **插件管理** and enable **启用注入** to manage local game plugins under the

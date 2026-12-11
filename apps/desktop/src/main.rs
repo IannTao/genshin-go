@@ -49,6 +49,8 @@ fn main() -> impl std::process::Termination {
             size: (1040, 720),
             #[cfg(not(target_os = "windows"))]
             size: (480, 640),
+            #[cfg(target_os = "windows")]
+            single_instance: true,
             ..Default::default()
         },
     )
