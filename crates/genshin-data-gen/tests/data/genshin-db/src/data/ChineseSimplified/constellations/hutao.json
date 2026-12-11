@@ -1,0 +1,34 @@
+{
+  "id": 4601,
+  "name": "胡桃",
+  "c1": {
+    "name": "赤团开时斜飞去",
+    "descriptionRaw": "重击不会消耗体力。",
+    "description": "重击不会消耗体力。"
+  },
+  "c2": {
+    "name": "最不安神晴又复雨",
+    "descriptionRaw": "血梅香伤害提高。",
+    "description": "血梅香伤害提高。"
+  },
+  "c3": {
+    "name": "逗留采血色",
+    "descriptionRaw": "技能等级提升3级。",
+    "description": "技能等级提升3级。"
+  },
+  "c4": {
+    "name": "伴君眠花房",
+    "descriptionRaw": "暴击率提高12%。",
+    "description": "暴击率提高12%。"
+  },
+  "c5": {
+    "name": "无可奈何燃花作香",
+    "descriptionRaw": "技能等级提升3级。",
+    "description": "技能等级提升3级。"
+  },
+  "c6": {
+    "name": "幽蝶能留一缕芳",
+    "descriptionRaw": "生命值降至25%以下时触发。",
+    "description": "生命值降至25%以下时触发。"
+  }
+}

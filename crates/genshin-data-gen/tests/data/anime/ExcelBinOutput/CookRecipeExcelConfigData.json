@@ -1,0 +1,29 @@
+[
+  {
+    "id": 1003,
+    "nameTextMapHash": 800,
+    "rankLevel": 1,
+    "foodType": "COOK_FOOD_HEAL",
+    "icon": "UI_ItemIcon_1003",
+    "inputVec": [
+      {
+        "id": 100062,
+        "count": 1
+      }
+    ],
+    "qualityOutputVec": [
+      {
+        "id": 108011,
+        "count": 1
+      },
+      {
+        "id": 108012,
+        "count": 1
+      },
+      {
+        "id": 108013,
+        "count": 1
+      }
+    ]
+  }
+]

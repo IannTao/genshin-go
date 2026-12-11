@@ -153,9 +153,26 @@ impl SettingsRuntime {
     #[cfg(all(target_os = "windows", not(test)))]
     pub(super) fn auto_refresh_if_needed(&self) {
         if let Some(library) = &self.library {
-            library.auto_refresh();
+            library.auto_refresh(self.store.settings().updates.encyclopedia.auto_check);
         }
     }
+}
+
+#[cfg(all(target_os = "windows", not(test)))]
+const ENCYCLOPEDIA_AUTO_REFRESH_ENV: &str = "GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH";
+
+/// Resolves the startup check from the saved preference and the developer override.
+///
+/// The test/development environment variable wins when it is set; otherwise the
+/// saved setting decides, and the settings default is already `true`.
+#[cfg(any(target_os = "windows", test))]
+fn resolve_auto_refresh(configured: bool, override_value: Option<&str>) -> bool {
+    override_value.map_or(configured, |value| {
+        !matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "off" | "none" | "false" | "0"
+        )
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -195,13 +212,9 @@ impl LibraryRuntime {
     }
 
     #[cfg(not(test))]
-    fn auto_refresh(&self) {
-        let enabled = std::env::var("GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH").map_or(true, |value| {
-            !matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "off" | "none" | "false" | "0"
-            )
-        });
+    fn auto_refresh(&self, configured: bool) {
+        let override_value = std::env::var(ENCYCLOPEDIA_AUTO_REFRESH_ENV).ok();
+        let enabled = resolve_auto_refresh(configured, override_value.as_deref());
         if enabled
             && self
                 .encyclopedia
@@ -257,6 +270,43 @@ impl LibraryRuntime {
                 self.cache_message.set("已清理图片缓存".into());
             }
             Err(error) => self.cache_message.set(error),
+        }
+    }
+
+    fn confirm_reset_encyclopedia(&self) {
+        let library = self.clone();
+        let answer = nsh_base::alert_dialog()
+            .title("确认重置资料包缓存？")
+            .description("会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。")
+            .cancel("cancel", "取消")
+            .destructive("reset", "确认重置")
+            .show();
+        spawn(async move {
+            if answer
+                .await
+                .is_ok_and(|result| result.action.as_deref() == Some("reset"))
+            {
+                library.reset_encyclopedia();
+            }
+        });
+    }
+
+    fn reset_encyclopedia(&self) {
+        let result = match self.encyclopedia.as_ref() {
+            Ok(encyclopedia) => encyclopedia.reset_cache(),
+            Err(error) => Err(error.clone()),
+        };
+        match result {
+            Ok(()) => {
+                if let Ok(encyclopedia) = &self.encyclopedia {
+                    self.status.set(Some(encyclopedia.status()));
+                }
+                self.refresh_message
+                    .set("已重置资料包缓存，当前使用内置资料".into());
+            }
+            Err(error) => self
+                .refresh_message
+                .set(format!("重置资料包缓存失败：{error}")),
         }
     }
 }
@@ -478,13 +528,12 @@ fn data_cache_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -
 
 fn updates_settings(store: SettingsStore) -> View {
     let switch = toggle_switch(
-        "encyclopedia-auto-check",
-        "资料包自动检查",
-        move || store.settings().updates.encyclopedia.auto_check,
+        "app-auto-check",
+        "应用自动检查",
+        move || store.settings().updates.app.auto_check,
         move || {
             store.update(|settings| {
-                settings.updates.encyclopedia.auto_check =
-                    !settings.updates.encyclopedia.auto_check;
+                settings.updates.app.auto_check = !settings.updates.app.auto_check;
             });
         },
     )
@@ -494,28 +543,40 @@ fn updates_settings(store: SettingsStore) -> View {
         .gap_3()
         .child(settings_card(
             "应用更新",
-            "应用更新将在后续版本接入；资料包手动检查在资料库。",
-            view().child(
-                text("当前版本仅记录更新偏好，不会下载或安装应用更新。")
-                    .w_full()
-                    .min_w(px(0.0))
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            ),
-        ))
-        .child(settings_card(
-            "资料包更新",
-            "开启后会在启动时自动检查游戏资料包更新；手动检查仍在资料库。",
+            "当前版本只保存更新偏好，不会下载或安装应用更新。",
             view()
-                .test_id("settings-update-preferences")
                 .w_full()
                 .min_w(px(0.0))
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_3()
-                .child(text("资料包自动检查").text_size(px(13.0)).text_color(INK))
-                .child(switch),
+                .gap_2()
+                .child(
+                    view()
+                        .test_id("settings-update-preferences")
+                        .w_full()
+                        .min_w(px(0.0))
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .child(text("应用自动检查").text_size(px(13.0)).text_color(INK))
+                        .child(switch),
+                )
+                .child(detail_row("检查间隔", "app-update-interval", || {
+                    "固定 24 小时（暂不支持调整）".to_owned()
+                }))
+                .child(detail_row("更新通道", "app-update-channel", || {
+                    "稳定版".to_owned()
+                }))
+                .child(
+                    text("体验版通道将在发布流水线就绪后开放，当前不可选择。")
+                        .test_id("app-update-beta-note")
+                        .text_size(px(13.0))
+                        .text_color(MUTED_INK),
+                )
+                .child(
+                    text("资料包的手动检查与自动检查在资料库。")
+                        .text_size(px(13.0))
+                        .text_color(MUTED_INK),
+                ),
         ))
 }
 
@@ -544,20 +605,37 @@ fn format_database_size(bytes: u64) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn library_settings(library: &LibraryRuntime) -> View {
+fn library_settings(store: SettingsStore, library: &LibraryRuntime) -> View {
     view()
         .test_id("settings-library")
         .gap_3()
-        .child(encyclopedia_card(library))
+        .child(encyclopedia_card(store, library))
         .child(image_cache_card(library))
 }
 
 #[cfg(target_os = "windows")]
-fn encyclopedia_card(library: &LibraryRuntime) -> View {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps the pack status, update controls and reset explanation together"
+)]
+fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
     let refresh = library.clone();
+    let reset = library.clone();
     let refreshing = library.refreshing;
     let refresh_message = library.refresh_message;
     let status = library.status;
+    let auto_check = toggle_switch(
+        "encyclopedia-auto-check",
+        "资料包自动检查",
+        move || store.settings().updates.encyclopedia.auto_check,
+        move || {
+            store.update(|settings| {
+                settings.updates.encyclopedia.auto_check =
+                    !settings.updates.encyclopedia.auto_check;
+            });
+        },
+    )
+    .0;
     let refresh_button = view()
         .test_id("encyclopedia-refresh")
         .px(px(16.0))
@@ -594,6 +672,17 @@ fn encyclopedia_card(library: &LibraryRuntime) -> View {
         Some(Rc::new(move || !refreshing.get())),
     )
     .0;
+    let (reset_button, _) = super::action_button_with(
+        "重置资料包缓存",
+        move || reset.confirm_reset_encyclopedia(),
+        None,
+    );
+    let reset_button = reset_button
+        .test_id("encyclopedia-reset")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER);
 
     settings_card(
         "游戏资料包",
@@ -643,7 +732,30 @@ fn encyclopedia_card(library: &LibraryRuntime) -> View {
                             .child(text(warning).text_size(px(13.0)).text_color(INK))
                     })
             }))
+            .child(
+                view()
+                    .test_id("settings-encyclopedia-preferences")
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(text("资料包自动检查").text_size(px(13.0)).text_color(INK))
+                    .child(auto_check),
+            )
+            .child(
+                text("关闭后启动时不再自动检查更新；手动检查仍可使用，已有缓存继续可用。")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            )
             .child(refresh_button)
+            .child(reset_button)
+            .child(
+                text("重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            )
             .child(
                 text(move || refresh_message.get())
                     .text_size(px(13.0))
@@ -849,7 +961,7 @@ pub(super) fn settings_page(
             #[cfg(target_os = "windows")]
             {
                 match runtime.library.as_ref() {
-                    Some(library) => library_settings(library).into_element(),
+                    Some(library) => library_settings(runtime.store(), library).into_element(),
                     None => view()
                         .test_id("settings-library")
                         .child(text("无法确定本机数据目录，游戏资料库不可用。"))
@@ -905,4 +1017,35 @@ fn progress_percent(used: u64, limit: u64) -> f32 {
 
 const fn megabyte() -> u64 {
     1024 * 1024
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_preference_decides_when_the_override_is_absent() {
+        assert!(resolve_auto_refresh(true, None));
+        assert!(!resolve_auto_refresh(false, None));
+    }
+
+    #[test]
+    fn environment_override_beats_the_saved_preference() {
+        for disabled in ["off", "none", "false", "0", " OFF "] {
+            assert!(
+                !resolve_auto_refresh(true, Some(disabled)),
+                "{disabled:?} 应关闭自动检查"
+            );
+            assert!(
+                !resolve_auto_refresh(false, Some(disabled)),
+                "{disabled:?} 应关闭自动检查"
+            );
+        }
+        for enabled in ["on", "true", "1", "yes"] {
+            assert!(
+                resolve_auto_refresh(false, Some(enabled)),
+                "{enabled:?} 应覆盖已关闭的设置"
+            );
+        }
+    }
 }

@@ -3,8 +3,8 @@
 On Windows, use **首页** to confirm an existing installation and launch the game. **管理游戏** opens **游戏管理** for directory changes and downloads. Open **米游社** for account authorization and community sign-in, or **角色资料** to manage local UID data spaces.
 
 Open **祈愿分析**, **背包仓库**, or **成就管理** from the sidebar to work with data for the
-selected UID. Open **系统设置 → 资料库** to check for encyclopedia updates or manage
-the local image cache.
+selected UID. Open **系统设置 → 资料库** to check for encyclopedia updates, toggle
+automatic startup checks, reset the downloaded pack, or manage the local image cache.
 
 ## Windows plugin management
 

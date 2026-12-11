@@ -1,0 +1,24 @@
+[
+  {
+    "costItems": [
+      {
+        "id": 104300,
+        "count": 1
+      }
+    ],
+    "DEBJGHMLJKG": 90,
+    "IICJAJNFIOC": 95,
+    "OMFKMKAMOBP": "A25555FF"
+  },
+  {
+    "costItems": [
+      {
+        "id": 104300,
+        "count": 2
+      }
+    ],
+    "DEBJGHMLJKG": 95,
+    "IICJAJNFIOC": 100,
+    "OMFKMKAMOBP": "A25555FF"
+  }
+]

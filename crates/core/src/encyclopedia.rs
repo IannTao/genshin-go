@@ -16,6 +16,7 @@ use std::{
     collections::BTreeMap,
     fs,
     future::Future,
+    io,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock,
@@ -1182,6 +1183,65 @@ impl Encyclopedia {
         self.refresh_with(unix_now(), fetch_url).await
     }
 
+    /// Deletes the downloaded pack and falls back to the bundled baseline.
+    ///
+    /// The cache is first renamed to a sibling file and only then removed, so a
+    /// failed removal can restore the original name and keep the previous pack.
+    /// Only `<data>/encyclopedia.json` is touched; the database, image cache and
+    /// settings stay as they are.
+    pub fn reset_cache(&self) -> Result<(), String> {
+        self.reset_cache_with(
+            |from, to| fs::rename(from, to),
+            |path| fs::remove_file(path),
+        )
+    }
+
+    fn reset_cache_with<R, D>(&self, mut rename: R, remove: D) -> Result<(), String>
+    where
+        R: FnMut(&Path, &Path) -> io::Result<()>,
+        D: FnOnce(&Path) -> io::Result<()>,
+    {
+        if self.inner.local {
+            return Err("当前使用自定义资料包，资料包缓存保持不变".into());
+        }
+        let Some(_guard) = RefreshGuard::acquire(&self.inner.refreshing) else {
+            return Err("正在检查更新，请稍候再重置；资料包缓存保持不变".into());
+        };
+        let data = bundled_data()
+            .map_err(|error| format!("读取内置资料包失败：{error}；资料包缓存保持不变"))?;
+        let cache_path = &self.inner.cache_path;
+        let backup_path = reset_backup_path(cache_path);
+        match rename(cache_path, &backup_path) {
+            Ok(()) => {
+                if let Err(error) = remove(&backup_path) {
+                    return match rename(&backup_path, cache_path) {
+                        Ok(()) => Err(format!("删除资料包缓存失败：{error}；原缓存已保留")),
+                        Err(rollback) => Err(format!(
+                            "删除资料包缓存失败：{error}；恢复原缓存也失败：{rollback}"
+                        )),
+                    };
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!("重命名资料包缓存失败：{error}；原缓存已保留"));
+            }
+        }
+
+        let version = data.game_version().to_owned();
+        self.swap(data);
+        self.update_status(|status| {
+            status.source = Source::Bundled;
+            status.game_version = version;
+            status.fetched_at = None;
+            status.checked_at = None;
+            status.warning = None;
+            status.updating = false;
+        });
+        self.inner.revision.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
     /// Creates the runtime handle for an explicit cache path and override.
     ///
     /// Only a local override is parsed here (it is a developer hook whose
@@ -2082,6 +2142,18 @@ fn write_cache(path: &Path, fetched_at: u64, document: &str) -> Result<(), Strin
     let bytes =
         serde_json::to_vec(&cache).map_err(|error| format!("序列化游戏资料包缓存失败：{error}"))?;
     atomic_write(path, &bytes)
+}
+
+/// Builds an unused sibling name for the temporary move before cache deletion.
+fn reset_backup_path(cache_path: &Path) -> PathBuf {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let name = cache_path
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("encyclopedia.json");
+    cache_path.with_file_name(format!(".{name}.reset-{}-{stamp}", std::process::id()))
 }
 
 fn bundled_data() -> Result<Arc<Data>, String> {
