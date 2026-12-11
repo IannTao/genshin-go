@@ -1,0 +1,20 @@
+[
+  {
+    "Id": 11001,
+    "Type": 1,
+    "SubType": 150000,
+    "Result": {
+      "Id": 112003,
+      "Count": 1
+    },
+    "Cost": 25,
+    "Materials": [
+      {
+        "Id": 112002,
+        "Count": 3
+      }
+    ],
+    "EffectDescription": "角色与武器培养素材",
+    "RecipeType": 1
+  }
+]

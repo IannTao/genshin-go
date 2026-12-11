@@ -1,0 +1,19 @@
+[
+  {
+    "id": 10000046,
+    "nameTextMapHash": 100,
+    "descTextMapHash": 102,
+    "qualityType": "QUALITY_ORANGE",
+    "elementType": "ELEMENT_PYRO",
+    "weaponType": "WEAPON_POLE",
+    "iconName": "UI_AvatarIcon_Hutao",
+    "sideIconName": "UI_AvatarIcon_Side_Hutao",
+    "hpBase": 1210.7164,
+    "attackBase": 8.2859,
+    "defenseBase": 68.2062,
+    "critical": 0.05,
+    "criticalHurt": 0.5,
+    "avatarPromoteId": 46,
+    "skillDepotId": 4601
+  }
+]

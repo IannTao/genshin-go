@@ -1,0 +1,10 @@
+{
+  "hutao": {
+    "base": { "hp": 100, "attack": 10, "defense": 5, "critrate": 0.05, "critdmg": 0.5 },
+    "curve": { "hp": "GROW_CURVE_HP_S5", "attack": "GROW_CURVE_ATTACK_S5", "defense": "GROW_CURVE_HP_S5" },
+    "specialized": "FIGHT_PROP_CRITICAL_HURT",
+    "promotion": [
+      { "maxlevel": 20, "hp": 10, "attack": 1, "defense": 1, "specialized": 0 }
+    ]
+  }
+}

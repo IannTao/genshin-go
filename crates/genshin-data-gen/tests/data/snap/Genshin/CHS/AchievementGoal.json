@@ -1,0 +1,12 @@
+[
+  {
+    "Id": 1,
+    "Order": 3,
+    "Name": "尘世巡游·第一辑（快照）",
+    "FinishReward": {
+      "Id": 0,
+      "Count": 0
+    },
+    "Icon": "UI_AchievementIcon_A001"
+  }
+]

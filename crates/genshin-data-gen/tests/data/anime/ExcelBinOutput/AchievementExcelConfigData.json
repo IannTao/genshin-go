@@ -1,0 +1,12 @@
+[
+  {
+    "id": 80001,
+    "goalId": 1,
+    "orderId": 1,
+    "titleTextMapHash": 500,
+    "descTextMapHash": 501,
+    "progress": 1,
+    "isHidden": true,
+    "icon": "UI_AchievementIcon_A001"
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "id": 15001,
+  "name": "燃愿玛瑙断片",
+  "filterText": "角色突破素材",
+  "sortOrder": 110000,
+  "unlockRank": 25,
+  "resultCount": 1,
+  "moraCost": 300,
+  "recipe": [
+    { "id": 104111, "name": "燃愿玛瑙碎屑", "count": 3 }
+  ],
+  "altrecipes": [
+    [
+      { "id": 104121, "name": "涤净青金碎屑", "count": 1 }
+    ]
+  ]
+}

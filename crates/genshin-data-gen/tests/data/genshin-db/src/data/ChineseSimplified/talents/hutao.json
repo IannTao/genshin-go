@@ -1,0 +1,33 @@
+{
+  "id": 4601,
+  "name": "胡桃",
+  "combat1": {
+    "name": "往生秘传枪法",
+    "descriptionRaw": "<color=#FFD780FF>普通攻击</color>\n进行至多六段的连续枪击。",
+    "description": "普通攻击\n进行至多六段的连续枪击。",
+    "attributes": {
+      "labels": ["一段伤害|{param1:F1P}", "重击伤害|{param8:F1P}"]
+    }
+  },
+  "combat2": {
+    "name": "蝶引来生",
+    "descriptionRaw": "进入彼岸蝶舞状态。",
+    "description": "进入彼岸蝶舞状态。"
+  },
+  "combat3": {
+    "name": "安神秘法",
+    "descriptionRaw": "造成大范围火元素伤害。",
+    "description": "造成大范围火元素伤害。"
+  },
+  "passive1": {
+    "name": "蝶隐之时",
+    "descriptionRaw": "暴击率提高12%。",
+    "description": "暴击率提高12%。"
+  },
+  "costs": {
+    "lvl2": [
+      { "id": 202, "name": "摩拉", "count": 12500 },
+      { "id": 104313, "name": "「勤劳」的教导", "count": 3 }
+    ]
+  }
+}
