@@ -19,11 +19,14 @@
 //!   and the plain index projection.
 //! - [`index`]: GOOD key ↔ internal ID, achievement stage, material reverse,
 //!   and player-facing Chinese search indexes built from plain entity records.
+//! - [`growth`]: special growth rules, level curves, experience tables, extra
+//!   level costs, artifact main/sub-stat tiers, and the wish history.
 //! - [`calc`]: reserved extension point for calculation rules.
 
 pub mod calc;
 pub mod container;
 pub mod entities;
 pub mod error;
+pub mod growth;
 pub mod index;
 pub mod keys;

@@ -385,6 +385,7 @@ fn catalog() -> EntityCatalog {
         achievement_groups: vec![achievement_group()],
         foods: vec![food(), specialty_food()],
         crafts: vec![craft()],
+        growth_table: None,
     }
 }
 
@@ -874,4 +875,25 @@ fn enum_wire_values_round_trip() {
             serde_json::from_str(&text).expect("growth key deserializes");
         assert_eq!(&parsed, growth);
     }
+}
+
+#[test]
+fn catalog_carries_the_optional_growth_table_through_the_container() {
+    let growth = crate::growth::GrowthTable::baseline()
+        .expect("embedded growth baseline parses")
+        .clone();
+    let mut catalog = catalog();
+    catalog.growth_table = Some(growth);
+    catalog.validate().expect("catalog with growth validates");
+
+    let meta = DocumentMeta {
+        game_version: "7.2".to_owned(),
+        source_revision: "growth-test".to_owned(),
+        generated_at: "2026-12-11T00:00:00Z".to_owned(),
+    };
+    let pack = GamePack::new(meta, catalog);
+    let bytes = pack.to_bytes().expect("pack with growth serializes");
+    let parsed: GamePack<EntityCatalog> = GamePack::from_bytes(&bytes).expect("pack parses");
+    assert_eq!(parsed, pack);
+    assert!(parsed.body().growth_table.is_some());
 }

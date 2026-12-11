@@ -107,6 +107,58 @@ pub enum DataError {
         /// Maximum accepted size.
         limit: usize,
     },
+    /// A level lies outside the range one table documents.
+    #[error("{table} 的等级 {level} 超出范围 {min}..={max}")]
+    LevelOutOfRange {
+        /// Table whose level was checked.
+        table: &'static str,
+        /// Requested level.
+        level: u16,
+        /// Lowest documented level.
+        min: u16,
+        /// Highest documented level.
+        max: u16,
+    },
+    /// A level range starts above its end.
+    #[error("等级范围无效：{from} > {to}")]
+    InvalidLevelRange {
+        /// Requested start level.
+        from: u16,
+        /// Requested end level.
+        to: u16,
+    },
+    /// A table lacks the requested row or column.
+    #[error("{table} 缺少条目 `{key}`")]
+    MissingTableEntry {
+        /// Table whose lookup failed.
+        table: &'static str,
+        /// Missing row or column key.
+        key: String,
+    },
+    /// A table carries the same key more than once.
+    #[error("{table} 存在重复条目 `{key}`")]
+    DuplicateTableEntry {
+        /// Table whose key collided.
+        table: &'static str,
+        /// Duplicated key.
+        key: String,
+    },
+    /// A table has an impossible shape or value.
+    #[error("{table} 数据无效：{reason}")]
+    InvalidTable {
+        /// Table that failed validation.
+        table: &'static str,
+        /// Human-readable reason.
+        reason: String,
+    },
+    /// A table does not define the requested rarity.
+    #[error("{table} 不支持稀有度 {rarity}")]
+    UnsupportedRarity {
+        /// Table whose rarity was checked.
+        table: &'static str,
+        /// Requested star count.
+        rarity: u8,
+    },
 }
 
 impl DataError {

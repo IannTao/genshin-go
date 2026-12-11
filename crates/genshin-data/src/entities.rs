@@ -1433,6 +1433,12 @@ pub struct EntityCatalog {
     pub foods: Vec<Food>,
     /// Crafting recipes.
     pub crafts: Vec<Craft>,
+    /// Optional growth curves, experience tables, artifact tiers, and wishes.
+    ///
+    /// The field is named `growthTable` on the wire so it does not collide with
+    /// the older, narrower `growth` member of existing encyclopedia packs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub growth_table: Option<crate::growth::GrowthTable>,
 }
 
 impl EntityCatalog {
@@ -1440,6 +1446,9 @@ impl EntityCatalog {
     pub fn validate(&self) -> Result<(), DataError> {
         for character in &self.characters {
             character.validate()?;
+        }
+        if let Some(growth) = &self.growth_table {
+            growth.validate()?;
         }
         Ok(())
     }

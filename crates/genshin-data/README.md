@@ -24,6 +24,7 @@
 | `keys` | GOOD v3 键、封闭部位/词条枚举与内部整数主键 |
 | `entities` | 全领域强类型实体模型：角色技能库、武器、圣遗物套装、材料、秘境、敌人、成就、成就合辑、食物与合成配方，含类型化图标字段与索引投影 |
 | `index` | GOOD 键 ↔ 内部 ID、成就阶段、材料反查与中文搜索索引 |
+| `growth` | 特殊成长规则、角色 1–100 / 武器 1–90 / 敌人曲线、经验表、95/100 级额外消耗、圣遗物主副词条档位与完整卡池历史 |
 | `calc` | 角色 / 武器 / 圣遗物试算与档位查询（扩展位） |
 
 ## 实体模型
@@ -41,6 +42,19 @@
 旅行者同时保留三套键：每个元素技能库的 GOOD 键（`TravelerAnemo` 等）、既有本地养成兼容键（`traveler-702` .. `traveler-708`，见 `TravelerGrowthKey`），以及统一配装位置键 `Traveler`（角色主键与 `TravelerDepots::loadout_key`）。`Character::good_key_aliases` 暴露 7 个元素 GOOD 键；`EntityCatalog::to_index_source` 会把它们写入 `CharacterRecord::aliases`，因此 `GameDataIndex::resolve_character_key("TravelerAnemo")` 仍能解析到同一内部 ID。
 
 未知枚举值与非可选字段缺失通过既有 `DataError` 变体报错，不使用静默默认值。`Character::validate` / `EntityCatalog::validate` 额外拒绝元素重复、成长键与元素不匹配、非 `Traveler` 配装键以及非旅行者 ID 冒充旅行者等结构错误。
+
+## 成长规则与档位表
+
+`growth::GrowthTable` 汇总纯数据与查询函数，并可通过 `EntityCatalog::growth_table`（线上字段 `growthTable`）可选字段随游戏资料包一起进入容器；不携带成长数据时该字段为 `None`，也不与既有资料包的 `growth` 子集字段冲突。`GrowthTable::baseline()` 解析编译期内嵌的 `data/growth.json` 并缓存，调用方无需读盘。
+
+- **特殊成长规则**：`GrowthRule` 区分 `Standard`、奇偶 `10000117` / `10000118` 与任务里程碑星锋剑 `11521`；`GrowthRule::from_key` 对未知规则返回 `DataError::UnknownEnumValue`。星锋剑的固定等级由 `STARFANG_SWORD_LEVELS`（1/20/40/60/80/90）提供。
+- **等级曲线**：`CharacterCurve` 覆盖 1–100 级（四星 / 五星 HP 与 ATK 倍率），`WeaponCurve` 覆盖 1–90 级（1–5 星攻击曲线与 1–3 星暴击曲线），`EnemyCurve` 覆盖 1–200 级的 HP / ATK / DEF 等 15 条曲线。越界等级返回 `LevelOutOfRange`，不返回 0。
+- **经验表**：`CharacterExperience` 与 `WeaponExperience` 保存累计经验，`cumulative` / `required` / `between` 查询单个等级、单级需求与区间需求；角色 91–100 级没有经验需求，只走额外突破消耗。
+- **95/100 级额外消耗**：`ExtraLevelCostTable` 记录材料 `104300`（无主的命星）在 95 级消耗 1 个、100 级消耗 2 个，`between(90, 100)` 返回累计 3 个；`GrowthTable::character_level_cost` 同时返回经验与命星消耗，展示 90–100 级只消耗命星、不再需要经验的生效点。越界等级与倒序区间分别报错。
+- **圣遗物档位**：`ArtifactMainStatTable` 提供 1–5 星、0–20 级主词条数值，`ArtifactSubStatTable` 提供各星级副词条的滚落档位；缺失词条返回 `MissingTableEntry`。
+- **祈愿数据**：`GachaTable` 保存 301/302/400/500 共 304 条完整卡池历史（版本、顺序、中文标题、起止时间与 UP 五星/四星 ID），`standard_five_stars` 保存 8 名常驻五星角色与 10 把常驻五星武器。
+
+`data/growth.json` 的经验曲线与卡池历史分别来自仓库既有 `scripts/growth-rules.json` 与 MIT 许可的公开祈愿历史数据，等级曲线与圣遗物档位来自 MIT 许可的 `dvaJi/genshin-data` 共享表；来源说明见 `data/README.md`。
 
 ## 版本化文档
 
