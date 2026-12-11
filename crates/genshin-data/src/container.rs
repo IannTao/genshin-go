@@ -469,6 +469,19 @@ fn trim_trailing_newlines(bytes: &[u8]) -> &[u8] {
     &bytes[..end]
 }
 
+/// Inflates one raw-deflate document under the published size limit.
+///
+/// Callers that must prove a byte-for-byte plain/deflate round trip use this
+/// instead of re-serializing a parsed document.
+pub fn inflate_document(blob: &[u8]) -> Result<Vec<u8>, DataError> {
+    inflate(blob)
+}
+
+/// Compresses one plain document into a raw-deflate stream.
+pub fn deflate_document(document: &[u8]) -> Result<Vec<u8>, DataError> {
+    deflate(document)
+}
+
 /// Inflates one raw-deflate document under the size limit.
 fn inflate(blob: &[u8]) -> Result<Vec<u8>, DataError> {
     let mut output = Vec::new();

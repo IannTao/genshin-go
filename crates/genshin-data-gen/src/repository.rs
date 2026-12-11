@@ -33,6 +33,7 @@ use crate::convert::{Converted, GrowthRulesDocument};
 use crate::error::GenError;
 use crate::input::{BuildOptions, CoverageWarning, SourceBundle, SourceRef, generated_at};
 use crate::merge::Conflict;
+use crate::observation::SnapshotProvenance;
 
 /// Format tag of a data repository manifest.
 pub(crate) const REPOSITORY_FORMAT: &str = "genshin-go-data-repository";
@@ -68,6 +69,9 @@ struct Manifest {
     sources: BTreeMap<String, SourceRef>,
     /// Category and core table counts.
     counts: BTreeMap<String, usize>,
+    /// Optional offline observation snapshot provenance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observation: Option<SnapshotProvenance>,
     /// Every output file except the manifest itself.
     files: Vec<FileEntry>,
 }
@@ -189,6 +193,10 @@ pub struct BuildReport {
     pub warnings: usize,
     /// Number of sealed files.
     pub files: usize,
+    /// Icons filled from the observation snapshot.
+    pub icons: BTreeMap<String, usize>,
+    /// Offline observation snapshot provenance, when one was supplied.
+    pub observation: Option<SnapshotProvenance>,
 }
 
 /// Result of one successful verification.
@@ -370,6 +378,10 @@ pub(crate) fn write_repository(
             .map(|(source, reference)| ((*source).to_owned(), reference.clone()))
             .collect(),
         counts: counts.clone(),
+        observation: bundle
+            .observation
+            .as_ref()
+            .map(|snapshot| snapshot.provenance().clone()),
         files: entries,
     };
 
@@ -387,6 +399,11 @@ pub(crate) fn write_repository(
         conflicts: converted.conflicts.len(),
         warnings: converted.warnings.len(),
         files: manifest.files.len(),
+        icons: converted.icons.clone(),
+        observation: bundle
+            .observation
+            .as_ref()
+            .map(|snapshot| snapshot.provenance().clone()),
     })
 }
 
@@ -415,7 +432,7 @@ fn domain_count(catalog: &EntityCatalog, domain: crate::input::Domain) -> usize 
     }
 }
 
-fn prepare_output(path: &Path, overwrite: bool) -> Result<(), GenError> {
+pub(crate) fn prepare_output(path: &Path, overwrite: bool) -> Result<(), GenError> {
     if path.exists() {
         let empty = std::fs::read_dir(path)
             .map_err(|source| GenError::Io {
@@ -458,7 +475,7 @@ fn to_bytes<T: Serialize>(value: &T) -> Result<Vec<u8>, GenError> {
     Ok(bytes)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut output = String::with_capacity(64);
     for byte in digest {
@@ -467,8 +484,37 @@ fn sha256_hex(bytes: &[u8]) -> String {
     output
 }
 
+/// One fully validated repository, shared by `verify` and `pack`.
+pub(crate) struct LoadedRepository {
+    /// Game version recorded by the manifest.
+    pub game_version: String,
+    /// Deterministic generation timestamp.
+    pub generated_at: String,
+    /// Stable joined upstream revisions, used as the pack `sourceRevision`.
+    pub source_revision: String,
+    /// Strong typed catalog rebuilt from the domain files.
+    pub catalog: EntityCatalog,
+    /// Capture mapping tables rebuilt from `core/capture-protocol.json`.
+    pub capture: GameDataTables,
+    /// Verified category and core table counts.
+    pub counts: BTreeMap<String, usize>,
+    /// Number of sealed files.
+    pub files: usize,
+}
+
 /// Reads and verifies one data repository.
 pub(crate) fn verify_repository(repository: &Path) -> Result<VerifyReport, GenError> {
+    let loaded = load_repository(repository)?;
+    Ok(VerifyReport {
+        repository: repository.to_path_buf(),
+        game_version: loaded.game_version,
+        counts: loaded.counts,
+        files: loaded.files,
+    })
+}
+
+/// Reads one data repository and rebuilds every typed structure.
+pub(crate) fn load_repository(repository: &Path) -> Result<LoadedRepository, GenError> {
     let manifest_path = repository.join("manifest.json");
     let manifest_bytes = std::fs::read(&manifest_path).map_err(|source| GenError::Io {
         path: manifest_path.clone(),
@@ -487,6 +533,23 @@ pub(crate) fn verify_repository(repository: &Path) -> Result<VerifyReport, GenEr
             "版本应为 {REPOSITORY_VERSION}，实际 {}",
             manifest.version
         )));
+    }
+    if let Some(observation) = &manifest.observation {
+        if observation.fetched_at.trim().is_empty() {
+            return Err(GenError::Manifest(
+                "observation.fetchedAt 不能为空".to_owned(),
+            ));
+        }
+        if observation.sha256.len() != 64
+            || !observation
+                .sha256
+                .chars()
+                .all(|character| character.is_ascii_digit() || ('a'..='f').contains(&character))
+        {
+            return Err(GenError::Manifest(
+                "observation.sha256 必须是小写十六进制 SHA-256".to_owned(),
+            ));
+        }
     }
 
     let actual_files = collect_files(repository)?;
@@ -632,9 +695,19 @@ pub(crate) fn verify_repository(repository: &Path) -> Result<VerifyReport, GenEr
     validate_required_fields(&catalog)?;
     validate_references(&catalog, &capture.tables)?;
 
-    Ok(VerifyReport {
-        repository: repository.to_path_buf(),
+    let source_revision = manifest
+        .sources
+        .iter()
+        .map(|(source, reference)| format!("{source}@{}", reference.revision))
+        .collect::<Vec<_>>()
+        .join(";");
+
+    Ok(LoadedRepository {
         game_version: manifest.game_version,
+        generated_at: manifest.generated_at,
+        source_revision,
+        catalog,
+        capture: capture.tables,
         counts,
         files: manifest.files.len(),
     })

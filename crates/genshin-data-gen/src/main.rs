@@ -6,27 +6,44 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use genshin_data_gen::{BuildOptions, GenError, build, verify};
+use genshin_data_gen::{
+    BuildOptions, FetchOptions, GenError, PackOptions, build, fetch, pack, verify, verify_pack,
+};
 
 const HELP: &str = "\
-genshin-data-gen — 离线生成与校验原神游戏数据仓库
+genshin-data-gen — 离线生成、打包与校验原神游戏数据仓库
 
 用法：
   genshin-data-gen build --anime-game-data <目录> --snap-metadata <目录> \
-      --genshin-db <目录> --output <目录> [--game-version <版本>] \
-      [--generated-at <RFC3339>] [--overwrite]
-  genshin-data-gen verify --repository <目录>
+      --genshin-db <目录> --output <目录> [--observation-snapshot <文件>] \
+      [--game-version <版本>] [--generated-at <RFC3339>] [--overwrite]
+  genshin-data-gen pack --repository <目录> [--output <目录，默认 dist>] [--overwrite]
+  genshin-data-gen verify --repository <目录> [--dist <目录>] [--release-minimums]
+  genshin-data-gen fetch --anime-game-data <目录> --snap-metadata <目录> \
+      --genshin-db <目录> --observation-output <文件> [--retries <次数>] \
+      [--skip-git] [--skip-observation]
   genshin-data-gen --help
 
-build  读取三个本地检出目录，融合字段并写出分目录数据仓库。
-verify 离线校验数据仓库的清单哈希、Schema、键唯一性、引用与计数。
+build  读取三个本地检出目录与可选观测枢离线快照，写出分目录数据仓库。
+pack   从已验证仓库向 dist/ 输出 encyclopedia-v3 与 game-data-v2 及其 deflate 基线。
+verify 离线校验数据仓库，并可同时校验打包产物与 deflate 逐字节往返。
+fetch  数据维护者专用联网工具：同步上游 Git 仓库并缓存观测枢 channel_id=189 快照。
 ";
 
 #[derive(Debug)]
 enum Command {
     Build(BuildOptions),
-    Verify(PathBuf),
+    Verify(VerifyCommand),
+    Pack(PackOptions),
+    Fetch(FetchOptions),
     Help,
+}
+
+#[derive(Debug)]
+struct VerifyCommand {
+    repository: PathBuf,
+    dist: Option<PathBuf>,
+    release_minimums: bool,
 }
 
 fn main() {
@@ -40,6 +57,10 @@ fn main() {
     std::process::exit(code);
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one match keeps every subcommand's report printing visible side by side"
+)]
 fn run(arguments: Vec<String>) -> Result<(), GenError> {
     match parse(arguments)? {
         Command::Help => {
@@ -64,13 +85,23 @@ fn run(arguments: Vec<String>) -> Result<(), GenError> {
                 report.conflicts,
                 report.warnings
             );
+            if let Some(observation) = &report.observation {
+                let _ = writeln!(
+                    stdout,
+                    "  观测枢快照：抓取于 {}，SHA-256 {}",
+                    observation.fetched_at, observation.sha256
+                );
+            }
+            for (kind, count) in &report.icons {
+                let _ = writeln!(stdout, "  图标补齐 {kind}: {count}");
+            }
             for (domain, count) in &report.counts {
                 let _ = writeln!(stdout, "  {domain}: {count}");
             }
             Ok(())
         }
-        Command::Verify(repository) => {
-            let report = verify(&repository)?;
+        Command::Verify(command) => {
+            let report = verify(&command.repository)?;
             let mut stdout = std::io::stdout();
             let _ = writeln!(
                 stdout,
@@ -79,6 +110,59 @@ fn run(arguments: Vec<String>) -> Result<(), GenError> {
                 report.game_version,
                 report.files
             );
+            if let Some(dist) = &command.dist {
+                let packed = verify_pack(dist, command.release_minimums)?;
+                let _ = writeln!(
+                    stdout,
+                    "打包产物校验通过：{}（{} 个文件，游戏版本 {}）",
+                    packed.output.display(),
+                    packed.files,
+                    packed.game_version
+                );
+                for (kind, count) in &packed.counts {
+                    let _ = writeln!(stdout, "  {kind}: {count}");
+                }
+            }
+            Ok(())
+        }
+        Command::Pack(options) => {
+            let report = pack(&options)?;
+            let mut stdout = std::io::stdout();
+            let _ = writeln!(
+                stdout,
+                "已打包：{}（游戏版本 {}）",
+                report.output.display(),
+                report.game_version
+            );
+            for (name, artifact) in &report.files {
+                let _ = writeln!(
+                    stdout,
+                    "  {name}: {} 字节，SHA-256 {}",
+                    artifact.bytes, artifact.sha256
+                );
+            }
+            Ok(())
+        }
+        Command::Fetch(options) => {
+            let report = fetch(&options)?;
+            let mut stdout = std::io::stdout();
+            for line in &report.repositories {
+                let _ = writeln!(
+                    stdout,
+                    "{}：{}（{}）",
+                    line.name,
+                    line.action,
+                    line.path.display()
+                );
+            }
+            if let Some(path) = &report.observation {
+                let _ = writeln!(
+                    stdout,
+                    "观测枢快照：{}（{} 条）",
+                    path.display(),
+                    report.observation_entries
+                );
+            }
             Ok(())
         }
     }
@@ -101,6 +185,9 @@ fn parse(arguments: Vec<String>) -> Result<Command, GenError> {
             let snap_metadata = parser.required_path("--snap-metadata")?;
             let genshin_db = parser.required_path("--genshin-db")?;
             let output = parser.required_path("--output")?;
+            let observation_snapshot = parser
+                .optional_value("--observation-snapshot")?
+                .map(PathBuf::from);
             let game_version = parser
                 .optional_value("--game-version")?
                 .unwrap_or_else(|| "unknown".to_owned());
@@ -111,6 +198,7 @@ fn parse(arguments: Vec<String>) -> Result<Command, GenError> {
                 anime_game_data,
                 snap_metadata,
                 genshin_db,
+                observation_snapshot,
                 output,
                 game_version,
                 generated_at,
@@ -119,8 +207,50 @@ fn parse(arguments: Vec<String>) -> Result<Command, GenError> {
         }
         "verify" => {
             let repository = parser.required_path("--repository")?;
+            let dist = parser.optional_value("--dist")?.map(PathBuf::from);
+            let release_minimums = parser.flag("--release-minimums");
             parser.finish()?;
-            Ok(Command::Verify(repository))
+            Ok(Command::Verify(VerifyCommand {
+                repository,
+                dist,
+                release_minimums,
+            }))
+        }
+        "pack" => {
+            let repository = parser.required_path("--repository")?;
+            let output = parser
+                .optional_value("--output")?
+                .map_or_else(|| PathBuf::from("dist"), PathBuf::from);
+            let overwrite = parser.flag("--overwrite");
+            parser.finish()?;
+            Ok(Command::Pack(PackOptions {
+                repository,
+                output,
+                overwrite,
+            }))
+        }
+        "fetch" => {
+            let anime_game_data = parser.required_path("--anime-game-data")?;
+            let snap_metadata = parser.required_path("--snap-metadata")?;
+            let genshin_db = parser.required_path("--genshin-db")?;
+            let observation_output = parser.required_path("--observation-output")?;
+            let retries = parser.optional_value("--retries")?.map_or(Ok(3), |value| {
+                value
+                    .parse::<u32>()
+                    .map_err(|_| GenError::Usage(format!("--retries 不是整数：{value}")))
+            })?;
+            let skip_git = parser.flag("--skip-git");
+            let skip_observation = parser.flag("--skip-observation");
+            parser.finish()?;
+            Ok(Command::Fetch(FetchOptions {
+                anime_game_data,
+                snap_metadata,
+                genshin_db,
+                observation_output,
+                retries,
+                skip_git,
+                skip_observation,
+            }))
         }
         other => Err(GenError::Usage(format!("未知子命令 `{other}`"))),
     }
@@ -221,6 +351,42 @@ mod tests {
             options.generated_at.as_deref(),
             Some("2026-01-01T00:00:00Z")
         );
+    }
+
+    #[test]
+    fn parses_pack_and_verify_dist_flags() {
+        let pack = parse(
+            ["pack", "--repository", "r", "--output", "d", "--overwrite"]
+                .into_iter()
+                .map(ToOwned::to_owned)
+                .collect(),
+        )
+        .expect("parses pack");
+        let Command::Pack(options) = pack else {
+            panic!("expected pack command");
+        };
+        assert_eq!(options.output, PathBuf::from("d"));
+        assert!(options.overwrite);
+
+        let verify = parse(
+            [
+                "verify",
+                "--repository",
+                "r",
+                "--dist",
+                "d",
+                "--release-minimums",
+            ]
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect(),
+        )
+        .expect("parses verify");
+        let Command::Verify(command) = verify else {
+            panic!("expected verify command");
+        };
+        assert_eq!(command.dist, Some(PathBuf::from("d")));
+        assert!(command.release_minimums);
     }
 
     #[test]

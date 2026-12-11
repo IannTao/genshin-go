@@ -125,6 +125,27 @@ pub enum GenError {
         /// Missing referenced value.
         referenced: String,
     },
+    /// The observation snapshot is malformed or inconsistent.
+    #[error("观测枢快照无效：{0}")]
+    Observation(String),
+    /// An icon URL is not HTTPS or not on the official host whitelist.
+    #[error("图标 URL 未通过白名单校验（{domain} `{name}`）：{url}（{reason}）")]
+    IconUrlRejected {
+        /// Domain or source that supplied the URL.
+        domain: &'static str,
+        /// Entity name or snapshot row name.
+        name: String,
+        /// Rejected URL.
+        url: String,
+        /// Why the URL was rejected.
+        reason: String,
+    },
+    /// A packed document is malformed or fails its verification gate.
+    #[error("打包产物校验失败：{0}")]
+    Pack(String),
+    /// A packed document cannot be produced from the loaded repository.
+    #[error("无法生成打包产物：{0}")]
+    PackEncode(String),
     /// The command line is not understood.
     #[error("命令行参数无效：{0}")]
     Usage(String),

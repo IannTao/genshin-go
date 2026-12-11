@@ -1,0 +1,46 @@
+{
+  "channelId": 189,
+  "fetchedAt": "2026-01-02T03:04:05Z",
+  "entries": [
+    {
+      "kind": "character",
+      "name": "胡桃",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/character/hutao.png"
+    },
+    {
+      "kind": "weapon",
+      "name": "护摩之杖",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/weapon/staff-of-homa.png"
+    },
+    {
+      "kind": "artifact-set",
+      "name": "炽烈的炎之魔女",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/artifact/crimson-witch.png"
+    },
+    {
+      "kind": "domain",
+      "name": "椛染之庭",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/domain/autumn-hunti.png"
+    },
+    {
+      "kind": "enemy",
+      "name": "丘丘人",
+      "iconUrl": "https://upload-bbs.mihoyo.com/upload/op/enemy/hilichurl.png"
+    },
+    {
+      "kind": "material",
+      "name": "「勤劳」的指引",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/material/guile-of-diligence.png"
+    },
+    {
+      "kind": "food",
+      "name": "提瓦特煎蛋",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/food/teyvat-fried-egg.png"
+    },
+    {
+      "kind": "achievement-group",
+      "name": "尘世巡游·第一辑",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/achievement/wanderer-1.png"
+    }
+  ]
+}
