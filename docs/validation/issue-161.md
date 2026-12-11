@@ -6,7 +6,7 @@
 
 - `LauncherSettings` 新增加性字段 `startup.on_close`（`"quit"`/`"tray"`，缺字段默认 `"quit"`）。
 - 关闭窗口始终走 `closeOnPress`：`quit` 调用 `quit()`；`tray` 隐藏主窗口，应用在 `QuitMode::Explicit` 下继续运行。
-- 托盘仅在 `tray` 模式存在，菜单固定包含「显示主窗口」「退出」，左键点击托盘恢复窗口。
+- 托盘仅在 `tray` 模式存在，菜单固定包含「显示主窗口」「退出」，左键点击托盘恢复窗口；托盘不单独指定图标，沿用应用现有图标资源，也未引入系统通知。
 - 单实例由 `nsh.json` 的 `singleInstance: true` 与桌面入口的 `AppOptions.single_instance` 启用；第二次启动转发到已运行实例，`on_reopen` 显示并聚焦主窗口。
 - 开机自启通过 `DesktopHost::login_item` / `set_login_item` 读取和修改系统登录项；原生实现调用 `nsh_core::element::desktop::{launch_at_login, set_launch_at_login}`，不写入 `settings.json`。
 - 开发宿主、无登录项后端或设置失败时给出中文原因；设置成功后再次读取系统状态，系统仍标记关闭时不报告成功。
@@ -16,11 +16,17 @@
 | 检查 | 结果 |
 |---|---|
 | `cargo test --locked -p genshin-go-core --lib settings::` | 9 passed |
-| `cargo test --locked --lib`（全工作区，含新增托盘/自启测试） | core 207 passed / 6 ignored；ui 3 passed；workbench 285 passed / 1 ignored |
+| `cargo test --locked --lib`（全工作区，含新增托盘/自启测试） | core 207 passed / 6 ignored；ui 3 passed；workbench 310 passed / 1 ignored |
 | `cargo clippy --locked --workspace --all-targets -- -D warnings` | 通过 |
 | `./scripts/check-static.ps1` | 通过 |
-| `./scripts/check-windows.ps1` | 通过（见下方完整记录） |
+| `./scripts/check-windows.ps1` | 通过（`nsh check`、根 `nsh test` 33/33、隔离夹具 76/76；见下方记录） |
 | `nsh check` | 通过 |
+| `nsh package --target windows` | 通过，产物 `nsh/app.json` 含 `"singleInstance": true` |
+
+全量检查第一次运行时，`App.test.tsx` 的
+`browses all encyclopedia categories and searches Chinese keywords without a UID`
+在机器高负载下等待输入 11.7 秒后失败一次；单独运行该用例和再次全量运行均为 33/33 通过，
+其余检查项两次均通过。
 
 新增无头测试：
 
