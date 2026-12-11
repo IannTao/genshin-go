@@ -900,6 +900,87 @@ impl LayoutHarness {
             );
         }
     }
+
+    fn visible_texts(&self) -> Vec<String> {
+        self.texts
+            .iter()
+            .filter(|&(&id, _)| self.attached.contains(&id) && self.is_visible(id))
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    fn assert_no_technical_jargon(&self, label: &str) {
+        const FORBIDDEN_PLAYER_JARGON: [&str; 7] = [
+            "goodKey",
+            "内部 ID",
+            "SQLite",
+            "DPAPI",
+            "已缓存图片",
+            "按需懒加载",
+            "离线占位",
+        ];
+        for text in self.visible_texts() {
+            for jargon in FORBIDDEN_PLAYER_JARGON {
+                assert!(
+                    !text.contains(jargon),
+                    "{label}: player-facing text leaked technical jargon '{jargon}': {text}"
+                );
+            }
+        }
+    }
+
+    fn assert_page_ui_contract(
+        &mut self,
+        nav_test_id: &str,
+        expected_title: &str,
+        content_prefix: &str,
+    ) {
+        self.press(nav_test_id);
+        let title = self.text("launcher-page-title");
+        assert!(
+            title.contains(expected_title),
+            "{nav_test_id}: expected title '{expected_title}', got '{title}'"
+        );
+
+        self.set_viewport(1040.0, 720.0);
+        assert_eq!(self.label("launcher-theme-toggle"), "切换深色模式");
+        assert!(
+            (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_EXPANDED_WIDTH).abs() < 0.5,
+            "{nav_test_id}: expected expanded sidebar width {SIDEBAR_EXPANDED_WIDTH}"
+        );
+        self.assert_prefix_within_viewport(content_prefix, 1040.0);
+        self.assert_prefix_within_viewport("launcher-", 1040.0);
+        self.assert_no_technical_jargon(&format!("{nav_test_id} light wide"));
+
+        self.press("launcher-theme-toggle");
+        self.press("launcher-sidebar-toggle");
+        assert_eq!(self.label("launcher-theme-toggle"), "切换浅色模式");
+        assert!(
+            (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_COLLAPSED_WIDTH).abs() < 0.5,
+            "{nav_test_id}: expected collapsed sidebar width {SIDEBAR_COLLAPSED_WIDTH}"
+        );
+        self.assert_prefix_within_viewport(content_prefix, 1040.0);
+        self.assert_prefix_within_viewport("launcher-", 1040.0);
+        self.assert_no_technical_jargon(&format!("{nav_test_id} dark wide"));
+
+        self.set_viewport(760.0, 600.0);
+        self.assert_prefix_within_viewport(content_prefix, 760.0);
+        self.assert_prefix_within_viewport("launcher-", 760.0);
+        self.assert_no_technical_jargon(&format!("{nav_test_id} dark narrow"));
+
+        self.press("launcher-theme-toggle");
+        self.press("launcher-sidebar-toggle");
+        assert_eq!(self.label("launcher-theme-toggle"), "切换深色模式");
+        assert!(
+            (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_EXPANDED_WIDTH).abs() < 0.5,
+            "{nav_test_id}: expected restored sidebar width {SIDEBAR_EXPANDED_WIDTH}"
+        );
+        self.assert_prefix_within_viewport(content_prefix, 760.0);
+        self.assert_prefix_within_viewport("launcher-", 760.0);
+        self.assert_no_technical_jargon(&format!("{nav_test_id} light narrow"));
+
+        self.set_viewport(1040.0, 720.0);
+    }
 }
 
 #[test]
@@ -4437,8 +4518,8 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
         ("TABLE_HEADER", super::TABLE_HEADER),
         ("NAV_ACTIVE_BG", super::NAV_ACTIVE_BG),
         ("NAV_ACTIVE_INK", super::NAV_ACTIVE_INK),
-        ("TOOLTIP_BG", super::TOOLTIP_BG),
-        ("TOOLTIP_INK", super::TOOLTIP_INK),
+        ("TOOLTIP_BG", genshin_go_ui::tokens::TOOLTIP_BG),
+        ("TOOLTIP_INK", genshin_go_ui::tokens::TOOLTIP_INK),
     ];
 
     for (name, token) in tokens {
@@ -4468,8 +4549,8 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
         ),
         (
             "TOOLTIP_INK/TOOLTIP_BG",
-            super::TOOLTIP_INK,
-            super::TOOLTIP_BG,
+            genshin_go_ui::tokens::TOOLTIP_INK,
+            genshin_go_ui::tokens::TOOLTIP_BG,
         ),
     ];
 
@@ -4623,6 +4704,26 @@ fn about_page_uses_the_resolved_application_version() -> Result<(), String> {
     assert_eq!(
         app.text("about-version"),
         format!("版本 {}", crate::app_version::version())
+    );
+    Ok(())
+}
+
+#[test]
+fn general_data_controls_stay_read_only_and_report_an_unsupported_host() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    let size = app.text("settings-database-size");
+    assert!(
+        size.ends_with(" B") || size.ends_with(" KB") || size.ends_with(" MB"),
+        "database size must be readable text: {size}"
+    );
+    assert!(!app.has("settings-clear-data"));
+    app.press("settings-open-data-directory");
+    assert!(
+        app.text("settings-data-message")
+            .contains("无法打开数据目录"),
+        "the headless host must report the unsupported action: {}",
+        app.text("settings-data-message")
     );
     Ok(())
 }
@@ -4981,5 +5082,25 @@ fn inventory_miyoushe_sync_requires_the_browsed_uid_and_keeps_equipment_visible(
     assert!(!app.has("inventory-sync-materials"));
     assert!(app.has("inventory-sync-unavailable"));
     assert!(!app.has("inventory-summary"));
+    Ok(())
+}
+
+#[test]
+fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
+    let mut app = LayoutHarness::open(
+        1040.0,
+        720.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        &[],
+    )?;
+    for (nav_id, title, prefix) in [
+        ("nav-home", "首页", "home-"),
+        ("nav-settings", "系统设置", "settings-"),
+        ("nav-encyclopedia", "游戏资料库", "encyclopedia-"),
+        ("nav-plugins", "插件管理", "plugins-"),
+    ] {
+        app.assert_page_ui_contract(nav_id, title, prefix);
+    }
     Ok(())
 }

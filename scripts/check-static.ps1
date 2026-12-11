@@ -30,6 +30,27 @@ function Strip-RustLineComment([string]$line) {
     return $line
 }
 
+function Get-CargoPackageVersion([string]$content) {
+    $inPackage = $false
+    foreach ($line in ($content -split "`n")) {
+        if ($line -match '^\s*\[package\]\s*$') {
+            $inPackage = $true
+            continue
+        }
+        if ($inPackage -and $line -match '^\s*\[') { return $null }
+        if ($inPackage -and $line -match '^\s*version\s*=\s*"([^"]+)"') { return $Matches[1] }
+    }
+    return $null
+}
+
+function Get-CargoLockVersion([string]$content, [string]$packageName) {
+    $match = [regex]::Match(
+        $content,
+        '(?ms)\[\[package\]\]\r?\nname = "' + [regex]::Escape($packageName) + '"\r?\nversion = "([^"]+)"')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return $null
+}
+
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     Write-Host 'Rust 格式检查'
@@ -81,6 +102,19 @@ try {
         }
     }
 
+    # 2b. crates/ui 保持纯 UI 设计系统层：不得依赖业务、数据、网络、数据库或平台特定 crate
+    $uiManifest = 'crates/ui/Cargo.toml'
+    if (Test-Path -LiteralPath $uiManifest -PathType Leaf) {
+        $uiRaw = Get-Content -LiteralPath $uiManifest -Raw -Encoding UTF8
+        $forbiddenUiDeps = '(?m)^\s*(genshin-go-core|genshin-go-workbench|genshin-data|genshin-go-proxy-protocol|reqwest|hyper|tokio|rusqlite|winit|windows|winapi|objc2|cocoa|gtk4?|glib|webkit2gtk|zbus)\s*='
+        if ($uiRaw -match $forbiddenUiDeps) {
+            $archViolations.Add('crates/ui 不得依赖业务、数据、网络、数据库或平台特定 crate（见 crates/ui/README.md）')
+        }
+        if ($uiRaw -match '(?m)^\s*\[target\.') {
+            $archViolations.Add('crates/ui 不得声明平台特定的 [target.*] 依赖')
+        }
+    }
+
     # 3. 禁止已退役脚本或闭源第三方二进制残留
     foreach ($forbidden in @('inject-process.ps1', 'scanner-process.ps1', 'ApiServer.dll', 'RelicService.db')) {
         $found = @(git ls-files "*$forbidden" 2>$null)
@@ -97,11 +131,12 @@ try {
 
     foreach ($file in $rustSources) {
         $lines = Get-Content -LiteralPath $file -Encoding UTF8
-        $isCoreOrWorkbench = $file.StartsWith('crates/core/src/') -or $file.StartsWith('crates/workbench/src/')
+        $isCoreOrWorkbench = $file.StartsWith('crates/core/src/') -or $file.StartsWith('crates/workbench/src/') -or $file.StartsWith('crates/ui/src/')
         $isPluginInjector = $file -eq 'crates/workbench/src/native_environment/inject.rs'
         $isLocalDb = $file -eq 'crates/core/src/local_db.rs' -or $file.StartsWith('crates/core/src/local_db/')
         $isGameInstall = $file -eq 'crates/workbench/src/game_install.rs' -or $file.StartsWith('crates/workbench/src/game_install/')
         $isGenshinData = $file.StartsWith('crates/genshin-data/')
+        $isUiCrate = $file.StartsWith('crates/ui/')
 
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
             $code = Strip-RustLineComment $lines[$idx]
@@ -118,6 +153,9 @@ try {
             if ($isGenshinData -and $code -match '\bstd::(fs|net|process)\b') {
                 $archViolations.Add("${file}:${lineNo}: genshin-data 是纯数据层，不得使用 std::fs / std::net / std::process（见 crates/genshin-data/README.md）")
             }
+            if ($isUiCrate -and $code -match '\bstd::(fs|net|process)\b') {
+                $archViolations.Add("${file}:${lineNo}: crates/ui 是纯 UI 设计系统层，不得使用 std::fs / std::net / std::process（见 crates/ui/README.md）")
+            }
         }
     }
 
@@ -128,9 +166,53 @@ try {
 
     Write-Host '工作台 UI 规范门禁检查'
     $uiViolations = [Collections.Generic.List[string]]::new()
-    $workbenchSources = $rustSources | Where-Object { $_.StartsWith('crates/workbench/src/') }
+    $workbenchSources = $rustSources | Where-Object { $_.StartsWith('crates/ui/src/') -or $_.StartsWith('crates/workbench/src/') }
+    $allowedTextSizes = @(11.0, 12.0, 13.0, 14.0, 16.0, 20.0, 30.0)
+
+    # 棘轮豁免名单：所有非测试新文件默认 100% 强制执行；存量遗留文件随迭代清债后从名单移除。
+    $legacyColorAllowlist = @(
+        'crates/workbench/src/achievements/progress.rs'
+        'crates/workbench/src/encyclopedia/ui.rs'
+        'crates/workbench/src/playtime.rs'
+        'crates/workbench/src/plugins.rs'
+        'crates/workbench/src/wishes/ui.rs'
+    )
+    $legacySpacingAllowlist = @(
+        'crates/workbench/src/achievements.rs'
+        'crates/workbench/src/achievements/progress.rs'
+        'crates/workbench/src/community_sign_in.rs'
+        'crates/workbench/src/encyclopedia/ui.rs'
+        'crates/workbench/src/launcher/sidebar.rs'
+        'crates/workbench/src/playtime.rs'
+        'crates/workbench/src/plugins.rs'
+        'crates/workbench/src/roster/detail/preset_editor.rs'
+        'crates/workbench/src/wishes/ui.rs'
+    )
+    $legacyTextSizeAllowlist = @(
+        'crates/workbench/src/achievements/progress.rs'
+    )
+    $legacyPillAllowlist = @(
+        'crates/workbench/src/accounts.rs'
+        'crates/workbench/src/game_install.rs'
+        'crates/workbench/src/launcher/home.rs'
+        'crates/workbench/src/playtime.rs'
+        'crates/workbench/src/plugins.rs'
+        'crates/workbench/src/roster/ui.rs'
+    )
+    $legacyOnPressAllowlist = @(
+        'crates/workbench/src/game_install.rs'
+    )
+
+    $colorLegacyHits = [Collections.Generic.HashSet[string]]::new()
+    $spacingLegacyHits = [Collections.Generic.HashSet[string]]::new()
+    $textSizeLegacyHits = [Collections.Generic.HashSet[string]]::new()
+    $pillLegacyHits = [Collections.Generic.HashSet[string]]::new()
+    $onPressLegacyHits = [Collections.Generic.HashSet[string]]::new()
 
     foreach ($file in $workbenchSources) {
+        $isWorkbenchTest = $file -match '(^|/)tests\.rs$|(^|/)tests/'
+        $isTokenSource = $file -eq 'crates/ui/src/tokens.rs'
+        $isSharedUiPrimitive = $file.StartsWith('crates/ui/src/')
         $lines = Get-Content -LiteralPath $file -Encoding UTF8
         $inConstBlock = $false
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
@@ -140,7 +222,7 @@ try {
 
             # 1. 禁止 NSH 默认 theme() 调用回流
             if ($code -match '\btheme\(\)') {
-                $uiViolations.Add("${file}:${lineNo}: 禁止调用 NSH 默认 theme()，请使用 launcher.rs 语义令牌")
+                $uiViolations.Add("${file}:${lineNo}: 禁止调用 NSH 默认 theme()，请使用共享语义令牌")
             }
 
             # 2. 禁止纯黑文本/背景（豁免 DIALOG_BACKDROP 常量定义）
@@ -168,6 +250,14 @@ try {
                 if (-not $isTopLevelConst -and -not $inConstBlock) {
                     $uiViolations.Add("${file}:${lineNo}: 禁止在函数体或组件装配代码中内联 AdaptiveColor::rgb(...)，请抽为语义 const 令牌")
                 }
+                # 4b. 颜色单源棘轮：仅权威令牌文件与存量豁免文件可声明 AdaptiveColor::rgb(...)
+                if (-not $isWorkbenchTest -and -not $isTokenSource) {
+                    if ($file -in $legacyColorAllowlist) {
+                        [void]$colorLegacyHits.Add($file)
+                    } else {
+                        $uiViolations.Add("${file}:${lineNo}: 禁止在共享令牌文件之外定义 AdaptiveColor::rgb(...)，请复用共享语义令牌")
+                    }
+                }
             }
             if ($inConstBlock -and $code -match '^\s*\];') {
                 $inConstBlock = $false
@@ -178,15 +268,62 @@ try {
                 $uiViolations.Add("${file}:${lineNo}: 禁止缓存独立深浅主题 Signal<bool>，请直接读取 dark() 并通过 set_color_scheme 切换")
             }
 
-            # 6. 已收敛工作台页面强制 4px 间距/内边距网格（豁免 0/1/2 细件）
-            if ($file -eq 'crates/workbench/src/launcher/settings.rs' -or $file -eq 'crates/workbench/src/launcher/topbar.rs') {
+            if (-not $isWorkbenchTest) {
+                # 6. 全仓 4px 间距/内边距网格棘轮（豁免 0/1/2 细件及存量文件）
                 foreach ($sm in [regex]::Matches($code, '\.(p|px|py|gap)\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
                     $val = [double]$sm.Groups[2].Value
                     if ($val -gt 2.0 -and ($val % 4.0) -ne 0.0) {
-                        $uiViolations.Add("${file}:${lineNo}: .$($sm.Groups[1].Value)(px(${val})) 不在 4px 间距网格内")
+                        if ($file -in $legacySpacingAllowlist) {
+                            [void]$spacingLegacyHits.Add($file)
+                        } else {
+                            $uiViolations.Add("${file}:${lineNo}: .$($sm.Groups[1].Value)(px(${val})) 不在 4px 间距网格内")
+                        }
+                    }
+                }
+
+                # 7. 字号白名单棘轮（仅允许 11/12/13/14/16/20/30px）
+                foreach ($tm in [regex]::Matches($code, '\.text_size\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
+                    $size = [double]$tm.Groups[1].Value
+                    if ($size -notin $allowedTextSizes) {
+                        if ($file -in $legacyTextSizeAllowlist) {
+                            [void]$textSizeLegacyHits.Add($file)
+                        } else {
+                            $uiViolations.Add("${file}:${lineNo}: 字号 ${size}px 不在桌面端白名单（11/12/13/14/16/20/30px）内")
+                        }
+                    }
+                }
+
+                # 8. rounded_full() 棘轮（仅共享 UI 原语与存量豁免文件可调用）
+                if (-not $isSharedUiPrimitive -and $code -match '\.rounded_full\s*\(') {
+                    if ($file -in $legacyPillAllowlist) {
+                        [void]$pillLegacyHits.Add($file)
+                    } else {
+                        $uiViolations.Add("${file}:${lineNo}: 禁止在共享原语之外直接调用 .rounded_full()，请复用 toggle_switch / quiet_badge 等共享原语")
+                    }
+                }
+
+                # 9. 键盘焦点注册棘轮（业务代码禁止裸写 .on_press，必须经 keyboard::register_button* 注册）
+                if ($file -ne 'crates/ui/src/keyboard.rs' -and $code -match '\.on_press\s*\(') {
+                    if ($file -in $legacyOnPressAllowlist) {
+                        [void]$onPressLegacyHits.Add($file)
+                    } else {
+                        $uiViolations.Add("${file}:${lineNo}: 禁止业务代码裸写 .on_press(...)，请通过 genshin_go_ui::keyboard::register_button* 注册交互焦点")
                     }
                 }
             }
+        }
+    }
+
+    foreach ($entry in @(
+        @{ Name = '颜色单源'; Allowlist = $legacyColorAllowlist; Hits = $colorLegacyHits }
+        @{ Name = '4px 间距网格'; Allowlist = $legacySpacingAllowlist; Hits = $spacingLegacyHits }
+        @{ Name = '字号白名单'; Allowlist = $legacyTextSizeAllowlist; Hits = $textSizeLegacyHits }
+        @{ Name = 'rounded_full'; Allowlist = $legacyPillAllowlist; Hits = $pillLegacyHits }
+        @{ Name = '键盘焦点注册'; Allowlist = $legacyOnPressAllowlist; Hits = $onPressLegacyHits }
+    )) {
+        $cleared = @($entry.Allowlist | Where-Object { -not $entry.Hits.Contains($_) })
+        if ($cleared.Count -gt 0) {
+            Write-Host "提示：[$($entry.Name)] 以下豁免文件已清零，可从豁免名单移除：$($cleared -join ', ')"
         }
     }
 
@@ -281,7 +418,7 @@ try {
     $syncViolations = [Collections.Generic.List[string]]::new()
 
     $nshVersions = [Collections.Generic.HashSet[string]]::new()
-    foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
+    foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/ui/Cargo.toml', 'crates/workbench/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
         if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
         $content = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8
         foreach ($m in [regex]::Matches($content, '(?m)^\s*nsh-[a-z0-9-]+\s*=\s*\{[^}]*version\s*=\s*"=?([0-9]+\.[0-9]+\.[0-9]+)"|^\s*nsh-[a-z0-9-]+\s*=\s*"=?([0-9]+\.[0-9]+\.[0-9]+)"')) {
@@ -316,6 +453,43 @@ try {
     if ($syncViolations.Count) {
         $syncViolations | ForEach-Object { Write-Host $_ }
         throw "检测到 $($syncViolations.Count) 处配置同步违规"
+    }
+
+    Write-Host '应用版本一致性检查'
+    $versionViolations = [Collections.Generic.List[string]]::new()
+
+    $nshManifest = Get-Content -LiteralPath 'nsh.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    $appVersion = [string]$nshManifest.version
+    $semverPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$'
+    if ($appVersion -notmatch $semverPattern) {
+        $versionViolations.Add("nsh.json version 不是合法 semver：$appVersion")
+    }
+    if (-not ($nshManifest.build -is [int] -or $nshManifest.build -is [long]) -or [long]$nshManifest.build -lt 1) {
+        $versionViolations.Add("nsh.json build 必须是正整数：$($nshManifest.build)")
+    }
+
+    foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml')) {
+        $manifestVersion = Get-CargoPackageVersion (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8)
+        if ($null -eq $manifestVersion) {
+            $versionViolations.Add("$manifest 缺少 [package] 的 version")
+        } elseif ($manifestVersion -ne $appVersion) {
+            $versionViolations.Add("$manifest 的版本 $manifestVersion 与 nsh.json 的 $appVersion 不一致")
+        }
+    }
+
+    $lockContent = Get-Content -LiteralPath 'Cargo.lock' -Raw -Encoding UTF8
+    foreach ($packageName in @('nsh-app-genshin-go', 'genshin-go-workbench')) {
+        $lockVersion = Get-CargoLockVersion $lockContent $packageName
+        if ($null -eq $lockVersion) {
+            $versionViolations.Add("Cargo.lock 缺少 $packageName 的 version")
+        } elseif ($lockVersion -ne $appVersion) {
+            $versionViolations.Add("Cargo.lock 中 $packageName 的版本 $lockVersion 与 nsh.json 的 $appVersion 不一致")
+        }
+    }
+
+    if ($versionViolations.Count) {
+        $versionViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($versionViolations.Count) 处应用版本不一致"
     }
 
     Write-Host '协作与技能文档链接检查'

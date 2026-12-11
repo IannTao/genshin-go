@@ -5,5 +5,8 @@
   "build": 1,
   "rust": "apps/desktop",
   "root": "App",
+  "updater": {
+    "github": "IannTao/genshin-go"
+  },
   "icon": "docs/design/icons/app-icon-master.png"
 }

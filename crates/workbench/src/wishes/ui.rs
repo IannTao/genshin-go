@@ -4,12 +4,14 @@ use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use crate::archive_json::file_button;
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
-use crate::keyboard::{FocusHandle, register_input, restore_focus, with_modal_scope, with_scope};
 use crate::launcher::{
     ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, TABLE_HEADER, action_button, button,
     focusable_button, segment_button, segmented_control, selectable_button,
 };
 use crate::profile::Profile;
+use genshin_go_ui::keyboard::{
+    FocusHandle, register_input, restore_focus, with_modal_scope, with_scope,
+};
 use nsh_core::element::{
     KeyOptions, SignalEquals, input, on_key_with, open_url, pick_paths, signal_with,
 };

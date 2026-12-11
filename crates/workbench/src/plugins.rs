@@ -5,9 +5,6 @@ pub(crate) use genshin_go_core::plugins::*;
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess,
 };
-use crate::keyboard::{
-    FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
-};
 use crate::launcher::{
     BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
     DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SURFACE,
@@ -15,6 +12,9 @@ use crate::launcher::{
 };
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
+use genshin_go_ui::keyboard::{
+    FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
+};
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};

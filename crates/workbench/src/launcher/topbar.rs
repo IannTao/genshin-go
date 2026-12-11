@@ -11,7 +11,7 @@ fn topbar_icon_button(
     icon: impl Fn() -> &'static str + 'static,
     action: impl Fn() + 'static,
 ) -> View {
-    crate::keyboard::register_button(
+    genshin_go_ui::keyboard::register_button(
         view()
             .test_id(test_id)
             .w(px(34.0))

@@ -99,6 +99,16 @@ category warnings while the rest of the captured data is still saved. See
 [game data distribution](docs/game-data.md) for the generation and publishing
 commands.
 
+## Windows launcher updates
+
+The launcher itself is published from the fixed `app` (stable) and `app-beta`
+(beta) release tags, each with a rolling `latest.json` and one versioned
+`Genshin-Go-<version>-windows-x86_64.zip`. Version changes go through
+`scripts/set-version.ps1`, and `scripts/check-static.ps1` keeps `nsh.json`,
+both package manifests and `Cargo.lock` in sync. The release workflow, manifest
+format, read-back checks and the residual risk of unsigned builds are documented
+in [docs/app-update.md](docs/app-update.md).
+
 ## Windows achievement progress
 
 Create or switch UID data spaces in **角色资料**, then open **成就管理** to browse the offline
@@ -353,7 +363,7 @@ and `target/` remain generated directories. Windows launch validation steps are
 recorded separately in `docs/validation/t01-windows-launch.js`; running them
 requests a real game launch and changes the launcher's default directory.
 
-The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/workbench` holds the shared NSH workbench UI; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. An app written in Rust: the shared UI lives in `crates/workbench/src/lib.rs`, `apps/desktop/src/lib.rs` re-exports it as the root, and `nsh.json` names that root component (`"root": "App"`).
+The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/ui` (`genshin-go-ui`) holds the design tokens, typography, keyboard focus manager, and reusable UI/UX primitives; `crates/workbench` holds the shared NSH workbench UI; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. An app written in Rust: the shared UI lives in `crates/workbench/src/lib.rs`, `apps/desktop/src/lib.rs` re-exports it as the root, and `nsh.json` names that root component (`"root": "App"`).
 
 ```sh
 nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
@@ -400,4 +410,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## 设计稿
 
-桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。
+桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 [crates/ui/README.md](crates/ui/README.md)，可通过 `figcraft` 查看、编辑或导出关键画板截图评审，并通过 `./scripts/capture-ui.ps1 -Page <page>` 一键导出 Windows 真实四态截图对照。

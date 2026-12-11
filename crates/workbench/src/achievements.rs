@@ -2,13 +2,13 @@ mod progress;
 pub(crate) use genshin_go_core::achievements::*;
 
 use crate::archive_json::file_button_labeled;
-use crate::keyboard::{
-    FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
-};
 use crate::launcher::{BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, button, focusable_button};
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
+use genshin_go_ui::keyboard::{
+    FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
+};
 use nsh_core::element::{KeyOptions, input, on_key_with, open_url};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;

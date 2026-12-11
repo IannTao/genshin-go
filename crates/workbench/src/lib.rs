@@ -35,7 +35,6 @@ mod growth;
 mod image_cache;
 #[cfg(target_os = "windows")]
 mod inventory;
-mod keyboard;
 pub mod launcher;
 /// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
 pub mod local_db;

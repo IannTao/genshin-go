@@ -96,7 +96,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                         .style_when(move || appearance.is_collapsed(), Styled::hidden),
                 ),
         );
-    crate::keyboard::register_button(button, Rc::new(move || page.set(target)), None).0
+    genshin_go_ui::keyboard::register_button(button, Rc::new(move || page.set(target)), None).0
 }
 
 pub(super) fn panel<E: IntoElement>(
@@ -116,7 +116,7 @@ pub(super) fn panel_with_actions<E: IntoElement>(
     actions: impl FnOnce() -> Option<View>,
     content: impl FnOnce() -> E,
 ) -> Scroll {
-    let body = crate::keyboard::with_scope(move || page.get_untracked() == target, content);
+    let body = genshin_go_ui::keyboard::with_scope(move || page.get_untracked() == target, content);
     scroll()
         .flex_1()
         .style_when(move || page.get() != target, Styled::hidden)

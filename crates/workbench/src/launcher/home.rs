@@ -1,13 +1,10 @@
 use super::launch::GameLauncher;
 use super::{
-    BODY_INK, BORDER, CARD, CONTROL, DIALOG_BACKDROP, DesktopHost, DirectoryPurpose, INK,
-    InstallationState, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, Page,
-    SavedDirectory, WorkbenchAppearance, action_button, action_button_with, button, card_surface,
-    find_installations, primary_button_style, reactive_action_button, secondary_button_style,
-    select, toggle_switch,
+    BODY_INK, BORDER, CARD, CONTROL, DesktopHost, DirectoryPurpose, INK, InstallationState,
+    MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, Page, SavedDirectory,
+    WorkbenchAppearance, action_button, action_button_with, button, card_surface,
+    find_installations, reactive_action_button, secondary_button_style, select, toggle_switch,
 };
-#[cfg(target_os = "windows")]
-use crate::keyboard::{FocusHandle, register_button_with_handle, restore_focus, with_modal_scope};
 #[cfg(target_os = "windows")]
 use crate::presets::auto_wear::AutoWearSession;
 use crate::{
@@ -15,11 +12,10 @@ use crate::{
     game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+#[cfg(target_os = "windows")]
+use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::keyboard::{register_input, with_scope};
 use nsh_core::element::input;
-#[cfg(target_os = "windows")]
-use nsh_core::element::{KeyOptions, on_key_with};
-#[cfg(target_os = "windows")]
-use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
 
@@ -584,134 +580,31 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
         )
         .child(when(
             move || confirm_session.is_confirming(),
-            move || auto_wear_confirm_dialog(confirm_dialog_session.clone()),
+            move || auto_wear_confirm_dialog(&confirm_dialog_session),
         ))
 }
 
 #[cfg(target_os = "windows")]
-fn auto_wear_confirm_dialog(session: AutoWearSession) -> nsh_core::element::Dialog {
-    with_modal_scope(session.switch_handle(), move || {
-        let escape_session = session.clone();
-        on_key_with(
-            "escape",
-            KeyOptions {
-                when: When::Always,
-                ..KeyOptions::default()
-            },
-            move |_| escape_session.cancel_risk(),
-        );
-
-        let cancel_session = session.clone();
-        let (cancel_btn, cancel_handle) = confirm_dialog_button(
-            "home-auto-wear-confirm-cancel",
-            "取消",
-            false,
-            move || {
-                cancel_session.cancel_risk();
-            },
-        );
-        restore_focus(cancel_handle);
-
-        let accept_session = session.clone();
-        let (accept_btn, _) = confirm_dialog_button(
-            "home-auto-wear-confirm-accept",
-            "确认开启",
-            true,
-            move || {
-                accept_session.confirm_risk();
-            },
-        );
-
-        let backdrop_color = DIALOG_BACKDROP.opacity(0.45);
-        let cancel_modal = session;
-        nsh_base::dialog()
-            .test_id("home-auto-wear-confirm-dialog")
-            .role(AccessibilityRole::AlertDialog)
-            .label("开启全局自动换装？")
-            .close_on_escape(true)
-            .close_on_backdrop_press(false)
-            .on_cancel(move || cancel_modal.cancel_risk())
-            .flex_1()
-            .w_full()
-            .h_full()
-            .bg(backdrop_color)
-            .items_center()
-            .justify_center()
-            .p_4()
-            .child(
-                view()
-                    .test_id("home-auto-wear-confirm-card")
-                    .w_full()
-                    .max_w(px(460.0))
-                    .p(px(24.0))
-                    .gap(px(14.0))
-                    .rounded(px(6.0))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER)
-                    .child(
-                        text("开启全局自动换装？")
-                            .w_full()
-                            .min_w(px(0.0))
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(INK),
-                    )
-                    .child(
-                        text(
-                            "开启全局自动换装后，启动器会在实际登录 UID 可读以及场景或队伍变化时自动写入游戏内装备状态。该操作可能移动其他角色正在使用的圣遗物，也可能因实例缺失或指纹不符仅部分成功；并且仅在启动器与游戏同时运行且游戏内代理可用时生效。此确认独立于插件注入，确认后将按本机数据目录保存。",
-                        )
-                        .test_id("home-auto-wear-confirm-body")
-                        .w_full()
-                        .min_w(px(0.0))
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
-                    )
-                    .child(
-                        view()
-                            .w_full()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_end()
-                            .gap(px(10.0))
-                            .child(cancel_btn)
-                            .child(accept_btn),
-                    ),
-            )
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn confirm_dialog_button(
-    test_id: &'static str,
-    label: &'static str,
-    primary: bool,
-    action: impl Fn() + 'static,
-) -> (View, Option<FocusHandle>) {
-    let mut frame = view()
-        .test_id(test_id)
-        .px(px(16.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .role(AccessibilityRole::Button)
-        .label(label)
-        .child(
-            text(label)
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .font_weight(if primary {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                }),
-        );
-    frame = if primary {
-        primary_button_style(frame)
-    } else {
-        secondary_button_style(frame)
-    };
-    register_button_with_handle(frame, move |_| action(), None)
+fn auto_wear_confirm_dialog(session: &AutoWearSession) -> nsh_core::element::Dialog {
+    let cancel_session = session.clone();
+    let accept_session = session.clone();
+    confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "home-auto-wear-confirm-dialog",
+            card_test_id: "home-auto-wear-confirm-card",
+            body_test_id: "home-auto-wear-confirm-body",
+            cancel_test_id: "home-auto-wear-confirm-cancel",
+            accept_test_id: "home-auto-wear-confirm-accept",
+            title: "开启全局自动换装？".into(),
+            body: "开启全局自动换装后，启动器会在实际登录 UID 可读以及场景或队伍变化时自动写入游戏内装备状态。该操作可能移动其他角色正在使用的圣遗物，也可能因实例缺失或指纹不符仅部分成功；并且仅在启动器与游戏同时运行且游戏内代理可用时生效。此确认独立于插件注入，确认后将按本机数据目录保存。".into(),
+            cancel_label: "取消".into(),
+            accept_label: "确认开启".into(),
+            destructive: false,
+            restore_to: session.switch_handle(),
+        },
+        move || cancel_session.cancel_risk(),
+        move || accept_session.confirm_risk(),
+    )
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -796,7 +689,7 @@ impl DirectoryControls {
             .w_full()
             .min_w(px(0.0))
             .items_start()
-            .child(crate::keyboard::with_scope(ready_untracked, move || {
+            .child(with_scope(ready_untracked, move || {
                 reactive_action_button(launch_label, move || controls.launcher.request())
                     .test_id("launcher-ordinary-launch")
                     .max_w(relative(1.0))
@@ -807,14 +700,14 @@ impl DirectoryControls {
                     .style_when(move || !ready(), Styled::hidden)
             }))
             .child(self.launcher.status())
-            .child(crate::keyboard::with_scope(
+            .child(with_scope(
                 move || !ready_untracked(),
                 || {
                     self.candidates(Some("launcher-home-candidate-path"))
                         .style_when(ready, Styled::hidden)
                 },
             ))
-            .child(crate::keyboard::with_scope(empty_home, || {
+            .child(with_scope(empty_home, || {
                 view()
                     .flex_row()
                     .flex_wrap()
@@ -942,7 +835,7 @@ impl DirectoryControls {
             .child(button("更换目录", move || {
                 state.update(|s| s.editing = !s.editing);
             }))
-            .child(crate::keyboard::with_scope(
+            .child(with_scope(
                 move || state.with_untracked(|s| s.editing),
                 || {
                     view()
@@ -955,7 +848,7 @@ impl DirectoryControls {
                         }))
                         .child(self.candidates(None))
                         .child(self.directory_picker("选择游戏目录"))
-                        .child(crate::keyboard::register_input(
+                        .child(register_input(
                             input()
                                 .test_id("game-directory")
                                 .label("游戏目录")
