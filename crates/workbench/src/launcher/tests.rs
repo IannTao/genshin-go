@@ -4977,6 +4977,9 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
     )?;
     for (nav_id, title, prefix) in [
         ("nav-home", "首页", "home-"),
+        ("nav-game", "游戏管理", "game-"),
+        ("nav-community", "米游社", "account-"),
+        ("nav-profile", "角色资料", "profile-"),
         ("nav-settings", "系统设置", "settings-"),
         ("nav-encyclopedia", "游戏资料库", "encyclopedia-"),
         ("nav-plugins", "插件管理", "plugins-"),

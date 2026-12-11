@@ -12,8 +12,16 @@ use crate::launcher::{
 };
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
+use genshin_go_ui::components::{
+    ConfirmDialogProps, confirm_dialog as shared_confirm_dialog, pill_badge,
+    pill_badge_with_text_id,
+};
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
+};
+use genshin_go_ui::tokens::{
+    DIALOG_SURFACE, SUBTLE_BADGE_BG, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, WARNING_BADGE_BG,
+    WARNING_BADGE_INK, WARNING_BG, WARNING_BORDER, WARNING_INK,
 };
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
@@ -49,18 +57,6 @@ enum CatalogState {
     Assets(Vec<PluginAsset>),
     Failed(String),
 }
-
-const RISK_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_f7ec, 0x002a_2216);
-const RISK_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00e9_c992, 0x005c_4626);
-const RISK_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f5_e2bf, 0x003d_301c);
-const RISK_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0086_5715, 0x00f1_c580);
-const RISK_INK: AdaptiveColor = AdaptiveColor::rgb(0x006e_4811, 0x00e8_cfa3);
-
-const VERSION_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ee_f3f1, 0x0024_3440);
-const DIALOG_CARD: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x001b_2733);
-
-const SETTING_CELL_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_faf7, 0x001f_2b35);
-const SETTING_CELL_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00de_e7e1, 0x0034_4652);
 
 /// The loaded settings of one plugin whose inline panel is expanded.
 struct SettingsPanel {
@@ -639,7 +635,7 @@ pub(crate) fn section(
         ))
         .child(when(
             move || dialog_controller.confirming_enable.get(),
-            move || confirm_dialog(dialog_controller.clone()),
+            move || confirm_dialog(&dialog_controller),
         ))
         .child(when(
             move || acquire_controller.acquiring.get(),
@@ -658,18 +654,7 @@ fn risk_card(controller: &PluginsSession) -> View {
     );
     controller.master_switch_handle.set(switch_handle);
 
-    let badge = view()
-        .px(px(9.0))
-        .py(px(3.0))
-        .rounded_full()
-        .bg(RISK_BADGE_BG)
-        .flex_shrink_0()
-        .child(
-            text("风险提示")
-                .text_size(px(12.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(RISK_BADGE_INK),
-        );
+    let badge = pill_badge("风险提示", WARNING_BADGE_BG, WARNING_BADGE_INK);
 
     let notice = view()
         .flex_1()
@@ -677,7 +662,7 @@ fn risk_card(controller: &PluginsSession) -> View {
         .flex_row()
         .flex_wrap()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(badge)
         .child(
             text(
@@ -686,13 +671,13 @@ fn risk_card(controller: &PluginsSession) -> View {
             .flex_1()
             .min_w(px(120.0))
             .text_size(px(13.0))
-            .text_color(RISK_INK),
+            .text_color(WARNING_INK),
         );
 
     let switch_group = view()
         .flex_row()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .flex_shrink_0()
         .child(
             text("启用注入")
@@ -707,11 +692,11 @@ fn risk_card(controller: &PluginsSession) -> View {
         .w_full()
         .min_w(px(0.0))
         .px(px(16.0))
-        .py(px(14.0))
+        .py(px(12.0))
         .rounded(px(6.0))
-        .bg(RISK_BG)
+        .bg(WARNING_BG)
         .border_1()
-        .border_color(RISK_BORDER)
+        .border_color(WARNING_BORDER)
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -741,39 +726,25 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
     let status = game_proxy.clone();
     let detail = game_proxy.clone();
 
-    let builtin_badge = view()
-        .px(px(8.0))
-        .py(px(2.0))
-        .rounded_full()
-        .bg(NAV_ACTIVE_BG)
-        .flex_shrink_0()
-        .child(
-            text("内置")
-                .test_id("plugins-builtin-agent-badge")
-                .text_size(px(12.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(NAV_ACTIVE_INK),
-        );
-    let version_badge = view()
-        .px(px(8.0))
-        .py(px(2.0))
-        .rounded_full()
-        .bg(VERSION_BG)
-        .flex_shrink_0()
-        .child(
-            text(format!("v{AGENT_VERSION} · 协议 {AGENT_PROTOCOL_VERSION}"))
-                .test_id("plugins-builtin-agent-version")
-                .text_size(px(12.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(MUTED_INK),
-        );
+    let builtin_badge = pill_badge_with_text_id(
+        "plugins-builtin-agent-badge",
+        "内置",
+        NAV_ACTIVE_BG,
+        NAV_ACTIVE_INK,
+    );
+    let version_badge = pill_badge_with_text_id(
+        "plugins-builtin-agent-version",
+        format!("v{AGENT_VERSION} · 协议 {AGENT_PROTOCOL_VERSION}"),
+        SUBTLE_BADGE_BG,
+        MUTED_INK,
+    );
 
     view()
         .test_id("plugins-builtin-agent")
         .w_full()
         .min_w(px(0.0))
         .px(px(16.0))
-        .py(px(14.0))
+        .py(px(12.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
@@ -857,7 +828,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
                     .w_full()
                     .min_w(px(0.0))
                     .text_size(px(12.0))
-                    .text_color(RISK_INK)
+                    .text_color(WARNING_INK)
             },
         ))
         .child(when(
@@ -873,7 +844,7 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
                     .w_full()
                     .min_w(px(0.0))
                     .text_size(px(12.0))
-                    .text_color(RISK_INK)
+                    .text_color(WARNING_INK)
             },
         ))
 }
@@ -914,7 +885,7 @@ fn management_area(controller: PluginsSession) -> View {
         .test_id("plugins-list")
         .w_full()
         .min_w(px(0.0))
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(dynamic(move || {
             let items = list_controller.plugins.get();
             if items.is_empty() {
@@ -942,7 +913,7 @@ fn empty_state_card() -> View {
         .w_full()
         .min_w(px(0.0))
         .px(px(16.0))
-        .py(px(14.0))
+        .py(px(12.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
@@ -1036,7 +1007,7 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
         .w_full()
         .min_w(px(0.0))
         .px(px(16.0))
-        .py(px(14.0))
+        .py(px(12.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
@@ -1068,19 +1039,7 @@ fn plugin_info(meta: &PluginMeta) -> View {
                 .text_color(INK),
         );
     if let Some(version) = &meta.version {
-        title_row = title_row.child(
-            view()
-                .px(px(8.0))
-                .py(px(2.0))
-                .rounded_full()
-                .bg(VERSION_BG)
-                .child(
-                    text(version.clone())
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(MUTED_INK),
-                ),
-        );
+        title_row = title_row.child(pill_badge(version.clone(), SUBTLE_BADGE_BG, MUTED_INK));
     }
     if let Some(developer) = &meta.developer {
         title_row = title_row.child(
@@ -1119,7 +1078,7 @@ fn plugin_settings_button(
     let frame = view()
         .test_id(test_id)
         .h(px(32.0))
-        .px(px(11.0))
+        .px(px(12.0))
         .rounded(px(6.0))
         .flex_row()
         .items_center()
@@ -1184,7 +1143,7 @@ fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel)
         .test_id(&format!("plugin-settings-panel-{dir}"))
         .w_full()
         .min_w(px(0.0))
-        .p(px(10.0))
+        .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)
         .border_1()
@@ -1204,7 +1163,7 @@ fn setting_cell(
         .w_full()
         .min_w(px(0.0))
         .min_h(px(36.0))
-        .px(px(10.0))
+        .px(px(12.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
@@ -1262,9 +1221,9 @@ fn setting_field(
         .w_full()
         .px(px(8.0))
         .rounded(px(5.0))
-        .bg(SETTING_CELL_BG)
+        .bg(SUBTLE_CELL_BG)
         .border_1()
-        .border_color(SETTING_CELL_BORDER)
+        .border_color(SUBTLE_CELL_BORDER)
         .text_size(px(13.0))
 }
 
@@ -1411,9 +1370,9 @@ fn enum_trigger(
         .justify_between()
         .gap_2()
         .rounded(px(5.0))
-        .bg(SETTING_CELL_BG)
+        .bg(SUBTLE_CELL_BG)
         .border_1()
-        .border_color(SETTING_CELL_BORDER)
+        .border_color(SUBTLE_CELL_BORDER)
         .role(AccessibilityRole::Button)
         .label(setting_accessibility_label(entry))
         .accessibility_state(move || AccessibilityState {
@@ -1477,11 +1436,11 @@ fn enum_option_list(
                     .w_full()
                     .min_w(px(0.0))
                     .px(px(8.0))
-                    .py(px(5.0))
+                    .py(px(4.0))
                     .rounded(px(6.0))
                     .bg(move || {
                         if selected.get() == selected_value {
-                            VERSION_BG
+                            SUBTLE_BADGE_BG
                         } else {
                             CARD
                         }
@@ -1547,86 +1506,26 @@ fn sanitize_number(text: &str) -> String {
     output
 }
 
-fn confirm_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
-    with_modal_scope(controller.master_switch_handle.get_untracked(), move || {
-        let escape_controller = controller.clone();
-        on_key_with(
-            "escape",
-            KeyOptions {
-                when: When::Always,
-                ..KeyOptions::default()
-            },
-            move |_| escape_controller.cancel_enable(),
-        );
-
-        let cancel_controller = controller.clone();
-        let (cancel_btn, cancel_handle) =
-            dialog_button("plugins-confirm-cancel", "取消", false, move || {
-                cancel_controller.cancel_enable();
-            });
-        restore_focus(cancel_handle);
-
-        let accept_controller = controller.clone();
-        let (accept_btn, _) =
-            dialog_button("plugins-confirm-accept", "开启注入", true, move || {
-                accept_controller.confirm_enable();
-            });
-
-        let backdrop_color = DIALOG_BACKDROP.opacity(0.45);
-        let cancel_modal = controller;
-        nsh_base::dialog()
-            .test_id("plugins-confirm-dialog")
-            .role(AccessibilityRole::AlertDialog)
-            .label("开启插件注入？")
-            .close_on_escape(true)
-            .close_on_backdrop_press(false)
-            .on_cancel(move || cancel_modal.cancel_enable())
-            .flex_1()
-            .w_full()
-            .h_full()
-            .bg(backdrop_color)
-            .items_center()
-            .justify_center()
-            .p_4()
-            .child(
-                view()
-                    .test_id("plugins-confirm-card")
-                    .w_full()
-                    .max_w(px(440.0))
-                    .p(px(24.0))
-                    .gap(px(14.0))
-                    .rounded(px(6.0))
-                    .bg(DIALOG_CARD)
-                    .border_1()
-                    .border_color(BORDER)
-                    .child(
-                        text("开启插件注入？")
-                            .w_full()
-                            .min_w(px(0.0))
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(INK),
-                    )
-                    .child(
-                        text("注入第三方插件需要管理员权限，可能触发反作弊检测或带来账号风险。确认在游戏启动时注入插件吗？")
-                            .w_full()
-                            .min_w(px(0.0))
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
-                    )
-                    .child(
-                        view()
-                            .w_full()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_end()
-                            .gap(px(10.0))
-                            .child(cancel_btn)
-                            .child(accept_btn),
-                    ),
-            )
-    })
+fn confirm_dialog(controller: &PluginsSession) -> nsh_core::element::Dialog {
+    let cancel_controller = controller.clone();
+    let accept_controller = controller.clone();
+    shared_confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "plugins-confirm-dialog",
+            card_test_id: "plugins-confirm-card",
+            body_test_id: "plugins-confirm-body",
+            cancel_test_id: "plugins-confirm-cancel",
+            accept_test_id: "plugins-confirm-accept",
+            title: "开启插件注入？".into(),
+            body: "注入第三方插件需要管理员权限，可能触发反作弊检测或带来账号风险。确认在游戏启动时注入插件吗？".into(),
+            cancel_label: "取消".into(),
+            accept_label: "开启注入".into(),
+            destructive: true,
+            restore_to: controller.master_switch_handle.get_untracked(),
+        },
+        move || cancel_controller.cancel_enable(),
+        move || accept_controller.confirm_enable(),
+    )
 }
 
 fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
@@ -1675,9 +1574,9 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
                     .w_full()
                     .max_w(px(560.0))
                     .p(px(24.0))
-                    .gap(px(14.0))
+                    .gap(px(12.0))
                     .rounded(px(6.0))
-                    .bg(DIALOG_CARD)
+                    .bg(DIALOG_SURFACE)
                     .border_1()
                     .border_color(BORDER)
                     .child(
@@ -1706,7 +1605,7 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
                             .flex_wrap()
                             .items_center()
                             .justify_end()
-                            .gap(px(10.0))
+                            .gap(px(8.0))
                             .child(close_btn),
                     ),
             )
@@ -1725,7 +1624,7 @@ fn catalog_area(controller: &PluginsSession) -> View {
         .test_id("plugins-catalog-area")
         .w_full()
         .min_w(px(0.0))
-        .gap(px(6.0))
+        .gap(px(8.0))
         .child(title)
         .child(dynamic(move || {
             let state = retry_controller.catalog.get();
@@ -1811,7 +1710,7 @@ fn direct_link_area(controller: &PluginsSession) -> View {
         .test_id("plugins-url-area")
         .w_full()
         .min_w(px(0.0))
-        .gap(px(6.0))
+        .gap(px(8.0))
         .child(
             text("直链导入")
                 .text_size(px(14.0))
@@ -1825,7 +1724,7 @@ fn direct_link_area(controller: &PluginsSession) -> View {
                 .placeholder("https://…/plugin.zip 或本地 .zip 路径")
                 .h_10()
                 .px_3()
-                .bg(DIALOG_CARD)
+                .bg(DIALOG_SURFACE)
                 .value(move || url.get())
                 .on_change(move |value: &str| value_controller.acquire_url.set(value.to_owned())),
         ))
@@ -1857,7 +1756,7 @@ fn local_import_area(controller: &PluginsSession) -> View {
         .test_id("plugins-local-area")
         .w_full()
         .min_w(px(0.0))
-        .gap(px(6.0))
+        .gap(px(8.0))
         .child(
             text("本地导入")
                 .text_size(px(14.0))
@@ -1880,7 +1779,7 @@ fn local_import_area(controller: &PluginsSession) -> View {
                             .placeholder("本地 .zip 压缩包路径")
                             .h_10()
                             .px_3()
-                            .bg(DIALOG_CARD)
+                            .bg(DIALOG_SURFACE)
                             .value(move || local.get())
                             .on_change(move |value: &str| {
                                 value_controller.acquire_local.set(value.to_owned());
@@ -1977,7 +1876,7 @@ fn card_button_with_handle(
     let frame = view()
         .test_id(test_id)
         .h(px(32.0))
-        .px(px(11.0))
+        .px(px(12.0))
         .rounded(px(6.0))
         .flex_row()
         .items_center()
@@ -2031,7 +1930,7 @@ fn toolbar_button_with_handle(
     let mut frame = view()
         .test_id(test_id)
         .h(px(36.0))
-        .px(px(15.0))
+        .px(px(16.0))
         .rounded(px(6.0))
         .flex_row()
         .items_center()
@@ -2066,13 +1965,13 @@ fn dialog_button(
     let bg = if destructive {
         DANGER_SOLID_BG
     } else {
-        DIALOG_CARD
+        DIALOG_SURFACE
     };
     let ink = if destructive { DANGER_SOLID_INK } else { INK };
     let mut frame = view()
         .test_id(test_id)
         .px(px(16.0))
-        .py(px(7.0))
+        .py(px(8.0))
         .rounded(px(6.0))
         .bg(bg)
         .role(AccessibilityRole::Button)
