@@ -881,10 +881,14 @@ impl AppUpdateService {
 }
 
 /// Starts the delayed automatic check and returns the shared service.
+///
+/// Preferences are captured at launch: the delayed task must not hold the
+/// settings signal, which belongs to the UI owner and is disposed when the
+/// window closes or a test host remounts the app.
 #[cfg(all(target_os = "windows", not(test)))]
 pub(crate) fn start_background(
     app_data: &Result<AppDataDir, String>,
-    preferences: impl Fn() -> AppUpdateSettings + 'static,
+    preferences: AppUpdateSettings,
 ) -> Option<AppUpdateService> {
     let directory = match app_data {
         Ok(directory) => directory,
@@ -903,7 +907,7 @@ pub(crate) fn start_background(
     let delayed = service.clone();
     nsh_core::prelude::spawn(async move {
         tokio::time::sleep(STARTUP_DELAY).await;
-        match delayed.auto_check_if_due(preferences()).await {
+        match delayed.auto_check_if_due(preferences).await {
             Ok(_) => {}
             Err(error) => log::debug!("应用自动检查失败：{error}"),
         }

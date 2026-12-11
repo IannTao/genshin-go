@@ -906,9 +906,7 @@ fn library_links(page: Signal<Page>) -> LibraryLinks {
 fn start_app_update(app_data: &Result<AppDataDir, String>, settings: &SettingsRuntime) {
     let store = settings.store();
     let preferences = store.settings().updates.app;
-    let Some(service) =
-        crate::app_update::start_background(app_data, move || store.settings().updates.app)
-    else {
+    let Some(service) = crate::app_update::start_background(app_data, preferences) else {
         return;
     };
     let last = Rc::new(std::cell::Cell::new(Some(preferences.channel)));
