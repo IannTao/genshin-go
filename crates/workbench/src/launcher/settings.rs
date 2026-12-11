@@ -9,7 +9,9 @@ use crate::{
     encyclopedia::{Encyclopedia, RefreshOutcome, Status},
     image_cache::{CacheLimit, ImageCache},
 };
-use genshin_go_core::settings::{LauncherSettings, ThemePreference, load_at, save_at};
+use genshin_go_core::settings::{
+    AppUpdateSettings, LauncherSettings, ThemePreference, load_at, save_at,
+};
 use nsh_base::progress;
 use nsh_core::prelude::*;
 use std::{
@@ -52,6 +54,19 @@ impl SettingsStore {
 
     pub(super) fn theme_preference(self) -> ThemePreference {
         self.settings.get().appearance.theme
+    }
+
+    /// Reads the application-update preferences without subscribing the caller
+    /// to settings changes; startup wiring must not re-render the whole shell.
+    #[cfg_attr(
+        not(all(target_os = "windows", not(test))),
+        expect(
+            dead_code,
+            reason = "startup update wiring only runs in the native Windows build"
+        )
+    )]
+    pub(super) fn app_update(self) -> AppUpdateSettings {
+        self.settings.get_untracked().updates.app
     }
 
     pub(super) fn sidebar_collapsed(self) -> bool {

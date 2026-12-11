@@ -905,7 +905,7 @@ fn library_links(page: Signal<Page>) -> LibraryLinks {
 #[cfg(all(target_os = "windows", not(test)))]
 fn start_app_update(app_data: &Result<AppDataDir, String>, settings: &SettingsRuntime) {
     let store = settings.store();
-    let preferences = store.settings().updates.app;
+    let preferences = store.app_update();
     let Some(service) = crate::app_update::start_background(app_data, preferences) else {
         return;
     };
