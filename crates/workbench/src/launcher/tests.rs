@@ -4928,6 +4928,78 @@ fn general_data_controls_stay_read_only_and_report_an_unsupported_host() -> Resu
     Ok(())
 }
 
+#[test]
+fn general_log_controls_stay_local_and_advanced_options_are_collapsed() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+        let root = db.app_data().root();
+        let updates = root.join("updates");
+        std::fs::create_dir_all(&updates).map_err(|error| error.to_string())?;
+        std::fs::write(updates.join("state.json"), br#"{"phase":"available"}"#)
+            .map_err(|error| error.to_string())?;
+        std::fs::write(updates.join("1.0.1.zip"), b"archive").map_err(|error| error.to_string())?;
+        Ok(())
+    })?;
+    app.press("nav-settings");
+
+    let logs = app.text("settings-log-directory");
+    assert!(
+        logs.ends_with("logs"),
+        "log directory must be visible: {logs}"
+    );
+    assert!(
+        app.text("settings-diagnostics-note")
+            .contains("保存位置由你选择"),
+        "export must explain the local save location"
+    );
+    assert!(!app.has("settings-clear-data"));
+    assert!(app.has("settings-export-diagnostics"));
+    assert!(
+        !app.has("settings-log-level-note"),
+        "advanced options must start collapsed"
+    );
+
+    app.press("settings-open-log-directory");
+    assert!(
+        app.text("settings-data-message")
+            .contains("无法打开日志文件夹"),
+        "the headless host must report the unsupported action: {}",
+        app.text("settings-data-message")
+    );
+
+    app.press("settings-advanced-toggle");
+    assert!(app.has("settings-log-level-note"));
+    app.press("log-level-debug");
+    assert_eq!(log::max_level(), log::LevelFilter::Debug);
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/logging/level")
+            .and_then(serde_json::Value::as_str),
+        Some("debug")
+    );
+    assert!(app.text("settings-log-level-note").contains("调试"));
+
+    app.press("settings-advanced-open-logs");
+    assert!(
+        app.text("settings-advanced-message")
+            .contains("无法打开日志文件夹"),
+        "the headless host must report the unsupported action: {}",
+        app.text("settings-advanced-message")
+    );
+
+    app.press("settings-reset-update-state");
+    assert!(app.has("update-state-reset-dialog"));
+    app.press("update-state-reset-confirm");
+    assert!(!app.root.0.join("updates/state.json").exists());
+    assert!(app.root.0.join("updates/1.0.1.zip").is_file());
+    assert!(
+        app.text("settings-advanced-message")
+            .contains("已重置更新状态"),
+        "reset must report what stayed on disk: {}",
+        app.text("settings-advanced-message")
+    );
+    Ok(())
+}
+
 #[cfg(target_os = "windows")]
 fn write_good_materials_fixture(
     path: &Path,

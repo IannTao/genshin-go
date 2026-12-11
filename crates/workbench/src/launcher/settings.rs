@@ -3,6 +3,7 @@ use super::{
     PRIMARY_BG, PRIMARY_INK, WorkbenchAppearance, action_button_with, segment_button,
     segmented_control, toggle_switch,
 };
+use crate::diagnostics::{self, DiagnosticsRequest};
 use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
 use crate::{
@@ -10,10 +11,14 @@ use crate::{
     image_cache::{CacheLimit, ImageCache},
 };
 use genshin_go_core::settings::{
-    AppUpdateSettings, LauncherSettings, OnCloseBehavior, ThemePreference, load_at, save_at,
+    AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference, load_at,
+    save_at,
 };
+use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use nsh_base::progress;
 use nsh_core::element::desktop::current_window;
+use nsh_core::element::pick_save_path;
+use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
 use std::{
     fs,
@@ -118,8 +123,17 @@ impl SettingsStore {
 #[derive(Clone)]
 pub(super) struct SettingsRuntime {
     store: SettingsStore,
+    advanced: AdvancedSettingsUi,
     #[cfg(target_os = "windows")]
     library: Option<LibraryRuntime>,
+}
+
+/// UI state that must survive page re-renders and tab switches.
+#[derive(Clone, Copy)]
+struct AdvancedSettingsUi {
+    expanded: Signal<bool>,
+    message: Signal<String>,
+    confirming_reset: Signal<bool>,
 }
 
 impl SettingsRuntime {
@@ -150,22 +164,49 @@ impl SettingsRuntime {
             save_error: signal(None),
             read_only,
         };
+        let advanced = AdvancedSettingsUi {
+            expanded: signal(false),
+            message: signal("暂无操作结果。".to_owned()),
+            confirming_reset: signal(false),
+        };
         #[cfg(target_os = "windows")]
         {
             Self {
                 store,
+                advanced,
                 library: library.map(LibraryRuntime::open),
             }
         }
         #[cfg(not(target_os = "windows"))]
         {
             let _ = library;
-            Self { store }
+            Self { store, advanced }
         }
     }
 
     pub(super) fn store(&self) -> SettingsStore {
         self.store
+    }
+
+    fn advanced(&self) -> AdvancedSettingsUi {
+        self.advanced
+    }
+
+    /// Returns the loaded encyclopedia pack version for local diagnostics.
+    pub(super) fn encyclopedia_version(&self) -> Option<String> {
+        #[cfg(target_os = "windows")]
+        {
+            self.library.as_ref().and_then(|library| {
+                library
+                    .status
+                    .get_untracked()
+                    .map(|status| status.game_version)
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            None
+        }
     }
 
     #[cfg(all(target_os = "windows", not(test)))]
@@ -594,10 +635,16 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
     )
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "one shared desktop handle is cloned into each card's static action closures"
+)]
 fn general_settings(
     appearance: WorkbenchAppearance,
     store: SettingsStore,
     desktop: Option<Rc<dyn DesktopHost>>,
+    encyclopedia_version: Option<String>,
+    advanced: AdvancedSettingsUi,
 ) -> View {
     view()
         .test_id("settings-general")
@@ -687,25 +734,43 @@ fn general_settings(
                 ),
         ))
         .child(startup_settings_card(store, desktop.clone()))
-        .child(data_cache_card(store, desktop))
+        .child(data_cache_card(
+            store,
+            desktop.as_ref(),
+            encyclopedia_version.as_deref(),
+        ))
+        .child(advanced_settings_card(store, desktop, advanced))
 }
 
-fn data_cache_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -> View {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps the database, log directory, and diagnostics export together"
+)]
+fn data_cache_card(
+    store: SettingsStore,
+    desktop: Option<&Rc<dyn DesktopHost>>,
+    encyclopedia_version: Option<&str>,
+) -> View {
     let directory = store.data_dir();
     let size = directory.as_deref().map(database_bytes);
+    let logs = directory.as_ref().map(|directory| directory.join("logs"));
     let message = signal(String::new());
-    let open = move || {
-        let result = match (desktop.as_ref(), directory.as_ref()) {
-            (Some(desktop), Some(directory)) => desktop.open_directory(directory),
-            (None, _) => Err("当前环境不支持打开数据目录".into()),
-            (_, None) => Err("无法确定本机数据目录".into()),
-        };
-        match result {
-            Ok(()) => message.set("已在文件管理器中打开数据目录".into()),
-            Err(error) => message.set(format!("无法打开数据目录：{error}")),
+    let open_data = {
+        let desktop = desktop.cloned();
+        let directory = directory.clone();
+        move || {
+            let result = match (desktop.as_ref(), directory.as_ref()) {
+                (Some(desktop), Some(directory)) => desktop.open_directory(directory),
+                (None, _) => Err("当前环境不支持打开数据目录".into()),
+                (_, None) => Err("无法确定本机数据目录".into()),
+            };
+            match result {
+                Ok(()) => message.set("已在文件管理器中打开数据目录".into()),
+                Err(error) => message.set(format!("无法打开数据目录：{error}")),
+            }
         }
     };
-    let (open_button, _) = action_button_with("打开数据目录", open, None);
+    let (open_button, _) = action_button_with("打开数据目录", open_data, None);
     let open_button = open_button
         .test_id("settings-open-data-directory")
         .bg(CARD)
@@ -713,9 +778,60 @@ fn data_cache_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -
         .border_1()
         .border_color(BORDER);
 
+    let open_logs_button = log_directory_button(
+        "settings-open-log-directory",
+        desktop.cloned(),
+        logs.clone(),
+        message,
+    );
+
+    let export = {
+        let directory = directory.clone();
+        let encyclopedia_version = encyclopedia_version.map(str::to_owned);
+        move || {
+            let Some(app_data) = directory.clone() else {
+                message.set("无法确定本机数据目录".into());
+                return;
+            };
+            let request = DiagnosticsRequest {
+                app_data,
+                app_version: crate::app_version::version(),
+                system: crate::native_environment::system_description(),
+                encyclopedia_version: encyclopedia_version.clone(),
+            };
+            spawn(async move {
+                let picked = pick_save_path(
+                    SaveDialog::new()
+                        .title("保存诊断包")
+                        .file_name(diagnostics::suggested_archive_name())
+                        .filter(FileFilter::new("ZIP 压缩包", ["zip"])),
+                )
+                .await;
+                match picked {
+                    Ok(Some(path)) => match diagnostics::export_async(request, path).await {
+                        Ok(saved) => message.try_set(format!(
+                            "诊断包已保存到 {}（仅保存在本机）",
+                            saved.display()
+                        )),
+                        Err(error) => message.try_set(format!("无法导出诊断包：{error}")),
+                    },
+                    Ok(None) => message.try_set("已取消导出诊断包".into()),
+                    Err(error) => message.try_set(format!("无法选择保存位置：{error}")),
+                }
+            });
+        }
+    };
+    let (export_button, _) = action_button_with("导出诊断包", export, None);
+    let export_button = export_button
+        .test_id("settings-export-diagnostics")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER);
+
     settings_card(
         "数据与缓存",
-        "数据目录包含数据库、缓存与日志，请勿删除正在使用的文件。",
+        "数据目录包含数据库、缓存与日志，请勿删除正在使用的文件。日志与诊断包只保存在本机，不会上传。",
         view()
             .gap_2()
             .child(
@@ -741,7 +857,49 @@ fn data_cache_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -
                         ),
                     ),
             )
-            .child(open_button)
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .items_baseline()
+                    .gap_3()
+                    .child(
+                        text("日志目录")
+                            .w(px(96.0))
+                            .flex_shrink_0()
+                            .text_size(px(13.0))
+                            .text_color(MUTED_INK),
+                    )
+                    .child(
+                        text(logs.as_deref().map_or_else(
+                            || "不可用".to_owned(),
+                            |path| path.display().to_string(),
+                        ))
+                        .test_id("settings-log-directory")
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(13.0))
+                        .text_color(INK),
+                    ),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_3()
+                    .child(open_button)
+                    .child(open_logs_button)
+                    .child(export_button),
+            )
+            .child(
+                text("诊断包包含最近日志与环境信息（版本、系统、数据目录体积、资料包版本、更新状态），保存位置由你选择。")
+                    .test_id("settings-diagnostics-note")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            )
             .child(
                 text(move || message.get())
                     .test_id("settings-data-message")
@@ -749,6 +907,245 @@ fn data_cache_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -
                     .text_color(MUTED_INK),
             ),
     )
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps the disclosure, log level, log folder, and update-state reset together"
+)]
+fn advanced_settings_card(
+    store: SettingsStore,
+    desktop: Option<Rc<dyn DesktopHost>>,
+    ui: AdvancedSettingsUi,
+) -> View {
+    let AdvancedSettingsUi {
+        expanded,
+        message,
+        confirming_reset,
+    } = ui;
+    let directory = store.data_dir();
+
+    let toggle = {
+        let frame = view()
+            .test_id("settings-advanced-toggle")
+            .px(px(16.0))
+            .py(px(8.0))
+            .rounded(px(6.0))
+            .role(AccessibilityRole::Button)
+            .bg(CARD)
+            .text_color(INK)
+            .border_1()
+            .border_color(BORDER)
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(expanded.get()),
+                ..Default::default()
+            })
+            .child(
+                text(move || {
+                    if expanded.get() {
+                        "收起高级选项".to_owned()
+                    } else {
+                        "展开高级选项".to_owned()
+                    }
+                })
+                .text_size(px(14.0)),
+            );
+        genshin_go_ui::keyboard::register_button(
+            frame,
+            Rc::new(move || expanded.set(!expanded.get())),
+            None,
+        )
+        .0
+    };
+
+    settings_card(
+        "高级选项",
+        "默认折叠，避免日常误操作。日志级别切换即时生效，无需重启。",
+        view()
+            .gap_2()
+            .child(toggle)
+            .child(dynamic(move || {
+                if !expanded.get() {
+                    return None;
+                }
+                let logs = directory
+                    .as_ref()
+                    .map(|directory| directory.join("logs"));
+                Some(
+                    view()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .gap_2()
+                        .child(text("日志级别").text_size(px(13.0)).text_color(MUTED_INK))
+                        .child(segmented_control([
+                            log_level_button(store, LogLevel::Error, "log-level-error", "错误"),
+                            log_level_button(store, LogLevel::Warn, "log-level-warn", "警告"),
+                            log_level_button(store, LogLevel::Info, "log-level-info", "信息"),
+                            log_level_button(store, LogLevel::Debug, "log-level-debug", "调试"),
+                        ]))
+                        .child(
+                            text(move || {
+                                format!(
+                                    "当前：{}。RUST_LOG 环境变量在开发启动时优先于此设置。",
+                                    log_level_label(store.settings().logging.level)
+                                )
+                            })
+                            .test_id("settings-log-level-note")
+                            .text_size(px(13.0))
+                            .text_color(MUTED_INK),
+                        )
+                        .child(
+                            view()
+                                .test_id("settings-advanced-message")
+                                .child(text(move || message.get()).text_size(px(13.0)).text_color(MUTED_INK)),
+                        )
+                        .child(
+                            view()
+                                .w_full()
+                                .min_w(px(0.0))
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_3()
+                                .child(log_directory_button(
+                                    "settings-advanced-open-logs",
+                                    desktop.clone(),
+                                    logs,
+                                    message,
+                                ))
+                                .child(reset_update_button(confirming_reset)),
+                        )
+                        .child(
+                            text("重置更新状态只清除 updates/state.json；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。")
+                                .text_size(px(13.0))
+                                .text_color(MUTED_INK),
+                        )
+                        .child(reset_update_dialog(
+                            directory.clone(),
+                            confirming_reset,
+                            message,
+                        )),
+                )
+            })),
+    )
+}
+
+fn log_directory_button(
+    test_id: &'static str,
+    desktop: Option<Rc<dyn DesktopHost>>,
+    logs: Option<PathBuf>,
+    message: Signal<String>,
+) -> View {
+    let open = move || {
+        if let Some(logs) = logs.as_ref()
+            && let Err(error) = fs::create_dir_all(logs)
+        {
+            message.set(format!("无法创建日志目录：{error}"));
+            return;
+        }
+        let result = match (desktop.as_ref(), logs.as_ref()) {
+            (Some(desktop), Some(logs)) => desktop.open_directory(logs),
+            (None, _) => Err("当前环境不支持打开日志文件夹".into()),
+            (_, None) => Err("无法确定本机日志目录".into()),
+        };
+        match result {
+            Ok(()) => message.set("已在文件管理器中打开日志文件夹".into()),
+            Err(error) => message.set(format!("无法打开日志文件夹：{error}")),
+        }
+    };
+    let (button, _) = action_button_with("打开日志文件夹", open, None);
+    button
+        .test_id(test_id)
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER)
+}
+
+fn reset_update_button(confirming: Signal<bool>) -> View {
+    let (button, _) = action_button_with("重置更新状态", move || confirming.set(true), None);
+    button
+        .test_id("settings-reset-update-state")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER)
+}
+
+fn reset_update_dialog(
+    directory: Option<PathBuf>,
+    confirming: Signal<bool>,
+    message: Signal<String>,
+) -> impl IntoElement {
+    dynamic(move || {
+        if !confirming.get() {
+            return None;
+        }
+        let directory = directory.clone();
+        Some(confirm_dialog(
+            ConfirmDialogProps {
+                dialog_test_id: "update-state-reset-dialog",
+                card_test_id: "update-state-reset-card",
+                body_test_id: "update-state-reset-body",
+                cancel_test_id: "update-state-reset-cancel",
+                accept_test_id: "update-state-reset-confirm",
+                title: "确认重置更新状态？".into(),
+                body: "会删除 updates/state.json，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。".into(),
+                cancel_label: "取消".into(),
+                accept_label: "确认重置".into(),
+                destructive: false,
+                restore_to: None,
+            },
+            move || confirming.set(false),
+            move || {
+                confirming.set(false);
+                let Some(directory) = directory.as_ref() else {
+                    message.set("无法确定本机数据目录".into());
+                    return;
+                };
+                match diagnostics::reset_update_state(directory) {
+                    Ok(outcome) => message.set(if outcome.removed {
+                        format!(
+                            "已重置更新状态，保留 {} 个已下载安装包；重启启动器后生效。",
+                            outcome.archives
+                        )
+                    } else {
+                        format!(
+                            "没有可重置的更新状态，已保留 {} 个已下载安装包。",
+                            outcome.archives
+                        )
+                    }),
+                    Err(error) => message.set(error),
+                }
+            },
+        ))
+    })
+}
+
+fn log_level_button(
+    store: SettingsStore,
+    level: LogLevel,
+    test_id: &'static str,
+    label: &'static str,
+) -> View {
+    segment_button(
+        test_id,
+        label,
+        move || store.settings().logging.level == level,
+        move || {
+            if store.update(|settings| settings.logging.level = level) {
+                crate::logging::set_level(level);
+            }
+        },
+    )
+}
+
+fn log_level_label(level: LogLevel) -> &'static str {
+    match level {
+        LogLevel::Error => "错误",
+        LogLevel::Warn => "警告",
+        LogLevel::Info => "信息",
+        LogLevel::Debug => "调试",
+    }
 }
 
 fn updates_settings(store: SettingsStore) -> View {
@@ -1178,9 +1575,14 @@ pub(super) fn settings_page(
         .child(view().h(px(1.0)).w_full().bg(BORDER));
 
     let panel = dynamic(move || match tab.get() {
-        SettingsTab::General => {
-            general_settings(appearance, runtime.store(), desktop.clone()).into_element()
-        }
+        SettingsTab::General => general_settings(
+            appearance,
+            runtime.store(),
+            desktop.clone(),
+            runtime.encyclopedia_version(),
+            runtime.advanced(),
+        )
+        .into_element(),
         SettingsTab::Updates => updates_settings(runtime.store()).into_element(),
         SettingsTab::Library => {
             #[cfg(target_os = "windows")]

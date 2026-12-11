@@ -32,7 +32,7 @@ fn app_icon_path() -> Option<std::path::PathBuf> {
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
-    env_logger::init();
+    let _log_directory = genshin_go_workbench::logging::init();
     #[cfg(target_os = "windows")]
     if let Some(code) = nsh_app_genshin_go::prepare_desktop_host() {
         std::process::exit(code);

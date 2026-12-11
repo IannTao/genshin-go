@@ -599,6 +599,18 @@ fn pick_directory(title: &'static str) -> DirectoryChoice {
     })
 }
 
+/// Returns a player-safe operating-system description for local diagnostics.
+pub(crate) fn system_description() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        windows_environment::system_description()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
+    }
+}
+
 #[cfg(target_os = "windows")]
 mod windows_environment {
     use super::{Path, PathBuf};
@@ -682,6 +694,34 @@ mod windows_environment {
             let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
             String::from_utf16(&buffer[..end]).ok()
         }
+    }
+
+    /// Reads the Windows product name, release, and build for diagnostics.
+    pub(super) fn system_description() -> String {
+        let fallback = format!("Windows ({})", std::env::consts::ARCH);
+        let path = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+        for view in [KEY_WOW64_64KEY, REG_SAM_FLAGS(0)] {
+            let Some(key) = open(HKEY_LOCAL_MACHINE, path, view) else {
+                continue;
+            };
+            let mut parts = Vec::new();
+            for (name, prefix) in [
+                ("ProductName", ""),
+                ("DisplayVersion", ""),
+                ("CurrentBuildNumber", "build "),
+            ] {
+                if let Some(value) = value(&key, name)
+                    .map(|value| value.trim().to_owned())
+                    .filter(|value| !value.is_empty())
+                {
+                    parts.push(format!("{prefix}{value}"));
+                }
+            }
+            if !parts.is_empty() {
+                return parts.join(" ");
+            }
+        }
+        fallback
     }
 
     #[expect(

@@ -20,6 +20,7 @@ auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
 genshin-go-proxy-protocol = { path = "../proxy-protocol" }
 base64 = "0.22"
 log = "0.4"
+regex = "1"
 protobuf = "3.7.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

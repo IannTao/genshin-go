@@ -82,6 +82,12 @@ impl AppDataDir {
         self.root.join("image-cache")
     }
 
+    /// Returns `<root>/logs` for local, user-visible diagnostic logs.
+    #[must_use]
+    pub fn logs_dir(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+
     /// Returns `<root>/Plugins`.
     #[must_use]
     pub fn plugins_root(&self) -> PathBuf {

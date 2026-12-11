@@ -14,6 +14,34 @@ each time it is shown and on **刷新状态** instead of caching a value in
 `settings.json`; development runs explain that only the packaged app can register it.
 The launcher starts on **显示首页** and does not offer direct game startup from Settings.
 
+## Logs and local diagnostics
+
+The launcher writes local logs to `%LOCALAPPDATA%\Genshin-Go\logs\`. Windows runs
+the app as a GUI process, so stderr is not visible; every record goes to a file
+instead. Development builds also keep writing to stderr. Logs rotate at local
+midnight and whenever one file reaches 4 MiB, and the newest 7 files are kept.
+`RUST_LOG` overrides the saved level for development runs.
+
+Logs never leave this machine: there is no upload, telemetry, or crash
+reporting. Before a line reaches disk it is redacted with the same rules used by
+the diagnostics export: `Cookie` / `Set-Cookie` / `Authorization` /
+`Proxy-Authorization` values, `stoken` / `cookie_token` / `ltoken` /
+`account_id` values, bearer tokens, complete 9-digit UIDs, and proxy or
+host:port addresses become `[REDACTED]`, `[UID]`, or `[ADDRESS]`.
+
+In **系统设置 → 常规 → 数据与缓存**, the log directory is shown with
+**打开日志文件夹**, and **导出诊断包** asks where to save a local ZIP. The
+archive contains the newest redacted logs plus `environment.json` (application
+version, system version, data directory size, encyclopedia pack version, and
+update status) and a README explaining the privacy rules. The archive is only
+written to the location you choose.
+
+**高级选项** starts collapsed. It switches the log level between error, warn,
+info, and debug; `log::set_max_level` applies the change immediately, so no
+restart is needed. **重置更新状态** removes `updates/state.json` after a
+confirmation and keeps downloaded archives; the reset takes effect the next
+time the launcher starts.
+
 ## Windows plugin management
 
 Open **插件管理** and enable **启用注入** to manage local game plugins under the

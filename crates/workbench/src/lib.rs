@@ -23,6 +23,7 @@ mod capture;
 #[cfg(target_os = "windows")]
 mod community_service;
 pub mod community_sign_in;
+mod diagnostics;
 #[cfg(target_os = "windows")]
 mod encyclopedia;
 pub mod game_install;
@@ -40,6 +41,8 @@ mod inventory;
 pub mod launcher;
 /// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
 pub mod local_db;
+/// Local, redacted file logging for the desktop launcher.
+pub mod logging;
 #[cfg(target_os = "windows")]
 mod miyoushe;
 mod native_environment;

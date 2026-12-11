@@ -52,6 +52,29 @@ pub enum OnCloseBehavior {
     Tray,
 }
 
+/// Local log verbosity preferred by the player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    /// Only errors.
+    Error,
+    /// Warnings and errors.
+    Warn,
+    /// Informational messages, warnings, and errors (the default).
+    #[default]
+    Info,
+    /// Debug diagnostics as well.
+    Debug,
+}
+
+/// Local logging preferences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoggingSettings {
+    /// Minimum level written to the local log file.
+    pub level: LogLevel,
+}
+
 /// Startup and window-lifecycle preferences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -144,6 +167,8 @@ pub struct LauncherSettings {
     pub startup: StartupSettings,
     /// Update preferences.
     pub updates: UpdateSettings,
+    /// Local logging preferences.
+    pub logging: LoggingSettings,
 }
 
 impl Default for LauncherSettings {
@@ -154,6 +179,7 @@ impl Default for LauncherSettings {
             appearance: AppearanceSettings::default(),
             startup: StartupSettings::default(),
             updates: UpdateSettings::default(),
+            logging: LoggingSettings::default(),
         }
     }
 }
@@ -634,6 +660,32 @@ mod tests {
                 .get("auto_check")
                 .and_then(serde_json::Value::as_bool),
             Some(true)
+        );
+        let logging = value
+            .get("logging")
+            .ok_or_else(|| std::io::Error::other("logging"))?;
+        assert_eq!(logging.get("level").and_then(|v| v.as_str()), Some("info"));
+        Ok(())
+    }
+
+    #[test]
+    fn log_level_round_trips_and_defaults_to_info() -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("logging")?;
+        let path = root.join("settings.json");
+        fs::write(&path, br#"{"version":1}"#)?;
+        assert_eq!(load_at(&path).settings.logging.level, LogLevel::Info);
+
+        let mut settings = LauncherSettings::default();
+        settings.logging.level = LogLevel::Debug;
+        save_at(&path, &settings)?;
+
+        let stored: LauncherSettings = serde_json::from_slice(&read(&path)?)?;
+        assert_eq!(stored.logging.level, LogLevel::Debug);
+        assert_eq!(
+            load_at(&path).settings.logging,
+            LoggingSettings {
+                level: LogLevel::Debug,
+            }
         );
         Ok(())
     }
