@@ -495,11 +495,9 @@ const SIDEBAR_NAV_IDS: [&str; 9] = [
     "nav-plugins",
 ];
 
-const SETTINGS_TAB_IDS: [(&str, &str); 3] = [
-    (
-        "settings-tab-appearance",
-        "settings-tab-indicator-appearance",
-    ),
+const SETTINGS_TAB_IDS: [(&str, &str); 4] = [
+    ("settings-tab-general", "settings-tab-indicator-general"),
+    ("settings-tab-updates", "settings-tab-indicator-updates"),
     ("settings-tab-library", "settings-tab-indicator-library"),
     ("settings-tab-about", "settings-tab-indicator-about"),
 ];
@@ -997,23 +995,27 @@ fn encyclopedia_search_results_and_detail_columns_fit_wide_and_narrow_windows() 
 }
 
 #[test]
-fn settings_underline_tabs_stay_aligned_across_sidebar_states_and_themes() -> Result<(), String> {
-    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
-    app.press("nav-settings");
-    let light_expanded = assert_settings_tabs(&app, "light expanded");
+fn settings_underline_tabs_stay_aligned_across_widths_sidebar_states_and_themes()
+-> Result<(), String> {
+    for (width, height, label) in [(1040.0, 720.0, "wide 1040"), (760.0, 720.0, "narrow 760")] {
+        let mut app = LayoutHarness::open(width, height, Vec::new(), None, &[])?;
+        app.press("nav-settings");
+        let light_expanded = assert_settings_tabs(&app, &format!("{label} light expanded"));
 
-    app.press("launcher-sidebar-toggle");
-    let light_collapsed = assert_settings_tabs(&app, "light collapsed");
+        app.press("launcher-sidebar-toggle");
+        let light_collapsed = assert_settings_tabs(&app, &format!("{label} light collapsed"));
 
-    app.press("launcher-theme-toggle");
-    let dark_collapsed = assert_settings_tabs(&app, "dark collapsed");
+        app.press("launcher-theme-toggle");
+        let dark_collapsed = assert_settings_tabs(&app, &format!("{label} dark collapsed"));
 
-    app.press("launcher-sidebar-toggle");
-    let dark_expanded = assert_settings_tabs(&app, "dark expanded");
+        app.press("launcher-sidebar-toggle");
+        let dark_expanded = assert_settings_tabs(&app, &format!("{label} dark expanded"));
 
-    assert_same_tab_geometry(&light_expanded, &dark_expanded, "expanded theme", true);
-    assert_same_tab_geometry(&light_collapsed, &dark_collapsed, "collapsed theme", true);
-    assert_same_tab_geometry(&light_expanded, &light_collapsed, "sidebar state", false);
+        assert_same_tab_geometry(&light_expanded, &dark_expanded, "expanded theme", true);
+        assert_same_tab_geometry(&light_collapsed, &dark_collapsed, "collapsed theme", true);
+        assert_same_tab_geometry(&light_expanded, &light_collapsed, "sidebar state", false);
+        app.assert_prefix_within_viewport("settings-", width);
+    }
     Ok(())
 }
 
@@ -4524,7 +4526,104 @@ fn settings_appearance_updates_in_place_via_topbar_toggle() -> Result<(), String
             "切换深色模式",
             "second topbar toggle must restore light mode"
         );
+
+        app.press("theme-option-system");
+        let followed = app.label("launcher-theme-toggle");
+        assert!(
+            followed == "切换浅色模式" || followed == "切换深色模式",
+            "follow-system must resolve to a concrete host appearance: {followed}"
+        );
+        assert_eq!(
+            settings_document(&app.root.0)?
+                .get("appearance")
+                .and_then(|value| value.get("theme"))
+                .and_then(serde_json::Value::as_str),
+            Some("system")
+        );
     }
+    Ok(())
+}
+
+fn settings_document(root: &Path) -> Result<serde_json::Value, String> {
+    let text = std::fs::read_to_string(root.join("settings.json"))
+        .map_err(|error| format!("read settings: {error}"))?;
+    serde_json::from_str(&text).map_err(|error| format!("parse settings: {error}"))
+}
+
+#[test]
+fn settings_appearance_and_update_preferences_survive_reopen() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.press("theme-option-dark");
+    app.press("sidebar-option-collapsed");
+    app.press("settings-tab-updates");
+    app.press("encyclopedia-auto-check");
+
+    let stored = settings_document(&app.root.0)?;
+    assert_eq!(
+        stored
+            .get("appearance")
+            .and_then(|value| value.get("theme"))
+            .and_then(serde_json::Value::as_str),
+        Some("dark")
+    );
+    assert_eq!(
+        stored
+            .get("appearance")
+            .and_then(|value| value.get("sidebar_collapsed"))
+            .and_then(serde_json::Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        stored
+            .get("updates")
+            .and_then(|value| value.get("encyclopedia"))
+            .and_then(|value| value.get("auto_check"))
+            .and_then(serde_json::Value::as_bool),
+        Some(false)
+    );
+
+    let reopened = app.reopen(1040.0, 720.0)?;
+    assert_eq!(reopened.label("launcher-theme-toggle"), "切换浅色模式");
+    assert_eq!(reopened.label("launcher-sidebar-toggle"), "展开侧栏");
+    reopened.assert_prefix_within_viewport("launcher-", 1040.0);
+    Ok(())
+}
+
+#[test]
+fn a_failed_settings_write_keeps_the_previous_signal_value() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+        let path = db.app_data().settings_path();
+        std::fs::create_dir(&path).map_err(|error| error.to_string())?;
+        std::fs::write(path.join("blocks-replacement"), b"not a settings file")
+            .map_err(|error| error.to_string())
+    })?;
+
+    assert_eq!(app.label("launcher-theme-toggle"), "切换深色模式");
+    app.press("nav-settings");
+    app.press("theme-option-dark");
+    assert_eq!(
+        app.label("launcher-theme-toggle"),
+        "切换深色模式",
+        "a failed save must roll the theme signal back"
+    );
+    assert!(
+        app.text("settings-notice").contains("设置未保存"),
+        "the page must explain the failed save: {}",
+        app.text("settings-notice")
+    );
+    Ok(())
+}
+
+#[test]
+fn about_page_uses_the_resolved_application_version() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.press("settings-tab-about");
+    assert_eq!(
+        app.text("about-version"),
+        format!("版本 {}", crate::app_version::version())
+    );
     Ok(())
 }
 

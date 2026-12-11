@@ -1,15 +1,22 @@
 use super::{
-    ACCENT, BORDER, CARD, CONTROL, INK, LibraryServices, MUTED_INK, PRIMARY_BG, PRIMARY_INK,
-    WorkbenchAppearance, segment_button, segmented_control,
+    ACCENT, BORDER, CARD, CONTROL, DesktopHost, INK, LibraryServices, MUTED_INK, PRIMARY_BG,
+    PRIMARY_INK, WorkbenchAppearance, action_button_with, segment_button, segmented_control,
+    toggle_switch,
 };
+use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
 use crate::{
     encyclopedia::{Encyclopedia, RefreshOutcome, Status},
     image_cache::{CacheLimit, ImageCache},
 };
+use genshin_go_core::settings::{LauncherSettings, ThemePreference, load_at, save_at};
 use nsh_base::progress;
 use nsh_core::prelude::*;
-use std::rc::Rc;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 #[cfg(target_os = "windows")]
 const CACHE_LIMIT_OPTIONS: [(CacheLimit, &str, &str); 4] = [
@@ -21,31 +28,126 @@ const CACHE_LIMIT_OPTIONS: [(CacheLimit, &str, &str); 4] = [
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
-    Appearance,
+    General,
+    Updates,
     Library,
     About,
+}
+
+/// Copyable handle to the shared preferences signal and their persistence path.
+#[derive(Clone, Copy)]
+pub(super) struct SettingsStore {
+    settings: Signal<LauncherSettings>,
+    path: Signal<Option<PathBuf>>,
+    data_dir: Signal<Option<PathBuf>>,
+    load_notice: Signal<Option<String>>,
+    save_error: Signal<Option<String>>,
+    read_only: bool,
+}
+
+impl SettingsStore {
+    pub(super) fn settings(self) -> LauncherSettings {
+        self.settings.get()
+    }
+
+    pub(super) fn theme_preference(self) -> ThemePreference {
+        self.settings.get().appearance.theme
+    }
+
+    pub(super) fn sidebar_collapsed(self) -> bool {
+        self.settings.get().appearance.sidebar_collapsed
+    }
+
+    pub(super) fn data_dir(self) -> Option<PathBuf> {
+        self.data_dir.get_untracked()
+    }
+
+    pub(super) fn notice(self) -> Option<String> {
+        self.save_error.get().or_else(|| self.load_notice.get())
+    }
+
+    /// Applies a change to the in-memory settings and persists it.
+    ///
+    /// The signal is only updated after a successful write, so a failed save
+    /// leaves the UI showing the value that is actually on disk.
+    pub(super) fn update(self, change: impl FnOnce(&mut LauncherSettings)) -> bool {
+        if self.read_only {
+            self.save_error
+                .set(Some("设置来自更新版本，请升级启动器后再修改。".into()));
+            return false;
+        }
+        let mut next = self.settings.get_untracked();
+        change(&mut next);
+        let Some(path) = self.path.get_untracked() else {
+            self.settings.set(next);
+            return true;
+        };
+        match save_at(&path, &next) {
+            Ok(()) => {
+                self.settings.set(next);
+                self.save_error.set(None);
+                true
+            }
+            Err(error) => {
+                self.save_error.set(Some(format!("设置未保存：{error}")));
+                false
+            }
+        }
+    }
 }
 
 /// Owns the shared runtime services needed by the Settings page.
 #[derive(Clone)]
 pub(super) struct SettingsRuntime {
+    store: SettingsStore,
     #[cfg(target_os = "windows")]
     library: Option<LibraryRuntime>,
 }
 
 impl SettingsRuntime {
-    pub(super) fn new(library: Option<LibraryServices>) -> Self {
+    pub(super) fn new(
+        app_data: &Result<AppDataDir, String>,
+        library: Option<LibraryServices>,
+    ) -> Self {
+        let (path, data_dir, settings, notice, read_only) = match app_data {
+            Ok(directory) => {
+                let path = directory.settings_path();
+                let loaded = load_at(&path);
+                let notice = loaded.notice_message();
+                (
+                    Some(path),
+                    Some(directory.root().to_path_buf()),
+                    loaded.settings,
+                    notice,
+                    loaded.read_only,
+                )
+            }
+            Err(_) => (None, None, LauncherSettings::default(), None, false),
+        };
+        let store = SettingsStore {
+            settings: signal(settings),
+            path: signal(path),
+            data_dir: signal(data_dir),
+            load_notice: signal(notice),
+            save_error: signal(None),
+            read_only,
+        };
         #[cfg(target_os = "windows")]
         {
             Self {
+                store,
                 library: library.map(LibraryRuntime::open),
             }
         }
         #[cfg(not(target_os = "windows"))]
         {
             let _ = library;
-            Self {}
+            Self { store }
         }
+    }
+
+    pub(super) fn store(&self) -> SettingsStore {
+        self.store
     }
 
     #[cfg(all(target_os = "windows", not(test)))]
@@ -218,25 +320,54 @@ fn settings_tab(
     crate::keyboard::register_button(button, Rc::new(action), None).0
 }
 
-fn appearance_settings(appearance: WorkbenchAppearance) -> View {
+fn general_settings(
+    appearance: WorkbenchAppearance,
+    store: SettingsStore,
+    desktop: Option<Rc<dyn DesktopHost>>,
+) -> View {
     view()
-        .test_id("settings-appearance")
+        .test_id("settings-general")
         .gap_3()
+        .child(dynamic(move || {
+            store.notice().map(|message| {
+                view()
+                    .test_id("settings-notice")
+                    .w_full()
+                    .p_3()
+                    .rounded(px(6.0))
+                    .bg(CONTROL)
+                    .border_1()
+                    .border_color(BORDER)
+                    .child(
+                        text(message)
+                            .w_full()
+                            .min_w(px(0.0))
+                            .text_size(px(13.0))
+                            .text_color(INK),
+                    )
+            })
+        }))
         .child(settings_card(
             "界面主题",
-            "选择浅色或深色。顶栏与此处反映同一主题状态。",
+            "跟随系统时会随 Windows 外观切换；选择浅色或深色后固定使用该主题。顶栏按钮与此处反映同一主题状态。",
             view().flex_row().child(segmented_control([
+                segment_button(
+                    "theme-option-system",
+                    "跟随系统",
+                    move || appearance.theme_preference() == ThemePreference::System,
+                    move || appearance.set_theme(ThemePreference::System),
+                ),
                 segment_button(
                     "theme-option-light",
                     "浅色",
-                    move || !WorkbenchAppearance::is_dark(),
-                    move || WorkbenchAppearance::set_dark(false),
+                    move || appearance.theme_preference() == ThemePreference::Light,
+                    move || appearance.set_theme(ThemePreference::Light),
                 ),
                 segment_button(
                     "theme-option-dark",
                     "深色",
-                    WorkbenchAppearance::is_dark,
-                    move || WorkbenchAppearance::set_dark(true),
+                    move || appearance.theme_preference() == ThemePreference::Dark,
+                    move || appearance.set_theme(ThemePreference::Dark),
                 ),
             ])),
         ))
@@ -258,6 +389,158 @@ fn appearance_settings(appearance: WorkbenchAppearance) -> View {
                 ),
             ])),
         ))
+        .child(settings_card(
+            "语言",
+            "当前仅提供简体中文，暂不支持切换界面语言。",
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(
+                    text("界面语言")
+                        .w(px(96.0))
+                        .flex_shrink_0()
+                        .text_size(px(13.0))
+                        .text_color(MUTED_INK),
+                )
+                .child(
+                    view()
+                        .test_id("settings-language")
+                        .child(text("简体中文").text_size(px(13.0)).text_color(INK)),
+                ),
+        ))
+        .child(data_cache_card(store, desktop))
+}
+
+fn data_cache_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -> View {
+    let directory = store.data_dir();
+    let size = directory.as_deref().map(database_bytes);
+    let message = signal(String::new());
+    let open = move || {
+        let result = match (desktop.as_ref(), directory.as_ref()) {
+            (Some(desktop), Some(directory)) => desktop.open_directory(directory),
+            (None, _) => Err("当前环境不支持打开数据目录".into()),
+            (_, None) => Err("无法确定本机数据目录".into()),
+        };
+        match result {
+            Ok(()) => message.set("已在文件管理器中打开数据目录".into()),
+            Err(error) => message.set(format!("无法打开数据目录：{error}")),
+        }
+    };
+    let (open_button, _) = action_button_with("打开数据目录", open, None);
+    let open_button = open_button
+        .test_id("settings-open-data-directory")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER);
+
+    settings_card(
+        "数据与缓存",
+        "数据目录包含数据库、缓存与日志，请勿删除正在使用的文件。",
+        view()
+            .gap_2()
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        text("数据库体积")
+                            .w(px(96.0))
+                            .flex_shrink_0()
+                            .text_size(px(13.0))
+                            .text_color(MUTED_INK),
+                    )
+                    .child(
+                        view().test_id("settings-database-size").child(
+                            text(size.map_or_else(|| "不可用".to_owned(), format_database_size))
+                                .text_size(px(13.0))
+                                .text_color(INK),
+                        ),
+                    ),
+            )
+            .child(open_button)
+            .child(
+                text(move || message.get())
+                    .test_id("settings-data-message")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            ),
+    )
+}
+
+fn updates_settings(store: SettingsStore) -> View {
+    let switch = toggle_switch(
+        "encyclopedia-auto-check",
+        "资料包自动检查",
+        move || store.settings().updates.encyclopedia.auto_check,
+        move || {
+            store.update(|settings| {
+                settings.updates.encyclopedia.auto_check =
+                    !settings.updates.encyclopedia.auto_check;
+            });
+        },
+    )
+    .0;
+    view()
+        .test_id("settings-updates")
+        .gap_3()
+        .child(settings_card(
+            "应用更新",
+            "应用更新将在后续版本接入；资料包手动检查在资料库。",
+            view().child(
+                text("当前版本仅记录更新偏好，不会下载或安装应用更新。")
+                    .w_full()
+                    .min_w(px(0.0))
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            ),
+        ))
+        .child(settings_card(
+            "资料包更新",
+            "开启后会在启动时自动检查游戏资料包更新；手动检查仍在资料库。",
+            view()
+                .test_id("settings-update-preferences")
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(text("资料包自动检查").text_size(px(13.0)).text_color(INK))
+                .child(switch),
+        ))
+}
+
+fn database_bytes(directory: &Path) -> u64 {
+    [
+        "launcher.sqlite3",
+        "launcher.sqlite3-wal",
+        "launcher.sqlite3-shm",
+    ]
+    .iter()
+    .filter_map(|name| fs::metadata(directory.join(name)).ok())
+    .map(|metadata| metadata.len())
+    .sum()
+}
+
+fn format_database_size(bytes: u64) -> String {
+    const KILOBYTE: u64 = 1024;
+    const MEGABYTE: u64 = 1024 * 1024;
+    if bytes >= MEGABYTE {
+        format_megabytes(bytes)
+    } else if bytes >= KILOBYTE {
+        format!("{} KB", bytes / KILOBYTE)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -472,7 +755,7 @@ fn about_settings() -> View {
             view().child(
                 view()
                     .test_id("about-version")
-                    .child(text(format!("版本 {}", env!("CARGO_PKG_VERSION"))))
+                    .child(text(format!("版本 {}", crate::app_version::version())))
                     .text_size(px(13.0))
                     .text_color(MUTED_INK),
             ),
@@ -512,8 +795,12 @@ fn license_entry(name: &'static str, description: &'static str) -> View {
         .child(text(description).text_size(px(13.0)).text_color(MUTED_INK))
 }
 
-pub(super) fn settings_page(appearance: WorkbenchAppearance, runtime: SettingsRuntime) -> View {
-    let tab = signal(SettingsTab::Appearance);
+pub(super) fn settings_page(
+    appearance: WorkbenchAppearance,
+    runtime: SettingsRuntime,
+    desktop: Option<Rc<dyn DesktopHost>>,
+) -> View {
+    let tab = signal(SettingsTab::General);
     let tabs = view()
         .test_id("settings-tabs")
         .child(
@@ -523,11 +810,18 @@ pub(super) fn settings_page(appearance: WorkbenchAppearance, runtime: SettingsRu
                 .flex_wrap()
                 .gap_4()
                 .child(settings_tab(
-                    "settings-tab-appearance",
-                    "settings-tab-indicator-appearance",
-                    "外观",
-                    move || tab.get() == SettingsTab::Appearance,
-                    move || tab.set(SettingsTab::Appearance),
+                    "settings-tab-general",
+                    "settings-tab-indicator-general",
+                    "常规",
+                    move || tab.get() == SettingsTab::General,
+                    move || tab.set(SettingsTab::General),
+                ))
+                .child(settings_tab(
+                    "settings-tab-updates",
+                    "settings-tab-indicator-updates",
+                    "更新",
+                    move || tab.get() == SettingsTab::Updates,
+                    move || tab.set(SettingsTab::Updates),
                 ))
                 .child(settings_tab(
                     "settings-tab-library",
@@ -547,13 +841,15 @@ pub(super) fn settings_page(appearance: WorkbenchAppearance, runtime: SettingsRu
         .child(view().h(px(1.0)).w_full().bg(BORDER));
 
     let panel = dynamic(move || match tab.get() {
-        SettingsTab::Appearance => appearance_settings(appearance).into_element(),
+        SettingsTab::General => {
+            general_settings(appearance, runtime.store(), desktop.clone()).into_element()
+        }
+        SettingsTab::Updates => updates_settings(runtime.store()).into_element(),
         SettingsTab::Library => {
             #[cfg(target_os = "windows")]
             {
-                let library = runtime.library.clone();
-                match library {
-                    Some(library) => library_settings(&library).into_element(),
+                match runtime.library.as_ref() {
+                    Some(library) => library_settings(library).into_element(),
                     None => view()
                         .test_id("settings-library")
                         .child(text("无法确定本机数据目录，游戏资料库不可用。"))
@@ -562,7 +858,6 @@ pub(super) fn settings_page(appearance: WorkbenchAppearance, runtime: SettingsRu
             }
             #[cfg(not(target_os = "windows"))]
             {
-                let _ = &runtime;
                 library_settings().into_element()
             }
         }
@@ -581,7 +876,6 @@ fn format_time(seconds: u64) -> String {
     )
 }
 
-#[cfg(target_os = "windows")]
 fn format_megabytes(bytes: u64) -> String {
     #[expect(
         clippy::cast_precision_loss,
@@ -609,7 +903,6 @@ fn progress_percent(used: u64, limit: u64) -> f32 {
     percent.clamp(0.0, 100.0)
 }
 
-#[cfg(target_os = "windows")]
 const fn megabyte() -> u64 {
     1024 * 1024
 }

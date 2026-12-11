@@ -1,7 +1,7 @@
 #[cfg(target_os = "windows")]
 use crate::launcher::MiyoushePort;
 use crate::launcher::{DesktopHost, DirectoryChoice, DirectoryPurpose, GameLaunch};
-use serde::{Deserialize, Serialize};
+use genshin_go_core::settings::{load_at, save_at};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -112,12 +112,6 @@ fn account_work<T: Send + 'static>(
     })
 }
 
-#[derive(Serialize, Deserialize)]
-struct Settings {
-    version: u32,
-    default_directory: PathBuf,
-}
-
 pub(crate) fn ini_value<'a>(contents: &'a str, section: &str, key: &str) -> Option<&'a str> {
     let mut current = "";
     for line in contents
@@ -188,12 +182,15 @@ pub(crate) fn normalize_directory(directory: &Path) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn save_default_at(destination: &Path, directory: &Path) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(&Settings {
-        version: 1,
-        default_directory: directory.into(),
-    })
-    .map_err(|error| error.to_string())?;
-    crate::local_db::atomic_write(destination, &bytes)
+    let loaded = load_at(destination);
+    if loaded.read_only {
+        return Err(loaded
+            .notice_message()
+            .unwrap_or_else(|| "设置来自更新版本，请升级启动器后再修改。".to_owned()));
+    }
+    let mut settings = loaded.settings;
+    settings.set_default_directory(Some(directory));
+    save_at(destination, &settings)
 }
 
 impl DesktopHost for NativeDesktopHost {
@@ -230,17 +227,13 @@ impl DesktopHost for NativeDesktopHost {
 
     fn load_default(&self) -> Result<Option<PathBuf>, String> {
         let path = self.settings_path()?;
-        let contents = match fs::read(&path) {
-            Ok(contents) => contents,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
-        };
-        let settings: Settings =
-            serde_json::from_slice(&contents).map_err(|error| error.to_string())?;
-        if settings.version != 1 {
-            return Err("无法读取此版本的配置".into());
+        let loaded = load_at(&path);
+        if loaded.read_only {
+            return Err(loaded
+                .notice_message()
+                .unwrap_or_else(|| "设置来自更新版本，请升级启动器后再修改。".to_owned()));
         }
-        Ok(Some(settings.default_directory))
+        Ok(loaded.settings.default_directory().map(Path::to_path_buf))
     }
 
     fn save_default(&self, directory: &Path) -> Result<(), String> {
@@ -744,12 +737,12 @@ mod tests {
         let game = first.validate(&game)?;
         first.save_default(&game)?;
         let reopened = NativeDesktopHost::new(Ok(app_data));
-        assert_eq!(reopened.load_default()?, Some(game));
+        assert_eq!(reopened.load_default()?, Some(game.clone()));
         let other = root.join("another installation");
         reopened.save_default(&other)?;
         assert_eq!(first.load_default()?, Some(other));
         fs::write(settings, b"corrupt json")?;
-        assert!(reopened.load_default().is_err());
+        assert_eq!(reopened.load_default()?, Some(game));
         Ok(())
     }
 

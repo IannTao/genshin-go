@@ -82,7 +82,7 @@ pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
                 icons::MOON
             }
         },
-        WorkbenchAppearance::toggle_dark,
+        move || appearance.toggle_dark(),
     );
     view()
         .test_id("launcher-topbar")

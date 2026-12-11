@@ -6,6 +6,7 @@ mod account_service;
 pub mod accounts;
 #[cfg(target_os = "windows")]
 mod achievements;
+mod app_version;
 #[cfg(target_os = "windows")]
 mod archive_json;
 /// Built-in packet capture support.

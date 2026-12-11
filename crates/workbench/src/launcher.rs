@@ -13,13 +13,14 @@ use crate::game_install::{InstallControl, InstallOperation, InstallSession};
 use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
+use genshin_go_core::settings::ThemePreference;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
 use nsh_base::tooltip;
 use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
-use settings::{SettingsRuntime, settings_page};
+use settings::{SettingsRuntime, SettingsStore, settings_page};
 use sidebar::{panel, panel_with_actions, sidebar};
 use std::{
     future::Future,
@@ -623,13 +624,34 @@ const SIDEBAR_COLLAPSED_WIDTH: f32 = 72.0;
 
 #[derive(Clone, Copy)]
 struct WorkbenchAppearance {
-    sidebar_collapsed: Signal<bool>,
+    settings: SettingsStore,
 }
 
 impl WorkbenchAppearance {
-    fn new() -> Self {
-        Self {
-            sidebar_collapsed: signal(false),
+    fn new(settings: SettingsStore) -> Self {
+        let appearance = Self { settings };
+        Self::apply_scheme(appearance.settings.theme_preference());
+        appearance
+    }
+
+    fn apply_scheme(theme: ThemePreference) {
+        set_color_scheme(match theme {
+            ThemePreference::System => Appearance::System,
+            ThemePreference::Light => Appearance::Light,
+            ThemePreference::Dark => Appearance::Dark,
+        });
+    }
+
+    fn theme_preference(self) -> ThemePreference {
+        self.settings.theme_preference()
+    }
+
+    fn set_theme(self, theme: ThemePreference) {
+        if self
+            .settings
+            .update(|settings| settings.appearance.theme = theme)
+        {
+            Self::apply_scheme(theme);
         }
     }
 
@@ -637,28 +659,25 @@ impl WorkbenchAppearance {
         dark()
     }
 
-    fn set_dark(dark_mode: bool) {
-        set_color_scheme(if dark_mode {
-            Appearance::Dark
+    fn toggle_dark(self) {
+        self.set_theme(if Self::is_dark() {
+            ThemePreference::Light
         } else {
-            Appearance::Light
+            ThemePreference::Dark
         });
     }
 
-    fn toggle_dark() {
-        Self::set_dark(!untracked(dark));
-    }
-
     fn is_collapsed(self) -> bool {
-        self.sidebar_collapsed.get()
+        self.settings.sidebar_collapsed()
     }
 
     fn set_sidebar_collapsed(self, collapsed: bool) {
-        self.sidebar_collapsed.set(collapsed);
+        self.settings
+            .update(|settings| settings.appearance.sidebar_collapsed = collapsed);
     }
 
     fn toggle_sidebar(self) {
-        self.set_sidebar_collapsed(!self.sidebar_collapsed.get_untracked());
+        self.set_sidebar_collapsed(!self.is_collapsed());
     }
 
     fn sidebar_width(self) -> f32 {
@@ -1149,7 +1168,7 @@ impl Page {
             Self::Achievements => "成就进度、合辑筛选与 UIAF 导入导出。",
             Self::Encyclopedia => "原神简体中文资料，离线也能随时查阅。",
             Self::Plugins => "插件注入、游戏内代理与风险确认。",
-            Self::Settings => "外观、资料库与关于。",
+            Self::Settings => "常规、更新、资料库与关于。",
         }
     }
 }
@@ -1175,6 +1194,7 @@ struct WorkbenchSession {
     image_cache: Option<crate::image_cache::ImageCache>,
     library: LibraryLinks,
     desktop: Option<DesktopUi>,
+    desktop_host: Option<Rc<dyn DesktopHost>>,
     game_proxy: GameProxyAccess,
     #[cfg(target_os = "windows")]
     auto_wear: crate::presets::auto_wear::AutoWearSession,
@@ -1274,7 +1294,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         game_proxy: proxy_port,
     } = runtime;
     let library = open_library(&app_data);
-    let settings = SettingsRuntime::new(library.clone());
+    let settings = SettingsRuntime::new(&app_data, library.clone());
     #[cfg(all(target_os = "windows", not(test)))]
     settings.auto_refresh_if_needed();
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
@@ -1285,7 +1305,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     } else {
         Page::Community
     });
-    let appearance = WorkbenchAppearance::new();
+    let appearance = WorkbenchAppearance::new(settings.store());
     let library = library_links(page);
     let game_panel = element_ref();
     let open_install = move || {
@@ -1296,6 +1316,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let revisions = RoleDataRevisions::new();
     #[cfg(target_os = "windows")]
     let playtime_db = local_db.clone();
+    let desktop_host = desktop.clone();
     let desktop_ui = desktop.map(|host| {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
@@ -1370,6 +1391,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         image_cache,
         library,
         desktop: desktop_ui,
+        desktop_host,
         game_proxy,
         #[cfg(target_os = "windows")]
         auto_wear,
@@ -1488,6 +1510,7 @@ fn workbench_content(
         image_cache,
         library,
         desktop,
+        desktop_host,
         game_proxy,
         #[cfg(target_os = "windows")]
         auto_wear,
@@ -1515,7 +1538,7 @@ fn workbench_content(
         []
     };
     let settings = panel(page, Page::Settings, appearance, move || {
-        settings_page(appearance, settings_runtime)
+        settings_page(appearance, settings_runtime, desktop_host)
     });
     let mut root = view().test_id("launcher-content").flex_1().min_w(px(0.0));
     if let Some(ui) = &desktop {

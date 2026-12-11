@@ -205,20 +205,29 @@ windowsTest("syncs light/dark theme and sidebar state between the topbar and Set
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(400);
 });
 
-windowsTest("rebuilds Settings with underline Appearance, Library and About tabs and no backup entry", async () => {
+windowsTest("rebuilds Settings with General, Updates, Library and About tabs and no backup entry", async () => {
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await app.press("id:nav-settings");
   expect(app.texts()).not.toContain("备份与恢复");
   expect(app.shows("id:settings-tab-backup")).toBe(false);
-  expect(app.shows("id:settings-tab-appearance")).toBe(true);
+  expect(app.shows("id:settings-tab-general")).toBe(true);
+  expect(app.shows("id:settings-tab-updates")).toBe(true);
   expect(app.shows("id:settings-tab-library")).toBe(true);
   expect(app.shows("id:settings-tab-about")).toBe(true);
-  expect(app.shows("id:settings-appearance")).toBe(true);
+  expect(app.shows("id:settings-general")).toBe(true);
+  expect(app.texts()).toContain("简体中文");
+  expect(app.shows("id:settings-open-data-directory")).toBe(true);
+  expect(app.texts().some(t => t.startsWith("数据库体积"))).toBe(true);
 
-  const appearanceIndicator = app.viewStyle("id:settings-tab-indicator-appearance")?.backgroundColor;
+  const generalIndicator = app.viewStyle("id:settings-tab-indicator-general")?.backgroundColor;
   const libraryIndicator = app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor;
-  expect(appearanceIndicator).toBeTruthy();
-  expect(appearanceIndicator).not.toBe(libraryIndicator);
+  expect(generalIndicator).toBeTruthy();
+  expect(generalIndicator).not.toBe(libraryIndicator);
+
+  await app.press("id:settings-tab-updates");
+  expect(app.texts()).toContain("应用更新将在后续版本接入；资料包手动检查在资料库。");
+  expect(app.shows("id:encyclopedia-auto-check")).toBe(true);
+  await app.press("id:settings-tab-general");
 
   await app.press("id:settings-tab-library");
   expect(app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor).toBeTruthy();
@@ -249,12 +258,13 @@ windowsTest("rebuilds Settings with underline Appearance, Library and About tabs
       if (expanded !== !collapsed) {
         await app.press("id:launcher-sidebar-toggle");
       }
-      await app.press("id:settings-tab-appearance");
-      expect(app.shows("id:settings-tab-appearance")).toBe(true);
+      await app.press("id:settings-tab-general");
+      expect(app.shows("id:settings-tab-general")).toBe(true);
+      expect(app.shows("id:settings-tab-updates")).toBe(true);
       expect(app.shows("id:settings-tab-library")).toBe(true);
       expect(app.shows("id:settings-tab-about")).toBe(true);
       expect(app.texts()).not.toContain("备份与恢复");
-      expect(app.viewStyle("id:settings-tab-indicator-appearance")?.backgroundColor).toBeTruthy();
+      expect(app.viewStyle("id:settings-tab-indicator-general")?.backgroundColor).toBeTruthy();
     }
   }
 
@@ -264,6 +274,39 @@ windowsTest("rebuilds Settings with underline Appearance, Library and About tabs
   expect(reopened.texts()).toContain("已用 0.0 MB / 512 MB");
   expect(reopened.viewStyle("id:image-cache-limit-512")?.backgroundColor)
     .not.toBe(reopened.viewStyle("id:image-cache-limit-128")?.backgroundColor);
+
+  await reopened.press("id:settings-tab-general");
+  await reopened.press("id:sidebar-option-expanded");
+  await reopened.press("id:theme-option-system");
+});
+
+windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts", async () => {
+  const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
+  await app.press("id:nav-settings");
+  await app.press("id:theme-option-dark");
+  await app.press("id:sidebar-option-collapsed");
+  await app.press("id:settings-tab-updates");
+  const enabledColor = app.viewStyle("id:encyclopedia-auto-check")?.backgroundColor;
+  expect(enabledColor).toBeTruthy();
+  await app.press("id:encyclopedia-auto-check");
+  const disabledColor = app.viewStyle("id:encyclopedia-auto-check")?.backgroundColor;
+  expect(disabledColor).not.toBe(enabledColor);
+
+  const reopened = await open(".", { width: 1040, height: 900 });
+  expect(reopened.shows("id:launcher-topbar >> label:切换浅色模式")).toBe(true);
+  expect(reopened.shows("id:launcher-topbar >> label:展开侧栏")).toBe(true);
+  await reopened.press("id:nav-settings");
+  await reopened.press("id:settings-tab-updates");
+  expect(reopened.viewStyle("id:encyclopedia-auto-check")?.backgroundColor).toBe(disabledColor);
+
+  // Leave shared test data in the default appearance for later tests.
+  await reopened.press("id:settings-tab-general");
+  await reopened.press("id:sidebar-option-expanded");
+  await reopened.press("id:theme-option-system");
+  await reopened.press("id:settings-tab-updates");
+  await reopened.press("id:encyclopedia-auto-check");
+  expect(reopened.viewStyle("id:encyclopedia-auto-check")?.backgroundColor)
+    .not.toBe(disabledColor);
 });
 
 windowsTest("checks encyclopedia updates through the local fixture and keeps offline data on failure", async () => {
@@ -345,6 +388,10 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
 
   expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
+
+  // Leave shared test data expanded and light for later tests.
+  await app.press("id:launcher-theme-toggle");
+  await app.press("id:launcher-sidebar-toggle");
 });
 
 windowsTest("keeps the active profile tab and refreshes data when switching between 9- and 10-digit UIDs", async () => {

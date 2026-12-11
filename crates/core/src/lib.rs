@@ -38,4 +38,6 @@ pub mod roster;
 #[doc(hidden)]
 pub mod schema;
 #[doc(hidden)]
+pub mod settings;
+#[doc(hidden)]
 pub mod wishes;

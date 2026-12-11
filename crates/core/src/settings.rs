@@ -1,0 +1,576 @@
+//! Additive launcher preferences persisted in `settings.json`.
+//!
+//! The on-disk shape stays snake_case and `version: 1`: every field added after
+//! the first release carries `#[serde(default)]`, so an older file keeps
+//! loading and a newer file keeps its existing keys when an older build reads
+//! it. This module only owns the data and its file semantics; the UI applies
+//! the values and the network code reads them.
+
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// Current on-disk settings schema version.
+pub const SETTINGS_VERSION: u32 = 1;
+
+/// Preferred interface theme.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    /// Follow the operating system appearance.
+    #[default]
+    System,
+    /// Always use the light theme.
+    Light,
+    /// Always use the dark theme.
+    Dark,
+}
+
+/// Application update channel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    /// Stable releases.
+    #[default]
+    Stable,
+    /// Preview releases.
+    Beta,
+}
+
+/// Appearance preferences shared by the top bar, sidebar, and Settings page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppearanceSettings {
+    /// Theme preference.
+    pub theme: ThemePreference,
+    /// Whether the left navigation shows icons only.
+    pub sidebar_collapsed: bool,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            theme: ThemePreference::System,
+            sidebar_collapsed: false,
+        }
+    }
+}
+
+/// Application update preferences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppUpdateSettings {
+    /// Whether the launcher checks for application updates on start.
+    pub auto_check: bool,
+    /// Release channel to follow.
+    pub channel: UpdateChannel,
+}
+
+impl Default for AppUpdateSettings {
+    fn default() -> Self {
+        Self {
+            auto_check: true,
+            channel: UpdateChannel::Stable,
+        }
+    }
+}
+
+/// Encyclopedia update preferences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EncyclopediaUpdateSettings {
+    /// Whether the game data pack checks for updates on start.
+    pub auto_check: bool,
+}
+
+impl Default for EncyclopediaUpdateSettings {
+    fn default() -> Self {
+        Self { auto_check: true }
+    }
+}
+
+/// Grouped update preferences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Application update preferences.
+    pub app: AppUpdateSettings,
+    /// Encyclopedia update preferences.
+    pub encyclopedia: EncyclopediaUpdateSettings,
+}
+
+/// Every launcher preference persisted in `settings.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LauncherSettings {
+    /// On-disk schema version.
+    pub version: u32,
+    /// Last validated game installation directory.
+    pub default_directory: Option<String>,
+    /// Appearance preferences.
+    pub appearance: AppearanceSettings,
+    /// Update preferences.
+    pub updates: UpdateSettings,
+}
+
+impl Default for LauncherSettings {
+    fn default() -> Self {
+        Self {
+            version: SETTINGS_VERSION,
+            default_directory: None,
+            appearance: AppearanceSettings::default(),
+            updates: UpdateSettings::default(),
+        }
+    }
+}
+
+impl LauncherSettings {
+    /// Returns the saved game directory unless it is missing or blank.
+    #[must_use]
+    pub fn default_directory(&self) -> Option<&Path> {
+        self.default_directory
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(Path::new)
+    }
+
+    /// Replaces the saved game directory, using `None` to clear it.
+    pub fn set_default_directory(&mut self, directory: Option<&Path>) {
+        self.default_directory =
+            directory.map(|directory| directory.to_string_lossy().into_owned());
+    }
+}
+
+/// Why a settings file did not load exactly as written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsNotice {
+    /// The main file was unreadable but `settings.json.bak` parsed.
+    RecoveredFromBackup,
+    /// Neither the main file nor its backup parsed; the main file was renamed.
+    Corrupted {
+        /// Path the damaged main file was moved to, if the rename succeeded.
+        renamed_to: Option<PathBuf>,
+    },
+    /// The file was written by a newer launcher schema.
+    NewerVersion {
+        /// Version found in the file.
+        version: u32,
+    },
+    /// The file could not be read at all.
+    Unreadable {
+        /// Underlying filesystem error.
+        error: String,
+    },
+}
+
+impl SettingsNotice {
+    /// Returns the player-facing explanation for this notice.
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::RecoveredFromBackup => {
+                "设置文件损坏，已从备份 settings.json.bak 恢复。".to_owned()
+            }
+            Self::Corrupted { renamed_to } => renamed_to.as_ref().map_or_else(
+                || "设置文件损坏，已使用默认设置；原文件未能改名保留。".to_owned(),
+                |path| {
+                    let name = path.file_name().map_or_else(
+                        || path.display().to_string(),
+                        |name| name.to_string_lossy().into_owned(),
+                    );
+                    format!("设置文件损坏，已使用默认设置；原文件保留为 {name}。")
+                },
+            ),
+            Self::NewerVersion { version } => format!(
+                "设置来自更新版本的启动器（version {version}），本次不会覆盖；请升级启动器后再修改。"
+            ),
+            Self::Unreadable { error } => {
+                format!("无法读取设置文件，已使用默认设置：{error}")
+            }
+        }
+    }
+}
+
+/// Result of loading a settings file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LoadedSettings {
+    /// Settings to use in memory.
+    pub settings: LauncherSettings,
+    /// Recovery or compatibility notice to show to the player.
+    pub notice: Option<SettingsNotice>,
+    /// Whether writes must be refused to protect a newer schema.
+    pub read_only: bool,
+}
+
+impl LoadedSettings {
+    /// Returns the notice text for the Settings page.
+    #[must_use]
+    pub fn notice_message(&self) -> Option<String> {
+        self.notice.as_ref().map(SettingsNotice::message)
+    }
+}
+
+/// Returns the recovery copy that a save writes before replacing the main file.
+#[must_use]
+pub fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().map_or_else(
+        || std::ffi::OsString::from("settings.json"),
+        std::ffi::OsStr::to_os_string,
+    );
+    name.push(".bak");
+    path.with_file_name(name)
+}
+
+/// Loads `settings.json`, falling back to its backup and then to defaults.
+///
+/// A missing file silently yields [`LauncherSettings::default`]. Invalid JSON
+/// is recovered from `settings.json.bak`; when both copies are invalid the main
+/// file is renamed to `settings.json.corrupt-<time>` so it is never overwritten.
+#[must_use]
+pub fn load_at(path: &Path) -> LoadedSettings {
+    match fs::read(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => LoadedSettings::default(),
+        Err(error) => LoadedSettings {
+            settings: LauncherSettings::default(),
+            notice: Some(SettingsNotice::Unreadable {
+                error: error.to_string(),
+            }),
+            read_only: false,
+        },
+        Ok(bytes) => match serde_json::from_slice::<LauncherSettings>(&bytes) {
+            Ok(settings) if settings.version > SETTINGS_VERSION => LoadedSettings {
+                settings: LauncherSettings::default(),
+                notice: Some(SettingsNotice::NewerVersion {
+                    version: settings.version,
+                }),
+                read_only: true,
+            },
+            Ok(settings) => LoadedSettings {
+                settings: normalize(settings),
+                notice: None,
+                read_only: false,
+            },
+            Err(_) => recover(path),
+        },
+    }
+}
+
+/// Writes settings by backing up the previous readable copy first.
+///
+/// A file written by a newer schema is never overwritten. The backup is only
+/// replaced when the current main file parses, so a corrupt file cannot destroy
+/// the last good recovery copy.
+pub fn save_at(path: &Path, settings: &LauncherSettings) -> Result<(), String> {
+    save_with(path, settings, crate::local_db::atomic_write)
+}
+
+fn save_with(
+    path: &Path,
+    settings: &LauncherSettings,
+    write: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    if let Some(version) = existing_version(path)
+        && version > SETTINGS_VERSION
+    {
+        return Err(format!(
+            "设置来自更新版本的启动器（version {version}），请升级启动器后再修改。"
+        ));
+    }
+    if let Ok(bytes) = fs::read(path)
+        && serde_json::from_slice::<LauncherSettings>(&bytes).is_ok()
+    {
+        crate::local_db::atomic_write(&backup_path(path), &bytes)?;
+    }
+    let bytes = serde_json::to_vec_pretty(&normalize(settings.clone()))
+        .map_err(|error| error.to_string())?;
+    write(path, &bytes)
+}
+
+fn recover(path: &Path) -> LoadedSettings {
+    let backup = backup_path(path);
+    if let Ok(bytes) = fs::read(&backup) {
+        match serde_json::from_slice::<LauncherSettings>(&bytes) {
+            Ok(settings) if settings.version > SETTINGS_VERSION => {
+                return LoadedSettings {
+                    settings: LauncherSettings::default(),
+                    notice: Some(SettingsNotice::NewerVersion {
+                        version: settings.version,
+                    }),
+                    read_only: true,
+                };
+            }
+            Ok(settings) => {
+                return LoadedSettings {
+                    settings: normalize(settings),
+                    notice: Some(SettingsNotice::RecoveredFromBackup),
+                    read_only: false,
+                };
+            }
+            Err(_) => {}
+        }
+    }
+    let renamed = corrupt_path(path);
+    let renamed_to = fs::rename(path, &renamed).ok().map(|()| renamed);
+    LoadedSettings {
+        settings: LauncherSettings::default(),
+        notice: Some(SettingsNotice::Corrupted { renamed_to }),
+        read_only: false,
+    }
+}
+
+fn corrupt_path(path: &Path) -> PathBuf {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_millis());
+    let stem = path
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("settings.json");
+    let mut candidate = path.with_file_name(format!("{stem}.corrupt-{stamp}"));
+    let mut suffix = 1_u32;
+    while candidate.exists() {
+        candidate = path.with_file_name(format!("{stem}.corrupt-{stamp}-{suffix}"));
+        suffix = suffix.saturating_add(1);
+    }
+    candidate
+}
+
+fn existing_version(path: &Path) -> Option<u32> {
+    let bytes = fs::read(path).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    value
+        .get("version")?
+        .as_u64()
+        .and_then(|version| u32::try_from(version).ok())
+}
+
+fn normalize(mut settings: LauncherSettings) -> LauncherSettings {
+    settings.version = SETTINGS_VERSION;
+    settings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sandbox(name: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/t01-fixtures")
+            .join(format!("settings-{name}-{}-{unique}", std::process::id()));
+        fs::create_dir_all(&path)?;
+        Ok(path)
+    }
+
+    fn read(path: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        Ok(fs::read(path)?)
+    }
+
+    #[test]
+    fn legacy_file_keeps_defaults_for_new_fields() -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("legacy")?;
+        let path = root.join("settings.json");
+        fs::write(&path, br#"{"version":1,"default_directory":"D:\\Genshin"}"#)?;
+
+        let loaded = load_at(&path);
+        assert_eq!(loaded.settings.version, SETTINGS_VERSION);
+        assert_eq!(
+            loaded.settings.default_directory(),
+            Some(Path::new(r"D:\Genshin"))
+        );
+        assert_eq!(loaded.settings.appearance, AppearanceSettings::default());
+        assert_eq!(loaded.settings.updates, UpdateSettings::default());
+        assert!(loaded.settings.updates.app.auto_check);
+        assert!(loaded.settings.updates.encyclopedia.auto_check);
+        assert_eq!(loaded.settings.appearance.theme, ThemePreference::System);
+        assert!(!loaded.settings.appearance.sidebar_collapsed);
+        assert!(loaded.notice.is_none());
+        assert!(!loaded.read_only);
+        Ok(())
+    }
+
+    #[test]
+    fn missing_or_blank_directory_reads_as_none() -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("directory")?;
+        let missing = root.join("missing.json");
+        fs::write(&missing, br#"{"version":1}"#)?;
+        assert_eq!(load_at(&missing).settings.default_directory(), None);
+
+        let blank = root.join("blank.json");
+        fs::write(&blank, br#"{"version":1,"default_directory":"   "}"#)?;
+        assert_eq!(load_at(&blank).settings.default_directory(), None);
+
+        let kept = root.join("kept.json");
+        fs::write(&kept, br#"{"version":1,"default_directory":""}"#)?;
+        let mut settings = load_at(&kept).settings;
+        assert_eq!(settings.default_directory(), None);
+        settings.set_default_directory(None);
+        assert!(settings.default_directory.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_main_recovers_from_backup() -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("backup")?;
+        let path = root.join("settings.json");
+        let mut backup = LauncherSettings::default();
+        backup.appearance.theme = ThemePreference::Dark;
+        fs::write(
+            backup_path(&path),
+            serde_json::to_vec(&backup).map_err(|error| error.to_string())?,
+        )?;
+        fs::write(&path, b"{ not json")?;
+
+        let loaded = load_at(&path);
+        assert_eq!(loaded.settings.appearance.theme, ThemePreference::Dark);
+        assert_eq!(loaded.notice, Some(SettingsNotice::RecoveredFromBackup));
+        assert!(!loaded.read_only);
+        assert!(path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_main_and_backup_are_renamed_and_defaults_used()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("corrupt")?;
+        let path = root.join("settings.json");
+        fs::write(&path, b"{ not json")?;
+        fs::write(backup_path(&path), b"also broken")?;
+
+        let loaded = load_at(&path);
+        assert_eq!(loaded.settings, LauncherSettings::default());
+        assert!(!loaded.read_only);
+        assert!(!path.exists());
+        let Some(SettingsNotice::Corrupted { renamed_to }) = loaded.notice.as_ref() else {
+            panic!("expected a corruption notice");
+        };
+        let Some(renamed) = renamed_to.as_ref() else {
+            panic!("expected the corrupt file to be renamed");
+        };
+        let name = renamed
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .unwrap_or_default();
+        assert!(name.starts_with("settings.json.corrupt-"));
+        assert!(renamed.is_file());
+        assert!(backup_path(&path).is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn future_version_is_not_overwritten() -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("future")?;
+        let path = root.join("settings.json");
+        let original = br#"{"version":9,"appearance":{"theme":"dark"}}"#;
+        fs::write(&path, original)?;
+
+        let loaded = load_at(&path);
+        assert_eq!(loaded.settings, LauncherSettings::default());
+        assert!(loaded.read_only);
+        assert_eq!(
+            loaded.notice,
+            Some(SettingsNotice::NewerVersion { version: 9 })
+        );
+        assert!(loaded.notice_message().is_some());
+
+        let mut next = LauncherSettings::default();
+        next.appearance.theme = ThemePreference::Light;
+        let Err(error) = save_at(&path, &next) else {
+            panic!("future settings must stay read-only");
+        };
+        assert!(error.contains("更新版本"));
+        assert_eq!(read(&path)?, original);
+        assert!(!backup_path(&path).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn saving_rotates_the_previous_readable_file_into_the_backup()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("rotate")?;
+        let path = root.join("settings.json");
+        let mut first = LauncherSettings::default();
+        first.set_default_directory(Some(Path::new(r"D:\First")));
+        save_at(&path, &first)?;
+        assert!(!backup_path(&path).exists());
+
+        let mut second = first.clone();
+        second.appearance.theme = ThemePreference::Dark;
+        second.appearance.sidebar_collapsed = true;
+        save_at(&path, &second)?;
+
+        let backup: LauncherSettings = serde_json::from_slice(&read(&backup_path(&path))?)?;
+        assert_eq!(backup.appearance, AppearanceSettings::default());
+        let stored: LauncherSettings = serde_json::from_slice(&read(&path)?)?;
+        assert_eq!(stored.appearance, second.appearance);
+        assert_eq!(stored.default_directory(), Some(Path::new(r"D:\First")));
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_final_write_keeps_the_previous_file() -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("write-failure")?;
+        let path = root.join("settings.json");
+        let mut first = LauncherSettings::default();
+        first.appearance.theme = ThemePreference::Light;
+        save_at(&path, &first)?;
+        let original = read(&path)?;
+
+        let mut second = first.clone();
+        second.appearance.theme = ThemePreference::Dark;
+        let Err(error) = save_with(&path, &second, |_, _| Err("disk full".into())) else {
+            panic!("injected write must fail");
+        };
+        assert_eq!(error, "disk full");
+        assert_eq!(read(&path)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn serialized_keys_stay_snake_case() -> Result<(), Box<dyn std::error::Error>> {
+        let value = serde_json::to_value(LauncherSettings::default())?;
+        assert_eq!(
+            value.get("version").and_then(serde_json::Value::as_u64),
+            Some(1)
+        );
+        let appearance = value
+            .get("appearance")
+            .ok_or_else(|| std::io::Error::other("appearance"))?;
+        assert_eq!(
+            appearance.get("theme").and_then(|v| v.as_str()),
+            Some("system")
+        );
+        assert_eq!(
+            appearance
+                .get("sidebar_collapsed")
+                .and_then(serde_json::Value::as_bool),
+            Some(false)
+        );
+        let updates = value
+            .get("updates")
+            .ok_or_else(|| std::io::Error::other("updates"))?;
+        let app = updates
+            .get("app")
+            .ok_or_else(|| std::io::Error::other("app updates"))?;
+        assert_eq!(
+            app.get("auto_check").and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(app.get("channel").and_then(|v| v.as_str()), Some("stable"));
+        let encyclopedia = updates
+            .get("encyclopedia")
+            .ok_or_else(|| std::io::Error::other("encyclopedia updates"))?;
+        assert_eq!(
+            encyclopedia
+                .get("auto_check")
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        Ok(())
+    }
+}
