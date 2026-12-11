@@ -215,7 +215,7 @@ fn settings_tab(
                     }
                 }),
         );
-    crate::keyboard::register_button(button, Rc::new(action), None).0
+    genshin_go_ui::keyboard::register_button(button, Rc::new(action), None).0
 }
 
 fn appearance_settings(appearance: WorkbenchAppearance) -> View {
@@ -305,7 +305,7 @@ fn encyclopedia_card(library: &LibraryRuntime) -> View {
             })
             .text_size(px(14.0)),
         );
-    let refresh_button = crate::keyboard::register_button(
+    let refresh_button = genshin_go_ui::keyboard::register_button(
         refresh_button,
         Rc::new(move || refresh.refresh()),
         Some(Rc::new(move || !refreshing.get())),

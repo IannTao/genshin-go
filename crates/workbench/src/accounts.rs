@@ -1,11 +1,11 @@
 //! Account authorization UI; external effects use the application's environment.
-use crate::keyboard::{FocusHandle, current_focus, restore_focus_with};
 use crate::launcher::{
     CONTROL, INK, MUTED_INK, MiyoushePort, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button, card_heading,
     card_surface, focusable_button,
 };
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
+use genshin_go_ui::keyboard::{FocusHandle, current_focus, restore_focus_with};
 use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
 use std::{future::Future, pin::Pin, rc::Rc};
@@ -209,7 +209,7 @@ fn saved_account_view(
                         });
                     if focus_add_button.get_untracked() {
                         focus_add_button.set(false);
-                        crate::keyboard::restore_focus(handle);
+                        genshin_go_ui::keyboard::restore_focus(handle);
                     }
                     add_button
                 }))

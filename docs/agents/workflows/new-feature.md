@@ -31,7 +31,7 @@
 
 按阶段 2 确认的范围处理界面与交互：
 
-- **有界面/交互变更**：在权威载体上落地关键路径与本次涉及的全部状态——使用 `figcraft` MCP 修改权威设计稿 `docs/genshin-go.fig`、构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如导出关键画板 PNG 截图）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
+- **有界面/交互变更**：遵循根目录 `DESIGN.md` 与 `crates/ui`（`genshin-go-ui`）设计系统原语（视觉令牌、UX 五态矩阵、高危确认键盘安全默认与玩家文案合同），在权威载体上落地关键路径与本次涉及的全部状态——使用 `figcraft` MCP 修改权威设计稿 `docs/genshin-go.fig`、构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如通过 `./scripts/capture-ui.ps1` 或 `figcraft` 导出关键画板 PNG 截图）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
   - 使用 `figcraft` MCP 编辑权威设计稿前，查阅 [docs/agents/figcraft-recipes.md](../figcraft-recipes.md) 遵循参数约束、全变体齐套与零残留自检流程。
 - **无界面影响**：逐一核对相关现有页面与用户路径，记录无需改动 UI/UE 的代码与设计依据供用户确认。
 
@@ -42,6 +42,7 @@
 加载并执行 `to-spec`，直接综合阶段 2 确认决策与阶段 3 UI/UE 产物成稿：
 
 - 先向用户提出拟用于验证该功能的最高层可观察测试接缝（如 NSH 根组件交互、`LayoutHarness` 或应用环境边界），经用户确认后再定稿。
+- 涉及 UI/UX 变更时，规格中显式列出受影响页面的五态行为（空态/加载/正常/降级/错误，不适用时说明理由）以及双主题、宽窄视口、键盘安全默认的可观察验收点。
 - 保留 `to-spec` 模板英文小节标题，Issue 标题与正文使用中文及 `GLOSSARY.md` 规范术语。
 - 按 `docs/agents/issue-tracker.md` 与 `docs/agents/triage-labels.md` 先查重再发布至 `IannTao/genshin-go`（默认标记 `ready-for-agent`）。
 - 发布前核对规格引用的术语、ADR 与设计稿已在当前分支中提交；未提交则先提交或改为可访问链接，避免子任务拿到悬空引用。
@@ -53,6 +54,7 @@
 加载并执行 `to-tickets`，以阶段 4 的规格 Issue 为输入：
 
 - 按纵向曳光弹切片（大范围机械重构改用 expand–contract）起草可独立验证的任务列表、验收标准与前置阻塞边，向用户展示编号清单并迭代至获得明确批准后再发布。
+- 凡涉及 `crates/workbench/src/` 界面的子任务，在验收标准中附带 UI/UX 交付清单：遵守 `DESIGN.md`（优先复用 `genshin-go-ui` 令牌与原语、不引入新增豁免债）并通过 `./scripts/check-static.ps1`；覆盖对应五态与 `GLOSSARY.md` 玩家文案；在 `LayoutHarness` 中调用 `assert_page_ui_contract` 覆盖宽窄双窗与双主题断言（高危弹窗测 `Enter`/`Esc` 默认取消与焦点归还）；运行 `./scripts/capture-ui.ps1` 完成关键外观变体截图视觉核验。
 - 按 `docs/agents/issue-tracker.md`（优先使用 `scripts/publish-subissues.ps1` 批量执行与回读）与 `docs/agents/triage-labels.md` 依依赖拓扑顺序（前置票优先）发布至 `IannTao/genshin-go`（保留模板英文小节标题，正文使用中文及规范术语），挂载父子关系（GitHub sub-issues 优先）与阻塞依赖（原生依赖优先），保持父规格 Issue 原状与打开状态。
 - 若发布中途中断，先检索并复用已创建的任务 Issue，再补齐剩余票据与依赖边。
 

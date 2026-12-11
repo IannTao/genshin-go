@@ -985,6 +985,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "genshin-go-ui"
+version = "0.1.0"
+dependencies = [
+ "nsh-base",
+ "nsh-core",
+]
+
+[[package]]
 name = "genshin-go-workbench"
 version = "0.1.0"
 dependencies = [
@@ -996,6 +1004,7 @@ dependencies = [
  "futures-util",
  "genshin-go-core",
  "genshin-go-proxy-protocol",
+ "genshin-go-ui",
  "log",
  "md5",
  "nsh-base",

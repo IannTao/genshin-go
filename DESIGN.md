@@ -1,250 +1,204 @@
-# Genshin-Go 设计规范（DESIGN.md）
+# Genshin-Go 桌面工作台 UI/UX 规范（DESIGN.md）
 
-页面与交互状态以设计稿 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威；本文件记录设计稿之外的跨页面约定。
+本文件是 Genshin-Go 桌面工作台唯一权威的跨页 UI/UX 规范，直接对齐设计系统 crate [genshin-go-ui](crates/ui/README.md) 与静态门禁（[scripts/check-static.ps1](scripts/check-static.ps1)）。
 
-> 本文档是 Genshin-Go 的**目标视觉与排版规范**，逐条转录自参考图（`Vercel · DESIGN.md`，Style Reference · Light，来源：Refero Styles `styles.refero.design/style/f24daf3a-d43f-4dec-85a9-8ac1d5148a03`，2026-12-03 抓取）并补充本项目桌面端的落地映射原则。
-> 当前应用与旧设计稿的现状差异对照清单已随 6e4ab9d 移除；本文档只定义目标规范。
+## 权威来源与冲突仲裁
 
-## 基准参数
+发生冲突时按以下优先级裁决：
 
-白纸上排版的终端（*Typeset terminal on white paper.*）：近乎纯黑白，`#fafafa` 纸白底、`#171717` 近黑字、`1px` 发丝边框，除终端绿外不引入装饰色；大标题轻而紧，标签一律等宽大写，常规圆角固定 `6px`，层级靠发丝圈而不是投影。
+1. **页面结构、信息层级与交互状态**：以权威设计稿 [docs/genshin-go.fig](docs/genshin-go.fig) 为准（通过 `figcraft` 查看与维护）。
+2. **跨页设计令牌、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 为准。
+3. **业务术语与玩家可见用语**：以 [GLOSSARY.md](GLOSSARY.md) 为准（严格使用规范名称，禁止其 `_Avoid_` 排除词）。
+
+---
+
+## 01 基准参数与设计原则
+
+**设计基调**：白纸终端风格（浅色纸白配近黑字与极简发丝边；深色冷石板蓝配柔和冰白字与终端绿），像排版清晰的桌面工具而非炫彩营销页。
 
 | 参数 | 目标值 | 说明 |
 |---|---|---|
-| `THEME` | `light` | 本规范基线为浅色主题；深色主题色值**图中未给出**（见第 7 节落地约定） |
-| `DENSITY` | `compact` | 紧凑信息密度 |
-| `GRID` | `4px` | 间距与尺寸按 `4px` 网格步进 |
-| `MAX-WIDTH` | `1280px` | 内容区最大宽度 |
+| `THEME` | `light` + `dark` | 双主题均必须完整可用，以 `nsh_core::prelude::dark()` 为单源状态 |
+| `DENSITY` | `compact` | 紧凑信息密度，服务多模块数据浏览与管理 |
+| `GRID` | `4px` | 所有容器间距与内边距按 `4px` 网格步进（`0 / 1 / 2px` 仅用于边线与细件微调） |
+| `ELEVATION` | 纯平 + `1px` 发丝边 | 不使用 `drop-shadow` 表达高度，靠 `PAPER` / `SURFACE` / `CARD` 明度差与 `1px BORDER` 区分层级 |
+| `RADIUS` | 封顶 `6px` | 卡片、矩形按钮、输入框与弹窗一律 ≤ `6px` |
 
 ---
 
-## 01 色彩（Color Palette）
+## 02 双主题语义令牌
 
-共 **11 个中性色 + 1 个终端绿**，外加 2 条限定用途的渐变色带。文字颜色只在 `#171717`、`#4d4d4d`、`#666666` 三档内变化；纯黑 `#000000` 仅限 `▲` 与图标使用。
+所有工作台页面必须消费 [crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 导出的语义令牌（可通过 `genshin_go_ui::tokens` 或 `crate::launcher` 过渡重导出访问）。**严禁在业务组件内新增局部 `AdaptiveColor::rgb(...)`、严禁调用 NSH 默认 `theme()`、严禁在正文或主按钮使用纯黑 `#000000` / `black()`。**
 
-### 实色表（12 色）
+### 核心中性色与表面色板
 
-| Token 名称 | Hex | 角色与用途 |
-|---|---|---|
-| Paper White | `#fafafa` | 页面底色、浅色按钮 |
-| Pure White | `#ffffff` | 浮起的卡片、输入框 |
-| Hairline | `#ebebeb` | `1px` 描边，放大才看见 |
-| Ash | `#c9c9c9` | 禁用文字、logo 水印 |
-| Smoke | `#a8a8a8` | 三级文字、占位符 |
-| Graphite | `#8f8f8f` | 页脚小字、次要信息 |
-| Slate | `#7d7d7d` | 客户 logo 的灰 |
-| Stone | `#666666` | 说明文字、辅助标签 |
-| Charcoal | `#4d4d4d` | 正文、卡片描述 |
-| Obsidian | `#171717` | 标题、深色按钮（不用纯黑） |
-| Carbon | `#000000` | 只给 `▲` 和图标 |
-| Terminal Green | `#297a3a` | 链接、标签、`✓` 确认 |
-
-### 渐变色带（限定场景）
-
-| 名称 | 色值（Stops） | 允许场景 |
-|---|---|---|
-| Spectrum Gradient | `#00ff95 → #ffd000 → #ff1744 → #9500ff → #00e5ff` | 营销首屏唯一允许的彩色 |
-| Solar Edge | `#ffdc30 → #38a2ff` | 功能卡片的黄蓝两段渐变 |
-
-### 界面配色组合示例（参考图原文）
-
-- 页面底色用 `Paper White #fafafa`，卡片用 `Pure White #ffffff`，描边用发丝圈。
-- 文字层级：标题 `Obsidian #171717` → 正文 `Charcoal #4d4d4d` → 说明 `Stone #666666` → 禁用 `Ash #c9c9c9`。
-- 主操作实心按钮用 `Obsidian #171717`（白字 `#ffffff`）；命令行前缀 `▲` 用 `Carbon #000000`；确认行 `✓` 用 `Terminal Green #297a3a`。
-
-### 参考图未给出的色彩项
-
-- **深色主题（Dark Theme）色板**：图中未给出。落地时沿用 `crates/workbench/src/launcher.rs` 现有 `AdaptiveColor` 深色分支（其深色对照表已随 6e4ab9d 移除，后续统一以现有实现为准）。
-- **错误 / 警告 / 信息及游戏星级语义色**：图中未给出（图中仅含确认绿 `Terminal Green #297a3a`）。项目业务必需的危险/风险/星级语义色暂沿用本项目已有 token（`crates/workbench/src/plugins.rs` 的 `RISK_BG #fef7ec` / `RISK_BORDER #e9c992`、`playtime.rs` / `plugins.rs` 危险色、`wishes/ui.rs` 与 `encyclopedia/ui.rs` 星级色），不得在非业务语义处新增装饰彩色。
-- **Hover / Focus 态精确色值**：图中未给出。交互态维持 `crates/workbench/src/launcher.rs` 既有 hover / focus ring 机制，并在纯黑白纸基调下使用中性浅灰微抬而非高饱和染色。
-
----
-
-## 02 字体与字号（Typography）
-
-系统只允许 **2 个字体族、8 个字号**。核心分工：**Geist Sans 负责阅读，Geist Mono 负责盖章**（*Sans reads. Mono stamps.*）。文字颜色只在 `#171717` / `#4d4d4d` / `#666666` 之间按明度阶梯变化，不施加彩色着色。
-
-### 字体族
-
-| 角色 | 主字体 | 允许字重 | 替代 / 回退字体 | 用途与规则 |
-|---|---|---|---|---|
-| Primary | `Geist Sans` | `400` / `450` / `500` | `Inter`；中文回退 `Noto Sans SC (OFL)`（注记自参考图底栏） | 界面正文与大标题；字重 `400` 到 `450` 是签名选择 |
-| Secondary | `Geist Mono` | `400` / `500` / `600` | `JetBrains Mono` | 标签、元数据、CLI 输出；一律大写，字距 `0.071em` |
-
-> 中文排版特别约束（参考图原文）：英文大标题保留规范中的负字距；**中文标注与中文标题不加负字距**。
-
-### 字号阶梯（8 档）
-
-参考图字号表明确列出前 6 档；其余 2 档（`14px` 正文/控件与 `12px` CLI/标签）来自图中的排版演示、按钮/导航规格与 AI 规则，合计 8 个字号：
-
-| 层级 | 字体族 | 字号 | 行高 | 字距（letter-spacing） | 字重 | 典型用途 |
-|---|---|---|---|---|---|---|
-| `display` | Geist Sans | `64px` | `1.0` | `-3.84px`（`-0.06em`） | `400` | 展示级超大标题 |
-| `heading-lg` | Geist Sans | `56px` | `1.0` | `-3.36px`（`-0.06em`） | `450` | 首屏主标题（单行紧凑） |
-| `heading` | Geist Sans | `30px` | `1.1` | `-1.5px`（`-0.05em`） | `400` | 区块/卡片主标题 |
-| `body` | Geist Sans | `16px` | `1.5` | 图中未给出（默认 `0`） | `400` | 常规正文、Text Link |
-| `body-sm`（图中未单独命名） | Geist Sans | `14px` | 图中未给出（建议同 `body` 取 `1.5`，控件内取单行居中） | 图中未给出（默认 `0`） | `400`（词标 `500`） | 紧凑正文、按钮、导航项（`14px / 400`）、导航词标（`14px / 500`） |
-| `caption` | Geist Sans | `13px` | `1.54` | 图中未给出（默认 `0`） | `400` | 辅助说明、时间戳（`#666666`） |
-| `mono-sm`（图中未单独命名） | Geist Mono | `12px` | 图中未给出（建议 `1.5`，与 `eyebrow` 一致） | `0.071em`（标签大写时） | 图中未给出（Mono 可选 `400/500/600`，建议常规 `400`） | CLI 面板文本、等宽标签与元数据 |
-| `eyebrow` | Geist Mono | `11px` | `1.5` | `0.071em` | 图中未给出（建议 `400` 或 `500`） | 全大写眉标、微标签、元数据 |
-
-> 说明：`display-1 / display-2 / small` 等命名在参考图中未出现；如桌面端需要介于 `16px` 与 `30px` 之间的页面标题，优先评估复用 `heading`（或按桌面端窗口密度在 8 档内收敛，不随意新增中间字号）。
-
----
-
-## 03 圆角、表面与层级（Radius, Surfaces & Elevation）
-
-### 圆角标尺
-
-参考图只给出 **3 档圆角**（未给出 `0 / 4 / 8 / 10 / 12` 等多级标尺，且规则明确限制卡片与矩形按钮不得大于 `6px`）：
-
-| 类别 | 圆角值 | 允许范围与约束 |
-|---|---|---|
-| `NAV`（细件） | `2px` | 细件、导航条局部元素可用 `2px` |
-| `CARDS · BUTTONS`（标准容器） | `6px` | 卡片、矩形按钮、描边容器圆角固定 `6px`，**不能再大** |
-| `PILLS`（胶囊） | `9999px` | **只给导航里的紧凑动作**，不给普通卡片 |
-
-### 三层表面（Surfaces）
-
-| 层级 | 名称 | 色值 | 语义说明 |
+| 令牌名 | 浅色 Hex | 深色 Hex | 角色与用途 |
 |---|---|---|---|
-| `LEVEL 0` | Page Canvas | `#fafafa` | 默认页底，偏暖的纸白 |
-| `LEVEL 1` | Card Surface | `#ffffff` | 比页底亮一档，靠双层发丝圈抬起 |
-| `LEVEL 2` | Inverted Surface | `#171717` | 偶尔反转，用来在浅色网格里做局部点缀 |
+| `PAPER` | `#fafbfa` | `#101720` | 主工作区默认画布底色 |
+| `SURFACE` | `#fafbfa` | `#151f29` | 顶栏与左侧导航栏底色（比深色页底亮一档） |
+| `CARD` | `#ffffff` | `#17232d` | 卡片、输入框、次按钮与浮层面板底色 |
+| `CONTROL` | `#f1f3f2` | `#1b2733` | 轻控件底、分段控件轨道、进度条底轨、中性徽章底 |
+| `TABLE_HEADER` | `#f7f8f7` | `#1b2733` | 表头与结构化列表头底色 |
+| `NAV_HOVER_BG` | `#f3f5f4` | `#1a2530` | 导航项与图标按钮悬停态底色 |
+| `BORDER` | `#eaedeb` | `#304452` | 全仓唯一 `1px` 发丝边框与分隔线色 |
+| `DIALOG_BACKDROP` | `#171717` | `#000000` | **仅限**全屏模态遮罩使用（禁止用于文本或常规容器） |
 
-### 高度与发丝圈（Elevation & Hairline Rings）
+### 文字与提示层级
 
-> 核心原则：**不用投影表示高度**。“在表面之上”只意味着“有描边”，整体像印刷品一样平。
-
-| 表面 / 控件类型 | 描边 / 发丝圈定义 | 阴影规则 |
-|---|---|---|
-| `Bordered Card` | `0 0 0 1px rgba(0, 0, 0, .08), 0 0 0 2px #fafafa`（双层发丝圈，在任何背景上均成立） | 禁止 `drop-shadow` |
-| `Ghost Button / Link` | `0 0 0 1px #ebebeb`（单层 `#ebebeb` 发丝圈） | 禁止 `drop-shadow` |
-| 弹窗 / 浮层（Modal / Popover） | **图中未给出**（图内未包含弹窗或下拉浮层样例） | 本项目无投影层级需求；模态浮层沿用 `crates/workbench/src/launcher.rs` 的 `DIALOG_BACKDROP` 遮罩 + `1px` 发丝描边区分层级，不加模糊重投影 |
-
----
-
-## 04 关键组件（Components）
-
-### 1. 导航栏与首屏结构（Navigation & Hero）
-
-- **导航栏**：高度 `64px`，背景 `#fafafa` 叠加 `blur(20px)`，**无底部分割线**。
-- **导航左侧**：`▲` + 词标（`14px / 500`），导航项（`14px / 400`），项间距 `24px`。
-- **导航右侧**：描边按钮（Ghost Outline）+ 胶囊主按钮（Pill）。
-- **首屏主标题**：`heading-lg`（`56px` / 字重 `450` / 字距 `-3.36px` / 行高 `1.0`）。
-- **首屏图标剪影**：`▲` 为 `Carbon #000000`、`1:1` 比例、无边框、无背景图。
-
-### 2. 按钮（Buttons · 四种）
-
-| 变体 | 背景 | 文字颜色 | 描边 | 圆角 | 内边距 | 字体 | 适用范围 |
-|---|---|---|---|---|---|---|---|
-| `Filled Black` | `#171717` | `#ffffff` | 无 | `6px` | `12px 20px` | Geist Sans `14px / 400` | 主操作按钮 |
-| `Ghost Outline` | 透明 | `#4d4d4d` | `0 0 0 1px #ebebeb` | `6px` | 四周 `20px` | Geist Sans `14px / 400` | 次操作按钮 |
-| `Pill` | 示意为 `#171717`（或透明描边） | 示意为 `#ffffff`（或 `#4d4d4d`） | 描边态用 `#ebebeb` | `9999px` | 横向 `12px`（纵向图中未给出，建议随导航紧凑高度取 `6px–8px`） | Geist Sans `14px / 400` | **只用于导航按钮** |
-| `Text Link` | 无 | `#171717` 或 `#4d4d4d` | 无（示意带下划线） | `0` | 无 | Geist Sans `14–16px` | 行内文字链接 |
-
-> **图中未给出**：按钮禁用态背景与描边数值（仅在色板演示标注禁用文字使用 `Ash #c9c9c9`）、图文组合按钮的图标尺寸与图文间距（本项目图标沿用 `crates/workbench/src/launcher.rs` 的 `20×20` 与 `4px` 网格间距，建议图文间距 `8px`）。
-
-### 3. 卡片与 CLI 面板（Cards & CLI Panel）
-
-| 变体 | 背景 | 描边 | 圆角 | 内边距 | 排版与特殊元素 |
-|---|---|---|---|---|---|
-| `Bordered Card` | `#ffffff` | 双层发丝圈 `0 0 0 1px rgba(0,0,0,.08), 0 0 0 2px #fafafa` | `6px` | `16px` | 标题 `#171717`，正文 `#4d4d4d`，说明 `#666666` |
-| `Inverted Card` | `#171717` | 无（靠深浅反转区分） | `6px` | 图中未单标（建议同 `16px`） | 极少使用，仅在浅色网格中做局部点缀；浅色文字配 Mono 大写元数据 |
-| `CLI Panel` | `#ffffff` | `1px #ebebeb` | `6px` | 图中未单标（建议 `12px–16px`） | `Geist Mono 12px`；命令前缀 `▲`（`#000000`），确认行 `✓` 用 `#297a3a` |
-
-### 4. 输入框与徽章（Inputs & Badges）
-
-- **输入框（Input）**：**图中未给出**独立组件尺寸与内边距。仅明确背景用 `Pure White #ffffff`、占位符文字用 `Smoke #a8a8a8`；按本规范其余规则推演，描边应为 `1px #ebebeb`、圆角 `6px`、输入正文 `14px` `#171717`（高度按本项目桌面端需求取 `4px` 网格倍数，如 `32px / 36px`）。
-- **徽章（Badge）**：**图中未给出**独立徽章盒模型数值。仅明确标签文字遵循 `MONO EYEBROW`（`Geist Mono 11–12px` 大写、字距 `0.071em`）及确认标签可使用 `Terminal Green #297a3a`；若需要容器描边，沿用 `1px #ebebeb` 与 `6px`（或导航/状态紧凑胶囊 `9999px`）。
-
----
-
-## 05 给 AI 的核心规则（Rules for Agents）
-
-> 本节保留参考图英文规则名与中文解读，并转为本仓库 Agent 在编写或审查 UI 时的**可验证检查条目**。
-
-### Agent 速查色板（Quick Color Reference）
-
-| 角色 | Hex |
-|---|---|
-| `Background` | `#fafafa` |
-| `Text` | `#171717` |
-| `Border` | `#ebebeb` |
-| `Accent ▲ only` | `#000000` |
-| `Primary action` | `#171717` |
-
-### 必须遵守（✓ DO）
-
-1. **`OBSIDIAN TEXT`**：所有主文字与实心主按钮填充使用 `#171717`，不得使用纯黑 `#000000`。
-2. **`6PX RADIUS`**：卡片、矩形按钮、输入框与描边容器圆角一律为 `6px`（导航细件可为 `2px`）；`9999px` 仅用于导航栏胶囊按钮。
-3. **`WEIGHT 400-450`**：`56–64px` 展示级大标题字重保持在 `400` 至 `450`，英文大标题字距设为 `-0.06em`（中文不加负字距）。
-4. **`MONO EYEBROW`**：所有眉标、元数据、字段标签与状态代码使用 `Geist Mono`（回退 `JetBrains Mono`），`11–12px`、全大写、字距 `0.071em`。
-5. **`HAIRLINE RING`**：卡片与描边控件使用发丝边框（Web/CSS 场景双层 `box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 0 0 2px #fafafa`；NSH 原生端见第 7 节降级规则），不使用 `drop-shadow`。
-6. **`96-128 RHYTHM`**：落地页/长文级大区块间距取 `96–128px`，不通过切换大块背景色或加横贯分割线切分区域（桌面工作台内部仍按 `4px` 网格紧凑排布）。
-7. **`▲ AND ✓`**：命令行/终端日志区块中，命令前缀使用纯黑 `▲`（`#000000`），完成/确认行使用 `Terminal Green #297a3a` 的 `✓`。
-
-### 严格禁止（× DON'T）
-
-1. **`0% COLORFULNESS`**：除 `Terminal Green #297a3a`、限定首屏/功能卡渐变以及业务必需语义色（见第 1、7 节）外，禁止引入任何装饰彩色。
-2. **`NO RADIUS > 6`**：卡片与矩形按钮圆角严禁超过 `6px`（禁止随意使用 `8px / 10px / 12px`）。
-3. **`INK SCALE ONLY`**：常规文字颜色严禁脱离 `#171717` / `#4d4d4d` / `#666666` 三档（禁用态 `#c9c9c9`、占位符 `#a8a8a8`、页脚 `#8f8f8f` 仅用于各自指定角色）。
-4. **`NO DROP SHADOW`**：严禁用投影表达卡片/按钮高度；要么用发丝圈，要么保持纯平。
-5. **`NO LIGHT / SEMIBOLD`**：大标题严禁使用 `300`（Light）或 `600–700`（SemiBold / Bold）字重。
-6. **`TIGHT LEADING`**：`56–64px` 大标题行高严禁超过 `1.0`。
-7. **`MONO OWNS LABELS`**：标签、元数据、代码与 CLI 输出严禁使用 `Geist Sans`。
-
-### 两条总纲检查（自检清单）
-
-- **`TYPOGRAPHIC DISCIPLINE`**：审查任意新增页面时，确认未引入第 3 个字体族、未超出 8 个字号、未对正文文字使用彩色。
-- **`THE TRIANGLE PROTOCOL`**：全局检索 `#000000`，确认除 `▲` 与品牌/单色符号外，不存在任何 `#000000` 文本或容器背景。
-
----
-
-## 06 品牌与符号规范（Brand & Triangle Protocol）
-
-> 说明：参考图未单设编号 `06` 的章节，以下规则逐条汇总自参考图的页眉、色板、导航/Hero 演示及 `The Triangle Protocol` 卡片；最小安全留白、最小渲染像素尺寸及反白标志细节**图中未给出**。
-
-1. **符号协议（`The Triangle Protocol`）**：
-   - `▲` 永远为纯黑 `Carbon #000000`，纵横比 `1:1`，无边框、无背景填充、无外框容器。
-   - `▲` 是整个视觉体系中**唯一允许使用 `#000000`** 的核心元素（以及同级单色图标）。
-   - 允许出现的位置：导航词标左侧、CLI 命令前缀、首屏剪影、加载指示与折叠展开标记。
-2. **字标与组合**：
-   - 导航栏左侧由 `▲` + 词标组成，词标采用 `Geist Sans 14px / 500`。
-   - 眉标/文档页眉可采用 `▲ <BRAND> · DESIGN.MD` 的全大写等宽组合。
-3. **水印与第三方标志**：
-   - 品牌/背景水印使用 `Ash #c9c9c9`。
-   - 外部或合作方 logo 统一压灰为 `Slate #7d7d7d`，不保留原品牌彩色以维持黑白纸基调。
-4. **Genshin-Go 品牌适配**：
-   - 在 Genshin-Go 界面中不展示 Vercel 商标文字；保留上述「单色主符号 + `14px / 500` 词标 + 弱化灰水印」的排版与对比度协议，主符号替换为 Genshin-Go 自身标识。
-
----
-
-## 07 本项目落地约定（Genshin-Go 桌面端映射）
-
-本节仅说明目标规范如何映射到现有 NSH + Rust 工作台（`crates/workbench/src/launcher.rs`），**不修改现有代码或常量命名**；应用现状与既有设计稿的逐项差异清单已随 6e4ab9d 移除。
-
-### 现有 Token 映射原则（浅色基线）
-
-| 现有常量（`crates/workbench/src/launcher.rs`） | 当前浅色值 | 映射到本规范的目标值 | 映射说明 |
+| 令牌名 | 浅色 Hex | 深色 Hex | 角色与用途 |
 |---|---|---|---|
-| `PAPER` | `#f4f5ef` | `Paper White #fafafa` | 主工作区画布与顶栏/侧栏统一纸白底，消除泛黄与两套底色差 |
-| `SURFACE` | `#f5f8f7` | `Paper White #fafafa` | 与 `PAPER` 同色；导航与工作区靠 `1px #ebebeb` 边线区隔而非色差 |
-| `CARD` | `#fffef8` | `Pure White #ffffff` | 卡片与输入框统一纯白底，替代暖白 |
-| `BORDER` | `#dce4ea` | `Hairline #ebebeb` | 统一 `1px` 发丝描边；NSH 暂不支持多层 `box-shadow` 时，用 `1px #ebebeb` 单层实描边等效替代双层发丝圈 |
-| `INK` | `#203832` | `Obsidian #171717` | 标题、正文主层级与深色实心按钮底色（正文大段描述可下沉一档至 `Charcoal #4d4d4d`） |
-| `MUTED_INK` | `#586e65` | `Stone #666666` | 说明文字、辅助标签与时间戳；禁用态另用 `Ash #c9c9c9`，占位符用 `Smoke #a8a8a8` |
-| `ACCENT` | `#215b49` | 主按钮 `Obsidian #171717`；确认/状态强调 `Terminal Green #297a3a` | 主操作从深绿收敛为近黑实心按钮（白字 `#ffffff`），终端绿专用于成功确认、链接与状态强调 |
-| `CONTROL` | `#e0e8da` | `Ghost Outline`（透明/纯白底 + `1px #ebebeb` 描边，`#4d4d4d` 字） | 次按钮与轻控件去色块化，不再使用灰绿实底 |
-| `NAV_ACTIVE_BG` / `NAV_ACTIVE_INK` | `#e1efea` / `#136658` | 浅中性底（`#ffffff` + `#ebebeb` 描边或纸白微差）+ `Obsidian #171717`（可选 `Terminal Green #297a3a` 指示） | 保持轻选中态，避免用大面积实心主色抢夺主操作权重 |
-| `DIALOG_BACKDROP` | `#263744` | 中性半透明黑遮罩（如 `rgba(0, 0, 0, .4)`，精确透明度图中未给出） | 弹窗主体仍遵循 `Pure White #ffffff` + `1px #ebebeb` + `6px` 圆角，不加投影 |
+| `INK` | `#171717` | `#e6f0f5` | 页面主标题、卡片标题、重点字段值、常规标签文字 |
+| `BODY_INK` | `#4d4d4d` | `#b9c8d2` | 大段正文、卡片描述与次级可读内容 |
+| `MUTED_INK` | `#666666` | `#a6b8c6` | 页头副标题、标签名、时间戳、禁用提示与次要说明 |
+| `TOOLTIP_BG` | `#171717` | `#ebebeb` | 悬停提示框反转底色 |
+| `TOOLTIP_INK` | `#fafafa` | `#171717` | 悬停提示框文字色 |
 
-### 桌面端执行补充边界
+### 交互、强调与危险语义色
 
-1. **禁止回退 NSH 默认 `theme()` 灰块**：所有输入框、表头与容器必须显式绑定本规范中性阶（`#fafafa` / `#ffffff` / `#ebebeb`），不得混入 NSH 默认 `theme().secondary`。
-2. **圆角收敛**：新建或翻新组件时将卡片、按钮、输入框圆角统一收敛到 `6px`（目前 `launcher.rs` 按钮 `8px`、卡片 `10–12px` 属于待迁移现状）。
-3. **字体与等宽数值**：NSH 桌面端优先配置 `Geist Sans` + `Noto Sans SC`（回退系统无衬线）与 `Geist Mono`（回退 `JetBrains Mono` / 系统等宽）；UID、版本号、祈愿抽数、时间与日志输出一律走等宽字体，中文标题严禁加负字距。
-4. **深色模式与游戏语义色保留**：参考图未覆盖深色主题与抽卡星级（5★/4★/3★）、风险警告、删除危险态；深色主题与业务语义色保持 `AdaptiveColor` 独立定义，不与浅色无彩规则混为一谈。
+| 令牌名 | 浅色 Hex | 深色 Hex | 角色与用途 |
+|---|---|---|---|
+| `PRIMARY_BG` | `#171717` | `#e8eef0` | 主操作按钮实心填充（浅色近黑，深色亮石板白） |
+| `PRIMARY_INK` | `#ffffff` | `#101720` | 主操作按钮文字色 |
+| `ACCENT` | `#297a3a` | `#83dfc3` | 终端绿：选中指示条、开关开启轨、进度条、确认成功态 |
+| `NAV_ACTIVE_BG` | `#e4efe9` | `#1b332e` | 导航选中态与选中态浅底 |
+| `NAV_ACTIVE_INK` | `#297a3a` | `#83dfc3` | 导航选中态与选中按钮文字/图标色 |
+| `DANGER_BG` | `#faeceb` | `#3d2225` | 危险提示条/错误卡片浅底 |
+| `DANGER_BORDER` | `#d8a2a0` | `#70454a` | 危险区域边框 |
+| `DANGER_INK` | `#b83c36` | `#f29b95` | 危险提示文本与轻量危险操作文字 |
+| `DANGER_SOLID_BG` | `#b83c36` | `#a3453f` | 二次确认弹窗中的不可逆删除主按钮底色 |
+| `DANGER_SOLID_INK` | `#fff0ee` | `#fff0ee` | 实心危险按钮文字色 |
+
+- **键盘焦点环**：[crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 定义的 `FOCUS_RING`（`#297a3a` / `#83dfc3`）由 [crates/ui/src/keyboard.rs](crates/ui/src/keyboard.rs) 焦点注册器统一绘制 `2px` 环与 `1px` 偏移，业务页不另起焦点环颜色。
+- **限定业务语义色**：仅以下领域允许保留专用彩色（不得挪作一般装饰色）：
+  - **风险警示**：通用警告语义已在 `tokens::WARNING_*` 与 `Tone::Warning` 中收编（当前 `plugins.rs` 仍保留待清债的本地常量）。
+  - **游戏稀有度与祈愿语义**：`wishes/ui.rs` 与 `encyclopedia/ui.rs` 的 5★（金）、4★（紫）、3★（蓝）星级与 UP/歪出徽章色。
+  - **成就分类徽章**：`achievements/progress.rs` 的隐藏/原石/合辑语义色。
+
+---
+
+## 03 字体与 7 档桌面字号阶梯
+
+工作台字号严格收口为以下 **7 档白名单**，新增或重构 UI 禁止出现白名单之外的裸像素字号（存量 `19px` 等历史遗留由门禁豁免表逐步清零）：
+
+| 档位 | 字号 | 推荐字重 | 典型用途 |
+|---|---|---|---|
+| `page-title` | `30px` | `Regular (400)` | 页面顶部唯一主标题（`panel_with_actions`） |
+| `detail-title` | `20px` | `Bold / SemiBold` | 详情主卡名称、弹窗/子分类主标题 |
+| `card-heading` | `16px` | `SemiBold (600)` | 卡片与区块标题（`card_heading`） |
+| `control-body` | `14px` | `Regular / SemiBold` | 主按钮、次按钮、顶栏品牌词标、侧栏导航项、页签文字、常规正文 |
+| `compact-body` | `13px` | `Regular (400)` | 页头副标题、卡片描述、键值行（`property_line`）、表单标签与次级说明 |
+| `label-meta` | `12px` | `Regular / SemiBold` | 状态条标签（`status_strip`）、徽章（`quiet_badge`）、Tooltip、表格表头与日志/元信息 |
+| `eyebrow` | `11px` | `Regular / SemiBold` | 紧凑眉标、角标、次级微标签 |
+
+**排版刚性规则**：
+
+1. **中文禁止负字距**：中文标题与标签不得使用负 `letter-spacing`。
+2. **等宽数字对齐**：UID、版本号、祈愿抽数、时间、时长、文件大小与数量统计必须链式调用 `.tabular_nums()`，避免数字变化导致列宽抖动。
+3. **文本颜色不染色**：除错误（`DANGER_INK`）、成功/强调（`ACCENT`）与限定业务语义外，正文只在 `INK` / `BODY_INK` / `MUTED_INK` 三档内选色。
+
+---
+
+## 04 圆角、间距网格与响应式断点
+
+### 圆角标尺（仅 3 档）
+
+| 类别 | 值 | 适用范围 |
+|---|---|---|
+| 细件指示条 | `2px` | 侧栏选中指示条、页签底部分割指示条、极小进度微件 |
+| 标准容器 | `6px` | 卡片、主/次按钮、输入框、开关控件轨道、弹窗面板、警示条（**严禁 > 6px**） |
+| 胶囊 | `rounded_full()` | **仅限**开关控件（`toggle_switch`）、轻量状态徽章（`quiet_badge`）、线性进度条轨道与圆点头像/徽标（由共享原语统一封装，禁止业务页随意滥用） |
+
+### 4px 间距网格
+
+- 所有 `.p()`、`.px()`、`.py()`、`.gap()` 必须使用 `4` 的倍数（`4 / 8 / 12 / 16 / 20 / 24 / 28px` 等）。
+- `0 / 1 / 2px` 仅允许用于 `1px` 发丝边/分隔线或分段控件/微标签的 `2px` 紧凑内边距。
+- 常用标准节奏：页面内边距宽窗 `28px` / 窄窗 `12px`，区块间距 `12–16px`（`gap_3` / `gap_4`），卡片内边距 `16px`（`p(px(16.0))`），按钮内边距横向 `16px` / 纵向 `8px`。
+
+### 响应式断点与防溢出
+
+以 [crates/ui/src/spacing.rs](crates/ui/src/spacing.rs) 为唯一常量源、[crates/workbench/src/launcher.rs](crates/workbench/src/launcher.rs) 的 `WorkbenchAppearance` 为断点调度器：
+
+| 常量 | 阈值 | 行为 |
+|---|---|---|
+| `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度 |
+| `NARROW_CONTENT_WIDTH` | `560px` | 内容区宽度低于 `560px` 触发窄窗布局（页边距降为 `12px`，多栏切换为单栏或堆叠） |
+| `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `800px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换 |
+| 紧凑极限宽度 | `280px` | 极窄内容区保护阈值 |
+
+**防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 窄窗与 `1040×720` 标准窗下均零水平越界。
+
+---
+
+## 05 页面骨架与复用原语
+
+所有一级页面共享同一外壳与原语，禁止另起炉灶拼接顶栏/页头或重复造轮子：
+
+| 语义角色 | 权威原语（[crates/ui/src/components.rs](crates/ui/src/components.rs)） | 使用约束 |
+|---|---|---|
+| 一级页面容器 | `panel` / `panel_with_actions`（`launcher/sidebar.rs`） | 唯一页头（`30px` 标题 + `13px` 副标题 + 可选右侧操作）与自适应 `Scroll` 内容区 |
+| 主操作按钮 | `primary_button` / `primary_button_style` | **同一视口/同一决策组最多 1 个**；必须有明确首选推进意义 |
+| 次操作按钮 | `button` / `secondary_button_style` | 辅助动作、取消、切换与跳转统一使用次按钮 |
+| 危险确认按钮 | `danger_button` / `danger_button_style` | 不可逆删除/移除确认的主危险操作 |
+| 高危确认弹窗 | `confirm_dialog` + `ConfirmDialogProps` | 自动挂载 `with_modal_scope`、`Enter`/`Esc` 默认取消、焦点归还触发控件 |
+| 分段单选切换 | `segmented_control` + `segment_button` | 互斥选项（如主题、侧栏、缓存上限）禁止并排放两个 `primary_button` |
+| 常规卡片与空态 | `card_surface` / `empty_state` + `card_heading` | 自动应用 `CARD` + `1px BORDER` + `6px` 圆角 + `16px` 内边距；空态带原因与单一 CTA |
+| 警示横幅与表单行 | `alert_banner(Tone, ...)` / `field_row` / `styled_input` | 统一承载成功/警告/错误反馈与稳定焦点输入框 |
+| 页内状态条 | `status_strip` / `status_strip_with_id` | 展示当前 UID、数据来源、采集时间与条目数量；**同一信息不在页面正文中重复堆叠第二条状态行** |
+| 键值展示行 | `property_line` | 固定 `96px` 标签列（`MUTED_INK`）+ 自适应值列（`INK`） |
+| 轻量状态徽章 | `quiet_badge` / `tone_badge` | 默认中性或语义底，不抢主操作视觉权重 |
+| 分隔线 | `hairline` | `1px` `BORDER` 水平分隔 |
+| 开关与选中态 | `toggle_switch` / `selectable_button` | 内置焦点注册与无障碍状态 |
+
+字号原语见 [crates/ui/src/typography.rs](crates/ui/src/typography.rs)（`page_title`、`detail_title`、`card_heading`、`body_text`、`muted_text`、`meta_text`、`eyebrow_text`、`tabular_value`）。
+
+---
+
+## 06 UX 交互与体验契约
+
+### 1. 五态完备矩阵
+
+凡数据驱动页面或异步交互区域，设计、规格与实现必须显式定义以下五态（不适用某态时须在规格中说明原因）：
+
+| 状态 | 必须满足的体验契约 | 禁止行为 |
+|---|---|---|
+| **空态（Empty）** | 清晰说明前置条件缺失或记录为空的原因，给出**唯一主引导 CTA**（如未选 UID 时提示「尚未选择游戏 UID」并引导「前往角色资料」） | 禁止渲染残缺表格、空骨架或伪造 `0` 数据 |
+| **加载 / 进行中（Loading / Busy）** | 明确提示当前阶段与进度；禁用同一任务的重复触发按钮；耗时操作提供安全的**取消**或**跳过**出口 | 禁止静默无反馈卡死或允许连点重入 |
+| **正常态（Populated）** | 核心状态与主任务置顶，同页最多 1 个主按钮；次要明细下沉至列表或详情视图 | 禁止同一页面堆砌重复状态条或过度嵌套卡片 |
+| **部分成功 / 离线降级（Partial / Degraded）** | 保留已成功的数据与可用功能；用非阻塞提示条说明缺失项或离线回退原因，并提供手动重试/检查入口 | 禁止因单条元数据/图片缺失整页报错阻塞 |
+| **错误态（Error）** | 使用玩家可理解的中文说明失败原因与下一步可行操作（重试、重新授权、更改目录等），保留用户已有有效状态 | 禁止静默吞错（`let _ =`）或向玩家裸抛底层堆栈/内部键名 |
+
+### 2. 高危与不可逆操作合同
+
+删除本地历史记录、移除账号授权、清空游玩时间、批量变更成就状态、启用插件注入等高危或不可逆操作必须遵守：
+
+1. **二次确认**：必须弹出独立确认浮层（优先复用 `genshin_go_ui::components::confirm_dialog`，涉及不可逆数据清理时要求展示确认对象如完整 UID 或明确范围）。
+2. **模态焦点隔离**：必须包裹在 `genshin_go_ui::keyboard::with_modal_scope` 中，使 `Tab` / `Shift+Tab` 仅在弹窗内循环。
+3. **安全键盘默认**：弹窗打开后默认焦点与 `Enter` 行为指向**安全项（「取消」）**，不可误触确认；`Esc` 必须安全关闭弹窗；关闭后通过保存的 `FocusHandle` 焦点归还触发按钮。
+4. **语义着色**：不可逆确认按钮使用 `DANGER_SOLID_BG` / `DANGER_SOLID_INK`（或警告区使用 `DANGER_*`），不得伪装成常规主操作或终端绿。
+
+### 3. 键盘与无障碍合同
+
+- **禁止裸点击**：业务组件中所有可点击元素**必须**通过 `genshin_go_ui::keyboard::register_button` / `register_button_with_handle`（或调用已封装注册的 `genshin_go_ui::components` 按钮原语）挂载事件，禁止在业务代码中直接写 `.on_press(...)` 绕过键盘焦点系统。
+- **输入框稳定挂载**：遵循 [CODING_STANDARDS.md](CODING_STANDARDS.md) 规定，通过 `genshin_go_ui::keyboard::register_input`（或 `styled_input()`）注册并将 `input()` 挂载在稳定节点上（显隐切换用 `computed` + `Styled::hidden`，不放进订阅 `SignalEquals::Never` 的 `dynamic`）。
+- **语义与标签**：声明正确的 `AccessibilityRole`（`Button` / `Switch` / `Tab` / `Tablist`）与 `AccessibilityState`（`selected` / `checked` / `expanded`）；**所有纯图标按钮必须同时提供可读 `.label(...)` 与 `.tooltip(...)`**。
+
+### 4. 玩家文案合同
+
+- **术语一致**：严格遵守 [GLOSSARY.md](GLOSSARY.md) 规范名称（如区分「米哈游账号」与「游戏角色」、「社区签到」与「游戏签到」、「内置抓包」与「游戏内代理」），严禁出现其 `_Avoid_` 排除词。
+- **技术词零泄露**：界面面向普通玩家，只陈述可感知的状态与动作；严禁出现 `GOOD`、`goodKey`、`内部 ID`、`SQLite`、`DPAPI`、`按需懒加载`、`已缓存图片`、`离线占位` 等开发/内部实现词汇。
+
+---
+
+## 07 AI 编写与评审核验分工（Rules for Agents）
+
+| 规则 | 要求（✓ DO / × DON'T） | 把关层级 |
+|---|---|---|
+| 颜色单源 | 只使用 [crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 语义令牌；禁止在业务文件中新建 `AdaptiveColor::rgb(...)`、禁止调用 `theme()`、禁止正文用纯黑 `#000000` / `black()` | `scripts/check-static.ps1` 自动门禁 |
+| 间距与圆角 | 间距/内边距严格走 `4px` 网格（`0/1/2` 仅边线/微调）；容器圆角 ≤ `6px`；`rounded_full()` 仅限 `crates/ui` 共享原语 | `scripts/check-static.ps1` 自动门禁 |
+| 字号纪律 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号；数字与统计列加 `.tabular_nums()` | `scripts/check-static.ps1`（字号）+ 代码评审（`tabular_nums`） |
+| 键盘与模态安全 | 所有按钮经 `genshin_go_ui::keyboard::register_button*` 注册；高危弹窗复用 `confirm_dialog` / `with_modal_scope`，`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1`（`.on_press` 禁止）+ `genshin-go-ui` 单测 + `.windows/*.test.ts` |
+| 视口、双主题与文案 | 弹性节点加 `.min_w(px(0.0))`；覆盖 `1040×720` 宽窗与 `760×600` 窄窗 × 展开/收起侧栏 × 浅深主题；玩家文案无内部技术词 | `LayoutHarness::assert_page_ui_contract` + `App.test.tsx` |
+| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Page <page>` 导出真实渲染图并与 `docs/genshin-go.fig` 并排审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1` 视觉自检 |
 
 ---
 

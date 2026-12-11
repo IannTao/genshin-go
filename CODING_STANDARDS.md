@@ -32,6 +32,7 @@
 
 ## NSH UI 与测试
 
+- **UI 规范与原语复用**：遵循 [DESIGN.md](DESIGN.md) 并优先复用 [crates/ui](crates/ui/README.md)（`genshin-go-ui`）导出的语义令牌、字号原语与共享组件；所有可点击控件必须通过 `genshin_go_ui::keyboard::register_button` / `register_button_with_handle` 注册焦点，禁止在业务代码中裸写 `.on_press(...)`；高危或不可逆确认弹窗必须复用 `genshin_go_ui::components::confirm_dialog`（或使用 `with_modal_scope` 隔离焦点且 `Enter` / `Esc` 默认安全取消）。
 - **深浅主题单源状态**：直接读取 `nsh_core::prelude::dark()`，通过 `set_color_scheme(...)` 切换，不额外缓存独立的主题 `Signal<bool>`。
 - **`input` 与 `SignalEquals::Never` 隔离**：将 `input()` 挂载在稳定节点上（切换显隐使用 `computed` + `Styled::hidden`，不放进订阅 `SignalEquals::Never` 信号的 `dynamic`）；对 `SignalEquals::Never` 信号置空前先检查 `get_untracked().is_some()`，避免输入回调重建输入框导致丢字。
-- **`test_id` 唯一性与视口断言**：新增视图同步覆盖 `LayoutHarness`，使用 `assert_prefix_within_viewport` 校验绝对坐标系边界与 `test_id` 唯一性，并在原地使用顶栏切换验证深浅主题实时响应。
+- **`test_id` 唯一性与视口断言**：新增或改版页面同步覆盖 `LayoutHarness`，调用 `assert_page_ui_contract` / `assert_prefix_within_viewport` 校验宽窄双窗绝对坐标系边界、玩家文案无技术词泄露与 `test_id` 唯一性，并在原地使用顶栏切换验证深浅主题实时响应。

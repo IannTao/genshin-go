@@ -363,7 +363,7 @@ and `target/` remain generated directories. Windows launch validation steps are
 recorded separately in `docs/validation/t01-windows-launch.js`; running them
 requests a real game launch and changes the launcher's default directory.
 
-The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/workbench` holds the shared NSH workbench UI; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. An app written in Rust: the shared UI lives in `crates/workbench/src/lib.rs`, `apps/desktop/src/lib.rs` re-exports it as the root, and `nsh.json` names that root component (`"root": "App"`).
+The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/ui` (`genshin-go-ui`) holds the design tokens, typography, keyboard focus manager, and reusable UI/UX primitives; `crates/workbench` holds the shared NSH workbench UI; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. An app written in Rust: the shared UI lives in `crates/workbench/src/lib.rs`, `apps/desktop/src/lib.rs` re-exports it as the root, and `nsh.json` names that root component (`"root": "App"`).
 
 ```sh
 nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
@@ -410,4 +410,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## 设计稿
 
-桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，可通过 `figcraft` 查看、编辑或导出关键画板截图评审。
+桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 [crates/ui/README.md](crates/ui/README.md)，可通过 `figcraft` 查看、编辑或导出关键画板截图评审，并通过 `./scripts/capture-ui.ps1 -Page <page>` 一键导出 Windows 真实四态截图对照。

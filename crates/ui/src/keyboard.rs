@@ -1,3 +1,6 @@
+//! Keyboard focus ring, tab-order traversal, and modal focus-trap management.
+
+use crate::tokens::FOCUS_RING;
 use nsh_core::{
     element::{Input, OrderWatch, create_root, watch_order},
     keymap::When,
@@ -8,10 +11,9 @@ use std::{
     rc::Rc,
 };
 
-const FOCUS_RING: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
-
+/// Opaque handle referencing one registered focusable stop.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FocusHandle {
+pub struct FocusHandle {
     id: u64,
 }
 
@@ -61,11 +63,14 @@ struct FocusInner {
     next_modal: Cell<u64>,
 }
 
+/// Shared keyboard focus manager installed at the application root.
 #[derive(Clone)]
-pub(crate) struct KeyboardFocus(Rc<FocusInner>);
+pub struct KeyboardFocus(Rc<FocusInner>);
 
 impl KeyboardFocus {
-    pub(crate) fn install() -> Self {
+    /// Installs the global `Tab`, `Shift+Tab`, `Enter`, and `Space` focus handlers in context.
+    #[must_use]
+    pub fn install() -> Self {
         let stops = Rc::new(RefCell::new(Vec::<FocusStop>::new()));
         let focused = signal(None::<u64>);
         let keyboard_visible = signal(false);
@@ -294,10 +299,8 @@ impl KeyboardFocus {
     }
 }
 
-pub(crate) fn with_modal_scope<R>(
-    restore_to: Option<FocusHandle>,
-    render: impl FnOnce() -> R,
-) -> R {
+/// Traps keyboard tab focus inside a modal layer and restores focus to `restore_to` on cleanup.
+pub fn with_modal_scope<R>(restore_to: Option<FocusHandle>, render: impl FnOnce() -> R) -> R {
     let Some(focus) = use_context::<KeyboardFocus>() else {
         return render();
     };
@@ -323,7 +326,8 @@ pub(crate) fn with_modal_scope<R>(
     result
 }
 
-pub(crate) fn with_scope<R>(visible: impl Fn() -> bool + 'static, render: impl FnOnce() -> R) -> R {
+/// Scopes nested focus stops to the provided `visible` predicate.
+pub fn with_scope<R>(visible: impl Fn() -> bool + 'static, render: impl FnOnce() -> R) -> R {
     let parent = use_context::<FocusScope>();
     let combined: Rc<dyn Fn() -> bool> = match parent {
         Some(parent) => Rc::new(move || (parent.0)() && visible()),
@@ -337,7 +341,8 @@ pub(crate) fn with_scope<R>(visible: impl Fn() -> bool + 'static, render: impl F
     result
 }
 
-pub(crate) fn register_button_with_handle(
+/// Registers a clickable `View` and passes its [`FocusHandle`] into the press callback.
+pub fn register_button_with_handle(
     button: View,
     action: impl Fn(Option<FocusHandle>) + 'static,
     enabled: Option<Rc<dyn Fn() -> bool>>,
@@ -350,7 +355,8 @@ pub(crate) fn register_button_with_handle(
     (view, handle)
 }
 
-pub(crate) fn register_button(
+/// Registers a clickable `View` in the active keyboard focus ring and press handler.
+pub fn register_button(
     button: View,
     action: Rc<dyn Fn()>,
     enabled: Option<Rc<dyn Fn() -> bool>>,
@@ -380,7 +386,9 @@ pub(crate) fn register_button(
     (view, Some(handle))
 }
 
-pub(crate) fn register_input(field: Input) -> Input {
+/// Registers an [`Input`] field in the keyboard tab-traversal list.
+#[must_use]
+pub fn register_input(field: Input) -> Input {
     let Some(focus) = use_context::<KeyboardFocus>() else {
         return field;
     };
@@ -394,17 +402,21 @@ pub(crate) fn register_input(field: Input) -> Input {
         .on_blur(move || on_blur.mark_input_blurred(handle))
 }
 
-pub(crate) fn restore_focus(handle: Option<FocusHandle>) {
+/// Moves keyboard focus to `handle` when a focus manager is active in context.
+pub fn restore_focus(handle: Option<FocusHandle>) {
     if let (Some(focus), Some(handle)) = (use_context::<KeyboardFocus>(), handle) {
         focus.focus_handle(handle);
     }
 }
 
-pub(crate) fn current_focus() -> Option<KeyboardFocus> {
+/// Returns the active [`KeyboardFocus`] manager from context, if installed.
+#[must_use]
+pub fn current_focus() -> Option<KeyboardFocus> {
     use_context::<KeyboardFocus>()
 }
 
-pub(crate) fn restore_focus_with(focus: Option<&KeyboardFocus>, handle: Option<FocusHandle>) {
+/// Restores keyboard focus to `handle` using a previously captured [`KeyboardFocus`].
+pub fn restore_focus_with(focus: Option<&KeyboardFocus>, handle: Option<FocusHandle>) {
     if let (Some(focus), Some(handle)) = (focus, handle) {
         focus.focus_handle(handle);
     }
