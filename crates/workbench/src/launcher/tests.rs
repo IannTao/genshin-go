@@ -4637,7 +4637,7 @@ fn settings_appearance_and_update_preferences_survive_reopen() -> Result<(), Str
     app.press("nav-settings");
     app.press("theme-option-dark");
     app.press("sidebar-option-collapsed");
-    app.press("settings-tab-updates");
+    app.press("settings-tab-library");
     app.press("encyclopedia-auto-check");
 
     let stored = settings_document(&app.root.0)?;

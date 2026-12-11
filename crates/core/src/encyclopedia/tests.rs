@@ -483,6 +483,91 @@ async fn successful_refresh_swaps_snapshot_and_rewrites_cache() -> Result<(), St
 }
 
 #[tokio::test]
+async fn reset_cache_returns_to_bundled_and_keeps_unrelated_files() -> Result<(), String> {
+    let dir = TempDir::new("reset")?;
+    let document = bundled_document()?;
+    write_cache(&dir.cache_path(), 1_000, &document)?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    assert_eq!(encyclopedia.data()?.game_version(), "7.2");
+
+    let settings = dir.root.join("settings.json");
+    let database = dir.root.join("launcher.sqlite3");
+    let image = dir.root.join("image-cache").join("avatar.png");
+    fs::write(&settings, br#"{"version":1,"appearance":{"theme":"dark"}}"#)
+        .map_err(|error| error.to_string())?;
+    fs::write(&database, b"sqlite-bytes").map_err(|error| error.to_string())?;
+    fs::create_dir_all(dir.root.join("image-cache")).map_err(|error| error.to_string())?;
+    fs::write(&image, b"png-bytes").map_err(|error| error.to_string())?;
+
+    encyclopedia.reset_cache()?;
+
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+    assert_eq!(encyclopedia.status().fetched_at, None);
+    assert_eq!(encyclopedia.status().checked_at, None);
+    assert_eq!(encyclopedia.status().warning, None);
+    assert_eq!(encyclopedia.revision(), 1);
+    assert!(encyclopedia.needs_refresh_at(1_000));
+    assert!(!dir.cache_path().exists());
+    assert_eq!(
+        fs::read(&settings).map_err(|error| error.to_string())?,
+        br#"{"version":1,"appearance":{"theme":"dark"}}"#
+    );
+    assert_eq!(
+        fs::read(&database).map_err(|error| error.to_string())?,
+        b"sqlite-bytes"
+    );
+    assert_eq!(
+        fs::read(&image).map_err(|error| error.to_string())?,
+        b"png-bytes"
+    );
+
+    let next = modified(|object| {
+        object.insert("gameVersion".into(), Value::String("9.9-test".into()));
+    })?;
+    let outcome = encyclopedia
+        .refresh_with(1_000, |_url| async move { Ok(next) })
+        .await;
+    assert_eq!(outcome, RefreshOutcome::Updated);
+    assert_eq!(encyclopedia.status().source, Source::Downloaded);
+    assert!(dir.cache_path().exists());
+    Ok(())
+}
+
+#[test]
+fn failed_cache_removal_restores_the_original_pack() -> Result<(), String> {
+    let dir = TempDir::new("reset-failure")?;
+    let document = bundled_document()?;
+    write_cache(&dir.cache_path(), 1_000, &document)?;
+    let before = fs::read(dir.cache_path()).map_err(|error| error.to_string())?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    let status = encyclopedia.status();
+
+    let result = encyclopedia.reset_cache_with(
+        |from, to| fs::rename(from, to),
+        |_path| Err(std::io::Error::other("模拟删除失败")),
+    );
+
+    let error = result.err().ok_or("删除失败时重置应返回错误")?;
+    assert!(error.contains("模拟删除失败"), "错误信息：{error}");
+    assert_eq!(
+        fs::read(dir.cache_path()).map_err(|error| error.to_string())?,
+        before
+    );
+    assert_eq!(encyclopedia.status(), status);
+    assert!(
+        !fs::read_dir(&dir.root)
+            .map_err(|error| error.to_string())?
+            .filter_map(Result::ok)
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".encyclopedia.json.reset-")),
+        "回滚后不应残留重置临时文件"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), String> {
     let dir = TempDir::new("failed-refresh")?;
     let document = bundled_document()?;
