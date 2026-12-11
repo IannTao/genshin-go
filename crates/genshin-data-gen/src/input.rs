@@ -577,12 +577,28 @@ fn read_array(path: &Path, warnings: &mut Vec<CoverageWarning>, label: &str) -> 
     }
 }
 
-fn text_map(path: &Path) -> BTreeMap<String, String> {
+/// Loads one language text map, preferring the extraction whose hash keys match
+/// `ExcelBinOutput`.
+///
+/// `TextMap_Medium<LANG>.json` is keyed by the hashes that `ExcelConfigData`
+/// stores in `*TextMapHash` fields. `TextMap<LANG>.json` is a separate, larger
+/// dialogue-oriented extraction whose keys do not match those fields (for
+/// example it contains no entry for `MaterialExcelConfigData` ID 101). Reading
+/// only the latter leaves every material without an English name. Both files
+/// are merged with the Medium extraction taking precedence, so a future
+/// upstream that splits content between them still resolves every hash and no
+/// existing entry is silently lost.
+fn language_text_map(directory: &Path, language: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    if let Some(Value::Object(object)) = read_optional_json(path) {
-        for (key, value) in object {
-            if let Some(text) = value.as_str() {
-                map.insert(key, text.to_owned());
+    for name in [
+        format!("TextMap_Medium{language}.json"),
+        format!("TextMap{language}.json"),
+    ] {
+        if let Some(Value::Object(object)) = read_optional_json(&directory.join(name)) {
+            for (key, value) in object {
+                if let Some(text) = value.as_str() {
+                    map.entry(key).or_insert_with(|| text.to_owned());
+                }
             }
         }
     }
@@ -675,8 +691,8 @@ fn load_anime(root: &Path, warnings: &mut Vec<CoverageWarning>) -> Result<Source
         root.to_path_buf()
     };
     require_dir("AnimeGameData.ExcelBinOutput", &excel)?;
-    let chs = text_map(&root.join("TextMap/TextMapCHS.json"));
-    let en = text_map(&root.join("TextMap/TextMapEN.json"));
+    let chs = language_text_map(&root.join("TextMap"), "CHS");
+    let en = language_text_map(&root.join("TextMap"), "EN");
     let mut data = SourceData::new(SourceName::AnimeGameData);
 
     let promotes = array_at_by_id(
@@ -1145,6 +1161,7 @@ fn load_snap(root: &Path, warnings: &mut Vec<CoverageWarning>) -> Result<SourceD
     }
 
     let english_weapons = array_english_by_id(&en.join("Weapon.json"));
+    let english_artifact_sets = array_english_by_field(&en.join("ReliquarySet.json"), "SetId");
     let weapon_promotes =
         array_at_by_id(&chs.join("WeaponPromote.json"), "Id", warnings, "weapons");
     for value in read_array(&chs.join("Weapon.json"), warnings, "weapons") {
@@ -1202,6 +1219,7 @@ fn load_snap(root: &Path, warnings: &mut Vec<CoverageWarning>) -> Result<SourceD
             "Genshin/CHS/ReliquarySet.json",
         );
         record.set_text("name", string_at(&value, "Name"));
+        record.set_text("englishName", english_artifact_sets.get(&id).cloned());
         record.set_text("iconName", string_at(&value, "Icon"));
         if let Some(descriptions) = array_at(&value, "Descriptions").and_then(Value::as_array) {
             record.set_text(
@@ -1400,10 +1418,14 @@ fn avatar_english(root: &Path) -> BTreeMap<u32, String> {
 }
 
 fn array_english_by_id(path: &Path) -> BTreeMap<u32, String> {
+    array_english_by_field(path, "Id")
+}
+
+fn array_english_by_field(path: &Path, field: &str) -> BTreeMap<u32, String> {
     let mut names = BTreeMap::new();
     if let Some(Value::Array(items)) = read_optional_json(path) {
         for value in items {
-            if let (Some(id), Some(name)) = (u32_at(&value, "Id"), string_at(&value, "Name")) {
+            if let (Some(id), Some(name)) = (u32_at(&value, field), string_at(&value, "Name")) {
                 names.insert(id, name);
             }
         }

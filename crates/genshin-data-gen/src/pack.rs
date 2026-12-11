@@ -113,7 +113,10 @@ const TABLE_MINIMUMS: &[(&str, usize)] = &[
 /// Minimum game-data table counts applied with `--release-minimums`.
 const RELEASE_TABLE_MINIMUMS: &[(&str, usize)] = &[
     ("captureCharacters", 100),
-    ("captureSkills", 500),
+    // 7.2 has 123 released characters and 366 captured skill IDs (normal
+    // attack, skill, burst per character, with shared Traveler rows). 500 was
+    // a pre-7.2 estimate above the real release surface.
+    ("captureSkills", 300),
     ("captureWeapons", 200),
     ("artifacts", 1_000),
     ("mainProps", 8),

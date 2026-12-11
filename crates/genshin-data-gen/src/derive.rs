@@ -26,9 +26,24 @@ enum KeyException {
         /// Official GOOD key.
         key: &'static str,
     },
+    /// A weapon internal ID that maps to a fixed official key.
+    Weapon {
+        /// Upstream weapon ID.
+        id: u32,
+        /// Official GOOD key.
+        key: &'static str,
+    },
 }
 
-/// The complete exception table. Keep this list deliberately tiny.
+/// The complete exception table: official shared keys plus reviewed same-name
+/// variant families that `genshin-db` distinguishes through `dupealias`.
+///
+/// The material block covers every upstream family whose entries share one
+/// display name but are distinct items. `genshin-db` publishes a `dupealias`
+/// such as `"Key Sigil 3"` for exactly these rows; the keys below are that
+/// alias run through [`derive_key`]. Without them the fail-closed gate would
+/// reject the family, and inventing a suffix from rarity or region would
+/// silently change whenever upstream reorders the variants.
 const EXCEPTIONS: &[KeyException] = &[
     KeyException::Character {
         name: "Aether",
@@ -42,6 +57,103 @@ const EXCEPTIONS: &[KeyException] = &[
         id: 202,
         key: "Mora",
     },
+    // Enkanomiya Key Sigils: five consumables all named "Key Sigil".
+    KeyException::Material {
+        id: 100_934,
+        key: "KeySigil0",
+    },
+    KeyException::Material {
+        id: 100_935,
+        key: "KeySigil1",
+    },
+    KeyException::Material {
+        id: 100_936,
+        key: "KeySigil2",
+    },
+    KeyException::Material {
+        id: 100_937,
+        key: "KeySigil3",
+    },
+    KeyException::Material {
+        id: 100_938,
+        key: "KeySigil4",
+    },
+    // Birthday "Cake for Traveler" variants 0-6.
+    KeyException::Material {
+        id: 118_002,
+        key: "CakeForTraveler0",
+    },
+    KeyException::Material {
+        id: 118_004,
+        key: "CakeForTraveler1",
+    },
+    KeyException::Material {
+        id: 118_006,
+        key: "CakeForTraveler2",
+    },
+    KeyException::Material {
+        id: 118_008,
+        key: "CakeForTraveler3",
+    },
+    KeyException::Material {
+        id: 118_010,
+        key: "CakeForTraveler4",
+    },
+    KeyException::Material {
+        id: 118_012,
+        key: "CakeForTraveler5",
+    },
+    KeyException::Material {
+        id: 118_014,
+        key: "CakeForTraveler6",
+    },
+    // Moon-seal variants that share one display name per moon.
+    KeyException::Material {
+        id: 121_283,
+        key: "EvermoonSeal0",
+    },
+    KeyException::Material {
+        id: 121_284,
+        key: "EvermoonSeal1",
+    },
+    KeyException::Material {
+        id: 121_285,
+        key: "EvermoonSeal2",
+    },
+    KeyException::Material {
+        id: 121_450,
+        key: "IrismoonSeal0",
+    },
+    KeyException::Material {
+        id: 121_451,
+        key: "IrismoonSeal1",
+    },
+    KeyException::Material {
+        id: 121_452,
+        key: "IrismoonSeal2",
+    },
+    KeyException::Material {
+        id: 121_603,
+        key: "FrostMoonSeal0",
+    },
+    KeyException::Material {
+        id: 121_604,
+        key: "FrostMoonSeal1",
+    },
+    // Story weapons that share one English name; genshin-db publishes distinct
+    // `dupealias` values (`Prized Isshin Blade 0/1/2`).
+    KeyException::Weapon {
+        id: 11_419,
+        key: "PrizedIsshinBlade0",
+    },
+    KeyException::Weapon {
+        id: 11_420,
+        key: "PrizedIsshinBlade1",
+    },
+    KeyException::Weapon {
+        id: 11_421,
+        key: "PrizedIsshinBlade2",
+    },
 ];
 
 /// Derives one GOOD v3 `PascalCase` key from an English name.
@@ -50,6 +162,10 @@ const EXCEPTIONS: &[KeyException] = &[
 /// `"Crimson Witch of Flames"` becomes `"CrimsonWitchOfFlames"`. The function
 /// returns an empty string when the input has no ASCII letter or digit; callers
 /// must treat that as a missing upstream name instead of inventing a key.
+///
+/// GOOD keys must start with an ASCII uppercase letter, so names that start
+/// with a digit (`1000 Years of Loneliness`) receive the fixed `Item` prefix
+/// and become `Item1000YearsOfLoneliness`.
 #[must_use]
 pub(crate) fn derive_key(name: &str) -> String {
     let mut key = String::with_capacity(name.len());
@@ -67,6 +183,13 @@ pub(crate) fn derive_key(name: &str) -> String {
             // `Hero's Wit` to `HerosWit`, not `HeroSWit`.
             capitalize = true;
         }
+    }
+    if key
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_digit())
+    {
+        key.insert_str(0, "Item");
     }
     key
 }
@@ -97,6 +220,32 @@ pub(crate) fn material_key(id: u32, english_name: &str) -> String {
     derive_key(english_name)
 }
 
+/// Derives a weapon GOOD key, applying the story-variant exception table.
+#[must_use]
+pub(crate) fn weapon_key(id: u32, english_name: &str) -> String {
+    for exception in EXCEPTIONS {
+        if let KeyException::Weapon { id: expected, key } = exception
+            && *expected == id
+        {
+            return (*key).to_owned();
+        }
+    }
+    derive_key(english_name)
+}
+
+/// Appends one internal ID to a material base key that several records share.
+///
+/// This is the registered disambiguation rule for materials whose upstream
+/// names are identical and which `genshin-db` does not distinguish through a
+/// `dupealias` (for example dozens of TCG cards share the name of the character
+/// they depict). The ID keeps the key stable across translated-name changes
+/// and stays traceable to `materials.json`. Character, weapon, and artifact-set
+/// keys never take this suffix, so their collision gate remains fail-closed.
+#[must_use]
+pub(crate) fn material_variant_key(base: &str, id: u32) -> String {
+    format!("{base}{id}")
+}
+
 /// Inserts one key into a domain map and fails closed on a duplicate.
 pub(crate) fn register_key(
     domain: &'static str,
@@ -113,10 +262,19 @@ pub(crate) fn register_key(
             first_id: *first_id,
             second_source: source.to_owned(),
             second_id: id,
+            suggestion: collision_suggestion(domain),
         });
     }
     keys.insert(key, (id, source.to_owned()));
     Ok(())
+}
+
+pub(crate) fn collision_suggestion(domain: &str) -> String {
+    if domain == "materials" {
+        "确认两个条目是否真的同名：给新版变体在 `derive.rs` 例外表登记固定键，或修复上游英文名；不得覆盖已有条目".to_owned()
+    } else {
+        "修正上游英文名，或在 `derive.rs` 例外表登记固定键；不得覆盖已有条目".to_owned()
+    }
 }
 
 #[cfg(test)]
@@ -137,6 +295,10 @@ mod tests {
         );
         assert_eq!(derive_key("Kamisato Ayaka"), "KamisatoAyaka");
         assert_eq!(derive_key("Hero's Wit"), "HerosWit");
+        assert_eq!(
+            derive_key("1000 Years of Loneliness"),
+            "Item1000YearsOfLoneliness"
+        );
         assert_eq!(derive_key("  "), "");
     }
 
@@ -145,6 +307,29 @@ mod tests {
         assert_eq!(character_key("Aether"), "Traveler");
         assert_eq!(character_key("Lumine"), "Traveler");
         assert_eq!(character_key("Hu Tao"), "HuTao");
+    }
+
+    #[test]
+    fn key_sigil_variants_use_the_official_dupealiases() {
+        let keys: Vec<String> = (100_934..=100_938)
+            .map(|id| material_key(id, "Key Sigil"))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "KeySigil0",
+                "KeySigil1",
+                "KeySigil2",
+                "KeySigil3",
+                "KeySigil4"
+            ]
+        );
+    }
+
+    #[test]
+    fn shared_material_names_get_a_traceable_id_suffix() {
+        assert_eq!(material_variant_key("KeySigil", 1), "KeySigil1");
+        assert_eq!(material_variant_key("HuTao", 326_037), "HuTao326037");
     }
 
     #[test]
@@ -164,6 +349,7 @@ mod tests {
         assert!(message.contains("HuTao"), "{message}");
         assert!(message.contains("genshin-db"), "{message}");
         assert!(message.contains("snap-metadata"), "{message}");
+        assert!(message.contains("建议"), "{message}");
         assert!(message.contains('1'), "{message}");
         assert!(message.contains('2'), "{message}");
     }

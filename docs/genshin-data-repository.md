@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `AnimeGameData` | `ExcelBinOutput/AvatarExcelConfigData.json`、`WeaponExcelConfigData.json`、`ReliquarySetExcelConfigData.json`、`MaterialExcelConfigData.json`、`AchievementExcelConfigData.json`、`AchievementGoalExcelConfigData.json`、`DungeonExcelConfigData.json`、`MonsterExcelConfigData.json`、`CookRecipeExcelConfigData.json`、`CombineExcelConfigData.json` | 角色/武器/圣遗物/材料/成就/秘境/敌人/食物/合成的官方数值与文本真源 |
 | `AnimeGameData` | `ExcelBinOutput/AvatarCurve*`、`WeaponCurve*`、`MonsterCurve*`、`AvatarLevel*`、`WeaponLevel*`、`AvatarExtraLevel*`、`ReliquaryLevel*`、`ReliquaryAffix*` | `core/` 曲线、经验、95/100 级消耗与圣遗物档位 |
-| `AnimeGameData` | `TextMap/TextMapCHS.json`、`TextMap/TextMapEN.json` | 名称、描述与 GOOD 键派生的英文名 |
+| `AnimeGameData` | `TextMap/TextMap_MediumCHS.json`、`TextMap_MediumEN.json`（与 Excel 哈希对齐；同时合并 `TextMapCHS/EN.json` 作回退） | 名称、描述与 GOOD 键派生的英文名 |
 | `Snap.Metadata` | `Genshin/CHS/GachaEvent.json` | 301/302/400/500 卡池排期与常驻五星交叉校验 |
 | `Snap.Metadata` | `Genshin/CHS/{Avatar/,Weapon,ReliquarySet,Reliquary,Material,Achievement,AchievementGoal,Monster,CookRecipe,Combine}.json` | 简中文本、成就版本、卡池、抓包协议映射 |
 | `genshin-db` | `src/data/ChineseSimplified/`、`src/data/English/`、`src/data/stats/`、`src/data/version/` | 全分类版本号、技能/命座/精炼、官方图链与聚合字段 |
@@ -146,11 +146,31 @@ dist/
 4. 观测枢快照只在 `iconUrl` 缺失时补齐，不覆盖已有官方图链。
 5. 三源都缺少必填字段时 `build` 失败；缺少可选文案/图标时写入 `reports/coverage.json`。
 
-## GOOD 键与碰撞门禁
+## 文本映射与 GOOD 键
 
-- 默认规则：保留 ASCII 字母数字，按空格切分并首字母大写，删除标点且不因标点另起词；例如 `Crimson Witch of Flames` → `CrimsonWitchOfFlames`，`Hero's Wit` → `HerosWit`。
-- 显式例外表只有空/荧共享 `Traveler` 与摩拉等极少数官方偏差。
-- 同一领域内两个内部 ID 派生出相同 GOOD 键时立即失败，错误同时写出键名、两个来源与两个内部 ID，不静默覆盖。
+### 文本映射选择
+
+`AnimeGameData/TextMap` 下有两套英文/中文映射：`TextMap{LANG}.json` 是对话与界面文本的独立抽取，键不在 `ExcelBinOutput` 的 `*TextMapHash` 命名空间内；`TextMap_Medium{LANG}.json` 才与 Excel 的命名空间一致（例如 `MaterialExcelConfigData` ID 101 的 `Character EXP` / `角色经验` 只存在于 Medium 映射）。生成器按 `TextMap_Medium{LANG}.json` + `TextMap{LANG}.json` 合并读取，Medium 优先，缺失字段回退到旧文件，因此不会因为上游拆分文本而丢失名称。
+
+### 键派生
+
+- 默认规则：保留 ASCII 字母数字，按空格切分并首字母大写，删除标点且不因标点另起词；例如 `Crimson Witch of Flames` → `CrimsonWitchOfFlames`，`Hero's Wit` → `HerosWit`。GOOD 键必须以大写字母开头，数字开头的名称加固定 `Item` 前缀：`1000 Years of Loneliness` → `Item1000YearsOfLoneliness`。
+- 显式例外表（`src/derive.rs` 的 `EXCEPTIONS`）登记官方共用键与同名变体：
+  - 空/荧共享 `Traveler`；摩拉固定 `Mora`；
+  - Enkanomiya 五种「键纹」共享英文名 `Key Sigil`，按 genshin-db 的 `dupealias` 固定为 `KeySigil0`…`KeySigil4`（ID 100934–100938）；
+  - 生日蛋糕 `CakeForTraveler0`…`6`、恒月/虹月/霜月印磐 `EvermoonSeal0`…`2`、`IrismoonSeal0`…`2`、`FrostMoonSeal0`…`2`；
+  - 剧情武器「一心传」名刀 `PrizedIsshinBlade0`…`2`（ID 11419–11421）。
+- 材料英文名缺失（或名称无 ASCII 字符）时使用稳定合成键 `VirtualMaterial<内部 ID>`，并在 `reports/coverage.json` 逐条记录；不编造英文名。
+- 材料英文名被多个内部 ID 共享时，只有基键出现在 `src/material_collision_allowlist.rs` 的已审阅清单中才追加内部 ID（`material_variant_key`），例如 `AncientIronCoin145`、`AncientIronCoin168`、TCG 卡面 `HuTao326037`。清单按 7.2 三源全量生成；新增基键必须先审阅上游条目并登记，否则 `build` 仍以 `GOOD 键碰撞` 失败。登记步骤：先让 `build` 报出冲突键与两个 ID，确认它们确实是不同物品后，把 `derive_key` 后的基键名追加到清单。
+- 角色、武器、圣遗物与其他领域不做 ID 后缀兜底：未登记撞键一律 fail-closed。唯一例外是显式登记的重复行（空/荧与版本旅行者、Ineffa/Columbina 的 1009xxx 测试行、无独立 genshin-db 条目的 11429/11506），以及没有天赋/命座库的奇偶人偶 10000117/10000118；它们会跳过并写入覆盖率报告。
+- 冲突错误固定输出「冲突键 + 两个来源 + 两个内部 ID + 建议修复」，不静默覆盖。
+
+### 显式排除与未发布数据
+
+- 三条来源都没有显示名称的材料占位行（7.2：`2800`、`101555`、`101556`、`101557`、`121117`、`121534`）列在 `KNOWN_UNNAMED_MATERIALS`，跳过并写覆盖率报告；清单外的新无名字段仍会使 `build` 失败。
+- 角色、武器、圣遗物、秘境、敌人、成就/合辑、食物、合成只保留在 `Snap.Metadata` 或 `genshin-db` 有发布记录的条目；仅 AnimeGameData 存在的测试/未发布行（如 `(test)` 武器、`(Trial)` 角色、15000 空圣遗物套装）跳过并逐条记录。
+- 材料缺少品阶时按 1 星处理并写覆盖率报告；这条规则只适用于材料，其他领域的必填字段仍 fail-closed。
+- 秘境怪物列表会跳过不在已发布敌人目录中的 ID，避免悬空引用。
 
 ## 校验门禁
 
@@ -179,9 +199,10 @@ cargo clippy -p genshin-data-gen --all-targets -- -D warnings
 ```
 
 - `tests/data/{anime,snap,genshin-db}`：最小隔离夹具，覆盖 `build → verify`、冲突裁决、缺字段告警、二次构建零 diff、哈希篡改、缺失文件与键碰撞 fail-closed。
+- `tests/build.rs` 的回归夹具覆盖：显式排除清单内的未命名材料被跳过并写覆盖率报告；清单外的未命名材料仍失败；`KeySigil0`…`KeySigil4` 正例；未登记的材料同名碰撞（`TwinTestRelic`）仍输出冲突键、两个 ID 与修复建议。
 - `tests/data/observation/snapshot.json`：观测枢快照夹具，覆盖五类图标补齐、角色/武器/圣遗物兜底、manifest 抓取时间与 SHA-256、`build → pack → verify` 端到端，以及第三方域名注入的非零退出。
 - `src/convert.rs` 单测覆盖旅行者 7 元素技能库、奇偶/星锋剑规则与 `AvatarExtraLevelExcelConfigData` 混淆字段结构校验。
-- `real_upstream_build` 为 `#[ignore]` 用例，设置 `GENSHIN_DATA_GEN_ANIME_GAME_DATA`、`GENSHIN_DATA_GEN_SNAP_METADATA`、`GENSHIN_DATA_GEN_GENSHIN_DB`（可选 `GENSHIN_DATA_GEN_OBSERVATION_SNAPSHOT`）后手动执行，并继续跑 `pack` 与发布阈值校验。
+- `real_upstream_build` 为 `#[ignore]` 用例，设置 `GENSHIN_DATA_GEN_ANIME_GAME_DATA`、`GENSHIN_DATA_GEN_SNAP_METADATA`、`GENSHIN_DATA_GEN_GENSHIN_DB`（可选 `GENSHIN_DATA_GEN_OBSERVATION_SNAPSHOT`）后手动执行，并继续跑 `pack` 与发布阈值校验。7.2 实测（AnimeGameData `a311cd77`、Snap.Metadata `5acafba6`、genshin-db `8e5badd6`）：`build` 18 个文件、`verify` 通过，`pack` 4 个产物、`verify --release-minimums` 通过；资料分类计数为角色 123、武器 256、圣遗物 65、材料 10673、秘境 284、敌人 493、成就 1909、成就合辑 75、食物 409、合成 297。
 
 ## 内存基线
 
