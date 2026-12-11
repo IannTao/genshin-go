@@ -1,0 +1,192 @@
+[
+  {
+    "avatarPromoteId": 46,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_HP"
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK"
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_DEFENSE"
+      }
+    ],
+    "costItems": [],
+    "unlockMaxLevel": 20
+  },
+  {
+    "avatarPromoteId": 46,
+    "promoteLevel": 1,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_HP",
+        "value": 100
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 3
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_DEFENSE",
+        "value": 5
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.1
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 1
+      }
+    ],
+    "unlockMaxLevel": 20
+  },
+  {
+    "avatarPromoteId": 46,
+    "promoteLevel": 2,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_HP",
+        "value": 200
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 6
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_DEFENSE",
+        "value": 10
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.2
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 2
+      }
+    ],
+    "unlockMaxLevel": 40
+  },
+  {
+    "avatarPromoteId": 46,
+    "promoteLevel": 3,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_HP",
+        "value": 300
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 9
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_DEFENSE",
+        "value": 15
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.30000000000000004
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 3
+      }
+    ],
+    "unlockMaxLevel": 50
+  },
+  {
+    "avatarPromoteId": 46,
+    "promoteLevel": 4,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_HP",
+        "value": 400
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 12
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_DEFENSE",
+        "value": 20
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.4
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 4
+      }
+    ],
+    "unlockMaxLevel": 60
+  },
+  {
+    "avatarPromoteId": 46,
+    "promoteLevel": 5,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_HP",
+        "value": 500
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 15
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_DEFENSE",
+        "value": 25
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.5
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 5
+      }
+    ],
+    "unlockMaxLevel": 70
+  },
+  {
+    "avatarPromoteId": 46,
+    "promoteLevel": 6,
+    "addProps": [
+      {
+        "propType": "FIGHT_PROP_BASE_HP",
+        "value": 600
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_ATTACK",
+        "value": 18
+      },
+      {
+        "propType": "FIGHT_PROP_BASE_DEFENSE",
+        "value": 30
+      },
+      {
+        "propType": "FIGHT_PROP_CRITICAL_HURT",
+        "value": 0.6000000000000001
+      }
+    ],
+    "costItems": [
+      {
+        "id": 104111,
+        "count": 6
+      }
+    ],
+    "unlockMaxLevel": 80
+  }
+]

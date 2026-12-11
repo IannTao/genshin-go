@@ -1,0 +1,25 @@
+[package]
+name = "genshin-data-gen"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "genshin_data_gen"
+
+[[bin]]
+name = "genshin-data-gen"
+path = "src/main.rs"
+
+[dependencies]
+# The generator is deliberately outside the desktop dependency graph. It only
+# reuses the pure data schema and adds filesystem/JSON plumbing. CLI parsing is
+# hand written so no argument-parsing framework enters the workspace.
+genshin-data = { path = "../genshin-data" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[lints]
+workspace = true

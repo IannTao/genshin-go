@@ -1,0 +1,491 @@
+//! End-to-end coverage of the offline build and verify commands.
+
+#![expect(
+    clippy::expect_used,
+    reason = "fixture assertions fail fast with their context"
+)]
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use genshin_data::container::{GameDataTable, GamePack, inflate_document};
+use genshin_data::entities::EntityCatalog;
+use genshin_data_gen::{BuildOptions, PackOptions, build, pack, verify, verify_pack};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name)
+}
+
+fn temp_root(label: &str) -> PathBuf {
+    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "genshin-data-gen-test-{label}-{}-{counter}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("creates test directory");
+    path
+}
+
+fn options(output: &Path) -> BuildOptions {
+    BuildOptions {
+        anime_game_data: fixture("anime"),
+        snap_metadata: fixture("snap"),
+        genshin_db: fixture("genshin-db"),
+        observation_snapshot: None,
+        output: output.to_path_buf(),
+        game_version: "7.2".to_owned(),
+        generated_at: Some("2026-01-01T00:00:00Z".to_owned()),
+        overwrite: true,
+    }
+}
+
+fn observation_options(output: &Path) -> BuildOptions {
+    let mut options = options(output);
+    options.observation_snapshot = Some(fixture("observation/snapshot.json"));
+    options
+}
+
+fn read_json(path: &Path) -> Value {
+    let bytes = std::fs::read(path).expect("reads JSON");
+    serde_json::from_slice(&bytes).expect("parses JSON")
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut output = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
+}
+
+fn all_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    collect(root, root, &mut files);
+    files
+}
+
+fn collect(root: &Path, directory: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+    for entry in std::fs::read_dir(directory).expect("reads directory") {
+        let path = entry.expect("reads entry").path();
+        if path.is_dir() {
+            collect(root, &path, files);
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .expect("relative path")
+            .to_string_lossy()
+            .replace('\\', "/");
+        files.insert(relative, std::fs::read(&path).expect("reads file"));
+    }
+}
+
+fn copy_dir(source: &Path, target: &Path) {
+    std::fs::create_dir_all(target).expect("creates target");
+    for entry in std::fs::read_dir(source).expect("reads source") {
+        let path = entry.expect("reads entry").path();
+        let destination = target.join(path.file_name().expect("file name"));
+        if path.is_dir() {
+            copy_dir(&path, &destination);
+        } else {
+            std::fs::copy(&path, &destination).expect("copies file");
+        }
+    }
+}
+
+#[test]
+fn build_then_verify_fixture() {
+    let output = temp_root("roundtrip");
+    let report = build(&options(&output)).expect("builds fixture");
+    assert_eq!(report.counts["characters"], 1);
+    assert_eq!(report.counts["weapons"], 1);
+    assert_eq!(report.counts["artifact-sets"], 1);
+    assert_eq!(report.counts["captureArtifacts"], 5);
+    assert_eq!(report.counts["gachaEvents"], 4);
+    assert!(report.conflicts > 0);
+    assert!(report.warnings > 0);
+
+    let verified = verify(&output).expect("verifies fixture");
+    assert_eq!(verified.game_version, "7.2");
+    assert_eq!(verified.counts["achievements"], 3);
+
+    let manifest = read_json(&output.join("manifest.json"));
+    assert_eq!(manifest["format"], "genshin-go-data-repository");
+    assert_eq!(manifest["generatedAt"], "2026-01-01T00:00:00Z");
+    assert_eq!(manifest["sources"]["animeGameData"]["identifier"], "anime");
+    assert_eq!(
+        manifest["sources"]["animeGameData"]["revision"],
+        "dir:anime"
+    );
+    assert_eq!(manifest["sources"]["snapMetadata"]["identifier"], "snap");
+    assert_eq!(manifest["sources"]["genshinDb"]["identifier"], "genshin-db");
+    assert!(
+        manifest["files"]
+            .as_array()
+            .expect("file list")
+            .iter()
+            .all(|file| { file["sha256"].as_str().is_some_and(|hash| hash.len() == 64) })
+    );
+
+    let conflicts = read_json(&output.join("reports/conflicts.json"));
+    assert!(
+        conflicts["conflicts"]
+            .as_array()
+            .expect("conflicts")
+            .iter()
+            .any(|conflict| {
+                conflict["field"] == "name"
+                    && conflict["chosenSource"] == "AnimeGameData"
+                    && conflict["rejectedSource"] == "Snap.Metadata"
+                    && conflict["chosen"] == "胡桃"
+            })
+    );
+
+    let curves = read_json(&output.join("core/curves.json"));
+    assert_eq!(
+        curves["characterCurve"].as_array().expect("curve").len(),
+        100
+    );
+    let experience = read_json(&output.join("core/experience.json"));
+    let extra = experience["extraLevelCosts"]
+        .as_array()
+        .expect("extra levels");
+    assert!(
+        extra
+            .iter()
+            .any(|row| { row["level"] == 95 && row["material"] == 104_300 && row["count"] == 1 })
+    );
+    assert!(
+        extra
+            .iter()
+            .any(|row| { row["level"] == 100 && row["material"] == 104_300 && row["count"] == 2 })
+    );
+
+    let gacha = read_json(&output.join("core/gacha.json"));
+    assert_eq!(gacha["gachaEvents"].as_array().expect("gacha").len(), 4);
+    assert!(
+        gacha["standardFiveStars"]
+            .as_array()
+            .expect("standard")
+            .len()
+            >= 8
+    );
+}
+
+#[test]
+fn second_build_is_byte_identical() {
+    let first = temp_root("determinism-a");
+    let second = temp_root("determinism-b");
+    build(&options(&first)).expect("first build");
+    build(&options(&second)).expect("second build");
+    assert_eq!(all_files(&first), all_files(&second));
+}
+
+#[test]
+fn tampered_file_fails_verify() {
+    let output = temp_root("tamper");
+    build(&options(&output)).expect("builds fixture");
+    let path = output.join("locales/zh-CN/characters.json");
+    let mut bytes = std::fs::read(&path).expect("reads character file");
+    bytes.extend_from_slice(b"\n ");
+    std::fs::write(&path, bytes).expect("tampers file");
+    let error = verify(&output).expect_err("tampered hash fails");
+    let message = error.to_string();
+    assert!(message.contains("characters.json"), "{message}");
+}
+
+#[test]
+fn missing_domain_file_fails_verify() {
+    let output = temp_root("missing");
+    build(&options(&output)).expect("builds fixture");
+    std::fs::remove_file(output.join("core/gacha.json")).expect("removes file");
+    let error = verify(&output).expect_err("missing file fails");
+    assert!(error.to_string().contains("core/gacha.json"));
+}
+
+#[test]
+fn duplicate_good_key_fails_closed() {
+    let source = temp_root("collision-source");
+    copy_dir(&fixture("genshin-db"), &source);
+    let characters = source.join("src/data/ChineseSimplified/characters");
+    let original = std::fs::read_to_string(characters.join("hutao.json")).expect("reads character");
+    std::fs::write(
+        characters.join("hutao2.json"),
+        original.replace("10000046", "10000047"),
+    )
+    .expect("writes duplicate character");
+    std::fs::write(
+        source.join("src/data/English/characters/hutao2.json"),
+        br#"{ "name": "Hu Tao" }"#,
+    )
+    .expect("writes duplicate English name");
+
+    let output = temp_root("collision-output");
+    let mut build_options = options(&output);
+    build_options.genshin_db = source;
+    let error = build(&build_options).expect_err("collision fails");
+    let message = error.to_string();
+    assert!(message.contains("HuTao"), "{message}");
+    assert!(message.contains("10000046"), "{message}");
+    assert!(message.contains("10000047"), "{message}");
+    assert!(message.contains("genshin-db"), "{message}");
+}
+
+#[test]
+fn missing_optional_data_is_reported_as_warning() {
+    let output = temp_root("warnings");
+    build(&options(&output)).expect("builds fixture");
+    let coverage = read_json(&output.join("reports/coverage.json"));
+    let warnings = coverage["warnings"].as_array().expect("warnings");
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| { warning["domain"] == "core" && warning["field"] == "characterCurve" })
+    );
+    assert!(
+        warnings.iter().any(|warning| {
+            warning["domain"] == "artifact-sets" && warning["field"] == "pieces"
+        })
+    );
+    assert!(
+        warnings.iter().any(|warning| {
+            warning["domain"] == "achievements" && warning["field"] == "version"
+        })
+    );
+}
+
+#[test]
+fn observation_snapshot_fills_icons_and_is_recorded_in_manifest() {
+    let output = temp_root("observation");
+    let report = build(&observation_options(&output)).expect("builds with observation snapshot");
+    for kind in [
+        "characters",
+        "weapons",
+        "artifact-sets",
+        "domains",
+        "enemies",
+        "materials",
+        "foods",
+        "achievement-groups",
+    ] {
+        assert_eq!(report.icons.get(kind), Some(&1), "{kind}");
+    }
+
+    let manifest = read_json(&output.join("manifest.json"));
+    assert_eq!(manifest["observation"]["fetchedAt"], "2026-01-02T03:04:05Z");
+    let snapshot_bytes =
+        std::fs::read(fixture("observation/snapshot.json")).expect("reads snapshot");
+    let expected = sha256_hex(&snapshot_bytes);
+    assert_eq!(manifest["observation"]["sha256"], expected);
+
+    for (file, name, url) in [
+        (
+            "domains",
+            "祝圣秘境：炽炎 I",
+            "https://webstatic.mihoyo.com/upload/op/domain/autumn-hunti.png",
+        ),
+        (
+            "enemies",
+            "丘丘人",
+            "https://upload-bbs.mihoyo.com/upload/op/enemy/hilichurl.png",
+        ),
+        (
+            "materials",
+            "「勤劳」的指引",
+            "https://webstatic.mihoyo.com/upload/op/material/guile-of-diligence.png",
+        ),
+        (
+            "foods",
+            "提瓦特煎蛋",
+            "https://webstatic.mihoyo.com/upload/op/food/teyvat-fried-egg.png",
+        ),
+        (
+            "achievement-groups",
+            "尘世巡游·第一辑",
+            "https://webstatic.mihoyo.com/upload/op/achievement/wanderer-1.png",
+        ),
+    ] {
+        let document = read_json(&output.join(format!("locales/zh-CN/{file}.json")));
+        let entry = document["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .find(|entry| entry["name"] == name)
+            .expect("named entry");
+        assert_eq!(entry["iconUrl"], url, "{file}");
+    }
+
+    verify(&output).expect("verifies observed repository");
+}
+
+#[test]
+fn third_party_observation_icon_is_rejected_with_non_zero_exit() {
+    let root = temp_root("bad-observation");
+    let snapshot = root.join("snapshot.json");
+    let source =
+        std::fs::read_to_string(fixture("observation/snapshot.json")).expect("reads snapshot");
+    std::fs::write(
+        &snapshot,
+        source.replace("webstatic.mihoyo.com", "icons.evil.example"),
+    )
+    .expect("writes bad snapshot");
+    let output = root.join("repository");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_genshin-data-gen"))
+        .args([
+            "build",
+            "--anime-game-data",
+            fixture("anime").to_str().expect("anime path"),
+            "--snap-metadata",
+            fixture("snap").to_str().expect("snap path"),
+            "--genshin-db",
+            fixture("genshin-db").to_str().expect("genshin-db path"),
+            "--observation-snapshot",
+            snapshot.to_str().expect("snapshot path"),
+            "--output",
+            output.to_str().expect("output path"),
+            "--game-version",
+            "7.2",
+        ])
+        .output()
+        .expect("runs generator");
+    assert_eq!(status.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&status.stderr);
+    assert!(stderr.contains("icons.evil.example"), "{stderr}");
+    assert!(stderr.contains("白名单"), "{stderr}");
+    assert!(!output.join("manifest.json").exists());
+
+    let error = build(&BuildOptions {
+        observation_snapshot: Some(snapshot),
+        ..observation_options(&output)
+    })
+    .expect_err("third-party icon fails");
+    assert!(error.to_string().contains("icons.evil.example"));
+}
+
+#[test]
+fn pack_products_pass_checksum_deflate_typed_and_minimum_gates() {
+    let repository = temp_root("pack-repository");
+    build(&observation_options(&repository)).expect("builds fixture");
+    let dist = temp_root("pack-dist");
+    let report = pack(&PackOptions {
+        repository,
+        output: dist.clone(),
+        overwrite: true,
+    })
+    .expect("packs fixture");
+    assert_eq!(report.files.len(), 4);
+    for name in [
+        "encyclopedia-v3.json",
+        "encyclopedia-v3.json.deflate",
+        "game-data-v2.json",
+        "game-data-v2.json.deflate",
+    ] {
+        let artifact = report.files.get(name).expect("artifact report");
+        let bytes = std::fs::read(dist.join(name)).expect("reads artifact");
+        assert_eq!(artifact.bytes, bytes.len());
+        assert_eq!(artifact.sha256, sha256_hex(&bytes));
+    }
+
+    let plain = std::fs::read(dist.join("encyclopedia-v3.json")).expect("reads encyclopedia");
+    let deflated = std::fs::read(dist.join("encyclopedia-v3.json.deflate")).expect("reads deflate");
+    assert_eq!(inflate_document(&deflated).expect("inflates"), plain);
+    let pack = GamePack::<EntityCatalog>::from_bytes(&plain).expect("typed encyclopedia parses");
+    assert_eq!(pack.body().characters.len(), 1);
+    assert_eq!(
+        pack.body().characters[0].icon.icon_url.as_deref(),
+        Some("https://webstatic.mihoyo.com/upload/op/character/hutao.png")
+    );
+    assert!(pack.body().growth_table.is_some());
+    assert!(
+        pack.body()
+            .materials
+            .iter()
+            .any(|material| material.icon.icon_url.is_some())
+    );
+
+    let game_plain = std::fs::read(dist.join("game-data-v2.json")).expect("reads game data");
+    let game_deflated =
+        std::fs::read(dist.join("game-data-v2.json.deflate")).expect("reads game deflate");
+    assert_eq!(
+        inflate_document(&game_deflated).expect("inflates game data"),
+        game_plain
+    );
+    let table = GameDataTable::from_bytes(&game_plain).expect("typed game data parses");
+    assert_eq!(table.tables().characters.len(), 1);
+    assert_eq!(table.tables().artifacts.len(), 5);
+
+    let verified = verify_pack(&dist, false).expect("pack gates pass");
+    assert_eq!(verified.game_version, "7.2");
+    let error = verify_pack(&dist, true).expect_err("fixture is below release minimums");
+    assert!(error.to_string().contains("少于最低"));
+
+    let mut tampered = plain;
+    tampered.push(b'\n');
+    std::fs::write(dist.join("encyclopedia-v3.json"), tampered).expect("tampers encyclopedia");
+    assert!(verify_pack(&dist, false).is_err());
+}
+
+#[test]
+fn second_pack_is_byte_identical() {
+    let repository = temp_root("pack-determinism-repository");
+    build(&observation_options(&repository)).expect("builds fixture");
+    let first = temp_root("pack-determinism-a");
+    let second = temp_root("pack-determinism-b");
+    for dist in [&first, &second] {
+        pack(&PackOptions {
+            repository: repository.clone(),
+            output: dist.clone(),
+            overwrite: true,
+        })
+        .expect("packs fixture");
+    }
+    assert_eq!(all_files(&first), all_files(&second));
+}
+
+#[test]
+#[ignore = "需要本机检出 AnimeGameData、Snap.Metadata 与 genshin-db，并设置 GENSHIN_DATA_GEN_* 环境变量"]
+fn real_upstream_build() {
+    let Ok(anime) = std::env::var("GENSHIN_DATA_GEN_ANIME_GAME_DATA") else {
+        return;
+    };
+    let Ok(snap) = std::env::var("GENSHIN_DATA_GEN_SNAP_METADATA") else {
+        return;
+    };
+    let Ok(genshin) = std::env::var("GENSHIN_DATA_GEN_GENSHIN_DB") else {
+        return;
+    };
+    let output = temp_root("real-upstream");
+    let options = BuildOptions {
+        anime_game_data: PathBuf::from(anime),
+        snap_metadata: PathBuf::from(snap),
+        genshin_db: PathBuf::from(genshin),
+        observation_snapshot: std::env::var("GENSHIN_DATA_GEN_OBSERVATION_SNAPSHOT")
+            .ok()
+            .map(PathBuf::from),
+        output: output.clone(),
+        game_version: "7.2".to_owned(),
+        generated_at: Some("2026-01-01T00:00:00Z".to_owned()),
+        overwrite: true,
+    };
+    build(&options).expect("builds real upstream");
+    verify(&output).expect("verifies real upstream");
+    let dist = temp_root("real-upstream-dist");
+    let packed = pack(&PackOptions {
+        repository: output,
+        output: dist.clone(),
+        overwrite: true,
+    })
+    .expect("packs real upstream");
+    assert_eq!(packed.files.len(), 4);
+    verify_pack(&dist, true).expect("verifies release-sized packs");
+}

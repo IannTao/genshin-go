@@ -1,0 +1,16 @@
+[
+  {
+    "combineId": 11001,
+    "resultItemId": 112003,
+    "resultItemCount": 1,
+    "materialItems": [
+      {
+        "id": 112002,
+        "count": 3
+      }
+    ],
+    "scoinCost": 25,
+    "playerLevel": 1,
+    "recipeType": "RECIPE_TYPE_COMBINE"
+  }
+]

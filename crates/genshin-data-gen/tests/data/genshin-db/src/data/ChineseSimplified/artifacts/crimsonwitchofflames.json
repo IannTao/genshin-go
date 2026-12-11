@@ -1,0 +1,21 @@
+{
+  "id": 15006,
+  "rarityList": [4, 5],
+  "name": "炽烈的炎之魔女",
+  "effect2Pc": "获得15%火元素伤害加成。",
+  "effect4Pc": "超载、燃烧、烈绽放反应造成的伤害提升40%。",
+  "flower": {
+    "name": "魔女的炎之花",
+    "relicType": "EQUIP_BRACER",
+    "relicText": "生之花",
+    "description": "曾经梦想烧尽世间魔物的魔女触碰过的花朵。",
+    "story": "不应出现在资料包中的圣遗物故事。"
+  },
+  "plume": {
+    "name": "魔女常燃之羽",
+    "relicType": "EQUIP_NECKLACE",
+    "relicText": "死之羽",
+    "description": "在恒常的燃烧中挥发着烈焰的温度。",
+    "story": "不应出现在资料包中的圣遗物故事。"
+  }
+}

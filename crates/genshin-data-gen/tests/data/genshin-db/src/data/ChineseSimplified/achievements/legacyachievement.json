@@ -1,0 +1,21 @@
+{
+  "id": [81669, 81670],
+  "name": "旧版本成就",
+  "achievementGroupId": 18,
+  "achievementGroupName": "世外洞天·第一辑",
+  "isHidden": true,
+  "sortOrder": 2000,
+  "stages": 2,
+  "stage1": {
+    "title": "旧版本成就",
+    "description": "完成第一阶段。",
+    "progress": 1,
+    "reward": { "id": 201, "name": "原石", "count": 5 }
+  },
+  "stage2": {
+    "title": "旧版本成就·其二",
+    "description": "完成第二阶段。",
+    "progress": 1,
+    "reward": { "id": 201, "name": "原石", "count": 10 }
+  }
+}

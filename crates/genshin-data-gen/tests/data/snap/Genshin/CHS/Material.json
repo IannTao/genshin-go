@@ -1,0 +1,35 @@
+[
+  {
+    "Rank": 1,
+    "MaterialType": 0,
+    "Id": 202,
+    "RankLevel": 1,
+    "ItemType": 1,
+    "Name": "摩拉（快照）",
+    "Description": "通用货币",
+    "TypeDescription": "货币",
+    "Icon": "UI_ItemIcon_202"
+  },
+  {
+    "Rank": 2,
+    "MaterialType": 0,
+    "Id": 104111,
+    "RankLevel": 2,
+    "ItemType": 1,
+    "Name": "燃愿玛瑙碎屑（快照）",
+    "Description": "角色突破素材",
+    "TypeDescription": "角色突破素材",
+    "Icon": "UI_ItemIcon_104111"
+  },
+  {
+    "Rank": 3,
+    "MaterialType": 0,
+    "Id": 104314,
+    "RankLevel": 3,
+    "ItemType": 1,
+    "Name": "「勤劳」的指引（快照）",
+    "Description": "天赋培养素材",
+    "TypeDescription": "角色天赋素材",
+    "Icon": "UI_ItemIcon_104314"
+  }
+]

@@ -1,0 +1,19 @@
+[
+  {
+    "setId": 15006,
+    "nameTextMapHash": 300,
+    "setIcon": "UI_RelicIcon_15006_4",
+    "rarityList": [
+      4,
+      5
+    ],
+    "setNeedNum": [
+      2,
+      4
+    ],
+    "textList": [
+      301,
+      302
+    ]
+  }
+]

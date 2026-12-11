@@ -1,0 +1,13 @@
+[
+  {
+    "id": 21010101,
+    "nameTextMapHash": 700,
+    "type": "MONSTER_ORDINARY",
+    "propGrowCurves": [
+      {
+        "type": "FIGHT_PROP_BASE_HP",
+        "growCurve": "GROW_CURVE_HP"
+      }
+    ]
+  }
+]

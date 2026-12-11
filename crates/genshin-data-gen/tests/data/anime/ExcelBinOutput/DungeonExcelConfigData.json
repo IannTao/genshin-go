@@ -1,0 +1,18 @@
+[
+  {
+    "id": 5200,
+    "nameTextMapHash": 600,
+    "displayNameTextMapHash": 600,
+    "descTextMapHash": 601,
+    "cityID": 3,
+    "type": "DUNGEON_REWARD",
+    "limitLevel": 59,
+    "recommendElementTypes": [
+      "Pyro"
+    ],
+    "previewMonsterList": [
+      21010101
+    ],
+    "entryPicPath": "UI_DungeonPic_Flames"
+  }
+]

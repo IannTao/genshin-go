@@ -20,6 +20,7 @@ $previousEncyclopediaFixture = $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE
 $previousEncyclopediaAutoRefresh = $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH
 $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
+$previousAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
 $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
 if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
     throw "未找到插件仓库测试目录：$pluginCatalog"
@@ -82,6 +83,8 @@ try {
         $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
         # 内置抓包经录制夹具回放，不启动真实 pktmon 与提权 helper。
         $env:GENSHIN_GO_CAPTURE_FIXTURE = [IO.Path]::GetFullPath($captureFixture)
+        # 应用更新在测试中不自动联网，避免启动后台检查与断言竞争。
+        $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
         if ([string]::IsNullOrWhiteSpace($Filter)) {
             nsh test
             if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
@@ -102,6 +105,7 @@ try {
         $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = $previousEncyclopediaAutoRefresh
         $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
         $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
+        $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousAppUpdateAutoCheck
         $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force
         if (-not $resolvedTestData.PSIsContainer -or
             $resolvedTestData.FullName -ne $testData -or
@@ -116,6 +120,7 @@ try {
         $previousFixtureGameData = $env:GENSHIN_GO_GAME_DATA
         $previousFixtureEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
         $previousFixtureImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
+        $previousFixtureAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
         Push-Location tests/.fixture
         try {
             Write-Host 'NSH 隔离夹具检查及测试'
@@ -123,6 +128,7 @@ try {
             $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
             $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
             $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
+            $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
             nsh check
             if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
             nsh test
@@ -131,6 +137,7 @@ try {
             $env:GENSHIN_GO_GAME_DATA = $previousFixtureGameData
             $env:GENSHIN_GO_ENCYCLOPEDIA = $previousFixtureEncyclopedia
             $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousFixtureImageCacheOrigin
+            $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousFixtureAppUpdateAutoCheck
             Pop-Location
         }
     }

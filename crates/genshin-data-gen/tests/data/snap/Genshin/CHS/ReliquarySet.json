@@ -1,0 +1,20 @@
+[
+  {
+    "SetId": 15006,
+    "EquipAffixId": 215006,
+    "EquipAffixIds": [
+      2150060,
+      2150061
+    ],
+    "NeedNumber": [
+      2,
+      4
+    ],
+    "Name": "炽烈的炎之魔女（快照）",
+    "Icon": "UI_RelicIcon_15006_4",
+    "Descriptions": [
+      "获得15%火元素伤害加成。",
+      "超载反应伤害提升40%。"
+    ]
+  }
+]
