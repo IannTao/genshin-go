@@ -60,8 +60,28 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         };
         return Some(code);
     }
+    if mode.as_deref() == Some(OsStr::new(crate::app_update::HELPER_FLAG)) {
+        let code = match update_helper_arguments(args) {
+            Some((parent_pid, archive)) => crate::app_update::run_helper(parent_pid, &archive),
+            None => 2,
+        };
+        return Some(code);
+    }
     SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
     None
+}
+
+/// Parses the `<parent-pid> <archive>` payload of the update helper.
+fn update_helper_arguments(mut args: impl Iterator<Item = OsString>) -> Option<(u32, PathBuf)> {
+    let parent_pid = args.next()?.to_str()?.parse::<u32>().ok()?;
+    if parent_pid == 0 {
+        return None;
+    }
+    let archive = PathBuf::from(args.next()?);
+    if archive.as_os_str().is_empty() || args.next().is_some() {
+        return None;
+    }
+    Some((parent_pid, archive))
 }
 
 /// Parses the shared `<port> <token>` payload of a self-elevated helper.
@@ -347,6 +367,22 @@ mod tests {
         assert_eq!(parse(&["1234", ""]), None);
         assert_eq!(parse(&["1234", "ab", "extra"]), None);
         assert_eq!(parse(&["1234", "not a token"]), None);
+    }
+
+    #[test]
+    fn update_helper_arguments_require_pid_and_archive_only() {
+        let parse = |values: &[&str]| {
+            update_helper_arguments(values.iter().map(|value| OsString::from(*value)))
+        };
+        assert_eq!(
+            parse(&["1234", "C:\\Genshin-Go\\updates\\1.0.1.zip"]),
+            Some((1234, PathBuf::from("C:\\Genshin-Go\\updates\\1.0.1.zip")))
+        );
+        assert_eq!(parse(&["0", "1.0.1.zip"]), None);
+        assert_eq!(parse(&["1234"]), None);
+        assert_eq!(parse(&["x", "1.0.1.zip"]), None);
+        assert_eq!(parse(&["1234", ""]), None);
+        assert_eq!(parse(&["1234", "1.0.1.zip", "extra"]), None);
     }
 
     #[test]
