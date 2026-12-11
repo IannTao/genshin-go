@@ -169,46 +169,6 @@ try {
     $workbenchSources = $rustSources | Where-Object { $_.StartsWith('crates/ui/src/') -or $_.StartsWith('crates/workbench/src/') }
     $allowedTextSizes = @(11.0, 12.0, 13.0, 14.0, 16.0, 20.0, 30.0)
 
-    # 棘轮豁免名单：所有非测试新文件默认 100% 强制执行；存量遗留文件随迭代清债后从名单移除。
-    $legacyColorAllowlist = @(
-        'crates/workbench/src/achievements/progress.rs'
-        'crates/workbench/src/encyclopedia/ui.rs'
-        'crates/workbench/src/playtime.rs'
-        'crates/workbench/src/plugins.rs'
-        'crates/workbench/src/wishes/ui.rs'
-    )
-    $legacySpacingAllowlist = @(
-        'crates/workbench/src/achievements.rs'
-        'crates/workbench/src/achievements/progress.rs'
-        'crates/workbench/src/community_sign_in.rs'
-        'crates/workbench/src/encyclopedia/ui.rs'
-        'crates/workbench/src/launcher/sidebar.rs'
-        'crates/workbench/src/playtime.rs'
-        'crates/workbench/src/plugins.rs'
-        'crates/workbench/src/roster/detail/preset_editor.rs'
-        'crates/workbench/src/wishes/ui.rs'
-    )
-    $legacyTextSizeAllowlist = @(
-        'crates/workbench/src/achievements/progress.rs'
-    )
-    $legacyPillAllowlist = @(
-        'crates/workbench/src/accounts.rs'
-        'crates/workbench/src/game_install.rs'
-        'crates/workbench/src/launcher/home.rs'
-        'crates/workbench/src/playtime.rs'
-        'crates/workbench/src/plugins.rs'
-        'crates/workbench/src/roster/ui.rs'
-    )
-    $legacyOnPressAllowlist = @(
-        'crates/workbench/src/game_install.rs'
-    )
-
-    $colorLegacyHits = [Collections.Generic.HashSet[string]]::new()
-    $spacingLegacyHits = [Collections.Generic.HashSet[string]]::new()
-    $textSizeLegacyHits = [Collections.Generic.HashSet[string]]::new()
-    $pillLegacyHits = [Collections.Generic.HashSet[string]]::new()
-    $onPressLegacyHits = [Collections.Generic.HashSet[string]]::new()
-
     foreach ($file in $workbenchSources) {
         $isWorkbenchTest = $file -match '(^|/)tests\.rs$|(^|/)tests/'
         $isTokenSource = $file -eq 'crates/ui/src/tokens.rs'
@@ -250,13 +210,9 @@ try {
                 if (-not $isTopLevelConst -and -not $inConstBlock) {
                     $uiViolations.Add("${file}:${lineNo}: 禁止在函数体或组件装配代码中内联 AdaptiveColor::rgb(...)，请抽为语义 const 令牌")
                 }
-                # 4b. 颜色单源棘轮：仅权威令牌文件与存量豁免文件可声明 AdaptiveColor::rgb(...)
+                # 4b. 颜色单源全仓强制：仅 crates/ui/src/tokens.rs（及测试夹具）可声明 AdaptiveColor::rgb(...)
                 if (-not $isWorkbenchTest -and -not $isTokenSource) {
-                    if ($file -in $legacyColorAllowlist) {
-                        [void]$colorLegacyHits.Add($file)
-                    } else {
-                        $uiViolations.Add("${file}:${lineNo}: 禁止在共享令牌文件之外定义 AdaptiveColor::rgb(...)，请复用共享语义令牌")
-                    }
+                    $uiViolations.Add("${file}:${lineNo}: 禁止在 crates/ui/src/tokens.rs 之外定义 AdaptiveColor::rgb(...)，请复用共享语义令牌")
                 }
             }
             if ($inConstBlock -and $code -match '^\s*\];') {
@@ -269,61 +225,32 @@ try {
             }
 
             if (-not $isWorkbenchTest) {
-                # 6. 全仓 4px 间距/内边距网格棘轮（豁免 0/1/2 细件及存量文件）
+                # 6. 全仓 4px 间距/内边距网格全仓强制（豁免 0/1/2 细件）
                 foreach ($sm in [regex]::Matches($code, '\.(p|px|py|gap)\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
                     $val = [double]$sm.Groups[2].Value
                     if ($val -gt 2.0 -and ($val % 4.0) -ne 0.0) {
-                        if ($file -in $legacySpacingAllowlist) {
-                            [void]$spacingLegacyHits.Add($file)
-                        } else {
-                            $uiViolations.Add("${file}:${lineNo}: .$($sm.Groups[1].Value)(px(${val})) 不在 4px 间距网格内")
-                        }
+                        $uiViolations.Add("${file}:${lineNo}: .$($sm.Groups[1].Value)(px(${val})) 不在 4px 间距网格内")
                     }
                 }
 
-                # 7. 字号白名单棘轮（仅允许 11/12/13/14/16/20/30px）
+                # 7. 字号白名单全仓强制（仅允许 11/12/13/14/16/20/30px）
                 foreach ($tm in [regex]::Matches($code, '\.text_size\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
                     $size = [double]$tm.Groups[1].Value
                     if ($size -notin $allowedTextSizes) {
-                        if ($file -in $legacyTextSizeAllowlist) {
-                            [void]$textSizeLegacyHits.Add($file)
-                        } else {
-                            $uiViolations.Add("${file}:${lineNo}: 字号 ${size}px 不在桌面端白名单（11/12/13/14/16/20/30px）内")
-                        }
+                        $uiViolations.Add("${file}:${lineNo}: 字号 ${size}px 不在桌面端白名单（11/12/13/14/16/20/30px）内")
                     }
                 }
 
-                # 8. rounded_full() 棘轮（仅共享 UI 原语与存量豁免文件可调用）
+                # 8. rounded_full() 胶囊圆角全仓收口（仅 crates/ui/src/ 共享原语可调用）
                 if (-not $isSharedUiPrimitive -and $code -match '\.rounded_full\s*\(') {
-                    if ($file -in $legacyPillAllowlist) {
-                        [void]$pillLegacyHits.Add($file)
-                    } else {
-                        $uiViolations.Add("${file}:${lineNo}: 禁止在共享原语之外直接调用 .rounded_full()，请复用 toggle_switch / quiet_badge 等共享原语")
-                    }
+                    $uiViolations.Add("${file}:${lineNo}: 禁止在共享原语之外直接调用 .rounded_full()，请复用 pill_badge / toggle_switch / status_dot / progress_bar")
                 }
 
-                # 9. 键盘焦点注册棘轮（业务代码禁止裸写 .on_press，必须经 keyboard::register_button* 注册）
+                # 9. 键盘焦点注册全仓强制（仅 crates/ui/src/keyboard.rs 可调用 .on_press）
                 if ($file -ne 'crates/ui/src/keyboard.rs' -and $code -match '\.on_press\s*\(') {
-                    if ($file -in $legacyOnPressAllowlist) {
-                        [void]$onPressLegacyHits.Add($file)
-                    } else {
-                        $uiViolations.Add("${file}:${lineNo}: 禁止业务代码裸写 .on_press(...)，请通过 genshin_go_ui::keyboard::register_button* 注册交互焦点")
-                    }
+                    $uiViolations.Add("${file}:${lineNo}: 禁止业务代码裸写 .on_press(...)，请通过 genshin_go_ui::keyboard::register_button* 注册交互焦点")
                 }
             }
-        }
-    }
-
-    foreach ($entry in @(
-        @{ Name = '颜色单源'; Allowlist = $legacyColorAllowlist; Hits = $colorLegacyHits }
-        @{ Name = '4px 间距网格'; Allowlist = $legacySpacingAllowlist; Hits = $spacingLegacyHits }
-        @{ Name = '字号白名单'; Allowlist = $legacyTextSizeAllowlist; Hits = $textSizeLegacyHits }
-        @{ Name = 'rounded_full'; Allowlist = $legacyPillAllowlist; Hits = $pillLegacyHits }
-        @{ Name = '键盘焦点注册'; Allowlist = $legacyOnPressAllowlist; Hits = $onPressLegacyHits }
-    )) {
-        $cleared = @($entry.Allowlist | Where-Object { -not $entry.Hits.Contains($_) })
-        if ($cleared.Count -gt 0) {
-            Write-Host "提示：[$($entry.Name)] 以下豁免文件已清零，可从豁免名单移除：$($cleared -join ', ')"
         }
     }
 

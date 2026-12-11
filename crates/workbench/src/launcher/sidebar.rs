@@ -21,7 +21,7 @@ pub(super) fn sidebar(
         .test_id("launcher-sidebar")
         .w(move || px(appearance.sidebar_width()))
         .flex_shrink(0.0)
-        .p(px(10.0))
+        .p(px(8.0))
         .gap_1()
         .bg(SURFACE)
         .text_color(INK)

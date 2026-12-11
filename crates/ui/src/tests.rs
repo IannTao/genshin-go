@@ -1,10 +1,14 @@
 use crate::{
     components::{
         ConfirmDialogProps, alert_banner, card_surface, confirm_dialog, empty_state, field_row,
-        primary_button, segment_button, segmented_control, status_strip, styled_input,
+        pill_badge, primary_button, progress_bar, reactive_tone_badge, segment_button,
+        segmented_control, status_dot, status_strip, styled_input,
     },
     keyboard::{KeyboardFocus, register_button_with_handle},
-    tokens::{INK, PAPER, PRIMARY_BG, PRIMARY_INK, Tone},
+    tokens::{
+        ACCENT, CATEGORY_PALETTE, INK, MUTED_INK, PAPER, PRIMARY_BG, PRIMARY_INK, PROGRESS_TRACK,
+        SUBTLE_BADGE_BG, Tone,
+    },
 };
 use nsh_core::{
     ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
@@ -269,6 +273,36 @@ fn ShowcaseProbe() -> impl IntoElement {
             .test_id("probe-strip"),
         )
         .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(status_dot(8.0, ACCENT).test_id("probe-dot"))
+                .child(pill_badge("内置", SUBTLE_BADGE_BG, MUTED_INK).test_id("probe-pill"))
+                .child(
+                    reactive_tone_badge(
+                        move || {
+                            if selected.get() == 0 {
+                                "运行中"
+                            } else {
+                                "待机"
+                            }
+                        },
+                        Some("probe-reactive-badge-text"),
+                        move || {
+                            if selected.get() == 0 {
+                                Tone::Accent
+                            } else {
+                                Tone::Neutral
+                            }
+                        },
+                    )
+                    .test_id("probe-reactive-badge"),
+                ),
+        )
+        .child(progress_bar(8.0, PROGRESS_TRACK, ACCENT, move || 0.5).test_id("probe-progress"))
+        .child(
             alert_banner(Tone::Warning, "部分资料缺失，已保留离线缓存。").test_id("probe-banner"),
         )
         .child(
@@ -343,9 +377,12 @@ fn confirm_dialog_defaults_enter_and_escape_to_cancel_and_traps_tab() -> Result<
 
 #[test]
 fn shared_components_fit_wide_and_narrow_viewports() -> Result<(), String> {
-    let mut app = UiHarness::open::<ShowcaseProbe>(1040.0, 720.0);
-    for id in [
+    let ids = [
         "probe-strip",
+        "probe-dot",
+        "probe-pill",
+        "probe-reactive-badge",
+        "probe-progress",
         "probe-banner",
         "probe-empty",
         "probe-empty-cta",
@@ -354,23 +391,15 @@ fn shared_components_fit_wide_and_narrow_viewports() -> Result<(), String> {
         "probe-seg-b",
         "probe-field",
         "probe-input",
-    ] {
+    ];
+    let mut app = UiHarness::open::<ShowcaseProbe>(1040.0, 720.0);
+    for id in ids {
         app.assert_within_viewport(id, 1040.0)?;
     }
 
     app.core.set_viewport(size(px(480.0), px(600.0)));
     app.sync();
-    for id in [
-        "probe-strip",
-        "probe-banner",
-        "probe-empty",
-        "probe-empty-cta",
-        "probe-card",
-        "probe-seg-a",
-        "probe-seg-b",
-        "probe-field",
-        "probe-input",
-    ] {
+    for id in ids {
         app.assert_within_viewport(id, 480.0)?;
     }
     Ok(())
@@ -382,4 +411,5 @@ fn dual_theme_tokens_keep_foreground_and_background_distinct() {
     assert_ne!(INK.dark, PAPER.dark);
     assert_ne!(PRIMARY_INK.light, PRIMARY_BG.light);
     assert_ne!(PRIMARY_INK.dark, PRIMARY_BG.dark);
+    assert_eq!(CATEGORY_PALETTE.len(), 8);
 }

@@ -2,11 +2,13 @@ use super::{RosterContext, detail, load};
 use crate::{
     encyclopedia::Category as EncyclopediaCategory,
     launcher::{
-        BODY_INK, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, action_button, button,
-        card_heading, card_surface, secondary_button_style, status_strip,
+        BODY_INK, INK, MUTED_INK, action_button, button, card_heading, card_surface,
+        secondary_button_style, status_strip,
     },
 };
 use chrono::DateTime;
+use genshin_go_ui::components::tone_badge;
+use genshin_go_ui::tokens::Tone;
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -158,18 +160,7 @@ pub(super) fn section(context: RosterContext) -> View {
                                     .child(if element.is_empty() {
                                         view().into_element()
                                     } else {
-                                        view()
-                                            .flex_shrink_0()
-                                            .px(px(8.0))
-                                            .py(px(2.0))
-                                            .rounded_full()
-                                            .bg(NAV_ACTIVE_BG)
-                                            .child(
-                                                text(format!("{element}元素"))
-                                                    .text_size(px(12.0))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(NAV_ACTIVE_INK),
-                                            )
+                                        tone_badge(format!("{element}元素"), Tone::Accent)
                                             .into_element()
                                     }),
                             )

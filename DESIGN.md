@@ -69,16 +69,13 @@
 | `DANGER_SOLID_INK` | `#fff0ee` | `#fff0ee` | 实心危险按钮文字色 |
 
 - **键盘焦点环**：[crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 定义的 `FOCUS_RING`（`#297a3a` / `#83dfc3`）由 [crates/ui/src/keyboard.rs](crates/ui/src/keyboard.rs) 焦点注册器统一绘制 `2px` 环与 `1px` 偏移，业务页不另起焦点环颜色。
-- **限定业务语义色**：仅以下领域允许保留专用彩色（不得挪作一般装饰色）：
-  - **风险警示**：通用警告语义已在 `tokens::WARNING_*` 与 `Tone::Warning` 中收编（当前 `plugins.rs` 仍保留待清债的本地常量）。
-  - **游戏稀有度与祈愿语义**：`wishes/ui.rs` 与 `encyclopedia/ui.rs` 的 5★（金）、4★（紫）、3★（蓝）星级与 UP/歪出徽章色。
-  - **成就分类徽章**：`achievements/progress.rs` 的隐藏/原石/合辑语义色。
+- **限定业务语义色**：以下领域专用色（风险警示 `WARNING_*`、星级稀有度 `RARITY_*`、抽数分段填充 `METER_*_FILL`、正负状态徽章 `POSITIVE_BADGE_*` / `NEGATIVE_BADGE_*`、成就高亮与合辑色板 `INFO_BADGE_*` / `HIGHLIGHT_BADGE_*` / `CATEGORY_PALETTE`、对话面板与细格 `DIALOG_SURFACE` / `SUBTLE_CELL_*` / `PROGRESS_TRACK`）已**全量收拢**到 [crates/ui/src/tokens.rs](crates/ui/src/tokens.rs)，不得在业务模块另行声明 `AdaptiveColor::rgb(...)` 或挪作一般装饰色。
 
 ---
 
 ## 03 字体与 7 档桌面字号阶梯
 
-工作台字号严格收口为以下 **7 档白名单**，新增或重构 UI 禁止出现白名单之外的裸像素字号（存量 `19px` 等历史遗留由门禁豁免表逐步清零）：
+工作台字号全仓严格收口为以下 **7 档白名单**，所有非测试代码均通过 `scripts/check-static.ps1` 零豁免校验（禁止出现白名单之外的裸像素字号）：
 
 | 档位 | 字号 | 推荐字重 | 典型用途 |
 |---|---|---|---|
@@ -145,7 +142,7 @@
 | 警示横幅与表单行 | `alert_banner(Tone, ...)` / `field_row` / `styled_input` | 统一承载成功/警告/错误反馈与稳定焦点输入框 |
 | 页内状态条 | `status_strip` / `status_strip_with_id` | 展示当前 UID、数据来源、采集时间与条目数量；**同一信息不在页面正文中重复堆叠第二条状态行** |
 | 键值展示行 | `property_line` | 固定 `96px` 标签列（`MUTED_INK`）+ 自适应值列（`INK`） |
-| 轻量状态徽章 | `quiet_badge` / `tone_badge` | 默认中性或语义底，不抢主操作视觉权重 |
+| 轻量状态徽章与进度原语 | `quiet_badge` / `tone_badge` / `reactive_tone_badge` / `pill_badge` / `status_dot` / `progress_bar` | 胶囊圆角与线性进度条统一封装于 `crates/ui`，业务页禁止直接调用 `.rounded_full()` |
 | 分隔线 | `hairline` | `1px` `BORDER` 水平分隔 |
 | 开关与选中态 | `toggle_switch` / `selectable_button` | 内置焦点注册与无障碍状态 |
 

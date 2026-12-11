@@ -7,6 +7,10 @@ use crate::launcher::{
     secondary_button_style, selectable_button,
 };
 use genshin_go_ui::keyboard::{register_button, register_input};
+use genshin_go_ui::tokens::{
+    RARITY_FIVE_BG, RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG,
+    RARITY_OTHER_INK,
+};
 use nsh_core::element::{image, input};
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -22,13 +26,6 @@ const ROW_IMAGE_SIZE: f32 = 32.0;
 
 const ELEMENT_ORDER: [&str; 9] = ["火", "水", "风", "雷", "草", "冰", "岩", "物理", "无"];
 const WEAPON_ORDER: [&str; 5] = ["单手剑", "双手剑", "长柄武器", "法器", "弓"];
-
-const FIVE_STAR_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_f3c7, 0x004a_3b16);
-const FIVE_STAR_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00fb_bf24);
-const FOUR_STAR_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f3_e8ff, 0x0036_2548);
-const FOUR_STAR_INK: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00c4_b5fd);
-const OTHER_STAR_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e8_eef5, 0x0028_3545);
-const OTHER_STAR_INK: AdaptiveColor = AdaptiveColor::rgb(0x0048_5b73, 0x00a9_bdd6);
 
 /// One top-level player-facing category in the encyclopedia.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -365,7 +362,7 @@ fn category_tabs(browse: Browse) -> View {
         .flex_wrap()
         .items_center()
         .gap_2()
-        .p(px(6.0))
+        .p(px(8.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
@@ -1390,9 +1387,9 @@ fn rarity_badge(entry: &Entry) -> View {
         return view();
     };
     let (background, ink) = match rarity {
-        5 => (FIVE_STAR_BG, FIVE_STAR_INK),
-        4 => (FOUR_STAR_BG, FOUR_STAR_INK),
-        _ => (OTHER_STAR_BG, OTHER_STAR_INK),
+        5 => (RARITY_FIVE_BG, RARITY_FIVE_INK),
+        4 => (RARITY_FOUR_BG, RARITY_FOUR_INK),
+        _ => (RARITY_OTHER_BG, RARITY_OTHER_INK),
     };
     view().px_2().py_1().rounded(px(6.0)).bg(background).child(
         text(format!("{rarity}★"))

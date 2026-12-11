@@ -68,6 +68,72 @@ pub const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x008
 pub const SWITCH_OFF_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x00e6_f0f5);
 /// Switch thumb fill color when checked.
 pub const SWITCH_ON_THUMB: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0014_2821);
+/// Progress bar unfilled track background color.
+pub const PROGRESS_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00ea_edeb, 0x002a_3a48);
+/// Muted metadata badge background color.
+pub const SUBTLE_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ee_f3f1, 0x0024_3440);
+/// Elevated dialog card surface background color.
+pub const DIALOG_SURFACE: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x001b_2733);
+/// Subtle bordered option cell background color inside dialogs.
+pub const SUBTLE_CELL_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_faf7, 0x001f_2b35);
+/// Subtle bordered option cell outline color inside dialogs.
+pub const SUBTLE_CELL_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00de_e7e1, 0x0034_4652);
+/// Five-star rarity pill background color.
+pub const RARITY_FIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_f3c7, 0x004a_3b16);
+/// Five-star rarity foreground text color.
+pub const RARITY_FIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00fb_bf24);
+/// Five-star rarity solid indicator fill color.
+pub const RARITY_FIVE_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00b4_5309);
+/// Four-star rarity pill background color.
+pub const RARITY_FOUR_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f3_e8ff, 0x0036_2548);
+/// Four-star rarity foreground text color.
+pub const RARITY_FOUR_INK: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00c4_b5fd);
+/// Four-star rarity solid indicator fill color.
+pub const RARITY_FOUR_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x007c_3aed);
+/// Three-star rarity foreground text color.
+pub const RARITY_THREE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
+/// Three-star rarity solid indicator fill color.
+pub const RARITY_THREE_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0025_63eb);
+/// Low-tier rarity pill background color.
+pub const RARITY_OTHER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e8_eef5, 0x0028_3545);
+/// Low-tier rarity foreground text color.
+pub const RARITY_OTHER_INK: AdaptiveColor = AdaptiveColor::rgb(0x0048_5b73, 0x00a9_bdd6);
+/// Positive status badge background color.
+pub const POSITIVE_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00dc_fce7, 0x001f_4031);
+/// Positive status badge foreground text color.
+pub const POSITIVE_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0016_6534, 0x0086_efac);
+/// Negative status badge background color.
+pub const NEGATIVE_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_e2e2, 0x004a_2626);
+/// Negative status badge foreground text color.
+pub const NEGATIVE_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00dc_2626, 0x00fc_a5a5);
+/// Favorable pity distribution meter fill color.
+pub const METER_GOOD_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cf_e8d9, 0x001f_4a37);
+/// Mid-range pity distribution meter fill color.
+pub const METER_MID_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cc_d8e8, 0x0029_405c);
+/// High-pity distribution meter fill color.
+pub const METER_HIGH_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00f0_d3d3, 0x0055_2e34);
+/// Informational highlight pill background color.
+pub const INFO_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ea_f2ff, 0x001b_3342);
+/// Informational highlight pill text color.
+pub const INFO_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x001d_4e89, 0x0094_c6f5);
+/// Warm highlight pill background color.
+pub const HIGHLIGHT_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f4d6, 0x004b_3d1a);
+/// Warm highlight pill text color.
+pub const HIGHLIGHT_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x008b_6413, 0x00e8_c46a);
+/// High-contrast text color placed inside solid category badges.
+pub const SOLID_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0011_1c18);
+
+/// Eight dual-theme category accent colors for structured item groups.
+pub const CATEGORY_PALETTE: [AdaptiveColor; 8] = [
+    AdaptiveColor::rgb(0x0037_7d6a, 0x006b_c4aa),
+    AdaptiveColor::rgb(0x0046_6a9e, 0x007f_b0d8),
+    AdaptiveColor::rgb(0x0070_5a9b, 0x00b1_9cd6),
+    AdaptiveColor::rgb(0x0085_5a2d, 0x00d4_a46c),
+    AdaptiveColor::rgb(0x0082_3b45, 0x00d8_8a92),
+    AdaptiveColor::rgb(0x004b_6b36, 0x0097_bd74),
+    AdaptiveColor::rgb(0x0073_4b23, 0x00c9_9a66),
+    AdaptiveColor::rgb(0x003d_5e7d, 0x008a_a9c4),
+];
 
 /// Semantic surface tone used by banners and status badges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -618,7 +618,7 @@ fn wear_picker(
             "profile-character-detail-preset-{index}-wear-picker"
         ))
         .gap_2()
-        .p(px(10.0))
+        .p(px(12.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
@@ -1109,7 +1109,7 @@ fn picker_view(
         .key("profile-preset-picker")
         .test_id("profile-preset-picker")
         .gap_2()
-        .p(px(10.0))
+        .p(px(12.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
@@ -1479,7 +1479,7 @@ fn automation_config_panel(
             "profile-character-detail-preset-{index}-auto-panel"
         ))
         .gap_2()
-        .p(px(10.0))
+        .p(px(12.0))
         .rounded(px(6.0))
         .bg(CARD)
         .border_1()
