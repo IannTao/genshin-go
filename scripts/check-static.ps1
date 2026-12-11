@@ -30,6 +30,27 @@ function Strip-RustLineComment([string]$line) {
     return $line
 }
 
+function Get-CargoPackageVersion([string]$content) {
+    $inPackage = $false
+    foreach ($line in ($content -split "`n")) {
+        if ($line -match '^\s*\[package\]\s*$') {
+            $inPackage = $true
+            continue
+        }
+        if ($inPackage -and $line -match '^\s*\[') { return $null }
+        if ($inPackage -and $line -match '^\s*version\s*=\s*"([^"]+)"') { return $Matches[1] }
+    }
+    return $null
+}
+
+function Get-CargoLockVersion([string]$content, [string]$packageName) {
+    $match = [regex]::Match(
+        $content,
+        '(?ms)\[\[package\]\]\r?\nname = "' + [regex]::Escape($packageName) + '"\r?\nversion = "([^"]+)"')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return $null
+}
+
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     Write-Host 'Rust 格式检查'
@@ -316,6 +337,43 @@ try {
     if ($syncViolations.Count) {
         $syncViolations | ForEach-Object { Write-Host $_ }
         throw "检测到 $($syncViolations.Count) 处配置同步违规"
+    }
+
+    Write-Host '应用版本一致性检查'
+    $versionViolations = [Collections.Generic.List[string]]::new()
+
+    $nshManifest = Get-Content -LiteralPath 'nsh.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    $appVersion = [string]$nshManifest.version
+    $semverPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$'
+    if ($appVersion -notmatch $semverPattern) {
+        $versionViolations.Add("nsh.json version 不是合法 semver：$appVersion")
+    }
+    if (-not ($nshManifest.build -is [int] -or $nshManifest.build -is [long]) -or [long]$nshManifest.build -lt 1) {
+        $versionViolations.Add("nsh.json build 必须是正整数：$($nshManifest.build)")
+    }
+
+    foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml')) {
+        $manifestVersion = Get-CargoPackageVersion (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8)
+        if ($null -eq $manifestVersion) {
+            $versionViolations.Add("$manifest 缺少 [package] 的 version")
+        } elseif ($manifestVersion -ne $appVersion) {
+            $versionViolations.Add("$manifest 的版本 $manifestVersion 与 nsh.json 的 $appVersion 不一致")
+        }
+    }
+
+    $lockContent = Get-Content -LiteralPath 'Cargo.lock' -Raw -Encoding UTF8
+    foreach ($packageName in @('nsh-app-genshin-go', 'genshin-go-workbench')) {
+        $lockVersion = Get-CargoLockVersion $lockContent $packageName
+        if ($null -eq $lockVersion) {
+            $versionViolations.Add("Cargo.lock 缺少 $packageName 的 version")
+        } elseif ($lockVersion -ne $appVersion) {
+            $versionViolations.Add("Cargo.lock 中 $packageName 的版本 $lockVersion 与 nsh.json 的 $appVersion 不一致")
+        }
+    }
+
+    if ($versionViolations.Count) {
+        $versionViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($versionViolations.Count) 处应用版本不一致"
     }
 
     Write-Host '协作与技能文档链接检查'

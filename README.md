@@ -99,6 +99,16 @@ category warnings while the rest of the captured data is still saved. See
 [game data distribution](docs/game-data.md) for the generation and publishing
 commands.
 
+## Windows launcher updates
+
+The launcher itself is published from the fixed `app` (stable) and `app-beta`
+(beta) release tags, each with a rolling `latest.json` and one versioned
+`Genshin-Go-<version>-windows-x86_64.zip`. Version changes go through
+`scripts/set-version.ps1`, and `scripts/check-static.ps1` keeps `nsh.json`,
+both package manifests and `Cargo.lock` in sync. The release workflow, manifest
+format, read-back checks and the residual risk of unsigned builds are documented
+in [docs/app-update.md](docs/app-update.md).
+
 ## Windows achievement progress
 
 Create or switch UID data spaces in **角色资料**, then open **成就管理** to browse the offline
