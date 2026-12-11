@@ -7,7 +7,7 @@
 - 日志目录为 `<应用数据目录>/logs`，生产环境即 `%LOCALAPPDATA%\Genshin-Go\logs`。
 - `apps/desktop/src/main.rs` 在挂载 UI 前调用 `genshin_go_workbench::logging::init()`，替换原来的 `env_logger::init()`；`RUST_LOG` 仍可覆盖启动级别，开发构建同时写 stderr。
 - 文件按本地日期轮转，单文件达到 4 MiB 再按 `.1`、`.2` 分段；只保留最新 7 份日志，启动与新建分段时清理最旧文件。
-- 写入前统一脱敏：`Cookie` / `Set-Cookie` / `Authorization` / `Proxy-Authorization`、`stoken` / `cookie_token` / `ltoken` / `account_id`、`Bearer` 令牌、完整 9 位 UID、代理地址与 IPv4/IPv6 `host:port` 分别替换为 `[REDACTED]`、`[UID]`、`[ADDRESS]`。
+- 写入前统一脱敏：`Cookie` / `Set-Cookie` / `Authorization` / `Proxy-Authorization`、`stoken` / `cookie_token` / `ltoken` / `ltuid` / `account_id`、`Bearer` 令牌、完整 9 或 10 位 UID、代理地址与 IPv4/IPv6 `host:port` 分别替换为 `[REDACTED]`、`[UID]`、`[ADDRESS]`。
 - 诊断导出由 `crates/workbench/src/diagnostics.rs` 生成 ZIP，内容为 `environment.json`、`README.txt` 与 `logs/` 下最近日志；导出前再次套用同一套脱敏规则。保存位置由系统保存对话框选择，没有网络请求，也不会上传。
 - `environment.json` 记录应用版本、系统版本、数据目录体积与文件数、资料包版本、更新状态（`updates/state.json` 的 phase / version / last_check_at / downloaded_version / message）。
 - 「常规 → 数据与缓存」新增日志目录展示、`打开日志文件夹`、`导出诊断包`，并明确“只保存在本机”。

@@ -300,11 +300,11 @@ impl RedactionRules {
                 r#""$1":"[REDACTED]""#,
             ),
             (
-                r#"(?i)"(stoken|cookie_token|ltoken|account_id|cookie_header|community_cookie)"\s*:\s*"(?:[^"\\]|\\.)*""#,
+                r#"(?i)"(stoken|cookie_token|ltoken|ltuid|account_id|cookie_header|community_cookie)"\s*:\s*"(?:[^"\\]|\\.)*""#,
                 r#""$1":"[REDACTED]""#,
             ),
             (
-                r#"(?i)\b(stoken|cookie_token|ltoken|account_id|cookie_header|community_cookie)\s*[=:]\s*"?[^&;,\s"]*"?"#,
+                r#"(?i)\b(stoken|cookie_token|ltoken|ltuid|account_id|cookie_header|community_cookie)\s*[=:]\s*"?[^&;,\s"]*"?"#,
                 "$1=[REDACTED]",
             ),
             (r"(?i)\bBearer\s+[A-Za-z0-9._~+/\-]+=*", "Bearer [REDACTED]"),
@@ -367,7 +367,7 @@ mod tests {
     fn sensitive_fields_are_redacted_from_log_lines() {
         let line = concat!(
             "2026-12-12T00:00:00.000Z [INFO] genshin: ",
-            "Cookie: account_id=100000001; cookie_token=SECRETCOOKIE; ltoken=SECRETLT\n",
+            "Cookie: account_id=100000001; cookie_token=SECRETCOOKIE; ltoken=SECRETLT; ltuid=SECRETLTUID\n",
             "2026-12-12T00:00:01.000Z [INFO] genshin: ",
             "stoken=SECRETSTOKEN Authorization: Bearer SECRETBEARER\n",
             "2026-12-12T00:00:02.000Z [INFO] genshin: ",
@@ -380,6 +380,7 @@ mod tests {
         for secret in [
             "SECRETCOOKIE",
             "SECRETLT",
+            "SECRETLTUID",
             "SECRETSTOKEN",
             "SECRETBEARER",
             "alice:password",

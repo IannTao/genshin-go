@@ -25,8 +25,8 @@ midnight and whenever one file reaches 4 MiB, and the newest 7 files are kept.
 Logs never leave this machine: there is no upload, telemetry, or crash
 reporting. Before a line reaches disk it is redacted with the same rules used by
 the diagnostics export: `Cookie` / `Set-Cookie` / `Authorization` /
-`Proxy-Authorization` values, `stoken` / `cookie_token` / `ltoken` /
-`account_id` values, bearer tokens, complete 9-digit UIDs, and proxy or
+`Proxy-Authorization` values, `stoken` / `cookie_token` / `ltoken` / `ltuid` /
+`account_id` values, bearer tokens, complete 9- or 10-digit UIDs, and proxy or
 host:port addresses become `[REDACTED]`, `[UID]`, or `[ADDRESS]`.
 
 In **系统设置 → 常规 → 数据与缓存**, the log directory is shown with
