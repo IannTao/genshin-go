@@ -216,6 +216,12 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.shows("id:settings-tab-about")).toBe(true);
   expect(app.shows("id:settings-general")).toBe(true);
   expect(app.texts()).toContain("简体中文");
+  expect(app.texts()).toContain("启动与窗口");
+  expect(app.shows("id:startup-close-quit")).toBe(true);
+  expect(app.shows("id:startup-close-tray")).toBe(true);
+  expect(app.shows("id:startup-launch-at-login")).toBe(true);
+  expect(app.texts()).toContain("显示首页");
+  expect(app.texts()).not.toContain("直接启动游戏");
   expect(app.shows("id:settings-open-data-directory")).toBe(true);
   expect(app.texts().some(t => t.startsWith("数据库体积"))).toBe(true);
 

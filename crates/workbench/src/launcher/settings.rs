@@ -1,7 +1,7 @@
 use super::{
-    ACCENT, BORDER, CARD, CONTROL, DesktopHost, INK, LibraryServices, MUTED_INK, PRIMARY_BG,
-    PRIMARY_INK, WorkbenchAppearance, action_button_with, segment_button, segmented_control,
-    toggle_switch,
+    ACCENT, BORDER, CARD, CONTROL, DesktopHost, INK, LibraryServices, LoginItemState, MUTED_INK,
+    PRIMARY_BG, PRIMARY_INK, WorkbenchAppearance, action_button_with, segment_button,
+    segmented_control, toggle_switch,
 };
 use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
@@ -10,9 +10,10 @@ use crate::{
     image_cache::{CacheLimit, ImageCache},
 };
 use genshin_go_core::settings::{
-    AppUpdateSettings, LauncherSettings, ThemePreference, load_at, save_at,
+    AppUpdateSettings, LauncherSettings, OnCloseBehavior, ThemePreference, load_at, save_at,
 };
 use nsh_base::progress;
+use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
 use std::{
     fs,
@@ -88,23 +89,25 @@ impl SettingsStore {
     pub(super) fn update(self, change: impl FnOnce(&mut LauncherSettings)) -> bool {
         if self.read_only {
             self.save_error
-                .set(Some("设置来自更新版本，请升级启动器后再修改。".into()));
+                .try_set(Some("设置来自更新版本，请升级启动器后再修改。".into()));
             return false;
         }
-        let mut next = self.settings.get_untracked();
+        let Some(mut next) = self.settings.try_get() else {
+            return false;
+        };
         change(&mut next);
-        let Some(path) = self.path.get_untracked() else {
-            self.settings.set(next);
-            return true;
+        let Some(path) = self.path.try_get().flatten() else {
+            return self.settings.try_set(next);
         };
         match save_at(&path, &next) {
             Ok(()) => {
-                self.settings.set(next);
-                self.save_error.set(None);
-                true
+                let stored = self.settings.try_set(next);
+                self.save_error.try_set(None);
+                stored
             }
             Err(error) => {
-                self.save_error.set(Some(format!("设置未保存：{error}")));
+                self.save_error
+                    .try_set(Some(format!("设置未保存：{error}")));
                 false
             }
         }
@@ -385,6 +388,212 @@ fn settings_tab(
     genshin_go_ui::keyboard::register_button(button, Rc::new(action), None).0
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LoginItemView {
+    Loading,
+    Enabled,
+    Disabled,
+    Unavailable,
+}
+
+impl From<LoginItemState> for LoginItemView {
+    fn from(state: LoginItemState) -> Self {
+        match state {
+            LoginItemState::Enabled => Self::Enabled,
+            LoginItemState::Disabled => Self::Disabled,
+            LoginItemState::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+fn login_item_status(view: LoginItemView) -> &'static str {
+    match view {
+        LoginItemView::Loading => "正在读取 Windows 登录项…",
+        LoginItemView::Enabled => "已开启：登录 Windows 后会自动启动 Genshin-Go。",
+        LoginItemView::Disabled => "未开启。",
+        LoginItemView::Unavailable => {
+            "不可用：当前运行方式没有系统登录项，只有打包后的独立应用可以设置。"
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps close behavior, login startup and their explanations together"
+)]
+fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -> View {
+    let login_state = signal(LoginItemView::Loading);
+    let login_message = signal(String::new());
+    let busy = signal(false);
+    let refresh = signal(0_u64);
+
+    current_window().on_focus_change(move |focused| {
+        if focused && let Some(value) = refresh.try_get() {
+            refresh.try_set(value.wrapping_add(1));
+        }
+    });
+
+    let refresh_host = desktop.clone();
+    effect(move || {
+        let _ = refresh.get();
+        let state = login_state;
+        let message = login_message;
+        let Some(host) = refresh_host.clone() else {
+            state.try_set(LoginItemView::Unavailable);
+            return;
+        };
+        message.try_set(String::new());
+        spawn(async move {
+            state.try_set(LoginItemView::from(host.login_item().await));
+        });
+    });
+
+    let (refresh_button, _) = action_button_with(
+        "刷新状态",
+        move || {
+            if let Some(value) = refresh.try_get() {
+                refresh.try_set(value.wrapping_add(1));
+            }
+        },
+        None,
+    );
+    let refresh_button = refresh_button
+        .test_id("startup-login-refresh")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER);
+
+    let toggle = toggle_switch(
+        "startup-launch-at-login",
+        "开机自启",
+        move || login_state.get() == LoginItemView::Enabled,
+        move || {
+            if busy.try_get().unwrap_or(true) {
+                return;
+            }
+            let Some(host) = desktop.clone() else {
+                login_message.try_set("不可用：当前环境不支持开机自启。".into());
+                return;
+            };
+            let Some(current) = login_state.try_get() else {
+                return;
+            };
+            if current == LoginItemView::Unavailable {
+                login_message.try_set(login_item_status(current).into());
+                return;
+            }
+            let enabled = current != LoginItemView::Enabled;
+            busy.try_set(true);
+            login_message.try_set(
+                if enabled {
+                    "正在开启开机自启…"
+                } else {
+                    "正在关闭开机自启…"
+                }
+                .into(),
+            );
+            let state = login_state;
+            let message = login_message;
+            let busy = busy;
+            spawn(async move {
+                match host.set_login_item(enabled).await {
+                    Ok(next) => {
+                        state.try_set(LoginItemView::from(next));
+                        message.try_set(String::new());
+                    }
+                    Err(error) => {
+                        message.try_set(format!("开机自启未修改：{error}"));
+                        state.try_set(LoginItemView::from(host.login_item().await));
+                    }
+                }
+                busy.try_set(false);
+            });
+        },
+    )
+    .0;
+
+    settings_card(
+        "启动与窗口",
+        "设置关闭主窗口后的去向与登录 Windows 后的启动行为。启动后仍显示首页，本期不提供直接启动游戏。",
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .gap_3()
+            .child(detail_row("启动后行为", "startup-after-launch", || {
+                "显示首页".to_owned()
+            }))
+            .child(
+                text("关闭窗口时")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            )
+            .child(segmented_control([
+                segment_button(
+                    "startup-close-quit",
+                    "退出应用",
+                    move || store.settings().startup.on_close == OnCloseBehavior::Quit,
+                    move || {
+                        store.update(|settings| {
+                            settings.startup.on_close = OnCloseBehavior::Quit;
+                        });
+                    },
+                ),
+                segment_button(
+                    "startup-close-tray",
+                    "最小化到托盘",
+                    move || store.settings().startup.on_close == OnCloseBehavior::Tray,
+                    move || {
+                        store.update(|settings| {
+                            settings.startup.on_close = OnCloseBehavior::Tray;
+                        });
+                    },
+                ),
+            ]))
+            .child(
+                text(move || match store.settings().startup.on_close {
+                    OnCloseBehavior::Quit => "关闭主窗口即结束应用。".to_owned(),
+                    OnCloseBehavior::Tray => {
+                        "关闭主窗口会隐藏到托盘；托盘菜单的“显示主窗口”和“退出”可恢复或结束应用。"
+                            .to_owned()
+                    }
+                })
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(text("开机自启").text_size(px(13.0)).text_color(INK))
+                    .child(toggle),
+            )
+            .child(
+                text(move || {
+                    let message = login_message.get();
+                    if message.is_empty() {
+                        login_item_status(login_state.get()).to_owned()
+                    } else {
+                        message
+                    }
+                })
+                .test_id("startup-login-status")
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+            )
+            .child(refresh_button)
+            .child(
+                text("开机自启直接读取系统登录项，不写入 settings.json；切换回本窗口或点击“刷新状态”时会重新读取。")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            ),
+    )
+}
+
 fn general_settings(
     appearance: WorkbenchAppearance,
     store: SettingsStore,
@@ -477,6 +686,7 @@ fn general_settings(
                         .child(text("简体中文").text_size(px(13.0)).text_color(INK)),
                 ),
         ))
+        .child(startup_settings_card(store, desktop.clone()))
         .child(data_cache_card(store, desktop))
 }
 

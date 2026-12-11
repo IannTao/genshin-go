@@ -321,6 +321,79 @@ impl DesktopHost for NativeDesktopHost {
             Err("本期仅支持 Windows 检测原神运行状态".into())
         }
     }
+
+    fn login_item(&self) -> crate::launcher::LoginItemRead {
+        #[cfg(target_os = "windows")]
+        {
+            if !login_item_available() {
+                return Box::pin(async { crate::launcher::LoginItemState::Unavailable });
+            }
+            Box::pin(async {
+                if nsh_core::element::desktop::launch_at_login().await {
+                    crate::launcher::LoginItemState::Enabled
+                } else {
+                    crate::launcher::LoginItemState::Disabled
+                }
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Box::pin(async { crate::launcher::LoginItemState::Unavailable })
+        }
+    }
+
+    fn set_login_item(&self, enabled: bool) -> crate::launcher::LoginItemWrite {
+        #[cfg(target_os = "windows")]
+        {
+            if !login_item_available() {
+                return Box::pin(async {
+                    Err("当前运行方式不支持开机自启：只有打包后的独立应用可以设置。".into())
+                });
+            }
+            Box::pin(async move {
+                match nsh_core::element::desktop::set_launch_at_login(enabled).await {
+                    Ok(()) => {
+                        let active = nsh_core::element::desktop::launch_at_login().await;
+                        if enabled && !active {
+                            return Err(
+                                "Windows 登录项已写入，但系统仍将其标记为关闭；请在“设置 → 应用 → 启动”中启用 Genshin-Go。"
+                                    .into(),
+                            );
+                        }
+                        Ok(if active {
+                            crate::launcher::LoginItemState::Enabled
+                        } else {
+                            crate::launcher::LoginItemState::Disabled
+                        })
+                    }
+                    Err(nsh_core::desktop::LaunchAtLoginError::Unavailable) => {
+                        Err("当前运行方式不支持开机自启：只有打包后的独立应用可以设置。".into())
+                    }
+                    Err(nsh_core::desktop::LaunchAtLoginError::Denied) => {
+                        Err("应用没有声明注册开机自启所需的 application 能力。".into())
+                    }
+                    Err(error) => Err(format!("系统拒绝修改开机自启：{error}")),
+                }
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = enabled;
+            Box::pin(async { Err("当前平台不支持开机自启".into()) })
+        }
+    }
+}
+
+/// Whether this process is the packaged standalone app, the only run with a
+/// login-item backend. `nsh run` sets `NSH_APP_DIR`; a plain `cargo run`
+/// development binary has neither that nor the package's `nsh/app.json`.
+#[cfg(target_os = "windows")]
+fn login_item_available() -> bool {
+    std::env::var_os("NSH_APP_DIR").is_none()
+        && std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("nsh/app.json").is_file()))
+            .unwrap_or(false)
 }
 
 #[cfg(target_os = "windows")]
