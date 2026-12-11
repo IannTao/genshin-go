@@ -22,6 +22,7 @@ fn sample_source() -> IndexSource {
         key: key_character("HuTao"),
         id: hutao_id,
         name: "胡桃".to_owned(),
+        aliases: Vec::new(),
         skill_names: vec![
             "普通攻击·往生秘传枪法".to_owned(),
             "蝶引来生".to_owned(),
@@ -37,6 +38,7 @@ fn sample_source() -> IndexSource {
         key: key_character("Zhongli"),
         id: InternalId::new(10_000_030),
         name: "钟离".to_owned(),
+        aliases: Vec::new(),
         skill_names: vec!["岩雨".to_owned(), "地心".to_owned(), "天星".to_owned()],
         constellation_names: vec!["岩者坚壁".to_owned(), "卑以自牧".to_owned()],
     };
@@ -184,6 +186,33 @@ fn unknown_aliases_report_the_original_value() {
 }
 
 #[test]
+fn character_aliases_resolve_to_the_same_internal_id() {
+    let mut source = sample_source();
+    source.characters[0].aliases = vec![
+        key_character("TravelerAnemo"),
+        key_character("TravelerDendro"),
+    ];
+    let index = GameDataIndex::build(&source).expect("alias index builds");
+    let id = InternalId::new(10_000_046);
+
+    assert_eq!(
+        index
+            .resolve_character_key("TravelerAnemo")
+            .expect("alias resolves")
+            .as_str(),
+        "TravelerAnemo"
+    );
+    assert_eq!(
+        index.character_id(&key_character("TravelerDendro")),
+        Some(id)
+    );
+    assert_eq!(
+        index.character_key(id).map(CharacterKey::as_str),
+        Some("HuTao")
+    );
+}
+
+#[test]
 fn duplicate_internal_ids_and_aliases_are_rejected() {
     let mut source = sample_source();
     source.characters.push(CharacterRecord::new(
@@ -214,6 +243,17 @@ fn duplicate_internal_ids_and_aliases_are_rejected() {
         Err(DataError::DuplicateGoodKey { kind, key }) => {
             assert_eq!(kind, "WeaponKey");
             assert_eq!(key, "StaffOfHoma");
+        }
+        Err(other) => panic!("expected DuplicateGoodKey, got {other}"),
+    }
+
+    let mut source = sample_source();
+    source.characters[1].aliases = vec![key_character("HuTao")];
+    match GameDataIndex::build(&source) {
+        Ok(_) => panic!("expected a duplicate character alias"),
+        Err(DataError::DuplicateGoodKey { kind, key }) => {
+            assert_eq!(kind, "CharacterKey");
+            assert_eq!(key, "HuTao");
         }
         Err(other) => panic!("expected DuplicateGoodKey, got {other}"),
     }

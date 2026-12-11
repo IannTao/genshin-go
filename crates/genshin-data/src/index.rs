@@ -103,12 +103,18 @@ impl<K> KeyedRecord<K> {
 /// One character exposed to the index builder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterRecord {
-    /// GOOD character key alias.
+    /// Canonical GOOD character key alias.
     pub key: CharacterKey,
     /// Stable in-game character ID.
     pub id: InternalId,
     /// Simplified Chinese character name.
     pub name: String,
+    /// Additional GOOD aliases that resolve to the same character.
+    ///
+    /// The Traveler is exported under one key per element (`TravelerAnemo`,
+    /// `TravelerPyro`, ...), so the element keys travel here while the
+    /// canonical key stays the unified equipment key (`Traveler`).
+    pub aliases: Vec<CharacterKey>,
     /// Simplified Chinese talent and skill names owned by the character.
     pub skill_names: Vec<String>,
     /// Simplified Chinese constellation names owned by the character.
@@ -116,16 +122,24 @@ pub struct CharacterRecord {
 }
 
 impl CharacterRecord {
-    /// Creates one character record without skills or constellations.
+    /// Creates one character record without aliases, skills, or constellations.
     #[must_use]
     pub fn new(key: CharacterKey, id: InternalId, name: impl Into<String>) -> Self {
         Self {
             key,
             id,
             name: name.into(),
+            aliases: Vec::new(),
             skill_names: Vec::new(),
             constellation_names: Vec::new(),
         }
+    }
+
+    /// Adds extra GOOD aliases that resolve to this character.
+    #[must_use]
+    pub fn with_aliases(mut self, aliases: Vec<CharacterKey>) -> Self {
+        self.aliases = aliases;
+        self
     }
 }
 
@@ -271,6 +285,22 @@ impl<K: Clone + Ord + fmt::Display> KeyIndex<K> {
         Ok(())
     }
 
+    fn insert_alias(
+        &mut self,
+        kind: &'static str,
+        key: K,
+        id: InternalId,
+    ) -> Result<(), DataError> {
+        if self.by_key.contains_key(&key) {
+            return Err(DataError::DuplicateGoodKey {
+                kind,
+                key: key.to_string(),
+            });
+        }
+        self.by_key.insert(key, id);
+        Ok(())
+    }
+
     fn id_for(&self, key: &K) -> Option<InternalId> {
         self.by_key.get(key).copied()
     }
@@ -339,6 +369,11 @@ impl GameDataIndex {
             index
                 .characters
                 .insert("CharacterKey", character.key.clone(), character.id)?;
+            for alias in &character.aliases {
+                index
+                    .characters
+                    .insert_alias("CharacterKey", alias.clone(), character.id)?;
+            }
             index.search.add(&character.name, reference);
             for skill in &character.skill_names {
                 index.search.add(skill, reference);

@@ -13,10 +13,13 @@
 //! - [`error`]: structured [`error::DataError`] variants for every stage.
 //! - [`keys`]: GOOD v3 open keys, closed slot/stat enums, and the internal
 //!   integer primary key.
+//! - [`entities`]: strong typed characters with cohesive skill depots,
+//!   weapons, artifact sets, materials, domains, enemies, achievements,
+//!   achievement groups, foods, and crafting recipes, plus their typed icons
+//!   and the plain index projection.
 //! - [`index`]: GOOD key ↔ internal ID, achievement stage, material reverse,
 //!   and player-facing Chinese search indexes built from plain entity records.
-//! - [`entities`], [`calc`]: reserved extension points for typed entities and
-//!   calculation rules.
+//! - [`calc`]: reserved extension point for calculation rules.
 
 pub mod calc;
 pub mod container;
