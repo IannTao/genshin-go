@@ -90,7 +90,7 @@
 2. 解析 JSON 并校验 `format` / `version`（缺失字段、未知格式、版本不符分别报错）；
 3. 重算末尾 SHA-256 并与文档记录比较。
 
-序列化使用 `to_bytes` / `to_deflated_bytes`，解析使用 `from_bytes` / `from_deflated_bytes`，两者都返回 `Result<_, DataError>`。
+序列化使用 `to_bytes` / `to_deflated_bytes`，解析使用 `from_bytes` / `from_deflated_bytes`，两者都返回 `Result<_, DataError>`。需要证明「明文与 `.deflate` 逐字节往返」的发布校验使用 `deflate_document` / `inflate_document`，它们复用同一 raw deflate 与 32 MiB 上限。
 
 ## 错误模型
 

@@ -1,6 +1,6 @@
 # 游戏数据仓库生成与校验
 
-`genshin-data-gen` 是独立的离线生成器 crate，从三个本地上游检出目录融合出**游戏数据仓库**，并用 `verify` 离线复验。它复用 [`genshin-data`](../crates/genshin-data/README.md) 的 GOOD v3 键、强类型实体、`GrowthTable` 与 `DataError`，不维护第二套 Schema。
+`genshin-data-gen` 是独立的离线生成器 crate，从三个本地上游检出目录（外加可选的观测枢离线图标快照）融合出**游戏数据仓库**，再裁剪为两套客户端版本化产物，并用 `verify` 离线复验。它复用 [`genshin-data`](../crates/genshin-data/README.md) 的 GOOD v3 键、强类型实体、`GrowthTable`、`GamePack` / `GameDataTable` 容器与 `DataError`，不维护第二套 Schema。
 
 实现与测试入口见 [crates/genshin-data-gen/README.md](../crates/genshin-data-gen/README.md)。
 
@@ -14,8 +14,37 @@
 | `Snap.Metadata` | `Genshin/CHS/GachaEvent.json` | 301/302/400/500 卡池排期与常驻五星交叉校验 |
 | `Snap.Metadata` | `Genshin/CHS/{Avatar/,Weapon,ReliquarySet,Reliquary,Material,Achievement,AchievementGoal,Monster,CookRecipe,Combine}.json` | 简中文本、成就版本、卡池、抓包协议映射 |
 | `genshin-db` | `src/data/ChineseSimplified/`、`src/data/English/`、`src/data/stats/`、`src/data/version/` | 全分类版本号、技能/命座/精炼、官方图链与聚合字段 |
+| 观测枢快照（可选） | `--observation-snapshot <snapshot.json>` | `channel_id=189` 静态列表的已缓存扁平快照，补齐官方 CDN 图标 |
 
 缺少可选文件时 `build` 继续执行，并把缺失文件写入覆盖率报告；缺少必填目录时直接失败。核心曲线、经验表与圣遗物档位在 `AnimeGameData` 缺失或结构不完整时会退回 `genshin-data` 的编译期基线，同时输出明确告警，不静默造数据。
+
+## 观测枢离线快照
+
+观测枢快照是**数据维护者的离线输入**，不是桌面启动器运行期依赖。`fetch` 会下载 `channel_id=189` 静态列表并扁平化为以下格式；`build` 只读取这个已缓存文件，不做任何联网：
+
+```json
+{
+  "channelId": 189,
+  "fetchedAt": "2026-01-02T03:04:05Z",
+  "entries": [
+    {
+      "kind": "domain",
+      "name": "椛染之庭",
+      "iconUrl": "https://webstatic.mihoyo.com/upload/op/domain/autumn-hunti.png"
+    }
+  ]
+}
+```
+
+`kind` 支持 `character`、`weapon`、`artifact-set`、`domain`、`enemy`、`material`、`food`、`achievement-group`。匹配规则：
+
+- 秘境按 `genshin-db` 的**入口名**（`entrance`）匹配，缺失时回退秘境显示名；
+- 敌人、材料、食物、成就合辑按简体中文名精确匹配；
+- 角色、武器、圣遗物只在官方图链缺失时作为兜底；
+- 合成材料自身没有图标时，复用“消费它的配方所产出材料”的已解析图标；
+- 未命中的条目保留 `iconName`，`iconUrl` 为空，绝不编造 URL。
+
+所有写入仓库的 `iconUrl`（包括来自 `genshin-db` 的）都必须满足：HTTPS，且主机为 `mihoyo.com`、`hoyoverse.com`、`hoyolab.com`、`yuanshen.com` 或其子域。第三方域名会在 `build` 阶段直接失败（非零退出），不会写入任何文件。快照文件的抓取时间与 SHA-256 写入根 `manifest.json` 的 `observation` 字段。
 
 ## 用法
 
@@ -26,13 +55,30 @@ cargo run -p genshin-data-gen -- build `
     --genshin-db <genshin-db> `
     --output <数据仓库目录> `
     --game-version 7.2 `
+    [--observation-snapshot <snapshot.json>] `
     [--generated-at 2026-01-01T00:00:00Z] `
     [--overwrite]
 
-cargo run -p genshin-data-gen -- verify --repository <数据仓库目录>
+cargo run -p genshin-data-gen -- pack `
+    --repository <数据仓库目录> `
+    --output dist `
+    [--overwrite]
+
+cargo run -p genshin-data-gen -- verify `
+    --repository <数据仓库目录> `
+    --dist dist `
+    [--release-minimums]
+
+# 数据维护者联网辅助；桌面端运行期绝不调用
+cargo run -p genshin-data-gen -- fetch `
+    --anime-game-data <AnimeGameData> `
+    --snap-metadata <Snap.Metadata> `
+    --genshin-db <genshin-db> `
+    --observation-output <snapshot.json> `
+    [--retries 3] [--skip-git] [--skip-observation]
 ```
 
-`--overwrite` 允许替换非空输出目录；未指定时输出目录非空会失败。`--generated-at` 固定生成时间，发布构建建议显式传入。
+`--overwrite` 允许替换非空输出目录；未指定时输出目录非空会失败。`--generated-at` 固定生成时间，发布构建建议显式传入。`fetch` 在上游目录已是 git 检出时执行 `git pull --ff-only`，否则 `git clone --depth 1`；观测枢下载使用系统 `curl`，失败按 `--retries` 重试，也可用 `--skip-observation` / `--skip-git` 跳过。
 
 ## 输出结构
 
@@ -67,15 +113,28 @@ cargo run -p genshin-data-gen -- verify --repository <数据仓库目录>
 - `format`（`genshin-go-data-repository`）与 `version`（当前 `1`）；
 - `gameVersion`、`generatedAt`；
 - `sources`：三源 `revision`（有 git 时取 HEAD，无 git 时记为 `dir:<目录名>`）、`identifier` 与可选 `commitTime`；
+- `observation`：可选，观测枢快照的 `fetchedAt` 与文件 SHA-256；
 - `counts`：各分类与核心表计数；
 - `files`：除 `manifest.json` 自身外每个输出文件的相对路径、字节数与 SHA-256。
+
+`pack` 只从已验证仓库读取，向 `dist/` 写出 4 个客户端产物：
+
+```text
+dist/
+  encyclopedia-v3.json            GamePack<EntityCatalog>，format 3
+  encyclopedia-v3.json.deflate    上述明文的 raw deflate 基线
+  game-data-v2.json               GameDataTable，format 2（7 张映射表）
+  game-data-v2.json.deflate       上述明文的 raw deflate 基线
+```
+
+两套 JSON 都是紧凑 UTF-8，末尾 `checksum` 为除该成员外全部字节加对象结尾 `}` 的小写 SHA-256；编码完全复用 `genshin-data::container`。资料包正文裁剪为客户端实体目录（10 个资料分类 + `growthTable`），数据表正文裁剪为抓包所需 7 张映射表，不包含冲突报告、覆盖率报告或仓库清单。
 
 ## 确定性保证
 
 - 所有实体按内部 ID、`sortOrder` 或阶段序号排序；核心表按等级/星级排序；卡池按类型、开始时间、版本与期数排序。
 - JSON 使用 `serde_json` 的稳定 pretty 输出，字段顺序由结构体声明顺序固定；文件集合用 `BTreeMap` 排序。
 - `generatedAt` 策略：显式 `--generated-at` 优先；否则取三源 git 提交时间最大值；无 git 时固定为 `1970-01-01T00:00:00Z`。
-- 相同输入、相同参数连续构建两次，全部文件逐字节一致；集成测试 `second_build_is_byte_identical` 断言该契约。
+- 相同输入、相同参数连续构建两次，全部文件逐字节一致；集成测试 `second_build_is_byte_identical` 与 `second_pack_is_byte_identical` 断言该契约。
 
 ## 冲突裁决
 
@@ -84,7 +143,8 @@ cargo run -p genshin-data-gen -- verify --repository <数据仓库目录>
 1. 高优先级来源提供非空值时直接采用，不覆盖空值。
 2. 低优先级来源提供不同非空值时保留高优先级值，并把双方来源、字段与值写入 `reports/conflicts.json`。
 3. 低优先级来源只在字段缺失时补齐。
-4. 三源都缺少必填字段时 `build` 失败；缺少可选文案/图标时写入 `reports/coverage.json`。
+4. 观测枢快照只在 `iconUrl` 缺失时补齐，不覆盖已有官方图链。
+5. 三源都缺少必填字段时 `build` 失败；缺少可选文案/图标时写入 `reports/coverage.json`。
 
 ## GOOD 键与碰撞门禁
 
@@ -104,6 +164,13 @@ cargo run -p genshin-data-gen -- verify --repository <数据仓库目录>
 6. 材料、成就合辑、秘境怪物、食物角色/基础料理与抓包套装键的引用存在性；
 7. manifest 计数与实际条目数一致。
 
+指定 `--dist` 时额外校验 4 个打包产物：
+
+1. `GamePack<EntityCatalog>` 与 `GameDataTable` 的 format/version/末尾 SHA-256；
+2. `.deflate` 解压后与明文**逐字节一致**；
+3. 强类型反序列化、`EntityCatalog::validate` 与索引构建；
+4. 10 个资料分类与 7 张映射表的最低条目数。夹具规模默认每类至少 1 条；`--release-minimums` 切换到发布阈值（角色 100、武器 200、材料 700、成就 1200 等）。
+
 ## 测试接缝
 
 ```powershell
@@ -112,8 +179,19 @@ cargo clippy -p genshin-data-gen --all-targets -- -D warnings
 ```
 
 - `tests/data/{anime,snap,genshin-db}`：最小隔离夹具，覆盖 `build → verify`、冲突裁决、缺字段告警、二次构建零 diff、哈希篡改、缺失文件与键碰撞 fail-closed。
+- `tests/data/observation/snapshot.json`：观测枢快照夹具，覆盖五类图标补齐、角色/武器/圣遗物兜底、manifest 抓取时间与 SHA-256、`build → pack → verify` 端到端，以及第三方域名注入的非零退出。
 - `src/convert.rs` 单测覆盖旅行者 7 元素技能库、奇偶/星锋剑规则与 `AvatarExtraLevelExcelConfigData` 混淆字段结构校验。
-- `real_upstream_build` 为 `#[ignore]` 用例，设置 `GENSHIN_DATA_GEN_ANIME_GAME_DATA`、`GENSHIN_DATA_GEN_SNAP_METADATA`、`GENSHIN_DATA_GEN_GENSHIN_DB` 后手动执行。
+- `real_upstream_build` 为 `#[ignore]` 用例，设置 `GENSHIN_DATA_GEN_ANIME_GAME_DATA`、`GENSHIN_DATA_GEN_SNAP_METADATA`、`GENSHIN_DATA_GEN_GENSHIN_DB`（可选 `GENSHIN_DATA_GEN_OBSERVATION_SNAPSHOT`）后手动执行，并继续跑 `pack` 与发布阈值校验。
+
+## 内存基线
+
+`examples/pack_memory.rs` 是只依赖 `genshin-data` 的解析 harness，不启动 UI：
+
+```powershell
+cargo run --release -p genshin-data-gen --example pack_memory -- dist/encyclopedia-v3.json
+```
+
+输出 `parsed pack: heap now … MiB, peak … MiB`。旧动态键值树基线为 32.11 MiB（`docs/performance/baseline.md`）。完整应用级常驻堆内存探针要等 #142 的运行时加载器，**应用级 ≤12 MiB 在 #142 验收**；本轮只记录 harness 与仓库/产物规模，不伪造应用级结论。
 
 ## 依赖隔离
 

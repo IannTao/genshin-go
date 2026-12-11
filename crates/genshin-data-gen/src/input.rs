@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::GenError;
+use crate::observation::ObservationSnapshot;
 
 /// Core table keys loaded from `AnimeGameData`.
 pub(crate) const CORE_AVATAR_CURVE: &str = "avatarCurve";
@@ -385,6 +386,8 @@ pub(crate) struct SourceBundle {
     pub data: Vec<SourceData>,
     /// Warnings raised while loading.
     pub warnings: Vec<CoverageWarning>,
+    /// Optional offline 观测枢 icon snapshot.
+    pub observation: Option<ObservationSnapshot>,
 }
 
 /// Options controlling one offline build.
@@ -396,6 +399,8 @@ pub struct BuildOptions {
     pub snap_metadata: PathBuf,
     /// Root of a local `genshin-db` checkout.
     pub genshin_db: PathBuf,
+    /// Optional offline 观测枢 `channel_id=189` icon snapshot file.
+    pub observation_snapshot: Option<PathBuf>,
     /// Destination data repository directory.
     pub output: PathBuf,
     /// Game version recorded in the manifest.
@@ -427,6 +432,11 @@ pub(crate) fn load_sources(options: &BuildOptions) -> Result<SourceBundle, GenEr
     );
 
     let mut warnings = Vec::new();
+    let observation = options
+        .observation_snapshot
+        .as_deref()
+        .map(ObservationSnapshot::load)
+        .transpose()?;
     let anime = load_anime(&options.anime_game_data, &mut warnings)?;
     let snap = load_snap(&options.snap_metadata, &mut warnings)?;
     let genshin = load_genshin_db(&options.genshin_db, &mut warnings)?;
@@ -435,6 +445,7 @@ pub(crate) fn load_sources(options: &BuildOptions) -> Result<SourceBundle, GenEr
         refs,
         data: vec![anime, snap, genshin],
         warnings,
+        observation,
     })
 }
 

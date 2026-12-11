@@ -71,6 +71,13 @@ impl MergedRecord {
             .and_then(|name| self.sources.get(*name).copied())
     }
 
+    /// Sets one non-empty text field that an offline enrichment pass added.
+    pub(crate) fn set_text(&mut self, name: &str, value: Option<String>) {
+        if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
+            self.fields.insert(name.to_owned(), FieldValue::Text(value));
+        }
+    }
+
     /// Returns a numeric field.
     pub(crate) fn number(&self, names: &[&str]) -> Option<f64> {
         self.first(names).and_then(FieldValue::as_f64)
@@ -237,6 +244,7 @@ mod tests {
             )]),
             data: vec![anime, snap, genshin],
             warnings: Vec::new(),
+            observation: None,
         }
     }
 

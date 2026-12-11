@@ -49,6 +49,7 @@ use crate::input::{
     CoverageWarning, Domain as SourceDomain, SourceBundle, SourceName,
 };
 use crate::merge::{Conflict, MergedRecord, merge_domain};
+use crate::observation::{ObservationKind, ObservationSnapshot, validate_icon_url};
 
 /// One special growth rule recorded in `core/growth-rules.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +104,8 @@ pub(crate) struct Converted {
     pub conflicts: Vec<Conflict>,
     /// Coverage warnings.
     pub warnings: Vec<CoverageWarning>,
+    /// Icons filled from the observation snapshot, keyed by report category.
+    pub icons: BTreeMap<String, usize>,
 }
 
 /// Converts the merged sources into strong typed documents.
@@ -117,23 +120,23 @@ pub(crate) fn convert(bundle: &SourceBundle) -> Result<Converted, GenError> {
 
     let weapons_domain = merge_domain(SourceDomain::Weapons, bundle)?;
     conflicts.extend(weapons_domain.conflicts);
-    let weapon_records = weapons_domain.records;
+    let mut weapon_records = weapons_domain.records;
 
     let artifacts_domain = merge_domain(SourceDomain::ArtifactSets, bundle)?;
     conflicts.extend(artifacts_domain.conflicts);
-    let artifact_records = artifacts_domain.records;
+    let mut artifact_records = artifacts_domain.records;
 
     let materials_domain = merge_domain(SourceDomain::Materials, bundle)?;
     conflicts.extend(materials_domain.conflicts);
-    let material_records = materials_domain.records;
+    let mut material_records = materials_domain.records;
 
     let domains_domain = merge_domain(SourceDomain::Domains, bundle)?;
     conflicts.extend(domains_domain.conflicts);
-    let domain_records = domains_domain.records;
+    let mut domain_records = domains_domain.records;
 
     let enemies_domain = merge_domain(SourceDomain::Enemies, bundle)?;
     conflicts.extend(enemies_domain.conflicts);
-    let enemy_records = enemies_domain.records;
+    let mut enemy_records = enemies_domain.records;
 
     let achievements_domain = merge_domain(SourceDomain::Achievements, bundle)?;
     conflicts.extend(achievements_domain.conflicts);
@@ -141,15 +144,76 @@ pub(crate) fn convert(bundle: &SourceBundle) -> Result<Converted, GenError> {
 
     let groups_domain = merge_domain(SourceDomain::AchievementGroups, bundle)?;
     conflicts.extend(groups_domain.conflicts);
-    let group_records = groups_domain.records;
+    let mut group_records = groups_domain.records;
 
     let foods_domain = merge_domain(SourceDomain::Foods, bundle)?;
     conflicts.extend(foods_domain.conflicts);
-    let food_records = foods_domain.records;
+    let mut food_records = foods_domain.records;
 
     let crafts_domain = merge_domain(SourceDomain::Crafts, bundle)?;
     conflicts.extend(crafts_domain.conflicts);
     let craft_records = crafts_domain.records;
+
+    let mut icons = BTreeMap::new();
+    if let Some(snapshot) = bundle.observation.as_ref() {
+        patch_icons(
+            &mut character_records,
+            ObservationKind::Character,
+            snapshot,
+            &mut icons,
+        );
+        patch_icons(
+            &mut weapon_records,
+            ObservationKind::Weapon,
+            snapshot,
+            &mut icons,
+        );
+        patch_icons(
+            &mut artifact_records,
+            ObservationKind::ArtifactSet,
+            snapshot,
+            &mut icons,
+        );
+        patch_icons(
+            &mut domain_records,
+            ObservationKind::Domain,
+            snapshot,
+            &mut icons,
+        );
+        patch_icons(
+            &mut enemy_records,
+            ObservationKind::Enemy,
+            snapshot,
+            &mut icons,
+        );
+        patch_material_icons(&mut material_records, &craft_records, snapshot, &mut icons);
+        patch_icons(
+            &mut food_records,
+            ObservationKind::Food,
+            snapshot,
+            &mut icons,
+        );
+        patch_icons(
+            &mut group_records,
+            ObservationKind::AchievementGroup,
+            snapshot,
+            &mut icons,
+        );
+    }
+    for (records, domain) in [
+        (&character_records, "characters"),
+        (&weapon_records, "weapons"),
+        (&artifact_records, "artifact-sets"),
+        (&material_records, "materials"),
+        (&domain_records, "domains"),
+        (&enemy_records, "enemies"),
+        (&achievement_records, "achievements"),
+        (&group_records, "achievement-groups"),
+        (&food_records, "foods"),
+        (&craft_records, "crafts"),
+    ] {
+        validate_icon_urls(records, domain)?;
+    }
 
     let material_keys = derive_material_keys(&material_records)?;
     let material_names: BTreeMap<u32, String> = material_records
@@ -223,7 +287,111 @@ pub(crate) fn convert(bundle: &SourceBundle) -> Result<Converted, GenError> {
         growth_rules,
         conflicts,
         warnings,
+        icons,
     })
+}
+
+/// Fills missing `iconUrl` values from one observation category.
+///
+/// Domains match by entrance name first and fall back to the dungeon display
+/// name; every other category matches by exact Chinese name. A record that
+/// stays unmatched keeps its `iconName` and an empty `iconUrl`.
+fn patch_icons(
+    records: &mut [MergedRecord],
+    kind: ObservationKind,
+    snapshot: &ObservationSnapshot,
+    icons: &mut BTreeMap<String, usize>,
+) {
+    for record in records {
+        if record.trimmed(&["iconUrl"]).is_some() {
+            continue;
+        }
+        let matched = if kind == ObservationKind::Domain {
+            record
+                .trimmed(&["entrance"])
+                .and_then(|name| snapshot.icon_url(kind, name))
+                .or_else(|| {
+                    record
+                        .trimmed(&["name"])
+                        .and_then(|name| snapshot.icon_url(kind, name))
+                })
+        } else {
+            record
+                .trimmed(&["name"])
+                .and_then(|name| snapshot.icon_url(kind, name))
+        };
+        if let Some(url) = matched {
+            record.set_text("iconUrl", Some(url.to_owned()));
+            *icons.entry(kind.count_key().to_owned()).or_default() += 1;
+        }
+    }
+}
+
+/// Fills material icons, including the synthesis-output fallback.
+///
+/// A synthesis material without its own icon reuses the icon of the material
+/// produced by a recipe that consumes it. The fallback never invents a URL: it
+/// only copies an icon that another material already resolved.
+fn patch_material_icons(
+    records: &mut [MergedRecord],
+    crafts: &[MergedRecord],
+    snapshot: &ObservationSnapshot,
+    icons: &mut BTreeMap<String, usize>,
+) {
+    patch_icons(records, ObservationKind::Material, snapshot, icons);
+
+    let resolved: BTreeMap<u32, String> = records
+        .iter()
+        .filter_map(|record| Some((record.id, record.trimmed(&["iconUrl"])?.to_owned())))
+        .collect();
+    let mut ingredient_products: BTreeMap<u32, u32> = BTreeMap::new();
+    for craft in crafts {
+        let Some(result) = craft.u32(&["resultItemId"]) else {
+            continue;
+        };
+        let Some(items) = craft.json(&["recipe"]).and_then(Value::as_array) else {
+            continue;
+        };
+        for item in items {
+            let Some(id) = value_u32(item, &["id", "Id"]) else {
+                continue;
+            };
+            ingredient_products.entry(id).or_insert(result);
+        }
+    }
+
+    for record in records {
+        if record.trimmed(&["iconUrl"]).is_some() {
+            continue;
+        }
+        let Some(product) = ingredient_products.get(&record.id) else {
+            continue;
+        };
+        let Some(url) = resolved.get(product) else {
+            continue;
+        };
+        record.set_text("iconUrl", Some(url.clone()));
+        *icons.entry("materials-synthesis".to_owned()).or_default() += 1;
+    }
+}
+
+/// Rejects any merged `iconUrl` that is not HTTPS on an official host.
+fn validate_icon_urls(records: &[MergedRecord], domain: &'static str) -> Result<(), GenError> {
+    for record in records {
+        let Some(url) = record.trimmed(&["iconUrl"]) else {
+            continue;
+        };
+        validate_icon_url(url).map_err(|reason| GenError::IconUrlRejected {
+            domain,
+            name: record
+                .trimmed(&["name"])
+                .or_else(|| record.trimmed(&["entrance"]))
+                .map_or_else(|| record.id.to_string(), ToOwned::to_owned),
+            url: url.to_owned(),
+            reason,
+        })?;
+    }
+    Ok(())
 }
 
 fn drop_duplicate_traveler(records: &mut Vec<MergedRecord>, warnings: &mut Vec<CoverageWarning>) {
@@ -1835,7 +2003,7 @@ fn build_achievement_groups(
                 record
                     .trimmed(&["iconName"])
                     .map_or_else(String::new, ToOwned::to_owned),
-                None,
+                record.trimmed(&["iconUrl"]).map(ToOwned::to_owned),
             ),
         });
     }
