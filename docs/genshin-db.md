@@ -145,8 +145,8 @@ cargo test --locked --lib published_release_asset -- --ignored  # 真实网络�
 - `GENSHIN_GO_ENCYCLOPEDIA`：运行时离线覆盖路径；命中后不访问网络。隔离夹具测试前注入仓库基线，并在结束时还原原值。
 - `GENSHIN_GO_ENCYCLOPEDIA_URL`：运行时下载地址覆盖。根组件测试指向本地回环 URL，真实网络下载路径与错误映射由 Rust 单元测试覆盖。
 - `GENSHIN_GO_ENCYCLOPEDIA_FIXTURE`：逗号分隔的离线更新响应序列（`valid` 返回重标为 7.3 的内置基线，`corrupt` 返回坏包，`timeout` 模拟下载超时，`invalid` 模拟网络失败），供根组件测试按「成功、坏包、超时」验证手动检查更新的原子刷新与失败回退。
-- `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH`：设置为 `off`（或 `0` / `false`）时跳过启动时的后台检查更新，供根组件测试手动控制刷新时机；未设置时保持启动后台更新。
+- `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH`：启动自动检查的环境变量覆盖，优先级高于「系统设置 → 资料库」的「资料包自动检查」；设置为 `off`（或 `0` / `false`）时跳过启动时的后台检查更新，供根组件测试手动控制刷新时机，未设置时按设置项决定。
 - `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
-- 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；缓存上限切换与「清理图片缓存」分别调用 `ImageCache::set_limit()` / `clear()`，上限随 `<应用数据目录>/image-cache/index.json` 持久化。
+- 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；「资料包自动检查」持久化到 `settings.json` 的 `updates.encyclopedia.auto_check`（默认开启），关闭后不影响手动检查与已有缓存；「重置资料包缓存」先重命名缓存再删除，失败回滚原缓存，成功则回退内置资料包，不触碰数据库、图片缓存与其他设置。缓存上限切换与「清理图片缓存」分别调用 `ImageCache::set_limit()` / `clear()`，上限随 `<应用数据目录>/image-cache/index.json` 持久化。
 - `scripts/test-encyclopedia.ps1` 不访问网络，使用仓库内夹具与基线副本验证投影和发布脚本。
 - `crates/core/src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则；成就管理改为从资料包构建合辑、版本、原石与隐藏元数据，并保留目录外成就。

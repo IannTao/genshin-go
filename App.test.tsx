@@ -225,12 +225,20 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(generalIndicator).not.toBe(libraryIndicator);
 
   await app.press("id:settings-tab-updates");
-  expect(app.texts()).toContain("应用更新将在后续版本接入；资料包手动检查在资料库。");
-  expect(app.shows("id:encyclopedia-auto-check")).toBe(true);
+  expect(app.texts()).toContain("当前版本只保存更新偏好，不会下载或安装应用更新。");
+  expect(app.shows("id:app-auto-check")).toBe(true);
+  expect(app.shows("id:encyclopedia-auto-check")).toBe(false);
+  expect(app.texts()).toContain("固定 24 小时（暂不支持调整）");
+  expect(app.texts()).toContain("稳定版");
+  expect(app.texts()).toContain("体验版通道将在发布流水线就绪后开放，当前不可选择。");
+  expect(app.texts()).toContain("资料包的手动检查与自动检查在资料库。");
   await app.press("id:settings-tab-general");
 
   await app.press("id:settings-tab-library");
   expect(app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor).toBeTruthy();
+  expect(app.shows("id:encyclopedia-auto-check")).toBe(true);
+  expect(app.shows("id:encyclopedia-reset")).toBe(true);
+  expect(app.texts()).toContain("重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。");
   expect(app.texts()).toContain("当前资料版本");
   expect(app.texts().some(t => t.startsWith("已用 "))).toBe(true);
   expect(app.texts()).toContain("缓存空间上限");
@@ -263,6 +271,10 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
       expect(app.shows("id:settings-tab-updates")).toBe(true);
       expect(app.shows("id:settings-tab-library")).toBe(true);
       expect(app.shows("id:settings-tab-about")).toBe(true);
+      await app.press("id:settings-tab-updates");
+      expect(app.shows("id:app-auto-check")).toBe(true);
+      expect(app.texts()).toContain("体验版通道将在发布流水线就绪后开放，当前不可选择。");
+      await app.press("id:settings-tab-general");
       expect(app.texts()).not.toContain("备份与恢复");
       expect(app.viewStyle("id:settings-tab-indicator-general")?.backgroundColor).toBeTruthy();
     }
@@ -285,7 +297,7 @@ windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts
   await app.press("id:nav-settings");
   await app.press("id:theme-option-dark");
   await app.press("id:sidebar-option-collapsed");
-  await app.press("id:settings-tab-updates");
+  await app.press("id:settings-tab-library");
   const enabledColor = app.viewStyle("id:encyclopedia-auto-check")?.backgroundColor;
   expect(enabledColor).toBeTruthy();
   await app.press("id:encyclopedia-auto-check");
@@ -296,14 +308,14 @@ windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts
   expect(reopened.shows("id:launcher-topbar >> label:切换浅色模式")).toBe(true);
   expect(reopened.shows("id:launcher-topbar >> label:展开侧栏")).toBe(true);
   await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-tab-updates");
+  await reopened.press("id:settings-tab-library");
   expect(reopened.viewStyle("id:encyclopedia-auto-check")?.backgroundColor).toBe(disabledColor);
 
   // Leave shared test data in the default appearance for later tests.
   await reopened.press("id:settings-tab-general");
   await reopened.press("id:sidebar-option-expanded");
   await reopened.press("id:theme-option-system");
-  await reopened.press("id:settings-tab-updates");
+  await reopened.press("id:settings-tab-library");
   await reopened.press("id:encyclopedia-auto-check");
   expect(reopened.viewStyle("id:encyclopedia-auto-check")?.backgroundColor)
     .not.toBe(disabledColor);
@@ -335,6 +347,22 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
   expect(app.texts().join("\n")).toContain("已继续使用");
   expect(app.texts()).toContain("在线更新");
   expect(app.texts()).toContain("7.3");
+
+  app.onDialog(() => "取消");
+  await app.press("id:encyclopedia-reset");
+  expect(app.dialogs()[0]).toMatchObject({
+    title: "确认重置资料包缓存？",
+    message: "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
+    buttons: ["取消", "确认重置"],
+  });
+  expect(app.texts()).toContain("7.3");
+
+  app.onDialog(() => "确认重置");
+  await app.press("id:encyclopedia-reset");
+  await app.waitFor("已重置资料包缓存，当前使用内置资料");
+  expect(app.texts()).toContain("内置资料包");
+  expect(app.texts()).toContain("7.2");
+  expect(app.texts()).not.toContain("7.3");
 });
 
 windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Settings, and theme across pages", async () => {
