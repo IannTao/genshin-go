@@ -25,7 +25,7 @@
 | `entities` | 全领域强类型实体模型：角色技能库、武器、圣遗物套装、材料、秘境、敌人、成就、成就合辑、食物与合成配方，含类型化图标字段与索引投影 |
 | `index` | GOOD 键 ↔ 内部 ID、成就阶段、材料反查与中文搜索索引 |
 | `growth` | 特殊成长规则、角色 1–100 / 武器 1–90 / 敌人曲线、经验表、95/100 级额外消耗、圣遗物主副词条档位与完整卡池历史 |
-| `calc` | 角色 / 武器 / 圣遗物试算与档位查询（扩展位） |
+| `calc` | 角色 / 武器 / 圣遗物试算与档位查询：面板属性、天赋倍率、命座加成、精炼与养成材料汇总 |
 
 ## 实体模型
 
@@ -33,7 +33,7 @@
 
 - `characters`：角色实体内聚 `skillDepots`。普通角色是 `CharacterDepots::Single`，恰好挂一个 `SkillDepot`；旅行者（空 `10000005` / 荧 `10000007`）是 `CharacterDepots::Traveler`，固定持有 7 个元素技能库。
 - 每个 `SkillDepot` 含普攻、战技、爆发（`labels` 模板与 1–15 级 `scaling` 参数）、固有天赋、1–6 层命座和天赋升级材料消耗；角色另含突破材料消耗。
-- `weapons`：类型、稀有度、基础攻击、`StatKey` 副属性、1–5 阶精炼被动与突破材料。
+- `weapons`：类型、稀有度、基础攻击、可选 `StatKey` 副属性与数值、命名成长曲线、1–5 阶精炼被动与突破材料。
 - `artifact_sets`：1/2/4 件套效果、可出部位、5 个部位文案与 5 个部位图标。
 - `materials`：分类、稀有度、来源、掉落秘境与开放日；`domains`、`enemies`、`achievements`、`achievement_groups`、`foods`、`crafts` 各自保留强类型奖励、敌人、阶段与配方字段。
 
@@ -55,6 +55,17 @@
 - **祈愿数据**：`GachaTable` 保存 301/302/400/500 共 304 条完整卡池历史（版本、顺序、中文标题、起止时间与 UP 五星/四星 ID），`standard_five_stars` 保存 8 名常驻五星角色与 10 把常驻五星武器。
 
 `data/growth.json` 的经验曲线与卡池历史分别来自仓库既有 `scripts/growth-rules.json` 与 MIT 许可的公开祈愿历史数据，等级曲线与圣遗物档位来自 MIT 许可的 `dvaJi/genshin-data` 共享表；来源说明见 `data/README.md`。
+
+## 试算引擎
+
+`calc` 只接收实体与 `GrowthTable` 引用，返回所有权结果，不修改实体、不读盘、不访问网络。`Character` 通过 `baseStats` / `ascensionStats` / `specializedStat` 记录角色 1 级面板与各突破阶段加成，`Weapon` 通过 `baseSecondaryStat` / `attackCurve` / `secondaryCurve` / `ascensionStats` 记录副属性数值与命名成长曲线；`weaponCurve.families` 保存 `GROW_CURVE_ATTACK_301` 等上游曲线族的每级倍率。
+
+- **角色**：`character_stats` 按 `base × 等级曲线 + 突破加成` 计算 HP / 攻击 / 防御，防御使用 HP 曲线；`character_growth_cost` 汇总 1–目标等级的突破材料、天赋 2–目标等级材料、累计经验与 `extraLevelCosts` 命星；`character_trial` 同时返回面板、命座后的天赋等级与材料。`character_stats` 与 `character_growth_cost` 都要求 `0..=6` 突破阶段与 `1..=100` 级，阶段越界返回 `LevelOutOfRange`，缺基础属性或阶段数据返回 `MissingField` / `MissingTableEntry`。
+- **天赋与命座**：`talent_multipliers` 从 `skillDepots` 读取 1–15 级参数并按标签模板渲染；`P` 表示 ×100 后追加 `%`，`F{n}` 保留 `n` 位小数，`I` 取整。命座采用通用 C3 元素战技 +3、C5 元素爆发 +3 规则（上限 13）；角色专属命座文案不解析，材料只累计到 10 级。
+- **武器**：`weapon_stats` 优先按 `attackCurve` / `secondaryCurve` 查命名曲线，缺命名曲线时回退到星级曲线；`weapon_refinement` 返回 1–5 阶精炼效果，`weapon_growth_cost` 汇总 1–90 级经验与突破材料。1–2 星武器的等级上限取自武器经验表。
+- **圣遗物**：`artifact_main_stat_tiers(slot, rarity)` 按部位过滤合法主词条并返回该星级实际存在的 0–20 级档位（花朵固定 HP、羽饰固定攻击，沙/杯/冠按游戏词条池）；`artifact_sub_stat_tiers(rarity)` 返回 HP / 攻击 / 防御 / 精通 / 充能 / 暴击率 / 暴击伤害各星级的滚落档位。
+
+属性与档位保持 `f64` 原值，不在中间步骤取整；天赋百分比文本与小数位按标签格式固定，界面可再按展示口径取整。结果顺序由 `BTreeMap` / 声明顺序固定，相同输入始终得到相同输出。
 
 ## 版本化文档
 

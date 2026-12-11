@@ -78,6 +78,21 @@ fn hutao() -> Character {
             1,
             vec![MaterialCost::new(material_key("Mora"), 20_000)],
         )],
+        base_stats: Some(CharacterBaseStats::new(1_000.0, 100.0, 50.0, 0.05, 0.5)),
+        ascension_stats: (1..=6)
+            .map(|phase| {
+                let index = usize::from(phase) - 1;
+                CharacterAscension::new(
+                    phase,
+                    [40, 50, 60, 70, 80, 90][index],
+                    [100.0, 200.0, 300.0, 400.0, 500.0, 600.0][index],
+                    [10.0, 20.0, 30.0, 40.0, 50.0, 60.0][index],
+                    [5.0, 10.0, 15.0, 20.0, 25.0, 30.0][index],
+                    [0.1, 0.2, 0.3, 0.4, 0.5, 0.6][index],
+                )
+            })
+            .collect(),
+        specialized_stat: Some(StatKey::CritDamage),
         icon: icon("UI_AvatarIcon_Hutao"),
         side_icon: SideIcon {
             side_icon_name: "UI_AvatarIcon_Side_Hutao".to_owned(),
@@ -129,6 +144,21 @@ fn traveler() -> Character {
             1,
             vec![MaterialCost::new(material_key("Mora"), 20_000)],
         )],
+        base_stats: Some(CharacterBaseStats::new(912.0, 90.0, 57.0, 0.05, 0.5)),
+        ascension_stats: (1..=6)
+            .map(|phase| {
+                let index = usize::from(phase) - 1;
+                CharacterAscension::new(
+                    phase,
+                    [40, 50, 60, 70, 80, 90][index],
+                    [80.0, 160.0, 240.0, 320.0, 400.0, 480.0][index],
+                    [8.0, 16.0, 24.0, 32.0, 40.0, 48.0][index],
+                    [4.0, 8.0, 12.0, 16.0, 20.0, 24.0][index],
+                    [0.1, 0.2, 0.3, 0.4, 0.5, 0.6][index],
+                )
+            })
+            .collect(),
+        specialized_stat: Some(StatKey::HpPercent),
         icon: icon("UI_AvatarIcon_PlayerBoy"),
         side_icon: SideIcon {
             side_icon_name: "UI_AvatarIcon_Side_PlayerBoy".to_owned(),
@@ -147,8 +177,11 @@ fn weapon() -> Weapon {
         weapon_type: WeaponType::Polearm,
         rarity: Rarity::Five,
         base_attack: 46.0,
-        secondary_stat: StatKey::CritDamage,
-        secondary_stat_text: "14.4%".to_owned(),
+        secondary_stat: Some(StatKey::CritDamage),
+        base_secondary_stat: Some(0.144),
+        secondary_stat_text: Some("14.4%".to_owned()),
+        attack_curve: Some("GROW_CURVE_ATTACK_301".to_owned()),
+        secondary_curve: Some("GROW_CURVE_CRITICAL_301".to_owned()),
         passive_name: "无羁的朱赤之蝶".to_owned(),
         refinements: (1..=5)
             .map(|rank| {
@@ -159,6 +192,17 @@ fn weapon() -> Weapon {
             1,
             vec![MaterialCost::new(material_key("Mora"), 10_000)],
         )],
+        ascension_stats: (1..=6)
+            .map(|phase| {
+                let index = usize::from(phase) - 1;
+                WeaponAscension::new(
+                    phase,
+                    [40, 50, 60, 70, 80, 90][index],
+                    [31.1, 62.2, 93.4, 124.5, 155.6, 186.7][index],
+                    0.0,
+                )
+            })
+            .collect(),
         icon: icon("UI_EquipIcon_Pole_Homa"),
         ascension_icon: AscensionIcon {
             ascension_icon_name: "UI_EquipIcon_Pole_Homa_Awaken".to_owned(),
@@ -574,7 +618,7 @@ fn weapon_round_trips_with_refinements_and_ascension_icon() {
     assert_eq!(weapon.rarity, Rarity::Five);
     assert_eq!(weapon.refinements.len(), 5);
     assert_eq!(weapon.refinements[4].rank, 5);
-    assert_eq!(weapon.secondary_stat, StatKey::CritDamage);
+    assert_eq!(weapon.secondary_stat, Some(StatKey::CritDamage));
 
     let value = serde_json::to_value(&weapon).expect("weapon serializes to a value");
     let object = value.as_object().expect("weapon is an object");
@@ -584,6 +628,49 @@ fn weapon_round_trips_with_refinements_and_ascension_icon() {
         object["ascensionIconUrl"],
         "https://assets.example.invalid/homa-awaken.png"
     );
+}
+
+#[test]
+fn character_and_weapon_validation_rejects_bad_growth_data() {
+    let mut character = hutao();
+    character.base_stats = Some(CharacterBaseStats::new(-1.0, 100.0, 50.0, 0.05, 0.5));
+    assert!(matches!(
+        character.validate(),
+        Err(DataError::InvalidTable {
+            table: "character.baseStats",
+            ..
+        })
+    ));
+
+    let mut character = hutao();
+    character.ascension_stats[1].phase = 1;
+    assert!(matches!(
+        character.validate(),
+        Err(DataError::InvalidTable {
+            table: "character.ascensionStats",
+            ..
+        })
+    ));
+
+    let mut weapon = weapon();
+    weapon.refinements[1].rank = 1;
+    assert!(matches!(
+        weapon.validate(),
+        Err(DataError::UnknownEnumValue {
+            kind: "RefinementRank",
+            ..
+        })
+    ));
+
+    let mut weapon = self::weapon();
+    weapon.ascension_stats[1].phase = 3;
+    assert!(matches!(
+        weapon.validate(),
+        Err(DataError::InvalidTable {
+            table: "weapon.ascensionStats",
+            ..
+        })
+    ));
 }
 
 #[test]

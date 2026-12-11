@@ -11,7 +11,7 @@
 //! checked-in baseline is embedded with [`GrowthTable::baseline`], so callers
 //! never read a file just to ask for a level multiplier.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 use std::sync::OnceLock;
@@ -240,7 +240,7 @@ impl CharacterCurve {
 }
 
 /// One weapon multiplier set for a level.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WeaponCurvePoint {
     /// Level from one to ninety.
@@ -249,6 +249,9 @@ pub struct WeaponCurvePoint {
     pub attack: [f64; 5],
     /// Critical-rate multipliers for rarity one through three.
     pub critical: [f64; 3],
+    /// Attack and critical multipliers keyed by their upstream curve name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub families: BTreeMap<String, f64>,
 }
 
 /// Attack and optional critical multiplier of one weapon rarity.
@@ -306,6 +309,38 @@ impl WeaponCurve {
         self.point(level)?.multipliers(rarity)
     }
 
+    /// Returns the multiplier of one named upstream growth curve.
+    pub fn family_multiplier(&self, level: u8, family: &str) -> Result<f64, DataError> {
+        let point = self.point(level)?;
+        point
+            .families
+            .get(family)
+            .copied()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| DataError::MissingTableEntry {
+                table: "weaponCurve",
+                key: format!("{level}:{family}"),
+            })
+    }
+
+    /// Returns the common secondary-stat multiplier of one level.
+    ///
+    /// Every weapon rarity shares the same critical multiplier at a level, so
+    /// callers that do not record a named secondary curve can still scale a
+    /// numeric secondary stat.
+    pub fn secondary_multiplier(&self, level: u8) -> Result<f64, DataError> {
+        let point = self.point(level)?;
+        point
+            .critical
+            .first()
+            .copied()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| DataError::InvalidTable {
+                table: "weaponCurve",
+                reason: "缺少副属性倍率".to_owned(),
+            })
+    }
+
     fn validate(&self) -> Result<(), DataError> {
         validate_curve_levels(
             "weaponCurve",
@@ -313,7 +348,12 @@ impl WeaponCurve {
             usize::from(WEAPON_MAX_LEVEL),
         )?;
         for point in &self.0 {
-            for value in point.attack.into_iter().chain(point.critical) {
+            for value in point
+                .attack
+                .into_iter()
+                .chain(point.critical)
+                .chain(point.families.values().copied())
+            {
                 validate_positive("weaponCurve", value)?;
             }
         }

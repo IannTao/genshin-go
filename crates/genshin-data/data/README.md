@@ -2,7 +2,7 @@
 
 `growth.json` 是 `growth::GrowthTable` 的编译期基线，由构建期整理的只读数据，不包含站点、图片或网络地址。
 
-- **角色 / 武器 / 敌人等级曲线，圣遗物主副词条档位**：取自 MIT 许可的 [`dvaJi/genshin-data`](https://github.com/dvaJi/genshin-data) 共享表（`src/shared/curves.json`、`src/shared/artifacts.json`），按本 crate 的字段裁剪并去掉无用列。
+- **角色 / 武器 / 敌人等级曲线，圣遗物主副词条档位**：取自 MIT 许可的 [`dvaJi/genshin-data`](https://github.com/dvaJi/genshin-data) 共享表（`src/shared/curves.json`、`src/shared/artifacts.json`），按本 crate 的字段裁剪并去掉无用列；武器曲线额外保留 `families` 中 `GROW_CURVE_ATTACK_101`..`305` 与 `GROW_CURVE_CRITICAL_101`..`301` 的原始曲线族倍率，供按武器命名曲线试算。
 - **角色 / 武器累计经验**：取自仓库内 `scripts/growth-rules.json`，由既有 genshin-db 投影流程维护；角色 91–100 级没有额外经验，基线将 90 级累计值延长到 100 级。
 - **95 / 100 级额外消耗**：无主的命星 `104300`，95 级 1 个、100 级 2 个，与游戏内 7/8 阶突破规则一致。
 - **卡池历史**：取自 MIT 许可的 [`ky3-studio/ky3-Launcher`](https://github.com/ky3-studio/ky3-Launcher) 简体中文 `GachaEvent.json`，保留 301/302/400/500 四类卡池的版本、顺序、标题、起止时间与 UP 列表。

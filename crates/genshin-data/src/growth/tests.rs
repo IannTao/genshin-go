@@ -124,6 +124,26 @@ fn weapon_curve_covers_levels_one_to_ninety_for_every_rarity() {
     assert_eq!(one.attack, 7.346);
     assert_eq!(one.critical, Some(4.594));
 
+    assert_eq!(
+        curve
+            .family_multiplier(90, "GROW_CURVE_ATTACK_301")
+            .expect("five-star family"),
+        9.173
+    );
+    assert_eq!(
+        curve
+            .secondary_multiplier(90)
+            .expect("secondary multiplier"),
+        4.594
+    );
+    assert!(matches!(
+        curve.family_multiplier(90, "GROW_CURVE_UNKNOWN"),
+        Err(DataError::MissingTableEntry {
+            table: "weaponCurve",
+            ..
+        })
+    ));
+
     assert!(matches!(
         curve.point(0),
         Err(DataError::LevelOutOfRange {

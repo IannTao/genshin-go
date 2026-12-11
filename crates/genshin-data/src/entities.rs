@@ -781,6 +781,103 @@ impl TravelerDepots {
     }
 }
 
+/// Level-one combat stats of one character before ascension bonuses.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterBaseStats {
+    /// Level-one HP.
+    pub hp: f64,
+    /// Level-one attack.
+    pub attack: f64,
+    /// Level-one defense.
+    pub defense: f64,
+    /// Base critical-hit rate, usually `0.05`.
+    pub crit_rate: f64,
+    /// Base critical-hit damage, usually `0.5`.
+    pub crit_damage: f64,
+}
+
+impl CharacterBaseStats {
+    /// Creates one level-one stat block.
+    #[must_use]
+    pub const fn new(hp: f64, attack: f64, defense: f64, crit_rate: f64, crit_damage: f64) -> Self {
+        Self {
+            hp,
+            attack,
+            defense,
+            crit_rate,
+            crit_damage,
+        }
+    }
+}
+
+/// Stat bonus granted by one character ascension phase.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterAscension {
+    /// Ascension phase from one to six.
+    pub phase: u8,
+    /// Highest level reachable in this phase.
+    pub max_level: u8,
+    /// HP added after ascension.
+    pub hp: f64,
+    /// Attack added after ascension.
+    pub attack: f64,
+    /// Defense added after ascension.
+    pub defense: f64,
+    /// Ascension stat added by this phase.
+    pub specialized: f64,
+}
+
+impl CharacterAscension {
+    /// Creates one character ascension bonus.
+    #[must_use]
+    pub const fn new(
+        phase: u8,
+        max_level: u8,
+        hp: f64,
+        attack: f64,
+        defense: f64,
+        specialized: f64,
+    ) -> Self {
+        Self {
+            phase,
+            max_level,
+            hp,
+            attack,
+            defense,
+            specialized,
+        }
+    }
+}
+
+/// Attack and secondary-stat bonus granted by one weapon ascension phase.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeaponAscension {
+    /// Ascension phase from one to six.
+    pub phase: u8,
+    /// Highest level reachable in this phase.
+    pub max_level: u8,
+    /// Base attack added after ascension.
+    pub attack: f64,
+    /// Secondary stat added after ascension.
+    pub specialized: f64,
+}
+
+impl WeaponAscension {
+    /// Creates one weapon ascension bonus.
+    #[must_use]
+    pub const fn new(phase: u8, max_level: u8, attack: f64, specialized: f64) -> Self {
+        Self {
+            phase,
+            max_level,
+            attack,
+            specialized,
+        }
+    }
+}
+
 /// Character skill repertoire.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "depot", rename_all = "camelCase")]
@@ -821,6 +918,15 @@ pub struct Character {
     pub birthday: Option<String>,
     /// Ascension material costs.
     pub ascension_costs: Vec<AscensionCost>,
+    /// Level-one combat stats; absent when the source does not record them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_stats: Option<CharacterBaseStats>,
+    /// Ascension stat bonuses in ascending phase order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ascension_stats: Vec<CharacterAscension>,
+    /// Ascension stat raised by [`CharacterAscension::specialized`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specialized_stat: Option<StatKey>,
     /// Base icon.
     #[serde(flatten)]
     pub icon: Icon,
@@ -897,10 +1003,10 @@ impl Character {
             .collect()
     }
 
-    /// Rejects an inconsistent Traveler or incomplete skill depot.
+    /// Rejects an inconsistent Traveler, incomplete skill depot, or bad stats.
     pub fn validate(&self) -> Result<(), DataError> {
         match &self.skill_depots {
-            CharacterDepots::Single(depot) => depot.validate(),
+            CharacterDepots::Single(depot) => depot.validate()?,
             CharacterDepots::Traveler(traveler) => {
                 if self.id != TRAVELER_AETHER_ID && self.id != TRAVELER_LUMINE_ID {
                     return Err(DataError::UnknownEnumValue {
@@ -908,9 +1014,103 @@ impl Character {
                         value: self.id.to_string(),
                     });
                 }
-                traveler.validate()
+                traveler.validate()?;
             }
         }
+        self.validate_stats()
+    }
+
+    fn validate_stats(&self) -> Result<(), DataError> {
+        if let Some(base) = self.base_stats {
+            for value in [
+                base.hp,
+                base.attack,
+                base.defense,
+                base.crit_rate,
+                base.crit_damage,
+            ] {
+                validate_stat_value("character.baseStats", value)?;
+            }
+        }
+        let mut previous_phase = 0;
+        for ascension in &self.ascension_stats {
+            if !(1..=6).contains(&ascension.phase) || ascension.phase <= previous_phase {
+                return Err(DataError::InvalidTable {
+                    table: "character.ascensionStats",
+                    reason: "突破阶段必须从 1 开始严格递增且不超过 6".to_owned(),
+                });
+            }
+            if !(1..=90).contains(&ascension.max_level) {
+                return Err(DataError::InvalidTable {
+                    table: "character.ascensionStats",
+                    reason: "突破阶段最高等级必须位于 1..=90".to_owned(),
+                });
+            }
+            for value in [
+                ascension.hp,
+                ascension.attack,
+                ascension.defense,
+                ascension.specialized,
+            ] {
+                validate_stat_value("character.ascensionStats", value)?;
+            }
+            previous_phase = ascension.phase;
+        }
+        Ok(())
+    }
+}
+
+impl Weapon {
+    /// Rejects negative stats, incomplete refinements, or bad ascension rows.
+    pub fn validate(&self) -> Result<(), DataError> {
+        validate_stat_value("weapon.baseAttack", self.base_attack)?;
+        if let Some(value) = self.base_secondary_stat {
+            validate_stat_value("weapon.baseSecondaryStat", value)?;
+        }
+        let mut ranks = [false; 5];
+        for refinement in &self.refinements {
+            let index = usize::from(refinement.rank).checked_sub(1);
+            match index {
+                Some(index) if index < ranks.len() && !ranks[index] => ranks[index] = true,
+                _ => {
+                    return Err(DataError::UnknownEnumValue {
+                        kind: "RefinementRank",
+                        value: refinement.rank.to_string(),
+                    });
+                }
+            }
+        }
+        let mut previous_phase = 0;
+        for ascension in &self.ascension_stats {
+            if !(1..=6).contains(&ascension.phase) || ascension.phase <= previous_phase {
+                return Err(DataError::InvalidTable {
+                    table: "weapon.ascensionStats",
+                    reason: "突破阶段必须从 1 开始严格递增且不超过 6".to_owned(),
+                });
+            }
+            if !(1..=90).contains(&ascension.max_level) {
+                return Err(DataError::InvalidTable {
+                    table: "weapon.ascensionStats",
+                    reason: "突破阶段最高等级必须位于 1..=90".to_owned(),
+                });
+            }
+            for value in [ascension.attack, ascension.specialized] {
+                validate_stat_value("weapon.ascensionStats", value)?;
+            }
+            previous_phase = ascension.phase;
+        }
+        Ok(())
+    }
+}
+
+fn validate_stat_value(table: &'static str, value: f64) -> Result<(), DataError> {
+    if value.is_finite() && value >= 0.0 {
+        Ok(())
+    } else {
+        Err(DataError::InvalidTable {
+            table,
+            reason: "数值必须是非负有限数".to_owned(),
+        })
     }
 }
 
@@ -956,16 +1156,30 @@ pub struct Weapon {
     pub rarity: Rarity,
     /// Level-one base attack.
     pub base_attack: f64,
-    /// Secondary stat.
-    pub secondary_stat: StatKey,
-    /// Formatted secondary stat value such as `9.6%`.
-    pub secondary_stat_text: String,
+    /// Secondary stat; absent when the weapon has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_stat: Option<StatKey>,
+    /// Numeric level-one secondary-stat value; absent when unrecorded or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_secondary_stat: Option<f64>,
+    /// Formatted secondary stat value such as `9.6%`; absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_stat_text: Option<String>,
+    /// Named attack growth curve such as `GROW_CURVE_ATTACK_301`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_curve: Option<String>,
+    /// Named secondary-stat growth curve such as `GROW_CURVE_CRITICAL_301`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_curve: Option<String>,
     /// Simplified Chinese passive name.
     pub passive_name: String,
     /// Refinement passives from one to five.
     pub refinements: Vec<RefinementPassive>,
     /// Ascension material costs.
     pub ascension_costs: Vec<AscensionCost>,
+    /// Ascension attack and secondary-stat bonuses in phase order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ascension_stats: Vec<WeaponAscension>,
     /// Base icon.
     #[serde(flatten)]
     pub icon: Icon,
@@ -1446,6 +1660,9 @@ impl EntityCatalog {
     pub fn validate(&self) -> Result<(), DataError> {
         for character in &self.characters {
             character.validate()?;
+        }
+        for weapon in &self.weapons {
+            weapon.validate()?;
         }
         if let Some(growth) = &self.growth_table {
             growth.validate()?;

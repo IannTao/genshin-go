@@ -21,7 +21,7 @@
 //!   and player-facing Chinese search indexes built from plain entity records.
 //! - [`growth`]: special growth rules, level curves, experience tables, extra
 //!   level costs, artifact main/sub-stat tiers, and the wish history.
-//! - [`calc`]: reserved extension point for calculation rules.
+//! - [`calc`]: deterministic character, weapon, and artifact trial rules.
 
 pub mod calc;
 pub mod container;
