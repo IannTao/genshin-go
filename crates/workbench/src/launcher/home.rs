@@ -1,9 +1,7 @@
 use super::launch::GameLauncher;
 use super::{
-    BODY_INK, BORDER, CARD, CONTROL, DesktopHost, DirectoryPurpose, INK, InstallationState,
-    MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, Page, SavedDirectory,
-    WorkbenchAppearance, action_button, action_button_with, button, card_surface,
-    find_installations, secondary_button_style, select, toggle_switch,
+    DesktopHost, DirectoryPurpose, InstallationState, Page, SavedDirectory, WorkbenchAppearance,
+    find_installations, select,
 };
 #[cfg(target_os = "windows")]
 use crate::presets::auto_wear::AutoWearSession;
@@ -12,10 +10,17 @@ use crate::{
     game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use genshin_go_ui::components::pill_badge_with_text_id;
+use genshin_go_ui::components::{
+    BadgeTone, action_button, action_button_with, button, card_surface, pill_badge_with_text_id,
+    secondary_button_style, toggle_switch_with,
+};
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::keyboard::{register_button, register_input, with_scope};
+use genshin_go_ui::tokens::{
+    BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG,
+    PRIMARY_INK,
+};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
@@ -201,13 +206,8 @@ fn card_header(
         )
         .child(view().flex_1().min_w(px(0.0)))
         .child(
-            pill_badge_with_text_id(
-                &format!("{badge_id}-text"),
-                badge,
-                NAV_ACTIVE_BG,
-                NAV_ACTIVE_INK,
-            )
-            .test_id(badge_id),
+            pill_badge_with_text_id(&format!("{badge_id}-text"), badge, BadgeTone::Accent)
+                .test_id(badge_id),
         )
 }
 
@@ -415,17 +415,19 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
     let buttons_proxy = proxy.clone();
     let auto_checked = auto_wear.clone();
     let auto_toggle = auto_wear.clone();
+    let auto_gate = auto_wear.clone();
     let auto_state = auto_wear.clone();
     let result_session = auto_wear.clone();
     let error_session = auto_wear.clone();
     let error_visibility = auto_wear.clone();
     let confirm_session = auto_wear.clone();
     let confirm_dialog_session = auto_wear.clone();
-    let (auto_switch, switch_handle) = toggle_switch(
+    let (auto_switch, switch_handle) = toggle_switch_with(
         "home-preset-auto-wear",
         "全局自动换装",
         move || auto_checked.is_enabled(),
         move || auto_toggle.toggle_global(),
+        move || auto_gate.is_enabled() || auto_gate.is_available(),
     );
     auto_wear.set_switch_handle(switch_handle);
     view()

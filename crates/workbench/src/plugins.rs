@@ -5,23 +5,21 @@ pub(crate) use genshin_go_core::plugins::*;
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess,
 };
-use crate::launcher::{
-    BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
-    DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SURFACE,
-    toggle_switch, toggle_switch_sized,
-};
+use crate::launcher::DesktopHost;
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use genshin_go_ui::components::{
-    ConfirmDialogProps, confirm_dialog as shared_confirm_dialog, pill_badge,
-    pill_badge_with_text_id,
+    BadgeTone, ConfirmDialogProps, SwitchSize, confirm_dialog as shared_confirm_dialog, pill_badge,
+    pill_badge_with_text_id, toggle_switch, toggle_switch_sized,
 };
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
 use genshin_go_ui::tokens::{
-    DIALOG_SURFACE, SUBTLE_BADGE_BG, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, WARNING_BADGE_BG,
-    WARNING_BADGE_INK, WARNING_BG, WARNING_BORDER, WARNING_INK,
+    BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
+    DIALOG_SURFACE, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK,
+    SUBTLE_BADGE_BG, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, WARNING_BG, WARNING_BORDER,
+    WARNING_INK,
 };
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
@@ -685,7 +683,7 @@ fn risk_card(controller: &PluginsSession) -> View {
     );
     controller.master_switch_handle.set(switch_handle);
 
-    let badge = pill_badge("风险提示", WARNING_BADGE_BG, WARNING_BADGE_INK);
+    let badge = pill_badge("风险提示", BadgeTone::Warning);
 
     let notice = view()
         .flex_1()
@@ -757,17 +755,12 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
     let status = game_proxy.clone();
     let detail = game_proxy.clone();
 
-    let builtin_badge = pill_badge_with_text_id(
-        "plugins-builtin-agent-badge",
-        "内置",
-        NAV_ACTIVE_BG,
-        NAV_ACTIVE_INK,
-    );
+    let builtin_badge =
+        pill_badge_with_text_id("plugins-builtin-agent-badge", "内置", BadgeTone::Accent);
     let version_badge = pill_badge_with_text_id(
         "plugins-builtin-agent-version",
         format!("v{AGENT_VERSION} · 协议 {AGENT_PROTOCOL_VERSION}"),
-        SUBTLE_BADGE_BG,
-        MUTED_INK,
+        BadgeTone::Subtle,
     );
 
     view()
@@ -1073,7 +1066,7 @@ fn plugin_info(meta: &PluginMeta) -> View {
                 .text_color(INK),
         );
     if let Some(version) = &meta.version {
-        title_row = title_row.child(pill_badge(version.clone(), SUBTLE_BADGE_BG, MUTED_INK));
+        title_row = title_row.child(pill_badge(version.clone(), BadgeTone::Subtle));
     }
     if let Some(developer) = &meta.developer {
         title_row = title_row.child(
@@ -1353,7 +1346,8 @@ fn bool_setting_switch(
             let next = bool_text(!bool_value(&value.get_untracked()));
             change_controller.update_plugin_setting(&change_dir, &change_section, next);
         },
-        (36.0, 20.0, 2.0, 16.0),
+        SwitchSize::Compact,
+        None,
     );
     view.flex_shrink_0()
 }

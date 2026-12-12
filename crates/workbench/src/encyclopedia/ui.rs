@@ -6,14 +6,11 @@ use super::{
     keys::StatKey,
 };
 use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
-use crate::launcher::{
-    ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, action_button,
-    secondary_button_style, selectable_button,
-};
+use genshin_go_ui::components::{action_button, secondary_button_style, selectable_button};
 use genshin_go_ui::keyboard::{register_button, register_input};
 use genshin_go_ui::tokens::{
-    RARITY_FIVE_BG, RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG,
-    RARITY_OTHER_INK,
+    ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, RARITY_FIVE_BG,
+    RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
 };
 use nsh_core::element::{image, input};
 use nsh_core::prelude::*;

@@ -1,14 +1,11 @@
 use super::{RosterContext, detail, load};
-use crate::{
-    encyclopedia::Category as EncyclopediaCategory,
-    launcher::{
-        BODY_INK, INK, MUTED_INK, action_button, button, card_heading, card_surface,
-        secondary_button_style, status_strip,
-    },
-};
+use crate::encyclopedia::Category as EncyclopediaCategory;
 use chrono::DateTime;
-use genshin_go_ui::components::tone_badge;
-use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::components::{
+    action_button, button, card_heading, card_surface, secondary_button_style, status_strip,
+    tone_badge,
+};
+use genshin_go_ui::tokens::{BODY_INK, INK, MUTED_INK, Tone};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 

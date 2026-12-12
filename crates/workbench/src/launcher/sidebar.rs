@@ -1,6 +1,9 @@
-use super::{
-    ACCENT, BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, Page, SURFACE,
-    WorkbenchAppearance, icon_svg, styled_tooltip,
+use super::{Page, WorkbenchAppearance};
+use genshin_go_ui::components::{
+    IconSize, StyledTooltipProps, TooltipOffset, icon_svg, styled_tooltip,
+};
+use genshin_go_ui::tokens::{
+    ACCENT, BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, SURFACE,
 };
 use nsh_core::AccessibilityCurrent;
 use nsh_core::prelude::*;
@@ -25,6 +28,8 @@ pub(super) fn sidebar(
         .gap_1()
         .bg(SURFACE)
         .text_color(INK)
+        .role(AccessibilityRole::Navigation)
+        .label("主导航")
         .child(
             scroll().flex_1().min_h(px(0.0)).child(
                 view().gap_1().children(
@@ -45,7 +50,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
     let meta = target.meta();
     let button = view()
         .test_id(meta.test_id)
-        .h(px(38.0))
+        .h(px(40.0))
         .rounded(px(6.0))
         .flex_row()
         .items_center()
@@ -58,12 +63,13 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
             current: selected().then_some(AccessibilityCurrent::Page),
             ..Default::default()
         })
-        .bg(move || if selected() { NAV_ACTIVE_BG } else { SURFACE })
+        .bg(SURFACE)
         .hover(|style| style.bg(NAV_HOVER_BG))
+        .selected(|style| style.bg(NAV_ACTIVE_BG))
         .tooltip(styled_tooltip(
-            Placement::Right,
-            8.0,
-            move || !appearance.is_collapsed(),
+            StyledTooltipProps::new(Placement::Right)
+                .offset(TooltipOffset::Loose)
+                .disabled(move || !appearance.is_collapsed()),
             meta.label,
         ))
         .child(view().w(px(3.0)).h(px(20.0)).rounded(px(2.0)).bg(move || {
@@ -81,7 +87,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                 .items_center()
                 .gap_3()
                 .style_when(move || appearance.is_collapsed(), Styled::justify_center)
-                .child(icon_svg(meta.icon, 20.0).text_color(move || {
+                .child(icon_svg(meta.icon, IconSize::Medium).text_color(move || {
                     if selected() {
                         NAV_ACTIVE_INK
                     } else {

@@ -5,10 +5,12 @@
 //! or caches remote reward icons.
 use crate::{
     community_sign_in::{AuthGuard, Clock, Completion, Failure},
-    launcher::{DANGER_INK, MiyoushePort, button, toggle_switch},
+    launcher::MiyoushePort,
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
+use genshin_go_ui::components::{button, toggle_switch};
+use genshin_go_ui::tokens::DANGER_INK;
 use nsh_core::element::{AnyElement, Memo, timer};
 use nsh_core::prelude::*;
 use std::{

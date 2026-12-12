@@ -1,11 +1,12 @@
 //! Locally managed game UID spaces and the current verified account.
-use crate::launcher::{
-    BORDER, CARD, INK, button, focusable_button, segment_button, segmented_control,
-};
 use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::components::{
+    action_button, button, focusable_button, segment_button, segmented_control,
+};
 use genshin_go_ui::keyboard::{FocusHandle, register_input, restore_focus};
+use genshin_go_ui::tokens::{BORDER, CARD, INK};
 use nsh_core::prelude::*;
 
 pub use genshin_go_core::model::{Profile, VerifiedAccount, validate_uid};
@@ -81,9 +82,8 @@ pub(crate) fn spaces(
                         .map(|uid| {
                             let db = switch.clone();
                             let switch_id = format!("profile-switch-uid-{uid}");
-                            crate::launcher::action_button(
-                                format!("切换至 UID：{uid}"),
-                                move || match db
+                            action_button(format!("切换至 UID：{uid}"), move || {
+                                match db
                                     .as_ref()
                                     .map_err(Clone::clone)
                                     .and_then(|db| db.select_uid(&uid, false))
@@ -94,8 +94,8 @@ pub(crate) fn spaces(
                                         message.set(String::new());
                                     }
                                     Err(error) => message.set(error),
-                                },
-                            )
+                                }
+                            })
                             .test_id(&switch_id)
                             .bg(CARD)
                             .text_color(INK)

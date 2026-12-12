@@ -3,15 +3,18 @@ use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia},
     game_proxy::{EquippedSlot, GameProxyAccess},
     inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label},
-    launcher::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG, action_button, toggle_switch_sized},
     local_db::LocalDb,
     presets::{
         self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome, WearResult,
         auto_wear::{self, AutoWearSession},
     },
 };
-use genshin_go_ui::components::{ConfirmDialogProps, action_button_with, confirm_dialog};
+use genshin_go_ui::components::{
+    ConfirmDialogProps, SwitchSize, action_button, action_button_with, confirm_dialog,
+    toggle_switch_sized_with,
+};
 use genshin_go_ui::keyboard::{FocusHandle, register_input};
+use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1373,7 +1376,7 @@ fn automation_section(
     let toggle_automation = preset.automation.clone();
     let toggle_auto_wear = auto_wear.clone();
     let toggle_signals = *signals;
-    let (auto_switch, _) = toggle_switch_sized(
+    let (auto_switch, _) = toggle_switch_sized_with(
         &format!("profile-character-detail-preset-{index}-auto-toggle"),
         format!("切换预设「{}」自动换装", preset.name),
         move || enabled,
@@ -1395,7 +1398,8 @@ fn automation_section(
                 toggle_signals,
             );
         },
-        (38.0, 22.0, 3.0, 16.0),
+        SwitchSize::Compact,
+        move || enabled || writable,
     );
     let mut section = view()
         .gap_1()

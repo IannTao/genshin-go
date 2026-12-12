@@ -241,7 +241,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 
 - **常规 UI `< 300ms`**：按压反馈 `100–160ms`，Tooltip/小 Popover `125–200ms`（同组连续悬浮后续项跳过延迟与动画），下拉菜单 `150–220ms`，确认弹窗/抽屉 `200–350ms`（上限 `400ms`），退场必须快于进场（例：进 `200ms` / 出 `150ms`）。
 - **禁用 `ease-in`**：进场与退场统一使用 `ease-out`（推荐强曲线 `cubic-bezier(0.23, 1, 0.32, 1)` 或软着陆 `cubic-bezier(0.22, 1, 0.36, 1)`）；同屏位移用 `ease-in-out`（`cubic-bezier(0.77, 0, 0.175, 1)`）；悬停着色用 `ease`；持续进度条用 `linear`。
-- **物理真实与 GPU 通道**：禁用 `scale(0)`——浮层统一从 `scale(0.95) + opacity: 0` 起步；Popover 锚定触发源角落，居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起等明确用户操作除外，可单次调用 `LayoutAnimation`）；动效状态必须在组件体创建一次，全局响应 `reduce_motion()`（全部退化为 `0ms` 即时切换）。
+- **物理真实与 GPU 通道**：禁用 `scale(0)`——浮层统一从 `scale(0.95) + opacity: 0` 起步；Popover 锚定触发源角落，居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起等明确用户操作除外，可单次调用 `LayoutAnimation`）；动效状态必须在组件体创建一次，全局响应 `reduce_motion()`（全部退化为 `0ms` 即时切换）。标准时长与守卫集中在 [crates/ui/src/motion.rs](crates/ui/src/motion.rs)。
 
 ### 3. 工作台基线 Motion Inventory
 

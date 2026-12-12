@@ -1,12 +1,12 @@
 //! Account authorization UI; external effects use the application's environment.
-use crate::launcher::{
-    INK, MUTED_INK, MiyoushePort, button, card_heading, card_surface, focusable_button,
-};
+use crate::launcher::MiyoushePort;
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog, tone_badge};
+use genshin_go_ui::components::{button, card_heading, card_surface, focusable_button};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::tokens::{INK, MUTED_INK};
 use nsh_core::prelude::*;
 use std::{future::Future, pin::Pin, rc::Rc};
 

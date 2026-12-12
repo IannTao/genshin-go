@@ -7,15 +7,16 @@ use super::{
 use crate::{
     archive_json::file_button,
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
-    launcher::{
-        BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, MiyoushePort, action_button, button,
-        card_surface, quiet_badge, secondary_button_style, segment_button, segmented_control,
-        status_strip_with_id,
-    },
+    launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
+use genshin_go_ui::components::{
+    action_button, button, card_surface, quiet_badge, secondary_button_style, segment_button,
+    segmented_control, status_strip_with_id,
+};
 use genshin_go_ui::keyboard::register_input;
+use genshin_go_ui::tokens::{BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK};
 use nsh_core::element::Styled;
 use nsh_core::{element::input, prelude::*};
 use std::{rc::Rc, sync::Arc};

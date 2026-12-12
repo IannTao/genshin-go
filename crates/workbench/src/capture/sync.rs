@@ -22,9 +22,11 @@ use std::{
 use nsh_core::{element::timer, prelude::*};
 use tokio::sync::oneshot;
 
+use genshin_go_ui::components::button;
+
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
-    launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess, button},
+    launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess},
     local_db::LocalDb,
     profile::Profile,
     role_data::{RoleDataChanges, RoleDataRevisions},

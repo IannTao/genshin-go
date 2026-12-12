@@ -4,19 +4,19 @@ use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use crate::archive_json::file_button;
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
-use crate::launcher::{
-    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, TABLE_HEADER, action_button, button,
-    focusable_button, primary_button, segment_button, segmented_control, selectable_button,
-};
 use crate::profile::Profile;
-use genshin_go_ui::components::empty_state;
+use genshin_go_ui::components::{
+    action_button, button, empty_state, focusable_button, primary_button, segment_button,
+    segmented_control, selectable_button,
+};
 use genshin_go_ui::keyboard::{
     FocusHandle, register_input, restore_focus, with_modal_scope, with_scope,
 };
 use genshin_go_ui::tokens::{
-    METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK,
-    POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK,
-    RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID,
+    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL,
+    MUTED_INK, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
+    RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK,
+    RARITY_THREE_SOLID, TABLE_HEADER,
 };
 use nsh_core::element::{
     KeyOptions, SignalEquals, input, on_key_with, open_url, pick_paths, signal_with,

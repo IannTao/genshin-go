@@ -250,7 +250,7 @@ try {
             }
             foreach ($rm in [regex]::Matches($code, '\.rounded\s*\(\s*px\(\s*([^)]*?)\s*\)\s*\)')) {
                 $radius = $rm.Groups[1].Value.Trim()
-                if ($radius -notin @('2', '2.0', '6', '6.0', 'RADIUS_INDICATOR', 'RADIUS_CONTROL')) {
+                if ($radius -notin @('2', '2.0', '6', '6.0', 'RADIUS_INDICATOR', 'RADIUS_CONTROL', 'RADIUS_INNER')) {
                     $uiViolations.Add("${file}:${lineNo}: 矩形圆角必须以 2px/6px 或 RADIUS_INDICATOR/RADIUS_CONTROL 表达，禁止 4px/5px 与动态圆角：$radius")
                 }
             }

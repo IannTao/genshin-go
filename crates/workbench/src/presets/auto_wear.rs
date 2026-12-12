@@ -705,6 +705,11 @@ impl AutoWearSession {
         self.state.with(|state| state.enabled)
     }
 
+    /// Returns whether the game proxy can apply automatic wear right now.
+    pub(crate) fn is_available(&self) -> bool {
+        self.proxy.status().writable()
+    }
+
     /// Returns whether the first-time risk confirmation modal is open.
     pub(crate) fn is_confirming(&self) -> bool {
         self.confirming.get()

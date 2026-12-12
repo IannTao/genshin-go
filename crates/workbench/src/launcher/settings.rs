@@ -1,8 +1,4 @@
-use super::{
-    ACCENT, BORDER, CARD, CONTROL, DesktopHost, INK, LibraryServices, LoginItemState, MUTED_INK,
-    POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
-    WorkbenchAppearance, action_button_with, segment_button, segmented_control, toggle_switch,
-};
+use super::{DesktopHost, LibraryServices, LoginItemState, WorkbenchAppearance};
 use crate::diagnostics::{self, DiagnosticsRequest};
 use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
@@ -17,8 +13,15 @@ use genshin_go_core::settings::{
     AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference, load_at,
     save_at,
 };
-use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::components::{
+    ConfirmDialogProps, action_button_with, confirm_dialog, segment_button, segmented_control,
+    toggle_switch,
+};
 use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::tokens::{
+    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
+    PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
+};
 use nsh_base::progress;
 use nsh_core::element::desktop::current_window;
 #[cfg(target_os = "windows")]
@@ -1281,7 +1284,7 @@ fn log_level_button(
     level: LogLevel,
     test_id: &'static str,
     label: &'static str,
-) -> View {
+) -> genshin_go_ui::components::SegmentButton {
     segment_button(
         test_id,
         label,
@@ -1977,7 +1980,7 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
         Some(Rc::new(move || !refreshing.get())),
     )
     .0;
-    let (reset_button, reset_handle) = super::action_button_with(
+    let (reset_button, reset_handle) = action_button_with(
         "重置资料包缓存",
         move || reset.confirm_reset_encyclopedia(),
         None,
@@ -2107,8 +2110,7 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
     let set_limit = library.clone();
     let clear = library.clone();
     let active_limit = move || limit.get().megabytes().saturating_mul(megabyte());
-    let (clear_button, _) =
-        super::action_button_with("清理图片缓存", move || clear.clear_cache(), None);
+    let (clear_button, _) = action_button_with("清理图片缓存", move || clear.clear_cache(), None);
     let clear_button = clear_button
         .test_id("image-cache-clear")
         .bg(CARD)

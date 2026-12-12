@@ -16,6 +16,10 @@ use crate::{
     local_db::{AppDataDir, LocalDb},
     profile::VerifiedAccount,
 };
+use genshin_go_ui::tokens::{
+    ACCENT, BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PAPER,
+    PRIMARY_BG, PRIMARY_INK, SURFACE, TABLE_HEADER,
+};
 use nsh_core::{
     ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId, Points,
     element::Root, prelude::*,
@@ -4810,20 +4814,20 @@ fn contrast_ratio(a: Hsla, b: Hsla) -> f64 {
 #[test]
 fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
     let tokens = [
-        ("PAPER", super::PAPER),
-        ("SURFACE", super::SURFACE),
-        ("CARD", super::CARD),
-        ("BORDER", super::BORDER),
-        ("INK", super::INK),
-        ("BODY_INK", super::BODY_INK),
-        ("MUTED_INK", super::MUTED_INK),
-        ("ACCENT", super::ACCENT),
-        ("PRIMARY_BG", super::PRIMARY_BG),
-        ("PRIMARY_INK", super::PRIMARY_INK),
-        ("CONTROL", super::CONTROL),
-        ("TABLE_HEADER", super::TABLE_HEADER),
-        ("NAV_ACTIVE_BG", super::NAV_ACTIVE_BG),
-        ("NAV_ACTIVE_INK", super::NAV_ACTIVE_INK),
+        ("PAPER", PAPER),
+        ("SURFACE", SURFACE),
+        ("CARD", CARD),
+        ("BORDER", BORDER),
+        ("INK", INK),
+        ("BODY_INK", BODY_INK),
+        ("MUTED_INK", MUTED_INK),
+        ("ACCENT", ACCENT),
+        ("PRIMARY_BG", PRIMARY_BG),
+        ("PRIMARY_INK", PRIMARY_INK),
+        ("CONTROL", CONTROL),
+        ("TABLE_HEADER", TABLE_HEADER),
+        ("NAV_ACTIVE_BG", NAV_ACTIVE_BG),
+        ("NAV_ACTIVE_INK", NAV_ACTIVE_INK),
         ("TOOLTIP_BG", genshin_go_ui::tokens::TOOLTIP_BG),
         ("TOOLTIP_INK", genshin_go_ui::tokens::TOOLTIP_INK),
     ];
@@ -4836,22 +4840,18 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
     }
 
     let text_pairs = [
-        ("INK/PAPER", super::INK, super::PAPER),
-        ("INK/SURFACE", super::INK, super::SURFACE),
-        ("INK/CARD", super::INK, super::CARD),
-        ("BODY_INK/PAPER", super::BODY_INK, super::PAPER),
-        ("BODY_INK/CARD", super::BODY_INK, super::CARD),
-        ("MUTED_INK/PAPER", super::MUTED_INK, super::PAPER),
-        ("MUTED_INK/CARD", super::MUTED_INK, super::CARD),
-        (
-            "PRIMARY_INK/PRIMARY_BG",
-            super::PRIMARY_INK,
-            super::PRIMARY_BG,
-        ),
+        ("INK/PAPER", INK, PAPER),
+        ("INK/SURFACE", INK, SURFACE),
+        ("INK/CARD", INK, CARD),
+        ("BODY_INK/PAPER", BODY_INK, PAPER),
+        ("BODY_INK/CARD", BODY_INK, CARD),
+        ("MUTED_INK/PAPER", MUTED_INK, PAPER),
+        ("MUTED_INK/CARD", MUTED_INK, CARD),
+        ("PRIMARY_INK/PRIMARY_BG", PRIMARY_INK, PRIMARY_BG),
         (
             "NAV_ACTIVE_INK/NAV_ACTIVE_BG",
-            super::NAV_ACTIVE_INK,
-            super::NAV_ACTIVE_BG,
+            NAV_ACTIVE_INK,
+            NAV_ACTIVE_BG,
         ),
         (
             "TOOLTIP_INK/TOOLTIP_BG",
@@ -4874,12 +4874,12 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
     }
 
     assert!(
-        relative_luminance(super::CARD.light) > relative_luminance(super::PAPER.light),
+        relative_luminance(CARD.light) > relative_luminance(PAPER.light),
         "light CARD must be brighter than light PAPER"
     );
     assert!(
-        relative_luminance(super::PAPER.dark) < relative_luminance(super::SURFACE.dark)
-            && relative_luminance(super::SURFACE.dark) < relative_luminance(super::CARD.dark),
+        relative_luminance(PAPER.dark) < relative_luminance(SURFACE.dark)
+            && relative_luminance(SURFACE.dark) < relative_luminance(CARD.dark),
         "dark surface luminance must ascend PAPER < SURFACE < CARD"
     );
 }

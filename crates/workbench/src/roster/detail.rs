@@ -3,10 +3,11 @@ use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef},
     game_proxy::GameProxyAccess,
     inventory::{EquippedArtifact, equipped_artifacts, stat_label},
-    launcher::{MUTED_INK, action_button, secondary_button_style},
     local_db::LocalDb,
     presets::{Slot, auto_wear::AutoWearSession},
 };
+use genshin_go_ui::components::{action_button, secondary_button_style};
+use genshin_go_ui::tokens::MUTED_INK;
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
 

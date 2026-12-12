@@ -11,7 +11,7 @@ use super::{
     enemy_type_label, entry_facts, image_slot, player_blurb, px, rarity_badge, readable,
     stat_label, text, view,
 };
-use crate::launcher::CONTROL;
+use genshin_go_ui::tokens::CONTROL;
 use nsh_core::prelude::*;
 
 const LEVELS: [u8; 8] = [1, 20, 40, 50, 60, 70, 80, 90];

@@ -20,6 +20,21 @@ pub struct FocusHandle {
 #[derive(Clone)]
 struct FocusScope(Rc<dyn Fn() -> bool>);
 
+/// Opaque identifier of one roving focus group (a segmented control).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FocusGroup(u64);
+
+/// Allocates a roving focus group whose Left / Right arrows move between its
+/// registered stops, or `None` when no focus manager is installed.
+#[must_use]
+pub fn create_focus_group() -> Option<FocusGroup> {
+    use_context::<KeyboardFocus>().map(|focus| {
+        let id = focus.0.next_group.get();
+        focus.0.next_group.set(id + 1);
+        FocusGroup(id)
+    })
+}
+
 enum StopKind {
     Button(Rc<dyn Fn()>),
     Input,
@@ -30,6 +45,7 @@ struct FocusStop {
     element: ElementRef,
     visible: Rc<dyn Fn() -> bool>,
     modal_layer: Option<u64>,
+    group: Option<u64>,
     kind: StopKind,
 }
 
@@ -61,6 +77,7 @@ struct FocusInner {
     order: OrderWatch,
     modal_stack: RefCell<Vec<u64>>,
     next_modal: Cell<u64>,
+    next_group: Cell<u64>,
 }
 
 /// Shared keyboard focus manager installed at the application root.
@@ -99,6 +116,7 @@ impl KeyboardFocus {
             order,
             modal_stack: RefCell::new(Vec::new()),
             next_modal: Cell::new(1),
+            next_group: Cell::new(1),
         }));
         provide_context(manager.clone());
         let forward = manager.clone();
@@ -141,6 +159,28 @@ impl KeyboardFocus {
             },
             move |_| space.activate(),
         );
+        let left = manager.clone();
+        on_key_with(
+            "left",
+            KeyOptions {
+                when: When::NotEditing,
+                for_focus: true,
+                repeat: true,
+                ..KeyOptions::default()
+            },
+            move |_| left.step_group(true),
+        );
+        let right = manager.clone();
+        on_key_with(
+            "right",
+            KeyOptions {
+                when: When::NotEditing,
+                for_focus: true,
+                repeat: true,
+                ..KeyOptions::default()
+            },
+            move |_| right.step_group(false),
+        );
         manager
     }
 
@@ -148,10 +188,12 @@ impl KeyboardFocus {
         &self,
         element: ElementRef,
         extra_visible: Option<Rc<dyn Fn() -> bool>>,
+        group: Option<FocusGroup>,
         kind: StopKind,
     ) -> FocusHandle {
         let scope = use_context::<FocusScope>();
         let modal_layer = use_context::<ModalLayer>().map(|layer| layer.0);
+        let group = group.map(|group| group.0);
         let visible: Rc<dyn Fn() -> bool> = match (scope, extra_visible) {
             (Some(scope), Some(extra)) => Rc::new(move || (scope.0)() && extra()),
             (Some(scope), None) => scope.0,
@@ -165,6 +207,7 @@ impl KeyboardFocus {
             element,
             visible,
             modal_layer,
+            group,
             kind,
         });
         self.0.order.invalidate();
@@ -256,6 +299,40 @@ impl KeyboardFocus {
                 (Some(pos), true) => (pos + active.len() - 1) % active.len(),
                 (None, false) => 0,
                 (None, true) => active.len() - 1,
+            };
+            active[next_pos]
+        };
+        self.apply_focus(target, true, true);
+    }
+
+    fn step_group(&self, backward: bool) {
+        let Some(current) = self.0.focused.get_untracked() else {
+            return;
+        };
+        let target = {
+            let stops = self.0.stops.borrow();
+            let Some(group) = stops
+                .iter()
+                .find(|stop| stop.id == current)
+                .and_then(|stop| stop.group)
+            else {
+                return;
+            };
+            let active: Vec<FocusTarget> = stops
+                .iter()
+                .filter(|stop| stop.group == Some(group) && self.is_active_stop(stop))
+                .map(FocusStop::target)
+                .collect();
+            if active.is_empty() {
+                return;
+            }
+            let Some(current_pos) = active.iter().position(|item| item.id == current) else {
+                return;
+            };
+            let next_pos = if backward {
+                (current_pos + active.len() - 1) % active.len()
+            } else {
+                (current_pos + 1) % active.len()
             };
             active[next_pos]
         };
@@ -361,6 +438,17 @@ pub fn register_button(
     action: Rc<dyn Fn()>,
     enabled: Option<Rc<dyn Fn() -> bool>>,
 ) -> (View, Option<FocusHandle>) {
+    register_button_in_group(button, action, enabled, None)
+}
+
+/// Registers a clickable `View` in the active keyboard focus ring and press
+/// handler, as a stop of `group` when given.
+pub fn register_button_in_group(
+    button: View,
+    action: Rc<dyn Fn()>,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+    group: Option<FocusGroup>,
+) -> (View, Option<FocusHandle>) {
     let Some(focus) = use_context::<KeyboardFocus>() else {
         let disabled_enabled = enabled.clone();
         return (
@@ -377,7 +465,7 @@ pub fn register_button(
     let element = element_ref();
     let press_enabled = enabled.clone();
     let disabled_enabled = enabled.clone();
-    let handle = focus.register(element, enabled, StopKind::Button(action.clone()));
+    let handle = focus.register(element, enabled, group, StopKind::Button(action.clone()));
     let ring_focus = focus.clone();
     let press_focus = focus;
     let view = button
@@ -409,13 +497,19 @@ pub fn register_input(field: Input) -> Input {
         return field;
     };
     let element = element_ref();
-    let handle = focus.register(element, None, StopKind::Input);
+    let handle = focus.register(element, None, None, StopKind::Input);
     let on_focus = focus.clone();
     let on_blur = focus;
     field
         .element_ref(&element)
         .on_focus(move || on_focus.mark_input_focused(handle))
         .on_blur(move || on_blur.mark_input_blurred(handle))
+        .focus_visible(|style| {
+            style
+                .ring(px(2.0))
+                .ring_color(FOCUS_RING)
+                .ring_offset(px(1.0))
+        })
 }
 
 /// Moves keyboard focus to `handle` when a focus manager is active in context.

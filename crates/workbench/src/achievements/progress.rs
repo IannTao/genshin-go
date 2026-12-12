@@ -1,15 +1,15 @@
 use super::{archive::Record, store};
 use crate::encyclopedia::{Data, Encyclopedia};
-use crate::launcher::{
-    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, button,
-    focusable_button, selectable_button,
-};
 use crate::profile::Profile;
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::components::{button, focusable_button, selectable_button};
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
 };
 use genshin_go_ui::spacing::RADIUS_INDICATOR;
+use genshin_go_ui::tokens::{
+    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
+};
 use genshin_go_ui::tokens::{
     CATEGORY_PALETTE, HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK,
     SOLID_BADGE_INK,

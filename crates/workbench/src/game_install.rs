@@ -1,12 +1,13 @@
 //! Connects the launcher UI to resumable installation operations.
 
-use crate::launcher::{
-    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, INK, MUTED_INK, action_button, button,
-    card_heading, card_surface, primary_button, secondary_button_style,
+use crate::launcher::{DesktopHost, DirectoryPurpose};
+use genshin_go_ui::components::{
+    ProgressSize, ProgressTone, action_button, button, card_heading, card_surface, primary_button,
+    progress_bar, secondary_button_style, tone_badge,
 };
-use genshin_go_ui::components::{progress_bar, tone_badge};
 use genshin_go_ui::keyboard::register_button;
 use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::tokens::{INK, MUTED_INK};
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -1368,9 +1369,11 @@ impl InstallSession {
                 .text_size(px(13.0))
                 .text_color(INK),
             )
-            .child(progress_bar(8.0, CONTROL, ACCENT, move || {
-                progress_state.with(InstallView::progress_ratio)
-            }))
+            .child(progress_bar(
+                move || progress_state.with(InstallView::progress_ratio),
+                ProgressTone::Accent,
+                ProgressSize::Regular,
+            ))
             .child(self.task_status(true))
             .child(when(
                 move || state.with(|view| view.notice.is_some()),

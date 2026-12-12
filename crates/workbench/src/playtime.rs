@@ -4,17 +4,18 @@
 //! `YuanShen.exe` process and an unbiased monotonic clock, so time spent with
 //! the machine suspended is never counted.
 
-use crate::launcher::{
-    ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, DesktopHost, INK,
-    MUTED_INK, NAV_ACTIVE_BG, PlaytimeSample, SURFACE, action_button_with,
-};
+use crate::launcher::{DesktopHost, PlaytimeSample};
 use crate::local_db::LocalDb;
 use chrono::Datelike;
 use genshin_go_ui::components::{
-    ConfirmDialogProps, confirm_dialog, progress_bar, reactive_tone_badge, status_dot,
+    ConfirmDialogProps, DotSize, ProgressSize, ProgressTone, StatusTone, action_button_with,
+    confirm_dialog, progress_bar, reactive_tone_badge, status_dot,
 };
 use genshin_go_ui::keyboard::FocusHandle;
-use genshin_go_ui::tokens::{PROGRESS_TRACK, Tone};
+use genshin_go_ui::tokens::{
+    ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, INK, MUTED_INK,
+    NAV_ACTIVE_BG, SURFACE, Tone,
+};
 use nsh_core::element::{desktop::on_app_quit, timer};
 use nsh_core::prelude::*;
 use std::{
@@ -698,7 +699,7 @@ impl PlaytimeSession {
                 .border_1()
                 .border_color(move || if running() { ACCENT } else { BORDER })
                 .child(when(running, || {
-                    status_dot(8.0, ACCENT).test_id("home-playtime-dot")
+                    status_dot(DotSize::Medium, StatusTone::Accent).test_id("home-playtime-dot")
                 }))
                 .child(
                     text(move || board.with(PlaytimeBoard::summary_label))
@@ -978,9 +979,11 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
             }),
         )
         .child(
-            progress_bar(8.0, PROGRESS_TRACK, ACCENT, move || {
-                board.with(|board| board.day(index).map_or(0.0, |day| day.fraction))
-            })
+            progress_bar(
+                move || board.with(|board| board.day(index).map_or(0.0, |day| day.fraction)),
+                ProgressTone::Accent,
+                ProgressSize::Regular,
+            )
             .flex_1(),
         )
         .child(

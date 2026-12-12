@@ -2,6 +2,7 @@
 
 pub mod components;
 pub mod keyboard;
+pub mod motion;
 pub mod spacing;
 pub mod tokens;
 pub mod typography;

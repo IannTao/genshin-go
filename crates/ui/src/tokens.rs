@@ -52,6 +52,24 @@ pub const WARNING_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0086_5715, 0x0
 pub const WARNING_INK: AdaptiveColor = AdaptiveColor::rgb(0x006e_4811, 0x00e8_cfa3);
 /// Navigation and icon button hover background color (`#f3f5f4` / `#1a2530`).
 pub const NAV_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f3_f5f4, 0x001a_2530);
+/// Secondary button and clickable card hover background color (`#f6f8f7` / `#1d2a36`).
+pub const BUTTON_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f6_f8f7, 0x001d_2a36);
+/// Secondary button and clickable card pressed background color (`#edf0ee` / `#22313e`).
+pub const BUTTON_PRESS_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ed_f0ee, 0x0022_313e);
+/// Primary button hover background color (`#2d2d2d` / `#f4f8fa`).
+pub const PRIMARY_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x002d_2d2d, 0x00f4_f8fa);
+/// Primary button pressed background color (`#3b3b3b` / `#dfe8eb`).
+pub const PRIMARY_PRESS_BG: AdaptiveColor = AdaptiveColor::rgb(0x003b_3b3b, 0x00df_e8eb);
+/// Solid danger button hover background color (`#a8322d` / `#8f3a35`).
+pub const DANGER_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00a8_322d, 0x008f_3a35);
+/// Solid danger button pressed background color (`#922b27` / `#7a2f2b`).
+pub const DANGER_PRESS_BG: AdaptiveColor = AdaptiveColor::rgb(0x0092_2b27, 0x007a_2f2b);
+/// Neutral control hover background color (`#e8ecea` / `#22313e`).
+pub const CONTROL_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e8_ecea, 0x0022_313e);
+/// Elevated card hover background color (`#f7f9f8` / `#1c2a35`).
+pub const CARD_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f7_f9f8, 0x001c_2a35);
+/// Disabled control foreground color (`#999999` / `#6f8494`).
+pub const DISABLED_INK: AdaptiveColor = AdaptiveColor::rgb(0x0099_9999, 0x006f_8494);
 /// Tooltip surface background color (`#171717` / `#ebebeb`).
 pub const TOOLTIP_BG: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x00eb_ebeb);
 /// Tooltip text color (`#fafafa` / `#171717`).

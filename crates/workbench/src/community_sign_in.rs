@@ -14,13 +14,14 @@
 //!
 //! [T13 验证记录]: ../../../docs/validation/t13.md
 use crate::{
-    launcher::{
-        BORDER, INK, MUTED_INK, MiyoushePort, TABLE_HEADER, button, card_heading, card_surface,
-        hairline, property_line, quiet_badge,
-    },
+    launcher::MiyoushePort,
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
+use genshin_go_ui::components::{
+    button, card_heading, card_surface, hairline, property_line, quiet_badge,
+};
+use genshin_go_ui::tokens::{BORDER, INK, MUTED_INK, TABLE_HEADER};
 use nsh_core::{
     element::{AnyElement, Memo, computed, effect, timer},
     prelude::*,

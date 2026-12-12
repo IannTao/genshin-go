@@ -3,11 +3,10 @@ use super::{
     requirements, store, weapon,
 };
 use crate::encyclopedia::{Data, EntryRef};
-use crate::launcher::{
-    BORDER, CARD, action_button, button, secondary_button_style, selectable_button,
-};
 use crate::local_db::LocalDb;
+use genshin_go_ui::components::{action_button, button, secondary_button_style, selectable_button};
 use genshin_go_ui::keyboard::register_input;
+use genshin_go_ui::tokens::{BORDER, CARD};
 use nsh_core::{element::input, prelude::*};
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
