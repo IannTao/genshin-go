@@ -1695,4 +1695,52 @@ test("shows a rolled-back repair failure without marking it complete", async () 
   await app.waitFor("修复失败：写入 data.bin 失败。已回退到修复前状态，可重新校验或重试修复");
   expect(app.texts()).toContain("修复失败：写入 data.bin 失败。已回退到修复前状态，可重新校验或重试修复");
   expect(app.texts()).not.toContain("重新校验全部通过");
+  // The failure never pins the card: verifying again is still offered.
+  expect(app.texts().filter(text => text === "开始校验").length).toBeGreaterThan(0);
+});
+
+test("keeps verification available after a repair failed before writing", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.press("模拟校验发现问题");
+  await app.press("模拟修复拒绝访问");
+  await app.press("开始校验");
+  await app.waitFor("发现 2 个问题文件，可以修复");
+  await app.press("修复 2 个问题文件");
+  await app.waitUntil(() => app.texts().some(text => text.includes("拒绝访问：当前用户没有该目录或文件的写入权限")));
+  expect(app.texts().some(text => text.includes("请以管理员身份重启启动器"))).toBe(true);
+  expect(app.texts()).not.toContain("os error 5");
+
+  await app.press("开始校验");
+  await app.waitFor("发现 2 个问题文件，可以修复");
+});
+
+test("prompts for an administrator restart when the game directory needs elevation", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.press("模拟校验发现问题");
+  await app.press("模拟修复需要管理员权限");
+  await app.press("开始校验");
+  await app.waitFor("发现 2 个问题文件，可以修复");
+  await app.press("修复 2 个问题文件");
+  await app.waitUntil(() => app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能修复")));
+  expect(app.texts()).toContain("以管理员身份重启启动器");
+  expect(app.texts()).not.toContain("修复 2 个问题文件");
+  expect(app.texts()).not.toContain("开始校验");
+
+  await app.press("以管理员身份重启启动器");
+  await app.waitFor("正在以管理员身份重启启动器…");
+
+  // Declining keeps the card usable: verification is offered again.
+  await app.press("取消");
+  await app.waitFor("已取消管理员权限修复，未修改任何游戏文件，可重新校验");
+  expect(app.texts()).toContain("开始校验");
 });

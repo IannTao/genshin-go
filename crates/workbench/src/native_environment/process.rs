@@ -24,7 +24,7 @@ use windows::{
                 TH32CS_SNAPPROCESS,
             },
             RemoteDesktop::ProcessIdToSessionId,
-            Threading::WaitForSingleObject,
+            Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
             WindowsProgramming::QueryUnbiasedInterruptTimePrecise,
         },
         UI::{
@@ -40,6 +40,10 @@ use windows::{
 
 static SUPPORTS_SELF_ELEVATION: AtomicBool = AtomicBool::new(false);
 
+/// Hidden argument of the short-lived helper that restarts this launcher with
+/// administrator rights after the current instance exits.
+const RELAUNCH_FLAG: &str = "--internal-elevated-relaunch";
+
 /// Handles hidden elevated-helper arguments before desktop UI initialization or
 /// marks this executable as supporting self-elevated helper invocations.
 pub(super) fn prepare_desktop_host() -> Option<i32> {
@@ -50,6 +54,16 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         let code = match helper_arguments(args) {
             Some((port, token)) => super::inject::run_helper_cli(port, &token),
             None => 2,
+        };
+        return Some(code);
+    }
+    if mode.as_deref() == Some(OsStr::new(RELAUNCH_FLAG)) {
+        let parent = args
+            .next()
+            .and_then(|value| value.to_str()?.parse::<u32>().ok());
+        let code = match parent {
+            Some(pid) if pid != 0 => wait_then_relaunch(pid),
+            _ => 2,
         };
         return Some(code);
     }
@@ -265,6 +279,48 @@ fn elevate_inject_helper(port: u16, token: &str) -> Result<Option<OwnedHandle>, 
         "已取消管理员权限请求",
         "无法请求管理员权限启动游戏",
     )
+}
+
+/// Spawns the hidden helper that restarts this launcher with administrator
+/// rights once this process has exited.
+///
+/// Single-instance launching would otherwise hand an early restart back to this
+/// still-running instance and lose it. The helper is short lived and never
+/// elevated: it only waits for the hand-off and then asks Windows to start the
+/// launcher with the `runas` verb.
+pub(super) fn restart_elevated() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| format!("无法获取启动器路径：{error}"))?;
+    let directory = exe.parent().unwrap_or_else(|| Path::new("."));
+    let parameters = format!("{RELAUNCH_FLAG} {}", std::process::id());
+    execute(&exe, directory, "open", Some(&parameters), SW_HIDE)
+        .map(drop)
+        .map_err(|error| format!("无法启动管理员重启助手（{error}）"))
+}
+
+/// Waits for the previous launcher process to exit, then starts it elevated.
+fn wait_then_relaunch(parent_pid: u32) -> i32 {
+    #[expect(
+        unsafe_code,
+        reason = "Waits on an owned process handle for the previous launcher to exit"
+    )]
+    unsafe {
+        if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) {
+            let handle = OwnedHandle::from_raw_handle(handle.0);
+            let _ = WaitForSingleObject(HANDLE(handle.as_raw_handle()), INFINITE);
+        }
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        log::warn!("无法获取启动器路径，无法以管理员身份重启");
+        return 2;
+    };
+    let directory = exe.parent().unwrap_or_else(|| Path::new("."));
+    match execute(&exe, directory, "runas", None, SW_SHOWNORMAL) {
+        Ok(_) => 0,
+        Err(error) => {
+            log::warn!("以管理员身份重启启动器失败：{error}");
+            1
+        }
+    }
 }
 
 pub(super) fn elevate_capture_helper(
