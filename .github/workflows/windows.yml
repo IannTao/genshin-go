@@ -32,8 +32,14 @@ jobs:
         uses: ./.github/actions/install-nsh
       - name: Run Windows checks
         # NSH 安装脚本已固定 0.9.0 并校验 SHA-256，每次只安装一次；二进制体积小，不再叠加 cache 以免与 rust-cache 争用配额。
+        # GitHub Windows runner 的 TEMP 使用 8.3 短名（C:\Users\RUNNER~1\...），而安装目录校验会规范化成长名，
+        # 导致路径对比测试在 runner 上必然失败。这里改用无短名的临时目录，检查项与本地执行保持一致。
         shell: pwsh
+        env:
+          TMP: C:\gg-temp
+          TEMP: C:\gg-temp
         run: |
+          New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
           ./scripts/check-windows.ps1 *>&1 | Tee-Object -FilePath check-windows.log
           exit $LASTEXITCODE
       - name: Upload Windows checks log

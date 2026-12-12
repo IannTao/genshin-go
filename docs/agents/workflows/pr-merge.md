@@ -30,6 +30,7 @@ worker 本地只跑快速、针对性的检查：
 - 超时：`timeout-minutes: 60`，避免卡死的运行长期占用 runner。
 - 缓存：`Swatinem/rust-cache@v2`，`shared-key: windows-checks`，并开启 `cache-on-failure: true`。
 - 日志：`check-windows.ps1` 的 stdout/stderr 通过 `Tee-Object` 写入 `check-windows.log`；失败时由 `actions/upload-artifact@v4` 上传为 `windows-checks-log`（保留 14 天）。
+- 运行环境：GitHub Windows runner 的 `TEMP` 使用 8.3 短名（`C:\Users\RUNNER~1\...`），安装目录校验会规范化成长名，二者直接比较会在 runner 上失败。工作流在运行检查前把 `TMP`/`TEMP` 指向无短名别名的 `C:\gg-temp`，检查项本身不变。
 - NSH：`./.github/actions/install-nsh` 固定安装 0.9.0 并校验 SHA-256，每次运行只安装一次。二进制体积小，直接用 action 下载即可，不再叠加 `actions/cache`，避免与 rust-cache 争用缓存配额。
 
 ## 缓存键与耗时量级
