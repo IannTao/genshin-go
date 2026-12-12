@@ -146,6 +146,10 @@ dist/
 4. 观测枢快照只在 `iconUrl` 缺失时补齐，不覆盖已有官方图链。
 5. 三源都缺少必填字段时 `build` 失败；缺少可选文案/图标时写入 `reports/coverage.json`。
 
+### 主词条类型映射
+
+圣遗物主词条先按类型语义映射到 GOOD `StatKey`，再写出属性 ID 键：`Snap.Metadata` 的 `ReliquaryMainAffix.json` 使用 `FightPropType` 数值（例如 `43` → `dendro_dmg_`），`AnimeGameData` 的 `ReliquaryMainPropExcelConfigData.json` 使用同义字符串（例如 `FIGHT_PROP_GRASS_ADD_HURT`），两者共用同一张类型映射表；`Type` 50–56 是元素/物理抗性（`*_SUB_HURT`），GOOD 没有对应属性键，按未映射跳过。
+
 ## 文本映射与 GOOD 键
 
 ### 文本映射选择

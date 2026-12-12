@@ -3606,7 +3606,9 @@ fn parse_stat_key(raw: &str) -> Option<StatKey> {
         "WIND_ADD_HURT" | "FIGHT_PROP_WIND_ADD_HURT" | "44" => Some(StatKey::AnemoDamageBonus),
         "ROCK_ADD_HURT" | "FIGHT_PROP_ROCK_ADD_HURT" | "45" => Some(StatKey::GeoDamageBonus),
         "ICE_ADD_HURT" | "FIGHT_PROP_ICE_ADD_HURT" | "46" => Some(StatKey::CryoDamageBonus),
-        "GRASS_ADD_HURT" | "FIGHT_PROP_GRASS_ADD_HURT" | "47" => Some(StatKey::DendroDamageBonus),
+        // AnimeGameData names dendro as `FIGHT_PROP_GRASS_ADD_HURT`, while
+        // Snap.Metadata only stores the `FightPropType` value 43.
+        "GRASS_ADD_HURT" | "FIGHT_PROP_GRASS_ADD_HURT" | "43" => Some(StatKey::DendroDamageBonus),
         _ => None,
     }
 }
@@ -3843,6 +3845,11 @@ mod tests {
             Some(StatKey::CritDamage)
         );
         assert_eq!(parse_stat_key("22"), Some(StatKey::CritDamage));
+        assert_eq!(
+            parse_stat_key("FIGHT_PROP_GRASS_ADD_HURT"),
+            Some(StatKey::DendroDamageBonus)
+        );
+        assert_eq!(parse_stat_key("43"), Some(StatKey::DendroDamageBonus));
         assert_eq!(parse_element("ELEMENT_PYRO"), Some(Element::Pyro));
     }
 }

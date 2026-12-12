@@ -183,6 +183,16 @@ fn build_then_verify_fixture() {
 }
 
 #[test]
+fn snap_dendro_main_affixes_map_to_dendro_damage_bonus() {
+    let output = temp_root("dendro-main-props");
+    build(&options(&output)).expect("builds fixture");
+    let capture = read_json(&output.join("core/capture-protocol.json"));
+    let main_props = &capture["tables"]["mainProps"];
+    assert_eq!(main_props["15014"], "dendro_dmg_");
+    assert_eq!(main_props["50900"], "dendro_dmg_");
+}
+
+#[test]
 fn second_build_is_byte_identical() {
     let first = temp_root("determinism-a");
     let second = temp_root("determinism-b");
