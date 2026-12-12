@@ -148,11 +148,14 @@ fn bundled_document_passes_production_validation_and_exposes_v2_rows() {
         Some("goblet")
     );
     assert_eq!(resolver.main_prop(15_002), Some("hp_"));
+    assert_eq!(resolver.main_prop(15_014), Some("dendro_dmg_"));
+    assert_eq!(resolver.main_prop(50_900), Some("dendro_dmg_"));
     assert_eq!(
         resolver.sub_affix(101_031).map(|row| row.property.as_str()),
         Some("hp_")
     );
     assert_eq!(resolver.material(202), Some("Mora"));
+    assert!(resolver.warnings().is_empty(), "{:?}", resolver.warnings());
 }
 
 #[tokio::test]

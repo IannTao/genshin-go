@@ -59,6 +59,17 @@ fn sync_timeout_is_five_minutes() {
     assert_eq!(SYNC_LIMIT, std::time::Duration::from_secs(300));
 }
 
+#[test]
+fn bundled_tables_resolve_dendro_main_props_without_missing_warnings()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = GameData::parse(GAME_DATA)?;
+    let mut resolver = data.resolver();
+    assert_eq!(resolver.main_prop(15_014), Some("dendro_dmg_"));
+    assert_eq!(resolver.main_prop(50_900), Some("dendro_dmg_"));
+    assert!(resolver.warnings().is_empty(), "{:?}", resolver.warnings());
+    Ok(())
+}
+
 fn partial_diagnosis() -> Diagnosis {
     Diagnosis::new(
         9,

@@ -805,11 +805,26 @@ fn main_props_come_from_the_loaded_table_instead_of_hardcoded_ids()
         (50_930, "hydro_dmg_"),
         (50_920, "anemo_dmg_"),
         (50_910, "geo_dmg_"),
+        (15_014, "dendro_dmg_"),
+        (50_900, "dendro_dmg_"),
         (50_890, "physical_dmg_"),
     ] {
         assert_eq!(resolver.main_prop(id), Some(key), "main prop {id}");
     }
     assert_eq!(resolver.main_prop(10_009), None);
+    Ok(())
+}
+
+#[test]
+fn dendro_artifact_main_prop_exports_without_a_missing_warning()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = bundled_data()?;
+    let mut resolver = data.resolver();
+    let items = BTreeMap::from([(1, artifact(1, 20_412, 20, 15_014, &[]))]);
+    let (_, artifacts, _) = super::export::export_items(&items, &BTreeMap::new(), &mut resolver);
+    let exported = artifacts.first().ok_or("missing exported artifact")?;
+    assert_eq!(exported.main_stat_key, "dendro_dmg_");
+    assert!(resolver.warnings().is_empty(), "{:?}", resolver.warnings());
     Ok(())
 }
 
