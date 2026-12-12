@@ -315,7 +315,7 @@ See the [T06 protocol and Windows validation record](docs/validation/t06.md).
 In **游戏管理**, the **校验并修复游戏文件** card checks the default installation
 against the checksum-verified official manifest for its recorded version:
 files with a matching size are hashed, and the result separates **缺失**,
-**大小不符**, and **哈希不符** with a per-file list. Use **开始校验** to scan
+**大小不符**, and **内容不一致** with a per-file list. Use **开始校验** to scan
 (read-only, so it may run while the game is open) and **暂停校验** /
 **取消校验** to stop at a boundary. A scan whose installed version differs
 from the official release reports the mismatch instead of marking the whole

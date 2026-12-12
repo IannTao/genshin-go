@@ -532,7 +532,7 @@ test("follows one download across pages and waits for manual resume after reopen
   expect(texts()).toContain(`安装目录：${target}`);
   await app.press("开始下载");
   await app.press("首页");
-  await app.waitFor("已写入 1%（1 / 100 字节）");
+  await app.waitFor("已写入 1%（1 B / 100 B）");
   await app.press("暂停下载");
   await app.waitFor("下载已暂停");
   await app.press("继续下载");
@@ -545,7 +545,7 @@ test("follows one download across pages and waits for manual resume after reopen
   expect(app.texts()).toContain("创建 UID 数据空间");
   await app.press("下载中 · 40%");
   expect(texts()).toContain(`安装目录：${target}`);
-  expect(app.texts()).toContain("已写入 40%（40 / 100 字节）");
+  expect(app.texts()).toContain("已写入 40%（40 B / 100 B）");
   await app.press("暂停下载");
   await app.waitFor("下载已暂停");
   await app.press("继续下载");
@@ -558,7 +558,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.press("下载中断 · 查看原因");
   expect(texts()).toContain(`安装目录：${target}`);
   expect(app.texts()).toContain("下载或安装失败：下载连接断开");
-  expect(app.texts()).toContain("已写入 40%（40 / 100 字节）");
+  expect(app.texts()).toContain("已写入 40%（40 B / 100 B）");
   await app.press("继续下载");
   await app.waitFor("正在下载并安装…");
   await app.press("重新打开启动器");
@@ -574,7 +574,7 @@ test("follows one download across pages and waits for manual resume after reopen
   expect(texts()).toContain(`安装目录：${target}`);
   expect(app.texts()).not.toContain("选择安装位置");
   await app.press("继续下载");
-  await app.waitFor("已写入 40%（40 / 100 字节）");
+  await app.waitFor("已写入 40%（40 B / 100 B）");
   await app.press("模拟下载完成");
   await app.press("首页");
   await app.waitFor("游戏下载并安装完成");
@@ -1574,14 +1574,14 @@ test("verifies game files, lists each issue, and repairs only the problem files"
   await app.press("模拟校验发现问题");
   await app.press("模拟修复成功");
   await app.press("开始校验");
-  await app.waitFor("共检查 4 个文件：缺失 1，大小不符 0，哈希不符 1");
+  await app.waitFor("共检查 4 个文件：缺失 1，大小不符 0，内容不一致 1");
   expect(app.texts()).toContain("缺失：missing.bin");
-  expect(app.texts()).toContain("哈希不符：data.bin");
+  expect(app.texts()).toContain("内容不一致：data.bin");
   expect(app.texts()).toContain("发现 2 个问题文件，可以修复");
 
   await app.press("修复 2 个问题文件");
   await app.waitFor("修复完成：已修复 2 个文件，重新校验全部通过");
-  expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，哈希不符 0，全部完整，无需修复");
+  expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，内容不一致 0，全部完整，无需修复");
   expect(app.texts()).not.toContain("修复 2 个问题文件");
 
   // A clean scan says so explicitly and offers no repair.
@@ -1590,7 +1590,7 @@ test("verifies game files, lists each issue, and repairs only the problem files"
   await app.press("游戏管理");
   await app.press("开始校验");
   await app.waitFor("校验通过，全部文件完整，无需修复");
-  expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，哈希不符 0，全部完整，无需修复");
+  expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，内容不一致 0，全部完整，无需修复");
   expect(app.texts()).not.toContain("修复 2 个问题文件");
 });
 
@@ -1605,7 +1605,7 @@ test("preloads without installing, then installs staged resources after release"
   expect(app.shows("id:game-preload-task-card")).toBe(true);
 
   await app.press("检查预下载");
-  await app.waitFor("当前版本 7.2.0 → 预下载版本 7.3.0（约 100 字节），官方当前版本 7.2.0");
+  await app.waitFor("当前版本 7.2.0 → 预下载版本 7.3.0（约 100 B），官方当前版本 7.2.0");
   expect(app.texts()).toContain("可预下载 7.3.0，下载完成后不会立即安装");
 
   await app.press("开始预下载");
