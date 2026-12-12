@@ -86,6 +86,8 @@ UI 夹具仍由 `scripts/check-windows.ps1` 注入：`GENSHIN_GO_APP_UPDATE_FIXT
 ## 门禁
 
 - `cargo test --locked --lib app_update`：43 passed。
-- `cargo clippy --locked --workspace --all-targets -- -D warnings`：通过（见下方全量结果）。
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`：通过。
 - `./scripts/check-static.ps1`：通过。
-- `./scripts/check-windows.ps1`：通过（合并前本地全量）。
+- `./scripts/check-windows.ps1`（并入 main `a91de08` 后本地全量）：通过。Rust 单测 363 passed / 1 ignored；NSH 根项目 34 passed；NSH 隔离夹具 79 passed。冷编译在 NSH 夹具构建阶段耗时较长，全量约 48 分钟，完成后无失败。
+
+合并提交：`1f3434e`（#158 变更 `c5907a1` 并入 main `a91de08`）。
