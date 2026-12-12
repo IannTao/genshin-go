@@ -91,7 +91,9 @@ impl Catalog {
                     CatalogEntry {
                         id: achievement.id.get(),
                         title: achievement.title.clone(),
-                        description: achievement.description.clone(),
+                        description: achievement
+                            .description
+                            .replace("{param0}", &achievement.stage.target.to_string()),
                         category: achievement.group.get(),
                         version: achievement.version.clone(),
                         reward: achievement.reward,

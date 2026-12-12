@@ -87,7 +87,7 @@ windowsTest(
     expect(app.texts().join("\n")).toContain("深林的记忆");
     expect(app.texts().join("\n")).toContain("空之杯 · 4 星 · +4");
     await app.press("id:inventory-artifact-link-deepwoodmemories-0");
-    expect(app.shows("id:encyclopedia-detail-artifacts-deepwoodmemories")).toBe(true);
+    expect(app.shows("id:encyclopedia-detail-artifact-sets-deepwoodmemories")).toBe(true);
     await app.press("id:encyclopedia-detail-back");
     expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
     expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页 · 品质");

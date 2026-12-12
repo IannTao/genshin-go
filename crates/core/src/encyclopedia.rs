@@ -345,8 +345,10 @@ impl Data {
                 .key
                 .as_str()
                 .to_ascii_lowercase(),
-            Category::Crafts => format!("craft-{}", self.catalog.crafts[entry.index].id),
-            _ => format!("{}-{}", entry.category.key(), entry.index),
+            Category::Crafts => self.catalog.crafts[entry.index].id.to_string(),
+            _ => self
+                .internal_id(entry)
+                .map_or_else(|| entry.index.to_string(), |id| id.to_string()),
         }
     }
 
@@ -744,13 +746,14 @@ impl Data {
     )]
     fn text_matches(&self, entry: EntryRef, term: &str) -> bool {
         let hit = |text: &str| text.contains(term);
+        let name_match = |text: &str| name_matches(text, term);
         match entry.category {
             Category::Characters => {
                 let Some(character) = self.catalog.characters.get(entry.index) else {
                     return false;
                 };
-                if hit(&character.name)
-                    || hit(&character.title)
+                if name_match(&character.name)
+                    || name_match(&character.title)
                     || hit(&character.description)
                     || hit(&character.region)
                     || hit(&character.affiliation)
@@ -764,21 +767,21 @@ impl Data {
                         &depot.elemental_skill,
                         &depot.elemental_burst,
                     ] {
-                        if hit(&skill.name) || hit(&skill.description) {
+                        if name_match(&skill.name) || hit(&skill.description) {
                             return true;
                         }
                     }
                     if depot
                         .passives
                         .iter()
-                        .any(|passive| hit(&passive.name) || hit(&passive.description))
+                        .any(|passive| name_match(&passive.name) || hit(&passive.description))
                     {
                         return true;
                     }
                     if depot
                         .constellations
                         .iter()
-                        .any(|level| hit(&level.name) || hit(&level.description))
+                        .any(|level| name_match(&level.name) || hit(&level.description))
                     {
                         return true;
                     }
@@ -786,7 +789,7 @@ impl Data {
                 false
             }
             Category::Weapons => self.catalog.weapons.get(entry.index).is_some_and(|weapon| {
-                hit(&weapon.name)
+                name_match(&weapon.name)
                     || hit(&weapon.description)
                     || hit(&weapon.passive_name)
                     || weapon
@@ -799,12 +802,12 @@ impl Data {
                     .artifact_sets
                     .get(entry.index)
                     .is_some_and(|set| {
-                        hit(&set.name)
+                        name_match(&set.name)
                             || set.one_piece_effect.as_deref().is_some_and(hit)
                             || set.two_piece_effect.as_deref().is_some_and(hit)
                             || set.four_piece_effect.as_deref().is_some_and(hit)
                             || artifact_pieces(set)
-                                .any(|piece| hit(&piece.name) || hit(&piece.description))
+                                .any(|piece| name_match(&piece.name) || hit(&piece.description))
                     })
             }
             Category::Materials => {
@@ -812,35 +815,38 @@ impl Data {
                     .materials
                     .get(entry.index)
                     .is_some_and(|material| {
-                        hit(&material.name)
+                        name_match(&material.name)
                             || hit(&material.category_text)
                             || hit(&material.description)
                             || material.sources.iter().any(|source| hit(source))
                     })
             }
             Category::Domains => self.catalog.domains.get(entry.index).is_some_and(|domain| {
-                hit(&domain.name)
+                name_match(&domain.name)
                     || hit(&domain.region)
                     || hit(&domain.entrance)
                     || hit(&domain.description)
                     || domain.disorder.iter().any(|line| hit(line))
                     || domain.rewards.iter().any(|reward| hit(&reward.item.name))
-                    || domain.monsters.iter().any(|monster| hit(&monster.name))
+                    || domain
+                        .monsters
+                        .iter()
+                        .any(|monster| name_match(&monster.name))
             }),
             Category::Enemies => self.catalog.enemies.get(entry.index).is_some_and(|enemy| {
-                hit(&enemy.name)
+                name_match(&enemy.name)
                     || hit(&enemy.category)
                     || hit(&enemy.description)
                     || hit(&enemy.investigation)
-                    || enemy.special_names.iter().any(|name| hit(name))
+                    || enemy.special_names.iter().any(|name| name_match(name))
             }),
             Category::Achievements => {
                 self.catalog
                     .achievements
                     .get(entry.index)
                     .is_some_and(|achievement| {
-                        hit(&achievement.name)
-                            || hit(&achievement.title)
+                        name_match(&achievement.name)
+                            || name_match(&achievement.title)
                             || hit(&achievement.description)
                     })
             }
@@ -848,9 +854,9 @@ impl Data {
                 .catalog
                 .achievement_groups
                 .get(entry.index)
-                .is_some_and(|group| hit(&group.name)),
+                .is_some_and(|group| name_match(&group.name)),
             Category::Foods => self.catalog.foods.get(entry.index).is_some_and(|food| {
-                hit(&food.name)
+                name_match(&food.name)
                     || hit(&food.filter_text)
                     || hit(&food.effect)
                     || hit(&food.description)
@@ -862,18 +868,21 @@ impl Data {
                             || hit(&variants.delicious.effect)
                             || hit(&variants.delicious.description)
                     })
-                    || food.base_dish.as_ref().is_some_and(|dish| hit(&dish.name))
+                    || food
+                        .base_dish
+                        .as_ref()
+                        .is_some_and(|dish| name_match(&dish.name))
                     || food
                         .character
                         .as_ref()
-                        .is_some_and(|character| hit(&character.name))
+                        .is_some_and(|character| name_match(&character.name))
                     || food
                         .ingredients
                         .iter()
                         .any(|ingredient| hit(&ingredient.item.name))
             }),
             Category::Crafts => self.catalog.crafts.get(entry.index).is_some_and(|craft| {
-                hit(&craft.name)
+                name_match(&craft.name)
                     || hit(&craft.filter)
                     || craft.recipe.iter().any(|item| hit(&item.item.name))
                     || craft
@@ -1791,6 +1800,12 @@ fn han_only(text: &str) -> String {
     text.chars()
         .filter(|character| is_han(*character))
         .collect()
+}
+
+/// Matches one Chinese name while ignoring decorative punctuation such as
+/// `「」` between its characters.
+fn name_matches(text: &str, term: &str) -> bool {
+    text.contains(term) || han_only(text).contains(term)
 }
 
 const fn is_han(character: char) -> bool {

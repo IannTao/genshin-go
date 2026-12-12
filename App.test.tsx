@@ -36,13 +36,13 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   const tabs = [
     ["characters", "characters-aether"],
     ["weapons", "weapons-absolution"],
-    ["artifacts", "artifacts-adaycarvedfromrisingwinds"],
+    ["artifacts", "artifact-sets-adaycarvedfromrisingwinds"],
     ["materials", "materials-aberrantcoreofthedeepshadow"],
-    ["domains", "domains-domainofblessingautumnhunti"],
-    ["enemies", "enemies-abyssheraldfrostfall"],
-    ["foods", "foods-aarumixedrice"],
-    ["crafts", "crafts-aberrantcoreofthedeepshadow"],
-    ["achievements", "achievements-25gansas"],
+    ["domains", "domains-4210"],
+    ["enemies", "enemies-20010101"],
+    ["foods", "foods-10000002"],
+    ["crafts", "crafts-11001"],
+    ["achievements", "achievements-80001"],
   ] as const;
   for (const [tab, card] of tabs) {
     await app.press(`id:encyclopedia-tab-${tab}`);
@@ -56,7 +56,7 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   expect(app.shows("id:encyclopedia-card-characters-hutao")).toBe(true);
   expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(false);
 
-  await app.press("id:encyclopedia-filter-element >> text:无");
+  await app.press("id:encyclopedia-filter-element >> text:水");
   expect(app.shows("id:encyclopedia-empty")).toBe(true);
   expect(app.texts()).toContain("没有符合当前筛选条件的角色");
   await app.press("id:encyclopedia-clear-filters");
@@ -106,26 +106,34 @@ windowsTest("opens encyclopedia details with live calculations and a nested retu
   expect(app.texts().join("\n")).toContain("安神秘法");
   expect(app.texts().join("\n")).toContain("幽蝶能留一缕芳");
 
-  await app.press("id:encyclopedia-material-link-lvl3-guidetodiligence");
-  expect(app.shows("id:encyclopedia-detail-materials-guidetodiligence")).toBe(true);
+  await app.press("id:encyclopedia-material-link-ascend1-silkflower");
+  expect(app.shows("id:encyclopedia-detail-materials-silkflower")).toBe(true);
   const materialTexts = app.texts().join("\n");
-  expect(materialTexts).toContain("角色天赋素材");
-  expect(materialTexts).toContain("周二");
-  expect(materialTexts).toContain("周五");
-  expect(materialTexts).toContain("周日");
-  expect(materialTexts).toContain("精通秘境：深炎之底");
+  expect(materialTexts).toContain("璃月区域特产");
+  expect(materialTexts).toContain("璃月港玉京台附近采集");
   expect(app.shows("id:encyclopedia-link-characters-hutao")).toBe(true);
-
-  await app.press("id:encyclopedia-link-domains-domainofmasteryheartoftheflamesii");
-  expect(app.shows("id:encyclopedia-detail-domains-domainofmasteryheartoftheflamesii")).toBe(true);
-  expect(app.texts().join("\n")).toContain("开放日");
-  await app.press("id:encyclopedia-detail-back");
-  expect(app.shows("id:encyclopedia-detail-materials-guidetodiligence")).toBe(true);
   await app.press("id:encyclopedia-detail-back");
   expect(app.shows("id:encyclopedia-detail-characters-hutao")).toBe(true);
   expect(app.texts()).toContain("15552.3");
   await app.press("id:encyclopedia-detail-back");
   expect(app.shows("id:encyclopedia-card-characters-hutao")).toBe(true);
+
+  await app.type("encyclopedia-search", "「勤劳」的指引");
+  await app.press("id:encyclopedia-result-materials-guidetodiligence");
+  expect(app.shows("id:encyclopedia-detail-materials-guidetodiligence")).toBe(true);
+  const guideTexts = app.texts().join("\n");
+  expect(guideTexts).toContain("角色天赋素材");
+  expect(guideTexts).toContain("周二");
+  expect(guideTexts).toContain("周五");
+  expect(guideTexts).toContain("周日");
+  expect(guideTexts).toContain("精通秘境：深炎之底");
+  await app.press("id:encyclopedia-link-domains-5259");
+  expect(app.shows("id:encyclopedia-detail-domains-5259")).toBe(true);
+  expect(app.texts().join("\n")).toContain("开放日");
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:encyclopedia-detail-materials-guidetodiligence")).toBe(true);
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:encyclopedia-result-materials-guidetodiligence")).toBe(true);
 
   await app.press("id:encyclopedia-tab-weapons");
   await app.type("encyclopedia-search", "护摩");
@@ -144,12 +152,12 @@ windowsTest("opens encyclopedia details with live calculations and a nested retu
   expect(app.shows("id:encyclopedia-result-weapons-staffofhoma")).toBe(true);
 
   const details = [
-    ["artifacts", "artifacts-adaycarvedfromrisingwinds", "套装效果"],
-    ["domains", "domains-domainofblessingautumnhunti", "开放与推荐"],
-    ["enemies", "enemies-abyssheraldfrostfall", "元素抗性"],
-    ["foods", "foods-aarumixedrice", "品质与配方"],
-    ["crafts", "crafts-aberrantcoreofthedeepshadow", "合成配方"],
-    ["achievements", "achievements-25gansas", "成就信息"],
+    ["artifacts", "artifact-sets-adaycarvedfromrisingwinds", "套装效果"],
+    ["domains", "domains-4210", "开放与推荐"],
+    ["enemies", "enemies-20010101", "敌人类型"],
+    ["foods", "foods-10000002", "品质与配方"],
+    ["crafts", "crafts-11001", "合成配方"],
+    ["achievements", "achievements-80001", "成就信息"],
   ] as const;
   for (const [tab, card, section] of details) {
     await app.press(`id:encyclopedia-tab-${tab}`);
@@ -405,7 +413,7 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
 
   await app.press("id:encyclopedia-refresh");
   await app.waitUntil(() => app.texts().some(t => t.includes("无法更新游戏资料包")));
-  expect(app.texts().join("\n")).toContain("游戏资料包缺少位于末尾的校验和");
+  expect(app.texts().join("\n")).toContain("缺少末尾 SHA-256 校验和");
   expect(app.texts().join("\n")).toContain("已继续使用");
   expect(app.texts()).toContain("在线更新");
   expect(app.texts()).toContain("7.3");
@@ -800,9 +808,8 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await reopened.clear("growth-target-normal");
   await reopened.type("growth-target-normal", "2");
   expect(reopened.texts()).toContain("小灯草 · 需求 10 · 库存 0 · 缺口 10");
-  expect(reopened.texts()).toContain("牢固的箭簇 · 需求 21 · 库存 0 · 缺口 21");
-  expect(reopened.texts()).toContain("「自由」的教导 · 需求 3 · 库存 0 · 缺口 3");
-  expect(reopened.texts()).toContain("摩拉 · 需求 61900 · 库存 0 · 缺口 61900");
+  expect(reopened.texts()).toContain("牢固的箭簇 · 需求 15 · 库存 0 · 缺口 15");
+  expect(reopened.texts()).toContain("摩拉 · 需求 49400 · 库存 0 · 缺口 49400");
   await reopened.press("保存养成计划");
   await reopened.waitFor("查看安柏的计划（等级 40 → 41）");
 

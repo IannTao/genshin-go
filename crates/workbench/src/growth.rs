@@ -31,6 +31,12 @@ const LEVEL_CAPS: [u8; 7] = [20, 40, 50, 60, 70, 80, 90];
 const TALENT_CAPS: [u8; 7] = [1, 1, 2, 4, 6, 8, 10];
 const MORA: i32 = 202;
 const STELLA_FORTUNA: i32 = 104_300;
+/// Standard ascension Mora of each character phase.
+const CHARACTER_ASCENSION_MORA: [u32; 6] = [20_000, 40_000, 60_000, 80_000, 100_000, 120_000];
+/// Talent upgrade Mora of levels two through ten.
+const TALENT_MORA: [u32; 9] = [
+    12_500, 17_500, 25_000, 30_000, 37_500, 120_000, 260_000, 450_000, 700_000,
+];
 const EXP_BOOKS: [(i32, &str, u32); 3] = [
     (104_003, "大英雄的经验", 20_000),
     (104_002, "冒险家的经验", 5_000),
@@ -124,6 +130,10 @@ enum Growth {
 }
 
 impl Catalog {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match keeps the typed character and weapon cost projections side by side"
+    )]
     fn from_data(data: &Data, kind: Kind) -> Self {
         let catalog = data.catalog();
         let growth = data.growth();
@@ -151,7 +161,13 @@ impl Catalog {
                             depot
                                 .talent_costs
                                 .iter()
-                                .map(|step| material_cost_step(&step.materials, &material_ids))
+                                .map(|step| {
+                                    material_cost_step(
+                                        &step.materials,
+                                        &material_ids,
+                                        talent_mora(step.level),
+                                    )
+                                })
                                 .collect::<Vec<_>>()
                         });
                         Item {
@@ -160,10 +176,16 @@ impl Catalog {
                             ascension: character
                                 .ascension_costs
                                 .iter()
-                                .map(|step| material_cost_step(&step.materials, &material_ids))
+                                .map(|step| {
+                                    material_cost_step(
+                                        &step.materials,
+                                        &material_ids,
+                                        ascension_mora(&CHARACTER_ASCENSION_MORA, step.phase),
+                                    )
+                                })
                                 .collect(),
                             growth: Growth::Character {
-                                wonderland: false,
+                                wonderland: matches!(character.id.get(), 10_000_117 | 10_000_118),
                                 talents,
                             },
                         }
@@ -188,11 +210,21 @@ impl Catalog {
                         ascension: weapon
                             .ascension_costs
                             .iter()
-                            .map(|step| material_cost_step(&step.materials, &material_ids))
+                            .map(|step| {
+                                material_cost_step(
+                                    &step.materials,
+                                    &material_ids,
+                                    weapon_mora(weapon.rarity.value(), step.phase),
+                                )
+                            })
                             .collect(),
                         growth: Growth::Weapon {
                             rarity: weapon.rarity.value(),
-                            quest_levels: Vec::new(),
+                            quest_levels: if weapon.id.get() == 11_521 {
+                                vec![1, 20, 40, 60, 80, 90]
+                            } else {
+                                Vec::new()
+                            },
                         },
                     })
                     .collect();
@@ -230,14 +262,42 @@ impl Catalog {
 fn material_cost_step(
     materials: &[crate::encyclopedia::entities::MaterialCost],
     ids: &BTreeMap<&str, u32>,
+    mora: Option<u32>,
 ) -> Cost {
-    materials
+    let mut step = materials
         .iter()
         .filter_map(|cost| {
             let id = i32::try_from(*ids.get(cost.material.as_str())?).ok()?;
             Some((id, cost.quantity))
         })
-        .collect()
+        .collect::<Cost>();
+    if let Some(mora) = mora.filter(|mora| *mora > 0) {
+        step.push((MORA, mora));
+    }
+    step
+}
+
+fn ascension_mora(table: &[u32; 6], phase: u8) -> Option<u32> {
+    table.get(usize::from(phase).checked_sub(1)?).copied()
+}
+
+/// Returns the standard ascension Mora of one weapon rarity and phase.
+///
+/// One- and two-star weapons stop at phase four, so their last phases carry no
+/// Mora row. The values mirror the v2 pack's `ascendN` costs.
+fn weapon_mora(rarity: u8, phase: u8) -> Option<u32> {
+    let table: &[u32; 6] = match rarity {
+        1 => &[0, 5_000, 5_000, 10_000, 0, 0],
+        2 => &[5_000, 5_000, 10_000, 15_000, 0, 0],
+        3 => &[5_000, 10_000, 15_000, 20_000, 25_000, 30_000],
+        4 => &[5_000, 15_000, 20_000, 30_000, 35_000, 45_000],
+        _ => &[10_000, 20_000, 30_000, 45_000, 55_000, 65_000],
+    };
+    ascension_mora(table, phase)
+}
+
+fn talent_mora(level: u8) -> Option<u32> {
+    TALENT_MORA.get(usize::from(level).checked_sub(2)?).copied()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -465,8 +525,10 @@ fn character_requirements(
         ascension,
         usize::from(current.phase)..usize::from(target.phase),
     )?;
-    for (from, to) in current_talents.into_iter().zip(target_talents) {
-        needed.add_steps(talents, usize::from(from - 1)..usize::from(to - 1))?;
+    if !talents.is_empty() {
+        for (from, to) in current_talents.into_iter().zip(target_talents) {
+            needed.add_steps(talents, usize::from(from - 1)..usize::from(to - 1))?;
+        }
     }
     Ok(needed)
 }
