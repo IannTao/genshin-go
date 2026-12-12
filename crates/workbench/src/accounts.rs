@@ -3,10 +3,11 @@ use crate::launcher::MiyoushePort;
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog, tone_badge};
-use genshin_go_ui::components::{button, card_heading, card_surface, focusable_button};
+use genshin_go_ui::components::{button, card_surface, focusable_button};
 use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::tokens::INK;
 use genshin_go_ui::tokens::Tone;
-use genshin_go_ui::tokens::{INK, MUTED_INK};
+use genshin_go_ui::typography::{body_text, card_heading, control_text, muted_text};
 use nsh_core::prelude::*;
 use std::{future::Future, pin::Pin, rc::Rc};
 
@@ -51,7 +52,7 @@ fn qr_element(url: &str) -> impl IntoElement + use<> {
             .test_id("authorization-qr")
             .label("米游社授权二维码")
             .into_element(),
-        Err(error) => text(error).into_element(),
+        Err(error) => control_text(error).into_element(),
     }
 }
 
@@ -135,7 +136,7 @@ pub(crate) fn community_page(
     view()
         .gap_3()
         .child(
-            text(move || {
+            card_heading(move || {
                 profile.with(|profile| {
                     profile.account.as_ref().map_or_else(
                         || "米哈游账号".into(),
@@ -143,9 +144,7 @@ pub(crate) fn community_page(
                     )
                 })
             })
-            .text_size(px(16.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(INK),
+            .tabular_nums(),
         )
         .child(today)
         .child(when(
@@ -182,10 +181,6 @@ pub(crate) fn community_page(
     clippy::too_many_arguments,
     reason = "keeps the account state signals explicit at the single render site"
 )]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one card keeps the authorization status, attributes, and actions together"
-)]
 fn saved_account_view(
     controls: AccountControls,
     db: Result<LocalDb, String>,
@@ -205,16 +200,10 @@ fn saved_account_view(
             return card_surface()
                 .test_id("account-authorization-card")
                 .child(card_heading("米哈游授权"))
-                .child(
-                    text("尚未保存米哈游账号")
-                        .text_size(px(14.0))
-                        .text_color(INK),
-                )
-                .child(
-                    text("扫码添加米哈游账号后，社区签到与游戏签到会自动检查并保存到本机。")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
-                )
+                .child(control_text("尚未保存米哈游账号"))
+                .child(muted_text(
+                    "扫码添加米哈游账号后，社区签到与游戏签到会自动检查并保存到本机。",
+                ))
                 .child(idle.then(|| {
                     let (add_button, handle) =
                         focusable_button("扫码添加米哈游账号", move |_| {
@@ -280,16 +269,13 @@ fn saved_account_view(
                             )),
                     )
                     .child(
-                        text(format!("已验证游戏 UID：{}", account.uid))
-                            .text_size(px(13.0))
+                        body_text(format!("已验证游戏 UID：{}", account.uid)).tabular_nums()
                             .text_color(INK),
                     )
                     .child(
-                        text("自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。")
+                        muted_text("自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。")
                             .w_full()
-                            .min_w(px(0.0))
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
+                            .min_w(px(0.0)),
                     )
                     .child(actions)
                     .child(when(
@@ -320,9 +306,12 @@ impl AccountControls {
                 (scan.get() != Scan::Idle)
                     .then(|| self.target.get())
                     .flatten()
-                    .map(|account| text(format!("正在续期米哈游账号：{}", account.account_id)))
+                    .map(|account| {
+                        control_text(format!("正在续期米哈游账号：{}", account.account_id))
+                            .tabular_nums()
+                    })
             }))
-            .child(text(move || self.message.get()))
+            .child(control_text(move || self.message.get()).tabular_nums())
             .child(dynamic(move || match scan.get() {
                 Scan::Ready(url) => Some(qr_element(&url)),
                 Scan::Idle | Scan::Creating | Scan::Verifying | Scan::Retry => None,

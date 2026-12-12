@@ -7,7 +7,7 @@ use crate::{
     presets::{Slot, auto_wear::AutoWearSession},
 };
 use genshin_go_ui::components::{action_button, secondary_button_style};
-use genshin_go_ui::tokens::MUTED_INK;
+use genshin_go_ui::typography::{body_text, control_text, muted_text};
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -141,16 +141,12 @@ pub(super) fn character(
             view()
                 .gap_1()
                 .child(
-                    view()
-                        .test_id("profile-character-detail-name")
-                        .child(text(format!("角色详情：{}", identity.name)))
-                        .font_weight(FontWeight::BOLD),
+                    view().test_id("profile-character-detail-name").child(
+                        control_text(format!("角色详情：{}", identity.name))
+                            .font_weight(FontWeight::BOLD),
+                    ),
                 )
-                .child(
-                    text(format!("UID {uid} · 角色资料快照"))
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
-                ),
+                .child(muted_text(format!("UID {uid} · 角色资料快照")).tabular_nums()),
         )
         .child(
             view()
@@ -203,11 +199,7 @@ fn proxy_section(status: &crate::game_proxy::GameProxyStatus) -> View {
     let mut section = view()
         .test_id("profile-character-detail-proxy")
         .gap_1()
-        .child(
-            text("游戏内代理")
-                .text_size(px(13.0))
-                .font_weight(FontWeight::BOLD),
-        )
+        .child(body_text("游戏内代理").font_weight(FontWeight::BOLD))
         .child(labeled(
             "profile-character-detail-proxy-status",
             format!("状态：{}", status.label()),
@@ -232,7 +224,7 @@ fn artifacts(
     let mut section = view()
         .test_id("profile-character-detail-artifacts")
         .gap_2()
-        .child(text("当前圣遗物（最近快照）").font_weight(FontWeight::BOLD));
+        .child(control_text("当前圣遗物（最近快照）").font_weight(FontWeight::BOLD));
     let (captured_at, artifacts, artifact_error) = match equipped_artifacts(db, uid, &character.key)
     {
         Ok(Some(snapshot)) => (Some(snapshot.captured_at), snapshot.artifacts, None),
@@ -244,7 +236,7 @@ fn artifacts(
         .map(|artifact| (artifact.slot_key.as_str(), artifact))
         .collect();
     if let Some(error) = artifact_error {
-        section = section.child(text(format!("无法读取圣遗物快照：{error}")));
+        section = section.child(control_text(format!("无法读取圣遗物快照：{error}")));
     } else if let Some(captured_at) = captured_at {
         section = section.child(labeled(
             "profile-character-detail-artifact-time",
@@ -277,7 +269,7 @@ fn artifacts(
         .filter(|refreshed| refreshed.character_guid == identity(character))
     {
         section = section
-            .child(text("穿戴后实时装备").font_weight(FontWeight::BOLD))
+            .child(control_text("穿戴后实时装备").font_weight(FontWeight::BOLD))
             .children(
                 crate::game_proxy::protocol::ArtifactSlot::ALL
                     .into_iter()
@@ -311,5 +303,7 @@ pub(super) fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
 }
 
 pub(super) fn labeled(test_id: &str, content: impl Into<String>) -> View {
-    view().test_id(test_id).child(text(content.into()))
+    view()
+        .test_id(test_id)
+        .child(control_text(content.into()).tabular_nums())
 }

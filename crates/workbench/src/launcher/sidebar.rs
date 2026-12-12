@@ -5,6 +5,7 @@ use genshin_go_ui::components::{
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, SURFACE,
 };
+use genshin_go_ui::typography::{control_text, muted_text, page_title};
 use nsh_core::AccessibilityCurrent;
 use nsh_core::prelude::*;
 use std::rc::Rc;
@@ -95,8 +96,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                     }
                 }))
                 .child(
-                    text(meta.label)
-                        .text_size(px(14.0))
+                    control_text(meta.label)
                         .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
                         .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
                         .style_when(move || appearance.is_collapsed(), Styled::hidden),
@@ -151,13 +151,12 @@ pub(super) fn panel_with_actions<E: IntoElement>(
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .gap_1()
-                                .child(text(target.label()).text_size(px(30.0)).text_color(INK))
+                                .child(page_title(target.label()).tabular_nums())
                                 .child(
-                                    text(target.subtitle())
+                                    muted_text(target.subtitle())
+                                        .tabular_nums()
                                         .w_full()
-                                        .min_w(px(0.0))
-                                        .text_size(px(13.0))
-                                        .text_color(MUTED_INK),
+                                        .min_w(px(0.0)),
                                 ),
                         )
                         .child(genshin_go_ui::keyboard::with_scope(

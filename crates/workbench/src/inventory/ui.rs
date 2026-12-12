@@ -16,7 +16,8 @@ use genshin_go_ui::components::{
     segmented_control, status_strip_with_id,
 };
 use genshin_go_ui::keyboard::register_input;
-use genshin_go_ui::tokens::{BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK};
+use genshin_go_ui::tokens::{BORDER, CARD, CONTROL, MUTED_INK};
+use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_core::element::Styled;
 use nsh_core::{element::input, prelude::*};
 use std::{rc::Rc, sync::Arc};
@@ -43,7 +44,7 @@ pub(super) fn section(context: super::InventoryContext) -> View {
             open_profile,
             open_library,
         ),
-        Err(error) => view().child(text(error)),
+        Err(error) => view().child(control_text(error)),
     }
 }
 
@@ -121,25 +122,18 @@ fn browser(
         let Some(uid) = profile.get().active_uid else {
             return view()
                 .test_id("inventory-empty-state")
-                .child(text("请在角色资料中选择游戏 UID"));
+                .child(control_text("请在角色资料中选择游戏 UID"));
         };
         let heading = view()
             .gap_1()
-            .child(
-                text(format!("UID {uid} 的背包仓库"))
-                    .text_size(px(16.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(INK),
-            )
-            .child(
-                text("按类别读取最新可用快照；旧快照保留原采集时间与来源。")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            );
+            .child(card_heading(format!("UID {uid} 的背包仓库")).tabular_nums())
+            .child(muted_text(
+                "按类别读取最新可用快照；旧快照保留原采集时间与来源。",
+            ));
         match store::list(&db, &uid) {
             Ok(history) if history.is_empty() => heading
-                .child(text("暂无背包快照"))
-                .child(text(
+                .child(control_text("暂无背包快照"))
+                .child(control_text(
                     "下一步：在「首页」常规启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
                 )),
             Ok(history) => heading.child(snapshot_browser(
@@ -149,7 +143,7 @@ fn browser(
                 data.clone(),
                 open_library.clone(),
             )),
-            Err(error) => heading.child(text(error)),
+            Err(error) => heading.child(control_text(error)),
         }
     })
 }
@@ -256,14 +250,17 @@ fn snapshot_browser(
             let bit = category as u8;
             let header = if index == 0 {
                 let Some(header) = history.iter().find(|header| header.coverage & bit != 0) else {
-                    return view().child(text(format!("{}记录尚未采集", category.label())));
+                    return view().child(control_text(format!("{}记录尚未采集", category.label())));
                 };
                 header
             } else {
                 &history[index]
             };
             let content = if header.coverage & bit == 0 {
-                view().child(text(format!("此旧快照未包含{}记录", category.label())))
+                view().child(control_text(format!(
+                    "此旧快照未包含{}记录",
+                    category.label()
+                )))
             } else {
                 match store::read(&db, &uid, header.id) {
                     Ok(inventory) => inventory_rows(
@@ -276,7 +273,7 @@ fn snapshot_browser(
                         data.clone(),
                         open_library.clone(),
                     ),
-                    Err(error) => view().child(text(error)),
+                    Err(error) => view().child(control_text(error)),
                 }
             };
             let timezone = CaptureTime::parse(&header.captured_at)
@@ -304,10 +301,9 @@ fn snapshot_browser(
                     ],
                 ))
                 .child(
-                    text(format!("原始采集时间：{}", header.captured_at))
-                        .test_id("inventory-view-captured-at")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
+                    muted_text(format!("原始采集时间：{}", header.captured_at))
+                        .tabular_nums()
+                        .test_id("inventory-view-captured-at"),
                 )
                 .child(content)
         }))
@@ -424,18 +420,15 @@ fn inventory_rows(
         if total == 0 {
             return if query.trim().is_empty() {
                 card_surface().child(
-                    text(format!("此快照无{}记录", category.label()))
-                        .text_size(px(14.0))
-                        .text_color(MUTED_INK),
+                    control_text(format!("此快照无{}记录", category.label())).text_color(MUTED_INK),
                 )
             } else {
                 card_surface().child(
-                    text(format!(
+                    control_text(format!(
                         "没有匹配的{}。请调整名称、类型或品质关键词。",
                         category.label()
                     ))
                     .test_id("inventory-empty-filter")
-                    .text_size(px(14.0))
                     .text_color(MUTED_INK),
                 )
             };
@@ -459,7 +452,7 @@ fn inventory_rows(
                     .items_center()
                     .gap_2()
                     .child(
-                        text(format!(
+                        muted_text(format!(
                             "{} · 共 {total} 项 · 第 {}/{} 页 · {}",
                             category.label(),
                             page + 1,
@@ -467,8 +460,6 @@ fn inventory_rows(
                             order.label()
                         ))
                         .test_id("inventory-summary")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK)
                         .tabular_nums(),
                     ),
             )
@@ -732,12 +723,7 @@ fn item_card(
                         .justify_center()
                         .rounded(px(6.0))
                         .bg(CONTROL)
-                        .child(
-                            text(symbol)
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(INK),
-                        ),
+                        .child(card_heading(symbol)),
                 )
                 .child(
                     view()
@@ -745,22 +731,18 @@ fn item_card(
                         .min_w(px(0.0))
                         .gap_1()
                         .child(
-                            text(row.name.clone())
+                            card_heading(row.name.clone())
                                 .test_id(&format!("inventory-{}-title-{position}", row.kind))
                                 .w_full()
                                 .min_w(px(0.0))
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(INK)
                                 .truncate(),
                         )
                         .child(
-                            text(row.subtitle.clone())
+                            body_text(row.subtitle.clone())
+                                .tabular_nums()
                                 .test_id(&format!("inventory-{}-subtitle-{position}", row.kind))
                                 .w_full()
-                                .min_w(px(0.0))
-                                .text_size(px(13.0))
-                                .text_color(BODY_INK),
+                                .min_w(px(0.0)),
                         ),
                 ),
         )
@@ -774,12 +756,11 @@ fn item_card(
                 .child(quiet_badge(row.type_label.clone())),
         )
         .child(
-            text(row.detail.clone())
+            meta_text(row.detail.clone())
+                .tabular_nums()
                 .test_id(&format!("inventory-{}-detail-{position}", row.kind))
                 .w_full()
-                .min_w(px(0.0))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
+                .min_w(px(0.0)),
         )
         .child(view().flex_1());
     if let (Some(entry), Some(data)) = (row.target, data) {
@@ -799,11 +780,7 @@ fn item_card(
             .py_1(),
         );
     } else {
-        card = card.child(
-            text("暂无对应资料")
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        );
+        card = card.child(meta_text("暂无对应资料"));
     }
     card
 }
@@ -881,7 +858,7 @@ impl ImportControls {
             .child(self.captured_at_field())
             .child(self.target_options())
             .child(self.confirmation())
-            .child(text(move || message.get()).test_id("inventory-import-message"))
+            .child(control_text(move || message.get()).test_id("inventory-import-message"))
     }
 
     fn file_input(&self) -> View {
@@ -892,17 +869,10 @@ impl ImportControls {
         let cancel = self.clone();
         view()
             .gap_2()
-            .child(
-                text("导入背包快照")
-                    .text_size(px(16.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(INK),
-            )
-            .child(
-                text("读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            )
+            .child(card_heading("导入背包快照"))
+            .child(muted_text(
+                "读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。",
+            ))
             .child(register_input(
                 input()
                     .test_id("inventory-file")
@@ -966,9 +936,7 @@ impl ImportControls {
                 Styled::hidden,
             )
             .child(
-                text("请输入原始采集时间及其时区。Inventory Kamera 或 GGScanner 的原始文件名可提供本地时间。")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                muted_text("请输入原始采集时间及其时区。Inventory Kamera 或 GGScanner 的原始文件名可提供本地时间。"),
             )
             .child(register_input(
                 input()
@@ -1058,38 +1026,32 @@ impl ImportControls {
                 view()
                     .gap_2()
                     .child(
-                        text(format!(
+                        muted_text(format!(
                             "来源：{} · 格式 v{}",
                             archive.source, archive.version
                         ))
-                        .test_id("inventory-import-source")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
+                        .tabular_nums()
+                        .test_id("inventory-import-source"),
                     )
                     .child(
-                        text(label)
-                            .test_id("inventory-import-uid")
-                            .text_size(px(13.0))
-                            .text_color(BODY_INK),
+                        body_text(label)
+                            .tabular_nums()
+                            .test_id("inventory-import-uid"),
                     )
                     .child(
-                        text(format!("覆盖类别：{}", categories_label(archive.coverage)))
-                            .test_id("inventory-import-coverage")
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
+                        muted_text(format!("覆盖类别：{}", categories_label(archive.coverage)))
+                            .test_id("inventory-import-coverage"),
                     )
                     .child((archive.coverage != ALL && !include_empty).then(|| {
-                        text(format!(
+                        muted_text(format!(
                             "文件包含：{}。未提供的类别保留本机记录。",
                             categories_label(archive.coverage)
                         ))
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK)
                     }))
                     .child((!archive.omitted_categories.is_empty()).then(|| {
                         view()
                             .gap_2()
-                            .child(text(format!(
+                            .child(control_text(format!(
                                 "文件未列出{}。请核对游戏内库存和扫描范围。",
                                 archive.omitted_categories.join("、")
                             )))
@@ -1111,20 +1073,18 @@ impl ImportControls {
                         view()
                             .gap_1()
                             .child(
-                                text(format!("采集时间：{time}"))
-                                    .test_id("inventory-import-captured-at")
-                                    .text_size(px(13.0))
-                                    .text_color(BODY_INK),
+                                body_text(format!("采集时间：{time}"))
+                                    .tabular_nums()
+                                    .test_id("inventory-import-captured-at"),
                             )
                             .child(
-                                text(format!(
+                                muted_text(format!(
                                     "时区：{}",
                                     CaptureTime::parse(&time)
                                         .map_or_else(|_| "未知".into(), |time| time.timezone())
                                 ))
-                                .test_id("inventory-import-timezone")
-                                .text_size(px(13.0))
-                                .text_color(MUTED_INK),
+                                .tabular_nums()
+                                .test_id("inventory-import-timezone"),
                             )
                             .into_element()
                     }))
@@ -1198,7 +1158,7 @@ impl ImportControls {
         dynamic(move || {
             let pending = controls.preview.get()?;
             if pending.inventory_revision != controls.revision.get() {
-                return Some(view().child(text("本机历史已变化，请重新预览")));
+                return Some(view().child(control_text("本机历史已变化，请重新预览")));
             }
             let inventory = &pending.archive.inventory;
             let coverage = pending.plan.coverage;
@@ -1240,19 +1200,17 @@ impl ImportControls {
                 view()
                     .gap_2()
                     .child(
-                        text(format!("UID {} · {counts}", pending.plan.uid))
-                            .test_id("inventory-import-preview-summary")
-                            .text_size(px(14.0))
-                            .text_color(INK),
+                        control_text(format!("UID {} · {counts}", pending.plan.uid))
+                            .tabular_nums()
+                            .test_id("inventory-import-preview-summary"),
                     )
                     .child(
-                        text(format!("待导入采集时间：{}", pending.captured_at.original))
-                            .test_id("inventory-import-preview-time")
-                            .text_size(px(13.0))
-                            .text_color(BODY_INK),
+                        body_text(format!("待导入采集时间：{}", pending.captured_at.original))
+                            .tabular_nums()
+                            .test_id("inventory-import-preview-time"),
                     )
-                    .child(current_summary.map(text))
-                    .child(text(match effect {
+                    .child(current_summary.map(|summary| control_text(summary).tabular_nums()))
+                    .child(control_text(match effect {
                         ImportEffect::Latest => "导入后，各类别按采集时间显示最新记录。",
                         ImportEffect::Historical => "这份快照较旧，导入后可在历史中主动选择。",
                         ImportEffect::Duplicate => "这份背包快照已保存。",
@@ -1260,7 +1218,7 @@ impl ImportControls {
                     .child((effect != ImportEffect::Duplicate).then(|| {
                         view()
                             .gap_2()
-                            .child(text(if coverage == ALL {
+                            .child(control_text(if coverage == ALL {
                                 "请确认三类数据均已完整采集，且扫描时未筛掉装备。"
                             } else {
                                 "请确认文件提供的类别已经完整采集。"
@@ -1341,12 +1299,7 @@ impl SyncControls {
         let gate = self.clone();
         view()
             .gap_2()
-            .child(
-                text("米游社材料同步")
-                    .text_size(px(16.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(INK),
-            )
+            .child(card_heading("米游社材料同步"))
             .child(dynamic(move || status.status()))
             .child(dynamic(move || {
                 if gate.matching_account().is_none() {
@@ -1380,9 +1333,7 @@ impl SyncControls {
             return view()
                 .test_id("inventory-sync-unavailable")
                 .child(
-                    text("只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
+                    muted_text("只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。"),
                 );
         };
         let status = if self.syncing.get() {
@@ -1396,20 +1347,14 @@ impl SyncControls {
         view()
             .gap_1()
             .child(
-                text("通过当前米游社授权的养成计算器同步角色与武器培养材料，自动备份并保留已有武器与圣遗物记录。")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                muted_text("通过当前米游社授权的养成计算器同步角色与武器培养材料，自动备份并保留已有武器与圣遗物记录。"),
             )
             .child(
-                text(status)
-                    .test_id("inventory-sync-status")
-                    .text_size(px(13.0))
-                    .text_color(BODY_INK),
+                body_text(status)
+                    .test_id("inventory-sync-status"),
             )
             .child(
-                text(format!("同步目标 UID：{}", account.uid))
-                    .text_size(px(12.0))
-                    .text_color(MUTED_INK)
+                meta_text(format!("同步目标 UID：{}", account.uid))
                     .tabular_nums(),
             )
     }

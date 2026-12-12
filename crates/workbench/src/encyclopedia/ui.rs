@@ -9,9 +9,10 @@ use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
 use genshin_go_ui::components::{action_button, secondary_button_style, selectable_button};
 use genshin_go_ui::keyboard::{register_button, register_input};
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, RARITY_FIVE_BG,
-    RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
+    BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, RARITY_FIVE_BG, RARITY_FIVE_INK,
+    RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
 };
+use genshin_go_ui::typography::{card_heading, control_text, eyebrow_text, meta_text, muted_text};
 use nsh_core::element::{image, input};
 use nsh_core::prelude::*;
 use std::{collections::BTreeSet, rc::Rc};
@@ -314,10 +315,10 @@ fn unavailable() -> View {
     view()
         .test_id("encyclopedia-page")
         .gap_2()
-        .child(text("游戏资料暂时不可用").font_weight(FontWeight::BOLD))
-        .child(
-            text("可以稍后重新打开本页；游戏管理、祈愿与成就记录不受影响。").text_color(MUTED_INK),
-        )
+        .child(control_text("游戏资料暂时不可用").font_weight(FontWeight::BOLD))
+        .child(muted_text(
+            "可以稍后重新打开本页；游戏管理、祈愿与成就记录不受影响。",
+        ))
 }
 
 fn header(data: &Data) -> View {
@@ -336,11 +337,7 @@ fn header(data: &Data) -> View {
                 .bg(CARD)
                 .border_1()
                 .border_color(BORDER)
-                .child(
-                    text(format!("资料版本 {}", data.game_version()))
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
-                ),
+                .child(meta_text(format!("资料版本 {}", data.game_version())).tabular_nums()),
         )
 }
 
@@ -447,9 +444,9 @@ fn browse_body(
     let current = browse.page.get().min(pages - 1);
     let start = current.saturating_mul(PAGE_SIZE);
     let end = (start + PAGE_SIZE).min(total);
-    let count = text(format!("共 {} {}", total, tab.unit()))
-        .test_id("encyclopedia-count")
-        .text_color(MUTED_INK);
+    let count = muted_text(format!("共 {} {}", total, tab.unit()))
+        .tabular_nums()
+        .test_id("encyclopedia-count");
     let mut content = view()
         .gap_3()
         .child(filter_bar(data, tab, browse))
@@ -479,8 +476,8 @@ fn empty(tab: Tab, browse: Browse, selected: &Filters) -> View {
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
-        .child(text(message).font_weight(FontWeight::BOLD))
-        .child(text("可以调整筛选条件，或换一个分类继续浏览。").text_color(MUTED_INK));
+        .child(control_text(message).font_weight(FontWeight::BOLD))
+        .child(muted_text("可以调整筛选条件，或换一个分类继续浏览。"));
     if selected.is_active() {
         empty = empty.child(
             secondary_button_style(action_button("清除筛选", move || {
@@ -560,25 +557,19 @@ fn card(
                                 .flex_row()
                                 .items_center()
                                 .gap_2()
-                                .child(text(name).font_weight(FontWeight::BOLD).min_w(px(0.0)))
+                                .child(
+                                    control_text(name)
+                                        .font_weight(FontWeight::BOLD)
+                                        .min_w(px(0.0)),
+                                )
                                 .child(rarity_badge(data, entry)),
                         )
-                        .child(
-                            text(fact)
-                                .text_size(px(12.0))
-                                .text_color(MUTED_INK)
-                                .min_w(px(0.0)),
-                        ),
+                        .child(meta_text(fact).tabular_nums().min_w(px(0.0))),
                 ),
         );
     let blurb = player_blurb(&blurb(data, entry));
     if !blurb.is_empty() {
-        card = card.child(
-            text(excerpt(&blurb, 52))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK)
-                .min_w(px(0.0)),
-        );
+        card = card.child(meta_text(excerpt(&blurb, 52)).min_w(px(0.0)));
     }
     register_button(
         card,
@@ -603,10 +594,13 @@ fn search(
         return view()
             .test_id("encyclopedia-search-results")
             .gap_2()
-            .child(text(format!("没有找到与「{query}」相关的资料")).font_weight(FontWeight::BOLD))
             .child(
-                text("可以换个中文名称、称号、材料或效果关键词再试一次。").text_color(MUTED_INK),
-            );
+                control_text(format!("没有找到与「{query}」相关的资料"))
+                    .font_weight(FontWeight::BOLD),
+            )
+            .child(muted_text(
+                "可以换个中文名称、称号、材料或效果关键词再试一次。",
+            ));
     }
     let summary = groups
         .iter()
@@ -619,9 +613,9 @@ fn search(
         .test_id("encyclopedia-search-results")
         .gap_3()
         .child(
-            text(format!("跨类别命中 {total} 条（{summary}）"))
-                .test_id("encyclopedia-search-summary")
-                .text_color(MUTED_INK),
+            muted_text(format!("跨类别命中 {total} 条（{summary}）"))
+                .tabular_nums()
+                .test_id("encyclopedia-search-summary"),
         )
         .children(
             groups
@@ -648,22 +642,17 @@ fn search_group(
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
-        .child(
-            text(format!("{} · {} 项", tab.label(), entries.len()))
-                .font_weight(FontWeight::BOLD)
-                .text_color(ACCENT),
-        );
+        .child(card_heading(format!("{} · {} 项", tab.label(), entries.len())).tabular_nums());
     for &entry in &entries[..shown] {
         group = group.child(search_row_item(data, images, entry, open));
     }
     if entries.len() > shown {
         group = group.child(
-            text(format!(
+            meta_text(format!(
                 "还有 {} 条，继续输入关键词可以缩小范围。",
                 entries.len() - shown
             ))
-            .text_size(px(12.0))
-            .text_color(MUTED_INK),
+            .tabular_nums(),
         );
     }
     group
@@ -693,11 +682,14 @@ fn search_row_item(
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_1()
-                .child(text(name).font_weight(FontWeight::BOLD).min_w(px(0.0)))
                 .child(
-                    text(format!("{} · {}", entry.category().label(), fact))
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK)
+                    control_text(name)
+                        .font_weight(FontWeight::BOLD)
+                        .min_w(px(0.0)),
+                )
+                .child(
+                    meta_text(format!("{} · {}", entry.category().label(), fact))
+                        .tabular_nums()
                         .min_w(px(0.0)),
                 ),
         );
@@ -722,7 +714,7 @@ fn filter_bar(data: &Data, tab: Tab, browse: Browse) -> View {
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(text(group.label).text_size(px(12.0)).text_color(MUTED_INK))
+                .child(meta_text(group.label))
                 .child(filter_chip(field, None, "全部".into(), browse))
                 .children(
                     group
@@ -794,13 +786,12 @@ fn pagination(
         .border_1()
         .border_color(BORDER)
         .child(
-            text(format!(
+            meta_text(format!(
                 "共 {total} {unit} · 第 {} / {pages} 页",
                 current + 1
             ))
-            .test_id("encyclopedia-page-status")
-            .text_size(px(12.0))
-            .text_color(MUTED_INK),
+            .tabular_nums()
+            .test_id("encyclopedia-page-status"),
         )
         .child(
             view()
@@ -838,10 +829,13 @@ fn pager_button(
         .py_1()
         .rounded(px(6.0))
         .role(AccessibilityRole::Button)
-        .child(text(label).min_w(px(0.0)))
+        .child(
+            control_text(label)
+                .min_w(px(0.0))
+                .text_color(move || if text_enabled() { INK } else { MUTED_INK }),
+        )
         .test_id(test_id)
-        .bg(CARD)
-        .text_color(move || if text_enabled() { INK } else { MUTED_INK });
+        .bg(CARD);
     register_button(base, Rc::new(action), Some(enabled)).0
 }
 
@@ -1387,8 +1381,8 @@ fn rarity_badge(data: &Data, entry: EntryRef) -> View {
         _ => (RARITY_OTHER_BG, RARITY_OTHER_INK),
     };
     view().px_2().py_1().rounded(px(6.0)).bg(background).child(
-        text(format!("{rarity}★"))
-            .text_size(px(11.0))
+        eyebrow_text(format!("{rarity}★"))
+            .tabular_nums()
             .font_weight(FontWeight::BOLD)
             .text_color(ink),
     )

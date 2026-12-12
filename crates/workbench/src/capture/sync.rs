@@ -33,6 +33,7 @@ use crate::{
 };
 
 use diagnosis::{ACHIEVEMENT_GUIDE, Diagnosis};
+use genshin_go_ui::typography::control_text;
 use store::{Counts, Saved, Saver};
 
 const PREPARATION_LIMIT: Duration = Duration::from_secs(15);
@@ -110,7 +111,7 @@ impl Sync {
         view()
             .gap_2()
             .style_when(move || message.get().is_empty(), Styled::hidden)
-            .child(text(move || message.get()))
+            .child(control_text(move || message.get()))
             .child(genshin_go_ui::keyboard::with_scope(
                 move || phase.get() == Phase::Preparing,
                 move || {
@@ -418,7 +419,7 @@ impl Runner {
         if !times.is_empty() {
             summary.push_str("；更新时间 ");
             summary.push_str(&times.join("、"));
-            summary.push_str("（UTC）");
+            summary.push_str("（本地时间）");
         }
         summary
     }
@@ -434,8 +435,12 @@ fn counts_line(saver: &Saver) -> String {
 
 fn clock(millis: i64) -> String {
     chrono::DateTime::from_timestamp_millis(millis).map_or_else(
-        || millis.to_string(),
-        |time| time.format("%H:%M:%S").to_string(),
+        || "未知时间".to_owned(),
+        |time| {
+            time.with_timezone(&chrono::Local)
+                .format("%H:%M:%S")
+                .to_string()
+        },
     )
 }
 
