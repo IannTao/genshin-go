@@ -1340,7 +1340,9 @@ fn update_failure_needs_release(message: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 fn friendly_update_failure(message: &str) -> String {
-    if update_failure_needs_release(message) {
+    if message.contains("目录不可写") {
+        "当前目录不可写，请从发布页手动下载新版本。".into()
+    } else if update_failure_needs_release(message) {
         "当前安装方式不支持应用内更新，请从发布页手动下载新版本。".into()
     } else if message.contains("空间不足") || message.contains("磁盘空间") {
         "磁盘空间不足，请清理空间后重试。".into()
@@ -2428,6 +2430,19 @@ const fn megabyte() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn update_failure_copy_names_the_read_only_directory() {
+        assert_eq!(
+            friendly_update_failure("当前目录不可写，请从发布页手动下载新版本"),
+            "当前目录不可写，请从发布页手动下载新版本。"
+        );
+        assert_eq!(
+            friendly_update_failure("当前运行方式不支持应用内更新，请从发布页手动下载"),
+            "当前安装方式不支持应用内更新，请从发布页手动下载新版本。"
+        );
+    }
 
     #[test]
     fn saved_preference_decides_when_the_override_is_absent() {
