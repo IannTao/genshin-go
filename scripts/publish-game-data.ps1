@@ -143,11 +143,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "上传游戏数据表失败（退出码 $LASTEXITCODE）" }
     & gh release edit $tag --repo $repo --notes '内置抓包使用的自托管游戏数据表；当前运行时读取 game-data-v2.json，旧客户端继续使用 game-data.json。'
     if ($LASTEXITCODE -ne 0) { throw "更新 $tag 发布说明失败（退出码 $LASTEXITCODE）" }
+    $remoteAssets = (& gh release view $tag --repo $repo --json assets | Out-String | ConvertFrom-Json).assets.name
+    if ($LASTEXITCODE -ne 0) { throw "回读 $tag 发布资产失败（退出码 $LASTEXITCODE）" }
     foreach ($name in @('game-data-v2.json', 'game-data.json') | Where-Object {
             -not $SkipLegacy -or $_ -ne 'game-data.json'
         }) {
-        & gh release view $tag --repo $repo --json assets --jq ".assets[] | select(.name == '$name') | .name"
-        if ($LASTEXITCODE -ne 0) { throw "回读 $tag 发布资产失败（退出码 $LASTEXITCODE）" }
+        if ($remoteAssets -notcontains $name) {
+            throw "回读 $tag 发布资产缺少 $name"
+        }
+        Write-Host ("已确认发布资产：{0}" -f $name)
     }
 }
 finally {
