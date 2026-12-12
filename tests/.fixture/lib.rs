@@ -102,6 +102,8 @@ struct Environment {
     installed: Rc<RefCell<Option<PathBuf>>>,
     verify_outcome: Signal<u32>,
     repair_outcome: Signal<u32>,
+    elevated_restarts: Signal<u32>,
+    discarded_repairs: Signal<u32>,
     preload_released: Signal<bool>,
     preload_expired: Signal<bool>,
     preload_stored: Rc<RefCell<Option<PendingPreload>>>,
@@ -434,7 +436,7 @@ impl GameInstaller for Environment {
 
     fn repair_game(
         &self,
-        _directory: PathBuf,
+        directory: PathBuf,
         files: Vec<ExpectedFile>,
         control: VerifyControl,
     ) -> RepairOperation {
@@ -446,6 +448,18 @@ impl GameInstaller for Environment {
             }
             if control.is_paused() {
                 return Ok(RepairReport::Paused);
+            }
+            if outcome == 3 {
+                return Err(
+                    "拒绝访问：当前用户没有该目录或文件的写入权限（Windows 错误 5）。如果游戏安装在 Program Files 等受保护目录，请以管理员身份重启启动器后重试"
+                        .into(),
+                );
+            }
+            if outcome == 2 {
+                return Ok(RepairReport::NeedsElevation {
+                    directory,
+                    target: "7.2.0".into(),
+                });
             }
             if outcome == 1 {
                 return Ok(RepairReport::Failed {
@@ -459,6 +473,16 @@ impl GameInstaller for Environment {
                 recheck: verify_clean_report(),
             })
         })
+    }
+
+    fn discard_pending_repair(&self) -> Result<(), String> {
+        self.discarded_repairs.update(|count| *count += 1);
+        Ok(())
+    }
+
+    fn restart_elevated(&self) -> Result<(), String> {
+        self.elevated_restarts.update(|count| *count += 1);
+        Ok(())
     }
 
     fn pending_preload(&self) -> Result<Option<PendingPreload>, String> {
@@ -704,6 +728,8 @@ pub fn Fixture() -> impl IntoElement {
         installed: Rc::default(),
         verify_outcome: signal(0),
         repair_outcome: signal(0),
+        elevated_restarts: signal(0),
+        discarded_repairs: signal(0),
         preload_released: signal(false),
         preload_expired: signal(false),
         preload_stored: Rc::default(),
@@ -798,6 +824,8 @@ pub fn Fixture() -> impl IntoElement {
     let verify_clean = environment.verify_outcome;
     let repair_succeeds = environment.repair_outcome;
     let repair_fails = environment.repair_outcome;
+    let repair_denied = environment.repair_outcome;
+    let repair_needs_elevation = environment.repair_outcome;
     let preload_available = environment.preload_released;
     let preload_released = environment.preload_released;
     let preload_expired = environment.preload_expired;
@@ -1094,6 +1122,16 @@ pub fn Fixture() -> impl IntoElement {
                     view()
                         .on_press(move || repair_fails.set(1))
                         .child(text("模拟修复失败回退")),
+                )
+                .child(
+                    view()
+                        .on_press(move || repair_denied.set(3))
+                        .child(text("模拟修复拒绝访问")),
+                )
+                .child(
+                    view()
+                        .on_press(move || repair_needs_elevation.set(2))
+                        .child(text("模拟修复需要管理员权限")),
                 )
                 .child(
                     view()

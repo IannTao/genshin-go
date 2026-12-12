@@ -51,16 +51,40 @@ struct RepairJob {
 }
 
 impl RepairJob {
+    /// Reads a saved task, dropping records that never started a real repair.
+    ///
+    /// Older builds saved `downloading` before resolving the manifest version,
+    /// which left a `target`-less record that could only ever show a false
+    /// "continue repair". Such a record never staged anything, so it is removed
+    /// instead of resuming it. Corrupt records are dropped for the same reason:
+    /// a broken record must not block every future repair.
     fn load(path: &Path) -> Result<Option<Self>, String> {
         let Some(bytes) = optional(fs::read(path))? else {
             return Ok(None);
         };
-        let job: Self = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        let Ok(job) = serde_json::from_slice::<Self>(&bytes) else {
+            log::warn!("丢弃无法解析的修复任务记录");
+            let _ = fs::remove_file(path);
+            return Ok(None);
+        };
         if !job.directory.is_absolute()
             || job.id.is_empty()
             || !job.id.bytes().all(|byte| byte.is_ascii_digit())
         {
-            return Err("本机修复任务记录无效".into());
+            log::warn!("丢弃无效的修复任务记录：{}", job.directory.display());
+            let _ = fs::remove_file(path);
+            return Ok(None);
+        }
+        if job.phase.requires_target() && job.target.trim().is_empty() {
+            log::info!(
+                "清理未真正开始的修复任务记录：阶段 {:?} 没有目标版本",
+                job.phase
+            );
+            if let Ok(stage) = job.stage() {
+                let _ = fs::remove_dir_all(stage);
+            }
+            let _ = fs::remove_file(path);
+            return Ok(None);
         }
         Ok(Some(job))
     }
@@ -103,6 +127,22 @@ pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> 
     Ok(RepairJob::load(&journal_path(app_data))?.map(|job| job.directory))
 }
 
+/// Drops the saved task of a repair that waits for administrator rights.
+///
+/// Only a `needs_elevation` record is removed: it proves that no game file was
+/// written. Anything else has started and must finish or roll back instead.
+pub(crate) fn discard(app_data: &AppDataDir) -> Result<(), String> {
+    let journal = journal_path(app_data);
+    match RepairJob::load(&journal)? {
+        Some(job) if job.phase == VerifyJournalPhase::NeedsElevation => {
+            cleanup(&job, &journal);
+            Ok(())
+        }
+        Some(_) => Err("修复已经开始，不能取消；请继续修复或等待回退".into()),
+        None => Ok(()),
+    }
+}
+
 /// Whether a repair is rewriting `directory` files right now.
 pub(crate) fn blocks_launch(app_data: &AppDataDir, directory: &Path) -> Result<bool, String> {
     Ok(
@@ -118,6 +158,47 @@ fn cleanup(job: &RepairJob, journal: &Path) {
     }
     let _ = fs::remove_file(journal);
     let _ = fs::remove_file(job.directory.join(DIRECTORY_LOCK));
+}
+
+/// Whether repair may create its staging and write the game directory.
+///
+/// Repair needs to create `.genshin-go-verify-*` beside the game directory and
+/// write the directory lock plus replaced files inside it. Both are probed
+/// with a throwaway directory before any staging or download starts, so a
+/// protected installation reports the reason up front instead of failing with
+/// an `os error 5` after the UI has already promised a repair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WriteAccess {
+    /// Both the staging parent and the game directory accept a probe.
+    pub(crate) writable: bool,
+    /// This process already holds administrator rights.
+    pub(crate) elevated: bool,
+}
+
+/// Creates and removes a probe directory, reporting whether it succeeded.
+///
+/// Any failure counts as not writable: the probe only asks whether this
+/// process may create a directory there, which is exactly what repair needs.
+fn probe_writable(directory: &Path) -> bool {
+    let probe = directory.join(format!(".genshin-go-write-probe-{}", std::process::id()));
+    match fs::create_dir(&probe) {
+        Ok(()) => {
+            let _ = fs::remove_dir(&probe);
+            true
+        }
+        Err(error) => {
+            log::debug!("目录不可写探测失败（{}）：{error}", directory.display());
+            false
+        }
+    }
+}
+
+/// Probes the staging parent and the game directory for repair write access.
+fn detect_write_access(stage_parent: &Path, directory: &Path) -> WriteAccess {
+    WriteAccess {
+        writable: probe_writable(stage_parent) && probe_writable(directory),
+        elevated: crate::native_environment::is_process_elevated(),
+    }
 }
 
 /// Fetches the latest build and its checksum-verified manifests.
@@ -365,10 +446,6 @@ fn recovered_report(job: &RepairJob, journal: &Path) -> RepairReport {
 
 /// Runs one repair task: stage replacements, wait for the game to exit,
 /// back up and rewrite only the selected files, then fully recheck.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one task spans recovery, staging, waiting, applying, rechecking, and rollback"
-)]
 pub(crate) fn repair(
     app_data: &AppDataDir,
     directory: &Path,
@@ -377,6 +454,37 @@ pub(crate) fn repair(
     runtime: &tokio::runtime::Handle,
     transfer: Option<&dyn sophon::Transfer>,
     game_running: &dyn Fn() -> Result<bool, String>,
+) -> Result<RepairReport, String> {
+    repair_with(
+        app_data,
+        directory,
+        files,
+        control,
+        runtime,
+        transfer,
+        game_running,
+        &detect_write_access,
+    )
+}
+
+/// Runs one repair task with an injectable write-access probe.
+///
+/// The probe is the seam for tests that must exercise a protected installation
+/// without real ACLs or elevation.
+#[expect(
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    reason = "one task spans recovery, staging, waiting, applying, rechecking, and rollback; the extra parameter is the write-access probe seam"
+)]
+fn repair_with(
+    app_data: &AppDataDir,
+    directory: &Path,
+    files: &[ExpectedFile],
+    control: &VerifyControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
+    game_running: &dyn Fn() -> Result<bool, String>,
+    write_access: &dyn Fn(&Path, &Path) -> WriteAccess,
 ) -> Result<RepairReport, String> {
     let journal = journal_path(app_data);
     fs::create_dir_all(app_data.root()).map_err(io_error)?;
@@ -426,24 +534,69 @@ pub(crate) fn repair(
                 let target = local_tag(&validated)?;
                 return Ok(RepairReport::NothingToRepair { target });
             }
-            let job = RepairJob::new(directory, files.to_vec());
-            job.save(&journal)?;
-            job
+            // Nothing is saved yet: a repair that fails before the version is
+            // resolved must never leave a resumable `downloading` record.
+            RepairJob::new(directory, files.to_vec())
         }
     };
 
     let directory = validate_installation(&job.directory)?;
     let current = local_tag(&directory)?;
+    let stage_parent = directory
+        .parent()
+        .ok_or_else(|| "游戏目录缺少上一级目录".to_owned())?
+        .to_path_buf();
+    let access = write_access(&stage_parent, &directory);
+    if !access.writable {
+        if access.elevated {
+            log::warn!(
+                "已提权仍无法写入游戏目录 {} 或暂存位置 {}",
+                directory.display(),
+                stage_parent.display()
+            );
+            return Err(format!(
+                "仍无法写入游戏目录 {}：请检查目录权限、只读属性或以其他安装位置重新安装",
+                directory.display()
+            ));
+        }
+        job.phase = VerifyJournalPhase::NeedsElevation;
+        if job.target.is_empty() {
+            job.target.clone_from(&current);
+        }
+        job.save(&journal)?;
+        log::info!(
+            "修复需要管理员权限，已保存待修复项：{}（{} 个文件）",
+            directory.display(),
+            job.selection.len()
+        );
+        return Ok(RepairReport::NeedsElevation {
+            directory: job.directory.clone(),
+            target: job.target.clone(),
+        });
+    }
+
     let stage = job.stage()?;
     ensure_directory(&stage)?;
     ensure_directory(&stage.join("repaired"))?;
     ensure_directory(&stage.join("backups"))?;
 
     let mut owned = None;
-    let (build, mut manifests) = runtime.block_on(async {
+    let loaded = runtime.block_on(async {
         let transfer = open_transfer(transfer, &mut owned)?;
         load_build(transfer, &stage).await
-    })?;
+    });
+    let (build, mut manifests) = match loaded {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            // A task that never reached its saved `downloading` phase has
+            // nothing to resume: drop the staging it just created. A resumed
+            // task keeps its partial downloads for the next attempt.
+            if !journal.exists() {
+                cleanup(&job, &journal);
+            }
+            return Err(error);
+        }
+    };
     if build.tag != current {
         cleanup(&job, &journal);
         return Err(format!(
@@ -453,13 +606,18 @@ pub(crate) fn repair(
     }
     if job.target.is_empty() {
         job.target.clone_from(&build.tag);
-        job.save(&journal)?;
     } else if job.target != build.tag {
         cleanup(&job, &journal);
         return Err("游戏版本已变化，请重新校验后再修复".into());
     }
 
-    let expected = expected_files(&build, &mut manifests)?;
+    let expected = match expected_files(&build, &mut manifests) {
+        Ok(expected) => expected,
+        Err(error) => {
+            cleanup(&job, &journal);
+            return Err(error);
+        }
+    };
     let manifest_files: BTreeMap<String, &ExpectedFile> = expected
         .iter()
         .map(|file| (super::update::folded_path(&file.path), file))
@@ -483,11 +641,14 @@ pub(crate) fn repair(
         .iter()
         .try_fold(0_u64, |sum, file| sum.checked_add(file.size))
         .ok_or("修复文件总大小溢出")?;
-    ensure_capacity(
+    if let Err(error) = ensure_capacity(
         repair_needed_space(download_bytes),
         available_bytes(&directory)?,
         &directory,
-    )?;
+    ) {
+        cleanup(&job, &journal);
+        return Err(error);
+    }
 
     let mut lookup = BTreeMap::<String, (usize, usize)>::new();
     for (category_index, manifest) in manifests.iter().enumerate() {
@@ -501,6 +662,10 @@ pub(crate) fn repair(
         }
     }
 
+    // The complete task is on disk before the first replacement byte is
+    // fetched, so a restart can resume downloads instead of forgetting them.
+    job.phase = VerifyJournalPhase::Downloading;
+    job.save(&journal)?;
     control.set_stage(VerifyStage::Downloading);
     let downloaded = runtime.block_on(download_repairs(
         transfer,
@@ -755,6 +920,26 @@ mod tests {
                 self.runtime.handle(),
                 Some(&self.transfer),
                 running,
+            )
+        }
+
+        fn run_repair_with(
+            &self,
+            files: &[ExpectedFile],
+            control: &VerifyControl,
+            running: &dyn Fn() -> Result<bool, String>,
+            writable: bool,
+            elevated: bool,
+        ) -> Result<RepairReport, String> {
+            repair_with(
+                &self.app_data,
+                &self.game,
+                files,
+                control,
+                self.runtime.handle(),
+                Some(&self.transfer),
+                running,
+                &|_, _| WriteAccess { writable, elevated },
             )
         }
 
@@ -1124,6 +1309,7 @@ mod tests {
         let fixture = fixture()?;
         assert!(!blocks_launch(&fixture.app_data, &fixture.game)?);
         let mut job = RepairJob::new(&fixture.game, Vec::new());
+        job.target = "7.2.0".into();
         job.phase = VerifyJournalPhase::Applying;
         job.save(&journal_path(&fixture.app_data))?;
         assert!(blocks_launch(&fixture.app_data, &fixture.game)?);
@@ -1175,5 +1361,168 @@ mod tests {
         );
         assert_eq!(pending(&fixture.app_data)?, None);
         fixture.clean()
+    }
+
+    fn staging_directories(root: &Path) -> Result<Vec<PathBuf>, String> {
+        Ok(fs::read_dir(root)
+            .map_err(io_error)?
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".genshin-go-verify-")
+            })
+            .map(|entry| entry.path())
+            .collect())
+    }
+
+    #[test]
+    fn a_protected_installation_saves_the_task_for_an_elevated_restart() -> Result<(), String> {
+        let fixture = fixture()?;
+        let (_, files) = fixture.scanned_issues()?;
+        let report = fixture.run_repair_with(
+            &files,
+            &VerifyControl::default(),
+            &|| Ok(false),
+            false,
+            false,
+        )?;
+        let RepairReport::NeedsElevation { directory, target } = report else {
+            return Err(format!("repair did not ask for elevation: {report:?}"));
+        };
+        assert_eq!(directory, fixture.game);
+        assert_eq!(target, "7.2.0");
+        // Nothing was staged, and the saved task still names its selection so
+        // the elevated restart can finish exactly those files.
+        assert_eq!(staging_directories(&fixture.root)?, Vec::<PathBuf>::new());
+        assert_eq!(pending(&fixture.app_data)?, Some(fixture.game.clone()));
+        let bytes = fs::read(journal_path(&fixture.app_data)).map_err(io_error)?;
+        let job: RepairJob = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        assert_eq!(job.phase, VerifyJournalPhase::NeedsElevation);
+        assert_eq!(job.target, "7.2.0");
+        assert_eq!(job.selection.len(), 3);
+        assert_eq!(
+            fs::read(fixture.game.join("data.bin")).map_err(io_error)?,
+            BAD_DATA
+        );
+
+        // The elevated restart resumes the saved task without a new selection.
+        let report =
+            fixture.run_repair_with(&[], &VerifyControl::default(), &|| Ok(false), true, true)?;
+        assert!(
+            matches!(report, RepairReport::Repaired { .. }),
+            "{report:?}"
+        );
+        assert_eq!(
+            fs::read(fixture.game.join("data.bin")).map_err(io_error)?,
+            GOOD_DATA
+        );
+        assert_eq!(pending(&fixture.app_data)?, None);
+        fixture.clean()
+    }
+
+    #[test]
+    fn an_elevated_run_that_is_still_read_only_reports_the_directory() -> Result<(), String> {
+        let fixture = fixture()?;
+        let (_, files) = fixture.scanned_issues()?;
+        let outcome = fixture.run_repair_with(
+            &files,
+            &VerifyControl::default(),
+            &|| Ok(false),
+            false,
+            true,
+        );
+        let Err(error) = outcome else {
+            return Err("read-only directory unexpectedly repaired".into());
+        };
+        assert!(error.contains("仍无法写入游戏目录"), "{error}");
+        assert!(error.contains("Genshin Impact Game"), "{error}");
+        assert_eq!(pending(&fixture.app_data)?, None);
+        assert_eq!(staging_directories(&fixture.root)?, Vec::<PathBuf>::new());
+        fixture.clean()
+    }
+
+    #[test]
+    fn a_pending_task_can_be_discarded_only_before_any_file_was_written() -> Result<(), String> {
+        let fixture = fixture()?;
+        let (_, files) = fixture.scanned_issues()?;
+        let report = fixture.run_repair_with(
+            &files,
+            &VerifyControl::default(),
+            &|| Ok(false),
+            false,
+            false,
+        )?;
+        assert!(matches!(report, RepairReport::NeedsElevation { .. }));
+        discard(&fixture.app_data)?;
+        assert_eq!(pending(&fixture.app_data)?, None);
+        assert!(!journal_path(&fixture.app_data).exists());
+
+        // A task that already staged replacements must not be discarded.
+        let mut job = RepairJob::new(&fixture.game, files);
+        job.phase = VerifyJournalPhase::Downloading;
+        job.target = "7.2.0".into();
+        job.save(&journal_path(&fixture.app_data))?;
+        assert!(discard(&fixture.app_data).is_err());
+        assert_eq!(pending(&fixture.app_data)?, Some(fixture.game.clone()));
+        fixture.clean()
+    }
+
+    #[test]
+    fn a_stale_downloading_record_without_a_target_self_heals() -> Result<(), String> {
+        let fixture = fixture()?;
+        let journal = journal_path(&fixture.app_data);
+        fs::create_dir_all(fixture.app_data.root()).map_err(io_error)?;
+        let stale = serde_json::json!({
+            "id": "1797071740737120600",
+            "directory": fixture.game,
+            "target": "",
+            "phase": "downloading",
+            "selection": [],
+            "records": []
+        });
+        fs::write(
+            &journal,
+            serde_json::to_vec(&stale).map_err(|error| error.to_string())?,
+        )
+        .map_err(io_error)?;
+        assert_eq!(pending(&fixture.app_data)?, None);
+        assert!(!journal.exists());
+
+        // The stale record must not block a fresh repair.
+        let (_, files) = fixture.scanned_issues()?;
+        let report = fixture.run_repair(&files, &VerifyControl::default(), &|| Ok(false))?;
+        assert!(
+            matches!(report, RepairReport::Repaired { .. }),
+            "{report:?}"
+        );
+        fixture.clean()
+    }
+
+    #[test]
+    fn a_corrupt_repair_record_is_dropped_instead_of_blocking_repairs() -> Result<(), String> {
+        let fixture = fixture()?;
+        let journal = journal_path(&fixture.app_data);
+        fs::create_dir_all(fixture.app_data.root()).map_err(io_error)?;
+        fs::write(&journal, b"{not json").map_err(io_error)?;
+        assert_eq!(pending(&fixture.app_data)?, None);
+        assert!(!journal.exists());
+        fixture.clean()
+    }
+
+    #[test]
+    fn write_access_probe_accepts_a_temporary_directory_and_rejects_a_file() -> Result<(), String> {
+        assert!(probe_writable(&std::env::temp_dir()));
+        let not_a_directory = std::env::temp_dir().join(format!(
+            "genshin-go-probe-file-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |span| span.as_nanos())
+        ));
+        fs::write(&not_a_directory, b"x").map_err(io_error)?;
+        assert!(!probe_writable(&not_a_directory));
+        fs::remove_file(&not_a_directory).map_err(io_error)?;
+        Ok(())
     }
 }

@@ -23,6 +23,12 @@ pub(crate) fn prepare_desktop_host() -> Option<i32> {
     process::prepare_desktop_host()
 }
 
+/// Reports whether this launcher process already holds administrator rights.
+#[cfg(target_os = "windows")]
+pub(crate) fn is_process_elevated() -> bool {
+    inject::is_process_elevated()
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) struct NativeMiyousheAdapter;
 
@@ -516,6 +522,18 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
             .await
             .map_err(|error| format!("修复任务意外停止：{error}"))?
         })
+    }
+
+    fn discard_pending_repair(&self) -> Result<(), String> {
+        let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
+        crate::game_install::verify_windows::discard(app_data)
+    }
+
+    fn restart_elevated(&self) -> Result<(), String> {
+        process::restart_elevated()?;
+        // The saved task (needs_elevation) is resumed by the elevated instance.
+        nsh_core::element::desktop::quit();
+        Ok(())
     }
 
     fn pending_preload(
