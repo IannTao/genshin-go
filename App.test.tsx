@@ -211,7 +211,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.texts()).not.toContain("备份与恢复");
   expect(app.shows("id:settings-tab-backup")).toBe(false);
   expect(app.shows("id:settings-tab-general")).toBe(true);
-  expect(app.shows("id:settings-tab-updates")).toBe(true);
+  expect(app.shows("id:settings-tab-update")).toBe(true);
   expect(app.shows("id:settings-tab-library")).toBe(true);
   expect(app.shows("id:settings-tab-about")).toBe(true);
   expect(app.shows("id:settings-general")).toBe(true);
@@ -230,14 +230,17 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(generalIndicator).toBeTruthy();
   expect(generalIndicator).not.toBe(libraryIndicator);
 
-  await app.press("id:settings-tab-updates");
-  expect(app.texts()).toContain("当前版本只保存更新偏好，不会下载或安装应用更新。");
-  expect(app.shows("id:app-auto-check")).toBe(true);
+  await app.press("id:settings-tab-update");
+  expect(app.shows("id:update-version")).toBe(true);
+  expect(app.texts().some(t => t.startsWith("当前版本 "))).toBe(true);
+  expect(app.shows("id:update-channel-stable")).toBe(true);
+  expect(app.shows("id:update-channel-beta")).toBe(true);
+  expect(app.shows("id:update-auto-check")).toBe(true);
+  expect(app.shows("id:update-check")).toBe(true);
+  expect(app.shows("id:update-status")).toBe(true);
+  expect(app.shows("id:update-message")).toBe(true);
   expect(app.shows("id:encyclopedia-auto-check")).toBe(false);
-  expect(app.texts()).toContain("固定 24 小时（暂不支持调整）");
-  expect(app.texts()).toContain("稳定版");
-  expect(app.texts()).toContain("体验版通道将在发布流水线就绪后开放，当前不可选择。");
-  expect(app.texts()).toContain("资料包的手动检查与自动检查在资料库。");
+  expect(app.texts()).toContain("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。");
   await app.press("id:settings-tab-general");
 
   await app.press("id:settings-tab-library");
@@ -274,12 +277,12 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
       }
       await app.press("id:settings-tab-general");
       expect(app.shows("id:settings-tab-general")).toBe(true);
-      expect(app.shows("id:settings-tab-updates")).toBe(true);
+      expect(app.shows("id:settings-tab-update")).toBe(true);
       expect(app.shows("id:settings-tab-library")).toBe(true);
       expect(app.shows("id:settings-tab-about")).toBe(true);
-      await app.press("id:settings-tab-updates");
-      expect(app.shows("id:app-auto-check")).toBe(true);
-      expect(app.texts()).toContain("体验版通道将在发布流水线就绪后开放，当前不可选择。");
+      await app.press("id:settings-tab-update");
+      expect(app.shows("id:update-auto-check")).toBe(true);
+      expect(app.texts()).toContain("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。");
       await app.press("id:settings-tab-general");
       expect(app.texts()).not.toContain("备份与恢复");
       expect(app.viewStyle("id:settings-tab-indicator-general")?.backgroundColor).toBeTruthy();
@@ -296,6 +299,65 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   await reopened.press("id:settings-tab-general");
   await reopened.press("id:sidebar-option-expanded");
   await reopened.press("id:theme-option-system");
+});
+
+windowsTest("drives the Updates tab through ready, skipped, failed and up-to-date states", async () => {
+  const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-tab-update");
+
+  const current = app.texts().find(text => text.startsWith("当前版本 "));
+  expect(current).toBeTruthy();
+  const match = /当前版本 (\d+)\.(\d+)\.(\d+)/.exec(current!);
+  expect(match).toBeTruthy();
+  const nextVersion = `${match![1]}.${match![2]}.${Number(match![3]) + 1}`;
+  expect(app.texts()).toContain("尚未检查更新");
+
+  await app.press("id:update-check");
+  await app.waitUntil(() => app.texts().some(text => text.startsWith(`版本 ${nextVersion} 已下载`)));
+  expect(app.shows("id:update-install")).toBe(true);
+  expect(app.shows("id:update-install-on-quit")).toBe(true);
+  expect(app.shows("id:update-skip")).toBe(true);
+  await app.press("id:update-notes-toggle");
+  expect(app.shows("id:update-notes")).toBe(true);
+  expect(app.texts()).toContain("离线夹具更新说明");
+  expect(app.texts().join("\n")).not.toContain("manifest");
+  expect(app.texts().join("\n")).not.toContain("SHA-256");
+
+  await app.press("id:update-skip");
+  await app.waitUntil(() => app.texts().some(text => text === `已跳过版本 ${nextVersion}`));
+  expect(app.shows("id:update-install")).toBe(false);
+  expect(app.shows("id:update-install-on-quit")).toBe(false);
+
+  await app.press("id:update-check");
+  await app.waitUntil(() => app.texts().some(text => text.includes("更新未完成")));
+  expect(app.shows("id:update-message")).toBe(true);
+
+  await app.press("id:update-check");
+  await app.waitUntil(() => app.texts().some(text => text.includes("检查更新超时")));
+
+  await app.press("id:update-check");
+  await app.waitUntil(() => app.texts().some(text => text === "已是最新版本"));
+  expect(app.shows("id:update-install")).toBe(false);
+
+  await app.press("id:update-channel-beta");
+  expect(app.shows("id:update-beta-dialog")).toBe(true);
+  expect(app.texts()).toContain("体验版可能不稳定，遇到问题时可以回滚或切回稳定版；切回稳定版要等稳定版版本追上体验版。");
+  await app.press("id:update-beta-cancel");
+  expect(app.shows("id:update-beta-dialog")).toBe(false);
+  expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(600);
+
+  await app.press("id:update-channel-beta");
+  await app.press("id:update-beta-accept");
+  expect(app.spanStyle("id:update-channel-beta >> text:体验版").fontWeight).toBe(600);
+  await app.press("id:update-channel-stable");
+  expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(600);
+
+  const enabledColor = app.viewStyle("id:update-auto-check")?.backgroundColor;
+  await app.press("id:update-auto-check");
+  expect(app.viewStyle("id:update-auto-check")?.backgroundColor).not.toBe(enabledColor);
+  await app.press("id:update-auto-check");
+  expect(app.viewStyle("id:update-auto-check")?.backgroundColor).toBe(enabledColor);
 });
 
 windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts", async () => {

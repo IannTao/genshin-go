@@ -301,6 +301,18 @@ impl DesktopHost for NativeDesktopHost {
         }
     }
 
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            process::open_url(url)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = url;
+            Err("本期仅支持在 Windows 打开浏览器".into())
+        }
+    }
+
     #[cfg(target_os = "windows")]
     fn start_capture(&self) -> crate::launcher::CaptureLaunch {
         Box::pin(capture::start())

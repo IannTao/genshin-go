@@ -21,6 +21,9 @@ $previousEncyclopediaAutoRefresh = $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH
 $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $previousAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
+$previousAppUpdateUrl = $env:GENSHIN_GO_APP_UPDATE_URL
+$previousAppUpdateFixture = $env:GENSHIN_GO_APP_UPDATE_FIXTURE
+$previousAppUpdateApply = $env:GENSHIN_GO_APP_UPDATE_APPLY
 $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
 if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
     throw "未找到插件仓库测试目录：$pluginCatalog"
@@ -85,6 +88,12 @@ try {
         $env:GENSHIN_GO_CAPTURE_FIXTURE = [IO.Path]::GetFullPath($captureFixture)
         # 应用更新在测试中不自动联网，避免启动后台检查与断言竞争。
         $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
+        # 回环地址允许离线夹具提供更新包资产，不会访问真实发布通道。
+        $env:GENSHIN_GO_APP_UPDATE_URL = 'http://127.0.0.1:9/latest.json'
+        # 根组件测试按「成功、坏包、超时、已是最新」回放应用更新检查。
+        $env:GENSHIN_GO_APP_UPDATE_FIXTURE = 'valid,corrupt,timeout,up-to-date'
+        # 安装只做校验与模拟，绝不替换测试进程或真实应用文件。
+        $env:GENSHIN_GO_APP_UPDATE_APPLY = 'noop'
         if ([string]::IsNullOrWhiteSpace($Filter)) {
             nsh test
             if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
@@ -106,6 +115,9 @@ try {
         $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
         $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
         $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousAppUpdateAutoCheck
+        $env:GENSHIN_GO_APP_UPDATE_URL = $previousAppUpdateUrl
+        $env:GENSHIN_GO_APP_UPDATE_FIXTURE = $previousAppUpdateFixture
+        $env:GENSHIN_GO_APP_UPDATE_APPLY = $previousAppUpdateApply
         $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force
         if (-not $resolvedTestData.PSIsContainer -or
             $resolvedTestData.FullName -ne $testData -or
