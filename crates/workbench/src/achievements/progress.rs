@@ -1473,6 +1473,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn multi_stage_chain_keeps_targets_rewards_hidden_flags_and_versions() -> Result<(), String> {
+        let data = Data::parse(include_bytes!("../../../../assets/encyclopedia-v3.json"))?;
+        let catalog = Catalog::from_encyclopedia(&data)?;
+        let stage = |id: u32| {
+            catalog
+                .entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| format!("missing achievement {id}"))
+        };
+        for (id, number, target, reward) in
+            [(86_102, 1, 3, 5), (86_103, 2, 7, 10), (86_104, 3, 14, 20)]
+        {
+            let entry = stage(id)?;
+            let details = entry.stage.ok_or_else(|| format!("{id} lost its stage"))?;
+            assert_eq!(details.number, number);
+            assert_eq!(details.target, target);
+            assert_eq!(details.first_id, 86_102);
+            assert_eq!(entry.reward, reward);
+            assert_eq!(entry.category, 73);
+            assert_eq!(entry.version, "7.2");
+            assert!(!entry.hidden);
+            assert!(entry.description.contains(&target.to_string()));
+        }
+        assert!(
+            catalog
+                .entries
+                .iter()
+                .any(|entry| entry.id == 84_107 && entry.hidden && entry.version == "1.4")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn data_pack_catalog_carries_reward_hidden_and_category_for_every_entry() -> Result<(), String>
     {
         let data = Data::parse(include_bytes!("../../../../assets/encyclopedia-v3.json"))?;

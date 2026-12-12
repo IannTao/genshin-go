@@ -125,6 +125,8 @@ pub struct MaterialSyncRequest {
     pub account: crate::profile::VerifiedAccount,
     /// Web Cookie header used for the calculator endpoints.
     pub web_cookie: String,
+    /// Active typed game pack used to reverse internal material IDs into GOOD keys.
+    pub data: Option<std::sync::Arc<crate::encyclopedia::Data>>,
 }
 
 /// Outstanding `MiYouShe` calculator material sync keyed to GOOD material counts.

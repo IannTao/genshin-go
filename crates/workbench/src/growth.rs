@@ -3,7 +3,11 @@ mod ui;
 mod weapon;
 
 use crate::{
-    encyclopedia::{Data, Encyclopedia, EntryRef},
+    encyclopedia::{
+        Data, Encyclopedia, EntryRef,
+        entities::{CharacterDepots, Element, TalentCost},
+        growth::{GrowthRule, PARITY_FEMALE_ID, PARITY_MALE_ID},
+    },
     inventory,
     local_db::LocalDb,
     profile::Profile,
@@ -153,44 +157,76 @@ impl Catalog {
             .collect();
         let (items, experience) = match kind {
             Kind::Character => {
-                let items = catalog
-                    .characters
-                    .iter()
-                    .map(|character| {
-                        let talents = character.skill_depots().first().map_or_default(|depot| {
-                            depot
-                                .talent_costs
-                                .iter()
-                                .map(|step| {
-                                    material_cost_step(
-                                        &step.materials,
-                                        &material_ids,
-                                        talent_mora(step.level),
-                                    )
-                                })
-                                .collect::<Vec<_>>()
-                        });
-                        Item {
-                            key: character.id.to_string(),
-                            name: character.name.clone(),
-                            ascension: character
-                                .ascension_costs
-                                .iter()
-                                .map(|step| {
-                                    material_cost_step(
-                                        &step.materials,
-                                        &material_ids,
-                                        ascension_mora(&CHARACTER_ASCENSION_MORA, step.phase),
-                                    )
-                                })
-                                .collect(),
-                            growth: Growth::Character {
-                                wonderland: matches!(character.id.get(), 10_000_117 | 10_000_118),
-                                talents,
-                            },
+                let mut items = Vec::new();
+                for character in &catalog.characters {
+                    let ascension = character
+                        .ascension_costs
+                        .iter()
+                        .map(|step| {
+                            material_cost_step(
+                                &step.materials,
+                                &material_ids,
+                                ascension_mora(&CHARACTER_ASCENSION_MORA, step.phase),
+                            )
+                        })
+                        .collect::<Vec<Cost>>();
+                    match &character.skill_depots {
+                        CharacterDepots::Single(depot) => {
+                            let rule = GrowthRule::for_character(character.id);
+                            items.push(Item {
+                                key: character.id.to_string(),
+                                name: character.name.clone(),
+                                ascension,
+                                growth: Growth::Character {
+                                    wonderland: matches!(
+                                        rule,
+                                        GrowthRule::ParityMale | GrowthRule::ParityFemale
+                                    ),
+                                    talents: talent_cost(&depot.talent_costs, &material_ids),
+                                },
+                            });
                         }
-                    })
-                    .collect();
+                        CharacterDepots::Traveler(traveler) => {
+                            // Each element keeps its own cohesive talent depot and
+                            // existing local growth key, so saved `traveler-702` ..
+                            // `traveler-708` plans keep loading unchanged.
+                            for depot in &traveler.skill_depots {
+                                items.push(Item {
+                                    key: depot.growth_key.as_key().to_owned(),
+                                    name: format!("旅行者（{}元素）", element_label(depot.element)),
+                                    ascension: ascension.clone(),
+                                    growth: Growth::Character {
+                                        wonderland: false,
+                                        talents: talent_cost(
+                                            &depot.skills.talent_costs,
+                                            &material_ids,
+                                        ),
+                                    },
+                                });
+                            }
+                        }
+                    }
+                }
+                // The pack models the two Wonderland manekins as growth-rule
+                // markers rather than skill-depot characters, so the planner
+                // keeps their stable IDs and names from the typed rule API.
+                for (id, name) in [
+                    (PARITY_MALE_ID, "奇偶·男性"),
+                    (PARITY_FEMALE_ID, "奇偶·女性"),
+                ] {
+                    let key = id.to_string();
+                    if !items.iter().any(|item| item.key == key) {
+                        items.push(Item {
+                            key,
+                            name: name.to_owned(),
+                            ascension: Vec::new(),
+                            growth: Growth::Character {
+                                wonderland: true,
+                                talents: Vec::new(),
+                            },
+                        });
+                    }
+                }
                 let curve = (1..=100_u8)
                     .map(|level| {
                         growth
@@ -220,11 +256,9 @@ impl Catalog {
                             .collect(),
                         growth: Growth::Weapon {
                             rarity: weapon.rarity.value(),
-                            quest_levels: if weapon.id.get() == 11_521 {
-                                vec![1, 20, 40, 60, 80, 90]
-                            } else {
-                                Vec::new()
-                            },
+                            quest_levels: GrowthRule::for_weapon(weapon.id)
+                                .quest_levels()
+                                .map_or_else(Vec::new, <[u8]>::to_vec),
                         },
                     })
                     .collect();
@@ -256,6 +290,25 @@ impl Catalog {
         } else {
             self.materials.get(&id).map_or("未知材料", String::as_str)
         }
+    }
+}
+
+fn talent_cost(talents: &[TalentCost], ids: &BTreeMap<&str, u32>) -> Vec<Cost> {
+    talents
+        .iter()
+        .map(|step| material_cost_step(&step.materials, ids, talent_mora(step.level)))
+        .collect::<Vec<Cost>>()
+}
+
+const fn element_label(element: Element) -> &'static str {
+    match element {
+        Element::Anemo => "风",
+        Element::Geo => "岩",
+        Element::Electro => "雷",
+        Element::Hydro => "水",
+        Element::Pyro => "火",
+        Element::Cryo => "冰",
+        Element::Dendro => "草",
     }
 }
 
@@ -563,9 +616,128 @@ pub(crate) fn seed_weapon_plan_for_test(
 }
 
 #[cfg(test)]
+pub(crate) fn seed_character_plan_for_test(
+    db: &LocalDb,
+    uid: &str,
+    key: &str,
+    current: (u8, u8, u8),
+    target: (u8, u8, u8),
+) -> Result<(), String> {
+    store::save(
+        db,
+        uid,
+        Kind::Character,
+        key,
+        Plan {
+            current: Progress {
+                level: current.0,
+                phase: current.1,
+                talents: Some([current.2; 3]),
+            },
+            target: Progress {
+                level: target.0,
+                phase: target.1,
+                talents: Some([target.2; 3]),
+            },
+        },
+    )
+}
+
+#[cfg(test)]
 mod tests {
     use super::weapon::ORES;
     use super::*;
+
+    fn runtime_pack() -> Result<Data, String> {
+        Data::parse(include_bytes!("../../../assets/encyclopedia-v3.json"))
+    }
+
+    #[test]
+    fn traveler_catalog_keeps_seven_element_depots_and_legacy_growth_keys() -> Result<(), String> {
+        let catalog = Catalog::from_data(&runtime_pack()?, Kind::Character);
+        let mut keys = catalog
+            .items
+            .iter()
+            .filter(|item| item.name.starts_with("旅行者（"))
+            .map(|item| item.key.as_str())
+            .collect::<Vec<_>>();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "traveler-702",
+                "traveler-703",
+                "traveler-704",
+                "traveler-705",
+                "traveler-706",
+                "traveler-707",
+                "traveler-708",
+            ]
+        );
+        let pyro = catalog
+            .items
+            .iter()
+            .find(|item| item.key == "traveler-702")
+            .ok_or("missing Pyro Traveler")?;
+        assert_eq!(pyro.name, "旅行者（火元素）");
+        let Growth::Character { wonderland, .. } = &pyro.growth else {
+            panic!("Traveler must be a character plan");
+        };
+        assert!(!wonderland);
+        assert_ne!(pyro.ascension.len(), 0);
+        assert!(
+            catalog
+                .items
+                .iter()
+                .any(|item| item.key == "10000021" && item.name == "安柏")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parity_and_quest_milestone_rules_come_from_the_typed_growth_table() -> Result<(), String> {
+        let data = runtime_pack()?;
+        let characters = Catalog::from_data(&data, Kind::Character);
+        for (key, name) in [(10_000_117_i32, "奇偶·男性"), (10_000_118, "奇偶·女性")] {
+            let item = characters
+                .items
+                .iter()
+                .find(|item| item.key == key.to_string())
+                .ok_or_else(|| format!("missing {name}"))?;
+            assert_eq!(item.name, name);
+            assert!(matches!(
+                item.growth,
+                Growth::Character {
+                    wonderland: true,
+                    ..
+                }
+            ));
+        }
+
+        let weapons = Catalog::from_data(&data, Kind::Weapon);
+        let starfang = weapons
+            .items
+            .iter()
+            .find(|item| item.key == "11521")
+            .ok_or("missing Starfang Sword")?;
+        assert!(matches!(
+            &starfang.growth,
+            Growth::Weapon {
+                quest_levels,
+                ..
+            } if quest_levels == &[1, 20, 40, 60, 80, 90]
+        ));
+        let standard = weapons
+            .items
+            .iter()
+            .find(|item| item.key == "11515")
+            .ok_or("missing Absolution")?;
+        assert!(matches!(
+            &standard.growth,
+            Growth::Weapon { quest_levels, .. } if quest_levels.is_empty()
+        ));
+        Ok(())
+    }
 
     #[test]
     fn experience_shortfall_subtracts_imported_stock_and_keeps_the_remaining_gap()

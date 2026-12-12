@@ -63,6 +63,7 @@ fn warehouse(
         miyoushe,
         syncing: signal(false),
         message: signal(None),
+        data: data.clone(),
     };
     let import_open = signal(false);
     let sync_open = signal(false);
@@ -1306,6 +1307,7 @@ struct SyncControls {
     miyoushe: Rc<dyn MiyoushePort>,
     syncing: Signal<bool>,
     message: Signal<Option<(String, String)>>,
+    data: Option<Arc<Data>>,
 }
 
 impl SyncControls {
@@ -1409,6 +1411,7 @@ impl SyncControls {
             crate::launcher::MaterialSyncRequest {
                 account: account.clone(),
                 web_cookie: auth.cookie_header,
+                data: self.data.clone(),
             }
         };
         let db = self.db.clone();
