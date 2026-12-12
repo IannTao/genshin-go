@@ -5038,6 +5038,101 @@ fn about_page_uses_the_resolved_application_version() -> Result<(), String> {
 }
 
 #[test]
+fn about_page_lists_five_license_entries_in_every_appearance_form() -> Result<(), String> {
+    const ENTRIES: [(&str, &str, &str, &str); 5] = [
+        (
+            "about-license-genshin-db",
+            "about-license-genshin-db-badge",
+            "theBowja/genshin-db",
+            "MIT License",
+        ),
+        (
+            "about-license-snap-metadata",
+            "about-license-snap-metadata-badge",
+            "SnapHutaoRemasteringProject/Snap.Metadata",
+            "MIT License",
+        ),
+        (
+            "about-license-genshin-optimizer",
+            "about-license-genshin-optimizer-badge",
+            "frzyc/genshin-optimizer",
+            "MIT License",
+        ),
+        (
+            "about-license-anime-game-data",
+            "about-license-anime-game-data-badge",
+            "DimbreathBot/AnimeGameData",
+            "数据致谢",
+        ),
+        (
+            "about-license-auto-artifactarium",
+            "about-license-auto-artifactarium-badge",
+            "auto-artifactarium",
+            "MIT License",
+        ),
+    ];
+
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.assert_page_ui_contract("nav-settings", "系统设置", "launcher-");
+    app.press("settings-tab-about");
+
+    for (entry_id, badge_id, name, badge) in ENTRIES {
+        assert!(app.has(entry_id), "关于页缺少 {name}");
+        assert!(app.has(badge_id), "关于页缺少 {name} 的许可标签");
+        let text = app.text(entry_id);
+        assert!(text.contains(name), "{entry_id} 缺少项目名：{text}");
+        assert!(text.contains(badge), "{entry_id} 缺少标签 {badge}：{text}");
+    }
+    let visible = app.visible_texts();
+    assert_eq!(
+        visible.iter().filter(|text| *text == "MIT License").count(),
+        4,
+        "应恰好有 4 条 MIT 许可"
+    );
+    assert_eq!(
+        visible.iter().filter(|text| *text == "数据致谢").count(),
+        1,
+        "应恰好有 1 条中性数据致谢"
+    );
+    assert!(
+        !app.text("about-license-anime-game-data")
+            .contains("MIT License"),
+        "AnimeGameData 只能标注数据致谢"
+    );
+
+    for (width, height) in [(1040.0, 720.0), (760.0, 600.0)] {
+        app.set_viewport(width, height);
+        for dark in [false, true] {
+            let is_dark = app.label("launcher-theme-toggle") == "切换浅色模式";
+            if is_dark != dark {
+                app.press("launcher-theme-toggle");
+            }
+            for collapsed in [false, true] {
+                let is_collapsed = app.label("launcher-sidebar-toggle") == "展开侧栏";
+                if is_collapsed != collapsed {
+                    app.press("launcher-sidebar-toggle");
+                }
+                let label = format!("关于页 {width} 宽 / 深色={dark} / 仅图标={collapsed}");
+                app.assert_prefix_within_viewport("about-", width);
+                app.assert_no_technical_jargon(&label);
+                let frames = ENTRIES
+                    .iter()
+                    .map(|(entry_id, ..)| app.absolute_frame(entry_id))
+                    .collect::<Vec<_>>();
+                for window in frames.windows(2) {
+                    assert!(
+                        window[0].origin.y.0 + window[0].size.height.0
+                            <= window[1].origin.y.0 + 0.5,
+                        "{label}: 许可条目发生重叠"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn general_data_controls_stay_read_only_and_report_an_unsupported_host() -> Result<(), String> {
     let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
     app.press("nav-settings");

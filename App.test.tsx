@@ -270,9 +270,13 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
 
   await app.press("id:settings-tab-about");
   expect(app.texts()).toContain("Genshin Go");
-  expect(app.texts()).toContain("theBowja/genshin-db");
-  expect(app.texts()).toContain("auto-artifactarium");
-  expect(app.texts().filter(t => t === "MIT License")).toHaveLength(2);
+  for (const name of ["theBowja/genshin-db", "SnapHutaoRemasteringProject/Snap.Metadata", "frzyc/genshin-optimizer", "DimbreathBot/AnimeGameData", "auto-artifactarium"]) {
+    expect(app.texts()).toContain(name);
+  }
+  expect(app.texts().filter(t => t === "MIT License")).toHaveLength(4);
+  expect(app.texts().filter(t => t === "数据致谢")).toHaveLength(1);
+  expect(app.shows("id:about-license-anime-game-data")).toBe(true);
+  expect(app.shows("id:about-license-anime-game-data-badge")).toBe(true);
   expect(app.texts().some(t => t.startsWith("版本 "))).toBe(true);
   expect(app.texts()).toContain("本地优先的原神记录与养成工作台：祈愿、成就、背包与养成数据保存在本机，无需登录即可使用。");
 
@@ -291,6 +295,14 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
       await app.press("id:settings-tab-update");
       expect(app.shows("id:update-auto-check")).toBe(true);
       expect(app.texts()).toContain("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。");
+      await app.press("id:settings-tab-about");
+      expect(app.shows("id:about-license-genshin-db")).toBe(true);
+      expect(app.shows("id:about-license-snap-metadata")).toBe(true);
+      expect(app.shows("id:about-license-genshin-optimizer")).toBe(true);
+      expect(app.shows("id:about-license-anime-game-data")).toBe(true);
+      expect(app.shows("id:about-license-auto-artifactarium")).toBe(true);
+      expect(app.texts().filter(t => t === "MIT License")).toHaveLength(4);
+      expect(app.texts().filter(t => t === "数据致谢")).toHaveLength(1);
       await app.press("id:settings-tab-general");
       expect(app.texts()).not.toContain("备份与恢复");
       expect(app.viewStyle("id:settings-tab-indicator-general")?.backgroundColor).toBeTruthy();
@@ -412,15 +424,15 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
   expect(app.shows("id:encyclopedia-warning")).toBe(false);
 
   await app.press("id:encyclopedia-refresh");
-  await app.waitUntil(() => app.texts().some(t => t.includes("无法更新游戏资料包")));
-  expect(app.texts().join("\n")).toContain("缺少末尾 SHA-256 校验和");
-  expect(app.texts().join("\n")).toContain("已继续使用");
+  await app.waitUntil(() => app.texts().some(t => t.includes("新资料包暂时不可用")));
+  expect(app.texts().join("\n")).toContain("已继续使用在线更新（版本 7.3）");
+  expect(app.texts().join("\n")).not.toContain("SHA-256");
   expect(app.texts()).toContain("在线更新");
   expect(app.texts()).toContain("7.3");
 
   await app.press("id:encyclopedia-refresh");
-  await app.waitUntil(() => app.texts().some(t => t.includes("下载游戏资料包超时")));
-  expect(app.texts().join("\n")).toContain("已继续使用");
+  await app.waitUntil(() => app.texts().some(t => t.includes("检查更新超时")));
+  expect(app.texts().join("\n")).toContain("已继续使用在线更新（版本 7.3）");
   expect(app.texts()).toContain("在线更新");
   expect(app.texts()).toContain("7.3");
 

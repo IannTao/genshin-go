@@ -1,7 +1,7 @@
 use super::{
     ACCENT, BORDER, CARD, CONTROL, DesktopHost, INK, LibraryServices, LoginItemState, MUTED_INK,
-    PRIMARY_BG, PRIMARY_INK, WorkbenchAppearance, action_button_with, segment_button,
-    segmented_control, toggle_switch,
+    POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
+    WorkbenchAppearance, action_button_with, segment_button, segmented_control, toggle_switch,
 };
 use crate::diagnostics::{self, DiagnosticsRequest};
 use crate::local_db::AppDataDir;
@@ -2173,37 +2173,117 @@ fn about_settings() -> View {
         ))
         .child(settings_card(
             "开源许可与数据致谢",
-            "游戏资料与协议定义来自以下 MIT 许可项目，感谢原作者与贡献者。",
+            "本应用的部分游戏资料与组件参考了以下社区项目，感谢原作者与贡献者；未标注许可的项目仅作数据来源致谢。",
             view()
                 .gap_3()
-                .child(license_entry(
-                    "theBowja/genshin-db",
-                    "游戏资料包的简体中文资料与成就版本数据。",
-                ))
-                .child(license_entry(
-                    "auto-artifactarium",
-                    "内置抓包的协议定义与登录解密支持。",
-                )),
+                .children(ABOUT_LICENSES.iter().map(license_entry)),
         ))
 }
 
-fn license_entry(name: &'static str, description: &'static str) -> View {
+struct AboutLicense {
+    test_id: &'static str,
+    badge_test_id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    badge: &'static str,
+    licensed: bool,
+}
+
+const ABOUT_LICENSES: [AboutLicense; 5] = [
+    AboutLicense {
+        test_id: "about-license-genshin-db",
+        badge_test_id: "about-license-genshin-db-badge",
+        name: "theBowja/genshin-db",
+        description: "游戏资料包的简体中文资料与成就版本数据。",
+        badge: "MIT License",
+        licensed: true,
+    },
+    AboutLicense {
+        test_id: "about-license-snap-metadata",
+        badge_test_id: "about-license-snap-metadata-badge",
+        name: "SnapHutaoRemasteringProject/Snap.Metadata",
+        description: "角色、武器与圣遗物属性数值的校对参考。",
+        badge: "MIT License",
+        licensed: true,
+    },
+    AboutLicense {
+        test_id: "about-license-genshin-optimizer",
+        badge_test_id: "about-license-genshin-optimizer-badge",
+        name: "frzyc/genshin-optimizer",
+        description: "角色配装与属性计算规则的参考。",
+        badge: "MIT License",
+        licensed: true,
+    },
+    AboutLicense {
+        test_id: "about-license-anime-game-data",
+        badge_test_id: "about-license-anime-game-data-badge",
+        name: "DimbreathBot/AnimeGameData",
+        description: "游戏内文本与资源整理的参考。",
+        badge: "数据致谢",
+        licensed: false,
+    },
+    AboutLicense {
+        test_id: "about-license-auto-artifactarium",
+        badge_test_id: "about-license-auto-artifactarium-badge",
+        name: "auto-artifactarium",
+        description: "内置抓包的协议定义与登录解密支持。",
+        badge: "MIT License",
+        licensed: true,
+    },
+];
+
+fn license_entry(entry: &AboutLicense) -> View {
+    let (badge_bg, badge_ink) = if entry.licensed {
+        (POSITIVE_BADGE_BG, POSITIVE_BADGE_INK)
+    } else {
+        (SUBTLE_BADGE_BG, MUTED_INK)
+    };
     view()
+        .test_id(entry.test_id)
+        .w_full()
+        .min_w(px(0.0))
         .gap_1()
+        .p_3()
+        .rounded(px(6.0))
+        .bg(CONTROL)
+        .border_1()
+        .border_color(BORDER)
         .child(
             view()
+                .w_full()
+                .min_w(px(0.0))
                 .flex_row()
-                .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(text(name).font_weight(FontWeight::BOLD))
                 .child(
-                    text("MIT License")
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
+                    text(entry.name)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(INK),
+                )
+                .child(
+                    view()
+                        .test_id(entry.badge_test_id)
+                        .flex_shrink_0()
+                        .px(px(8.0))
+                        .py(px(2.0))
+                        .rounded(px(6.0))
+                        .bg(badge_bg)
+                        .child(
+                            text(entry.badge)
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(badge_ink),
+                        ),
                 ),
         )
-        .child(text(description).text_size(px(13.0)).text_color(MUTED_INK))
+        .child(
+            text(entry.description)
+                .text_size(px(12.0))
+                .text_color(MUTED_INK),
+        )
 }
 
 pub(super) fn settings_page(

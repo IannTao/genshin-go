@@ -594,6 +594,152 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one loopback test walks the success, bad-pack and timeout paths in sequence"
+)]
+async fn loopback_update_atomically_switches_or_keeps_the_previous_pack() -> Result<(), String> {
+    use std::time::Duration;
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpListener,
+    };
+
+    struct Loopback {
+        url: String,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Loopback {
+        async fn serve(body: Option<Vec<u8>>, delay: Duration) -> Result<Self, String> {
+            let listener = TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .map_err(|error| format!("绑定本地更新夹具失败：{error}"))?;
+            let address = listener
+                .local_addr()
+                .map_err(|error| format!("读取本地更新夹具地址失败：{error}"))?;
+            let task = tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let body = body.clone();
+                    tokio::spawn(async move {
+                        let mut request = [0_u8; 1024];
+                        let _ = socket.read(&mut request).await;
+                        tokio::time::sleep(delay).await;
+                        let Some(body) = body else {
+                            return;
+                        };
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = socket.write_all(head.as_bytes()).await;
+                        let _ = socket.write_all(&body).await;
+                        let _ = socket.flush().await;
+                    });
+                }
+            });
+            Ok(Self {
+                url: format!("http://{address}/encyclopedia-v3.json"),
+                task,
+            })
+        }
+
+        fn url(&self) -> String {
+            self.url.clone()
+        }
+    }
+
+    impl Drop for Loopback {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    // Success: the loopback pack replaces both the snapshot and the cache.
+    let success = TempDir::new("loopback-success")?;
+    let document = bundled_document()?;
+    write_cache(&success.cache_path(), 1_000, &document)?;
+    let next = modified(|object| {
+        object.insert("gameVersion".into(), Value::String("9.9-loopback".into()));
+    })?;
+    let server = Loopback::serve(Some(next), Duration::ZERO).await?;
+    let encyclopedia = Encyclopedia::open_with_url(success.cache_path(), Ok(None), server.url())?;
+    let now = 1_000 + CACHE_TTL_SECS;
+    assert_eq!(
+        encyclopedia
+            .refresh_over_http(now, Duration::from_secs(5))
+            .await,
+        RefreshOutcome::Updated
+    );
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Downloaded);
+    assert_eq!(status.game_version, "9.9-loopback");
+    assert_eq!(status.fetched_at, Some(now));
+    assert_eq!(status.checked_at, Some(now));
+    assert!(status.warning.is_none());
+    assert_eq!(encyclopedia.revision(), 1);
+    assert_eq!(encyclopedia.data()?.game_version(), "9.9-loopback");
+    let cached = read_cache(&success.cache_path())?.ok_or("更新后未写入缓存")?;
+    assert_eq!(cached.0, now);
+    assert_eq!(cached.1.game_version(), "9.9-loopback");
+
+    // Bad pack: validation rejects it and neither the bytes nor the snapshot move.
+    let bad = TempDir::new("loopback-bad-pack")?;
+    write_cache(&bad.cache_path(), 1_000, &document)?;
+    let before = fs::read(bad.cache_path()).map_err(|error| error.to_string())?;
+    let server = Loopback::serve(Some(br#"{"format":"broken"}"#.to_vec()), Duration::ZERO).await?;
+    let encyclopedia = Encyclopedia::open_with_url(bad.cache_path(), Ok(None), server.url())?;
+    let outcome = encyclopedia
+        .refresh_over_http(now, Duration::from_secs(5))
+        .await;
+    let RefreshOutcome::Failed(detail) = outcome else {
+        panic!("坏包应返回 Failed");
+    };
+    assert!(detail.contains("格式无效"), "错误详情：{detail}");
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Cache);
+    assert_eq!(status.game_version, "7.2");
+    assert_eq!(encyclopedia.revision(), 0);
+    let warning = status.warning.ok_or("坏包后缺少状态提示")?;
+    assert!(warning.contains("新资料包暂时不可用"), "提示：{warning}");
+    assert!(warning.contains("本地缓存"), "提示：{warning}");
+    assert!(warning.contains("7.2"), "提示：{warning}");
+    assert_eq!(
+        fs::read(bad.cache_path()).map_err(|error| error.to_string())?,
+        before,
+        "坏包刷新改写了旧缓存"
+    );
+
+    // Timeout: the server stays silent, so the short client timeout keeps the
+    // previous cache and reports a calm retry message.
+    let timeout = TempDir::new("loopback-timeout")?;
+    write_cache(&timeout.cache_path(), 1_000, &document)?;
+    let before = fs::read(timeout.cache_path()).map_err(|error| error.to_string())?;
+    let server = Loopback::serve(None, Duration::from_secs(5)).await?;
+    let encyclopedia = Encyclopedia::open_with_url(timeout.cache_path(), Ok(None), server.url())?;
+    let outcome = encyclopedia
+        .refresh_over_http(now, Duration::from_millis(250))
+        .await;
+    let RefreshOutcome::Failed(detail) = outcome else {
+        panic!("超时应返回 Failed");
+    };
+    assert!(detail.contains("超时"), "错误详情：{detail}");
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Cache);
+    assert_eq!(status.game_version, "7.2");
+    assert_eq!(encyclopedia.revision(), 0);
+    let warning = status.warning.ok_or("超时后缺少状态提示")?;
+    assert!(warning.contains("检查更新超时"), "提示：{warning}");
+    assert!(warning.contains("本地缓存"), "提示：{warning}");
+    assert_eq!(
+        fs::read(timeout.cache_path()).map_err(|error| error.to_string())?,
+        before,
+        "超时刷新改写了旧缓存"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn cache_write_failure_rejects_the_new_pack() -> Result<(), String> {
     let dir = TempDir::new("cache-write-failure")?;
     let document = bundled_document()?;
