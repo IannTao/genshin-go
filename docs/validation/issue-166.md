@@ -20,7 +20,22 @@
 | `./scripts/check-windows.ps1 -Fast -OnlyNsh` | 退出码 1，报错「参数 -Fast 与 -OnlyNsh 互斥」 |
 | `./scripts/check-windows.ps1 -Fast -Filter xxx` | 退出码 1，报错「参数 -Fast 与 -Filter 不能同用」 |
 
+## 全量验收（合并前）
+
+2026-12-12 在 `IannTao/166`（已含最新 `main` `22c4cf0`）运行不带参数的 `./scripts/check-windows.ps1`，退出码 0，总耗时 11 分 25 秒：
+
+| 阶段 | 结果 |
+|---|---|
+| `check-static.ps1` | 格式、零宽字符、架构分层、UI 规范、数据目录隔离、NSH 版本同步、应用版本与文档链接全部通过 |
+| Rust Clippy | 通过（`-D warnings`） |
+| `cargo test --locked --lib` | core 211 passed / 6 ignored，ui 3 passed，workbench 338 passed / 1 ignored |
+| 游戏资料包、Issue 同步、子任务发布脚本离线测试 | 通过 |
+| NSH 根项目 | `nsh check` 1.1 秒，`nsh test` 34 tests / 34 passed |
+| NSH 隔离夹具 | `nsh check` 1.0 秒，`nsh test` 76 tests / 76 passed（含 headless runner 编译 7 分 29 秒） |
+
+首次尝试在夹具测试 runner 冷编译阶段超过工具 40 分钟上限被终止（当时已通过静态、Clippy、Rust 测试、脚本离线与根 NSH 阶段），复跑命中编译缓存后 11 分 25 秒全绿；两轮均无测试失败。
+
 ## 未执行项与边界
 
-- 未在本地跑默认全量与 `-OnlyNsh` 的运行态验收：两者代码路径本次未改动（仅把静态脚本与脚本离线测试包进 `if (-not $Fast)`，NSH 段原样保留且不进入 `-Fast`）；全量按约定串行等待窗口后在合并前补跑。
-- `-Fast` 不覆盖零宽字符、文档链接与 NSH 界面测试；这些仍需在合并前的全量脚本里兜住。
+- `-OnlyNsh` 未单独运行：其代码路径本次未改动，默认全量已覆盖同一 NSH 段。
+- `-Fast` 不覆盖零宽字符、文档链接与 NSH 界面测试；这些由合并前的全量脚本兜住。
