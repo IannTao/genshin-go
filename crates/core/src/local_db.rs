@@ -605,6 +605,29 @@ impl LocalDb {
         })
     }
 
+    /// Seeds the isolated fixture's wish history for one UID.
+    ///
+    /// Only available with the `fixture` feature; production builds never expose
+    /// this test helper.
+    #[cfg(feature = "fixture")]
+    pub fn seed_wish_history_for_tests(&self, uid: &str, records_json: &str) -> Result<(), String> {
+        let wishes: Vec<crate::wishes::archive::Wish> = serde_json::from_str(records_json)
+            .map_err(|error| format!("测试祈愿记录无效：{error}"))?;
+        self.write(|tx| {
+            tx.ensure_uid_space(uid)?;
+            let mut insert = tx.prepare(
+                "INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for wish in &wishes {
+                let json = serde_json::to_string(wish)
+                    .map_err(|error| DbError::from(error.to_string()))?;
+                insert.execute(rusqlite::params![uid, wish.id, wish.time, json])?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn write<T>(
         &self,
         f: impl FnOnce(&mut WriteTx<'_>) -> Result<T, DbError>,

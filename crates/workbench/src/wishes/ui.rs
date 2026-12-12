@@ -868,7 +868,8 @@ fn overview_section(
     data: Option<Arc<Data>>,
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
-    let pools = match statistics::summarize(records) {
+    let growth = data.as_deref().and_then(Data::growth);
+    let pools = match statistics::summarize(records, growth) {
         Ok(pools) => Rc::new(pools),
         Err(error) => return view().gap_2().child(text(error)),
     };

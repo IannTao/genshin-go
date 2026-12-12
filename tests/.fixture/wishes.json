@@ -1,0 +1,92 @@
+[
+  {
+    "id": "900000000000000001",
+    "time": "2021-02-17 10:30:00",
+    "item_id": "10000042",
+    "gacha_type": "301",
+    "uigf_gacha_type": "301",
+    "name": "刻晴",
+    "rank_type": "5",
+    "item_type": "角色"
+  },
+  {
+    "id": "900000000000000002",
+    "time": "2021-02-17 10:30:01",
+    "item_id": "10000003",
+    "gacha_type": "301",
+    "uigf_gacha_type": "301",
+    "name": "琴",
+    "rank_type": "5",
+    "item_type": "角色"
+  },
+  {
+    "id": "900000000000000003",
+    "time": "2026-11-10 00:00:00",
+    "item_id": "10000136",
+    "gacha_type": "301",
+    "uigf_gacha_type": "301",
+    "name": "米提亚",
+    "rank_type": "5",
+    "item_type": "角色"
+  },
+  {
+    "id": "900000000000000004",
+    "time": "2026-11-10 00:00:01",
+    "item_id": "10000089",
+    "gacha_type": "400",
+    "uigf_gacha_type": "301",
+    "name": "芙宁娜",
+    "rank_type": "5",
+    "item_type": "角色"
+  },
+  {
+    "id": "900000000000000005",
+    "time": "2026-11-10 00:00:02",
+    "item_id": "10000003",
+    "gacha_type": "301",
+    "uigf_gacha_type": "301",
+    "name": "琴",
+    "rank_type": "5",
+    "item_type": "角色"
+  },
+  {
+    "id": "900000000000000006",
+    "time": "2099-01-01 00:00:00",
+    "item_id": "10000003",
+    "gacha_type": "301",
+    "uigf_gacha_type": "301",
+    "name": "琴",
+    "rank_type": "5",
+    "item_type": "角色"
+  },
+  {
+    "id": "900000000000000007",
+    "time": "2099-01-01 00:00:01",
+    "item_id": "10000002",
+    "gacha_type": "301",
+    "uigf_gacha_type": "301",
+    "name": "神里绫华",
+    "rank_type": "5",
+    "item_type": "角色"
+  },
+  {
+    "id": "900000000000000008",
+    "time": "2026-11-10 00:00:03",
+    "item_id": "11501",
+    "gacha_type": "302",
+    "uigf_gacha_type": "302",
+    "name": "阿莫斯之弓",
+    "rank_type": "5",
+    "item_type": "武器"
+  },
+  {
+    "id": "900000000000000009",
+    "time": "2026-11-10 00:00:04",
+    "item_id": "10000042",
+    "gacha_type": "500",
+    "uigf_gacha_type": "500",
+    "name": "刻晴",
+    "rank_type": "5",
+    "item_type": "角色"
+  }
+]

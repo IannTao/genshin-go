@@ -730,6 +730,8 @@ pub fn Fixture() -> impl IntoElement {
     let plugins_dir_verify = environment.plugins_dir.clone();
     let database_file_verify = database_file;
     let unknown_inventory_status = signal(String::new());
+    let wish_seed_status = signal(String::new());
+    let wish_seed_db = seed_db.clone();
     let qr_status = environment.qr_status;
     let uid_lookup = environment.uid_lookup;
     let slow_qr_creation = environment.slow_qr_creation;
@@ -1262,6 +1264,28 @@ pub fn Fixture() -> impl IntoElement {
             move || text(move || unknown_inventory_status.get()),
         ))
         )
+        .child(
+            view()
+                .test_id("fixture-seed-wishes")
+                .on_press(move || {
+                    let result = wish_seed_db
+                        .as_ref()
+                        .map_err(Clone::clone)
+                        .and_then(|db| {
+                            let uid = db
+                                .load_profile()?
+                                .active_uid
+                                .ok_or_else(|| "请先创建 UID 数据空间".to_owned())?;
+                            db.seed_wish_history_for_tests(&uid, include_str!("wishes.json"))
+                        });
+                    wish_seed_status.set(result.err().unwrap_or_else(|| "已写入祈愿样本".into()));
+                })
+                .child(text("模拟祈愿记录")),
+        )
+        .child(when(
+            move || !wish_seed_status.get().is_empty(),
+            move || text(move || wish_seed_status.get()),
+        ))
         .child(text(move || launched.get()))
         .child(when(
             move || plugin_launch_controls.get(),
