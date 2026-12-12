@@ -1065,6 +1065,46 @@ async fn second_check_while_running_is_busy() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+async fn cancelling_a_manifest_check_returns_to_idle_without_backoff() -> Result<(), Box<dyn Error>>
+{
+    let _env = ENV_LOCK.lock().await;
+    let root = sandbox("cancel-check")?;
+    let asset = (0_u8..16).collect::<Vec<_>>();
+    let sha = sha256_hex(&asset);
+    let manifest = manifest_json("1.0.1", "stable", "asset.zip", &sha, len_u64(&asset));
+    let handler = {
+        let manifest = manifest.clone();
+        move |request: Request| {
+            let manifest = manifest.clone();
+            async move {
+                if request.path == "/latest.json" {
+                    return Reply::Stream {
+                        headers: Vec::new(),
+                        chunks: manifest.chunks(4).map(<[u8]>::to_vec).collect(),
+                        delay: Duration::from_millis(50),
+                    };
+                }
+                Reply::ok(Vec::new())
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service = service(&root, &server.base)?;
+    let task = tokio::spawn({
+        let service = service.clone();
+        async move { service.check_now(UpdateChannel::Stable).await }
+    });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(service.cancel());
+    assert_eq!(task.await??, CheckOutcome::Cancelled);
+    let state = service.state();
+    assert_eq!(state.phase, UpdatePhase::Idle);
+    assert_eq!(state.failure_count, 0);
+    assert_eq!(state.next_check_at, None);
+    Ok(())
+}
+
+#[tokio::test]
 async fn cancel_keeps_the_partial_file() -> Result<(), Box<dyn Error>> {
     let _env = ENV_LOCK.lock().await;
     let root = sandbox("cancel")?;

@@ -10,9 +10,11 @@ use crate::launcher::{
 };
 use crate::local_db::LocalDb;
 use chrono::Datelike;
-use genshin_go_ui::components::{progress_bar, reactive_tone_badge, status_dot};
+use genshin_go_ui::components::{
+    ConfirmDialogProps, confirm_dialog, progress_bar, reactive_tone_badge, status_dot,
+};
+use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{PROGRESS_TRACK, Tone};
-use nsh_base::{AlertDialogOptions, alert_dialog};
 use nsh_core::element::{desktop::on_app_quit, timer};
 use nsh_core::prelude::*;
 use std::{
@@ -609,6 +611,8 @@ impl Tracker {
 pub(crate) struct PlaytimeSession {
     tracker: Rc<RefCell<Tracker>>,
     board: Signal<PlaytimeBoard>,
+    confirming_clear: Signal<bool>,
+    clear_handle: Signal<Option<FocusHandle>>,
 }
 
 impl PlaytimeSession {
@@ -616,7 +620,12 @@ impl PlaytimeSession {
     pub(crate) fn new(db: Result<LocalDb, String>, desktop: Rc<dyn DesktopHost>) -> Self {
         let tracker = Rc::new(RefCell::new(Tracker::open(db, desktop)));
         let board = signal(tracker.borrow().board());
-        let session = Self { tracker, board };
+        let session = Self {
+            tracker,
+            board,
+            confirming_clear: signal(false),
+            clear_handle: signal(None),
+        };
         let ticking = session.clone();
         spawn(async move {
             loop {
@@ -653,16 +662,20 @@ impl PlaytimeSession {
     }
 
     fn confirm_clear(&self) {
-        let session = self.clone();
-        let answer = clear_confirmation().show();
-        spawn(async move {
-            if answer
-                .await
-                .is_ok_and(|result| result.action.as_deref() == Some("clear"))
-            {
-                session.clear();
-            }
-        });
+        if !self.confirming_clear.get_untracked() {
+            self.confirming_clear.set(true);
+        }
+    }
+
+    fn cancel_clear(&self) {
+        if self.confirming_clear.get_untracked() {
+            self.confirming_clear.set(false);
+        }
+    }
+
+    fn perform_clear(&self) {
+        self.confirming_clear.set(false);
+        self.clear();
     }
 
     /// Renders the lightweight home playtime summary shared with the management card.
@@ -704,6 +717,8 @@ impl PlaytimeSession {
     /// Renders the complete game-management playtime card.
     pub(crate) fn section(&self) -> View {
         let board = self.board;
+        let dialog_controller = self.clone();
+        let dialog_check = self.clone();
         view()
             .test_id("playtime-section")
             .w_full()
@@ -747,12 +762,16 @@ impl PlaytimeSession {
                     )
                 }
             }))
+            .child(when(
+                move || dialog_check.confirming_clear.get(),
+                move || clear_confirm_dialog(&dialog_controller),
+            ))
     }
 
     fn clear_button(&self) -> View {
         let board = self.board;
         let session = self.clone();
-        let (button, _) = action_button_with(
+        let (button, handle) = action_button_with(
             "清空游玩记录",
             move || {
                 if !board.with_untracked(PlaytimeBoard::empty) {
@@ -761,6 +780,7 @@ impl PlaytimeSession {
             },
             Some(Rc::new(move || !board.with(PlaytimeBoard::empty))),
         );
+        self.clear_handle.set(handle);
         button
             .test_id("playtime-clear")
             .px(px(12.0))
@@ -791,16 +811,26 @@ impl PlaytimeSession {
     }
 }
 
-/// Builds the destructive playtime clear confirmation.
-///
-/// The cancel button comes first, so Windows gives it the default focus and
-/// Escape presses it without clearing anything.
-fn clear_confirmation() -> AlertDialogOptions {
-    alert_dialog()
-        .title("确认清空全部游玩记录？")
-        .description("将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。")
-        .cancel("cancel", "取消")
-        .destructive("clear", "确认清空")
+fn clear_confirm_dialog(session: &PlaytimeSession) -> nsh_core::element::Dialog {
+    let cancel = session.clone();
+    let accept = session.clone();
+    confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "playtime-clear-dialog",
+            card_test_id: "playtime-clear-card",
+            body_test_id: "playtime-clear-body",
+            cancel_test_id: "playtime-clear-cancel",
+            accept_test_id: "playtime-clear-confirm",
+            title: "确认清空全部游玩记录？".into(),
+            body: "将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。".into(),
+            cancel_label: "取消".into(),
+            accept_label: "确认清空".into(),
+            destructive: true,
+            restore_to: session.clear_handle.get_untracked(),
+        },
+        move || cancel.cancel_clear(),
+        move || accept.perform_clear(),
+    )
 }
 
 fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
@@ -1191,29 +1221,6 @@ mod tests {
         assert_eq!(format_duration(3_600), "1 小时 0 分钟");
         assert_eq!(format_duration(4_020), "1 小时 7 分钟");
         assert_eq!(format_duration(128 * 3_600 + 35 * 60), "128 小时 35 分钟");
-    }
-
-    #[test]
-    fn clear_confirmation_puts_cancel_first_without_a_regular_action() {
-        let dialog = clear_confirmation();
-        assert_eq!(dialog.title.as_deref(), Some("确认清空全部游玩记录？"));
-        assert_eq!(dialog.actions[0].label, "取消");
-        assert_eq!(dialog.actions[0].role, nsh_base::AlertDialogRole::Cancel);
-        assert_eq!(dialog.actions[1].label, "确认清空");
-        assert_eq!(
-            dialog.actions[1].role,
-            nsh_base::AlertDialogRole::Destructive
-        );
-        assert!(
-            dialog
-                .actions
-                .iter()
-                .all(|action| action.role != nsh_base::AlertDialogRole::Default),
-            "a regular action would take the Windows default focus from 取消"
-        );
-        assert!(dialog.description.is_some_and(|text| {
-            text.contains("不影响各游戏 UID 的数据或米游社授权")
-        }));
     }
 
     #[test]

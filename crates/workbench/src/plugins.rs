@@ -100,6 +100,8 @@ pub(crate) struct PluginsSession {
     builtin_agent: Option<PathBuf>,
     plugins: Signal<Vec<PluginMeta>>,
     confirming_enable: Signal<bool>,
+    confirming_delete: Signal<Option<PluginMeta>>,
+    delete_handle: Signal<Option<FocusHandle>>,
     status_message: Signal<String>,
     master_switch_handle: Signal<Option<FocusHandle>>,
     acquiring: Signal<bool>,
@@ -154,6 +156,8 @@ impl PluginsSession {
             builtin_agent,
             plugins: signal(initial_plugins),
             confirming_enable: signal(false),
+            confirming_delete: signal(None),
+            delete_handle: signal(None),
             status_message: signal(initial_error),
             master_switch_handle: signal(None),
             acquiring: signal(false),
@@ -357,6 +361,27 @@ impl PluginsSession {
             .get_untracked()
             .is_plugin_enabled(dir_name);
         self.persist_state(|state| state.set_plugin_enabled(dir_name, next_enabled));
+    }
+
+    fn request_delete_plugin(&self, meta: PluginMeta) {
+        if self.confirming_delete.get_untracked().is_some() {
+            return;
+        }
+        self.confirming_delete.set(Some(meta));
+    }
+
+    fn cancel_delete_plugin(&self) {
+        if self.confirming_delete.get_untracked().is_some() {
+            self.confirming_delete.set(None);
+        }
+    }
+
+    fn confirm_delete_plugin(&self) {
+        let Some(meta) = self.confirming_delete.get_untracked() else {
+            return;
+        };
+        self.confirming_delete.set(None);
+        self.delete_plugin(&meta.dir_name);
     }
 
     fn delete_plugin(&self, dir_name: &str) {
@@ -612,6 +637,8 @@ pub(crate) fn section(
     let manage_check = controller.clone();
     let manage_controller = controller.clone();
     let dialog_controller = controller.clone();
+    let delete_dialog_controller = controller.clone();
+    let delete_dialog_check = controller.clone();
     let acquire_controller = controller.clone();
     let status = controller.status_message;
 
@@ -636,6 +663,10 @@ pub(crate) fn section(
         .child(when(
             move || dialog_controller.confirming_enable.get(),
             move || confirm_dialog(&dialog_controller),
+        ))
+        .child(when(
+            move || delete_dialog_check.confirming_delete.get().is_some(),
+            move || delete_confirm_dialog(&delete_dialog_controller),
         ))
         .child(when(
             move || acquire_controller.acquiring.get(),
@@ -938,7 +969,6 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
     let dir_name = meta.dir_name.clone();
     let toggle_dir = dir_name.clone();
     let toggle_plugin_dir = dir_name.clone();
-    let delete_dir = dir_name.clone();
     let settings_dir = dir_name.clone();
 
     let checked_controller = controller.clone();
@@ -954,9 +984,13 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
     let delete_id = format!("plugin-delete-{}", meta.dir_name);
     let delete_label = format!("删除插件：{}", meta.name);
     let delete_controller = controller.clone();
-    let delete_btn = card_button(&delete_id, "删除", delete_label, true, move || {
-        delete_controller.delete_plugin(&delete_dir);
-    });
+    let delete_handle = controller.delete_handle;
+    let delete_meta = meta.clone();
+    let (delete_btn, _) =
+        card_button_with_handle(&delete_id, "删除", delete_label, true, move |handle| {
+            delete_handle.set(handle);
+            delete_controller.request_delete_plugin(delete_meta.clone());
+        });
 
     let button_open = controller.settings_open;
     let button_dir = dir_name.clone();
@@ -1220,7 +1254,7 @@ fn setting_field(
         .h(px(26.0))
         .w_full()
         .px(px(8.0))
-        .rounded(px(5.0))
+        .rounded(px(6.0))
         .bg(SUBTLE_CELL_BG)
         .border_1()
         .border_color(SUBTLE_CELL_BORDER)
@@ -1369,7 +1403,7 @@ fn enum_trigger(
         .items_center()
         .justify_between()
         .gap_2()
-        .rounded(px(5.0))
+        .rounded(px(6.0))
         .bg(SUBTLE_CELL_BG)
         .border_1()
         .border_color(SUBTLE_CELL_BORDER)
@@ -1528,6 +1562,43 @@ fn confirm_dialog(controller: &PluginsSession) -> nsh_core::element::Dialog {
     )
 }
 
+fn delete_confirm_dialog(controller: &PluginsSession) -> nsh_core::element::Dialog {
+    let meta = controller
+        .confirming_delete
+        .get_untracked()
+        .unwrap_or_else(|| PluginMeta {
+            dir_name: String::new(),
+            name: "该插件".into(),
+            version: None,
+            developer: None,
+            description: None,
+            entry_dll: PathBuf::new(),
+        });
+    let cancel_controller = controller.clone();
+    let accept_controller = controller.clone();
+    shared_confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "plugins-delete-dialog",
+            card_test_id: "plugins-delete-card",
+            body_test_id: "plugins-delete-body",
+            cancel_test_id: "plugins-delete-cancel",
+            accept_test_id: "plugins-delete-confirm",
+            title: format!("删除插件「{}」？", meta.name).into(),
+            body: format!(
+                "将从本机 Plugins 目录永久删除插件「{}」及其配套文件，已保存的插件设置也会一并移除。此操作不会影响游戏文件与其他插件。",
+                meta.name
+            )
+            .into(),
+            cancel_label: "取消".into(),
+            accept_label: format!("确认删除：{}", meta.name).into(),
+            destructive: true,
+            restore_to: controller.delete_handle.get_untracked(),
+        },
+        move || cancel_controller.cancel_delete_plugin(),
+        move || accept_controller.confirm_delete_plugin(),
+    )
+}
+
 fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
     with_modal_scope(controller.get_handle.get_untracked(), move || {
         let escape_controller = controller.clone();
@@ -1573,6 +1644,7 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
                     .test_id("plugins-get-card")
                     .w_full()
                     .max_w(px(560.0))
+                    .max_h(relative(1.0))
                     .p(px(24.0))
                     .gap(px(12.0))
                     .rounded(px(6.0))
@@ -1594,10 +1666,23 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
                             .text_size(px(13.0))
                             .text_color(MUTED_INK),
                     )
-                    .child(catalog_area(&catalog_controller))
-                    .child(direct_link_area(&url_controller))
-                    .child(local_import_area(&local_controller))
-                    .child(acquire_status(&status_controller))
+                    .child(
+                        scroll()
+                            .test_id("plugins-get-scroll")
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .w_full()
+                            .child(
+                                view()
+                                    .w_full()
+                                    .min_w(px(0.0))
+                                    .gap(px(12.0))
+                                    .child(catalog_area(&catalog_controller))
+                                    .child(direct_link_area(&url_controller))
+                                    .child(local_import_area(&local_controller))
+                                    .child(acquire_status(&status_controller)),
+                            ),
+                    )
                     .child(
                         view()
                             .w_full()
@@ -1846,24 +1931,6 @@ pub(super) fn zip_stem(name: &str) -> Option<String> {
     }
     let stem = name[..name.len() - 4].to_owned();
     (!stem.is_empty()).then_some(stem)
-}
-
-/// Decodes `%XX` escapes in a URL path segment.
-fn card_button(
-    test_id: &str,
-    visible_label: impl Into<String>,
-    accessibility_label: impl Into<String>,
-    destructive: bool,
-    action: impl Fn() + 'static,
-) -> View {
-    card_button_with_handle(
-        test_id,
-        visible_label,
-        accessibility_label,
-        destructive,
-        move |_| action(),
-    )
-    .0
 }
 
 fn card_button_with_handle(

@@ -4,15 +4,20 @@ use crate::{
         pill_badge, primary_button, progress_bar, reactive_tone_badge, segment_button,
         segmented_control, status_dot, status_strip, styled_input,
     },
-    keyboard::{KeyboardFocus, register_button_with_handle},
+    keyboard::{KeyboardFocus, register_button, register_button_with_handle, with_scope},
     tokens::{
-        ACCENT, CATEGORY_PALETTE, INK, MUTED_INK, PAPER, PRIMARY_BG, PRIMARY_INK, PROGRESS_TRACK,
-        SUBTLE_BADGE_BG, Tone,
+        ACCENT, BODY_INK, CARD, CATEGORY_PALETTE, DANGER_BG, DANGER_INK, DANGER_SOLID_BG,
+        DANGER_SOLID_INK, HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK,
+        INK, MUTED_INK, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, PAPER, POSITIVE_BADGE_BG,
+        POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_INK, PROGRESS_TRACK, RARITY_FIVE_BG,
+        RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
+        SUBTLE_BADGE_BG, Tone, WARNING_BADGE_BG, WARNING_BADGE_INK,
     },
 };
 use nsh_core::{
     ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
     PayloadValue, Points, ROOT_ID,
+    color::Rgba,
     element::Root,
     keymap::{KeyMatch, Keymap, Keystroke},
     prelude::*,
@@ -412,4 +417,159 @@ fn dual_theme_tokens_keep_foreground_and_background_distinct() {
     assert_ne!(PRIMARY_INK.light, PRIMARY_BG.light);
     assert_ne!(PRIMARY_INK.dark, PRIMARY_BG.dark);
     assert_eq!(CATEGORY_PALETTE.len(), 8);
+}
+
+fn relative_luminance(color: Hsla) -> f32 {
+    fn linear(channel: f32) -> f32 {
+        if channel <= 0.040_45 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let Rgba { r, g, b, .. } = color.to_rgb();
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+fn contrast_ratio(foreground: AdaptiveColor, background: AdaptiveColor, dark: bool) -> f32 {
+    let (foreground, background) = if dark {
+        (foreground.dark, background.dark)
+    } else {
+        (foreground.light, background.light)
+    };
+    let foreground = relative_luminance(foreground);
+    let background = relative_luminance(background);
+    let (lighter, darker) = if foreground > background {
+        (foreground, background)
+    } else {
+        (background, foreground)
+    };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+#[test]
+fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
+    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 15] = [
+        ("正文/卡片", INK, CARD),
+        ("辅助正文/画布", BODY_INK, PAPER),
+        ("弱化文本/画布", MUTED_INK, PAPER),
+        ("主按钮", PRIMARY_INK, PRIMARY_BG),
+        ("危险按钮", DANGER_SOLID_INK, DANGER_SOLID_BG),
+        ("危险横幅", DANGER_INK, DANGER_BG),
+        ("正向徽标", POSITIVE_BADGE_INK, POSITIVE_BADGE_BG),
+        ("负向徽标", NEGATIVE_BADGE_INK, NEGATIVE_BADGE_BG),
+        ("警告徽标", WARNING_BADGE_INK, WARNING_BADGE_BG),
+        ("信息徽标", INFO_BADGE_INK, INFO_BADGE_BG),
+        ("高亮徽标", HIGHLIGHT_BADGE_INK, HIGHLIGHT_BADGE_BG),
+        ("五星徽标", RARITY_FIVE_INK, RARITY_FIVE_BG),
+        ("四星徽标", RARITY_FOUR_INK, RARITY_FOUR_BG),
+        ("其他稀有度徽标", RARITY_OTHER_INK, RARITY_OTHER_BG),
+        ("弱化徽标", MUTED_INK, SUBTLE_BADGE_BG),
+    ];
+    for (label, foreground, background) in pairs {
+        for (theme, dark) in [("浅色", false), ("深色", true)] {
+            let ratio = contrast_ratio(foreground, background, dark);
+            assert!(
+                ratio >= 4.5,
+                "{theme}主题「{label}」对比度 {ratio:.2}:1 低于 WCAG AA 4.5:1"
+            );
+        }
+    }
+}
+
+thread_local! {
+    static PROBE_PRESSES: Cell<(u32, u32, u32)> = const { Cell::new((0, 0, 0)) };
+}
+
+#[component]
+fn KeyboardProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    let hidden_scope = signal(false);
+    let visible = register_button(
+        view()
+            .test_id("probe-visible-button")
+            .px_4()
+            .py_2()
+            .role(AccessibilityRole::Button)
+            .child(text("可见操作")),
+        Rc::new(|| {
+            PROBE_PRESSES.with(|presses| {
+                let (hidden, visible, disabled) = presses.get();
+                presses.set((hidden, visible + 1, disabled));
+            });
+        }),
+        None,
+    )
+    .0;
+    let disabled = register_button(
+        view()
+            .test_id("probe-disabled-button")
+            .px_4()
+            .py_2()
+            .role(AccessibilityRole::Button)
+            .child(text("禁用操作")),
+        Rc::new(|| {
+            PROBE_PRESSES.with(|presses| {
+                let (hidden, visible, disabled) = presses.get();
+                presses.set((hidden, visible, disabled + 1));
+            });
+        }),
+        Some(Rc::new(|| false)),
+    )
+    .0;
+    view()
+        .w_full()
+        .gap_2()
+        .child(with_scope(
+            move || hidden_scope.get(),
+            move || {
+                register_button(
+                    view()
+                        .test_id("probe-hidden-button")
+                        .px_4()
+                        .py_2()
+                        .role(AccessibilityRole::Button)
+                        .child(text("不可见操作")),
+                    Rc::new(|| {
+                        PROBE_PRESSES.with(|presses| {
+                            let (hidden, visible, disabled) = presses.get();
+                            presses.set((hidden + 1, visible, disabled));
+                        });
+                    }),
+                    None,
+                )
+                .0
+            },
+        ))
+        .child(visible)
+        .child(disabled)
+}
+
+#[test]
+fn hidden_and_disabled_buttons_stay_out_of_pointer_and_tab_activation() -> Result<(), String> {
+    PROBE_PRESSES.with(|presses| presses.set((0, 0, 0)));
+    let mut app = UiHarness::open::<KeyboardProbe>(1040.0, 720.0);
+
+    app.press("probe-hidden-button")?;
+    assert_eq!(PROBE_PRESSES.with(Cell::get), (1, 0, 0));
+
+    app.press("probe-disabled-button")?;
+    assert_eq!(PROBE_PRESSES.with(Cell::get), (1, 0, 0));
+
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert_eq!(
+        PROBE_PRESSES.with(Cell::get),
+        (1, 1, 0),
+        "Tab must skip the hidden scope and the disabled button"
+    );
+
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert_eq!(
+        PROBE_PRESSES.with(Cell::get),
+        (1, 2, 0),
+        "the Tab cycle must wrap between active stops without reaching hidden or disabled buttons"
+    );
+    Ok(())
 }

@@ -294,7 +294,7 @@ impl PoolStatistics {
     pub fn four_pity_label(&self) -> String {
         if self.four_plus_pity.draws >= FOUR_STAR_LIMIT {
             return format!(
-                "距上次四星未知（{FOUR_STAR_LIMIT} 抽保底上限）· 已导入末尾记录与保底规则不符"
+                "距上次四星未知（当次水位已达 {FOUR_STAR_LIMIT} 抽上限）· 已导入末尾记录与保底规则不符"
             );
         }
         let draws = self.four_pity.draws;
@@ -819,7 +819,7 @@ mod tests {
         );
         assert_eq!(
             std_stats.four_pity_label(),
-            "距上次四星未知（10 抽保底上限）· 已导入末尾记录与保底规则不符"
+            "距上次四星未知（当次水位已达 10 抽上限）· 已导入末尾记录与保底规则不符"
         );
         assert_eq!(std_stats.five_star_records(), []);
         assert_eq!(std_stats.five_average_label(), "-");

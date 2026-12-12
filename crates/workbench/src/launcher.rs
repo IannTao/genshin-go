@@ -625,9 +625,9 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
 
 pub(crate) use genshin_go_ui::components::{
     action_button, action_button_with, button, card_heading, card_surface, focusable_button,
-    hairline, icon_svg, primary_button, property_line, quiet_badge, reactive_action_button,
-    secondary_button_style, segment_button, segmented_control, selectable_button, status_strip,
-    status_strip_with_id, styled_tooltip, toggle_switch, toggle_switch_sized,
+    hairline, icon_svg, primary_button, property_line, quiet_badge, secondary_button_style,
+    segment_button, segmented_control, selectable_button, status_strip, status_strip_with_id,
+    styled_tooltip, toggle_switch, toggle_switch_sized,
 };
 pub(crate) use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
 pub(crate) use genshin_go_ui::tokens::{

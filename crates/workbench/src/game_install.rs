@@ -1,8 +1,8 @@
 //! Connects the launcher UI to resumable installation operations.
 
 use crate::launcher::{
-    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, INK, MUTED_INK, button, card_heading,
-    card_surface, primary_button,
+    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, INK, MUTED_INK, action_button, button,
+    card_heading, card_surface, primary_button, secondary_button_style,
 };
 use genshin_go_ui::components::{progress_bar, tone_badge};
 use genshin_go_ui::keyboard::register_button;
@@ -51,6 +51,25 @@ pub use verify::{
     ExpectedFile, Issue, IssueKind, RepairOperation, RepairReport, ScanReport, VerifyControl,
     VerifyOperation, VerifyReport,
 };
+
+fn weighted_button(
+    test_id: &'static str,
+    label: impl Into<String>,
+    action: impl Fn() + 'static,
+    primary: bool,
+) -> View {
+    let label = label.into();
+    let button = if primary {
+        primary_button(label, action)
+    } else {
+        secondary_button_style(action_button(label, action))
+    };
+    button.test_id(&if primary {
+        format!("{test_id}-primary")
+    } else {
+        format!("{test_id}-secondary")
+    })
+}
 
 /// Resolves to the saved default installation, or to no path after pausing.
 pub type InstallOperation = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
@@ -162,6 +181,15 @@ enum PreloadOpKind {
     Install,
 }
 
+/// The single page-level primary action shared by install, update, verify, and preload cards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PrimaryAction {
+    Install,
+    Update,
+    Preload,
+    Verify,
+}
+
 impl InstallPhase {
     fn in_progress(&self) -> bool {
         matches!(self, Self::Downloading | Self::Pausing)
@@ -190,6 +218,29 @@ impl InstallPhase {
 }
 
 impl InstallView {
+    fn primary_action(&self) -> Option<PrimaryAction> {
+        if self.verify_phase == verify::VerifyPhase::NeedsElevation
+            || self.can_offer_repair()
+            || self.can_resume_repair()
+        {
+            Some(PrimaryAction::Verify)
+        } else if self.can_continue_update() {
+            Some(PrimaryAction::Update)
+        } else if self.can_install_preload() || self.can_continue_preload() {
+            Some(PrimaryAction::Preload)
+        } else if self.parent.is_some() && !self.phase.has_task() && self.can_pick() {
+            Some(PrimaryAction::Install)
+        } else if self.can_start_verify() {
+            Some(PrimaryAction::Verify)
+        } else if self.can_check_preload() {
+            Some(PrimaryAction::Preload)
+        } else if self.can_offer_update() {
+            Some(PrimaryAction::Update)
+        } else {
+            None
+        }
+    }
+
     fn has_sidebar_task(&self) -> bool {
         self.phase.has_task()
             || self.update_phase.has_task()
@@ -1168,6 +1219,10 @@ impl InstallSession {
         )
     }
 
+    fn is_primary(&self, action: PrimaryAction) -> bool {
+        self.state.with(InstallView::primary_action) == Some(action)
+    }
+
     pub(crate) fn can_offer_install(&self) -> bool {
         self.desktop.installer().is_some()
             && self
@@ -1274,6 +1329,7 @@ impl InstallSession {
         let state = self.state;
         let picker = self.clone();
         let starter = self.clone();
+        let install_weight = self.clone();
         let updater = self.clone();
         let verifier = self.clone();
         let preloader = self.clone();
@@ -1342,7 +1398,12 @@ impl InstallSession {
                         },
                         move || {
                             let starter = starter.clone();
-                            primary_button("开始下载", move || starter.start())
+                            weighted_button(
+                                "game-install-primary",
+                                "开始下载",
+                                move || starter.start(),
+                                install_weight.is_primary(PrimaryAction::Install),
+                            )
                         },
                     )),
             )
@@ -1375,6 +1436,10 @@ impl InstallSession {
         let repair_canceller = self.clone();
         let elevation_restarter = self.clone();
         let elevation_canceller = self.clone();
+        let elevation_weight = self.clone();
+        let scan_weight = self.clone();
+        let repair_weight = self.clone();
+        let resume_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let scan_progress_state = state;
@@ -1508,11 +1573,13 @@ impl InstallSession {
                                 .flex_row()
                                 .flex_wrap()
                                 .gap_2()
-                                .child(primary_button(
+                                .child(weighted_button(
+                                    "game-verify-primary",
                                     "以管理员身份重启启动器",
                                     move || {
                                         elevation_restarter.restart_elevated();
                                     },
+                                    elevation_weight.is_primary(PrimaryAction::Verify),
                                 ))
                                 .child(button("取消", move || {
                                     elevation_canceller.cancel_elevation();
@@ -1523,7 +1590,12 @@ impl InstallSession {
                         move || state.with(InstallView::can_start_verify),
                         move || {
                             let scanner = scanner.clone();
-                            primary_button("开始校验", move || scanner.start_verify())
+                            weighted_button(
+                                "game-verify-primary",
+                                "开始校验",
+                                move || scanner.start_verify(),
+                                scan_weight.is_primary(PrimaryAction::Verify),
+                            )
                         },
                     ))
                     .child(when(
@@ -1548,18 +1620,25 @@ impl InstallSession {
                         move || {
                             let repairer = repairer.clone();
                             let count = state.with(InstallView::repair_issue_count);
-                            primary_button(format!("修复 {count} 个问题文件"), move || {
-                                repairer.start_repair();
-                            })
+                            weighted_button(
+                                "game-verify-primary",
+                                format!("修复 {count} 个问题文件"),
+                                move || {
+                                    repairer.start_repair();
+                                },
+                                repair_weight.is_primary(PrimaryAction::Verify),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_resume_repair),
                         move || {
                             let repair_resumer = repair_resumer.clone();
-                            primary_button(
+                            weighted_button(
+                                "game-verify-primary",
                                 state.with(InstallView::repair_continue_label),
                                 move || repair_resumer.start_repair(),
+                                resume_weight.is_primary(PrimaryAction::Verify),
                             )
                         },
                     ))
@@ -1604,6 +1683,8 @@ impl InstallSession {
         let starter = self.clone();
         let continuer = self.clone();
         let pauser = self.clone();
+        let start_weight = self.clone();
+        let continue_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let progress_state = state;
@@ -1661,16 +1742,23 @@ impl InstallSession {
                         move || state.with(InstallView::can_offer_update),
                         move || {
                             let starter = starter.clone();
-                            primary_button("检查并更新", move || starter.start_update())
+                            weighted_button(
+                                "game-update-primary",
+                                "检查并更新",
+                                move || starter.start_update(),
+                                start_weight.is_primary(PrimaryAction::Update),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_continue_update),
                         move || {
                             let continuer = continuer.clone();
-                            primary_button(
+                            weighted_button(
+                                "game-update-primary",
                                 state.with(InstallView::update_continue_label),
                                 move || continuer.start_update(),
+                                continue_weight.is_primary(PrimaryAction::Update),
                             )
                         },
                     ))
@@ -1704,6 +1792,10 @@ impl InstallSession {
         let continuer = self.clone();
         let pauser = self.clone();
         let clearer = self.clone();
+        let check_weight = self.clone();
+        let download_weight = self.clone();
+        let install_weight = self.clone();
+        let continue_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let versions_state = state;
@@ -1766,34 +1858,51 @@ impl InstallSession {
                         move || state.with(InstallView::can_check_preload),
                         move || {
                             let checker = checker.clone();
-                            primary_button("检查预下载", move || checker.start_preload_check())
+                            weighted_button(
+                                "game-preload-primary",
+                                "检查预下载",
+                                move || checker.start_preload_check(),
+                                check_weight.is_primary(PrimaryAction::Preload),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_start_preload_download),
                         move || {
                             let downloader = downloader.clone();
-                            primary_button("开始预下载", move || {
-                                downloader.start_preload_download();
-                            })
+                            weighted_button(
+                                "game-preload-primary",
+                                "开始预下载",
+                                move || {
+                                    downloader.start_preload_download();
+                                },
+                                download_weight.is_primary(PrimaryAction::Preload),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_install_preload),
                         move || {
                             let installer = installer.clone();
-                            primary_button("安装更新", move || {
-                                installer.start_preload_install();
-                            })
+                            weighted_button(
+                                "game-preload-primary",
+                                "安装更新",
+                                move || {
+                                    installer.start_preload_install();
+                                },
+                                install_weight.is_primary(PrimaryAction::Preload),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_continue_preload),
                         move || {
                             let continuer = continuer.clone();
-                            primary_button(
+                            weighted_button(
+                                "game-preload-primary",
                                 state.with(InstallView::preload_continue_label),
                                 move || continuer.start_preload_continue(),
+                                continue_weight.is_primary(PrimaryAction::Preload),
                             )
                         },
                     ))

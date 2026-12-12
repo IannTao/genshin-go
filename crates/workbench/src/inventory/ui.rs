@@ -15,6 +15,8 @@ use crate::{
     local_db::{GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
+use genshin_go_ui::keyboard::register_input;
+use nsh_core::element::Styled;
 use nsh_core::{element::input, prelude::*};
 use std::{rc::Rc, sync::Arc};
 
@@ -79,7 +81,7 @@ fn warehouse(
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    secondary_button_style(action_button("导入 GOOD 背包快照", move || {
+                    secondary_button_style(action_button("导入背包快照", move || {
                         import_toggle.update(|open| *open = !*open);
                     }))
                     .test_id("inventory-import-toggle"),
@@ -116,7 +118,9 @@ fn browser(
     dynamic(move || {
         revision.get();
         let Some(uid) = profile.get().active_uid else {
-            return view().child(text("请在角色资料中选择游戏 UID"));
+            return view()
+                .test_id("inventory-empty-state")
+                .child(text("请在角色资料中选择游戏 UID"));
         };
         let heading = view()
             .gap_1()
@@ -135,7 +139,7 @@ fn browser(
             Ok(history) if history.is_empty() => heading
                 .child(text("暂无背包快照"))
                 .child(text(
-                    "下一步：在「首页」普通启动游戏交给内置抓包同步，或用下方「导入 GOOD 背包快照」读取 GOOD v1–v3 文件。",
+                    "下一步：在「首页」直接启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
                 )),
             Ok(history) => heading.child(snapshot_browser(
                 db.clone(),
@@ -214,7 +218,7 @@ fn snapshot_browser(
                 )
             },
         )))
-        .child(
+        .child(register_input(
             input()
                 .test_id("inventory-search")
                 .label("查找背包物品")
@@ -230,7 +234,7 @@ fn snapshot_browser(
                     query.set(value.to_owned());
                     position.update(|(_, page)| *page = 0);
                 }),
-        )
+        ))
         .child(dynamic(move || {
             let category = position.get().0;
             segmented_control(category.orders().iter().copied().map(|candidate| {
@@ -284,7 +288,7 @@ fn snapshot_browser(
                         ("UID".into(), uid.clone().into()),
                         (
                             "来源".into(),
-                            format!("{} · GOOD v{}", header.source, header.version).into(),
+                            format!("{} · 格式 v{}", header.source, header.version).into(),
                         ),
                         ("采集时间".into(), header.captured_at.clone().into()),
                         ("时区".into(), timezone.into()),
@@ -812,7 +816,7 @@ fn resolve(data: Option<&Data>, key: &str, category: Category) -> Option<(String
 
 fn resolved(data: Option<&Data>, key: &str, category: Category) -> (String, Option<EntryRef>) {
     resolve(data, key, category).map_or_else(
-        || (key.to_owned(), None),
+        || ("未识别的物品".to_owned(), None),
         |(name, entry)| (name, Some(entry)),
     )
 }
@@ -873,6 +877,7 @@ impl ImportControls {
         view()
             .gap_2()
             .child(self.file_input())
+            .child(self.captured_at_field())
             .child(self.target_options())
             .child(self.confirmation())
             .child(text(move || message.get()).test_id("inventory-import-message"))
@@ -887,23 +892,21 @@ impl ImportControls {
         view()
             .gap_2()
             .child(
-                text("导入 GOOD 背包快照")
+                text("导入背包快照")
                     .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(INK),
             )
             .child(
-                text(
-                    "读取 GOOD v1 至 v3，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。",
-                )
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                text("读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
             )
-            .child(
+            .child(register_input(
                 input()
                     .test_id("inventory-file")
-                    .label("GOOD JSON 文件路径")
-                    .placeholder("GOOD JSON 文件路径")
+                    .label("背包快照文件路径")
+                    .placeholder("背包快照文件路径")
                     .h(px(36.0))
                     .px_3()
                     .rounded(px(6.0))
@@ -915,13 +918,13 @@ impl ImportControls {
                         path.set(value.to_owned());
                         edit.clear_file();
                     }),
-            )
+            ))
             .child(
                 view()
                     .flex_row()
                     .flex_wrap()
                     .gap_2()
-                    .child(file_button("GOOD", move |result| match result {
+                    .child(file_button("背包快照文件", move |result| match result {
                         Ok(path) => {
                             pick.path.set(path.to_string_lossy().into_owned());
                             pick.load();
@@ -929,7 +932,7 @@ impl ImportControls {
                         Err(error) => pick.message.set(error),
                     }))
                     .child(
-                        secondary_button_style(action_button("读取 GOOD 文件", move || {
+                        secondary_button_style(action_button("读取文件", move || {
                             read.load();
                         }))
                         .test_id("inventory-import-read"),
@@ -943,9 +946,58 @@ impl ImportControls {
             )
     }
 
+    fn captured_at_field(&self) -> View {
+        let archive = self.archive;
+        let has_archive = computed(move || archive.get().is_some());
+        let has_captured = computed(move || {
+            archive
+                .get()
+                .and_then(|archive| archive.captured_at.clone())
+                .is_some()
+        });
+        let timestamp = self.timestamp;
+        let preview = self.preview;
+        let message = self.message;
+        view()
+            .gap_2()
+            .style_when(
+                move || !has_archive.get() || has_captured.get(),
+                Styled::hidden,
+            )
+            .child(
+                text("请输入原始采集时间及其时区。Inventory Kamera 或 GGScanner 的原始文件名可提供本地时间。")
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+            )
+            .child(register_input(
+                input()
+                    .test_id("inventory-captured-at")
+                    .label("原始采集时间（含时区）")
+                    .placeholder("2026-10-09T08:00:00+08:00")
+                    .h(px(36.0))
+                    .px_3()
+                    .rounded(px(6.0))
+                    .bg(CARD)
+                    .border_1()
+                    .border_color(BORDER)
+                    .value(move || timestamp.get())
+                    .on_change(move |value: &str| {
+                        timestamp.set(value.to_owned());
+                        if preview.get_untracked().is_some() {
+                            preview.set(None);
+                        }
+                        message.set(String::new());
+                    }),
+            ))
+    }
+
     fn clear_file(&self) {
-        self.preview.set(None);
-        self.archive.set(None);
+        if self.preview.get_untracked().is_some() {
+            self.preview.set(None);
+        }
+        if self.archive.get_untracked().is_some() {
+            self.archive.set(None);
+        }
         self.omitted_confirmed.set(false);
         self.message.set(String::new());
     }
@@ -957,7 +1009,7 @@ impl ImportControls {
         self.clear_file();
         self.timestamp.set(String::new());
         self.message
-            .set("已取消 GOOD 导入，本机背包记录未变更".into());
+            .set("已取消背包快照导入，本机背包记录未变更".into());
     }
 
     fn load(&self) {
@@ -965,7 +1017,7 @@ impl ImportControls {
         let path = self.path.get_untracked();
         let path = path.trim().trim_matches('"');
         if path.is_empty() {
-            self.message.set("请先选择 GOOD JSON 文件".into());
+            self.message.set("请先选择背包快照文件".into());
             return;
         }
         let path = std::path::Path::new(path);
@@ -999,16 +1051,14 @@ impl ImportControls {
             };
             let omitted_confirmed = controls.omitted_confirmed;
             let include_empty = omitted_confirmed.get();
-            let timestamp = controls.timestamp;
             let preview = controls.preview;
-            let message = controls.message;
             let captured_at = archive.captured_at.clone();
             Some(
                 view()
                     .gap_2()
                     .child(
                         text(format!(
-                            "来源：{} · GOOD v{}",
+                            "来源：{} · 格式 v{}",
                             archive.source, archive.version
                         ))
                         .test_id("inventory-import-source")
@@ -1027,16 +1077,14 @@ impl ImportControls {
                             .text_size(px(13.0))
                             .text_color(MUTED_INK),
                     )
-                    .child(
-                        (archive.coverage != ALL && !include_empty).then(|| {
-                            text(format!(
-                                "文件包含：{}。未提供的类别保留本机记录。",
-                                categories_label(archive.coverage)
-                            ))
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK)
-                        }),
-                    )
+                    .child((archive.coverage != ALL && !include_empty).then(|| {
+                        text(format!(
+                            "文件包含：{}。未提供的类别保留本机记录。",
+                            categories_label(archive.coverage)
+                        ))
+                        .text_size(px(13.0))
+                        .text_color(MUTED_INK)
+                    }))
                     .child((!archive.omitted_categories.is_empty()).then(|| {
                         view()
                             .gap_2()
@@ -1052,11 +1100,13 @@ impl ImportControls {
                                 },
                                 move || {
                                     omitted_confirmed.set(!include_empty);
-                                    preview.set(None);
+                                    if preview.get_untracked().is_some() {
+                                        preview.set(None);
+                                    }
                                 },
                             ))
                     }))
-                    .child(if let Some(time) = captured_at {
+                    .child(captured_at.map(|time| {
                         view()
                             .gap_1()
                             .child(
@@ -1076,34 +1126,7 @@ impl ImportControls {
                                 .text_color(MUTED_INK),
                             )
                             .into_element()
-                    } else {
-                        view()
-                            .gap_2()
-                            .child(
-                                text("请输入原始采集时间及其时区。Inventory Kamera 或 GGScanner 的原始文件名可提供本地时间。")
-                                    .text_size(px(13.0))
-                                    .text_color(MUTED_INK),
-                            )
-                            .child(
-                                input()
-                                    .test_id("inventory-captured-at")
-                                    .label("原始采集时间（含时区）")
-                                    .placeholder("2026-10-09T08:00:00+08:00")
-                                    .h(px(36.0))
-                                    .px_3()
-                                    .rounded(px(6.0))
-                                    .bg(CARD)
-                                    .border_1()
-                                    .border_color(BORDER)
-                                    .value(move || timestamp.get())
-                                    .on_change(move |value: &str| {
-                                        timestamp.set(value.to_owned());
-                                        preview.set(None);
-                                        message.set(String::new());
-                                    }),
-                            )
-                            .into_element()
-                    })
+                    }))
                     .child(
                         view().flex_row().flex_wrap().gap_2().children(
                             targets
@@ -1450,7 +1473,7 @@ impl SyncControls {
                                     &db,
                                     &account,
                                     &captured,
-                                    "MiYouShe-Calculator",
+                                    "米游社养成计算器",
                                     materials,
                                 )
                             });

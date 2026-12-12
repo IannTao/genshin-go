@@ -10,7 +10,8 @@ use crate::{
         auto_wear::{self, AutoWearSession},
     },
 };
-use genshin_go_ui::keyboard::register_input;
+use genshin_go_ui::components::{ConfirmDialogProps, action_button_with, confirm_dialog};
+use genshin_go_ui::keyboard::{FocusHandle, register_input};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,6 +49,7 @@ pub(in crate::roster) struct PresetSignals {
     editor: Signal<Option<EditorState>>,
     name: Signal<String>,
     confirm_delete: Signal<Option<i64>>,
+    delete_handle: Signal<Option<FocusHandle>>,
     error: Signal<Option<String>>,
     revision: Signal<u64>,
     wear: Signal<Option<WearState>>,
@@ -62,6 +64,7 @@ impl PresetSignals {
             editor: signal(None::<EditorState>),
             name: signal(String::new()),
             confirm_delete: signal(None::<i64>),
+            delete_handle: signal(None),
             error: signal(None::<String>),
             revision,
             wear: signal(None::<WearState>),
@@ -266,7 +269,6 @@ fn render(
                     auto_wear,
                     CardFlags {
                         writable,
-                        confirm_delete: confirm_delete == Some(preset.id),
                         configuring_auto: auto_config == Some(preset.id),
                     },
                     current_scene_id,
@@ -277,6 +279,14 @@ fn render(
                 )
                 .key(format!("profile-preset-card-{}", preset.id))
             }));
+            if let Some(id) = confirm_delete
+                && let Some(preset) = stored.iter().find(|preset| preset.id == id)
+            {
+                section = section.child(
+                    delete_preset_dialog(db, uid, character, preset, data, signals)
+                        .key("profile-preset-delete-dialog"),
+                );
+            }
         }
         Err(error) => {
             section = section.child(text(format!("无法读取圣遗物预设：{error}")));
@@ -344,7 +354,6 @@ fn create_control(writable: bool, editing: bool, signals: &PresetSignals) -> Vie
 #[derive(Clone, Copy)]
 struct CardFlags {
     writable: bool,
-    confirm_delete: bool,
     configuring_auto: bool,
 }
 
@@ -372,7 +381,6 @@ fn preset_card(
 ) -> View {
     let CardFlags {
         writable,
-        confirm_delete,
         configuring_auto,
     } = flags;
     let mut card = view()
@@ -512,88 +520,87 @@ fn preset_card(
                         .border_1()
                         .border_color(BORDER),
                 )
-                .child(
-                    action_button("删除预设", move || {
-                        delete_signals.confirm_delete.set(Some(delete_id));
-                    })
-                    .test_id(&format!("profile-character-detail-preset-{index}-delete"))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER),
-                ),
-        );
-    }
-    if confirm_delete {
-        let confirm_signals = *signals;
-        let cancel_signals = *signals;
-        let preset_id = preset.id;
-        let db = db.clone();
-        let uid = uid.to_owned();
-        card = card.child(
-            view()
-                .test_id(&format!(
-                    "profile-character-detail-preset-{index}-delete-confirm-prompt"
-                ))
-                .gap_1()
-                .child(text(format!(
-                    "确认删除预设「{}」？删除后无法恢复。",
-                    preset.name
-                )))
-                .child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            action_button("确认删除", move || {
-                                match presets::delete_preset(&db, &uid, preset_id) {
-                                    Ok(()) => {
-                                        if confirm_signals
-                                            .editor
-                                            .get_untracked()
-                                            .and_then(|state| state.preset_id)
-                                            == Some(preset_id)
-                                        {
-                                            confirm_signals.editor.set(None);
-                                            confirm_signals.name.set(String::new());
-                                        }
-                                        if confirm_signals.auto_config.get_untracked()
-                                            == Some(preset_id)
-                                        {
-                                            confirm_signals.auto_config.set(None);
-                                        }
-                                        confirm_signals.error.set(None);
-                                        confirm_signals.confirm_delete.set(None);
-                                        confirm_signals.revision.update(|value| *value += 1);
-                                    }
-                                    Err(error) => {
-                                        confirm_signals
-                                            .error
-                                            .set(Some(format!("无法删除圣遗物预设：{error}")));
-                                    }
-                                }
-                            })
-                            .test_id(&format!(
-                                "profile-character-detail-preset-{index}-delete-confirm"
-                            ))
-                            .bg(CARD)
-                            .border_1()
-                            .border_color(BORDER),
-                        )
-                        .child(
-                            action_button("取消删除", move || {
-                                cancel_signals.confirm_delete.set(None);
-                            })
-                            .test_id(&format!(
-                                "profile-character-detail-preset-{index}-delete-cancel"
-                            ))
-                            .bg(CARD)
-                            .border_1()
-                            .border_color(BORDER),
-                        ),
-                ),
+                .child({
+                    let (button, handle) = action_button_with(
+                        "删除预设",
+                        move || {
+                            delete_signals.confirm_delete.set(Some(delete_id));
+                        },
+                        None,
+                    );
+                    signals.delete_handle.set(handle);
+                    button
+                        .test_id(&format!("profile-character-detail-preset-{index}-delete"))
+                        .bg(CARD)
+                        .border_1()
+                        .border_color(BORDER)
+                }),
         );
     }
     card
+}
+
+fn delete_preset_dialog(
+    db: &LocalDb,
+    uid: &str,
+    character: &Character,
+    preset: &Preset,
+    data: Option<&Data>,
+    signals: &PresetSignals,
+) -> nsh_core::element::Dialog {
+    let signals = *signals;
+    let cancel_signals = signals;
+    let accept_signals = signals;
+    let preset_id = preset.id;
+    let db = db.clone();
+    let uid = uid.to_owned();
+    let character_name = display_name(character, data);
+    let preset_name = preset.name.clone();
+    confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "profile-preset-delete-dialog",
+            card_test_id: "profile-preset-delete-card",
+            body_test_id: "profile-preset-delete-body",
+            cancel_test_id: "profile-preset-delete-cancel",
+            accept_test_id: "profile-preset-delete-confirm",
+            title: format!("删除预设「{preset_name}」？").into(),
+            body: format!(
+                "UID {uid} · 角色 {character_name} · 预设「{preset_name}」。删除后无法恢复，该角色的其他预设与圣遗物仓库记录会保留。"
+            )
+            .into(),
+            cancel_label: "取消".into(),
+            accept_label: "确认删除".into(),
+            destructive: true,
+            restore_to: signals.delete_handle.get_untracked(),
+        },
+        move || cancel_signals.confirm_delete.set(None),
+        move || {
+            accept_signals.confirm_delete.set(None);
+            match presets::delete_preset(&db, &uid, preset_id) {
+                Ok(()) => {
+                    if accept_signals
+                        .editor
+                        .get_untracked()
+                        .and_then(|state| state.preset_id)
+                        == Some(preset_id)
+                    {
+                        accept_signals.editor.set(None);
+                        accept_signals.name.set(String::new());
+                    }
+                    if accept_signals.auto_config.get_untracked() == Some(preset_id) {
+                        accept_signals.auto_config.set(None);
+                    }
+                    accept_signals.error.set(None);
+                    accept_signals.revision.update(|value| *value += 1);
+                }
+                Err(error) => {
+                    accept_signals
+                        .error
+                        .set(Some(format!("无法删除圣遗物预设：{error}")));
+                }
+            }
+        },
+    )
 }
 
 #[expect(
@@ -667,7 +674,7 @@ fn wear_picker(
                     "profile-character-detail-preset-{index}-wear-target-invalid"
                 ))
                 .child(text(
-                    "目标角色不属于当前 UID 或缺少游戏内实例 GUID，无法穿戴。",
+                    "目标角色不属于当前 UID 或缺少游戏内实例编号，无法穿戴。",
                 ))
                 .text_color(MUTED_INK),
         );
@@ -1200,7 +1207,7 @@ fn execute_wear(
         .find(|character| identity(character) == target_guid)
         .ok_or_else(|| "目标角色不属于当前 UID".to_owned())?;
     let target_numeric =
-        wear_guid(target).ok_or_else(|| "目标角色缺少游戏内实例 GUID".to_owned())?;
+        wear_guid(target).ok_or_else(|| "目标角色缺少游戏内实例编号".to_owned())?;
     let status = proxy.status();
     if !status.writable() {
         return Err(status
@@ -1232,7 +1239,7 @@ fn execute_wear(
             names
                 .iter()
                 .find(|(candidate, _)| candidate == guid)
-                .map_or_else(|| guid.to_string(), |(_, name)| name.clone())
+                .map_or_else(|| "未识别的角色".to_owned(), |(_, name)| name.clone())
         })
         .collect();
     presets::save_result(
@@ -1270,7 +1277,7 @@ fn display_name(character: &Character, data: Option<&Data>) -> String {
         .filter(|entry| entry.category() == EncyclopediaCategory::Characters)
         .zip(data)
         .map_or_else(
-            || character.key.clone(),
+            || "未识别的角色".to_owned(),
             |(entry, data)| data.name(entry).to_owned(),
         )
 }
@@ -1513,7 +1520,7 @@ fn scene_condition_editor(
 ) -> View {
     let mut block = view()
         .gap_1()
-        .child(text("场景 ID 条件（留空表示不限制）").font_weight(FontWeight::BOLD));
+        .child(text("场景编号条件（留空表示不限制）").font_weight(FontWeight::BOLD));
 
     if let Some(scene_id) = current_scene_id {
         let add_db = db.clone();
@@ -1553,7 +1560,7 @@ fn scene_condition_editor(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-scene-current-empty"
                 ))
-                .child(text("当前代理尚未上报场景 ID"))
+                .child(text("当前代理尚未上报场景编号"))
                 .text_color(MUTED_INK),
         );
     }
@@ -1576,8 +1583,8 @@ fn scene_condition_editor(
                     .test_id(&format!(
                         "profile-character-detail-preset-{index}-scene-input"
                     ))
-                    .label("手动输入场景 ID")
-                    .placeholder("输入场景 ID，如 1001")
+                    .label("手动输入场景编号")
+                    .placeholder("输入场景编号，如 1001")
                     .h_10()
                     .px_3()
                     .rounded(px(6.0))
@@ -1847,7 +1854,10 @@ fn team_summary(
             roster
                 .iter()
                 .find(|member| identity(member) == guid)
-                .map_or_else(|| guid.to_owned(), |member| display_name(member, data))
+                .map_or_else(
+                    || "未识别的角色".to_owned(),
+                    |member| display_name(member, data),
+                )
         })
         .collect();
     if teammates.is_empty() {

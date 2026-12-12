@@ -7,6 +7,7 @@ use crate::launcher::{
     BORDER, CARD, action_button, button, secondary_button_style, selectable_button,
 };
 use crate::local_db::LocalDb;
+use genshin_go_ui::keyboard::register_input;
 use nsh_core::{element::input, prelude::*};
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
@@ -379,7 +380,7 @@ fn snapshot_source(
             column = column
                 .child(text("当前 UID 暂无可用的材料快照").test_id("growth-stock-empty"))
                 .child(text(format!(
-                    "UID {} 暂无可用的材料快照。下一步：前往「背包仓库」导入 GOOD 文件、同步米游社材料或使用内置抓包。",
+                    "UID {} 暂无可用的材料快照。下一步：前往「背包仓库」导入背包快照文件、同步米游社材料或使用内置抓包。",
                     planner.uid
                 )))
                 .child(button("前往背包仓库", move || open_inventory()));
@@ -567,16 +568,18 @@ fn experience_fields(
 
 fn field(id: impl Into<String>, label: impl Into<String>) -> Input {
     let label = label.into();
-    input()
-        .test_id(&id.into())
-        .label(label.clone())
-        .placeholder(label)
-        .h(px(36.0))
-        .px_3()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
+    register_input(
+        input()
+            .test_id(&id.into())
+            .label(label.clone())
+            .placeholder(label)
+            .h(px(36.0))
+            .px_3()
+            .rounded(px(6.0))
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER),
+    )
 }
 
 fn button_row() -> View {

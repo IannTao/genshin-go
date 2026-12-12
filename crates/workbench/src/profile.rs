@@ -4,10 +4,8 @@ use crate::launcher::{
 };
 use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
-use genshin_go_ui::keyboard::{
-    FocusHandle, current_focus, register_input, restore_focus, restore_focus_with,
-};
-use nsh_base::alert_dialog;
+use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::keyboard::{FocusHandle, register_input, restore_focus};
 use nsh_core::prelude::*;
 
 pub use genshin_go_core::model::{Profile, VerifiedAccount, validate_uid};
@@ -201,13 +199,15 @@ fn uid_creation(
 
 #[derive(Clone, Copy)]
 struct HistoryControls {
-    owner: Owner,
     profile: Signal<Profile>,
     managing: Signal<bool>,
     message: Signal<String>,
     revisions: RoleDataRevisions,
     manage_handle: Signal<Option<FocusHandle>>,
     focus_manage_button: Signal<bool>,
+    pending_delete: Signal<Option<String>>,
+    delete_handle: Signal<Option<FocusHandle>>,
+    deleting: Signal<bool>,
 }
 
 fn history_controls(
@@ -218,13 +218,15 @@ fn history_controls(
     revisions: RoleDataRevisions,
 ) -> impl IntoElement {
     let controls = HistoryControls {
-        owner: Owner::current(),
         profile,
         managing,
         message,
         revisions,
         manage_handle: signal(None),
         focus_manage_button: signal(false),
+        pending_delete: signal(None),
+        delete_handle: signal(None),
+        deleting: signal(false),
     };
     dynamic(move || {
         controls.profile.get().active_uid.map(|uid| {
@@ -239,75 +241,101 @@ fn history_controls(
             }
             let delete_uid = uid.clone();
             let delete_db = db;
-            view().gap_2().child(manage_button).child(when(
-                move || controls.managing.get(),
-                move || {
-                    let uid = delete_uid.clone();
-                    let db = delete_db.clone();
-                    let (delete_button, _) =
-                        focusable_button("删除历史记录", move |trigger| {
-                            let uid = uid.clone();
-                            let db = db.clone();
-                            controls.message.set(String::new());
-                            controls.owner.run(|| {
-                                controls.confirm_deletion(db, uid, trigger);
+            let dialog_db = delete_db.clone();
+            view()
+                .gap_2()
+                .child(manage_button)
+                .child(when(
+                    move || controls.managing.get(),
+                    move || {
+                        let uid = delete_uid.clone();
+                        let (delete_button, delete_handle) =
+                            focusable_button("删除历史记录", move |_| {
+                                controls.message.set(String::new());
+                                controls.confirm_deletion(uid.clone());
                             });
-                        });
-                    delete_button
-                },
-            ))
+                        controls.delete_handle.set(delete_handle);
+                        delete_button
+                    },
+                ))
+                .child(when(
+                    move || controls.pending_delete.get().is_some(),
+                    move || controls.deletion_dialog(dialog_db.clone()),
+                ))
         })
     })
 }
 
 impl HistoryControls {
-    fn confirm_deletion(
-        self,
-        db: Result<LocalDb, String>,
-        uid: String,
-        trigger: Option<FocusHandle>,
-    ) {
-        let focus = current_focus();
-        let answer = alert_dialog()
-            .title(format!("删除 UID {uid} 的历史记录？"))
-            .description(format!(
-                "将清除 UID {uid} 在本机数据库中的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。"
-            ))
-            // The first button receives the Windows default focus when there is no regular action.
-            .cancel("cancel", "取消")
-            .destructive("delete", format!("确认删除 UID：{uid}"))
-            .show();
-        spawn(async move {
-            if !answer
-                .await
-                .is_ok_and(|result| result.action.as_deref() == Some("delete"))
-            {
-                restore_focus_with(focus.as_ref(), trigger);
-                return;
-            }
-            match db
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|db| db.delete_uid_history(&uid))
-            {
-                Ok(state) => {
-                    let profile_changed = self.profile.get_untracked() != state;
-                    self.managing.set(false);
-                    if profile_changed {
-                        self.focus_manage_button.set(true);
-                    }
-                    self.profile.set(state);
-                    self.revisions.notify(RoleDataChanges::all());
-                    self.message.set(format!("已清除 UID {uid} 的本机历史记录"));
-                    if !profile_changed {
-                        restore_focus_with(focus.as_ref(), self.manage_handle.get_untracked());
-                    }
+    fn confirm_deletion(self, uid: String) {
+        if self.pending_delete.get_untracked().is_some() || self.deleting.get_untracked() {
+            return;
+        }
+        self.pending_delete.set(Some(uid));
+    }
+
+    fn cancel_deletion(self) {
+        if self.pending_delete.get_untracked().is_some() {
+            self.pending_delete.set(None);
+        }
+    }
+
+    fn deletion_dialog(self, db: Result<LocalDb, String>) -> nsh_core::element::Dialog {
+        let uid = self.pending_delete.get_untracked().unwrap_or_default();
+        let cancel_controls = self;
+        let accept_controls = self;
+        let accept_uid = uid.clone();
+        let accept_db = db;
+        confirm_dialog(
+            ConfirmDialogProps {
+                dialog_test_id: "profile-history-delete-dialog",
+                card_test_id: "profile-history-delete-card",
+                body_test_id: "profile-history-delete-body",
+                cancel_test_id: "profile-history-delete-cancel",
+                accept_test_id: "profile-history-delete-confirm",
+                title: format!("删除 UID {uid} 的历史记录？").into(),
+                body: format!(
+                    "将清除 UID {uid} 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。"
+                )
+                .into(),
+                cancel_label: "取消".into(),
+                accept_label: format!("确认删除 UID：{uid}").into(),
+                destructive: true,
+                restore_to: self.delete_handle.get_untracked(),
+            },
+            move || cancel_controls.cancel_deletion(),
+            move || accept_controls.perform_deletion(&accept_db, &accept_uid),
+        )
+    }
+
+    fn perform_deletion(self, db: &Result<LocalDb, String>, uid: &str) {
+        self.pending_delete.set(None);
+        if self.deleting.get_untracked() {
+            return;
+        }
+        self.deleting.set(true);
+        match db
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|db| db.delete_uid_history(uid))
+        {
+            Ok(state) => {
+                let profile_changed = self.profile.get_untracked() != state;
+                self.managing.set(false);
+                if profile_changed {
+                    self.focus_manage_button.set(true);
                 }
-                Err(error) => {
-                    self.message.set(format!("删除历史记录失败：{error}"));
-                    restore_focus_with(focus.as_ref(), trigger);
+                self.profile.set(state);
+                self.revisions.notify(RoleDataChanges::all());
+                self.message.set(format!("已清除 UID {uid} 的本机历史记录"));
+                if !profile_changed {
+                    restore_focus(self.manage_handle.get_untracked());
                 }
             }
-        });
+            Err(error) => {
+                self.message.set(format!("删除历史记录失败：{error}"));
+            }
+        }
+        self.deleting.set(false);
     }
 }

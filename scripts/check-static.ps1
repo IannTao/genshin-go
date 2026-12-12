@@ -244,14 +244,14 @@ try {
                 $uiViolations.Add("${file}:${lineNo}: 禁止使用纯黑 black() / 0x0000_0000 / #000000（正文/主操作用 INK/PRIMARY_BG）")
             }
 
-            # 3. 禁止矩形圆角超限（> 6px 或 rounded_lg/xl/2xl）
+            # 3. 禁止矩形圆角逃逸：只允许 RADIUS_INDICATOR(2px)、RADIUS_CONTROL(6px) 或字面量 2/6px
             if ($code -match '\.rounded_(lg|xl|2xl)\s*\(') {
                 $uiViolations.Add("${file}:${lineNo}: 禁止使用大于 6px 的圆角辅助方法（.rounded_lg/xl/2xl）")
             }
-            foreach ($rm in [regex]::Matches($code, '\.rounded\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
-                $radius = [double]$rm.Groups[1].Value
-                if ($radius -gt 6.0) {
-                    $uiViolations.Add("${file}:${lineNo}: 矩形圆角 ${radius}px 超出 6px 上限")
+            foreach ($rm in [regex]::Matches($code, '\.rounded\s*\(\s*px\(\s*([^)]*?)\s*\)\s*\)')) {
+                $radius = $rm.Groups[1].Value.Trim()
+                if ($radius -notin @('2', '2.0', '6', '6.0', 'RADIUS_INDICATOR', 'RADIUS_CONTROL')) {
+                    $uiViolations.Add("${file}:${lineNo}: 矩形圆角必须以 2px/6px 或 RADIUS_INDICATOR/RADIUS_CONTROL 表达，禁止 4px/5px 与动态圆角：$radius")
                 }
             }
 
@@ -303,6 +303,43 @@ try {
                 # 9. 键盘焦点注册全仓强制（仅 crates/ui/src/keyboard.rs 可调用 .on_press）
                 if ($file -ne 'crates/ui/src/keyboard.rs' -and $code -match '\.on_press\s*\(') {
                     $uiViolations.Add("${file}:${lineNo}: 禁止业务代码裸写 .on_press(...)，请通过 genshin_go_ui::keyboard::register_button* 注册交互焦点")
+                }
+            }
+        }
+    }
+
+    # 10. crates/workbench 禁止裸 input()：必须经 register_input / styled_input 挂载焦点。
+    foreach ($file in ($workbenchSources | Where-Object { $_.StartsWith('crates/workbench/src/') })) {
+        if ($file -match '(^|/)tests\.rs$|(^|/)tests/') { continue }
+        $codeLines = @(Get-Content -LiteralPath $file -Encoding UTF8 | ForEach-Object { Strip-RustLineComment $_ })
+        $joined = $codeLines -join "`n"
+        foreach ($match in [regex]::Matches($joined, '(?<![\w.])input\s*\(\s*\)')) {
+            $prefix = $joined.Substring(0, $match.Index)
+            $statementStart = $prefix.LastIndexOf(';')
+            $window = if ($statementStart -ge 0) { $prefix.Substring($statementStart + 1) } else { $prefix }
+            if ($window -notmatch '\b(register_input|styled_input)\s*\(') {
+                $lineNo = ($prefix -split "`n").Count
+                $uiViolations.Add("${file}:${lineNo}: 禁止直接使用裸 input()，请通过 register_input / styled_input() 挂载焦点")
+            }
+        }
+    }
+
+    # 11. 业务代码禁止绕过共享 confirm_dialog 调用原生 alert_dialog / dialog()。
+    foreach ($file in ($workbenchSources | Where-Object { $_.StartsWith('crates/workbench/src/') })) {
+        if ($file -match '(^|/)tests\.rs$|(^|/)tests/') { continue }
+        $lines = @(Get-Content -LiteralPath $file -Encoding UTF8)
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $code = Strip-RustLineComment $lines[$idx]
+            $lineNo = $idx + 1
+            if ($code -match '\balert_dialog\b') {
+                $uiViolations.Add("${file}:${lineNo}: 禁止使用 nsh_base::alert_dialog，请迁移到 genshin_go_ui::components::confirm_dialog")
+            }
+            if ($code -match '\bnsh_base::dialog\s*\(') {
+                # 内容型弹窗必须位于 with_modal_scope 内（焦点陷阱与归还），否则视为绕过 confirm_dialog。
+                $windowStart = [Math]::Max(0, $idx - 120)
+                $window = ($lines[$windowStart..$idx] -join "`n")
+                if ($window -notmatch '\bwith_modal_scope\s*\(') {
+                    $uiViolations.Add("${file}:${lineNo}: 禁止在业务代码直接调用 nsh_base::dialog() 绕过 confirm_dialog；内容型弹窗必须包在 with_modal_scope 中")
                 }
             }
         }

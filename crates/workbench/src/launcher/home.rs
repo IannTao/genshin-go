@@ -3,7 +3,7 @@ use super::{
     BODY_INK, BORDER, CARD, CONTROL, DesktopHost, DirectoryPurpose, INK, InstallationState,
     MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, Page, SavedDirectory,
     WorkbenchAppearance, action_button, action_button_with, button, card_surface,
-    find_installations, reactive_action_button, secondary_button_style, select, toggle_switch,
+    find_installations, secondary_button_style, select, toggle_switch,
 };
 #[cfg(target_os = "windows")]
 use crate::presets::auto_wear::AutoWearSession;
@@ -15,7 +15,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use genshin_go_ui::components::pill_badge_with_text_id;
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
-use genshin_go_ui::keyboard::{register_input, with_scope};
+use genshin_go_ui::keyboard::{register_button, register_input, with_scope};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
@@ -84,7 +84,7 @@ pub(super) fn home(
                 })
                 .p(move || {
                     px(if appearance.tight_content() {
-                        10.0
+                        8.0
                     } else if appearance.narrow_content() {
                         16.0
                     } else {
@@ -103,7 +103,7 @@ pub(super) fn home(
                     text("原神启动器")
                         .text_size(move || {
                             px(if appearance.narrow_content() {
-                                24.0
+                                20.0
                             } else {
                                 30.0
                             })
@@ -560,17 +560,21 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                     home_button("打开角色资料", move || page.set(Page::Profile))
                         .test_id("home-preset-open"),
                 )
-                .child(
-                    home_button("打开插件管理", move || page.set(Page::Plugins))
-                        .test_id("home-preset-open-plugins")
-                        .style_when(
-                            {
-                                let proxy = buttons_proxy;
-                                move || proxy.status().writable()
-                            },
-                            Styled::hidden,
-                        ),
-                ),
+                .child({
+                    let scope_proxy = buttons_proxy.clone();
+                    let hidden_proxy = buttons_proxy;
+                    with_scope(
+                        move || !scope_proxy.status().writable(),
+                        move || {
+                            home_button("打开插件管理", move || page.set(Page::Plugins))
+                                .test_id("home-preset-open-plugins")
+                                .style_when(
+                                    move || hidden_proxy.status().writable(),
+                                    Styled::hidden,
+                                )
+                        },
+                    )
+                }),
         )
         .child(when(
             move || confirm_session.is_confirming(),
@@ -673,8 +677,8 @@ impl DirectoryControls {
         let controls = self.clone();
         let ready = move || state.with(|s| s.launch_directory().is_some());
         let ready_untracked = move || state.with_untracked(|s| s.launch_directory().is_some());
-        let launcher = self.launcher.clone();
-        let launch_label = move || launcher.label();
+        let label_launcher = self.launcher.clone();
+        let launching = self.launcher.launching();
         let picker = install.clone();
         let supports_install = self.desktop.installer().is_some();
         let empty_home =
@@ -684,14 +688,27 @@ impl DirectoryControls {
             .min_w(px(0.0))
             .items_start()
             .child(with_scope(ready_untracked, move || {
-                reactive_action_button(launch_label, move || controls.launcher.request())
+                let launch_button = view()
                     .test_id("launcher-ordinary-launch")
                     .max_w(relative(1.0))
-                    .bg(PRIMARY_BG)
-                    .text_color(PRIMARY_INK)
                     .px(px(20.0))
                     .py(px(8.0))
-                    .style_when(move || !ready(), Styled::hidden)
+                    .rounded(px(6.0))
+                    .role(AccessibilityRole::Button)
+                    .bg(PRIMARY_BG)
+                    .text_color(PRIMARY_INK)
+                    .child(
+                        text(move || label_launcher.label())
+                            .text_size(px(14.0))
+                            .min_w(px(0.0)),
+                    )
+                    .style_when(move || !ready(), Styled::hidden);
+                register_button(
+                    launch_button,
+                    Rc::new(move || controls.launcher.request()),
+                    Some(Rc::new(move || !launching.get())),
+                )
+                .0
             }))
             .child(self.launcher.status())
             .child(with_scope(

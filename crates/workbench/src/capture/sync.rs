@@ -109,20 +109,26 @@ impl Sync {
             .gap_2()
             .style_when(move || message.get().is_empty(), Styled::hidden)
             .child(text(move || message.get()))
-            .child(
-                view()
-                    .style_when(move || phase.get() != Phase::Preparing, Styled::hidden)
-                    .child(button("直接启动游戏", move || {
-                        skip.interrupt(Phase::Preparing);
-                    })),
-            )
-            .child(
-                view()
-                    .style_when(move || phase.get() != Phase::Synchronizing, Styled::hidden)
-                    .child(button("取消本次同步", move || {
-                        cancel.interrupt(Phase::Synchronizing);
-                    })),
-            )
+            .child(genshin_go_ui::keyboard::with_scope(
+                move || phase.get() == Phase::Preparing,
+                move || {
+                    view()
+                        .style_when(move || phase.get() != Phase::Preparing, Styled::hidden)
+                        .child(button("直接启动游戏", move || {
+                            skip.interrupt(Phase::Preparing);
+                        }))
+                },
+            ))
+            .child(genshin_go_ui::keyboard::with_scope(
+                move || phase.get() == Phase::Synchronizing,
+                move || {
+                    view()
+                        .style_when(move || phase.get() != Phase::Synchronizing, Styled::hidden)
+                        .child(button("取消本次同步", move || {
+                            cancel.interrupt(Phase::Synchronizing);
+                        }))
+                },
+            ))
     }
 
     fn interrupt(&self, phase: Phase) {
@@ -476,12 +482,11 @@ fn describe_stop(
         Stop::TimedOut => {
             let _ = write!(
                 message,
-                "；等待内置抓包数据超时（{} 秒），已结束本次同步",
+                "；等待内置抓包数据超时（{} 秒），已结束本次同步；请确认游戏已登录并保持运行",
                 SYNC_LIMIT.as_secs()
             );
             append_note(&mut message, partial.as_deref());
-            message.push('；');
-            message.push_str(&diagnosis.full(counts));
+            log::debug!("内置抓包超时诊断：{}", diagnosis.full(counts));
         }
         Stop::Failed(error) => {
             message = format!("内置抓包同步失败：{error}；{summary}");

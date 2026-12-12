@@ -18,6 +18,7 @@ use genshin_go_core::settings::{
     save_at,
 };
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::keyboard::FocusHandle;
 use nsh_base::progress;
 use nsh_core::element::desktop::current_window;
 #[cfg(target_os = "windows")]
@@ -396,6 +397,8 @@ struct LibraryRuntime {
     used_bytes: Signal<u64>,
     limit: Signal<CacheLimit>,
     cache_message: Signal<String>,
+    confirming_reset: Signal<bool>,
+    reset_handle: Signal<Option<FocusHandle>>,
 }
 
 #[cfg(target_os = "windows")]
@@ -418,6 +421,8 @@ impl LibraryRuntime {
             used_bytes: signal(used_bytes),
             limit: signal(limit),
             cache_message: signal(String::new()),
+            confirming_reset: signal(false),
+            reset_handle: signal(None),
         }
     }
 
@@ -484,21 +489,20 @@ impl LibraryRuntime {
     }
 
     fn confirm_reset_encyclopedia(&self) {
-        let library = self.clone();
-        let answer = nsh_base::alert_dialog()
-            .title("确认重置资料包缓存？")
-            .description("会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。")
-            .cancel("cancel", "取消")
-            .destructive("reset", "确认重置")
-            .show();
-        spawn(async move {
-            if answer
-                .await
-                .is_ok_and(|result| result.action.as_deref() == Some("reset"))
-            {
-                library.reset_encyclopedia();
-            }
-        });
+        if !self.confirming_reset.get_untracked() {
+            self.confirming_reset.set(true);
+        }
+    }
+
+    fn cancel_reset_encyclopedia(&self) {
+        if self.confirming_reset.get_untracked() {
+            self.confirming_reset.set(false);
+        }
+    }
+
+    fn perform_reset_encyclopedia(&self) {
+        self.confirming_reset.set(false);
+        self.reset_encyclopedia();
     }
 
     fn reset_encyclopedia(&self) {
@@ -779,7 +783,7 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
             )
             .child(refresh_button)
             .child(
-                text("开机自启直接读取系统登录项，不写入 settings.json；切换回本窗口或点击“刷新状态”时会重新读取。")
+                text("开机自启直接读取系统登录项，不写入启动器设置文件；切换回本窗口或点击“刷新状态”时会重新读取。")
                     .text_size(px(13.0))
                     .text_color(MUTED_INK),
             ),
@@ -1137,7 +1141,7 @@ fn advanced_settings_card(
                         .child(
                             text(move || {
                                 format!(
-                                    "当前：{}。RUST_LOG 环境变量在开发启动时优先于此设置。",
+                                    "当前：{}。开发调试时可用环境变量覆盖此设置。",
                                     log_level_label(store.settings().logging.level)
                                 )
                             })
@@ -1166,7 +1170,7 @@ fn advanced_settings_card(
                                 .child(reset_update_button(confirming_reset)),
                         )
                         .child(
-                            text("重置更新状态只清除 updates/state.json；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。")
+                            text("重置更新状态只清除更新状态文件；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。")
                                 .text_size(px(13.0))
                                 .text_color(MUTED_INK),
                         )
@@ -1240,7 +1244,7 @@ fn reset_update_dialog(
                 cancel_test_id: "update-state-reset-cancel",
                 accept_test_id: "update-state-reset-confirm",
                 title: "确认重置更新状态？".into(),
-                body: "会删除 updates/state.json，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。".into(),
+                body: "会删除更新状态文件，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。".into(),
                 cancel_label: "取消".into(),
                 accept_label: "确认重置".into(),
                 destructive: false,
@@ -1550,8 +1554,8 @@ fn update_progress(update: &UpdateRuntime) -> impl IntoElement {
                 .child(
                     progress()
                         .value(move || progress_percent(state.get().downloaded_bytes, total))
-                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(4.0)).bg(CONTROL))
-                        .indicator_style(|style| style.bg(ACCENT).rounded(px(4.0)))
+                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(2.0)).bg(CONTROL))
+                        .indicator_style(|style| style.bg(ACCENT).rounded(px(2.0)))
                         .w_full(),
                 ),
         )
@@ -1973,17 +1977,20 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
         Some(Rc::new(move || !refreshing.get())),
     )
     .0;
-    let (reset_button, _) = super::action_button_with(
+    let (reset_button, reset_handle) = super::action_button_with(
         "重置资料包缓存",
         move || reset.confirm_reset_encyclopedia(),
         None,
     );
+    library.reset_handle.set(reset_handle);
     let reset_button = reset_button
         .test_id("encyclopedia-reset")
         .bg(CARD)
         .text_color(INK)
         .border_1()
         .border_color(BORDER);
+    let dialog_library = library.clone();
+    let dialog_check = library.confirming_reset;
 
     settings_card(
         "游戏资料包",
@@ -2061,7 +2068,34 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
                 text(move || refresh_message.get())
                     .text_size(px(13.0))
                     .text_color(MUTED_INK),
-            ),
+            )
+            .child(when(
+                move || dialog_check.get(),
+                move || reset_encyclopedia_dialog(&dialog_library),
+            )),
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn reset_encyclopedia_dialog(library: &LibraryRuntime) -> nsh_core::element::Dialog {
+    let cancel = library.clone();
+    let accept = library.clone();
+    confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "encyclopedia-reset-dialog",
+            card_test_id: "encyclopedia-reset-card",
+            body_test_id: "encyclopedia-reset-body",
+            cancel_test_id: "encyclopedia-reset-cancel",
+            accept_test_id: "encyclopedia-reset-confirm",
+            title: "确认重置资料包缓存？".into(),
+            body: "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。".into(),
+            cancel_label: "取消".into(),
+            accept_label: "确认重置".into(),
+            destructive: true,
+            restore_to: library.reset_handle.get_untracked(),
+        },
+        move || cancel.cancel_reset_encyclopedia(),
+        move || accept.perform_reset_encyclopedia(),
     )
 }
 
@@ -2111,8 +2145,8 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
                 view().test_id("image-cache-progress").w_full().child(
                     progress()
                         .value(move || progress_percent(used_bytes.get(), active_limit()))
-                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(4.0)).bg(CONTROL))
-                        .indicator_style(|style| style.bg(ACCENT).rounded(px(4.0)))
+                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(2.0)).bg(CONTROL))
+                        .indicator_style(|style| style.bg(ACCENT).rounded(px(2.0)))
                         .w_full(),
                 ),
             )

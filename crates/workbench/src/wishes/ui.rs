@@ -6,9 +6,10 @@ use crate::archive_json::file_button;
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::launcher::{
     ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, TABLE_HEADER, action_button, button,
-    focusable_button, segment_button, segmented_control, selectable_button,
+    focusable_button, primary_button, segment_button, segmented_control, selectable_button,
 };
 use crate::profile::Profile;
+use genshin_go_ui::components::empty_state;
 use genshin_go_ui::keyboard::{
     FocusHandle, register_input, restore_focus, with_modal_scope, with_scope,
 };
@@ -699,6 +700,7 @@ pub(super) fn section(context: WishesContext) -> View {
     };
     let export_message: Signal<Option<UidMessage>> = signal(None);
     let owner = Owner::current();
+    let module_controls = controls.clone();
 
     let panel_controls = controls.clone();
     let dialog_controls = controls.clone();
@@ -735,6 +737,7 @@ pub(super) fn section(context: WishesContext) -> View {
             overview_columns,
             data,
             open_library,
+            open_import: Rc::new(move || module_controls.toggle_panel()),
         }))
 }
 
@@ -748,6 +751,7 @@ struct ModuleBodyArgs {
     overview_columns: Rc<dyn Fn() -> u16>,
     data: Option<Arc<Data>>,
     open_library: Rc<dyn Fn(EntryRef)>,
+    open_import: Rc<dyn Fn()>,
 }
 
 fn context_bar(
@@ -809,6 +813,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
         let Some(uid) = args.profile.get().active_uid else {
             let open_profile = args.open_profile.clone();
             return view()
+                .test_id("wishes-empty-state")
                 .gap_2()
                 .child(text("尚未选择游戏 UID，暂无祈愿记录").font_weight(FontWeight::BOLD))
                 .child(text(
@@ -820,6 +825,14 @@ fn module_body(args: ModuleBodyArgs) -> View {
             Ok(records) => records,
             Err(error) => return view().gap_2().child(text(error)),
         };
+        if records.is_empty() {
+            let open_import = args.open_import.clone();
+            return view().test_id("wishes-empty-state").child(empty_state(
+                format!("UID {uid} 暂无祈愿记录"),
+                "导入祈愿记录后，这里会显示卡池总览、当次水位与抽卡明细；导入前会自动备份该 UID 的现有记录。",
+                Some(primary_button("导入 UIGF 记录", move || open_import())),
+            ));
+        }
         let overview = overview_section(
             &uid,
             &records,
@@ -828,9 +841,6 @@ fn module_body(args: ModuleBodyArgs) -> View {
             args.data.clone(),
             args.open_library.clone(),
         );
-        if records.is_empty() {
-            return view().gap_3().child(empty_banner(&uid)).child(overview);
-        }
         view().gap_3().child(overview).child(records_section(
             &uid,
             &records,
@@ -838,26 +848,6 @@ fn module_body(args: ModuleBodyArgs) -> View {
             args.open_library.clone(),
         ))
     }))
-}
-
-fn empty_banner(uid: &str) -> View {
-    view()
-        .p_4()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .gap_2()
-        .child(
-            text(format!("UID {uid} 暂无祈愿记录"))
-                .font_weight(FontWeight::BOLD)
-                .w_full()
-                .min_w(px(0.0)),
-        )
-        .child(
-            text("点击上方「导入 UIGF」选择 UIGF v4.0–v4.2 文件；导入前会自动备份该 UID 的现有记录。")
-                .text_color(MUTED_INK)
-                .w_full()
-                .min_w(px(0.0)),
-        )
 }
 
 fn overview_section(
@@ -1277,7 +1267,7 @@ fn progress_row(
             view()
                 .flex_shrink_0()
                 .px_1()
-                .rounded(px(4.0))
+                .rounded(px(2.0))
                 .bg(background)
                 .child(
                     text(label)
@@ -1323,7 +1313,7 @@ fn first_char_badge(name: &str, rarity: Rarity) -> View {
         .flex_shrink_0()
         .w(px(20.0))
         .h(px(20.0))
-        .rounded(px(5.0))
+        .rounded(px(6.0))
         .items_center()
         .justify_center()
         .bg(rarity_meta(rarity).badge)
@@ -1770,7 +1760,7 @@ fn detail_row(
                 view()
                     .px_2()
                     .py(px(1.0))
-                    .rounded(px(4.0))
+                    .rounded(px(2.0))
                     .bg(rarity_meta(rarity).badge)
                     .child(
                         text(rarity_meta(rarity).label)

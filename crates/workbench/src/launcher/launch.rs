@@ -2,7 +2,6 @@ use super::{DesktopHost, GameLaunch, GameProcess, InstallationState, SavedDirect
 use crate::plugins::PluginInjection;
 use nsh_core::prelude::*;
 use std::{
-    cell::Cell,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -13,7 +12,7 @@ use std::{
 pub(super) struct GameLauncher {
     desktop: Rc<dyn DesktopHost>,
     state: Signal<InstallationState>,
-    launching: Rc<Cell<bool>>,
+    launching: Signal<bool>,
     plugins: Rc<dyn PluginInjection>,
     #[cfg(target_os = "windows")]
     capture: Rc<crate::capture::sync::Sync>,
@@ -29,11 +28,16 @@ impl GameLauncher {
         Self {
             desktop,
             state,
-            launching: Rc::new(Cell::new(false)),
+            launching: signal(false),
             plugins,
             #[cfg(target_os = "windows")]
             capture,
         }
+    }
+
+    /// Reports whether one launch request is still running.
+    pub(super) fn launching(&self) -> Signal<bool> {
+        self.launching
     }
 
     /// Returns the launch button label derived from the same injection plan used by the launcher.
@@ -41,7 +45,7 @@ impl GameLauncher {
         if self.plugins.is_ready() {
             "启动游戏（已启用注入）"
         } else {
-            "普通启动"
+            "直接启动游戏"
         }
     }
 
@@ -59,7 +63,7 @@ impl GameLauncher {
 
     /// Requests one game launch; repeated clicks are ignored until the whole flow finishes.
     pub(super) fn request(&self) {
-        if self.launching.get() {
+        if self.launching.get_untracked() {
             return;
         }
         let Some(directory) = self.current_directory() else {
@@ -69,7 +73,7 @@ impl GameLauncher {
             return;
         };
         self.launching.set(true);
-        let guard = LaunchingGuard(self.launching.clone());
+        let guard = LaunchingGuard(self.launching);
         let launcher = self.clone();
         spawn(async move {
             let _guard = guard;
@@ -130,7 +134,10 @@ impl GameLauncher {
         let current = self.current_directory()?;
         let current = self.validate(&current)?;
         if current != directory {
-            let _ = self.report::<()>(Err("等待期间游戏目录已更换，请重新启动".into()));
+            let _ = self.report::<()>(
+                Err("等待期间游戏目录已更换，请重新启动".into()),
+                String::new(),
+            );
             return None;
         }
         Some(current)
@@ -142,20 +149,30 @@ impl GameLauncher {
             self.state
                 .update(|state| state.message = "正在启动游戏".into());
         }
-        let result = match resolve_launch(self.desktop.launch_game(directory, &dlls)).await {
-            Ok(process) => Ok(process),
+        match resolve_launch(self.desktop.launch_game(directory, &dlls)).await {
+            Ok(process) => self.report(Ok(process), "已请求启动游戏"),
             Err(error) if !dlls.is_empty() => {
-                eprintln!("插件注入启动失败，静默回退常规启动：{error}");
-                resolve_launch(self.desktop.launch_game(directory, &[])).await
+                log::warn!("插件注入启动失败，改为直接启动游戏：{error}");
+                match resolve_launch(self.desktop.launch_game(directory, &[])).await {
+                    Ok(process) => self.report(
+                        Ok(process),
+                        format!(
+                            "插件注入启动失败：{error}。已改为直接启动游戏；可在插件管理关闭注入后重试。"
+                        ),
+                    ),
+                    Err(fallback) => self.report(
+                        Err(format!("插件注入启动失败：{error}；直接启动也失败：{fallback}")),
+                        String::new(),
+                    ),
+                }
             }
-            Err(error) => Err(error),
-        };
-        self.report(result)
+            Err(error) => self.report(Err(error), String::new()),
+        }
     }
 
-    fn report<T>(&self, result: Result<T, String>) -> Result<T, ()> {
+    fn report<T>(&self, result: Result<T, String>, success: impl Into<String>) -> Result<T, ()> {
         let message = match &result {
-            Ok(_) => "已请求启动游戏".into(),
+            Ok(_) => success.into(),
             Err(error) => format!("启动失败：{error}"),
         };
         self.state.update(|state| state.message = message);
@@ -170,7 +187,7 @@ async fn resolve_launch(launch: GameLaunch) -> Result<Option<GameProcess>, Strin
     }
 }
 
-struct LaunchingGuard(Rc<Cell<bool>>);
+struct LaunchingGuard(Signal<bool>);
 
 impl Drop for LaunchingGuard {
     fn drop(&mut self) {

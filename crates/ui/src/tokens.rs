@@ -105,7 +105,7 @@ pub const POSITIVE_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0016_6534, 0x
 /// Negative status badge background color.
 pub const NEGATIVE_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_e2e2, 0x004a_2626);
 /// Negative status badge foreground text color.
-pub const NEGATIVE_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00dc_2626, 0x00fc_a5a5);
+pub const NEGATIVE_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b9_1c1c, 0x00fc_a5a5);
 /// Favorable pity distribution meter fill color.
 pub const METER_GOOD_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cf_e8d9, 0x001f_4a37);
 /// Mid-range pity distribution meter fill color.

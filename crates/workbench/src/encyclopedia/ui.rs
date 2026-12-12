@@ -270,12 +270,17 @@ pub(crate) fn section(
             stack.pop();
         });
     });
-    let controls = view()
-        .test_id("encyclopedia-controls")
-        .gap_3()
-        .child(category_tabs(browse))
-        .child(search_row(browse.query))
-        .style_when(move || !route.get().is_empty(), Styled::hidden);
+    let controls = genshin_go_ui::keyboard::with_scope(
+        move || route.get_untracked().is_empty(),
+        move || {
+            view()
+                .test_id("encyclopedia-controls")
+                .gap_3()
+                .child(category_tabs(browse))
+                .child(search_row(browse.query))
+                .style_when(move || !route.get().is_empty(), Styled::hidden)
+        },
+    );
     let content = dynamic({
         let data = data.clone();
         let open = open.clone();

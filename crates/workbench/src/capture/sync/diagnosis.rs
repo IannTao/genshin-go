@@ -115,10 +115,11 @@ impl Diagnosis {
             transport_error: Some(error.to_owned()),
             ..Self::default()
         };
-        format!(
-            "内置抓包监听未启动：{error}；已改为仅启动游戏；{}",
+        log::debug!(
+            "内置抓包监听未启动，诊断信息：{}",
             diagnosis.full(Counts::default())
-        )
+        );
+        format!("内置抓包监听未启动：{error}；已改为直接启动游戏，本次不会同步角色与背包数据。")
     }
 
     /// Renders the guidance for the current stage while the sync is waiting.
@@ -372,7 +373,8 @@ mod tests {
     fn a_listener_that_never_started_reports_the_first_stage_and_error() {
         let message = Diagnosis::not_started("拒绝访问");
         assert!(message.contains("内置抓包监听未启动：拒绝访问"));
-        assert!(message.contains("阶段 监听未启动"));
-        assert!(message.contains("最近传输错误：拒绝访问"));
+        assert!(message.contains("已改为直接启动游戏"));
+        assert!(!message.contains("帧 "));
+        assert!(!message.contains("最近传输错误"));
     }
 }

@@ -362,18 +362,34 @@ pub fn register_button(
     enabled: Option<Rc<dyn Fn() -> bool>>,
 ) -> (View, Option<FocusHandle>) {
     let Some(focus) = use_context::<KeyboardFocus>() else {
-        return (button.on_press(move || action()), None);
+        let disabled_enabled = enabled.clone();
+        return (
+            button
+                .disabled(move || disabled_enabled.as_ref().is_some_and(|enabled| !enabled()))
+                .on_press(move || {
+                    if enabled.as_ref().is_none_or(|enabled| enabled()) {
+                        action();
+                    }
+                }),
+            None,
+        );
     };
     let element = element_ref();
+    let press_enabled = enabled.clone();
+    let disabled_enabled = enabled.clone();
     let handle = focus.register(element, enabled, StopKind::Button(action.clone()));
     let ring_focus = focus.clone();
     let press_focus = focus;
     let view = button
         .element_ref(&element)
         .on_press(move || {
+            if press_enabled.as_ref().is_some_and(|enabled| !enabled()) {
+                return;
+            }
             press_focus.mark_pointer_focus(handle);
             action();
         })
+        .disabled(move || disabled_enabled.as_ref().is_some_and(|enabled| !enabled()))
         .style_when(
             move || ring_focus.is_ring_shown(handle),
             |style| {

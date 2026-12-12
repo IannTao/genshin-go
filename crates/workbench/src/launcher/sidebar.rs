@@ -154,7 +154,10 @@ pub(super) fn panel_with_actions<E: IntoElement>(
                                         .text_color(MUTED_INK),
                                 ),
                         )
-                        .child(actions()),
+                        .child(genshin_go_ui::keyboard::with_scope(
+                            move || page.get_untracked() == target,
+                            actions,
+                        )),
                 )
                 .child(body.into_element()),
         )

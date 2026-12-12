@@ -5,7 +5,7 @@
 //! or caches remote reward icons.
 use crate::{
     community_sign_in::{AuthGuard, Clock, Completion, Failure},
-    launcher::{MiyoushePort, button, toggle_switch},
+    launcher::{DANGER_INK, MiyoushePort, button, toggle_switch},
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
@@ -171,15 +171,16 @@ struct GameSignInBoard {
     auto_enabled: bool,
     blocked: Option<Failure>,
     error: Option<Failure>,
+    save_error: Option<String>,
     generation: u64,
 }
 
 const OFF_HINT: &str = "关闭后启动器不再自动发起游戏签到请求（不影响社区签到），可随时点击「立即游戏签到」手动执行一次。";
-const VERIFICATION_HINT: &str = "米游社返回安全验证要求（retcode 1034 / 风险标记），已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。";
+const VERIFICATION_HINT: &str = "米游社要求完成安全验证，已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。";
 
 fn authorization_hint(account_id: &str) -> String {
     format!(
-        "米游社授权已失效（-100 / HTTP 401），已暂停社区签到与游戏签到自动执行。请点击「重新扫码：{account_id}」续期共享授权。"
+        "米游社授权已失效，已暂停社区签到与游戏签到自动执行。请点击「重新扫码：{account_id}」续期共享授权。"
     )
 }
 
@@ -461,6 +462,7 @@ impl GameSignIn {
                 auto_enabled: auto_enabled(&effect_db),
                 blocked,
                 error: None,
+                save_error: None,
                 generation: 0,
             });
             spawn(run(
@@ -583,6 +585,14 @@ impl GameSignInView {
                 .text_size(px(16.0)),
         )
         .child(text(move || board.with(GameSignInBoard::month_label)))
+        .child(dynamic(move || {
+            board.with(|board| board.save_error.clone()).map(|error| {
+                text(error)
+                    .test_id("game-sign-in-save-error")
+                    .text_size(px(13.0))
+                    .text_color(DANGER_INK)
+            })
+        }))
         .child(text(move || {
             account.with(|account| {
                 account.as_ref().map_or_else(String::new, |account| {
@@ -622,7 +632,7 @@ impl GameSignInView {
             }
         }))
         .child(text(
-            "与社区签到独立执行；签到记录保存于本机 SQLite，重启后保留近 7 个北京日期记录。不支持漏签补签，不加载远程奖励图标。",
+            "与社区签到独立执行；签到记录保存在本机，重启后保留近 7 个北京日期记录。漏签日期无法事后领取，不加载远程奖励图标。",
         ))
         .child(
             text("北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计")
@@ -761,13 +771,18 @@ async fn check_today(
         }
         Err(_) => record_failed(day, updated_at),
     };
-    if let Ok(local_db) = db.as_ref() {
-        let _ = local_db.save_game_sign_in_record(&account, &record);
-    }
+    let save_error = db.as_ref().err().cloned().or_else(|| {
+        db.as_ref()
+            .ok()
+            .and_then(|local_db| local_db.save_game_sign_in_record(&account, &record).err())
+    });
     board.update(|board| {
         if board.session == session && board.generation == generation && board.day == day {
             board.records.insert(day, record);
             board.running = false;
+            board.save_error = save_error
+                .clone()
+                .map(|error| format!("签到记录未能保存到本机：{error}"));
             match result {
                 Ok(_) => {
                     board.blocked = None;

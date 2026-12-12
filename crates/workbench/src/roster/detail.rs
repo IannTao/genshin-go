@@ -74,7 +74,7 @@ fn describe<'a>(character: &Character, data: Option<&'a Data>) -> Description<'a
         .and_then(|data| data.by_good_key(&character.key))
         .filter(|entry| entry.category() == EncyclopediaCategory::Characters);
     let name = entry.zip(data).map_or_else(
-        || character.key.clone(),
+        || "未识别的角色".to_owned(),
         |(entry, data)| {
             if data
                 .character(entry)
@@ -287,9 +287,7 @@ fn artifacts(
                             .find(|equipped| equipped.slot == slot)
                             .map_or_else(
                                 || format!("{} · 空位", slot.label()),
-                                |equipped| {
-                                    format!("{} · 实例 {}", slot.label(), equipped.artifact_guid)
-                                },
+                                |_| format!("{} · 已装备", slot.label()),
                             );
                         labeled(
                             &format!("profile-character-detail-refreshed-{}", slot.key()),
@@ -306,7 +304,7 @@ pub(super) fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
         .filter(|entry| entry.category() == EncyclopediaCategory::ArtifactSets)
         .zip(data)
         .map_or_else(
-            || set_key.to_owned(),
+            || "未识别的圣遗物".to_owned(),
             |(entry, data)| data.name(entry).to_owned(),
         )
 }
