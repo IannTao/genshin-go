@@ -343,6 +343,9 @@ On Windows, run the local checks in PowerShell 7.2 or later:
 
 The script runs formatting, Clippy, the offline ticket synchronization tests,
 and the NSH checks and tests for both the root project and the interaction fixture.
+During development use `./scripts/check-windows.ps1 -Fast`, which runs only Clippy
+and `cargo test --locked --lib` and prints the stages it skipped; run the full script
+once before merging (or rely on the CI `Windows checks`, which always runs it whole).
 Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR`
 that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
