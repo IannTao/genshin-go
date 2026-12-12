@@ -1257,6 +1257,7 @@ dependencies = [
  "etherparse",
  "flate2",
  "futures-util",
+ "genshin-data",
  "genshin-go-proxy-protocol",
  "log",
  "md5",

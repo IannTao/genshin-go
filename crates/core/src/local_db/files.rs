@@ -64,7 +64,16 @@ impl AppDataDir {
         self.root.join("game-install.json")
     }
 
-    /// Returns `<root>/game-data.json`.
+    /// Returns `<root>/game-data-v2.json`.
+    #[must_use]
+    pub fn game_data_v2_path(&self) -> PathBuf {
+        self.root.join("game-data-v2.json")
+    }
+
+    /// Returns the legacy `<root>/game-data.json`.
+    ///
+    /// The version 1 document is kept for compatibility with older builds; the
+    /// current capture runtime reads [`Self::game_data_v2_path`] instead.
     #[must_use]
     pub fn game_data_path(&self) -> PathBuf {
         self.root.join("game-data.json")

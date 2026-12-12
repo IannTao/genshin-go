@@ -28,7 +28,7 @@ $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.jso
 if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
     throw "未找到插件仓库测试目录：$pluginCatalog"
 }
-$gameData = Join-Path $PSScriptRoot '..' 'assets' 'game-data.json'
+$gameData = Join-Path $PSScriptRoot '..' 'assets' 'game-data-v2.json'
 if (-not (Test-Path -LiteralPath $gameData -PathType Leaf)) {
     throw "未找到游戏数据表：$gameData"
 }

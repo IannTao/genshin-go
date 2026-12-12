@@ -79,7 +79,7 @@ fn main() {
     drop(data);
     report("after dropping the snapshot");
 
-    let game = include_str!("../../../assets/game-data.json");
+    let game = include_str!("../../../assets/game-data-v2.json");
     println!("game data source text: {:.2} MiB", mib(game.len()));
     let parsed: serde_json::Value = serde_json::from_str(game).expect("game data is valid JSON");
     report("game data Value tree");

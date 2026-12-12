@@ -16,7 +16,7 @@ use crate::local_db::TempDb;
 use crate::roster;
 
 const FIXTURE: &str = include_str!("../../../../core/src/capture/testdata/recorded_inventory.json");
-const GAME_DATA: &str = include_str!("../../../../../assets/game-data.json");
+const GAME_DATA: &[u8] = include_bytes!("../../../../../assets/game-data-v2.json");
 const UID: &str = "800000001";
 
 #[derive(Deserialize)]
@@ -25,10 +25,8 @@ struct Fixture {
 }
 
 fn pipeline() -> Result<Pipeline, Box<dyn std::error::Error>> {
-    let data: GameData = serde_json::from_str(GAME_DATA)?;
     Ok(Pipeline::new(
-        data,
-        BTreeMap::from([(202, "Mora".to_owned())]),
+        GameData::parse(GAME_DATA)?,
         &DispatchKeys::load(None)?,
     ))
 }
@@ -145,10 +143,25 @@ fn recorded_login_saves_all_four_categories_into_the_existing_stores()
 
     let snapshots = inventory::list_snapshots(&db, UID)?;
     let latest = snapshots.first().ok_or("missing latest snapshot")?;
-    assert_eq!(latest.coverage, 3);
+    assert_eq!(latest.coverage, 7);
     let stored = inventory::read_snapshot(&db, UID, latest.id)?;
     assert_eq!(stored.weapons.len(), 5);
     assert_eq!(stored.artifacts.len(), 5);
+    assert_eq!(stored.artifacts[0].main_stat_key, "hp_");
+    assert_eq!(stored.artifacts[1].main_stat_key, "hp");
+    assert_eq!(stored.artifacts[2].main_stat_key, "electro_dmg_");
+    assert_eq!(stored.artifacts[0].set_key, "DeepwoodMemories");
+    assert_eq!(stored.weapons[4].key, "AquilaFavonia");
+    assert_eq!(
+        stored.materials,
+        BTreeMap::from([
+            ("BlackBronzeHorn".to_owned(), 9),
+            ("BlackCrystalHorn".to_owned(), 6),
+            ("GloomyStatuette".to_owned(), 4),
+            ("HeavyHorn".to_owned(), 14),
+            ("Mora".to_owned(), 105_000),
+        ])
+    );
     let first_substat = stored.artifacts[0]
         .substats
         .first()
@@ -192,7 +205,7 @@ fn a_later_weapons_only_batch_keeps_the_previous_artifacts()
     }
     let snapshots = inventory::list_snapshots(&db, UID)?;
     let latest = snapshots.first().ok_or("missing latest snapshot")?;
-    assert_eq!(latest.coverage, 1);
+    assert_eq!(latest.coverage, 5);
     let latest_inventory = inventory::read_snapshot(&db, UID, latest.id)?;
     assert_eq!(latest_inventory.weapons.len(), 5);
     assert_eq!(latest_inventory.artifacts, Vec::new());

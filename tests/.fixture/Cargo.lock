@@ -1006,6 +1006,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "genshin-data"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "genshin-go-core"
 version = "0.1.0"
 dependencies = [
@@ -1016,6 +1027,7 @@ dependencies = [
  "chrono",
  "flate2",
  "futures-util",
+ "genshin-data",
  "genshin-go-proxy-protocol",
  "log",
  "md5",
