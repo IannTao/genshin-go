@@ -1560,7 +1560,10 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-pool-character >> text:歪")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:神里绫华")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:≥2")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(true);
+  // 2025-10-01 lies inside a known banner window, and the pack schedule does
+  // not list either five star, so both are off-banner.
+  expect(app.count("id:wish-pool-character >> text:歪")).toBe(2);
+  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-weapon >> text:2 抽")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
@@ -1619,9 +1622,10 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-import-dialog")).toBe(false);
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
   expect(app.shows("id:wish-pool-character >> text:6 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:2.00 / 4.00 (1)")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:温迪")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(true);
+  expect(app.count("id:wish-pool-character >> text:歪")).toBe(3);
+  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-weapon >> text:天空之翼")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:≥3")).toBe(true);
 
@@ -1741,7 +1745,7 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星八")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星九")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:1.00 / 1.00 (9)")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:1.00 / - (0)")).toBe(true);
 
   await app.press("wish-pool-character-four-star");
   expect(app.shows("id:wish-pool-character-progress >> text:西风剑")).toBe(true);

@@ -350,6 +350,12 @@ impl Wish {
         }
     }
 
+    /// Returns the original wish banner code without the 400-to-301 mapping
+    /// used by [`Wish::pool`].
+    pub fn banner_code(&self) -> &str {
+        &self.gacha_type
+    }
+
     pub fn item_id(&self) -> &str {
         &self.item_id
     }

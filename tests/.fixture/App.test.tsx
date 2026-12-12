@@ -1659,6 +1659,27 @@ test("restores a paused preload after restart and cleans up expired staging", as
   expect(app.texts()).not.toContain("预下载版本 7.3.0");
 });
 
+test("classifies character banner five stars from the game pack schedule", async () => {
+  const app = await open(".", { clock: {}, width: 1200, height: 1600 });
+  await app.press("角色资料");
+  await app.type("game-uid", "123456789");
+  await app.press("创建 UID 数据空间");
+  await app.press("模拟祈愿记录");
+  await app.waitFor("已写入祈愿样本");
+  await app.press("重新打开启动器");
+  await app.press("祈愿分析");
+  await app.waitFor("id:wish-overview-grid");
+  await app.waitFor("id:wish-pool-character-progress");
+
+  const texts = app.texts();
+  // Historical single UP: 刻晴 inside 1.3, plus the standard 琴 in the same
+  // window. Regular dual banners: the 301 米提亚 and 400 芙宁娜 pages, plus
+  // another standard 琴. Beyond the known schedule: 神里绫华 falls back to
+  // UP while standard 琴 is off-banner.
+  expect(texts.filter(text => text === "up!").length).toBe(4);
+  expect(texts.filter(text => text === "歪").length).toBe(3);
+});
+
 test("shows a rolled-back repair failure without marking it complete", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("模拟仅发现一处安装");
