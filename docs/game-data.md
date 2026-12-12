@@ -37,7 +37,7 @@ cargo run -p genshin-data-gen -- pack `
     --overwrite
 ```
 
-`dist/` 会写出 `encyclopedia-v3.json`、`encyclopedia-v3.json.deflate`、`game-data-v2.json` 与 `game-data-v2.json.deflate`。四个文件都提交到 `assets/`；资料包由 `scripts/publish-encyclopedia-v3.ps1` 发布到 `genshin-db` 发布通道，游戏数据表由既有 game-data 通道发布。
+`dist/` 会写出 `encyclopedia-v3.json`、`encyclopedia-v3.json.deflate`、`game-data-v2.json` 与 `game-data-v2.json.deflate`。四个文件提交到 `assets/` 后，`scripts/publish-encyclopedia-v3.ps1` 与 `scripts/publish-game-data.ps1` 会先用 `genshin-data-gen verify --dist dist --release-minimums` 复验，再分别发布到 `genshin-db` 与 `game-data` 发布通道。
 
 仓库快照的来源版本记录在 `game-data-v2.json` 的 `sourceRevision` 与 `generatedAt` 字段中；当前快照来自 7.2 的真实上游全量构建。提交前运行 `cargo test --locked --lib capture::game_data`，其中：
 
@@ -59,10 +59,10 @@ cargo run -p genshin-data-gen -- pack `
 
 ## 兼容与回滚
 
-- 旧版 `assets/game-data.json`、`game-data.json` 发布资产与旧缓存路径 `<应用数据目录>/game-data.json` 全部保留，供旧客户端继续使用。当前构建不读取、不修改、也不删除它们。
+- 旧版 `assets/game-data.json` 与旧投影脚本已从仓库移除；`game-data.json` 发布资产与旧缓存路径 `<应用数据目录>/game-data.json` 继续保留，供旧客户端使用。当前构建不读取、不修改、也不删除它们。
 - 新构建使用独立的 v2 缓存文件，旧客户端缓存不会被误解析成 v2 文档；升级后首次运行若无法联网，直接使用内嵌 v2 基线。
 - `GENSHIN_GO_GAME_DATA` 现在指向 `assets/game-data-v2.json`；`scripts/check-windows.ps1`、`scripts/capture-ui.ps1` 与 `scripts/measure-memory.ps1` 已同步。
-- 发布：`scripts/publish-game-data.ps1` 会校验 v2 的格式、版本、末尾 SHA-256 与七张表最低条目数，默认同时上传 `game-data-v2.json` 和旧版 `game-data.json`（可用 `-SkipLegacy` 跳过旧资产）。
+- 发布：`scripts/publish-game-data.ps1` 先运行 `genshin-data-gen verify --dist dist --release-minimums`，再上传 `game-data-v2.json` 与 `game-data-v2.json.deflate`。脚本只覆盖这两个版本化资产，并断言发布前已有的资产（包括旧版 `game-data.json`）在发布后仍全部存在。
 - 回滚数据：把上一份已验证的 `game-data-v2.json` 提交到 `assets/` 并重新发布即可；运行时会因新版本号/校验和变化刷新缓存。若需要立即回滚到本地副本，可删除 `<应用数据目录>/game-data-v2.json` 并设置 `GENSHIN_GO_GAME_DATA` 指向回滚文档，下一次启动即生效。
 - 回滚应用：旧版本安装包仍读取 `<应用数据目录>/game-data.json` 与 `game-data` 发布中的旧资产；保留这两个通道即可无损回退。
 

@@ -70,22 +70,13 @@ impl AppDataDir {
         self.root.join("game-data-v2.json")
     }
 
-    /// Returns the legacy `<root>/game-data.json`.
-    ///
-    /// The version 1 document is kept for compatibility with older builds; the
-    /// current capture runtime reads [`Self::game_data_v2_path`] instead.
-    #[must_use]
-    pub fn game_data_path(&self) -> PathBuf {
-        self.root.join("game-data.json")
-    }
-
     /// Returns `<root>/encyclopedia-v3.json`.
     ///
     /// The versioned name keeps the typed runtime cache beside the older
     /// `encyclopedia.json` download, so a build that still reads the legacy
     /// asset never parses a v3 document as v2.
     #[must_use]
-    pub fn encyclopedia_path(&self) -> PathBuf {
+    pub fn encyclopedia_v3_path(&self) -> PathBuf {
         self.root.join("encyclopedia-v3.json")
     }
 

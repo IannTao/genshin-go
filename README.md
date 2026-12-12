@@ -207,7 +207,7 @@ advancing Traveler in the game.
 
 The offline Simplified Chinese catalog uses the character and talent costs in
 [genshin-db v5.2.16 for Genshin Impact 7.2](https://github.com/theBowja/genshin-db/releases/tag/v5.2.16)
-under the [bundled MIT notice](assets/achievement-catalog-LICENSE.txt).
+under the [bundled MIT notice](assets/encyclopedia-LICENSE.txt).
 The experience curve comes from the [per-level progression table](https://github.com/devesh-anand/genshin-api/blob/586626c333cffa8c4eeb3e78a40bf642d0abbdb9/data/progression.json)
 and uses the [official 95/100 rules](https://genshin.hoyoverse.com/en/news/detail/159349)
 for levels above 90.
@@ -234,7 +234,7 @@ the plan requires 11,080 Mora and 2 Luminous Sands from Guyun.
 
 The Simplified Chinese names and ascension costs come from
 [genshin-db v5.2.16 for Genshin Impact 7.2](https://github.com/theBowja/genshin-db/releases/tag/v5.2.16)
-under the [bundled MIT notice](assets/achievement-catalog-LICENSE.txt). Weapon EXP
+under the [bundled MIT notice](assets/encyclopedia-LICENSE.txt). Weapon EXP
 curves use the [per-level game data](https://gitlab.com/GuraFoundation/YuanShenResources/-/blob/6044f5aae7dd79fbbe15c5748ef99b654f6132b7/ExcelBinOutput/WeaponLevelExcelConfigData.json).
 The Exaiphanes Blade's level milestones use its
 [enhancement table](https://gitlab.com/GuraFoundation/YuanShenResources/-/blob/6044f5aae7dd79fbbe15c5748ef99b654f6132b7/ExcelBinOutput/WeaponQuestSnezhnayaEnhanceExcelConfigData.json).

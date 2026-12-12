@@ -17,7 +17,6 @@ genshin-go-ui = { path = "../ui" }
 nsh-core = { version = "=0.9.0", features = ["svg"] }
 nsh-base = "=0.9.0"
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
-genshin-go-proxy-protocol = { path = "../proxy-protocol" }
 base64 = "0.22"
 log = "0.4"
 regex = "1"

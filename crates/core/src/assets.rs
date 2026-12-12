@@ -2,8 +2,8 @@
 //!
 //! `assets/*.json` are single-line documents of several megabytes; the build
 //! embeds their raw-deflate form (`assets/*.json.deflate`, written by
-//! `scripts/compress-assets.ps1`) and inflates it on the first load, so the
-//! shipped binary carries roughly a fifth of the text. Each pack keeps a guard
+//! `genshin-data-gen pack`) and inflates it on the first load, so the shipped
+//! binary carries roughly a fifth of the text. Each pack keeps a guard
 //! test that fails when a blob no longer decodes to its asset.
 
 use std::io::Read;

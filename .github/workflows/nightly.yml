@@ -35,37 +35,46 @@ jobs:
 
   verify-data-packs:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # 发布资产是唯一的数据更新通道：标签或资产缺失时这里先失败，不再静默 404。
-      - name: Verify the published encyclopedia pack
+      - name: Download published versioned data packs
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $url = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json'
-          $path = Join-Path $env:RUNNER_TEMP 'encyclopedia.json'
-          Invoke-WebRequest -Uri $url -OutFile $path -MaximumRedirection 5
-          . ./scripts/encyclopedia.ps1
-          $document = Read-EncyclopediaJson -Path $path
-          Test-EncyclopediaDocument -Document $document -EnforceMinimums
-          if (-not (Test-EncyclopediaChecksum -Path $path)) {
-            throw "资料包校验和不符：$url"
+          $dist = Join-Path $env:RUNNER_TEMP 'published-data-packs'
+          New-Item -ItemType Directory -Path $dist -Force | Out-Null
+          $assets = @(
+            @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json'; Name = 'encyclopedia-v3.json' },
+            @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json.deflate'; Name = 'encyclopedia-v3.json.deflate' },
+            @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/game-data/game-data-v2.json'; Name = 'game-data-v2.json' },
+            @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/game-data/game-data-v2.json.deflate'; Name = 'game-data-v2.json.deflate' }
+          )
+          foreach ($asset in $assets) {
+            Invoke-WebRequest -Uri $asset.Url -OutFile (Join-Path $dist $asset.Name) -MaximumRedirection 5
           }
-          if ((Get-Item -LiteralPath $path).Length -gt 16MB) {
-            throw "资料包超过 16 MiB 上限：$url"
-          }
-          "已发布资料包：版本 $($document.gameVersion)，来源 $($document.sourceRevision)"
-      - name: Verify the published encyclopedia-v3 pack and deflate baseline
+          "dist=$dist" >> $env:GITHUB_OUTPUT
+        id: download
+      - name: Verify published data packs with genshin-data-gen
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $name = 'encyclopedia-v3.json'
-          $base = "https://github.com/IannTao/genshin-go/releases/download/genshin-db/$name"
-          $path = Join-Path $env:RUNNER_TEMP $name
-          $deflate = "$path.deflate"
-          Invoke-WebRequest -Uri $base -OutFile $path -MaximumRedirection 5
-          Invoke-WebRequest -Uri "$base.deflate" -OutFile $deflate -MaximumRedirection 5
-          ./scripts/publish-encyclopedia-v3.ps1 -Path $path -DeflatePath $deflate
-          "已发布 v3 资料包：$((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)"
+          cargo run --locked -p genshin-data-gen -- verify --dist '${{ steps.download.outputs.dist }}' --release-minimums
+          if ($LASTEXITCODE -ne 0) { throw "已发布数据包校验失败（退出码 $LASTEXITCODE）" }
+      - name: Confirm legacy assets remain published
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # 旧客户端仍读取这两个资产；发布新版本化资产时不得删除它们。
+          $legacy = @(
+            'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json',
+            'https://github.com/IannTao/genshin-go/releases/download/game-data/game-data.json'
+          )
+          foreach ($url in $legacy) {
+            $response = Invoke-WebRequest -Uri $url -Method Head -MaximumRedirection 5 -TimeoutSec 30
+            if ($response.StatusCode -ne 200) {
+              throw "旧版兼容资产不可访问（HTTP $($response.StatusCode)）：$url"
+            }
+            Write-Host "旧版兼容资产仍在：$url"
+          }
 

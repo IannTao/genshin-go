@@ -54,7 +54,7 @@
 - **圣遗物档位**：`ArtifactMainStatTable` 提供 1–5 星、0–20 级主词条数值，`ArtifactSubStatTable` 提供各星级副词条的滚落档位；缺失词条返回 `MissingTableEntry`。
 - **祈愿数据**：`GachaTable` 保存 301/302/400/500 共 304 条完整卡池历史（版本、顺序、中文标题、起止时间与 UP 五星/四星 ID），`standard_five_stars` 保存 8 名常驻五星角色与 10 把常驻五星武器。
 
-`data/growth.json` 的经验曲线与卡池历史分别来自仓库既有 `scripts/growth-rules.json` 与 MIT 许可的公开祈愿历史数据，等级曲线与圣遗物档位来自 MIT 许可的 `dvaJi/genshin-data` 共享表；来源说明见 `data/README.md`。
+`data/growth.json` 的经验曲线来自淘汰旧投影脚本前保存的基线数据，卡池历史来自 MIT 许可的公开祈愿历史数据，等级曲线与圣遗物档位来自 MIT 许可的 `dvaJi/genshin-data` 共享表；来源说明见 `data/README.md`。
 
 ## 试算引擎
 
