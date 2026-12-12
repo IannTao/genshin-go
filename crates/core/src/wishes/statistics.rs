@@ -1,29 +1,12 @@
 use super::archive::{ItemKind, Pool, Rarity, Wish};
+use chrono::{DateTime, NaiveDateTime, Utc};
+use genshin_data::growth::{GachaEvent, GachaKind, GrowthTable};
+use genshin_data::keys::InternalId;
 use std::collections::BTreeMap;
 
 pub const FOUR_STAR_LIMIT: usize = 10;
 
-const STANDARD_FIVE_STAR_IDS: [&str; 8] = [
-    "10000003", // 琴
-    "10000016", // 迪卢克
-    "10000035", // 七七
-    "10000041", // 莫娜
-    "10000042", // 刻晴
-    "10000069", // 提纳里
-    "10000079", // 迪希雅
-    "10000109", // 梦见月瑞希
-];
-
-const SINGLE_UP_PERIODS: [(&str, &str, &str); 4] = [
-    // 鱼龙灯昼（UTC）
-    ("10000042", "2021-02-17 10:00:00", "2021-03-02 07:59:59"),
-    // 巡御蘙荟（UTC）
-    ("10000069", "2022-08-24 03:00:00", "2022-09-09 09:59:59"),
-    // 烈岚的炽景（UTC）
-    ("10000079", "2023-03-01 03:00:00", "2023-03-21 09:59:59"),
-    // 浮枕梦浮世（UTC）
-    ("10000109", "2025-02-12 03:00:00", "2025-03-04 09:59:59"),
-];
+const TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 
 #[derive(Default, PartialEq, Eq)]
 enum TargetBoundary {
@@ -403,21 +386,56 @@ fn ratio_width(count: usize, total: usize) -> f32 {
     f32::from(permille) / 1000.0
 }
 
-fn five_star_outcome(wish: &Wish) -> FiveStarOutcome {
-    let item_id = wish.item_id();
-    if !STANDARD_FIVE_STAR_IDS.contains(&item_id) {
-        return FiveStarOutcome::Up;
-    }
-    if SINGLE_UP_PERIODS.iter().any(|(id, start, end)| {
-        *id == item_id && *start <= wish.time.as_str() && wish.time.as_str() <= *end
+/// Classifies one character-pool five star with the runtime game pack.
+///
+/// A draw inside a known banner window is UP only when the window lists the
+/// item. Draws outside every known window (for example a brand-new banner
+/// before the pack refreshes) fall back to the pack's standard roster: standard
+/// five stars are off-banner, every other five star is treated as UP.
+fn five_star_outcome(wish: &Wish, growth: &GrowthTable) -> Option<FiveStarOutcome> {
+    let item_id = wish.item_id().parse::<u32>().ok()?;
+    let kind = wish
+        .banner_code()
+        .parse::<u16>()
+        .ok()
+        .and_then(|code| GachaKind::from_code(code).ok());
+    if let Some(event) = kind.and_then(|kind| {
+        growth
+            .gacha_events
+            .events_of(kind)
+            .find(|event| event_contains(event, &wish.time))
     }) {
-        FiveStarOutcome::Up
-    } else {
-        FiveStarOutcome::OffBanner
+        let up = event.up_five_stars.iter().any(|id| id.get() == item_id);
+        return Some(if up {
+            FiveStarOutcome::Up
+        } else {
+            FiveStarOutcome::OffBanner
+        });
     }
+    Some(if growth.is_standard_five_star(InternalId::new(item_id)) {
+        FiveStarOutcome::OffBanner
+    } else {
+        FiveStarOutcome::Up
+    })
 }
 
-pub fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistics>, String> {
+fn event_contains(event: &GachaEvent, utc_time: &str) -> bool {
+    let Ok(time) = NaiveDateTime::parse_from_str(utc_time, TIME_FORMAT) else {
+        return false;
+    };
+    let (Ok(start), Ok(end)) = (
+        DateTime::parse_from_rfc3339(&event.start),
+        DateTime::parse_from_rfc3339(&event.end),
+    ) else {
+        return false;
+    };
+    start.with_timezone(&Utc).naive_utc() <= time && time <= end.with_timezone(&Utc).naive_utc()
+}
+
+pub fn summarize(
+    records: &[Wish],
+    growth: Option<&GrowthTable>,
+) -> Result<BTreeMap<Pool, PoolStatistics>, String> {
     let mut pools = BTreeMap::<Pool, PoolStatistics>::new();
     for wish in records {
         let pool = wish.pool().ok_or("已保存的祈愿记录包含未知卡池")?;
@@ -456,7 +474,11 @@ pub fn summarize(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistics>, Str
                         item_kind: wish.item_kind(),
                         name: wish.display_name(),
                         cost,
-                        up: (pool == Pool::Character).then(|| five_star_outcome(wish)),
+                        up: if pool == Pool::Character {
+                            growth.and_then(|growth| five_star_outcome(wish, growth))
+                        } else {
+                            None
+                        },
                     });
                 }
                 five_tracker.saw_five = true;
@@ -623,6 +645,15 @@ mod tests {
         wish
     }
 
+    fn growth() -> &'static GrowthTable {
+        GrowthTable::baseline()
+            .unwrap_or_else(|error| panic!("checked-in growth baseline parses: {error}"))
+    }
+
+    fn summarize_pools(records: &[Wish]) -> Result<BTreeMap<Pool, PoolStatistics>, String> {
+        summarize(records, Some(growth()))
+    }
+
     #[test]
     fn computes_pity_rarity_stats_and_exact_five_star_average() -> Result<(), String> {
         let records = vec![
@@ -646,8 +677,8 @@ mod tests {
             wish_json("3", "11301", Some("冷刃"), "301", Some("3"), Some("武器"))?,
             wish_json(
                 "2",
-                "10000002",
-                Some("神里绫华"),
+                "10000120",
+                Some("菲林斯"),
                 "301",
                 Some("5"),
                 Some("角色"),
@@ -655,7 +686,7 @@ mod tests {
             wish_json("1", "11301", Some("冷刃"), "301", Some("3"), Some("武器"))?,
         ];
 
-        let pools = summarize(&records)?;
+        let pools = summarize_pools(&records)?;
         let char_stats = pools
             .get(&Pool::Character)
             .ok_or("missing Character pool statistics")?;
@@ -684,7 +715,7 @@ mod tests {
         assert_eq!(five[0].name(), "刻晴");
         assert_eq!(five[0].draws_label(), "2");
         assert_eq!(five[0].up_label(), Some("歪"));
-        assert_eq!(five[1].name(), "神里绫华");
+        assert_eq!(five[1].name(), "菲林斯");
         assert_eq!(five[1].draws_label(), "≥2");
         assert_eq!(five[1].up_label(), Some("up!"));
 
@@ -723,7 +754,7 @@ mod tests {
             Some("4"),
             None,
         )?);
-        let delayed_stats = &summarize(&delayed_four)?[&Pool::Character];
+        let delayed_stats = &summarize_pools(&delayed_four)?[&Pool::Character];
         assert_eq!(
             delayed_stats.four_pity_label(),
             "距上次四星：10 抽（期间含五星）"
@@ -740,7 +771,7 @@ mod tests {
             Some("4"),
             None,
         )?];
-        let lower_stats = &summarize(&lower_bound)?[&Pool::Character];
+        let lower_stats = &summarize_pools(&lower_bound)?[&Pool::Character];
         assert_eq!(lower_stats.four_pity_label(), "距上次四星：0 / 10 抽");
         Ok(())
     }
@@ -754,7 +785,7 @@ mod tests {
             wish_json("2", "11301", Some("神秘物品"), "500", None, None)?,
             wish_json("1", "10000042", Some("刻晴"), "500", Some("5"), None)?,
         ];
-        let chron_stats = &summarize(&chronicled)?[&Pool::ChronicledAndLightrace];
+        let chron_stats = &summarize_pools(&chronicled)?[&Pool::ChronicledAndLightrace];
         assert_eq!(
             chron_stats.five_pity_label(Pool::ChronicledAndLightrace),
             "距上次五星：1 / 90 抽 · 最多再抽 89 次"
@@ -781,7 +812,7 @@ mod tests {
                 None,
             )?);
         }
-        let std_stats = &summarize(&standard)?[&Pool::Standard];
+        let std_stats = &summarize_pools(&standard)?[&Pool::Standard];
         assert_eq!(
             std_stats.five_pity_label(Pool::Standard),
             "距上次五星未知（90 抽上限）· 缺少五星记录 · 已导入末尾至少 10 抽未出五星"
@@ -801,7 +832,7 @@ mod tests {
             Some("4"),
             None,
         )?];
-        let beg_stats = &summarize(&beginner)?[&Pool::Beginner];
+        let beg_stats = &summarize_pools(&beginner)?[&Pool::Beginner];
         assert_eq!(
             beg_stats.five_pity_label(Pool::Beginner),
             "新手祈愿最多 20 抽，两次十连各有角色保底"
@@ -813,7 +844,7 @@ mod tests {
     fn averages_only_exact_five_stars_and_counts_exact_character_ups() -> Result<(), String> {
         let records = vec![
             timed(
-                wish_json("9", "10000022", Some("温迪"), "301", Some("5"), None)?,
+                wish_json("9", "10000106", Some("玛薇卡"), "301", Some("5"), None)?,
                 "2025-01-03 00:00:00",
             ),
             wish_json("8", "11301", Some("冷刃"), "301", Some("3"), None)?,
@@ -824,7 +855,7 @@ mod tests {
             ),
             wish_json("5", "11301", Some("冷刃"), "301", Some("3"), None)?,
             timed(
-                wish_json("4", "10000002", Some("神里绫华"), "301", Some("5"), None)?,
+                wish_json("4", "10000107", Some("茜特菈莉"), "400", Some("5"), None)?,
                 "2025-01-01 00:00:00",
             ),
             wish_json("3", "11301", Some("冷刃"), "301", Some("3"), None)?,
@@ -834,16 +865,16 @@ mod tests {
                 "2021-02-17 10:30:00",
             ),
         ];
-        let stats = &summarize(&records)?[&Pool::Character];
+        let stats = &summarize_pools(&records)?[&Pool::Character];
         let five = stats.five_star_records();
         assert_eq!(five.len(), 4);
-        assert_eq!(five[0].name(), "温迪");
+        assert_eq!(five[0].name(), "玛薇卡");
         assert_eq!(five[0].draws_label(), "≥2");
         assert_eq!(five[0].up_label(), Some("up!"));
         assert_eq!(five[1].name(), "琴");
         assert_eq!(five[1].draws_label(), "2");
         assert_eq!(five[1].up_label(), Some("歪"));
-        assert_eq!(five[2].name(), "神里绫华");
+        assert_eq!(five[2].name(), "茜特菈莉");
         assert_eq!(five[2].draws_label(), "3");
         assert_eq!(five[2].up_label(), Some("up!"));
         assert_eq!(five[3].name(), "刻晴");
@@ -855,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn treats_standard_characters_as_up_only_during_single_up_periods() -> Result<(), String> {
+    fn classifies_historical_single_up_windows_from_pack_schedule() -> Result<(), String> {
         let cases = [
             (
                 "10000042",
@@ -891,7 +922,7 @@ mod tests {
                     wish_json("1", item_id, Some(name), "301", Some("5"), None)?,
                     time,
                 )];
-                let stats = &summarize(&records)?[&Pool::Character];
+                let stats = &summarize_pools(&records)?[&Pool::Character];
                 let record = &stats.five_star_records()[0];
                 assert_eq!(
                     record.up,
@@ -900,25 +931,78 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
 
-        let always = [
-            ("10000003", "琴"),
-            ("10000016", "迪卢克"),
-            ("10000022", "温迪"),
+    #[test]
+    fn classifies_regular_dual_character_banners_from_pack_schedule() -> Result<(), String> {
+        // 5.3 phase 1: the 301 page features 玛薇卡 and the 400 page features
+        // 茜特菈莉 during the same window.
+        let cases = [
+            ("10000106", "玛薇卡", "301", FiveStarOutcome::Up),
+            ("10000107", "茜特菈莉", "400", FiveStarOutcome::Up),
+            ("10000107", "茜特菈莉", "301", FiveStarOutcome::OffBanner),
+            ("10000106", "玛薇卡", "400", FiveStarOutcome::OffBanner),
+            ("10000003", "琴", "301", FiveStarOutcome::OffBanner),
         ];
-        for (item_id, name) in always {
+        for (item_id, name, gacha_type, expected) in cases {
             let records = vec![timed(
-                wish_json("1", item_id, Some(name), "301", Some("5"), None)?,
+                wish_json("1", item_id, Some(name), gacha_type, Some("5"), None)?,
                 "2025-01-01 00:00:00",
             )];
-            let stats = &summarize(&records)?[&Pool::Character];
-            let expected = if name == "温迪" {
-                FiveStarOutcome::Up
-            } else {
-                FiveStarOutcome::OffBanner
-            };
-            assert_eq!(stats.five_star_records()[0].up, Some(expected));
+            let stats = &summarize_pools(&records)?[&Pool::Character];
+            assert_eq!(
+                stats.five_star_records()[0].up,
+                Some(expected),
+                "{name} on {gacha_type} should be {expected:?}"
+            );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn falls_back_to_standard_roster_outside_known_schedule() -> Result<(), String> {
+        let cases = [
+            ("10000003", "琴", FiveStarOutcome::OffBanner),
+            ("10000016", "迪卢克", FiveStarOutcome::OffBanner),
+            ("10000042", "刻晴", FiveStarOutcome::OffBanner),
+            ("10000002", "神里绫华", FiveStarOutcome::Up),
+            ("10000022", "温迪", FiveStarOutcome::Up),
+        ];
+        for (item_id, name, expected) in cases {
+            let records = vec![timed(
+                wish_json("1", item_id, Some(name), "301", Some("5"), None)?,
+                "2099-01-01 00:00:00",
+            )];
+            let stats = &summarize_pools(&records)?[&Pool::Character];
+            assert_eq!(
+                stats.five_star_records()[0].up,
+                Some(expected),
+                "{name} beyond the known schedule should be {expected:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn leaves_weapon_and_chronicled_pools_without_up_labels() -> Result<(), String> {
+        let records = vec![
+            timed(
+                wish_json("2", "11501", Some("阿莫斯之弓"), "302", Some("5"), None)?,
+                "2026-11-10 00:00:00",
+            ),
+            timed(
+                wish_json("1", "10000003", Some("琴"), "500", Some("5"), None)?,
+                "2026-11-10 00:00:00",
+            ),
+        ];
+        let pools = summarize_pools(&records)?;
+        let weapon = &pools[&Pool::Weapon];
+        assert_eq!(weapon.rarity_count(Rarity::Five), 1);
+        assert_eq!(weapon.five_star_records()[0].up_label(), None);
+        let chronicled = &pools[&Pool::ChronicledAndLightrace];
+        assert_eq!(chronicled.rarity_count(Rarity::Five), 1);
+        assert_eq!(chronicled.five_star_records()[0].up_label(), None);
         Ok(())
     }
 
@@ -1027,7 +1111,7 @@ mod tests {
         early.time = "2025-01-02 00:00:00".into();
         let mut late = wish_json("2", "10000002", Some("神里绫华"), "301", Some("5"), None)?;
         late.time = "2025-03-04 00:00:00".into();
-        let stats = &summarize(&[late, early])?[&Pool::Character];
+        let stats = &summarize_pools(&[late, early])?[&Pool::Character];
         assert_eq!(stats.date_range_label(), "2025-01-02 至 2025-03-04");
         Ok(())
     }
