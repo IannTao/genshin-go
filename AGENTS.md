@@ -6,7 +6,7 @@
 
 - 使用中文沟通，以当前源码与配置文件为准；涉及运行、打包或 TSX 入口时查 `README.md`。
 - 开工前运行 `git status --porcelain`，勿覆盖非本人改动；不要修改 `.nsh/`、`target/`、`tests/.fixture/.nsh/`、`tests/.fixture/target/` 生成目录。
-- 全量验收：`./scripts/check-windows.ps1`；快速门禁：`./scripts/check-static.ps1`；增量开发：`cargo fmt`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --lib <filter>`。
+- 开发中默认快检：`./scripts/check-windows.ps1 -Fast`（只跑 Clippy 与 `cargo test --locked --lib`，跳过静态、脚本离线与 NSH 阶段）；全量验收只在本地合并前跑一次：`./scripts/check-windows.ps1`；更轻的增量门禁：`./scripts/check-static.ps1` 或直接 `cargo fmt`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --lib <filter>`。
 - 长跑全量检查前先 `./scripts/target-usage.ps1`；对不再使用的工作区执行 `./scripts/clean-targets.ps1 -Apply -Worktree <路径>`（默认只列出）。
 - 构建默认值以仓库根 `.cargo/config.toml` 为准：`jobs = 10` 是有意给 20 线程机器留余量（多个 worker 各自冷编译时避免抢满），dev/test 的 `debug = 1` 只保留行号级调试信息以缩小 `target/` 与链接 IO；临时提高并行用 `CARGO_BUILD_JOBS`，临时需要完整调试变量用 `CARGO_PROFILE_DEV_DEBUG=2`。依据与实测数字见 [docs/performance/build-config.md](docs/performance/build-config.md)。
 
