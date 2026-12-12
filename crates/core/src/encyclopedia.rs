@@ -1167,7 +1167,7 @@ impl Pending {
 impl Encyclopedia {
     /// Loads the override, local cache or bundled baseline without touching the network.
     pub fn open(app_data: &AppDataDir) -> Result<Self, String> {
-        Self::open_with(app_data.encyclopedia_path(), local_override())
+        Self::open_with(app_data.encyclopedia_v3_path(), local_override())
     }
 
     /// Returns the active validated snapshot, parsing a pending pack on first use.

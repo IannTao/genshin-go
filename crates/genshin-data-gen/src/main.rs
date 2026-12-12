@@ -18,7 +18,7 @@ genshin-data-gen — 离线生成、打包与校验原神游戏数据仓库
       --genshin-db <目录> --output <目录> [--observation-snapshot <文件>] \
       [--game-version <版本>] [--generated-at <RFC3339>] [--overwrite]
   genshin-data-gen pack --repository <目录> [--output <目录，默认 dist>] [--overwrite]
-  genshin-data-gen verify --repository <目录> [--dist <目录>] [--release-minimums]
+  genshin-data-gen verify [--repository <目录>] [--dist <目录>] [--release-minimums]
   genshin-data-gen fetch --anime-game-data <目录> --snap-metadata <目录> \
       --genshin-db <目录> --observation-output <文件> [--retries <次数>] \
       [--skip-git] [--skip-observation]
@@ -26,7 +26,7 @@ genshin-data-gen — 离线生成、打包与校验原神游戏数据仓库
 
 build  读取三个本地检出目录与可选观测枢离线快照，写出分目录数据仓库。
 pack   从已验证仓库向 dist/ 输出 encyclopedia-v3 与 game-data-v2 及其 deflate 基线。
-verify 离线校验数据仓库，并可同时校验打包产物与 deflate 逐字节往返。
+verify 离线校验数据仓库与/或打包产物；只给 --dist 时直接校验发布资产。
 fetch  数据维护者专用联网工具：同步上游 Git 仓库并缓存观测枢 channel_id=189 快照。
 ";
 
@@ -41,7 +41,7 @@ enum Command {
 
 #[derive(Debug)]
 struct VerifyCommand {
-    repository: PathBuf,
+    repository: Option<PathBuf>,
     dist: Option<PathBuf>,
     release_minimums: bool,
 }
@@ -101,15 +101,17 @@ fn run(arguments: Vec<String>) -> Result<(), GenError> {
             Ok(())
         }
         Command::Verify(command) => {
-            let report = verify(&command.repository)?;
             let mut stdout = std::io::stdout();
-            let _ = writeln!(
-                stdout,
-                "校验通过：{}（游戏版本 {}，{} 个文件）",
-                report.repository.display(),
-                report.game_version,
-                report.files
-            );
+            if let Some(repository) = &command.repository {
+                let report = verify(repository)?;
+                let _ = writeln!(
+                    stdout,
+                    "校验通过：{}（游戏版本 {}，{} 个文件）",
+                    report.repository.display(),
+                    report.game_version,
+                    report.files
+                );
+            }
             if let Some(dist) = &command.dist {
                 let packed = verify_pack(dist, command.release_minimums)?;
                 let _ = writeln!(
@@ -206,8 +208,13 @@ fn parse(arguments: Vec<String>) -> Result<Command, GenError> {
             }))
         }
         "verify" => {
-            let repository = parser.required_path("--repository")?;
+            let repository = parser.optional_value("--repository")?.map(PathBuf::from);
             let dist = parser.optional_value("--dist")?.map(PathBuf::from);
+            if repository.is_none() && dist.is_none() {
+                return Err(GenError::Usage(
+                    "verify 至少需要 --repository 或 --dist".to_owned(),
+                ));
+            }
             let release_minimums = parser.flag("--release-minimums");
             parser.finish()?;
             Ok(Command::Verify(VerifyCommand {
@@ -387,6 +394,27 @@ mod tests {
         };
         assert_eq!(command.dist, Some(PathBuf::from("d")));
         assert!(command.release_minimums);
+    }
+
+    #[test]
+    fn verify_accepts_dist_only_and_rejects_missing_targets() {
+        let dist_only = parse(
+            ["verify", "--dist", "d"]
+                .into_iter()
+                .map(ToOwned::to_owned)
+                .collect(),
+        )
+        .expect("parses dist-only verify");
+        let Command::Verify(command) = dist_only else {
+            panic!("expected verify command");
+        };
+        assert_eq!(command.repository, None);
+        assert_eq!(command.dist, Some(PathBuf::from("d")));
+        assert!(!command.release_minimums);
+
+        let error = parse(["verify"].into_iter().map(ToOwned::to_owned).collect())
+            .expect_err("verify without a target fails");
+        assert!(error.to_string().contains("--repository 或 --dist"));
     }
 
     #[test]

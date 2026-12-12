@@ -3,6 +3,8 @@
 本文件记录优化前的打包体积与运行时内存基线，以及可复现的测量方法。后续每个优化阶段的前后对比见
 [optimizations.md](optimizations.md)。
 
+> 历史说明：本文的测量环境与嵌入资源表记录的是 #137 之前的无类型资料包基线；`assets/encyclopedia.json`、`assets/game-data.json` 等旧资产与 `scripts/compress-assets.ps1` 已在 #146 退役。当前运行时资产为 `assets/encyclopedia-v3.json` 与 `assets/game-data-v2.json`，维护流程见 [../genshin-db.md](../genshin-db.md) 与 [../game-data.md](../game-data.md)。
+
 ## 测量环境
 
 | 项目 | 值 |

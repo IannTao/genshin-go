@@ -20,7 +20,7 @@ cargo run -p genshin-data-gen -- pack `
     [--output dist] [--overwrite]
 
 cargo run -p genshin-data-gen -- verify `
-    --repository <数据仓库目录> `
+    [--repository <数据仓库目录>] `
     [--dist dist] [--release-minimums]
 
 # 仅数据维护者使用；桌面运行期绝不调用
@@ -29,7 +29,7 @@ cargo run -p genshin-data-gen -- fetch `
     --observation-output <快照文件> [--retries 3] [--skip-git] [--skip-observation]
 ```
 
-`build`、`pack` 与 `verify` 完全离线：只读本地文件，不访问网络，不读写 `%LOCALAPPDATA%`，测试输出写到系统临时目录。`fetch` 是唯一联网命令，用于同步三大上游 Git 仓库并缓存观测枢 `channel_id=189` 快照。
+`build`、`pack` 与 `verify` 完全离线：只读本地文件，不访问网络，不读写 `%LOCALAPPDATA%`，测试输出写到系统临时目录。`verify` 至少需要 `--repository` 或 `--dist` 之一；只给 `--dist` 时直接校验收到的四个发布资产。`fetch` 是唯一联网命令，用于同步三大上游 Git 仓库并缓存观测枢 `channel_id=189` 快照。
 
 ## 输入
 

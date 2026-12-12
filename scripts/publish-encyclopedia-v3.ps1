@@ -4,102 +4,96 @@
     Publishes the versioned `encyclopedia-v3.json` pack and its raw-deflate baseline.
 
 .DESCRIPTION
-    Verifies the sealed document (format, version, trailing SHA-256 and provenance),
-    then previews or uploads both assets to the `genshin-db` release. The legacy
-    `encyclopedia.json` asset is never deleted, so older builds keep working.
+    Runs the offline `genshin-data-gen verify --dist ... --release-minimums` gate
+    over the packed artifacts, then previews or uploads the two versioned assets
+    to the `genshin-db` release. Existing release assets are never deleted or
+    overwritten: the legacy `encyclopedia.json` stays published for older builds.
     After an upload the script downloads both assets again and compares their
     SHA-256 with the local files.
 
-.PARAMETER Path
-    The plain `encyclopedia-v3.json` document.
-
-.PARAMETER DeflatePath
-    The raw-deflate baseline. Defaults to `<Path>.deflate`.
+.PARAMETER Dist
+    Directory written by `genshin-data-gen pack`. Defaults to `dist`.
 
 .PARAMETER Apply
     Actually upload to GitHub. Without it the script only prints the preview.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
-    [string]$Path,
-    [string]$DeflatePath,
+    [string]$Dist = (Join-Path $PSScriptRoot '..' 'dist'),
     [switch]$Apply
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 $repo = 'IannTao/genshin-go'
 $tag = 'genshin-db'
 $assetName = 'encyclopedia-v3.json'
+$deflateName = "$assetName.deflate"
 
-$resolved = (Resolve-Path -LiteralPath $Path).Path
-if ([IO.Path]::GetFileName($resolved) -ne $assetName) {
-    throw "游戏资料包必须命名为 $assetName：$resolved"
-}
-if ([string]::IsNullOrWhiteSpace($DeflatePath)) {
-    $DeflatePath = "$resolved.deflate"
-}
-$resolvedDeflate = (Resolve-Path -LiteralPath $DeflatePath).Path
-if ([IO.Path]::GetFileName($resolvedDeflate) -ne "$assetName.deflate") {
-    throw "deflate 基线必须命名为 $assetName.deflate：$resolvedDeflate"
+$resolvedDist = (Resolve-Path -LiteralPath $Dist).Path
+$plain = Join-Path $resolvedDist $assetName
+$deflate = Join-Path $resolvedDist $deflateName
+foreach ($path in @($plain, $deflate)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "缺少打包产物：$path（请先运行 genshin-data-gen pack）"
+    }
 }
 
-$bytes = [IO.File]::ReadAllBytes($resolved)
-$text = [Text.Encoding]::UTF8.GetString($bytes)
-if (-not $text.Contains('"format":"genshin-go-encyclopedia"')) {
-    throw "游戏资料包 format 不是 genshin-go-encyclopedia"
-}
-if (-not $text.Contains('"version":3')) {
-    throw "游戏资料包不是 version 3"
-}
-$marker = ',"checksum":"'
-$index = $text.LastIndexOf($marker)
-if ($index -lt 0 -or -not $text.EndsWith('"}')) {
-    throw "游戏资料包缺少末尾校验和"
-}
-$checksum = $text.Substring($index + $marker.Length, 64)
-$payload = [Text.Encoding]::UTF8.GetBytes($text.Substring(0, $index) + '}')
-$actual = -join ([Security.Cryptography.SHA256]::HashData($payload) | ForEach-Object { $_.ToString('x2') })
-if ($checksum -ne $actual) {
-    throw "游戏资料包校验和不匹配：声明 $checksum，实际 $actual"
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+    & cargo run --locked -p genshin-data-gen -- verify --dist $resolvedDist --release-minimums
+    if ($LASTEXITCODE -ne 0) {
+        throw "genshin-data-gen verify 失败（退出码 $LASTEXITCODE）"
+    }
+} finally {
+    Pop-Location
 }
 
-$sha = (Get-FileHash -LiteralPath $resolved -Algorithm SHA256).Hash.ToLowerInvariant()
-$deflateSha = (Get-FileHash -LiteralPath $resolvedDeflate -Algorithm SHA256).Hash.ToLowerInvariant()
-Write-Host "资料包：$resolved"
-Write-Host "字节：$($bytes.Length)"
-Write-Host "内容校验和：$checksum"
+$sha = (Get-FileHash -LiteralPath $plain -Algorithm SHA256).Hash.ToLowerInvariant()
+$deflateSha = (Get-FileHash -LiteralPath $deflate -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-Host "资料包：$plain"
+Write-Host "字节：$((Get-Item -LiteralPath $plain).Length)"
 Write-Host "文件 SHA256：$sha"
-Write-Host "deflate：$resolvedDeflate（$((Get-Item -LiteralPath $resolvedDeflate).Length) 字节，SHA256 $deflateSha）"
+Write-Host "deflate：$deflate（$((Get-Item -LiteralPath $deflate).Length) 字节，SHA256 $deflateSha）"
 
 if (-not $Apply) {
-    Write-Host "预览完成。确认后加 -Apply 上传到 $repo 的 $tag 发布，并保留 encyclopedia.json。"
+    Write-Host "预览完成。确认后加 -Apply 上传到 $repo 的 $tag 发布；旧资产 encyclopedia.json 不会被覆盖或删除。"
     return
 }
 
-$releaseExists = $true
+$existing = @()
 gh release view $tag --repo $repo *> $null
 if ($LASTEXITCODE -ne 0) {
-    $releaseExists = $false
-}
-if (-not $releaseExists) {
     gh release create $tag --repo $repo --title 'Genshin game data' --notes 'Self-hosted game data pack.'
     if ($LASTEXITCODE -ne 0) { throw '无法创建 genshin-db 发布' }
+} else {
+    $existing = @(& gh release view $tag --repo $repo --json assets --jq '.assets[].name')
+    if ($LASTEXITCODE -ne 0) { throw '读取 genshin-db 现有资产失败' }
 }
-gh release upload $tag $resolved $resolvedDeflate --repo $repo --clobber
+
+gh release upload $tag $plain $deflate --repo $repo --clobber
 if ($LASTEXITCODE -ne 0) { throw '上传 encyclopedia-v3 资产失败' }
+
+$after = @(& gh release view $tag --repo $repo --json assets --jq '.assets[].name')
+if ($LASTEXITCODE -ne 0) { throw '读取 genshin-db 发布资产失败' }
+foreach ($name in $existing) {
+    if ($after -notcontains $name) {
+        throw "发布后旧资产 $name 消失；旧客户端热更新通道必须保持并存"
+    }
+}
+Write-Host "旧资产并存检查通过：$($existing.Count) 个既有资产未删除。"
 
 $readback = Join-Path ([IO.Path]::GetTempPath()) ('gg-encyclopedia-v3-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $readback -Force | Out-Null
 try {
-    gh release download $tag --repo $repo --pattern $assetName --pattern "$assetName.deflate" --dir $readback --clobber
+    gh release download $tag --repo $repo --pattern $assetName --pattern $deflateName --dir $readback --clobber
     if ($LASTEXITCODE -ne 0) { throw '回读 encyclopedia-v3 资产失败' }
-    foreach ($name in @($assetName, "$assetName.deflate")) {
+    foreach ($name in @($assetName, $deflateName)) {
         $expected = if ($name -eq $assetName) { $sha } else { $deflateSha }
         $downloaded = (Get-FileHash -LiteralPath (Join-Path $readback $name) -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($downloaded -ne $expected) {
-            throw "回读 $name 的 SHA-256 不一致：期望 $expected，实际 $downloaded"
+            throw "回读 $name 的 SHA-256 不一致（期望 $expected，实际 $downloaded）"
         }
         Write-Host "回读校验通过：$name（SHA256 $downloaded）"
     }

@@ -1303,7 +1303,6 @@ dependencies = [
  "etherparse",
  "futures-util",
  "genshin-go-core",
- "genshin-go-proxy-protocol",
  "genshin-go-ui",
  "log",
  "md5",

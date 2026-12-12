@@ -65,7 +65,7 @@ cargo run -p genshin-data-gen -- pack `
     [--overwrite]
 
 cargo run -p genshin-data-gen -- verify `
-    --repository <数据仓库目录> `
+    [--repository <数据仓库目录>] `
     --dist dist `
     [--release-minimums]
 
@@ -178,7 +178,7 @@ dist/
 
 ## 校验门禁
 
-`verify` 不读取任何上游目录，按以下顺序失败即返回非零退出码：
+`verify` 不读取任何上游目录；指定 `--repository` 时校验数据仓库，指定 `--dist` 时校验打包产物，二者可同时使用。按以下顺序失败即返回非零退出码：
 
 1. `manifest.json` 格式/版本、路径安全与文件集合完整性；
 2. 每个文件的字节数、SHA-256 与 manifest 一致；

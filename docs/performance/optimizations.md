@@ -2,6 +2,8 @@
 
 基线与测量方法见 [baseline.md](baseline.md)。本文件记录每个优化阶段的改动、前后数字、代价，以及没有做到的部分和原因。
 
+> 历史说明：阶段 2 的 `scripts/compress-assets.ps1` 与旧投影脚本已在 #146 退役；现在由 `genshin-data-gen pack` 直接生成 `assets/encyclopedia-v3.json.deflate` 与 `assets/game-data-v2.json.deflate`。
+
 ## 结论
 
 | 指标 | 基线 | 现在 | 变化 |
