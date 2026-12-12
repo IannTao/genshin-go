@@ -591,7 +591,7 @@ const SIDEBAR_NAV_IDS: [&str; 9] = [
 
 const SETTINGS_TAB_IDS: [(&str, &str); 4] = [
     ("settings-tab-general", "settings-tab-indicator-general"),
-    ("settings-tab-updates", "settings-tab-indicator-updates"),
+    ("settings-tab-update", "settings-tab-indicator-update"),
     ("settings-tab-library", "settings-tab-indicator-library"),
     ("settings-tab-about", "settings-tab-indicator-about"),
 ];
@@ -1217,6 +1217,89 @@ fn settings_underline_tabs_stay_aligned_across_widths_sidebar_states_and_themes(
         assert_same_tab_geometry(&light_collapsed, &dark_collapsed, "collapsed theme", true);
         assert_same_tab_geometry(&light_expanded, &light_collapsed, "sidebar state", false);
         app.assert_prefix_within_viewport("settings-", width);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn seed_app_update_ready_state(db: &LocalDb) -> Result<(), String> {
+    let updates = db.app_data().root().join("updates");
+    let rollback_dir = updates.join("rollback");
+    std::fs::create_dir_all(&rollback_dir).map_err(|error| error.to_string())?;
+    let archive = updates.join("1.0.1.zip");
+    std::fs::write(&archive, b"archive").map_err(|error| error.to_string())?;
+    let rollback = rollback_dir.join("Genshin-Go-0.9.9.zip");
+    std::fs::write(&rollback, b"rollback").map_err(|error| error.to_string())?;
+    let hex = |byte: char| std::iter::repeat_n(byte, 64).collect::<String>();
+    let state = serde_json::json!({
+        "phase": "ready",
+        "last_check_at": 1_800_000_000_i64,
+        "version": "1.0.1",
+        "notes": "一、更新内容\n二、修复问题\n三、体验优化\n四、界面调整\n五、性能改进\n六、已知问题\n七、更多说明",
+        "total_bytes": 12_345_678_u64,
+        "downloaded_bytes": 12_345_678_u64,
+        "downloaded_version": "1.0.1",
+        "downloaded_path": archive.to_string_lossy(),
+        "sha256": hex('a'),
+        "previous_version": "0.9.9",
+        "rollback_path": rollback.to_string_lossy(),
+        "rollback_sha256": hex('b'),
+    });
+    std::fs::write(
+        updates.join("state.json"),
+        serde_json::to_vec(&state).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn assert_update_tab_layout(app: &LayoutHarness, width: f32, label: &str) {
+    assert_settings_tabs(app, label);
+    app.assert_prefix_within_viewport("update-", width);
+    app.assert_prefix_within_viewport("settings-", width);
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn update_tab_cards_fit_wide_narrow_themes_and_sidebar_states() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared(1040.0, 900.0, Vec::new(), None, |db| {
+        seed_app_update_ready_state(db)
+    })?;
+    app.press("nav-settings");
+    app.press("settings-tab-update");
+
+    assert!(
+        app.text("update-status").starts_with("版本 1.0.1 已下载"),
+        "seeded ready state must surface in the status row: {}",
+        app.text("update-status")
+    );
+    assert!(app.has("update-install"));
+    assert!(app.has("update-install-on-quit"));
+    assert!(app.has("update-skip"));
+    app.press("update-notes-toggle");
+    assert!(app.has("update-notes"));
+    assert!(app.text("update-notes").contains("一、更新内容"));
+    assert!(
+        app.text("update-notes").lines().count() <= 6,
+        "notes must stay within six lines"
+    );
+    assert!(app.has("update-rollback"));
+    app.press("update-rollback");
+    assert!(app.has("update-rollback-dialog"));
+    app.press("update-rollback-cancel");
+    assert!(!app.has("update-rollback-dialog"));
+
+    for (width, height) in [(1040.0, 900.0), (760.0, 720.0)] {
+        app.set_viewport(width, height);
+        app.press("settings-tab-update");
+        assert_update_tab_layout(&app, width, &format!("{width} light expanded"));
+        app.press("launcher-sidebar-toggle");
+        assert_update_tab_layout(&app, width, &format!("{width} light collapsed"));
+        app.press("launcher-theme-toggle");
+        assert_update_tab_layout(&app, width, &format!("{width} dark collapsed"));
+        app.press("launcher-sidebar-toggle");
+        assert_update_tab_layout(&app, width, &format!("{width} dark expanded"));
+        app.press("launcher-theme-toggle");
     }
     Ok(())
 }

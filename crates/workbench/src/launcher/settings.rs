@@ -7,9 +7,12 @@ use crate::diagnostics::{self, DiagnosticsRequest};
 use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
 use crate::{
+    app_update::{AppUpdateService, InstallOutcome, UpdatePhase, UpdateState},
     encyclopedia::{Encyclopedia, RefreshOutcome, Status},
     image_cache::{CacheLimit, ImageCache},
 };
+#[cfg(target_os = "windows")]
+use genshin_go_core::settings::UpdateChannel;
 use genshin_go_core::settings::{
     AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference, load_at,
     save_at,
@@ -17,6 +20,8 @@ use genshin_go_core::settings::{
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use nsh_base::progress;
 use nsh_core::element::desktop::current_window;
+#[cfg(target_os = "windows")]
+use nsh_core::element::desktop::quit;
 use nsh_core::element::pick_save_path;
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
@@ -125,6 +130,8 @@ pub(super) struct SettingsRuntime {
     store: SettingsStore,
     advanced: AdvancedSettingsUi,
     #[cfg(target_os = "windows")]
+    update: Option<UpdateRuntime>,
+    #[cfg(target_os = "windows")]
     library: Option<LibraryRuntime>,
 }
 
@@ -134,6 +141,138 @@ struct AdvancedSettingsUi {
     expanded: Signal<bool>,
     message: Signal<String>,
     confirming_reset: Signal<bool>,
+}
+
+/// Application-update state mirrored into the Settings page.
+///
+/// The service is the source of truth; the signal is refreshed by a light
+/// background poll so download progress and helper results appear without the
+/// UI duplicating any update logic.
+#[cfg(target_os = "windows")]
+#[derive(Clone)]
+struct UpdateRuntime {
+    service: AppUpdateService,
+    state: Signal<UpdateState>,
+    notes_expanded: Signal<bool>,
+    confirming_beta: Signal<bool>,
+    confirming_rollback: Signal<bool>,
+    message: Signal<String>,
+}
+
+#[cfg(target_os = "windows")]
+impl UpdateRuntime {
+    fn new(service: AppUpdateService) -> Self {
+        let state = signal(service.state());
+        let polled = state;
+        let polled_service = service.clone();
+        spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                let Some(current) = polled.try_get() else {
+                    break;
+                };
+                let next = polled_service.state();
+                if current != next && !polled.try_set(next) {
+                    break;
+                }
+            }
+        });
+        Self {
+            service,
+            state,
+            notes_expanded: signal(false),
+            confirming_beta: signal(false),
+            confirming_rollback: signal(false),
+            message: signal(String::new()),
+        }
+    }
+
+    fn refresh(&self) {
+        let _ = self.state.try_set(self.service.state());
+    }
+
+    fn check(&self, channel: UpdateChannel) {
+        self.run_check(channel, false);
+    }
+
+    fn switch_channel(&self, channel: UpdateChannel) {
+        self.run_check(channel, true);
+    }
+
+    fn run_check(&self, channel: UpdateChannel, after_switch: bool) {
+        let update = self.clone();
+        let _ = update.message.try_set(String::new());
+        spawn(async move {
+            let result = if after_switch {
+                update.service.check_after_channel_switch(channel).await
+            } else {
+                update.service.check_now(channel).await
+            };
+            if let Err(error) = result {
+                log::debug!("应用更新检查失败：{error}");
+            }
+            update.refresh();
+        });
+    }
+
+    fn cancel(&self) {
+        if !self.service.cancel() {
+            let _ = self.message.try_set("当前没有正在进行的更新下载。".into());
+        }
+    }
+
+    fn skip(&self, version: &str) {
+        self.service.skip_version(version);
+        self.refresh();
+    }
+
+    fn install(&self, quit_after_start: bool) {
+        let update = self.clone();
+        match update.service.install_downloaded() {
+            Ok(InstallOutcome::Simulated) => {
+                update.refresh();
+                let _ = update
+                    .message
+                    .try_set("已模拟安装更新包（测试环境未替换文件）。".into());
+            }
+            Ok(InstallOutcome::Started) => {
+                update.refresh();
+                let _ = update
+                    .message
+                    .try_set("正在退出并安装更新，重启后会运行新版本。".into());
+                if quit_after_start {
+                    quit();
+                }
+            }
+            Err(error) => {
+                update.refresh();
+                let _ = update.message.try_set(friendly_update_failure(&error));
+            }
+        }
+    }
+
+    fn rollback(&self) {
+        let update = self.clone();
+        match update.service.rollback() {
+            Ok(InstallOutcome::Simulated) => {
+                update.refresh();
+                let _ = update
+                    .message
+                    .try_set("已模拟回滚（测试环境未替换文件）。".into());
+            }
+            Ok(InstallOutcome::Started) => {
+                update.refresh();
+                let _ = update
+                    .message
+                    .try_set("正在退出并回滚，重启后会运行旧版本。".into());
+                quit();
+            }
+            Err(error) => {
+                update.refresh();
+                let _ = update.message.try_set(friendly_update_failure(&error));
+            }
+        }
+    }
 }
 
 impl SettingsRuntime {
@@ -174,6 +313,7 @@ impl SettingsRuntime {
             Self {
                 store,
                 advanced,
+                update: None,
                 library: library.map(LibraryRuntime::open),
             }
         }
@@ -182,6 +322,17 @@ impl SettingsRuntime {
             let _ = library;
             Self { store, advanced }
         }
+    }
+
+    /// Attaches the application-update session opened by the shell.
+    #[cfg(target_os = "windows")]
+    pub(super) fn set_app_update(&mut self, service: Option<AppUpdateService>) {
+        self.update = service.map(UpdateRuntime::new);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn update(&self) -> Option<UpdateRuntime> {
+        self.update.clone()
     }
 
     pub(super) fn store(&self) -> SettingsStore {
@@ -1148,9 +1299,382 @@ fn log_level_label(level: LogLevel) -> &'static str {
     }
 }
 
-fn updates_settings(store: SettingsStore) -> View {
-    let switch = toggle_switch(
-        "app-auto-check",
+/// Public release page offered when the app cannot install its own update.
+#[cfg(target_os = "windows")]
+const APP_RELEASE_URL: &str = "https://github.com/IannTao/genshin-go/releases";
+
+#[cfg(target_os = "windows")]
+fn update_status_text(state: &UpdateState) -> String {
+    let version = state.version.clone().unwrap_or_default();
+    match state.phase {
+        UpdatePhase::Idle => state.last_check_at.map_or_else(
+            || "尚未检查更新".to_owned(),
+            |checked| format!("上次检查：{}", format_update_time(checked)),
+        ),
+        UpdatePhase::Checking => "正在检查更新…".to_owned(),
+        UpdatePhase::UpToDate => {
+            if state.skipped_version.is_some()
+                && state.skipped_version.as_deref() == state.version.as_deref()
+            {
+                format!("已跳过版本 {version}")
+            } else {
+                "已是最新版本".to_owned()
+            }
+        }
+        UpdatePhase::Available => state.total_bytes.map_or_else(
+            || format!("发现新版本 {version}"),
+            |size| format!("发现新版本 {version}（{}）", format_megabytes(size)),
+        ),
+        UpdatePhase::Downloading => format!("正在下载更新 {version}"),
+        UpdatePhase::Ready => format!("版本 {version} 已下载，重启后更新"),
+        UpdatePhase::Installing => "正在退出并安装更新…".to_owned(),
+        UpdatePhase::Done => "更新已完成。".to_owned(),
+        UpdatePhase::Failed => "更新未完成".to_owned(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn update_failure_needs_release(message: &str) -> bool {
+    message.contains("目录不可写") || message.contains("不支持应用内")
+}
+
+#[cfg(target_os = "windows")]
+fn friendly_update_failure(message: &str) -> String {
+    if update_failure_needs_release(message) {
+        "当前安装方式不支持应用内更新，请从发布页手动下载新版本。".into()
+    } else if message.contains("空间不足") || message.contains("磁盘空间") {
+        "磁盘空间不足，请清理空间后重试。".into()
+    } else if message.contains("超时") {
+        "检查更新超时，请检查网络后重试。".into()
+    } else if message.contains("取消")
+        || message.contains("已不存在")
+        || message.contains("重新检查")
+    {
+        message.to_owned()
+    } else {
+        "更新未完成，请检查网络后重试。".into()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn update_message_text(update: &UpdateRuntime) -> String {
+    let transient = update.message.get();
+    if !transient.is_empty() {
+        return transient;
+    }
+    let state = update.state.get();
+    if state.phase == UpdatePhase::Failed {
+        return friendly_update_failure(state.message.as_deref().unwrap_or_default());
+    }
+    state.message.unwrap_or_default()
+}
+
+#[cfg(target_os = "windows")]
+fn update_notes_toggle(update: &UpdateRuntime) -> View {
+    let expanded = update.notes_expanded;
+    let label = if expanded.get_untracked() {
+        "收起更新说明"
+    } else {
+        "展开更新说明"
+    };
+    let (button, _) = action_button_with(
+        label,
+        move || {
+            let _ = expanded.try_set(!expanded.get_untracked());
+        },
+        None,
+    );
+    button
+        .test_id("update-notes-toggle")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER)
+}
+
+#[cfg(target_os = "windows")]
+fn update_notes_view(notes: &str) -> View {
+    let mut shown = notes.lines().take(6).collect::<Vec<_>>().join("\n");
+    if notes.lines().count() > 6 {
+        shown.push('…');
+    }
+    view()
+        .test_id("update-notes")
+        .w_full()
+        .min_w(px(0.0))
+        .child(text(shown).text_size(px(13.0)).text_color(MUTED_INK))
+        .child(
+            text("更新说明仅显示前 6 行。")
+                .text_size(px(12.0))
+                .text_color(MUTED_INK),
+        )
+}
+
+#[cfg(target_os = "windows")]
+fn update_action_button(
+    test_id: &'static str,
+    label: impl Into<String>,
+    action: impl Fn() + 'static,
+) -> View {
+    let (button, _) = action_button_with(label, action, None);
+    button
+        .test_id(test_id)
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER)
+}
+
+#[cfg(target_os = "windows")]
+fn update_skip_button(update: &UpdateRuntime, state: &UpdateState) -> Option<View> {
+    let version = state.version.clone()?;
+    if state.skipped_version.as_deref() == Some(version.as_str()) {
+        return None;
+    }
+    if !matches!(state.phase, UpdatePhase::Available | UpdatePhase::Ready) {
+        return None;
+    }
+    let update = update.clone();
+    Some(update_action_button(
+        "update-skip",
+        "忽略此版本",
+        move || {
+            update.skip(&version);
+        },
+    ))
+}
+
+#[cfg(target_os = "windows")]
+fn update_actions(
+    update: &UpdateRuntime,
+    desktop: Option<Rc<dyn DesktopHost>>,
+    state: &UpdateState,
+) -> Option<View> {
+    let mut row = view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_3();
+    let mut any = false;
+    match state.phase {
+        UpdatePhase::Downloading => {
+            let update = update.clone();
+            row = row.child(update_action_button(
+                "update-cancel",
+                "取消下载",
+                move || {
+                    update.cancel();
+                },
+            ));
+            any = true;
+        }
+        UpdatePhase::Available => {
+            if let Some(skip) = update_skip_button(update, state) {
+                row = row.child(skip);
+                any = true;
+            }
+        }
+        UpdatePhase::Ready => {
+            let immediate = update.clone();
+            row = row.child(update_action_button(
+                "update-install",
+                "立即重启并更新",
+                move || immediate.install(true),
+            ));
+            let later = update.clone();
+            row = row.child(update_action_button(
+                "update-install-on-quit",
+                "退出后安装",
+                move || later.install(false),
+            ));
+            if let Some(skip) = update_skip_button(update, state) {
+                row = row.child(skip);
+            }
+            any = true;
+        }
+        UpdatePhase::Failed
+            if state
+                .message
+                .as_deref()
+                .is_some_and(update_failure_needs_release) =>
+        {
+            let update = update.clone();
+            row = row.child(update_action_button(
+                "update-open-release",
+                "打开发布页",
+                move || {
+                    let result = match desktop.as_ref() {
+                        Some(desktop) => desktop.open_url(APP_RELEASE_URL),
+                        None => Err("当前环境不支持打开浏览器".into()),
+                    };
+                    if let Err(error) = result {
+                        let _ = update.message.try_set(format!("无法打开发布页：{error}"));
+                    }
+                },
+            ));
+            any = true;
+        }
+        _ => {}
+    }
+    any.then_some(row)
+}
+
+#[cfg(target_os = "windows")]
+fn update_progress(update: &UpdateRuntime) -> impl IntoElement {
+    let state = update.state;
+    dynamic(move || {
+        let current = state.get();
+        if current.phase != UpdatePhase::Downloading {
+            return None;
+        }
+        let total = current.total_bytes.unwrap_or(0);
+        Some(
+            view()
+                .test_id("update-progress")
+                .w_full()
+                .min_w(px(0.0))
+                .gap_2()
+                .child(
+                    text(format!(
+                        "已下载 {} / {}",
+                        format_megabytes(current.downloaded_bytes),
+                        format_megabytes(total)
+                    ))
+                    .text_size(px(13.0))
+                    .text_color(MUTED_INK),
+                )
+                .child(
+                    progress()
+                        .value(move || progress_percent(state.get().downloaded_bytes, total))
+                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(4.0)).bg(CONTROL))
+                        .indicator_style(|style| style.bg(ACCENT).rounded(px(4.0)))
+                        .w_full(),
+                ),
+        )
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn beta_channel_dialog(update: &UpdateRuntime, store: SettingsStore) -> impl IntoElement {
+    let update = update.clone();
+    dynamic(move || {
+        if !update.confirming_beta.get() {
+            return None;
+        }
+        let cancel = update.clone();
+        let accept = update.clone();
+        Some(confirm_dialog(
+            ConfirmDialogProps {
+                dialog_test_id: "update-beta-dialog",
+                card_test_id: "update-beta-card",
+                body_test_id: "update-beta-body",
+                cancel_test_id: "update-beta-cancel",
+                accept_test_id: "update-beta-accept",
+                title: "切换到体验版通道？".into(),
+                body: "体验版可能不稳定，遇到问题时可以回滚或切回稳定版；切回稳定版要等稳定版版本追上体验版。".into(),
+                cancel_label: "取消".into(),
+                accept_label: "切换到体验版".into(),
+                destructive: false,
+                restore_to: None,
+            },
+            move || {
+                let _ = cancel.confirming_beta.try_set(false);
+            },
+            move || {
+                let _ = accept.confirming_beta.try_set(false);
+                if store.update(|settings| {
+                    settings.updates.app.channel = UpdateChannel::Beta;
+                }) {
+                    accept.switch_channel(UpdateChannel::Beta);
+                }
+            },
+        ))
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn rollback_dialog(update: &UpdateRuntime) -> impl IntoElement {
+    let update = update.clone();
+    dynamic(move || {
+        if !update.confirming_rollback.get() {
+            return None;
+        }
+        let previous = update
+            .state
+            .get()
+            .previous_version
+            .clone()
+            .unwrap_or_default();
+        let cancel = update.clone();
+        let accept = update.clone();
+        Some(confirm_dialog(
+            ConfirmDialogProps {
+                dialog_test_id: "update-rollback-dialog",
+                card_test_id: "update-rollback-card",
+                body_test_id: "update-rollback-body",
+                cancel_test_id: "update-rollback-cancel",
+                accept_test_id: "update-rollback-accept",
+                title: format!("回滚到 {previous}？").into(),
+                body: "回滚会用上一版本替换当前程序并重启，不会改动游戏记录、设置或数据库。".into(),
+                cancel_label: "取消".into(),
+                accept_label: "确认回滚".into(),
+                destructive: false,
+                restore_to: None,
+            },
+            move || {
+                let _ = cancel.confirming_rollback.try_set(false);
+            },
+            move || {
+                let _ = accept.confirming_rollback.try_set(false);
+                accept.rollback();
+            },
+        ))
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn rollback_card(update: &UpdateRuntime) -> impl IntoElement {
+    let update = update.clone();
+    dynamic(move || {
+        let state = update.state.get();
+        let previous = state.previous_version.clone()?;
+        state.rollback_path.as_ref()?;
+        let confirming = update.clone();
+        Some(settings_card(
+            "版本回滚",
+            "安装新版本前会保留上一版本的安装包。仅在当前版本出现问题时使用。",
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .gap_2()
+                .child(update_action_button(
+                    "update-rollback",
+                    format!("回滚到 {previous}"),
+                    move || {
+                        let _ = confirming.confirming_rollback.try_set(true);
+                    },
+                ))
+                .child(rollback_dialog(&update)),
+        ))
+    })
+}
+
+#[cfg(target_os = "windows")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps version, channel, status, progress, notes, and update actions together"
+)]
+fn app_update_card(
+    store: SettingsStore,
+    update: &UpdateRuntime,
+    desktop: Option<Rc<dyn DesktopHost>>,
+) -> View {
+    let state = update.state;
+    let current_version = crate::app_version::version();
+    let auto_check = toggle_switch(
+        "update-auto-check",
         "应用自动检查",
         move || store.settings().updates.app.auto_check,
         move || {
@@ -1160,46 +1684,199 @@ fn updates_settings(store: SettingsStore) -> View {
         },
     )
     .0;
+    let switch_update = update.clone();
+    let check = move || switch_update.check(store.settings().updates.app.channel);
+    let check_enabled: Rc<dyn Fn() -> bool> = Rc::new(move || {
+        !matches!(
+            state.get().phase,
+            UpdatePhase::Checking | UpdatePhase::Downloading | UpdatePhase::Installing
+        )
+    });
+    let (check_button, _) = action_button_with("检查更新", check, Some(check_enabled));
+    let check_button = check_button
+        .test_id("update-check")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER);
+    let stable = update.clone();
+    let beta = update.clone();
+    let notes = update.clone();
+    let actions = update.clone();
+
+    settings_card(
+        "应用更新",
+        "更新包从固定发布通道获取，下载完成后由你决定何时安装；更新前的版本会保留，可随时回滚。",
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .gap_3()
+            .child(
+                view().test_id("update-version").child(
+                    text(format!("当前版本 {current_version}"))
+                        .text_size(px(13.0))
+                        .text_color(INK),
+                ),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .gap_2()
+                    .child(text("更新通道").text_size(px(13.0)).text_color(MUTED_INK))
+                    .child(segmented_control([
+                        segment_button(
+                            "update-channel-stable",
+                            "稳定版",
+                            move || store.settings().updates.app.channel == UpdateChannel::Stable,
+                            move || {
+                                if store.settings().updates.app.channel != UpdateChannel::Stable
+                                    && store.update(|settings| {
+                                        settings.updates.app.channel = UpdateChannel::Stable;
+                                    })
+                                {
+                                    stable.switch_channel(UpdateChannel::Stable);
+                                }
+                            },
+                        ),
+                        segment_button(
+                            "update-channel-beta",
+                            "体验版",
+                            move || store.settings().updates.app.channel == UpdateChannel::Beta,
+                            move || {
+                                if store.settings().updates.app.channel != UpdateChannel::Beta {
+                                    let _ = beta.confirming_beta.try_set(true);
+                                }
+                            },
+                        ),
+                    ])),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(text("应用自动检查").text_size(px(13.0)).text_color(INK))
+                    .child(auto_check),
+            )
+            .child(
+                text(move || update_status_text(&state.get()))
+                    .test_id("update-status")
+                    .w_full()
+                    .min_w(px(0.0))
+                    .text_size(px(13.0))
+                    .text_color(INK),
+            )
+            .child(update_progress(update))
+            .child(dynamic(move || {
+                let current = notes.state.get();
+                let text = current.notes.as_deref()?.trim();
+                if text.is_empty() {
+                    return None;
+                }
+                let expanded = notes.notes_expanded.get();
+                let toggle = update_notes_toggle(&notes);
+                Some(
+                    view()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .gap_2()
+                        .child(toggle)
+                        .child(if expanded {
+                            update_notes_view(text)
+                        } else {
+                            view()
+                        }),
+                )
+            }))
+            .child(dynamic(move || {
+                update_actions(&actions, desktop.clone(), &actions.state.get())
+            }))
+            .child(
+                text({
+                    let update = update.clone();
+                    move || update_message_text(&update)
+                })
+                .test_id("update-message")
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+            )
+            .child(check_button)
+            .child(beta_channel_dialog(update, store)),
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn updates_settings(
+    store: SettingsStore,
+    update: Option<&UpdateRuntime>,
+    desktop: Option<Rc<dyn DesktopHost>>,
+) -> View {
+    let card = match update {
+        Some(update) => app_update_card(store, update, desktop),
+        None => settings_card(
+            "应用更新",
+            "当前环境无法读取应用更新状态。",
+            view().child(
+                text(format!("当前版本 {}", crate::app_version::version()))
+                    .test_id("update-version")
+                    .text_size(px(13.0))
+                    .text_color(INK),
+            ),
+        ),
+    };
+    let mut page = view().test_id("settings-updates").gap_3().child(card);
+    if let Some(update) = update {
+        page = page.child(rollback_card(update));
+    }
+    page.child(settings_card(
+        "游戏资料包",
+        "资料包会自动检查更新；需要立即检查时，可在资料库手动检查。",
+        view().w_full().min_w(px(0.0)).child(
+            text("资料包自动检查开关位于「资料库」页，更新下载也只在资料库触发。")
+                .text_size(px(13.0))
+                .text_color(MUTED_INK),
+        ),
+    ))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn updates_settings_without_service(store: SettingsStore) -> View {
     view()
         .test_id("settings-updates")
         .gap_3()
         .child(settings_card(
             "应用更新",
-            "当前版本只保存更新偏好，不会下载或安装应用更新。",
-            view()
-                .w_full()
-                .min_w(px(0.0))
-                .gap_2()
-                .child(
-                    view()
-                        .test_id("settings-update-preferences")
-                        .w_full()
-                        .min_w(px(0.0))
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_3()
-                        .child(text("应用自动检查").text_size(px(13.0)).text_color(INK))
-                        .child(switch),
-                )
-                .child(detail_row("检查间隔", "app-update-interval", || {
-                    "固定 24 小时（暂不支持调整）".to_owned()
-                }))
-                .child(detail_row("更新通道", "app-update-channel", || {
-                    "稳定版".to_owned()
-                }))
-                .child(
-                    text("体验版通道将在发布流水线就绪后开放，当前不可选择。")
-                        .test_id("app-update-beta-note")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
-                )
-                .child(
-                    text("资料包的手动检查与自动检查在资料库。")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
-                ),
+            "应用更新由 Windows 桌面版提供。",
+            view().child(
+                text(format!("当前版本 {}", crate::app_version::version()))
+                    .test_id("update-version")
+                    .text_size(px(13.0))
+                    .text_color(INK),
+            ),
         ))
+        .child(settings_card(
+            "游戏资料包",
+            "资料包会自动检查更新；需要立即检查时，可在资料库手动检查。",
+            view(),
+        ))
+        .child(
+            text(move || {
+                if store.settings().updates.app.auto_check {
+                    "已开启应用自动检查。"
+                } else {
+                    "已关闭应用自动检查。"
+                }
+                .to_owned()
+            })
+            .text_size(px(13.0))
+            .text_color(MUTED_INK),
+        )
 }
 
 fn database_bytes(directory: &Path) -> u64 {
@@ -1551,8 +2228,8 @@ pub(super) fn settings_page(
                     move || tab.set(SettingsTab::General),
                 ))
                 .child(settings_tab(
-                    "settings-tab-updates",
-                    "settings-tab-indicator-updates",
+                    "settings-tab-update",
+                    "settings-tab-indicator-update",
                     "更新",
                     move || tab.get() == SettingsTab::Updates,
                     move || tab.set(SettingsTab::Updates),
@@ -1583,7 +2260,17 @@ pub(super) fn settings_page(
             runtime.advanced(),
         )
         .into_element(),
-        SettingsTab::Updates => updates_settings(runtime.store()).into_element(),
+        SettingsTab::Updates => {
+            #[cfg(target_os = "windows")]
+            {
+                updates_settings(runtime.store(), runtime.update().as_ref(), desktop.clone())
+                    .into_element()
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                updates_settings_without_service(runtime.store()).into_element()
+            }
+        }
         SettingsTab::Library => {
             #[cfg(target_os = "windows")]
             {
@@ -1612,6 +2299,18 @@ fn format_time(seconds: u64) -> String {
     chrono::DateTime::from_timestamp(seconds, 0).map_or_else(
         || seconds.to_string(),
         |time| time.format("%Y-%m-%d %H:%M UTC").to_string(),
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn format_update_time(seconds: i64) -> String {
+    chrono::DateTime::from_timestamp(seconds, 0).map_or_else(
+        || seconds.to_string(),
+        |time| {
+            time.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        },
     )
 }
 

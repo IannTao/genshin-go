@@ -391,10 +391,6 @@ impl AppUpdateService {
     /// helper waits for this process to exit before swapping files. A read-only
     /// directory is refused with a manual-download message; the launcher never
     /// asks for elevation, so no UAC prompt appears.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the settings update card wires install in #157")
-    )]
     pub(crate) fn install_downloaded(&self) -> Result<InstallOutcome, String> {
         let state = self.state();
         if state.phase != UpdatePhase::Ready {
@@ -432,10 +428,6 @@ impl AppUpdateService {
     ///
     /// The archive's name, version and SHA-256 are checked before anything is
     /// staged, and the swap uses the same helper as an update.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the settings update card wires rollback in #157")
-    )]
     pub(crate) fn rollback(&self) -> Result<InstallOutcome, String> {
         let state = self.state();
         let archive = state
@@ -459,6 +451,21 @@ impl AppUpdateService {
         let resolved = install::current_installation()
             .ok_or_else(|| self.install_failed("当前运行方式不支持应用内回滚"))?;
         self.start_install(&resolved, &archive, &InstallIntent::Rollback { version })
+    }
+
+    /// Records that the player does not want the named manifest version.
+    ///
+    /// A skipped version stays visible as "已跳过" after a manual check while
+    /// the running version is unchanged. The downloaded archive, if any, is
+    /// kept so the player can still install it explicitly.
+    pub(crate) fn skip_version(&self, version: &str) {
+        self.update_state(|state| {
+            state.skipped_version = Some(version.to_owned());
+            if state.version.as_deref() == Some(version) {
+                state.phase = UpdatePhase::UpToDate;
+                state.message = Some(format!("已忽略版本 {version}，手动检查仍会显示已跳过"));
+            }
+        });
     }
 
     fn start_install(
@@ -570,13 +577,6 @@ impl AppUpdateService {
     /// Requests cancellation of the running check or download.
     ///
     /// The partial archive is kept so a later check can resume it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the settings update card wires cancellation in #157"
-        )
-    )]
     pub(crate) fn cancel(&self) -> bool {
         let guard = self
             .inner
