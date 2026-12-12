@@ -19,7 +19,7 @@ cargo run -p genshin-go-workbench --example generate_login_fixture
 
 ## 库存与成就聚合
 
-`recorded_inventory.json` 是在同一登录握手之后继续重放五条 KCP 数据帧的合成包序列：登录响应、两批物品（先武器后圣遗物，各带材料以越过条目阈值）、角色列表与成就列表。各数据帧使用互不相同的 command id 与任意外层字段号，用来验证识别器只依据结构特征；合成 `GUID` 以游戏 UID `800000001` 为高位，物品批次按 `GUID` 合并。`recorded_inventory_expected.json` 是人工核对过的 GOOD v3 期望导出，覆盖正式角色过滤、等级/突破/命座/天赋、武器精炼、圣遗物副词条聚合与未激活词条、半进位取整及仅带有效完成时间戳的成就。
+`recorded_inventory.json` 是在同一登录握手之后继续重放五条 KCP 数据帧的合成包序列：登录响应、两批物品（先武器后圣遗物，各带材料以越过条目阈值）、角色列表与成就列表。各数据帧使用互不相同的 command id 与任意外层字段号，用来验证识别器只依据结构特征；合成 `GUID` 以游戏 UID `800000001` 为高位，物品批次按 `GUID` 合并。`recorded_inventory_expected.json` 是人工核对过的 GOOD v3 期望导出，覆盖正式角色过滤、等级/突破/命座/天赋、武器精炼、圣遗物主词条与副词条聚合（主词条来自 `game-data-v2` 的 `mainProps`）、材料 GOOD 键聚合（来自 `materials`）、未激活词条、半进位取整及仅带有效完成时间戳的成就。
 
 重新生成：
 

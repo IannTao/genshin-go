@@ -126,14 +126,15 @@ levels, source time, and local receipt time.
 ## Windows game data tables
 
 The built-in capture pipeline translates game IDs with a self-hosted mapping
-subset. The launcher refreshes `game-data.json` from the `game-data` GitHub
+subset. The launcher refreshes `game-data-v2.json` from the `game-data` GitHub
 release at most once every 24 hours, keeps the last valid copy under
-`<app data>/game-data.json`, and falls back to the bundled
-`assets/game-data.json` on the first offline run. Failed refreshes and invalid
+`<app data>/game-data-v2.json`, and falls back to the bundled
+`assets/game-data-v2.json` on the first offline run. Failed refreshes and invalid
 catalogs leave the previous cache untouched; missing mappings are reported as
-category warnings while the rest of the captured data is still saved. See
-[game data distribution](docs/game-data.md) for the generation and publishing
-commands.
+category warnings while the rest of the captured data is still saved. The legacy
+`game-data.json` asset stays published for older clients but is not read by this
+build. See [game data distribution](docs/game-data.md) for the generation,
+publishing, compatibility, and rollback commands.
 
 ## Windows launcher updates
 
@@ -345,7 +346,7 @@ and the NSH checks and tests for both the root project and the interaction fixtu
 Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR`
 that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
-and reproducible, point `GENSHIN_GO_GAME_DATA` at `assets/game-data.json`
+and reproducible, point `GENSHIN_GO_GAME_DATA` at `assets/game-data-v2.json`
 so game data tables never hit GitHub during tests, point
 `GENSHIN_GO_ENCYCLOPEDIA_URL` at a loopback fixture URL, set
 `GENSHIN_GO_ENCYCLOPEDIA_FIXTURE` to `valid,corrupt,timeout` for the update success,

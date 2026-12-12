@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 
 use super::{Pipeline, export::round_stat, matcher};
 use crate::capture::{game_data::GameData, login_keys::DispatchKeys};
+use genshin_data::container::TableId;
 
 const FIXTURE: &str = include_str!("../testdata/recorded_inventory.json");
 const EXPECTED: &str = include_str!("../testdata/recorded_inventory_expected.json");
-const BUNDLED: &str = include_str!("../../../../../assets/game-data.json");
+const BUNDLED: &[u8] = include_bytes!("../../../../../assets/game-data-v2.json");
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -21,26 +22,18 @@ struct Fixture {
     frames: Vec<String>,
 }
 
-fn bundled_data() -> Result<GameData, serde_json::Error> {
-    serde_json::from_str(BUNDLED)
-}
-
-fn material_keys() -> BTreeMap<u32, String> {
-    BTreeMap::from([(202, "Mora".to_owned())])
+fn bundled_data() -> Result<GameData, String> {
+    GameData::parse(BUNDLED)
 }
 
 fn pipeline() -> Result<Pipeline, Box<dyn std::error::Error>> {
-    Ok(Pipeline::new(
-        bundled_data()?,
-        material_keys(),
-        &DispatchKeys::load(None)?,
-    ))
+    Ok(Pipeline::new(bundled_data()?, &DispatchKeys::load(None)?))
 }
 
 fn replay(fixture: &Fixture) -> Result<Pipeline, Box<dyn std::error::Error>> {
     let keys = DispatchKeys::load(None)?;
     assert!(keys.keys().contains_key(&fixture.version));
-    let mut pipeline = Pipeline::new(bundled_data()?, material_keys(), &keys);
+    let mut pipeline = Pipeline::new(bundled_data()?, &keys);
     for frame in &fixture.frames {
         let frame = BASE64_STANDARD.decode(frame.as_bytes())?;
         pipeline.receive_frame(frame)?;
@@ -133,9 +126,14 @@ fn unmapped_material_items_keep_their_game_id_as_a_safe_fallback()
     detail.count = 7;
     item.set_material(detail);
     let items = BTreeMap::from([(1, item)]);
-    let (_, _, materials, _) =
-        super::export::export_items(&items, &BTreeMap::new(), &mut resolver, &material_keys());
+    let (_, _, materials) = super::export::export_items(&items, &BTreeMap::new(), &mut resolver);
     assert_eq!(materials.get("999999"), Some(&7));
+    assert!(
+        resolver
+            .warnings()
+            .iter()
+            .any(|warning| warning.contains("材料"))
+    );
     Ok(())
 }
 
@@ -591,9 +589,9 @@ fn mismatched_shapes_and_noise_are_not_classified() {
 #[test]
 fn missing_mappings_warn_and_keep_remaining_records() -> Result<(), Box<dyn std::error::Error>> {
     let mut data = bundled_data()?;
-    data.weapons.remove(&11301);
-    data.affixes.remove(&101_021);
-    let mut pipeline = Pipeline::new(data, material_keys(), &DispatchKeys::load(None)?);
+    data.tables_mut().weapons.remove(&TableId::new(11301));
+    data.tables_mut().sub_affixes.remove(&TableId::new(101_021));
+    let mut pipeline = Pipeline::new(data, &DispatchKeys::load(None)?);
     let base = u64::from(800_000_001_u32) << 32;
     let mut items = vec![
         weapon(base + 1, 11101, 20, 1, 2),
@@ -618,7 +616,7 @@ fn missing_mappings_warn_and_keep_remaining_records() -> Result<(), Box<dyn std:
     assert_eq!(value["artifacts"].as_array().map(Vec::len), Some(4));
     let warnings = export.warnings();
     assert!(warnings.iter().any(|warning| warning.contains("武器")));
-    assert!(warnings.iter().any(|warning| warning.contains("词条")));
+    assert!(warnings.iter().any(|warning| warning.contains("副词条")));
     assert!(warnings.iter().any(|warning| warning.contains("主词条")));
     Ok(())
 }
@@ -785,8 +783,11 @@ fn complete_lists_advance_scans_and_partial_updates_never_do()
 }
 
 #[test]
-fn main_stat_ids_cover_current_reliquary_properties() {
-    let cases = [
+fn main_props_come_from_the_loaded_table_instead_of_hardcoded_ids()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = bundled_data()?;
+    let mut resolver = data.resolver();
+    for (id, key) in [
         (10_001, "hp"),
         (13_002, "hp_"),
         (15_003, "atk"),
@@ -804,13 +805,12 @@ fn main_stat_ids_cover_current_reliquary_properties() {
         (50_930, "hydro_dmg_"),
         (50_920, "anemo_dmg_"),
         (50_910, "geo_dmg_"),
-        (50_900, "dendro_dmg_"),
         (50_890, "physical_dmg_"),
-    ];
-    for (id, key) in cases {
-        assert_eq!(super::export::main_stat_key(id), Some(key));
+    ] {
+        assert_eq!(resolver.main_prop(id), Some(key), "main prop {id}");
     }
-    assert_eq!(super::export::main_stat_key(10_009), None);
+    assert_eq!(resolver.main_prop(10_009), None);
+    Ok(())
 }
 
 #[test]

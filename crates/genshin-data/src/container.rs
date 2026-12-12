@@ -185,6 +185,12 @@ impl GameDataTable {
         &self.tables
     }
 
+    /// Returns the capture mapping tables for in-place adjustments.
+    #[must_use]
+    pub fn tables_mut(&mut self) -> &mut GameDataTables {
+        &mut self.tables
+    }
+
     /// Consumes the document and returns its capture mapping tables.
     #[must_use]
     pub fn into_tables(self) -> GameDataTables {
@@ -341,7 +347,8 @@ pub struct ArtifactRow {
 pub struct SubAffixRow {
     /// GOOD stat key the roll modifies.
     pub property: String,
-    /// Roll value in percentage points or flat units.
+    /// Roll value in the game's raw units: a fractional share for percentage
+    /// stats (`0.0117`) and flat points otherwise (`23.9`).
     pub value: f64,
 }
 

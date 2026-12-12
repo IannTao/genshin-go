@@ -892,23 +892,6 @@ struct LibraryLinks {
     return_to: Rc<dyn Fn()>,
 }
 
-/// Builds the captured material item ID to GOOD key index from the game data pack.
-#[cfg(target_os = "windows")]
-fn capture_material_keys(
-    encyclopedia: Option<&crate::encyclopedia::Encyclopedia>,
-) -> std::collections::BTreeMap<u32, String> {
-    let Some(data) = encyclopedia.and_then(|encyclopedia| encyclopedia.data().ok()) else {
-        return std::collections::BTreeMap::new();
-    };
-    data.entries(crate::encyclopedia::Category::Materials)
-        .iter()
-        .filter_map(|entry| {
-            let id = u32::try_from(entry.internal_id()?).ok()?;
-            Some((id, entry.good_key()?.to_owned()))
-        })
-        .collect()
-}
-
 /// Creates the shared cross-page encyclopedia jump and return state.
 fn library_links(page: Signal<Page>) -> LibraryLinks {
     let navigation = crate::encyclopedia::ui::Navigation {
@@ -1069,19 +1052,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         let state = signal(find_installations(host.as_ref()));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
-        let material_keys = {
-            let encyclopedia = encyclopedia.clone();
-            Rc::new(move || capture_material_keys(encyclopedia.as_ref()))
-                as Rc<dyn Fn() -> std::collections::BTreeMap<u32, String>>
-        };
-        #[cfg(target_os = "windows")]
-        let capture = crate::capture::sync::Sync::new(
-            local_db.clone(),
-            host.clone(),
-            profile,
-            revisions,
-            material_keys,
-        );
+        let capture =
+            crate::capture::sync::Sync::new(local_db.clone(), host.clone(), profile, revisions);
         #[cfg(target_os = "windows")]
         let playtime = crate::playtime::PlaytimeSession::new(playtime_db.clone(), host.clone());
         let launch = GameLauncher::new(

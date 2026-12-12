@@ -9,7 +9,7 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
 use auto_artifactarium::r#gen::protos::{
-    AvatarInfo, Equip, Item, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
+    AvatarInfo, Equip, Item, Material, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use protobuf::{CodedOutputStream, Message};
@@ -145,10 +145,13 @@ fn item(guid: u64, item_id: u32, equip: Equip) -> Item {
     item
 }
 
-fn material(guid: u64, item_id: u32) -> Item {
+fn material(guid: u64, item_id: u32, count: u32) -> Item {
     let mut item = Item::new();
     item.item_id = item_id;
     item.guid = guid;
+    let mut detail = Material::new();
+    detail.count = count;
+    item.set_material(detail);
     item
 }
 
@@ -271,11 +274,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         weapon(base + 3, 11302, 1, 0, 0, false),
         weapon(base + 4, 11303, 50, 3, 1, false),
         weapon(base + 5, 11501, 90, 6, 0, false),
-        material(base + 101, 202),
-        material(base + 102, 112_014),
-        material(base + 103, 112_015),
-        material(base + 104, 112_016),
-        material(base + 105, 112_017),
+        material(base + 101, 202, 100_000),
+        material(base + 102, 112_014, 12),
+        material(base + 103, 112_015, 8),
+        material(base + 104, 112_016, 5),
+        material(base + 105, 112_017, 3),
     ];
     let artifacts = [
         artifact(
@@ -291,11 +294,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         artifact(base + 13, 20412, 21, 15_009, &[], &[], false),
         artifact(base + 14, 20412, 3, 15_004, &[101_061, 101_062], &[], false),
         artifact(base + 15, 20412, 10, 15_006, &[101_091], &[], true),
-        material(base + 111, 202),
-        material(base + 112, 112_014),
-        material(base + 113, 112_015),
-        material(base + 114, 112_016),
-        material(base + 115, 112_017),
+        material(base + 111, 202, 5_000),
+        material(base + 112, 112_014, 2),
+        material(base + 113, 112_015, 1),
+        material(base + 114, 112_016, 1),
+        material(base + 115, 112_017, 1),
     ];
     let avatars = [
         avatar(

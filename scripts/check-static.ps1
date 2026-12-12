@@ -180,6 +180,25 @@ try {
         }
     }
 
+    # 4. 内置抓包主词条映射必须完全来自 game-data-v2 的 mainProps，不得在源码里
+    #    重新硬编码 ReliquaryMainPropExcelConfigData 的 ID 集合。
+    $hardcodedMainPropIds = '(?<![\w.])(?:10_00[1-8]|10_9[5-9]0|13_0(?:0[1-9]|10)|14_00[1-9]|15_0(?:0[1-9]|1[0-5])|30_9[3-9]0|50_8[89]0|50_9[0-9]0)(?![\w])'
+    foreach ($file in $rustSources) {
+        if (-not $file.StartsWith('crates/core/src/capture/')) { continue }
+        if ($file -match '(^|/)tests\.rs$|(^|/)tests/' -or $file -match 'testdata') { continue }
+        $lines = Get-Content -LiteralPath $file -Encoding UTF8
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $code = Strip-RustLineComment $lines[$idx]
+            $lineNo = $idx + 1
+            if ($code -match $hardcodedMainPropIds) {
+                $archViolations.Add("${file}:${lineNo}: 禁止硬编码圣遗物主词条 ID，映射必须来自 game-data-v2 的 mainProps 表")
+            }
+            if ($code -match '\b(main_stat_key|main_prop_map)\s*\(') {
+                $archViolations.Add("${file}:${lineNo}: 禁止源码内置圣遗物主词条映射函数，请通过 GameData resolver 查询 mainProps")
+            }
+        }
+    }
+
     if ($archViolations.Count) {
         $archViolations | ForEach-Object { Write-Host $_ }
         throw "检测到 $($archViolations.Count) 处架构边界违规"

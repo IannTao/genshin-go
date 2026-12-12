@@ -11,7 +11,8 @@ use auto_artifactarium::r#gen::protos::{AvatarInfo, Item};
 use serde::Serialize;
 
 use super::AchievementCapture;
-use crate::capture::game_data::{GameData, Resolver, SkillType};
+use crate::capture::game_data::{GameData, Resolver};
+use genshin_data::container::SkillKind;
 
 const FORMAT: &str = "GOOD";
 const VERSION: u8 = 3;
@@ -115,17 +116,12 @@ impl Export {
         achievements: &BTreeSet<u32>,
         achievement_capture: &AchievementCapture,
         data: &GameData,
-        material_keys: &BTreeMap<u32, String>,
     ) -> Self {
         let mut resolver = data.resolver();
         let locations = equipment_locations(characters, &mut resolver);
         let characters = export_characters(characters, &mut resolver);
-        let (weapons, artifacts, materials, missing_main_stats) =
-            export_items(items, &locations, &mut resolver, material_keys);
-        let mut warnings = resolver.warnings();
-        if let Some(warning) = missing_main_stat_warning(&missing_main_stats) {
-            warnings.push(warning);
-        }
+        let (weapons, artifacts, materials) = export_items(items, &locations, &mut resolver);
+        let warnings = resolver.warnings();
         Self {
             format: FORMAT,
             version: VERSION,
@@ -196,9 +192,9 @@ fn export_character(character: &AvatarInfo, resolver: &mut Resolver<'_>) -> Opti
         };
         let level = bounded_u8(u64::from(level), 1, 15).unwrap_or(1);
         match kind {
-            SkillType::Auto => talent.auto = level,
-            SkillType::Skill => talent.skill = level,
-            SkillType::Burst => talent.burst = level,
+            SkillKind::Auto => talent.auto = level,
+            SkillKind::Skill => talent.skill = level,
+            SkillKind::Burst => talent.burst = level,
         }
     }
     Some(Character {
@@ -225,17 +221,10 @@ pub fn export_items(
     items: &BTreeMap<u64, Item>,
     locations: &BTreeMap<u64, String>,
     resolver: &mut Resolver<'_>,
-    material_keys: &BTreeMap<u32, String>,
-) -> (
-    Vec<Weapon>,
-    Vec<Artifact>,
-    BTreeMap<String, u32>,
-    BTreeSet<u32>,
-) {
+) -> (Vec<Weapon>, Vec<Artifact>, BTreeMap<String, u32>) {
     let mut weapons = Vec::new();
     let mut artifacts = Vec::new();
     let mut materials = BTreeMap::<String, u32>::new();
-    let mut missing_main_stats = BTreeSet::new();
     for item in items.values() {
         if item.has_equip() {
             let equip = item.equip();
@@ -257,7 +246,6 @@ pub fn export_items(
                     location,
                     equip.is_locked,
                     resolver,
-                    &mut missing_main_stats,
                 )
             {
                 artifacts.push(artifact);
@@ -265,10 +253,9 @@ pub fn export_items(
         } else if item.has_material() {
             // Unmapped new-version materials keep their game item ID so the
             // inventory can show the original key with a safe fallback hint.
-            let key = material_keys
-                .get(&item.item_id)
-                .cloned()
-                .unwrap_or_else(|| item.item_id.to_string());
+            let key = resolver
+                .material(item.item_id)
+                .map_or_else(|| item.item_id.to_string(), str::to_owned);
             let count = item.material().count;
             materials
                 .entry(key)
@@ -276,7 +263,7 @@ pub fn export_items(
                 .or_insert(count);
         }
     }
-    (weapons, artifacts, materials, missing_main_stats)
+    (weapons, artifacts, materials)
 }
 
 fn export_weapon(
@@ -307,7 +294,6 @@ fn export_artifact(
     location: String,
     lock: bool,
     resolver: &mut Resolver<'_>,
-    missing_main_stats: &mut BTreeSet<u32>,
 ) -> Option<Artifact> {
     let mapped = resolver.artifact(item_id)?;
     let level = bounded_u8(
@@ -315,15 +301,12 @@ fn export_artifact(
         0,
         MAX_ARTIFACT_LEVEL,
     )?;
-    let Some(main_stat_key) = main_stat_key(artifact.main_prop_id) else {
-        missing_main_stats.insert(artifact.main_prop_id);
-        return None;
-    };
+    let main_stat_key = resolver.main_prop(artifact.main_prop_id)?.to_owned();
     Some(Artifact {
         set_key: mapped.set.clone(),
-        slot_key: mapped.slot.good_name().to_owned(),
+        slot_key: mapped.slot.clone(),
         rarity: mapped.rarity,
-        main_stat_key: main_stat_key.to_owned(),
+        main_stat_key,
         level,
         substats: aggregate_substats(&artifact.append_prop_id_list, resolver),
         unactivated_substats: aggregate_substats(&artifact.unactivated_prop_id_list, resolver),
@@ -341,13 +324,22 @@ struct StatGroup {
 
 /// Groups affix rolls by property. `rolls` keeps every roll including the
 /// initial one; `total` is their sum and `initial` is the first roll.
+///
+/// `game-data-v2` keeps the game's raw sub-stat values, where percentage stats
+/// are fractional shares of the stat (for example `0.0117`). GOOD uses display
+/// percentage points (`1.17`), so percentage rows are scaled before rounding.
 fn aggregate_substats(ids: &[u32], resolver: &mut Resolver<'_>) -> Vec<Substat> {
     let mut grouped: BTreeMap<String, StatGroup> = BTreeMap::new();
     for id in ids {
-        let Some(affix) = resolver.affix(*id) else {
+        let Some(affix) = resolver.sub_affix(*id) else {
             continue;
         };
-        let value = affix.value;
+        let percentage = affix.property.ends_with('_');
+        let value = if percentage {
+            affix.value * 100.0
+        } else {
+            affix.value
+        };
         let group = grouped.entry(affix.property.clone()).or_default();
         if group.rolls.is_empty() {
             group.initial = value;
@@ -377,56 +369,4 @@ pub fn round_stat(percentage: bool, value: f64) -> f64 {
     } else {
         (value + 0.5 + 1e-9).floor()
     }
-}
-
-fn missing_main_stat_warning(ids: &BTreeSet<u32>) -> Option<String> {
-    if ids.is_empty() {
-        return None;
-    }
-    let shown = ids
-        .iter()
-        .take(10)
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join("、");
-    let total = if ids.len() > 10 {
-        format!("（共 {} 项）", ids.len())
-    } else {
-        String::new()
-    };
-    Some(format!(
-        "游戏数据表缺少圣遗物主词条映射：{shown}{total}。本次同步已跳过这些条目，请更新游戏数据表。"
-    ))
-}
-
-/// Maps the game's artifact main-property IDs to GOOD keys.
-///
-/// These are `ReliquaryMainPropExcelConfigData` content IDs rather than protocol
-/// field numbers, so they do not rotate with the packet layout. The same
-/// property appears under several rarity-specific IDs. Elemental resistance
-/// main properties (`10009`-`10015`) are not artifact main stats and stay
-/// unmapped.
-pub fn main_stat_key(id: u32) -> Option<&'static str> {
-    Some(match id {
-        10_001 | 13_001 | 14_001 | 15_001 => "hp",
-        10_002 | 13_002 | 15_002 | 10_980 | 30_980 | 50_980 => "hp_",
-        10_003 | 12_001 | 13_003 | 15_003 => "atk",
-        10_004 | 13_004 | 15_004 | 10_990 | 30_990 | 50_990 => "atk_",
-        10_005 | 13_005 | 15_005 => "def",
-        10_006 | 13_006 | 15_006 | 10_970 | 30_970 | 50_970 => "def_",
-        10_007 | 10_960 => "enerRech_",
-        10_008 | 13_010 | 15_007 | 10_950 | 30_930 | 50_880 => "eleMas",
-        13_007 | 30_960 => "critRate_",
-        13_008 | 30_950 => "critDMG_",
-        13_009 | 30_940 => "heal_",
-        15_008 | 50_960 => "pyro_dmg_",
-        15_009 | 50_950 => "electro_dmg_",
-        15_010 | 50_940 => "cryo_dmg_",
-        15_011 | 50_930 => "hydro_dmg_",
-        15_012 | 50_920 => "anemo_dmg_",
-        15_013 | 50_910 => "geo_dmg_",
-        15_014 | 50_900 => "dendro_dmg_",
-        15_015 | 50_890 => "physical_dmg_",
-        _ => return None,
-    })
 }

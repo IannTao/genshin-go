@@ -121,7 +121,7 @@ pwsh -NoProfile -File .\scripts\probe-game-offsets.ps1 `
 
 补强核对顺序：
 
-1. **内部一致性**：GUID 唯一；`config_id` 命中 `assets/game-data.json`；花主词条恒 `hp`、羽恒 `atk`；装备列表与 `equipped_by` 双向一致；单角色单部位不重复。
+1. **内部一致性**：GUID 唯一；`config_id` 命中 `assets/game-data-v2.json`；花主词条恒 `hp`、羽恒 `atk`；装备列表与 `equipped_by` 双向一致；单角色单部位不重复。
 2. **参考导出**：本机 GGScanner GOOD v3 JSON 或 RelicService 导出，按「套装/部位/星级/主词条/等级/锁定」六元组比对；GOOD v3 不含实例 GUID，不能做 GUID 级对照。
 3. **抽样走查**：至少 3 件锚点 + 当前队伍 4 人 + 1 名角色的装备与天赋。角色天赋键是 `proudSkillGroupId`，尾数 `31` 普攻、`32` 战技、`39` 爆发。
 4. **记录差异**：只记录可解释差异（期间强化、换装、正常获取/消耗）；不能解释的差异先停下查偏移。

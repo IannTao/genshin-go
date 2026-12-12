@@ -92,7 +92,13 @@ windowsTest(
     expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
     expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("材料");
-    expect(app.texts()).toContain("材料记录尚未采集");
+    expect(app.texts()).toContain("材料 · 共 5 项 · 第 1/1 页 · 品质");
+    expect(app.texts().join("\n")).toContain("摩拉");
+    expect(app.texts().join("\n")).toContain("数量 105000");
+    expect(app.texts().join("\n")).toContain("沉重号角");
+    expect(app.texts().join("\n")).toContain("数量 14");
+    expect(app.texts().join("\n")).toContain("黑晶号角");
+    expect(app.texts().join("\n")).toContain("数量 6");
     await app.press("成就管理");
     expect(app.texts().some(line => line.startsWith("已完成 3 项"))).toBe(true);
     expect(app.texts().some(line => line.includes("来源：内置抓包"))).toBe(true);

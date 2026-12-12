@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
+genshin-data = { path = "../genshin-data" }
 genshin-go-proxy-protocol = { path = "../proxy-protocol" }
 base64 = "0.22"
 # Inflates the embedded data packs (see `src/assets.rs`).

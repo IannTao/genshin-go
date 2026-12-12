@@ -170,5 +170,12 @@
       "lock": true
     }
   ],
+  "materials": {
+    "BlackBronzeHorn": 9,
+    "BlackCrystalHorn": 6,
+    "GloomyStatuette": 4,
+    "HeavyHorn": 14,
+    "Mora": 105000
+  },
   "achievements": [80001, 82003, 86101]
 }
