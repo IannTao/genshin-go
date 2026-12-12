@@ -18,7 +18,7 @@ async function setupHomeWithPlugins() {
   await app.press("注模");
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
-  expect(app.shows("id:launcher-ordinary-launch >> text:普通启动")).toBe(true);
+  expect(app.shows("id:launcher-ordinary-launch >> text:常规启动")).toBe(true);
 
   await enableFixturePlugins(app);
   await app.press("id:nav-home");
@@ -45,7 +45,7 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   // 开启注入且存在已启用合规插件时，单一主启动按钮展示已启用注入状态。
   expect(app.count("id:launcher-ordinary-launch")).toBe(1);
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏（已启用注入）")).toBe(true);
-  expect(app.texts()).not.toContain("普通启动");
+  expect(app.texts()).not.toContain("常规启动");
 
   // 严格按子目录名字母序（AlphaTool < BetaSub < ZedPlugin）加载对应入口 .dll。
   await app.press("启动游戏（已启用注入）");
@@ -66,13 +66,13 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   expect(app.texts()).toContain("常规启动次数：0");
   expect(app.texts()).toContain("总游戏启动次数：2");
 
-  // 所有合规插件全部关闭时，恢复常规「普通启动」且不请求插件注入。
+  // 所有合规插件全部关闭时，恢复常规启动且不请求插件注入。
   await app.press("id:nav-plugins");
   await app.press("id:plugin-toggle-AlphaTool");
   await app.press("id:plugin-toggle-ZedPlugin");
   await app.press("id:nav-home");
-  expect(app.shows("id:launcher-ordinary-launch >> text:普通启动")).toBe(true);
-  await app.press("普通启动");
+  expect(app.shows("id:launcher-ordinary-launch >> text:常规启动")).toBe(true);
+  await app.press("常规启动");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("注入启动请求：2");
   expect(app.texts()).toContain("常规启动次数：1");
@@ -83,8 +83,8 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   await app.press("id:plugin-toggle-AlphaTool");
   await app.press("id:plugins-injection-switch");
   await app.press("id:nav-home");
-  expect(app.shows("id:launcher-ordinary-launch >> text:普通启动")).toBe(true);
-  await app.press("普通启动");
+  expect(app.shows("id:launcher-ordinary-launch >> text:常规启动")).toBe(true);
+  await app.press("常规启动");
   expect(app.texts()).toContain("注入启动请求：2");
   expect(app.texts()).toContain("常规启动次数：2");
   expect(app.texts()).toContain("总游戏启动次数：4");
@@ -108,7 +108,9 @@ windowsTest("silently falls back to single-instance normal launch without blocki
     expectedTotal += 1;
     await app.waitFor(`总游戏启动次数：${expectedTotal}`);
     expect(app.dialogs()).toHaveLength(0);
-    expect(app.texts()).toContain("已请求启动游戏");
+    expect(
+      app.texts().some(line => line.includes("插件注入启动失败：")),
+    ).toBe(true);
     expect(app.texts()).toContain(`注入启动请求：${expectedPlugins}`);
     expect(app.texts()).toContain(`常规启动次数：${expectedNormal}`);
     expect(app.texts().some(line => line.startsWith("启动失败："))).toBe(false);
@@ -116,7 +118,6 @@ windowsTest("silently falls back to single-instance normal launch without blocki
 
   // 等待提权期间重复点击主启动按钮，仅发起一次注入且最多只生成一个游戏实例。
   await app.press("模拟插件等待提权");
-  await app.press("启动游戏（已启用注入）");
   await app.press("启动游戏（已启用注入）");
   await app.waitFor("注入启动请求：4");
   expect(app.texts()).toContain("总游戏启动次数：3");
@@ -127,7 +128,6 @@ windowsTest("silently falls back to single-instance normal launch without blocki
 
   // 提权等待期间若最终拒绝，亦不重复发起注入且静默回退只创建 1 个常规游戏实例。
   await app.press("模拟插件等待提权");
-  await app.press("启动游戏（已启用注入）");
   await app.press("启动游戏（已启用注入）");
   await app.waitFor("注入启动请求：5");
   await app.press("拒绝插件提权");
@@ -169,7 +169,9 @@ windowsTest("tracks fallback single game handle when plugin injection fails afte
   await appA.press("模拟插件取消提权");
   await appA.press("启动游戏（已启用注入）");
   await appA.waitFor("内置抓包无流量：监听已启动，请从启动器进入游戏并完成登录。");
-  expect(appA.texts()).toContain("已请求启动游戏");
+  expect(
+    appA.texts().some(line => line.includes("插件注入启动失败：")),
+  ).toBe(true);
   expect(appA.texts()).toContain("注入启动请求：1");
   expect(appA.texts()).toContain("常规启动次数：1");
   expect(appA.texts()).toContain("总游戏启动次数：1");
@@ -225,8 +227,8 @@ windowsTest("keeps plugin injection state independent of MiYouShe authorization 
 
   await app.press("米游社");
   await app.press("管理授权");
-  app.onDialog(() => "确认移除账号：10001");
   await app.press("移除账号：10001");
+  await app.press("account-removal-confirm");
   await app.waitFor("尚未保存米哈游账号");
   await app.press("首页");
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏（已启用注入）")).toBe(true);

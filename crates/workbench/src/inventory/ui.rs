@@ -139,7 +139,7 @@ fn browser(
             Ok(history) if history.is_empty() => heading
                 .child(text("暂无背包快照"))
                 .child(text(
-                    "下一步：在「首页」直接启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
+                    "下一步：在「首页」常规启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
                 )),
             Ok(history) => heading.child(snapshot_browser(
                 db.clone(),

@@ -2,6 +2,7 @@ use super::{DesktopHost, GameLaunch, GameProcess, InstallationState, SavedDirect
 use crate::plugins::PluginInjection;
 use nsh_core::prelude::*;
 use std::{
+    cell::Cell,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -12,7 +13,8 @@ use std::{
 pub(super) struct GameLauncher {
     desktop: Rc<dyn DesktopHost>,
     state: Signal<InstallationState>,
-    launching: Signal<bool>,
+    launching: Rc<Cell<bool>>,
+    launching_view: Signal<bool>,
     plugins: Rc<dyn PluginInjection>,
     #[cfg(target_os = "windows")]
     capture: Rc<crate::capture::sync::Sync>,
@@ -28,7 +30,8 @@ impl GameLauncher {
         Self {
             desktop,
             state,
-            launching: signal(false),
+            launching: Rc::new(Cell::new(false)),
+            launching_view: signal(false),
             plugins,
             #[cfg(target_os = "windows")]
             capture,
@@ -37,7 +40,7 @@ impl GameLauncher {
 
     /// Reports whether one launch request is still running.
     pub(super) fn launching(&self) -> Signal<bool> {
-        self.launching
+        self.launching_view
     }
 
     /// Returns the launch button label derived from the same injection plan used by the launcher.
@@ -45,7 +48,7 @@ impl GameLauncher {
         if self.plugins.is_ready() {
             "启动游戏（已启用注入）"
         } else {
-            "直接启动游戏"
+            "常规启动"
         }
     }
 
@@ -63,7 +66,7 @@ impl GameLauncher {
 
     /// Requests one game launch; repeated clicks are ignored until the whole flow finishes.
     pub(super) fn request(&self) {
-        if self.launching.get_untracked() {
+        if self.launching.get() {
             return;
         }
         let Some(directory) = self.current_directory() else {
@@ -73,11 +76,13 @@ impl GameLauncher {
             return;
         };
         self.launching.set(true);
-        let guard = LaunchingGuard(self.launching);
+        self.launching_view.set(true);
+        let guard = LaunchingGuard(self.launching.clone());
         let launcher = self.clone();
         spawn(async move {
             let _guard = guard;
             launcher.run(directory).await;
+            launcher.launching_view.set(false);
         });
     }
 
@@ -187,7 +192,7 @@ async fn resolve_launch(launch: GameLaunch) -> Result<Option<GameProcess>, Strin
     }
 }
 
-struct LaunchingGuard(Signal<bool>);
+struct LaunchingGuard(Rc<Cell<bool>>);
 
 impl Drop for LaunchingGuard {
     fn drop(&mut self) {

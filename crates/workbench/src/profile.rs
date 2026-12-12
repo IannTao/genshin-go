@@ -320,20 +320,15 @@ impl HistoryControls {
             .and_then(|db| db.delete_uid_history(uid))
         {
             Ok(state) => {
-                let profile_changed = self.profile.get_untracked() != state;
                 self.managing.set(false);
-                if profile_changed {
-                    self.focus_manage_button.set(true);
-                }
+                self.focus_manage_button.set(true);
                 self.profile.set(state);
                 self.revisions.notify(RoleDataChanges::all());
                 self.message.set(format!("已清除 UID {uid} 的本机历史记录"));
-                if !profile_changed {
-                    restore_focus(self.manage_handle.get_untracked());
-                }
             }
             Err(error) => {
                 self.message.set(format!("删除历史记录失败：{error}"));
+                restore_focus(self.delete_handle.get_untracked());
             }
         }
         self.deleting.set(false);

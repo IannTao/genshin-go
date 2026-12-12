@@ -1225,7 +1225,7 @@ impl Row {
         let id = self.id;
         let label = self
             .record
-            .map_or_else(|| "未识别的成就 · 未完成".to_owned(), Record::label);
+            .map_or_else(|| "未完成".to_owned(), Record::label);
         let (label, name) = match self.entry(entries) {
             Some(entry) => {
                 let title = &entry.title;
@@ -1238,9 +1238,13 @@ impl Row {
                         )
                     },
                 );
-                (label, title.clone())
+                let name = entry.stage.map_or_else(
+                    || title.clone(),
+                    |stage| format!("{title} · 第 {} 阶段", stage.number),
+                );
+                (label, name)
             }
-            None => (label, "未识别的成就".to_owned()),
+            None => (format!("未识别的成就 · {label}"), "未识别的成就".to_owned()),
         };
         let completed = self.completed();
         let action = if completed {

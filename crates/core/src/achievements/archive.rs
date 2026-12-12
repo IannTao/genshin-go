@@ -220,7 +220,7 @@ impl Record {
         } else {
             format!("进度 {}", self.fields.current)
         };
-        format!("成就 {} · {status} · {progress}", self.id())
+        format!("{status} · {progress}")
     }
 
     pub fn merge(self, other: Self) -> Self {

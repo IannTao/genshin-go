@@ -13,46 +13,35 @@ test("Windows keyboard reaches history deletion in reading order, traps Tab, can
   await app.waitFor("删除历史记录");
   await app.keyboard.press("tab");
 
-  // Leave the real dialog open so the Windows host handles initial Enter, Tab, and Escape.
-  const pause = "等待 Windows 键盘输入";
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(1);
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "删除 UID 1987654321 的历史记录？",
-    buttons: ["取消", "确认删除 UID：1987654321"],
-  });
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  expect(app.texts()).toContain("删除 UID 1987654321 的历史记录？");
 
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
+  // The default focus is 取消: Enter cancels and restores focus to 删除历史记录.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
 
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(2);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
+  // Enter reopens; two Tabs cycle back to 取消 and Enter cancels.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
 
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(3);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("escape")).rejects.toThrow(pause);
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
+  // Escape cancels without clearing.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
 
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(4);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.texts()).toContain("已清除 UID 1987654321 的本机历史记录");
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
+  // Tab moves to 确认删除; Enter clears the history.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("已清除 UID 1987654321 的本机历史记录");
 });

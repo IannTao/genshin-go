@@ -25,13 +25,13 @@ async function setGameSignInMode(
 test("navigates launcher pages and launches from a reopened home without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   expect(app.texts()).toContain("原神启动器");
-  expect(app.texts()).not.toContain("普通启动");
+  expect(app.texts()).not.toContain("常规启动");
   expect(app.texts()).toContain("选择：C:/原神");
   expect(app.texts()).toContain("选择：D:/原神");
   await app.press("选择：D:/原神");
-  expect(app.texts()).not.toContain("普通启动");
+  expect(app.texts()).not.toContain("常规启动");
   await app.press("确认保存目录");
-  expect(app.texts()).toContain("普通启动");
+  expect(app.texts()).toContain("常规启动");
   await app.press("角色资料");
   expect(app.texts()).toContain("创建 UID 数据空间");
   expect(app.texts()).not.toContain("选择游戏目录");
@@ -39,12 +39,12 @@ test("navigates launcher pages and launches from a reopened home without authori
   expect(app.texts()).toContain("尚未保存米哈游账号");
   expect(app.texts()).not.toContain("创建 UID 数据空间");
   await app.press("首页");
-  expect(app.texts()).toContain("普通启动");
+  expect(app.texts()).toContain("常规启动");
 
   await app.press("重新打开启动器");
   await app.setViewport(480, 640);
   expect(app.texts()).toContain("默认目录已载入");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
 });
@@ -265,8 +265,8 @@ test("cancels pending community sign-in retries when the saved account is remove
   await app.press("模拟扫码确认");
   await app.waitFor("签到请求次数：1");
   await app.press("管理授权");
-  app.onDialog(() => "确认移除账号：10001");
   await app.press("移除账号：10001");
+  await app.press("account-removal-confirm");
   await app.wait(7000);
   expect(app.texts()).toContain("签到请求次数：1");
   expect(app.texts()).not.toContain("社区签到：待处理");
@@ -348,8 +348,8 @@ test("keeps game sign-in history isolated when the authorized account changes", 
   await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
 
   await app.press("管理授权");
-  app.onDialog(() => "确认移除账号：10001");
   await app.press("移除账号：10001");
+  await app.press("account-removal-confirm");
   await app.waitFor("已移除米游社授权，已保留 UID 数据");
   expect(app.texts()).not.toContain("原神游戏签到");
 
@@ -480,7 +480,7 @@ test("pauses automatic game sign-in after verification without affecting communi
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain("重试游戏签到");
   expect(app.texts()).toContain(
-    "米游社返回安全验证要求（retcode 1034 / 风险标记），已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。",
+    "米游社要求完成安全验证，已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。",
   );
 
   await app.press("模拟休眠恢复");
@@ -505,7 +505,7 @@ test("pauses game sign-in when authorization expires and resumes after the share
   expect(app.texts()).not.toContain("重试游戏签到");
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain(
-    "米游社授权已失效（-100 / HTTP 401），已暂停社区签到与游戏签到自动执行。请点击「重新扫码：10001」续期共享授权。",
+    "米游社授权已失效，已暂停社区签到与游戏签到自动执行。请点击「重新扫码：10001」续期共享授权。",
   );
 
   await app.press("模拟休眠恢复");
@@ -567,7 +567,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.wait(5000);
   expect(app.texts()).toContain("继续下载");
   expect(app.texts()).not.toContain("暂停下载");
-  expect(app.texts()).not.toContain("普通启动");
+  expect(app.texts()).not.toContain("常规启动");
   expect(texts()).not.toContain(`默认目录：${target}`);
 
   await app.press("下载安装");
@@ -578,7 +578,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.press("模拟下载完成");
   await app.press("首页");
   await app.waitFor("游戏下载并安装完成");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(texts()).toContain(`请求启动：${target}`);
   await app.press("重新打开启动器");
   await app.press("游戏管理");
@@ -617,7 +617,7 @@ test("creates and switches independent game UID spaces without signing in", asyn
   await app.press("角色资料");
   expect(app.texts()).toContain("当前游戏 UID：123456789");
   expect(app.texts()).toContain("切换至 UID：987654321");
-  for (const control of ["读取 UIGF 文件", "读取 UIAF 文件", "读取 GOOD 文件", "角色养成计划"]) {
+  for (const control of ["读取 UIGF 文件", "读取 UIAF 文件", "读取文件", "角色养成计划"]) {
     expect(app.shows(control)).toBe(false);
   }
   await app.press("米游社");
@@ -725,14 +725,13 @@ test("removes the old authorization and restores only the new account with both 
   expect(app.texts()).not.toContain("移除账号：10001");
   await app.press("管理授权");
   await app.press("移除账号：10001");
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "移除米哈游账号 10001？",
-    message: "移除后，米哈游账号 10001 的自动签到将暂停，需重新授权。各 UID 数据空间和本地角色资料会保留。",
-    buttons: ["取消", "确认移除账号：10001"],
-  });
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  expect(app.texts()).toContain("移除米哈游账号 10001？");
+  expect(app.texts()).toContain(
+    "移除后，米哈游账号 10001 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地角色资料会保留。",
+  );
   expect(app.texts()).toContain("米哈游账号：10001");
-  app.onDialog(() => "确认移除账号：10001");
-  await app.press("移除账号：10001");
+  await app.press("account-removal-confirm");
   await app.waitFor("尚未保存米哈游账号");
   await app.press("重新打开启动器");
   await app.press("米游社");
@@ -774,21 +773,22 @@ test("confirms history deletion for the current UID and preserves spaces and aut
   await app.press("角色资料");
   expect(app.texts()).not.toContain("删除历史记录");
   await app.press("资料管理");
-  app.onDialog(() => "取消");
   await app.press("删除历史记录");
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "删除 UID 987654321 的历史记录？",
-    message: "将清除 UID 987654321 在本机数据库中的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
-    buttons: ["取消", "确认删除 UID：987654321"],
-  });
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
+  expect(app.texts()).toContain(
+    "将清除 UID 987654321 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
+  );
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
+  await app.press("profile-history-delete-cancel");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
 
   await app.press("切换至 UID：123456789");
   expect(app.texts()).toContain("当前游戏 UID：123456789");
   await app.press("切换至 UID：987654321");
   await app.press("资料管理");
-  app.onDialog(() => "确认删除 UID：987654321");
   await app.press("删除历史记录");
+  await app.press("profile-history-delete-confirm");
   await app.waitFor("已清除 UID 987654321 的本机历史记录");
   await app.press("重新打开启动器");
   await app.press("米游社");
@@ -979,7 +979,7 @@ test("chooses a discovered installation and keeps the default after reopening", 
   await app.press("米游社");
   expect(app.texts()).toContain("尚未保存米哈游账号");
   await app.press("首页");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
 });
@@ -998,7 +998,7 @@ test("starts the game independently of saved MiYouShe authorization", async () =
   await app.press("检查授权：10001");
   expect(app.texts()).toContain("账号 10001 授权已失效，请重新扫码");
   await app.press("首页");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
   await app.press("米游社");
@@ -1024,7 +1024,7 @@ test("rediscovers a moved installation and restores launch after reopening", asy
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
   await app.press("模拟移动安装");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("启动失败：目录已失效：不是国服官服游戏目录。请重新选择游戏目录。");
   expect(app.texts()).not.toContain("请求启动：D:/原神");
   await app.press("重新打开启动器");
@@ -1037,7 +1037,7 @@ test("rediscovers a moved installation and restores launch after reopening", asy
   await app.press("确认保存目录");
   expect(app.texts()).toContain("默认目录：F:/已移动/原神");
   await app.press("重新打开启动器");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("请求启动：F:/已移动/原神");
 });
 
@@ -1056,7 +1056,7 @@ test("does not claim to save a new default when settings cannot be written", asy
   await app.press("游戏管理");
   expect(app.texts()).toContain("默认目录：C:/原神");
   await app.press("首页");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("请求启动：C:/原神");
 });
 
@@ -1065,7 +1065,7 @@ test("reports a system launch failure without reporting success", async () => {
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
   await app.press("模拟系统启动失败");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("启动失败：系统拒绝启动");
   expect(app.texts()).not.toContain("已请求启动游戏");
 });
@@ -1075,10 +1075,10 @@ test("shows both options on an empty home and opens the existing directory picke
   await app.press("模拟未自动发现安装");
   await app.press("重新打开启动器");
   expect(app.texts()).toContain("未找到游戏。可选择已有游戏目录，或下载国服官服。");
-  expect(app.texts()).not.toContain("普通启动");
+  expect(app.texts()).not.toContain("常规启动");
   expect(app.texts()).toContain("下载安装");
   await app.press("选择已有游戏");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("请求启动：E:/手动目录");
 });
 
@@ -1098,11 +1098,11 @@ test("shows the full path of a single installation before confirmation", async (
   await app.press("重新打开启动器");
   const path = String.raw`D:\Games\原神中文目录\GenshinImpactInstallationWithALongFolderName\Genshin Impact Game`;
   expect(app.texts()).toContain(path);
-  expect(app.texts()).not.toContain("普通启动");
+  expect(app.texts()).not.toContain("常规启动");
   await app.press("确认保存目录");
-  expect(app.texts()).toContain("普通启动");
+  expect(app.texts()).toContain("常规启动");
   await app.press("重新打开启动器");
-  await app.press("普通启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain(`请求启动：${path}`);
 });
 
@@ -1234,6 +1234,7 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.press("id:plugin-toggle-AlphaTool");
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(offSwitchColor);
   await app.press("id:plugin-delete-AlphaTool");
+  await app.press("id:plugins-delete-confirm");
   expect(app.shows("id:plugin-card-AlphaTool")).toBe(false);
   await app.press("验插件盘");
   expect(app.texts().some(line => line.includes("alpha_exists=false"))).toBe(true);
@@ -1360,19 +1361,18 @@ test("navigates removal and history dialogs in reading order and restores focus 
   await app.press("管理授权");
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
-  app.onDialog(() => "取消");
   await app.keyboard.press("enter");
-  expect(app.dialogs()).toHaveLength(1);
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "移除米哈游账号 10001？",
-    buttons: ["取消", "确认移除账号：10001"],
-  });
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  expect(app.texts()).toContain("移除米哈游账号 10001？");
+  expect(app.texts()).toContain("米哈游账号：10001");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(false);
   expect(app.texts()).toContain("米哈游账号：10001");
 
-  app.onDialog(() => "确认移除账号：10001");
   await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  await app.press("account-removal-confirm");
   await app.waitFor("尚未保存米哈游账号");
-  expect(app.dialogs()).toHaveLength(2);
 
   await app.press("模拟签到跨日");
   await app.press("模拟休眠恢复");
@@ -1389,21 +1389,21 @@ test("navigates removal and history dialogs in reading order and restores focus 
   await app.keyboard.press("enter");
   await app.waitFor("删除历史记录");
   await app.keyboard.press("tab");
-  app.onDialog(() => "取消");
   await app.keyboard.press("enter");
-  expect(app.dialogs()).toHaveLength(3);
-  expect(app.dialogs()[2]).toMatchObject({
-    title: "删除 UID 987654321 的历史记录？",
-    buttons: ["取消", "确认删除 UID：987654321"],
-  });
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
 
-  app.onDialog(() => "确认删除 UID：987654321");
   await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
+  expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
+
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.press("profile-history-delete-confirm");
   await app.waitFor("已清除 UID 987654321 的本机历史记录");
-  expect(app.dialogs()).toHaveLength(4);
   expect(app.texts()).not.toContain("删除历史记录");
-  await app.keyboard.press("enter");
+  await app.press("资料管理");
   await app.waitFor("删除历史记录");
 });
 
@@ -1412,8 +1412,7 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   await app.press("fixture-playtime-controls");
   await app.press("游戏管理");
   expect(app.shows("id:playtime-empty")).toBe(true);
-  await app.press("id:playtime-clear");
-  expect(app.dialogs()).toHaveLength(0);
+  expect(app.shows("id:playtime-clear-dialog")).toBe(false);
   await app.press("fixture-playtime-start");
   await app.waitFor("游戏中 · 本次已玩 0 分钟");
   await app.press("fixture-playtime-advance");
@@ -1427,12 +1426,14 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
 
   // The first press only opens the confirmation; its default answer cancels it.
   await app.press("id:playtime-clear");
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "确认清空全部游玩记录？",
-    message: "将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。",
-    buttons: ["取消", "确认清空"],
-    cancelable: false,
-  });
+  expect(app.shows("id:playtime-clear-dialog")).toBe(true);
+  expect(app.texts()).toContain("确认清空全部游玩记录？");
+  expect(app.texts()).toContain(
+    "将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。",
+  );
+  expect(app.texts()).toContain("1 次");
+  await app.press("id:playtime-clear-cancel");
+  expect(app.shows("id:playtime-clear-dialog")).toBe(false);
   expect(app.texts()).toContain("1 次");
 
   // Clearing while the game runs restarts the live session at the clear moment.
@@ -1441,8 +1442,8 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   await app.press("fixture-playtime-advance");
   await app.waitFor("游戏中 · 本次已玩 1 分钟");
 
-  app.onDialog(() => "确认清空");
   await app.press("id:playtime-clear");
+  await app.press("id:playtime-clear-confirm");
   await app.waitFor("游戏中 · 本次已玩 0 分钟");
   expect(app.shows("id:playtime-metric-total-value")).toBe(true);
   expect(app.texts()).toContain("1 次");
@@ -1462,8 +1463,8 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   expect(app.texts()).toContain("1 次");
 
   // Clearing while idle leaves an empty state that also survives a restart.
-  app.onDialog(() => "确认清空");
   await app.press("id:playtime-clear");
+  await app.press("id:playtime-clear-confirm");
   await app.waitFor("暂无游玩记录");
   await app.press("重新打开启动器");
   await app.press("游戏管理");
@@ -1494,14 +1495,13 @@ test("keeps playtime after removing the account and deleting a UID's history", a
 
   await app.press("米游社");
   await app.press("管理授权");
-  app.onDialog(() => "取消");
   await app.press("移除账号：10001");
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "移除米哈游账号 10001？",
-    buttons: ["取消", "确认移除账号：10001"],
-  });
-  app.onDialog(() => "确认移除账号：10001");
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  expect(app.texts()).toContain("移除米哈游账号 10001？");
+  await app.press("account-removal-cancel");
+  expect(app.shows("id:account-removal-dialog")).toBe(false);
   await app.press("移除账号：10001");
+  await app.press("account-removal-confirm");
   await app.waitFor("尚未保存米哈游账号");
 
   await app.press("游戏管理");
@@ -1510,14 +1510,13 @@ test("keeps playtime after removing the account and deleting a UID's history", a
 
   await app.press("角色资料");
   await app.press("资料管理");
-  app.onDialog(() => "取消");
   await app.press("删除历史记录");
-  expect(app.dialogs()[2]).toMatchObject({
-    title: "删除 UID 987654321 的历史记录？",
-    buttons: ["取消", "确认删除 UID：987654321"],
-  });
-  app.onDialog(() => "确认删除 UID：987654321");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
+  await app.press("profile-history-delete-cancel");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   await app.press("删除历史记录");
+  await app.press("profile-history-delete-confirm");
   await app.waitFor("已清除 UID 987654321 的本机历史记录");
 
   await app.press("游戏管理");
@@ -1538,8 +1537,8 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   const longPath = String.raw`D:\Games\原神中文目录\GenshinImpactInstallationWithALongFolderName\Genshin Impact Game`;
   expect(app.texts()).toContain(longPath);
   await app.press("确认保存目录");
-  expect(app.texts()).toContain("普通启动");
-  await app.press("普通启动");
+  expect(app.texts()).toContain("常规启动");
+  await app.press("常规启动");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain(`请求启动：${longPath}`);
   // 内置抓包在登录后异步落库；等本次同步收尾再切换页面，避免与重排竞争。

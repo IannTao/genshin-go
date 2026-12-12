@@ -239,7 +239,7 @@ fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {
                 .text_color(INK),
         )
         .child(text(
-            "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，再前往「首页」点击「直接启动游戏」并登录游戏自动同步已拥有角色。",
+            "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，再前往「首页」点击「常规启动」并登录游戏自动同步已拥有角色。",
         ))
         .child(
             text("角色列表会以卡片网格展示名字、元素、等级、突破、命座与天赋。")
@@ -261,7 +261,7 @@ fn empty_roster_view(uid: &str, strip: View, open_home: Option<Rc<dyn Fn()>>) ->
                 .text_color(INK),
         )
         .child(text(format!(
-            "UID {uid} 暂无已拥有角色记录。下一步：前往「首页」点击「直接启动游戏」并登录游戏，内置抓包会自动同步已拥有角色。"
+            "UID {uid} 暂无已拥有角色记录。下一步：前往「首页」点击「常规启动」并登录游戏，内置抓包会自动同步已拥有角色。"
         )))
         .child(
             text("同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。")

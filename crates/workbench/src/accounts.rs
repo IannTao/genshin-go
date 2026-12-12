@@ -507,6 +507,7 @@ impl AccountControls {
             }
             Err(error) => {
                 self.message.set(format!("移除账号失败：{error}"));
+                genshin_go_ui::keyboard::restore_focus(self.removal_handle.get_untracked());
             }
         }
         self.removing.set(false);
