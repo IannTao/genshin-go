@@ -647,6 +647,14 @@ mod tests {
         bundle_len: u64,
     }
 
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            // Tests assert with `?`, so a panic or early return must still not
+            // leave a staging root behind for the next test or run.
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
     impl Fixture {
         fn clean(self) -> Result<(), String> {
             fs::remove_dir_all(&self.root).map_err(io_error)
@@ -716,12 +724,22 @@ mod tests {
         reason = "one fixture builds the complete official response set"
     )]
     fn fixture(bundle_size: Option<u64>) -> Result<Fixture, String> {
+        static FIXTURE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+        let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|error| error.to_string())?
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-preload-test-{seed}"));
+        let root = std::env::temp_dir().join(format!(
+            "genshin-go-preload-test-{}-{seed}-{sequence}",
+            std::process::id()
+        ));
         fs::create_dir(&root).map_err(io_error)?;
+        // On CI `temp_dir()` is the 8.3 short form (`RUNNER~1`), while the app
+        // stores canonical paths (`runneradmin`). Canonicalising once makes the
+        // fixture and every journal comparison agree; `normalize_directory` is
+        // the same canonical form production uses (no `\\?\` prefix).
+        let root = crate::native_environment::normalize_directory(&root)?;
         let game = root.join("Genshin Impact Game");
         fs::create_dir_all(game.join("YuanShen_Data")).map_err(io_error)?;
         fs::write(game.join("config.ini"), CONFIG_OLD).map_err(io_error)?;
