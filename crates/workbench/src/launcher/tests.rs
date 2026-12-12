@@ -5344,6 +5344,116 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
 
 #[cfg(target_os = "windows")]
 #[test]
+fn growth_lists_traveler_elements_from_the_pack_and_loads_legacy_plans() -> Result<(), String> {
+    const UID: &str = "123450913";
+
+    let mut app = LayoutHarness::open_prepared(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            db.select_uid(UID, true)?;
+            crate::growth::seed_character_plan_for_test(
+                db,
+                UID,
+                "traveler-702",
+                (1, 0, 1),
+                (40, 1, 1),
+            )?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-profile");
+    app.press("profile-tab-growth");
+    assert!(app.has("growth-plan-growth-traveler-702"));
+    app.press("growth-plan-growth-traveler-702");
+    let editor = app.text("launcher-content");
+    assert!(editor.contains("旅行者（火元素）的养成计划"), "{editor}");
+    assert!(editor.contains("摩拉 · 需求"), "{editor}");
+
+    app.type_text("growth-search", "旅行者");
+    let picker = app.text("launcher-content");
+    for element in ["风", "岩", "雷", "水", "火", "冰", "草"] {
+        assert!(
+            picker.contains(&format!("规划旅行者（{element}元素）")),
+            "missing {element} Traveler depot: {picker}"
+        );
+    }
+    app.type_text("growth-search", "奇偶");
+    let picker = app.text("launcher-content");
+    assert!(picker.contains("规划奇偶·男性"), "{picker}");
+    assert!(picker.contains("规划奇偶·女性"), "{picker}");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn inventory_and_roster_links_open_typed_library_details() -> Result<(), String> {
+    const UID: &str = "123450914";
+
+    let mut app = LayoutHarness::open_prepared(
+        1200.0,
+        1100.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            db.select_uid(UID, true)?;
+            let inventory = crate::inventory::archive::Inventory {
+                weapons: vec![crate::inventory::archive::Weapon {
+                    key: "DullBlade".into(),
+                    level: 20,
+                    ascension: 1,
+                    refinement: 1,
+                    location: None,
+                    lock: Some(false),
+                    extra: std::collections::BTreeMap::default(),
+                }],
+                artifacts: Vec::new(),
+                materials: std::collections::BTreeMap::default(),
+            };
+            crate::inventory::save_captured_inventory(db, UID, &inventory, 1_760_000_000_000)?;
+            crate::roster::save_captured(
+                db,
+                UID,
+                &[crate::roster::Character {
+                    guid: Some("guid-anemo".into()),
+                    config_id: Some("10000005".into()),
+                    key: "Traveler".into(),
+                    element: Some("Anemo".into()),
+                    level: 80,
+                    ascension: 5,
+                    constellation: 4,
+                    talent: crate::roster::Talent {
+                        auto: 6,
+                        skill: 7,
+                        burst: 8,
+                    },
+                }],
+                1_760_000_000_000,
+                1_760_000_000_100,
+            )?;
+            Ok(())
+        },
+    )?;
+
+    app.press("nav-inventory");
+    app.press("inventory-weapon-link-dullblade-0");
+    assert!(app.has("encyclopedia-detail-weapons-dullblade"));
+    assert!(app.has("encyclopedia-detail-back"));
+
+    app.press("nav-profile");
+    app.press("profile-tab-roster");
+    app.press("roster-character-open-Traveler-Anemo");
+    assert!(app.has("profile-character-detail-library-link"));
+    app.press("profile-character-detail-library-link");
+    assert!(app.has("encyclopedia-detail-characters-aether"));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
 fn inventory_import_feeds_growth_gap_and_stays_scoped_to_each_uid() -> Result<(), String> {
     const UID_A: &str = "123450911";
     const UID_B: &str = "123450912";

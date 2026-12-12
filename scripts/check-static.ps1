@@ -199,6 +199,20 @@ try {
         }
     }
 
+    # 4b. 业务消费端不得重新内嵌旧静态材料键映射，也不得读取手工成长规则文件。
+    foreach ($file in $rustSources) {
+        if (-not ($file.StartsWith('crates/core/src/') -or $file.StartsWith('crates/workbench/src/'))) { continue }
+        if ($file -match '(^|/)tests\.rs$|(^|/)tests/' -or $file -match 'testdata') { continue }
+        $lines = Get-Content -LiteralPath $file -Encoding UTF8
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $code = Strip-RustLineComment $lines[$idx]
+            $lineNo = $idx + 1
+            if ($code -match 'growth-material-good-keys|weapon-growth-zh-cn|achievement-catalog-zh-cn|growth-rules\.json') {
+                $archViolations.Add("${file}:${lineNo}: 禁止在业务源码中内嵌或读取旧静态材料/成长规则文件，请改用运行时游戏资料包")
+            }
+        }
+    }
+
     if ($archViolations.Count) {
         $archViolations | ForEach-Object { Write-Host $_ }
         throw "检测到 $($archViolations.Count) 处架构边界违规"

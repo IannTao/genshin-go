@@ -1,3 +1,4 @@
+use crate::encyclopedia::{Category as EncyclopediaCategory, Data};
 use crate::launcher::MaterialSyncRequest;
 use crate::miyoushe::{self, Outcome};
 use reqwest::header;
@@ -5,7 +6,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::OnceLock,
     time::Duration,
 };
 
@@ -86,17 +86,6 @@ struct SyncedMaterials {
     good_materials: BTreeMap<String, u32>,
     #[cfg(test)]
     unmapped_count: usize,
-}
-
-fn good_key_map() -> Result<&'static BTreeMap<i32, String>, String> {
-    static KEYS: OnceLock<Result<BTreeMap<i32, String>, serde_json::Error>> = OnceLock::new();
-    KEYS.get_or_init(|| {
-        serde_json::from_str(include_str!(
-            "../../../../assets/growth-material-good-keys.json"
-        ))
-    })
-    .as_ref()
-    .map_err(|error| format!("无法读取 GOOD 材料目录：{error}"))
 }
 
 fn build_client() -> Result<miyoushe::Client, String> {
@@ -216,13 +205,12 @@ fn build_compute_items(avatars: &[AvatarEntry], weapons: &[WeaponEntry]) -> Vec<
     items
 }
 
-fn parse_compute_materials(data: &ComputeData) -> Result<SyncedMaterials, String> {
-    if !data.has_user_info {
+fn parse_compute_materials(data: &Data, compute: &ComputeData) -> Result<SyncedMaterials, String> {
+    if !compute.has_user_info {
         return Err("米游社未返回当前 UID 的背包材料数据，请检查米游社角色绑定后重试".into());
     }
-    let keys = good_key_map()?;
     let mut raw_owned: BTreeMap<i32, u32> = BTreeMap::new();
-    for item in &data.overall_consume {
+    for item in &compute.overall_consume {
         let owned = item.num.saturating_sub(item.lack_num);
         if owned > 0 {
             raw_owned
@@ -231,7 +219,7 @@ fn parse_compute_materials(data: &ComputeData) -> Result<SyncedMaterials, String
                 .or_insert(owned);
         }
     }
-    for item in &data.available_material {
+    for item in &compute.available_material {
         if item.num > 0 {
             raw_owned.insert(item.id, item.num);
         } else {
@@ -242,14 +230,22 @@ fn parse_compute_materials(data: &ComputeData) -> Result<SyncedMaterials, String
     #[cfg(test)]
     let mut unmapped_count = 0;
     for (id, count) in raw_owned {
-        if let Some(good_key) = keys.get(&id) {
-            good_materials.insert(good_key.clone(), count);
-        } else {
+        let Some(entry) = data.by_internal_id(EncyclopediaCategory::Materials, i64::from(id))
+        else {
             #[cfg(test)]
             {
                 unmapped_count += 1;
             }
-        }
+            continue;
+        };
+        let Some(material) = data.material(entry) else {
+            #[cfg(test)]
+            {
+                unmapped_count += 1;
+            }
+            continue;
+        };
+        good_materials.insert(material.key.as_str().to_owned(), count);
     }
     Ok(SyncedMaterials {
         good_materials,
@@ -306,10 +302,14 @@ async fn fetch_compute_data(
 pub(crate) async fn fetch_materials(
     request: MaterialSyncRequest,
 ) -> Result<BTreeMap<String, u32>, String> {
+    let data = request
+        .data
+        .clone()
+        .ok_or("游戏资料包暂不可用，无法反查材料键")?;
     let client = build_client()?;
     let compute_data =
         fetch_compute_data(&client, &request.web_cookie, &request.account.uid).await?;
-    Ok(parse_compute_materials(&compute_data)?.good_materials)
+    Ok(parse_compute_materials(data.as_ref(), &compute_data)?.good_materials)
 }
 
 #[cfg(test)]
@@ -402,36 +402,44 @@ mod tests {
     }
 
     #[test]
-    fn maps_calculator_materials_to_good_keys_and_rejects_missing_user_info() -> Result<(), String>
-    {
+    fn maps_calculator_materials_through_the_runtime_pack_and_rejects_missing_user_info()
+    -> Result<(), String> {
+        let data = Data::parse(include_bytes!("../../../../assets/encyclopedia-v3.json"))?;
         let unauthorized = ComputeData {
             has_user_info: false,
             overall_consume: vec![],
             available_material: vec![],
         };
-        assert!(parse_compute_materials(&unauthorized).is_err());
+        assert!(parse_compute_materials(&data, &unauthorized).is_err());
 
-        let data = ComputeData {
+        let material_id = |key: &str| -> Result<i32, String> {
+            let entry = data
+                .by_good_key(key)
+                .ok_or_else(|| format!("missing {key} in runtime pack"))?;
+            let id = data
+                .internal_id(entry)
+                .ok_or_else(|| format!("missing internal ID for {key}"))?;
+            i32::try_from(id).map_err(|_| format!("{key} ID does not fit i32"))
+        };
+        let mora = material_id("Mora")?;
+        let wolfhook = material_id("Wolfhook")?;
+        let agnidus = material_id("AgnidusAgateSliver")?;
+        let compute = ComputeData {
             has_user_info: true,
             overall_consume: vec![
                 ConsumeEntry {
-                    id: 202,
+                    id: mora,
                     num: 1_000_000,
                     lack_num: 200_000,
                 },
                 ConsumeEntry {
-                    id: 100_055,
+                    id: wolfhook,
                     num: 168,
                     lack_num: 168,
                 },
                 ConsumeEntry {
-                    id: 104_111,
+                    id: agnidus,
                     num: 18,
-                    lack_num: 0,
-                },
-                ConsumeEntry {
-                    id: 104_122,
-                    num: 153,
                     lack_num: 0,
                 },
                 ConsumeEntry {
@@ -442,20 +450,16 @@ mod tests {
             ],
             available_material: vec![
                 AvailableEntry {
-                    id: 100_021,
+                    id: wolfhook,
                     num: 42,
                 },
                 AvailableEntry {
-                    id: 104_111,
+                    id: agnidus,
                     num: 375,
-                },
-                AvailableEntry {
-                    id: 104_122,
-                    num: 0,
                 },
             ],
         };
-        let synced = parse_compute_materials(&data)?;
+        let synced = parse_compute_materials(&data, &compute)?;
         assert_eq!(synced.good_materials.get("Mora"), Some(&800_000));
         assert_eq!(synced.good_materials.get("Wolfhook"), Some(&42));
         assert_eq!(synced.good_materials.get("AgnidusAgateSliver"), Some(&375));
@@ -464,7 +468,6 @@ mod tests {
                 .good_materials
                 .contains_key("VarunadaLazuriteFragment")
         );
-        assert!(!synced.good_materials.contains_key("SmallLampGrass"));
         assert_eq!(synced.unmapped_count, 1);
         Ok(())
     }

@@ -139,13 +139,6 @@ if ([string]::IsNullOrWhiteSpace($GeneratedAt)) {
 }
 
 $materialGoodKeys = @{}
-$materialMapPath = Join-Path $PSScriptRoot '..' 'assets' 'growth-material-good-keys.json'
-if (Test-Path -LiteralPath $materialMapPath -PathType Leaf) {
-    $materialMap = Read-EncyclopediaJson -Path $materialMapPath
-    foreach ($property in $materialMap.PSObject.Properties) {
-        $materialGoodKeys[$property.Name] = [string]$property.Value
-    }
-}
 
 if (-not (Test-Path -LiteralPath $GrowthRulesPath -PathType Leaf)) {
     throw "缺少养成规则：$GrowthRulesPath"
