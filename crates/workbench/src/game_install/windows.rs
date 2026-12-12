@@ -585,7 +585,25 @@ pub(super) fn optional<T>(result: io::Result<T>) -> Result<Option<T>, String> {
     reason = "Converts owned io::Error values in Result::map_err."
 )]
 pub(super) fn io_error(error: io::Error) -> String {
-    error.to_string()
+    // Keep the raw system error in the log for diagnosis; the UI gets a reason
+    // and the next step instead of a bare "os error 5".
+    log::debug!("文件操作失败：{error}");
+    match error.raw_os_error() {
+        Some(5) => {
+            "拒绝访问：当前用户没有该目录或文件的写入权限（Windows 错误 5）。如果游戏安装在 Program Files 等受保护目录，请以管理员身份重启启动器后重试"
+                .into()
+        }
+        Some(32) => {
+            "文件正被其他程序占用（Windows 错误 32），请关闭游戏或占用该文件的程序后重试"
+                .into()
+        }
+        Some(112) => "磁盘空间不足（Windows 错误 112），请清理空间后重试".into(),
+        _ if error.kind() == io::ErrorKind::PermissionDenied => {
+            "拒绝访问：当前用户没有该目录或文件的写入权限，请以管理员身份重启启动器后重试"
+                .into()
+        }
+        _ => format!("系统文件操作失败（{error}）"),
+    }
 }
 
 #[cfg(test)]
@@ -595,6 +613,17 @@ mod tests {
     use prost::Message;
     use std::{future::Future, pin::Pin, thread, time::Duration};
     use url::Url;
+
+    #[test]
+    fn system_write_errors_become_readable_reasons() {
+        let denied = io_error(io::Error::from_raw_os_error(5));
+        assert!(denied.contains("拒绝访问"), "{denied}");
+        assert!(denied.contains("管理员"), "{denied}");
+        assert!(!denied.contains("os error"), "{denied}");
+        assert!(io_error(io::Error::from_raw_os_error(32)).contains("占用"));
+        assert!(io_error(io::Error::from_raw_os_error(112)).contains("磁盘空间不足"));
+        assert!(io_error(io::Error::from(io::ErrorKind::PermissionDenied)).contains("拒绝访问"));
+    }
 
     struct NoNetwork;
 

@@ -331,6 +331,13 @@ pre-repair state (or says where the backups are) without marking completion.
 Files outside the manifest are never touched. A clean scan says
 **校验通过，全部完整，无需修复**.
 
+If the installation lives in a protected directory such as
+`C:\Program Files`, repair is refused before staging anything and the card says
+**当前游戏目录需要管理员权限才能修复**. The selected files are saved, so
+**以管理员身份重启启动器** hands the same task to the elevated instance, where
+**继续修复** finishes exactly those files; **取消** clears the saved task
+instead of leaving a dead end and **开始校验** stays available.
+
 The isolated interaction suite runs the same Rust launcher with a controlled
 application environment. It never launches the real game or writes the user's
 settings:

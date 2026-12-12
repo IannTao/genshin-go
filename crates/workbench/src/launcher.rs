@@ -265,6 +265,20 @@ pub trait GameInstaller {
         Box::pin(async { Err("当前环境不支持修复游戏文件".into()) })
     }
 
+    /// Drops a repair task that waits only for administrator rights.
+    ///
+    /// Only a task that never touched the game files may be dropped; an
+    /// already running repair is refused.
+    fn discard_pending_repair(&self) -> Result<(), String> {
+        Err("当前环境不支持取消修复任务".into())
+    }
+
+    /// Starts this launcher again with administrator rights and closes this
+    /// instance once the restart helper owns the hand-off.
+    fn restart_elevated(&self) -> Result<(), String> {
+        Err("当前运行方式不支持以管理员身份重启启动器".into())
+    }
+
     /// Reads a saved preload task for `pending_preload` callers, if present.
     fn pending_preload(
         &self,

@@ -32,6 +32,8 @@ md5 = "0.8"
 etherparse = "0.16"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 genshin-go-core = { path = "../core", features = ["test-support"] }
+# `start_paused` keeps the manifest-timeout test instant without a 30s sleep.
+tokio = { version = "1", features = ["test-util"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", features = [

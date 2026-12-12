@@ -1031,6 +1031,17 @@ impl AppUpdateService {
             for entry in entries.flatten() {
                 let path = entry.path();
                 let name = path.file_name().and_then(std::ffi::OsStr::to_str);
+                // A process killed during a state write leaves its atomic temp
+                // file behind; it is never read and only accumulates.
+                if name.is_some_and(|name| {
+                    name.starts_with(".state.json.")
+                        && std::path::Path::new(name)
+                            .extension()
+                            .is_some_and(|extension| extension.eq_ignore_ascii_case("tmp"))
+                }) {
+                    let _ = fs::remove_file(path);
+                    continue;
+                }
                 if !name.is_some_and(|name| name.ends_with(".zip.part")) {
                     continue;
                 }

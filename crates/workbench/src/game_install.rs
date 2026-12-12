@@ -264,6 +264,9 @@ impl InstallView {
                 verify::VerifyPhase::Applying => "正在修复游戏文件…",
                 verify::VerifyPhase::Verifying => "正在重新校验…",
                 verify::VerifyPhase::Failed => return "校验或修复失败 · 查看原因".into(),
+                verify::VerifyPhase::NeedsElevation => {
+                    return "修复需要管理员权限 · 查看原因".into();
+                }
                 verify::VerifyPhase::Idle
                 | verify::VerifyPhase::Complete
                 | verify::VerifyPhase::Cancelled => return String::new(),
@@ -431,6 +434,7 @@ impl InstallView {
             verify::VerifyPhase::Complete => "已完成",
             verify::VerifyPhase::Failed => "已失败",
             verify::VerifyPhase::Cancelled => "已取消",
+            verify::VerifyPhase::NeedsElevation => "需要管理员权限",
         }
     }
 
@@ -448,17 +452,19 @@ impl InstallView {
 
     fn can_start_verify(&self) -> bool {
         self.verify_directory.is_some()
+            && self.verify_phase != verify::VerifyPhase::NeedsElevation
             && !self.verify_phase.in_progress()
             && !self.phase.in_progress()
             && !self.update_phase.in_progress()
             && !self.preload_phase.in_progress()
-            && !self.can_resume_repair()
+            && (!self.can_resume_repair() || self.verify_phase == verify::VerifyPhase::Failed)
     }
 
     fn can_offer_repair(&self) -> bool {
         self.verify_report
             .as_ref()
             .is_some_and(|report| !report.is_clean())
+            && self.verify_phase != verify::VerifyPhase::NeedsElevation
             && !self.verify_phase.in_progress()
             && !self.phase.in_progress()
             && !self.update_phase.in_progress()
@@ -604,6 +610,14 @@ impl InstallView {
                 self.verify_resumable = false;
                 self.verify_notice = Some(format!("版本 {target} 的游戏文件完整，无需修复"));
             }
+            Ok(verify::RepairReport::NeedsElevation { .. }) => {
+                self.verify_phase = verify::VerifyPhase::NeedsElevation;
+                self.verify_resumable = false;
+                self.verify_notice = Some(
+                    "当前游戏目录需要管理员权限才能修复：请以管理员身份重启启动器，重启后继续修复即可；取消不会修改任何游戏文件"
+                        .into(),
+                );
+            }
             Ok(verify::RepairReport::Failed { error, rollback }) => {
                 self.verify_phase = verify::VerifyPhase::Failed;
                 self.verify_resumable = matches!(rollback, update::RollbackReport::ManualRepair(_));
@@ -617,9 +631,12 @@ impl InstallView {
                 });
             }
             Err(error) => {
+                // A repair that stopped before writing anything leaves nothing to
+                // resume; the card must offer verification again instead of a
+                // pinned "repair" button.
                 self.verify_phase = verify::VerifyPhase::Failed;
-                self.verify_resumable = true;
-                self.verify_notice = Some(format!("修复失败：{error}，未标记完成"));
+                self.verify_resumable = false;
+                self.verify_notice = Some(format!("修复失败：{error}，未修改游戏文件，可重新校验"));
             }
         }
     }
@@ -1356,6 +1373,8 @@ impl InstallSession {
         let repair_resumer = self.clone();
         let repair_pauser = self.clone();
         let repair_canceller = self.clone();
+        let elevation_restarter = self.clone();
+        let elevation_canceller = self.clone();
         let badge_state = state;
         let notice_state = state;
         let scan_progress_state = state;
@@ -1476,6 +1495,30 @@ impl InstallSession {
                     .flex_row()
                     .flex_wrap()
                     .gap_2()
+                    .child(when(
+                        move || {
+                            state.with(|view| {
+                                view.verify_phase == verify::VerifyPhase::NeedsElevation
+                            })
+                        },
+                        move || {
+                            let elevation_restarter = elevation_restarter.clone();
+                            let elevation_canceller = elevation_canceller.clone();
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(primary_button(
+                                    "以管理员身份重启启动器",
+                                    move || {
+                                        elevation_restarter.restart_elevated();
+                                    },
+                                ))
+                                .child(button("取消", move || {
+                                    elevation_canceller.cancel_elevation();
+                                }))
+                        },
+                    ))
                     .child(when(
                         move || state.with(InstallView::can_start_verify),
                         move || {
@@ -2061,6 +2104,44 @@ impl InstallSession {
     fn cancel_repair(&self) {
         if let Some(control) = self.active_repair.borrow().as_ref() {
             control.cancel();
+        }
+    }
+
+    /// Restarts this launcher with administrator rights after saving the task.
+    fn restart_elevated(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        match installer.restart_elevated() {
+            Ok(()) => state.update(|view| {
+                view.verify_notice = Some("正在以管理员身份重启启动器…".into());
+            }),
+            Err(error) => state.update(|view| {
+                view.verify_notice = Some(format!("无法以管理员身份重启启动器：{error}"));
+            }),
+        }
+    }
+
+    /// Drops the saved task after the player declines the elevated restart.
+    ///
+    /// The task never touched the game files, so clearing it returns the card
+    /// to a plain "verify again" state instead of a dead end.
+    fn cancel_elevation(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        match installer.discard_pending_repair() {
+            Ok(()) => state.update(|view| {
+                view.verify_phase = verify::VerifyPhase::Cancelled;
+                view.verify_resumable = false;
+                view.verify_notice =
+                    Some("已取消管理员权限修复，未修改任何游戏文件，可重新校验".into());
+            }),
+            Err(error) => state.update(|view| {
+                view.verify_notice = Some(format!("无法取消待修复项：{error}"));
+            }),
         }
     }
 
@@ -2794,6 +2875,52 @@ mod tests {
         assert!(view.verify_notice_or_default().contains("备份在 D:\\stage"));
         assert!(view.can_resume_repair());
         assert_eq!(view.repair_continue_label(), "重新修复");
+        // A failed repair must never pin the card: verification is still offered.
+        assert!(view.can_start_verify());
+    }
+
+    #[test]
+    fn a_repair_that_stopped_before_writing_offers_a_new_scan() {
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            None,
+        );
+        view.repair_settle(&Err("无法创建修复暂存目录：拒绝访问".into()), None);
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert!(!view.verify_resumable);
+        assert!(!view.can_resume_repair());
+        assert!(view.can_start_verify());
+        assert!(view.can_offer_repair());
+        assert!(view.verify_notice_or_default().contains("可重新校验"));
+    }
+
+    #[test]
+    fn needing_elevation_shows_the_restart_prompt_instead_of_repair_actions() {
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            None,
+        );
+        view.repair_settle(
+            &Ok(verify::RepairReport::NeedsElevation {
+                directory: PathBuf::from(r"C:\Program Files\Genshin Impact\Genshin Impact Game"),
+                target: "7.2.0".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::NeedsElevation);
+        assert!(view.verify_phase.has_task());
+        assert!(!view.verify_resumable);
+        assert!(!view.can_start_verify());
+        assert!(!view.can_offer_repair());
+        assert!(!view.can_resume_repair());
+        assert_eq!(view.verify_phase_label(), "需要管理员权限");
+        assert_eq!(view.sidebar_label(), "修复需要管理员权限 · 查看原因");
+        assert!(
+            view.verify_notice_or_default()
+                .contains("当前游戏目录需要管理员权限才能修复")
+        );
     }
 
     #[test]

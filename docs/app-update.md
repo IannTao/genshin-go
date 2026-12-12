@@ -162,6 +162,8 @@ gh release list -R IannTao/genshin-go
 
 测试绝不真正安装：用临时目录，并设置 `GENSHIN_GO_APP_UPDATE_APPLY=noop`，此时只 `stage` 校验并丢弃，不执行 `finish`。
 
+回环夹具覆盖成功下载（含中文说明）、Range 续传、资产被改、清单超时、版本不高于当前、清单损坏/字段缺失/通道不符、404/500，以及 zip 穿越路径在 stage 前拒绝；实机替换与回滚记录见 [validation/issue-158.md](validation/issue-158.md)。
+
 ## 本地自检
 
 ```powershell
