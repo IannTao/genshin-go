@@ -162,6 +162,12 @@ pub(super) fn open_directory(directory: &Path) -> Result<(), String> {
         .map_err(|error| format!("无法打开插件文件夹（{error}）"))
 }
 
+pub(super) fn open_url(url: &str) -> Result<(), String> {
+    execute(Path::new(url), Path::new("."), "open", None, SW_SHOWNORMAL)
+        .map(drop)
+        .map_err(|error| format!("无法打开浏览器（{error}）"))
+}
+
 #[expect(
     unsafe_code,
     reason = "Checks an owned Windows process handle without blocking"

@@ -1007,6 +1007,14 @@ mod tests {
         bundle: Vec<u8>,
     }
 
+    impl Drop for UpdateFixture {
+        fn drop(&mut self) {
+            // Tests assert with `?`, so a panic or early return must still not
+            // leave a staging root behind for the next test or run.
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
     impl UpdateFixture {
         fn clean(self) -> Result<(), String> {
             fs::remove_dir_all(&self.root).map_err(io_error)
@@ -1033,12 +1041,22 @@ mod tests {
         reason = "one fixture builds the complete official response set"
     )]
     fn update_fixture() -> Result<UpdateFixture, String> {
+        static FIXTURE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+        let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|error| error.to_string())?
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-update-test-{seed}"));
+        let root = std::env::temp_dir().join(format!(
+            "genshin-go-update-test-{}-{seed}-{sequence}",
+            std::process::id()
+        ));
         fs::create_dir(&root).map_err(io_error)?;
+        // On CI `temp_dir()` is the 8.3 short form (`RUNNER~1`), while the app
+        // stores canonical paths (`runneradmin`). Canonicalising once makes the
+        // fixture and every journal comparison agree; `normalize_directory` is
+        // the same canonical form production uses (no `\\?\` prefix).
+        let root = crate::native_environment::normalize_directory(&root)?;
         let game = root.join("Genshin Impact Game");
         fs::create_dir_all(game.join("YuanShen_Data")).map_err(io_error)?;
         fs::write(game.join(CONFIG), CONFIG_OLD).map_err(io_error)?;
@@ -1227,7 +1245,12 @@ mod tests {
         assert!(fixture.game.join("obsolete.bin").exists());
         let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
         assert!(config.contains("game_version=7.2.0"), "{config}");
-        assert_eq!(pending(&fixture.app_data)?, Some(fixture.game.clone()));
+        assert_eq!(
+            pending(&fixture.app_data)?,
+            Some(crate::native_environment::normalize_directory(
+                &fixture.game
+            )?)
+        );
         fixture.clean()
     }
 

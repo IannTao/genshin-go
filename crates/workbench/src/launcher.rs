@@ -363,6 +363,11 @@ pub trait DesktopHost {
         Err("当前环境不支持打开系统文件夹".into())
     }
 
+    /// Opens an HTTPS page in the user's default browser.
+    fn open_url(&self, _url: &str) -> Result<(), String> {
+        Err("当前环境不支持打开浏览器".into())
+    }
+
     /// Starts the elevated built-in capture helper, or returns an unsupported error.
     ///
     /// A failure here only ends packet capture; callers keep the normal game
@@ -979,29 +984,23 @@ fn install_startup_behaviour(store: SettingsStore) {
     });
 }
 
-/// Starts the delayed application-update check and follows channel changes.
-#[cfg(all(target_os = "windows", not(test)))]
-fn start_app_update(app_data: &Result<AppDataDir, String>, settings: &SettingsRuntime) {
-    let store = settings.store();
-    let preferences = store.app_update();
-    let Some(service) = crate::app_update::start_background(app_data, preferences) else {
-        return;
-    };
-    let last = Rc::new(std::cell::Cell::new(Some(preferences.channel)));
-    effect(move || {
-        let channel = store.settings().updates.app.channel;
-        if last.get() == Some(channel) {
-            return;
-        }
-        last.set(Some(channel));
-        let service = service.clone();
-        spawn(async move {
-            match service.check_after_channel_switch(channel).await {
-                Ok(_) => {}
-                Err(error) => log::debug!("切换更新通道后检查失败：{error}"),
-            }
-        });
-    });
+/// Opens the application-update session and, in the packaged app, schedules the
+/// delayed automatic check. The session is shared with the Settings update tab.
+#[cfg(target_os = "windows")]
+fn start_app_update(
+    app_data: &Result<AppDataDir, String>,
+    settings: &SettingsRuntime,
+) -> Option<crate::app_update::AppUpdateService> {
+    #[cfg(not(test))]
+    {
+        crate::app_update::start_background(app_data, settings.store().app_update())
+    }
+    #[cfg(test)]
+    {
+        let _ = settings;
+        let directory = app_data.as_ref().ok()?;
+        crate::app_update::AppUpdateService::open(directory).ok()
+    }
 }
 
 /// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
@@ -1021,13 +1020,18 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     } = runtime;
     let library = open_library(&app_data);
     let settings = SettingsRuntime::new(&app_data, library.clone());
+    #[cfg(target_os = "windows")]
+    let settings = {
+        let mut settings = settings;
+        let app_update = start_app_update(&app_data, &settings);
+        settings.set_app_update(app_update);
+        settings
+    };
     if startup_behaviour_supported() {
         install_startup_behaviour(settings.store());
     }
     #[cfg(all(target_os = "windows", not(test)))]
     settings.auto_refresh_if_needed();
-    #[cfg(all(target_os = "windows", not(test)))]
-    start_app_update(&app_data, &settings);
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });

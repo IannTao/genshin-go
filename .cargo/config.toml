@@ -1,0 +1,23 @@
+# Build defaults shared by every checkout/worktree of this repository (issue #165).
+
+[build]
+# Development happens on a 20-thread CPU while several agents cold-build in
+# parallel, each with its own target/. Letting every build take all 20 threads
+# saturates the machine (~88% total CPU with three workers) and makes the
+# foreground session stutter, so leave half of the threads free. Override per
+# invocation with `CARGO_BUILD_JOBS=20 cargo ...` or `cargo build -j 20`; the
+# CI runner has fewer cores than this cap, so it is effectively unlimited there.
+jobs = 10
+
+[profile.dev]
+# 1 ("limited") keeps line and module-level debug info but drops variable and
+# type details: panic backtraces still name the source line, while the bulk of
+# target/ and link IO that this UI code does not need goes away. Use
+# `"line-tables-only"` instead if even less is wanted; override locally with
+# `CARGO_PROFILE_DEV_DEBUG=2` (full) or `=0` (none).
+debug = 1
+
+# `[profile.test]` inherits `[profile.dev]` (Cargo defines test = dev plus the
+# test harness flags), so `cargo test` and `cargo clippy --all-targets` get the
+# same reduced debug info without a separate section. Release packaging is
+# untouched: the root Cargo.toml keeps `lto = "fat"` and `codegen-units = 1`.
