@@ -45,7 +45,13 @@
 
 ## 门禁
 
-- `cargo test --locked --lib`
-- `cargo clippy --locked --workspace --all-targets -- -D warnings`
-- `./scripts/check-static.ps1`
-- `./scripts/check-windows.ps1`
+- `cargo test --locked --lib`：337 passed / 1 ignored。
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`：通过。
+- `./scripts/check-static.ps1`：通过。
+- `./scripts/check-windows.ps1 -OnlyNsh -Filter "drives the Updates tab"`：`nsh check` 与目标测试通过。
+
+PR：https://github.com/IannTao/genshin-go/pull/171
+
+提交：`7622003`（验证记录补充提交见 PR 最新 sha）。
+
+完整 `check-windows.ps1` 按新流程交由 PR 的 `Windows checks`，本地不再跑全量。
