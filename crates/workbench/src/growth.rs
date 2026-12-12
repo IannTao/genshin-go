@@ -57,7 +57,7 @@ impl CapturedStock {
             .iter()
             .filter_map(|(key, &count)| {
                 let entry = data.by_good_key(key)?;
-                let id = i32::try_from(data.entry(entry).internal_id()?).ok()?;
+                let id = i32::try_from(data.internal_id(entry)?).ok()?;
                 Some((id, count))
             })
             .collect();
@@ -125,43 +125,94 @@ enum Growth {
 
 impl Catalog {
     fn from_data(data: &Data, kind: Kind) -> Self {
+        let catalog = data.catalog();
         let growth = data.growth();
+        let materials: BTreeMap<i32, String> = catalog
+            .materials
+            .iter()
+            .filter_map(|material| {
+                i32::try_from(material.id.get())
+                    .ok()
+                    .map(|id| (id, material.name.clone()))
+            })
+            .collect();
+        let material_ids: BTreeMap<&str, u32> = catalog
+            .materials
+            .iter()
+            .map(|material| (material.key.as_str(), material.id.get()))
+            .collect();
         let (items, experience) = match kind {
-            Kind::Character => (
-                growth
+            Kind::Character => {
+                let items = catalog
                     .characters
                     .iter()
-                    .map(|character| Item {
-                        key: character.key.clone(),
-                        name: character.name.clone(),
-                        ascension: character.ascension.clone(),
-                        growth: Growth::Character {
-                            wonderland: character.wonderland,
-                            talents: character.talents.clone(),
-                        },
+                    .map(|character| {
+                        let talents = character.skill_depots().first().map_or_default(|depot| {
+                            depot
+                                .talent_costs
+                                .iter()
+                                .map(|step| material_cost_step(&step.materials, &material_ids))
+                                .collect::<Vec<_>>()
+                        });
+                        Item {
+                            key: character.id.to_string(),
+                            name: character.name.clone(),
+                            ascension: character
+                                .ascension_costs
+                                .iter()
+                                .map(|step| material_cost_step(&step.materials, &material_ids))
+                                .collect(),
+                            growth: Growth::Character {
+                                wonderland: false,
+                                talents,
+                            },
+                        }
                     })
-                    .collect(),
-                Curves::Character(growth.character_experience.clone()),
-            ),
-            Kind::Weapon => (
-                growth
+                    .collect();
+                let curve = (1..=100_u8)
+                    .map(|level| {
+                        growth
+                            .and_then(|growth| growth.character_experience.cumulative(level).ok())
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                (items, Curves::Character(curve))
+            }
+            Kind::Weapon => {
+                let items = catalog
                     .weapons
                     .iter()
                     .map(|weapon| Item {
-                        key: weapon.key.clone(),
+                        key: weapon.id.to_string(),
                         name: weapon.name.clone(),
-                        ascension: weapon.ascension.clone(),
+                        ascension: weapon
+                            .ascension_costs
+                            .iter()
+                            .map(|step| material_cost_step(&step.materials, &material_ids))
+                            .collect(),
                         growth: Growth::Weapon {
-                            rarity: weapon.rarity,
-                            quest_levels: weapon.quest_levels.clone(),
+                            rarity: weapon.rarity.value(),
+                            quest_levels: Vec::new(),
                         },
                     })
-                    .collect(),
-                Curves::Weapon(growth.weapon_experience.clone()),
-            ),
+                    .collect();
+                let curves = (1..=5_u8)
+                    .map(|rarity| {
+                        growth
+                            .and_then(|growth| {
+                                crate::encyclopedia::entities::Rarity::from_value(rarity)
+                                    .ok()
+                                    .and_then(|rarity| growth.weapon_experience.curve(rarity).ok())
+                                    .map(|curve| curve.cumulative_by_level().to_vec())
+                            })
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                (items, Curves::Weapon(curves))
+            }
         };
         Self {
-            materials: growth.materials.clone(),
+            materials,
             experience,
             items,
         }
@@ -174,6 +225,19 @@ impl Catalog {
             self.materials.get(&id).map_or("未知材料", String::as_str)
         }
     }
+}
+
+fn material_cost_step(
+    materials: &[crate::encyclopedia::entities::MaterialCost],
+    ids: &BTreeMap<&str, u32>,
+) -> Cost {
+    materials
+        .iter()
+        .filter_map(|cost| {
+            let id = i32::try_from(*ids.get(cost.material.as_str())?).ok()?;
+            Some((id, cost.quantity))
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

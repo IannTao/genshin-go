@@ -56,4 +56,16 @@ jobs:
             throw "资料包超过 16 MiB 上限：$url"
           }
           "已发布资料包：版本 $($document.gameVersion)，来源 $($document.sourceRevision)"
+      - name: Verify the published encyclopedia-v3 pack and deflate baseline
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'encyclopedia-v3.json'
+          $base = "https://github.com/IannTao/genshin-go/releases/download/genshin-db/$name"
+          $path = Join-Path $env:RUNNER_TEMP $name
+          $deflate = "$path.deflate"
+          Invoke-WebRequest -Uri $base -OutFile $path -MaximumRedirection 5
+          Invoke-WebRequest -Uri "$base.deflate" -OutFile $deflate -MaximumRedirection 5
+          ./scripts/publish-encyclopedia-v3.ps1 -Path $path -DeflatePath $deflate
+          "已发布 v3 资料包：$((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)"
 

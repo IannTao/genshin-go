@@ -79,10 +79,14 @@ impl AppDataDir {
         self.root.join("game-data.json")
     }
 
-    /// Returns `<root>/encyclopedia.json`.
+    /// Returns `<root>/encyclopedia-v3.json`.
+    ///
+    /// The versioned name keeps the typed runtime cache beside the older
+    /// `encyclopedia.json` download, so a build that still reads the legacy
+    /// asset never parses a v3 document as v2.
     #[must_use]
     pub fn encyclopedia_path(&self) -> PathBuf {
-        self.root.join("encyclopedia.json")
+        self.root.join("encyclopedia-v3.json")
     }
 
     /// Returns `<root>/image-cache`.

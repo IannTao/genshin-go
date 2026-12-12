@@ -4,12 +4,32 @@
 
 ## 文件与范围
 
-- 仓库内快照：`assets/encyclopedia.json`。编译期内嵌为首次完全离线启动的基线。
+- 运行时快照：`assets/encyclopedia-v3.json`（raw deflate 基线 `assets/encyclopedia-v3.json.deflate`）。编译期内嵌为首次完全离线启动的基线，运行期由 `crates/core/src/encyclopedia.rs` 解析为 `genshin_data::entities::EntityCatalog` 强类型目录。
 - 许可声明：`assets/encyclopedia-LICENSE.txt`（上游 genshin-db 的 MIT 许可与成就版本数据声明）。
-- GitHub 发布资产：`https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json`。固定标签 `genshin-db`，每次更新覆盖同名资产。
-- 运行时缓存：`<应用数据目录>/encyclopedia.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `crates/core/src/encyclopedia.rs` 实现）。
+- GitHub 发布资产：`https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json`（附 `encyclopedia-v3.json.deflate`）。固定标签 `genshin-db`，每次更新覆盖同名资产；旧 `encyclopedia.json` 保留给仍读取动态树的历史构建。
+- 运行时缓存：`<应用数据目录>/encyclopedia-v3.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `crates/core/src/encyclopedia.rs` 实现）。
 
-投影只读取上游 `src/data/ChineseSimplified/` 下的 12 类目录：
+下文保留旧 v2 投影说明供历史构建与旧资产维护参考；当前运行时与游戏资料库已切换到 `encyclopedia-v3`，生成与打包流程见 [genshin-data-repository.md](genshin-data-repository.md)。
+
+## 当前 v3 运行时
+
+加载顺序与旧通道一致：
+
+1. `GENSHIN_GO_ENCYCLOPEDIA` 指定的本地强类型资料包；
+2. `<应用数据目录>/encyclopedia-v3.json` 中通过校验的缓存；
+3. 编译期内嵌的 `assets/encyclopedia-v3.json.deflate` 基线。
+
+每次成功更新先校验 format/version、末尾 SHA-256、`EntityCatalog::validate`、各分类最低条目数与 `growthTable`，然后原子替换缓存与内存快照；下载失败、坏包或超时保留旧缓存。发布 v3 资产：
+
+```powershell
+cargo run --release -p genshin-data-gen -- pack --repository <数据仓库> --output dist
+pwsh -NoProfile -File ./scripts/publish-encyclopedia-v3.ps1 `
+    -Path dist/encyclopedia-v3.json -Apply
+```
+
+脚本会同时上传 `.deflate`、回读 SHA-256，并保留旧 `encyclopedia.json`。
+
+## 旧 v2 投影范围
 
 | 分类 | 内容 | 最低条目数 |
 | --- | --- | --- |
@@ -114,25 +134,35 @@ pwsh -NoProfile -File ./scripts/test-encyclopedia.ps1
 
 该离线测试使用 `tests/data/genshin-db-min/` 的最小裁剪夹具，断言 12 类字段、计数、成就版本兜底、校验和、发布预览与 `-Apply` 上传参数；同时校验仓库内基线 `assets/encyclopedia.json` 能通过生产最低条目数。`scripts/check-windows.ps1` 已包含该测试。
 
-## 发布
+## 发布（当前 v3）
 
-`genshin-db` 是一个固定标签的 GitHub Release，仓库里只有 `game-data` 的自动化发布通道；资料包始终按 `tag = genshin-db`、`asset = encyclopedia.json` 手工或脚本发布，代码中的下载地址与之一一对应。标签不存在时下载地址会稳定返回 404，因此每次改动基线后都必须执行本节的发布步骤。
+`genshin-db` 是一个固定标签的 GitHub Release；当前运行时资料包按 `tag = genshin-db`、`asset = encyclopedia-v3.json`（及 `.deflate`）发布，旧 `encyclopedia.json` 保留。标签不存在时下载地址会稳定返回 404，因此每次改动基线后都必须执行发布步骤：
 
 ```powershell
-pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1          # 只读预览：格式、最低条目数、内容校验和、文件 SHA256
-pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply   # 创建或更新 genshin-db 发布并上传 encyclopedia.json
+pwsh -NoProfile -File ./scripts/publish-encyclopedia-v3.ps1 -Path <dist>/encyclopedia-v3.json          # 只读预览：格式、version、末尾校验和、文件 SHA256
+pwsh -NoProfile -File ./scripts/publish-encyclopedia-v3.ps1 -Path <dist>/encyclopedia-v3.json -Apply   # 上传 JSON 与 deflate 并回读 SHA-256
 ```
 
-发布脚本要求待上传文件名为 `encyclopedia.json`，校验通过后使用 `gh release upload genshin-db ... --clobber` 覆盖固定资产，并回读确认。发布后依次核对：
+发布后依次核对：
 
 ```powershell
 gh release view genshin-db --repo IannTao/genshin-go --json assets
 cargo test --locked --lib published_release_asset -- --ignored  # 真实网络拉取并走生产校验
 ```
 
-第二条命令从发布地址下载资料包，断言 HTTP 成功、大小上限、格式、必要字段、分类最低条目数与校验和全部通过，并把已生效的来源切到 `在线更新`。该测试默认被忽略（不参与离线全量检查），发布后手动运行。该流程不会创建、读取或修改 `game-data` 发布。
+第二条命令从发布地址下载资料包，断言 HTTP 成功、大小上限、格式、`EntityCatalog` 校验、分类最低条目数与末尾校验和全部通过，并把已生效的来源切到 `在线更新`。该测试默认被忽略（不参与离线全量检查），发布后手动运行。该流程不会创建、读取或修改 `game-data` 发布。
 
-## 更新数据
+## 旧 v2 发布与更新
+
+旧动态树资料包仍可用 `publish-encyclopedia.ps1` 维护 `encyclopedia.json`：
+
+```powershell
+pwsh -NoProfile -File ./scripts/publish-encyclopedia.ps1 -Apply
+```
+
+旧流程不创建、读取或修改 `game-data` 发布。
+
+## 旧 v2 更新数据
 
 1. 检出新版 [`theBowja/genshin-db`](https://github.com/theBowja/genshin-db)，按需修改 `-GameVersion` / `-SourceRevision`。
 2. 用「生成流程」重写 `assets/encyclopedia.json`，运行 `./scripts/test-encyclopedia.ps1` 与全量 `./scripts/check-windows.ps1`。

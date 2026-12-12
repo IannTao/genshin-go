@@ -1,19 +1,26 @@
-//! Runtime access to the self-hosted Simplified Chinese encyclopedia data pack.
+//! Runtime access to the self-hosted Simplified Chinese `encyclopedia-v3` pack.
 //!
-//! The bundled baseline always makes a first offline launch usable. A local
-//! cache takes precedence when valid, and an expired cache is refreshed from
-//! the self-hosted release in the background. A new pack replaces the cache
-//! and the in-memory snapshot together only after its checksum, metadata and
-//! all twelve category minimums pass validation.
+//! The runtime loads the pack into the strong typed
+//! [`genshin_data::entities::EntityCatalog`] instead of a dynamic JSON tree, so
+//! every browse query, cross-reference and calculation reads a typed field. The
+//! bundled raw-deflate baseline always makes a first offline launch usable; a
+//! local cache takes precedence when valid, and an expired cache is refreshed
+//! from the versioned self-hosted release in the background. A new pack replaces
+//! the cache and the in-memory snapshot together only after its checksum,
+//! metadata, provenance and every category minimum pass validation.
 
-#![expect(dead_code, reason = "角色/武器详情页与业务联动仍将接入该运行时服务")]
+#![expect(dead_code, reason = "角色/武器详情页由后续任务继续接入属性试算")]
 
 use crate::local_db::{AppDataDir, atomic_write};
+use genshin_data::container::GamePack;
+use genshin_data::entities::{
+    Achievement, AchievementGroup, ArtifactSet, Character, Craft, Domain, Enemy, EntityCatalog,
+    Food, Material, Rarity, Weapon,
+};
+use genshin_data::growth::GrowthTable;
+use genshin_data::keys::InternalId;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
     fs,
     future::Future,
     io,
@@ -25,77 +32,32 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub use genshin_data::{calc, entities, growth, keys};
+
+/// The versioned self-hosted release asset of the typed game resource pack.
 const DATA_URL: &str =
-    "https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json";
+    "https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json";
 /// The bundled pack, raw-deflate compressed (see [`bundled_bytes`]).
-const BUNDLED: &[u8] = include_bytes!("../../../assets/encyclopedia.json.deflate");
+const BUNDLED: &[u8] = include_bytes!("../../../assets/encyclopedia-v3.json.deflate");
 const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
-const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
-const FORMAT: &str = "genshin-go-encyclopedia";
-const SCHEMA_VERSION: u32 = 2;
+const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
 const CHECKSUM_MARKER: &[u8] = b",\"checksum\":\"";
 const HEX: &[u8; 16] = b"0123456789abcdef";
 const TALENT_MAX_LEVEL: u8 = 15;
-const ENEMY_RESISTANCE_ORDER: [(&str, &str); 8] = [
-    ("physical", "物理"),
-    ("pyro", "火"),
-    ("hydro", "水"),
-    ("electro", "雷"),
-    ("cryo", "冰"),
-    ("anemo", "风"),
-    ("geo", "岩"),
-    ("dendro", "草"),
-];
 const LINK_LOOKUP: [Category; 5] = [
     Category::Materials,
-    Category::Artifacts,
+    Category::ArtifactSets,
     Category::Weapons,
     Category::Foods,
     Category::Enemies,
 ];
 
-const SEARCH_FIELDS: &[&str] = &[
-    "title",
-    "description",
-    "effect",
-    "effectName",
-    "effectTemplate",
-    "effect2Pc",
-    "effect4Pc",
-    "filterText",
-    "categoryText",
-    "typeText",
-    "regionName",
-    "domainText",
-    "weaponText",
-    "elementText",
-    "substatText",
-    "mainStatText",
-    "sources",
-    "specialNames",
-    "tags",
-    "affiliation",
-    "constellation",
-    "achievementGroupName",
-    "combat1",
-    "combat2",
-    "combat3",
-    "combatju",
-    "combatsp",
-    "passive1",
-    "passive2",
-    "passive3",
-    "passive4",
-];
-
-/// One of the twelve encyclopedia categories.
+/// One top-level game resource category.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Category {
     Characters,
-    Talents,
-    Constellations,
     Weapons,
-    Artifacts,
+    ArtifactSets,
     Materials,
     Domains,
     Enemies,
@@ -107,12 +69,10 @@ pub enum Category {
 
 impl Category {
     /// Every category in display order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 10] = [
         Self::Characters,
-        Self::Talents,
-        Self::Constellations,
         Self::Weapons,
-        Self::Artifacts,
+        Self::ArtifactSets,
         Self::Materials,
         Self::Domains,
         Self::Enemies,
@@ -122,7 +82,7 @@ impl Category {
         Self::Crafts,
     ];
 
-    /// Returns the upstream section name.
+    /// Returns the stable category key used in test identifiers.
     pub const fn key(self) -> &'static str {
         self.meta().key
     }
@@ -148,20 +108,10 @@ struct CategoryMeta {
     minimum: usize,
 }
 
-const CATEGORY_META: [CategoryMeta; 12] = [
+const CATEGORY_META: [CategoryMeta; 10] = [
     CategoryMeta {
         key: "characters",
         label: "角色",
-        minimum: 100,
-    },
-    CategoryMeta {
-        key: "talents",
-        label: "天赋",
-        minimum: 100,
-    },
-    CategoryMeta {
-        key: "constellations",
-        label: "命座",
         minimum: 100,
     },
     CategoryMeta {
@@ -170,7 +120,7 @@ const CATEGORY_META: [CategoryMeta; 12] = [
         minimum: 200,
     },
     CategoryMeta {
-        key: "artifacts",
+        key: "artifact-sets",
         label: "圣遗物",
         minimum: 50,
     },
@@ -195,7 +145,7 @@ const CATEGORY_META: [CategoryMeta; 12] = [
         minimum: 1_200,
     },
     CategoryMeta {
-        key: "achievementgroups",
+        key: "achievement-groups",
         label: "成就合辑",
         minimum: 50,
     },
@@ -224,69 +174,6 @@ impl EntryRef {
     /// Returns the category that owns this entry.
     pub const fn category(self) -> Category {
         self.category
-    }
-}
-
-/// One projected encyclopedia entry.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Entry {
-    id: Option<i64>,
-    #[serde(default)]
-    ids: Vec<i64>,
-    slug: String,
-    name: String,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    version: String,
-    #[serde(default)]
-    good_key: Option<String>,
-    #[serde(flatten)]
-    details: BTreeMap<String, Value>,
-}
-
-impl Entry {
-    /// Returns the stable upstream slug.
-    pub fn slug(&self) -> &str {
-        &self.slug
-    }
-
-    /// Returns the player-facing Chinese name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Returns the optional Chinese title or epithet.
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    /// Returns the game version recorded for this entry.
-    pub fn version(&self) -> &str {
-        &self.version
-    }
-
-    /// Returns the silent GOOD key, when the entry participates in cross-module lookup.
-    pub fn good_key(&self) -> Option<&str> {
-        self.good_key
-            .as_deref()
-            .filter(|key| !key.trim().is_empty())
-    }
-
-    /// Returns the internal ID when the entry declares one.
-    pub fn internal_id(&self) -> Option<i64> {
-        self.id
-    }
-
-    /// Returns a projected field by its upstream name.
-    pub fn detail(&self, key: &str) -> Option<&Value> {
-        self.details.get(key)
-    }
-
-    /// Returns a projected field as text.
-    pub fn detail_text(&self, key: &str) -> Option<&str> {
-        self.details.get(key).and_then(Value::as_str)
     }
 }
 
@@ -331,75 +218,56 @@ pub enum RefreshOutcome {
     Busy,
 }
 
-/// A validated, immutable encyclopedia snapshot.
-#[derive(Debug)]
+/// A validated, immutable typed encyclopedia snapshot.
 pub struct Data {
     game_version: String,
     source_revision: String,
     generated_at: String,
-    sections: [Vec<Entry>; 12],
-    stats: Stats,
-    curves: Curves,
-    search: Vec<SearchItem>,
-    good_keys: BTreeMap<String, EntryRef>,
-    internal_ids: BTreeMap<(Category, i64), EntryRef>,
-    achievement_ids: BTreeMap<i64, EntryRef>,
-    growth: Growth,
-}
-
-/// The growth rules projected into the data pack.
-#[derive(Clone, Debug)]
-pub struct Growth {
-    pub character_experience: Vec<u32>,
-    pub weapon_experience: Vec<Vec<u32>>,
-    pub characters: Vec<GrowthCharacter>,
-    pub weapons: Vec<GrowthWeapon>,
-    pub materials: BTreeMap<i32, String>,
-}
-
-/// One character's projected ascension and talent consumption rules.
-#[derive(Clone, Debug)]
-pub struct GrowthCharacter {
-    pub key: String,
-    pub name: String,
-    pub wonderland: bool,
-    pub ascension: Vec<Vec<(i32, u32)>>,
-    pub talents: Vec<Vec<(i32, u32)>>,
-}
-
-/// One weapon's projected ascension consumption rules.
-#[derive(Clone, Debug)]
-pub struct GrowthWeapon {
-    pub key: String,
-    pub name: String,
-    pub rarity: u8,
-    pub quest_levels: Vec<u8>,
-    pub ascension: Vec<Vec<(i32, u32)>>,
-}
-
-/// One searchable entry with its normalized Chinese haystack.
-#[derive(Debug)]
-struct SearchItem {
-    entry: EntryRef,
-    name: String,
-    text: String,
+    catalog: EntityCatalog,
+    references: [Vec<EntryRef>; 10],
+    achievement_stages: Vec<(u32, EntryRef)>,
 }
 
 impl Data {
-    /// Parses, checksums and validates one raw data pack.
+    /// Parses, checksums, type-checks and validates one raw `encyclopedia-v3` pack.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let document = trim_newlines(bytes);
-        if document.len() > MAX_DOCUMENT_BYTES {
-            return Err("游戏资料包超过大小限制".into());
-        }
-        let (payload, expected) = checksum_parts(document)?;
-        let actual = sha256_hex(&payload);
-        if actual != expected {
-            return Err("游戏资料包校验和不匹配".into());
-        }
-        let document: Document = serde_json::from_slice(document)
+        let pack = GamePack::<EntityCatalog>::from_bytes(bytes)
             .map_err(|error| format!("游戏资料包格式无效：{error}"))?;
-        Self::from_document(document)
+        Self::from_pack(pack)
+    }
+
+    fn from_pack(pack: GamePack<EntityCatalog>) -> Result<Self, String> {
+        let meta = pack.meta();
+        for (field, value) in [
+            ("gameVersion", meta.game_version.as_str()),
+            ("sourceRevision", meta.source_revision.as_str()),
+            ("generatedAt", meta.generated_at.as_str()),
+        ] {
+            if value.trim().is_empty() {
+                return Err(format!("游戏资料包缺少 {field}"));
+            }
+        }
+        let game_version = meta.game_version.clone();
+        let source_revision = meta.source_revision.clone();
+        let generated_at = meta.generated_at.clone();
+        let catalog = pack.into_body();
+        catalog
+            .validate()
+            .map_err(|error| format!("游戏资料包强类型校验失败：{error}"))?;
+        if catalog.growth_table.is_none() {
+            return Err("游戏资料包缺少 growthTable".into());
+        }
+        validate_categories(&catalog)?;
+        let references = build_references(&catalog);
+        let achievement_stages = build_achievement_stages(&references, &catalog);
+        Ok(Self {
+            game_version,
+            source_revision,
+            generated_at,
+            catalog,
+            references,
+            achievement_stages,
+        })
     }
 
     /// Returns the game version recorded in the pack.
@@ -417,42 +285,181 @@ impl Data {
         &self.generated_at
     }
 
-    /// Returns the growth rules projected into the pack.
-    pub fn growth(&self) -> &Growth {
-        &self.growth
+    /// Returns the strong typed pack body.
+    pub fn catalog(&self) -> &EntityCatalog {
+        &self.catalog
+    }
+
+    /// Returns the growth tables carried by the pack.
+    pub fn growth(&self) -> Option<&GrowthTable> {
+        self.catalog.growth_table.as_ref()
     }
 
     /// Returns every entry in one category.
-    pub fn entries(&self, category: Category) -> &[Entry] {
-        &self.sections[category as usize]
+    pub fn entries(&self, category: Category) -> &[EntryRef] {
+        &self.references[category as usize]
     }
 
-    /// Returns the entry named by an opaque reference.
-    pub fn entry(&self, entry: EntryRef) -> &Entry {
-        &self.sections[entry.category as usize][entry.index]
-    }
-
-    /// Returns the Chinese name named by an opaque reference.
+    /// Returns the player-facing Chinese name named by an opaque reference.
     pub fn name(&self, entry: EntryRef) -> &str {
-        self.entry(entry).name()
+        match entry.category {
+            Category::Characters => &self.catalog.characters[entry.index].name,
+            Category::Weapons => &self.catalog.weapons[entry.index].name,
+            Category::ArtifactSets => &self.catalog.artifact_sets[entry.index].name,
+            Category::Materials => &self.catalog.materials[entry.index].name,
+            Category::Domains => &self.catalog.domains[entry.index].name,
+            Category::Enemies => &self.catalog.enemies[entry.index].name,
+            Category::Achievements => &self.catalog.achievements[entry.index].name,
+            Category::AchievementGroups => &self.catalog.achievement_groups[entry.index].name,
+            Category::Foods => &self.catalog.foods[entry.index].name,
+            Category::Crafts => &self.catalog.crafts[entry.index].name,
+        }
     }
 
-    /// Returns the first entry with a matching slug in one category.
-    pub fn by_slug(&self, category: Category, slug: &str) -> Option<EntryRef> {
-        self.sections[category as usize]
-            .iter()
-            .position(|entry| entry.slug == slug)
-            .map(|index| EntryRef { category, index })
+    /// Returns the stable test identifier of one entry.
+    ///
+    /// Characters, weapons and artifact sets use their lowercase GOOD key, so
+    /// the identifier stays readable without leaking the key into player search.
+    /// Categories without a GOOD key use their deterministic sort position.
+    pub fn slug(&self, entry: EntryRef) -> String {
+        match entry.category {
+            Category::Characters => {
+                let key = self.catalog.characters[entry.index].key.as_str();
+                // Keep the historical Traveler identifier so existing layouts
+                // and cross-links stay stable across the v2 -> v3 switch.
+                if key == "Traveler" {
+                    "aether".to_owned()
+                } else {
+                    key.to_ascii_lowercase()
+                }
+            }
+            Category::Weapons => self.catalog.weapons[entry.index]
+                .key
+                .as_str()
+                .to_ascii_lowercase(),
+            Category::ArtifactSets => self.catalog.artifact_sets[entry.index]
+                .key
+                .as_str()
+                .to_ascii_lowercase(),
+            Category::Materials => self.catalog.materials[entry.index]
+                .key
+                .as_str()
+                .to_ascii_lowercase(),
+            Category::Crafts => format!("craft-{}", self.catalog.crafts[entry.index].id),
+            _ => format!("{}-{}", entry.category.key(), entry.index),
+        }
     }
 
-    /// Returns the first entry with a matching slug across any category.
-    pub fn find_slug(&self, slug: &str) -> Option<EntryRef> {
-        Category::ALL.into_iter().find_map(|category| {
-            self.sections[category as usize]
+    /// Returns the star rarity of one entry when its category records one.
+    pub fn rarity(&self, entry: EntryRef) -> Option<Rarity> {
+        match entry.category {
+            Category::Characters => Some(self.catalog.characters[entry.index].rarity),
+            Category::Weapons => Some(self.catalog.weapons[entry.index].rarity),
+            Category::ArtifactSets => self.catalog.artifact_sets[entry.index]
+                .rarities
                 .iter()
-                .position(|entry| entry.slug == slug)
-                .map(|index| EntryRef { category, index })
+                .copied()
+                .max(),
+            Category::Materials => Some(self.catalog.materials[entry.index].rarity),
+            Category::Foods => Some(self.catalog.foods[entry.index].rarity),
+            _ => None,
+        }
+    }
+
+    /// Returns one character.
+    pub fn character(&self, entry: EntryRef) -> Option<&Character> {
+        (entry.category == Category::Characters)
+            .then(|| self.catalog.characters.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one weapon.
+    pub fn weapon(&self, entry: EntryRef) -> Option<&Weapon> {
+        (entry.category == Category::Weapons)
+            .then(|| self.catalog.weapons.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one artifact set.
+    pub fn artifact_set(&self, entry: EntryRef) -> Option<&ArtifactSet> {
+        (entry.category == Category::ArtifactSets)
+            .then(|| self.catalog.artifact_sets.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one material.
+    pub fn material(&self, entry: EntryRef) -> Option<&Material> {
+        (entry.category == Category::Materials)
+            .then(|| self.catalog.materials.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one domain.
+    pub fn domain(&self, entry: EntryRef) -> Option<&Domain> {
+        (entry.category == Category::Domains)
+            .then(|| self.catalog.domains.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one enemy.
+    pub fn enemy(&self, entry: EntryRef) -> Option<&Enemy> {
+        (entry.category == Category::Enemies)
+            .then(|| self.catalog.enemies.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one achievement.
+    pub fn achievement(&self, entry: EntryRef) -> Option<&Achievement> {
+        (entry.category == Category::Achievements)
+            .then(|| self.catalog.achievements.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one achievement group.
+    pub fn achievement_group(&self, entry: EntryRef) -> Option<&AchievementGroup> {
+        (entry.category == Category::AchievementGroups)
+            .then(|| self.catalog.achievement_groups.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one food.
+    pub fn food(&self, entry: EntryRef) -> Option<&Food> {
+        (entry.category == Category::Foods)
+            .then(|| self.catalog.foods.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns one crafting recipe.
+    pub fn craft(&self, entry: EntryRef) -> Option<&Craft> {
+        (entry.category == Category::Crafts)
+            .then(|| self.catalog.crafts.get(entry.index))
+            .flatten()
+    }
+
+    /// Returns the stable in-game integer ID of one entry.
+    pub fn internal_id(&self, entry: EntryRef) -> Option<u32> {
+        Some(match entry.category {
+            Category::Characters => self.catalog.characters.get(entry.index)?.id.get(),
+            Category::Weapons => self.catalog.weapons.get(entry.index)?.id.get(),
+            Category::ArtifactSets => self.catalog.artifact_sets.get(entry.index)?.id.get(),
+            Category::Materials => self.catalog.materials.get(entry.index)?.id.get(),
+            Category::Domains => self.catalog.domains.get(entry.index)?.id.get(),
+            Category::Enemies => self.catalog.enemies.get(entry.index)?.id.get(),
+            Category::Achievements => self.catalog.achievements.get(entry.index)?.id.get(),
+            Category::AchievementGroups => {
+                self.catalog.achievement_groups.get(entry.index)?.id.get()
+            }
+            Category::Foods => self.catalog.foods.get(entry.index)?.id.get(),
+            Category::Crafts => self.catalog.crafts.get(entry.index)?.id.get(),
         })
+    }
+
+    /// Returns the first entry with a matching slug inside one category.
+    pub fn by_slug(&self, category: Category, slug: &str) -> Option<EntryRef> {
+        self.entries(category)
+            .iter()
+            .copied()
+            .find(|&entry| self.slug(entry) == slug)
     }
 
     /// Returns the first entry with a matching player-facing name in one category.
@@ -461,10 +468,44 @@ impl Data {
         if name.is_empty() {
             return None;
         }
-        self.sections[category as usize]
+        self.entries(category)
             .iter()
-            .position(|entry| entry.name == name)
-            .map(|index| EntryRef { category, index })
+            .copied()
+            .find(|&entry| self.name(entry) == name)
+    }
+
+    /// Returns the first entry with a matching integer ID inside one category.
+    pub fn by_internal_id(&self, category: Category, id: i64) -> Option<EntryRef> {
+        let id = u32::try_from(id).ok().map(InternalId::new)?;
+        let index = match category {
+            Category::Characters => self
+                .catalog
+                .characters
+                .binary_search_by_key(&id, |row| row.id),
+            Category::Weapons => self.catalog.weapons.binary_search_by_key(&id, |row| row.id),
+            Category::ArtifactSets => self
+                .catalog
+                .artifact_sets
+                .binary_search_by_key(&id, |row| row.id),
+            Category::Materials => self
+                .catalog
+                .materials
+                .binary_search_by_key(&id, |row| row.id),
+            Category::Domains => self.catalog.domains.binary_search_by_key(&id, |row| row.id),
+            Category::Enemies => self.catalog.enemies.binary_search_by_key(&id, |row| row.id),
+            Category::Achievements => self
+                .catalog
+                .achievements
+                .binary_search_by_key(&id, |row| row.id),
+            Category::AchievementGroups => self
+                .catalog
+                .achievement_groups
+                .binary_search_by_key(&id, |row| row.id),
+            Category::Foods => self.catalog.foods.binary_search_by_key(&id, |row| row.id),
+            Category::Crafts => self.catalog.crafts.binary_search_by_key(&id, |row| row.id),
+        }
+        .ok()?;
+        Some(EntryRef { category, index })
     }
 
     /// Returns the first linked entry for a cost or reward item.
@@ -481,21 +522,84 @@ impl Data {
             })
     }
 
-    /// Returns the domains whose reward preview lists one artifact set.
+    /// Silently resolves a GOOD key; unknown keys return `None` for caller fallback.
+    ///
+    /// The scan is over the four keyed categories only, so this never becomes a
+    /// player-facing search and never allocates.
+    pub fn by_good_key(&self, key: &str) -> Option<EntryRef> {
+        let key = key.trim();
+        if key.is_empty() {
+            return None;
+        }
+        let character = self.catalog.characters.iter().position(|row| {
+            row.key.as_str() == key
+                || row.loadout_key().as_str() == key
+                || (row.is_traveler()
+                    && entities::Element::ALL
+                        .iter()
+                        .any(|element| element.traveler_good_key() == key))
+        });
+        if let Some(index) = character {
+            return Some(EntryRef {
+                category: Category::Characters,
+                index,
+            });
+        }
+        if let Some(index) = self
+            .catalog
+            .weapons
+            .iter()
+            .position(|row| row.key.as_str() == key)
+        {
+            return Some(EntryRef {
+                category: Category::Weapons,
+                index,
+            });
+        }
+        if let Some(index) = self
+            .catalog
+            .artifact_sets
+            .iter()
+            .position(|row| row.key.as_str() == key)
+        {
+            return Some(EntryRef {
+                category: Category::ArtifactSets,
+                index,
+            });
+        }
+        self.catalog
+            .materials
+            .iter()
+            .position(|row| row.key.as_str() == key)
+            .map(|index| EntryRef {
+                category: Category::Materials,
+                index,
+            })
+    }
+
+    /// Silently resolves any achievement stage ID.
+    pub fn achievement_by_id(&self, id: i64) -> Option<EntryRef> {
+        let id = u32::try_from(id).ok()?;
+        self.achievement_stages
+            .binary_search_by_key(&id, |(stage, _)| *stage)
+            .ok()
+            .map(|index| self.achievement_stages[index].1)
+    }
+
+    /// Returns every domain whose reward preview lists one artifact set.
     pub fn artifact_domains(&self, artifact: EntryRef) -> Vec<EntryRef> {
-        let name = self.entry(artifact).name();
-        self.sections[Category::Domains as usize]
+        let Some(set) = self.artifact_set(artifact) else {
+            return Vec::new();
+        };
+        self.catalog
+            .domains
             .iter()
             .enumerate()
             .filter(|(_, domain)| {
                 domain
-                    .detail("rewardPreview")
-                    .and_then(Value::as_array)
-                    .is_some_and(|rewards| {
-                        rewards
-                            .iter()
-                            .any(|reward| reward.get("name").and_then(Value::as_str) == Some(name))
-                    })
+                    .rewards
+                    .iter()
+                    .any(|reward| reward.item.name == set.name)
             })
             .map(|(index, _)| EntryRef {
                 category: Category::Domains,
@@ -506,13 +610,14 @@ impl Data {
 
     /// Returns every achievement that belongs to one achievement group.
     pub fn achievement_group_members(&self, group: EntryRef) -> Vec<EntryRef> {
-        let name = self.entry(group).name();
-        self.sections[Category::Achievements as usize]
+        let Some(group) = self.achievement_group(group) else {
+            return Vec::new();
+        };
+        self.catalog
+            .achievements
             .iter()
             .enumerate()
-            .filter(|(_, achievement)| {
-                achievement.detail_text("achievementGroupName") == Some(name)
-            })
+            .filter(|(_, achievement)| achievement.group == group.id)
             .map(|(index, _)| EntryRef {
                 category: Category::Achievements,
                 index,
@@ -522,415 +627,371 @@ impl Data {
 
     /// Returns the characters and weapons whose ascension or talent costs include a material.
     pub fn material_users(&self, material: EntryRef) -> MaterialUsers {
-        let entry = self.entry(material);
-        let id = entry.internal_id();
-        let name = entry.name();
-        let mut characters = self.matching_users(Category::Characters, id, name);
-        let talent_users = self.sections[Category::Talents as usize]
-            .iter()
-            .filter(|entry| cost_includes(entry.detail("costs"), id, name))
-            .filter_map(|entry| self.by_slug(Category::Characters, entry.slug()))
-            .collect::<Vec<_>>();
-        characters.extend(talent_users);
-        characters.sort_unstable();
-        characters.dedup();
-        MaterialUsers {
-            characters,
-            weapons: self.matching_users(Category::Weapons, id, name),
-        }
-    }
-
-    fn matching_users(&self, category: Category, id: Option<i64>, name: &str) -> Vec<EntryRef> {
-        self.sections[category as usize]
+        let Some(material) = self.material(material) else {
+            return MaterialUsers::default();
+        };
+        let characters = self
+            .catalog
+            .characters
             .iter()
             .enumerate()
-            .filter(|(_, entry)| cost_includes(entry.detail("costs"), id, name))
-            .map(|(index, _)| EntryRef { category, index })
-            .collect()
+            .filter(|(_, character)| {
+                cost_includes(&character.ascension_costs, &material.key)
+                    || character
+                        .skill_depots()
+                        .iter()
+                        .any(|depot| cost_includes(&depot.talent_costs, &material.key))
+            })
+            .map(|(index, _)| EntryRef {
+                category: Category::Characters,
+                index,
+            })
+            .collect();
+        let weapons = self
+            .catalog
+            .weapons
+            .iter()
+            .enumerate()
+            .filter(|(_, weapon)| cost_includes(&weapon.ascension_costs, &material.key))
+            .map(|(index, _)| EntryRef {
+                category: Category::Weapons,
+                index,
+            })
+            .collect();
+        MaterialUsers {
+            characters,
+            weapons,
+        }
     }
 
-    /// Silently resolves a GOOD key; unknown keys return `None` for caller fallback.
-    pub fn by_good_key(&self, key: &str) -> Option<EntryRef> {
-        self.good_keys.get(key).copied()
-    }
-
-    /// Silently resolves an internal ID inside one category.
-    pub fn by_internal_id(&self, category: Category, id: i64) -> Option<EntryRef> {
-        self.internal_ids.get(&(category, id)).copied()
-    }
-
-    /// Silently resolves any achievement stage ID.
-    pub fn achievement_by_id(&self, id: i64) -> Option<EntryRef> {
-        self.achievement_ids.get(&id).copied()
-    }
-
-    /// Searches Chinese names, titles, tags, sources and effect text.
+    /// Searches player-facing Chinese names, titles, titles, effects and prose.
+    ///
+    /// The haystack only contains Simplified Chinese display text, never GOOD
+    /// keys, internal IDs, icon names or other lookup fields. A query without
+    /// Han characters therefore returns no hits.
     pub fn search(&self, query: &str) -> Vec<EntryRef> {
-        let query = query.trim().to_lowercase();
-        if query.is_empty() {
+        let mut terms = query
+            .split_whitespace()
+            .map(han_only)
+            .filter(|term| !term.is_empty())
+            .collect::<Vec<_>>();
+        if terms.is_empty() {
             return Vec::new();
         }
-        let terms = query.split_whitespace().collect::<Vec<_>>();
-        let mut hits = self
-            .search
-            .iter()
-            .filter(|item| terms.iter().all(|term| item.text.contains(term)))
-            .map(|item| (search_rank(&item.name, &query, &terms), item.entry))
-            .collect::<Vec<_>>();
+        terms.sort_unstable();
+        terms.dedup();
+        let mut hits = Vec::new();
+        for category in Category::ALL {
+            for entry in self.entries(category) {
+                if terms
+                    .iter()
+                    .all(|term| self.text_matches(*entry, term.as_str()))
+                {
+                    hits.push((search_rank(self.name(*entry), &terms), *entry));
+                }
+            }
+        }
         hits.sort_by_key(|(rank, entry)| (*rank, *entry));
         hits.into_iter().map(|(_, entry)| entry).collect()
     }
 
-    /// Computes a character's panel stats for one level and ascension phase.
-    pub fn character_stats(
+    /// Returns the maximum level of every ascension phase of one character.
+    pub fn character_level_caps(&self, character: &Character) -> Vec<u8> {
+        let mut caps = vec![20];
+        caps.extend(character.ascension_stats.iter().map(|row| row.max_level));
+        caps
+    }
+
+    /// Returns the maximum level of every ascension phase of one weapon.
+    pub fn weapon_level_caps(&self, weapon: &Weapon) -> Vec<u8> {
+        let mut caps = vec![20];
+        caps.extend(weapon.ascension_stats.iter().map(|row| row.max_level));
+        caps
+    }
+
+    /// Returns one weapon's refinement passive for ranks one to five.
+    pub fn weapon_refinement<'a>(
         &self,
-        slug: &str,
-        level: u8,
-        phase: u8,
-    ) -> Result<CharacterStats, String> {
-        let stat = self
-            .stats
-            .characters
-            .get(slug)
-            .ok_or_else(|| format!("游戏资料包未收录角色属性：{slug}"))?;
-        let caps = promotion_caps(&stat.promotion)?;
-        let index = validate_progress(level, phase, &caps)?;
-        let promotion = &stat.promotion[index];
-        let hp =
-            stat.base.hp * curve(&self.curves.characters, level, &stat.curve.hp)? + promotion.hp;
-        let attack = stat.base.attack * curve(&self.curves.characters, level, &stat.curve.attack)?
-            + promotion.attack;
-        let defense = stat.base.defense
-            * curve(&self.curves.characters, level, &stat.curve.defense)?
-            + promotion.defense;
-        Ok(CharacterStats {
-            hp,
-            attack,
-            defense,
-            crit_rate: stat.base.critrate,
-            crit_damage: stat.base.critdmg,
-            specialized: self.specialized(
-                Category::Characters,
-                slug,
-                stat.specialized.as_str(),
-                promotion.specialized,
-            ),
-        })
-    }
-
-    /// Computes a weapon's base attack and secondary stat for one level and ascension phase.
-    pub fn weapon_stats(&self, slug: &str, level: u8, phase: u8) -> Result<WeaponStats, String> {
-        let stat = self
-            .stats
-            .weapons
-            .get(slug)
-            .ok_or_else(|| format!("游戏资料包未收录武器属性：{slug}"))?;
-        let caps = promotion_caps(&stat.promotion)?;
-        let index = validate_progress(level, phase, &caps)?;
-        let promotion = &stat.promotion[index];
-        let attack = stat.base.attack * curve(&self.curves.weapons, level, &stat.curve.attack)?
-            + promotion.attack;
-        let specialized = stat.base.specialized
-            * curve(&self.curves.weapons, level, &stat.curve.specialized)?
-            + promotion.specialized;
-        Ok(WeaponStats {
-            attack,
-            specialized: self.specialized(
-                Category::Weapons,
-                slug,
-                stat.specialized.as_str(),
-                specialized,
-            ),
-        })
-    }
-
-    /// Returns one character's maximum level for each ascension phase.
-    pub fn character_level_caps(&self, slug: &str) -> Result<Vec<u8>, String> {
-        let stat = self
-            .stats
-            .characters
-            .get(slug)
-            .ok_or_else(|| format!("游戏资料包未收录角色属性：{slug}"))?;
-        promotion_caps(&stat.promotion)
-    }
-
-    /// Returns one weapon's maximum level for each ascension phase.
-    pub fn weapon_level_caps(&self, slug: &str) -> Result<Vec<u8>, String> {
-        let stat = self
-            .stats
-            .weapons
-            .get(slug)
-            .ok_or_else(|| format!("游戏资料包未收录武器属性：{slug}"))?;
-        promotion_caps(&stat.promotion)
-    }
-
-    /// Returns one enemy's elemental and physical resistances in display order.
-    pub fn enemy_resistances(&self, slug: &str) -> Result<Vec<Resistance>, String> {
-        let stat = self
-            .stats
-            .enemies
-            .get(slug)
-            .ok_or_else(|| format!("游戏资料包未收录敌人属性：{slug}"))?;
-        Ok(ENEMY_RESISTANCE_ORDER
-            .iter()
-            .filter_map(|(key, label)| {
-                stat.resistance.get(*key).map(|value| Resistance {
-                    key,
-                    label,
-                    value: *value,
-                })
-            })
-            .collect())
-    }
-
-    /// Returns one weapon's refinement description and values for ranks 1–5.
-    pub fn weapon_refinement(&self, slug: &str, rank: u8) -> Result<Refinement, String> {
+        weapon: &'a Weapon,
+        rank: u8,
+    ) -> Result<&'a genshin_data::entities::RefinementPassive, String> {
         if !(1..=5).contains(&rank) {
             return Err("精炼阶数须为 1 至 5".into());
         }
-        let entry = self
-            .by_slug(Category::Weapons, slug)
-            .map(|entry| self.entry(entry))
-            .ok_or_else(|| format!("游戏资料包未收录武器：{slug}"))?;
-        let key = format!("r{rank}");
-        let refinement = entry
-            .detail(&key)
-            .and_then(Value::as_object)
-            .ok_or_else(|| format!("游戏资料包缺少武器精炼 {rank} 阶数据"))?;
-        let description = refinement
-            .get("description")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("游戏资料包缺少武器精炼 {rank} 阶说明"))?
-            .to_owned();
-        let values = refinement
-            .get("values")
-            .and_then(Value::as_array)
-            .map_or_else(Vec::new, |values| {
-                values
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            });
-        Ok(Refinement {
-            description,
-            values,
-        })
+        weapon
+            .refinements
+            .iter()
+            .find(|passive| passive.rank == rank)
+            .ok_or_else(|| format!("游戏资料包缺少武器精炼 {rank} 阶数据"))
     }
 
     /// Returns one character talent's formatted multiplier rows for levels 1–15.
     pub fn talent_rows(
         &self,
-        slug: &str,
-        talent: Talent,
+        depot: &genshin_data::entities::SkillDepot,
+        talent: calc::CombatTalent,
         level: u8,
-    ) -> Result<Vec<TalentRow>, String> {
+    ) -> Result<Vec<calc::TalentMultiplierRow>, String> {
         if level == 0 || level > TALENT_MAX_LEVEL {
             return Err(format!("天赋等级须为 1 至 {TALENT_MAX_LEVEL}"));
         }
-        let entry = self
-            .by_slug(Category::Talents, slug)
-            .map(|entry| self.entry(entry))
-            .ok_or_else(|| format!("游戏资料包未收录角色天赋：{slug}"))?;
-        let labels = entry
-            .detail(talent.key())
-            .and_then(Value::as_object)
-            .and_then(|combat| combat.get("attributes"))
-            .and_then(Value::as_object)
-            .and_then(|attributes| attributes.get("labels"))
-            .and_then(Value::as_array)
-            .ok_or_else(|| format!("游戏资料包缺少{}倍率标签", talent.label()))?;
-        let params = self
-            .stats
-            .talents
-            .get(slug)
-            .and_then(|talents| talents.get(talent.key()))
-            .ok_or_else(|| format!("游戏资料包缺少{}倍率数值", talent.label()))?;
-        labels
-            .iter()
-            .map(|label| {
-                let label = label
-                    .as_str()
-                    .ok_or_else(|| format!("{}倍率标签格式无效", talent.label()))?;
-                render_talent_row(label, params, usize::from(level))
-            })
-            .collect()
+        calc::talent_multipliers(depot, talent, level).map_err(|error| error.to_string())
     }
 
-    fn specialized(
-        &self,
-        category: Category,
-        slug: &str,
-        stat: &str,
-        value: f64,
-    ) -> Option<Specialized> {
-        if stat.trim().is_empty() {
-            return None;
-        }
-        let label = self
-            .by_slug(category, slug)
-            .map(|entry| self.entry(entry))
-            .and_then(|entry| {
-                entry
-                    .detail_text(match category {
-                        Category::Characters => "substatText",
-                        Category::Weapons => "mainStatText",
-                        _ => return None,
-                    })
-                    .map(str::to_owned)
-            })
-            .unwrap_or_else(|| stat.to_owned());
-        Some(Specialized {
-            stat: stat.to_owned(),
-            label,
-            percent: is_percentage_stat(stat),
-            value,
-        })
-    }
-
-    fn from_document(document: Document) -> Result<Self, String> {
-        if document.format != FORMAT {
-            return Err(format!("游戏资料包格式不受支持：{}", document.format));
-        }
-        if document.version != SCHEMA_VERSION {
-            return Err(format!(
-                "游戏资料包版本不受支持：{}（期望 {SCHEMA_VERSION}）",
-                document.version
-            ));
-        }
-        for (field, value) in [
-            ("gameVersion", document.game_version.as_str()),
-            ("sourceRevision", document.source_revision.as_str()),
-            ("generatedAt", document.generated_at.as_str()),
-        ] {
-            if value.trim().is_empty() {
-                return Err(format!("游戏资料包缺少 {field}"));
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match keeps every category's player-facing search fields visible together"
+    )]
+    fn text_matches(&self, entry: EntryRef, term: &str) -> bool {
+        let hit = |text: &str| text.contains(term);
+        match entry.category {
+            Category::Characters => {
+                let Some(character) = self.catalog.characters.get(entry.index) else {
+                    return false;
+                };
+                if hit(&character.name)
+                    || hit(&character.title)
+                    || hit(&character.description)
+                    || hit(&character.region)
+                    || hit(&character.affiliation)
+                    || hit(&character.constellation)
+                {
+                    return true;
+                }
+                for depot in character.skill_depots() {
+                    for skill in [
+                        &depot.normal_attack,
+                        &depot.elemental_skill,
+                        &depot.elemental_burst,
+                    ] {
+                        if hit(&skill.name) || hit(&skill.description) {
+                            return true;
+                        }
+                    }
+                    if depot
+                        .passives
+                        .iter()
+                        .any(|passive| hit(&passive.name) || hit(&passive.description))
+                    {
+                        return true;
+                    }
+                    if depot
+                        .constellations
+                        .iter()
+                        .any(|level| hit(&level.name) || hit(&level.description))
+                    {
+                        return true;
+                    }
+                }
+                false
             }
+            Category::Weapons => self.catalog.weapons.get(entry.index).is_some_and(|weapon| {
+                hit(&weapon.name)
+                    || hit(&weapon.description)
+                    || hit(&weapon.passive_name)
+                    || weapon
+                        .refinements
+                        .iter()
+                        .any(|passive| hit(&passive.description))
+            }),
+            Category::ArtifactSets => {
+                self.catalog
+                    .artifact_sets
+                    .get(entry.index)
+                    .is_some_and(|set| {
+                        hit(&set.name)
+                            || set.one_piece_effect.as_deref().is_some_and(hit)
+                            || set.two_piece_effect.as_deref().is_some_and(hit)
+                            || set.four_piece_effect.as_deref().is_some_and(hit)
+                            || artifact_pieces(set)
+                                .any(|piece| hit(&piece.name) || hit(&piece.description))
+                    })
+            }
+            Category::Materials => {
+                self.catalog
+                    .materials
+                    .get(entry.index)
+                    .is_some_and(|material| {
+                        hit(&material.name)
+                            || hit(&material.category_text)
+                            || hit(&material.description)
+                            || material.sources.iter().any(|source| hit(source))
+                    })
+            }
+            Category::Domains => self.catalog.domains.get(entry.index).is_some_and(|domain| {
+                hit(&domain.name)
+                    || hit(&domain.region)
+                    || hit(&domain.entrance)
+                    || hit(&domain.description)
+                    || domain.disorder.iter().any(|line| hit(line))
+                    || domain.rewards.iter().any(|reward| hit(&reward.item.name))
+                    || domain.monsters.iter().any(|monster| hit(&monster.name))
+            }),
+            Category::Enemies => self.catalog.enemies.get(entry.index).is_some_and(|enemy| {
+                hit(&enemy.name)
+                    || hit(&enemy.category)
+                    || hit(&enemy.description)
+                    || hit(&enemy.investigation)
+                    || enemy.special_names.iter().any(|name| hit(name))
+            }),
+            Category::Achievements => {
+                self.catalog
+                    .achievements
+                    .get(entry.index)
+                    .is_some_and(|achievement| {
+                        hit(&achievement.name)
+                            || hit(&achievement.title)
+                            || hit(&achievement.description)
+                    })
+            }
+            Category::AchievementGroups => self
+                .catalog
+                .achievement_groups
+                .get(entry.index)
+                .is_some_and(|group| hit(&group.name)),
+            Category::Foods => self.catalog.foods.get(entry.index).is_some_and(|food| {
+                hit(&food.name)
+                    || hit(&food.filter_text)
+                    || hit(&food.effect)
+                    || hit(&food.description)
+                    || food.variants.as_ref().is_some_and(|variants| {
+                        hit(&variants.suspicious.effect)
+                            || hit(&variants.suspicious.description)
+                            || hit(&variants.normal.effect)
+                            || hit(&variants.normal.description)
+                            || hit(&variants.delicious.effect)
+                            || hit(&variants.delicious.description)
+                    })
+                    || food.base_dish.as_ref().is_some_and(|dish| hit(&dish.name))
+                    || food
+                        .character
+                        .as_ref()
+                        .is_some_and(|character| hit(&character.name))
+                    || food
+                        .ingredients
+                        .iter()
+                        .any(|ingredient| hit(&ingredient.item.name))
+            }),
+            Category::Crafts => self.catalog.crafts.get(entry.index).is_some_and(|craft| {
+                hit(&craft.name)
+                    || hit(&craft.filter)
+                    || craft.recipe.iter().any(|item| hit(&item.item.name))
+                    || craft
+                        .alternative_recipes
+                        .iter()
+                        .flatten()
+                        .any(|item| hit(&item.item.name))
+            }),
         }
-        if document.stats.characters.is_empty()
-            || document.stats.weapons.is_empty()
-            || document.stats.talents.is_empty()
-        {
-            return Err("游戏资料包缺少角色、武器或天赋属性数据".into());
-        }
-        if document.curves.characters.is_empty() || document.curves.weapons.is_empty() {
-            return Err("游戏资料包缺少角色或武器成长曲线".into());
-        }
-
-        let growth_document = document.growth;
-        let sections = [
-            document.characters,
-            document.talents,
-            document.constellations,
-            document.weapons,
-            document.artifacts,
-            document.materials,
-            document.domains,
-            document.enemies,
-            document.achievements,
-            document.achievementgroups,
-            document.foods,
-            document.crafts,
-        ];
-        validate_sections(&sections, document.counts)?;
-        let indexes = build_indexes(&sections);
-        let growth = Growth::build(&sections, growth_document)?;
-        Ok(Self {
-            game_version: document.game_version,
-            source_revision: document.source_revision,
-            generated_at: document.generated_at,
-            sections,
-            stats: document.stats,
-            curves: document.curves,
-            search: indexes.search,
-            good_keys: indexes.good_keys,
-            internal_ids: indexes.internal_ids,
-            achievement_ids: indexes.achievement_ids,
-            growth,
-        })
     }
 }
 
-fn validate_sections(sections: &[Vec<Entry>; 12], counts: Counts) -> Result<(), String> {
-    for (category, entries) in Category::ALL.into_iter().zip(sections) {
-        let declared = counts.get(category);
-        if declared != entries.len() {
+fn artifact_pieces(
+    set: &ArtifactSet,
+) -> impl Iterator<Item = &genshin_data::entities::ArtifactPiece> {
+    [
+        &set.pieces.flower,
+        &set.pieces.plume,
+        &set.pieces.sands,
+        &set.pieces.goblet,
+        &set.pieces.circlet,
+    ]
+    .into_iter()
+}
+
+fn cost_includes<T>(costs: &[T], material: &genshin_data::keys::MaterialKey) -> bool
+where
+    T: MaterialOwner,
+{
+    costs.iter().any(|step| {
+        step.materials()
+            .iter()
+            .any(|cost| &cost.material == material)
+    })
+}
+
+trait MaterialOwner {
+    fn materials(&self) -> &[genshin_data::entities::MaterialCost];
+}
+
+impl MaterialOwner for genshin_data::entities::AscensionCost {
+    fn materials(&self) -> &[genshin_data::entities::MaterialCost] {
+        &self.materials
+    }
+}
+
+impl MaterialOwner for genshin_data::entities::TalentCost {
+    fn materials(&self) -> &[genshin_data::entities::MaterialCost] {
+        &self.materials
+    }
+}
+
+fn validate_categories(catalog: &EntityCatalog) -> Result<(), String> {
+    let counts = [
+        (Category::Characters, catalog.characters.len()),
+        (Category::Weapons, catalog.weapons.len()),
+        (Category::ArtifactSets, catalog.artifact_sets.len()),
+        (Category::Materials, catalog.materials.len()),
+        (Category::Domains, catalog.domains.len()),
+        (Category::Enemies, catalog.enemies.len()),
+        (Category::Achievements, catalog.achievements.len()),
+        (
+            Category::AchievementGroups,
+            catalog.achievement_groups.len(),
+        ),
+        (Category::Foods, catalog.foods.len()),
+        (Category::Crafts, catalog.crafts.len()),
+    ];
+    for (category, count) in counts {
+        if count < category.minimum() {
             return Err(format!(
-                "游戏资料包目录不完整：{}计数 {declared} 与实际 {} 不符",
+                "游戏资料包目录不完整：{}仅 {count} 项，少于最低 {} 项",
                 category.label(),
-                entries.len()
-            ));
-        }
-        if entries.len() < category.minimum() {
-            return Err(format!(
-                "游戏资料包目录不完整：{}仅 {} 项，少于最低 {} 项",
-                category.label(),
-                entries.len(),
                 category.minimum()
             ));
-        }
-        for entry in entries {
-            if entry.slug.trim().is_empty() {
-                return Err(format!("{}目录包含缺少 slug 的条目", category.label()));
-            }
-            if entry.name.trim().is_empty() {
-                return Err(format!(
-                    "{}目录包含缺少名称的条目：{}",
-                    category.label(),
-                    entry.slug
-                ));
-            }
-            if entry.id.is_none() {
-                return Err(format!(
-                    "{}目录包含缺少内部 ID 的条目：{}",
-                    category.label(),
-                    entry.slug
-                ));
-            }
         }
     }
     Ok(())
 }
 
-struct Indexes {
-    search: Vec<SearchItem>,
-    good_keys: BTreeMap<String, EntryRef>,
-    internal_ids: BTreeMap<(Category, i64), EntryRef>,
-    achievement_ids: BTreeMap<i64, EntryRef>,
+fn build_references(catalog: &EntityCatalog) -> [Vec<EntryRef>; 10] {
+    let lengths = [
+        catalog.characters.len(),
+        catalog.weapons.len(),
+        catalog.artifact_sets.len(),
+        catalog.materials.len(),
+        catalog.domains.len(),
+        catalog.enemies.len(),
+        catalog.achievements.len(),
+        catalog.achievement_groups.len(),
+        catalog.foods.len(),
+        catalog.crafts.len(),
+    ];
+    std::array::from_fn(|category| {
+        (0..lengths[category])
+            .map(|index| EntryRef {
+                category: Category::ALL[category],
+                index,
+            })
+            .collect()
+    })
 }
 
-fn build_indexes(sections: &[Vec<Entry>; 12]) -> Indexes {
-    let mut good_keys = BTreeMap::new();
-    let mut internal_ids = BTreeMap::new();
-    let mut achievement_ids = BTreeMap::new();
-    let mut search = Vec::new();
-    for category in Category::ALL {
-        for (index, entry) in sections[category as usize].iter().enumerate() {
-            let reference = EntryRef { category, index };
-            if let Some(id) = entry.id {
-                internal_ids.insert((category, id), reference);
-            }
-            if category == Category::Achievements {
-                for id in &entry.ids {
-                    achievement_ids.insert(*id, reference);
-                }
-            }
-            if let Some(key) = entry.good_key() {
-                good_keys.entry(key.to_owned()).or_insert(reference);
-            }
-            search.push(SearchItem {
-                entry: reference,
-                name: entry.name.to_lowercase(),
-                text: search_text(entry),
-            });
-        }
+fn build_achievement_stages(
+    references: &[Vec<EntryRef>; 10],
+    catalog: &EntityCatalog,
+) -> Vec<(u32, EntryRef)> {
+    let mut stages = Vec::new();
+    for (index, achievement) in catalog.achievements.iter().enumerate() {
+        let entry = EntryRef {
+            category: Category::Achievements,
+            index,
+        };
+        stages.extend(achievement.stage_ids.iter().map(|stage| (*stage, entry)));
     }
-    Indexes {
-        search,
-        good_keys,
-        internal_ids,
-        achievement_ids,
-    }
+    stages.sort_unstable_by_key(|(stage, _)| *stage);
+    let _ = references;
+    stages
 }
 
 /// A character's computed panel values.
@@ -975,13 +1036,6 @@ pub struct Resistance {
     pub value: f64,
 }
 
-/// One weapon refinement's description and substituted values.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Refinement {
-    pub description: String,
-    pub values: Vec<String>,
-}
-
 /// One character talent that exposes multiplier rows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Talent {
@@ -991,12 +1045,12 @@ pub enum Talent {
 }
 
 impl Talent {
-    /// Returns the upstream combat key.
-    pub const fn key(self) -> &'static str {
+    /// Returns the matching typed combat talent.
+    pub const fn combat(self) -> calc::CombatTalent {
         match self {
-            Self::NormalAttack => "combat1",
-            Self::ElementalSkill => "combat2",
-            Self::ElementalBurst => "combat3",
+            Self::NormalAttack => calc::CombatTalent::NormalAttack,
+            Self::ElementalSkill => calc::CombatTalent::ElementalSkill,
+            Self::ElementalBurst => calc::CombatTalent::ElementalBurst,
         }
     }
 
@@ -1187,8 +1241,8 @@ impl Encyclopedia {
     ///
     /// The cache is first renamed to a sibling file and only then removed, so a
     /// failed removal can restore the original name and keep the previous pack.
-    /// Only `<data>/encyclopedia.json` is touched; the database, image cache and
-    /// settings stay as they are.
+    /// Only `<data>/encyclopedia-v3.json` is touched; the database, image cache
+    /// and settings stay as they are.
     pub fn reset_cache(&self) -> Result<(), String> {
         self.reset_cache_with(
             |from, to| fs::rename(from, to),
@@ -1476,322 +1530,13 @@ impl Drop for RefreshGuard<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Counts {
-    characters: usize,
-    talents: usize,
-    constellations: usize,
-    weapons: usize,
-    artifacts: usize,
-    materials: usize,
-    domains: usize,
-    enemies: usize,
-    achievements: usize,
-    achievementgroups: usize,
-    foods: usize,
-    crafts: usize,
-}
-
-impl Counts {
-    fn get(self, category: Category) -> usize {
-        match category {
-            Category::Characters => self.characters,
-            Category::Talents => self.talents,
-            Category::Constellations => self.constellations,
-            Category::Weapons => self.weapons,
-            Category::Artifacts => self.artifacts,
-            Category::Materials => self.materials,
-            Category::Domains => self.domains,
-            Category::Enemies => self.enemies,
-            Category::Achievements => self.achievements,
-            Category::AchievementGroups => self.achievementgroups,
-            Category::Foods => self.foods,
-            Category::Crafts => self.crafts,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Document {
-    format: String,
-    version: u32,
+/// What `open` needs from a cache file before parsing its pack.
+struct CacheMeta {
+    fetched_at: u64,
     game_version: String,
-    source_revision: String,
-    generated_at: String,
-    counts: Counts,
-    characters: Vec<Entry>,
-    talents: Vec<Entry>,
-    constellations: Vec<Entry>,
-    weapons: Vec<Entry>,
-    artifacts: Vec<Entry>,
-    materials: Vec<Entry>,
-    domains: Vec<Entry>,
-    enemies: Vec<Entry>,
-    achievements: Vec<Entry>,
-    achievementgroups: Vec<Entry>,
-    foods: Vec<Entry>,
-    crafts: Vec<Entry>,
-    stats: Stats,
-    curves: Curves,
-    growth: GrowthDocument,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GrowthDocument {
-    #[serde(default)]
-    character_experience: Vec<u32>,
-    #[serde(default)]
-    weapon_experience: Vec<Vec<u32>>,
-    #[serde(default)]
-    characters: Vec<GrowthCharacterDocument>,
-    #[serde(default)]
-    weapons: Vec<GrowthWeaponDocument>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GrowthCharacterDocument {
-    key: String,
-    slug: String,
-    #[serde(default)]
-    talent_slug: String,
-    name: String,
-    #[serde(default)]
-    wonderland: bool,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GrowthWeaponDocument {
-    key: String,
-    slug: String,
-    name: String,
-    #[serde(default)]
-    rarity: u8,
-    #[serde(default)]
-    quest_levels: Vec<u8>,
-}
-
-impl Growth {
-    fn build(sections: &[Vec<Entry>; 12], document: GrowthDocument) -> Result<Self, String> {
-        if document.character_experience.len() != 90 {
-            return Err("游戏资料包角色经验曲线必须包含 90 级".into());
-        }
-        if document.weapon_experience.len() != 5
-            || document
-                .weapon_experience
-                .iter()
-                .any(|curve| !matches!(curve.len(), 70 | 90))
-        {
-            return Err("游戏资料包武器经验曲线必须覆盖 1 至 5 星".into());
-        }
-        if document.characters.is_empty() || document.weapons.is_empty() {
-            return Err("游戏资料包养成规则为空".into());
-        }
-        let entry_by_slug = |category: Category| {
-            sections[category as usize]
-                .iter()
-                .map(|entry| (entry.slug(), entry))
-                .collect::<BTreeMap<_, _>>()
-        };
-        let characters = entry_by_slug(Category::Characters);
-        let talents = entry_by_slug(Category::Talents);
-        let weapons = entry_by_slug(Category::Weapons);
-        let materials = sections[Category::Materials as usize]
-            .iter()
-            .filter_map(|entry| {
-                let id = i32::try_from(entry.internal_id()?).ok()?;
-                Some((id, entry.name().to_owned()))
-            })
-            .collect();
-        let mut growth_characters = Vec::with_capacity(document.characters.len());
-        let mut keys = std::collections::BTreeSet::new();
-        for character in document.characters {
-            if !keys.insert(character.key.clone()) {
-                return Err(format!("游戏资料包养成角色重复：{}", character.key));
-            }
-            let source = characters
-                .get(character.slug.as_str())
-                .ok_or_else(|| format!("游戏资料包缺少养成角色：{}", character.slug))?;
-            let ascension = cost_steps(source.detail("costs"), "ascend", &[1, 2, 3, 4, 5, 6]);
-            let talents = if character.talent_slug.is_empty() {
-                Vec::new()
-            } else {
-                let source = talents
-                    .get(character.talent_slug.as_str())
-                    .ok_or_else(|| format!("游戏资料包缺少养成天赋：{}", character.talent_slug))?;
-                cost_steps(source.detail("costs"), "lvl", &[2, 3, 4, 5, 6, 7, 8, 9, 10])
-            };
-            growth_characters.push(GrowthCharacter {
-                key: character.key,
-                name: character.name,
-                wonderland: character.wonderland,
-                ascension,
-                talents,
-            });
-        }
-        let mut growth_weapons = Vec::with_capacity(document.weapons.len());
-        let mut keys = std::collections::BTreeSet::new();
-        for weapon in document.weapons {
-            if !keys.insert(weapon.key.clone()) {
-                return Err(format!("游戏资料包养成武器重复：{}", weapon.key));
-            }
-            let source = weapons
-                .get(weapon.slug.as_str())
-                .ok_or_else(|| format!("游戏资料包缺少养成武器：{}", weapon.slug))?;
-            let ascension = cost_steps(source.detail("costs"), "ascend", &[1, 2, 3, 4, 5, 6]);
-            growth_weapons.push(GrowthWeapon {
-                key: weapon.key,
-                name: weapon.name,
-                rarity: weapon.rarity,
-                quest_levels: weapon.quest_levels,
-                ascension,
-            });
-        }
-        Ok(Self {
-            character_experience: document.character_experience,
-            weapon_experience: document.weapon_experience,
-            characters: growth_characters,
-            weapons: growth_weapons,
-            materials,
-        })
-    }
-}
-
-fn cost_steps(source: Option<&Value>, prefix: &str, numbers: &[u32]) -> Vec<Vec<(i32, u32)>> {
-    let Some(Value::Object(costs)) = source else {
-        return Vec::new();
-    };
-    numbers
-        .iter()
-        .copied()
-        .map(|number| {
-            let key = format!("{prefix}{number}");
-            costs
-                .get(&key)
-                .and_then(Value::as_array)
-                .map_or_else(Vec::new, |items| {
-                    items
-                        .iter()
-                        .filter_map(|item| {
-                            let id = i32::try_from(item.get("id")?.as_i64()?).ok()?;
-                            let count = u32::try_from(item.get("count")?.as_u64()?).ok()?;
-                            Some((id, count))
-                        })
-                        .collect()
-                })
-        })
-        .collect()
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-struct Stats {
-    #[serde(default)]
-    characters: BTreeMap<String, CharacterStat>,
-    #[serde(default)]
-    weapons: BTreeMap<String, WeaponStat>,
-    #[serde(default)]
-    talents: BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<f64>>>>,
-    #[serde(default)]
-    enemies: BTreeMap<String, EnemyStat>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-struct EnemyStat {
-    #[serde(default)]
-    resistance: BTreeMap<String, f64>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct CharacterStat {
-    base: BaseStats,
-    curve: CharacterCurve,
-    #[serde(default)]
-    specialized: String,
-    #[serde(default)]
-    promotion: Vec<Promotion>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct BaseStats {
-    #[serde(default)]
-    hp: f64,
-    #[serde(default)]
-    attack: f64,
-    #[serde(default)]
-    defense: f64,
-    #[serde(default)]
-    critrate: f64,
-    #[serde(default)]
-    critdmg: f64,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct CharacterCurve {
-    hp: String,
-    attack: String,
-    defense: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-struct Promotion {
-    #[serde(default)]
-    maxlevel: u8,
-    #[serde(default)]
-    hp: f64,
-    #[serde(default)]
-    attack: f64,
-    #[serde(default)]
-    defense: f64,
-    #[serde(default)]
-    specialized: f64,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct WeaponStat {
-    base: WeaponBase,
-    curve: WeaponCurve,
-    #[serde(default)]
-    specialized: String,
-    #[serde(default)]
-    promotion: Vec<WeaponPromotion>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct WeaponBase {
-    #[serde(default)]
-    attack: f64,
-    #[serde(default)]
-    specialized: f64,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct WeaponCurve {
-    attack: String,
-    specialized: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-struct WeaponPromotion {
-    #[serde(default)]
-    maxlevel: u8,
-    #[serde(default)]
-    attack: f64,
-    #[serde(default)]
-    specialized: f64,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-struct Curves {
-    #[serde(default)]
-    characters: BTreeMap<u32, BTreeMap<String, f64>>,
-    #[serde(default)]
-    weapons: BTreeMap<u32, BTreeMap<String, f64>>,
-}
-
+/// One downloaded pack wrapped with its download time.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CacheFile {
@@ -1799,276 +1544,12 @@ struct CacheFile {
     document: String,
 }
 
-fn search_rank(name: &str, query: &str, terms: &[&str]) -> u8 {
-    if name == query {
-        0
-    } else if name.starts_with(query) {
-        1
-    } else if name.contains(query) || terms.iter().all(|term| name.contains(term)) {
-        2
-    } else {
-        3
-    }
-}
-
-fn search_text(entry: &Entry) -> String {
-    let mut text = entry.name.to_lowercase();
-    text.push(' ');
-    if !entry.title.is_empty() {
-        text.push_str(&entry.title.to_lowercase());
-        text.push(' ');
-    }
-    append_search_fields(&entry.details, &mut text);
-    text
-}
-
-fn append_search_fields(fields: &BTreeMap<String, Value>, text: &mut String) {
-    for (key, value) in fields {
-        if SEARCH_FIELDS.contains(&key.as_str())
-            || matches!(key.as_str(), "r1" | "r2" | "r3" | "r4" | "r5")
-            || matches!(key.as_str(), "suspicious" | "normal" | "delicious")
-        {
-            append_search_value(value, text);
-        }
-    }
-}
-
-fn append_search_value(value: &Value, text: &mut String) {
-    match value {
-        Value::String(value) => {
-            text.push_str(&value.to_lowercase());
-            text.push(' ');
-        }
-        Value::Array(values) => {
-            for value in values {
-                append_search_value(value, text);
-            }
-        }
-        Value::Object(fields) => {
-            for (key, value) in fields {
-                if matches!(
-                    key.as_str(),
-                    "description" | "effect" | "values" | "name" | "title"
-                ) {
-                    append_search_value(value, text);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn promotion_caps<T>(promotion: &[T]) -> Result<Vec<u8>, String>
-where
-    T: PromotionRow,
-{
-    if promotion.is_empty() {
-        return Err("游戏资料包缺少突破阶段数据".into());
-    }
-    Ok(promotion.iter().map(PromotionRow::max_level).collect())
-}
-
-trait PromotionRow {
-    fn max_level(&self) -> u8;
-}
-
-impl PromotionRow for Promotion {
-    fn max_level(&self) -> u8 {
-        self.maxlevel
-    }
-}
-
-impl PromotionRow for WeaponPromotion {
-    fn max_level(&self) -> u8 {
-        self.maxlevel
-    }
-}
-
-fn validate_progress(level: u8, phase: u8, caps: &[u8]) -> Result<usize, String> {
-    let index = usize::from(phase);
-    let cap = *caps
-        .get(index)
-        .ok_or_else(|| format!("突破阶段须为 0 至 {}", caps.len().saturating_sub(1)))?;
-    // A player may ascend at the old cap and stay there, so both neighbouring
-    // phases accept the boundary level.
-    let minimum = index.checked_sub(1).map_or(1, |previous| caps[previous]);
-    if !(minimum..=cap).contains(&level) {
-        return Err(format!("此突破阶段的等级须为 {minimum} 至 {cap}"));
-    }
-    Ok(index)
-}
-
-fn cost_includes(costs: Option<&Value>, id: Option<i64>, name: &str) -> bool {
-    let Some(Value::Object(groups)) = costs else {
-        return false;
-    };
-    groups.values().any(|group| {
-        group.as_array().is_some_and(|items| {
-            items.iter().any(|item| {
-                id.is_some_and(|id| item.get("id").and_then(Value::as_i64) == Some(id))
-                    || item.get("name").and_then(Value::as_str) == Some(name)
-            })
-        })
-    })
-}
-
-fn curve(
-    curves: &BTreeMap<u32, BTreeMap<String, f64>>,
-    level: u8,
-    key: &str,
-) -> Result<f64, String> {
-    curves
-        .get(&u32::from(level))
-        .and_then(|row| row.get(key))
-        .copied()
-        .ok_or_else(|| format!("游戏资料包缺少 {level} 级成长曲线"))
-}
-
-fn is_percentage_stat(stat: &str) -> bool {
-    !matches!(
-        stat,
-        "FIGHT_PROP_ELEMENT_MASTERY"
-            | "FIGHT_PROP_BASE_ATTACK"
-            | "FIGHT_PROP_BASE_HP"
-            | "FIGHT_PROP_BASE_DEFENSE"
-    )
-}
-
-fn render_talent_row(
-    label: &str,
-    params: &BTreeMap<String, Vec<f64>>,
-    level: usize,
-) -> Result<TalentRow, String> {
-    let (name, template) = label.split_once('|').unwrap_or((label, ""));
-    Ok(TalentRow {
-        label: name.to_owned(),
-        value: render_talent_template(template, params, level)?,
-    })
-}
-
-fn render_talent_template(
-    template: &str,
-    params: &BTreeMap<String, Vec<f64>>,
-    level: usize,
-) -> Result<String, String> {
-    let mut output = String::new();
-    let mut rest = template;
-    while let Some(start) = rest.find('{') {
-        output.push_str(&rest[..start]);
-        let end = rest[start..]
-            .find('}')
-            .map(|offset| start + offset)
-            .ok_or("天赋倍率标签缺少右花括号")?;
-        let placeholder = &rest[start + 1..end];
-        let (name, format) = placeholder.split_once(':').unwrap_or((placeholder, ""));
-        let value = params
-            .get(name)
-            .and_then(|values| values.get(level.saturating_sub(1)))
-            .copied()
-            .ok_or_else(|| format!("游戏资料包缺少天赋倍率参数：{name}"))?;
-        output.push_str(&format_talent_value(value, format)?);
-        rest = &rest[end + 1..];
-    }
-    output.push_str(rest);
-    Ok(output)
-}
-
-fn format_talent_value(value: f64, format: &str) -> Result<String, String> {
-    let (scale, spec) = if let Some(spec) = format.strip_suffix('P') {
-        (100.0, spec)
-    } else {
-        (1.0, format)
-    };
-    let scaled = value * scale;
-    match spec {
-        "" | "N" if scale > 1.0 => Ok(format!("{scaled:.1}%")),
-        "" | "N" => Ok(trim_float(scaled)),
-        "I" => Ok(format!("{scaled:.0}")),
-        spec if spec.starts_with('F') => {
-            let precision = spec[1..]
-                .parse::<usize>()
-                .map_err(|_| format!("天赋倍率格式无效：{format}"))?;
-            let mut text = format!("{scaled:.precision$}");
-            if scale > 1.0 {
-                text.push('%');
-            }
-            Ok(text)
-        }
-        _ => Err(format!("天赋倍率格式无效：{format}")),
-    }
-}
-
-pub fn trim_float(value: f64) -> String {
-    let mut text = format!("{value}");
-    if text.contains('.') {
-        while text.ends_with('0') {
-            text.pop();
-        }
-        if text.ends_with('.') {
-            text.pop();
-        }
-    }
-    text
-}
-
-fn trim_newlines(bytes: &[u8]) -> &[u8] {
-    let mut end = bytes.len();
-    while end > 0 && matches!(bytes[end - 1], b'\r' | b'\n') {
-        end -= 1;
-    }
-    &bytes[..end]
-}
-
-fn checksum_parts(bytes: &[u8]) -> Result<(Vec<u8>, String), String> {
-    if !bytes.ends_with(b"\"}") {
-        return Err("游戏资料包缺少位于末尾的校验和".into());
-    }
-    let index = bytes
-        .windows(CHECKSUM_MARKER.len())
-        .rposition(|window| window == CHECKSUM_MARKER)
-        .ok_or("游戏资料包缺少位于末尾的校验和")?;
-    let start = index + CHECKSUM_MARKER.len();
-    let end = bytes.len() - 2;
-    let checksum = bytes
-        .get(start..end)
-        .filter(|checksum| checksum.len() == 64)
-        .ok_or("游戏资料包校验和格式无效")?;
-    if !checksum
-        .iter()
-        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-    {
-        return Err("游戏资料包校验和格式无效".into());
-    }
-    let mut payload = bytes[..index].to_vec();
-    payload.push(b'}');
-    Ok((
-        payload,
-        String::from_utf8(checksum.to_vec()).map_err(|error| error.to_string())?,
-    ))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        output.push(char::from(HEX[usize::from(byte >> 4)]));
-        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    output
-}
-
-/// What `open` needs from a cache file before parsing its pack.
-struct CacheMeta {
-    fetched_at: u64,
-    game_version: String,
-}
-
 /// Reads only the cache wrapper (download time and pack version), so the pack
 /// itself is parsed on first use instead of at startup.
 fn read_cache_meta(path: &Path) -> Result<Option<CacheMeta>, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("读取本地游戏资料包缓存失败：{error}")),
     };
     if bytes.len() > MAX_DOCUMENT_BYTES * 2 {
@@ -2118,7 +1599,7 @@ fn bundled_game_version() -> Option<String> {
 fn read_cache(path: &Path) -> Result<Option<(u64, Arc<Data>)>, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("读取本地游戏资料包缓存失败：{error}")),
     };
     if bytes.len() > MAX_DOCUMENT_BYTES * 2 {
@@ -2130,7 +1611,7 @@ fn read_cache(path: &Path) -> Result<Option<(u64, Arc<Data>)>, String> {
         return Err("本地游戏资料包缓存缺少下载时间".into());
     }
     let data = Data::parse(cache.document.as_bytes())
-        .map_err(|error| format!("本地游戏资料包缓存无效：{error}"))?;
+        .map_err(|error| format!("本地游戏资料包内容无效：{error}"))?;
     Ok(Some((cache.fetched_at, Arc::new(data))))
 }
 
@@ -2152,7 +1633,7 @@ fn reset_backup_path(cache_path: &Path) -> PathBuf {
     let name = cache_path
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
-        .unwrap_or("encyclopedia.json");
+        .unwrap_or("encyclopedia-v3.json");
     cache_path.with_file_name(format!(".{name}.reset-{}-{stamp}", std::process::id()))
 }
 
@@ -2235,7 +1716,7 @@ fn fixture_pack() -> Result<Vec<u8>, String> {
     let document = trim_newlines(&bundled);
     let (payload, _) = checksum_parts(document)?;
     let payload = std::str::from_utf8(&payload)
-        .map_err(|error| format!("资料包夹具不是有效的 UTF-8：{error}"))?;
+        .map_err(|error| format!("资料包夹具不是有效 UTF-8：{error}"))?;
     let marker = "\"gameVersion\":\"";
     let start = payload.find(marker).ok_or("资料包夹具缺少 gameVersion")? + marker.len();
     let end = payload[start..]
@@ -2290,6 +1771,81 @@ async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
+}
+
+fn search_rank(name: &str, terms: &[String]) -> u8 {
+    let query = terms.join("");
+    if name == query {
+        0
+    } else if name.starts_with(&query) {
+        1
+    } else if name.contains(&query) || terms.iter().any(|term| name.contains(term)) {
+        2
+    } else {
+        3
+    }
+}
+
+/// Keeps only Han characters so ASCII GOOD keys and numeric IDs cannot match.
+fn han_only(text: &str) -> String {
+    text.chars()
+        .filter(|character| is_han(*character))
+        .collect()
+}
+
+const fn is_han(character: char) -> bool {
+    matches!(
+        character,
+        '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}'
+    )
+}
+
+fn trim_newlines(bytes: &[u8]) -> &[u8] {
+    let mut end = bytes.len();
+    while end > 0 && matches!(bytes[end - 1], b'\r' | b'\n') {
+        end -= 1;
+    }
+    &bytes[..end]
+}
+
+fn checksum_parts(bytes: &[u8]) -> Result<(Vec<u8>, String), String> {
+    if !bytes.ends_with(b"\"}") {
+        return Err("游戏资料包缺少位于末尾的校验和".into());
+    }
+    let index = bytes
+        .windows(CHECKSUM_MARKER.len())
+        .rposition(|window| window == CHECKSUM_MARKER)
+        .ok_or("游戏资料包缺少位于末尾的校验和")?;
+    let start = index + CHECKSUM_MARKER.len();
+    let end = bytes.len() - 2;
+    let checksum = bytes
+        .get(start..end)
+        .filter(|checksum| checksum.len() == 64)
+        .ok_or("游戏资料包校验和格式无效")?;
+    if !checksum
+        .iter()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+    {
+        return Err("游戏资料包校验和格式无效".into());
+    }
+    let mut payload = bytes[..index].to_vec();
+    payload.push(b'}');
+    Ok((
+        payload,
+        String::from_utf8(checksum.to_vec()).map_err(|error| error.to_string())?,
+    ))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+
+    let digest = Sha256::digest(bytes);
+    let mut output = String::with_capacity(64);
+    for byte in digest {
+        output.push(char::from(HEX[usize::from(byte >> 4)]));
+        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    output
 }
 
 #[cfg(all(test, target_os = "windows"))]

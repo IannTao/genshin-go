@@ -1,4 +1,4 @@
-﻿#requires -Version 7.2
+#requires -Version 7.2
 param(
     [switch]$OnlyNsh,
     [string]$Filter
@@ -32,7 +32,7 @@ $gameData = Join-Path $PSScriptRoot '..' 'assets' 'game-data-v2.json'
 if (-not (Test-Path -LiteralPath $gameData -PathType Leaf)) {
     throw "未找到游戏数据表：$gameData"
 }
-$encyclopedia = Join-Path $PSScriptRoot '..' 'assets' 'encyclopedia.json'
+$encyclopedia = Join-Path $PSScriptRoot '..' 'assets' 'encyclopedia-v3.json'
 if (-not (Test-Path -LiteralPath $encyclopedia -PathType Leaf)) {
     throw "未找到游戏资料包：$encyclopedia"
 }
@@ -77,7 +77,7 @@ try {
         $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
         # 游戏资料包以内置基线为起点，更新测试通过本地回环 URL 夹具注入。
         Remove-Item Env:GENSHIN_GO_ENCYCLOPEDIA -ErrorAction SilentlyContinue
-        $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia.json'
+        $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia-v3.json'
         # 根组件测试按「成功、坏包、超时」回放资料包更新。
         $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE = 'valid,corrupt,timeout'
         # 根组件测试手动触发检查更新，避免启动时的后台刷新与断言竞争。

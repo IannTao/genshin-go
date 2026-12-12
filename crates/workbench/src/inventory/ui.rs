@@ -336,7 +336,7 @@ impl Category {
     const fn encyclopedia_category(self) -> EncyclopediaCategory {
         match self {
             Self::Weapons => EncyclopediaCategory::Weapons,
-            Self::Artifacts => EncyclopediaCategory::Artifacts,
+            Self::Artifacts => EncyclopediaCategory::ArtifactSets,
             Self::Materials => EncyclopediaCategory::Materials,
         }
     }
@@ -670,16 +670,31 @@ fn rarity_of(data: Option<&Data>, target: Option<EntryRef>) -> u8 {
     let (Some(data), Some(entry)) = (data, target) else {
         return 0;
     };
-    data.entry(entry)
-        .detail("rarity")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|rarity| u8::try_from(rarity).ok())
-        .unwrap_or(0)
+    data.rarity(entry)
+        .map_or(0, genshin_go_core::encyclopedia::entities::Rarity::value)
 }
 
 fn entry_text<'a>(data: Option<&'a Data>, target: Option<EntryRef>, key: &str) -> Option<&'a str> {
     let (data, entry) = (data?, target?);
-    data.entry(entry).detail_text(key)
+    match key {
+        "typeText" => data
+            .material(entry)
+            .map(|material| material.category_text.as_str()),
+        "weaponText" => data
+            .weapon(entry)
+            .map(|weapon| weapon_type_label(weapon.weapon_type)),
+        _ => None,
+    }
+}
+
+const fn weapon_type_label(weapon_type: crate::encyclopedia::entities::WeaponType) -> &'static str {
+    match weapon_type {
+        crate::encyclopedia::entities::WeaponType::Sword => "单手剑",
+        crate::encyclopedia::entities::WeaponType::Claymore => "双手剑",
+        crate::encyclopedia::entities::WeaponType::Polearm => "长柄武器",
+        crate::encyclopedia::entities::WeaponType::Bow => "弓",
+        crate::encyclopedia::entities::WeaponType::Catalyst => "法器",
+    }
 }
 
 fn item_card(
@@ -770,7 +785,7 @@ fn item_card(
             .test_id(&format!(
                 "inventory-{}-link-{}-{}",
                 row.kind,
-                data.entry(entry).slug(),
+                data.slug(entry),
                 row.index
             ))
             .h(px(30.0))

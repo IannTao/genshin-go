@@ -216,7 +216,7 @@ cargo clippy -p genshin-data-gen --all-targets -- -D warnings
 cargo run --release -p genshin-data-gen --example pack_memory -- dist/encyclopedia-v3.json
 ```
 
-输出 `parsed pack: heap now … MiB, peak … MiB`。旧动态键值树基线为 32.11 MiB（`docs/performance/baseline.md`）。完整应用级常驻堆内存探针要等 #142 的运行时加载器，**应用级 ≤12 MiB 在 #142 验收**；本轮只记录 harness 与仓库/产物规模，不伪造应用级结论。
+输出 `parsed pack: heap now … MiB, peak … MiB`。旧动态键值树基线为 32.11 MiB（`docs/performance/baseline.md`）。`#142` 的运行时常驻探针 `cargo run --release -p genshin-go-core --example mem_probe` 在释放解压源文本后测得强类型 `Data` 常驻 **11.52 MiB**，满足**应用级 ≤12 MiB** 门槛；本轮只记录运行时与仓库/产物规模，不伪造应用级结论。
 
 ## 依赖隔离
 

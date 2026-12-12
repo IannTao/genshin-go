@@ -1426,6 +1426,52 @@ fn encyclopedia_cards_fit_the_content_and_survive_category_and_theme_changes() -
 
 #[cfg(target_os = "windows")]
 #[test]
+fn encyclopedia_trial_multipliers_and_detail_stack_follow_the_selected_level() -> Result<(), String>
+{
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+
+    app.type_text("encyclopedia-search", "胡桃");
+    assert!(
+        app.has("encyclopedia-result-characters-hutao"),
+        "missing HuTao search result"
+    );
+    app.press("encyclopedia-result-characters-hutao");
+    assert!(app.has("encyclopedia-detail-characters-hutao"));
+    let level_one_hp = app.text("encyclopedia-stat-hp");
+    assert!(!level_one_hp.is_empty(), "missing level-one HP value");
+
+    app.press("encyclopedia-level-90");
+    assert!(app.text("encyclopedia-stats-status").contains("等级 90"));
+    let level_max_hp = app.text("encyclopedia-stat-hp");
+    assert_ne!(level_one_hp, level_max_hp, "level 90 must change HP");
+
+    app.press("encyclopedia-talent-level-10");
+    assert!(app.has("encyclopedia-detail-talents"));
+
+    // Opening a cost material keeps the character on the detail stack.
+    app.press("encyclopedia-material-link-ascend1-silkflower");
+    assert!(app.has("encyclopedia-detail-materials-silkflower"));
+    app.press("encyclopedia-detail-back");
+    assert!(app.has("encyclopedia-detail-characters-hutao"));
+    app.press("encyclopedia-detail-back");
+    assert!(app.has("encyclopedia-search-results"));
+
+    app.press("encyclopedia-search-clear");
+    app.type_text("encyclopedia-search", "护摩之杖");
+    app.press("encyclopedia-result-weapons-staffofhoma");
+    assert!(app.has("encyclopedia-detail-weapons-staffofhoma"));
+    app.press("encyclopedia-refinement-5");
+    assert!(
+        app.text("encyclopedia-refinement-description")
+            .contains("40%"),
+        "missing rank-five refinement description"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
 fn achievement_collections_fold_into_a_switch_bar_when_window_narrows() -> Result<(), String> {
     let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["100000001".to_owned()])?;
     app.press("nav-achievements");

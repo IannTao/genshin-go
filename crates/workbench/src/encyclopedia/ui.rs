@@ -1,6 +1,10 @@
-//! Player-facing browse and search view over the encyclopedia data pack.
+//! Player-facing browse and search view over the typed encyclopedia-v3 pack.
 
-use super::{Category, Data, Encyclopedia, Entry, EntryRef};
+use super::{
+    Category, Data, Encyclopedia, EntryRef,
+    entities::{Character, Craft},
+    keys::StatKey,
+};
 use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
 use crate::launcher::{
     ACCENT, BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, action_button,
@@ -13,7 +17,6 @@ use genshin_go_ui::tokens::{
 };
 use nsh_core::element::{image, input};
 use nsh_core::prelude::*;
-use serde_json::Value;
 use std::{collections::BTreeSet, rc::Rc};
 
 mod detail;
@@ -81,20 +84,6 @@ impl Tab {
     const fn category(self) -> Category {
         self.meta().category
     }
-
-    const fn for_category(category: Category) -> Self {
-        match category {
-            Category::Characters | Category::Talents | Category::Constellations => Self::Characters,
-            Category::Weapons => Self::Weapons,
-            Category::Artifacts => Self::Artifacts,
-            Category::Materials => Self::Materials,
-            Category::Domains => Self::Domains,
-            Category::Enemies => Self::Enemies,
-            Category::Foods => Self::Foods,
-            Category::Crafts => Self::Crafts,
-            Category::Achievements | Category::AchievementGroups => Self::Achievements,
-        }
-    }
 }
 
 const TAB_COUNT: usize = Tab::ALL.len();
@@ -127,7 +116,7 @@ const TAB_META: [TabMeta; TAB_COUNT] = [
         test_id: "encyclopedia-tab-artifacts",
         label: "圣遗物",
         unit: "套圣遗物",
-        category: Category::Artifacts,
+        category: Category::ArtifactSets,
     },
     TabMeta {
         key: "materials",
@@ -524,12 +513,11 @@ fn cards(
 }
 
 fn entry_summary(data: &Data, entry: EntryRef) -> (String, String) {
-    let item = data.entry(entry);
     let mut fact = entry_facts(data, entry);
     if fact.is_empty() {
         fact = "游戏资料".into();
     }
-    (display_name(item), fact)
+    (display_name(data, entry), fact)
 }
 
 fn card(
@@ -538,13 +526,12 @@ fn card(
     entry: EntryRef,
     open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
-    let item = data.entry(entry);
     let (name, fact) = entry_summary(data, entry);
     let mut card = view()
         .test_id(&format!(
             "encyclopedia-card-{}-{}",
             entry.category().key(),
-            item.slug()
+            data.slug(entry)
         ))
         .w_full()
         .min_w(px(0.0))
@@ -560,7 +547,7 @@ fn card(
                 .flex_row()
                 .items_start()
                 .gap_3()
-                .child(image_slot(images, item, entry.category(), CARD_IMAGE_SIZE))
+                .child(image_slot(data, images, entry, CARD_IMAGE_SIZE))
                 .child(
                     view()
                         .flex_1()
@@ -572,7 +559,7 @@ fn card(
                                 .items_center()
                                 .gap_2()
                                 .child(text(name).font_weight(FontWeight::BOLD).min_w(px(0.0)))
-                                .child(rarity_badge(item)),
+                                .child(rarity_badge(data, entry)),
                         )
                         .child(
                             text(fact)
@@ -686,20 +673,19 @@ fn search_row_item(
     entry: EntryRef,
     open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
-    let item = data.entry(entry);
     let (name, fact) = entry_summary(data, entry);
     let row = view()
         .test_id(&format!(
             "encyclopedia-result-{}-{}",
             entry.category().key(),
-            item.slug()
+            data.slug(entry)
         ))
         .flex_row()
         .items_center()
         .gap_2()
         .py_2()
         .role(AccessibilityRole::Button)
-        .child(image_slot(images, item, entry.category(), ROW_IMAGE_SIZE))
+        .child(image_slot(data, images, entry, ROW_IMAGE_SIZE))
         .child(
             view()
                 .flex_1()
@@ -858,59 +844,81 @@ fn pager_button(
 }
 
 fn filtered_entries(data: &Data, tab: Tab, filters: &Filters) -> Vec<EntryRef> {
-    unique_entries(data, tab.category())
-        .into_iter()
-        .filter(|&entry| entry_matches(data.entry(entry), tab, filters))
-        .collect()
-}
-
-fn unique_entries(data: &Data, category: Category) -> Vec<EntryRef> {
-    let mut seen = BTreeSet::new();
-    data.entries(category)
+    let mut entries = data
+        .entries(tab.category())
         .iter()
-        .enumerate()
-        .filter_map(|(index, entry)| {
-            seen.insert(entry.slug().to_owned())
-                .then_some(EntryRef { category, index })
-        })
-        .collect()
+        .copied()
+        .filter(|&entry| entry_matches(data, entry, tab, filters))
+        .collect::<Vec<_>>();
+    entries.sort_by_key(|&entry| data.slug(entry));
+    entries
 }
 
-fn entry_matches(entry: &Entry, tab: Tab, filters: &Filters) -> bool {
-    let rarity = || rarity_matches(entry, filters.get(Field::Rarity));
+fn entry_matches(data: &Data, entry: EntryRef, tab: Tab, filters: &Filters) -> bool {
+    let rarity = || rarity_matches(data, entry, filters.get(Field::Rarity));
     match tab {
-        Tab::Characters => {
-            text_matches(entry, "elementText", filters.get(Field::Element))
-                && text_matches(entry, "weaponText", filters.get(Field::Weapon))
+        Tab::Characters => data.character(entry).is_some_and(|character| {
+            element_matches(character, filters.get(Field::Element))
+                && weapon_matches(character.weapon_type, filters.get(Field::Weapon))
                 && rarity()
-        }
-        Tab::Weapons => text_matches(entry, "weaponText", filters.get(Field::Weapon)) && rarity(),
+        }),
+        Tab::Weapons => data.weapon(entry).is_some_and(|weapon| {
+            weapon_matches(weapon.weapon_type, filters.get(Field::Weapon)) && rarity()
+        }),
         Tab::Artifacts | Tab::Materials => rarity(),
-        Tab::Domains => text_matches(entry, "domainText", filters.get(Field::Kind)),
-        Tab::Enemies => text_matches(entry, "categoryText", filters.get(Field::Kind)),
-        Tab::Foods => rarity() && text_matches(entry, "filterText", filters.get(Field::Kind)),
+        Tab::Domains => data.domain(entry).is_some_and(|domain| {
+            text_matches(
+                Some(domain_type_label(domain.domain_type)),
+                filters.get(Field::Kind),
+            )
+        }),
+        Tab::Enemies => data.enemy(entry).is_some_and(|enemy| {
+            text_matches(Some(enemy.category.as_str()), filters.get(Field::Kind))
+        }),
+        Tab::Foods => data.food(entry).is_some_and(|food| {
+            rarity() && text_matches(Some(food.filter_text.as_str()), filters.get(Field::Kind))
+        }),
         Tab::Crafts | Tab::Achievements => true,
     }
 }
 
-fn text_matches(entry: &Entry, key: &str, wanted: Option<&str>) -> bool {
-    wanted.is_none_or(|wanted| entry.detail_text(key) == Some(wanted))
+fn element_matches(character: &Character, wanted: Option<&str>) -> bool {
+    wanted.is_none_or(|wanted| {
+        character
+            .element
+            .map(element_label)
+            .is_some_and(|label| label == wanted)
+    })
 }
 
-fn rarity_matches(entry: &Entry, wanted: Option<&str>) -> bool {
+fn weapon_matches(weapon_type: super::entities::WeaponType, wanted: Option<&str>) -> bool {
+    wanted.is_none_or(|wanted| weapon_type_label(weapon_type) == wanted)
+}
+
+fn text_matches(actual: Option<&str>, wanted: Option<&str>) -> bool {
+    wanted.is_none_or(|wanted| actual == Some(wanted))
+}
+
+fn rarity_matches(data: &Data, entry: EntryRef, wanted: Option<&str>) -> bool {
     let wanted = wanted.and_then(|value| value.parse::<u8>().ok());
-    wanted.is_none_or(|wanted| entry_rarities(entry).contains(&wanted))
+    wanted.is_none_or(|wanted| entry_rarities(data, entry).contains(&wanted))
 }
 
 fn grouped_search(data: &Data, query: &str) -> [Vec<EntryRef>; TAB_COUNT] {
     let mut groups: [Vec<EntryRef>; TAB_COUNT] = std::array::from_fn(|_| Vec::new());
-    let mut seen = BTreeSet::new();
     for entry in data.search(query) {
-        let item = data.entry(entry);
-        if !seen.insert((entry.category(), item.slug().to_owned())) {
-            continue;
-        }
-        groups[Tab::for_category(entry.category()).index()].push(entry);
+        let tab = match entry.category() {
+            Category::Characters => Tab::Characters,
+            Category::Weapons => Tab::Weapons,
+            Category::ArtifactSets => Tab::Artifacts,
+            Category::Materials => Tab::Materials,
+            Category::Domains => Tab::Domains,
+            Category::Enemies => Tab::Enemies,
+            Category::Foods => Tab::Foods,
+            Category::Crafts => Tab::Crafts,
+            Category::Achievements | Category::AchievementGroups => Tab::Achievements,
+        };
+        groups[tab.index()].push(entry);
     }
     groups
 }
@@ -923,7 +931,12 @@ fn filter_groups(data: &Data, tab: Tab) -> Vec<FilterGroup> {
                 "元素",
                 "encyclopedia-filter-element",
                 ordered(
-                    unique_text(data, tab.category(), "elementText"),
+                    data.catalog()
+                        .characters
+                        .iter()
+                        .filter_map(|character| character.element.map(element_label))
+                        .map(str::to_owned)
+                        .collect(),
                     &ELEMENT_ORDER,
                 ),
             ),
@@ -932,7 +945,11 @@ fn filter_groups(data: &Data, tab: Tab) -> Vec<FilterGroup> {
                 "武器",
                 "encyclopedia-filter-weapon",
                 ordered(
-                    unique_text(data, tab.category(), "weaponText"),
+                    data.catalog()
+                        .characters
+                        .iter()
+                        .map(|character| weapon_type_label(character.weapon_type).to_owned())
+                        .collect(),
                     &WEAPON_ORDER,
                 ),
             ),
@@ -944,7 +961,11 @@ fn filter_groups(data: &Data, tab: Tab) -> Vec<FilterGroup> {
                 "武器",
                 "encyclopedia-filter-weapon",
                 ordered(
-                    unique_text(data, tab.category(), "weaponText"),
+                    data.catalog()
+                        .weapons
+                        .iter()
+                        .map(|weapon| weapon_type_label(weapon.weapon_type).to_owned())
+                        .collect(),
                     &WEAPON_ORDER,
                 ),
             ),
@@ -961,13 +982,21 @@ fn filter_groups(data: &Data, tab: Tab) -> Vec<FilterGroup> {
             Field::Kind,
             "类型",
             "encyclopedia-filter-kind",
-            unique_text(data, tab.category(), "domainText"),
+            data.catalog()
+                .domains
+                .iter()
+                .map(|domain| domain_type_label(domain.domain_type).to_owned())
+                .collect::<Vec<_>>(),
         )],
         Tab::Enemies => vec![text_group(
             Field::Kind,
             "分类",
             "encyclopedia-filter-kind",
-            unique_text(data, tab.category(), "categoryText"),
+            data.catalog()
+                .enemies
+                .iter()
+                .map(|enemy| enemy.category.clone())
+                .collect::<Vec<_>>(),
         )],
         Tab::Foods => vec![
             rarity_group(data, tab.category(), "encyclopedia-filter-rarity"),
@@ -975,7 +1004,11 @@ fn filter_groups(data: &Data, tab: Tab) -> Vec<FilterGroup> {
                 Field::Kind,
                 "类型",
                 "encyclopedia-filter-kind",
-                unique_text(data, tab.category(), "filterText"),
+                data.catalog()
+                    .foods
+                    .iter()
+                    .map(|food| food.filter_text.clone())
+                    .collect::<Vec<_>>(),
             ),
         ],
         Tab::Crafts | Tab::Achievements => Vec::new(),
@@ -998,7 +1031,7 @@ fn text_group(
                 label: value.clone(),
                 value,
             })
-            .collect(),
+            .collect::<Vec<_>>(),
     }
 }
 
@@ -1013,17 +1046,8 @@ fn rarity_group(data: &Data, category: Category, test_id: &'static str) -> Filte
                 value: rarity.to_string(),
                 label: format!("{rarity} 星"),
             })
-            .collect(),
+            .collect::<Vec<_>>(),
     }
-}
-
-fn unique_text(data: &Data, category: Category, key: &str) -> BTreeSet<String> {
-    data.entries(category)
-        .iter()
-        .filter_map(|entry| entry.detail_text(key))
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_owned)
-        .collect()
 }
 
 fn ordered(values: BTreeSet<String>, order: &[&str]) -> Vec<String> {
@@ -1041,104 +1065,133 @@ fn ordered(values: BTreeSet<String>, order: &[&str]) -> Vec<String> {
 fn unique_rarities(data: &Data, category: Category) -> Vec<u8> {
     let mut rarities = BTreeSet::new();
     for entry in data.entries(category) {
-        rarities.extend(entry_rarities(entry));
+        rarities.extend(entry_rarities(data, *entry));
     }
     rarities.into_iter().rev().collect()
 }
 
-fn entry_rarities(entry: &Entry) -> Vec<u8> {
-    let mut rarities = BTreeSet::new();
-    if let Some(rarity) = entry
-        .detail("rarity")
-        .and_then(Value::as_u64)
-        .and_then(|value| u8::try_from(value).ok())
-    {
-        rarities.insert(rarity);
+fn entry_rarities(data: &Data, entry: EntryRef) -> Vec<u8> {
+    match entry.category() {
+        Category::ArtifactSets => data
+            .artifact_set(entry)
+            .map_or_default(|set| set.rarities.iter().map(|rarity| rarity.value()).collect()),
+        _ => data
+            .rarity(entry)
+            .map_or_default(|rarity| vec![rarity.value()]),
     }
-    if let Some(list) = entry.detail("rarityList").and_then(Value::as_array) {
-        for value in list {
-            if let Some(rarity) = value.as_u64().and_then(|value| u8::try_from(value).ok()) {
-                rarities.insert(rarity);
+}
+
+fn display_name(data: &Data, entry: EntryRef) -> String {
+    let name = data.name(entry);
+    let title = data
+        .character(entry)
+        .map_or_default(|character| character.title.trim());
+    if title.is_empty() || title == name {
+        name.to_owned()
+    } else {
+        format!("{name} · {title}")
+    }
+}
+
+fn entry_facts(data: &Data, entry: EntryRef) -> String {
+    let mut parts = Vec::new();
+    match entry.category() {
+        Category::Characters => {
+            if let Some(character) = data.character(entry) {
+                push_rarity(&mut parts, &[character.rarity.value()]);
+                if let Some(element) = character.element {
+                    parts.push(element_label(element).to_owned());
+                }
+                parts.push(weapon_type_label(character.weapon_type).to_owned());
+                push_readable(&mut parts, character.region.as_str());
             }
         }
-    }
-    rarities.into_iter().collect()
-}
-
-fn display_name(entry: &Entry) -> String {
-    let title = entry.title().trim();
-    if title.is_empty() || title == entry.name() {
-        entry.name().to_owned()
-    } else {
-        format!("{} · {title}", entry.name())
-    }
-}
-
-fn entry_facts(data: &Data, reference: EntryRef) -> String {
-    let entry = data.entry(reference);
-    let mut parts = Vec::new();
-    match reference.category() {
-        Category::Characters => {
-            push_rarity(&mut parts, entry);
-            push_text(&mut parts, entry, "elementText");
-            push_text(&mut parts, entry, "weaponText");
-            push_text(&mut parts, entry, "region");
-        }
-        Category::Talents => {
-            parts.push("天赋".into());
-            push_character(&mut parts, data, entry);
-        }
-        Category::Constellations => {
-            parts.push("命座".into());
-            push_character(&mut parts, data, entry);
-        }
         Category::Weapons => {
-            push_rarity(&mut parts, entry);
-            push_text(&mut parts, entry, "weaponText");
-            push_stat(&mut parts, entry, "mainStatText", "baseStatText");
+            if let Some(weapon) = data.weapon(entry) {
+                push_rarity(&mut parts, &[weapon.rarity.value()]);
+                parts.push(weapon_type_label(weapon.weapon_type).to_owned());
+                if let Some(stat) = weapon.secondary_stat {
+                    let value = weapon.secondary_stat_text.as_deref().unwrap_or_default();
+                    if readable(value) {
+                        parts.push(format!("{} {value}", stat_label(stat)));
+                    } else {
+                        parts.push(stat_label(stat).to_owned());
+                    }
+                }
+            }
         }
-        Category::Artifacts => {
-            push_rarity(&mut parts, entry);
+        Category::ArtifactSets => {
+            if let Some(set) = data.artifact_set(entry) {
+                push_rarity(
+                    &mut parts,
+                    &set.rarities
+                        .iter()
+                        .map(|rarity| rarity.value())
+                        .collect::<Vec<_>>(),
+                );
+            }
             parts.push("圣遗物套装".into());
         }
         Category::Materials => {
-            push_rarity(&mut parts, entry);
-            push_text(&mut parts, entry, "typeText");
+            if let Some(material) = data.material(entry) {
+                push_rarity(&mut parts, &[material.rarity.value()]);
+                push_readable(&mut parts, material.category_text.as_str());
+            }
         }
         Category::Domains => {
-            push_text(&mut parts, entry, "regionName");
-            push_text(&mut parts, entry, "domainText");
-            push_level(&mut parts, entry);
+            if let Some(domain) = data.domain(entry) {
+                push_readable(&mut parts, domain.region.as_str());
+                parts.push(domain_type_label(domain.domain_type).to_owned());
+                parts.push(format!("推荐等级 {}", domain.recommended_level));
+            }
         }
         Category::Enemies => {
-            push_text(&mut parts, entry, "categoryText");
-            push_enemy_type(&mut parts, entry);
+            if let Some(enemy) = data.enemy(entry) {
+                push_readable(&mut parts, enemy.category.as_str());
+                parts.push(enemy_type_label(enemy.enemy_type).to_owned());
+            }
         }
         Category::Foods => {
-            push_rarity(&mut parts, entry);
-            push_text(&mut parts, entry, "filterText");
+            if let Some(food) = data.food(entry) {
+                push_rarity(&mut parts, &[food.rarity.value()]);
+                push_readable(&mut parts, food.filter_text.as_str());
+            }
         }
         Category::Crafts => {
-            push_text(&mut parts, entry, "filterText");
-            push_mora(&mut parts, entry);
+            if let Some(craft) = data.craft(entry) {
+                push_readable(&mut parts, craft.filter.as_str());
+                parts.push(format!("消耗 {} 摩拉", craft.mora_cost));
+            }
         }
         Category::Achievements => {
-            push_text(&mut parts, entry, "achievementGroupName");
-            push_reward(&mut parts, entry);
-            push_hidden(&mut parts, entry);
-            push_version(&mut parts, entry);
+            if let Some(achievement) = data.achievement(entry) {
+                if let Some(group) = data.by_internal_id(
+                    Category::AchievementGroups,
+                    i64::from(achievement.group.get()),
+                ) {
+                    parts.push(data.name(group).to_owned());
+                }
+                parts.push(format!("{} 原石", achievement.reward));
+                if achievement.hidden {
+                    parts.push("隐藏成就".into());
+                }
+                push_readable(&mut parts, achievement.version.as_str());
+            }
         }
         Category::AchievementGroups => {
-            parts.push("成就合辑".into());
-            push_group_reward(&mut parts, entry);
-            push_version(&mut parts, entry);
+            if let Some(group) = data.achievement_group(entry) {
+                parts.push("成就合辑".into());
+                if let Some(reward) = &group.reward {
+                    parts.push(format!("奖励 {}", reward.name));
+                }
+            }
         }
     }
     parts.join(" · ")
 }
 
-fn push_text(parts: &mut Vec<String>, entry: &Entry, key: &str) {
-    if let Some(value) = entry.detail_text(key).filter(|value| readable(value)) {
+fn push_readable(parts: &mut Vec<String>, value: &str) {
+    if readable(value) {
         parts.push(value.to_owned());
     }
 }
@@ -1152,141 +1205,67 @@ fn readable(value: &str) -> bool {
         )
 }
 
-fn push_rarity(parts: &mut Vec<String>, entry: &Entry) {
-    let rarities = entry_rarities(entry);
-    if !rarities.is_empty() {
-        let values = rarities
-            .iter()
-            .map(u8::to_string)
-            .collect::<Vec<_>>()
-            .join(" / ");
-        parts.push(format!("{values} 星"));
+fn push_rarity(parts: &mut Vec<String>, rarities: &[u8]) {
+    if rarities.is_empty() {
+        return;
     }
-}
-
-fn push_stat(parts: &mut Vec<String>, entry: &Entry, name: &str, value: &str) {
-    match (
-        entry.detail_text(name).filter(|value| readable(value)),
-        entry.detail_text(value).filter(|value| readable(value)),
-    ) {
-        (Some(name), Some(value)) => parts.push(format!("{name} {value}")),
-        (Some(name), None) => parts.push(name.to_owned()),
-        _ => {}
-    }
-}
-
-fn push_character(parts: &mut Vec<String>, data: &Data, entry: &Entry) {
-    if let Some(character) = data.by_slug(Category::Characters, entry.slug()) {
-        parts.push(data.name(character).to_owned());
-    }
-}
-
-fn push_level(parts: &mut Vec<String>, entry: &Entry) {
-    if let Some(level) = entry.detail("recommendedLevel").and_then(Value::as_u64) {
-        parts.push(format!("推荐等级 {level}"));
-    }
-}
-
-fn push_enemy_type(parts: &mut Vec<String>, entry: &Entry) {
-    let label = match entry.detail_text("enemyType") {
-        Some("ELITE") => "精英",
-        Some("NORMAL") => "普通",
-        Some("BOSS") => "首领",
-        _ => return,
-    };
-    parts.push(label.into());
-}
-
-fn push_mora(parts: &mut Vec<String>, entry: &Entry) {
-    if let Some(mora) = entry.detail("moraCost").and_then(Value::as_u64) {
-        parts.push(format!("消耗 {mora} 摩拉"));
-    }
-}
-
-fn push_reward(parts: &mut Vec<String>, entry: &Entry) {
-    if let Some(reward) = entry.detail("reward").and_then(Value::as_u64) {
-        parts.push(format!("{reward} 原石"));
-    }
-}
-
-fn push_group_reward(parts: &mut Vec<String>, entry: &Entry) {
-    if let Some(name) = entry
-        .detail("reward")
-        .and_then(|reward| reward.get("name"))
-        .and_then(Value::as_str)
-    {
-        parts.push(format!("奖励 {name}"));
-    }
-}
-
-fn push_hidden(parts: &mut Vec<String>, entry: &Entry) {
-    if entry.detail("hidden").and_then(Value::as_bool) == Some(true) {
-        parts.push("隐藏成就".into());
-    }
-}
-
-fn push_version(parts: &mut Vec<String>, entry: &Entry) {
-    let version = entry.version().trim();
-    if !version.is_empty() {
-        parts.push(format!("{version} 版本"));
-    }
-}
-
-fn blurb(data: &Data, reference: EntryRef) -> String {
-    let entry = data.entry(reference);
-    match reference.category() {
-        Category::Characters
-        | Category::Talents
-        | Category::Constellations
-        | Category::Materials
-        | Category::Domains
-        | Category::Enemies
-        | Category::Achievements => entry
-            .detail_text("description")
-            .unwrap_or_default()
-            .to_owned(),
-        Category::Weapons => nested_text(entry, "r1", "description")
-            .or_else(|| entry.detail_text("description"))
-            .unwrap_or_default()
-            .to_owned(),
-        Category::Artifacts => entry
-            .detail_text("effect2Pc")
-            .or_else(|| entry.detail_text("effect4Pc"))
-            .unwrap_or_default()
-            .to_owned(),
-        Category::Foods => entry
-            .detail_text("effect")
-            .or_else(|| entry.detail_text("description"))
-            .unwrap_or_default()
-            .to_owned(),
-        Category::Crafts => recipe_text(entry),
-        Category::AchievementGroups => entry
-            .detail("reward")
-            .and_then(|reward| reward.get("name"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
-    }
-}
-
-fn nested_text<'a>(entry: &'a Entry, key: &str, inner: &str) -> Option<&'a str> {
-    entry
-        .detail(key)
-        .and_then(|value| value.get(inner))
-        .and_then(Value::as_str)
-}
-
-fn recipe_text(entry: &Entry) -> String {
-    let Some(recipes) = entry.detail("recipe").and_then(Value::as_array) else {
-        return String::new();
-    };
-    let names = recipes
+    let values = rarities
         .iter()
-        .filter_map(|item| {
-            let name = item.get("name")?.as_str()?;
-            let count = item.get("count").and_then(Value::as_u64);
-            Some(count.map_or_else(|| name.to_owned(), |count| format!("{name} ×{count}")))
-        })
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(" / ");
+    parts.push(format!("{values} 星"));
+}
+
+fn blurb(data: &Data, entry: EntryRef) -> String {
+    match entry.category() {
+        Category::Characters => data
+            .character(entry)
+            .map_or_default(|character| character.description.clone()),
+        Category::Weapons => data.weapon(entry).map_or_else(String::new, |weapon| {
+            weapon.refinements.first().map_or_else(
+                || weapon.description.clone(),
+                |passive| passive.description.clone(),
+            )
+        }),
+        Category::ArtifactSets => data.artifact_set(entry).map_or_else(String::new, |set| {
+            set.two_piece_effect
+                .clone()
+                .or_else(|| set.four_piece_effect.clone())
+                .unwrap_or_default()
+        }),
+        Category::Materials => data
+            .material(entry)
+            .map_or_default(|material| material.description.clone()),
+        Category::Domains => data
+            .domain(entry)
+            .map_or_default(|domain| domain.description.clone()),
+        Category::Enemies => data
+            .enemy(entry)
+            .map_or_default(|enemy| enemy.description.clone()),
+        Category::Achievements => data
+            .achievement(entry)
+            .map_or_default(|achievement| achievement.description.clone()),
+        Category::AchievementGroups => data
+            .achievement_group(entry)
+            .and_then(|group| group.reward.as_ref().map(|reward| reward.name.clone()))
+            .unwrap_or_default(),
+        Category::Foods => data.food(entry).map_or_else(String::new, |food| {
+            if food.effect.trim().is_empty() {
+                food.description.clone()
+            } else {
+                food.effect.clone()
+            }
+        }),
+        Category::Crafts => data.craft(entry).map_or_default(recipe_text),
+    }
+}
+
+fn recipe_text(craft: &Craft) -> String {
+    let names = craft
+        .recipe
+        .iter()
+        .map(|item| format!("{} ×{}", item.item.name, item.quantity))
         .collect::<Vec<_>>();
     if names.is_empty() {
         String::new()
@@ -1297,10 +1276,19 @@ fn recipe_text(entry: &Entry) -> String {
 
 fn player_blurb(text: &str) -> String {
     if text.contains('{') || text.contains('}') || text.contains("NaN") || text.contains("null") {
-        String::new()
-    } else {
-        text.to_owned()
+        return String::new();
     }
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        output.push_str(&rest[..start]);
+        let Some(end) = rest[start..].find('>') else {
+            break;
+        };
+        rest = &rest[start + end + 1..];
+    }
+    output.push_str(rest);
+    output.replace("\\n", " ")
 }
 
 fn excerpt(text: &str, limit: usize) -> String {
@@ -1312,10 +1300,10 @@ fn excerpt(text: &str, limit: usize) -> String {
     result
 }
 
-fn image_slot(images: Option<&ImageCache>, entry: &Entry, category: Category, size: f32) -> View {
-    let placeholder = placeholder(entry, category);
+fn image_slot(data: &Data, images: Option<&ImageCache>, entry: EntryRef, size: f32) -> View {
+    let placeholder = placeholder(data, entry);
     let src = signal(placeholder.into_src());
-    if let (Some(cache), Some(url)) = (images, image_url(entry)) {
+    if let (Some(cache), Some(url)) = (images, image_url(data, entry)) {
         let cache = cache.clone();
         spawn(async move {
             src.set(cache.load(&url, placeholder).await.into_src());
@@ -1330,12 +1318,12 @@ fn image_slot(images: Option<&ImageCache>, entry: &Entry, category: Category, si
     )
 }
 
-fn placeholder(entry: &Entry, category: Category) -> Placeholder {
-    let mut placeholder = Placeholder::new(image_category(category));
-    if let Some(rarity) = entry_rarities(entry).into_iter().max() {
+fn placeholder(data: &Data, entry: EntryRef) -> Placeholder {
+    let mut placeholder = Placeholder::new(image_category(entry.category()));
+    if let Some(rarity) = entry_rarities(data, entry).into_iter().max() {
         placeholder = placeholder.with_rarity(rarity);
     }
-    if let Some(element) = image_element(entry) {
+    if let Some(element) = image_element(data, entry) {
         placeholder = placeholder.with_element(element);
     }
     placeholder
@@ -1343,11 +1331,9 @@ fn placeholder(entry: &Entry, category: Category) -> Placeholder {
 
 const fn image_category(category: Category) -> ImageCategory {
     match category {
-        Category::Characters | Category::Talents | Category::Constellations => {
-            ImageCategory::Character
-        }
+        Category::Characters => ImageCategory::Character,
         Category::Weapons => ImageCategory::Weapon,
-        Category::Artifacts => ImageCategory::Artifact,
+        Category::ArtifactSets => ImageCategory::Artifact,
         Category::Materials => ImageCategory::Material,
         Category::Domains => ImageCategory::Domain,
         Category::Enemies => ImageCategory::Enemy,
@@ -1357,33 +1343,40 @@ const fn image_category(category: Category) -> ImageCategory {
     }
 }
 
-fn image_element(entry: &Entry) -> Option<ImageElement> {
-    Some(match entry.detail_text("elementText")? {
-        "火" => ImageElement::Pyro,
-        "水" => ImageElement::Hydro,
-        "风" => ImageElement::Anemo,
-        "雷" => ImageElement::Electro,
-        "草" => ImageElement::Dendro,
-        "冰" => ImageElement::Cryo,
-        "岩" => ImageElement::Geo,
-        "物理" => ImageElement::Physical,
-        _ => return None,
+fn image_element(data: &Data, entry: EntryRef) -> Option<ImageElement> {
+    Some(match data.character(entry)?.element? {
+        super::entities::Element::Pyro => ImageElement::Pyro,
+        super::entities::Element::Hydro => ImageElement::Hydro,
+        super::entities::Element::Anemo => ImageElement::Anemo,
+        super::entities::Element::Electro => ImageElement::Electro,
+        super::entities::Element::Dendro => ImageElement::Dendro,
+        super::entities::Element::Cryo => ImageElement::Cryo,
+        super::entities::Element::Geo => ImageElement::Geo,
     })
 }
 
-fn image_url(entry: &Entry) -> Option<String> {
-    // The bundled pack intentionally carries no bitmaps or image URLs, so every
-    // entry falls back to the inline placeholder. A pack that starts supplying
-    // URLs still goes through the same trusted-origin cache.
-    ["imageUrl", "iconUrl", "image", "icon"]
-        .iter()
-        .find_map(|key| entry.detail_text(key))
+fn image_url(data: &Data, entry: EntryRef) -> Option<String> {
+    let icon = match entry.category() {
+        Category::Characters => data.character(entry).map(|item| &item.icon),
+        Category::Weapons => data.weapon(entry).map(|item| &item.icon),
+        Category::ArtifactSets => data.artifact_set(entry).map(|item| &item.icon),
+        Category::Materials => data.material(entry).map(|item| &item.icon),
+        Category::Domains => data.domain(entry).map(|item| &item.icon),
+        Category::Enemies => data.enemy(entry).map(|item| &item.icon),
+        Category::Achievements => data.achievement(entry).map(|item| &item.icon),
+        Category::AchievementGroups => data.achievement_group(entry).map(|item| &item.icon),
+        Category::Foods => data.food(entry).map(|item| &item.icon),
+        Category::Crafts => data.craft(entry).map(|item| &item.icon),
+    }?;
+    icon.icon_url
+        .as_deref()
+        .map(str::trim)
         .filter(|url| url.starts_with("https://"))
         .map(str::to_owned)
 }
 
-fn rarity_badge(entry: &Entry) -> View {
-    let Some(rarity) = entry_rarities(entry).into_iter().max() else {
+fn rarity_badge(data: &Data, entry: EntryRef) -> View {
+    let Some(rarity) = entry_rarities(data, entry).into_iter().max() else {
         return view();
     };
     let (background, ink) = match rarity {
@@ -1397,6 +1390,70 @@ fn rarity_badge(entry: &Entry) -> View {
             .font_weight(FontWeight::BOLD)
             .text_color(ink),
     )
+}
+
+/// Returns the player-facing Chinese element label.
+pub(crate) const fn element_label(element: super::entities::Element) -> &'static str {
+    match element {
+        super::entities::Element::Pyro => "火",
+        super::entities::Element::Hydro => "水",
+        super::entities::Element::Anemo => "风",
+        super::entities::Element::Electro => "雷",
+        super::entities::Element::Dendro => "草",
+        super::entities::Element::Cryo => "冰",
+        super::entities::Element::Geo => "岩",
+    }
+}
+
+/// Returns the player-facing Chinese weapon class label.
+pub(crate) const fn weapon_type_label(weapon_type: super::entities::WeaponType) -> &'static str {
+    match weapon_type {
+        super::entities::WeaponType::Sword => "单手剑",
+        super::entities::WeaponType::Claymore => "双手剑",
+        super::entities::WeaponType::Polearm => "长柄武器",
+        super::entities::WeaponType::Bow => "弓",
+        super::entities::WeaponType::Catalyst => "法器",
+    }
+}
+
+/// Returns the player-facing Chinese domain family label.
+pub(crate) const fn domain_type_label(domain_type: super::entities::DomainType) -> &'static str {
+    match domain_type {
+        super::entities::DomainType::Artifact => "圣遗物秘境",
+        super::entities::DomainType::CharacterTalent => "天赋秘境",
+        super::entities::DomainType::WeaponAscension => "武器突破秘境",
+    }
+}
+
+/// Returns the player-facing Chinese enemy class label.
+pub(crate) const fn enemy_type_label(enemy_type: super::entities::EnemyType) -> &'static str {
+    match enemy_type {
+        super::entities::EnemyType::Common => "普通",
+        super::entities::EnemyType::Elite => "精英",
+        super::entities::EnemyType::Boss => "首领",
+    }
+}
+
+/// Returns the player-facing Chinese stat label.
+pub(crate) const fn stat_label(stat: StatKey) -> &'static str {
+    match stat {
+        StatKey::Hp | StatKey::HpPercent => "生命值",
+        StatKey::Atk | StatKey::AtkPercent => "攻击力",
+        StatKey::Def | StatKey::DefPercent => "防御力",
+        StatKey::ElementalMastery => "元素精通",
+        StatKey::EnergyRecharge => "元素充能效率",
+        StatKey::CritRate => "暴击率",
+        StatKey::CritDamage => "暴击伤害",
+        StatKey::HealingBonus => "治疗加成",
+        StatKey::PhysicalDamageBonus => "物理伤害加成",
+        StatKey::AnemoDamageBonus => "风元素伤害加成",
+        StatKey::GeoDamageBonus => "岩元素伤害加成",
+        StatKey::ElectroDamageBonus => "雷元素伤害加成",
+        StatKey::HydroDamageBonus => "水元素伤害加成",
+        StatKey::PyroDamageBonus => "火元素伤害加成",
+        StatKey::CryoDamageBonus => "冰元素伤害加成",
+        StatKey::DendroDamageBonus => "草元素伤害加成",
+    }
 }
 
 #[cfg(all(test, target_os = "windows"))]

@@ -46,7 +46,7 @@ foreach ($name in @('GENSHIN_GO_DATA_DIR', 'GENSHIN_GO_ENCYCLOPEDIA_URL', 'GENSH
     $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 $env:GENSHIN_GO_DATA_DIR = $DataDir
-$env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia.json'
+$env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia-v3.json'
 $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
 $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
 $env:GENSHIN_GO_GAME_DATA = Join-Path $repository 'assets' 'game-data-v2.json'

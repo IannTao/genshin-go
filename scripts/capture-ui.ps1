@@ -156,7 +156,7 @@ try {
     $env:GENSHIN_GO_PLUGIN_CATALOG = $pluginCatalog
     $env:GENSHIN_GO_GAME_DATA = $gameData
     Remove-Item Env:GENSHIN_GO_ENCYCLOPEDIA -ErrorAction SilentlyContinue
-    $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia.json'
+    $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia-v3.json'
     $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE = 'valid,corrupt,timeout'
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''

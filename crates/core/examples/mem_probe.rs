@@ -64,18 +64,15 @@ fn report(label: &str) {
 fn main() {
     report("process start");
 
+    // The inflated source text is transient in the launcher: it is dropped
+    // right after the typed snapshot parses, so the resident figure below is
+    // measured with that copy already released.
     let bundled = genshin_go_core::encyclopedia::bundled_bytes().expect("bundled pack inflates");
     println!("encyclopedia source text: {:.2} MiB", mib(bundled.len()));
-
     let data =
         genshin_go_core::encyclopedia::Data::parse(&bundled).expect("bundled encyclopedia parses");
-    report("parsed encyclopedia snapshot");
-
-    let values: serde_json::Value =
-        serde_json::from_slice(&bundled).expect("bundled encyclopedia is valid JSON");
-    report("parsed snapshot + serde_json::Value tree");
-    drop(values);
-    report("after dropping the Value tree");
+    drop(bundled);
+    report("parsed encyclopedia snapshot (source text dropped)");
     drop(data);
     report("after dropping the snapshot");
 

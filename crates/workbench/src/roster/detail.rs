@@ -57,13 +57,34 @@ struct Description<'a> {
     data: Option<&'a Data>,
 }
 
+/// Returns the localized Traveler name for one captured config ID.
+///
+/// The typed pack unifies both Travelers under the generic `旅行者`, while the
+/// roster still knows which body the player owns.
+fn traveler_name(config_id: Option<&str>) -> &'static str {
+    match config_id {
+        Some("10000005") => "空",
+        Some("10000007") => "荧",
+        _ => "旅行者",
+    }
+}
+
 fn describe<'a>(character: &Character, data: Option<&'a Data>) -> Description<'a> {
     let entry = data
         .and_then(|data| data.by_good_key(&character.key))
         .filter(|entry| entry.category() == EncyclopediaCategory::Characters);
     let name = entry.zip(data).map_or_else(
         || character.key.clone(),
-        |(entry, data)| data.name(entry).to_owned(),
+        |(entry, data)| {
+            if data
+                .character(entry)
+                .is_some_and(genshin_go_core::encyclopedia::entities::Character::is_traveler)
+            {
+                traveler_name(character.config_id.as_deref()).to_owned()
+            } else {
+                data.name(entry).to_owned()
+            }
+        },
     );
     let element = character
         .element
@@ -73,15 +94,16 @@ fn describe<'a>(character: &Character, data: Option<&'a Data>) -> Description<'a
         .or_else(|| {
             entry
                 .zip(data)
-                .and_then(|(entry, data)| data.entry(entry).detail_text("elementText"))
+                .and_then(|(entry, data)| data.character(entry))
+                .and_then(|character| character.element)
+                .map(crate::encyclopedia::ui::element_label)
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "未知".into());
     let rarity = entry
         .zip(data)
-        .and_then(|(entry, data)| data.entry(entry).detail("rarity"))
-        .and_then(serde_json::Value::as_u64)
-        .map_or_else(|| "未知".into(), |rarity| format!("{rarity} 星"));
+        .and_then(|(entry, data)| data.rarity(entry))
+        .map_or_else(|| "未知".into(), |rarity| format!("{} 星", rarity.value()));
     Description {
         name,
         element,
@@ -281,7 +303,7 @@ fn artifacts(
 
 pub(super) fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
     data.and_then(|data| data.by_good_key(set_key))
-        .filter(|entry| entry.category() == EncyclopediaCategory::Artifacts)
+        .filter(|entry| entry.category() == EncyclopediaCategory::ArtifactSets)
         .zip(data)
         .map_or_else(
             || set_key.to_owned(),

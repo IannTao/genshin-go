@@ -1,5 +1,5 @@
 use super::{archive::Record, dialog_button, store};
-use crate::encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia};
+use crate::encyclopedia::{Data, Encyclopedia};
 use crate::launcher::{
     ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
     button, focusable_button, selectable_button,
@@ -18,7 +18,6 @@ use nsh_core::element::{KeyOptions, input, on_key_with};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
-use serde_json::Value;
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},
@@ -61,47 +60,47 @@ struct Stage {
 
 impl Catalog {
     fn from_encyclopedia(data: &Data) -> Result<Self, String> {
-        let mut categories = data
-            .entries(EncyclopediaCategory::AchievementGroups)
+        let catalog = data.catalog();
+        let mut groups = BTreeMap::<u32, usize>::new();
+        for achievement in &catalog.achievements {
+            *groups.entry(achievement.stage.first_id).or_default() += 1;
+        }
+        let mut categories = catalog
+            .achievement_groups
             .iter()
-            .map(|entry| {
+            .map(|group| {
                 Ok((
-                    sort_order(entry.detail("sortOrder")),
+                    u64::from(group.sort_order),
                     CatalogCategory {
-                        id: u32::try_from(entry.internal_id().ok_or("成就合辑缺少内部 ID")?)
-                            .map_err(|_| "成就合辑内部 ID 超出范围")?,
-                        name: entry.name().to_owned(),
+                        id: group.id.get(),
+                        name: group.name.clone(),
                     },
                 ))
             })
             .collect::<Result<Vec<_>, String>>()?;
         categories.sort_by_key(|(order, category)| (*order, category.id));
-        let mut entries = data
-            .entries(EncyclopediaCategory::Achievements)
+        let mut entries = catalog
+            .achievements
             .iter()
-            .map(|entry| {
+            .map(|achievement| {
+                let multi_stage = groups
+                    .get(&achievement.stage.first_id)
+                    .is_some_and(|count| *count > 1);
                 Ok((
-                    sort_order(entry.detail("sortOrder")),
+                    u64::from(achievement.sort_order),
                     CatalogEntry {
-                        id: u32::try_from(entry.internal_id().ok_or("成就缺少内部 ID")?)
-                            .map_err(|_| "成就内部 ID 超出范围")?,
-                        title: entry.title().to_owned(),
-                        description: entry
-                            .detail_text("description")
-                            .unwrap_or_default()
-                            .to_owned(),
-                        category: detail_u32(entry.detail("category")).ok_or("成就缺少合辑 ID")?,
-                        version: entry.version().to_owned(),
-                        reward: detail_u32(entry.detail("reward")).unwrap_or_default(),
-                        hidden: entry
-                            .detail("hidden")
-                            .and_then(Value::as_bool)
-                            .unwrap_or_default(),
-                        stage: if detail_u32(entry.detail("stages")).unwrap_or(1) > 1 {
-                            stage(entry.detail("stage"))?
-                        } else {
-                            None
-                        },
+                        id: achievement.id.get(),
+                        title: achievement.title.clone(),
+                        description: achievement.description.clone(),
+                        category: achievement.group.get(),
+                        version: achievement.version.clone(),
+                        reward: achievement.reward,
+                        hidden: achievement.hidden,
+                        stage: multi_stage.then_some(Stage {
+                            first_id: achievement.stage.first_id,
+                            number: achievement.stage.number,
+                            target: achievement.stage.target,
+                        }),
                     },
                 ))
             })
@@ -122,43 +121,6 @@ impl Catalog {
             entries: entries.into_iter().map(|(_, entry)| entry).collect(),
         })
     }
-}
-
-fn sort_order(value: Option<&Value>) -> u64 {
-    value.and_then(Value::as_u64).unwrap_or(u64::MAX)
-}
-
-fn detail_u32(value: Option<&Value>) -> Option<u32> {
-    u32::try_from(value.and_then(Value::as_u64)?).ok()
-}
-
-fn stage(value: Option<&Value>) -> Result<Option<Stage>, String> {
-    let Some(Value::Object(stage)) = value else {
-        return Ok(None);
-    };
-    Ok(Some(Stage {
-        first_id: u32::try_from(
-            stage
-                .get("first_id")
-                .and_then(Value::as_u64)
-                .ok_or("成就阶段缺少首个 ID")?,
-        )
-        .map_err(|_| "成就阶段 ID 超出范围")?,
-        number: u32::try_from(
-            stage
-                .get("number")
-                .and_then(Value::as_u64)
-                .ok_or("成就阶段缺少序号")?,
-        )
-        .map_err(|_| "成就阶段序号超出范围")?,
-        target: u32::try_from(
-            stage
-                .get("target")
-                .and_then(Value::as_u64)
-                .ok_or("成就阶段缺少目标")?,
-        )
-        .map_err(|_| "成就阶段目标超出范围")?,
-    }))
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -1511,7 +1473,7 @@ mod tests {
     #[test]
     fn data_pack_catalog_carries_reward_hidden_and_category_for_every_entry() -> Result<(), String>
     {
-        let data = Data::parse(include_bytes!("../../../../assets/encyclopedia.json"))?;
+        let data = Data::parse(include_bytes!("../../../../assets/encyclopedia-v3.json"))?;
         let catalog = Catalog::from_encyclopedia(&data)?;
         assert_eq!(catalog.version, data.game_version());
         assert_eq!(catalog.categories.len(), 75);

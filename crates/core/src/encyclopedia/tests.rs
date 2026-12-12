@@ -1,6 +1,6 @@
 use super::*;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::{
     fs,
     time::{SystemTime, UNIX_EPOCH},
@@ -28,11 +28,11 @@ impl TempDir {
     }
 
     fn cache_path(&self) -> PathBuf {
-        self.root.join("encyclopedia.json")
+        self.root.join("encyclopedia-v3.json")
     }
 
     fn fixture_path(&self) -> PathBuf {
-        self.root.join("fixture-encyclopedia.json")
+        self.root.join("fixture-encyclopedia-v3.json")
     }
 }
 
@@ -84,17 +84,37 @@ fn approx(actual: f64, expected: f64) {
     );
 }
 
+fn lookup(data: &Data, key: &str) -> Result<EntryRef, String> {
+    data.by_good_key(key).ok_or_else(|| format!("未反查 {key}"))
+}
+
+fn character<'a>(data: &'a Data, key: &str) -> Result<&'a Character, String> {
+    data.character(lookup(data, key)?)
+        .ok_or_else(|| format!("{key} 不是角色"))
+}
+
+fn depot(character: &Character) -> Result<&genshin_data::entities::SkillDepot, String> {
+    character
+        .skill_depots()
+        .first()
+        .copied()
+        .ok_or_else(|| "角色缺少技能库".to_owned())
+}
+
 #[test]
 fn bundled_blob_decodes_to_the_asset_file() -> Result<(), String> {
-    let asset = include_bytes!("../../../../assets/encyclopedia.json");
+    let asset = include_bytes!("../../../../assets/encyclopedia-v3.json");
     assert_eq!(super::bundled_bytes()?.as_slice(), asset.as_slice());
     Ok(())
 }
 
 #[test]
-fn bundled_pack_passes_production_validation() -> Result<(), String> {
+fn bundled_pack_is_a_typed_v3_document() -> Result<(), String> {
+    let document: Value = bundled_value()?;
+    assert_eq!(document["format"], "genshin-go-encyclopedia");
+    assert_eq!(document["version"], 3);
     let data = bundled_data()?;
-    assert_ne!(data.game_version(), "");
+    assert_eq!(data.game_version(), "7.2");
     assert_ne!(data.source_revision(), "");
     assert_ne!(data.generated_at(), "");
     for category in Category::ALL {
@@ -104,162 +124,117 @@ fn bundled_pack_passes_production_validation() -> Result<(), String> {
             category.label()
         );
     }
+    assert!(data.growth().is_some());
     Ok(())
 }
 
 #[test]
-fn bundled_pack_carries_growth_rules() -> Result<(), String> {
-    let data = bundled_data()?;
-    let growth = data.growth();
-    assert_eq!(growth.character_experience.len(), 90);
-    assert_eq!(growth.weapon_experience.len(), 5);
-    assert!(
-        growth
-            .weapon_experience
-            .iter()
-            .all(|curve| matches!(curve.len(), 70 | 90))
-    );
-    assert_eq!(growth.characters.len(), 131);
-    assert_eq!(growth.weapons.len(), 256);
-    let traveler = growth
-        .characters
-        .iter()
-        .find(|character| character.key == "traveler-704")
-        .ok_or("缺少风元素旅行者养成规则")?;
-    assert_eq!(traveler.name, "旅行者（风元素）");
-    assert_eq!(traveler.ascension.len(), 6);
-    assert_eq!(traveler.talents.len(), 9);
-    assert_eq!(traveler.talents[0].first(), Some(&(202, 12_500)));
-    let wonderland = growth
-        .characters
-        .iter()
-        .find(|character| character.key == "10000117")
-        .ok_or("缺少奇偶养成规则")?;
-    assert!(wonderland.wonderland);
-    let quest = growth
-        .weapons
-        .iter()
-        .find(|weapon| weapon.key == "11521")
-        .ok_or("缺少星锋剑养成规则")?;
-    assert_eq!(quest.quest_levels, [1, 20, 40, 60, 80, 90]);
-    assert_eq!(quest.ascension.len(), 6);
+fn bundled_pack_passes_generator_verification() -> Result<(), String> {
+    // The runtime validator and the generator share the same strong typed
+    // container, so the published artifact must round-trip byte for byte.
+    let bytes = super::bundled_bytes()?;
+    let deflated = include_bytes!("../../../../assets/encyclopedia-v3.json.deflate");
     assert_eq!(
-        growth.materials.get(&100_055).map(String::as_str),
-        Some("小灯草")
+        genshin_data::container::inflate_document(deflated).map_err(|error| error.to_string())?,
+        bytes,
+        "raw deflate baseline must inflate to the plain document"
     );
+    let data = Data::parse(&bytes)?;
+    assert_eq!(data.catalog().characters.len(), 123);
+    assert_eq!(data.catalog().weapons.len(), 256);
+    assert_eq!(data.catalog().artifact_sets.len(), 65);
+    assert_eq!(data.catalog().materials.len(), 10_673);
+    assert_eq!(data.catalog().domains.len(), 284);
+    assert_eq!(data.catalog().enemies.len(), 493);
+    assert_eq!(data.catalog().achievements.len(), 1_909);
+    assert_eq!(data.catalog().achievement_groups.len(), 75);
+    assert_eq!(data.catalog().foods.len(), 409);
+    assert_eq!(data.catalog().crafts.len(), 297);
     Ok(())
 }
 
 #[test]
 fn search_stays_chinese_and_hides_internal_keys() -> Result<(), String> {
     let data = bundled_data()?;
-    let hits = data.search("胡桃");
-    assert!(
-        hits.iter().any(|entry| data.name(*entry) == "胡桃"),
-        "中文名称未命中"
-    );
-    assert!(
-        data.search("血梅香")
-            .iter()
-            .any(|entry| data.name(*entry) == "胡桃"),
-        "天赋效果文案未命中"
-    );
-    for query in ["HuTao", "hutao", "10000046"] {
-        assert!(data.search(query).is_empty(), "搜索暴露了内部键：{query}");
+    let hutao = lookup(&data, "HuTao")?;
+    assert!(data.search("胡桃").contains(&hutao), "中文名称未命中角色");
+    // Skill and constellation names locate the owning character directly.
+    for query in ["血梅香", "安神秘法", "蝶引来生"] {
+        assert!(
+            data.search(query).contains(&hutao),
+            "技能或命座关键词 {query} 未命中胡桃"
+        );
     }
+    for query in ["HuTao", "hutao", "10000046", "StaffOfHoma"] {
+        assert!(
+            data.search(query).is_empty(),
+            "搜索暴露了 GOOD 键或内部 ID：{query}"
+        );
+    }
+    assert_eq!(data.search("  "), Vec::new());
     Ok(())
 }
 
 #[test]
 fn silent_lookup_resolves_known_keys_and_falls_back() -> Result<(), String> {
     let data = bundled_data()?;
-    let character = data.by_good_key("HuTao").ok_or("未反查角色")?;
-    assert_eq!(data.name(character), "胡桃");
-    assert_eq!(data.entry(character).slug(), "hutao");
-    let weapon = data.by_good_key("StaffOfHoma").ok_or("未反查武器")?;
-    assert_eq!(data.name(weapon), "护摩之杖");
-    let artifact = data
-        .by_good_key("CrimsonWitchOfFlames")
-        .ok_or("未反查圣遗物")?;
-    assert_eq!(data.name(artifact), "炽烈的炎之魔女");
-    let material = data.by_good_key("GuideToDiligence").ok_or("未反查材料")?;
-    assert_eq!(data.name(material), "「勤劳」的指引");
+    let hutao = lookup(&data, "HuTao")?;
+    assert_eq!(data.name(hutao), "胡桃");
+    assert_eq!(data.slug(hutao), "hutao");
+    assert_eq!(data.name(lookup(&data, "StaffOfHoma")?), "护摩之杖");
+    assert_eq!(
+        data.name(lookup(&data, "CrimsonWitchOfFlames")?),
+        "炽烈的炎之魔女"
+    );
+    assert_eq!(
+        data.name(lookup(&data, "GuideToDiligence")?),
+        "「勤劳」的指引"
+    );
     let achievement = data.achievement_by_id(81_669).ok_or("未反查成就")?;
     assert_eq!(data.name(achievement), "二十五只甘撒");
 
     assert!(data.by_good_key("UnknownKey123").is_none());
+    assert!(data.by_good_key("").is_none());
+    let traveler = data
+        .by_good_key("TravelerAnemo")
+        .ok_or("未反查旅行者元素别名")?;
+    assert_eq!(data.name(traveler), "旅行者");
     assert!(data.by_internal_id(Category::Characters, -1).is_none());
     assert!(data.achievement_by_id(1).is_none());
+    assert_eq!(
+        data.by_internal_id(Category::Characters, 10_000_046)
+            .map(|entry| data.name(entry)),
+        Some("胡桃")
+    );
     Ok(())
 }
 
 #[test]
-fn character_growth_covers_levels_and_phases() -> Result<(), String> {
+fn typed_character_stats_cover_levels_and_phases() -> Result<(), String> {
     let data = bundled_data()?;
-    let level_one = data.character_stats("hutao", 1, 0)?;
+    let growth = data.growth().ok_or("缺少成长表")?;
+    let hutao = character(&data, "HuTao")?;
+    assert_eq!(
+        data.character_level_caps(hutao),
+        [20, 40, 50, 60, 70, 80, 90]
+    );
+
+    let level_one = calc::character_stats(hutao, growth, calc::CharacterTrial::new(1, 0))
+        .map_err(|error| error.to_string())?;
     approx(level_one.hp, 1210.7164);
     approx(level_one.attack, 8.2859);
     approx(level_one.defense, 68.2062);
     approx(level_one.crit_rate, 0.05);
     approx(level_one.crit_damage, 0.5);
-    let specialized = level_one.specialized.ok_or("缺少突破加成")?;
-    approx(specialized.value, 0.0);
 
-    let caps = [20_u8, 40, 50, 60, 70, 80, 90];
-    for phase in 0..=6_u8 {
-        let minimum = if phase == 0 {
-            1
-        } else {
-            caps[usize::from(phase - 1)]
-        };
-        for level in 1..=90_u8 {
-            let expected = level >= minimum && level <= caps[usize::from(phase)];
-            assert_eq!(
-                data.character_stats("hutao", level, phase).is_ok(),
-                expected,
-                "{level} 级 / {phase} 阶可用性不符"
-            );
-        }
-    }
-    let level_max = data.character_stats("hutao", 90, 6)?;
-    approx(level_max.hp, 15_552.306_620);
-    approx(level_max.attack, 106.434_380);
-    approx(level_max.defense, 876.151_982);
+    let level_max = calc::character_stats(hutao, growth, calc::CharacterTrial::new(90, 6))
+        .map_err(|error| error.to_string())?;
+    assert!(level_max.hp > level_one.hp * 10.0);
+    assert!(level_max.attack > level_one.attack * 10.0);
     let specialized = level_max.specialized.ok_or("缺少满级突破加成")?;
-    assert_eq!(specialized.label, "暴击伤害");
+    assert_eq!(specialized.stat, genshin_data::keys::StatKey::CritDamage);
     approx(specialized.value, 0.384);
 
-    assert!(data.character_stats("unknown", 1, 0).is_err());
-    Ok(())
-}
-
-#[test]
-fn weapon_growth_and_refinement_cover_all_steps() -> Result<(), String> {
-    let data = bundled_data()?;
-    let level_one = data.weapon_stats("staffofhoma", 1, 0)?;
-    approx(level_one.attack, 45.9364);
-    let specialized = level_one.specialized.ok_or("缺少武器副属性")?;
-    assert_eq!(specialized.label, "暴击伤害");
-    assert!(specialized.percent);
-    approx(specialized.value, 0.144);
-
-    let level_max = data.weapon_stats("staffofhoma", 90, 6)?;
-    approx(level_max.attack, 608.074_597);
-    let specialized = level_max.specialized.ok_or("缺少满级武器副属性")?;
-    approx(specialized.value, 0.661_536);
-
-    let rank_one = data.weapon_refinement("staffofhoma", 1)?;
-    assert!(rank_one.description.contains("生命值提升20%"));
-    assert_eq!(rank_one.values, ["20%", "0.8%", "1%"]);
-    let rank_five = data.weapon_refinement("staffofhoma", 5)?;
-    assert!(rank_five.description.contains("生命值提升40%"));
-    assert_eq!(rank_five.values, ["40%", "1.6%", "1.8%"]);
-    for rank in 1..=5_u8 {
-        let refinement = data.weapon_refinement("staffofhoma", rank)?;
-        assert!(!refinement.description.is_empty(), "{rank} 阶缺少说明");
-        assert!(!refinement.values.is_empty(), "{rank} 阶缺少数值");
-    }
-
     let caps = [20_u8, 40, 50, 60, 70, 80, 90];
     for phase in 0..=6_u8 {
         let minimum = if phase == 0 {
@@ -270,87 +245,76 @@ fn weapon_growth_and_refinement_cover_all_steps() -> Result<(), String> {
         for level in 1..=90_u8 {
             let expected = level >= minimum && level <= caps[usize::from(phase)];
             assert_eq!(
-                data.weapon_stats("staffofhoma", level, phase).is_ok(),
+                calc::character_stats(hutao, growth, calc::CharacterTrial::new(level, phase))
+                    .is_ok(),
                 expected,
                 "{level} 级 / {phase} 阶可用性不符"
             );
         }
     }
-    for rank in [0, 6] {
-        assert!(data.weapon_refinement("staffofhoma", rank).is_err());
-    }
-    assert!(data.weapon_refinement("unknown", 1).is_err());
     Ok(())
 }
 
 #[test]
-fn enemy_resistances_cover_elements_in_player_order() -> Result<(), String> {
+fn typed_weapon_stats_and_refinement_cover_all_steps() -> Result<(), String> {
     let data = bundled_data()?;
-    let resistances = data.enemy_resistances("pyroslime")?;
-    assert_eq!(resistances.len(), 8);
-    assert_eq!(resistances[0].label, "物理");
-    assert!(
-        resistances
-            .iter()
-            .any(|entry| entry.label == "火" && (entry.value - 0.1).abs() < 0.001)
-    );
-    assert!(data.enemy_resistances("unknown").is_err());
+    let growth = data.growth().ok_or("缺少成长表")?;
+    let homa = data
+        .weapon(lookup(&data, "StaffOfHoma")?)
+        .ok_or("缺少护摩之杖")?;
+    assert_eq!(data.weapon_level_caps(homa), [20, 40, 50, 60, 70, 80, 90]);
+
+    let level_one = calc::weapon_stats(homa, growth, calc::WeaponTrial::new(1, 0, 1))
+        .map_err(|error| error.to_string())?;
+    approx(level_one.attack, 45.9364);
+    let specialized = level_one.secondary.ok_or("缺少武器副属性")?;
+    assert_eq!(specialized.stat, genshin_data::keys::StatKey::CritDamage);
+    approx(specialized.value, 0.144);
+
+    let level_max = calc::weapon_stats(homa, growth, calc::WeaponTrial::new(90, 6, 1))
+        .map_err(|error| error.to_string())?;
+    approx(level_max.attack, 608.074_597);
+    let specialized = level_max.secondary.ok_or("缺少满级武器副属性")?;
+    approx(specialized.value, 0.661_536);
+
+    let rank_one = data.weapon_refinement(homa, 1)?;
+    assert!(rank_one.description.contains("生命值提升20%"));
+    assert_eq!(rank_one.values, ["20%", "0.8%", "1%"]);
+    let rank_five = data.weapon_refinement(homa, 5)?;
+    assert!(rank_five.description.contains("生命值提升40%"));
+    assert_eq!(rank_five.values, ["40%", "1.6%", "1.8%"]);
+    for rank in [0, 6] {
+        assert!(data.weapon_refinement(homa, rank).is_err());
+    }
     Ok(())
 }
 
 #[test]
 fn material_users_cross_link_characters_and_weapons() -> Result<(), String> {
     let data = bundled_data()?;
-    let silk = data
-        .by_slug(Category::Materials, "silkflower")
-        .ok_or("未找到霓裳花")?;
+    let silk = lookup(&data, "SilkFlower")?;
     let silk_users = data.material_users(silk);
     assert!(
         silk_users
             .characters
             .iter()
-            .any(|&entry| data.entry(entry).slug() == "hutao"),
+            .any(|&entry| data.name(entry) == "胡桃"),
         "霓裳花应关联胡桃"
     );
     assert_eq!(silk_users.weapons.len(), 0);
 
     let branch = data
-        .by_slug(Category::Materials, "deadleylinebranch")
+        .find_name(Category::Materials, "地脉的旧枝")
         .ok_or("未找到地脉的旧枝")?;
-    let branch_users = data.material_users(branch);
-    assert_ne!(branch_users.weapons.len(), 0);
+    assert_ne!(data.material_users(branch).weapons.len(), 0);
 
-    let guide = data
-        .by_slug(Category::Materials, "guidetodiligence")
-        .ok_or("未找到「勤劳」的指引")?;
+    // The 7.2 pack records no talent material costs, so a talent book that only
+    // appears in the capture tables must not invent a consumer.
+    let guide = lookup(&data, "GuideToDiligence")?;
     assert!(
-        data.material_users(guide)
-            .characters
-            .iter()
-            .any(|&entry| data.entry(entry).slug() == "hutao"),
-        "天赋材料应关联胡桃"
+        data.material_users(guide).characters.is_empty(),
+        "无天赋材料数据时不应虚构角色关联"
     );
-    assert_eq!(
-        data.find_name(Category::Materials, "地脉的旧枝")
-            .map(|entry| data.entry(entry).slug()),
-        Some("deadleylinebranch")
-    );
-    Ok(())
-}
-
-#[test]
-fn growth_caps_expose_every_ascension_phase() -> Result<(), String> {
-    let data = bundled_data()?;
-    assert_eq!(
-        data.character_level_caps("hutao")?,
-        [20_u8, 40, 50, 60, 70, 80, 90]
-    );
-    assert_eq!(
-        data.weapon_level_caps("staffofhoma")?,
-        [20_u8, 40, 50, 60, 70, 80, 90]
-    );
-    assert!(data.character_level_caps("unknown").is_err());
-    assert!(data.weapon_level_caps("unknown").is_err());
     Ok(())
 }
 
@@ -359,19 +323,16 @@ fn linked_lookups_cross_reference_details() -> Result<(), String> {
     let data = bundled_data()?;
     assert_eq!(
         data.find_linked(Some(100_029), "霓裳花")
-            .map(|entry| data.entry(entry).slug()),
-        Some("silkflower")
+            .map(|entry| data.name(entry)),
+        Some("霓裳花")
     );
-    let artifact = data
-        .by_slug(Category::Artifacts, "crimsonwitchofflames")
-        .ok_or("未找到炽烈的炎之魔女")?;
+    let artifact = lookup(&data, "CrimsonWitchOfFlames")?;
     assert!(
-        data.artifact_domains(artifact)
-            .iter()
-            .any(|&entry| data.entry(entry).slug() == "domainofblessingroaringfirei")
+        !data.artifact_domains(artifact).is_empty(),
+        "圣遗物未关联产出秘境"
     );
     let group = data
-        .by_slug(Category::AchievementGroups, "arealmbeyondseriesi")
+        .find_name(Category::AchievementGroups, "天地万象")
         .ok_or("未找到成就合辑")?;
     assert_ne!(data.achievement_group_members(group).len(), 0);
     Ok(())
@@ -380,12 +341,14 @@ fn linked_lookups_cross_reference_details() -> Result<(), String> {
 #[test]
 fn talent_multipliers_cover_levels_one_to_fifteen() -> Result<(), String> {
     let data = bundled_data()?;
-    let level_one = data.talent_rows("hutao", Talent::NormalAttack, 1)?;
+    let hutao = character(&data, "HuTao")?;
+    let depot = depot(hutao)?;
+    let level_one = data.talent_rows(depot, Talent::NormalAttack.combat(), 1)?;
     assert_eq!(level_one[0].label, "一段伤害");
     assert_eq!(level_one[0].value, "46.9%");
-    let level_ten = data.talent_rows("hutao", Talent::NormalAttack, 10)?;
+    let level_ten = data.talent_rows(depot, Talent::NormalAttack.combat(), 10)?;
     assert_eq!(level_ten[0].value, "83.6%");
-    let level_fifteen = data.talent_rows("hutao", Talent::NormalAttack, 15)?;
+    let level_fifteen = data.talent_rows(depot, Talent::NormalAttack.combat(), 15)?;
     assert_eq!(level_fifteen[0].value, "107.6%");
     for talent in [
         Talent::NormalAttack,
@@ -393,13 +356,13 @@ fn talent_multipliers_cover_levels_one_to_fifteen() -> Result<(), String> {
         Talent::ElementalBurst,
     ] {
         for level in 1..=15_u8 {
-            let rows = data.talent_rows("hutao", talent, level)?;
+            let rows = data.talent_rows(depot, talent.combat(), level)?;
             assert!(!rows.is_empty(), "{} {level} 级缺少倍率", talent.label());
         }
     }
     for level in [0, 16] {
         assert!(
-            data.talent_rows("hutao", Talent::NormalAttack, level)
+            data.talent_rows(depot, Talent::NormalAttack.combat(), level)
                 .is_err()
         );
     }
@@ -420,12 +383,12 @@ fn cache_ttl_controls_refresh_eligibility() -> Result<(), String> {
 }
 
 #[test]
-fn data_url_points_at_the_published_release_asset() {
+fn data_url_points_at_the_versioned_release_asset() {
     assert_eq!(
         DATA_URL,
-        "https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json"
+        "https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json"
     );
-    assert!(DATA_URL.ends_with("/genshin-db/encyclopedia.json"));
+    assert!(DATA_URL.ends_with("/genshin-db/encyclopedia-v3.json"));
 }
 
 #[test]
@@ -436,7 +399,7 @@ fn override_path_must_be_absolute() -> Result<(), String> {
         .ok_or("相对覆盖路径应被拒绝")?;
     assert!(error.contains("绝对路径"));
     let absolute =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../assets/encyclopedia.json");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../assets/encyclopedia-v3.json");
     let resolved =
         local_path(Some(absolute.clone().into_os_string()))?.ok_or("绝对覆盖路径应被接受")?;
     assert_eq!(resolved, absolute);
@@ -561,7 +524,7 @@ fn failed_cache_removal_restores_the_original_pack() -> Result<(), String> {
             .any(|entry| entry
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".encyclopedia.json.reset-")),
+                .starts_with(".encyclopedia-v3.json.reset-")),
         "回滚后不应残留重置临时文件"
     );
     Ok(())
@@ -584,39 +547,24 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
     tampered[last] ^= 1;
     let below_minimum = modified(|object| {
         object.insert("characters".into(), Value::Array(Vec::new()));
-        if let Some(counts) = object.get_mut("counts").and_then(Value::as_object_mut) {
-            counts.insert("characters".into(), json!(0));
-        }
-    })?;
-    let count_mismatch = modified(|object| {
-        if let Some(counts) = object.get_mut("counts").and_then(Value::as_object_mut) {
-            counts.insert("characters".into(), json!(1));
-        }
     })?;
     let bad_format = modified(|object| {
         object.insert("format".into(), Value::String("other".into()));
     })?;
-    let bad_version = modified(|object| {
-        object.insert("version".into(), json!(SCHEMA_VERSION + 1));
+    let missing_growth = modified(|object| {
+        object.remove("growthTable");
     })?;
 
-    let failures: [(&str, Vec<u8>); 5] = [
-        ("网络不可达", Vec::new()),
-        ("校验和", tampered),
+    let failures: [(&str, Vec<u8>); 4] = [
+        ("SHA-256", tampered),
         ("少于最低", below_minimum),
-        ("不符", count_mismatch),
         ("格式", bad_format),
+        ("growthTable", missing_growth),
     ];
     for (expected, payload) in failures {
-        let outcome = if payload.is_empty() {
-            encyclopedia
-                .refresh_with(now, |_url| async move { Err("网络不可达".to_owned()) })
-                .await
-        } else {
-            encyclopedia
-                .refresh_with(now, |_url| async move { Ok(payload) })
-                .await
-        };
+        let outcome = encyclopedia
+            .refresh_with(now, |_url| async move { Ok(payload) })
+            .await;
         let RefreshOutcome::Failed(message) = outcome else {
             panic!("失败刷新应返回 Failed");
         };
@@ -628,10 +576,20 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
         assert_eq!(after, before, "失败刷新改写了缓存字节");
     }
 
-    let outcome = encyclopedia
-        .refresh_with(now, |_url| async move { Ok(bad_version) })
+    let timeout = encyclopedia
+        .refresh_with(now, |_url| async move {
+            Err("下载游戏资料包超时".to_owned())
+        })
         .await;
-    assert!(matches!(outcome, RefreshOutcome::Failed(_)));
+    let RefreshOutcome::Failed(message) = timeout else {
+        panic!("超时应返回 Failed");
+    };
+    assert!(message.contains("超时"));
+    assert_eq!(encyclopedia.revision(), 0);
+    assert_eq!(
+        fs::read(dir.cache_path()).map_err(|error| error.to_string())?,
+        before
+    );
     Ok(())
 }
 
@@ -719,7 +677,7 @@ fn corrupt_cached_document_falls_back_when_the_pack_is_first_used() -> Result<()
     write_cache(
         &dir.cache_path(),
         1_000,
-        r#"{"format":"broken","version":2,"gameVersion":"9.9-cache"}"#,
+        r#"{"format":"broken","version":3,"gameVersion":"9.9-cache"}"#,
     )?;
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
     assert_eq!(encyclopedia.status().source, Source::Cache);

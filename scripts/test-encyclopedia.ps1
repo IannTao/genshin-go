@@ -178,7 +178,7 @@ try {
 
     $runtimeSource = Join-Path $repo 'crates' 'core' 'src' 'encyclopedia.rs'
     $runtimeText = [IO.File]::ReadAllText($runtimeSource, [Text.UTF8Encoding]::new($false, $true))
-    $publishedUrl = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia.json'
+    $publishedUrl = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json'
     Assert-True ($runtimeText.Contains($publishedUrl)) "运行时下载地址应与发布资产的 tag/资产名一致：$publishedUrl"
 
     $previewBaseline = Join-Path $work 'baseline-preview'

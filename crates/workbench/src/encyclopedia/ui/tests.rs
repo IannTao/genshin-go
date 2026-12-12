@@ -4,8 +4,8 @@ fn data() -> Result<Data, String> {
     Data::parse(&super::super::bundled_bytes()?)
 }
 
-fn slug(data: &Data, entry: EntryRef) -> &str {
-    data.entry(entry).slug()
+fn slug(data: &Data, entry: EntryRef) -> String {
+    data.slug(entry)
 }
 
 fn filters(
@@ -23,13 +23,31 @@ fn filters(
 }
 
 #[test]
-fn tabs_and_metadata_keep_one_ordered_source() {
-    assert_eq!(TAB_META.len(), Tab::ALL.len());
+fn nine_tabs_and_metadata_keep_one_ordered_source() {
+    assert_eq!(TAB_META.len(), 9);
+    assert_eq!(Tab::ALL.len(), 9);
     for (index, tab) in Tab::ALL.into_iter().enumerate() {
         assert_eq!(tab.index(), index);
-        assert_eq!(tab.category(), tab.meta().category);
+        assert_eq!(tab.category().label(), tab.label());
         assert!(!tab.label().is_empty() && !tab.unit().is_empty());
     }
+    assert_eq!(
+        Tab::ALL
+            .iter()
+            .map(|tab| tab.category())
+            .collect::<Vec<_>>(),
+        vec![
+            Category::Characters,
+            Category::Weapons,
+            Category::ArtifactSets,
+            Category::Materials,
+            Category::Domains,
+            Category::Enemies,
+            Category::Foods,
+            Category::Crafts,
+            Category::Achievements,
+        ]
+    );
 }
 
 #[test]
@@ -58,6 +76,27 @@ fn filter_fields_map_to_distinct_slots() {
 fn template_descriptions_are_hidden_from_players() {
     assert_eq!(player_blurb("恢复生命{param0}点。"), "");
     assert_eq!(player_blurb("正常的中文说明。"), "正常的中文说明。");
+    assert_eq!(
+        player_blurb("对敌人造成<color=#FFD780FF>火焰</color>伤害。"),
+        "对敌人造成火焰伤害。"
+    );
+}
+
+#[test]
+fn every_category_browses_with_its_own_filters() -> Result<(), String> {
+    let data = data()?;
+    for tab in Tab::ALL {
+        let empty = filters(None, None, None, None);
+        assert!(
+            !filtered_entries(&data, tab, &empty).is_empty(),
+            "{} 分类没有可浏览条目",
+            tab.label()
+        );
+        for group in filter_groups(&data, tab) {
+            assert!(!group.options.is_empty(), "{} 分类筛选为空", tab.label());
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -66,12 +105,12 @@ fn character_filters_combine_element_weapon_and_rarity() -> Result<(), String> {
     let filters = filters(Some("火"), Some("长柄武器"), Some("5"), None);
     let entries = filtered_entries(&data, Tab::Characters, &filters);
     assert!(
-        entries.iter().any(|&entry| slug(&data, entry) == "hutao"),
+        entries.iter().any(|&entry| data.name(entry) == "胡桃"),
         "expected 胡桃 in the combined filter"
     );
     assert!(
-        !entries.iter().any(|&entry| slug(&data, entry) == "aether"),
-        "空 must not match the Pyro polearm filter"
+        !entries.iter().any(|&entry| data.name(entry) == "旅行者"),
+        "旅行者 must not match the Pyro polearm filter"
     );
     Ok(())
 }
@@ -79,7 +118,7 @@ fn character_filters_combine_element_weapon_and_rarity() -> Result<(), String> {
 #[test]
 fn impossible_character_combination_is_empty() -> Result<(), String> {
     let data = data()?;
-    let filters = filters(Some("无"), Some("长柄武器"), Some("5"), None);
+    let filters = filters(Some("火"), Some("长柄武器"), Some("1"), None);
     assert_eq!(filtered_entries(&data, Tab::Characters, &filters).len(), 0);
     Ok(())
 }
@@ -96,7 +135,7 @@ fn natural_chinese_search_groups_materials_and_domains() -> Result<(), String> {
     for (index, entries) in groups.iter().enumerate() {
         for &entry in entries {
             assert!(
-                seen.insert((index, slug(&data, entry).to_owned())),
+                seen.insert((index, slug(&data, entry))),
                 "search results must not repeat one entry"
             );
         }
@@ -105,18 +144,38 @@ fn natural_chinese_search_groups_materials_and_domains() -> Result<(), String> {
 }
 
 #[test]
-fn search_covers_name_title_material_and_effect_keywords() -> Result<(), String> {
+fn search_covers_name_title_material_and_skill_keywords() -> Result<(), String> {
     let data = data()?;
     for (query, tab) in [
         ("胡桃", Tab::Characters),
         ("雪霁梅香", Tab::Characters),
         ("霓裳花", Tab::Materials),
         ("血梅香", Tab::Characters),
+        ("安神秘法", Tab::Characters),
     ] {
         let groups = grouped_search(&data, query);
         assert!(
             !groups[tab.index()].is_empty(),
-            "expected 角色/材料 results for {query}"
+            "expected {tab:?} results for {query}"
+        );
+    }
+    let hutao = data.by_good_key("HuTao").ok_or("missing HuTao")?;
+    for query in ["血梅香", "安神秘法", "蝶引来生"] {
+        assert!(
+            data.search(query).contains(&hutao),
+            "skill or constellation keyword {query} did not locate HuTao"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn player_search_never_matches_good_keys_or_internal_ids() -> Result<(), String> {
+    let data = data()?;
+    for query in ["HuTao", "StaffOfHoma", "10000046", "11515", "goodKey"] {
+        assert!(
+            data.search(query).is_empty(),
+            "player search matched a lookup field: {query}"
         );
     }
     Ok(())
@@ -126,13 +185,12 @@ fn search_covers_name_title_material_and_effect_keywords() -> Result<(), String>
 fn every_player_facing_card_value_is_readable() -> Result<(), String> {
     let data = data()?;
     for tab in Tab::ALL {
-        for entry in unique_entries(&data, tab.category()) {
-            let item = data.entry(entry);
+        for &entry in data.entries(tab.category()) {
             let facts = entry_facts(&data, entry);
             let blurb = player_blurb(&blurb(&data, entry));
-            for text in [display_name(item), facts, blurb] {
+            for value in [display_name(&data, entry), facts, blurb] {
                 for bad in ["NaN", "null", "{", "}", "goodKey"] {
-                    assert!(!text.contains(bad), "{tab:?} card leaked {bad:?}: {text}");
+                    assert!(!value.contains(bad), "{tab:?} card leaked {bad:?}: {value}");
                 }
             }
         }
@@ -144,17 +202,20 @@ fn every_player_facing_card_value_is_readable() -> Result<(), String> {
 fn player_facts_do_not_expose_internal_lookup_fields() -> Result<(), String> {
     let data = data()?;
     for tab in Tab::ALL {
-        let Some(&entry) = unique_entries(&data, tab.category()).first() else {
+        let Some(&entry) = data.entries(tab.category()).first() else {
             continue;
         };
-        let item = data.entry(entry);
         let facts = entry_facts(&data, entry);
-        for hidden in [
-            item.good_key().unwrap_or_default().to_owned(),
-            item.internal_id()
-                .map_or_else(String::new, |id| id.to_string()),
-            "goodKey".to_owned(),
-        ] {
+        let key = match entry.category() {
+            Category::Characters => data.character(entry).map(|item| item.key.to_string()),
+            Category::Weapons => data.weapon(entry).map(|item| item.key.to_string()),
+            Category::ArtifactSets => data.artifact_set(entry).map(|item| item.key.to_string()),
+            Category::Materials => data.material(entry).map(|item| item.key.to_string()),
+            _ => None,
+        }
+        .unwrap_or_default();
+        let id = data.internal_id(entry).map_or_default(|id| id.to_string());
+        for hidden in [key, id, "goodKey".to_owned()] {
             assert!(
                 hidden.is_empty() || !facts.contains(hidden.as_str()),
                 "{tab:?} facts leaked {hidden:?}: {facts}"
@@ -162,4 +223,56 @@ fn player_facts_do_not_expose_internal_lookup_fields() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn typed_icon_url_is_read_without_widening_the_cache_whitelist() -> Result<(), String> {
+    // The published 7.2 pack carries no icon URLs, so every slot falls back to
+    // the inline SVG placeholder.
+    let bundled = data()?;
+    let character = bundled
+        .entries(Category::Characters)
+        .first()
+        .copied()
+        .ok_or("missing character")?;
+    assert!(image_url(&bundled, character).is_none());
+
+    // A pack that does carry an official URL hands that exact URL to the
+    // existing trusted-origin disk cache instead of fetching it directly.
+    let mut value: serde_json::Value = serde_json::from_slice(&super::super::bundled_bytes()?)
+        .map_err(|error| error.to_string())?;
+    let url = "https://upload-os-bbs.mihoyo.com/avatar/aether.png";
+    value["characters"][0]["iconUrl"] = serde_json::Value::String(url.to_owned());
+    let signed = sign_document(value)?;
+    let data = Data::parse(&signed)?;
+    let entry = data
+        .entries(Category::Characters)
+        .first()
+        .copied()
+        .ok_or("missing character")?;
+    assert_eq!(image_url(&data, entry).as_deref(), Some(url));
+
+    let mut insecure: serde_json::Value = serde_json::from_slice(&super::super::bundled_bytes()?)
+        .map_err(|error| error.to_string())?;
+    insecure["characters"][0]["iconUrl"] =
+        serde_json::Value::String("http://example.com/aether.png".to_owned());
+    let data = Data::parse(&sign_document(insecure)?)?;
+    assert!(
+        image_url(&data, entry).is_none(),
+        "only https icon URLs may reach the cache"
+    );
+    Ok(())
+}
+
+fn sign_document(mut value: serde_json::Value) -> Result<Vec<u8>, String> {
+    use sha2::{Digest, Sha256};
+
+    let object = value.as_object_mut().ok_or("pack must be an object")?;
+    object.remove("checksum");
+    let payload = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
+    let checksum = format!("{:x}", Sha256::digest(&payload));
+    let mut signed = payload;
+    signed.pop();
+    signed.extend_from_slice(format!(",\"checksum\":\"{checksum}\"}}").as_bytes());
+    Ok(signed)
 }
