@@ -6,7 +6,7 @@
     默认执行全量检查，顺序固定为：check-static.ps1（格式、零宽字符、架构分层、
     UI 规范、数据目录隔离、文档链接）、Rust Clippy、Rust 单元测试、脚本离线测试、
     NSH 根项目 nsh check / nsh test、NSH 隔离夹具 nsh check / nsh test。
-    全量只在合并前跑一次（PR 的 Windows checks 也走全量）。
+    全量只在合并前跑一次。
 
     -Fast 是开发中的默认快检：只跑 Rust Clippy 与 cargo test --lib，跳过
     check-static.ps1、脚本离线测试与全部 NSH 阶段；启动时会打印被跳过的阶段。
@@ -76,7 +76,7 @@ if (-not (Test-Path -LiteralPath $captureFixture -PathType Leaf)) {
 if ($Fast) {
     Write-Host '快速检查模式（-Fast）：只运行 Rust Clippy 与 cargo test --lib'
     Write-Host '已跳过：check-static.ps1（格式/零宽字符/架构分层/UI 规范/隔离/版本与文档链接）、资料包与脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具'
-    Write-Host '本模式不覆盖 NSH 与静态门禁；全量请在合并前跑 ./scripts/check-windows.ps1（PR 的 Windows checks 亦走全量）'
+    Write-Host '本模式不覆盖 NSH 与静态门禁；全量请在合并前跑 ./scripts/check-windows.ps1'
 }
 
 Push-Location (Join-Path $PSScriptRoot '..')
