@@ -11,7 +11,7 @@
 
 ## 合并流程（PR 门禁）
 
-代码完成 → push 分支 → 开 PR（标题带 `(#issue)`）→ 等 `Windows checks` 通过 → squash 合并 PR（保留 `(#issue)`）。**禁止本地直推或合并 `main`**；`main` 的 required check 是 `Windows checks`。流程细节、CI 缓存键与冷/热耗时量级见 [docs/agents/workflows/pr-merge.md](docs/agents/workflows/pr-merge.md)。
+代码完成 → push 分支 → 开 PR（标题带 `(#issue)`）→ 等 `Windows checks` 工作流的 `check` job 通过 → squash 合并 PR（保留 `(#issue)`）。**禁止本地直推或合并 `main`**；`main` 的 required status check 是 `check`（即 `Windows checks` 工作流的 job）。流程细节、CI 缓存键与冷/热耗时量级见 [docs/agents/workflows/pr-merge.md](docs/agents/workflows/pr-merge.md)。
 
 ## 实证保留的判断性规范（按需读取）
 

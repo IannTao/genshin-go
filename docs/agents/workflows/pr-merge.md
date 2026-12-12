@@ -6,7 +6,7 @@
 
 1. 在独立工作区分支（如 `IannTao/<issue>`）完成代码与针对性验证。
 2. `git push` 分支，开 PR；标题带 `(#<issue>)`，正文写清改动、验证与缓存证据。
-3. 等 `Windows checks` 变绿；同一 PR 再次 push 会取消旧运行，只保留最新一次。
+3. 等 `Windows checks` 工作流的 `check` job 变绿；同一 PR 再次 push 会取消旧运行，只保留最新一次。
 4. 用 **squash** 合并 PR，提交标题保留 `(#<issue>)`。**不要**在本地 merge 或直推 `main`。
 5. 合并后删除分支，并按需清理工作区。
 
@@ -27,10 +27,9 @@ worker 本地只跑快速、针对性的检查：
 
 - 触发：`pull_request` 与 `workflow_dispatch`（可手动重跑）。
 - 并发：`windows-checks-${{ github.ref }}`，`cancel-in-progress: true`；同一 PR 的新推送取消旧运行。
-- 超时：`timeout-minutes: 60`，避免卡死的运行长期占用 runner。
+- 超时：`timeout-minutes: 90`。冷启动要完整构建 Rust/NSH，60 分钟会在收尾阶段被取消；90 分钟覆盖首次运行，缓存命中后按实际耗时结束。
 - 缓存：`Swatinem/rust-cache@v2`，`shared-key: windows-checks`，并开启 `cache-on-failure: true`。
-- 日志：`check-windows.ps1` 的 stdout/stderr 通过 `Tee-Object` 写入 `check-windows.log`；失败时由 `actions/upload-artifact@v4` 上传为 `windows-checks-log`（保留 14 天）。
-- 运行环境：GitHub Windows runner 的 `TEMP` 使用 8.3 短名（`C:\Users\RUNNER~1\...`），安装目录校验会规范化成长名，二者直接比较会在 runner 上失败。工作流在运行检查前把 `TMP`/`TEMP` 指向无短名别名的 `C:\gg-temp`，检查项本身不变。
+- 日志：`check-windows.ps1` 的 stdout/stderr 通过 `Tee-Object` 写入 `check-windows.log`；失败、超时或取消时由 `actions/upload-artifact@v4` 上传为 `windows-checks-log`（保留 14 天）。
 - NSH：`./.github/actions/install-nsh` 固定安装 0.9.0 并校验 SHA-256，每次运行只安装一次。二进制体积小，直接用 action 下载即可，不再叠加 `actions/cache`，避免与 rust-cache 争用缓存配额。
 
 ## 缓存键与耗时量级
@@ -47,9 +46,9 @@ rust-cache 的键由 `shared-key`、runner OS/架构、rustc 版本以及 `Cargo
 
 ## 分支保护
 
-`main` 的 required status check 为 `Windows checks`（工作流 job 的 `name`，也是 GitHub 上显示的 check 名称）。要求先开 PR 再合并，但**不要求审批人数**，适配单人维护。Dependabot PR 走同一门禁；`app-release.yml` 与 `nightly.yml` 不受影响。
+`main` 的 required status check 是 `check`（`Windows checks` 工作流的 job 名，不是 workflow 名）。要求先开 PR 再合并，但**不要求审批人数**，适配单人维护。Dependabot PR 走同一门禁；`app-release.yml` 与 `nightly.yml` 不受影响。job 改名必须与分支保护的 context 同步切换，因此留到所有在途 PR 合并后单独处理。
 
-如果 owner 需要在网页上核对或恢复设置：Settings → Branches → `main` 保护规则，勾选 **Require a pull request before merging**（Approvals 设为 0）与 **Require status checks to pass before merging**，并把 `Windows checks` 加入必选列表。
+如果 owner 需要在网页上核对或恢复设置：Settings → Branches → `main` 保护规则，勾选 **Require a pull request before merging**（Approvals 设为 0）与 **Require status checks to pass before merging**，并把 `check` 加入必选列表。
 
 ## 失败排障
 

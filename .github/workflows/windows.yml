@@ -14,9 +14,12 @@ concurrency:
 
 jobs:
   check:
-    name: Windows checks
+    # 分支保护的 required status check context 是这里的 job 名 `check`，不是 workflow 名。
+    # 改名会与在途 PR 的旧运行不匹配，需等所有 PR 合并后单独切换保护配置。
     runs-on: windows-latest
-    timeout-minutes: 60
+    # 冷启动要完整构建 Rust/NSH，60 分钟会在收尾阶段被取消且来不及保存缓存；
+    # 90 分钟覆盖冷启动，缓存命中后仍由实际耗时自然结束。
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust checks
@@ -32,18 +35,13 @@ jobs:
         uses: ./.github/actions/install-nsh
       - name: Run Windows checks
         # NSH 安装脚本已固定 0.9.0 并校验 SHA-256，每次只安装一次；二进制体积小，不再叠加 cache 以免与 rust-cache 争用配额。
-        # GitHub Windows runner 的 TEMP 使用 8.3 短名（C:\Users\RUNNER~1\...），而安装目录校验会规范化成长名，
-        # 导致路径对比测试在 runner 上必然失败。这里改用无短名的临时目录，检查项与本地执行保持一致。
         shell: pwsh
-        env:
-          TMP: C:\gg-temp
-          TEMP: C:\gg-temp
         run: |
-          New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
           ./scripts/check-windows.ps1 *>&1 | Tee-Object -FilePath check-windows.log
           exit $LASTEXITCODE
       - name: Upload Windows checks log
-        if: failure()
+        # 超时/取消时也要留下日志，否则无法定位卡住的阶段。
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: windows-checks-log
