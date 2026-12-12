@@ -7,6 +7,7 @@ use genshin_go_ui::components::{
 };
 use genshin_go_ui::keyboard::{FocusHandle, register_input, restore_focus};
 use genshin_go_ui::tokens::{BORDER, CARD, INK};
+use genshin_go_ui::typography::control_text;
 use nsh_core::prelude::*;
 
 pub use genshin_go_core::model::{Profile, VerifiedAccount, validate_uid};
@@ -60,19 +61,24 @@ pub(crate) fn spaces(
     let switch = db.clone();
     view()
         .gap_2()
-        .child(load_error.map(text))
+        .child(load_error.map(control_text))
         .child(
             view()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(view().test_id("profile-active-uid").child(text(move || {
-                    profile.get().active_uid.map_or_else(
-                        || "尚未选择游戏 UID".into(),
-                        |uid| format!("当前游戏 UID：{uid}"),
-                    )
-                })))
+                .child(
+                    view().test_id("profile-active-uid").child(
+                        control_text(move || {
+                            profile.get().active_uid.map_or_else(
+                                || "尚未选择游戏 UID".into(),
+                                |uid| format!("当前游戏 UID：{uid}"),
+                            )
+                        })
+                        .tabular_nums(),
+                    ),
+                )
                 .child(dynamic(move || {
                     let state = profile.get();
                     state
@@ -108,7 +114,7 @@ pub(crate) fn spaces(
         )
         .child(uid_creation(db.clone(), profile, managing, message))
         .child(history_controls(db, profile, managing, message, revisions))
-        .child(text(move || message.get()))
+        .child(control_text(move || message.get()).tabular_nums())
         .child(panels.map(profile_tabs))
 }
 

@@ -305,6 +305,16 @@ try {
                     $uiViolations.Add("${file}:${lineNo}: 禁止业务代码裸写 .on_press(...)，请通过 genshin_go_ui::keyboard::register_button* 注册交互焦点")
                 }
             }
+
+            # 12. 业务页排版原语：crates/workbench 禁止裸字号与未设字号/颜色的裸 text(...)
+            if ($file.StartsWith('crates/workbench/src/') -and -not $isWorkbenchTest) {
+                if ($code -match '\.text_size\s*\(\s*px\(\s*[0-9]') {
+                    $uiViolations.Add("${file}:${lineNo}: 业务页禁止裸字号 .text_size(px(...))，请使用 crates/ui::typography 原语")
+                }
+                if ($code -match '(?<![\w.])text\s*\(') {
+                    $uiViolations.Add("${file}:${lineNo}: 业务页禁止裸 text(...)，请使用 crates/ui::typography 原语（page_title/detail_title/card_heading/control_text/body_text/muted_text/meta_text/eyebrow_text/tabular_value）")
+                }
+            }
         }
     }
 

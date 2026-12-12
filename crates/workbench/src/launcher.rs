@@ -17,6 +17,7 @@ use crate::role_data::RoleDataRevisions;
 use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
 use genshin_go_ui::components::{action_button, secondary_button_style};
 use genshin_go_ui::tokens::{BORDER, INK, PAPER};
+use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
 use nsh_core::desktop::{QuitMode, WindowAttributes};
@@ -1296,7 +1297,7 @@ fn workbench_content(
         .child(panel(page, Page::Community, appearance, || {
             view()
                 .gap_4()
-                .child(community_error.map(text))
+                .child(community_error.map(control_text))
                 .child(crate::accounts::community_page(
                     community_db,
                     community_miyoushe,

@@ -24,6 +24,17 @@ pub fn page_title(label: impl IntoReactive<SharedString>) -> Text {
     text(label).text_size(px(PAGE_TITLE)).text_color(INK)
 }
 
+/// Builds a `30px` primary title that steps down to `20px` on narrow layouts.
+#[must_use]
+pub fn responsive_page_title(
+    label: impl IntoReactive<SharedString>,
+    narrow: impl Fn() -> bool + 'static,
+) -> Text {
+    text(label)
+        .text_size(move || px(if narrow() { DETAIL_TITLE } else { PAGE_TITLE }))
+        .text_color(INK)
+}
+
 /// Builds a `20px` bold detail card or dialog title.
 #[must_use]
 pub fn detail_title(label: impl IntoReactive<SharedString>) -> Text {
@@ -40,6 +51,12 @@ pub fn card_heading(label: impl IntoReactive<SharedString>) -> Text {
         .text_size(px(CARD_HEADING))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(INK)
+}
+
+/// Builds a `14px` standard control label, button caption, or navigation text.
+#[must_use]
+pub fn control_text(label: impl IntoReactive<SharedString>) -> Text {
+    text(label).text_size(px(CONTROL)).text_color(INK)
 }
 
 /// Builds a `13px` standard readable body text block.

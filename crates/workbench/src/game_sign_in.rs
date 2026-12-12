@@ -11,6 +11,7 @@ use crate::{
 };
 use genshin_go_ui::components::{button, toggle_switch};
 use genshin_go_ui::tokens::DANGER_INK;
+use genshin_go_ui::typography::{body_text, card_heading, control_text};
 use nsh_core::element::{AnyElement, Memo, timer};
 use nsh_core::prelude::*;
 use std::{
@@ -577,40 +578,36 @@ impl GameSignInView {
         .test_id("game-sign-in-section")
         .gap_2()
         .child(
-            text(move || board.with(GameSignInBoard::title))
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD),
+            card_heading(move || board.with(GameSignInBoard::title)).tabular_nums(),
         )
         .child(
-            text(move || board.with(GameSignInBoard::status_label))
-                .test_id("game-sign-in-status")
-                .text_size(px(16.0)),
+            card_heading(move || board.with(GameSignInBoard::status_label)).tabular_nums()
+                .test_id("game-sign-in-status"),
         )
-        .child(text(move || board.with(GameSignInBoard::month_label)))
+        .child(control_text(move || board.with(GameSignInBoard::month_label)).tabular_nums())
         .child(dynamic(move || {
             board.with(|board| board.save_error.clone()).map(|error| {
-                text(error)
+                body_text(error)
                     .test_id("game-sign-in-save-error")
-                    .text_size(px(13.0))
                     .text_color(DANGER_INK)
             })
         }))
-        .child(text(move || {
+        .child(control_text(move || {
             account.with(|account| {
                 account.as_ref().map_or_else(String::new, |account| {
                     format!("目标角色：UID {} · 天空岛（国服官服）", account.uid)
                 })
             })
-        }))
-        .child(text(move || board.with(GameSignInBoard::reward_label)))
+        }).tabular_nums())
+        .child(control_text(move || board.with(GameSignInBoard::reward_label)).tabular_nums())
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(text("自动游戏签到"))
+                .child(control_text("自动游戏签到"))
                 .child(switch)
-                .child(text(move || board.with(GameSignInBoard::auto_label))),
+                .child(control_text(move || board.with(GameSignInBoard::auto_label)).tabular_nums()),
         )
         .child(dynamic(move || match board.with(GameSignInBoard::action) {
             Action::Manual => Some(request_button("立即游戏签到", board, manual)),
@@ -623,22 +620,21 @@ impl GameSignInView {
         .child(dynamic(move || {
             let blocked = board.with(|board| board.blocked.clone());
             match blocked {
-                Some(Failure::Verification) => Some(text(VERIFICATION_HINT).into_element()),
+                Some(Failure::Verification) => Some(control_text(VERIFICATION_HINT).into_element()),
                 Some(Failure::Authorization) => account
                     .get()
-                    .map(|saved| text(authorization_hint(&saved.account_id)).into_element()),
+                    .map(|saved| control_text(authorization_hint(&saved.account_id)).into_element()),
                 _ if board.with(|board| !board.auto_enabled) => {
-                    Some(text(OFF_HINT).into_element())
+                    Some(control_text(OFF_HINT).into_element())
                 }
                 _ => None,
             }
         }))
-        .child(text(
+        .child(control_text(
             "与社区签到独立执行；签到记录保存在本机，重启后保留近 7 个北京日期记录。漏签日期无法事后领取，不加载远程奖励图标。",
         ))
         .child(
-            text("北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计")
-                .text_size(px(13.0))
+            body_text("北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计")
                 .font_weight(FontWeight::BOLD),
         )
         .child(
@@ -650,7 +646,7 @@ impl GameSignInView {
                         board
                             .rows()
                             .into_iter()
-                            .map(|row| text(row).into_element())
+                            .map(|row| control_text(row).tabular_nums().into_element())
                             .collect::<Vec<_>>()
                     })
                 })),

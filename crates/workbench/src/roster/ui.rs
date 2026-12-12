@@ -2,10 +2,10 @@ use super::{RosterContext, detail, load};
 use crate::encyclopedia::Category as EncyclopediaCategory;
 use chrono::DateTime;
 use genshin_go_ui::components::{
-    action_button, button, card_heading, card_surface, secondary_button_style, status_strip,
-    tone_badge,
+    action_button, button, card_surface, secondary_button_style, status_strip, tone_badge,
 };
-use genshin_go_ui::tokens::{BODY_INK, INK, MUTED_INK, Tone};
+use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -43,8 +43,8 @@ pub(super) fn section(context: RosterContext) -> View {
             Err(error) => {
                 return view()
                     .gap_3()
-                    .child(card_heading(format!("UID {uid} 的已拥有角色")))
-                    .child(card_surface().child(text(error.clone())));
+                    .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
+                    .child(card_surface().child(control_text(error.clone())));
             }
         };
         match load(local_db, &uid) {
@@ -127,11 +127,7 @@ pub(super) fn section(context: RosterContext) -> View {
                                 .test_id(&link_id),
                             );
                         } else {
-                            actions = actions.child(
-                                text("暂无对应资料")
-                                    .text_size(px(12.0))
-                                    .text_color(MUTED_INK),
-                            );
+                            actions = actions.child(meta_text("暂无对应资料"));
                         }
                         card_surface()
                             .flex_1()
@@ -145,15 +141,7 @@ pub(super) fn section(context: RosterContext) -> View {
                                     .flex_wrap()
                                     .items_center()
                                     .gap_2()
-                                    .child(
-                                        text(name)
-                                            .flex_1()
-                                            .min_w(px(0.0))
-                                            .text_size(px(16.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(INK)
-                                            .truncate(),
-                                    )
+                                    .child(card_heading(name).flex_1().min_w(px(0.0)).truncate())
                                     .child(if element.is_empty() {
                                         view().into_element()
                                     } else {
@@ -162,22 +150,19 @@ pub(super) fn section(context: RosterContext) -> View {
                                     }),
                             )
                             .child(
-                                text(format!(
+                                body_text(format!(
                                     "等级 {} · 突破 {} · 命座 {}",
                                     character.level, character.ascension, character.constellation
                                 ))
-                                .text_size(px(13.0))
-                                .text_color(BODY_INK),
+                                .tabular_nums(),
                             )
                             .child(
-                                text(format!(
+                                meta_text(format!(
                                     "天赋 {}/{}/{}",
                                     character.talent.auto,
                                     character.talent.skill,
                                     character.talent.burst
                                 ))
-                                .text_size(px(12.0))
-                                .text_color(MUTED_INK)
                                 .tabular_nums(),
                             )
                             .child(view().flex_1())
@@ -195,7 +180,7 @@ pub(super) fn section(context: RosterContext) -> View {
                             .flex_wrap()
                             .items_center()
                             .gap_2()
-                            .child(card_heading(format!("UID {uid} 的已拥有角色"))),
+                            .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums()),
                     )
                     .child(strip)
                     .child(
@@ -220,8 +205,8 @@ pub(super) fn section(context: RosterContext) -> View {
             ),
             Err(error) => view()
                 .gap_3()
-                .child(card_heading(format!("UID {uid} 的已拥有角色")))
-                .child(card_surface().child(text(error))),
+                .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
+                .child(card_surface().child(control_text(error))),
         }
     }))
 }
@@ -230,18 +215,13 @@ fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {
     let view = view()
         .gap_2()
         .child(
-            text("尚未选择游戏 UID，暂无已拥有角色记录")
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(INK),
+            card_heading("尚未选择游戏 UID，暂无已拥有角色记录"),
         )
-        .child(text(
+        .child(control_text(
             "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，再前往「首页」点击「常规启动」并登录游戏自动同步已拥有角色。",
         ))
         .child(
-            text("角色列表会以卡片网格展示名字、元素、等级、突破、命座与天赋。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+            muted_text("角色列表会以卡片网格展示名字、元素、等级、突破、命座与天赋。"),
         );
     match open_home {
         Some(open_home) => view.child(button("前往首页", move || open_home())),
@@ -252,32 +232,31 @@ fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {
 fn empty_roster_view(uid: &str, strip: View, open_home: Option<Rc<dyn Fn()>>) -> View {
     let mut empty = card_surface()
         .child(
-            text("已拥有角色尚未同步")
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(INK),
+            card_heading("已拥有角色尚未同步"),
         )
-        .child(text(format!(
+        .child(control_text(format!(
             "UID {uid} 暂无已拥有角色记录。下一步：前往「首页」点击「常规启动」并登录游戏，内置抓包会自动同步已拥有角色。"
-        )))
+        )).tabular_nums())
         .child(
-            text("同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+            muted_text("同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。"),
         );
     if let Some(open_home) = open_home {
         empty = empty.child(button("前往首页", move || open_home()));
     }
     view()
         .gap_3()
-        .child(card_heading(format!("UID {uid} 的已拥有角色")))
+        .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
         .child(strip)
         .child(empty)
 }
 
 fn time(ms: i64) -> String {
     DateTime::from_timestamp_millis(ms).map_or_else(
-        || ms.to_string(),
-        |t| t.format("%Y-%m-%d %H:%M:%S%.3f UTC").to_string(),
+        || "未知时间".to_owned(),
+        |t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        },
     )
 }

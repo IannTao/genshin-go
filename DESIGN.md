@@ -151,7 +151,7 @@ crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零�
 
 - **构造器与强类型 Props**：共享组件通过构造器与配置 struct（如 `confirm_dialog` + `ConfirmDialogProps`、`alert_banner(Tone, ...)`、`toggle_switch`）暴露语义变体与状态，不向业务层透传裸 `AdaptiveColor` 或裸圆角数值。
 - **扩展而非页内重塑**：遇到新变体或新徽章/进度样式时，先在 `crates/ui` 增加语义令牌与原语并补充 `crates/ui/src/tests.rs` 单测，再供 `crates/workbench` 调用，禁止在业务页临时拼装样式覆盖。
-- **字号原语**：统一使用 [crates/ui/src/typography.rs](crates/ui/src/typography.rs) 导出的 `page_title`、`detail_title`、`card_heading`、`body_text`、`muted_text`、`meta_text`、`eyebrow_text`、`tabular_value`。
+- **字号原语**：统一使用 [crates/ui/src/typography.rs](crates/ui/src/typography.rs) 导出的 `page_title`、`responsive_page_title`、`detail_title`、`card_heading`、`control_text`、`body_text`、`muted_text`、`meta_text`、`eyebrow_text`、`tabular_value`。
 
 ### NSH 0.9.0 已知框架边界与适配规则
 
@@ -267,7 +267,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 |---|---|---|
 | 颜色单源 | 只使用 [crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 语义令牌；禁止在业务文件中新建 `AdaptiveColor::rgb(...)`、禁止调用 `theme()`、禁止正文用纯黑 `#000000` / `black()` | `scripts/check-static.ps1` 自动门禁 |
 | 间距与圆角 | 间距/内边距严格走 `4px` 网格（`0/1/2` 仅边线/微调）；容器圆角 ≤ `6px`；`rounded_full()` 仅限 `crates/ui` 共享原语 | `scripts/check-static.ps1` 自动门禁 |
-| 字号纪律 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号；数字与统计列加 `.tabular_nums()` | `scripts/check-static.ps1`（字号）+ 代码评审（`tabular_nums`） |
+| 字号纪律 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号；业务页禁止裸 `.text_size(px(...))` 与裸 `text(...)`；数字与统计列加 `.tabular_nums()` | `scripts/check-static.ps1`（字号与排版原语）+ 代码评审（`tabular_nums`） |
 | 键盘与模态安全 | 所有按钮经 `genshin_go_ui::keyboard::register_button*` 注册；高危弹窗复用 `confirm_dialog` / `with_modal_scope`，`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1`（`.on_press` 禁止）+ `genshin-go-ui` 单测 + `.windows/*.test.ts` |
 | 视口、双主题与文案 | 弹性节点加 `.min_w(px(0.0))`；覆盖 `1040×720` 宽窗与 `760×600` 窄窗 × 展开/收起侧栏 × 浅深主题；玩家文案无内部技术词 | `LayoutHarness::assert_page_ui_contract` + `App.test.tsx` |
 | 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduce_motion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 |

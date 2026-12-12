@@ -1,4 +1,4 @@
-use super::{DIRECTORY_NAME, InstallControl, MARKER};
+use super::{DIRECTORY_NAME, InstallControl, MARKER, format_bytes};
 use crate::local_db::{AppDataDir, atomic_write};
 use crate::native_environment::validate_installation;
 use futures_util::{StreamExt, pin_mut};
@@ -526,8 +526,10 @@ pub(super) fn ensure_capacity(
 ) -> Result<(), String> {
     if remaining > available {
         return Err(format!(
-            "安装位置空间不足：还需要 {remaining} 字节，{} 仅有 {available} 字节可用",
-            directory.display()
+            "安装位置空间不足：还需要 {}，{} 仅有 {} 可用",
+            format_bytes(remaining),
+            directory.display(),
+            format_bytes(available)
         ));
     }
     Ok(())
@@ -881,8 +883,8 @@ mod tests {
             Ok(()) => return Err("容量检查未拒绝超出可用空间的安装".into()),
             Err(error) => error,
         };
-        assert!(error.contains("还需要 11 字节"), "{error}");
-        assert!(error.contains("10 字节可用"), "{error}");
+        assert!(error.contains("还需要 11 B"), "{error}");
+        assert!(error.contains("10 B 可用"), "{error}");
         Ok(())
     }
 

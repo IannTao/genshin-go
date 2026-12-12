@@ -70,7 +70,7 @@ impl IssueKind {
         match self {
             Self::Missing => "缺失",
             Self::SizeMismatch { .. } => "大小不符",
-            Self::HashMismatch { .. } => "哈希不符",
+            Self::HashMismatch { .. } => "内容不一致",
         }
     }
 }
@@ -189,7 +189,7 @@ impl ScanReport {
     #[must_use]
     pub fn summary(&self) -> String {
         format!(
-            "共检查 {} 个文件：缺失 {}，大小不符 {}，哈希不符 {}",
+            "共检查 {} 个文件：缺失 {}，大小不符 {}，内容不一致 {}",
             self.total,
             self.missing_count(),
             self.size_mismatch_count(),
@@ -650,7 +650,7 @@ mod tests {
                 actual: "b".into()
             }
             .label(),
-            "哈希不符"
+            "内容不一致"
         );
     }
 
@@ -701,7 +701,7 @@ mod tests {
         );
         assert_eq!(
             report.summary(),
-            "共检查 4 个文件：缺失 1，大小不符 1，哈希不符 1"
+            "共检查 4 个文件：缺失 1，大小不符 1，内容不一致 1"
         );
     }
 
@@ -713,7 +713,7 @@ mod tests {
         assert_eq!(report.issue_count(), 0);
         assert_eq!(
             report.summary(),
-            "共检查 3 个文件：缺失 0，大小不符 0，哈希不符 0"
+            "共检查 3 个文件：缺失 0，大小不符 0，内容不一致 0"
         );
     }
 

@@ -13,10 +13,13 @@ use genshin_go_ui::keyboard::{
     FocusHandle, register_input, restore_focus, with_modal_scope, with_scope,
 };
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, DIALOG_BACKDROP, INK, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL,
+    ACCENT, BORDER, CARD, DIALOG_BACKDROP, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL,
     MUTED_INK, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
     RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK,
     RARITY_THREE_SOLID, TABLE_HEADER,
+};
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
 };
 use nsh_core::element::{
     KeyOptions, SignalEquals, input, on_key_with, open_url, pick_paths, signal_with,
@@ -319,7 +322,8 @@ impl ImportControls {
             .gap_2()
             .style_when(move || !panel_open.get(), Styled::hidden)
             .child(
-                text("导入 UIGF v4.0–v4.2")
+                control_text("导入 UIGF v4.0–v4.2")
+                    .tabular_nums()
                     .font_weight(FontWeight::BOLD)
                     .w_full()
                     .min_w(px(0.0)),
@@ -366,7 +370,7 @@ impl ImportControls {
         let plan_pending = pending.clone();
         view()
             .gap_2()
-            .child(text("原神记录组").font_weight(FontWeight::BOLD))
+            .child(control_text("原神记录组").font_weight(FontWeight::BOLD))
             .child(dynamic(move || {
                 let selected = group_controls.group.get();
                 view().flex_row().flex_wrap().gap_2().children(
@@ -378,7 +382,7 @@ impl ImportControls {
                         .map(|(index, group)| {
                             let label = group_label(index, group);
                             if index == selected {
-                                text(format!("已选{label}")).into_element()
+                                control_text(format!("已选{label}")).into_element()
                             } else {
                                 let controls = group_controls.clone();
                                 button(label, move || {
@@ -392,12 +396,10 @@ impl ImportControls {
             .child(dynamic(move || {
                 let index = timezone_controls.group.get();
                 timezone_pending.archive.groups.get(index).map(|group| {
-                    text(format!("原始时区：{}", group.timezone_label()))
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK)
+                    muted_text(format!("原始时区：{}", group.timezone_label())).tabular_nums()
                 })
             }))
-            .child(text("目标游戏 UID").font_weight(FontWeight::BOLD))
+            .child(control_text("目标游戏 UID").font_weight(FontWeight::BOLD))
             .child(dynamic(move || {
                 target_controls.target_area(&target_pending, profile)
             }))
@@ -415,14 +417,17 @@ impl ImportControls {
         match group.uid.as_deref() {
             Some(uid) => {
                 if profile_state.uids.iter().any(|candidate| candidate == uid) {
-                    view().child(text(format!(
-                        "目标 UID：{uid}（仅写入该 UID，不影响其他 UID）"
-                    )))
+                    view().child(
+                        control_text(format!("目标 UID：{uid}（仅写入该 UID，不影响其他 UID）"))
+                            .tabular_nums(),
+                    )
                 } else {
                     let controls = self.clone();
                     view()
                         .gap_2()
-                        .child(text(format!("请先创建 UID {uid} 的数据空间")))
+                        .child(
+                            control_text(format!("请先创建 UID {uid} 的数据空间")).tabular_nums(),
+                        )
                         .child(button("前往角色资料", move || {
                             controls.open_profile_action();
                         }))
@@ -433,7 +438,7 @@ impl ImportControls {
                     let controls = self.clone();
                     view()
                         .gap_2()
-                        .child(text("文件 UID 无法识别，请先创建一个 UID 数据空间"))
+                        .child(control_text("文件 UID 无法识别，请先创建一个 UID 数据空间"))
                         .child(button("前往角色资料", move || {
                             controls.open_profile_action();
                         }))
@@ -447,13 +452,15 @@ impl ImportControls {
                     let controls = self.clone();
                     view()
                         .gap_2()
-                        .child(text("文件 UID 无法识别，请明确选择导入目标"))
+                        .child(control_text("文件 UID 无法识别，请明确选择导入目标"))
                         .child(view().flex_row().flex_wrap().gap_2().children(
                             profile_state.uids.iter().map(|uid| {
                                 let controls = controls.clone();
                                 let target = uid.clone();
                                 if selected.as_deref() == Some(uid.as_str()) {
-                                    text(format!("已选目标 UID {uid}")).into_element()
+                                    control_text(format!("已选目标 UID {uid}"))
+                                        .tabular_nums()
+                                        .into_element()
                                 } else {
                                     button(format!("导入至 UID {uid}"), move || {
                                         controls.target.set(target.clone());
@@ -476,15 +483,14 @@ impl ImportControls {
         let Some(uid) =
             effective_target(&pending.archive, index, &profile_state, &self.target.get())
         else {
-            return view().child(text("请选择目标 UID 后再导入").text_color(MUTED_INK));
+            return view().child(muted_text("请选择目标 UID 后再导入"));
         };
         let mut area = view().gap_2();
         match store::preview(&self.db, &uid, group) {
             Ok(plan) => {
-                area = area.child(text(plan.summary()));
+                area = area.child(control_text(plan.summary()));
                 if plan.has_conflicts() {
-                    area =
-                        area.child(text("冲突记录将跳过，已保存记录会保留").text_color(MUTED_INK));
+                    area = area.child(muted_text("冲突记录将跳过，已保存记录会保留"));
                 }
                 if plan.has_changes() {
                     let controls = self.clone();
@@ -493,15 +499,13 @@ impl ImportControls {
                         controls.confirm_pending(&plan_pending, profile);
                     }));
                 } else {
-                    area = area.child(text("没有可导入的新增记录").text_color(MUTED_INK));
+                    area = area.child(muted_text("没有可导入的新增记录"));
                 }
             }
-            Err(error) => area = area.child(text(error)),
+            Err(error) => area = area.child(control_text(error)),
         }
         area.child(
-            text("确认后将先备份目标 UID 的现有祈愿记录，再直接写入新增记录。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK)
+            muted_text("确认后将先备份目标 UID 的现有祈愿记录，再直接写入新增记录。")
                 .w_full()
                 .min_w(px(0.0)),
         )
@@ -559,37 +563,25 @@ impl ImportControls {
                         .bg(CARD)
                         .border_1()
                         .border_color(BORDER)
+                        .child(card_heading("选择 UIGF 导入归属").w_full().min_w(px(0.0)))
                         .child(
-                            text("选择 UIGF 导入归属")
+                            muted_text(format!("来源文件：{}", pending.source_path))
                                 .w_full()
-                                .min_w(px(0.0))
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(INK),
+                                .min_w(px(0.0)),
                         )
                         .child(
-                            text(format!("来源文件：{}", pending.source_path))
+                            muted_text(format!("来源格式：UIGF {}", pending.archive.version))
+                                .tabular_nums()
                                 .w_full()
-                                .min_w(px(0.0))
-                                .text_size(px(13.0))
-                                .text_color(MUTED_INK),
-                        )
-                        .child(
-                            text(format!("来源格式：UIGF {}", pending.archive.version))
-                                .w_full()
-                                .min_w(px(0.0))
-                                .text_size(px(13.0))
-                                .text_color(MUTED_INK),
+                                .min_w(px(0.0)),
                         )
                         .child((!pending.archive.skipped.is_empty()).then(|| {
-                            text(format!(
+                            muted_text(format!(
                                 "已跳过其他游戏数据：{}",
                                 pending.archive.skipped.join("、")
                             ))
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK)
                         }))
                         .child(body_controls.pending_body(&body_pending, profile))
                         .child(
@@ -668,7 +660,7 @@ fn group_label(index: usize, group: &Group) -> String {
 pub(super) fn section(context: WishesContext) -> View {
     let db = match context.db {
         Ok(db) => db,
-        Err(error) => return view().gap_2().child(text(error)),
+        Err(error) => return view().gap_2().child(control_text(error)),
     };
     let profile = context.profile;
     let revision = context.revision;
@@ -773,12 +765,15 @@ fn context_bar(
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(text(move || {
-                    profile.get().active_uid.map_or_else(
-                        || "尚未选择游戏 UID".into(),
-                        |uid| format!("当前游戏 UID：{uid}"),
-                    )
-                }))
+                .child(
+                    control_text(move || {
+                        profile.get().active_uid.map_or_else(
+                            || "尚未选择游戏 UID".into(),
+                            |uid| format!("当前游戏 UID：{uid}"),
+                        )
+                    })
+                    .tabular_nums(),
+                )
                 .child(button("切换 UID", move || {
                     (switch_controls.open_profile)();
                 }))
@@ -796,14 +791,14 @@ fn context_bar(
             export_message
                 .get()
                 .filter(|message| message.uid == current_uid)
-                .map(|message| text(message.text).w_full().min_w(px(0.0)))
+                .map(|message| control_text(message.text).w_full().min_w(px(0.0)))
         }))
 }
 
 fn status_text(message: Signal<String>) -> impl IntoElement {
     dynamic(move || {
         let value = message.get();
-        (!value.is_empty()).then(|| text(value).w_full().min_w(px(0.0)))
+        (!value.is_empty()).then(|| control_text(value).w_full().min_w(px(0.0)))
     })
 }
 
@@ -815,15 +810,15 @@ fn module_body(args: ModuleBodyArgs) -> View {
             return view()
                 .test_id("wishes-empty-state")
                 .gap_2()
-                .child(text("尚未选择游戏 UID，暂无祈愿记录").font_weight(FontWeight::BOLD))
-                .child(text(
+                .child(control_text("尚未选择游戏 UID，暂无祈愿记录").font_weight(FontWeight::BOLD))
+                .child(control_text(
                     "下一步：前往「角色资料」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入 UIGF 祈愿记录。",
                 ))
                 .child(button("前往角色资料", move || open_profile()));
         };
         let records = match store::load_uid(&args.db, &uid) {
             Ok(records) => records,
-            Err(error) => return view().gap_2().child(text(error)),
+            Err(error) => return view().gap_2().child(control_text(error)),
         };
         if records.is_empty() {
             let open_import = args.open_import.clone();
@@ -861,28 +856,26 @@ fn overview_section(
     let growth = data.as_deref().and_then(Data::growth);
     let pools = match statistics::summarize(records, growth) {
         Ok(pools) => Rc::new(pools),
-        Err(error) => return view().gap_2().child(text(error)),
+        Err(error) => return view().gap_2().child(control_text(error)),
     };
     let grid_pools = pools.clone();
     view()
         .gap_3()
         .child(
-            text(format!("UID {uid} 的祈愿统计 · 共 {} 抽", records.len()))
+            control_text(format!("UID {uid} 的祈愿统计 · 共 {} 抽", records.len())).tabular_nums()
                 .font_weight(FontWeight::BOLD)
                 .w_full()
                 .min_w(px(0.0)),
         )
         .child(
-            text(
+            muted_text(
                 "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
             )
-            .text_color(MUTED_INK)
             .w_full()
             .min_w(px(0.0)),
         )
         .child(
-            text("集录祈愿与溯光祈愿共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。")
-                .text_color(MUTED_INK)
+            muted_text("集录祈愿与溯光祈愿共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。")
                 .w_full()
                 .min_w(px(0.0)),
         )
@@ -962,11 +955,11 @@ fn pool_card(
 
     if pool == Pool::ChronicledAndLightrace {
         card = card.child(
-            text("集录与溯光共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK)
-                .w_full()
-                .min_w(px(0.0)),
+            muted_text(
+                "集录与溯光共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。",
+            )
+            .w_full()
+            .min_w(px(0.0)),
         );
     }
     card
@@ -996,22 +989,12 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
                 .items_start()
                 .justify_between()
                 .gap_2()
-                .child(
-                    text(meta.label)
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .min_w(px(0.0)),
-                )
-                .child(
-                    text(format!("{total} 抽"))
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD),
-                ),
+                .child(card_heading(meta.label).min_w(px(0.0)))
+                .child(card_heading(format!("{total} 抽")).tabular_nums()),
         )
         .child(
-            text(format!("起止日期：{}", stats.date_range_label()))
-                .text_size(px(13.0))
-                .text_color(MUTED_INK)
+            muted_text(format!("起止日期：{}", stats.date_range_label()))
+                .tabular_nums()
                 .w_full()
                 .min_w(px(0.0)),
         )
@@ -1042,10 +1025,10 @@ fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View 
         .items_center()
         .justify_between()
         .gap_1()
-        .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
+        .child(meta_text(label))
         .child(
-            text(value)
-                .text_size(px(12.0))
+            meta_text(value)
+                .tabular_nums()
                 .font_weight(FontWeight::BOLD)
                 .text_color(color),
         )
@@ -1133,22 +1116,17 @@ fn pity_bar(state: &PityBarState) -> View {
                         .items_center()
                         .justify_between()
                         .px_2()
+                        .child(body_text("已垫").font_weight(FontWeight::BOLD))
                         .child(
-                            text("已垫")
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::BOLD),
-                        )
-                        .child(
-                            text(state.short.clone())
-                                .text_size(px(13.0))
+                            body_text(state.short.clone())
+                                .tabular_nums()
                                 .font_weight(FontWeight::BOLD),
                         ),
                 ),
         )
         .child(
-            text(state.label.clone())
-                .text_size(px(12.0))
-                .text_color(MUTED_INK)
+            meta_text(state.label.clone())
+                .tabular_nums()
                 .w_full()
                 .min_w(px(0.0)),
         )
@@ -1171,19 +1149,14 @@ fn progress_list(
             .justify_center()
             .gap_1();
         empty = empty.child(
-            text(format!(
+            muted_text(format!(
                 "暂无 {}★ 记录",
                 if rarity == Rarity::Four { 4 } else { 5 }
             ))
-            .text_size(px(13.0))
-            .text_color(MUTED_INK),
+            .tabular_nums(),
         );
         if pool == Pool::ChronicledAndLightrace && rarity == Rarity::Five {
-            empty = empty.child(
-                text("集录与溯光共享 90 抽保底")
-                    .text_size(px(12.0))
-                    .text_color(MUTED_INK),
-            );
+            empty = empty.child(meta_text("集录与溯光共享 90 抽保底"));
         }
         content = content.child(empty);
     } else {
@@ -1235,13 +1208,7 @@ fn progress_row(
         .gap_2()
         .px_2()
         .child(first_char_badge(&name, rarity))
-        .child(
-            text(name)
-                .text_size(px(13.0))
-                .truncate()
-                .flex_1()
-                .min_w(px(0.0)),
-        );
+        .child(body_text(name).truncate().flex_1().min_w(px(0.0)));
     if let Some((_, entry)) = resolved {
         let open_library = open_library.clone();
         content = content.child(
@@ -1270,16 +1237,15 @@ fn progress_row(
                 .rounded(px(2.0))
                 .bg(background)
                 .child(
-                    text(label)
-                        .text_size(px(11.0))
+                    eyebrow_text(label)
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink),
                 ),
         );
     }
     content = content.child(
-        text(record.draws_label())
-            .text_size(px(13.0))
+        body_text(record.draws_label())
+            .tabular_nums()
             .font_weight(FontWeight::BOLD),
     );
 
@@ -1318,8 +1284,7 @@ fn first_char_badge(name: &str, rarity: Rarity) -> View {
         .justify_center()
         .bg(rarity_meta(rarity).badge)
         .child(
-            text(first)
-                .text_size(px(12.0))
+            meta_text(first)
                 .font_weight(FontWeight::BOLD)
                 .text_color(white()),
         )
@@ -1415,10 +1380,8 @@ fn records_section(
         .border_color(BORDER)
         .gap_2()
         .child(
-            text(format!("UID {uid} 的抽卡明细"))
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(INK)
+            card_heading(format!("UID {uid} 的抽卡明细"))
+                .tabular_nums()
                 .w_full()
                 .min_w(px(0.0)),
         )
@@ -1443,7 +1406,7 @@ fn record_filter_bar(records: &[Wish], browser: RecordBrowserState) -> View {
 }
 
 fn filter_label(label: &'static str) -> impl IntoElement {
-    text(label).text_size(px(12.0)).text_color(MUTED_INK)
+    meta_text(label)
 }
 
 fn pool_filter_chips(
@@ -1594,7 +1557,7 @@ fn record_table(
         },
     );
     if filtered.is_empty() {
-        return view().child(text("当前筛选条件下没有匹配的祈愿记录"));
+        return view().child(control_text("当前筛选条件下没有匹配的祈愿记录"));
     }
     let total = filtered.len();
     let page_count = total.div_ceil(PAGE_SIZE);
@@ -1604,10 +1567,13 @@ fn record_table(
     let next_uid = uid.to_owned();
     view()
         .gap_2()
-        .child(text(format!(
-            "共 {total} 条 · 第 {}/{page_count} 页 · 时间 UTC+8",
-            index + 1
-        )))
+        .child(
+            control_text(format!(
+                "共 {total} 条 · 第 {}/{page_count} 页 · 时间 UTC+8",
+                index + 1
+            ))
+            .tabular_nums(),
+        )
         .child(
             scroll()
                 .test_id("wish-detail-scroll")
@@ -1670,12 +1636,10 @@ fn detail_header() -> View {
         .border_1()
         .border_color(BORDER)
         .child(
-            text("物品")
+            meta_text("物品")
                 .flex_1()
                 .min_w(px(DETAIL_ITEM_WIDTH))
-                .text_size(px(12.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(MUTED_INK),
+                .font_weight(FontWeight::BOLD),
         )
         .child(detail_header_cell("类型", DETAIL_KIND_WIDTH))
         .child(detail_header_cell("星级", DETAIL_RARITY_WIDTH))
@@ -1684,12 +1648,10 @@ fn detail_header() -> View {
 }
 
 fn detail_header_cell(label: &'static str, width: f32) -> impl IntoElement {
-    text(label)
+    meta_text(label)
         .w(px(width))
         .flex_shrink_0()
-        .text_size(px(12.0))
         .font_weight(FontWeight::BOLD)
-        .text_color(MUTED_INK)
 }
 
 fn detail_row(
@@ -1715,8 +1677,7 @@ fn detail_row(
         .gap_2()
         .child(first_char_badge(&name, rarity))
         .child(
-            text(name.clone())
-                .text_size(px(13.0))
+            body_text(name.clone())
                 .font_weight(FontWeight::BOLD)
                 .text_color(rarity_meta(rarity).ink)
                 .truncate()
@@ -1732,12 +1693,7 @@ fn detail_row(
                 .py(px(2.0)),
         );
     } else {
-        item_cell = item_cell.child(
-            text("暂无对应资料")
-                .text_size(px(11.0))
-                .text_color(MUTED_INK)
-                .flex_shrink_0(),
-        );
+        item_cell = item_cell.child(eyebrow_text("暂无对应资料").flex_shrink_0());
     }
     view()
         .test_id(&row_id)
@@ -1749,11 +1705,9 @@ fn detail_row(
         .py_1()
         .child(item_cell)
         .child(
-            text(wish.item_kind().label())
+            meta_text(wish.item_kind().label())
                 .w(px(DETAIL_KIND_WIDTH))
-                .flex_shrink_0()
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
+                .flex_shrink_0(),
         )
         .child(
             view().w(px(DETAIL_RARITY_WIDTH)).flex_shrink_0().child(
@@ -1763,26 +1717,25 @@ fn detail_row(
                     .rounded(px(2.0))
                     .bg(rarity_meta(rarity).badge)
                     .child(
-                        text(rarity_meta(rarity).label)
-                            .text_size(px(11.0))
+                        eyebrow_text(rarity_meta(rarity).label)
+                            .tabular_nums()
                             .font_weight(FontWeight::BOLD)
                             .text_color(white()),
                     ),
             ),
         )
         .child(
-            text(watermark.to_owned())
+            meta_text(watermark.to_owned())
+                .tabular_nums()
                 .test_id(&watermark_id)
                 .w(px(DETAIL_WATERMARK_WIDTH))
-                .flex_shrink_0()
-                .text_size(px(12.0)),
+                .flex_shrink_0(),
         )
         .child(
-            text(wish.display_time_utc8())
+            meta_text(wish.display_time_utc8())
+                .tabular_nums()
                 .w(px(DETAIL_TIME_WIDTH))
-                .flex_shrink_0()
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
+                .flex_shrink_0(),
         )
 }
 

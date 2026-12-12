@@ -6,8 +6,9 @@ use genshin_go_ui::components::{
     progress_bar, secondary_button_style, tone_badge,
 };
 use genshin_go_ui::keyboard::register_button;
+use genshin_go_ui::tokens::INK;
 use genshin_go_ui::tokens::Tone;
-use genshin_go_ui::tokens::{INK, MUTED_INK};
+use genshin_go_ui::typography::{body_text, control_text, meta_text};
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -368,10 +369,10 @@ impl InstallView {
         }
         self.progress.map_or_else(String::new, |progress| {
             format!(
-                "已写入 {}%（{} / {} 字节）",
+                "已写入 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -457,10 +458,10 @@ impl InstallView {
     fn update_progress_label(&self) -> String {
         self.update_progress.map_or_else(String::new, |progress| {
             format!(
-                "已下载 {}%（{} / {} 字节）",
+                "已下载 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -558,10 +559,10 @@ impl InstallView {
     fn repair_progress_label(&self) -> String {
         self.repair_progress.map_or_else(String::new, |progress| {
             format!(
-                "已下载 {}%（{} / {} 字节）",
+                "已下载 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -773,8 +774,8 @@ impl InstallView {
         };
         let mut label = match &self.preload_target {
             Some(target) => format!(
-                "当前版本 {current} → 预下载版本 {target}（约 {} 字节）",
-                self.preload_download_bytes
+                "当前版本 {current} → 预下载版本 {target}（约 {}）",
+                format_bytes(self.preload_download_bytes)
             ),
             None => format!("当前版本 {current}"),
         };
@@ -790,10 +791,10 @@ impl InstallView {
     fn preload_progress_label(&self) -> String {
         self.preload_progress.map_or_else(String::new, |progress| {
             format!(
-                "已下载 {}%（{} / {} 字节）",
+                "已下载 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -1192,13 +1193,12 @@ impl InstallSession {
             .px_1()
             .py_2()
             .rounded(px(6.0))
-            .text_size(px(12.0))
             .role(AccessibilityRole::Button)
             .style_when(
                 move || !state.with(InstallView::has_sidebar_task),
                 Styled::hidden,
             )
-            .child(text(move || state.with(InstallView::sidebar_label)));
+            .child(meta_text(move || state.with(InstallView::sidebar_label)).tabular_nums());
         register_button(
             base,
             Rc::new(open_task),
@@ -1256,28 +1256,24 @@ impl InstallSession {
                     .min_w(px(220.0))
                     .child(card_heading("安装状态"))
                     .child(
-                        text(move || first.with(InstallView::phase_label))
-                            .text_size(px(14.0))
-                            .text_color(INK),
+                        control_text(move || first.with(InstallView::phase_label)).tabular_nums(),
                     )
                     .child(
-                        text(move || {
+                        meta_text(move || {
                             first.with(|view| {
                                 view.progress.map_or_else(
                                     || view.phase.message(false).to_owned(),
                                     |progress| {
                                         format!(
-                                            "已写入 {}%（{} / {} 字节）",
+                                            "已写入 {}%（{} / {}）",
                                             progress.percent(),
-                                            progress.written,
-                                            progress.total
+                                            format_bytes(progress.written),
+                                            format_bytes(progress.total)
                                         )
                                     },
                                 )
                             })
                         })
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK)
                         .tabular_nums(),
                     ),
             )
@@ -1287,7 +1283,7 @@ impl InstallSession {
                     .min_w(px(220.0))
                     .child(card_heading("目标位置"))
                     .child(
-                        text(move || {
+                        body_text(move || {
                             let destination = second.with(InstallView::destination);
                             if destination.is_empty() {
                                 "尚未选择安装位置".to_owned()
@@ -1297,14 +1293,9 @@ impl InstallSession {
                         })
                         .w_full()
                         .min_w(px(0.0))
-                        .text_size(px(13.0))
                         .text_color(INK),
                     )
-                    .child(
-                        text("下载完成后会写入默认游戏目录。")
-                            .text_size(px(12.0))
-                            .text_color(MUTED_INK),
-                    ),
+                    .child(meta_text("下载完成后会写入默认游戏目录。")),
             )
             .child(
                 card_surface()
@@ -1312,17 +1303,12 @@ impl InstallSession {
                     .min_w(px(220.0))
                     .child(card_heading("系统边界"))
                     .child(
-                        text(move || third.with(InstallView::notice_or_boundary))
+                        body_text(move || third.with(InstallView::notice_or_boundary))
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(13.0))
                             .text_color(INK),
                     )
-                    .child(
-                        text("仅国服官服 · 退出游戏后才应用更新")
-                            .text_size(px(12.0))
-                            .text_color(MUTED_INK),
-                    ),
+                    .child(meta_text("仅国服官服 · 退出游戏后才应用更新")),
             )
     }
 
@@ -1356,7 +1342,7 @@ impl InstallSession {
                     )),
             )
             .child(
-                text(move || {
+                body_text(move || {
                     let destination = state.with(InstallView::destination);
                     if destination.is_empty() {
                         "尚未选择安装位置".to_owned()
@@ -1364,9 +1350,9 @@ impl InstallSession {
                         destination
                     }
                 })
+                .tabular_nums()
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(INK),
             )
             .child(progress_bar(
@@ -1377,7 +1363,9 @@ impl InstallSession {
             .child(self.task_status(true))
             .child(when(
                 move || state.with(|view| view.notice.is_some()),
-                move || text(move || state.with(|view| view.notice.clone().unwrap_or_default())),
+                move || {
+                    control_text(move || state.with(|view| view.notice.clone().unwrap_or_default()))
+                },
             ))
             .child(
                 view()
@@ -1469,9 +1457,10 @@ impl InstallSession {
                         Tone::Neutral,
                     )),
             )
-            .child(text(move || {
-                notice_state.with(InstallView::verify_notice_or_default)
-            }))
+            .child(
+                control_text(move || notice_state.with(InstallView::verify_notice_or_default))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     scan_progress_state.with(|view| {
@@ -1482,7 +1471,10 @@ impl InstallSession {
                             )
                     })
                 },
-                move || text(move || scan_progress_state.with(InstallView::scan_progress_label)),
+                move || {
+                    control_text(move || scan_progress_state.with(InstallView::scan_progress_label))
+                        .tabular_nums()
+                },
             ))
             .child(when(
                 move || {
@@ -1497,7 +1489,10 @@ impl InstallSession {
                     })
                 },
                 move || {
-                    text(move || repair_progress_state.with(InstallView::repair_progress_label))
+                    control_text(move || {
+                        repair_progress_state.with(InstallView::repair_progress_label)
+                    })
+                    .tabular_nums()
                 },
             ))
             .child(when(
@@ -1516,9 +1511,8 @@ impl InstallSession {
                         view().gap_1().items_start(),
                         |list, issue| {
                             list.child(
-                                text(format!("{}：{}", issue.kind.label(), issue.file.path))
-                                    .text_size(px(12.0))
-                                    .text_color(MUTED_INK),
+                                meta_text(format!("{}：{}", issue.kind.label(), issue.file.path))
+                                    .tabular_nums(),
                             )
                         },
                     );
@@ -1526,11 +1520,16 @@ impl InstallSession {
                     view()
                         .gap_1()
                         .items_start()
-                        .child(text(report.summary()).text_size(px(13.0)).text_color(INK))
+                        .child(body_text(report.summary()).tabular_nums().text_color(INK))
                         .child(list)
                         .child(when(
                             move || remainder > 0,
-                            move || text(format!("其余 {remainder} 个问题文件未显示，可直接修复")),
+                            move || {
+                                control_text(format!(
+                                    "其余 {remainder} 个问题文件未显示，可直接修复"
+                                ))
+                                .tabular_nums()
+                            },
                         ))
                 },
             ))
@@ -1543,7 +1542,7 @@ impl InstallSession {
                     })
                 },
                 move || {
-                    text(move || {
+                    body_text(move || {
                         clean_state.with(|view| {
                             view.verify_report
                                 .as_ref()
@@ -1552,7 +1551,7 @@ impl InstallSession {
                                 })
                         })
                     })
-                    .text_size(px(13.0))
+                    .tabular_nums()
                     .text_color(INK)
                 },
             ))
@@ -1681,6 +1680,10 @@ impl InstallSession {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one card keeps the update badge, notice, progress, hint, and actions together"
+    )]
     fn update_controls(self: &Rc<Self>) -> View {
         let state = self.state;
         let starter = self.clone();
@@ -1711,9 +1714,10 @@ impl InstallSession {
                         Tone::Neutral,
                     )),
             )
-            .child(text(move || {
-                notice_state.with(InstallView::update_notice_or_default)
-            }))
+            .child(
+                control_text(move || notice_state.with(InstallView::update_notice_or_default))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     progress_state.with(|view| {
@@ -1726,12 +1730,17 @@ impl InstallSession {
                             )
                     })
                 },
-                move || text(move || progress_state.with(InstallView::update_progress_label)),
+                move || {
+                    control_text(move || progress_state.with(InstallView::update_progress_label))
+                        .tabular_nums()
+                },
             ))
             .child(when(
                 move || hint_state.with(|view| view.update_offer_full),
                 move || {
-                    text("增量更新不可用，可使用上方全量下载重新安装最新版本（需选择新的安装位置）")
+                    control_text(
+                        "增量更新不可用，可使用上方全量下载重新安装最新版本（需选择新的安装位置）",
+                    )
                 },
             ))
             .child(
@@ -1826,14 +1835,15 @@ impl InstallSession {
             .child(when(
                 move || versions_state.with(|view| !view.preload_versions_label().is_empty()),
                 move || {
-                    text(move || versions_state.with(InstallView::preload_versions_label))
-                        .text_size(px(13.0))
+                    body_text(move || versions_state.with(InstallView::preload_versions_label))
+                        .tabular_nums()
                         .text_color(INK)
                 },
             ))
-            .child(text(move || {
-                notice_state.with(InstallView::preload_notice_or_default)
-            }))
+            .child(
+                control_text(move || notice_state.with(InstallView::preload_notice_or_default))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     progress_state.with(|view| {
@@ -1848,7 +1858,10 @@ impl InstallSession {
                             )
                     })
                 },
-                move || text(move || progress_state.with(InstallView::preload_progress_label)),
+                move || {
+                    control_text(move || progress_state.with(InstallView::preload_progress_label))
+                        .tabular_nums()
+                },
             ))
             .child(
                 view()
@@ -1945,16 +1958,19 @@ impl InstallSession {
                 move || state.with(|view| view.phase == InstallPhase::Setup),
                 Styled::hidden,
             )
-            .child(text(move || {
-                state.with(|view| view.phase.message(show_reason).to_owned())
-            }))
+            .child(
+                control_text(move || state.with(|view| view.phase.message(show_reason).to_owned()))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     state.with(|view| {
                         view.progress.is_some() || view.phase == InstallPhase::Restored
                     })
                 },
-                move || text(move || state.with(InstallView::progress_label)),
+                move || {
+                    control_text(move || state.with(InstallView::progress_label)).tabular_nums()
+                },
             ))
             .child(when(
                 move || state.with(|view| view.phase == InstallPhase::Downloading),
@@ -2567,6 +2583,27 @@ impl InstallSession {
     }
 }
 
+/// Formats a byte count with the largest readable unit for player-facing labels.
+fn format_bytes(bytes: u64) -> String {
+    const KILOBYTE: u64 = 1024;
+    const MEGABYTE: u64 = 1024 * 1024;
+    const GIGABYTE: u64 = 1024 * 1024 * 1024;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "文件大小仅用于展示一位小数的 MB/GB 文本"
+    )]
+    let scaled = |unit: u64| bytes as f64 / unit as f64;
+    if bytes >= GIGABYTE {
+        format!("{:.1} GB", scaled(GIGABYTE))
+    } else if bytes >= MEGABYTE {
+        format!("{:.1} MB", scaled(MEGABYTE))
+    } else if bytes >= KILOBYTE {
+        format!("{:.0} KB", scaled(KILOBYTE))
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2609,7 +2646,7 @@ mod tests {
         view.settle(Ok(None), &Ok(None), Some(progress(40, 100)));
         assert_eq!(view.phase, InstallPhase::Paused);
         assert_eq!(view.phase_label(), "已暂停");
-        assert_eq!(view.progress_label(), "已写入 40%（40 / 100 字节）");
+        assert_eq!(view.progress_label(), "已写入 40%（40 B / 100 B）");
         assert!(view.can_continue());
     }
 
@@ -2730,7 +2767,7 @@ mod tests {
         assert_eq!(view.update_phase, update::UpdatePhase::Paused);
         assert!(view.can_continue_update());
         assert!(!view.can_offer_update());
-        assert_eq!(view.update_progress_label(), "已下载 40%（40 / 100 字节）");
+        assert_eq!(view.update_progress_label(), "已下载 40%（40 B / 100 B）");
         assert_eq!(view.update_continue_label(), "继续下载更新");
 
         view.update_settle(&Ok(update::UpdateReport::WaitingForExit), None);
@@ -2937,7 +2974,7 @@ mod tests {
                 .is_some_and(verify::ScanReport::is_clean)
         );
         assert!(view.verify_notice_or_default().contains("重新校验全部通过"));
-        assert_eq!(view.repair_progress_label(), "已下载 100%（20 / 20 字节）");
+        assert_eq!(view.repair_progress_label(), "已下载 100%（20 B / 20 B）");
 
         // A repaired report whose recheck still lists issues must not complete.
         let mut view = verify_view();
@@ -3097,7 +3134,7 @@ mod tests {
             label.contains("当前版本 7.2.0 → 预下载版本 7.3.0"),
             "{label}"
         );
-        assert!(label.contains("64 字节"), "{label}");
+        assert!(label.contains("64 B"), "{label}");
         assert!(view.preload_notice_or_default().contains("不会立即安装"));
     }
 
@@ -3222,7 +3259,15 @@ mod tests {
         assert!(view.can_continue_preload());
         assert_eq!(view.preload_continue_label(), "继续预下载");
         assert!(!view.can_check_preload());
-        assert_eq!(view.preload_progress_label(), "已下载 40%（40 / 100 字节）");
+        assert_eq!(view.preload_progress_label(), "已下载 40%（40 B / 100 B）");
         assert_eq!(view.sidebar_label(), "预下载已暂停 · 40%");
+    }
+
+    #[test]
+    fn sizes_render_in_readable_units() {
+        assert_eq!(format_bytes(40), "40 B");
+        assert_eq!(format_bytes(1024), "1 KB");
+        assert_eq!(format_bytes(12 * 1024 * 1024), "12.0 MB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
     }
 }

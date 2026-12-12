@@ -1,6 +1,7 @@
 use super::{WorkbenchAppearance, icons};
 use genshin_go_ui::components::{IconSize, icon_button, icon_svg};
 use genshin_go_ui::tokens::{INK, SURFACE};
+use genshin_go_ui::typography::control_text;
 use nsh_core::Checked;
 use nsh_core::prelude::*;
 
@@ -72,11 +73,7 @@ pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
                 .items_center()
                 .gap_2()
                 .child(icon_svg(icons::COMPASS, IconSize::Medium).text_color(INK))
-                .child(
-                    text("Genshin Go")
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::SEMIBOLD),
-                ),
+                .child(control_text("Genshin Go").font_weight(FontWeight::SEMIBOLD)),
         )
         .child(view().flex_1())
         .child(theme_toggle)

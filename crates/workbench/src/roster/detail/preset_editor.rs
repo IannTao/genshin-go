@@ -15,6 +15,7 @@ use genshin_go_ui::components::{
 };
 use genshin_go_ui::keyboard::{FocusHandle, register_input};
 use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG};
+use genshin_go_ui::typography::{control_text, muted_text};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -222,7 +223,7 @@ fn render(
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(text("圣遗物预设").font_weight(FontWeight::BOLD))
+            .child(control_text("圣遗物预设").font_weight(FontWeight::BOLD))
             .child(create_control(writable, editor.is_some(), signals)),
     );
     if !writable {
@@ -230,10 +231,12 @@ fn render(
             view()
                 .key("profile-preset-readonly")
                 .test_id("profile-character-detail-preset-readonly")
-                .child(text(
-                    "代理离线或版本不匹配：已有预设仅可浏览，新建、编辑与删除已禁用。",
-                ))
-                .text_color(MUTED_INK),
+                .child(
+                    control_text(
+                        "代理离线或版本不匹配：已有预设仅可浏览，新建、编辑与删除已禁用。",
+                    )
+                    .text_color(MUTED_INK),
+                ),
         );
     }
     if let Some(error) = error {
@@ -241,8 +244,7 @@ fn render(
             view()
                 .key("profile-preset-error")
                 .test_id("profile-preset-error")
-                .child(text(error))
-                .text_color(MUTED_INK),
+                .child(control_text(error).text_color(MUTED_INK)),
         );
     }
     match presets::list_character_presets(db, uid, &identity(character)) {
@@ -253,8 +255,8 @@ fn render(
                         .key("profile-preset-empty")
                         .test_id("profile-character-detail-preset-empty")
                         .gap_1()
-                        .child(text("暂无圣遗物预设"))
-                        .child(text(
+                        .child(control_text("暂无圣遗物预设"))
+                        .child(control_text(
                             "预设会按五件圣遗物保存部位绑定；空位在穿戴时保留该部位当前装备。",
                         )),
                 );
@@ -292,7 +294,7 @@ fn render(
             }
         }
         Err(error) => {
-            section = section.child(text(format!("无法读取圣遗物预设：{error}")));
+            section = section.child(control_text(format!("无法读取圣遗物预设：{error}")));
         }
     }
     if let Some(state) = editor {
@@ -340,8 +342,7 @@ fn create_control(writable: bool, editing: bool, signals: &PresetSignals) -> Vie
     if !writable {
         return view()
             .test_id("profile-character-detail-preset-create-disabled")
-            .child(text("新建圣遗物预设（代理未连接，只读）"))
-            .text_color(MUTED_INK);
+            .child(control_text("新建圣遗物预设（代理未连接，只读）").text_color(MUTED_INK));
     }
     if editing {
         return view();
@@ -397,8 +398,7 @@ fn preset_card(
         .child(
             view()
                 .test_id(&format!("profile-character-detail-preset-{index}-name"))
-                .child(text(preset.name.clone()))
-                .font_weight(FontWeight::BOLD),
+                .child(control_text(preset.name.clone()).font_weight(FontWeight::BOLD)),
         )
         .child(labeled(
             &format!("profile-character-detail-preset-{index}-slots"),
@@ -501,8 +501,7 @@ fn preset_card(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-wear-disabled"
                 ))
-                .child(text(format!("穿戴不可用：{}", gate.reason)))
-                .text_color(MUTED_INK),
+                .child(control_text(format!("穿戴不可用：{}", gate.reason)).text_color(MUTED_INK)),
         );
     }
     if writable {
@@ -638,8 +637,7 @@ fn wear_picker(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-wear-picker-title"
                 ))
-                .child(text("选择穿戴目标角色"))
-                .font_weight(FontWeight::BOLD),
+                .child(control_text("选择穿戴目标角色").font_weight(FontWeight::BOLD)),
         );
     let preset_id = preset.id;
     for (target_index, target) in roster.iter().enumerate() {
@@ -676,10 +674,10 @@ fn wear_picker(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-wear-target-invalid"
                 ))
-                .child(text(
-                    "目标角色不属于当前 UID 或缺少游戏内实例编号，无法穿戴。",
-                ))
-                .text_color(MUTED_INK),
+                .child(
+                    control_text("目标角色不属于当前 UID 或缺少游戏内实例编号，无法穿戴。")
+                        .text_color(MUTED_INK),
+                ),
         );
     }
     let confirm_signals = *signals;
@@ -771,24 +769,27 @@ fn editor_view(
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
-        .child(text(title).font_weight(FontWeight::BOLD))
+        .child(control_text(title).font_weight(FontWeight::BOLD))
         .child(
-            view().gap_1().child(text("预设名称")).child(register_input(
-                input()
-                    .test_id("profile-preset-editor-name")
-                    .label("预设名称")
-                    .placeholder("例如：深渊输出")
-                    .h_10()
-                    .px_3()
-                    .rounded(px(6.0))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER)
-                    .value(move || name_signals.name.get())
-                    .on_change(move |value: &str| {
-                        name_signals.name.set(value.to_owned());
-                    }),
-            )),
+            view()
+                .gap_1()
+                .child(control_text("预设名称"))
+                .child(register_input(
+                    input()
+                        .test_id("profile-preset-editor-name")
+                        .label("预设名称")
+                        .placeholder("例如：深渊输出")
+                        .h_10()
+                        .px_3()
+                        .rounded(px(6.0))
+                        .bg(CARD)
+                        .border_1()
+                        .border_color(BORDER)
+                        .value(move || name_signals.name.get())
+                        .on_change(move |value: &str| {
+                            name_signals.name.set(value.to_owned());
+                        }),
+                )),
         );
     for slot in Slot::ALL {
         editor = editor.child(slot_row(
@@ -1056,7 +1057,7 @@ fn picker_view(
     let mut list = view()
         .test_id("profile-preset-picker-list")
         .gap_1()
-        .child(text(if artifacts.is_empty() {
+        .child(control_text(if artifacts.is_empty() {
             "该部位暂无可用圣遗物".to_owned()
         } else {
             format!("共 {} 件可用圣遗物", artifacts.len())
@@ -1124,12 +1125,9 @@ fn picker_view(
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
-        .child(
-            view()
-                .test_id("profile-preset-picker-title")
-                .child(text(format!("从仓库选择：{}", slot.label())))
-                .font_weight(FontWeight::BOLD),
-        )
+        .child(view().test_id("profile-preset-picker-title").child(
+            control_text(format!("从仓库选择：{}", slot.label())).font_weight(FontWeight::BOLD),
+        ))
         .child(filters)
         .child(
             view()
@@ -1524,7 +1522,7 @@ fn scene_condition_editor(
 ) -> View {
     let mut block = view()
         .gap_1()
-        .child(text("场景编号条件（留空表示不限制）").font_weight(FontWeight::BOLD));
+        .child(control_text("场景编号条件（留空表示不限制）").font_weight(FontWeight::BOLD));
 
     if let Some(scene_id) = current_scene_id {
         let add_db = db.clone();
@@ -1564,8 +1562,7 @@ fn scene_condition_editor(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-scene-current-empty"
                 ))
-                .child(text("当前代理尚未上报场景编号"))
-                .text_color(MUTED_INK),
+                .child(control_text("当前代理尚未上报场景编号").text_color(MUTED_INK)),
         );
     }
 
@@ -1685,14 +1682,11 @@ fn team_condition_editor(
     let owner_name = display_name(character, data);
     let mut block = view()
         .gap_1()
-        .child(text("队伍条件（完整集合匹配，顺序无关）").font_weight(FontWeight::BOLD))
-        .child(
-            text(format!(
-                "预设角色「{owner_name}」固定包含在队伍中；最多再选 {} 名队友，未选队友时不限制队伍。",
-                auto_wear::MAX_TEAMMATES
-            ))
-            .text_color(MUTED_INK),
-        );
+        .child(control_text("队伍条件（完整集合匹配，顺序无关）").font_weight(FontWeight::BOLD))
+        .child(muted_text(format!(
+            "预设角色「{owner_name}」固定包含在队伍中；最多再选 {} 名队友，未选队友时不限制队伍。",
+            auto_wear::MAX_TEAMMATES
+        )));
 
     let preset_id = preset.id;
     let candidates: Vec<&Character> = roster
@@ -1700,7 +1694,7 @@ fn team_condition_editor(
         .filter(|member| identity(member) != preset.character_guid)
         .collect();
     if candidates.is_empty() {
-        block = block.child(text("暂无其他已拥有角色可选为队友").text_color(MUTED_INK));
+        block = block.child(muted_text("暂无其他已拥有角色可选为队友"));
     } else {
         let mut buttons = view().flex_row().flex_wrap().gap_2();
         for (member_index, member) in candidates.iter().enumerate() {

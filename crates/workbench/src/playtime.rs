@@ -16,6 +16,9 @@ use genshin_go_ui::tokens::{
     ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, INK, MUTED_INK,
     NAV_ACTIVE_BG, SURFACE, Tone,
 };
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
+};
 use nsh_core::element::{desktop::on_app_quit, timer};
 use nsh_core::prelude::*;
 use std::{
@@ -702,10 +705,10 @@ impl PlaytimeSession {
                     status_dot(DotSize::Medium, StatusTone::Accent).test_id("home-playtime-dot")
                 }))
                 .child(
-                    text(move || board.with(PlaytimeBoard::summary_label))
+                    meta_text(move || board.with(PlaytimeBoard::summary_label))
+                        .tabular_nums()
                         .test_id("home-playtime-text")
                         .min_w(px(0.0))
-                        .text_size(px(12.0))
                         .text_color(move || if running() { ACCENT } else { MUTED_INK })
                         .style_when(running, |style| style.font_weight(FontWeight::BOLD)),
                 ),
@@ -732,17 +735,14 @@ impl PlaytimeSession {
             .gap(px(12.0))
             .child(card_header(board, self.clear_button()))
             .child(
-                text(
+                muted_text(
                     "启动器运行期间自动检测本机 YuanShen.exe（含外部启动），自动扣除系统休眠时长；独立于游戏 UID，不受移除账号或删除历史记录影响。",
-                )
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                ),
             )
             .child(dynamic(move || {
                 board.with(|board| board.error.clone()).map(|error| {
-                    text(error)
+                    body_text(error)
                         .test_id("playtime-error")
-                        .text_size(px(13.0))
                         .text_color(DANGER_INK)
                         .into_element()
                 })
@@ -845,11 +845,7 @@ fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(
-                    text("游玩时间")
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::BOLD),
-                )
+                .child(card_heading("游玩时间").font_weight(FontWeight::BOLD))
                 .child(badge(board)),
         )
         .child(view().flex_1().min_w(px(0.0)))
@@ -928,11 +924,11 @@ fn metric(
         .border_1()
         .border_color(BORDER)
         .gap(px(4.0))
-        .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
+        .child(meta_text(label))
         .child(
-            text(move || board.with(value))
+            card_heading(move || board.with(value))
+                .tabular_nums()
                 .test_id(&format!("{id}-value"))
-                .text_size(px(16.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(if accent { ACCENT } else { INK }),
         )
@@ -947,11 +943,7 @@ fn days_panel(board: Signal<PlaytimeBoard>) -> View {
         .border_1()
         .border_color(BORDER)
         .gap(px(8.0))
-        .child(
-            text("近 7 天每日时长（按本地自然日）")
-                .text_size(px(14.0))
-                .font_weight(FontWeight::BOLD),
-        )
+        .child(control_text("近 7 天每日时长（按本地自然日）").font_weight(FontWeight::BOLD))
         .children((0..DAYS).map(move |index| day_row(board, index)))
 }
 
@@ -963,13 +955,13 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
         .gap(px(8.0))
         .w_full()
         .child(
-            text(move || {
+            meta_text(move || {
                 board.with(|board| board.day(index).map_or_else(String::new, DayRow::label))
             })
+            .tabular_nums()
             .test_id(&format!("playtime-day-{index}-label"))
             .w(px(84.0))
             .flex_shrink_0()
-            .text_size(px(12.0))
             .text_color(move || {
                 if board.with(|board| board.day(index).is_some_and(|day| day.today)) {
                     ACCENT
@@ -993,13 +985,13 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
                 .flex_row()
                 .justify_end()
                 .child(
-                    text(move || {
+                    meta_text(move || {
                         board.with(|board| {
                             board.day(index).map_or_else(String::new, DayRow::duration)
                         })
                     })
+                    .tabular_nums()
                     .test_id(&format!("playtime-day-{index}-duration"))
-                    .text_size(px(12.0))
                     .text_color(move || {
                         if board.with(|board| board.day(index).is_some_and(|day| day.seconds > 0)) {
                             ACCENT
@@ -1017,25 +1009,9 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
         .items_center()
         .gap(px(12.0))
         .w_full()
-        .child(
-            text("开始时间")
-                .flex_1()
-                .text_size(px(11.0))
-                .text_color(MUTED_INK),
-        )
-        .child(
-            text("结束时间")
-                .flex_1()
-                .text_size(px(11.0))
-                .text_color(MUTED_INK),
-        )
-        .child(
-            text("持续时长")
-                .w(px(140.0))
-                .flex_shrink_0()
-                .text_size(px(11.0))
-                .text_color(MUTED_INK),
-        );
+        .child(eyebrow_text("开始时间").flex_1())
+        .child(eyebrow_text("结束时间").flex_1())
+        .child(eyebrow_text("持续时长").w(px(140.0)).flex_shrink_0());
     view()
         .test_id("playtime-sessions")
         .p(px(12.0))
@@ -1051,17 +1027,9 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
                 .items_center()
                 .gap(px(8.0))
                 .w_full()
-                .child(
-                    text("近期游玩会话（最近 20 条）")
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::BOLD),
-                )
+                .child(control_text("近期游玩会话（最近 20 条）").font_weight(FontWeight::BOLD))
                 .child(view().flex_1().min_w(px(0.0)))
-                .child(
-                    text("过滤 < 10 秒瞬时退出 · 每 60 秒自动保存")
-                        .text_size(px(11.0))
-                        .text_color(MUTED_INK),
-                ),
+                .child(eyebrow_text("过滤 < 10 秒瞬时退出 · 每 60 秒自动保存")),
         )
         .child(
             scroll()
@@ -1102,11 +1070,11 @@ fn session_row(row: SessionRow, index: usize) -> View {
         .w_full()
         .py(px(4.0))
         .child(
-            text(row.start_label())
+            body_text(row.start_label())
+                .tabular_nums()
                 .test_id(&format!("playtime-session-{index}-start"))
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(ink)
                 .style_when(
                     move || row.running,
@@ -1114,11 +1082,11 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 ),
         )
         .child(
-            text(row.end_label())
+            body_text(row.end_label())
+                .tabular_nums()
                 .test_id(&format!("playtime-session-{index}-end"))
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(if row.running { ACCENT } else { MUTED_INK }),
         )
         .child(
@@ -1128,9 +1096,9 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 .flex_row()
                 .justify_end()
                 .child(
-                    text(row.duration_label())
+                    body_text(row.duration_label())
+                        .tabular_nums()
                         .test_id(&format!("playtime-session-{index}-duration"))
-                        .text_size(px(13.0))
                         .text_color(ink),
                 ),
         )
@@ -1147,18 +1115,12 @@ fn empty_state() -> View {
         .border_color(BORDER)
         .items_center()
         .gap(px(8.0))
+        .child(control_text("暂无游玩记录").font_weight(FontWeight::BOLD))
         .child(
-            text("暂无游玩记录")
-                .text_size(px(14.0))
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(
-            text(
+            muted_text(
                 "启动《原神》（含外部直接启动）后将自动记录时长，不足 10 秒的瞬时退出不计入历史。",
             )
-            .test_id("playtime-empty-text")
-            .text_size(px(13.0))
-            .text_color(MUTED_INK),
+            .test_id("playtime-empty-text"),
         )
 }
 

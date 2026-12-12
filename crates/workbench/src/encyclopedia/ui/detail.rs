@@ -6,12 +6,15 @@
 
 use super::super::{calc, entities};
 use super::{
-    ACCENT, BORDER, CARD, Category, Data, EntryRef, INK, ImageCache, MUTED_INK, NAV_ACTIVE_BG,
+    BORDER, CARD, Category, Data, EntryRef, INK, ImageCache, MUTED_INK, NAV_ACTIVE_BG,
     NAV_ACTIVE_INK, Rc, action_button, blurb, display_name, domain_type_label, element_label,
     enemy_type_label, entry_facts, image_slot, player_blurb, px, rarity_badge, readable,
-    stat_label, text, view,
+    stat_label, view,
 };
 use genshin_go_ui::tokens::CONTROL;
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, detail_title, meta_text, muted_text,
+};
 use nsh_core::prelude::*;
 
 const LEVELS: [u8; 8] = [1, 20, 40, 50, 60, 70, 80, 90];
@@ -163,10 +166,9 @@ fn back_bar(
                 .border_color(BORDER),
         )
         .child(
-            text(trail)
+            meta_text(trail)
+                .tabular_nums()
                 .test_id("encyclopedia-detail-trail")
-                .text_size(px(12.0))
-                .text_color(MUTED_INK)
                 .min_w(px(0.0)),
         )
 }
@@ -178,21 +180,16 @@ fn archive_card(context: &DetailContext, entry: EntryRef) -> View {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(
-                text(display_name(context.data, entry))
-                    .text_size(px(20.0))
-                    .font_weight(FontWeight::BOLD)
-                    .min_w(px(0.0)),
-            )
+            .child(detail_title(display_name(context.data, entry)).min_w(px(0.0)))
             .child(rarity_badge(context.data, entry)),
     );
     let facts = entry_facts(context.data, entry);
     if !facts.is_empty() {
-        info = info.child(text(facts).text_size(px(12.0)).text_color(MUTED_INK));
+        info = info.child(meta_text(facts).tabular_nums());
     }
     let blurb = player_blurb(&blurb(context.data, entry));
     if !blurb.is_empty() {
-        info = info.child(text(blurb).text_size(px(13.0)).text_color(INK));
+        info = info.child(body_text(blurb).text_color(INK));
     }
     section_card("encyclopedia-detail-archive", "档案").child(
         view()
@@ -237,11 +234,7 @@ fn section_card(test_id: &str, title: &str) -> View {
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
-        .child(
-            text(title.to_owned())
-                .font_weight(FontWeight::BOLD)
-                .text_color(ACCENT),
-        )
+        .child(card_heading(title.to_owned()))
 }
 
 fn stat_row(label: &str, value: String, test_id: &str) -> View {
@@ -250,17 +243,12 @@ fn stat_row(label: &str, value: String, test_id: &str) -> View {
         .justify_between()
         .gap_2()
         .py_1()
+        .child(meta_text(label.to_owned()).min_w(px(0.0)))
         .child(
-            text(label.to_owned())
-                .text_size(px(12.0))
-                .text_color(MUTED_INK)
-                .min_w(px(0.0)),
-        )
-        .child(
-            text(value)
+            body_text(value)
                 .test_id(test_id)
                 .font_weight(FontWeight::BOLD)
-                .text_size(px(13.0)),
+                .tabular_nums(),
         )
 }
 
@@ -325,7 +313,8 @@ fn level_selector(
         .test_id("encyclopedia-level-controls")
         .gap_2()
         .child(
-            text(format!("等级 {} · 突破 {} 阶", top.level, top.phase))
+            control_text(format!("等级 {} · 突破 {} 阶", top.level, top.phase))
+                .tabular_nums()
                 .test_id("encyclopedia-stats-status")
                 .font_weight(FontWeight::BOLD),
         )
@@ -539,7 +528,7 @@ fn character_stats(stats: &calc::CharacterStats) -> View {
 fn talents(context: &DetailContext, top: Detail, character: &entities::Character) -> View {
     let mut card = section_card("encyclopedia-detail-talents", "天赋与倍率");
     let Some(depot) = character.skill_depots().first().copied() else {
-        return card.child(text("暂无天赋资料").text_color(MUTED_INK));
+        return card.child(muted_text("暂无天赋资料"));
     };
     card = card.child(talent_level_selector(context, top));
     for talent in calc::CombatTalent::ALL {
@@ -549,18 +538,14 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
             .p_2()
             .rounded(px(6.0))
             .bg(CARD)
-            .child(text(skill.name.clone()).font_weight(FontWeight::BOLD))
-            .child(
-                text(player_blurb(&skill.description))
-                    .text_size(px(12.0))
-                    .text_color(MUTED_INK),
-            );
+            .child(control_text(skill.name.clone()).font_weight(FontWeight::BOLD))
+            .child(meta_text(player_blurb(&skill.description)));
         match context.data.talent_rows(depot, *talent, top.talent_level) {
             Ok(rows) => {
                 block = block.children(rows.iter().map(talent_row));
             }
             Err(error) => {
-                block = block.child(text(error).text_size(px(12.0)).text_color(MUTED_INK));
+                block = block.child(meta_text(error));
             }
         }
         card = card.child(block);
@@ -572,12 +557,11 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
                 .p_2()
                 .rounded(px(6.0))
                 .bg(CARD)
-                .child(text(format!("固有天赋 · {}", passive.name)).font_weight(FontWeight::BOLD))
                 .child(
-                    text(player_blurb(&passive.description))
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
-                ),
+                    control_text(format!("固有天赋 · {}", passive.name))
+                        .font_weight(FontWeight::BOLD),
+                )
+                .child(meta_text(player_blurb(&passive.description))),
         );
     }
     card
@@ -591,7 +575,7 @@ fn talent_level_selector(context: &DetailContext, top: Detail) -> View {
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(text("天赋等级").text_size(px(12.0)).text_color(MUTED_INK))
+        .child(meta_text("天赋等级"))
         .children((1..=15_u8).map(|level| {
             chip(
                 format!("{level}"),
@@ -611,13 +595,8 @@ fn talent_row(row: &calc::TalentMultiplierRow) -> View {
         .flex_row()
         .justify_between()
         .gap_2()
-        .child(
-            text(row.label.clone())
-                .text_size(px(12.0))
-                .text_color(MUTED_INK)
-                .min_w(px(0.0)),
-        )
-        .child(text(row.value.clone()).text_size(px(12.0)))
+        .child(meta_text(row.label.clone()).min_w(px(0.0)))
+        .child(meta_text(row.value.clone()).tabular_nums())
 }
 
 fn constellations(character: &entities::Character) -> View {
@@ -633,22 +612,19 @@ fn constellations(character: &entities::Character) -> View {
                     .rounded(px(6.0))
                     .bg(CARD)
                     .child(
-                        text(format!(
+                        control_text(format!(
                             "{} 命 · {}",
                             constellation.level, constellation.name
                         ))
+                        .tabular_nums()
                         .font_weight(FontWeight::BOLD),
                     )
-                    .child(
-                        text(player_blurb(&constellation.description))
-                            .text_size(px(12.0))
-                            .text_color(MUTED_INK),
-                    ),
+                    .child(meta_text(player_blurb(&constellation.description))),
             );
         }
     }
     if !any {
-        card = card.child(text("暂无命座资料").text_color(MUTED_INK));
+        card = card.child(muted_text("暂无命座资料"));
     }
     card
 }
@@ -726,7 +702,7 @@ fn refinement(context: &DetailContext, top: Detail, weapon: &entities::Weapon) -
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(text("精炼阶数").text_size(px(12.0)).text_color(MUTED_INK))
+            .child(meta_text("精炼阶数"))
             .children((1..=5_u8).map(|rank| {
                 chip(
                     format!("{rank} 阶"),
@@ -743,22 +719,20 @@ fn refinement(context: &DetailContext, top: Detail, weapon: &entities::Weapon) -
     match context.data.weapon_refinement(weapon, top.rank) {
         Ok(refinement) => {
             let mut block = card.child(
-                text(player_blurb(&refinement.description))
+                body_text(player_blurb(&refinement.description))
                     .test_id("encyclopedia-refinement-description")
-                    .text_size(px(13.0))
                     .text_color(INK),
             );
             if !refinement.values.is_empty() {
                 block = block.child(
-                    text(format!("数值：{}", refinement.values.join(" · ")))
-                        .test_id("encyclopedia-refinement-values")
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
+                    meta_text(format!("数值：{}", refinement.values.join(" · ")))
+                        .tabular_nums()
+                        .test_id("encyclopedia-refinement-values"),
                 );
             }
             block
         }
-        Err(error) => card.child(text(error).text_color(MUTED_INK)),
+        Err(error) => card.child(muted_text(error)),
     }
 }
 
@@ -789,19 +763,15 @@ fn sources(item: &entities::Material) -> View {
         .filter(|value| readable(value) && !value.contains('{') && !value.contains("占位"))
         .collect::<Vec<_>>();
     if values.is_empty() {
-        card = card.child(text("暂无来源资料").text_color(MUTED_INK));
+        card = card.child(muted_text("暂无来源资料"));
     }
-    card.children(
-        values
-            .iter()
-            .map(|value| text(format!("· {value}")).text_size(px(12.0))),
-    )
+    card.children(values.iter().map(|value| meta_text(format!("· {value}"))))
 }
 
 fn material_domain(context: &DetailContext, item: &entities::Material) -> View {
     let Some(domain) = &item.drop_domain else {
         return section_card("encyclopedia-detail-domain", "对应秘境")
-            .child(text("该材料不来自秘境掉落。").text_color(MUTED_INK));
+            .child(muted_text("该材料不来自秘境掉落。"));
     };
     let target = context
         .data
@@ -815,14 +785,12 @@ fn material_domain(context: &DetailContext, item: &entities::Material) -> View {
             &format!("encyclopedia-link-domains-{}", context.slug(target)),
             target,
         ),
-        None => view().child(text(domain.name.clone()).font_weight(FontWeight::BOLD)),
+        None => view().child(control_text(domain.name.clone()).font_weight(FontWeight::BOLD)),
     });
     if !item.days_of_week.is_empty() {
         card = card.child(
-            text(format!("开放日：{}", item.days_of_week.join(" · ")))
-                .test_id("encyclopedia-material-days")
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
+            meta_text(format!("开放日：{}", item.days_of_week.join(" · ")))
+                .test_id("encyclopedia-material-days"),
         );
     }
     card
@@ -841,18 +809,14 @@ fn recipe(context: &DetailContext, item: &entities::Material) -> View {
         });
     let Some(craft) = craft else {
         return section_card("encyclopedia-detail-recipe", "合成配方")
-            .child(text("该材料没有合成配方。").text_color(MUTED_INK));
+            .child(muted_text("该材料没有合成配方。"));
     };
     let Some(craft) = context.data.craft(craft) else {
         return section_card("encyclopedia-detail-recipe", "合成配方")
-            .child(text("该材料没有合成配方。").text_color(MUTED_INK));
+            .child(muted_text("该材料没有合成配方。"));
     };
     let mut card = section_card("encyclopedia-detail-recipe", "合成配方");
-    card = card.child(
-        text(format!("消耗 {} 摩拉", craft.mora_cost))
-            .text_size(px(12.0))
-            .text_color(MUTED_INK),
-    );
+    card = card.child(meta_text(format!("消耗 {} 摩拉", craft.mora_cost)).tabular_nums());
     card.child(stack_row(
         context,
         &craft.recipe,
@@ -864,23 +828,21 @@ fn material_users_card(context: &DetailContext, entry: EntryRef) -> View {
     let users = context.data.material_users(entry);
     let mut card = section_card("encyclopedia-detail-users", "适用角色与武器");
     if users.characters.is_empty() && users.weapons.is_empty() {
-        return card.child(text("暂未收录适用角色或武器。").text_color(MUTED_INK));
+        return card.child(muted_text("暂未收录适用角色或武器。"));
     }
     if !users.characters.is_empty() {
-        card = card.child(
-            view()
-                .gap_1()
-                .child(text("角色").text_size(px(12.0)).text_color(MUTED_INK))
-                .child(link_row(context, &users.characters, "characters")),
-        );
+        card = card.child(view().gap_1().child(meta_text("角色")).child(link_row(
+            context,
+            &users.characters,
+            "characters",
+        )));
     }
     if !users.weapons.is_empty() {
-        card = card.child(
-            view()
-                .gap_1()
-                .child(text("武器").text_size(px(12.0)).text_color(MUTED_INK))
-                .child(link_row(context, &users.weapons, "weapons")),
-        );
+        card = card.child(view().gap_1().child(meta_text("武器")).child(link_row(
+            context,
+            &users.weapons,
+            "weapons",
+        )));
     }
     card
 }
@@ -913,12 +875,10 @@ fn artifact(context: &DetailContext, top: Detail) -> View {
                 .p_2()
                 .rounded(px(6.0))
                 .bg(CARD)
-                .child(text(format!("{label} · {}", piece.name)).font_weight(FontWeight::BOLD))
                 .child(
-                    text(player_blurb(&piece.description))
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
-                ),
+                    control_text(format!("{label} · {}", piece.name)).font_weight(FontWeight::BOLD),
+                )
+                .child(meta_text(player_blurb(&piece.description))),
         );
     }
     body.child(pieces)
@@ -928,16 +888,8 @@ fn artifact(context: &DetailContext, top: Detail) -> View {
 fn effect_line(label: &str, value: Option<&str>) -> View {
     view()
         .gap_1()
-        .child(
-            text(label.to_owned())
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        )
-        .child(
-            text(value.unwrap_or("暂无效果说明").to_owned())
-                .text_size(px(13.0))
-                .text_color(INK),
-        )
+        .child(meta_text(label.to_owned()))
+        .child(body_text(value.unwrap_or("暂无效果说明").to_owned()).text_color(INK))
 }
 
 fn artifact_domains(context: &DetailContext, artifact: EntryRef) -> View {
@@ -945,7 +897,7 @@ fn artifact_domains(context: &DetailContext, artifact: EntryRef) -> View {
     let mut found = context.data.artifact_domains(artifact);
     found.dedup();
     if found.is_empty() {
-        return card.child(text("暂无秘境产出记录。").text_color(MUTED_INK));
+        return card.child(muted_text("暂无秘境产出记录。"));
     }
     card.child(link_row(context, &found, "domains"))
 }
@@ -957,10 +909,10 @@ fn domain(context: &DetailContext, top: Detail) -> View {
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     let mut schedule = section_card("encyclopedia-detail-schedule", "开放与推荐");
     if item.days_of_week.is_empty() {
-        schedule = schedule.child(text("该秘境全天开放。").text_color(MUTED_INK));
+        schedule = schedule.child(muted_text("该秘境全天开放。"));
     } else {
         schedule = schedule.child(
-            text(format!("开放日：{}", item.days_of_week.join(" · ")))
+            control_text(format!("开放日：{}", item.days_of_week.join(" · ")))
                 .test_id("encyclopedia-domain-days")
                 .font_weight(FontWeight::BOLD),
         );
@@ -972,22 +924,17 @@ fn domain(context: &DetailContext, top: Detail) -> View {
             .map(|element| element_label(*element))
             .collect::<Vec<_>>()
             .join(" · ");
-        schedule = schedule.child(
-            text(format!("推荐元素：{elements}"))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        );
+        schedule = schedule.child(meta_text(format!("推荐元素：{elements}")));
     }
     schedule = schedule.child(
-        text(format!(
+        meta_text(format!(
             "{} · 推荐等级 {} · 解锁等级 {} · 入口 {}",
             domain_type_label(item.domain_type),
             item.recommended_level,
             item.unlock_rank,
             item.entrance
         ))
-        .text_size(px(12.0))
-        .text_color(MUTED_INK),
+        .tabular_nums(),
     );
     body = body.child(schedule);
     body = body.child(reward_section(
@@ -1008,7 +955,7 @@ fn domain(context: &DetailContext, top: Detail) -> View {
 fn monster_section(context: &DetailContext, monsters: &[entities::MonsterSpawn]) -> View {
     let card = section_card("encyclopedia-detail-monsters", "敌人");
     if monsters.is_empty() {
-        return card.child(text("暂无敌人资料").text_color(MUTED_INK));
+        return card.child(muted_text("暂无敌人资料"));
     }
     let links = monsters
         .iter()
@@ -1021,7 +968,7 @@ fn monster_section(context: &DetailContext, monsters: &[entities::MonsterSpawn])
                     target,
                 )
             } else {
-                view().child(text(monster.name.clone()).text_size(px(12.0)))
+                view().child(meta_text(monster.name.clone()))
             }
         })
         .collect::<Vec<_>>();
@@ -1035,12 +982,8 @@ fn enemy(context: &DetailContext, top: Detail) -> View {
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     body = body.child(
         section_card("encyclopedia-detail-enemy-type", "敌人类型")
-            .child(text(enemy_type_label(item.enemy_type)).font_weight(FontWeight::BOLD))
-            .child(
-                text(format!("分类：{}", item.category))
-                    .text_size(px(12.0))
-                    .text_color(MUTED_INK),
-            ),
+            .child(control_text(enemy_type_label(item.enemy_type)).font_weight(FontWeight::BOLD))
+            .child(meta_text(format!("分类：{}", item.category))),
     );
     if !item.special_names.is_empty() {
         body = body.child(text_section(
@@ -1069,11 +1012,8 @@ fn food(context: &DetailContext, top: Detail) -> View {
     };
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     body = body.child(
-        section_card("encyclopedia-detail-effect", "食物效果").child(
-            text(item.effect.clone())
-                .text_size(px(13.0))
-                .text_color(INK),
-        ),
+        section_card("encyclopedia-detail-effect", "食物效果")
+            .child(body_text(item.effect.clone()).text_color(INK)),
     );
     let mut qualities = section_card("encyclopedia-detail-quality", "品质与配方");
     if let Some(variants) = &item.variants {
@@ -1088,33 +1028,17 @@ fn food(context: &DetailContext, top: Detail) -> View {
                     .p_2()
                     .rounded(px(6.0))
                     .bg(CARD)
-                    .child(text(format!("{label}品质")).font_weight(FontWeight::BOLD))
-                    .child(
-                        text(variant.effect.clone())
-                            .text_size(px(12.0))
-                            .text_color(INK),
-                    )
-                    .child(
-                        text(player_blurb(&variant.description))
-                            .text_size(px(12.0))
-                            .text_color(MUTED_INK),
-                    ),
+                    .child(control_text(format!("{label}品质")).font_weight(FontWeight::BOLD))
+                    .child(meta_text(variant.effect.clone()).text_color(INK))
+                    .child(meta_text(player_blurb(&variant.description))),
             );
         }
     }
     if let Some(base) = &item.base_dish {
-        qualities = qualities.child(
-            text(format!("基础料理：{}", base.name))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        );
+        qualities = qualities.child(meta_text(format!("基础料理：{}", base.name)));
     }
     if let Some(character) = &item.character {
-        qualities = qualities.child(
-            text(format!("特色料理：{}", character.name))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        );
+        qualities = qualities.child(meta_text(format!("特色料理：{}", character.name)));
     }
     body = body.child(qualities);
     body = body.child(
@@ -1134,27 +1058,15 @@ fn craft(context: &DetailContext, top: Detail) -> View {
     let body = view().gap_3().child(archive_card(context, top.entry));
     let mut card = section_card("encyclopedia-detail-recipe", "合成配方");
     card = card
-        .child(
-            text(format!("产出数量：{}", item.result_count))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        )
-        .child(
-            text(format!("消耗 {} 摩拉", item.mora_cost))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        )
+        .child(meta_text(format!("产出数量：{}", item.result_count)).tabular_nums())
+        .child(meta_text(format!("消耗 {} 摩拉", item.mora_cost)).tabular_nums())
         .child(stack_row(
             context,
             &item.recipe,
             "encyclopedia-craft-recipe",
         ));
     for (index, alternative) in item.alternative_recipes.iter().enumerate() {
-        card = card.child(
-            text(format!("替代配方 {}", index + 1))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        );
+        card = card.child(meta_text(format!("替代配方 {}", index + 1)).tabular_nums());
         card = card.child(stack_row(
             context,
             alternative,
@@ -1162,17 +1074,12 @@ fn craft(context: &DetailContext, top: Detail) -> View {
         ));
     }
     if let Some(target) = context.data.find_name(Category::Materials, &item.name) {
-        card = card.child(
-            view()
-                .gap_1()
-                .child(text("产物").text_size(px(12.0)).text_color(MUTED_INK))
-                .child(link_chip(
-                    context,
-                    context.name(target).to_owned(),
-                    &format!("encyclopedia-link-materials-{}", context.slug(target)),
-                    target,
-                )),
-        );
+        card = card.child(view().gap_1().child(meta_text("产物")).child(link_chip(
+            context,
+            context.name(target).to_owned(),
+            &format!("encyclopedia-link-materials-{}", context.slug(target)),
+            target,
+        )));
     }
     body.child(card)
 }
@@ -1187,36 +1094,26 @@ fn achievement(context: &DetailContext, top: Detail) -> View {
         .data
         .by_internal_id(Category::AchievementGroups, i64::from(item.group.get()))
     {
-        card = card.child(
-            view()
-                .gap_1()
-                .child(text("所属合辑").text_size(px(12.0)).text_color(MUTED_INK))
-                .child(link_chip(
-                    context,
-                    context.name(group).to_owned(),
-                    &format!(
-                        "encyclopedia-link-achievement-groups-{}",
-                        context.slug(group)
-                    ),
-                    group,
-                )),
-        );
+        card = card.child(view().gap_1().child(meta_text("所属合辑")).child(link_chip(
+            context,
+            context.name(group).to_owned(),
+            &format!(
+                "encyclopedia-link-achievement-groups-{}",
+                context.slug(group)
+            ),
+            group,
+        )));
     }
-    card = card.child(
-        text(format!("完成奖励：{} 原石", item.reward))
-            .text_size(px(12.0))
-            .text_color(MUTED_INK),
-    );
+    card = card.child(meta_text(format!("完成奖励：{} 原石", item.reward)).tabular_nums());
     if item.hidden {
-        card = card.child(text("隐藏成就").text_size(px(12.0)).text_color(MUTED_INK));
+        card = card.child(meta_text("隐藏成就"));
     }
     card = card.child(
-        text(format!(
+        meta_text(format!(
             "阶段 {} · 目标 {} · {} 版本",
             item.stage.number, item.stage.target, item.version
         ))
-        .text_size(px(12.0))
-        .text_color(MUTED_INK),
+        .tabular_nums(),
     );
     body.child(card)
 }
@@ -1226,18 +1123,14 @@ fn achievement_group(context: &DetailContext, top: Detail) -> View {
     let mut card = section_card("encyclopedia-detail-achievement-group", "合辑成就");
     let members = context.data.achievement_group_members(top.entry);
     if members.is_empty() {
-        card = card.child(text("暂无成就资料").text_color(MUTED_INK));
+        card = card.child(muted_text("暂无成就资料"));
     } else {
         card = card.child(link_row(context, &members, "achievements"));
     }
     if let Some(group) = context.data.achievement_group(top.entry)
         && let Some(reward) = &group.reward
     {
-        card = card.child(
-            text(format!("合辑奖励：{}", reward.name))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        );
+        card = card.child(meta_text(format!("合辑奖励：{}", reward.name)));
     }
     body.child(card)
 }
@@ -1250,7 +1143,7 @@ fn reward_section(
 ) -> View {
     let card = section_card(test_id, title);
     if rewards.is_empty() {
-        return card.child(text("暂无掉落资料").text_color(MUTED_INK));
+        return card.child(muted_text("暂无掉落资料"));
     }
     let chips = rewards
         .iter()
@@ -1265,10 +1158,10 @@ fn text_section(test_id: &str, title: &str, values: &[String]) -> View {
         .iter()
         .map(|value| value.trim())
         .filter(|value| readable(value) && !value.contains('{'))
-        .map(|value| text(format!("· {value}")).text_size(px(12.0)))
+        .map(|value| meta_text(format!("· {value}")))
         .collect::<Vec<_>>();
     if values.is_empty() {
-        card = card.child(text("暂无说明").text_color(MUTED_INK));
+        card = card.child(muted_text("暂无说明"));
     }
     card.children(values)
 }
@@ -1281,7 +1174,7 @@ fn cost_section(
 ) -> View {
     let mut card = section_card(test_id, title);
     if groups.is_empty() {
-        return card.child(text("暂无材料数据").text_color(MUTED_INK));
+        return card.child(muted_text("暂无材料数据"));
     }
     for step in groups {
         if step.materials.is_empty() {
@@ -1290,11 +1183,7 @@ fn cost_section(
         card = card.child(
             view()
                 .gap_1()
-                .child(
-                    text(format!("{} 阶突破", step.phase))
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
-                )
+                .child(meta_text(format!("{} 阶突破", step.phase)).tabular_nums())
                 .child(cost_row(
                     context,
                     &step.materials,
@@ -1332,7 +1221,7 @@ fn cost_row(context: &DetailContext, materials: &[entities::MaterialCost], prefi
 
 fn stack_row(context: &DetailContext, stacks: &[entities::ItemStack], prefix: &str) -> View {
     if stacks.is_empty() {
-        return view().child(text("暂无条目").text_color(MUTED_INK));
+        return view().child(muted_text("暂无条目"));
     }
     view().flex_row().flex_wrap().gap_2().children(
         stacks
@@ -1374,7 +1263,7 @@ fn plain_chip(label: String) -> View {
         .py_1()
         .rounded(px(6.0))
         .bg(CONTROL)
-        .child(text(label).text_size(px(12.0)).text_color(INK))
+        .child(meta_text(label).text_color(INK))
 }
 
 fn link_row(context: &DetailContext, entries: &[EntryRef], prefix: &str) -> View {
@@ -1405,6 +1294,5 @@ fn link_chip(context: &DetailContext, label: String, test_id: &str, target: Entr
 }
 
 fn error_card(error: String) -> View {
-    section_card("encyclopedia-detail-error", "资料暂不可用")
-        .child(text(error).text_size(px(12.0)).text_color(MUTED_INK))
+    section_card("encyclopedia-detail-error", "资料暂不可用").child(meta_text(error))
 }

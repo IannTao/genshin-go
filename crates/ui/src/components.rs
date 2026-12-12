@@ -658,7 +658,8 @@ fn build_pill_badge(
     let mut text_node = text(label)
         .text_size(px(META))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(ink);
+        .text_color(ink)
+        .tabular_nums();
     if let Some(id) = text_test_id {
         text_node = text_node.test_id(id);
     }
@@ -701,7 +702,8 @@ pub fn reactive_tone_badge(
     let mut text_node = text(label)
         .text_size(px(META))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(move || tone().colors().2);
+        .text_color(move || tone().colors().2)
+        .tabular_nums();
     if let Some(id) = text_test_id {
         text_node = text_node.test_id(id);
     }
@@ -989,7 +991,12 @@ impl SegmentButton {
                 move || selected_weight(),
                 |style| style.font_weight(FontWeight::SEMIBOLD),
             )
-            .child(text(self.label).text_size(px(BODY)).min_w(px(0.0)));
+            .child(
+                text(self.label)
+                    .text_size(px(BODY))
+                    .tabular_nums()
+                    .min_w(px(0.0)),
+            );
         register_button_in_group(base, self.action, None, group).0
     }
 }
