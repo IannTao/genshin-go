@@ -1,10 +1,42 @@
+﻿<#
+.SYNOPSIS
+    Genshin-Go Windows 验收门禁。
+
+.DESCRIPTION
+    默认执行全量检查，顺序固定为：check-static.ps1（格式、零宽字符、架构分层、
+    UI 规范、数据目录隔离、文档链接）、Rust Clippy、Rust 单元测试、脚本离线测试、
+    NSH 根项目 nsh check / nsh test、NSH 隔离夹具 nsh check / nsh test。
+    全量只在合并前跑一次。
+
+    -Fast 是开发中的默认快检：只跑 Rust Clippy 与 cargo test --lib，跳过
+    check-static.ps1、脚本离线测试与全部 NSH 阶段；启动时会打印被跳过的阶段。
+    -Fast 与 -OnlyNsh 互斥。
+
+.PARAMETER OnlyNsh
+    只跑 NSH 根项目与隔离夹具的检查及测试，跳过 Rust 与脚本阶段。
+
+.PARAMETER Fast
+    只跑 cargo clippy --locked --workspace --all-targets -- -D warnings 与
+    cargo test --locked --lib，用于开发自测；不覆盖 NSH 与静态门禁。
+
+.PARAMETER Filter
+    传透给根项目 nsh test 的 --filter；-Fast 下 nsh test 被跳过，因此不能与 -Fast 同用。
+#>
 #requires -Version 7.2
 param(
     [switch]$OnlyNsh,
+    [switch]$Fast,
     [string]$Filter
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Fast -and $OnlyNsh) {
+    throw '参数 -Fast 与 -OnlyNsh 互斥：-Fast 跳过全部 NSH 阶段，-OnlyNsh 只跑 NSH 阶段；请只保留其中一个'
+}
+if ($Fast -and -not [string]::IsNullOrWhiteSpace($Filter)) {
+    throw '参数 -Fast 与 -Filter 不能同用：-Filter 只作用于根项目 nsh test，而 -Fast 会跳过 nsh test'
+}
 
 # Keep Chinese check output and `gh` JSON readable in Windows terminals.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -41,10 +73,18 @@ if (-not (Test-Path -LiteralPath $captureFixture -PathType Leaf)) {
     throw "未找到内置抓包夹具：$captureFixture"
 }
 
+if ($Fast) {
+    Write-Host '快速检查模式（-Fast）：只运行 Rust Clippy 与 cargo test --lib'
+    Write-Host '已跳过：check-static.ps1（格式/零宽字符/架构分层/UI 规范/隔离/版本与文档链接）、资料包与脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具'
+    Write-Host '本模式不覆盖 NSH 与静态门禁；全量请在合并前跑 ./scripts/check-windows.ps1'
+}
+
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     if (-not $OnlyNsh) {
-        & "$PSScriptRoot/check-static.ps1"
+        if (-not $Fast) {
+            & "$PSScriptRoot/check-static.ps1"
+        }
 
         Write-Host 'Rust Clippy 检查'
         cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -52,13 +92,21 @@ try {
         Write-Host 'Rust 单元测试'
         cargo test --locked --lib
         if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib 失败（退出码 $LASTEXITCODE）" }
-        Write-Host '游戏资料包投影与发布脚本离线测试'
-        ./scripts/test-encyclopedia.ps1
-        if ($LASTEXITCODE -ne 0) { throw "游戏资料包投影与发布脚本离线测试失败（退出码 $LASTEXITCODE）" }
-        Write-Host 'Issue 同步脚本离线测试'
-        ./docs/specs/test-launcher-ticket-sync.ps1
-        Write-Host '通用子任务发布脚本离线测试'
-        ./scripts/test-publish-subissues.ps1
+        if (-not $Fast) {
+            Write-Host '游戏资料包投影与发布脚本离线测试'
+            ./scripts/test-encyclopedia.ps1
+            if ($LASTEXITCODE -ne 0) { throw "游戏资料包投影与发布脚本离线测试失败（退出码 $LASTEXITCODE）" }
+            Write-Host 'Issue 同步脚本离线测试'
+            ./docs/specs/test-launcher-ticket-sync.ps1
+            Write-Host '通用子任务发布脚本离线测试'
+            ./scripts/test-publish-subissues.ps1
+        }
+    }
+
+    if ($Fast) {
+        Write-Host '快速检查通过：Rust Clippy 与 cargo test --lib；NSH、静态与脚本离线阶段未运行'
+        Write-Host '合并前请运行全量 ./scripts/check-windows.ps1'
+        return
     }
 
     if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {

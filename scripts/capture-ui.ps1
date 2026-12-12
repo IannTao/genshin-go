@@ -55,7 +55,7 @@ if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $pluginCatalog = Join-Path $repoRoot 'tests' 'data' 'plugin-catalog.json'
 $gameData = Join-Path $repoRoot 'assets' 'game-data-v2.json'
-$encyclopedia = Join-Path $repoRoot 'assets' 'encyclopedia.json'
+$encyclopedia = Join-Path $repoRoot 'assets' 'encyclopedia-v3.json'
 $captureFixture = Join-Path $repoRoot 'crates' 'core' 'src' 'capture' 'testdata' 'login_handshake.json'
 
 foreach ($required in @($pluginCatalog, $gameData, $encyclopedia, $captureFixture)) {
