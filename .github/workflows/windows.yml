@@ -1,11 +1,22 @@
 name: Windows checks
-on: [pull_request]
+
+on:
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
 
+# 同一 PR/分支的新推送取消旧运行；workflow_dispatch 也沿用相同分组。
+concurrency:
+  group: windows-checks-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
+    name: Windows checks
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust checks
@@ -15,7 +26,21 @@ jobs:
         with:
           # 默认键已包含 rustc 与 Cargo.lock/manifest 哈希；shared-key 固定检查 job 维度，重命名 job 后仍能命中同一份缓存。
           shared-key: windows-checks
+          # 检查失败时也保存缓存，避免下次仍从零构建。
+          cache-on-failure: true
       - name: Install NSH
         uses: ./.github/actions/install-nsh
       - name: Run Windows checks
-        run: ./scripts/check-windows.ps1
+        # NSH 安装脚本已固定 0.9.0 并校验 SHA-256，每次只安装一次；二进制体积小，不再叠加 cache 以免与 rust-cache 争用配额。
+        shell: pwsh
+        run: |
+          ./scripts/check-windows.ps1 *>&1 | Tee-Object -FilePath check-windows.log
+          exit $LASTEXITCODE
+      - name: Upload Windows checks log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-checks-log
+          path: check-windows.log
+          if-no-files-found: ignore
+          retention-days: 14

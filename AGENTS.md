@@ -6,8 +6,12 @@
 
 - 使用中文沟通，以当前源码与配置文件为准；涉及运行、打包或 TSX 入口时查 `README.md`。
 - 开工前运行 `git status --porcelain`，勿覆盖非本人改动；不要修改 `.nsh/`、`target/`、`tests/.fixture/.nsh/`、`tests/.fixture/target/` 生成目录。
-- 全量验收：`./scripts/check-windows.ps1`；快速门禁：`./scripts/check-static.ps1`；增量开发：`cargo fmt`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --lib <filter>`。
+- 本地增量验证：`./scripts/check-static.ps1`、`cargo fmt`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、针对性的 `cargo test --locked -p <crate> <filter>` 与 `nsh test App.test.tsx --filter <pattern>`。全量 `./scripts/check-windows.ps1` 由 CI 的 `Windows checks` 执行，分支合并前必须为绿。
 - 长跑全量检查前先 `./scripts/target-usage.ps1`；对不再使用的工作区执行 `./scripts/clean-targets.ps1 -Apply -Worktree <路径>`（默认只列出）。
+
+## 合并流程（PR 门禁）
+
+代码完成 → push 分支 → 开 PR（标题带 `(#issue)`）→ 等 `Windows checks` 通过 → squash 合并 PR（保留 `(#issue)`）。**禁止本地直推或合并 `main`**；`main` 的 required check 是 `Windows checks`。流程细节、CI 缓存键与冷/热耗时量级见 [docs/agents/workflows/pr-merge.md](docs/agents/workflows/pr-merge.md)。
 
 ## 实证保留的判断性规范（按需读取）
 
