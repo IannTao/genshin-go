@@ -1246,6 +1246,16 @@ impl Encyclopedia {
         self.refresh_with(unix_now(), fetch_url).await
     }
 
+    /// Runs one real HTTP download against a short timeout.
+    ///
+    /// Unit tests point the runtime at a loopback server and keep the wait
+    /// small so a deliberately silent server proves the timeout path quickly.
+    #[cfg(test)]
+    async fn refresh_over_http(&self, now: u64, timeout: std::time::Duration) -> RefreshOutcome {
+        self.refresh_with(now, |url| fetch_over_http(url, timeout, timeout))
+            .await
+    }
+
     /// Deletes the downloaded pack and falls back to the bundled baseline.
     ///
     /// The cache is first renamed to a sibling file and only then removed, so a
@@ -1314,7 +1324,19 @@ impl Encyclopedia {
         cache_path: PathBuf,
         local_override: Result<Option<PathBuf>, String>,
     ) -> Result<Self, String> {
-        let url = data_url();
+        Self::open_with_url(cache_path, local_override, data_url())
+    }
+
+    /// Opens the runtime against an explicit release URL.
+    ///
+    /// Only tests use this to point the real HTTP downloader at a loopback
+    /// fixture; the production entry point always resolves [`DATA_URL`] (or its
+    /// documented environment override).
+    fn open_with_url(
+        cache_path: PathBuf,
+        local_override: Result<Option<PathBuf>, String>,
+        url: String,
+    ) -> Result<Self, String> {
         match local_override {
             Ok(Some(path)) => {
                 let data = fs::read(&path)
@@ -1467,16 +1489,15 @@ impl Encyclopedia {
         match result {
             Ok(()) => RefreshOutcome::Updated,
             Err(error) => {
-                let message = format!(
-                    "无法更新游戏资料包：{error}；已继续使用{}",
-                    self.status().source.label()
-                );
+                log::warn!("游戏资料包更新失败：{error}");
+                let current = self.status();
+                let message = refresh_warning(&error, current.source, &current.game_version);
                 self.update_status(|status| {
                     status.checked_at = Some(now);
-                    status.warning = Some(message.clone());
+                    status.warning = Some(message);
                     status.updating = false;
                 });
-                RefreshOutcome::Failed(message)
+                RefreshOutcome::Failed(error)
             }
         }
     }
@@ -1519,6 +1540,22 @@ impl Encyclopedia {
             Err(poisoned) => update(&mut poisoned.into_inner()),
         }
     }
+}
+
+/// Turns a technical refresh failure into a calm player-facing status line.
+///
+/// The detailed error still goes to the log and to the returned
+/// [`RefreshOutcome::Failed`] payload; the Library card only shows this summary
+/// so players see what stayed usable instead of checksum or transport terms.
+fn refresh_warning(error: &str, source: Source, version: &str) -> String {
+    let reason = if error.contains("超时") {
+        "检查更新超时，请稍后再试"
+    } else if error.contains("写入本地") {
+        "无法保存新资料包"
+    } else {
+        "新资料包暂时不可用"
+    };
+    format!("{reason}，已继续使用{}（版本 {version}）。", source.label())
 }
 
 struct RefreshGuard<'a>(&'a AtomicBool);
@@ -1742,24 +1779,40 @@ fn fixture_pack() -> Result<Vec<u8>, String> {
 }
 
 async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
-    use futures_util::StreamExt as _;
-
     if let Some(response) = fixture_response() {
         return response;
     }
 
+    fetch_over_http(
+        url,
+        std::time::Duration::from_secs(30),
+        std::time::Duration::from_secs(8),
+    )
+    .await
+}
+
+/// Downloads one pack over HTTP with explicit timeouts.
+async fn fetch_over_http(
+    url: String,
+    timeout: std::time::Duration,
+    connect_timeout: std::time::Duration,
+) -> Result<Vec<u8>, String> {
+    use futures_util::StreamExt as _;
+
     let client = reqwest::Client::builder()
         .user_agent("Genshin-Go")
         .redirect(reqwest::redirect::Policy::limited(5))
-        .connect_timeout(std::time::Duration::from_secs(8))
-        .timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(connect_timeout)
+        .timeout(timeout)
         .build()
         .map_err(|error| format!("创建游戏资料包下载客户端失败：{error}"))?;
-    let response = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|error| format!("下载游戏资料包失败：{error}"))?;
+    let response = client.get(&url).send().await.map_err(|error| {
+        if error.is_timeout() {
+            "下载游戏资料包超时".to_owned()
+        } else {
+            format!("下载游戏资料包失败：{error}")
+        }
+    })?;
     let status = response.status();
     if !status.is_success() {
         return Err(format!("游戏资料包下载返回 {status}"));
@@ -1773,7 +1826,13 @@ async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| format!("读取游戏资料包失败：{error}"))?;
+        let chunk = chunk.map_err(|error| {
+            if error.is_timeout() {
+                "下载游戏资料包超时".to_owned()
+            } else {
+                format!("读取游戏资料包失败：{error}")
+            }
+        })?;
         if bytes.len() + chunk.len() > MAX_DOCUMENT_BYTES {
             return Err("游戏资料包超过大小限制".into());
         }
