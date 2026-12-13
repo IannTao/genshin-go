@@ -577,7 +577,7 @@ fn find_installations(desktop: &dyn DesktopHost) -> InstallationState {
         Ok(paths) => state.directories = paths,
         Err(error) => {
             log::warn!("自动查找游戏目录失败：{error}");
-            state.message = "自动查找失败，请手动选择游戏目录。".into();
+            state.message = format!("自动查找失败：{error}。请选择游戏目录。");
         }
     }
     match desktop.load_default() {
@@ -586,13 +586,13 @@ fn find_installations(desktop: &dyn DesktopHost) -> InstallationState {
             Err(error) => {
                 log::warn!("默认游戏目录已失效：{error}");
                 state.saved = Some(SavedDirectory::Invalid(directory));
-                state.message = "默认目录已失效，请重新选择游戏目录。".into();
+                state.message = format!("默认目录已失效：{error}。请重新选择游戏目录。");
             }
         },
         Ok(None) => {}
         Err(error) => {
             log::warn!("读取默认游戏目录失败：{error}");
-            state.message = "读取默认目录失败，请重新选择游戏目录。".into();
+            state.message = format!("读取默认目录失败：{error}。请重新选择游戏目录。");
         }
     }
     if state.message.is_empty() {
@@ -617,7 +617,7 @@ fn select(desktop: &dyn DesktopHost, state: Signal<InstallationState>, path: &Pa
         Ok(directory) => directory,
         Err(error) => {
             log::warn!("校验游戏目录失败：{error}");
-            state.update(|s| s.message = "无法选择目录，请确认目录中包含游戏文件。".into());
+            state.update(|s| s.message = format!("无法选择目录：{error}"));
             return;
         }
     };
@@ -625,7 +625,7 @@ fn select(desktop: &dyn DesktopHost, state: Signal<InstallationState>, path: &Pa
         Ok(()) => set_default(state, directory),
         Err(error) => {
             log::warn!("保存默认游戏目录失败：{error}");
-            state.update(|s| s.message = "无法保存默认目录，请检查系统权限后重试。".into());
+            state.update(|s| s.message = format!("无法保存默认目录：{error}"));
         }
     }
 }
