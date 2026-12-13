@@ -1,6 +1,8 @@
 use super::{DesktopHost, LibraryServices, LoginItemState, WorkbenchAppearance};
 use crate::diagnostics::{self, DiagnosticsRequest};
-use crate::error_text::{banner_for_text_with_id, local_db, status_banner, status_banner_with_id};
+use crate::error_text::{
+    banner_for_text, banner_for_text_with_id, local_db, status_banner, status_banner_with_id,
+};
 use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
 use crate::{
@@ -1807,8 +1809,9 @@ fn app_update_card(
                 let update = update.clone();
                 move || {
                     let message = update_message_text(&update);
-                    (!message.trim().is_empty())
-                        .then(|| banner_for_text_with_id("update-message", &message))
+                    view()
+                        .test_id("update-message")
+                        .child((!message.trim().is_empty()).then(|| banner_for_text(&message)))
                 }
             }))
             .child(check_button)
