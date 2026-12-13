@@ -136,7 +136,7 @@ pub(super) fn section(context: RosterContext) -> View {
                         card_surface()
                             .flex_1()
                             .min_w(px(240.0))
-                            .max_w(px(342.0))
+                            .max_w(px(340.0))
                             .child(
                                 view()
                                     .w_full()

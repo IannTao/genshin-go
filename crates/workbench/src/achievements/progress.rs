@@ -3,15 +3,18 @@ use crate::encyclopedia::{Data, Encyclopedia};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, button, card_surface, confirm_dialog, empty_state,
-    focusable_button, pill_badge, progress_bar, selectable_button, styled_input,
+    BadgeTone, ConfirmDialogProps, IconSize, StyledTooltipProps, TooltipOffset, button,
+    card_surface, confirm_dialog, empty_state, icon_svg, pill_badge, progress_bar,
+    selectable_button, styled_input, styled_tooltip,
 };
+use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button, register_button_with_handle, restore_focus,
 };
 use genshin_go_ui::spacing::RADIUS_INDICATOR;
 use genshin_go_ui::tokens::{
-    BORDER, CARD, CATEGORY_PALETTE, CONTROL, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, SOLID_BADGE_INK,
+    ACCENT, BORDER, CARD, CATEGORY_PALETTE, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
+    SOLID_BADGE_INK,
 };
 use genshin_go_ui::typography::{body_text, card_heading, control_text, detail_title, meta_text};
 use nsh_core::prelude::*;
@@ -983,35 +986,31 @@ fn group_view(
     };
     let toggle_save = all_rows.clone();
     let toggle_progress = progress.clone();
-    let toggle = focusable_button(toggle_label, move |_| {
-        let changes: Vec<_> = toggle_save
-            .iter()
-            .map(|row| (row.id, !all_completed))
-            .collect();
-        toggle_progress.save(&changes);
-    })
-    .0
-    .test_id(&format!("achievement-group-toggle-{id}"))
-    .role(AccessibilityRole::Checkbox)
-    .accessibility_state(move || AccessibilityState {
-        checked: Some(if all_completed {
+    let toggle = checkbox_button(
+        &format!("achievement-group-toggle-{id}"),
+        toggle_label,
+        if all_completed {
             Checked::True
         } else if some_completed {
             Checked::Mixed
         } else {
             Checked::False
-        }),
-        ..Default::default()
-    })
-    .flex_row()
-    .gap_2()
-    .child(control_text(if all_completed {
-        "☑"
-    } else if some_completed {
-        "−"
-    } else {
-        "☐"
-    }));
+        },
+        if all_completed {
+            icons::CHECK_SQUARE
+        } else if some_completed {
+            icons::MINUS_SQUARE
+        } else {
+            icons::SQUARE
+        },
+        move || {
+            let changes: Vec<_> = toggle_save
+                .iter()
+                .map(|row| (row.id, !all_completed))
+                .collect();
+            toggle_progress.save(&changes);
+        },
+    );
     let mut heading = view()
         .flex_row()
         .flex_wrap()
@@ -1047,6 +1046,50 @@ fn group_view(
                     row.render_with_stages(entries, toggle_progress, all_rows.clone())
                 })),
         )
+}
+
+fn checkbox_button(
+    test_id: &str,
+    label: String,
+    checked: Checked,
+    icon: &'static str,
+    action: impl Fn() + 'static,
+) -> View {
+    let tooltip_label = label.clone();
+    let ink = match checked {
+        Checked::True => ACCENT,
+        _ => MUTED_INK,
+    };
+    let button = view()
+        .test_id(test_id)
+        .w(px(28.0))
+        .h(px(28.0))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .cursor_pointer()
+        .role(AccessibilityRole::Checkbox)
+        .label(label)
+        .accessibility_state(move || AccessibilityState {
+            checked: Some(checked),
+            ..Default::default()
+        })
+        .transition()
+        .duration(genshin_go_ui::motion::duration(
+            genshin_go_ui::motion::MICRO_MS,
+        ))
+        .hover(|style| style.bg(NAV_ACTIVE_BG))
+        .tooltip(styled_tooltip(
+            StyledTooltipProps::new(Placement::Right).offset(TooltipOffset::Tight),
+            tooltip_label,
+        ))
+        .child(
+            icon_svg(icon, IconSize::Small)
+                .flex_shrink_0()
+                .text_color(ink),
+        );
+    register_button(button, Rc::new(action), None).0
 }
 
 fn stage_badge(number: u32) -> View {
@@ -1213,22 +1256,23 @@ impl Row {
             },
         );
         let changes = toggle.changes;
-        let check = focusable_button(toggle.label, move |_| {
-            progress.save(&changes);
-        })
-        .0
-        .role(AccessibilityRole::Checkbox)
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if completed {
+        let check = checkbox_button(
+            &format!("achievement-row-toggle-{id}"),
+            toggle.label,
+            if completed {
                 Checked::True
             } else {
                 Checked::False
-            }),
-            ..Default::default()
-        })
-        .flex_row()
-        .gap_2()
-        .child(control_text(if completed { "☑" } else { "☐" }));
+            },
+            if completed {
+                icons::CHECK_SQUARE
+            } else {
+                icons::SQUARE
+            },
+            move || {
+                progress.save(&changes);
+            },
+        );
         let entry = self.entry(entries);
         let mut line = view()
             .test_id(&format!("achievement-row-{id}"))

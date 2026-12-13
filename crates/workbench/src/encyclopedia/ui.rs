@@ -693,7 +693,7 @@ fn filter_chip(field: Field, value: Option<String>, label: String, browse: Brows
             .update(|current| current.set(field, value.clone()));
         browse.page.set(0);
     })
-    .h(px(26.0))
+    .h(px(28.0))
     .px_2()
     .py_1()
     .rounded(px(6.0))
@@ -1329,7 +1329,7 @@ fn rarity_badge(data: &Data, entry: EntryRef) -> View {
         4 => BadgeTone::RarityFour,
         _ => BadgeTone::RarityOther,
     };
-    pill_badge(format!("{rarity}★"), tone)
+    pill_badge(format!("{rarity} 星"), tone)
 }
 
 /// Returns the player-facing Chinese element label.

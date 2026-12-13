@@ -747,15 +747,21 @@ impl PlaytimeSession {
                 if board.with(PlaytimeBoard::empty) {
                     Some(empty_state().into_element())
                 } else {
-                    Some(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap(px(12.0))
-                            .child(days_panel(board).flex_1().min_w(px(220.0)))
-                            .child(sessions_panel(board).flex_1().min_w(px(440.0)))
-                            .into_element(),
-                    )
+                    let stacked = window().width.0 < 900.0;
+                    let days = days_panel(board).min_w(px(0.0));
+                    let sessions = sessions_panel(board).min_w(px(0.0));
+                    let days = if stacked { days.w_full() } else { days.flex_1() };
+                    let sessions = if stacked {
+                        sessions.w_full()
+                    } else {
+                        sessions.flex_1()
+                    };
+                    let history = if stacked {
+                        view().flex_col()
+                    } else {
+                        view().flex_row().flex_wrap()
+                    };
+                    Some(history.gap(px(12.0)).child(days).child(sessions).into_element())
                 }
             }))
             .child(when(
@@ -912,7 +918,7 @@ fn metric(
     view()
         .test_id(id)
         .flex_1()
-        .min_w(px(118.0))
+        .min_w(px(120.0))
         .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)
@@ -932,6 +938,7 @@ fn metric(
 fn days_panel(board: Signal<PlaytimeBoard>) -> View {
     view()
         .test_id("playtime-days")
+        .min_w(px(0.0))
         .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)
@@ -1009,6 +1016,7 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
         .child(eyebrow_text("持续时长").w(px(140.0)).flex_shrink_0());
     view()
         .test_id("playtime-sessions")
+        .min_w(px(0.0))
         .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)

@@ -73,13 +73,21 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                 .disabled(move || !appearance.is_collapsed()),
             meta.label,
         ))
-        .child(view().w(px(3.0)).h(px(20.0)).rounded(px(2.0)).bg(move || {
-            if selected() {
-                ACCENT
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        }))
+        .child(
+            view()
+                .w(px(2.0))
+                .h(px(20.0))
+                .flex_shrink_0()
+                .rounded(px(2.0))
+                .bg(move || {
+                    if selected() {
+                        ACCENT
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                })
+                .style_when(move || appearance.is_collapsed(), Styled::hidden),
+        )
         .child(
             view()
                 .flex_1()
@@ -98,7 +106,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                 .child(
                     control_text(meta.label)
                         .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
-                        .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
+                        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
                         .style_when(move || appearance.is_collapsed(), Styled::hidden),
                 ),
         );

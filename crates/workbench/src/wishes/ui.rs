@@ -7,9 +7,10 @@ use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    action_button, button, card_surface, empty_state, focusable_button, primary_button,
-    segment_button, segmented_control, selectable_button, styled_input,
+    IconSize, action_button, button, card_surface, empty_state, focusable_button, icon_svg,
+    primary_button, segment_button, segmented_control, selectable_button, styled_input,
 };
+use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{FocusHandle, restore_focus, with_modal_scope, with_scope};
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, CARD, DIALOG_BACKDROP, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL,
@@ -964,9 +965,9 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
         stats.five_average_label()
     };
     let average_title = if pool == Pool::Character {
-        "5★ 平均 / UP"
+        rarity_title(5, "平均 / UP", ACCENT)
     } else {
-        "5★ 平均"
+        rarity_title(5, "平均", ACCENT)
     };
     let unknown_stat =
         (stats.rarity_count(Rarity::Unknown) > 0).then(|| stats.stat_label(Rarity::Unknown));
@@ -989,19 +990,19 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
                 .w_full()
                 .min_w(px(0.0)),
         )
-        .child(metric_row(average_title, average_label, ACCENT))
-        .child(metric_row(
-            "5★ 统计",
+        .child(metric_row_with_label(average_title, average_label, ACCENT))
+        .child(metric_row_with_label(
+            rarity_title(5, "统计", RARITY_FIVE_INK),
             stats.stat_label(Rarity::Five),
             RARITY_FIVE_INK,
         ))
-        .child(metric_row(
-            "4★ 统计",
+        .child(metric_row_with_label(
+            rarity_title(4, "统计", RARITY_FOUR_INK),
             stats.stat_label(Rarity::Four),
             RARITY_FOUR_INK,
         ))
-        .child(metric_row(
-            "3★ 统计",
+        .child(metric_row_with_label(
+            rarity_title(3, "统计", RARITY_THREE_INK),
             stats.stat_label(Rarity::Three),
             RARITY_THREE_INK,
         ))
@@ -1009,6 +1010,10 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
 }
 
 fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View {
+    metric_row_with_label(meta_text(label), value, color)
+}
+
+fn metric_row_with_label(label: impl IntoElement, value: String, color: AdaptiveColor) -> View {
     view()
         .w_full()
         .flex_row()
@@ -1016,7 +1021,7 @@ fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View 
         .items_center()
         .justify_between()
         .gap_1()
-        .child(meta_text(label))
+        .child(label)
         .child(
             meta_text(value)
                 .tabular_nums()
@@ -1025,18 +1030,33 @@ fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View 
         )
 }
 
+fn rarity_title(rarity: u8, suffix: &'static str, ink: AdaptiveColor) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(2.0))
+        .min_w(px(0.0))
+        .child(meta_text(rarity.to_string()).tabular_nums().text_color(ink))
+        .child(
+            icon_svg(icons::STAR, IconSize::Small)
+                .flex_shrink_0()
+                .text_color(ink),
+        )
+        .child(meta_text(suffix))
+}
+
 fn rarity_toggle(pool: Pool, selected: Signal<Rarity>) -> View {
     let meta = pool.meta();
     segmented_control([
         segment_button(
             meta.five_toggle_test_id,
-            "5★",
+            "5 星",
             move || selected.get() == Rarity::Five,
             move || selected.set(Rarity::Five),
         ),
         segment_button(
             meta.four_toggle_test_id,
-            "4★",
+            "4 星",
             move || selected.get() == Rarity::Four,
             move || selected.set(Rarity::Four),
         ),
@@ -1140,11 +1160,16 @@ fn progress_list(
             .justify_center()
             .gap_1();
         empty = empty.child(
-            muted_text(format!(
-                "暂无 {}★ 记录",
-                if rarity == Rarity::Four { 4 } else { 5 }
-            ))
-            .tabular_nums(),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(muted_text("暂无"))
+                .child(rarity_title(
+                    if rarity == Rarity::Four { 4 } else { 5 },
+                    "记录",
+                    MUTED_INK,
+                )),
         );
         if pool == Pool::ChronicledAndLightrace && rarity == Rarity::Five {
             empty = empty.child(meta_text("集录与溯光共享 90 抽保底"));
@@ -1210,7 +1235,7 @@ fn progress_row(
                         .filter_test_id
                         .trim_start_matches("wish-filter-pool-")
                 ))
-                .h(px(22.0))
+                .h(px(24.0))
                 .px_1()
                 .py(px(0.0)),
         );
@@ -1243,7 +1268,7 @@ fn progress_row(
     view()
         .relative()
         .w_full()
-        .h(px(30.0))
+        .h(px(32.0))
         .rounded(px(6.0))
         .overflow_hidden()
         .bg(PROGRESS_TRACK)
@@ -1325,19 +1350,19 @@ struct RarityMeta {
 fn rarity_meta(rarity: Rarity) -> RarityMeta {
     match rarity {
         Rarity::Five => RarityMeta {
-            label: "5★",
+            label: "5 星",
             ink: RARITY_FIVE_INK,
             badge: RARITY_FIVE_SOLID,
             filter_test_id: "wish-filter-rarity-5",
         },
         Rarity::Four => RarityMeta {
-            label: "4★",
+            label: "4 星",
             ink: RARITY_FOUR_INK,
             badge: RARITY_FOUR_SOLID,
             filter_test_id: "wish-filter-rarity-4",
         },
         Rarity::Three => RarityMeta {
-            label: "3★",
+            label: "3 星",
             ink: RARITY_THREE_INK,
             badge: RARITY_THREE_SOLID,
             filter_test_id: "wish-filter-rarity-3",
@@ -1670,7 +1695,7 @@ fn detail_row(
         item_cell = item_cell.child(
             action_button("查看资料", move || open_library(entry))
                 .test_id(&format!("wish-detail-link-{}", wish.id))
-                .h(px(26.0))
+                .h(px(24.0))
                 .px_2()
                 .py(px(2.0)),
         );
