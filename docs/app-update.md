@@ -27,7 +27,7 @@
 | 稳定版 `stable` | `app` | `https://github.com/IannTao/genshin-go/releases/download/app/latest.json` |
 | 体验版 `beta` | `app-beta` | `https://github.com/IannTao/genshin-go/releases/download/app-beta/latest.json` |
 
-- 每次发布覆盖同标签下的 `latest.json` 与新的版本 zip（`gh release upload --clobber`）；旧版本 zip 保留在标签里。
+- 每次发布覆盖同标签下的 `latest.json`、新的版本 zip 与 `Genshin-Go-Setup-<version>.exe`（`gh release upload --clobber`）；旧版本资产保留在标签里。安装器只是另一种安装方式，不进入 `latest.json`，应用内更新仍下载便携 zip（[安装器说明](app-installer.md)）。
 - Release 一律用 `gh release create <tag> --latest=false` 创建，保持 `genshin-db` / `game-data` 的 Latest 语义；应用更新不读 `releases/latest`。
 - 不使用 workflow artifact：它需要登录、14 天过期、没有稳定 URL。
 
@@ -49,10 +49,11 @@
 4. `nsh package --target windows` → `scripts/build-agent.ps1 -Release` → `Compress-Archive` 生成 `Genshin-Go-<version>-windows-x86_64.zip`。
 5. `scripts/assert-app-package.ps1` 断言：zip 只有单一根目录 `Genshin-Go/`，没有 `..`、绝对路径、符号链接或重解析点，条目数与解压体积有上限，且包内存在
    `Genshin-Go/Genshin-Go.exe`、`Genshin-Go/nsh/app.json`、`Genshin-Go/nsh/assets/nsh-updater.json`、`GenshinGoAgent/GenshinGoAgent.dll`；`app.json` 与 `nsh-updater.json` 的 id/version 必须与本次发布一致。
-6. `scripts/write-app-manifest.ps1` 计算 zip 的 SHA-256 与字节数，写出 `latest.json`。
-7. 创建或更新固定标签 Release（`--latest=false`），上传 `latest.json` 与 zip（`--clobber`）。
-8. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
-9. 无论成功失败，最后一步用 `git checkout --` 恢复被临时改写的版本文件。
+6. `scripts/build-installer.ps1` 用同一份 `Genshin-Go/` 目录与 NSIS 3.13.0 生成 `Genshin-Go-Setup-<version>.exe` 和 sha256sum 格式的 `.sha256`；安装器版本必须等于 `nsh.json` 与包内 `app.json` 的版本。
+7. `scripts/write-app-manifest.ps1` 计算 zip 的 SHA-256 与字节数，写出 `latest.json`。清单只描述便携 zip，不随安装器改变。
+8. 创建或更新固定标签 Release（`--latest=false`），上传 `latest.json`、zip、`Genshin-Go-Setup-<version>.exe` 与其 `.sha256`（`--clobber`）。
+9. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；再下载安装器与 `.sha256`，比对哈希、体积与 ProductVersion；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
+10. 无论成功失败，最后一步用 `git checkout --` 恢复被临时改写的版本文件。
 
 发布完成后人工复核：
 
@@ -110,7 +111,7 @@ gh release list -R IannTao/genshin-go
 
 - **能防什么**：HTTPS 防传输篡改；SHA-256 + 大小校验防下载损坏、半包和传输中的替换。客户端因此不会安装“坏包”。
 - **不能防什么**：无法向用户证明发布者身份，也无法阻止仓库写权限或 GitHub 账号被盗后替换 Release 资产（连同清单里的 SHA-256 一起换掉）。SHA-256 来自同一份清单，不能抵抗清单来源被攻破。
-- 未签名的便携 exe 首次运行可能触发 SmartScreen 提示；这是预期行为。
+- 未签名的便携 exe 与 `Genshin-Go-Setup-<version>.exe` 首次运行都可能触发 SmartScreen 提示；这是预期行为，安装器同样不提权、不弹 UAC。
 
 缓解措施：
 
@@ -129,6 +130,8 @@ gh release list -R IannTao/genshin-go
 ## 应用目录约定
 
 启动器是便携目录，更新时按条目替换 `Genshin-Go/` 下的内容，不属于新包的条目会被重命名并清理。
+
+使用 Setup 安装时，同一个 `Genshin-Go/` 目录就是 `%LOCALAPPDATA%\Programs\Genshin-Go`，因此安装版的应用内更新走完全相同的 stage / finish / restart（见下节）；安装器自己的 `unins000.exe` 按 `nsh-updater` 的“安装器保留文件”规则留在原地，卸载项不会因为一次应用内更新而失效。安装目录名必须是 `Genshin-Go`，且用户不能用 `/D` 把它改到其他名字，否则更新包的单根目录校验会拒绝安装。详见 [安装器说明](app-installer.md)。
 
 **不要把个人文件（截图、存档、笔记、插件源码等）放进应用目录 `Genshin-Go/`。** 用户数据应留在 `%LOCALAPPDATA%\Genshin-Go`；需要长期保留的文件请放到应用目录之外。
 

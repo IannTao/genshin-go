@@ -136,11 +136,32 @@ category warnings while the rest of the captured data is still saved. The legacy
 build. See [game data distribution](docs/game-data.md) for the generation,
 publishing, compatibility, and rollback commands.
 
+## Windows installation
+
+Genshin-Go ships in two forms, both from the fixed `app` (stable) and `app-beta`
+(beta) release tags:
+
+- **Portable zip** (`Genshin-Go-<version>-windows-x86_64.zip`): unpack anywhere
+  and run `Genshin-Go.exe`. This stays the payload for in-app updates.
+- **Setup** (`Genshin-Go-Setup-<version>.exe`): per-user NSIS installer that
+  installs to `%LOCALAPPDATA%\Programs\Genshin-Go` without administrator rights,
+  adds a Start menu shortcut (desktop shortcut optional) and an entry in
+  Windows **Apps & features**, upgrades in place and uninstalls. User data stays
+  in `%LOCALAPPDATA%\Genshin-Go` and survives upgrades and a default uninstall.
+
+Silent install accepts `/S` (`/D=<dir>` last); a silent uninstall keeps user
+data unless `/DELETEUSERDATA=1` is passed. Neither the portable executable nor
+the setup is code-signed: a SmartScreen warning on first run is expected, and
+the published `.sha256` file only helps confirm the download is intact. The
+installer choice, exact paths, uninstall behavior and build commands are
+documented in [docs/app-installer.md](docs/app-installer.md).
+
 ## Windows launcher updates
 
 The launcher itself is published from the fixed `app` (stable) and `app-beta`
 (beta) release tags, each with a rolling `latest.json` and one versioned
-`Genshin-Go-<version>-windows-x86_64.zip`. Version changes go through
+`Genshin-Go-<version>-windows-x86_64.zip` plus `Genshin-Go-Setup-<version>.exe`.
+Version changes go through
 `scripts/set-version.ps1`, and `scripts/check-static.ps1` keeps `nsh.json`,
 both package manifests and `Cargo.lock` in sync. The release workflow, manifest
 format, read-back checks and the residual risk of unsigned builds are documented

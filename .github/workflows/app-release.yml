@@ -7,7 +7,9 @@ name: App release
 #
 # The tag keeps the rolling `latest.json` and the archives for one channel.
 # Releases are created with --latest=false so the game data packs keep the
-# repository's Latest release. Nothing here is signed; see docs/app-update.md.
+# repository's Latest release. Alongside the portable zip this publishes the
+# same payload as an unsigned per-user setup (docs/app-installer.md). Nothing
+# here is signed; see docs/app-update.md.
 
 on:
   workflow_dispatch:
@@ -51,6 +53,19 @@ jobs:
 
       - name: Install NSH
         uses: ./.github/actions/install-nsh
+
+      - name: Install NSIS
+        shell: pwsh
+        # The Windows runner image ships no NSIS; pin the version the installer
+        # is built and tested with (see docs/app-installer.md). Nothing is
+        # downloaded from a private source.
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install nsis --version=3.13.0 --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "安装 NSIS 3.13.0 失败（退出码 $LASTEXITCODE）" }
+          $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
+          if (-not (Test-Path -LiteralPath $makensis -PathType Leaf)) { throw "未找到 $makensis" }
+          & $makensis -VERSION
 
       - name: Validate version and channel
         shell: pwsh
@@ -138,6 +153,21 @@ jobs:
           $ErrorActionPreference = 'Stop'
           ./scripts/assert-app-package.ps1 -ZipPath '${{ steps.package.outputs.zip }}' -Version $env:APP_VERSION
 
+      - name: Build installer
+        id: installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Same payload as the zip; the setup keeps the portable layout beneath
+          # %LOCALAPPDATA%\Programs\Genshin-Go and stays unsigned.
+          $appDir = Join-Path $env:RUNNER_TEMP 'app-package' 'Genshin-Go'
+          $setup = Join-Path $env:RUNNER_TEMP "Genshin-Go-Setup-$env:APP_VERSION.exe"
+          $checksum = "$setup.sha256"
+          ./scripts/build-installer.ps1 -AppDir $appDir -OutputPath $setup -ChecksumPath $checksum
+          Get-Content -LiteralPath $checksum
+          "setup=$setup" >> $env:GITHUB_OUTPUT
+          "checksum=$checksum" >> $env:GITHUB_OUTPUT
+
       - name: Write latest.json
         id: manifest
         shell: pwsh
@@ -171,7 +201,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "更新 Release $tag 说明失败（退出码 $LASTEXITCODE）" }
           }
 
-          gh release upload $tag '${{ steps.manifest.outputs.manifest }}' '${{ steps.package.outputs.zip }}' --clobber
+          gh release upload $tag '${{ steps.manifest.outputs.manifest }}' '${{ steps.package.outputs.zip }}' '${{ steps.installer.outputs.setup }}' '${{ steps.installer.outputs.checksum }}' --clobber
           if ($LASTEXITCODE -ne 0) { throw "上传 Release $tag 资产失败（退出码 $LASTEXITCODE）" }
 
       - name: Read back and verify
@@ -228,7 +258,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '读取仓库 Latest Release 失败' }
           if ($latestTag.Trim() -eq $tag) { throw "Release $tag 不应成为 Latest" }
 
-          Write-Host "发布校验通过：$tag $($remote.version) size=$($remoteAsset.size) sha256=$($remoteAsset.sha256)"
+          # The installer is a separate asset: it must be downloadable, match its
+          # published checksum, and never replace the zip that latest.json names.
+          $setupName = Split-Path -Leaf '${{ steps.installer.outputs.setup }}'
+          $setupFile = Join-Path $readback $setupName
+          $setupChecksumFile = Join-Path $readback "$setupName.sha256"
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            gh release download $tag --pattern $setupName --pattern "$setupName.sha256" --dir $readback --clobber 2>$null
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $setupFile -PathType Leaf) -and (Test-Path -LiteralPath $setupChecksumFile -PathType Leaf)) { break }
+            Start-Sleep -Seconds 10
+          }
+          if (-not (Test-Path -LiteralPath $setupFile -PathType Leaf)) { throw "回读安装器失败：$setupName" }
+          if (-not (Test-Path -LiteralPath $setupChecksumFile -PathType Leaf)) { throw "回读安装器校验和失败：$setupName.sha256" }
+          $expectedSetupSha = ((Get-Content -LiteralPath $setupChecksumFile -Raw -Encoding UTF8).Trim() -split '\s+')[0].ToLowerInvariant()
+          $setupSha = (Get-FileHash -LiteralPath $setupFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($setupSha -ne $expectedSetupSha) {
+            throw "回读安装器 SHA-256 不一致：$setupSha != $expectedSetupSha"
+          }
+          if ((Get-Item -LiteralPath $setupFile).Length -lt 1MB) { throw '回读安装器体积异常' }
+          $setupVersion = (Get-Item -LiteralPath $setupFile).VersionInfo.ProductVersion
+          if ([string]$setupVersion -ne [string]$remote.version) {
+            throw "回读安装器版本 $setupVersion 与清单版本 $($remote.version) 不一致"
+          }
+
+          Write-Host "发布校验通过：$tag $($remote.version) size=$($remoteAsset.size) sha256=$($remoteAsset.sha256) setup=$setupSha"
 
       - name: Restore version files
         if: always()
