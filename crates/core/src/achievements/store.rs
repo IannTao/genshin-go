@@ -471,7 +471,7 @@ mod tests {
             kept.completion_details().as_deref(),
             Some("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入")
         );
-        assert_eq!(kept.label(), "成就 80001 · 已完成 · 进度 3");
+        assert_eq!(kept.label(), "已完成 · 进度 3");
         let added = find(80_002).ok_or("new mark missing")?;
         assert_eq!(
             added.completion_details().as_deref(),
@@ -498,7 +498,7 @@ mod tests {
             .iter()
             .find(|record| record.id() == 80_001)
             .ok_or("cleared mark missing")?;
-        assert_eq!(cleared.label(), "成就 80001 · 未完成 · 进度 3");
+        assert_eq!(cleared.label(), "未完成 · 进度 3");
         assert!(saved.iter().all(|record| !record.completed()));
         let exported = export(&db, UID, db.app_data().root())?;
         let exported: Value = serde_json::from_slice(&fs::read(exported)?)?;

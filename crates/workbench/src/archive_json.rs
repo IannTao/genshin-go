@@ -1,6 +1,6 @@
 //! File picker buttons for JSON archive imports.
 
-use crate::launcher::button;
+use genshin_go_ui::components::button;
 use nsh_core::element::pick_paths;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;

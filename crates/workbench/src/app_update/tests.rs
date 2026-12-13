@@ -585,6 +585,7 @@ async fn loopback_check_downloads_and_persists_ready() -> Result<(), Box<dyn Err
     let state = service.state();
     assert_eq!(state.phase, UpdatePhase::Ready);
     assert_eq!(state.downloaded_version.as_deref(), Some("1.0.1"));
+    assert_eq!(state.notes.as_deref(), Some("测试更新说明"));
     let archive = root.join("updates").join("1.0.1.zip");
     assert_eq!(fs::read(&archive)?, asset);
     assert!(!root.join("updates").join("1.0.1.zip.part").exists());
@@ -601,6 +602,7 @@ async fn loopback_check_downloads_and_persists_ready() -> Result<(), Box<dyn Err
     assert_eq!(persisted.downloaded_path, state.downloaded_path);
     assert_eq!(persisted.sha256.as_deref(), Some(sha.as_str()));
     assert_eq!(persisted.downloaded_bytes, len_u64(&asset));
+    assert_eq!(persisted.notes.as_deref(), Some("测试更新说明"));
     assert_eq!(persisted.last_check_at, state.last_check_at);
     Ok(())
 }
@@ -654,6 +656,104 @@ async fn loopback_errors_fail_silently_and_schedule_backoff() -> Result<(), Box<
         assert!(next >= now + 6 * 60 * 60 - 5);
         assert!(next <= now + 6 * 60 * 60 + 60);
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejected_manifests_never_request_the_asset() -> Result<(), Box<dyn Error>> {
+    let _env = ENV_LOCK.lock().await;
+    let root = sandbox("reject-manifests")?;
+    let asset_requests = std::sync::Arc::new(AtomicUsize::new(0));
+    let body = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let handler = {
+        let asset_requests = asset_requests.clone();
+        let body = body.clone();
+        move |request: Request| {
+            let asset_requests = asset_requests.clone();
+            let body = body.clone();
+            async move {
+                match request.path.as_str() {
+                    "/latest.json" => Reply::ok(
+                        body.lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .clone(),
+                    ),
+                    "/asset.zip" => {
+                        asset_requests.fetch_add(1, Ordering::SeqCst);
+                        Reply::ok(b"asset that must not be fetched".to_vec())
+                    }
+                    _ => Reply::status(404, Vec::new()),
+                }
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service = service(&root, &server.base)?;
+    let mut wrong_channel = benign_manifest();
+    wrong_channel["channel"] = serde_json::json!("beta");
+    let cases = [
+        ("损坏 JSON", br#"{"schema":1,"broken":"#.to_vec()),
+        (
+            "缺字段",
+            serde_json::to_vec(&serde_json::json!({
+                "schema": 1,
+                "id": DEFAULT_APP_ID,
+            }))
+            .unwrap_or_default(),
+        ),
+        (
+            "通道不符",
+            serde_json::to_vec(&wrong_channel).unwrap_or_default(),
+        ),
+        (
+            "schema 不受支持",
+            serde_json::to_vec(&serde_json::json!({
+                "schema": 2,
+                "id": DEFAULT_APP_ID,
+                "version": "1.0.1",
+                "channel": "stable",
+            }))
+            .unwrap_or_default(),
+        ),
+    ];
+    for (name, bytes) in cases {
+        *body
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = bytes;
+        service.set_state(UpdateState::default());
+        assert!(
+            service.check_now(UpdateChannel::Stable).await.is_err(),
+            "{name} 应被拒绝"
+        );
+        assert_eq!(service.state().phase, UpdatePhase::Failed, "{name}");
+    }
+    assert_eq!(
+        asset_requests.load(Ordering::SeqCst),
+        0,
+        "被拒绝的清单不得触发资产下载"
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn manifest_timeout_reports_timeout_without_downloading() -> Result<(), Box<dyn Error>> {
+    let _env = ENV_LOCK.lock().await;
+    let root = sandbox("timeout")?;
+    let server =
+        start_server(|_request: Request| async { std::future::pending::<Reply>().await }).await?;
+    let service = service(&root, &server.base)?;
+
+    let error = service
+        .check_now(UpdateChannel::Stable)
+        .await
+        .err()
+        .ok_or("迟到的清单必须超时")?;
+    assert_eq!(error, "检查更新超时");
+    let state = service.state();
+    assert_eq!(state.phase, UpdatePhase::Failed);
+    assert_eq!(state.message.as_deref(), Some("检查更新超时"));
+    assert!(!root.join("updates/1.0.1.zip.part").exists());
+    assert!(!root.join("updates/1.0.1.zip").exists());
     Ok(())
 }
 
@@ -965,6 +1065,46 @@ async fn second_check_while_running_is_busy() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+async fn cancelling_a_manifest_check_returns_to_idle_without_backoff() -> Result<(), Box<dyn Error>>
+{
+    let _env = ENV_LOCK.lock().await;
+    let root = sandbox("cancel-check")?;
+    let asset = (0_u8..16).collect::<Vec<_>>();
+    let sha = sha256_hex(&asset);
+    let manifest = manifest_json("1.0.1", "stable", "asset.zip", &sha, len_u64(&asset));
+    let handler = {
+        let manifest = manifest.clone();
+        move |request: Request| {
+            let manifest = manifest.clone();
+            async move {
+                if request.path == "/latest.json" {
+                    return Reply::Stream {
+                        headers: Vec::new(),
+                        chunks: manifest.chunks(4).map(<[u8]>::to_vec).collect(),
+                        delay: Duration::from_millis(50),
+                    };
+                }
+                Reply::ok(Vec::new())
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service = service(&root, &server.base)?;
+    let task = tokio::spawn({
+        let service = service.clone();
+        async move { service.check_now(UpdateChannel::Stable).await }
+    });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(service.cancel());
+    assert_eq!(task.await??, CheckOutcome::Cancelled);
+    let state = service.state();
+    assert_eq!(state.phase, UpdatePhase::Idle);
+    assert_eq!(state.failure_count, 0);
+    assert_eq!(state.next_check_at, None);
+    Ok(())
+}
+
+#[tokio::test]
 async fn cancel_keeps_the_partial_file() -> Result<(), Box<dyn Error>> {
     let _env = ENV_LOCK.lock().await;
     let root = sandbox("cancel")?;
@@ -1144,8 +1284,10 @@ async fn startup_cleanup_expires_parts_and_forgets_missing_archives() -> Result<
     fs::create_dir_all(&updates)?;
     let old_part = updates.join("1.0.1.zip.part");
     let fresh_part = updates.join("1.0.2.zip.part");
+    let state_temp = updates.join(".state.json.999.123.1.tmp");
     fs::write(&old_part, b"old")?;
     fs::write(&fresh_part, b"fresh")?;
+    fs::write(&state_temp, b"killed mid-write")?;
     let old_time = SystemTime::now()
         .checked_sub(Duration::from_secs(PART_RETENTION_SECS + 60))
         .ok_or("时间计算失败")?;
@@ -1173,6 +1315,7 @@ async fn startup_cleanup_expires_parts_and_forgets_missing_archives() -> Result<
     let service = AppUpdateService::open(&AppDataDir::new(&root)?)?;
     assert!(!old_part.exists(), "7 天前的 .part 应被清理");
     assert!(fresh_part.exists(), "新 .part 应保留");
+    assert!(!state_temp.exists(), "被杀进程留下的状态临时文件应被清理");
     let state = service.state();
     assert_eq!(state.phase, UpdatePhase::Idle);
     assert!(state.downloaded_path.is_none());

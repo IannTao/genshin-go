@@ -315,7 +315,7 @@ See the [T06 protocol and Windows validation record](docs/validation/t06.md).
 In **游戏管理**, the **校验并修复游戏文件** card checks the default installation
 against the checksum-verified official manifest for its recorded version:
 files with a matching size are hashed, and the result separates **缺失**,
-**大小不符**, and **哈希不符** with a per-file list. Use **开始校验** to scan
+**大小不符**, and **内容不一致** with a per-file list. Use **开始校验** to scan
 (read-only, so it may run while the game is open) and **暂停校验** /
 **取消校验** to stop at a boundary. A scan whose installed version differs
 from the official release reports the mismatch instead of marking the whole
@@ -330,6 +330,13 @@ reported as complete, and any failure explicitly rolls back to the
 pre-repair state (or says where the backups are) without marking completion.
 Files outside the manifest are never touched. A clean scan says
 **校验通过，全部完整，无需修复**.
+
+If the installation lives in a protected directory such as
+`C:\Program Files`, repair is refused before staging anything and the card says
+**当前游戏目录需要管理员权限才能修复**. The selected files are saved, so
+**以管理员身份重启启动器** hands the same task to the elevated instance, where
+**继续修复** finishes exactly those files; **取消** clears the saved task
+instead of leaving a dead end and **开始校验** stays available.
 
 The isolated interaction suite runs the same Rust launcher with a controlled
 application environment. It never launches the real game or writes the user's

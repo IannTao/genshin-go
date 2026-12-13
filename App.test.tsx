@@ -67,7 +67,20 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   expect(app.texts().some(text => text.startsWith("跨类别命中"))).toBe(true);
   expect(app.shows("id:encyclopedia-search-group-materials")).toBe(true);
   expect(app.shows("id:encyclopedia-search-group-domains")).toBe(true);
-  for (const technical of ["GOOD", "goodKey", "内部 ID", "SQLite", "DPAPI", "已缓存图片", "按需懒加载", "离线占位"]) {
+  for (const technical of [
+    "GOOD",
+    "GUID",
+    "goodKey",
+    "普通启动",
+    "补签",
+    "保底上限",
+    "内部 ID",
+    "SQLite",
+    "DPAPI",
+    "已缓存图片",
+    "按需懒加载",
+    "离线占位",
+  ]) {
     expect(app.texts().some(t => t.includes(technical))).toBe(false);
   }
 
@@ -229,7 +242,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.shows("id:startup-close-tray")).toBe(true);
   expect(app.shows("id:startup-launch-at-login")).toBe(true);
   expect(app.texts()).toContain("显示首页");
-  expect(app.texts()).not.toContain("直接启动游戏");
+  expect(app.texts()).not.toContain("常规启动");
   expect(app.shows("id:settings-open-data-directory")).toBe(true);
   expect(app.texts().some(t => t.startsWith("数据库体积"))).toBe(true);
 
@@ -436,17 +449,19 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
   expect(app.texts()).toContain("在线更新");
   expect(app.texts()).toContain("7.3");
 
-  app.onDialog(() => "取消");
   await app.press("id:encyclopedia-reset");
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "确认重置资料包缓存？",
-    message: "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
-    buttons: ["取消", "确认重置"],
-  });
+  expect(app.shows("id:encyclopedia-reset-dialog")).toBe(true);
+  expect(app.texts()).toContain("确认重置资料包缓存？");
+  expect(app.texts()).toContain(
+    "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
+  );
+  expect(app.texts()).toContain("7.3");
+  await app.press("id:encyclopedia-reset-cancel");
+  expect(app.shows("id:encyclopedia-reset-dialog")).toBe(false);
   expect(app.texts()).toContain("7.3");
 
-  app.onDialog(() => "确认重置");
   await app.press("id:encyclopedia-reset");
+  await app.press("id:encyclopedia-reset-confirm");
   await app.waitFor("已重置资料包缓存，当前使用内置资料");
   expect(app.texts()).toContain("内置资料包");
   expect(app.texts()).toContain("7.2");
@@ -687,8 +702,8 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   expect(reopened.texts()).toContain("摩拉 · 需求 5720 · 库存 0 · 缺口 5720");
 
   await reopened.press("资料管理");
-  reopened.onDialog(() => "确认删除 UID：123450224");
   await reopened.press("删除历史记录");
+  await reopened.press("profile-history-delete-confirm");
   await reopened.waitFor("暂无武器养成计划");
   await reopened.clear("weapon-growth-search");
   await reopened.type("weapon-growth-search", "13301");
@@ -826,8 +841,8 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await reopened.waitFor("查看安柏的计划（等级 40 → 41）");
 
   await reopened.press("资料管理");
-  reopened.onDialog(() => "确认删除 UID：123450221");
   await reopened.press("删除历史记录");
+  await reopened.press("profile-history-delete-confirm");
   await reopened.waitFor("暂无角色养成计划");
   await reopened.type("growth-search", "安柏");
   await reopened.press("规划安柏");
@@ -866,20 +881,19 @@ windowsTest("opens material details from a growth plan and returns with edits in
   expect(app.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
 }, 60000);
 
-windowsTest("shows inventory snapshot, backpack export import, and MiYouShe sync entry points", async () => {
+windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry points", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await app.press("角色资料");
   await app.type("game-uid", "123450120");
   await app.press("创建 UID 数据空间");
   await app.press("背包仓库");
-  expect(app.texts()).toContain("导入背包导出文件");
+  expect(app.texts()).toContain("导入背包快照");
   expect(app.texts()).toContain("从米游社同步材料");
   expect(app.texts()).toContain("暂无背包快照");
-  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("导入背包导出文件"))).toBe(true);
+  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("导入背包快照"))).toBe(true);
   await app.press("id:inventory-import-toggle");
-  expect(app.texts()).toContain("支持第三方背包扫描工具导出的文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。");
-  expect(app.texts()).toContain("读取背包导出文件");
-  expect(app.texts().some(t => t.includes("GOOD"))).toBe(false);
+  expect(app.texts()).toContain("读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。");
+  expect(app.texts()).toContain("读取文件");
   await app.press("id:inventory-sync-toggle");
   expect(app.texts()).toContain("只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。");
 }, 60000);
@@ -908,12 +922,12 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
   expect(app.texts().some(line => line === "成就目录 · 原神 7.2" || line === "成就目录 · 原神 7.3")).toBe(true);
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
+  expect(app.texts()).toContain("风与异乡人 · 未完成");
   await app.press("id:achievement-collection-1");
-  expect(app.texts()).not.toContain("人铸赋形 · 成就 80007 · 未完成");
+  expect(app.texts()).not.toContain("人铸赋形 · 未完成");
   expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 0/6 · 原石 0/30");
-  await app.press("标记完成：风与异乡人（80001）");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
+  await app.press("标记完成：风与异乡人");
+  expect(app.texts()).toContain("风与异乡人 · 已完成 · 进度未记录");
   expect(app.texts()).toContain("完成时间未知 · 来源：手动标记");
   expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 1/6 · 原石 5/30");
 
@@ -923,28 +937,28 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   const reopened = await open(".");
   await reopened.press("成就管理");
   expect(reopened.texts()).toContain("UID 123450117 的成就合辑");
-  expect(reopened.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
-  await reopened.press("标记完成：风与异乡人（80001）");
+  expect(reopened.texts()).toContain("风与异乡人 · 未完成");
+  await reopened.press("标记完成：风与异乡人");
   await reopened.press("角色资料");
   await reopened.press("切换至 UID：123450017");
   await reopened.press("成就管理");
-  expect(reopened.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
+  expect(reopened.texts()).toContain("风与异乡人 · 已完成 · 进度未记录");
   expect(reopened.texts()).toContain("完成时间未知 · 来源：手动标记");
-  await reopened.press("取消完成：风与异乡人（80001）");
-  expect(reopened.texts()).toContain("风与异乡人 · 成就 80001 · 未完成 · 进度未记录");
-  await reopened.press("标记完成：风与异乡人（80001）");
+  await reopened.press("取消完成：风与异乡人");
+  expect(reopened.texts()).toContain("风与异乡人 · 未完成 · 进度未记录");
+  await reopened.press("标记完成：风与异乡人");
 
   await reopened.press("角色资料");
   await reopened.press("资料管理");
-  reopened.onDialog(() => "确认删除 UID：123450017");
   await reopened.press("删除历史记录");
+  await reopened.press("profile-history-delete-confirm");
   await reopened.waitFor("已清除 UID 123450017 的本机历史记录");
   await reopened.press("成就管理");
-  expect(reopened.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
+  expect(reopened.texts()).toContain("风与异乡人 · 未完成");
   await reopened.press("角色资料");
   await reopened.press("切换至 UID：123450117");
   await reopened.press("成就管理");
-  expect(reopened.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
+  expect(reopened.texts()).toContain("风与异乡人 · 已完成 · 进度未记录");
 });
 
 windowsTest("browses the achievement catalog by name, description, ID, version and completion", async () => {
@@ -956,22 +970,22 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
   await app.press("下一页");
   expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 1909 项 · 第 2/"))).toBe(true);
   await app.type("achievement-search", "寒冬的冒险家");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 未完成");
   await app.clear("achievement-search");
   await app.type("achievement-search", "86102");
   expect(app.texts()).toContain("已完成 0 项 · 共 1 项 · 第 1/1 页");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 未完成");
   await app.clear("achievement-search");
   await app.type("achievement-search", "完成7个大世界限时挑战");
   await app.press("版本：全部版本");
   await app.press("v7.2");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成");
-  expect(app.texts()).not.toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 未完成");
+  expect(app.texts()).not.toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 未完成");
   await app.press("id:achievement-status-complete");
   expect(app.texts()).toContain("未找到匹配的成就");
   await app.press("id:achievement-status-incomplete");
-  await app.press("标记完成：寒冬的冒险家·其二（86103）");
+  await app.press("标记完成：寒冬的冒险家·其二 · 第 2 阶段");
   expect(app.texts()).toContain("未找到匹配的成就");
   await app.press("id:achievement-status-complete");
   expect(app.texts()).toContain("已完成 1 项 · 共 1 项 · 第 1/1 页");
@@ -999,17 +1013,17 @@ windowsTest("combines collection, status, hidden, search and version achievement
   expect(app.texts()).toContain("全部 (1)");
   expect(app.texts()).toContain("未完成 (1)");
   expect(app.texts()).toContain("已完成 (0)");
-  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 未完成");
+  expect(app.texts()).toContain("辣椒英雄 · 未完成");
   expect(app.shows("id:achievement-row-84107 >> text:隐藏")).toBe(true);
   expect(app.texts().join("\n")).not.toContain("视频教程");
 
-  await app.press("标记完成：辣椒英雄（84107）");
-  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 已完成 · 进度未记录");
+  await app.press("标记完成：辣椒英雄");
+  expect(app.texts()).toContain("辣椒英雄 · 已完成 · 进度未记录");
   expect(app.texts()).toContain("完成时间未知 · 来源：手动标记");
   expect(app.texts()).toContain("未完成 (0)");
   expect(app.texts()).toContain("已完成 (1)");
   await app.press("id:achievement-status-complete");
-  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("辣椒英雄 · 已完成 · 进度未记录");
   await app.clear("achievement-search");
   expect(app.texts()).toContain("全部 (8)");
   expect(app.texts()).toContain("未完成 (7)");
@@ -1026,9 +1040,9 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   await app.press("成就管理");
   await app.type("achievement-search", "寒冬的冒险家·其二");
 
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 未完成");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 未完成");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
   expect(app.shows("id:achievement-group-86102 >> text:I")).toBe(true);
   expect(app.shows("id:achievement-group-86102 >> text:II")).toBe(true);
@@ -1040,40 +1054,40 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts().join("\n")).not.toContain("收起阶段");
   expect(app.texts().join("\n")).not.toContain("视频教程");
 
-  await app.press("标记完成：寒冬的冒险家·其二（86103）");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 已完成 · 进度未记录");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 已完成 · 进度未记录");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 未完成");
+  await app.press("标记完成：寒冬的冒险家·其二 · 第 2 阶段");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 未完成");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 2/3 阶段");
   expect(app.shows("id:achievement-group-toggle-86102 >> text:−")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 2/16 · 原石 15/155");
 
-  await app.press("标记整组完成：寒冬的冒险家·其二（86102）");
+  await app.press("标记整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 已完成 · 进度未记录");
   expect(app.shows("id:achievement-group-toggle-86102 >> text:☑")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 3/16 · 原石 35/155");
 
-  await app.press("取消完成：寒冬的冒险家·其二（86102）");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 成就 86102 · 未完成 · 进度未记录");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 成就 86103 · 未完成 · 进度未记录");
-  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 未完成 · 进度未记录");
+  await app.press("取消完成：寒冬的冒险家·其二 · 第 1 阶段");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 未完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 未完成 · 进度未记录");
+  expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 未完成 · 进度未记录");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
   expect(app.shows("id:achievement-group-toggle-86102 >> text:☐")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 0/16 · 原石 0/155");
 
-  await app.press("标记整组完成：寒冬的冒险家·其二（86102）");
+  await app.press("标记整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
-  await app.press("取消整组完成：寒冬的冒险家·其二（86102）");
+  await app.press("取消整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
-  await app.press("标记整组完成：寒冬的冒险家·其二（86102）");
+  await app.press("标记整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
 
   const reopened = await open(".", { width: 1040, height: 720 });
   await reopened.press("成就管理");
   await reopened.type("achievement-search", "寒冬的冒险家·其二");
   expect(reopened.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
-  expect(reopened.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 成就 86104 · 已完成 · 进度未记录");
+  expect(reopened.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 已完成 · 进度未记录");
 }, 60000);
 
 windowsTest("confirms achievement collection batch toggles with keyboard, filters and restart", async () => {
@@ -1087,14 +1101,18 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   expect(app.texts()).toContain("隐藏成就 0/38");
   await app.press("id:achievement-hide-filter");
   expect(app.texts()).toContain("全部 (38)");
-  await app.press("标记完成：辣椒英雄（84107）");
+  await app.press("标记完成：辣椒英雄");
   expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
   expect(app.texts()).toContain("隐藏成就 1/38");
 
   await app.press("全选本合辑");
   expect(app.shows("id:achievement-batch-dialog")).toBe(true);
   expect(app.texts()).toContain("全选本合辑？");
-  expect(app.texts()).toContain("合辑：心跳的记忆 · 将变更 56 项目录成就");
+  expect(
+    app.texts().some(text =>
+      text.startsWith("UID 123450318 · 合辑「心跳的记忆」将变更 56 项成就。"),
+    ),
+  ).toBe(true);
 
   // 默认聚焦「取消」：Enter 不写入，关闭后焦点归还到触发按钮。
   await app.keyboard.press("enter");
@@ -1136,7 +1154,7 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   expect(app.texts()).toContain("取消全选本合辑");
   expect(app.texts()).toContain("全部 (38)");
   expect(app.texts().some(line => line.startsWith("已完成 38 项 · 共 38 项"))).toBe(true);
-  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("辣椒英雄 · 已完成 · 进度未记录");
 
   await app.press("导出 UIAF v1.1");
   const exportLine = app
@@ -1151,14 +1169,18 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   expect(app.texts()).toContain("取消全选本合辑");
   await app.press("取消全选本合辑");
   expect(app.texts()).toContain("取消全选本合辑？");
-  expect(app.texts()).toContain("合辑：心跳的记忆 · 将变更 57 项目录成就");
+  expect(
+    app.texts().some(text =>
+      text.startsWith("UID 123450318 · 合辑「心跳的记忆」将变更 57 项成就。"),
+    ),
+  ).toBe(true);
   await app.press("id:achievement-batch-confirm");
   expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
   expect(app.texts()).toContain("已完成 0/57 · 0%");
   expect(app.texts()).toContain("原石 0/570");
   expect(app.texts()).toContain("全选本合辑");
   expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 38 项"))).toBe(true);
-  expect(app.texts()).toContain("辣椒英雄 · 成就 84107 · 未完成 · 进度未记录");
+  expect(app.texts()).toContain("辣椒英雄 · 未完成 · 进度未记录");
 
   // 重启后取消全选状态保持。
   const cancelled = await open(".", { width: 1040, height: 720 });
@@ -1185,11 +1207,15 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   await completed.press("id:achievement-collection-2");
   expect(completed.texts()).toContain("冒险手艺 · 已完成 0/7 · 原石 0/80");
   await completed.press("全选本合辑");
-  expect(completed.texts()).toContain("合辑：冒险手艺 · 将变更 7 项目录成就");
+  expect(
+    completed.texts().some(text =>
+      text.startsWith("UID 123450318 · 合辑「冒险手艺」将变更 7 项成就。"),
+    ),
+  ).toBe(true);
   await completed.press("id:achievement-batch-confirm");
   expect(completed.texts()).toContain("冒险手艺 · 已完成 7/7 · 原石 80/80");
   expect(completed.texts()).toContain("生存专家 · 共 35 原石 · 已完成 3/3 阶段");
-  expect(completed.texts()).toContain("生存专家 · 第 3 阶段 · 目标 40 · 成就 80010 · 已完成 · 进度未记录");
+  expect(completed.texts()).toContain("生存专家 · 第 3 阶段 · 目标 40 · 已完成 · 进度未记录");
 }, 60000);
 
 windowsTest("switches achievement collections from the narrow selector bar", async () => {
@@ -1225,7 +1251,7 @@ windowsTest("guides a UIAF whose declared UID space is absent", async () => {
   await app.type("game-uid", "999999999");
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
+  expect(app.texts()).toContain("风与异乡人 · 未完成");
 }, 60000);
 
 windowsTest("backups then imports UIAF directly and selects a UID only when needed", async () => {
@@ -1254,9 +1280,9 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   await app.press("角色资料");
   await app.press("切换至 UID：123450018");
   await app.press("成就管理");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已领取 · 进度 1");
+  expect(app.texts()).toContain("风与异乡人 · 已领取 · 进度 1");
   expect(app.texts()).toContain("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入");
-  expect(app.texts()).toContain("千嶂万仞 · 成就 80002 · 未完成 · 进度 30");
+  expect(app.texts()).toContain("千嶂万仞 · 未完成 · 进度 30");
   await app.clear("uiaf-file");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
   await app.press("读取 UIAF 文件");
@@ -1271,19 +1297,19 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   expect(app.texts().join("\n")).toContain("已导入 UID 123450018 的成就进度。导入前备份：");
   expect(app.texts().join("\n")).toContain("导入至 UID 123450018：新增 1，更新 1，无变化 1");
   expect(app.texts().join("\n")).toContain("重复 1，冲突 1（冲突按状态、进度与完成时间自动合并）");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已领取 · 进度 40");
+  expect(app.texts()).toContain("风与异乡人 · 已领取 · 进度 40");
   expect(app.texts()).toContain("完成时间：2020-09-24 00:00:00 (UTC+8) · 来源：UIAF 导入");
-  expect(app.texts().join("\n")).toContain("人铸赋形 · 成就 80007");
-  await app.press("标记完成：千嶂万仞（80002）");
-  expect(app.texts()).toContain("千嶂万仞 · 成就 80002 · 已完成 · 进度 30");
-  await app.press("取消完成：千嶂万仞（80002）");
-  expect(app.texts()).toContain("千嶂万仞 · 成就 80002 · 未完成 · 进度 30");
+  expect(app.texts().join("\n")).toContain("人铸赋形 · 未完成");
+  await app.press("标记完成：千嶂万仞");
+  expect(app.texts()).toContain("千嶂万仞 · 已完成 · 进度 30");
+  await app.press("取消完成：千嶂万仞");
+  expect(app.texts()).toContain("千嶂万仞 · 未完成 · 进度 30");
 
   const reopened = await open(".", { width: 1040, height: 720 });
   await reopened.press("成就管理");
   expect(reopened.texts()).toContain("完成时间：2020-09-24 00:00:00 (UTC+8) · 来源：UIAF 导入");
   await reopened.press("id:achievement-collection-outside");
-  expect(reopened.texts()).toContain("成就 999999 · 已完成 · 进度 2");
+  expect(reopened.texts()).toContain("未识别的成就 · 已完成 · 进度 2");
   expect(reopened.texts()).toContain("完成时间未知 · 来源：UIAF 导入");
   await reopened.press("导出 UIAF v1.1");
   const exportPrefix = "UID 123450018 的 UIAF v1.1 已导出：";
@@ -1421,13 +1447,13 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await app.type("game-uid", "123450582");
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
-  await app.press("标记完成：风与异乡人（80001）");
+  await app.press("标记完成：风与异乡人");
 
   await app.press("角色资料");
   await app.type("game-uid", "123450581");
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
-  await app.press("标记完成：风与异乡人（80001）");
+  await app.press("标记完成：风与异乡人");
   await app.press("导出 UIAF v1.1");
   const exportLine = app.texts().find(line => line.startsWith("UID 123450581 的 UIAF v1.1 已导出："));
   expect(exportLine).toBeDefined();
@@ -1436,26 +1462,31 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await app.press("角色资料");
   await app.press("资料管理");
   await app.keyboard.press("tab");
-  app.onDialog(() => "取消");
   await app.keyboard.press("enter");
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "删除 UID 123450581 的历史记录？",
-    message: "将清除 UID 123450581 在本机数据库中的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
-    buttons: ["取消", "确认删除 UID：123450581"],
-  });
-  expect(app.dialogs()[0].message).not.toContain("手填库存");
-  expect(app.dialogs()[0].message).not.toContain("备份文件");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  expect(app.texts()).toContain("删除 UID 123450581 的历史记录？");
+  expect(app.texts()).toContain(
+    "将清除 UID 123450581 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
+  );
+  expect(app.texts().join("\n")).not.toContain("手填库存");
+  expect(app.texts().join("\n")).not.toContain("备份文件");
   expect(app.texts()).not.toContain("已清除 UID 123450581 的本机历史记录");
 
-  // Focus returns to 删除历史记录 after cancel; Enter opens the dialog again to confirm.
-  app.onDialog(() => "确认删除 UID：123450581");
+  // 默认聚焦「取消」：Enter 只关闭弹窗并归还焦点，不写入。
   await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
+  expect(app.texts()).not.toContain("已清除 UID 123450581 的本机历史记录");
+
+  // 焦点归还到删除历史记录；Enter 再次打开并确认。
+  await app.keyboard.press("enter");
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.press("profile-history-delete-confirm");
   await app.waitFor("已清除 UID 123450581 的本机历史记录");
   expect(app.texts()).toContain("当前游戏 UID：123450581");
 
   // Target UID records are cleared, while the exported UIAF file remains readable.
   await app.press("成就管理");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
+  expect(app.texts()).toContain("风与异乡人 · 未完成");
 
   // The exported UIAF file remains readable and imports directly without a preview.
   await app.press("成就管理");
@@ -1468,7 +1499,7 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await app.press("角色资料");
   await app.press("切换至 UID：123450582");
   await app.press("成就管理");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 已完成 · 进度未记录");
+  expect(app.texts()).toContain("风与异乡人 · 已完成 · 进度未记录");
 }, 60000);
 
 windowsTest("analyzes single-page wish overview, filters records, and imports UIGF directly", async () => {
@@ -1480,28 +1511,22 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   await app.type("game-uid", "123450541");
   await app.press("创建 UID 数据空间");
 
-  // Empty UID: banner plus four zero-draw pool cards.
+  // Empty UID: one guided empty state instead of four fake zero-draw cards.
   await app.press("祈愿分析");
   expect(app.texts()).toContain("当前游戏 UID：123450541");
   expect(app.texts()).toContain("UID 123450541 暂无祈愿记录");
   expect(app.texts()).toContain("UIGF 规范");
   expect(app.texts()).toContain("导出 UIGF v4.2");
   expect(app.texts()).toContain("导入 UIGF");
+  expect(app.texts()).toContain("导入 UIGF 记录");
   for (const card of [
     "wish-pool-standard",
     "wish-pool-character",
     "wish-pool-weapon",
     "wish-pool-chronicled",
   ]) {
-    expect(app.shows(`id:${card} >> text:0 抽`)).toBe(true);
-    expect(app.shows(`id:${card} >> text:暂无 5★ 记录`)).toBe(true);
+    expect(app.shows(`id:${card}`)).toBe(false);
   }
-  for (const card of ["wish-pool-standard", "wish-pool-weapon", "wish-pool-chronicled"]) {
-    expect(app.shows(`id:${card} >> text:5★ 平均`)).toBe(true);
-    expect(app.shows(`id:${card} >> text:-`)).toBe(true);
-  }
-  expect(app.shows("id:wish-pool-character >> text:5★ 平均 / UP")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:- / - (0)")).toBe(true);
 
   // Single recognized group with an existing UID: skip preview, back up, and import directly.
   await app.press("导入 UIGF");
@@ -1821,7 +1846,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.type("game-uid", "123450631");
   await app.press("创建 UID 数据空间");
   await app.press("id:nav-achievements");
-  await app.press("标记完成：风与异乡人（80001）");
+  await app.press("标记完成：风与异乡人");
 
   // 关闭插件注入并删除该 UID 历史；插件安装与开关状态不随 UID 记录清理。
   await app.press("id:nav-plugins");
@@ -1831,12 +1856,12 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
 
   await app.press("id:nav-profile");
   await app.press("资料管理");
-  app.onDialog(() => "确认删除 UID：123450631");
   await app.press("删除历史记录");
+  await app.press("profile-history-delete-confirm");
   await app.waitFor("已清除 UID 123450631 的本机历史记录");
 
   await app.press("id:nav-achievements");
-  expect(app.texts()).toContain("风与异乡人 · 成就 80001 · 未完成");
+  expect(app.texts()).toContain("风与异乡人 · 未完成");
 
   await app.press("id:nav-plugins");
   expect(app.shows("id:plugins-management-area")).toBe(false);

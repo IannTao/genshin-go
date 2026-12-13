@@ -26,11 +26,11 @@ pub(crate) const MAX_TEAMMATES: usize = 3;
 pub(crate) fn parse_scene_id(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("请输入场景 ID".into());
+        return Err("请输入场景编号".into());
     }
     let parsed: u32 = trimmed
         .parse()
-        .map_err(|_| "场景 ID 必须为非负整数".to_owned())?;
+        .map_err(|_| "场景编号必须为非负整数".to_owned())?;
     Ok(parsed.to_string())
 }
 
@@ -444,7 +444,7 @@ fn execute_one_preset(
             uid,
             preset,
             character_name,
-            "预设角色缺少有效游戏内实例 GUID",
+            "预设角色缺少有效游戏内实例编号",
             recorded_at,
         );
     };
@@ -703,6 +703,11 @@ impl AutoWearSession {
     /// Returns whether the global automatic wear master switch is currently enabled.
     pub(crate) fn is_enabled(&self) -> bool {
         self.state.with(|state| state.enabled)
+    }
+
+    /// Returns whether the game proxy can apply automatic wear right now.
+    pub(crate) fn is_available(&self) -> bool {
+        self.proxy.status().writable()
     }
 
     /// Returns whether the first-time risk confirmation modal is open.

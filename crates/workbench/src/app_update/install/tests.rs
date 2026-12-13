@@ -305,6 +305,57 @@ fn a_rejected_archive_leaves_the_installed_app_untouched() -> Result<(), Box<dyn
 }
 
 #[test]
+fn traversal_archives_are_rejected_before_staging_or_backup() -> Result<(), Box<dyn Error>> {
+    let _lock = env_lock();
+    let _env = ApplyEnv::set("noop");
+    let root = sandbox("traversal")?;
+    let app_root = app_tree(&root, "1.0.0")?;
+    let before = fs::read(app_root.join("Genshin-Go.exe"))?;
+    let archive = root.join("updates/1.0.1.zip");
+    write_zip(
+        &archive,
+        &[
+            (
+                "Genshin-Go/Genshin-Go.exe".to_owned(),
+                b"new executable".to_vec(),
+            ),
+            ("Genshin-Go/../evil.txt".to_owned(), b"evil".to_vec()),
+        ],
+    )?;
+    let service = service(&root)?;
+    service.set_state(ready_state(&archive, "1.0.1"));
+
+    let Err(error) = service.start_install(
+        &resolved(&app_root),
+        &archive,
+        &InstallIntent::Update {
+            version: Version::parse("1.0.1")?,
+        },
+    ) else {
+        panic!("穿越路径的更新包必须在 stage 前被拒绝");
+    };
+
+    assert!(error.contains("穿越路径"), "{error}");
+    assert_eq!(fs::read(app_root.join("Genshin-Go.exe"))?, before);
+    assert_eq!(service.state().phase, UpdatePhase::Failed);
+    assert!(
+        !root.join("updates/rollback").exists(),
+        "穿越路径应在备份前被拒绝"
+    );
+    let staged = fs::read_dir(&root)?
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".nsh-updater-staged-")
+        })
+        .count();
+    assert_eq!(staged, 0, "被拒绝的更新包不得进入暂存");
+    Ok(())
+}
+
+#[test]
 fn a_stage_failure_keeps_the_current_install_and_reports_failed() -> Result<(), Box<dyn Error>> {
     let _lock = env_lock();
     let _env = ApplyEnv::set("noop");
@@ -465,6 +516,58 @@ fn backup_round_trip_keeps_one_archive_and_verifies_its_hash() -> Result<(), Box
         verify_rollback(&second.path, &second.sha256, &Version::parse("1.0.1")?).is_err(),
         "回滚包被替换后必须拒绝"
     );
+    Ok(())
+}
+
+#[test]
+fn consumed_archive_state_is_cleared_for_updates_and_rollbacks() {
+    let archive = Path::new("C:/updates/1.0.1.zip");
+    let rollback = Path::new("C:/updates/rollback/Genshin-Go-1.0.0.zip");
+    let mut state = UpdateState {
+        downloaded_version: Some("1.0.1".into()),
+        downloaded_path: Some(archive.to_string_lossy().into_owned()),
+        sha256: Some("a".repeat(64)),
+        downloaded_bytes: 10,
+        previous_version: Some("1.0.0".into()),
+        rollback_path: Some(rollback.to_string_lossy().into_owned()),
+        rollback_sha256: Some("b".repeat(64)),
+        ..UpdateState::default()
+    };
+
+    assert!(mark_archive_consumed(&mut state, archive));
+    assert!(state.downloaded_version.is_none());
+    assert!(state.downloaded_path.is_none());
+    assert!(state.sha256.is_none());
+    assert_eq!(state.downloaded_bytes, 0);
+    assert_eq!(state.previous_version.as_deref(), Some("1.0.0"));
+
+    assert!(!mark_archive_consumed(&mut state, rollback));
+    assert!(state.previous_version.is_none());
+    assert!(state.rollback_path.is_none());
+    assert!(state.rollback_sha256.is_none());
+}
+
+#[test]
+fn startup_cleanup_keeps_the_newest_rollback_archive() -> Result<(), Box<dyn Error>> {
+    let root = sandbox("cleanup-rollback")?;
+    let rollback = root.join("updates/rollback");
+    fs::create_dir_all(&rollback)?;
+    let older = rollback.join("Genshin-Go-1.0.0.zip");
+    let newer = rollback.join("Genshin-Go-1.0.1.zip");
+    fs::write(&older, b"older")?;
+    fs::write(&newer, b"newer")?;
+    let old_time = SystemTime::now()
+        .checked_sub(Duration::from_hours(1))
+        .ok_or("时间计算失败")?;
+    File::options()
+        .write(true)
+        .open(&older)?
+        .set_modified(old_time)?;
+
+    cleanup_rollbacks(&rollback);
+
+    assert!(newer.is_file(), "启动清理必须保留最新回滚包");
+    assert!(!older.exists(), "启动清理应删除较旧的回滚包");
     Ok(())
 }
 

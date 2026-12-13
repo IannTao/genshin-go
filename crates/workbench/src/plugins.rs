@@ -5,23 +5,24 @@ pub(crate) use genshin_go_core::plugins::*;
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess,
 };
-use crate::launcher::{
-    BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
-    DesktopHost, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SURFACE,
-    toggle_switch, toggle_switch_sized,
-};
+use crate::launcher::DesktopHost;
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use genshin_go_ui::components::{
-    ConfirmDialogProps, confirm_dialog as shared_confirm_dialog, pill_badge,
-    pill_badge_with_text_id,
+    BadgeTone, ConfirmDialogProps, SwitchSize, confirm_dialog as shared_confirm_dialog, pill_badge,
+    pill_badge_with_text_id, toggle_switch, toggle_switch_sized,
 };
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
 use genshin_go_ui::tokens::{
-    DIALOG_SURFACE, SUBTLE_BADGE_BG, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, WARNING_BADGE_BG,
-    WARNING_BADGE_INK, WARNING_BG, WARNING_BORDER, WARNING_INK,
+    BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
+    DIALOG_SURFACE, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
+    SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, WARNING_BG, WARNING_BORDER, WARNING_INK,
+};
+use genshin_go_ui::typography::{
+    CONTROL as CONTROL_TEXT, body_text, card_heading, control_text, eyebrow_text, meta_text,
+    muted_text,
 };
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
@@ -100,6 +101,8 @@ pub(crate) struct PluginsSession {
     builtin_agent: Option<PathBuf>,
     plugins: Signal<Vec<PluginMeta>>,
     confirming_enable: Signal<bool>,
+    confirming_delete: Signal<Option<PluginMeta>>,
+    delete_handle: Signal<Option<FocusHandle>>,
     status_message: Signal<String>,
     master_switch_handle: Signal<Option<FocusHandle>>,
     acquiring: Signal<bool>,
@@ -154,6 +157,8 @@ impl PluginsSession {
             builtin_agent,
             plugins: signal(initial_plugins),
             confirming_enable: signal(false),
+            confirming_delete: signal(None),
+            delete_handle: signal(None),
             status_message: signal(initial_error),
             master_switch_handle: signal(None),
             acquiring: signal(false),
@@ -357,6 +362,27 @@ impl PluginsSession {
             .get_untracked()
             .is_plugin_enabled(dir_name);
         self.persist_state(|state| state.set_plugin_enabled(dir_name, next_enabled));
+    }
+
+    fn request_delete_plugin(&self, meta: PluginMeta) {
+        if self.confirming_delete.get_untracked().is_some() {
+            return;
+        }
+        self.confirming_delete.set(Some(meta));
+    }
+
+    fn cancel_delete_plugin(&self) {
+        if self.confirming_delete.get_untracked().is_some() {
+            self.confirming_delete.set(None);
+        }
+    }
+
+    fn confirm_delete_plugin(&self) {
+        let Some(meta) = self.confirming_delete.get_untracked() else {
+            return;
+        };
+        self.confirming_delete.set(None);
+        self.delete_plugin(&meta.dir_name);
     }
 
     fn delete_plugin(&self, dir_name: &str) {
@@ -612,6 +638,8 @@ pub(crate) fn section(
     let manage_check = controller.clone();
     let manage_controller = controller.clone();
     let dialog_controller = controller.clone();
+    let delete_dialog_controller = controller.clone();
+    let delete_dialog_check = controller.clone();
     let acquire_controller = controller.clone();
     let status = controller.status_message;
 
@@ -622,10 +650,10 @@ pub(crate) fn section(
         .child(risk_card(controller))
         .child(builtin_agent_card(controller, game_proxy))
         .child(
-            text(move || status.get())
+            body_text(move || status.get())
+                .tabular_nums()
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(DANGER_INK)
                 .style_when(move || status.get().is_empty(), Styled::hidden),
         )
@@ -636,6 +664,10 @@ pub(crate) fn section(
         .child(when(
             move || dialog_controller.confirming_enable.get(),
             move || confirm_dialog(&dialog_controller),
+        ))
+        .child(when(
+            move || delete_dialog_check.confirming_delete.get().is_some(),
+            move || delete_confirm_dialog(&delete_dialog_controller),
         ))
         .child(when(
             move || acquire_controller.acquiring.get(),
@@ -654,7 +686,7 @@ fn risk_card(controller: &PluginsSession) -> View {
     );
     controller.master_switch_handle.set(switch_handle);
 
-    let badge = pill_badge("风险提示", WARNING_BADGE_BG, WARNING_BADGE_INK);
+    let badge = pill_badge("风险提示", BadgeTone::Warning);
 
     let notice = view()
         .flex_1()
@@ -665,12 +697,11 @@ fn risk_card(controller: &PluginsSession) -> View {
         .gap(px(8.0))
         .child(badge)
         .child(
-            text(
+            body_text(
                 "在游戏启动时注入插件需管理员权限，可能存在反作弊拦截或账号封禁风险，请谨慎开启。",
             )
             .flex_1()
             .min_w(px(120.0))
-            .text_size(px(13.0))
             .text_color(WARNING_INK),
         );
 
@@ -680,8 +711,7 @@ fn risk_card(controller: &PluginsSession) -> View {
         .gap(px(8.0))
         .flex_shrink_0()
         .child(
-            text("启用注入")
-                .text_size(px(13.0))
+            body_text("启用注入")
                 .font_weight(FontWeight::BOLD)
                 .text_color(INK),
         )
@@ -726,17 +756,12 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
     let status = game_proxy.clone();
     let detail = game_proxy.clone();
 
-    let builtin_badge = pill_badge_with_text_id(
-        "plugins-builtin-agent-badge",
-        "内置",
-        NAV_ACTIVE_BG,
-        NAV_ACTIVE_INK,
-    );
+    let builtin_badge =
+        pill_badge_with_text_id("plugins-builtin-agent-badge", "内置", BadgeTone::Accent);
     let version_badge = pill_badge_with_text_id(
         "plugins-builtin-agent-version",
         format!("v{AGENT_VERSION} · 协议 {AGENT_PROTOCOL_VERSION}"),
-        SUBTLE_BADGE_BG,
-        MUTED_INK,
+        BadgeTone::Subtle,
     );
 
     view()
@@ -758,77 +783,71 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
                 .items_center()
                 .gap_2()
                 .child(
-                    text(BUILTIN_AGENT_NAME)
+                    card_heading(BUILTIN_AGENT_NAME)
                         .test_id("plugins-builtin-agent-name")
                         .min_w(px(0.0))
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(INK),
+                        .font_weight(FontWeight::BOLD),
                 )
                 .child(builtin_badge)
                 .child(version_badge)
                 .child(
-                    text("随启动器更新")
-                        .test_id("plugins-builtin-agent-update")
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
+                    meta_text("随启动器更新")
+                        .test_id("plugins-builtin-agent-update"),
                 )
                 .child(view().flex_1().min_w(px(0.0)))
                 .child(switch),
         )
         .child(
-            text(
+            muted_text(
                 "随启动器分发的第一方游戏内代理，只执行角色与圣遗物读取及穿戴命令；内置条目不可卸载。",
             )
             .w_full()
-            .min_w(px(0.0))
-            .text_size(px(13.0))
-            .text_color(MUTED_INK),
+            .min_w(px(0.0)),
         )
         .child(
             view()
                 .test_id("plugins-builtin-agent-enabled")
-                .child(text(move || {
-                    if !enabled.is_injection_enabled() {
-                        "未启用 · 注入总开关已关闭"
-                    } else if !enabled.is_builtin_agent_enabled() {
-                        "未启用 · 代理已停用"
-                    } else {
-                        "已启用"
-                    }
-                }))
-                .text_size(px(13.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(INK),
+                .child(
+                    body_text(move || {
+                        if !enabled.is_injection_enabled() {
+                            "未启用 · 注入总开关已关闭"
+                        } else if !enabled.is_builtin_agent_enabled() {
+                            "未启用 · 代理已停用"
+                        } else {
+                            "已启用"
+                        }
+                    })
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(INK),
+                ),
         )
         .child(
             view()
                 .test_id("plugins-builtin-agent-proxy-status")
-                .child(text(move || format!("代理状态：{}", status.status().label())))
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                .child(muted_text(move || {
+                    format!("代理状态：{}", status.status().label())
+                })),
         )
         .child(
             view()
                 .test_id("plugins-builtin-agent-proxy-detail")
-                .child(text(move || detail.status().detail()))
+                .child(meta_text(move || detail.status().detail()).tabular_nums())
                 .w_full()
-                .min_w(px(0.0))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
+                .min_w(px(0.0)),
         )
         .child(when(
             move || !master_off.is_injection_enabled(),
             move || {
                 view()
                     .test_id("plugins-builtin-agent-guide")
-                    .child(text(
-                        "请开启上方「启用注入」并重启游戏；关闭注入或停用本条目时，代理不会加载。",
-                    ))
+                    .child(
+                        meta_text(
+                            "请开启上方「启用注入」并重启游戏；关闭注入或停用本条目时，代理不会加载。",
+                        )
+                        .text_color(WARNING_INK),
+                    )
                     .w_full()
                     .min_w(px(0.0))
-                    .text_size(px(12.0))
-                    .text_color(WARNING_INK)
             },
         ))
         .child(when(
@@ -838,13 +857,14 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
             move || {
                 view()
                     .test_id("plugins-builtin-agent-guide")
-                    .child(text(
-                        "代理已停用；重新开启上方开关并重启游戏后，代理才会随游戏加载。",
-                    ))
+                    .child(
+                        meta_text(
+                            "代理已停用；重新开启上方开关并重启游戏后，代理才会随游戏加载。",
+                        )
+                        .text_color(WARNING_INK),
+                    )
                     .w_full()
                     .min_w(px(0.0))
-                    .text_size(px(12.0))
-                    .text_color(WARNING_INK)
             },
         ))
 }
@@ -919,18 +939,13 @@ fn empty_state_card() -> View {
         .border_1()
         .border_color(BORDER)
         .gap_1()
+        .child(card_heading("暂未发现游戏插件").font_weight(FontWeight::BOLD))
         .child(
-            text("暂未发现游戏插件")
-                .text_size(px(16.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(INK),
-        )
-        .child(
-            text("点击「获取插件」下载或导入压缩包，或将游戏插件放入 Plugins 目录即可自动识别。")
-                .w_full()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+            muted_text(
+                "点击「获取插件」下载或导入压缩包，或将游戏插件放入 Plugins 目录即可自动识别。",
+            )
+            .w_full()
+            .min_w(px(0.0)),
         )
 }
 
@@ -938,7 +953,6 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
     let dir_name = meta.dir_name.clone();
     let toggle_dir = dir_name.clone();
     let toggle_plugin_dir = dir_name.clone();
-    let delete_dir = dir_name.clone();
     let settings_dir = dir_name.clone();
 
     let checked_controller = controller.clone();
@@ -954,9 +968,13 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
     let delete_id = format!("plugin-delete-{}", meta.dir_name);
     let delete_label = format!("删除插件：{}", meta.name);
     let delete_controller = controller.clone();
-    let delete_btn = card_button(&delete_id, "删除", delete_label, true, move || {
-        delete_controller.delete_plugin(&delete_dir);
-    });
+    let delete_handle = controller.delete_handle;
+    let delete_meta = meta.clone();
+    let (delete_btn, _) =
+        card_button_with_handle(&delete_id, "删除", delete_label, true, move |handle| {
+            delete_handle.set(handle);
+            delete_controller.request_delete_plugin(delete_meta.clone());
+        });
 
     let button_open = controller.settings_open;
     let button_dir = dir_name.clone();
@@ -1032,33 +1050,20 @@ fn plugin_info(meta: &PluginMeta) -> View {
         .items_center()
         .gap_2()
         .child(
-            text(meta.name.clone())
+            card_heading(meta.name.clone())
                 .min_w(px(0.0))
-                .text_size(px(16.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(INK),
+                .font_weight(FontWeight::BOLD),
         );
     if let Some(version) = &meta.version {
-        title_row = title_row.child(pill_badge(version.clone(), SUBTLE_BADGE_BG, MUTED_INK));
+        title_row = title_row.child(pill_badge(version.clone(), BadgeTone::Subtle));
     }
     if let Some(developer) = &meta.developer {
-        title_row = title_row.child(
-            text(developer.clone())
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        );
+        title_row = title_row.child(muted_text(developer.clone()).min_w(px(0.0)));
     }
 
     let mut info = view().flex_1().min_w(px(160.0)).gap_1().child(title_row);
     if let Some(description) = &meta.description {
-        info = info.child(
-            text(description.clone())
-                .w_full()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        );
+        info = info.child(muted_text(description.clone()).w_full().min_w(px(0.0)));
     }
     info
 }
@@ -1101,8 +1106,7 @@ fn plugin_settings_button(
         .child(when(
             move || expanded_label(),
             || {
-                text("插件设置 ▴")
-                    .text_size(px(13.0))
+                control_text("插件设置 ▴")
                     .font_weight(FontWeight::BOLD)
                     .text_color(NAV_ACTIVE_INK)
                     .min_w(px(0.0))
@@ -1110,12 +1114,7 @@ fn plugin_settings_button(
         ))
         .child(when(
             move || !collapsed_label(),
-            || {
-                text("插件设置 ▾")
-                    .text_size(px(13.0))
-                    .text_color(INK)
-                    .min_w(px(0.0))
-            },
+            || control_text("插件设置 ▾").text_color(INK).min_w(px(0.0)),
         ));
     register_button_with_handle(frame, move |_| action(), None).0
 }
@@ -1129,11 +1128,7 @@ fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel)
         .grid_template_columns("repeat(auto-fit, minmax(320px, 1fr))")
         .gap(px(8.0));
     if panel.entries.is_empty() {
-        grid = grid.child(
-            text("暂无可调整的参数")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        );
+        grid = grid.child(muted_text("暂无可调整的参数"));
     } else {
         for (index, entry) in panel.entries.iter().enumerate() {
             grid = grid.child(setting_cell(controller, dir, index, entry));
@@ -1177,10 +1172,9 @@ fn setting_cell(
 }
 
 fn setting_name(entry: &SettingControl) -> nsh_core::element::Text {
-    text(entry.name.clone())
+    body_text(entry.name.clone())
         .flex_1()
         .min_w(px(0.0))
-        .text_size(px(13.0))
         .text_color(INK)
 }
 
@@ -1220,11 +1214,11 @@ fn setting_field(
         .h(px(26.0))
         .w_full()
         .px(px(8.0))
-        .rounded(px(5.0))
+        .rounded(px(6.0))
         .bg(SUBTLE_CELL_BG)
         .border_1()
         .border_color(SUBTLE_CELL_BORDER)
-        .text_size(px(13.0))
+        .text_size(px(CONTROL_TEXT))
 }
 
 fn text_setting_input(
@@ -1319,7 +1313,8 @@ fn bool_setting_switch(
             let next = bool_text(!bool_value(&value.get_untracked()));
             change_controller.update_plugin_setting(&change_dir, &change_section, next);
         },
-        (36.0, 20.0, 2.0, 16.0),
+        SwitchSize::Compact,
+        None,
     );
     view.flex_shrink_0()
 }
@@ -1369,7 +1364,7 @@ fn enum_trigger(
         .items_center()
         .justify_between()
         .gap_2()
-        .rounded(px(5.0))
+        .rounded(px(6.0))
         .bg(SUBTLE_CELL_BG)
         .border_1()
         .border_color(SUBTLE_CELL_BORDER)
@@ -1381,24 +1376,19 @@ fn enum_trigger(
             ..Default::default()
         })
         .child(
-            text(move || {
+            body_text(move || {
                 let current = selected.get();
                 trigger_options
                     .iter()
                     .find(|option| option.value == current)
                     .map_or_else(|| current.clone(), |option| option.label.clone())
             })
+            .tabular_nums()
             .min_w(px(0.0))
-            .text_size(px(13.0))
             .text_color(INK)
             .text_overflow(nsh_core::EllipsizeMode::Tail),
         )
-        .child(
-            text("▾")
-                .text_size(px(11.0))
-                .text_color(MUTED_INK)
-                .flex_shrink_0(),
-        );
+        .child(eyebrow_text("▾").flex_shrink_0());
     let press_open = open;
     register_button_with_handle(
         trigger,
@@ -1450,9 +1440,8 @@ fn enum_option_list(
                     .role(AccessibilityRole::Button)
                     .label(option.label.clone())
                     .child(
-                        text(option.label.clone())
+                        meta_text(option.label.clone())
                             .min_w(px(0.0))
-                            .text_size(px(12.0))
                             .text_color(INK),
                     );
                 let select_controller = list_controller.clone();
@@ -1528,6 +1517,43 @@ fn confirm_dialog(controller: &PluginsSession) -> nsh_core::element::Dialog {
     )
 }
 
+fn delete_confirm_dialog(controller: &PluginsSession) -> nsh_core::element::Dialog {
+    let meta = controller
+        .confirming_delete
+        .get_untracked()
+        .unwrap_or_else(|| PluginMeta {
+            dir_name: String::new(),
+            name: "该插件".into(),
+            version: None,
+            developer: None,
+            description: None,
+            entry_dll: PathBuf::new(),
+        });
+    let cancel_controller = controller.clone();
+    let accept_controller = controller.clone();
+    shared_confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "plugins-delete-dialog",
+            card_test_id: "plugins-delete-card",
+            body_test_id: "plugins-delete-body",
+            cancel_test_id: "plugins-delete-cancel",
+            accept_test_id: "plugins-delete-confirm",
+            title: format!("删除插件「{}」？", meta.name).into(),
+            body: format!(
+                "将从本机 Plugins 目录永久删除插件「{}」及其配套文件，已保存的插件设置也会一并移除。此操作不会影响游戏文件与其他插件。",
+                meta.name
+            )
+            .into(),
+            cancel_label: "取消".into(),
+            accept_label: format!("确认删除：{}", meta.name).into(),
+            destructive: true,
+            restore_to: controller.delete_handle.get_untracked(),
+        },
+        move || cancel_controller.cancel_delete_plugin(),
+        move || accept_controller.confirm_delete_plugin(),
+    )
+}
+
 fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
     with_modal_scope(controller.get_handle.get_untracked(), move || {
         let escape_controller = controller.clone();
@@ -1573,31 +1599,36 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
                     .test_id("plugins-get-card")
                     .w_full()
                     .max_w(px(560.0))
+                    .max_h(relative(1.0))
                     .p(px(24.0))
                     .gap(px(12.0))
                     .rounded(px(6.0))
                     .bg(DIALOG_SURFACE)
                     .border_1()
                     .border_color(BORDER)
+                    .child(card_heading("获取插件").w_full().min_w(px(0.0)))
                     .child(
-                        text("获取插件")
+                        muted_text("从预置插件仓库下载，或通过直链与本地压缩包导入游戏插件。")
                             .w_full()
-                            .min_w(px(0.0))
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(INK),
+                            .min_w(px(0.0)),
                     )
                     .child(
-                        text("从预置插件仓库下载，或通过直链与本地压缩包导入游戏插件。")
+                        scroll()
+                            .test_id("plugins-get-scroll")
+                            .flex_1()
+                            .min_h(px(0.0))
                             .w_full()
-                            .min_w(px(0.0))
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
+                            .child(
+                                view()
+                                    .w_full()
+                                    .min_w(px(0.0))
+                                    .gap(px(12.0))
+                                    .child(catalog_area(&catalog_controller))
+                                    .child(direct_link_area(&url_controller))
+                                    .child(local_import_area(&local_controller))
+                                    .child(acquire_status(&status_controller)),
+                            ),
                     )
-                    .child(catalog_area(&catalog_controller))
-                    .child(direct_link_area(&url_controller))
-                    .child(local_import_area(&local_controller))
-                    .child(acquire_status(&status_controller))
                     .child(
                         view()
                             .w_full()
@@ -1614,12 +1645,10 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
 
 fn catalog_area(controller: &PluginsSession) -> View {
     let retry_controller = controller.clone();
-    let title = view().w_full().min_w(px(0.0)).child(
-        text("预置插件仓库")
-            .text_size(px(14.0))
-            .font_weight(FontWeight::BOLD)
-            .text_color(INK),
-    );
+    let title = view()
+        .w_full()
+        .min_w(px(0.0))
+        .child(control_text("预置插件仓库").font_weight(FontWeight::BOLD));
     view()
         .test_id("plugins-catalog-area")
         .w_full()
@@ -1629,19 +1658,13 @@ fn catalog_area(controller: &PluginsSession) -> View {
         .child(dynamic(move || {
             let state = retry_controller.catalog.get();
             match state {
-                CatalogState::Loading => vec![
-                    text("正在获取插件仓库…")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK)
-                        .into_element(),
-                ],
+                CatalogState::Loading => vec![muted_text("正在获取插件仓库…").into_element()],
                 CatalogState::Failed(error) => {
                     let reload_controller = retry_controller.clone();
                     vec![
-                        text(format!("获取插件仓库失败：{error}"))
+                        body_text(format!("获取插件仓库失败：{error}"))
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(13.0))
                             .text_color(DANGER_INK)
                             .into_element(),
                         dialog_button("plugins-catalog-retry", "重新获取", false, move || {
@@ -1651,12 +1674,9 @@ fn catalog_area(controller: &PluginsSession) -> View {
                         .into_element(),
                     ]
                 }
-                CatalogState::Assets(assets) if assets.is_empty() => vec![
-                    text("预置插件仓库暂无可用压缩包")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK)
-                        .into_element(),
-                ],
+                CatalogState::Assets(assets) if assets.is_empty() => {
+                    vec![muted_text("预置插件仓库暂无可用压缩包").into_element()]
+                }
                 CatalogState::Assets(assets) => assets
                     .into_iter()
                     .enumerate()
@@ -1685,12 +1705,7 @@ fn catalog_asset_row(controller: &PluginsSession, index: usize, asset: PluginAss
         .items_center()
         .justify_between()
         .gap_2()
-        .child(
-            text(name)
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(INK),
-        )
+        .child(body_text(name).min_w(px(0.0)).text_color(INK))
         .child(install_btn)
 }
 
@@ -1711,12 +1726,7 @@ fn direct_link_area(controller: &PluginsSession) -> View {
         .w_full()
         .min_w(px(0.0))
         .gap(px(8.0))
-        .child(
-            text("直链导入")
-                .text_size(px(14.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(INK),
-        )
+        .child(control_text("直链导入").font_weight(FontWeight::BOLD))
         .child(register_input(
             input()
                 .test_id("plugins-url-input")
@@ -1757,12 +1767,7 @@ fn local_import_area(controller: &PluginsSession) -> View {
         .w_full()
         .min_w(px(0.0))
         .gap(px(8.0))
-        .child(
-            text("本地导入")
-                .text_size(px(14.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(INK),
-        )
+        .child(control_text("本地导入").font_weight(FontWeight::BOLD))
         .child(
             view()
                 .w_full()
@@ -1803,19 +1808,14 @@ fn acquire_status(controller: &PluginsSession) -> View {
         .gap(px(4.0))
         .child(when(
             move || busy.get(),
-            move || {
-                text("正在处理，请稍候…")
-                    .test_id("plugins-get-busy")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK)
-            },
+            move || muted_text("正在处理，请稍候…").test_id("plugins-get-busy"),
         ))
         .child(
-            text(move || notice.get())
+            body_text(move || notice.get())
+                .tabular_nums()
                 .test_id("plugins-get-notice")
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(INK)
                 .style_when(move || notice.get().is_empty(), Styled::hidden),
         )
@@ -1848,24 +1848,6 @@ pub(super) fn zip_stem(name: &str) -> Option<String> {
     (!stem.is_empty()).then_some(stem)
 }
 
-/// Decodes `%XX` escapes in a URL path segment.
-fn card_button(
-    test_id: &str,
-    visible_label: impl Into<String>,
-    accessibility_label: impl Into<String>,
-    destructive: bool,
-    action: impl Fn() + 'static,
-) -> View {
-    card_button_with_handle(
-        test_id,
-        visible_label,
-        accessibility_label,
-        destructive,
-        move |_| action(),
-    )
-    .0
-}
-
 fn card_button_with_handle(
     test_id: &str,
     visible_label: impl Into<String>,
@@ -1887,8 +1869,7 @@ fn card_button_with_handle(
         .role(AccessibilityRole::Button)
         .label(accessibility_label.into())
         .child(
-            text(visible_label.into())
-                .text_size(px(13.0))
+            control_text(visible_label.into())
                 .text_color(if destructive { DANGER_INK } else { INK })
                 .min_w(px(0.0)),
         );
@@ -1939,8 +1920,7 @@ fn toolbar_button_with_handle(
         .role(AccessibilityRole::Button)
         .label(accessibility_label.into())
         .child(
-            text(visible_label.into())
-                .text_size(px(13.0))
+            control_text(visible_label.into())
                 .font_weight(if primary {
                     FontWeight::BOLD
                 } else {
@@ -1977,8 +1957,7 @@ fn dialog_button(
         .role(AccessibilityRole::Button)
         .label(label.clone())
         .child(
-            text(label)
-                .text_size(px(13.0))
+            control_text(label)
                 .font_weight(FontWeight::BOLD)
                 .text_color(ink)
                 .min_w(px(0.0)),

@@ -4,15 +4,21 @@
 //! `YuanShen.exe` process and an unbiased monotonic clock, so time spent with
 //! the machine suspended is never counted.
 
-use crate::launcher::{
-    ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, DesktopHost, INK,
-    MUTED_INK, NAV_ACTIVE_BG, PlaytimeSample, SURFACE, action_button_with,
-};
+use crate::launcher::{DesktopHost, PlaytimeSample};
 use crate::local_db::LocalDb;
 use chrono::Datelike;
-use genshin_go_ui::components::{progress_bar, reactive_tone_badge, status_dot};
-use genshin_go_ui::tokens::{PROGRESS_TRACK, Tone};
-use nsh_base::{AlertDialogOptions, alert_dialog};
+use genshin_go_ui::components::{
+    ConfirmDialogProps, DotSize, ProgressSize, ProgressTone, StatusTone, action_button_with,
+    confirm_dialog, progress_bar, reactive_tone_badge, status_dot,
+};
+use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::tokens::{
+    ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, INK, MUTED_INK,
+    NAV_ACTIVE_BG, SURFACE, Tone,
+};
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
+};
 use nsh_core::element::{desktop::on_app_quit, timer};
 use nsh_core::prelude::*;
 use std::{
@@ -609,6 +615,8 @@ impl Tracker {
 pub(crate) struct PlaytimeSession {
     tracker: Rc<RefCell<Tracker>>,
     board: Signal<PlaytimeBoard>,
+    confirming_clear: Signal<bool>,
+    clear_handle: Signal<Option<FocusHandle>>,
 }
 
 impl PlaytimeSession {
@@ -616,7 +624,12 @@ impl PlaytimeSession {
     pub(crate) fn new(db: Result<LocalDb, String>, desktop: Rc<dyn DesktopHost>) -> Self {
         let tracker = Rc::new(RefCell::new(Tracker::open(db, desktop)));
         let board = signal(tracker.borrow().board());
-        let session = Self { tracker, board };
+        let session = Self {
+            tracker,
+            board,
+            confirming_clear: signal(false),
+            clear_handle: signal(None),
+        };
         let ticking = session.clone();
         spawn(async move {
             loop {
@@ -653,16 +666,20 @@ impl PlaytimeSession {
     }
 
     fn confirm_clear(&self) {
-        let session = self.clone();
-        let answer = clear_confirmation().show();
-        spawn(async move {
-            if answer
-                .await
-                .is_ok_and(|result| result.action.as_deref() == Some("clear"))
-            {
-                session.clear();
-            }
-        });
+        if !self.confirming_clear.get_untracked() {
+            self.confirming_clear.set(true);
+        }
+    }
+
+    fn cancel_clear(&self) {
+        if self.confirming_clear.get_untracked() {
+            self.confirming_clear.set(false);
+        }
+    }
+
+    fn perform_clear(&self) {
+        self.confirming_clear.set(false);
+        self.clear();
     }
 
     /// Renders the lightweight home playtime summary shared with the management card.
@@ -685,13 +702,13 @@ impl PlaytimeSession {
                 .border_1()
                 .border_color(move || if running() { ACCENT } else { BORDER })
                 .child(when(running, || {
-                    status_dot(8.0, ACCENT).test_id("home-playtime-dot")
+                    status_dot(DotSize::Medium, StatusTone::Accent).test_id("home-playtime-dot")
                 }))
                 .child(
-                    text(move || board.with(PlaytimeBoard::summary_label))
+                    meta_text(move || board.with(PlaytimeBoard::summary_label))
+                        .tabular_nums()
                         .test_id("home-playtime-text")
                         .min_w(px(0.0))
-                        .text_size(px(12.0))
                         .text_color(move || if running() { ACCENT } else { MUTED_INK })
                         .style_when(running, |style| style.font_weight(FontWeight::BOLD)),
                 ),
@@ -704,6 +721,8 @@ impl PlaytimeSession {
     /// Renders the complete game-management playtime card.
     pub(crate) fn section(&self) -> View {
         let board = self.board;
+        let dialog_controller = self.clone();
+        let dialog_check = self.clone();
         view()
             .test_id("playtime-section")
             .w_full()
@@ -716,17 +735,14 @@ impl PlaytimeSession {
             .gap(px(12.0))
             .child(card_header(board, self.clear_button()))
             .child(
-                text(
+                muted_text(
                     "启动器运行期间自动检测本机 YuanShen.exe（含外部启动），自动扣除系统休眠时长；独立于游戏 UID，不受移除账号或删除历史记录影响。",
-                )
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                ),
             )
             .child(dynamic(move || {
                 board.with(|board| board.error.clone()).map(|error| {
-                    text(error)
+                    body_text(error)
                         .test_id("playtime-error")
-                        .text_size(px(13.0))
                         .text_color(DANGER_INK)
                         .into_element()
                 })
@@ -747,12 +763,16 @@ impl PlaytimeSession {
                     )
                 }
             }))
+            .child(when(
+                move || dialog_check.confirming_clear.get(),
+                move || clear_confirm_dialog(&dialog_controller),
+            ))
     }
 
     fn clear_button(&self) -> View {
         let board = self.board;
         let session = self.clone();
-        let (button, _) = action_button_with(
+        let (button, handle) = action_button_with(
             "清空游玩记录",
             move || {
                 if !board.with_untracked(PlaytimeBoard::empty) {
@@ -761,6 +781,7 @@ impl PlaytimeSession {
             },
             Some(Rc::new(move || !board.with(PlaytimeBoard::empty))),
         );
+        self.clear_handle.set(handle);
         button
             .test_id("playtime-clear")
             .px(px(12.0))
@@ -791,16 +812,26 @@ impl PlaytimeSession {
     }
 }
 
-/// Builds the destructive playtime clear confirmation.
-///
-/// The cancel button comes first, so Windows gives it the default focus and
-/// Escape presses it without clearing anything.
-fn clear_confirmation() -> AlertDialogOptions {
-    alert_dialog()
-        .title("确认清空全部游玩记录？")
-        .description("将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。")
-        .cancel("cancel", "取消")
-        .destructive("clear", "确认清空")
+fn clear_confirm_dialog(session: &PlaytimeSession) -> nsh_core::element::Dialog {
+    let cancel = session.clone();
+    let accept = session.clone();
+    confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "playtime-clear-dialog",
+            card_test_id: "playtime-clear-card",
+            body_test_id: "playtime-clear-body",
+            cancel_test_id: "playtime-clear-cancel",
+            accept_test_id: "playtime-clear-confirm",
+            title: "确认清空全部游玩记录？".into(),
+            body: "将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。".into(),
+            cancel_label: "取消".into(),
+            accept_label: "确认清空".into(),
+            destructive: true,
+            restore_to: session.clear_handle.get_untracked(),
+        },
+        move || cancel.cancel_clear(),
+        move || accept.perform_clear(),
+    )
 }
 
 fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
@@ -814,11 +845,7 @@ fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(
-                    text("游玩时间")
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::BOLD),
-                )
+                .child(card_heading("游玩时间").font_weight(FontWeight::BOLD))
                 .child(badge(board)),
         )
         .child(view().flex_1().min_w(px(0.0)))
@@ -897,11 +924,11 @@ fn metric(
         .border_1()
         .border_color(BORDER)
         .gap(px(4.0))
-        .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
+        .child(meta_text(label))
         .child(
-            text(move || board.with(value))
+            card_heading(move || board.with(value))
+                .tabular_nums()
                 .test_id(&format!("{id}-value"))
-                .text_size(px(16.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(if accent { ACCENT } else { INK }),
         )
@@ -916,11 +943,7 @@ fn days_panel(board: Signal<PlaytimeBoard>) -> View {
         .border_1()
         .border_color(BORDER)
         .gap(px(8.0))
-        .child(
-            text("近 7 天每日时长（按本地自然日）")
-                .text_size(px(14.0))
-                .font_weight(FontWeight::BOLD),
-        )
+        .child(control_text("近 7 天每日时长（按本地自然日）").font_weight(FontWeight::BOLD))
         .children((0..DAYS).map(move |index| day_row(board, index)))
 }
 
@@ -932,13 +955,13 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
         .gap(px(8.0))
         .w_full()
         .child(
-            text(move || {
+            meta_text(move || {
                 board.with(|board| board.day(index).map_or_else(String::new, DayRow::label))
             })
+            .tabular_nums()
             .test_id(&format!("playtime-day-{index}-label"))
             .w(px(84.0))
             .flex_shrink_0()
-            .text_size(px(12.0))
             .text_color(move || {
                 if board.with(|board| board.day(index).is_some_and(|day| day.today)) {
                     ACCENT
@@ -948,9 +971,11 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
             }),
         )
         .child(
-            progress_bar(8.0, PROGRESS_TRACK, ACCENT, move || {
-                board.with(|board| board.day(index).map_or(0.0, |day| day.fraction))
-            })
+            progress_bar(
+                move || board.with(|board| board.day(index).map_or(0.0, |day| day.fraction)),
+                ProgressTone::Accent,
+                ProgressSize::Regular,
+            )
             .flex_1(),
         )
         .child(
@@ -960,13 +985,13 @@ fn day_row(board: Signal<PlaytimeBoard>, index: usize) -> View {
                 .flex_row()
                 .justify_end()
                 .child(
-                    text(move || {
+                    meta_text(move || {
                         board.with(|board| {
                             board.day(index).map_or_else(String::new, DayRow::duration)
                         })
                     })
+                    .tabular_nums()
                     .test_id(&format!("playtime-day-{index}-duration"))
-                    .text_size(px(12.0))
                     .text_color(move || {
                         if board.with(|board| board.day(index).is_some_and(|day| day.seconds > 0)) {
                             ACCENT
@@ -984,25 +1009,9 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
         .items_center()
         .gap(px(12.0))
         .w_full()
-        .child(
-            text("开始时间")
-                .flex_1()
-                .text_size(px(11.0))
-                .text_color(MUTED_INK),
-        )
-        .child(
-            text("结束时间")
-                .flex_1()
-                .text_size(px(11.0))
-                .text_color(MUTED_INK),
-        )
-        .child(
-            text("持续时长")
-                .w(px(140.0))
-                .flex_shrink_0()
-                .text_size(px(11.0))
-                .text_color(MUTED_INK),
-        );
+        .child(eyebrow_text("开始时间").flex_1())
+        .child(eyebrow_text("结束时间").flex_1())
+        .child(eyebrow_text("持续时长").w(px(140.0)).flex_shrink_0());
     view()
         .test_id("playtime-sessions")
         .p(px(12.0))
@@ -1018,17 +1027,9 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
                 .items_center()
                 .gap(px(8.0))
                 .w_full()
-                .child(
-                    text("近期游玩会话（最近 20 条）")
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::BOLD),
-                )
+                .child(control_text("近期游玩会话（最近 20 条）").font_weight(FontWeight::BOLD))
                 .child(view().flex_1().min_w(px(0.0)))
-                .child(
-                    text("过滤 < 10 秒瞬时退出 · 每 60 秒自动保存")
-                        .text_size(px(11.0))
-                        .text_color(MUTED_INK),
-                ),
+                .child(eyebrow_text("过滤 < 10 秒瞬时退出 · 每 60 秒自动保存")),
         )
         .child(
             scroll()
@@ -1069,11 +1070,11 @@ fn session_row(row: SessionRow, index: usize) -> View {
         .w_full()
         .py(px(4.0))
         .child(
-            text(row.start_label())
+            body_text(row.start_label())
+                .tabular_nums()
                 .test_id(&format!("playtime-session-{index}-start"))
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(ink)
                 .style_when(
                     move || row.running,
@@ -1081,11 +1082,11 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 ),
         )
         .child(
-            text(row.end_label())
+            body_text(row.end_label())
+                .tabular_nums()
                 .test_id(&format!("playtime-session-{index}-end"))
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(if row.running { ACCENT } else { MUTED_INK }),
         )
         .child(
@@ -1095,9 +1096,9 @@ fn session_row(row: SessionRow, index: usize) -> View {
                 .flex_row()
                 .justify_end()
                 .child(
-                    text(row.duration_label())
+                    body_text(row.duration_label())
+                        .tabular_nums()
                         .test_id(&format!("playtime-session-{index}-duration"))
-                        .text_size(px(13.0))
                         .text_color(ink),
                 ),
         )
@@ -1114,18 +1115,12 @@ fn empty_state() -> View {
         .border_color(BORDER)
         .items_center()
         .gap(px(8.0))
+        .child(control_text("暂无游玩记录").font_weight(FontWeight::BOLD))
         .child(
-            text("暂无游玩记录")
-                .text_size(px(14.0))
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(
-            text(
+            muted_text(
                 "启动《原神》（含外部直接启动）后将自动记录时长，不足 10 秒的瞬时退出不计入历史。",
             )
-            .test_id("playtime-empty-text")
-            .text_size(px(13.0))
-            .text_color(MUTED_INK),
+            .test_id("playtime-empty-text"),
         )
 }
 
@@ -1191,29 +1186,6 @@ mod tests {
         assert_eq!(format_duration(3_600), "1 小时 0 分钟");
         assert_eq!(format_duration(4_020), "1 小时 7 分钟");
         assert_eq!(format_duration(128 * 3_600 + 35 * 60), "128 小时 35 分钟");
-    }
-
-    #[test]
-    fn clear_confirmation_puts_cancel_first_without_a_regular_action() {
-        let dialog = clear_confirmation();
-        assert_eq!(dialog.title.as_deref(), Some("确认清空全部游玩记录？"));
-        assert_eq!(dialog.actions[0].label, "取消");
-        assert_eq!(dialog.actions[0].role, nsh_base::AlertDialogRole::Cancel);
-        assert_eq!(dialog.actions[1].label, "确认清空");
-        assert_eq!(
-            dialog.actions[1].role,
-            nsh_base::AlertDialogRole::Destructive
-        );
-        assert!(
-            dialog
-                .actions
-                .iter()
-                .all(|action| action.role != nsh_base::AlertDialogRole::Default),
-            "a regular action would take the Windows default focus from 取消"
-        );
-        assert!(dialog.description.is_some_and(|text| {
-            text.contains("不影响各游戏 UID 的数据或米游社授权")
-        }));
     }
 
     #[test]

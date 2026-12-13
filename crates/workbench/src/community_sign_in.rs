@@ -14,13 +14,15 @@
 //!
 //! [T13 验证记录]: ../../../docs/validation/t13.md
 use crate::{
-    launcher::{
-        BORDER, INK, MUTED_INK, MiyoushePort, TABLE_HEADER, button, card_heading, card_surface,
-        hairline, property_line, quiet_badge,
-    },
+    launcher::MiyoushePort,
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
+use genshin_go_ui::components::{
+    button, card_heading, card_surface, hairline, property_line, quiet_badge,
+};
+use genshin_go_ui::tokens::{BORDER, TABLE_HEADER};
+use genshin_go_ui::typography::{control_text, meta_text, muted_text, tabular_value};
 use nsh_core::{
     element::{AnyElement, Memo, computed, effect, timer},
     prelude::*,
@@ -314,22 +316,18 @@ fn calendar_header() -> View {
         .child(calendar_header_cell("北京日期", CALENDAR_DATE_WIDTH))
         .child(calendar_header_cell("签到状态", CALENDAR_STATUS_WIDTH))
         .child(
-            text("当日奖励")
+            meta_text("当日奖励")
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(12.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(MUTED_INK),
+                .font_weight(FontWeight::SEMIBOLD),
         )
 }
 
 fn calendar_header_cell(label: &'static str, width: f32) -> impl IntoElement {
-    text(label)
+    meta_text(label)
         .w(px(width))
         .flex_shrink_0()
-        .text_size(px(12.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(MUTED_INK)
 }
 
 fn calendar_row_view(day: &CalendarDay) -> View {
@@ -340,12 +338,7 @@ fn calendar_row_view(day: &CalendarDay) -> View {
         .flex_row()
         .items_center()
         .gap_1()
-        .child(
-            text(day.date.clone())
-                .text_size(px(13.0))
-                .text_color(INK)
-                .tabular_nums(),
-        );
+        .child(tabular_value(day.date.clone()));
     let date = if day.today {
         date.child(quiet_badge("今日"))
     } else {
@@ -362,21 +355,11 @@ fn calendar_row_view(day: &CalendarDay) -> View {
         .py(px(8.0))
         .child(date)
         .child(
-            text(day.status.clone())
+            tabular_value(day.status.clone())
                 .w(px(CALENDAR_STATUS_WIDTH))
-                .flex_shrink_0()
-                .text_size(px(13.0))
-                .text_color(INK)
-                .tabular_nums(),
+                .flex_shrink_0(),
         )
-        .child(
-            text(day.reward.clone())
-                .flex_1()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(INK)
-                .tabular_nums(),
-        )
+        .child(tabular_value(day.reward.clone()).flex_1().min_w(px(0.0)))
 }
 
 /// Owns the live community sign-in state shared by the community page and home summary.
@@ -474,10 +457,9 @@ impl CommunitySignIn {
                 card_surface()
                     .child(card_heading("社区签到（米游币）"))
                     .child(
-                        text(move || calendar.with(Calendar::status_label))
-                            .test_id("community-sign-in-status")
-                            .text_size(px(14.0))
-                            .text_color(INK),
+                        control_text(move || calendar.with(Calendar::status_label))
+                            .tabular_nums()
+                            .test_id("community-sign-in-status"),
                     )
                     .child(property_line("今日奖励", move || {
                         calendar.with(Calendar::reward_label)
@@ -512,11 +494,7 @@ impl CommunitySignIn {
                 card_surface()
                     .gap_1()
                     .child(card_heading("社区签到奖励日历"))
-                    .child(
-                        text("近七个北京日期 · 北京时间（UTC+08:00）")
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
-                    )
+                    .child(muted_text("近七个北京日期 · 北京时间（UTC+08:00）"))
                     .child(
                         view()
                             .test_id("community-sign-in-calendar")

@@ -1,13 +1,13 @@
 //! Account authorization UI; external effects use the application's environment.
-use crate::launcher::{
-    INK, MUTED_INK, MiyoushePort, button, card_heading, card_surface, focusable_button,
-};
+use crate::launcher::MiyoushePort;
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
-use genshin_go_ui::components::tone_badge;
-use genshin_go_ui::keyboard::{FocusHandle, current_focus, restore_focus_with};
+use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog, tone_badge};
+use genshin_go_ui::components::{button, card_surface, focusable_button};
+use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::tokens::INK;
 use genshin_go_ui::tokens::Tone;
-use nsh_base::alert_dialog;
+use genshin_go_ui::typography::{body_text, card_heading, control_text, muted_text};
 use nsh_core::prelude::*;
 use std::{future::Future, pin::Pin, rc::Rc};
 
@@ -52,7 +52,7 @@ fn qr_element(url: &str) -> impl IntoElement + use<> {
             .test_id("authorization-qr")
             .label("米游社授权二维码")
             .into_element(),
-        Err(error) => text(error).into_element(),
+        Err(error) => control_text(error).into_element(),
     }
 }
 
@@ -74,6 +74,9 @@ struct AccountControls {
     checking: Signal<bool>,
     managing: Signal<bool>,
     focus_add_button: Signal<bool>,
+    removal: Signal<Option<VerifiedAccount>>,
+    removal_handle: Signal<Option<FocusHandle>>,
+    removing: Signal<bool>,
 }
 
 pub(crate) fn community_page(
@@ -94,6 +97,9 @@ pub(crate) fn community_page(
         checking: signal(false),
         managing: signal(false),
         focus_add_button: signal(false),
+        removal: signal(None),
+        removal_handle: signal(None),
+        removing: signal(false),
     };
     let scan = controls.scan;
     let entry = controls.entry;
@@ -115,7 +121,12 @@ pub(crate) fn community_page(
         }
     };
     let (today, history) = community_sign_in.controls(renew_button.clone());
-    let game_section = game_sign_in.section(renew_button);
+    let game_card_sign_in = game_sign_in.clone();
+    let game_renew_button = renew_button;
+    let game_visible = {
+        let game_sign_in = game_sign_in.clone();
+        computed(move || game_sign_in.visible())
+    };
     let community_needs_renewal = community_sign_in.needs_renewal();
     let game_needs_renewal = game_sign_in.needs_renewal();
     let needs_renewal = computed(move || community_needs_renewal.get() || game_needs_renewal.get());
@@ -125,7 +136,7 @@ pub(crate) fn community_page(
     view()
         .gap_3()
         .child(
-            text(move || {
+            card_heading(move || {
                 profile.with(|profile| {
                     profile.account.as_ref().map_or_else(
                         || "米哈游账号".into(),
@@ -133,9 +144,7 @@ pub(crate) fn community_page(
                     )
                 })
             })
-            .text_size(px(16.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(INK),
+            .tabular_nums(),
         )
         .child(today)
         .child(when(
@@ -143,11 +152,14 @@ pub(crate) fn community_page(
             feedback.clone(),
         ))
         .child(history)
-        .child(
-            card_surface()
-                .test_id("game-sign-in-card")
-                .child(game_section),
-        )
+        .child(when(
+            move || game_visible.get(),
+            move || {
+                card_surface()
+                    .test_id("game-sign-in-card")
+                    .child(game_card_sign_in.section(game_renew_button.clone()))
+            },
+        ))
         .child(saved_account_view(
             controls,
             db,
@@ -169,10 +181,6 @@ pub(crate) fn community_page(
     clippy::too_many_arguments,
     reason = "keeps the account state signals explicit at the single render site"
 )]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one card keeps the authorization status, attributes, and actions together"
-)]
 fn saved_account_view(
     controls: AccountControls,
     db: Result<LocalDb, String>,
@@ -192,16 +200,10 @@ fn saved_account_view(
             return card_surface()
                 .test_id("account-authorization-card")
                 .child(card_heading("米哈游授权"))
-                .child(
-                    text("尚未保存米哈游账号")
-                        .text_size(px(14.0))
-                        .text_color(INK),
-                )
-                .child(
-                    text("扫码添加米哈游账号后，社区签到与游戏签到会自动检查并保存到本机。")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
-                )
+                .child(control_text("尚未保存米哈游账号"))
+                .child(muted_text(
+                    "扫码添加米哈游账号后，社区签到与游戏签到会自动检查并保存到本机。",
+                ))
                 .child(idle.then(|| {
                     let (add_button, handle) =
                         focusable_button("扫码添加米哈游账号", move |_| {
@@ -267,16 +269,13 @@ fn saved_account_view(
                             )),
                     )
                     .child(
-                        text(format!("已验证游戏 UID：{}", account.uid))
-                            .text_size(px(13.0))
+                        body_text(format!("已验证游戏 UID：{}", account.uid)).tabular_nums()
                             .text_color(INK),
                     )
                     .child(
-                        text("自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。")
+                        muted_text("自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。")
                             .w_full()
-                            .min_w(px(0.0))
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
+                            .min_w(px(0.0)),
                     )
                     .child(actions)
                     .child(when(
@@ -307,9 +306,12 @@ impl AccountControls {
                 (scan.get() != Scan::Idle)
                     .then(|| self.target.get())
                     .flatten()
-                    .map(|account| text(format!("正在续期米哈游账号：{}", account.account_id)))
+                    .map(|account| {
+                        control_text(format!("正在续期米哈游账号：{}", account.account_id))
+                            .tabular_nums()
+                    })
             }))
-            .child(text(move || self.message.get()))
+            .child(control_text(move || self.message.get()).tabular_nums())
             .child(dynamic(move || match scan.get() {
                 Scan::Ready(url) => Some(qr_element(&url)),
                 Scan::Idle | Scan::Creating | Scan::Verifying | Scan::Retry => None,
@@ -353,6 +355,10 @@ impl AccountControls {
         self.message.set("已取消扫码".into());
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the account is cloned into the render closures before the view is built"
+    )]
     fn management(
         self,
         db: Result<LocalDb, String>,
@@ -361,18 +367,24 @@ impl AccountControls {
     ) -> impl IntoElement {
         let check_db = db.clone();
         let id = account.account_id.clone();
-        let (remove_button, _) = focusable_button(
+        let remove_account = account.clone();
+        let (remove_button, remove_handle) = focusable_button(
             format!("移除账号：{}", account.account_id),
-            move |trigger| {
-                self.confirm_removal(db.clone(), account.clone(), trigger);
+            move |_| {
+                self.confirm_removal(&remove_account);
             },
         );
+        self.removal_handle.set(remove_handle);
         view()
             .gap_2()
             .child(button(format!("检查授权：{id}"), move || {
                 self.check(check_db.clone(), miyoushe.clone(), id.clone());
             }))
             .child(remove_button)
+            .child(when(
+                move || self.removal.get().is_some(),
+                move || self.removal_dialog(db.clone()),
+            ))
     }
 
     fn check(self, db: Result<LocalDb, String>, miyoushe: Rc<dyn MiyoushePort>, id: String) {
@@ -403,52 +415,91 @@ impl AccountControls {
         });
     }
 
-    fn confirm_removal(
-        self,
-        db: Result<LocalDb, String>,
-        account: VerifiedAccount,
-        trigger: Option<FocusHandle>,
-    ) {
-        let focus = current_focus();
-        self.page_owner.run(|| {
-            let answer = alert_dialog()
-                .title(format!("移除米哈游账号 {}？", account.account_id))
-                .description(format!(
-                    "移除后，米哈游账号 {} 的自动签到将暂停，需重新授权。各 UID 数据空间和本地角色资料会保留。",
+    fn confirm_removal(self, account: &VerifiedAccount) {
+        if self.removal.get_untracked().is_some() || self.removing.get_untracked() {
+            return;
+        }
+        self.removal.set(Some(account.clone()));
+    }
+
+    fn cancel_removal(self) {
+        if self.removal.get_untracked().is_some() {
+            self.removal.set(None);
+        }
+    }
+
+    fn removal_dialog(self, db: Result<LocalDb, String>) -> nsh_core::element::Dialog {
+        let Some(account) = self.removal.get_untracked() else {
+            return confirm_dialog(
+                ConfirmDialogProps {
+                    dialog_test_id: "account-removal-dialog",
+                    card_test_id: "account-removal-card",
+                    body_test_id: "account-removal-body",
+                    cancel_test_id: "account-removal-cancel",
+                    accept_test_id: "account-removal-confirm",
+                    title: "确认移除米哈游账号？".into(),
+                    body: "移除后，该账号的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地角色资料会保留。".into(),
+                    cancel_label: "取消".into(),
+                    accept_label: "确认移除".into(),
+                    destructive: true,
+                    restore_to: self.removal_handle.get_untracked(),
+                },
+                move || self.cancel_removal(),
+                move || self.cancel_removal(),
+            );
+        };
+        let cancel_controls = self;
+        let accept_db = db;
+        let accept_controls = self;
+        let accept_account = account.clone();
+        confirm_dialog(
+            ConfirmDialogProps {
+                dialog_test_id: "account-removal-dialog",
+                card_test_id: "account-removal-card",
+                body_test_id: "account-removal-body",
+                cancel_test_id: "account-removal-cancel",
+                accept_test_id: "account-removal-confirm",
+                title: format!("移除米哈游账号 {}？", account.account_id).into(),
+                body: format!(
+                    "移除后，米哈游账号 {} 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地角色资料会保留。",
                     account.account_id
-                ))
-                // Windows defaults to the first button when there is no regular action.
-                .cancel("cancel", "取消")
-                .destructive("remove", format!("确认移除账号：{}", account.account_id))
-                .show();
-            spawn(async move {
-                if !answer
-                    .await
-                    .is_ok_and(|result| result.action.as_deref() == Some("remove"))
-                {
-                    restore_focus_with(focus.as_ref(), trigger);
-                    return;
-                }
-                self.entry.set(AuthorizationEntry::Account);
-                match db
-                    .as_ref()
-                    .map_err(Clone::clone)
-                    .and_then(|db| db.remove_authorization(&account))
-                {
-                    Ok(state) => {
-                        self.generation.update(|g| *g += 1);
-                        self.focus_add_button.set(true);
-                        self.managing.set(false);
-                        self.profile.set(state);
-                        self.message.set("已移除米游社授权，已保留 UID 数据".into());
-                    }
-                    Err(error) => {
-                        self.message.set(format!("移除账号失败：{error}"));
-                        restore_focus_with(focus.as_ref(), trigger);
-                    }
-                }
-            });
-        });
+                )
+                .into(),
+                cancel_label: "取消".into(),
+                accept_label: format!("确认移除账号：{}", account.account_id).into(),
+                destructive: true,
+                restore_to: self.removal_handle.get_untracked(),
+            },
+            move || cancel_controls.cancel_removal(),
+            move || accept_controls.perform_removal(&accept_db, &accept_account),
+        )
+    }
+
+    fn perform_removal(self, db: &Result<LocalDb, String>, account: &VerifiedAccount) {
+        self.removal.set(None);
+        if self.removing.get_untracked() {
+            return;
+        }
+        self.removing.set(true);
+        self.entry.set(AuthorizationEntry::Account);
+        match db
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|db| db.remove_authorization(account))
+        {
+            Ok(state) => {
+                self.generation.update(|g| *g += 1);
+                self.focus_add_button.set(true);
+                self.managing.set(false);
+                self.profile.set(state);
+                self.message.set("已移除米游社授权，已保留 UID 数据".into());
+            }
+            Err(error) => {
+                self.message.set(format!("移除账号失败：{error}"));
+                genshin_go_ui::keyboard::restore_focus(self.removal_handle.get_untracked());
+            }
+        }
+        self.removing.set(false);
     }
 
     async fn authorize(

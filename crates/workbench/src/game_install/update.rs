@@ -5,6 +5,7 @@
 //! bundles, and describes how an interrupted apply is recovered. File access
 //! and the official service live in the Windows adapter.
 
+use super::format_bytes;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -351,10 +352,10 @@ pub(crate) fn decide(
 pub(crate) fn verify_bundle(bundle: &BundlePlan, bytes: &[u8]) -> Result<(), String> {
     if bytes.len() as u64 != bundle.size {
         return Err(format!(
-            "增量块 {} 大小不符：期望 {} 字节，实际 {} 字节",
+            "增量块 {} 大小不符：期望 {}，实际 {}",
             bundle.md5,
-            bundle.size,
-            bytes.len()
+            format_bytes(bundle.size),
+            format_bytes(u64::try_from(bytes.len()).unwrap_or(u64::MAX))
         ));
     }
     if !format!("{:x}", md5::compute(bytes)).eq_ignore_ascii_case(&bundle.md5) {

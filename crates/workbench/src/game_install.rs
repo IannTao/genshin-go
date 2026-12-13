@@ -1,12 +1,14 @@
 //! Connects the launcher UI to resumable installation operations.
 
-use crate::launcher::{
-    ACCENT, CONTROL, DesktopHost, DirectoryPurpose, INK, MUTED_INK, button, card_heading,
-    card_surface, primary_button,
+use crate::launcher::{DesktopHost, DirectoryPurpose};
+use genshin_go_ui::components::{
+    ProgressSize, ProgressTone, action_button, button, card_heading, card_surface, primary_button,
+    progress_bar, secondary_button_style, tone_badge,
 };
-use genshin_go_ui::components::{progress_bar, tone_badge};
 use genshin_go_ui::keyboard::register_button;
+use genshin_go_ui::tokens::INK;
 use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::typography::{body_text, control_text, meta_text};
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -51,6 +53,25 @@ pub use verify::{
     ExpectedFile, Issue, IssueKind, RepairOperation, RepairReport, ScanReport, VerifyControl,
     VerifyOperation, VerifyReport,
 };
+
+fn weighted_button(
+    test_id: &'static str,
+    label: impl Into<String>,
+    action: impl Fn() + 'static,
+    primary: bool,
+) -> View {
+    let label = label.into();
+    let button = if primary {
+        primary_button(label, action)
+    } else {
+        secondary_button_style(action_button(label, action))
+    };
+    button.test_id(&if primary {
+        format!("{test_id}-primary")
+    } else {
+        format!("{test_id}-secondary")
+    })
+}
 
 /// Resolves to the saved default installation, or to no path after pausing.
 pub type InstallOperation = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
@@ -162,6 +183,15 @@ enum PreloadOpKind {
     Install,
 }
 
+/// The single page-level primary action shared by install, update, verify, and preload cards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PrimaryAction {
+    Install,
+    Update,
+    Preload,
+    Verify,
+}
+
 impl InstallPhase {
     fn in_progress(&self) -> bool {
         matches!(self, Self::Downloading | Self::Pausing)
@@ -190,6 +220,29 @@ impl InstallPhase {
 }
 
 impl InstallView {
+    fn primary_action(&self) -> Option<PrimaryAction> {
+        if self.verify_phase == verify::VerifyPhase::NeedsElevation
+            || self.can_offer_repair()
+            || self.can_resume_repair()
+        {
+            Some(PrimaryAction::Verify)
+        } else if self.can_continue_update() {
+            Some(PrimaryAction::Update)
+        } else if self.can_install_preload() || self.can_continue_preload() {
+            Some(PrimaryAction::Preload)
+        } else if self.parent.is_some() && !self.phase.has_task() && self.can_pick() {
+            Some(PrimaryAction::Install)
+        } else if self.can_start_verify() {
+            Some(PrimaryAction::Verify)
+        } else if self.can_check_preload() {
+            Some(PrimaryAction::Preload)
+        } else if self.can_offer_update() {
+            Some(PrimaryAction::Update)
+        } else {
+            None
+        }
+    }
+
     fn has_sidebar_task(&self) -> bool {
         self.phase.has_task()
             || self.update_phase.has_task()
@@ -264,6 +317,9 @@ impl InstallView {
                 verify::VerifyPhase::Applying => "正在修复游戏文件…",
                 verify::VerifyPhase::Verifying => "正在重新校验…",
                 verify::VerifyPhase::Failed => return "校验或修复失败 · 查看原因".into(),
+                verify::VerifyPhase::NeedsElevation => {
+                    return "修复需要管理员权限 · 查看原因".into();
+                }
                 verify::VerifyPhase::Idle
                 | verify::VerifyPhase::Complete
                 | verify::VerifyPhase::Cancelled => return String::new(),
@@ -313,10 +369,10 @@ impl InstallView {
         }
         self.progress.map_or_else(String::new, |progress| {
             format!(
-                "已写入 {}%（{} / {} 字节）",
+                "已写入 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -402,10 +458,10 @@ impl InstallView {
     fn update_progress_label(&self) -> String {
         self.update_progress.map_or_else(String::new, |progress| {
             format!(
-                "已下载 {}%（{} / {} 字节）",
+                "已下载 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -431,6 +487,7 @@ impl InstallView {
             verify::VerifyPhase::Complete => "已完成",
             verify::VerifyPhase::Failed => "已失败",
             verify::VerifyPhase::Cancelled => "已取消",
+            verify::VerifyPhase::NeedsElevation => "需要管理员权限",
         }
     }
 
@@ -448,17 +505,19 @@ impl InstallView {
 
     fn can_start_verify(&self) -> bool {
         self.verify_directory.is_some()
+            && self.verify_phase != verify::VerifyPhase::NeedsElevation
             && !self.verify_phase.in_progress()
             && !self.phase.in_progress()
             && !self.update_phase.in_progress()
             && !self.preload_phase.in_progress()
-            && !self.can_resume_repair()
+            && (!self.can_resume_repair() || self.verify_phase == verify::VerifyPhase::Failed)
     }
 
     fn can_offer_repair(&self) -> bool {
         self.verify_report
             .as_ref()
             .is_some_and(|report| !report.is_clean())
+            && self.verify_phase != verify::VerifyPhase::NeedsElevation
             && !self.verify_phase.in_progress()
             && !self.phase.in_progress()
             && !self.update_phase.in_progress()
@@ -500,10 +559,10 @@ impl InstallView {
     fn repair_progress_label(&self) -> String {
         self.repair_progress.map_or_else(String::new, |progress| {
             format!(
-                "已下载 {}%（{} / {} 字节）",
+                "已下载 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -604,6 +663,14 @@ impl InstallView {
                 self.verify_resumable = false;
                 self.verify_notice = Some(format!("版本 {target} 的游戏文件完整，无需修复"));
             }
+            Ok(verify::RepairReport::NeedsElevation { .. }) => {
+                self.verify_phase = verify::VerifyPhase::NeedsElevation;
+                self.verify_resumable = false;
+                self.verify_notice = Some(
+                    "当前游戏目录需要管理员权限才能修复：请以管理员身份重启启动器，重启后继续修复即可；取消不会修改任何游戏文件"
+                        .into(),
+                );
+            }
             Ok(verify::RepairReport::Failed { error, rollback }) => {
                 self.verify_phase = verify::VerifyPhase::Failed;
                 self.verify_resumable = matches!(rollback, update::RollbackReport::ManualRepair(_));
@@ -617,9 +684,12 @@ impl InstallView {
                 });
             }
             Err(error) => {
+                // A repair that stopped before writing anything leaves nothing to
+                // resume; the card must offer verification again instead of a
+                // pinned "repair" button.
                 self.verify_phase = verify::VerifyPhase::Failed;
-                self.verify_resumable = true;
-                self.verify_notice = Some(format!("修复失败：{error}，未标记完成"));
+                self.verify_resumable = false;
+                self.verify_notice = Some(format!("修复失败：{error}，未修改游戏文件，可重新校验"));
             }
         }
     }
@@ -704,8 +774,8 @@ impl InstallView {
         };
         let mut label = match &self.preload_target {
             Some(target) => format!(
-                "当前版本 {current} → 预下载版本 {target}（约 {} 字节）",
-                self.preload_download_bytes
+                "当前版本 {current} → 预下载版本 {target}（约 {}）",
+                format_bytes(self.preload_download_bytes)
             ),
             None => format!("当前版本 {current}"),
         };
@@ -721,10 +791,10 @@ impl InstallView {
     fn preload_progress_label(&self) -> String {
         self.preload_progress.map_or_else(String::new, |progress| {
             format!(
-                "已下载 {}%（{} / {} 字节）",
+                "已下载 {}%（{} / {}）",
                 progress.percent(),
-                progress.written,
-                progress.total
+                format_bytes(progress.written),
+                format_bytes(progress.total)
             )
         })
     }
@@ -1123,13 +1193,12 @@ impl InstallSession {
             .px_1()
             .py_2()
             .rounded(px(6.0))
-            .text_size(px(12.0))
             .role(AccessibilityRole::Button)
             .style_when(
                 move || !state.with(InstallView::has_sidebar_task),
                 Styled::hidden,
             )
-            .child(text(move || state.with(InstallView::sidebar_label)));
+            .child(meta_text(move || state.with(InstallView::sidebar_label)).tabular_nums());
         register_button(
             base,
             Rc::new(open_task),
@@ -1149,6 +1218,10 @@ impl InstallSession {
             },
             move || session.task_status(false),
         )
+    }
+
+    fn is_primary(&self, action: PrimaryAction) -> bool {
+        self.state.with(InstallView::primary_action) == Some(action)
     }
 
     pub(crate) fn can_offer_install(&self) -> bool {
@@ -1183,28 +1256,24 @@ impl InstallSession {
                     .min_w(px(220.0))
                     .child(card_heading("安装状态"))
                     .child(
-                        text(move || first.with(InstallView::phase_label))
-                            .text_size(px(14.0))
-                            .text_color(INK),
+                        control_text(move || first.with(InstallView::phase_label)).tabular_nums(),
                     )
                     .child(
-                        text(move || {
+                        meta_text(move || {
                             first.with(|view| {
                                 view.progress.map_or_else(
                                     || view.phase.message(false).to_owned(),
                                     |progress| {
                                         format!(
-                                            "已写入 {}%（{} / {} 字节）",
+                                            "已写入 {}%（{} / {}）",
                                             progress.percent(),
-                                            progress.written,
-                                            progress.total
+                                            format_bytes(progress.written),
+                                            format_bytes(progress.total)
                                         )
                                     },
                                 )
                             })
                         })
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK)
                         .tabular_nums(),
                     ),
             )
@@ -1214,7 +1283,7 @@ impl InstallSession {
                     .min_w(px(220.0))
                     .child(card_heading("目标位置"))
                     .child(
-                        text(move || {
+                        body_text(move || {
                             let destination = second.with(InstallView::destination);
                             if destination.is_empty() {
                                 "尚未选择安装位置".to_owned()
@@ -1224,14 +1293,9 @@ impl InstallSession {
                         })
                         .w_full()
                         .min_w(px(0.0))
-                        .text_size(px(13.0))
                         .text_color(INK),
                     )
-                    .child(
-                        text("下载完成后会写入默认游戏目录。")
-                            .text_size(px(12.0))
-                            .text_color(MUTED_INK),
-                    ),
+                    .child(meta_text("下载完成后会写入默认游戏目录。")),
             )
             .child(
                 card_surface()
@@ -1239,17 +1303,12 @@ impl InstallSession {
                     .min_w(px(220.0))
                     .child(card_heading("系统边界"))
                     .child(
-                        text(move || third.with(InstallView::notice_or_boundary))
+                        body_text(move || third.with(InstallView::notice_or_boundary))
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(13.0))
                             .text_color(INK),
                     )
-                    .child(
-                        text("仅国服官服 · 退出游戏后才应用更新")
-                            .text_size(px(12.0))
-                            .text_color(MUTED_INK),
-                    ),
+                    .child(meta_text("仅国服官服 · 退出游戏后才应用更新")),
             )
     }
 
@@ -1257,6 +1316,7 @@ impl InstallSession {
         let state = self.state;
         let picker = self.clone();
         let starter = self.clone();
+        let install_weight = self.clone();
         let updater = self.clone();
         let verifier = self.clone();
         let preloader = self.clone();
@@ -1282,7 +1342,7 @@ impl InstallSession {
                     )),
             )
             .child(
-                text(move || {
+                body_text(move || {
                     let destination = state.with(InstallView::destination);
                     if destination.is_empty() {
                         "尚未选择安装位置".to_owned()
@@ -1290,18 +1350,22 @@ impl InstallSession {
                         destination
                     }
                 })
+                .tabular_nums()
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
                 .text_color(INK),
             )
-            .child(progress_bar(8.0, CONTROL, ACCENT, move || {
-                progress_state.with(InstallView::progress_ratio)
-            }))
+            .child(progress_bar(
+                move || progress_state.with(InstallView::progress_ratio),
+                ProgressTone::Accent,
+                ProgressSize::Regular,
+            ))
             .child(self.task_status(true))
             .child(when(
                 move || state.with(|view| view.notice.is_some()),
-                move || text(move || state.with(|view| view.notice.clone().unwrap_or_default())),
+                move || {
+                    control_text(move || state.with(|view| view.notice.clone().unwrap_or_default()))
+                },
             ))
             .child(
                 view()
@@ -1325,7 +1389,12 @@ impl InstallSession {
                         },
                         move || {
                             let starter = starter.clone();
-                            primary_button("开始下载", move || starter.start())
+                            weighted_button(
+                                "game-install-primary",
+                                "开始下载",
+                                move || starter.start(),
+                                install_weight.is_primary(PrimaryAction::Install),
+                            )
                         },
                     )),
             )
@@ -1356,6 +1425,12 @@ impl InstallSession {
         let repair_resumer = self.clone();
         let repair_pauser = self.clone();
         let repair_canceller = self.clone();
+        let elevation_restarter = self.clone();
+        let elevation_canceller = self.clone();
+        let elevation_weight = self.clone();
+        let scan_weight = self.clone();
+        let repair_weight = self.clone();
+        let resume_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let scan_progress_state = state;
@@ -1382,9 +1457,10 @@ impl InstallSession {
                         Tone::Neutral,
                     )),
             )
-            .child(text(move || {
-                notice_state.with(InstallView::verify_notice_or_default)
-            }))
+            .child(
+                control_text(move || notice_state.with(InstallView::verify_notice_or_default))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     scan_progress_state.with(|view| {
@@ -1395,7 +1471,10 @@ impl InstallSession {
                             )
                     })
                 },
-                move || text(move || scan_progress_state.with(InstallView::scan_progress_label)),
+                move || {
+                    control_text(move || scan_progress_state.with(InstallView::scan_progress_label))
+                        .tabular_nums()
+                },
             ))
             .child(when(
                 move || {
@@ -1410,7 +1489,10 @@ impl InstallSession {
                     })
                 },
                 move || {
-                    text(move || repair_progress_state.with(InstallView::repair_progress_label))
+                    control_text(move || {
+                        repair_progress_state.with(InstallView::repair_progress_label)
+                    })
+                    .tabular_nums()
                 },
             ))
             .child(when(
@@ -1429,9 +1511,8 @@ impl InstallSession {
                         view().gap_1().items_start(),
                         |list, issue| {
                             list.child(
-                                text(format!("{}：{}", issue.kind.label(), issue.file.path))
-                                    .text_size(px(12.0))
-                                    .text_color(MUTED_INK),
+                                meta_text(format!("{}：{}", issue.kind.label(), issue.file.path))
+                                    .tabular_nums(),
                             )
                         },
                     );
@@ -1439,11 +1520,16 @@ impl InstallSession {
                     view()
                         .gap_1()
                         .items_start()
-                        .child(text(report.summary()).text_size(px(13.0)).text_color(INK))
+                        .child(body_text(report.summary()).tabular_nums().text_color(INK))
                         .child(list)
                         .child(when(
                             move || remainder > 0,
-                            move || text(format!("其余 {remainder} 个问题文件未显示，可直接修复")),
+                            move || {
+                                control_text(format!(
+                                    "其余 {remainder} 个问题文件未显示，可直接修复"
+                                ))
+                                .tabular_nums()
+                            },
                         ))
                 },
             ))
@@ -1456,7 +1542,7 @@ impl InstallSession {
                     })
                 },
                 move || {
-                    text(move || {
+                    body_text(move || {
                         clean_state.with(|view| {
                             view.verify_report
                                 .as_ref()
@@ -1465,7 +1551,7 @@ impl InstallSession {
                                 })
                         })
                     })
-                    .text_size(px(13.0))
+                    .tabular_nums()
                     .text_color(INK)
                 },
             ))
@@ -1477,10 +1563,41 @@ impl InstallSession {
                     .flex_wrap()
                     .gap_2()
                     .child(when(
+                        move || {
+                            state.with(|view| {
+                                view.verify_phase == verify::VerifyPhase::NeedsElevation
+                            })
+                        },
+                        move || {
+                            let elevation_restarter = elevation_restarter.clone();
+                            let elevation_canceller = elevation_canceller.clone();
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(weighted_button(
+                                    "game-verify-primary",
+                                    "以管理员身份重启启动器",
+                                    move || {
+                                        elevation_restarter.restart_elevated();
+                                    },
+                                    elevation_weight.is_primary(PrimaryAction::Verify),
+                                ))
+                                .child(button("取消", move || {
+                                    elevation_canceller.cancel_elevation();
+                                }))
+                        },
+                    ))
+                    .child(when(
                         move || state.with(InstallView::can_start_verify),
                         move || {
                             let scanner = scanner.clone();
-                            primary_button("开始校验", move || scanner.start_verify())
+                            weighted_button(
+                                "game-verify-primary",
+                                "开始校验",
+                                move || scanner.start_verify(),
+                                scan_weight.is_primary(PrimaryAction::Verify),
+                            )
                         },
                     ))
                     .child(when(
@@ -1505,18 +1622,25 @@ impl InstallSession {
                         move || {
                             let repairer = repairer.clone();
                             let count = state.with(InstallView::repair_issue_count);
-                            primary_button(format!("修复 {count} 个问题文件"), move || {
-                                repairer.start_repair();
-                            })
+                            weighted_button(
+                                "game-verify-primary",
+                                format!("修复 {count} 个问题文件"),
+                                move || {
+                                    repairer.start_repair();
+                                },
+                                repair_weight.is_primary(PrimaryAction::Verify),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_resume_repair),
                         move || {
                             let repair_resumer = repair_resumer.clone();
-                            primary_button(
+                            weighted_button(
+                                "game-verify-primary",
                                 state.with(InstallView::repair_continue_label),
                                 move || repair_resumer.start_repair(),
+                                resume_weight.is_primary(PrimaryAction::Verify),
                             )
                         },
                     ))
@@ -1556,11 +1680,17 @@ impl InstallSession {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one card keeps the update badge, notice, progress, hint, and actions together"
+    )]
     fn update_controls(self: &Rc<Self>) -> View {
         let state = self.state;
         let starter = self.clone();
         let continuer = self.clone();
         let pauser = self.clone();
+        let start_weight = self.clone();
+        let continue_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let progress_state = state;
@@ -1584,9 +1714,10 @@ impl InstallSession {
                         Tone::Neutral,
                     )),
             )
-            .child(text(move || {
-                notice_state.with(InstallView::update_notice_or_default)
-            }))
+            .child(
+                control_text(move || notice_state.with(InstallView::update_notice_or_default))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     progress_state.with(|view| {
@@ -1599,12 +1730,17 @@ impl InstallSession {
                             )
                     })
                 },
-                move || text(move || progress_state.with(InstallView::update_progress_label)),
+                move || {
+                    control_text(move || progress_state.with(InstallView::update_progress_label))
+                        .tabular_nums()
+                },
             ))
             .child(when(
                 move || hint_state.with(|view| view.update_offer_full),
                 move || {
-                    text("增量更新不可用，可使用上方全量下载重新安装最新版本（需选择新的安装位置）")
+                    control_text(
+                        "增量更新不可用，可使用上方全量下载重新安装最新版本（需选择新的安装位置）",
+                    )
                 },
             ))
             .child(
@@ -1618,16 +1754,23 @@ impl InstallSession {
                         move || state.with(InstallView::can_offer_update),
                         move || {
                             let starter = starter.clone();
-                            primary_button("检查并更新", move || starter.start_update())
+                            weighted_button(
+                                "game-update-primary",
+                                "检查并更新",
+                                move || starter.start_update(),
+                                start_weight.is_primary(PrimaryAction::Update),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_continue_update),
                         move || {
                             let continuer = continuer.clone();
-                            primary_button(
+                            weighted_button(
+                                "game-update-primary",
                                 state.with(InstallView::update_continue_label),
                                 move || continuer.start_update(),
+                                continue_weight.is_primary(PrimaryAction::Update),
                             )
                         },
                     ))
@@ -1661,6 +1804,10 @@ impl InstallSession {
         let continuer = self.clone();
         let pauser = self.clone();
         let clearer = self.clone();
+        let check_weight = self.clone();
+        let download_weight = self.clone();
+        let install_weight = self.clone();
+        let continue_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let versions_state = state;
@@ -1688,14 +1835,15 @@ impl InstallSession {
             .child(when(
                 move || versions_state.with(|view| !view.preload_versions_label().is_empty()),
                 move || {
-                    text(move || versions_state.with(InstallView::preload_versions_label))
-                        .text_size(px(13.0))
+                    body_text(move || versions_state.with(InstallView::preload_versions_label))
+                        .tabular_nums()
                         .text_color(INK)
                 },
             ))
-            .child(text(move || {
-                notice_state.with(InstallView::preload_notice_or_default)
-            }))
+            .child(
+                control_text(move || notice_state.with(InstallView::preload_notice_or_default))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     progress_state.with(|view| {
@@ -1710,7 +1858,10 @@ impl InstallSession {
                             )
                     })
                 },
-                move || text(move || progress_state.with(InstallView::preload_progress_label)),
+                move || {
+                    control_text(move || progress_state.with(InstallView::preload_progress_label))
+                        .tabular_nums()
+                },
             ))
             .child(
                 view()
@@ -1723,34 +1874,51 @@ impl InstallSession {
                         move || state.with(InstallView::can_check_preload),
                         move || {
                             let checker = checker.clone();
-                            primary_button("检查预下载", move || checker.start_preload_check())
+                            weighted_button(
+                                "game-preload-primary",
+                                "检查预下载",
+                                move || checker.start_preload_check(),
+                                check_weight.is_primary(PrimaryAction::Preload),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_start_preload_download),
                         move || {
                             let downloader = downloader.clone();
-                            primary_button("开始预下载", move || {
-                                downloader.start_preload_download();
-                            })
+                            weighted_button(
+                                "game-preload-primary",
+                                "开始预下载",
+                                move || {
+                                    downloader.start_preload_download();
+                                },
+                                download_weight.is_primary(PrimaryAction::Preload),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_install_preload),
                         move || {
                             let installer = installer.clone();
-                            primary_button("安装更新", move || {
-                                installer.start_preload_install();
-                            })
+                            weighted_button(
+                                "game-preload-primary",
+                                "安装更新",
+                                move || {
+                                    installer.start_preload_install();
+                                },
+                                install_weight.is_primary(PrimaryAction::Preload),
+                            )
                         },
                     ))
                     .child(when(
                         move || state.with(InstallView::can_continue_preload),
                         move || {
                             let continuer = continuer.clone();
-                            primary_button(
+                            weighted_button(
+                                "game-preload-primary",
                                 state.with(InstallView::preload_continue_label),
                                 move || continuer.start_preload_continue(),
+                                continue_weight.is_primary(PrimaryAction::Preload),
                             )
                         },
                     ))
@@ -1790,16 +1958,19 @@ impl InstallSession {
                 move || state.with(|view| view.phase == InstallPhase::Setup),
                 Styled::hidden,
             )
-            .child(text(move || {
-                state.with(|view| view.phase.message(show_reason).to_owned())
-            }))
+            .child(
+                control_text(move || state.with(|view| view.phase.message(show_reason).to_owned()))
+                    .tabular_nums(),
+            )
             .child(when(
                 move || {
                     state.with(|view| {
                         view.progress.is_some() || view.phase == InstallPhase::Restored
                     })
                 },
-                move || text(move || state.with(InstallView::progress_label)),
+                move || {
+                    control_text(move || state.with(InstallView::progress_label)).tabular_nums()
+                },
             ))
             .child(when(
                 move || state.with(|view| view.phase == InstallPhase::Downloading),
@@ -2061,6 +2232,44 @@ impl InstallSession {
     fn cancel_repair(&self) {
         if let Some(control) = self.active_repair.borrow().as_ref() {
             control.cancel();
+        }
+    }
+
+    /// Restarts this launcher with administrator rights after saving the task.
+    fn restart_elevated(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        match installer.restart_elevated() {
+            Ok(()) => state.update(|view| {
+                view.verify_notice = Some("正在以管理员身份重启启动器…".into());
+            }),
+            Err(error) => state.update(|view| {
+                view.verify_notice = Some(format!("无法以管理员身份重启启动器：{error}"));
+            }),
+        }
+    }
+
+    /// Drops the saved task after the player declines the elevated restart.
+    ///
+    /// The task never touched the game files, so clearing it returns the card
+    /// to a plain "verify again" state instead of a dead end.
+    fn cancel_elevation(self: &Rc<Self>) {
+        let Some(installer) = self.desktop.installer() else {
+            return;
+        };
+        let state = self.state;
+        match installer.discard_pending_repair() {
+            Ok(()) => state.update(|view| {
+                view.verify_phase = verify::VerifyPhase::Cancelled;
+                view.verify_resumable = false;
+                view.verify_notice =
+                    Some("已取消管理员权限修复，未修改任何游戏文件，可重新校验".into());
+            }),
+            Err(error) => state.update(|view| {
+                view.verify_notice = Some(format!("无法取消待修复项：{error}"));
+            }),
         }
     }
 
@@ -2374,6 +2583,27 @@ impl InstallSession {
     }
 }
 
+/// Formats a byte count with the largest readable unit for player-facing labels.
+fn format_bytes(bytes: u64) -> String {
+    const KILOBYTE: u64 = 1024;
+    const MEGABYTE: u64 = 1024 * 1024;
+    const GIGABYTE: u64 = 1024 * 1024 * 1024;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "文件大小仅用于展示一位小数的 MB/GB 文本"
+    )]
+    let scaled = |unit: u64| bytes as f64 / unit as f64;
+    if bytes >= GIGABYTE {
+        format!("{:.1} GB", scaled(GIGABYTE))
+    } else if bytes >= MEGABYTE {
+        format!("{:.1} MB", scaled(MEGABYTE))
+    } else if bytes >= KILOBYTE {
+        format!("{:.0} KB", scaled(KILOBYTE))
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2416,7 +2646,7 @@ mod tests {
         view.settle(Ok(None), &Ok(None), Some(progress(40, 100)));
         assert_eq!(view.phase, InstallPhase::Paused);
         assert_eq!(view.phase_label(), "已暂停");
-        assert_eq!(view.progress_label(), "已写入 40%（40 / 100 字节）");
+        assert_eq!(view.progress_label(), "已写入 40%（40 B / 100 B）");
         assert!(view.can_continue());
     }
 
@@ -2537,7 +2767,7 @@ mod tests {
         assert_eq!(view.update_phase, update::UpdatePhase::Paused);
         assert!(view.can_continue_update());
         assert!(!view.can_offer_update());
-        assert_eq!(view.update_progress_label(), "已下载 40%（40 / 100 字节）");
+        assert_eq!(view.update_progress_label(), "已下载 40%（40 B / 100 B）");
         assert_eq!(view.update_continue_label(), "继续下载更新");
 
         view.update_settle(&Ok(update::UpdateReport::WaitingForExit), None);
@@ -2744,7 +2974,7 @@ mod tests {
                 .is_some_and(verify::ScanReport::is_clean)
         );
         assert!(view.verify_notice_or_default().contains("重新校验全部通过"));
-        assert_eq!(view.repair_progress_label(), "已下载 100%（20 / 20 字节）");
+        assert_eq!(view.repair_progress_label(), "已下载 100%（20 B / 20 B）");
 
         // A repaired report whose recheck still lists issues must not complete.
         let mut view = verify_view();
@@ -2794,6 +3024,52 @@ mod tests {
         assert!(view.verify_notice_or_default().contains("备份在 D:\\stage"));
         assert!(view.can_resume_repair());
         assert_eq!(view.repair_continue_label(), "重新修复");
+        // A failed repair must never pin the card: verification is still offered.
+        assert!(view.can_start_verify());
+    }
+
+    #[test]
+    fn a_repair_that_stopped_before_writing_offers_a_new_scan() {
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            None,
+        );
+        view.repair_settle(&Err("无法创建修复暂存目录：拒绝访问".into()), None);
+        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert!(!view.verify_resumable);
+        assert!(!view.can_resume_repair());
+        assert!(view.can_start_verify());
+        assert!(view.can_offer_repair());
+        assert!(view.verify_notice_or_default().contains("可重新校验"));
+    }
+
+    #[test]
+    fn needing_elevation_shows_the_restart_prompt_instead_of_repair_actions() {
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            None,
+        );
+        view.repair_settle(
+            &Ok(verify::RepairReport::NeedsElevation {
+                directory: PathBuf::from(r"C:\Program Files\Genshin Impact\Genshin Impact Game"),
+                target: "7.2.0".into(),
+            }),
+            None,
+        );
+        assert_eq!(view.verify_phase, verify::VerifyPhase::NeedsElevation);
+        assert!(view.verify_phase.has_task());
+        assert!(!view.verify_resumable);
+        assert!(!view.can_start_verify());
+        assert!(!view.can_offer_repair());
+        assert!(!view.can_resume_repair());
+        assert_eq!(view.verify_phase_label(), "需要管理员权限");
+        assert_eq!(view.sidebar_label(), "修复需要管理员权限 · 查看原因");
+        assert!(
+            view.verify_notice_or_default()
+                .contains("当前游戏目录需要管理员权限才能修复")
+        );
     }
 
     #[test]
@@ -2858,7 +3134,7 @@ mod tests {
             label.contains("当前版本 7.2.0 → 预下载版本 7.3.0"),
             "{label}"
         );
-        assert!(label.contains("64 字节"), "{label}");
+        assert!(label.contains("64 B"), "{label}");
         assert!(view.preload_notice_or_default().contains("不会立即安装"));
     }
 
@@ -2983,7 +3259,15 @@ mod tests {
         assert!(view.can_continue_preload());
         assert_eq!(view.preload_continue_label(), "继续预下载");
         assert!(!view.can_check_preload());
-        assert_eq!(view.preload_progress_label(), "已下载 40%（40 / 100 字节）");
+        assert_eq!(view.preload_progress_label(), "已下载 40%（40 B / 100 B）");
         assert_eq!(view.sidebar_label(), "预下载已暂停 · 40%");
+    }
+
+    #[test]
+    fn sizes_render_in_readable_units() {
+        assert_eq!(format_bytes(40), "40 B");
+        assert_eq!(format_bytes(1024), "1 KB");
+        assert_eq!(format_bytes(12 * 1024 * 1024), "12.0 MB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
     }
 }

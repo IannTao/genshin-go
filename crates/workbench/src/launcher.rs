@@ -15,6 +15,9 @@ use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
+use genshin_go_ui::components::{action_button, secondary_button_style};
+use genshin_go_ui::tokens::{BORDER, INK, PAPER};
+use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
 use nsh_core::desktop::{QuitMode, WindowAttributes};
@@ -263,6 +266,20 @@ pub trait GameInstaller {
         _control: crate::game_install::verify::VerifyControl,
     ) -> crate::game_install::verify::RepairOperation {
         Box::pin(async { Err("当前环境不支持修复游戏文件".into()) })
+    }
+
+    /// Drops a repair task that waits only for administrator rights.
+    ///
+    /// Only a task that never touched the game files may be dropped; an
+    /// already running repair is refused.
+    fn discard_pending_repair(&self) -> Result<(), String> {
+        Err("当前环境不支持取消修复任务".into())
+    }
+
+    /// Starts this launcher again with administrator rights and closes this
+    /// instance once the restart helper owns the hand-off.
+    fn restart_elevated(&self) -> Result<(), String> {
+        Err("当前运行方式不支持以管理员身份重启启动器".into())
     }
 
     /// Reads a saved preload task for `pending_preload` callers, if present.
@@ -609,19 +626,7 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
     });
 }
 
-pub(crate) use genshin_go_ui::components::{
-    action_button, action_button_with, button, card_heading, card_surface, focusable_button,
-    hairline, icon_svg, primary_button, property_line, quiet_badge, reactive_action_button,
-    secondary_button_style, segment_button, segmented_control, selectable_button, status_strip,
-    status_strip_with_id, styled_tooltip, toggle_switch, toggle_switch_sized,
-};
 pub(crate) use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
-pub(crate) use genshin_go_ui::tokens::{
-    ACCENT, BODY_INK, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG,
-    DANGER_SOLID_INK, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG,
-    PAPER, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
-    SURFACE, TABLE_HEADER,
-};
 
 #[derive(Clone, Copy)]
 struct WorkbenchAppearance {
@@ -678,6 +683,7 @@ impl WorkbenchAppearance {
     }
 
     fn toggle_sidebar(self) {
+        genshin_go_ui::motion::animate_layout_once();
         self.set_sidebar_collapsed(!self.is_collapsed());
     }
 
@@ -1291,7 +1297,7 @@ fn workbench_content(
         .child(panel(page, Page::Community, appearance, || {
             view()
                 .gap_4()
-                .child(community_error.map(text))
+                .child(community_error.map(control_text))
                 .child(crate::accounts::community_page(
                     community_db,
                     community_miyoushe,

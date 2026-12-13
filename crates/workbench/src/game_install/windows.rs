@@ -1,4 +1,4 @@
-use super::{DIRECTORY_NAME, InstallControl, MARKER};
+use super::{DIRECTORY_NAME, InstallControl, MARKER, format_bytes};
 use crate::local_db::{AppDataDir, atomic_write};
 use crate::native_environment::validate_installation;
 use futures_util::{StreamExt, pin_mut};
@@ -526,8 +526,10 @@ pub(super) fn ensure_capacity(
 ) -> Result<(), String> {
     if remaining > available {
         return Err(format!(
-            "安装位置空间不足：还需要 {remaining} 字节，{} 仅有 {available} 字节可用",
-            directory.display()
+            "安装位置空间不足：还需要 {}，{} 仅有 {} 可用",
+            format_bytes(remaining),
+            directory.display(),
+            format_bytes(available)
         ));
     }
     Ok(())
@@ -585,7 +587,25 @@ pub(super) fn optional<T>(result: io::Result<T>) -> Result<Option<T>, String> {
     reason = "Converts owned io::Error values in Result::map_err."
 )]
 pub(super) fn io_error(error: io::Error) -> String {
-    error.to_string()
+    // Keep the raw system error in the log for diagnosis; the UI gets a reason
+    // and the next step instead of a bare "os error 5".
+    log::debug!("文件操作失败：{error}");
+    match error.raw_os_error() {
+        Some(5) => {
+            "拒绝访问：当前用户没有该目录或文件的写入权限（Windows 错误 5）。如果游戏安装在 Program Files 等受保护目录，请以管理员身份重启启动器后重试"
+                .into()
+        }
+        Some(32) => {
+            "文件正被其他程序占用（Windows 错误 32），请关闭游戏或占用该文件的程序后重试"
+                .into()
+        }
+        Some(112) => "磁盘空间不足（Windows 错误 112），请清理空间后重试".into(),
+        _ if error.kind() == io::ErrorKind::PermissionDenied => {
+            "拒绝访问：当前用户没有该目录或文件的写入权限，请以管理员身份重启启动器后重试"
+                .into()
+        }
+        _ => format!("系统文件操作失败（{error}）"),
+    }
 }
 
 #[cfg(test)]
@@ -595,6 +615,17 @@ mod tests {
     use prost::Message;
     use std::{future::Future, pin::Pin, thread, time::Duration};
     use url::Url;
+
+    #[test]
+    fn system_write_errors_become_readable_reasons() {
+        let denied = io_error(io::Error::from_raw_os_error(5));
+        assert!(denied.contains("拒绝访问"), "{denied}");
+        assert!(denied.contains("管理员"), "{denied}");
+        assert!(!denied.contains("os error"), "{denied}");
+        assert!(io_error(io::Error::from_raw_os_error(32)).contains("占用"));
+        assert!(io_error(io::Error::from_raw_os_error(112)).contains("磁盘空间不足"));
+        assert!(io_error(io::Error::from(io::ErrorKind::PermissionDenied)).contains("拒绝访问"));
+    }
 
     struct NoNetwork;
 
@@ -852,8 +883,8 @@ mod tests {
             Ok(()) => return Err("容量检查未拒绝超出可用空间的安装".into()),
             Err(error) => error,
         };
-        assert!(error.contains("还需要 11 字节"), "{error}");
-        assert!(error.contains("10 字节可用"), "{error}");
+        assert!(error.contains("还需要 11 B"), "{error}");
+        assert!(error.contains("10 B 可用"), "{error}");
         Ok(())
     }
 

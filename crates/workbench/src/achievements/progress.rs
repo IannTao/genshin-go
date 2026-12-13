@@ -1,21 +1,21 @@
-use super::{archive::Record, dialog_button, store};
+use super::{archive::Record, store};
 use crate::encyclopedia::{Data, Encyclopedia};
-use crate::launcher::{
-    ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
-    button, focusable_button, selectable_button,
-};
 use crate::profile::Profile;
+use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::components::{button, focusable_button, selectable_button};
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
-    with_modal_scope,
 };
+use genshin_go_ui::spacing::RADIUS_INDICATOR;
+use genshin_go_ui::tokens::{ACCENT, BORDER, CARD, CONTROL, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
 use genshin_go_ui::tokens::{
     CATEGORY_PALETTE, HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK,
     SOLID_BADGE_INK,
 };
-use genshin_go_ui::typography::DETAIL_TITLE;
-use nsh_core::element::{KeyOptions, input, on_key_with};
-use nsh_core::keymap::When;
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, detail_title, meta_text, muted_text,
+};
+use nsh_core::element::input;
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
 use std::{
@@ -153,6 +153,7 @@ struct Browse {
     version_open: Signal<bool>,
     selector_open: Signal<bool>,
     position: Signal<(String, usize)>,
+    batch_refocus: Signal<bool>,
 }
 
 impl Browse {
@@ -261,6 +262,7 @@ pub(super) fn section(context: Context) -> View {
         version_open: signal(false),
         selector_open: signal(false),
         position: signal((String::new(), 0)),
+        batch_refocus: signal(false),
     };
     let batch: Signal<Option<Rc<Batch>>> = signal(None);
     let batch_handle: Rc<Cell<Option<FocusHandle>>> = Rc::new(Cell::new(None));
@@ -268,20 +270,20 @@ pub(super) fn section(context: Context) -> View {
     view().gap_3().child(dynamic(move || {
         revision.get();
         let Some(uid) = profile.get().active_uid else {
-            return view()
-                .gap_2()
-                .child(text("请在角色资料中创建或选择游戏 UID").font_weight(FontWeight::BOLD));
+            return view().test_id("achievements-empty-state").gap_2().child(
+                control_text("请在角色资料中创建或选择游戏 UID").font_weight(FontWeight::BOLD),
+            );
         };
         let catalog = match &catalog {
             Ok(Some(catalog)) => catalog.clone(),
-            Ok(None) => return view().child(text("游戏资料包暂不可用，无法读取成就数据")),
+            Ok(None) => return view().child(control_text("游戏资料包暂不可用，无法读取成就数据")),
             Err(error) => {
-                return view().child(text(format!("无法读取成就数据：{error}")));
+                return view().child(control_text(format!("无法读取成就数据：{error}")));
             }
         };
         let records = match store::records(&db, &uid) {
             Ok(records) => records,
-            Err(error) => return view().child(text(error)),
+            Err(error) => return view().child(control_text(error)),
         };
         let has_records = !records.is_empty();
         let progress = Rc::new(UidProgress {
@@ -304,20 +306,30 @@ pub(super) fn section(context: Context) -> View {
         let dialog_handle = batch_handle.clone();
         view()
             .gap_3()
-            .child(text(format!("UID {uid} 的成就合辑")).font_weight(FontWeight::BOLD))
-            .child(text(format!("成就目录 · 原神 {version}")))
+            .child(
+                control_text(format!("UID {uid} 的成就合辑"))
+                    .tabular_nums()
+                    .font_weight(FontWeight::BOLD),
+            )
+            .child(control_text(format!("成就目录 · 原神 {version}")).tabular_nums())
             .child((!has_records).then(|| {
-                view().gap_1().child(text("暂无成就进度")).child(
-                    text(
+                view()
+                    .gap_1()
+                    .child(control_text("暂无成就进度"))
+                    .child(muted_text(
                         "下一步：点击成就右侧勾选框标记完成，或使用上方「导入 UIAF」导入已有进度。",
-                    )
-                    .text_color(MUTED_INK),
-                )
+                    ))
             }))
             .child(workspace(&workspace_state))
             .child(dynamic(move || {
                 batch.get().map(|pending| {
-                    batch_dialog(progress.clone(), batch, pending, dialog_handle.get())
+                    batch_dialog(
+                        progress.clone(),
+                        batch,
+                        browse,
+                        &pending,
+                        dialog_handle.get(),
+                    )
                 })
             }))
     }))
@@ -333,7 +345,8 @@ struct Batch {
 fn batch_dialog(
     progress: Rc<UidProgress>,
     batch: Signal<Option<Rc<Batch>>>,
-    pending: Rc<Batch>,
+    browse: Browse,
+    pending: &Rc<Batch>,
     restore_to: Option<FocusHandle>,
 ) -> nsh_core::element::Dialog {
     let action = if pending.completed {
@@ -341,98 +354,48 @@ fn batch_dialog(
     } else {
         "取消全选本合辑"
     };
-    with_modal_scope(restore_to, move || {
-        let escape_batch = batch;
-        on_key_with(
-            "escape",
-            KeyOptions {
-                when: When::Always,
-                ..KeyOptions::default()
-            },
-            move |_| escape_batch.set(None),
-        );
-
-        let (cancel, cancel_handle) =
-            dialog_button("achievement-batch-cancel", "取消", move || {
-                batch.set(None);
-            });
-        restore_focus(cancel_handle);
-
-        let confirm = pending.clone();
-        let confirm_progress = progress;
-        let (accept, _) = dialog_button(
-            "achievement-batch-confirm",
-            if pending.completed {
-                "全选本合辑"
-            } else {
-                "取消全选本合辑"
-            },
-            move || {
-                let changes: Vec<_> = confirm
-                    .targets
-                    .iter()
-                    .copied()
-                    .map(|id| (id, confirm.completed))
-                    .collect();
-                confirm_progress.save_batch(&changes);
-                batch.set(None);
-            },
-        );
-
-        let explanation = if pending.completed {
-            "已完成项的进度数值与完成时间会保留。"
-        } else {
-            "进度数值会保留，完成时间与来源将清除。"
-        };
-        let cancel_batch = batch;
-        nsh_base::dialog()
-            .test_id("achievement-batch-dialog")
-            .role(AccessibilityRole::AlertDialog)
-            .label(action)
-            .close_on_escape(true)
-            .close_on_backdrop_press(false)
-            .on_cancel(move || cancel_batch.set(None))
-            .w_full()
-            .h_full()
-            .items_center()
-            .justify_center()
-            .p_4()
-            .bg(DIALOG_BACKDROP.opacity(0.45))
-            .child(
-                view()
-                    .test_id("achievement-batch-card")
-                    .w_full()
-                    .max_w(px(440.0))
-                    .p(px(24.0))
-                    .gap(px(12.0))
-                    .rounded(px(6.0))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER)
-                    .child(
-                        text(format!("{action}？"))
-                            .text_size(px(DETAIL_TITLE))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(INK),
-                    )
-                    .child(text(format!(
-                        "合辑：{} · 将变更 {} 项目录成就",
-                        pending.name,
-                        pending.targets.len()
-                    )))
-                    .child(text(explanation).text_color(MUTED_INK))
-                    .child(
-                        view()
-                            .w_full()
-                            .flex_row()
-                            .flex_wrap()
-                            .justify_end()
-                            .gap_2()
-                            .child(cancel)
-                            .child(accept),
-                    ),
+    let explanation = if pending.completed {
+        "已完成项的进度数值与完成时间会保留。"
+    } else {
+        "进度数值会保留，完成时间与来源将清除。"
+    };
+    let cancel_batch = batch;
+    let confirm = pending.clone();
+    let confirm_batch = batch;
+    let confirm_progress = progress;
+    confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "achievement-batch-dialog",
+            card_test_id: "achievement-batch-card",
+            body_test_id: "achievement-batch-body",
+            cancel_test_id: "achievement-batch-cancel",
+            accept_test_id: "achievement-batch-confirm",
+            title: format!("{action}？").into(),
+            body: format!(
+                "UID {} · 合辑「{}」将变更 {} 项成就。{explanation}",
+                confirm_progress.uid,
+                pending.name,
+                pending.targets.len()
             )
-    })
+            .into(),
+            cancel_label: "取消".into(),
+            accept_label: action.into(),
+            destructive: !pending.completed,
+            restore_to,
+        },
+        move || cancel_batch.set(None),
+        move || {
+            confirm_batch.set(None);
+            browse.batch_refocus.set(true);
+            let changes: Vec<_> = confirm
+                .targets
+                .iter()
+                .copied()
+                .map(|id| (id, confirm.completed))
+                .collect();
+            confirm_progress.save_batch(&changes);
+        },
+    )
 }
 
 #[derive(Clone)]
@@ -530,17 +493,21 @@ fn collection_badge(category: Category, name: &str, size: f32) -> View {
         Category::Outside => CATEGORY_PALETTE[4],
         Category::Catalog(id) => CATEGORY_PALETTE[id as usize % CATEGORY_PALETTE.len()],
     };
+    let badge_text = if size >= 40.0 {
+        detail_title(label)
+    } else {
+        meta_text(label)
+    };
     view()
         .w(px(size))
         .h(px(size))
-        .rounded(px(size * 0.28))
+        .rounded(px(RADIUS_INDICATOR))
         .flex_shrink_0()
         .items_center()
         .justify_center()
         .bg(color)
         .child(
-            text(label)
-                .text_size(px(size * 0.45))
+            badge_text
                 .font_weight(FontWeight::BOLD)
                 .text_color(SOLID_BADGE_INK),
         )
@@ -602,16 +569,16 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
                 AdaptiveColor::TRANSPARENT
             }
         })
-        .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
         .accessibility_state(move || AccessibilityState {
             selected: selected(),
             ..Default::default()
         })
         .child(collection_badge(category, &favorite, 28.0))
         .child(
-            text(collection_label(entries, category))
-                .min_w(px(0.0))
-                .text_size(px(13.0)),
+            body_text(collection_label(entries, category))
+                .tabular_nums()
+                .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
+                .min_w(px(0.0)),
         );
     register_button(
         item,
@@ -634,12 +601,7 @@ fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
         .border_1()
         .border_color(BORDER)
         .gap_2()
-        .child(
-            text("成就合辑")
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(INK),
-        )
+        .child(card_heading("成就合辑"))
         .child(collection_button(
             entries,
             Category::All,
@@ -692,7 +654,7 @@ fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
                     .border_color(BORDER)
                     .role(AccessibilityRole::Button)
                     .child(
-                        text(format!("当前合辑 · {}", category_name(&entries, current)))
+                        control_text(format!("当前合辑 · {}", category_name(&entries, current)))
                             .min_w(px(0.0)),
                     ),
                 Rc::new(move || browse.selector_open.update(|open| *open = !*open)),
@@ -763,15 +725,14 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
                         .flex_1()
                         .min_w(px(0.0))
                         .gap_1()
+                        .child(detail_title(category_name(entries, category)))
                         .child(
-                            text(category_name(entries, category))
-                                .text_size(px(20.0))
-                                .font_weight(FontWeight::BOLD),
-                        )
-                        .child(text(format!(
-                            "已完成 {}/{} · {percent}%",
-                            stats.completed, stats.total
-                        ))),
+                            control_text(format!(
+                                "已完成 {}/{} · {percent}%",
+                                stats.completed, stats.total
+                            ))
+                            .tabular_nums(),
+                        ),
                 ),
         )
         .child(
@@ -788,11 +749,11 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
                         .rounded(px(6.0))
                         .bg(HIGHLIGHT_BADGE_BG)
                         .child(
-                            text(format!(
+                            body_text(format!(
                                 "隐藏成就 {}/{}",
                                 stats.hidden_completed, stats.hidden_total
                             ))
-                            .text_size(px(13.0))
+                            .tabular_nums()
                             .text_color(HIGHLIGHT_BADGE_INK),
                         ),
                 ),
@@ -814,7 +775,7 @@ fn progress_bar(completed: usize, total: usize) -> View {
     view()
         .w_full()
         .h(px(8.0))
-        .rounded(px(4.0))
+        .rounded(px(RADIUS_INDICATOR))
         .overflow_hidden()
         .bg(BORDER)
         .child(view().h_full().w(relative(width)).bg(ACCENT))
@@ -827,8 +788,8 @@ fn reward_badge(earned: u32, total: u32) -> View {
         .rounded(px(6.0))
         .bg(INFO_BADGE_BG)
         .child(
-            text(format!("原石 {earned}/{total}"))
-                .text_size(px(13.0))
+            body_text(format!("原石 {earned}/{total}"))
+                .tabular_nums()
                 .font_weight(FontWeight::BOLD)
                 .text_color(INFO_BADGE_INK),
         )
@@ -880,7 +841,7 @@ fn filter_controls(
                 .border_1()
                 .border_color(BORDER)
                 .role(AccessibilityRole::Button)
-                .child(text(label).min_w(px(0.0))),
+                .child(control_text(label).min_w(px(0.0))),
             move |_| {
                 batch.set(Some(Rc::new(Batch {
                     name: batch_name.clone(),
@@ -891,6 +852,10 @@ fn filter_controls(
             None,
         );
         batch_handle.set(handle);
+        if browse.batch_refocus.get_untracked() {
+            browse.batch_refocus.set(false);
+            restore_focus(handle);
+        }
         toggle
     });
     let controls = view()
@@ -982,7 +947,7 @@ fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> V
         })
         .collect();
     if groups.is_empty() {
-        return view().child(text("未找到匹配的成就"));
+        return view().child(control_text("未找到匹配的成就"));
     }
     let (shown_uid, position) = browse.position.get();
     let page_count = groups.len().div_ceil(PAGE_SIZE);
@@ -1000,12 +965,15 @@ fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> V
     };
     view()
         .gap_2()
-        .child(text(format!(
-            "已完成 {} 项 · 共 {} 项 · 第 {}/{page_count} 页",
-            stats.completed,
-            stats.total,
-            page + 1
-        )))
+        .child(
+            control_text(format!(
+                "已完成 {} 项 · 共 {} 项 · 第 {}/{page_count} 页",
+                stats.completed,
+                stats.total,
+                page + 1
+            ))
+            .tabular_nums(),
+        )
         .child(
             view()
                 .flex_row()
@@ -1049,9 +1017,9 @@ fn group_view(
     let total_reward: u32 = rows.iter().map(|row| row.reward(entries)).sum();
     let hidden = rows.iter().any(|row| row.hidden(entries));
     let toggle_label = if all_completed {
-        format!("取消整组完成：{title}（{id}）")
+        format!("取消整组完成：{title}")
     } else {
-        format!("标记整组完成：{title}（{id}）")
+        format!("标记整组完成：{title}")
     };
     let toggle_save = all_rows.clone();
     let toggle_progress = progress.clone();
@@ -1077,7 +1045,7 @@ fn group_view(
     })
     .flex_row()
     .gap_2()
-    .child(text(if all_completed {
+    .child(control_text(if all_completed {
         "☑"
     } else if some_completed {
         "−"
@@ -1090,10 +1058,11 @@ fn group_view(
         .items_center()
         .gap_2()
         .child(
-            text(format!(
+            control_text(format!(
                 "{title} · 共 {total_reward} 原石 · 已完成 {completed}/{} 阶段",
                 rows.len()
             ))
+            .tabular_nums()
             .font_weight(FontWeight::BOLD)
             .min_w(px(0.0)),
         )
@@ -1129,23 +1098,23 @@ fn stage_badge(number: u32) -> View {
         5 => "V",
         _ => "…",
     };
-    view().px_2().py_1().rounded(px(5.0)).bg(BORDER).child(
-        text(label)
-            .text_size(px(12.0))
-            .font_weight(FontWeight::BOLD)
-            .text_color(MUTED_INK),
-    )
+    view()
+        .px_2()
+        .py_1()
+        .rounded(px(6.0))
+        .bg(BORDER)
+        .child(meta_text(label).font_weight(FontWeight::BOLD))
 }
 
 fn achievement_reward_badge(reward: u32) -> View {
     view()
         .px_2()
         .py_1()
-        .rounded(px(5.0))
+        .rounded(px(6.0))
         .bg(INFO_BADGE_BG)
         .child(
-            text(format!("原石 {reward}"))
-                .text_size(px(12.0))
+            meta_text(format!("原石 {reward}"))
+                .tabular_nums()
                 .font_weight(FontWeight::BOLD)
                 .text_color(INFO_BADGE_INK),
         )
@@ -1155,11 +1124,10 @@ fn hidden_badge() -> View {
     view()
         .px_2()
         .py_1()
-        .rounded(px(5.0))
+        .rounded(px(6.0))
         .bg(HIGHLIGHT_BADGE_BG)
         .child(
-            text("隐藏")
-                .text_size(px(12.0))
+            meta_text("隐藏")
                 .font_weight(FontWeight::BOLD)
                 .text_color(HIGHLIGHT_BADGE_INK),
         )
@@ -1261,7 +1229,7 @@ impl Row {
         let id = self.id;
         let label = self
             .record
-            .map_or_else(|| format!("成就 {id} · 未完成"), Record::label);
+            .map_or_else(|| "未完成".to_owned(), Record::label);
         let (label, name) = match self.entry(entries) {
             Some(entry) => {
                 let title = &entry.title;
@@ -1274,9 +1242,13 @@ impl Row {
                         )
                     },
                 );
-                (label, format!("{title}（{id}）"))
+                let name = entry.stage.map_or_else(
+                    || title.clone(),
+                    |stage| format!("{title} · 第 {} 阶段", stage.number),
+                );
+                (label, name)
             }
-            None => (label, format!("成就 {id}")),
+            None => (format!("未识别的成就 · {label}"), "未识别的成就".to_owned()),
         };
         let completed = self.completed();
         let action = if completed {
@@ -1320,7 +1292,7 @@ impl Row {
         })
         .flex_row()
         .gap_2()
-        .child(text(if completed { "☑" } else { "☐" }));
+        .child(control_text(if completed { "☑" } else { "☐" }));
         let entry = self.entry(entries);
         let mut line = view()
             .test_id(&format!("achievement-row-{id}"))
@@ -1328,7 +1300,7 @@ impl Row {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(text(label).min_w(px(0.0)))
+            .child(control_text(label).min_w(px(0.0)))
             .child(check);
         if let Some(entry) = entry {
             if let Some(stage) = entry.stage {
@@ -1342,8 +1314,14 @@ impl Row {
         view()
             .gap_1()
             .child(line)
-            .child(entry.map(|entry| text(format!("{} · v{}", entry.description, entry.version))))
-            .child(self.record.and_then(Record::completion_details).map(text))
+            .child(entry.map(|entry| {
+                control_text(format!("{} · v{}", entry.description, entry.version)).tabular_nums()
+            }))
+            .child(
+                self.record
+                    .and_then(Record::completion_details)
+                    .map(|details| control_text(details).tabular_nums()),
+            )
     }
 }
 

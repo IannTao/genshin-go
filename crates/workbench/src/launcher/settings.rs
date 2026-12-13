@@ -1,8 +1,4 @@
-use super::{
-    ACCENT, BORDER, CARD, CONTROL, DesktopHost, INK, LibraryServices, LoginItemState, MUTED_INK,
-    POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
-    WorkbenchAppearance, action_button_with, segment_button, segmented_control, toggle_switch,
-};
+use super::{DesktopHost, LibraryServices, LoginItemState, WorkbenchAppearance};
 use crate::diagnostics::{self, DiagnosticsRequest};
 use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
@@ -17,7 +13,18 @@ use genshin_go_core::settings::{
     AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference, load_at,
     save_at,
 };
-use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::components::{
+    ConfirmDialogProps, action_button_with, confirm_dialog, segment_button, segmented_control,
+    toggle_switch,
+};
+use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::tokens::{
+    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
+    PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
+};
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
+};
 use nsh_base::progress;
 use nsh_core::element::desktop::current_window;
 #[cfg(target_os = "windows")]
@@ -396,6 +403,8 @@ struct LibraryRuntime {
     used_bytes: Signal<u64>,
     limit: Signal<CacheLimit>,
     cache_message: Signal<String>,
+    confirming_reset: Signal<bool>,
+    reset_handle: Signal<Option<FocusHandle>>,
 }
 
 #[cfg(target_os = "windows")]
@@ -418,6 +427,8 @@ impl LibraryRuntime {
             used_bytes: signal(used_bytes),
             limit: signal(limit),
             cache_message: signal(String::new()),
+            confirming_reset: signal(false),
+            reset_handle: signal(None),
         }
     }
 
@@ -484,21 +495,20 @@ impl LibraryRuntime {
     }
 
     fn confirm_reset_encyclopedia(&self) {
-        let library = self.clone();
-        let answer = nsh_base::alert_dialog()
-            .title("确认重置资料包缓存？")
-            .description("会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。")
-            .cancel("cancel", "取消")
-            .destructive("reset", "确认重置")
-            .show();
-        spawn(async move {
-            if answer
-                .await
-                .is_ok_and(|result| result.action.as_deref() == Some("reset"))
-            {
-                library.reset_encyclopedia();
-            }
-        });
+        if !self.confirming_reset.get_untracked() {
+            self.confirming_reset.set(true);
+        }
+    }
+
+    fn cancel_reset_encyclopedia(&self) {
+        if self.confirming_reset.get_untracked() {
+            self.confirming_reset.set(false);
+        }
+    }
+
+    fn perform_reset_encyclopedia(&self) {
+        self.confirming_reset.set(false);
+        self.reset_encyclopedia();
     }
 
     fn reset_encyclopedia(&self) {
@@ -529,13 +539,8 @@ fn settings_card(title: &'static str, description: &'static str, controls: View)
         .border_1()
         .border_color(BORDER)
         .gap_2()
-        .child(
-            text(title)
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(INK),
-        )
-        .child(text(description).text_size(px(13.0)).text_color(MUTED_INK))
+        .child(card_heading(title))
+        .child(muted_text(description))
         .child(controls)
 }
 
@@ -557,9 +562,8 @@ fn settings_tab(
         })
         .hover(|style| style.bg(CONTROL))
         .child(
-            text(label)
+            control_text(label)
                 .px_3()
-                .text_size(px(14.0))
                 .text_color(move || if selected() { INK } else { MUTED_INK })
                 .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD)),
         )
@@ -716,9 +720,7 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                 "显示首页".to_owned()
             }))
             .child(
-                text("关闭窗口时")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                muted_text("关闭窗口时"),
             )
             .child(segmented_control([
                 segment_button(
@@ -743,15 +745,13 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                 ),
             ]))
             .child(
-                text(move || match store.settings().startup.on_close {
+                muted_text(move || match store.settings().startup.on_close {
                     OnCloseBehavior::Quit => "关闭主窗口即结束应用。".to_owned(),
                     OnCloseBehavior::Tray => {
                         "关闭主窗口会隐藏到托盘；托盘菜单的“显示主窗口”和“退出”可恢复或结束应用。"
                             .to_owned()
                     }
-                })
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                }),
             )
             .child(
                 view()
@@ -761,11 +761,11 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                     .flex_wrap()
                     .items_center()
                     .gap_3()
-                    .child(text("开机自启").text_size(px(13.0)).text_color(INK))
+                    .child(body_text("开机自启").text_color(INK))
                     .child(toggle),
             )
             .child(
-                text(move || {
+                muted_text(move || {
                     let message = login_message.get();
                     if message.is_empty() {
                         login_item_status(login_state.get()).to_owned()
@@ -773,15 +773,11 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                         message
                     }
                 })
-                .test_id("startup-login-status")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                .test_id("startup-login-status"),
             )
             .child(refresh_button)
             .child(
-                text("开机自启直接读取系统登录项，不写入 settings.json；切换回本窗口或点击“刷新状态”时会重新读取。")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                muted_text("开机自启直接读取系统登录项，不写入启动器设置文件；切换回本窗口或点击“刷新状态”时会重新读取。"),
             ),
     )
 }
@@ -811,10 +807,9 @@ fn general_settings(
                     .border_1()
                     .border_color(BORDER)
                     .child(
-                        text(message)
+                        body_text(message)
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(px(13.0))
                             .text_color(INK),
                     )
             })
@@ -872,16 +867,14 @@ fn general_settings(
                 .items_center()
                 .gap_3()
                 .child(
-                    text("界面语言")
+                    muted_text("界面语言")
                         .w(px(96.0))
-                        .flex_shrink_0()
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
+                        .flex_shrink_0(),
                 )
                 .child(
                     view()
                         .test_id("settings-language")
-                        .child(text("简体中文").text_size(px(13.0)).text_color(INK)),
+                        .child(body_text("简体中文").text_color(INK)),
                 ),
         ))
         .child(startup_settings_card(store, desktop.clone()))
@@ -994,16 +987,13 @@ fn data_cache_card(
                     .items_center()
                     .gap_3()
                     .child(
-                        text("数据库体积")
+                        muted_text("数据库体积")
                             .w(px(96.0))
-                            .flex_shrink_0()
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
+                            .flex_shrink_0(),
                     )
                     .child(
                         view().test_id("settings-database-size").child(
-                            text(size.map_or_else(|| "不可用".to_owned(), format_database_size))
-                                .text_size(px(13.0))
+                            body_text(size.map_or_else(|| "不可用".to_owned(), format_database_size)).tabular_nums()
                                 .text_color(INK),
                         ),
                     ),
@@ -1016,21 +1006,18 @@ fn data_cache_card(
                     .items_baseline()
                     .gap_3()
                     .child(
-                        text("日志目录")
+                        muted_text("日志目录")
                             .w(px(96.0))
-                            .flex_shrink_0()
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
+                            .flex_shrink_0(),
                     )
                     .child(
-                        text(logs.as_deref().map_or_else(
+                        body_text(logs.as_deref().map_or_else(
                             || "不可用".to_owned(),
                             |path| path.display().to_string(),
                         ))
                         .test_id("settings-log-directory")
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(13.0))
                         .text_color(INK),
                     ),
             )
@@ -1046,24 +1033,16 @@ fn data_cache_card(
                     .child(export_button),
             )
             .child(
-                text("诊断包包含最近日志与环境信息（版本、系统、数据目录体积、资料包版本、更新状态），保存位置由你选择。")
-                    .test_id("settings-diagnostics-note")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                muted_text("诊断包包含最近日志与环境信息（版本、系统、数据目录体积、资料包版本、更新状态），保存位置由你选择。")
+                    .test_id("settings-diagnostics-note"),
             )
             .child(
-                text(move || message.get())
-                    .test_id("settings-data-message")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                muted_text(move || message.get())
+                    .test_id("settings-data-message"),
             ),
     )
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one card keeps the disclosure, log level, log folder, and update-state reset together"
-)]
 fn advanced_settings_card(
     store: SettingsStore,
     desktop: Option<Rc<dyn DesktopHost>>,
@@ -1091,16 +1070,13 @@ fn advanced_settings_card(
                 expanded: Some(expanded.get()),
                 ..Default::default()
             })
-            .child(
-                text(move || {
-                    if expanded.get() {
-                        "收起高级选项".to_owned()
-                    } else {
-                        "展开高级选项".to_owned()
-                    }
-                })
-                .text_size(px(14.0)),
-            );
+            .child(control_text(move || {
+                if expanded.get() {
+                    "收起高级选项".to_owned()
+                } else {
+                    "展开高级选项".to_owned()
+                }
+            }));
         genshin_go_ui::keyboard::register_button(
             frame,
             Rc::new(move || expanded.set(!expanded.get())),
@@ -1127,7 +1103,7 @@ fn advanced_settings_card(
                         .w_full()
                         .min_w(px(0.0))
                         .gap_2()
-                        .child(text("日志级别").text_size(px(13.0)).text_color(MUTED_INK))
+                        .child(muted_text("日志级别"))
                         .child(segmented_control([
                             log_level_button(store, LogLevel::Error, "log-level-error", "错误"),
                             log_level_button(store, LogLevel::Warn, "log-level-warn", "警告"),
@@ -1135,20 +1111,18 @@ fn advanced_settings_card(
                             log_level_button(store, LogLevel::Debug, "log-level-debug", "调试"),
                         ]))
                         .child(
-                            text(move || {
+                            muted_text(move || {
                                 format!(
-                                    "当前：{}。RUST_LOG 环境变量在开发启动时优先于此设置。",
+                                    "当前：{}。开发调试时可用环境变量覆盖此设置。",
                                     log_level_label(store.settings().logging.level)
                                 )
                             })
-                            .test_id("settings-log-level-note")
-                            .text_size(px(13.0))
-                            .text_color(MUTED_INK),
+                            .test_id("settings-log-level-note"),
                         )
                         .child(
                             view()
                                 .test_id("settings-advanced-message")
-                                .child(text(move || message.get()).text_size(px(13.0)).text_color(MUTED_INK)),
+                                .child(muted_text(move || message.get())),
                         )
                         .child(
                             view()
@@ -1166,9 +1140,7 @@ fn advanced_settings_card(
                                 .child(reset_update_button(confirming_reset)),
                         )
                         .child(
-                            text("重置更新状态只清除 updates/state.json；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。")
-                                .text_size(px(13.0))
-                                .text_color(MUTED_INK),
+                            muted_text("重置更新状态只清除更新状态文件；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。"),
                         )
                         .child(reset_update_dialog(
                             directory.clone(),
@@ -1240,7 +1212,7 @@ fn reset_update_dialog(
                 cancel_test_id: "update-state-reset-cancel",
                 accept_test_id: "update-state-reset-confirm",
                 title: "确认重置更新状态？".into(),
-                body: "会删除 updates/state.json，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。".into(),
+                body: "会删除更新状态文件，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。".into(),
                 cancel_label: "取消".into(),
                 accept_label: "确认重置".into(),
                 destructive: false,
@@ -1277,7 +1249,7 @@ fn log_level_button(
     level: LogLevel,
     test_id: &'static str,
     label: &'static str,
-) -> View {
+) -> genshin_go_ui::components::SegmentButton {
     segment_button(
         test_id,
         label,
@@ -1340,7 +1312,9 @@ fn update_failure_needs_release(message: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 fn friendly_update_failure(message: &str) -> String {
-    if update_failure_needs_release(message) {
+    if message.contains("目录不可写") {
+        "当前目录不可写，请从发布页手动下载新版本。".into()
+    } else if update_failure_needs_release(message) {
         "当前安装方式不支持应用内更新，请从发布页手动下载新版本。".into()
     } else if message.contains("空间不足") || message.contains("磁盘空间") {
         "磁盘空间不足，请清理空间后重试。".into()
@@ -1402,12 +1376,8 @@ fn update_notes_view(notes: &str) -> View {
         .test_id("update-notes")
         .w_full()
         .min_w(px(0.0))
-        .child(text(shown).text_size(px(13.0)).text_color(MUTED_INK))
-        .child(
-            text("更新说明仅显示前 6 行。")
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        )
+        .child(muted_text(shown).tabular_nums())
+        .child(meta_text("更新说明仅显示前 6 行。"))
 }
 
 #[cfg(target_os = "windows")]
@@ -1537,19 +1507,18 @@ fn update_progress(update: &UpdateRuntime) -> impl IntoElement {
                 .min_w(px(0.0))
                 .gap_2()
                 .child(
-                    text(format!(
+                    muted_text(format!(
                         "已下载 {} / {}",
                         format_megabytes(current.downloaded_bytes),
                         format_megabytes(total)
                     ))
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                    .tabular_nums(),
                 )
                 .child(
                     progress()
                         .value(move || progress_percent(state.get().downloaded_bytes, total))
-                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(4.0)).bg(CONTROL))
-                        .indicator_style(|style| style.bg(ACCENT).rounded(px(4.0)))
+                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(2.0)).bg(CONTROL))
+                        .indicator_style(|style| style.bg(ACCENT).rounded(px(2.0)))
                         .w_full(),
                 ),
         )
@@ -1713,8 +1682,8 @@ fn app_update_card(
             .gap_3()
             .child(
                 view().test_id("update-version").child(
-                    text(format!("当前版本 {current_version}"))
-                        .text_size(px(13.0))
+                    body_text(format!("当前版本 {current_version}"))
+                        .tabular_nums()
                         .text_color(INK),
                 ),
             )
@@ -1723,7 +1692,7 @@ fn app_update_card(
                     .w_full()
                     .min_w(px(0.0))
                     .gap_2()
-                    .child(text("更新通道").text_size(px(13.0)).text_color(MUTED_INK))
+                    .child(muted_text("更新通道"))
                     .child(segmented_control([
                         segment_button(
                             "update-channel-stable",
@@ -1759,15 +1728,15 @@ fn app_update_card(
                     .flex_wrap()
                     .items_center()
                     .gap_3()
-                    .child(text("应用自动检查").text_size(px(13.0)).text_color(INK))
+                    .child(body_text("应用自动检查").text_color(INK))
                     .child(auto_check),
             )
             .child(
-                text(move || update_status_text(&state.get()))
+                body_text(move || update_status_text(&state.get()))
+                    .tabular_nums()
                     .test_id("update-status")
                     .w_full()
                     .min_w(px(0.0))
-                    .text_size(px(13.0))
                     .text_color(INK),
             )
             .child(update_progress(update))
@@ -1796,15 +1765,14 @@ fn app_update_card(
                 update_actions(&actions, desktop.clone(), &actions.state.get())
             }))
             .child(
-                text({
+                muted_text({
                     let update = update.clone();
                     move || update_message_text(&update)
                 })
+                .tabular_nums()
                 .test_id("update-message")
                 .w_full()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                .min_w(px(0.0)),
             )
             .child(check_button)
             .child(beta_channel_dialog(update, store)),
@@ -1823,9 +1791,9 @@ fn updates_settings(
             "应用更新",
             "当前环境无法读取应用更新状态。",
             view().child(
-                text(format!("当前版本 {}", crate::app_version::version()))
+                body_text(format!("当前版本 {}", crate::app_version::version()))
+                    .tabular_nums()
                     .test_id("update-version")
-                    .text_size(px(13.0))
                     .text_color(INK),
             ),
         ),
@@ -1837,11 +1805,9 @@ fn updates_settings(
     page.child(settings_card(
         "游戏资料包",
         "资料包会自动检查更新；需要立即检查时，可在资料库手动检查。",
-        view().w_full().min_w(px(0.0)).child(
-            text("资料包自动检查开关位于「资料库」页，更新下载也只在资料库触发。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        ),
+        view().w_full().min_w(px(0.0)).child(muted_text(
+            "资料包自动检查开关位于「资料库」页，更新下载也只在资料库触发。",
+        )),
     ))
 }
 
@@ -1854,9 +1820,9 @@ fn updates_settings_without_service(store: SettingsStore) -> View {
             "应用更新",
             "应用更新由 Windows 桌面版提供。",
             view().child(
-                text(format!("当前版本 {}", crate::app_version::version()))
+                body_text(format!("当前版本 {}", crate::app_version::version()))
+                    .tabular_nums()
                     .test_id("update-version")
-                    .text_size(px(13.0))
                     .text_color(INK),
             ),
         ))
@@ -1865,18 +1831,14 @@ fn updates_settings_without_service(store: SettingsStore) -> View {
             "资料包会自动检查更新；需要立即检查时，可在资料库手动检查。",
             view(),
         ))
-        .child(
-            text(move || {
-                if store.settings().updates.app.auto_check {
-                    "已开启应用自动检查。"
-                } else {
-                    "已关闭应用自动检查。"
-                }
-                .to_owned()
-            })
-            .text_size(px(13.0))
-            .text_color(MUTED_INK),
-        )
+        .child(muted_text(move || {
+            if store.settings().updates.app.auto_check {
+                "已开启应用自动检查。"
+            } else {
+                "已关闭应用自动检查。"
+            }
+            .to_owned()
+        }))
 }
 
 fn database_bytes(directory: &Path) -> u64 {
@@ -1955,33 +1917,33 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
                 PRIMARY_INK
             }
         })
-        .child(
-            text(move || {
-                if refreshing.get() {
-                    "正在检查更新…".to_owned()
-                } else {
-                    "检查更新".to_owned()
-                }
-            })
-            .text_size(px(14.0)),
-        );
+        .child(control_text(move || {
+            if refreshing.get() {
+                "正在检查更新…".to_owned()
+            } else {
+                "检查更新".to_owned()
+            }
+        }));
     let refresh_button = genshin_go_ui::keyboard::register_button(
         refresh_button,
         Rc::new(move || refresh.refresh()),
         Some(Rc::new(move || !refreshing.get())),
     )
     .0;
-    let (reset_button, _) = super::action_button_with(
+    let (reset_button, reset_handle) = action_button_with(
         "重置资料包缓存",
         move || reset.confirm_reset_encyclopedia(),
         None,
     );
+    library.reset_handle.set(reset_handle);
     let reset_button = reset_button
         .test_id("encyclopedia-reset")
         .bg(CARD)
         .text_color(INK)
         .border_1()
         .border_color(BORDER);
+    let dialog_library = library.clone();
+    let dialog_check = library.confirming_reset;
 
     settings_card(
         "游戏资料包",
@@ -2028,7 +1990,7 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
                             .p_3()
                             .rounded(px(6.0))
                             .bg(CONTROL)
-                            .child(text(warning).text_size(px(13.0)).text_color(INK))
+                            .child(body_text(warning).text_color(INK))
                     })
             }))
             .child(
@@ -2040,26 +2002,45 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
                     .flex_wrap()
                     .items_center()
                     .gap_3()
-                    .child(text("资料包自动检查").text_size(px(13.0)).text_color(INK))
+                    .child(body_text("资料包自动检查").text_color(INK))
                     .child(auto_check),
             )
-            .child(
-                text("关闭后启动时不再自动检查更新；手动检查仍可使用，已有缓存继续可用。")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            )
+            .child(muted_text(
+                "关闭后启动时不再自动检查更新；手动检查仍可使用，已有缓存继续可用。",
+            ))
             .child(refresh_button)
             .child(reset_button)
-            .child(
-                text("重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            )
-            .child(
-                text(move || refresh_message.get())
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            ),
+            .child(muted_text(
+                "重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
+            ))
+            .child(muted_text(move || refresh_message.get()))
+            .child(when(
+                move || dialog_check.get(),
+                move || reset_encyclopedia_dialog(&dialog_library),
+            )),
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn reset_encyclopedia_dialog(library: &LibraryRuntime) -> nsh_core::element::Dialog {
+    let cancel = library.clone();
+    let accept = library.clone();
+    confirm_dialog(
+        ConfirmDialogProps {
+            dialog_test_id: "encyclopedia-reset-dialog",
+            card_test_id: "encyclopedia-reset-card",
+            body_test_id: "encyclopedia-reset-body",
+            cancel_test_id: "encyclopedia-reset-cancel",
+            accept_test_id: "encyclopedia-reset-confirm",
+            title: "确认重置资料包缓存？".into(),
+            body: "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。".into(),
+            cancel_label: "取消".into(),
+            accept_label: "确认重置".into(),
+            destructive: true,
+            restore_to: library.reset_handle.get_untracked(),
+        },
+        move || cancel.cancel_reset_encyclopedia(),
+        move || accept.perform_reset_encyclopedia(),
     )
 }
 
@@ -2071,8 +2052,7 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
     let set_limit = library.clone();
     let clear = library.clone();
     let active_limit = move || limit.get().megabytes().saturating_mul(megabyte());
-    let (clear_button, _) =
-        super::action_button_with("清理图片缓存", move || clear.clear_cache(), None);
+    let (clear_button, _) = action_button_with("清理图片缓存", move || clear.clear_cache(), None);
     let clear_button = clear_button
         .test_id("image-cache-clear")
         .bg(CARD)
@@ -2098,34 +2078,29 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
         "头像与图标按需保存在本机，超过上限时会优先清理最久未使用的图片。",
         view()
             .gap_2()
-            .child(text(move || {
-                format!(
-                    "已用 {} / {}",
-                    format_megabytes(used_bytes.get()),
-                    format_megabytes(active_limit())
-                )
-            }))
+            .child(
+                control_text(move || {
+                    format!(
+                        "已用 {} / {}",
+                        format_megabytes(used_bytes.get()),
+                        format_megabytes(active_limit())
+                    )
+                })
+                .tabular_nums(),
+            )
             .child(
                 view().test_id("image-cache-progress").w_full().child(
                     progress()
                         .value(move || progress_percent(used_bytes.get(), active_limit()))
-                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(4.0)).bg(CONTROL))
-                        .indicator_style(|style| style.bg(ACCENT).rounded(px(4.0)))
+                        .track_style(|style| style.h(px(8.0)).w_full().rounded(px(2.0)).bg(CONTROL))
+                        .indicator_style(|style| style.bg(ACCENT).rounded(px(2.0)))
                         .w_full(),
                 ),
             )
-            .child(
-                text("缓存空间上限")
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            )
+            .child(muted_text("缓存空间上限"))
             .child(limit_row)
             .child(clear_button)
-            .child(
-                text(move || cache_message.get())
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
-            ),
+            .child(muted_text(move || cache_message.get()).tabular_nums()),
     )
 }
 
@@ -2147,13 +2122,12 @@ fn detail_row(
         .flex_row()
         .items_center()
         .gap_3()
+        .child(muted_text(label).w(px(96.0)))
         .child(
-            text(label)
-                .text_size(px(13.0))
-                .text_color(MUTED_INK)
-                .w(px(96.0)),
+            view()
+                .test_id(test_id)
+                .child(control_text(value).tabular_nums()),
         )
-        .child(view().test_id(test_id).child(text(value)))
 }
 
 fn about_settings() -> View {
@@ -2166,9 +2140,10 @@ fn about_settings() -> View {
             view().child(
                 view()
                     .test_id("about-version")
-                    .child(text(format!("版本 {}", crate::app_version::version())))
-                    .text_size(px(13.0))
-                    .text_color(MUTED_INK),
+                    .child(
+                        meta_text(format!("版本 {}", crate::app_version::version()))
+                            .tabular_nums(),
+                    ),
             ),
         ))
         .child(settings_card(
@@ -2256,12 +2231,10 @@ fn license_entry(entry: &AboutLicense) -> View {
                 .items_center()
                 .gap_2()
                 .child(
-                    text(entry.name)
+                    control_text(entry.name)
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(INK),
+                        .font_weight(FontWeight::BOLD),
                 )
                 .child(
                     view()
@@ -2271,19 +2244,10 @@ fn license_entry(entry: &AboutLicense) -> View {
                         .py(px(2.0))
                         .rounded(px(6.0))
                         .bg(badge_bg)
-                        .child(
-                            text(entry.badge)
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(badge_ink),
-                        ),
+                        .child(eyebrow_text(entry.badge).text_color(badge_ink)),
                 ),
         )
-        .child(
-            text(entry.description)
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
-        )
+        .child(meta_text(entry.description))
 }
 
 pub(super) fn settings_page(
@@ -2358,7 +2322,7 @@ pub(super) fn settings_page(
                     Some(library) => library_settings(runtime.store(), library).into_element(),
                     None => view()
                         .test_id("settings-library")
-                        .child(text("无法确定本机数据目录，游戏资料库不可用。"))
+                        .child(control_text("无法确定本机数据目录，游戏资料库不可用。"))
                         .into_element(),
                 }
             }
@@ -2375,17 +2339,23 @@ pub(super) fn settings_page(
 
 #[cfg(target_os = "windows")]
 fn format_time(seconds: u64) -> String {
-    let seconds = i64::try_from(seconds).unwrap_or(i64::MAX);
+    let Ok(seconds) = i64::try_from(seconds) else {
+        return "未知时间".to_owned();
+    };
     chrono::DateTime::from_timestamp(seconds, 0).map_or_else(
-        || seconds.to_string(),
-        |time| time.format("%Y-%m-%d %H:%M UTC").to_string(),
+        || "未知时间".to_owned(),
+        |time| {
+            time.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        },
     )
 }
 
 #[cfg(target_os = "windows")]
 fn format_update_time(seconds: i64) -> String {
     chrono::DateTime::from_timestamp(seconds, 0).map_or_else(
-        || seconds.to_string(),
+        || "未知时间".to_owned(),
         |time| {
             time.with_timezone(&chrono::Local)
                 .format("%Y-%m-%d %H:%M")
@@ -2428,6 +2398,19 @@ const fn megabyte() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn update_failure_copy_names_the_read_only_directory() {
+        assert_eq!(
+            friendly_update_failure("当前目录不可写，请从发布页手动下载新版本"),
+            "当前目录不可写，请从发布页手动下载新版本。"
+        );
+        assert_eq!(
+            friendly_update_failure("当前运行方式不支持应用内更新，请从发布页手动下载"),
+            "当前安装方式不支持应用内更新，请从发布页手动下载新版本。"
+        );
+    }
 
     #[test]
     fn saved_preference_decides_when_the_override_is_absent() {

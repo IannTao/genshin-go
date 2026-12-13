@@ -1,7 +1,11 @@
-use super::{
-    BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, Page, SURFACE,
-    WorkbenchAppearance, icon_svg, styled_tooltip,
+use super::{Page, WorkbenchAppearance};
+use genshin_go_ui::components::{
+    IconSize, StyledTooltipProps, TooltipOffset, icon_svg, styled_tooltip,
 };
+use genshin_go_ui::tokens::{
+    BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, SURFACE,
+};
+use genshin_go_ui::typography::{control_text, muted_text, page_title};
 use nsh_core::AccessibilityCurrent;
 use nsh_core::prelude::*;
 use std::rc::Rc;
@@ -25,6 +29,8 @@ pub(super) fn sidebar(
         .gap_1()
         .bg(SURFACE)
         .text_color(INK)
+        .role(AccessibilityRole::Navigation)
+        .label("主导航")
         .child(
             scroll().flex_1().min_h(px(0.0)).child(
                 view().gap_1().children(
@@ -45,7 +51,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
     let meta = target.meta();
     let button = view()
         .test_id(meta.test_id)
-        .h(px(38.0))
+        .h(px(40.0))
         .rounded(px(6.0))
         .flex_row()
         .items_center()
@@ -57,12 +63,13 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
             current: selected().then_some(AccessibilityCurrent::Page),
             ..Default::default()
         })
-        .bg(move || if selected() { NAV_ACTIVE_BG } else { SURFACE })
+        .bg(SURFACE)
         .hover(|style| style.bg(NAV_HOVER_BG))
+        .selected(|style| style.bg(NAV_ACTIVE_BG))
         .tooltip(styled_tooltip(
-            Placement::Right,
-            8.0,
-            move || !appearance.is_collapsed(),
+            StyledTooltipProps::new(Placement::Right)
+                .offset(TooltipOffset::Loose)
+                .disabled(move || !appearance.is_collapsed()),
             meta.label,
         ))
         .child(
@@ -73,7 +80,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                 .items_center()
                 .gap_3()
                 .style_when(move || appearance.is_collapsed(), Styled::justify_center)
-                .child(icon_svg(meta.icon, 20.0).text_color(move || {
+                .child(icon_svg(meta.icon, IconSize::Medium).text_color(move || {
                     if selected() {
                         NAV_ACTIVE_INK
                     } else {
@@ -81,8 +88,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                     }
                 }))
                 .child(
-                    text(meta.label)
-                        .text_size(px(14.0))
+                    control_text(meta.label)
                         .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
                         .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
                         .style_when(move || appearance.is_collapsed(), Styled::hidden),
@@ -137,16 +143,18 @@ pub(super) fn panel_with_actions<E: IntoElement>(
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .gap_1()
-                                .child(text(target.label()).text_size(px(30.0)).text_color(INK))
+                                .child(page_title(target.label()).tabular_nums())
                                 .child(
-                                    text(target.subtitle())
+                                    muted_text(target.subtitle())
+                                        .tabular_nums()
                                         .w_full()
-                                        .min_w(px(0.0))
-                                        .text_size(px(13.0))
-                                        .text_color(MUTED_INK),
+                                        .min_w(px(0.0)),
                                 ),
                         )
-                        .child(actions()),
+                        .child(genshin_go_ui::keyboard::with_scope(
+                            move || page.get_untracked() == target,
+                            actions,
+                        )),
                 )
                 .child(body.into_element()),
         )

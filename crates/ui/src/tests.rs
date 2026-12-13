@@ -1,18 +1,28 @@
 use crate::{
     components::{
-        ConfirmDialogProps, alert_banner, card_surface, confirm_dialog, empty_state, field_row,
-        pill_badge, primary_button, progress_bar, reactive_tone_badge, segment_button,
-        segmented_control, status_dot, status_strip, styled_input,
+        BadgeTone, ConfirmDialogProps, DotSize, IconSize, ProgressSize, ProgressTone, StatusTone,
+        StyledInputProps, StyledTooltipProps, TooltipOffset, alert_banner, button, card_button,
+        card_surface, confirm_dialog, danger_button, empty_state, field_row, hairline, icon_button,
+        icon_svg, pill_badge, primary_button, progress_bar, property_line, property_line_tabular,
+        quiet_badge, reactive_tone_badge, segment_button, segmented_control, selectable_button,
+        status_dot, status_strip, styled_input_with, styled_tooltip, toggle_switch,
+        toggle_switch_with, tone_badge,
     },
-    keyboard::{KeyboardFocus, register_button_with_handle},
+    keyboard::{KeyboardFocus, register_button, register_button_with_handle, with_scope},
     tokens::{
-        ACCENT, CATEGORY_PALETTE, INK, MUTED_INK, PAPER, PRIMARY_BG, PRIMARY_INK, PROGRESS_TRACK,
-        SUBTLE_BADGE_BG, Tone,
+        BODY_INK, BUTTON_HOVER_BG, BUTTON_PRESS_BG, CARD, CARD_HOVER_BG, CATEGORY_PALETTE,
+        DANGER_BG, DANGER_HOVER_BG, DANGER_INK, DANGER_PRESS_BG, DANGER_SOLID_BG, DANGER_SOLID_INK,
+        HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK, INK, MUTED_INK,
+        NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, PAPER, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
+        PRIMARY_BG, PRIMARY_HOVER_BG, PRIMARY_INK, PRIMARY_PRESS_BG, RARITY_FIVE_BG,
+        RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
+        SUBTLE_BADGE_BG, Tone, WARNING_BADGE_BG, WARNING_BADGE_INK,
     },
 };
 use nsh_core::{
     ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
     PayloadValue, Points, ROOT_ID,
+    color::Rgba,
     element::Root,
     keymap::{KeyMatch, Keymap, Keystroke},
     prelude::*,
@@ -138,6 +148,21 @@ impl UiHarness {
         Ok(())
     }
 
+    fn cancel(&mut self, test_id: &str) -> Result<(), String> {
+        let id = *self
+            .ids
+            .get(test_id)
+            .ok_or_else(|| format!("missing node for test_id {test_id}"))?;
+        if !self
+            .core
+            .component_event(id, EventKind::RequestClose, &EventPayload::None)
+        {
+            return Err(format!("node {test_id} did not handle cancel"));
+        }
+        self.sync();
+        Ok(())
+    }
+
     fn press_key(&mut self, key: &str) -> Result<(), String> {
         let keystroke = Keystroke::parse_with(key, false)
             .map_err(|error| format!("invalid keystroke {key}: {error}"))?;
@@ -256,11 +281,29 @@ fn DialogProbe() -> impl IntoElement {
     ))
 }
 
+thread_local! {
+    static DARK_SHOWCASE: Cell<bool> = const { Cell::new(false) };
+}
+
+const PROBE_ICON: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"9\"/></svg>";
+
 #[component]
 fn ShowcaseProbe() -> impl IntoElement {
     let _focus = KeyboardFocus::install();
+    if DARK_SHOWCASE.with(Cell::get) {
+        set_color_scheme(Appearance::Dark);
+    }
     let selected = signal(0_u8);
     let query = signal(String::new());
+    let toggled = signal(false);
+    let (switch, _) = toggle_switch_with(
+        "probe-toggle",
+        "示例开关",
+        move || toggled.get(),
+        move || toggled.update(|value| *value = !*value),
+        || true,
+    );
+    let (disabled_switch, _) = toggle_switch("probe-toggle-disabled", "禁用开关", || false, || {});
     view()
         .w_full()
         .p_4()
@@ -278,8 +321,10 @@ fn ShowcaseProbe() -> impl IntoElement {
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(status_dot(8.0, ACCENT).test_id("probe-dot"))
-                .child(pill_badge("内置", SUBTLE_BADGE_BG, MUTED_INK).test_id("probe-pill"))
+                .child(status_dot(DotSize::Medium, StatusTone::Accent).test_id("probe-dot"))
+                .child(pill_badge("内置", BadgeTone::Subtle).test_id("probe-pill"))
+                .child(quiet_badge("中性").test_id("probe-quiet-badge"))
+                .child(tone_badge("警告", Tone::Warning).test_id("probe-tone-badge"))
                 .child(
                     reactive_tone_badge(
                         move || {
@@ -301,10 +346,11 @@ fn ShowcaseProbe() -> impl IntoElement {
                     .test_id("probe-reactive-badge"),
                 ),
         )
-        .child(progress_bar(8.0, PROGRESS_TRACK, ACCENT, move || 0.5).test_id("probe-progress"))
         .child(
-            alert_banner(Tone::Warning, "部分资料缺失，已保留离线缓存。").test_id("probe-banner"),
+            progress_bar(move || 0.5, ProgressTone::Accent, ProgressSize::Regular)
+                .test_id("probe-progress"),
         )
+        .child(alert_banner(Tone::Danger, "任务失败，请稍后重试。").test_id("probe-danger-banner"))
         .child(
             empty_state(
                 "尚未选择游戏 UID",
@@ -313,6 +359,62 @@ fn ShowcaseProbe() -> impl IntoElement {
             )
             .test_id("probe-empty"),
         )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(button("标准按钮", || {}).test_id("probe-button"))
+                .child(danger_button("危险操作", || {}).test_id("probe-danger-button"))
+                .child(
+                    button("带提示", || {})
+                        .test_id("probe-tooltip-button")
+                        .tooltip(styled_tooltip(
+                            StyledTooltipProps::new(Placement::Top).offset(TooltipOffset::Loose),
+                            "提示文字",
+                        )),
+                )
+                .child(icon_button(
+                    "probe-icon-button",
+                    || "示例图标",
+                    AccessibilityState::default,
+                    || PROBE_ICON,
+                    || {},
+                ))
+                .child(icon_svg(PROBE_ICON, IconSize::Small).test_id("probe-icon")),
+        )
+        .child(
+            card_button(|| {})
+                .test_id("probe-card-button")
+                .child(text("可点击卡片").text_size(px(13.0))),
+        )
+        .child(hairline().test_id("probe-hairline"))
+        .child(
+            view()
+                .gap_1()
+                .child(property_line("UID", "123456789").test_id("probe-property"))
+                .child(property_line_tabular("版本", "7.2.0").test_id("probe-property-tabular")),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(switch)
+                .child(
+                    text(move || if toggled.get() { "开" } else { "关" })
+                        .test_id("probe-toggle-state")
+                        .text_size(px(13.0)),
+                )
+                .child(disabled_switch),
+        )
+        .child(selectable_button(
+            "probe-selectable",
+            "筛选项",
+            move || selected.get() == 0,
+            move || selected.set(0),
+        ))
         .child(
             card_surface()
                 .test_id("probe-card")
@@ -333,13 +435,24 @@ fn ShowcaseProbe() -> impl IntoElement {
                 .child(
                     field_row(
                         "输入测试",
-                        styled_input()
-                            .test_id("probe-input")
-                            .value(move || query.get())
-                            .on_change(move |value: &str| query.set(value.to_owned())),
+                        styled_input_with(StyledInputProps {
+                            invalid: true,
+                            disabled: false,
+                        })
+                        .test_id("probe-input")
+                        .value(move || query.get())
+                        .on_change(move |value: &str| query.set(value.to_owned())),
                         Some("请填写有效标识".into()),
                     )
                     .test_id("probe-field"),
+                )
+                .child(
+                    styled_input_with(StyledInputProps {
+                        invalid: false,
+                        disabled: true,
+                    })
+                    .test_id("probe-input-disabled")
+                    .value("不可编辑"),
                 ),
         )
 }
@@ -355,23 +468,36 @@ fn confirm_dialog_defaults_enter_and_escape_to_cancel_and_traps_tab() -> Result<
     assert_eq!(DIALOG_COUNTS.with(Cell::get), (1, 0));
     assert!(!app.ids.contains_key("probe-dialog"));
 
-    // Pressing Escape cancels safely.
+    // Pressing Escape cancels safely through the native dialog request exactly once.
     app.press("probe-trigger")?;
-    app.press_key("escape")?;
+    app.cancel("probe-dialog")?;
     assert_eq!(DIALOG_COUNTS.with(Cell::get), (2, 0));
+    assert!(!app.ids.contains_key("probe-dialog"));
+
+    // Closing restores the trigger's focus: Enter opens the dialog again.
+    app.press_key("enter")?;
+    assert!(app.ids.contains_key("probe-dialog"));
+    app.cancel("probe-dialog")?;
+    assert_eq!(DIALOG_COUNTS.with(Cell::get), (3, 0));
 
     // One Tab moves from Cancel to Accept; Enter then confirms.
     app.press("probe-trigger")?;
     app.press_key("tab")?;
     app.press_key("enter")?;
-    assert_eq!(DIALOG_COUNTS.with(Cell::get), (2, 1));
+    assert_eq!(DIALOG_COUNTS.with(Cell::get), (3, 1));
+
+    // Shift+Tab wraps backward from Cancel to Accept; Enter confirms.
+    app.press("probe-trigger")?;
+    app.press_key("shift+tab")?;
+    app.press_key("enter")?;
+    assert_eq!(DIALOG_COUNTS.with(Cell::get), (3, 2));
 
     // Two Tabs inside the modal trap loop back to Cancel without escaping to trigger.
     app.press("probe-trigger")?;
     app.press_key("tab")?;
     app.press_key("tab")?;
     app.press_key("enter")?;
-    assert_eq!(DIALOG_COUNTS.with(Cell::get), (3, 1));
+    assert_eq!(DIALOG_COUNTS.with(Cell::get), (4, 2));
     Ok(())
 }
 
@@ -381,16 +507,32 @@ fn shared_components_fit_wide_and_narrow_viewports() -> Result<(), String> {
         "probe-strip",
         "probe-dot",
         "probe-pill",
+        "probe-quiet-badge",
+        "probe-tone-badge",
         "probe-reactive-badge",
         "probe-progress",
-        "probe-banner",
+        "probe-danger-banner",
         "probe-empty",
         "probe-empty-cta",
+        "probe-button",
+        "probe-danger-button",
+        "probe-tooltip-button",
+        "probe-icon-button",
+        "probe-icon",
+        "probe-card-button",
+        "probe-hairline",
+        "probe-property",
+        "probe-property-tabular",
+        "probe-toggle",
+        "probe-toggle-disabled",
+        "probe-toggle-state",
+        "probe-selectable",
         "probe-card",
         "probe-seg-a",
         "probe-seg-b",
         "probe-field",
         "probe-input",
+        "probe-input-disabled",
     ];
     let mut app = UiHarness::open::<ShowcaseProbe>(1040.0, 720.0);
     for id in ids {
@@ -406,10 +548,328 @@ fn shared_components_fit_wide_and_narrow_viewports() -> Result<(), String> {
 }
 
 #[test]
+fn shared_components_render_in_the_dark_theme() -> Result<(), String> {
+    DARK_SHOWCASE.with(|flag| flag.set(true));
+    let result = (|| {
+        let app = UiHarness::open::<ShowcaseProbe>(1040.0, 720.0);
+        for id in [
+            "probe-strip",
+            "probe-pill",
+            "probe-progress",
+            "probe-card",
+            "probe-seg-a",
+            "probe-toggle",
+        ] {
+            app.assert_within_viewport(id, 1040.0)?;
+        }
+        Ok(())
+    })();
+    DARK_SHOWCASE.with(|flag| flag.set(false));
+    result
+}
+
+#[test]
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "these assertions pin the motion budget constants themselves"
+)]
+fn motion_tokens_stay_within_the_desktop_budget() {
+    use crate::motion;
+    assert!(motion::MICRO_MS <= 120.0);
+    assert!((100.0..=160.0).contains(&motion::PRESS_MS));
+    assert!((motion::PRESS_SCALE - 0.97).abs() < f32::EPSILON);
+    assert!(motion::ICON_PRESS_SCALE < motion::PRESS_SCALE);
+    assert!((200.0..=350.0).contains(&motion::DIALOG_ENTER_MS));
+    assert!(motion::DIALOG_EXIT_MS < motion::DIALOG_ENTER_MS);
+    assert!(motion::DIALOG_ENTER_SCALE > 0.9 && motion::DIALOG_ENTER_SCALE < 1.0);
+    assert!(motion::LAYOUT_MS <= 200.0);
+    assert!(motion::TOOLTIP_FIRST_DELAY_MS >= 150.0);
+    assert!(motion::TOOLTIP_EXIT_MS < 150.0);
+}
+
+#[test]
 fn dual_theme_tokens_keep_foreground_and_background_distinct() {
     assert_ne!(INK.light, PAPER.light);
     assert_ne!(INK.dark, PAPER.dark);
     assert_ne!(PRIMARY_INK.light, PRIMARY_BG.light);
     assert_ne!(PRIMARY_INK.dark, PRIMARY_BG.dark);
     assert_eq!(CATEGORY_PALETTE.len(), 8);
+}
+
+fn relative_luminance(color: Hsla) -> f32 {
+    fn linear(channel: f32) -> f32 {
+        if channel <= 0.040_45 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let Rgba { r, g, b, .. } = color.to_rgb();
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+fn contrast_ratio(foreground: AdaptiveColor, background: AdaptiveColor, dark: bool) -> f32 {
+    let (foreground, background) = if dark {
+        (foreground.dark, background.dark)
+    } else {
+        (foreground.light, background.light)
+    };
+    let foreground = relative_luminance(foreground);
+    let background = relative_luminance(background);
+    let (lighter, darker) = if foreground > background {
+        (foreground, background)
+    } else {
+        (background, foreground)
+    };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+#[test]
+fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
+    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 22] = [
+        ("正文/卡片", INK, CARD),
+        ("辅助正文/画布", BODY_INK, PAPER),
+        ("弱化文本/画布", MUTED_INK, PAPER),
+        ("主按钮", PRIMARY_INK, PRIMARY_BG),
+        ("主按钮悬停", PRIMARY_INK, PRIMARY_HOVER_BG),
+        ("主按钮按压", PRIMARY_INK, PRIMARY_PRESS_BG),
+        ("次按钮悬停", INK, BUTTON_HOVER_BG),
+        ("次按钮按压", INK, BUTTON_PRESS_BG),
+        ("可点击卡片悬停", INK, CARD_HOVER_BG),
+        ("危险按钮", DANGER_SOLID_INK, DANGER_SOLID_BG),
+        ("危险按钮悬停", DANGER_SOLID_INK, DANGER_HOVER_BG),
+        ("危险按钮按压", DANGER_SOLID_INK, DANGER_PRESS_BG),
+        ("危险横幅", DANGER_INK, DANGER_BG),
+        ("正向徽标", POSITIVE_BADGE_INK, POSITIVE_BADGE_BG),
+        ("负向徽标", NEGATIVE_BADGE_INK, NEGATIVE_BADGE_BG),
+        ("警告徽标", WARNING_BADGE_INK, WARNING_BADGE_BG),
+        ("信息徽标", INFO_BADGE_INK, INFO_BADGE_BG),
+        ("高亮徽标", HIGHLIGHT_BADGE_INK, HIGHLIGHT_BADGE_BG),
+        ("五星徽标", RARITY_FIVE_INK, RARITY_FIVE_BG),
+        ("四星徽标", RARITY_FOUR_INK, RARITY_FOUR_BG),
+        ("其他稀有度徽标", RARITY_OTHER_INK, RARITY_OTHER_BG),
+        ("弱化徽标", MUTED_INK, SUBTLE_BADGE_BG),
+    ];
+    for (label, foreground, background) in pairs {
+        for (theme, dark) in [("浅色", false), ("深色", true)] {
+            let ratio = contrast_ratio(foreground, background, dark);
+            assert!(
+                ratio >= 4.5,
+                "{theme}主题「{label}」对比度 {ratio:.2}:1 低于 WCAG AA 4.5:1"
+            );
+        }
+    }
+}
+
+thread_local! {
+    static PROBE_PRESSES: Cell<(u32, u32, u32)> = const { Cell::new((0, 0, 0)) };
+}
+
+#[component]
+fn KeyboardProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    let hidden_scope = signal(false);
+    let visible = register_button(
+        view()
+            .test_id("probe-visible-button")
+            .px_4()
+            .py_2()
+            .role(AccessibilityRole::Button)
+            .child(text("可见操作")),
+        Rc::new(|| {
+            PROBE_PRESSES.with(|presses| {
+                let (hidden, visible, disabled) = presses.get();
+                presses.set((hidden, visible + 1, disabled));
+            });
+        }),
+        None,
+    )
+    .0;
+    let disabled = register_button(
+        view()
+            .test_id("probe-disabled-button")
+            .px_4()
+            .py_2()
+            .role(AccessibilityRole::Button)
+            .child(text("禁用操作")),
+        Rc::new(|| {
+            PROBE_PRESSES.with(|presses| {
+                let (hidden, visible, disabled) = presses.get();
+                presses.set((hidden, visible, disabled + 1));
+            });
+        }),
+        Some(Rc::new(|| false)),
+    )
+    .0;
+    view()
+        .w_full()
+        .gap_2()
+        .child(with_scope(
+            move || hidden_scope.get(),
+            move || {
+                register_button(
+                    view()
+                        .test_id("probe-hidden-button")
+                        .px_4()
+                        .py_2()
+                        .role(AccessibilityRole::Button)
+                        .child(text("不可见操作")),
+                    Rc::new(|| {
+                        PROBE_PRESSES.with(|presses| {
+                            let (hidden, visible, disabled) = presses.get();
+                            presses.set((hidden + 1, visible, disabled));
+                        });
+                    }),
+                    None,
+                )
+                .0
+            },
+        ))
+        .child(visible)
+        .child(disabled)
+}
+
+#[test]
+fn hidden_and_disabled_buttons_stay_out_of_pointer_and_tab_activation() -> Result<(), String> {
+    PROBE_PRESSES.with(|presses| presses.set((0, 0, 0)));
+    let mut app = UiHarness::open::<KeyboardProbe>(1040.0, 720.0);
+
+    app.press("probe-hidden-button")?;
+    assert_eq!(PROBE_PRESSES.with(Cell::get), (1, 0, 0));
+
+    app.press("probe-disabled-button")?;
+    assert_eq!(PROBE_PRESSES.with(Cell::get), (1, 0, 0));
+
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert_eq!(
+        PROBE_PRESSES.with(Cell::get),
+        (1, 1, 0),
+        "Tab must skip the hidden scope and the disabled button"
+    );
+
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert_eq!(
+        PROBE_PRESSES.with(Cell::get),
+        (1, 2, 0),
+        "the Tab cycle must wrap between active stops without reaching hidden or disabled buttons"
+    );
+    Ok(())
+}
+
+thread_local! {
+    static ROVING_STATE: Cell<u8> = const { Cell::new(0) };
+    static TOGGLE_STATE: Cell<bool> = const { Cell::new(false) };
+    static DISABLED_TOGGLE_STATE: Cell<bool> = const { Cell::new(false) };
+}
+
+#[component]
+fn RovingProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    let tab = signal(0_u8);
+    view()
+        .p_4()
+        .gap_2()
+        .child(segmented_control([
+            segment_button(
+                "probe-roving-a",
+                "第一项",
+                move || tab.get() == 0,
+                move || {
+                    tab.set(0);
+                    ROVING_STATE.with(|state| state.set(0));
+                },
+            ),
+            segment_button(
+                "probe-roving-b",
+                "第二项",
+                move || tab.get() == 1,
+                move || {
+                    tab.set(1);
+                    ROVING_STATE.with(|state| state.set(1));
+                },
+            ),
+        ]))
+        .child(
+            text(move || if tab.get() == 0 { "0" } else { "1" })
+                .test_id("probe-roving-state")
+                .text_size(px(13.0)),
+        )
+}
+
+#[test]
+fn segmented_control_moves_focus_with_arrow_keys() -> Result<(), String> {
+    ROVING_STATE.with(|state| state.set(0));
+    let mut app = UiHarness::open::<RovingProbe>(1040.0, 720.0);
+    app.press_key("tab")?;
+    app.press_key("right")?;
+    app.press_key("enter")?;
+    assert_eq!(ROVING_STATE.with(Cell::get), 1);
+    app.press_key("left")?;
+    app.press_key("enter")?;
+    assert_eq!(ROVING_STATE.with(Cell::get), 0);
+    Ok(())
+}
+
+#[component]
+fn ToggleProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    let checked = signal(false);
+    let (switch, _) = toggle_switch(
+        "probe-switch",
+        "示例开关",
+        move || checked.get(),
+        move || {
+            checked.update(|value| *value = !*value);
+            TOGGLE_STATE.with(|state| state.set(checked.get_untracked()));
+        },
+    );
+    let disabled = signal(false);
+    let (disabled_switch, _) = toggle_switch_with(
+        "probe-switch-disabled",
+        "禁用开关",
+        move || disabled.get(),
+        move || {
+            disabled.update(|value| *value = !*value);
+            DISABLED_TOGGLE_STATE.with(|state| state.set(disabled.get_untracked()));
+        },
+        || false,
+    );
+    view()
+        .p_4()
+        .gap_2()
+        .child(
+            text(move || if checked.get() { "开" } else { "关" })
+                .test_id("probe-switch-state")
+                .text_size(px(13.0)),
+        )
+        .child(
+            text(move || if disabled.get() { "开" } else { "关" })
+                .test_id("probe-switch-disabled-state")
+                .text_size(px(13.0)),
+        )
+        .child(switch)
+        .child(disabled_switch)
+}
+
+#[test]
+fn toggle_switch_presses_only_while_enabled() -> Result<(), String> {
+    TOGGLE_STATE.with(|state| state.set(false));
+    DISABLED_TOGGLE_STATE.with(|state| state.set(false));
+    let mut app = UiHarness::open::<ToggleProbe>(1040.0, 720.0);
+    app.press("probe-switch")?;
+    assert!(TOGGLE_STATE.with(Cell::get));
+    app.press("probe-switch")?;
+    assert!(!TOGGLE_STATE.with(Cell::get));
+
+    app.press("probe-switch-disabled")?;
+    assert!(!DISABLED_TOGGLE_STATE.with(Cell::get));
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert!(
+        !DISABLED_TOGGLE_STATE.with(Cell::get),
+        "a disabled switch stays out of the keyboard path"
+    );
+    Ok(())
 }

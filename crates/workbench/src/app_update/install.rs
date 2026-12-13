@@ -419,9 +419,15 @@ fn prune_rollbacks(rollback_dir: &Path, keep: Option<&Path>) {
         archives.push((modified, path));
     }
     archives.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
-    for (modified, path) in archives {
+    for (index, (modified, path)) in archives.into_iter().enumerate() {
         let expired = now.saturating_sub(modified) >= ROLLBACK_RETENTION_SECS;
-        let keep_this = keep.is_some_and(|keep| keep == path) && !expired;
+        // Startup cleanup passes no explicit `keep`: it must retain the newest
+        // archive so the rollback card still works after a restart.
+        let keep_this = (if let Some(keep) = keep {
+            keep == path
+        } else {
+            index == 0
+        }) && !expired;
         if !keep_this {
             let _ = fs::remove_file(path);
         }
@@ -631,18 +637,10 @@ fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), String> {
     match apply_installation(&resolved, archive) {
         Ok(executable) => {
             if let Some(directory) = updates_dir.as_deref() {
-                let downloaded = state
-                    .downloaded_path
-                    .as_deref()
-                    .is_some_and(|downloaded| Path::new(downloaded) == archive);
-                if downloaded {
-                    // The archive was consumed; a rollback keeps the newer
-                    // download so it can be offered again.
+                // The archive was consumed; a rollback keeps the newer
+                // download so it can be offered again.
+                if mark_archive_consumed(&mut state, archive) {
                     let _ = fs::remove_file(archive);
-                    state.downloaded_version = None;
-                    state.downloaded_path = None;
-                    state.sha256 = None;
-                    state.downloaded_bytes = 0;
                 }
                 state.phase = UpdatePhase::Done;
                 state.message = Some(installed_message(executable.as_deref(), &resolved.root));
@@ -663,6 +661,34 @@ fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), String> {
             Err(error)
         }
     }
+}
+
+/// Clears the state fields of the archive the helper just installed.
+///
+/// Returns whether the archive was the downloaded update (and can be deleted).
+/// A rollback archive is kept on disk for manual recovery, but its card must
+/// disappear once the old version is running again.
+fn mark_archive_consumed(state: &mut UpdateState, archive: &Path) -> bool {
+    let downloaded = state
+        .downloaded_path
+        .as_deref()
+        .is_some_and(|downloaded| Path::new(downloaded) == archive);
+    if downloaded {
+        state.downloaded_version = None;
+        state.downloaded_path = None;
+        state.sha256 = None;
+        state.downloaded_bytes = 0;
+    }
+    if state
+        .rollback_path
+        .as_deref()
+        .is_some_and(|rollback| Path::new(rollback) == archive)
+    {
+        state.previous_version = None;
+        state.rollback_path = None;
+        state.rollback_sha256 = None;
+    }
+    downloaded
 }
 
 fn installed_message(executable: Option<&Path>, fallback_root: &Path) -> String {

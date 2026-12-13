@@ -92,7 +92,7 @@ const PARTIAL_COUNTS: Counts = Counts {
 };
 
 #[test]
-fn timeout_message_keeps_partial_results_and_the_full_diagnosis() {
+fn timeout_message_keeps_partial_results_without_leaking_diagnostics() {
     let message = describe_stop(
         Stop::TimedOut,
         "已同步 UID 800000001：角色 3，武器 5，圣遗物 0，成就 0",
@@ -103,10 +103,10 @@ fn timeout_message_keeps_partial_results_and_the_full_diagnosis() {
     );
     assert!(message.contains("等待内置抓包数据超时（300 秒）"));
     assert!(message.contains("部分结果：已保存 角色、武器"));
-    assert!(message.contains("阶段 数据未齐"));
-    assert!(message.contains("帧 9，解密命令 3，握手 1，UID 800000001"));
-    assert!(message.contains("角色 3、武器 5、圣遗物 0、成就 0"));
-    assert!(message.contains("最近传输错误：内置抓包辅助进程已退出"));
+    assert!(message.contains("请确认游戏已登录并保持运行"));
+    assert!(!message.contains("阶段 "));
+    assert!(!message.contains("帧 "));
+    assert!(!message.contains("最近传输错误"));
 }
 
 #[test]

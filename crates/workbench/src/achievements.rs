@@ -2,13 +2,15 @@ mod progress;
 pub(crate) use genshin_go_core::achievements::*;
 
 use crate::archive_json::file_button_labeled;
-use crate::launcher::{BORDER, CARD, DIALOG_BACKDROP, INK, MUTED_INK, button, focusable_button};
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
+use genshin_go_ui::components::{button, focusable_button};
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
+use genshin_go_ui::tokens::{BORDER, CARD, DIALOG_BACKDROP, MUTED_INK};
+use genshin_go_ui::typography::{card_heading, control_text};
 use nsh_core::element::{KeyOptions, input, on_key_with, open_url};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -201,28 +203,31 @@ impl ImportControls {
                     }));
                 }
                 Some(uid) => {
-                    instruction = Some(text(format!(
-                        "文件声明的 UID 为 {uid}，请先在角色资料中创建该数据空间"
-                    )));
+                    instruction = Some(
+                        control_text(format!(
+                            "文件声明的 UID 为 {uid}，请先在角色资料中创建该数据空间"
+                        ))
+                        .tabular_nums(),
+                    );
                     actions = actions.child(profile_guide_button(&controls));
                 }
                 None if uids.is_empty() => {
-                    instruction = Some(text("文件未声明 UID，请先在角色资料中创建 UID 数据空间"));
+                    instruction = Some(control_text(
+                        "文件未声明 UID，请先在角色资料中创建 UID 数据空间",
+                    ));
                     actions = actions.child(profile_guide_button(&controls));
                 }
                 None => {
-                    instruction = Some(text("文件未声明 UID，请选择导入目标"));
+                    instruction = Some(control_text("文件未声明 UID，请选择导入目标"));
                     target_options = Some(import_target_options(&controls, &archive, uids));
                 }
             }
             content = content
-                .child(
-                    text("导入 UIAF")
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(INK),
-                )
-                .child(text(format!("已读取 {} 项成就", archive.records.len())));
+                .child(card_heading("导入 UIAF"))
+                .child(control_text(format!(
+                    "已读取 {} 项成就",
+                    archive.records.len()
+                )));
             if let Some(instruction) = instruction {
                 content = content.child(instruction.text_color(MUTED_INK));
             }
@@ -298,7 +303,7 @@ pub(super) fn dialog_button(
             .border_color(BORDER)
             .role(AccessibilityRole::Button)
             .label(label)
-            .child(text(label).text_color(INK).min_w(px(0.0))),
+            .child(control_text(label).min_w(px(0.0))),
         move |_| action(),
         None,
     )
@@ -315,7 +320,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
     } = context;
     let db = match db {
         Ok(db) => db,
-        Err(error) => return view().gap_4().child(text(error)),
+        Err(error) => return view().gap_4().child(control_text(error)),
     };
     let import_message = signal(String::new());
     let progress_message = signal(None::<(String, String)>);
@@ -340,12 +345,15 @@ pub(crate) fn section(context: AchievementsContext) -> View {
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(text(move || {
-                    current_profile.get().active_uid.map_or_else(
-                        || "尚未选择游戏 UID".into(),
-                        |uid| format!("当前游戏 UID：{uid}"),
-                    )
-                }))
+                .child(
+                    control_text(move || {
+                        current_profile.get().active_uid.map_or_else(
+                            || "尚未选择游戏 UID".into(),
+                            |uid| format!("当前游戏 UID：{uid}"),
+                        )
+                    })
+                    .tabular_nums(),
+                )
                 .child(button("UIAF v1.1 格式规范", || {
                     drop(open_url("https://uigf.org/zh/standards/uiaf.html"));
                 }))
@@ -371,7 +379,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
             let controls = controls.clone();
             move || {
                 let value = controls.message.get();
-                (!value.is_empty()).then(|| text(value).w_full().min_w(px(0.0)))
+                (!value.is_empty()).then(|| control_text(value).w_full().min_w(px(0.0)))
             }
         }))
         .child(dynamic(move || {
@@ -380,7 +388,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
                 .filter(|(uid, _)| {
                     uid.is_empty() || current_profile.get().active_uid.as_deref() == Some(uid)
                 })
-                .map(|(_, value)| text(value).w_full().min_w(px(0.0)))
+                .map(|(_, value)| control_text(value).w_full().min_w(px(0.0)))
         }))
         .child(progress::section(progress::Context {
             db,

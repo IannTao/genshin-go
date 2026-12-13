@@ -235,8 +235,8 @@ struct AppUpdateConfig {
 impl AppUpdateConfig {
     fn from_environment() -> Result<Self, String> {
         let (app_id, version) = installed_identity();
-        let current_version = Version::parse(&version)
-            .map_err(|_| format!("当前版本号不是合法 semver：{version}"))?;
+        let current_version =
+            Version::parse(&version).map_err(|_| format!("当前版本号格式无效：{version}"))?;
         let manifest_override = std::env::var("GENSHIN_GO_APP_UPDATE_URL")
             .ok()
             .map(|value| value.trim().to_owned())
@@ -245,7 +245,7 @@ impl AppUpdateConfig {
             let parsed = Url::parse(url).map_err(|error| format!("更新清单地址无效：{error}"))?;
             let loopback = is_loopback_http(&parsed);
             if parsed.scheme() != "https" && !loopback {
-                return Err("更新清单地址必须是 HTTPS".into());
+                return Err("更新清单地址必须使用安全连接".into());
             }
             loopback
         } else {
@@ -668,10 +668,9 @@ impl AppUpdateService {
         let manifest_url = self.inner.config.manifest_url(channel);
         let bytes = self
             .fetch_manifest(&manifest_url, channel, receiver)
-            .await
-            .map_err(RunFailure::Failed)?;
+            .await?;
         let text = std::str::from_utf8(&bytes)
-            .map_err(|error| RunFailure::Failed(format!("更新清单不是 UTF-8：{error}")))?;
+            .map_err(|error| RunFailure::Failed(format!("更新清单文字编码无效：{error}")))?;
         let manifest = parse_manifest(
             text,
             &self.inner.config.app_id,
@@ -741,17 +740,18 @@ impl AppUpdateService {
         manifest_url: &str,
         channel: UpdateChannel,
         receiver: &mut tokio::sync::watch::Receiver<bool>,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, RunFailure> {
         if let Some(step) = next_fixture_step() {
-            return fixture_manifest(&step, &self.inner.config, channel);
+            return fixture_manifest(&step, &self.inner.config, channel)
+                .map_err(RunFailure::Failed);
         }
 
-        let client = self.client()?;
+        let client = self.client().map_err(RunFailure::Failed)?;
         let request = client
             .get(manifest_url)
             .header(reqwest::header::ACCEPT, "application/json, text/plain, */*");
         let body = tokio::select! {
-            () = cancelled(receiver) => return Err("已取消更新检查".into()),
+            () = cancelled(receiver) => return Err(RunFailure::Cancelled),
             result = tokio::time::timeout(MANIFEST_TIMEOUT, async {
                 let response = request
                     .send()
@@ -759,16 +759,16 @@ impl AppUpdateService {
                     .map_err(|error| format!("检查更新失败：{error}"))?;
                 let status = response.status();
                 if !status.is_success() {
-                    return Err(format!("检查更新失败：HTTP {}", status.as_u16()));
+                    return Err(format!("检查更新失败：服务器返回 {}", status.as_u16()));
                 }
                 response
                     .bytes()
                     .await
                     .map(|bytes| bytes.to_vec())
                     .map_err(|error| format!("读取更新清单失败：{error}"))
-            }) => result.map_err(|_| "检查更新超时".to_owned())?,
+            }) => result.map_err(|_| RunFailure::Failed("检查更新超时".to_owned()))?,
         };
-        body
+        body.map_err(RunFailure::Failed)
     }
 
     fn client(&self) -> Result<reqwest::Client, String> {
@@ -856,7 +856,7 @@ impl AppUpdateService {
         }
         let start = if status == reqwest::StatusCode::PARTIAL_CONTENT {
             content_range_start(&response)
-                .ok_or_else(|| DownloadFailure::Failed("续传响应缺少 Content-Range".into()))?
+                .ok_or_else(|| DownloadFailure::Failed("下载服务未能续传，请重试".into()))?
         } else if status.is_success() {
             if offset > 0 {
                 truncate_file(part).map_err(DownloadFailure::Failed)?;
@@ -864,7 +864,7 @@ impl AppUpdateService {
             0
         } else {
             return Err(DownloadFailure::Failed(format!(
-                "下载更新失败：HTTP {}",
+                "下载更新失败：服务器返回 {}",
                 status.as_u16()
             )));
         };
@@ -1031,6 +1031,17 @@ impl AppUpdateService {
             for entry in entries.flatten() {
                 let path = entry.path();
                 let name = path.file_name().and_then(std::ffi::OsStr::to_str);
+                // A process killed during a state write leaves its atomic temp
+                // file behind; it is never read and only accumulates.
+                if name.is_some_and(|name| {
+                    name.starts_with(".state.json.")
+                        && std::path::Path::new(name)
+                            .extension()
+                            .is_some_and(|extension| extension.eq_ignore_ascii_case("tmp"))
+                }) {
+                    let _ = fs::remove_file(path);
+                    continue;
+                }
                 if !name.is_some_and(|name| name.ends_with(".zip.part")) {
                     continue;
                 }
@@ -1235,7 +1246,7 @@ fn parse_manifest(
     let file: ManifestFile =
         serde_json::from_str(text).map_err(|error| format!("更新清单格式无效：{error}"))?;
     if file.schema != MANIFEST_SCHEMA {
-        return Err(format!("更新清单 schema 不受支持：{}", file.schema));
+        return Err(format!("更新清单格式版本不受支持：{}", file.schema));
     }
     if file.id != app_id {
         return Err("更新清单不属于当前应用".into());
@@ -1243,12 +1254,11 @@ fn parse_manifest(
     if file.channel != channel {
         return Err("更新清单通道与当前通道不符".into());
     }
-    let version =
-        Version::parse(&file.version).map_err(|_| "更新清单版本号不是合法 semver".to_owned())?;
+    let version = Version::parse(&file.version).map_err(|_| "更新清单版本号格式无效".to_owned())?;
     let asset = file
         .assets
         .get("windows-x86_64")
-        .ok_or_else(|| "更新清单缺少 windows-x86_64 资产".to_owned())?;
+        .ok_or_else(|| "更新清单缺少适用于本机的安装包".to_owned())?;
     if asset.url.trim().is_empty() {
         return Err("更新包地址为空".into());
     }
@@ -1256,14 +1266,14 @@ fn parse_manifest(
         return Err("更新包大小超出允许范围".into());
     }
     if asset.sha256.len() != 64 || !asset.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("更新包 SHA-256 格式无效".into());
+        return Err("更新包校验值格式无效".into());
     }
     let base = Url::parse(manifest_url).map_err(|_| "更新清单地址无效".to_owned())?;
     let url = base
         .join(&asset.url)
         .map_err(|error| format!("更新包地址无效：{error}"))?;
     if !is_allowed_asset_url(&url, &base, allow_loopback_http) {
-        return Err("更新包地址必须是 HTTPS 且与清单同源".into());
+        return Err("更新包地址必须来自同一安全来源".into());
     }
     Ok(Manifest {
         version,

@@ -16,6 +16,10 @@ use crate::{
     local_db::{AppDataDir, LocalDb},
     profile::VerifiedAccount,
 };
+use genshin_go_ui::tokens::{
+    ACCENT, BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PAPER,
+    PRIMARY_BG, PRIMARY_INK, SURFACE, TABLE_HEADER,
+};
 use nsh_core::{
     ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId, Points,
     element::Root, prelude::*,
@@ -1031,8 +1035,7 @@ impl LayoutHarness {
     }
 
     fn assert_no_technical_jargon(&self, label: &str) {
-        const FORBIDDEN_PLAYER_JARGON: [&str; 8] = [
-            "GOOD",
+        const FORBIDDEN_PLAYER_JARGON: [&str; 12] = [
             "goodKey",
             "内部 ID",
             "SQLite",
@@ -1040,6 +1043,11 @@ impl LayoutHarness {
             "已缓存图片",
             "按需懒加载",
             "离线占位",
+            "GOOD",
+            "GUID",
+            "普通启动",
+            "补签",
+            "保底上限",
         ];
         for text in self.visible_texts() {
             for jargon in FORBIDDEN_PLAYER_JARGON {
@@ -2302,6 +2310,40 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
 }
 
 #[test]
+fn plugin_delete_confirmation_and_get_dialog_scroll_at_760x600() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared(760.0, 600.0, Vec::new(), None, |db| {
+        seed_layout_plugins(&db.app_data().plugins_root())
+    })?;
+    app.press("nav-plugins");
+    app.press("plugins-injection-switch");
+    app.press("plugins-confirm-accept");
+
+    app.press("plugin-delete-AlphaTool");
+    assert!(
+        app.text("plugins-delete-body").contains("AlphaTool"),
+        "删除插件确认必须写明目标插件名称"
+    );
+    app.press("plugins-delete-cancel");
+    assert!(app.has("plugin-card-AlphaTool"));
+
+    app.press("plugins-get");
+    let dialog = app.absolute_frame("plugins-get-card");
+    assert!(
+        dialog.origin.y.0 >= -1.0
+            && dialog.origin.y.0 + dialog.size.height.0 <= 601.0
+            && dialog.size.height.0 <= 600.0,
+        "760x600 下获取插件弹窗不应垂直溢出：{dialog:?}"
+    );
+    assert!(app.has("plugins-get-scroll"));
+    app.press("plugins-get-close");
+
+    app.press("plugin-delete-AlphaTool");
+    app.press("plugins-delete-confirm");
+    assert!(!app.has("plugin-card-AlphaTool"));
+    Ok(())
+}
+
+#[test]
 fn game_proxy_status_matches_home_character_detail_and_plugin_entry() -> Result<(), String> {
     let mut app = LayoutHarness::open_prepared_proxy(
         1100.0,
@@ -2492,7 +2534,20 @@ fn home_launch_button_shows_injection_state_without_overflow_across_viewports_an
 #[cfg(target_os = "windows")]
 #[test]
 fn wish_overview_keeps_four_two_one_columns_across_breakpoints_and_themes() -> Result<(), String> {
-    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &["100000001".to_owned()])?;
+    let wishes: Vec<crate::wishes::archive::Wish> = serde_json::from_str(
+        r#"[
+            {"id":"1","time":"2025-10-09 08:00:00","item_id":"10000002","name":"神里绫华","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"角色"},
+            {"id":"2","time":"2025-10-09 08:01:00","item_id":"11401","name":"西风剑","gacha_type":"302","uigf_gacha_type":"302","rank_type":"4","item_type":"武器"},
+            {"id":"3","time":"2025-10-09 08:02:00","item_id":"10000021","name":"安柏","gacha_type":"200","uigf_gacha_type":"200","rank_type":"4","item_type":"角色"},
+            {"id":"4","time":"2025-10-09 08:03:00","item_id":"10000003","name":"琴","gacha_type":"500","uigf_gacha_type":"500","rank_type":"5","item_type":"角色"}
+        ]"#,
+    )
+    .map_err(|error| error.to_string())?;
+    let mut app = LayoutHarness::open_prepared(1320.0, 870.0, Vec::new(), None, move |db| {
+        db.select_uid("100000001", true)?;
+        let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
+        db.write(|tx| crate::wishes::store::insert(tx, &plan))
+    })?;
     app.press("nav-wishes");
 
     let cards = [
@@ -2681,6 +2736,13 @@ fn game_management_renders_playtime_history_and_the_running_row() -> Result<(), 
             && table.size.width.0 <= scroll.size.width.0 + 1.0,
         "narrow 760x900: session table must fit its stacked panel without squeezing: content={content:?}, scroll={scroll:?}, table={table:?}"
     );
+
+    app.press("playtime-clear");
+    assert!(app.has("playtime-clear-dialog"));
+    assert!(app.has("playtime-clear-cancel"));
+    app.press("playtime-clear-cancel");
+    assert!(!app.has("playtime-clear-dialog"));
+    assert!(app.has("playtime-session-0"));
     Ok(())
 }
 
@@ -3175,12 +3237,12 @@ fn preset_editor_creates_with_empty_slots_and_keeps_results_after_reopen() -> Re
     app.press("profile-preset-editor-current-flower");
     assert!(
         app.text("profile-preset-editor-slot-flower-selected")
-            .contains("AlphaSet +20 生命值")
+            .contains("未识别的圣遗物 +20 生命值")
     );
     app.press("profile-preset-editor-current-sands");
     assert!(
         app.text("profile-preset-editor-slot-sands-selected")
-            .contains("AlphaSet +12 攻击力百分比")
+            .contains("未识别的圣遗物 +12 攻击力百分比")
     );
     app.press("profile-preset-editor-clear-sands");
     assert!(
@@ -3194,17 +3256,17 @@ fn preset_editor_creates_with_empty_slots_and_keeps_results_after_reopen() -> Re
         "从仓库选择：生之花"
     );
     let first = app.text("profile-preset-picker-artifact-0-summary");
-    assert!(first.contains("AlphaSet · +20 · 主词条：生命值"));
+    assert!(first.contains("未识别的圣遗物 · +20 · 主词条：生命值"));
     assert!(first.contains("暴击率 +6.6"));
     app.press("profile-preset-picker-sort");
     assert!(
         app.text("profile-preset-picker-artifact-0-summary")
-            .contains("BetaSet · +4 · 主词条：生命值")
+            .contains("未识别的圣遗物 · +4 · 主词条：生命值")
     );
     app.press("profile-preset-picker-filter-0");
     assert!(
         app.text("profile-preset-picker-artifact-0-summary")
-            .contains("AlphaSet · +20")
+            .contains("未识别的圣遗物 · +20")
     );
     assert!(!app.has("profile-preset-picker-artifact-1-summary"));
     app.press("profile-preset-picker-artifact-0-select");
@@ -3212,7 +3274,7 @@ fn preset_editor_creates_with_empty_slots_and_keeps_results_after_reopen() -> Re
     assert!(!app.has("profile-preset-picker"));
     assert!(
         app.text("profile-preset-editor-slot-flower-selected")
-            .contains("AlphaSet +20 生命值")
+            .contains("未识别的圣遗物 +20 生命值")
     );
 
     app.press("profile-preset-editor-save");
@@ -3222,7 +3284,7 @@ fn preset_editor_creates_with_empty_slots_and_keeps_results_after_reopen() -> Re
         "开荒配装"
     );
     let slots = app.text("profile-character-detail-preset-0-slots");
-    assert!(slots.contains("生之花：AlphaSet +20 生命值"));
+    assert!(slots.contains("生之花：未识别的圣遗物 +20 生命值"));
     assert!(slots.contains("时之沙：空位（穿戴时保留当前装备）"));
 
     let mut app = app.reopen(1200.0, 1100.0)?;
@@ -3234,7 +3296,7 @@ fn preset_editor_creates_with_empty_slots_and_keeps_results_after_reopen() -> Re
     );
     assert!(
         app.text("profile-character-detail-preset-0-slots")
-            .contains("生之花：AlphaSet +20 生命值")
+            .contains("生之花：未识别的圣遗物 +20 生命值")
     );
 
     app.press(&format!("profile-switch-uid-{UID_B}"));
@@ -3358,17 +3420,14 @@ fn preset_editor_rejects_duplicate_names_and_edits_or_deletes_existing_presets()
     assert!(slots.contains("时之沙：空位（穿戴时保留当前装备）"));
 
     app.press("profile-character-detail-preset-0-delete");
-    assert!(
-        app.text("profile-character-detail-preset-0-delete-confirm-prompt")
-            .contains("已有配装")
-    );
-    app.press("profile-character-detail-preset-0-delete-cancel");
+    assert!(app.text("profile-preset-delete-body").contains("已有配装"));
+    app.press("profile-preset-delete-cancel");
     assert_eq!(
         app.text("profile-character-detail-preset-0-name"),
         "已有配装"
     );
     app.press("profile-character-detail-preset-0-delete");
-    app.press("profile-character-detail-preset-0-delete-confirm");
+    app.press("profile-preset-delete-confirm");
     assert_eq!(app.text("profile-character-detail-preset-0-name"), "新配装");
     assert!(!app.has("profile-character-detail-preset-1-name"));
 
@@ -3609,7 +3668,7 @@ fn preset_wear_reaches_current_and_other_character_and_keeps_empty_slots() -> Re
     );
     assert!(
         app.text("profile-character-detail-refreshed-flower")
-            .contains("实例 7001")
+            .contains("已装备")
     );
 
     app.press("profile-character-detail-preset-0-wear");
@@ -4755,20 +4814,20 @@ fn contrast_ratio(a: Hsla, b: Hsla) -> f64 {
 #[test]
 fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
     let tokens = [
-        ("PAPER", super::PAPER),
-        ("SURFACE", super::SURFACE),
-        ("CARD", super::CARD),
-        ("BORDER", super::BORDER),
-        ("INK", super::INK),
-        ("BODY_INK", super::BODY_INK),
-        ("MUTED_INK", super::MUTED_INK),
-        ("ACCENT", super::ACCENT),
-        ("PRIMARY_BG", super::PRIMARY_BG),
-        ("PRIMARY_INK", super::PRIMARY_INK),
-        ("CONTROL", super::CONTROL),
-        ("TABLE_HEADER", super::TABLE_HEADER),
-        ("NAV_ACTIVE_BG", super::NAV_ACTIVE_BG),
-        ("NAV_ACTIVE_INK", super::NAV_ACTIVE_INK),
+        ("PAPER", PAPER),
+        ("SURFACE", SURFACE),
+        ("CARD", CARD),
+        ("BORDER", BORDER),
+        ("INK", INK),
+        ("BODY_INK", BODY_INK),
+        ("MUTED_INK", MUTED_INK),
+        ("ACCENT", ACCENT),
+        ("PRIMARY_BG", PRIMARY_BG),
+        ("PRIMARY_INK", PRIMARY_INK),
+        ("CONTROL", CONTROL),
+        ("TABLE_HEADER", TABLE_HEADER),
+        ("NAV_ACTIVE_BG", NAV_ACTIVE_BG),
+        ("NAV_ACTIVE_INK", NAV_ACTIVE_INK),
         ("TOOLTIP_BG", genshin_go_ui::tokens::TOOLTIP_BG),
         ("TOOLTIP_INK", genshin_go_ui::tokens::TOOLTIP_INK),
     ];
@@ -4781,22 +4840,18 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
     }
 
     let text_pairs = [
-        ("INK/PAPER", super::INK, super::PAPER),
-        ("INK/SURFACE", super::INK, super::SURFACE),
-        ("INK/CARD", super::INK, super::CARD),
-        ("BODY_INK/PAPER", super::BODY_INK, super::PAPER),
-        ("BODY_INK/CARD", super::BODY_INK, super::CARD),
-        ("MUTED_INK/PAPER", super::MUTED_INK, super::PAPER),
-        ("MUTED_INK/CARD", super::MUTED_INK, super::CARD),
-        (
-            "PRIMARY_INK/PRIMARY_BG",
-            super::PRIMARY_INK,
-            super::PRIMARY_BG,
-        ),
+        ("INK/PAPER", INK, PAPER),
+        ("INK/SURFACE", INK, SURFACE),
+        ("INK/CARD", INK, CARD),
+        ("BODY_INK/PAPER", BODY_INK, PAPER),
+        ("BODY_INK/CARD", BODY_INK, CARD),
+        ("MUTED_INK/PAPER", MUTED_INK, PAPER),
+        ("MUTED_INK/CARD", MUTED_INK, CARD),
+        ("PRIMARY_INK/PRIMARY_BG", PRIMARY_INK, PRIMARY_BG),
         (
             "NAV_ACTIVE_INK/NAV_ACTIVE_BG",
-            super::NAV_ACTIVE_INK,
-            super::NAV_ACTIVE_BG,
+            NAV_ACTIVE_INK,
+            NAV_ACTIVE_BG,
         ),
         (
             "TOOLTIP_INK/TOOLTIP_BG",
@@ -4819,12 +4874,12 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
     }
 
     assert!(
-        relative_luminance(super::CARD.light) > relative_luminance(super::PAPER.light),
+        relative_luminance(CARD.light) > relative_luminance(PAPER.light),
         "light CARD must be brighter than light PAPER"
     );
     assert!(
-        relative_luminance(super::PAPER.dark) < relative_luminance(super::SURFACE.dark)
-            && relative_luminance(super::SURFACE.dark) < relative_luminance(super::CARD.dark),
+        relative_luminance(PAPER.dark) < relative_luminance(SURFACE.dark)
+            && relative_luminance(SURFACE.dark) < relative_luminance(CARD.dark),
         "dark surface luminance must ascend PAPER < SURFACE < CARD"
     );
 }
@@ -5074,7 +5129,7 @@ fn about_page_lists_five_license_entries_in_every_appearance_form() -> Result<()
     ];
 
     let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
-    app.assert_page_ui_contract("nav-settings", "系统设置", "launcher-");
+    app.assert_page_ui_contract("nav-settings", "系统设置", "settings-");
     app.press("settings-tab-about");
 
     for (entry_id, badge_id, name, badge) in ENTRIES {
@@ -5365,9 +5420,12 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     assert_eq!(
         app.text("inventory-import-message"),
         "",
-        "backpack export file should load without error"
+        "GOOD file should load without error"
     );
-    assert_eq!(app.text("inventory-import-source"), "来源：Test-Export");
+    assert!(
+        app.text("inventory-import-source")
+            .contains("Test-Export · 格式 v3")
+    );
     assert!(app.text("inventory-import-uid").contains(UID_A));
     assert!(
         app.text("inventory-import-captured-at")
@@ -5384,7 +5442,7 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     app.press("inventory-import-cancel");
     assert!(
         app.text("inventory-import-message")
-            .contains("已取消导入背包导出文件")
+            .contains("已取消背包快照导入")
     );
     assert!(
         app.has("inventory-material-subtitle-0"),
@@ -5690,6 +5748,33 @@ fn inventory_miyoushe_sync_requires_the_browsed_uid_and_keeps_equipment_visible(
 }
 
 #[test]
+fn game_page_never_shows_more_than_one_primary_action() -> Result<(), String> {
+    let mut app = LayoutHarness::open(
+        1040.0,
+        720.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        &[],
+    )?;
+    app.press("nav-game");
+    let primary_ids = [
+        "game-install-primary-primary",
+        "game-update-primary-primary",
+        "game-verify-primary-primary",
+        "game-preload-primary-primary",
+    ];
+    let visible: Vec<_> = primary_ids
+        .into_iter()
+        .filter(|test_id| app.has(test_id))
+        .collect();
+    assert!(
+        visible.len() <= 1,
+        "游戏管理页同一视口出现多个主按钮：{visible:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
     let mut app = LayoutHarness::open(
         1040.0,
@@ -5704,10 +5789,39 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
         ("nav-community", "米游社", "account-"),
         ("nav-profile", "角色资料", "profile-"),
         ("nav-settings", "系统设置", "settings-"),
+        ("nav-wishes", "祈愿分析", "wish-"),
+        ("nav-inventory", "背包仓库", "inventory-"),
+        ("nav-achievements", "成就管理", "achievement-"),
         ("nav-encyclopedia", "游戏资料库", "encyclopedia-"),
         ("nav-plugins", "插件管理", "plugins-"),
     ] {
         app.assert_page_ui_contract(nav_id, title, prefix);
+        if let Some(empty_state) = match nav_id {
+            "nav-wishes" => Some("wishes-empty-state"),
+            "nav-inventory" => Some("inventory-empty-state"),
+            "nav-achievements" => Some("achievements-empty-state"),
+            _ => None,
+        } {
+            assert!(
+                app.has(empty_state),
+                "{nav_id}: missing page-level empty state {empty_state}"
+            );
+        }
+        if nav_id == "nav-wishes" {
+            assert!(
+                !app.has("wish-pool-standard")
+                    && !app.has("wish-pool-character")
+                    && !app.has("wish-pool-weapon")
+                    && !app.has("wish-pool-chronicled"),
+                "祈愿空态不应渲染 0 抽/0% 的假零卡片"
+            );
+        }
+        if nav_id == "nav-community" {
+            assert!(
+                !app.has("game-sign-in-card"),
+                "未授权空态不应挂载空壳 game-sign-in-card"
+            );
+        }
     }
     Ok(())
 }

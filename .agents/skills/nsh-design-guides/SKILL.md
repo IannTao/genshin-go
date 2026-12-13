@@ -22,7 +22,7 @@ When rules appear to conflict, resolve in strict order from top to bottom:
 
 1. **[docs/genshin-go.fig](../../../docs/genshin-go.fig)** — Authoritative screen structure, information hierarchy, and interactive states (`figcraft` MCP).
 2. **[DESIGN.md](../../../DESIGN.md) & [crates/ui](../../../crates/ui/README.md)** — Paper-terminal dual themes (`genshin_go_ui::tokens` + `nsh_core::prelude::dark()`), 7 desktop font tiers (`11/12/13/14/16/20/30px`), `4px` spacing grid, `<= 6px` container radii, 5-state UX matrix, safe modal defaults (`confirm_dialog` / `with_modal_scope`), keyboard focus registration (`register_button*`), and workbench Motion Inventory. Static zero-allowlist gates forbid `theme()`, inline `AdaptiveColor::rgb(...)`, and bare `.on_press(...)` in `crates/workbench`.
-3. **[GLOSSARY.md](../../../GLOSSARY.md)** — Canonical Chinese player copy and zero leaked internal terms (for example `GOOD` is banned; say 「背包导出文件」). Typography rules such as no negative letter-spacing and `.tabular_nums()` live in DESIGN.md §03.
+3. **[GLOSSARY.md](../../../GLOSSARY.md)** — Canonical Chinese player copy and zero leaked internal terms (for example `GOOD` is banned; say 「背包快照文件」). Typography rules such as no negative letter-spacing and `.tabular_nums()` live in DESIGN.md §03.
 4. **[references/motion-gate.md](references/motion-gate.md)** — Motion frequency gate (`0ms` for keyboard & 100+/day surfaces), `< 300ms` UI ceiling, `ease-out` priority (`ease-in` banned), and `scale(0.95)` physicality.
 5. **[references/design-guides.md](references/design-guides.md)** — Normative NSH patterns, component composition, accessibility rules, Accessibility checklist, Finishing checklist, and Design review checklist.
 

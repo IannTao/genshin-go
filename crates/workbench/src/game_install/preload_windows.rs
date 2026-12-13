@@ -1012,7 +1012,10 @@ mod tests {
             return Err("oversized preload unexpectedly proceeded".into());
         };
         assert!(error.contains("空间不足"), "{error}");
-        assert!(error.contains("10000000000000 字节"), "{error}");
+        assert!(
+            error.contains(&super::super::format_bytes(10_000_000_000_000)),
+            "{error}"
+        );
         assert_eq!(fixture.bundle_requests(), 0);
         fixture.assert_untouched()?;
         fixture.clean()

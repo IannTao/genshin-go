@@ -11,47 +11,38 @@ test("Windows keyboard reaches removal in reading order, traps Tab, cancels on E
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
 
-  // Pause NSH's automatic dialog answer so the real Windows dialog receives keyboard input.
-  const pause = "等待 Windows 键盘输入";
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(1);
-  expect(app.dialogs()[0]).toMatchObject({
-    title: "移除米哈游账号 10001？",
-    buttons: ["取消", "确认移除账号：10001"],
-  });
+  await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  expect(app.texts()).toContain("移除米哈游账号 10001？");
 
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
+  // The default focus is 取消: Enter cancels and restores focus to the trigger.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(false);
   expect(app.texts()).toContain("米哈游账号：10001");
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
 
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(2);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
+  // Enter reopens from the restored trigger focus.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+
+  // Tab stays trapped between 取消 and 确认; two Tabs return to 取消 and Enter cancels.
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(false);
   expect(app.texts()).toContain("米哈游账号：10001");
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
 
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(3);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("escape")).rejects.toThrow(pause);
+  // Escape cancels without removing the account.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("id:account-removal-dialog")).toBe(false);
   expect(app.texts()).toContain("米哈游账号：10001");
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
 
-  app.onDialog(() => { throw new Error(pause); });
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.dialogs()).toHaveLength(4);
-  await expect(app.keyboard.press("tab")).rejects.toThrow(pause);
-  await expect(app.keyboard.press("enter")).rejects.toThrow(pause);
-  expect(app.texts()).toContain("尚未保存米哈游账号");
+  // Tab moves to 确认; Enter removes the account.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("尚未保存米哈游账号");
   expect(app.texts()).toContain("已移除米游社授权，已保留 UID 数据");
-  app.onDialog(() => "取消");
-  await expect(app.wait(500)).rejects.toThrow("no dialog is shown");
 });

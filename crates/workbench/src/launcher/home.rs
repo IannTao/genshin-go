@@ -1,9 +1,7 @@
 use super::launch::GameLauncher;
 use super::{
-    BODY_INK, BORDER, CARD, CONTROL, DesktopHost, DirectoryPurpose, INK, InstallationState,
-    MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, Page, SavedDirectory,
-    WorkbenchAppearance, action_button, action_button_with, button, card_surface,
-    find_installations, reactive_action_button, secondary_button_style, select, toggle_switch,
+    DesktopHost, DirectoryPurpose, InstallationState, Page, SavedDirectory, WorkbenchAppearance,
+    find_installations, select,
 };
 #[cfg(target_os = "windows")]
 use crate::presets::auto_wear::AutoWearSession;
@@ -12,10 +10,21 @@ use crate::{
     game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use genshin_go_ui::components::pill_badge_with_text_id;
+use genshin_go_ui::components::{
+    BadgeTone, action_button, action_button_with, button, card_surface, pill_badge_with_text_id,
+    secondary_button_style, toggle_switch_with,
+};
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
-use genshin_go_ui::keyboard::{register_input, with_scope};
+use genshin_go_ui::keyboard::{register_button, register_input, with_scope};
+use genshin_go_ui::tokens::{
+    BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG,
+    PRIMARY_INK,
+};
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
+    responsive_page_title,
+};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
@@ -84,7 +93,7 @@ pub(super) fn home(
                 })
                 .p(move || {
                     px(if appearance.tight_content() {
-                        10.0
+                        8.0
                     } else if appearance.narrow_content() {
                         16.0
                     } else {
@@ -94,27 +103,14 @@ pub(super) fn home(
                 .gap_3()
                 .justify_center()
                 .items_start()
+                .child(muted_text("Windows · 国服官服"))
+                .child(responsive_page_title("原神启动器", move || {
+                    appearance.narrow_content()
+                }))
                 .child(
-                    text("Windows · 国服官服")
-                        .text_size(px(13.0))
-                        .text_color(MUTED_INK),
-                )
-                .child(
-                    text("原神启动器")
-                        .text_size(move || {
-                            px(if appearance.narrow_content() {
-                                24.0
-                            } else {
-                                30.0
-                            })
-                        })
-                        .text_color(INK),
-                )
-                .child(
-                    text(move || state.with(|state| state.message.clone()))
+                    control_text(move || state.with(|state| state.message.clone()))
                         .w_full()
                         .min_w(px(0.0))
-                        .text_size(px(14.0))
                         .text_color(BODY_INK),
                 )
                 .child(playtime)
@@ -192,22 +188,11 @@ fn card_header(
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(
-            text(title)
-                .test_id(title_id)
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(INK),
-        )
+        .child(card_heading(title).test_id(title_id))
         .child(view().flex_1().min_w(px(0.0)))
         .child(
-            pill_badge_with_text_id(
-                &format!("{badge_id}-text"),
-                badge,
-                NAV_ACTIVE_BG,
-                NAV_ACTIVE_INK,
-            )
-            .test_id(badge_id),
+            pill_badge_with_text_id(&format!("{badge_id}-text"), badge, BadgeTone::Accent)
+                .test_id(badge_id),
         )
 }
 
@@ -224,14 +209,13 @@ fn property_row(
     view()
         .test_id(test_id)
         .gap(px(2.0))
-        .child(text(label).text_size(px(12.0)).text_color(MUTED_INK))
+        .child(meta_text(label))
         .child(
-            text(value)
+            body_text(value)
+                .tabular_nums()
                 .test_id(value_id)
                 .w_full()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(BODY_INK),
+                .min_w(px(0.0)),
         )
 }
 
@@ -268,11 +252,9 @@ fn sign_in_card(
             "home-signin-badge",
             badge,
         ))
-        .child(
-            text("同时追踪社区签到（米游币）与原神游戏签到（游戏福利）。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        )
+        .child(muted_text(
+            "同时追踪社区签到（米游币）与原神游戏签到（游戏福利）。",
+        ))
         .child(property_row(
             "home-signin-role",
             "绑定角色",
@@ -314,11 +296,9 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
             "home-current-space-badge",
             spaces,
         ))
-        .child(
-            text("不同游戏 UID 的数据独立隔离，切换后立即刷新当前页签。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        )
+        .child(muted_text(
+            "不同游戏 UID 的数据独立隔离，切换后立即刷新当前页签。",
+        ))
         .child(property_row(
             "home-current-uid",
             "当前 UID",
@@ -367,11 +347,9 @@ fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> V
             "home-install-badge",
             "国服官服",
         ))
-        .child(
-            text("游戏目录、下载安装与插件注入统一在游戏管理和插件管理中维护。")
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
-        )
+        .child(muted_text(
+            "游戏目录、下载安装与插件注入统一在游戏管理和插件管理中维护。",
+        ))
         .child(property_row(
             "home-install-directory",
             "默认目录",
@@ -415,17 +393,19 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
     let buttons_proxy = proxy.clone();
     let auto_checked = auto_wear.clone();
     let auto_toggle = auto_wear.clone();
+    let auto_gate = auto_wear.clone();
     let auto_state = auto_wear.clone();
     let result_session = auto_wear.clone();
     let error_session = auto_wear.clone();
     let error_visibility = auto_wear.clone();
     let confirm_session = auto_wear.clone();
     let confirm_dialog_session = auto_wear.clone();
-    let (auto_switch, switch_handle) = toggle_switch(
+    let (auto_switch, switch_handle) = toggle_switch_with(
         "home-preset-auto-wear",
         "全局自动换装",
         move || auto_checked.is_enabled(),
         move || auto_toggle.toggle_global(),
+        move || auto_gate.is_enabled() || auto_gate.is_available(),
     );
     auto_wear.set_switch_handle(switch_handle);
     view()
@@ -445,11 +425,9 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
             move || badge_proxy.status().label(),
         ))
         .child(
-            text("逐件挑选圣遗物保存预设；代理在线时可一键穿戴，并按场景或队伍自动换装。")
+            muted_text("逐件挑选圣遗物保存预设；代理在线时可一键穿戴，并按场景或队伍自动换装。")
                 .w_full()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(MUTED_INK),
+                .min_w(px(0.0)),
         )
         .child(property_row(
             "home-preset-proxy",
@@ -471,10 +449,9 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                 .items_center()
                 .gap_2()
                 .child(
-                    text("全局自动换装（默认关闭）")
+                    body_text("全局自动换装（默认关闭）")
                         .flex_1()
                         .min_w(px(160.0))
-                        .text_size(px(13.0))
                         .text_color(move || {
                             if auto_proxy.status().writable() {
                                 INK
@@ -485,7 +462,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                 )
                 .child(auto_switch)
                 .child(
-                    text(move || {
+                    meta_text(move || {
                         let enabled = auto_state.is_enabled();
                         let writable = state_proxy.status().writable();
                         match (enabled, writable) {
@@ -495,9 +472,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                             (false, false) => "已关闭（代理离线不可开启）",
                         }
                     })
-                    .test_id("home-preset-auto-wear-state")
-                    .text_size(px(12.0))
-                    .text_color(MUTED_INK),
+                    .test_id("home-preset-auto-wear-state"),
                 ),
         )
         .child(property_row(
@@ -516,20 +491,16 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                 .test_id("home-preset-auto-error")
                 .style_when(move || error_visibility.error().is_none(), Styled::hidden)
                 .child(
-                    text(move || error_session.error().unwrap_or_default())
+                    meta_text(move || error_session.error().unwrap_or_default())
                         .w_full()
-                        .min_w(px(0.0))
-                        .text_size(px(12.0))
-                        .text_color(MUTED_INK),
+                        .min_w(px(0.0)),
                 ),
         )
         .child(
-            text("自动换装会写入游戏内装备状态，可能移动其他角色正在使用的圣遗物，并可能仅部分成功；仅在启动器与游戏同时运行且代理可用时生效，首次开启需独立确认风险。")
+            eyebrow_text("自动换装会写入游戏内装备状态，可能移动其他角色正在使用的圣遗物，并可能仅部分成功；仅在启动器与游戏同时运行且代理可用时生效，首次开启需独立确认风险。")
                 .test_id("home-preset-risk")
                 .w_full()
-                .min_w(px(0.0))
-                .text_size(px(11.0))
-                .text_color(MUTED_INK),
+                .min_w(px(0.0)),
         )
         .child(
             view()
@@ -541,15 +512,15 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                     },
                     Styled::hidden,
                 )
-                .child(text(move || {
-                    readonly_proxy
-                        .status()
-                        .read_only_hint()
-                        .unwrap_or_default()
-                        .to_owned()
-                }))
-                .text_size(px(12.0))
-                .text_color(MUTED_INK),
+                .child(
+                    meta_text(move || {
+                        readonly_proxy
+                            .status()
+                            .read_only_hint()
+                            .unwrap_or_default()
+                            .to_owned()
+                    }),
+                ),
         )
         .child(
             view()
@@ -560,17 +531,21 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                     home_button("打开角色资料", move || page.set(Page::Profile))
                         .test_id("home-preset-open"),
                 )
-                .child(
-                    home_button("打开插件管理", move || page.set(Page::Plugins))
-                        .test_id("home-preset-open-plugins")
-                        .style_when(
-                            {
-                                let proxy = buttons_proxy;
-                                move || proxy.status().writable()
-                            },
-                            Styled::hidden,
-                        ),
-                ),
+                .child({
+                    let scope_proxy = buttons_proxy.clone();
+                    let hidden_proxy = buttons_proxy;
+                    with_scope(
+                        move || !scope_proxy.status().writable(),
+                        move || {
+                            home_button("打开插件管理", move || page.set(Page::Plugins))
+                                .test_id("home-preset-open-plugins")
+                                .style_when(
+                                    move || hidden_proxy.status().writable(),
+                                    Styled::hidden,
+                                )
+                        },
+                    )
+                }),
         )
         .child(when(
             move || confirm_session.is_confirming(),
@@ -673,8 +648,8 @@ impl DirectoryControls {
         let controls = self.clone();
         let ready = move || state.with(|s| s.launch_directory().is_some());
         let ready_untracked = move || state.with_untracked(|s| s.launch_directory().is_some());
-        let launcher = self.launcher.clone();
-        let launch_label = move || launcher.label();
+        let label_launcher = self.launcher.clone();
+        let launching = self.launcher.launching();
         let picker = install.clone();
         let supports_install = self.desktop.installer().is_some();
         let empty_home =
@@ -684,14 +659,23 @@ impl DirectoryControls {
             .min_w(px(0.0))
             .items_start()
             .child(with_scope(ready_untracked, move || {
-                reactive_action_button(launch_label, move || controls.launcher.request())
+                let launch_button = view()
                     .test_id("launcher-ordinary-launch")
                     .max_w(relative(1.0))
-                    .bg(PRIMARY_BG)
-                    .text_color(PRIMARY_INK)
                     .px(px(20.0))
                     .py(px(8.0))
-                    .style_when(move || !ready(), Styled::hidden)
+                    .rounded(px(6.0))
+                    .role(AccessibilityRole::Button)
+                    .bg(PRIMARY_BG)
+                    .text_color(PRIMARY_INK)
+                    .child(control_text(move || label_launcher.label()).min_w(px(0.0)))
+                    .style_when(move || !ready(), Styled::hidden);
+                register_button(
+                    launch_button,
+                    Rc::new(move || controls.launcher.request()),
+                    Some(Rc::new(move || !launching.get())),
+                )
+                .0
             }))
             .child(self.launcher.status())
             .child(with_scope(
@@ -737,7 +721,9 @@ impl DirectoryControls {
             .child(dynamic(move || {
                 let directories = state.with(|s| s.directories.clone());
                 if let [only] = directories.as_slice() {
-                    let mut path = text(only.display().to_string()).w_full().min_w(px(0.0));
+                    let mut path = control_text(only.display().to_string())
+                        .w_full()
+                        .min_w(px(0.0));
                     if let Some(id) = path_test_id {
                         path = path.test_id(id);
                     }
@@ -800,14 +786,9 @@ impl DirectoryControls {
         card_surface()
             .test_id("game-directory-card")
             .gap_2()
+            .child(card_heading("游戏目录"))
             .child(
-                text("游戏目录")
-                    .text_size(px(16.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(INK),
-            )
-            .child(
-                text(move || {
+                control_text(move || {
                     state.with(|s| match &s.saved {
                         Some(SavedDirectory::Valid(path)) => {
                             format!("默认目录：{}", path.display())
@@ -822,7 +803,7 @@ impl DirectoryControls {
                 .min_w(px(0.0)),
             )
             .child(
-                text(move || state.with(|s| s.message.clone()))
+                control_text(move || state.with(|s| s.message.clone()))
                     .w_full()
                     .min_w(px(0.0)),
             )

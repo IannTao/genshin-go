@@ -23,6 +23,8 @@ pub const SPACE_7: f32 = 28.0;
 pub const RADIUS_INDICATOR: f32 = 2.0;
 /// Standard corner radius for cards, buttons, inputs, and modals (`6px` maximum).
 pub const RADIUS_CONTROL: f32 = 6.0;
+/// Concentric inner corner radius for a child inset by [`MICRO`] inside a [`RADIUS_CONTROL`] track (`4px`).
+pub const RADIUS_INNER: f32 = 4.0;
 
 /// Expanded sidebar width (`212px`).
 pub const SIDEBAR_EXPANDED_WIDTH: f32 = 212.0;

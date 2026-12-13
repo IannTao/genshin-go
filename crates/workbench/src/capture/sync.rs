@@ -22,15 +22,18 @@ use std::{
 use nsh_core::{element::timer, prelude::*};
 use tokio::sync::oneshot;
 
+use genshin_go_ui::components::button;
+
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
-    launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess, button},
+    launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess},
     local_db::LocalDb,
     profile::Profile,
     role_data::{RoleDataChanges, RoleDataRevisions},
 };
 
 use diagnosis::{ACHIEVEMENT_GUIDE, Diagnosis};
+use genshin_go_ui::typography::control_text;
 use store::{Counts, Saved, Saver};
 
 const PREPARATION_LIMIT: Duration = Duration::from_secs(15);
@@ -108,21 +111,27 @@ impl Sync {
         view()
             .gap_2()
             .style_when(move || message.get().is_empty(), Styled::hidden)
-            .child(text(move || message.get()))
-            .child(
-                view()
-                    .style_when(move || phase.get() != Phase::Preparing, Styled::hidden)
-                    .child(button("直接启动游戏", move || {
-                        skip.interrupt(Phase::Preparing);
-                    })),
-            )
-            .child(
-                view()
-                    .style_when(move || phase.get() != Phase::Synchronizing, Styled::hidden)
-                    .child(button("取消本次同步", move || {
-                        cancel.interrupt(Phase::Synchronizing);
-                    })),
-            )
+            .child(control_text(move || message.get()))
+            .child(genshin_go_ui::keyboard::with_scope(
+                move || phase.get() == Phase::Preparing,
+                move || {
+                    view()
+                        .style_when(move || phase.get() != Phase::Preparing, Styled::hidden)
+                        .child(button("直接启动游戏", move || {
+                            skip.interrupt(Phase::Preparing);
+                        }))
+                },
+            ))
+            .child(genshin_go_ui::keyboard::with_scope(
+                move || phase.get() == Phase::Synchronizing,
+                move || {
+                    view()
+                        .style_when(move || phase.get() != Phase::Synchronizing, Styled::hidden)
+                        .child(button("取消本次同步", move || {
+                            cancel.interrupt(Phase::Synchronizing);
+                        }))
+                },
+            ))
     }
 
     fn interrupt(&self, phase: Phase) {
@@ -410,7 +419,7 @@ impl Runner {
         if !times.is_empty() {
             summary.push_str("；更新时间 ");
             summary.push_str(&times.join("、"));
-            summary.push_str("（UTC）");
+            summary.push_str("（本地时间）");
         }
         summary
     }
@@ -426,8 +435,12 @@ fn counts_line(saver: &Saver) -> String {
 
 fn clock(millis: i64) -> String {
     chrono::DateTime::from_timestamp_millis(millis).map_or_else(
-        || millis.to_string(),
-        |time| time.format("%H:%M:%S").to_string(),
+        || "未知时间".to_owned(),
+        |time| {
+            time.with_timezone(&chrono::Local)
+                .format("%H:%M:%S")
+                .to_string()
+        },
     )
 }
 
@@ -476,12 +489,11 @@ fn describe_stop(
         Stop::TimedOut => {
             let _ = write!(
                 message,
-                "；等待内置抓包数据超时（{} 秒），已结束本次同步",
+                "；等待内置抓包数据超时（{} 秒），已结束本次同步；请确认游戏已登录并保持运行",
                 SYNC_LIMIT.as_secs()
             );
             append_note(&mut message, partial.as_deref());
-            message.push('；');
-            message.push_str(&diagnosis.full(counts));
+            log::debug!("内置抓包超时诊断：{}", diagnosis.full(counts));
         }
         Stop::Failed(error) => {
             message = format!("内置抓包同步失败：{error}；{summary}");

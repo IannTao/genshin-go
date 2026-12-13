@@ -10,6 +10,7 @@
 use super::{InstallControl, update::RollbackReport};
 use std::{
     collections::BTreeSet,
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -69,7 +70,7 @@ impl IssueKind {
         match self {
             Self::Missing => "缺失",
             Self::SizeMismatch { .. } => "大小不符",
-            Self::HashMismatch { .. } => "哈希不符",
+            Self::HashMismatch { .. } => "内容不一致",
         }
     }
 }
@@ -188,7 +189,7 @@ impl ScanReport {
     #[must_use]
     pub fn summary(&self) -> String {
         format!(
-            "共检查 {} 个文件：缺失 {}，大小不符 {}，哈希不符 {}",
+            "共检查 {} 个文件：缺失 {}，大小不符 {}，内容不一致 {}",
             self.total,
             self.missing_count(),
             self.size_mismatch_count(),
@@ -303,6 +304,18 @@ pub(crate) enum VerifyJournalPhase {
     Applying,
     Verifying,
     Complete,
+    /// Nothing was written: the installation needs administrator rights, so the
+    /// saved task waits for an elevated restart of the launcher.
+    NeedsElevation,
+}
+
+impl VerifyJournalPhase {
+    /// Whether a saved task of this phase must name the manifest version it
+    /// repairs. A repairing task written before its version was resolved is a
+    /// stale record that must never surface as "continue repair".
+    pub(crate) fn requires_target(self) -> bool {
+        !matches!(self, Self::NeedsElevation)
+    }
 }
 
 /// What the next run must do for a saved repair task.
@@ -317,11 +330,14 @@ pub(crate) enum VerifyRecovery {
 /// Downloading never rewrites game files, so it cannot strand a half-written
 /// installation; applying and verifying can, so the next run first decides
 /// between rollback and completion instead of resuming in place.
+///
+/// A task saved only because the directory needs administrator rights has not
+/// touched the game files either: the elevated restart resumes it in place.
 pub(crate) fn recovery(phase: VerifyJournalPhase) -> VerifyRecovery {
     match phase {
-        VerifyJournalPhase::Downloading | VerifyJournalPhase::WaitingForExit => {
-            VerifyRecovery::Resume
-        }
+        VerifyJournalPhase::Downloading
+        | VerifyJournalPhase::WaitingForExit
+        | VerifyJournalPhase::NeedsElevation => VerifyRecovery::Resume,
         VerifyJournalPhase::Applying => VerifyRecovery::RollBack,
         VerifyJournalPhase::Verifying => VerifyRecovery::Verify,
         VerifyJournalPhase::Complete => VerifyRecovery::CleanUp,
@@ -384,6 +400,14 @@ pub enum RepairReport {
         /// Manifest version checked.
         target: String,
     },
+    /// Refused before writing anything: the installation needs administrator
+    /// rights, and the saved task waits for an elevated restart.
+    NeedsElevation {
+        /// Game directory that could not be written.
+        directory: PathBuf,
+        /// Manifest version the saved task is for, when already known.
+        target: String,
+    },
     /// The repair failed and never counts as complete; `rollback` says
     /// whether the installation is back to its pre-repair state.
     Failed {
@@ -417,6 +441,9 @@ pub(crate) enum VerifyPhase {
     Complete,
     Failed,
     Cancelled,
+    /// The repair was refused because the game directory needs administrator
+    /// rights; the saved task waits for an elevated restart.
+    NeedsElevation,
 }
 
 impl VerifyPhase {
@@ -432,7 +459,7 @@ impl VerifyPhase {
     }
 
     pub(crate) fn has_task(&self) -> bool {
-        self.in_progress() || self.can_continue()
+        self.in_progress() || self.can_continue() || matches!(self, Self::NeedsElevation)
     }
 }
 
@@ -623,7 +650,7 @@ mod tests {
                 actual: "b".into()
             }
             .label(),
-            "哈希不符"
+            "内容不一致"
         );
     }
 
@@ -674,7 +701,7 @@ mod tests {
         );
         assert_eq!(
             report.summary(),
-            "共检查 4 个文件：缺失 1，大小不符 1，哈希不符 1"
+            "共检查 4 个文件：缺失 1，大小不符 1，内容不一致 1"
         );
     }
 
@@ -686,7 +713,7 @@ mod tests {
         assert_eq!(report.issue_count(), 0);
         assert_eq!(
             report.summary(),
-            "共检查 3 个文件：缺失 0，大小不符 0，哈希不符 0"
+            "共检查 3 个文件：缺失 0，大小不符 0，内容不一致 0"
         );
     }
 
@@ -776,6 +803,7 @@ mod tests {
             VerifyJournalPhase::Downloading,
             VerifyJournalPhase::WaitingForExit,
             VerifyJournalPhase::Complete,
+            VerifyJournalPhase::NeedsElevation,
         ] {
             assert!(!journal_blocks_launch(phase), "{phase:?}");
         }
@@ -791,6 +819,10 @@ mod tests {
             VerifyRecovery::Resume
         );
         assert_eq!(
+            recovery(VerifyJournalPhase::NeedsElevation),
+            VerifyRecovery::Resume
+        );
+        assert_eq!(
             recovery(VerifyJournalPhase::Applying),
             VerifyRecovery::RollBack
         );
@@ -803,6 +835,8 @@ mod tests {
             VerifyRecovery::CleanUp
         );
         assert!(REPAIR_BLOCKS_LAUNCH.contains("修复"));
+        assert!(!VerifyJournalPhase::NeedsElevation.requires_target());
+        assert!(VerifyJournalPhase::Downloading.requires_target());
     }
 
     #[test]
@@ -830,6 +864,10 @@ mod tests {
             assert!(!phase.in_progress(), "{phase:?}");
             assert!(phase.has_task(), "{phase:?}");
         }
+        // The elevation prompt is its own pending task with dedicated actions.
+        assert!(VerifyPhase::NeedsElevation.has_task());
+        assert!(!VerifyPhase::NeedsElevation.in_progress());
+        assert!(!VerifyPhase::NeedsElevation.can_continue());
     }
 
     #[test]

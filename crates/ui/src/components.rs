@@ -1,21 +1,29 @@
 //! Reusable workbench UI primitives and UX composite components.
 
 use crate::keyboard::{
-    FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
-    with_modal_scope,
+    FocusGroup, FocusHandle, create_focus_group, register_button, register_button_in_group,
+    register_button_with_handle, register_input, restore_focus, with_modal_scope,
 };
-use crate::spacing::{MICRO, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_6};
+use crate::motion;
+use crate::spacing::{
+    MICRO, RADIUS_CONTROL, RADIUS_INNER, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_6,
+};
 use crate::tokens::{
-    BORDER, CARD, CONTROL, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP, INK,
-    MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SWITCH_OFF_THUMB,
-    SWITCH_OFF_TRACK, SWITCH_ON_THUMB, SWITCH_ON_TRACK, TOOLTIP_BG, TOOLTIP_INK, Tone,
+    BORDER, BUTTON_HOVER_BG, BUTTON_PRESS_BG, CARD, CARD_HOVER_BG, CONTROL, CONTROL_HOVER_BG,
+    DANGER_HOVER_BG, DANGER_INK, DANGER_PRESS_BG, DANGER_SOLID_BG, DANGER_SOLID_INK,
+    DIALOG_BACKDROP, DIALOG_SURFACE, DISABLED_INK, HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK,
+    INFO_BADGE_BG, INFO_BADGE_INK, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG,
+    NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG,
+    PRIMARY_HOVER_BG, PRIMARY_INK, PRIMARY_PRESS_BG, PROGRESS_TRACK, RARITY_FIVE_BG,
+    RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
+    SUBTLE_BADGE_BG, SWITCH_OFF_THUMB, SWITCH_OFF_TRACK, SWITCH_ON_THUMB, SWITCH_ON_TRACK,
+    TOOLTIP_BG, TOOLTIP_INK, Tone, WARNING_BADGE_BG, WARNING_BADGE_INK,
 };
 use crate::typography::{BODY, CARD_HEADING, CONTROL as CONTROL_TEXT, META};
 use nsh_base::tooltip;
-use nsh_core::element::{Dialog, ImageSrc, Input, IntoProp, KeyOptions, input, on_key_with, svg};
-use nsh_core::keymap::When;
+use nsh_core::element::{Dialog, ImageSrc, Input, input, svg};
 use nsh_core::prelude::*;
-use nsh_core::{AccessibilityState, Checked};
+use nsh_core::{AccessibilityState, AccessibilityValue, Checked};
 use std::rc::Rc;
 
 /// Configuration for [`confirm_dialog`].
@@ -45,30 +53,289 @@ pub struct ConfirmDialogProps {
     pub restore_to: Option<FocusHandle>,
 }
 
-/// Renders an inline SVG icon sized to `size` points.
+/// Semantic surface for a pill badge or status chip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadgeTone {
+    /// Neutral control surface for low-emphasis metadata.
+    Neutral,
+    /// Quiet metadata surface that does not compete with actions.
+    Subtle,
+    /// Terminal green confirmation or active surface.
+    Accent,
+    /// Warning surface for risk or degraded content.
+    Warning,
+    /// Danger surface for failures and destructive scope.
+    Danger,
+    /// Positive status surface for completed or healthy states.
+    Positive,
+    /// Negative status surface for failed or unhealthy states.
+    Negative,
+    /// Informational highlight surface.
+    Info,
+    /// Warm highlight surface for notable but non-dangerous content.
+    Highlight,
+    /// Five-star rarity surface.
+    RarityFive,
+    /// Four-star rarity surface.
+    RarityFour,
+    /// Low-tier rarity surface.
+    RarityOther,
+}
+
+impl BadgeTone {
+    /// Returns `(background, foreground)` colors for this semantic badge tone.
+    #[must_use]
+    pub const fn colors(self) -> (AdaptiveColor, AdaptiveColor) {
+        match self {
+            Self::Neutral => (CONTROL, MUTED_INK),
+            Self::Subtle => (SUBTLE_BADGE_BG, MUTED_INK),
+            Self::Accent => (NAV_ACTIVE_BG, NAV_ACTIVE_INK),
+            Self::Warning => (WARNING_BADGE_BG, WARNING_BADGE_INK),
+            Self::Danger | Self::Negative => (NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK),
+            Self::Positive => (POSITIVE_BADGE_BG, POSITIVE_BADGE_INK),
+            Self::Info => (INFO_BADGE_BG, INFO_BADGE_INK),
+            Self::Highlight => (HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK),
+            Self::RarityFive => (RARITY_FIVE_BG, RARITY_FIVE_INK),
+            Self::RarityFour => (RARITY_FOUR_BG, RARITY_FOUR_INK),
+            Self::RarityOther => (RARITY_OTHER_BG, RARITY_OTHER_INK),
+        }
+    }
+}
+
+/// Semantic fill for an inline status dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusTone {
+    /// Terminal green, ready or active.
+    Accent,
+    /// Warning, degraded or pending attention.
+    Warning,
+    /// Failure or destructive state.
+    Danger,
+    /// Neutral or unknown state.
+    Neutral,
+    /// Healthy or completed state.
+    Positive,
+    /// Unhealthy or failed state.
+    Negative,
+}
+
+impl StatusTone {
+    const fn color(self) -> AdaptiveColor {
+        match self {
+            Self::Accent => crate::tokens::ACCENT,
+            Self::Warning => WARNING_BADGE_INK,
+            Self::Danger => DANGER_INK,
+            Self::Neutral => MUTED_INK,
+            Self::Positive => POSITIVE_BADGE_INK,
+            Self::Negative => NEGATIVE_BADGE_INK,
+        }
+    }
+}
+
+/// Size tier for an inline status dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DotSize {
+    /// Compact `6px` dot for dense table rows.
+    Small,
+    /// Standard `8px` dot for cards and status strips.
+    Medium,
+    /// Large `12px` dot for prominent headers.
+    Large,
+}
+
+impl DotSize {
+    const fn points(self) -> f32 {
+        match self {
+            Self::Small => 6.0,
+            Self::Medium => 8.0,
+            Self::Large => 12.0,
+        }
+    }
+}
+
+/// Semantic fill for a linear progress bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressTone {
+    /// Terminal green progress.
+    Accent,
+    /// Warning progress.
+    Warning,
+    /// Danger or failure progress.
+    Danger,
+    /// Neutral or indeterminate progress.
+    Neutral,
+}
+
+impl ProgressTone {
+    const fn color(self) -> AdaptiveColor {
+        match self {
+            Self::Accent => crate::tokens::ACCENT,
+            Self::Warning => WARNING_BADGE_INK,
+            Self::Danger => DANGER_INK,
+            Self::Neutral => MUTED_INK,
+        }
+    }
+}
+
+/// Height tier for a linear progress bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressSize {
+    /// `4px` slim bar inside dense rows.
+    Thin,
+    /// Standard `8px` bar.
+    Regular,
+}
+
+impl ProgressSize {
+    const fn points(self) -> f32 {
+        match self {
+            Self::Thin => 4.0,
+            Self::Regular => 8.0,
+        }
+    }
+}
+
+/// Dimension tier for a [`toggle_switch`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchSize {
+    /// Standard `48 × 24` switch on a `4px` inset grid.
+    Regular,
+    /// Compact `36 × 20` switch for dense settings rows.
+    Compact,
+}
+
+impl SwitchSize {
+    const fn dimensions(self) -> (f32, f32, f32, f32) {
+        match self {
+            Self::Regular => (48.0, 24.0, 4.0, 16.0),
+            Self::Compact => (36.0, 20.0, 2.0, 16.0),
+        }
+    }
+}
+
+/// Size tier for an inline SVG icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconSize {
+    /// `16px` inline icon.
+    Small,
+    /// Standard `20px` toolbar and navigation icon.
+    Medium,
+    /// `24px` prominent icon.
+    Large,
+}
+
+impl IconSize {
+    const fn points(self) -> f32 {
+        match self {
+            Self::Small => 16.0,
+            Self::Medium => 20.0,
+            Self::Large => 24.0,
+        }
+    }
+}
+
+/// Gap tier between a trigger and its tooltip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TooltipOffset {
+    /// `4px` gap for dense toolbars.
+    Tight,
+    /// Standard `6px` gap.
+    Standard,
+    /// `8px` gap for icon-only controls.
+    Loose,
+}
+
+impl TooltipOffset {
+    const fn points(self) -> f32 {
+        match self {
+            Self::Tight => 4.0,
+            Self::Standard => 6.0,
+            Self::Loose => 8.0,
+        }
+    }
+}
+
+/// Options for [`styled_tooltip`].
+#[derive(Clone)]
+pub struct StyledTooltipProps {
+    /// Side of the trigger the tooltip opens on.
+    pub placement: Placement,
+    /// Gap tier between the trigger and the tooltip.
+    pub offset: TooltipOffset,
+    /// Whether the tooltip is suppressed; `None` always shows it.
+    pub disabled: Option<Rc<dyn Fn() -> bool>>,
+}
+
+impl StyledTooltipProps {
+    /// Creates tooltip options for `placement` with a standard gap.
+    #[must_use]
+    pub fn new(placement: Placement) -> Self {
+        Self {
+            placement,
+            offset: TooltipOffset::Standard,
+            disabled: None,
+        }
+    }
+
+    /// Sets the gap tier.
+    #[must_use]
+    pub fn offset(mut self, offset: TooltipOffset) -> Self {
+        self.offset = offset;
+        self
+    }
+
+    /// Suppresses the tooltip while `disabled` returns true.
+    #[must_use]
+    pub fn disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
+        self.disabled = Some(Rc::new(disabled));
+        self
+    }
+}
+
+/// Options for [`styled_input_with`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StyledInputProps {
+    /// The field's contents were rejected and the field shows an error.
+    pub invalid: bool,
+    /// No edits are accepted.
+    pub disabled: bool,
+}
+
+/// Renders an inline SVG icon sized by an [`IconSize`] tier.
 #[must_use]
-pub fn icon_svg(markup: &'static str, size: f32) -> Svg {
+pub fn icon_svg(markup: &'static str, size: IconSize) -> Svg {
+    let size = size.points();
     svg(ImageSrc::svg_markup(markup)).w(px(size)).h(px(size))
 }
 
 /// Builds a compact theme-aware tooltip element.
-pub fn styled_tooltip<M>(
-    placement: Placement,
-    offset: f32,
-    disabled: impl IntoProp<bool, M>,
+pub fn styled_tooltip(
+    props: StyledTooltipProps,
     label: impl IntoReactive<SharedString>,
 ) -> nsh_base::TooltipElement {
-    tooltip()
+    let StyledTooltipProps {
+        placement,
+        offset,
+        disabled,
+    } = props;
+    let tooltip_element = tooltip()
         .placement(placement)
-        .offset(px(offset))
-        .delay(150.0)
-        .disabled(disabled)
+        .offset(px(offset.points()))
+        .delay(if motion::reduced() {
+            0.0
+        } else {
+            motion::TOOLTIP_FIRST_DELAY_MS
+        })
         .px(px(SPACE_2))
         .py(px(SPACE_1))
         .rounded(px(RADIUS_CONTROL))
         .bg(TOOLTIP_BG)
         .text_color(TOOLTIP_INK)
-        .child(text(label).text_size(px(META)))
+        .child(text(label).text_size(px(META)));
+    match disabled {
+        Some(disabled) => tooltip_element.disabled(move || disabled()),
+        None => tooltip_element.disabled(false),
+    }
 }
 
 fn button_frame(label: impl Into<String>) -> View {
@@ -77,6 +344,7 @@ fn button_frame(label: impl Into<String>) -> View {
         .py(px(SPACE_2))
         .rounded(px(RADIUS_CONTROL))
         .role(AccessibilityRole::Button)
+        .cursor_pointer()
         .child(
             text(label.into())
                 .text_size(px(CONTROL_TEXT))
@@ -84,12 +352,47 @@ fn button_frame(label: impl Into<String>) -> View {
         )
 }
 
-/// Builds a neutral focus-registered action button without background chrome.
+#[derive(Clone, Copy)]
+enum ButtonKind {
+    Secondary,
+    Primary,
+    Danger,
+}
+
+fn button_surface(button: View, kind: ButtonKind) -> View {
+    let (background, hover, pressed, ink) = match kind {
+        ButtonKind::Secondary => (CARD, BUTTON_HOVER_BG, BUTTON_PRESS_BG, INK),
+        ButtonKind::Primary => (PRIMARY_BG, PRIMARY_HOVER_BG, PRIMARY_PRESS_BG, PRIMARY_INK),
+        ButtonKind::Danger => (
+            DANGER_SOLID_BG,
+            DANGER_HOVER_BG,
+            DANGER_PRESS_BG,
+            DANGER_SOLID_INK,
+        ),
+    };
+    let scale = motion::press_scale();
+    button
+        .bg(background)
+        .text_color(ink)
+        .transition()
+        .duration(motion::duration(motion::PRESS_MS))
+        .ease_out()
+        .hover(move |style| style.bg(hover).duration(motion::duration(motion::MICRO_MS)))
+        .active(move |style| {
+            style
+                .bg(pressed)
+                .scale(scale)
+                .duration(motion::duration(motion::PRESS_MS))
+        })
+        .disabled_style(|style| style.opacity(0.5))
+}
+
+/// Builds a neutral focus-registered secondary button.
 pub fn action_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
     action_button_with(label, action, None).0
 }
 
-/// Builds a reactive-label focus-registered action button without background chrome.
+/// Builds a reactive-label focus-registered secondary button.
 pub fn reactive_action_button(
     label: impl IntoReactive<SharedString>,
     action: impl Fn() + 'static,
@@ -99,8 +402,9 @@ pub fn reactive_action_button(
         .py(px(SPACE_2))
         .rounded(px(RADIUS_CONTROL))
         .role(AccessibilityRole::Button)
+        .cursor_pointer()
         .child(text(label).text_size(px(CONTROL_TEXT)).min_w(px(0.0)));
-    register_button(base, Rc::new(action), None).0
+    register_button(secondary_button_style(base), Rc::new(action), None).0
 }
 
 /// Builds an action button with an optional `enabled` guard and returns its [`FocusHandle`].
@@ -109,22 +413,25 @@ pub fn action_button_with(
     action: impl Fn() + 'static,
     enabled: Option<Rc<dyn Fn() -> bool>>,
 ) -> (View, Option<FocusHandle>) {
-    register_button(button_frame(label), Rc::new(action), enabled)
+    register_button(
+        secondary_button_style(button_frame(label)),
+        Rc::new(action),
+        enabled,
+    )
 }
 
 /// Builds a standard secondary button with a `CARD` surface and hairline border.
-pub fn button(label: impl Into<String>, action: impl Fn() + 'static) -> impl IntoElement {
-    secondary_button_style(action_button(label, action))
+pub fn button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
+    action_button(label, action)
 }
 
 /// Applies secondary hairline button styling to `button`.
 #[must_use]
 pub fn secondary_button_style(button: View) -> View {
-    button
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER)
+    button_surface(
+        button.border_1().border_color(BORDER),
+        ButtonKind::Secondary,
+    )
 }
 
 /// Builds the sole high-emphasis primary action button.
@@ -136,7 +443,7 @@ pub fn primary_button(label: impl Into<String>, action: impl Fn() + 'static) -> 
 /// Applies primary solid button styling to `button`.
 #[must_use]
 pub fn primary_button_style(button: View) -> View {
-    button.bg(PRIMARY_BG).text_color(PRIMARY_INK)
+    button_surface(button, ButtonKind::Primary)
 }
 
 /// Builds a solid destructive confirmation button.
@@ -148,7 +455,7 @@ pub fn danger_button(label: impl Into<String>, action: impl Fn() + 'static) -> V
 /// Applies solid destructive button styling to `button`.
 #[must_use]
 pub fn danger_button_style(button: View) -> View {
-    button.bg(DANGER_SOLID_BG).text_color(DANGER_SOLID_INK)
+    button_surface(button, ButtonKind::Danger)
 }
 
 /// Builds a focus-registered secondary button and returns its [`FocusHandle`].
@@ -158,6 +465,52 @@ pub fn focusable_button(
 ) -> (View, Option<FocusHandle>) {
     let base = secondary_button_style(button_frame(label));
     register_button_with_handle(base, action, None)
+}
+
+/// Builds a square icon-only button with a label, state, icon, and tooltip.
+pub fn icon_button(
+    test_id: &'static str,
+    label: impl Fn() -> &'static str + Copy + 'static,
+    state: impl Fn() -> AccessibilityState + 'static,
+    icon: impl Fn() -> &'static str + 'static,
+    action: impl Fn() + 'static,
+) -> View {
+    let scale = motion::icon_press_scale();
+    register_button(
+        view()
+            .test_id(test_id)
+            .w(px(36.0))
+            .h(px(36.0))
+            .rounded(px(RADIUS_CONTROL))
+            .flex_shrink(0.0)
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .role(AccessibilityRole::Button)
+            .label(label)
+            .accessibility_state(state)
+            .transition()
+            .duration(motion::duration(motion::MICRO_MS))
+            .hover(|style| style.bg(NAV_HOVER_BG))
+            .active(move |style| {
+                style
+                    .bg(BUTTON_PRESS_BG)
+                    .scale(scale)
+                    .duration(motion::duration(motion::PRESS_MS))
+            })
+            .tooltip(styled_tooltip(
+                StyledTooltipProps::new(Placement::Bottom),
+                label,
+            ))
+            .child(
+                svg(move || ImageSrc::svg_markup(icon()))
+                    .w(px(IconSize::Medium.points()))
+                    .h(px(IconSize::Medium.points())),
+            ),
+        Rc::new(action),
+        None,
+    )
+    .0
 }
 
 /// Builds a standard `CARD` surface container with hairline border and `16px` padding.
@@ -174,6 +527,25 @@ pub fn card_surface() -> View {
         .gap(px(SPACE_2))
 }
 
+/// Builds a clickable card surface with shared hover and pressed feedback.
+pub fn card_button(action: impl Fn() + 'static) -> View {
+    let scale = motion::press_scale();
+    let card = card_surface()
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .transition()
+        .duration(motion::duration(motion::PRESS_MS))
+        .ease_out()
+        .hover(|style| style.bg(CARD_HOVER_BG))
+        .active(move |style| {
+            style
+                .bg(BUTTON_PRESS_BG)
+                .scale(scale)
+                .duration(motion::duration(motion::PRESS_MS))
+        });
+    register_button(card, Rc::new(action), None).0
+}
+
 /// Builds a `16px` semibold card or section heading.
 pub fn card_heading(label: impl Into<SharedString>) -> impl IntoElement {
     crate::typography::card_heading(label.into())
@@ -182,6 +554,28 @@ pub fn card_heading(label: impl Into<SharedString>) -> impl IntoElement {
 /// Builds a `label: value` property row with a fixed `96px` muted label column.
 #[must_use]
 pub fn property_line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
+    property_line_inner(label, value, false)
+}
+
+/// Builds a tabular-numeral `label: value` property row for UIDs, counts, and versions.
+#[must_use]
+pub fn property_line_tabular(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
+    property_line_inner(label, value, true)
+}
+
+fn property_line_inner(
+    label: &'static str,
+    value: impl IntoReactive<SharedString>,
+    tabular: bool,
+) -> View {
+    let mut value = text(value)
+        .flex_1()
+        .min_w(px(0.0))
+        .text_size(px(BODY))
+        .text_color(INK);
+    if tabular {
+        value = value.tabular_nums();
+    }
     view()
         .w_full()
         .min_w(px(0.0))
@@ -196,13 +590,7 @@ pub fn property_line(label: &'static str, value: impl IntoReactive<SharedString>
                 .text_size(px(BODY))
                 .text_color(MUTED_INK),
         )
-        .child(
-            text(value)
-                .flex_1()
-                .min_w(px(0.0))
-                .text_size(px(BODY))
-                .text_color(INK),
-        )
+        .child(value)
 }
 
 /// Builds the shared page metadata status strip with default test identifier `"page-status-strip"`.
@@ -245,14 +633,10 @@ pub fn status_strip_with_id(
         }))
 }
 
-/// Builds a compact pill badge with explicit `bg` and `ink` colors.
+/// Builds a compact pill badge from a semantic [`BadgeTone`].
 #[must_use]
-pub fn pill_badge(
-    label: impl IntoReactive<SharedString>,
-    bg: AdaptiveColor,
-    ink: AdaptiveColor,
-) -> View {
-    build_pill_badge(None, label, bg, ink)
+pub fn pill_badge(label: impl IntoReactive<SharedString>, tone: BadgeTone) -> View {
+    build_pill_badge(None, label, tone)
 }
 
 /// Builds a compact pill badge whose inner label carries `text_test_id`.
@@ -260,45 +644,53 @@ pub fn pill_badge(
 pub fn pill_badge_with_text_id(
     text_test_id: &str,
     label: impl IntoReactive<SharedString>,
-    bg: AdaptiveColor,
-    ink: AdaptiveColor,
+    tone: BadgeTone,
 ) -> View {
-    build_pill_badge(Some(text_test_id), label, bg, ink)
+    build_pill_badge(Some(text_test_id), label, tone)
 }
 
 fn build_pill_badge(
     text_test_id: Option<&str>,
     label: impl IntoReactive<SharedString>,
-    bg: AdaptiveColor,
-    ink: AdaptiveColor,
+    tone: BadgeTone,
 ) -> View {
+    let (background, ink) = tone.colors();
     let mut text_node = text(label)
         .text_size(px(META))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(ink);
+        .text_color(ink)
+        .tabular_nums();
     if let Some(id) = text_test_id {
         text_node = text_node.test_id(id);
     }
     view()
-        .flex_shrink_0()
+        .flex_shrink(0.0)
         .px(px(SPACE_2))
         .py(px(MICRO))
         .rounded_full()
-        .bg(bg)
+        .bg(background)
         .child(text_node)
 }
 
 /// Builds a neutral lightweight pill badge that does not compete with primary buttons.
 #[must_use]
 pub fn quiet_badge(label: impl Into<SharedString>) -> View {
-    tone_badge(label.into(), Tone::Neutral)
+    pill_badge(label.into(), BadgeTone::Neutral)
 }
 
 /// Builds a compact semantic pill badge styled from [`Tone`].
 #[must_use]
 pub fn tone_badge(label: impl IntoReactive<SharedString>, tone: Tone) -> View {
-    let (bg, _, ink) = tone.colors();
-    pill_badge(label, bg, ink)
+    pill_badge(label, badge_tone(tone))
+}
+
+const fn badge_tone(tone: Tone) -> BadgeTone {
+    match tone {
+        Tone::Neutral => BadgeTone::Neutral,
+        Tone::Accent => BadgeTone::Accent,
+        Tone::Warning => BadgeTone::Warning,
+        Tone::Danger => BadgeTone::Danger,
+    }
 }
 
 /// Builds a pill badge whose semantic [`Tone`] updates reactively.
@@ -310,12 +702,13 @@ pub fn reactive_tone_badge(
     let mut text_node = text(label)
         .text_size(px(META))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(move || tone().colors().2);
+        .text_color(move || tone().colors().2)
+        .tabular_nums();
     if let Some(id) = text_test_id {
         text_node = text_node.test_id(id);
     }
     view()
-        .flex_shrink_0()
+        .flex_shrink(0.0)
         .px(px(SPACE_2))
         .py(px(MICRO))
         .rounded_full()
@@ -325,34 +718,46 @@ pub fn reactive_tone_badge(
 
 /// Builds a circular semantic status indicator dot.
 #[must_use]
-pub fn status_dot(size: f32, color: AdaptiveColor) -> View {
+pub fn status_dot(size: DotSize, tone: StatusTone) -> View {
+    let size = size.points();
     view()
         .w(px(size))
         .h(px(size))
-        .flex_shrink_0()
+        .flex_shrink(0.0)
         .rounded_full()
-        .bg(color)
+        .bg(tone.color())
 }
 
-/// Builds a rounded linear progress bar clamped cleanly to `[0.0, 1.0]`.
+/// Builds a rounded linear progress bar clamped cleanly to `[0.0, 1.0]` with a `Progressbar` role.
 pub fn progress_bar(
-    height: f32,
-    track: AdaptiveColor,
-    fill: AdaptiveColor,
     fraction: impl Fn() -> f32 + 'static,
+    tone: ProgressTone,
+    size: ProgressSize,
 ) -> View {
+    let value: Rc<dyn Fn() -> f32> = Rc::new(move || fraction().clamp(0.0, 1.0));
+    let value_accessibility = value.clone();
     view()
         .w_full()
         .min_w(px(0.0))
-        .h(px(height))
+        .h(px(size.points()))
         .rounded_full()
-        .bg(track)
+        .overflow_hidden()
+        .role(AccessibilityRole::Progressbar)
+        .accessibility_value(move || {
+            Some(AccessibilityValue {
+                min: Some(0.0),
+                max: Some(1.0),
+                now: Some(value_accessibility()),
+                text: None,
+            })
+        })
+        .bg(PROGRESS_TRACK)
         .child(
             view()
                 .h_full()
                 .rounded_full()
-                .bg(fill)
-                .w(move || relative(fraction().clamp(0.0, 1.0))),
+                .bg(tone.color())
+                .w(move || relative(value())),
         )
 }
 
@@ -362,7 +767,7 @@ pub fn hairline() -> View {
     view().w_full().h(px(1.0)).bg(BORDER)
 }
 
-/// Builds an accessible `44×24` toggle switch registered in keyboard navigation.
+/// Builds an accessible `48×24` toggle switch registered in keyboard navigation.
 pub fn toggle_switch(
     test_id: &str,
     accessibility_label: impl Into<String>,
@@ -374,32 +779,57 @@ pub fn toggle_switch(
         accessibility_label,
         checked,
         on_toggle,
-        (44.0, 24.0, 3.0, 18.0),
+        SwitchSize::Regular,
+        None,
     )
 }
 
-/// Builds an accessible toggle switch with custom dimensions `(width, height, padding, thumb)`.
+/// Builds an accessible toggle switch that is disabled while `enabled` returns false.
+pub fn toggle_switch_with(
+    test_id: &str,
+    accessibility_label: impl Into<String>,
+    checked: impl Fn() -> bool + 'static,
+    on_toggle: impl Fn() + 'static,
+    enabled: impl Fn() -> bool + 'static,
+) -> (View, Option<FocusHandle>) {
+    toggle_switch_sized(
+        test_id,
+        accessibility_label,
+        checked,
+        on_toggle,
+        SwitchSize::Regular,
+        Some(Rc::new(enabled)),
+    )
+}
+
+/// Builds an accessible toggle switch with a [`SwitchSize`] tier and optional `enabled` guard.
 pub fn toggle_switch_sized(
     test_id: &str,
     accessibility_label: impl Into<String>,
     checked: impl Fn() -> bool + 'static,
     on_toggle: impl Fn() + 'static,
-    (width, height, padding, thumb): (f32, f32, f32, f32),
+    size: SwitchSize,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
 ) -> (View, Option<FocusHandle>) {
+    let (width, height, padding, thumb) = size.dimensions();
     let checked: Rc<dyn Fn() -> bool> = Rc::new(checked);
     let checked_state = checked.clone();
     let checked_bg = checked.clone();
     let checked_end = checked.clone();
     let checked_start = checked.clone();
     let checked_thumb = checked;
+    let enabled_state = enabled.clone();
+    let enabled_style = enabled.clone();
     let track = view()
         .test_id(test_id)
         .w(px(width))
         .h(px(height))
         .p(px(padding))
         .rounded_full()
+        .flex_shrink(0.0)
         .flex_row()
         .items_center()
+        .cursor_pointer()
         .role(AccessibilityRole::Switch)
         .label(accessibility_label.into())
         .accessibility_state(move || AccessibilityState {
@@ -408,6 +838,7 @@ pub fn toggle_switch_sized(
             } else {
                 Checked::False
             }),
+            disabled: enabled_state.as_ref().is_some_and(|enabled| !enabled()),
             ..Default::default()
         })
         .bg(move || {
@@ -419,6 +850,14 @@ pub fn toggle_switch_sized(
         })
         .style_when(move || checked_end(), Styled::justify_end)
         .style_when(move || !checked_start(), Styled::justify_start)
+        .disabled_style(move |style| {
+            let ink = if enabled_style.as_ref().is_some_and(|enabled| enabled()) {
+                INK
+            } else {
+                DISABLED_INK
+            };
+            style.opacity(0.55).text_color(ink)
+        })
         .child(view().w(px(thumb)).h(px(thumb)).rounded_full().bg(move || {
             if checked_thumb() {
                 SWITCH_ON_THUMB
@@ -426,7 +865,26 @@ pub fn toggle_switch_sized(
                 SWITCH_OFF_THUMB
             }
         }));
-    register_button_with_handle(track, move |_| on_toggle(), None)
+    register_button_with_handle(track, move |_| on_toggle(), enabled)
+}
+
+/// Builds an accessible toggle switch of a [`SwitchSize`] tier, disabled while `enabled` returns false.
+pub fn toggle_switch_sized_with(
+    test_id: &str,
+    accessibility_label: impl Into<String>,
+    checked: impl Fn() -> bool + 'static,
+    on_toggle: impl Fn() + 'static,
+    size: SwitchSize,
+    enabled: impl Fn() -> bool + 'static,
+) -> (View, Option<FocusHandle>) {
+    toggle_switch_sized(
+        test_id,
+        accessibility_label,
+        checked,
+        on_toggle,
+        size,
+        Some(Rc::new(enabled)),
+    )
 }
 
 /// Builds a selectable chip or filter button reflecting `selected`.
@@ -436,7 +894,8 @@ pub fn selectable_button(
     selected: impl Fn() -> bool + Copy + 'static,
     action: impl Fn() + 'static,
 ) -> View {
-    action_button(label, action)
+    let scale = motion::press_scale();
+    let base = secondary_button_style(button_frame(label))
         .test_id(test_id)
         .accessibility_state(move || AccessibilityState {
             selected: selected(),
@@ -452,12 +911,116 @@ pub fn selectable_button(
                 MUTED_INK
             }
         })
-        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
+        .transition()
+        .duration(motion::duration(motion::MICRO_MS))
+        .hover(|style| style.bg(CONTROL_HOVER_BG))
+        .active(move |style| {
+            style
+                .bg(BUTTON_PRESS_BG)
+                .scale(scale)
+                .duration(motion::duration(motion::PRESS_MS))
+        })
+        .selected(|style| style.bg(NAV_ACTIVE_BG).text_color(NAV_ACTIVE_INK))
+        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD));
+    register_button(base, Rc::new(action), None).0
+}
+
+/// One option of a [`segmented_control`].
+pub struct SegmentButton {
+    test_id: &'static str,
+    label: SharedString,
+    selected: Rc<dyn Fn() -> bool>,
+    action: Rc<dyn Fn()>,
+}
+
+impl SegmentButton {
+    /// Builds one segment with a persistent test identifier and label.
+    #[must_use]
+    pub fn new(
+        test_id: &'static str,
+        label: impl Into<SharedString>,
+        selected: impl Fn() -> bool + 'static,
+        action: impl Fn() + 'static,
+    ) -> Self {
+        Self {
+            test_id,
+            label: label.into(),
+            selected: Rc::new(selected),
+            action: Rc::new(action),
+        }
+    }
+
+    fn build(self, group: Option<FocusGroup>) -> View {
+        let selected_state = self.selected.clone();
+        let selected_bg = self.selected.clone();
+        let selected_border = self.selected.clone();
+        let selected_ink = self.selected.clone();
+        let selected_weight = self.selected.clone();
+        let base = view()
+            .test_id(self.test_id)
+            .px(px(SPACE_3))
+            .py(px(SPACE_1))
+            .rounded(px(RADIUS_INNER))
+            .flex_shrink(0.0)
+            .cursor_pointer()
+            .role(AccessibilityRole::Tab)
+            .accessibility_state(move || AccessibilityState {
+                selected: selected_state(),
+                ..Default::default()
+            })
+            .bg(move || {
+                if selected_bg() {
+                    CARD
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            })
+            .border_1()
+            .border_color(move || {
+                if selected_border() {
+                    BORDER
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            })
+            .text_color(move || if selected_ink() { INK } else { MUTED_INK })
+            .transition_none()
+            .hover(|style| style.bg(CONTROL_HOVER_BG))
+            .selected(|style| style.bg(CARD).border_color(BORDER))
+            .style_when(
+                move || selected_weight(),
+                |style| style.font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                text(self.label)
+                    .text_size(px(BODY))
+                    .tabular_nums()
+                    .min_w(px(0.0)),
+            );
+        register_button_in_group(base, self.action, None, group).0
+    }
+}
+
+/// Builds a single option button inside a [`segmented_control`].
+#[must_use]
+pub fn segment_button(
+    test_id: &'static str,
+    label: impl Into<SharedString>,
+    selected: impl Fn() -> bool + 'static,
+    action: impl Fn() + 'static,
+) -> SegmentButton {
+    SegmentButton::new(test_id, label, selected, action)
 }
 
 /// Builds a segmented control track containing mutually exclusive [`segment_button`] options.
-pub fn segmented_control(segments: impl IntoIterator<Item = View>) -> View {
+pub fn segmented_control(segments: impl IntoIterator<Item = SegmentButton>) -> View {
+    let group = create_focus_group();
+    let buttons = segments
+        .into_iter()
+        .map(|segment| segment.build(group))
+        .collect::<Vec<_>>();
     view()
+        .role(AccessibilityRole::Tablist)
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -467,45 +1030,17 @@ pub fn segmented_control(segments: impl IntoIterator<Item = View>) -> View {
         .bg(CONTROL)
         .border_1()
         .border_color(BORDER)
-        .children(segments)
-}
-
-/// Builds a single option button inside a [`segmented_control`].
-pub fn segment_button(
-    test_id: &'static str,
-    label: impl Into<String>,
-    selected: impl Fn() -> bool + Copy + 'static,
-    action: impl Fn() + 'static,
-) -> View {
-    let base = view()
-        .test_id(test_id)
-        .px(px(SPACE_3))
-        .py(px(SPACE_1))
-        .rounded(px(RADIUS_CONTROL))
-        .role(AccessibilityRole::Button)
-        .accessibility_state(move || AccessibilityState {
-            selected: selected(),
-            ..Default::default()
-        })
-        .bg(move || {
-            if selected() {
-                CARD
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        })
-        .border_1()
-        .border_color(BORDER)
-        .text_color(move || if selected() { INK } else { MUTED_INK })
-        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
-        .child(text(label.into()).text_size(px(BODY)).min_w(px(0.0)));
-    register_button(base, Rc::new(action), None).0
+        .children(buttons)
 }
 
 /// Builds a non-blocking status, warning, or error banner styled from [`Tone`].
 #[must_use]
 pub fn alert_banner(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
     let (bg, border, ink) = tone.colors();
+    let role = match tone {
+        Tone::Warning | Tone::Danger => AccessibilityRole::Alert,
+        Tone::Neutral | Tone::Accent => AccessibilityRole::None,
+    };
     view()
         .w_full()
         .min_w(px(0.0))
@@ -514,6 +1049,7 @@ pub fn alert_banner(tone: Tone, message: impl IntoReactive<SharedString>) -> Vie
         .bg(bg)
         .border_1()
         .border_color(border)
+        .role(role)
         .child(
             text(message)
                 .w_full()
@@ -582,6 +1118,12 @@ pub fn field_row(
 /// Builds a standard text input registered with keyboard focus and `DESIGN.md` surface tokens.
 #[must_use]
 pub fn styled_input() -> Input {
+    styled_input_with(StyledInputProps::default())
+}
+
+/// Builds a standard text input with explicit invalid and disabled states.
+#[must_use]
+pub fn styled_input_with(props: StyledInputProps) -> Input {
     register_input(
         input()
             .h(px(36.0))
@@ -590,10 +1132,34 @@ pub fn styled_input() -> Input {
             .rounded(px(RADIUS_CONTROL))
             .bg(CARD)
             .border_1()
-            .border_color(BORDER)
+            .border_color(if props.invalid {
+                crate::tokens::DANGER_BORDER
+            } else {
+                BORDER
+            })
+            .placeholder_color(adaptive_hsla(MUTED_INK))
+            .caret_color(adaptive_hsla(INK))
             .text_size(px(CONTROL_TEXT))
-            .text_color(INK),
+            .text_color(INK)
+            .disabled(props.disabled)
+            .accessibility_state(move || AccessibilityState {
+                invalid: props.invalid,
+                disabled: props.disabled,
+                ..Default::default()
+            })
+            .focus_visible(|style| {
+                style
+                    .ring(px(2.0))
+                    .ring_color(crate::tokens::FOCUS_RING)
+                    .ring_offset(px(1.0))
+            })
+            .disabled_style(|style| style.opacity(0.5)),
     )
+}
+
+/// Returns a reactive single-theme text color for host controls that take `Hsla`.
+fn adaptive_hsla(color: AdaptiveColor) -> impl Fn() -> Hsla + Copy + 'static {
+    move || if dark() { color.dark } else { color.light }
 }
 
 fn dialog_button(
@@ -610,6 +1176,7 @@ fn dialog_button(
         .rounded(px(RADIUS_CONTROL))
         .role(AccessibilityRole::Button)
         .label(label.clone())
+        .cursor_pointer()
         .child(
             text(label)
                 .min_w(px(0.0))
@@ -653,16 +1220,6 @@ pub fn confirm_dialog(
     } = props;
 
     with_modal_scope(restore_to, move || {
-        let escape_cancel = cancel.clone();
-        on_key_with(
-            "escape",
-            KeyOptions {
-                when: When::Always,
-                ..KeyOptions::default()
-            },
-            move |_| escape_cancel(),
-        );
-
         let (cancel_btn, cancel_handle) =
             dialog_button(cancel_test_id, cancel_label, false, false, cancel.clone());
         restore_focus(cancel_handle);
@@ -670,19 +1227,32 @@ pub fn confirm_dialog(
         let (accept_btn, _) =
             dialog_button(accept_test_id, accept_label, true, destructive, confirm);
 
-        let backdrop_color = DIALOG_BACKDROP.opacity(0.45);
+        // One entrance stage signal: the card and scrim animate from the
+        // reduced-motion-safe first frame to the settled one.
+        let entered = signal(motion::reduced());
+        if !motion::reduced() {
+            request_animation_frame(move |_| entered.set(true));
+        }
+        let enter_ms = motion::duration(motion::DIALOG_ENTER_MS);
+        let card_scale = motion::dialog_enter_scale();
         let modal_cancel = cancel;
         nsh_base::dialog()
             .test_id(dialog_test_id)
             .role(AccessibilityRole::AlertDialog)
             .label(title.clone())
+            .animation(motion::dialog_animation())
             .close_on_escape(true)
             .close_on_backdrop_press(false)
             .on_cancel(move || modal_cancel())
             .flex_1()
             .w_full()
             .h_full()
-            .bg(backdrop_color)
+            .bg(move || {
+                let alpha = if entered.get() { 0.45 } else { 0.0 };
+                DIALOG_BACKDROP.opacity(alpha)
+            })
+            .transition_colors()
+            .duration(enter_ms)
             .items_center()
             .justify_center()
             .p(px(SPACE_4))
@@ -694,9 +1264,14 @@ pub fn confirm_dialog(
                     .p(px(SPACE_6))
                     .gap(px(SPACE_4))
                     .rounded(px(RADIUS_CONTROL))
-                    .bg(CARD)
+                    .bg(DIALOG_SURFACE)
                     .border_1()
                     .border_color(BORDER)
+                    .opacity(move || if entered.get() { 1.0_f32 } else { 0.0 })
+                    .scale(move || if entered.get() { 1.0 } else { card_scale })
+                    .transition()
+                    .duration(enter_ms)
+                    .ease_out()
                     .child(
                         text(title)
                             .w_full()

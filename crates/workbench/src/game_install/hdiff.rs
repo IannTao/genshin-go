@@ -5,6 +5,7 @@
 //! The layout follows hdiffpatch's `patch.c`: a textual header, packed sizes,
 //! then four sections (covers, RLE control, RLE codes, and new data).
 
+use super::format_bytes;
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom, Write},
@@ -50,7 +51,9 @@ pub(super) fn apply(
     };
     if old_length != old_size {
         return Err(format!(
-            "增量补丁期望的原文件大小 {old_size} 字节，实际 {old_length} 字节"
+            "增量补丁期望的原文件大小 {}，实际 {}",
+            format_bytes(old_size),
+            format_bytes(old_length)
         ));
     }
 
@@ -108,7 +111,9 @@ pub(super) fn apply(
     }
     if written != new_size {
         return Err(format!(
-            "增量补丁输出 {written} 字节，与声明的 {new_size} 字节不符"
+            "增量补丁输出 {}，与声明的 {} 不符",
+            format_bytes(written),
+            format_bytes(new_size)
         ));
     }
     if !ctrl.is_empty() || !code.is_empty() {

@@ -12,11 +12,11 @@ async function launchFrom(app: Awaited<ReturnType<typeof open>>, scenario: strin
   await app.press(scenario);
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
-  await app.press("普通启动");
+  await app.press("常规启动");
 }
 
 function expectLaunchOnlyFallback(app: Awaited<ReturnType<typeof open>>) {
-  expect(app.texts().some(line => line.includes("已改为仅启动游戏"))).toBe(true);
+  expect(app.texts().some(line => line.includes("已改为直接启动游戏"))).toBe(true);
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
   expect(app.texts()).toContain("内置抓包启动请求：1");
@@ -68,8 +68,8 @@ windowsTest(
     expect(app.texts()).toContain("3 条");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("Genshin-Go");
-    expect(app.texts()).toContain("导入背包导出文件");
+    expect(app.texts()).toContain("Genshin-Go · 格式 v3");
+    expect(app.texts()).toContain("导入背包快照");
     expect(app.texts()).toContain("从米游社同步材料");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     expect(app.texts().join("\n")).toContain("无锋剑");
@@ -145,7 +145,6 @@ windowsTest(
         .texts()
         .some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
     );
-    expect(app.texts().some(line => line.includes("阶段 监听未启动"))).toBe(true);
     expectLaunchOnlyFallback(app);
   },
   60000,
@@ -163,7 +162,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("模拟内置抓包取消提权");
-    await app.press("普通启动");
+    await app.press("常规启动");
     await app.waitUntil(() =>
       app
         .texts()
@@ -195,7 +194,6 @@ windowsTest(
         .texts()
         .some(line => line.includes("内置抓包监听未启动：内置抓包辅助进程在监听就绪前退出")),
     );
-    expect(app.texts().some(line => line.includes("阶段 监听未启动"))).toBe(true);
     expectLaunchOnlyFallback(app);
   },
   60000,
@@ -209,7 +207,7 @@ windowsTest(
     await app.press("模拟内置抓包等待提权");
     await app.press("选择：D:/原神");
     await app.press("确认保存目录");
-    await app.press("普通启动");
+    await app.press("常规启动");
     await app.waitFor("正在准备内置抓包监听");
     await app.waitUntil(
       () =>
@@ -250,7 +248,7 @@ windowsTest(
 
     await app.press("首页");
     await app.press("模拟内置抓包完整登录");
-    await app.press("普通启动");
+    await app.press("常规启动");
     await app.waitUntil(() =>
       app.texts().some(line => line.includes("四类已收齐，本次同步已结束")),
     );
@@ -339,16 +337,16 @@ windowsTest(
     await app.press("重新打开启动器");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("Genshin-Go");
-    expect(app.texts().join("\n")).toContain("UnknownBlade");
+    expect(app.texts()).toContain("Genshin-Go · 格式 v3");
+    expect(app.texts().join("\n")).toContain("未识别的物品");
     expect(app.texts().join("\n")).toContain("等级 1");
     expect(app.texts()).toContain("暂无对应资料");
-    expect(app.texts().join("\n")).not.toContain("查看UnknownBlade资料");
+    expect(app.texts().join("\n")).not.toContain("查看未识别的物品资料");
 
     await app.press("材料");
     expect(app.texts()).toContain("摩拉");
     expect(app.texts()).toContain("数量 500");
-    expect(app.texts()).toContain("UnknownMaterial");
+    expect(app.texts()).toContain("未识别的物品");
     expect(app.texts()).toContain("数量 1");
     expect(app.texts()).toContain("暂无对应资料");
     await app.press("id:inventory-material-link-mora-0");
@@ -371,10 +369,8 @@ windowsTest(
     await app.press("模拟内置抓包等待提权");
     await app.press("选择：D:/原神");
     await app.press("确认保存目录");
-    await app.press("普通启动");
+    await app.press("常规启动");
     await app.waitFor("正在准备内置抓包监听");
-    await app.press("普通启动");
-    expect(app.texts()).not.toContain("请求启动：D:/原神");
     await app.press("直接启动游戏");
     await app.waitFor("已跳过本次同步");
     await app.waitFor("请求启动：D:/原神");
@@ -383,7 +379,7 @@ windowsTest(
 
     await app.press("模拟内置抓包完整登录");
     await app.press("模拟系统启动失败");
-    await app.press("普通启动");
+    await app.press("常规启动");
     await app.waitFor("启动失败：系统拒绝启动");
     await app.waitFor("游戏启动失败，已结束本次同步");
     expect(app.texts()).toContain("内置抓包关闭请求：1");

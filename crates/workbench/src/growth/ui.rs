@@ -3,10 +3,11 @@ use super::{
     requirements, store, weapon,
 };
 use crate::encyclopedia::{Data, EntryRef};
-use crate::launcher::{
-    BORDER, CARD, action_button, button, secondary_button_style, selectable_button,
-};
 use crate::local_db::LocalDb;
+use genshin_go_ui::components::{action_button, button, secondary_button_style, selectable_button};
+use genshin_go_ui::keyboard::register_input;
+use genshin_go_ui::tokens::{BORDER, CARD};
+use genshin_go_ui::typography::control_text;
 use nsh_core::{element::input, prelude::*};
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
@@ -43,12 +44,12 @@ pub(super) fn section(context: GrowthContext) -> View {
                 return view()
                     .gap_2()
                     .child(
-                        text(format!("尚未选择游戏 UID，暂无{subject}养成计划"))
+                        control_text(format!("尚未选择游戏 UID，暂无{subject}养成计划")).tabular_nums()
                             .font_weight(FontWeight::BOLD),
                     )
-                    .child(text(format!(
+                    .child(control_text(format!(
                         "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，即可为该 UID 创建{subject}养成计划。"
-                    )));
+                    )).tabular_nums());
             };
             context.plan_revision.get();
             let query = match kind {
@@ -112,10 +113,10 @@ struct Planner {
 
 fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext) -> View {
     let Some(encyclopedia) = context.encyclopedia.as_ref() else {
-        return view().child(text("游戏资料包暂不可用，无法读取养成规则"));
+        return view().child(control_text("游戏资料包暂不可用，无法读取养成规则"));
     };
     let Ok(data) = encyclopedia.data() else {
-        return view().child(text("游戏资料包暂不可用，无法读取成长规划"));
+        return view().child(control_text("游戏资料包暂不可用，无法读取成长规划"));
     };
     let loaded = context.db.as_ref().map_err(Clone::clone).and_then(|db| {
         Ok((
@@ -126,7 +127,7 @@ fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext
     });
     let (catalog, saved, db) = match loaded {
         Ok(loaded) => loaded,
-        Err(error) => return view().child(text(error)),
+        Err(error) => return view().child(control_text(error)),
     };
     let planner = Planner {
         kind,
@@ -145,7 +146,9 @@ fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext
         .key(format!("{}-{uid}", kind.field_prefix()))
         .gap_2()
         .child(
-            text(format!("UID {uid} 的{}养成计划", kind.subject())).font_weight(FontWeight::BOLD),
+            control_text(format!("UID {uid} 的{}养成计划", kind.subject()))
+                .tabular_nums()
+                .font_weight(FontWeight::BOLD),
         )
         .child(dynamic(move || {
             edit.selected.get().map(|index| editor(&edit, index))
@@ -187,11 +190,14 @@ impl Planner {
                 view().gap_2().child(if buttons.is_empty() {
                     view()
                         .gap_1()
-                        .child(text(format!("暂无{subject}养成计划")))
-                        .child(text(format!(
-                            "UID {uid} 暂无{subject}养成计划。下一步：{}",
-                            meta.empty_step
-                        )))
+                        .child(control_text(format!("暂无{subject}养成计划")))
+                        .child(
+                            control_text(format!(
+                                "UID {uid} 暂无{subject}养成计划。下一步：{}",
+                                meta.empty_step
+                            ))
+                            .tabular_nums(),
+                        )
                         .into_element()
                 } else {
                     button_row().children(buttons).into_element()
@@ -244,7 +250,7 @@ impl Planner {
                     .child(
                         choices
                             .is_empty()
-                            .then(|| text(format!("没有匹配的{subject}"))),
+                            .then(|| control_text(format!("没有匹配的{subject}"))),
                     )
                     .child(button_row().children(choices))
                     .child(
@@ -304,8 +310,8 @@ fn editor(planner: &Planner, index: usize) -> View {
     view()
         .key(item.key.clone())
         .gap_2()
-        .child(text(format!("{}的养成计划", item.name)).font_weight(FontWeight::BOLD))
-        .child(text(match &item.growth {
+        .child(control_text(format!("{}的养成计划", item.name)).font_weight(FontWeight::BOLD))
+        .child(control_text(match &item.growth {
             Growth::Character {
                 wonderland: true, ..
             } => "达到千星奇域等级 10 后可突破奇偶，各阶段自动提升至对应等级与天赋。".to_owned(),
@@ -344,7 +350,7 @@ fn editor(planner: &Planner, index: usize) -> View {
                 .and_then(|plan| requirements(&preview.catalog, item, plan))
             {
                 Ok(needed) => materials(&preview, &needed, stock, draft),
-                Err(error) => view().child(text(error)),
+                Err(error) => view().child(control_text(error)),
             }
         }))
         .child(
@@ -357,7 +363,7 @@ fn editor(planner: &Planner, index: usize) -> View {
                     selected.set(None);
                 })),
         )
-        .child(text(move || draft.message.get()))
+        .child(control_text(move || draft.message.get()))
 }
 
 fn snapshot_source(
@@ -366,27 +372,29 @@ fn snapshot_source(
 ) -> View {
     let mut column = view()
         .gap_1()
-        .child(text("库存来源：最新材料快照").test_id("growth-stock-source"));
+        .child(control_text("库存来源：最新材料快照").test_id("growth-stock-source"));
     match captured {
         Ok(Some(stock)) => {
             column = column.child(
-                text(format!("材料快照采集时间：{}", stock.captured_at))
+                control_text(format!("材料快照采集时间：{}", stock.captured_at))
+                    .tabular_nums()
                     .test_id("growth-stock-captured-at"),
             );
         }
         Ok(None) => {
             let open_inventory = planner.open_inventory.clone();
             column = column
-                .child(text("当前 UID 暂无可用的材料快照").test_id("growth-stock-empty"))
-                .child(text(format!(
-                    "UID {} 暂无可用的材料快照。下一步：前往「背包仓库」导入背包导出文件、同步米游社材料或使用内置抓包。",
+                .child(control_text("当前 UID 暂无可用的材料快照").test_id("growth-stock-empty"))
+                .child(control_text(format!(
+                    "UID {} 暂无可用的材料快照。下一步：前往「背包仓库」导入背包快照文件、同步米游社材料或使用内置抓包。",
                     planner.uid
-                )))
+                )).tabular_nums())
                 .child(button("前往背包仓库", move || open_inventory()));
         }
         Err(error) => {
-            column = column
-                .child(text(format!("无法读取材料快照：{error}")).test_id("growth-stock-error"));
+            column = column.child(
+                control_text(format!("无法读取材料快照：{error}")).test_id("growth-stock-error"),
+            );
         }
     }
     column
@@ -445,7 +453,7 @@ fn progress_fields(key: &str, state: &str, fields: Signal<[String; 5]>, draft: D
             let label = format!("{state}{label}");
             view()
                 .gap_1()
-                .child(text(label.clone()))
+                .child(control_text(label.clone()))
                 .child(
                     field(
                         format!("{}-{key}-{field_key}", draft.kind.field_prefix()),
@@ -479,9 +487,12 @@ fn materials(
             let mut row = view()
                 .gap_1()
                 .test_id(&format!("growth-material-{id}"))
-                .child(text(format!(
-                    "{name} · 需求 {amount} · 库存 {available} · 缺口 {shortfall}"
-                )));
+                .child(
+                    control_text(format!(
+                        "{name} · 需求 {amount} · 库存 {available} · 缺口 {shortfall}"
+                    ))
+                    .tabular_nums(),
+                );
             if shortfall > 0
                 && let Some(target) = planner.data.find_linked(Some(i64::from(id)), &name)
             {
@@ -492,7 +503,7 @@ fn materials(
         .collect::<Vec<_>>();
     view()
         .gap_2()
-        .child(rows.is_empty().then(|| text("无需养成材料")))
+        .child(rows.is_empty().then(|| control_text("无需养成材料")))
         .child(
             (needed.experience.needed > 0)
                 .then(|| experience_fields(planner, needed.experience, stock, draft)),
@@ -536,26 +547,35 @@ fn experience_fields(
     let missing = matches!(&shortfall, Ok(value) if *value > 0);
     view()
         .gap_2()
-        .child(text(format!(
-            "{}经验 · 需求 {}",
-            draft.kind.subject(),
-            experience.needed
-        )))
-        .child(text(match shortfall {
-            Ok(shortfall) => format!(
-                "{label}折算 · 需求 {} · 缺口 {shortfall}",
-                experience.rounded
-            ),
-            Err(error) => format!("{label}折算 · {error}"),
-        }))
-        .child(text(instruction))
+        .child(
+            control_text(format!(
+                "{}经验 · 需求 {}",
+                draft.kind.subject(),
+                experience.needed
+            ))
+            .tabular_nums(),
+        )
+        .child(
+            control_text(match shortfall {
+                Ok(shortfall) => format!(
+                    "{label}折算 · 需求 {} · 缺口 {shortfall}",
+                    experience.rounded
+                ),
+                Err(error) => format!("{label}折算 · {error}"),
+            })
+            .tabular_nums(),
+        )
+        .child(control_text(instruction))
         .child(
             button_row().children(materials.iter().map(|&(id, name, exp)| {
                 let available = stock.map_or(0, |stock| stock.quantity(id));
                 let mut row = view()
                     .gap_1()
                     .test_id(&format!("growth-experience-{id}"))
-                    .child(text(format!("{name}（每{unit} {exp}） · 库存 {available}")));
+                    .child(
+                        control_text(format!("{name}（每{unit} {exp}） · 库存 {available}"))
+                            .tabular_nums(),
+                    );
                 if missing && let Some(target) = planner.data.find_linked(Some(i64::from(id)), name)
                 {
                     row = row.child(material_link(planner, id, name, target));
@@ -567,16 +587,18 @@ fn experience_fields(
 
 fn field(id: impl Into<String>, label: impl Into<String>) -> Input {
     let label = label.into();
-    input()
-        .test_id(&id.into())
-        .label(label.clone())
-        .placeholder(label)
-        .h(px(36.0))
-        .px_3()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
+    register_input(
+        input()
+            .test_id(&id.into())
+            .label(label.clone())
+            .placeholder(label)
+            .h(px(36.0))
+            .px_3()
+            .rounded(px(6.0))
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER),
+    )
 }
 
 fn button_row() -> View {
