@@ -402,7 +402,12 @@ fn request_button(
     manual: Signal<Option<u64>>,
 ) -> AnyElement {
     button(label, move || {
-        manual.set(Some(board.with_untracked(|board| board.day)));
+        let day = board.with_untracked(|board| board.day);
+        board.update(|board| {
+            board.running = true;
+            board.error = None;
+        });
+        manual.set(Some(day));
     })
     .into_element()
 }
@@ -501,7 +506,7 @@ impl GameSignIn {
     /// Returns the home summary value for the game sign-in row.
     pub(crate) fn card_value(&self) -> String {
         if !self.supported {
-            return "本期仅支持 Windows 游戏签到".into();
+            return "当前仅支持 Windows 游戏签到".into();
         }
         if self.account.get().is_none() {
             return "未绑定米哈游账号".into();
@@ -599,7 +604,7 @@ impl GameSignInView {
         .child(control_text(move || {
             account.with(|account| {
                 account.as_ref().map_or_else(String::new, |account| {
-                    format!("目标角色：UID {} · 天空岛（国服官服）", account.uid)
+                    format!("游戏角色：UID {} · 天空岛（国服官服）", account.uid)
                 })
             })
         }).tabular_nums())
@@ -711,11 +716,12 @@ async fn run(
             });
         }
         let should_check = board.with_untracked(|board| {
-            if board.running || board.day != now.day {
+            if board.day != now.day {
                 return false;
             }
             manual_request
-                || (board.auto_enabled
+                || (!board.running
+                    && board.auto_enabled
                     && board.blocked.is_none()
                     && needs_check(&board.records, now.day))
         });

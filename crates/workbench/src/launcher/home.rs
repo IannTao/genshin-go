@@ -10,19 +10,19 @@ use crate::{
     game_proxy::GameProxyAccess, game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use genshin_go_ui::components::{
-    BadgeTone, action_button, action_button_with, button, card_surface, pill_badge_with_text_id,
-    secondary_button_style, styled_input, toggle_switch_with,
-};
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
+use genshin_go_ui::components::{
+    action_button, action_button_with, button, card_surface, reactive_tone_badge,
+    secondary_button_style, styled_input, toggle_switch_with,
+};
 use genshin_go_ui::keyboard::{register_button, with_scope};
 use genshin_go_ui::tokens::{
     BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK,
+    Tone,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
-    responsive_page_title,
 };
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
@@ -43,7 +43,6 @@ pub(super) fn game_management(
         .gap_4()
         .child(playtime)
         .child(install.task_card())
-        .child(install.status_cards())
         .child(directory.management())
 }
 
@@ -102,9 +101,6 @@ pub(super) fn home(
                 .justify_center()
                 .items_start()
                 .child(muted_text("Windows · 国服官服"))
-                .child(responsive_page_title("原神启动器", move || {
-                    appearance.narrow_content()
-                }))
                 .child(dynamic(move || {
                     let message = state.with(|state| state.message.clone());
                     (!message.trim().is_empty()).then(|| banner_for_text(&message))
@@ -169,6 +165,8 @@ fn card_header(
     title: &'static str,
     badge_id: &'static str,
     badge: impl IntoReactive<SharedString>,
+    tone: impl Fn() -> Tone + Copy + 'static,
+    badge_text_id: Option<&'static str>,
 ) -> View {
     view()
         .flex_row()
@@ -177,10 +175,7 @@ fn card_header(
         .gap_2()
         .child(card_heading(title).test_id(title_id))
         .child(view().flex_1().min_w(px(0.0)))
-        .child(
-            pill_badge_with_text_id(&format!("{badge_id}-text"), badge, BadgeTone::Accent)
-                .test_id(badge_id),
-        )
+        .child(reactive_tone_badge(badge, badge_text_id, tone).test_id(badge_id))
 }
 
 fn home_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
@@ -216,6 +211,8 @@ fn sign_in_card(
     let game = game_sign_in.clone();
     let badge_community = community_sign_in.clone();
     let badge_game = game_sign_in.clone();
+    let tone_community = community_sign_in.clone();
+    let tone_game = game_sign_in.clone();
     let role = move || {
         profile.get().account.as_ref().map_or_else(
             || "未绑定米哈游账号".into(),
@@ -232,12 +229,24 @@ fn sign_in_card(
             _ => "部分已签到".to_owned(),
         }
     };
+    let tone = computed(move || {
+        if profile.get().account.is_none() {
+            return Tone::Neutral;
+        }
+        match (tone_community.signed(), tone_game.signed()) {
+            (true, true) => Tone::Accent,
+            (false, false) => Tone::Neutral,
+            _ => Tone::Warning,
+        }
+    });
     card("home-signin-card")
         .child(card_header(
             "home-signin-title",
             "米游社每日签到",
             "home-signin-badge",
             badge,
+            move || tone.get(),
+            Some("home-signin-badge-text"),
         ))
         .child(muted_text(
             "同时追踪社区签到（米游币）与原神游戏签到（游戏福利）。",
@@ -282,6 +291,8 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
             "当前数据空间",
             "home-current-space-badge",
             spaces,
+            || Tone::Neutral,
+            Some("home-current-space-badge-text"),
         ))
         .child(muted_text(
             "不同游戏 UID 的数据独立隔离，切换后立即刷新当前页签。",
@@ -333,6 +344,8 @@ fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> V
             "安装与系统边界",
             "home-install-badge",
             "国服官服",
+            || Tone::Neutral,
+            Some("home-install-badge-text"),
         ))
         .child(muted_text(
             "游戏目录、下载安装与插件注入统一在游戏管理和插件管理中维护。",
@@ -389,7 +402,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
     let confirm_dialog_session = auto_wear.clone();
     let (auto_switch, switch_handle) = toggle_switch_with(
         "home-preset-auto-wear",
-        "全局自动换装",
+        "全局自动穿戴",
         move || auto_checked.is_enabled(),
         move || auto_toggle.toggle_global(),
         move || auto_gate.is_enabled() || auto_gate.is_available(),
@@ -403,9 +416,21 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
             "圣遗物预设与游戏内代理",
             "home-preset-badge",
             move || badge_proxy.status().label(),
+            {
+                let tone_proxy = proxy.clone();
+                let tone = computed(move || {
+                    if tone_proxy.status().writable() {
+                        Tone::Accent
+                    } else {
+                        Tone::Neutral
+                    }
+                });
+                move || tone.get()
+            },
+            Some("home-preset-badge-text"),
         ))
         .child(
-            muted_text("逐件挑选圣遗物保存预设；代理在线时可一键穿戴，并按场景或队伍自动换装。")
+            muted_text("逐件挑选圣遗物保存预设；代理在线时可一键穿戴，并按场景或队伍自动穿戴。")
                 .w_full()
                 .min_w(px(0.0)),
         )
@@ -429,7 +454,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                 .items_center()
                 .gap_2()
                 .child(
-                    body_text("全局自动换装（默认关闭）")
+                    body_text("全局自动穿戴（默认关闭）")
                         .flex_1()
                         .min_w(px(160.0))
                         .text_color(move || {
@@ -457,11 +482,11 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
         )
         .child(property_row(
             "home-preset-auto-result",
-            "最近自动换装",
+            "最近自动穿戴",
             "home-preset-auto-result-value",
             move || {
                 result_session.last_summary().map_or_else(
-                    || "暂无自动换装记录".to_owned(),
+                    || "暂无自动穿戴记录".to_owned(),
                     |summary| summary.display_text(),
                 )
             },
@@ -477,7 +502,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                 ),
         )
         .child(
-            eyebrow_text("自动换装会写入游戏内装备状态，可能移动其他角色正在使用的圣遗物，并可能仅部分成功；仅在启动器与游戏同时运行且代理可用时生效，首次开启需独立确认风险。")
+            eyebrow_text("自动穿戴会写入游戏内装备状态，可能移动其他角色正在使用的圣遗物，并可能仅部分成功；仅在启动器与游戏同时运行且代理可用时生效，首次开启需独立确认风险。")
                 .test_id("home-preset-risk")
                 .w_full()
                 .min_w(px(0.0)),
@@ -544,8 +569,8 @@ fn auto_wear_confirm_dialog(session: &AutoWearSession) -> nsh_core::element::Dia
             body_test_id: "home-auto-wear-confirm-body",
             cancel_test_id: "home-auto-wear-confirm-cancel",
             accept_test_id: "home-auto-wear-confirm-accept",
-            title: "开启全局自动换装？".into(),
-            body: "开启全局自动换装后，启动器会在实际登录 UID 可读以及场景或队伍变化时自动写入游戏内装备状态。该操作可能移动其他角色正在使用的圣遗物，也可能因实例缺失或指纹不符仅部分成功；并且仅在启动器与游戏同时运行且游戏内代理可用时生效。此确认独立于插件注入，确认后将按本机数据目录保存。".into(),
+            title: "开启全局自动穿戴？".into(),
+            body: "开启全局自动穿戴后，启动器会在实际登录 UID 可读以及场景或队伍变化时自动写入游戏内装备状态。该操作可能移动其他角色正在使用的圣遗物，也可能因实例缺失或指纹不符仅部分成功；并且仅在启动器与游戏同时运行且游戏内代理可用时生效。此确认独立于插件注入，确认后将按本机数据目录保存。".into(),
             cancel_label: "取消".into(),
             accept_label: "确认开启".into(),
             destructive: false,
@@ -569,6 +594,18 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
             "圣遗物预设与游戏内代理",
             "home-preset-badge",
             move || badge_proxy.status().label(),
+            {
+                let tone_proxy = proxy.clone();
+                let tone = computed(move || {
+                    if tone_proxy.status().writable() {
+                        Tone::Accent
+                    } else {
+                        Tone::Neutral
+                    }
+                });
+                move || tone.get()
+            },
+            Some("home-preset-badge-text"),
         ))
         .child(property_row(
             "home-preset-proxy",

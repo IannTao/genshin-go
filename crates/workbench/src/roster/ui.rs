@@ -55,13 +55,12 @@ pub(super) fn section(context: RosterContext) -> View {
             Ok(Some(roster)) => {
                 let count = roster.characters.len();
                 let strip = status_strip([
-                    ("UID".into(), uid.clone().into()),
                     ("数据来源".into(), "内置抓包".into()),
                     ("来源时间".into(), time(roster.source_ms).into()),
                     ("条目".into(), format!("{count} 条").into()),
                 ]);
                 if count == 0 {
-                    return empty_roster_view(&uid, strip, open_home.clone());
+                    return empty_roster_view(&uid, open_home.clone());
                 }
                 let data = encyclopedia
                     .as_ref()
@@ -198,15 +197,7 @@ pub(super) fn section(context: RosterContext) -> View {
                             .children(cards),
                     )
             }
-            Ok(None) => empty_roster_view(
-                &uid,
-                status_strip([
-                    ("UID".into(), uid.clone().into()),
-                    ("数据来源".into(), "内置抓包".into()),
-                    ("条目".into(), "0 条".into()),
-                ]),
-                open_home.clone(),
-            ),
+            Ok(None) => empty_roster_view(&uid, open_home.clone()),
             Err(error) => view()
                 .gap_3()
                 .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
@@ -226,7 +217,7 @@ fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {
     )
 }
 
-fn empty_roster_view(uid: &str, strip: View, open_home: Option<Rc<dyn Fn()>>) -> View {
+fn empty_roster_view(uid: &str, open_home: Option<Rc<dyn Fn()>>) -> View {
     let empty = empty_state(
         "已拥有角色尚未同步",
         format!(
@@ -237,7 +228,6 @@ fn empty_roster_view(uid: &str, strip: View, open_home: Option<Rc<dyn Fn()>>) ->
     view()
         .gap_3()
         .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
-        .child(strip)
         .child(empty)
 }
 

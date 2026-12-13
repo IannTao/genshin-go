@@ -966,6 +966,7 @@ pub struct SegmentButton {
     label: SharedString,
     selected: Rc<dyn Fn() -> bool>,
     action: Rc<dyn Fn()>,
+    handle: Rc<std::cell::Cell<Option<FocusHandle>>>,
 }
 
 impl SegmentButton {
@@ -982,7 +983,22 @@ impl SegmentButton {
             label: label.into(),
             selected: Rc::new(selected),
             action: Rc::new(action),
+            handle: Rc::new(std::cell::Cell::new(None)),
         }
+    }
+
+    /// Shares the focus handle used to return focus from a channel dialog.
+    #[must_use]
+    pub fn with_handle_cell(mut self, handle: Rc<std::cell::Cell<Option<FocusHandle>>>) -> Self {
+        self.handle = handle;
+        self
+    }
+
+    /// Shares the focus handle registered for this segment (a dialog can
+    /// return focus to the segment that opened it).
+    #[must_use]
+    pub fn handle_cell(&self) -> Rc<std::cell::Cell<Option<FocusHandle>>> {
+        self.handle.clone()
     }
 
     fn build(self, group: Option<FocusGroup>) -> View {
@@ -1032,7 +1048,9 @@ impl SegmentButton {
                     .tabular_nums()
                     .min_w(px(0.0)),
             );
-        register_button_in_group(base, self.action, None, group).0
+        let (view, handle) = register_button_in_group(base, self.action, None, group);
+        self.handle.set(handle);
+        view
     }
 }
 

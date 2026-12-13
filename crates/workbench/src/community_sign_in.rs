@@ -436,7 +436,7 @@ impl CommunitySignIn {
     /// Returns the home summary value for the community sign-in row.
     pub(crate) fn card_value(&self) -> String {
         if !self.supported {
-            return "本期仅支持 Windows 社区签到".into();
+            return "当前仅支持 Windows 社区签到".into();
         }
         if self.account.get().is_none() {
             return "未绑定米哈游账号".into();
@@ -497,7 +497,13 @@ impl CommunitySignIn {
                                         calendar.retry_label().map(|label| (calendar.day, label))
                                     })
                                     .map(|(day, label)| {
-                                        button(label, move || retry.set(Some(day))).into_element()
+                                        button(label, move || {
+                                            calendar.update(|calendar| {
+                                                calendar.record(Status::Pending);
+                                            });
+                                            retry.set(Some(day));
+                                        })
+                                        .into_element()
                                     })
                             })),
                     ),

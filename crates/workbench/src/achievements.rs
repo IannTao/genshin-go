@@ -189,7 +189,13 @@ impl ImportControls {
                 .bg(CARD)
                 .border_1()
                 .border_color(BORDER);
-            let mut actions = view().w_full().flex_row().flex_wrap().justify_end().gap_2();
+            let mut actions = view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .justify_end()
+                .gap_2()
+                .child(cancel);
             let mut instruction = None;
             let mut target_options = None;
             match archive.uid.as_deref() {
@@ -233,7 +239,7 @@ impl ImportControls {
             if let Some(options) = target_options {
                 content = content.child(options);
             }
-            content = content.child(actions.child(cancel));
+            content = content.child(actions);
             nsh_base::dialog()
                 .test_id("uiaf-import-dialog")
                 .role(AccessibilityRole::AlertDialog)
