@@ -717,6 +717,7 @@ impl LayoutHarness {
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned());
         let mut core = Core::new(ApproxTextEngine, size(px(width), px(height)));
+        core.set_content_culling(false);
         let proxy_props = proxy.clone();
         let (proxy_control_id, proxy_control) = register_proxy_control();
         let (login_item_id, login_item) = register_login_item(take_seeded_login_item());
