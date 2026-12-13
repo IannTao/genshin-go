@@ -880,7 +880,10 @@ fn version_label(version: Option<&str>) -> String {
 /// search scope: the counts the filter bar shows and the groups the list
 /// renders, from a single pass.
 struct Scope {
+    /// Every achievement in scope, for the filter bar's counts.
     stats: Stats,
+    /// The rows the list shows, after the completion filter.
+    shown: Stats,
     groups: Vec<(u32, Vec<Row>)>,
 }
 
@@ -898,6 +901,7 @@ impl PartialEq for ScopeRef {
 impl ScopeRef {
     fn build(entries: &Entries, filters: &Filters, search: &SearchQuery) -> Self {
         let mut stats = Stats::default();
+        let mut shown = Stats::default();
         let mut groups = Vec::new();
         for (&id, rows) in &entries.groups {
             let mut matching = Vec::new();
@@ -907,11 +911,13 @@ impl ScopeRef {
                 }
                 // The filter bar shows every scoped achievement; the list
                 // narrows to the chosen completion state.
-                stats.add(row, row.reward(entries), row.hidden(entries));
+                let (reward, hidden) = (row.reward(entries), row.hidden(entries));
+                stats.add(row, reward, hidden);
                 if filters
                     .completed
                     .is_none_or(|completed| row.completed() == completed)
                 {
+                    shown.add(row, reward, hidden);
                     matching.push(row);
                 }
             }
@@ -919,7 +925,11 @@ impl ScopeRef {
                 groups.push((id, matching));
             }
         }
-        Self(Rc::new(Scope { stats, groups }))
+        Self(Rc::new(Scope {
+            stats,
+            shown,
+            groups,
+        }))
     }
 }
 
@@ -1048,7 +1058,7 @@ fn list_view(
     browse: Browse,
 ) -> View {
     let scope = scope.get();
-    let stats = scope.0.stats;
+    let stats = scope.0.shown;
     let groups = &scope.0.groups;
     if groups.is_empty() {
         return view().child(control_text("未找到匹配的成就"));

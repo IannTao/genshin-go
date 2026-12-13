@@ -4,8 +4,18 @@ use genshin_go_ui::icons;
 use genshin_go_ui::tokens::{INK, SURFACE};
 use genshin_go_ui::typography::control_text;
 use nsh_core::Checked;
+use nsh_core::element::desktop::title_bar;
 use nsh_core::prelude::*;
 
+/// The launcher's title bar: the app draws it because the window hides the
+/// system's (`nsh.json` `"window".titleBar`, `apps/desktop/src/main.rs`).
+///
+/// `title_bar()` reports the platform's window controls in points: Windows'
+/// caption buttons take the right edge, macOS's traffic lights the left. The
+/// row's padding comes from those widths plus the design's `12px` edge
+/// spacing, so no control is drawn under them and the same space is the drag
+/// region. The whole row drags the window and a double click maximizes it, as
+/// the system's title bar does; the buttons inside still take their presses.
 pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
     let sidebar_toggle = icon_button(
         "launcher-sidebar-toggle",
@@ -57,12 +67,13 @@ pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
     );
     view()
         .test_id("launcher-topbar")
-        .window_drag(cfg!(target_os = "windows"))
         .h(px(48.0))
         .flex_shrink(0.0)
         .flex_row()
         .items_center()
-        .px_3()
+        .window_drag(true)
+        .pl(move || title_bar().left + px(12.0))
+        .pr(move || title_bar().right + px(12.0))
         .gap_3()
         .bg(SURFACE)
         .text_color(INK)

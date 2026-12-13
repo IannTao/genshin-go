@@ -1041,6 +1041,12 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
   await app.type("achievement-search", "寒冬的冒险家·其二");
+  // The sidebar mounts one page of collections; the owning collection is on the
+  // last page.
+  await app.press("id:achievement-collection-next");
+  await app.press("id:achievement-collection-next");
+  await app.press("id:achievement-collection-next");
+  expect(app.texts()).toContain("第 4 / 4 页");
 
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 1 阶段 · 目标 3 · 未完成");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 未完成");

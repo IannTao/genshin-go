@@ -37,18 +37,21 @@ fn main() -> impl std::process::Termination {
     if let Some(code) = nsh_app_genshin_go::prepare_desktop_host() {
         std::process::exit(code);
     }
+    // The hidden title bar, its height and the window's minimum size come
+    // from `main_window_options`, the same launch options `nsh run` and the
+    // packaged runners read from `nsh.json` `"window"`.
     platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<nsh_app_genshin_go::App>()),
+        platform::AppSource::Rust(
+            platform::Root::of::<nsh_app_genshin_go::App>()
+                .main_window(nsh_app_genshin_go::main_window_options()),
+        ),
         platform::AppOptions {
             title: "Genshin-Go".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "com.example.genshingo".to_owned(),
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             icon: app_icon_path(),
-            #[cfg(target_os = "windows")]
-            size: (1040, 720),
-            #[cfg(not(target_os = "windows"))]
-            size: (480, 640),
+            size: nsh_app_genshin_go::WINDOW_SIZE,
             #[cfg(target_os = "windows")]
             single_instance: true,
             ..Default::default()
