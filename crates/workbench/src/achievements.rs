@@ -335,7 +335,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
         pending: signal(None),
         message: import_message,
         revision,
-        open_profile,
+        open_profile: open_profile.clone(),
         read_handle: Rc::new(Cell::new(None)),
     };
     let export_db = db.clone();
@@ -404,6 +404,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
             revision,
             is_narrow,
             message: progress_message,
+            open_profile,
             encyclopedia,
         }))
 }

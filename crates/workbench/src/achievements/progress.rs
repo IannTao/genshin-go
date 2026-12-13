@@ -4,7 +4,7 @@ use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
     BadgeTone, ConfirmDialogProps, IconSize, StyledTooltipProps, TooltipOffset, button,
-    card_surface, confirm_dialog, empty_state, icon_svg, pill_badge, progress_bar,
+    card_surface, confirm_dialog, empty_state, icon_svg, pill_badge, primary_button, progress_bar,
     selectable_button, styled_input, styled_tooltip,
 };
 use genshin_go_ui::icons;
@@ -240,6 +240,7 @@ pub(super) struct Context {
     pub(super) revision: Signal<u64>,
     pub(super) is_narrow: Rc<dyn Fn() -> bool>,
     pub(super) message: Signal<Option<(String, Notice)>>,
+    pub(super) open_profile: Rc<dyn Fn()>,
     pub(super) encyclopedia: Option<Encyclopedia>,
 }
 
@@ -254,6 +255,7 @@ pub(super) fn section(context: Context) -> View {
         revision,
         is_narrow,
         message,
+        open_profile,
         encyclopedia,
     } = context;
     let catalog = encyclopedia
@@ -277,10 +279,11 @@ pub(super) fn section(context: Context) -> View {
     view().gap_3().child(dynamic(move || {
         revision.get();
         let Some(uid) = profile.get().active_uid else {
+            let open_profile = open_profile.clone();
             return empty_state(
                 "请在角色资料中创建或选择游戏 UID",
                 "选择游戏 UID 后，才能查看并记录该 UID 的成就进度。",
-                None,
+                Some(primary_button("前往角色资料", move || open_profile())),
             )
             .test_id("achievements-empty-state");
         };
