@@ -10,7 +10,7 @@ use genshin_go_ui::components::{
     selectable_button, styled_input,
 };
 use genshin_go_ui::tokens::Tone;
-use genshin_go_ui::typography::control_text;
+use genshin_go_ui::typography::{control_text, meta_text};
 use nsh_core::element::Input;
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
@@ -168,40 +168,77 @@ impl Planner {
         let subject = kind.subject();
         let meta = kind.meta();
         let uid = self.uid.clone();
+        let page = signal(0_usize);
         dynamic(move || {
             plans.with(|plans| {
-                let buttons = catalog
+                let saved = catalog
                     .items
                     .iter()
                     .enumerate()
                     .filter_map(|(index, item)| {
                         let plan = plans.get(&item.key)?;
-                        Some(
-                            secondary_button_style(action_button(
-                                format!(
-                                    "查看{}的计划（等级 {} → {}）",
-                                    item.name, plan.current.level, plan.target.level
-                                ),
-                                move || selected.set(Some(index)),
-                            ))
-                            .test_id(&format!("growth-plan-{}-{}", kind.field_prefix(), item.key))
-                            .into_element(),
-                        )
+                        Some((index, plan.current.level, plan.target.level))
                     })
                     .collect::<Vec<_>>();
-                view().gap_2().child(if buttons.is_empty() {
-                    empty_state(
+                if saved.is_empty() {
+                    return view().gap_2().child(empty_state(
                         format!("暂无{subject}养成计划"),
                         format!(
                             "UID {uid} 暂无{subject}养成计划。下一步：{}",
                             meta.empty_step
                         ),
                         None,
-                    )
-                    .into_element()
-                } else {
-                    button_row().children(buttons).into_element()
-                })
+                    ));
+                }
+                // One page of plan links at a time keeps a long plan list from
+                // mounting every focus stop; turning the page only slices the
+                // saved plans instead of rebuilding them (issue #185).
+                let page_count = saved.len().div_ceil(PAGE_SIZE);
+                let current = page.get().min(page_count - 1);
+                let start = current * PAGE_SIZE;
+                let end = (start + PAGE_SIZE).min(saved.len());
+                let buttons = saved[start..end]
+                    .iter()
+                    .map(|&(index, current_level, target_level)| {
+                        let name = &catalog.items[index].name;
+                        secondary_button_style(action_button(
+                            format!("查看{name}的计划（等级 {current_level} → {target_level}）"),
+                            move || selected.set(Some(index)),
+                        ))
+                        .test_id(&format!(
+                            "growth-plan-{}-{}",
+                            kind.field_prefix(),
+                            catalog.items[index].key
+                        ))
+                        .into_element()
+                    })
+                    .collect::<Vec<_>>();
+                let mut column = view().gap_2().child(button_row().children(buttons));
+                if page_count > 1 {
+                    column = column.child(
+                        button_row()
+                            .child(
+                                meta_text(format!(
+                                    "第 {} / {page_count} 页 · 共 {} 项",
+                                    current + 1,
+                                    saved.len()
+                                ))
+                                .tabular_nums()
+                                .test_id("growth-plan-status"),
+                            )
+                            .child((current > 0).then(|| {
+                                button("上一页计划", move || {
+                                    page.set(current - 1);
+                                })
+                            }))
+                            .child((current + 1 < page_count).then(|| {
+                                button("下一页计划", move || {
+                                    page.set(current + 1);
+                                })
+                            })),
+                    );
+                }
+                column
             })
         })
     }
@@ -211,6 +248,26 @@ impl Planner {
         let selected = self.selected;
         let catalog = self.catalog.clone();
         let subject = self.kind.subject();
+        // The keyword filter reruns only when the keyword changes; turning a
+        // page only slices the matches instead of rebuilding them.
+        let matches = computed({
+            let catalog = self.catalog.clone();
+            move || {
+                let keyword = query.get();
+                let keyword = keyword.trim().to_owned();
+                Rc::new(
+                    catalog
+                        .items
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, item)| {
+                            item.name.contains(&keyword) || item.key.contains(&keyword)
+                        })
+                        .map(|(index, _)| index)
+                        .collect::<Vec<_>>(),
+                )
+            }
+        });
         view()
             .gap_2()
             .child(
@@ -225,33 +282,26 @@ impl Planner {
                 }),
             )
             .child(dynamic(move || {
-                let keyword = query.get();
-                let keyword = keyword.trim().to_owned();
-                let matches = catalog
-                    .items
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, item)| item.name.contains(&keyword) || item.key.contains(&keyword))
-                    .collect::<Vec<_>>();
+                let matches = matches.get();
                 let page_index = page.get();
                 let choices = matches
                     .iter()
                     .skip(page_index * PAGE_SIZE)
                     .take(PAGE_SIZE)
-                    .map(|&(index, item)| {
-                        button(format!("规划{}", item.name), move || {
+                    .map(|&index| {
+                        button(format!("规划{}", catalog.items[index].name), move || {
                             selected.set(Some(index));
                         })
                         .into_element()
                     })
                     .collect::<Vec<_>>();
+                let clear_search = (!query.get().trim().is_empty())
+                    .then(|| button("清除搜索", move || query.set(String::new())));
                 let empty = choices.is_empty().then(|| {
-                    let clear = (!keyword.is_empty())
-                        .then(|| button("清除搜索", move || query.set(String::new())));
                     empty_state(
                         format!("没有匹配的{subject}"),
                         "可以调整名称或 ID 关键词后重试。",
-                        clear,
+                        clear_search,
                     )
                 });
                 view()

@@ -958,6 +958,11 @@ impl LayoutHarness {
         self.ids.contains_key(test_id)
     }
 
+    /// Visible nodes whose test id starts with `prefix`.
+    fn mounted(&self, prefix: &str) -> usize {
+        self.ids.keys().filter(|id| id.starts_with(prefix)).count()
+    }
+
     fn label(&self, test_id: &str) -> String {
         let Some(&id) = self.ids.get(test_id) else {
             panic!("missing node for test_id {test_id}");
@@ -1198,6 +1203,78 @@ fn encyclopedia_browse_grid_descends_from_four_to_two_columns() -> Result<(), St
     app.set_viewport(760.0, 900.0);
     assert_encyclopedia_grid(&app, 2, "narrow 760x900");
 
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn encyclopedia_search_expansion_virtualizes_the_whole_group() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+    app.type_text("encyclopedia-search", "的");
+
+    let expand = "encyclopedia-search-expand-characters";
+    assert!(
+        app.has(expand),
+        "expected the character group to truncate: {:?}",
+        app.ids
+            .keys()
+            .filter(|id| id.starts_with("encyclopedia-search-"))
+            .collect::<Vec<_>>()
+    );
+    assert!(!app.has("encyclopedia-search-rows"));
+    let collapsed = app.mounted("encyclopedia-result-characters-");
+    assert_eq!(collapsed, 8, "a collapsed group still shows its first page");
+
+    app.press(expand);
+    assert!(app.has("encyclopedia-search-rows"));
+    let expanded = app.mounted("encyclopedia-result-characters-");
+    assert!(
+        expanded > collapsed && expanded <= 40,
+        "the expanded group must be virtualized: collapsed={collapsed}, mounted={expanded}"
+    );
+
+    app.press(expand);
+    assert!(!app.has("encyclopedia-search-rows"));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn achievement_collections_page_a_bounded_sidebar_and_selector() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["100000001".to_owned()])?;
+    app.press("nav-achievements");
+
+    assert!(app.has("achievement-collection-sidebar"));
+    assert!(app.has("achievement-collection-0"));
+    assert!(app.has("achievement-collection-1"));
+    assert!(
+        app.mounted("achievement-collection-") <= 30,
+        "the sidebar mounts one page of collections: {}",
+        app.mounted("achievement-collection-")
+    );
+    assert!(
+        app.text("achievement-collection-page-status")
+            .contains("1 / 4")
+    );
+
+    app.press("achievement-collection-next");
+    assert!(
+        app.text("achievement-collection-page-status")
+            .contains("2 / 4")
+    );
+    assert!(!app.has("achievement-collection-0"));
+    app.press("achievement-collection-prev");
+    assert!(app.has("achievement-collection-0"));
+
+    app.set_viewport(480.0, 640.0);
+    app.press("achievement-collection-switch-toggle");
+    assert!(app.has("achievement-selector-next"));
+    app.press("achievement-selector-next");
+    assert!(
+        app.text("achievement-selector-page-status")
+            .contains("2 / 4")
+    );
     Ok(())
 }
 
@@ -5818,5 +5895,257 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
             );
         }
     }
+    Ok(())
+}
+
+/// Sorts `samples` and reports the least contended and typical sample.
+fn perf_summary(samples: &mut [f64]) -> String {
+    samples.sort_by(f64::total_cmp);
+    format!(
+        "min={:.1}ms median={:.1}ms",
+        samples.first().copied().unwrap_or_default(),
+        samples.get(samples.len() / 2).copied().unwrap_or_default()
+    )
+}
+
+/// Manual measurement for issue #185, never part of the normal suite:
+/// `cargo test -p genshin-go-workbench --lib -- --ignored perf_data_dense`.
+///
+/// Prints, per data-dense page, the number of mounted list rows (the focus
+/// stops a page would hold) and the wall clock of opening it or changing a
+/// filter, measured through the `LayoutHarness` rebuild.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "manual performance measurement for issue #185"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one manual measurement walks every data-dense page it reports"
+)]
+fn perf_data_dense_pages_report_mounted_lists_and_filter_cost() -> Result<(), String> {
+    use std::time::Instant;
+
+    let elapsed = |start: Instant| start.elapsed().as_secs_f64() * 1000.0;
+    let timed = |app: &mut LayoutHarness, action: &mut dyn FnMut(&mut LayoutHarness)| {
+        let started = Instant::now();
+        action(app);
+        elapsed(started)
+    };
+
+    // 1. Encyclopedia: one 1000+ member collection detail.
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+    app.type_text("encyclopedia-search", "天地万象");
+    let target = app
+        .ids
+        .keys()
+        .find(|id| id.starts_with("encyclopedia-result-achievement"))
+        .cloned()
+        .ok_or("missing the 天地万象 search hit")?;
+    let open_ms = timed(&mut app, &mut |app| app.press(&target));
+    eprintln!(
+        "METRIC encyclopedia-collection open_ms={open_ms:.1} member_chips={} page_nodes={}",
+        app.mounted("encyclopedia-link-achievements-"),
+        app.attached.len()
+    );
+    drop(app);
+
+    // 2. Encyclopedia: expanding a broad search group.
+    let mut app = LayoutHarness::open(1320.0, 870.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+    app.type_text("encyclopedia-search", "的");
+    let expand = "encyclopedia-search-expand-characters";
+    if app.has(expand) {
+        let summary = app.text("encyclopedia-search-summary");
+        let expand_ms = timed(&mut app, &mut |app| app.press(expand));
+        eprintln!(
+            "METRIC encyclopedia-search expand_ms={expand_ms:.1} summary={summary:?} collapsed_rows=8 expanded_rows={}",
+            app.mounted("encyclopedia-result-characters-")
+        );
+    }
+    drop(app);
+
+    // 3. Achievements: 75+ collection sidebar and a filter keystroke.
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["100000001".to_owned()])?;
+    let open_ms = timed(&mut app, &mut |app| app.press("nav-achievements"));
+    let mut filter_ms = Vec::new();
+    for query in [
+        "探索", "冒险", "挑战", "旅途", "世界", "旅行", "寻找", "收集", "解锁", "完成", "隐藏",
+        "宝箱",
+    ] {
+        filter_ms.push(timed(&mut app, &mut |app| {
+            app.type_text("achievement-search", query);
+        }));
+    }
+    eprintln!(
+        "METRIC achievements open_ms={open_ms:.1} collection_buttons={} rows={} filter={}",
+        app.mounted("achievement-collection-"),
+        app.mounted("achievement-row-"),
+        perf_summary(&mut filter_ms)
+    );
+    app.type_text("achievement-search", "");
+    let mut page_ms = Vec::new();
+    for _ in 0..8 {
+        if !app.has("achievement-page-next") {
+            break;
+        }
+        page_ms.push(timed(&mut app, &mut |app| {
+            app.press("achievement-page-next");
+        }));
+    }
+    eprintln!(
+        "METRIC achievements page_turn={} rows_after={}",
+        perf_summary(&mut page_ms),
+        app.mounted("achievement-row-")
+    );
+    drop(app);
+
+    // 4. Wishes: 2000 records, then a 5-star progress list and searches.
+    let wishes: Vec<crate::wishes::archive::Wish> =
+        serde_json::from_value(serde_json::Value::Array(
+            (1..=2000)
+                .map(|index| {
+                    let rarity = if index % 10 == 0 {
+                        "5"
+                    } else if index % 3 == 0 {
+                        "4"
+                    } else {
+                        "3"
+                    };
+                    serde_json::json!({
+                        "id": index.to_string(),
+                        "time": format!("2025-10-09 {:02}:{:02}:00", index % 24, index % 60),
+                        "item_id": if rarity == "5" { "10000003" } else { "11301" },
+                        "name": format!("测试{index}"),
+                        "gacha_type": "301",
+                        "uigf_gacha_type": "301",
+                        "rank_type": rarity,
+                        "item_type": "角色",
+                    })
+                })
+                .collect(),
+        ))
+        .map_err(|error| error.to_string())?;
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, move |db| {
+        db.select_uid("100000001", true)?;
+        let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
+        db.write(|tx| crate::wishes::store::insert(tx, &plan))
+    })?;
+    let open_ms = timed(&mut app, &mut |app| app.press("nav-wishes"));
+    let mut filter_ms = Vec::new();
+    for index in 1..=12 {
+        filter_ms.push(timed(&mut app, &mut |app| {
+            app.type_text("wish-search", &format!("测试{index}"));
+        }));
+    }
+    eprintln!(
+        "METRIC wishes open_ms={open_ms:.1} progress_rows={} filter={}",
+        app.mounted("wish-progress-link-"),
+        perf_summary(&mut filter_ms)
+    );
+    app.type_text("wish-search", "");
+    let mut page_ms = Vec::new();
+    for _ in 0..8 {
+        if !app.has("wish-detail-next") {
+            break;
+        }
+        page_ms.push(timed(&mut app, &mut |app| {
+            app.press("wish-detail-next");
+        }));
+    }
+    eprintln!(
+        "METRIC wishes page_turn={} rows_after={}",
+        perf_summary(&mut page_ms),
+        app.mounted("wish-detail-row-")
+    );
+    drop(app);
+
+    // 5. Inventory: 800 materials, filtered by keystroke.
+    let materials = (0..800)
+        .map(|index: u32| (format!("TestMaterial{index:03}"), 10 + index))
+        .collect();
+    let inventory = crate::inventory::archive::Inventory {
+        weapons: Vec::new(),
+        artifacts: Vec::new(),
+        materials,
+    };
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, move |db| {
+        db.select_uid("100000001", true)?;
+        crate::inventory::save_captured_inventory(db, "100000001", &inventory, 1_760_000_000_000)?;
+        Ok(())
+    })?;
+    let open_ms = timed(&mut app, &mut |app| {
+        app.press("nav-inventory");
+        app.press("inventory-category-materials");
+    });
+    let mut switch_ms = Vec::new();
+    for _ in 0..6 {
+        switch_ms.push(timed(&mut app, &mut |app| {
+            app.press("inventory-category-weapons");
+            app.press("inventory-category-materials");
+        }));
+    }
+    let mut filter_ms = Vec::new();
+    for index in 1..=12 {
+        filter_ms.push(timed(&mut app, &mut |app| {
+            app.type_text("inventory-search", &format!("TestMaterial{index}"));
+        }));
+    }
+    eprintln!(
+        "METRIC inventory open_ms={open_ms:.1} switch={} cards={} filter={}",
+        perf_summary(&mut switch_ms),
+        app.mounted("inventory-material-card-"),
+        perf_summary(&mut filter_ms)
+    );
+    app.type_text("inventory-search", "");
+    let mut page_ms = Vec::new();
+    for _ in 0..8 {
+        if !app.has("inventory-page-next") {
+            break;
+        }
+        page_ms.push(timed(&mut app, &mut |app| {
+            app.press("inventory-page-next");
+        }));
+    }
+    eprintln!(
+        "METRIC inventory page_turn={} cards_after={}",
+        perf_summary(&mut page_ms),
+        app.mounted("inventory-material-card-")
+    );
+    drop(app);
+
+    // 6. Growth: the character picker over the whole catalog.
+    let mut app = LayoutHarness::open(
+        1040.0,
+        720.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        &["100000001".to_owned()],
+    )?;
+    app.press("nav-profile");
+    app.press("profile-tab-growth");
+    let mut filter_ms = Vec::new();
+    for query in [
+        "旅行",
+        "奇偶",
+        "胡桃",
+        "钟离",
+        "夜兰",
+        "甘雨",
+        "刻晴",
+        "温迪",
+        "可莉",
+        "迪卢克",
+        "琴",
+        "莫娜",
+    ] {
+        filter_ms.push(timed(&mut app, &mut |app| {
+            app.type_text("growth-search", query);
+        }));
+    }
+    eprintln!(
+        "METRIC growth picker filter={} plans={}",
+        perf_summary(&mut filter_ms),
+        app.mounted("growth-plan-")
+    );
     Ok(())
 }

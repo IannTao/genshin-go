@@ -21,6 +21,12 @@ use nsh_core::prelude::*;
 
 const LEVELS: [u8; 8] = [1, 20, 40, 50, 60, 70, 80, 90];
 
+/// Cross-reference chips a detail section mounts at once. Achievement
+/// collections hold over a thousand members and shared materials a few
+/// hundred users, so both are paged instead of mounting every link and its
+/// keyboard focus stop together (issue #185).
+const LINK_PAGE_SIZE: usize = 48;
+
 /// One open detail page and its live calculation state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Detail {
@@ -29,6 +35,12 @@ pub(super) struct Detail {
     pub(super) phase: u8,
     pub(super) rank: u8,
     pub(super) talent_level: u8,
+    /// Page of the achievement collection member links.
+    pub(super) member_page: u16,
+    /// Page of the character users of a material.
+    pub(super) character_page: u16,
+    /// Page of the weapon users of a material.
+    pub(super) weapon_page: u16,
 }
 
 impl Detail {
@@ -39,6 +51,9 @@ impl Detail {
             phase: 0,
             rank: 1,
             talent_level: 1,
+            member_page: 0,
+            character_page: 0,
+            weapon_page: 0,
         }
     }
 }
@@ -749,7 +764,7 @@ fn material(context: &DetailContext, top: Detail) -> View {
     let right = view()
         .gap_3()
         .child(recipe(context, item))
-        .child(material_users_card(context, top.entry));
+        .child(material_users_card(context, top));
     view()
         .gap_3()
         .child(archive_card(context, top.entry))
@@ -826,25 +841,55 @@ fn recipe(context: &DetailContext, item: &entities::Material) -> View {
     ))
 }
 
-fn material_users_card(context: &DetailContext, entry: EntryRef) -> View {
-    let users = context.data.material_users(entry);
+fn material_users_card(context: &DetailContext, top: Detail) -> View {
+    let users = context.data.material_users(top.entry);
     let mut card = section_card("encyclopedia-detail-users", "适用角色与武器");
     if users.characters.is_empty() && users.weapons.is_empty() {
         return card.child(muted_text("暂未收录适用角色或武器。"));
     }
+    let characters_page: Rc<dyn Fn(u16)> = {
+        let route = context.route;
+        let entry = top.entry;
+        Rc::new(move |page: u16| {
+            update_top(route, entry, |top| top.character_page = page);
+        })
+    };
+    let weapons_page: Rc<dyn Fn(u16)> = {
+        let route = context.route;
+        let entry = top.entry;
+        Rc::new(move |page: u16| {
+            update_top(route, entry, |top| top.weapon_page = page);
+        })
+    };
     if !users.characters.is_empty() {
-        card = card.child(view().gap_1().child(meta_text("角色")).child(link_row(
-            context,
-            &users.characters,
-            "characters",
-        )));
+        card = card.child(
+            view()
+                .gap_1()
+                .child(meta_text("角色"))
+                .child(paged_link_row(
+                    context,
+                    &users.characters,
+                    "characters",
+                    "encyclopedia-detail-users-characters",
+                    top.character_page,
+                    &characters_page,
+                )),
+        );
     }
     if !users.weapons.is_empty() {
-        card = card.child(view().gap_1().child(meta_text("武器")).child(link_row(
-            context,
-            &users.weapons,
-            "weapons",
-        )));
+        card = card.child(
+            view()
+                .gap_1()
+                .child(meta_text("武器"))
+                .child(paged_link_row(
+                    context,
+                    &users.weapons,
+                    "weapons",
+                    "encyclopedia-detail-users-weapons",
+                    top.weapon_page,
+                    &weapons_page,
+                )),
+        );
     }
     card
 }
@@ -1119,7 +1164,21 @@ fn achievement_group(context: &DetailContext, top: Detail) -> View {
     if members.is_empty() {
         card = card.child(muted_text("暂无成就资料"));
     } else {
-        card = card.child(link_row(context, &members, "achievements"));
+        let member_page: Rc<dyn Fn(u16)> = {
+            let route = context.route;
+            let entry = top.entry;
+            Rc::new(move |page: u16| {
+                update_top(route, entry, |top| top.member_page = page);
+            })
+        };
+        card = card.child(paged_link_row(
+            context,
+            &members,
+            "achievements",
+            "encyclopedia-detail-members",
+            top.member_page,
+            &member_page,
+        ));
     }
     if let Some(group) = context.data.achievement_group(top.entry)
         && let Some(reward) = &group.reward
@@ -1273,6 +1332,76 @@ fn link_row(context: &DetailContext, entries: &[EntryRef], prefix: &str) -> View
                 entry,
             )
         }))
+}
+
+/// Renders one page of cross-reference chips with a pager when they do not fit
+/// one page, so a detail page never mounts every member or user at once.
+fn paged_link_row(
+    context: &DetailContext,
+    entries: &[EntryRef],
+    prefix: &str,
+    scope: &str,
+    page: u16,
+    page_action: &Rc<dyn Fn(u16)>,
+) -> View {
+    let pages = entries.len().div_ceil(LINK_PAGE_SIZE).max(1);
+    let current = usize::from(page).min(pages - 1);
+    let start = current * LINK_PAGE_SIZE;
+    let end = (start + LINK_PAGE_SIZE).min(entries.len());
+    let mut row = view()
+        .gap_2()
+        .child(link_row(context, &entries[start..end], prefix));
+    if pages <= 1 {
+        return row;
+    }
+    let previous = page_action.clone();
+    let next = page_action.clone();
+    let previous_page = u16::try_from(current.saturating_sub(1)).unwrap_or_default();
+    let next_page = u16::try_from((current + 1).min(pages - 1)).unwrap_or_default();
+    row = row.child(
+        view()
+            .test_id(&format!("{scope}-pager"))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                meta_text(format!(
+                    "共 {} 项 · 第 {} / {pages} 页",
+                    entries.len(),
+                    current + 1
+                ))
+                .tabular_nums()
+                .test_id(&format!("{scope}-status")),
+            )
+            .child(pager_chip(
+                "上一页",
+                &format!("{scope}-prev"),
+                current > 0,
+                move || previous(previous_page),
+            ))
+            .child(pager_chip(
+                "下一页",
+                &format!("{scope}-next"),
+                current + 1 < pages,
+                move || next(next_page),
+            )),
+    );
+    row
+}
+
+fn pager_chip(label: &str, test_id: &str, enabled: bool, action: impl Fn() + 'static) -> View {
+    action_button(label.to_owned(), action)
+        .test_id(test_id)
+        .h(px(28.0))
+        .px_2()
+        .py_1()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(BORDER)
+        .bg(CARD)
+        .text_color(if enabled { INK } else { MUTED_INK })
+        .disabled(!enabled)
 }
 
 fn link_chip(context: &DetailContext, label: String, test_id: &str, target: EntryRef) -> View {

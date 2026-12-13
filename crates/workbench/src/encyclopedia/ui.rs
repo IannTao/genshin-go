@@ -15,7 +15,7 @@ use genshin_go_ui::tokens::{BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACT
 use genshin_go_ui::typography::{card_heading, control_text, meta_text, muted_text};
 use nsh_core::element::image;
 use nsh_core::prelude::*;
-use std::{collections::BTreeSet, rc::Rc};
+use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
 mod detail;
 
@@ -392,7 +392,7 @@ fn search_row(query: Signal<String>) -> View {
 }
 
 fn page_body(
-    data: &Data,
+    data: &Arc<Data>,
     images: Option<&ImageCache>,
     columns: &dyn Fn() -> u16,
     browse: Browse,
@@ -408,7 +408,7 @@ fn page_body(
 }
 
 fn browse_body(
-    data: &Data,
+    data: &Arc<Data>,
     images: Option<&ImageCache>,
     columns: &dyn Fn() -> u16,
     browse: Browse,
@@ -540,7 +540,7 @@ fn card(
 }
 
 fn search(
-    data: &Data,
+    data: &Arc<Data>,
     images: Option<&ImageCache>,
     query: &str,
     open: &Rc<dyn Fn(EntryRef)>,
@@ -583,32 +583,94 @@ fn search(
         )
 }
 
+/// One search result group. The first page stays eager so its links keep
+/// their per-entry test ids; expanding virtualizes every hit so the group can
+/// no longer truncate at a fixed eight entries without mounting them all.
 fn search_group(
-    data: &Data,
+    data: &Arc<Data>,
     images: Option<&ImageCache>,
     tab: Tab,
     entries: &[EntryRef],
     open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let shown = entries.len().min(PAGE_SIZE);
+    let expanded = signal(false);
+    let entries: Rc<Vec<EntryRef>> = Rc::new(entries.to_vec());
     let mut group = card_surface()
         .test_id(&format!("encyclopedia-search-group-{}", tab.key()))
         .gap_1()
         .p_3()
         .child(card_heading(format!("{} · {} 项", tab.label(), entries.len())).tabular_nums());
-    for &entry in &entries[..shown] {
-        group = group.child(search_row_item(data, images, entry, open));
-    }
+    // Above the rows, so collapsing a long expanded group stays in reach.
     if entries.len() > shown {
-        group = group.child(
-            meta_text(format!(
-                "还有 {} 条，继续输入关键词可以缩小范围。",
-                entries.len() - shown
-            ))
-            .tabular_nums(),
-        );
+        let total = entries.len();
+        group = group.child(dynamic(move || {
+            let label = if expanded.get() {
+                "收起搜索结果".to_owned()
+            } else {
+                format!("查看全部 {total} 条")
+            };
+            action_button(label, move || expanded.update(|open| *open = !*open))
+                .test_id(&format!("encyclopedia-search-expand-{}", tab.key()))
+                .h(px(32.0))
+                .px_3()
+                .py_1()
+                .rounded(px(6.0))
+                .bg(CARD)
+                .text_color(INK)
+                .border_1()
+                .border_color(BORDER)
+        }));
     }
-    group
+    group.child(dynamic({
+        let entries = entries.clone();
+        let data = data.clone();
+        let images = images.cloned();
+        let open = open.clone();
+        move || {
+            if expanded.get() {
+                search_result_list(data.clone(), images.clone(), entries.clone(), open.clone())
+                    .into_element()
+            } else {
+                view()
+                    .gap_1()
+                    .children(entries[..shown].iter().map(|&entry| {
+                        search_row_item(&data, images.as_ref(), entry, &open).into_element()
+                    }))
+                    .into_element()
+            }
+        }
+    }))
+}
+
+/// Every hit of one group, virtualized against the page scroll: only the rows
+/// near the viewport exist, so a broad query mounts a bounded number of
+/// `KeyboardFocus` stops.
+fn search_result_list(
+    data: Arc<Data>,
+    images: Option<ImageCache>,
+    entries: Rc<Vec<EntryRef>>,
+    open: Rc<dyn Fn(EntryRef)>,
+) -> List {
+    list(entries.len(), move |at| {
+        let entry = computed({
+            let entries = entries.clone();
+            move || entries.get(at.index()).copied()
+        });
+        let data = data.clone();
+        let images = images.clone();
+        let open = open.clone();
+        dynamic(move || {
+            entry.with(|entry| {
+                entry.map(|entry| search_row_item(&data, images.as_ref(), entry, &open))
+            })
+        })
+    })
+    .estimated_item_size(px(52.0))
+    .row_gap(px(4.0))
+    .w_full()
+    .viewport(ListViewport::Parent)
+    .test_id("encyclopedia-search-rows")
 }
 
 fn search_row_item(

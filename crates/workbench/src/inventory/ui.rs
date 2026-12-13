@@ -24,6 +24,9 @@ use nsh_core::prelude::*;
 use std::{rc::Rc, sync::Arc};
 
 const PAGE_SIZE: usize = 30;
+/// Snapshot history entries mounted at once; long histories keep their old
+/// snapshots reachable through paging instead of mounting every button.
+const HISTORY_PAGE_SIZE: usize = 20;
 
 pub(super) fn section(context: super::InventoryContext) -> View {
     let super::InventoryContext {
@@ -177,8 +180,10 @@ fn snapshot_browser(
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let selected = signal(0);
-    let position = signal((Category::Weapons, 0_usize));
+    let category = signal(Category::Weapons);
+    let page = signal(0_usize);
     let history_open = signal(false);
+    let history_page = signal(0_usize);
     let query = signal(String::new());
     let order = signal(Order::Rarity);
     let history = Rc::new(history);
@@ -193,43 +198,82 @@ fn snapshot_browser(
         }))
         .child(dynamic(move || {
             history_open.get().then(|| {
-                view()
-                    .gap_1()
-                    .children(options.iter().enumerate().map(|(index, header)| {
-                        let label = if index == 0 {
-                            format!("最新背包快照 · {} · {}", header.source, header.captured_at)
-                        } else {
-                            format!(
-                                "旧快照：{} · {} · {}",
-                                header.captured_at,
-                                header.source,
-                                categories_label(header.coverage)
+                let page_count = options.len().div_ceil(HISTORY_PAGE_SIZE).max(1);
+                let current = history_page.get().min(page_count - 1);
+                let start = current * HISTORY_PAGE_SIZE;
+                let end = (start + HISTORY_PAGE_SIZE).min(options.len());
+                let mut list =
+                    view()
+                        .gap_1()
+                        .children(options[start..end].iter().enumerate().map(
+                            |(offset, header)| {
+                                let index = start + offset;
+                                let label = if index == 0 {
+                                    format!(
+                                        "最新背包快照 · {} · {}",
+                                        header.source, header.captured_at
+                                    )
+                                } else {
+                                    format!(
+                                        "旧快照：{} · {} · {}",
+                                        header.captured_at,
+                                        header.source,
+                                        categories_label(header.coverage)
+                                    )
+                                };
+                                secondary_button_style(action_button(label, move || {
+                                    selected.set(index);
+                                    page.set(0);
+                                }))
+                                .test_id(&format!("inventory-history-{index}"))
+                                .into_element()
+                            },
+                        ));
+                if page_count > 1 {
+                    let previous = current.saturating_sub(1);
+                    let next = (current + 1).min(page_count - 1);
+                    list = list.child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                muted_text(format!("第 {} / {page_count} 页", current + 1))
+                                    .tabular_nums()
+                                    .test_id("inventory-history-status"),
                             )
-                        };
-                        secondary_button_style(action_button(label, move || {
-                            selected.set(index);
-                            position.update(|(_, page)| *page = 0);
-                        }))
-                        .test_id(&format!("inventory-history-{index}"))
-                        .into_element()
-                    }))
+                            .child(history_page_button(
+                                "上一页快照",
+                                "inventory-history-prev",
+                                current > 0,
+                                move || history_page.set(previous),
+                            ))
+                            .child(history_page_button(
+                                "下一页快照",
+                                "inventory-history-next",
+                                current + 1 < page_count,
+                                move || history_page.set(next),
+                            )),
+                    );
+                }
+                list
             })
         }))
-        .child(segmented_control(Category::ALL.into_iter().map(
-            |category| {
-                segment_button(
-                    category.test_id(),
-                    category.label(),
-                    move || position.get().0 == category,
-                    move || {
-                        position.set((category, 0));
-                        if !category.orders().contains(&order.get()) {
-                            order.set(Order::Rarity);
-                        }
-                    },
-                )
-            },
-        )))
+        .child(segmented_control(Category::ALL.into_iter().map(|target| {
+            segment_button(
+                target.test_id(),
+                target.label(),
+                move || category.get() == target,
+                move || {
+                    category.set(target);
+                    page.set(0);
+                    if !target.orders().contains(&order.get()) {
+                        order.set(Order::Rarity);
+                    }
+                },
+            )
+        })))
         .child(
             styled_input()
                 .test_id("inventory-search")
@@ -238,11 +282,11 @@ fn snapshot_browser(
                 .value(move || query.get())
                 .on_change(move |value: &str| {
                     query.set(value.to_owned());
-                    position.update(|(_, page)| *page = 0);
+                    page.set(0);
                 }),
         )
         .child(dynamic(move || {
-            let category = position.get().0;
+            let category = category.get();
             segmented_control(category.orders().iter().copied().map(|candidate| {
                 segment_button(
                     candidate.test_id(),
@@ -250,14 +294,14 @@ fn snapshot_browser(
                     move || order.get() == candidate,
                     move || {
                         order.set(candidate);
-                        position.update(|(_, page)| *page = 0);
+                        page.set(0);
                     },
                 )
             }))
         }))
         .child(dynamic(move || {
             let index = selected.get();
-            let (category, page) = position.get();
+            let category = category.get();
             let bit = category as u8;
             let header = if index == 0 {
                 let Some(header) = history.iter().find(|header| header.coverage & bit != 0) else {
@@ -275,10 +319,9 @@ fn snapshot_browser(
             } else {
                 match store::read(&db, &uid, header.id) {
                     Ok(inventory) => inventory_rows(
-                        inventory,
+                        &inventory,
                         category,
                         page,
-                        position,
                         query,
                         order,
                         data.clone(),
@@ -316,6 +359,17 @@ fn snapshot_browser(
                 ))
                 .child(content)
         }))
+}
+
+fn history_page_button(
+    label: &'static str,
+    test_id: &'static str,
+    enabled: bool,
+    action: impl Fn() + 'static,
+) -> View {
+    secondary_button_style(action_button(label, action))
+        .test_id(test_id)
+        .disabled(!enabled)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -404,31 +458,49 @@ struct Row {
 }
 
 #[expect(
-    clippy::too_many_arguments,
-    reason = "one category view keeps its signal position, search, order, data, and link callback"
+    clippy::too_many_lines,
+    reason = "one category view keeps its page, search, order, data, link callback and bounded rows together"
 )]
 fn inventory_rows(
-    inventory: Inventory,
+    inventory: &Inventory,
     category: Category,
-    page: usize,
-    position: Signal<(Category, usize)>,
+    page: Signal<usize>,
     query: Signal<String>,
     order: Signal<Order>,
     data: Option<Arc<Data>>,
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
+    let query_signal = query;
+    let page_signal = page;
+    // Resolving each entry against the encyclopedia is the expensive part, so
+    // rows are collected once per snapshot/category instead of on every
+    // keystroke and page turn.
+    let rows = Rc::new(collect_rows(inventory, category, data.as_deref()));
+    // Filtering and sorting rerun only when the keyword or order changes;
+    // turning a page only slices the index list.
+    let indexed = computed({
+        let rows = rows.clone();
+        move || {
+            let text = query.get();
+            let text = text.trim().to_owned();
+            let order = order.get();
+            let mut indices = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| matches(row, category, &text))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            sort_rows(&mut indices, &rows, order);
+            Rc::new(indices)
+        }
+    });
     view().child(dynamic(move || {
-        let query_signal = query;
-        let query = query.get();
+        let indices = indexed.get();
+        let total = indices.len();
+        let page = page.get();
         let order = order.get();
-        let mut rows = collect_rows(&inventory, category, data.as_deref())
-            .into_iter()
-            .filter(|row| matches(row, category, query.trim()))
-            .collect::<Vec<_>>();
-        sort_rows(&mut rows, order);
-        let total = rows.len();
         if total == 0 {
-            return if query.trim().is_empty() {
+            return if query.get().trim().is_empty() {
                 empty_state(
                     format!("此快照无{}记录", category.label()),
                     "该快照未包含这一类别的条目；可切换类别或导入覆盖该类别的快照。",
@@ -446,12 +518,14 @@ fn inventory_rows(
             };
         }
         let start = page * PAGE_SIZE;
-        let visible = rows
+        let visible = indices
             .iter()
             .skip(start)
             .take(PAGE_SIZE)
             .enumerate()
-            .map(|(offset, row)| item_card(row, start + offset, data.as_deref(), &open_library))
+            .map(|(offset, &index)| {
+                item_card(&rows[index], start + offset, data.as_deref(), &open_library)
+            })
             .collect::<Vec<_>>();
         view()
             .gap_2()
@@ -492,13 +566,15 @@ fn inventory_rows(
                     .gap_2()
                     .child((page > 0).then(|| {
                         button("上一页背包", move || {
-                            position.set((category, page - 1));
+                            page_signal.set(page - 1);
                         })
+                        .test_id("inventory-page-prev")
                     }))
                     .child((start + PAGE_SIZE < total).then(|| {
                         button("下一页背包", move || {
-                            position.set((category, page + 1));
+                            page_signal.set(page + 1);
                         })
+                        .test_id("inventory-page-next")
                     })),
             )
     }))
@@ -542,8 +618,9 @@ fn matches(row: &Row, category: Category, query: &str) -> bool {
         || format!("{}星", row.rarity) == query
 }
 
-fn sort_rows(rows: &mut [Row], order: Order) {
-    rows.sort_by(|first, second| {
+fn sort_rows(indices: &mut [usize], rows: &[Row], order: Order) {
+    indices.sort_by(|&first, &second| {
+        let (first, second) = (&rows[first], &rows[second]);
         let by_name = || first.name.cmp(&second.name);
         match order {
             Order::Rarity => second.rarity.cmp(&first.rarity).then_with(by_name),
