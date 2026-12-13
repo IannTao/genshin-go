@@ -202,15 +202,15 @@ impl Archive {
         let mut bytes = Vec::new();
         File::open(path)
             .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-            .map_err(|error| format!("无法读取 GOOD 文件：{error}"))?;
+            .map_err(|error| format!("无法读取背包导出文件：{error}"))?;
         if bytes.len() as u64 > MAX_BYTES {
-            return Err("GOOD 文件超过 16 MB".into());
+            return Err("背包导出文件超过 16 MB".into());
         }
         let Object(good): Object<Good> =
             serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
-                .map_err(|error| format!("GOOD 文件格式无效：{error}"))?;
+                .map_err(|error| format!("背包导出文件格式无效：{error}"))?;
         if good.format != "GOOD" || !valid_good_source(good.version, &good.source) {
-            return Err("请选择包含来源信息的 GOOD v1、v2 或 v3 文件".into());
+            return Err("无法识别该背包导出文件，请使用扫描工具重新导出".into());
         }
         if good.gi_off.iter().any(|category| {
             matches!(
@@ -232,7 +232,7 @@ impl Archive {
             | (u8::from(good.artifacts.is_some()) * super::ARTIFACTS)
             | (u8::from(good.materials.is_some()) * super::MATERIALS);
         if supplied == 0 {
-            return Err("GOOD 文件未包含武器、圣遗物或材料。请检查导出范围。".into());
+            return Err("背包导出文件未包含武器、圣遗物或材料。请检查导出范围。".into());
         }
         // Only Inventory Kamera v2 omits zero-count categories without claiming
         // that the player owns none; other exports must provide every category.
@@ -312,18 +312,18 @@ impl Good {
         if let (Some(metadata_uid), Some(leyline_uid)) = (metadata_uid, &leyline_uid)
             && metadata_uid != leyline_uid
         {
-            return Err("GOOD 文件中的游戏 UID 相互冲突".into());
+            return Err("背包导出文件中的游戏 UID 相互冲突".into());
         }
         let uid = metadata_uid.map(str::to_owned).or(leyline_uid);
         if let Some(uid) = &uid {
-            validate_uid(uid).map_err(|_| "GOOD 文件中的游戏 UID 无效")?;
+            validate_uid(uid).map_err(|_| "背包导出文件中的游戏 UID 无效")?;
         }
         let metadata_time = metadata_time.map(CaptureTime::parse).transpose()?;
         let good_time = self.timestamp.map(CaptureTime::from_millis).transpose()?;
         if let (Some(metadata_time), Some(good_time)) = (&metadata_time, &good_time)
             && metadata_time.nanos != good_time.nanos
         {
-            return Err("GOOD 文件中的采集时间相互冲突".into());
+            return Err("背包导出文件中的采集时间相互冲突".into());
         }
         Ok((uid, metadata_time.or(good_time).map(|time| time.original)))
     }
@@ -369,7 +369,7 @@ impl Inventory {
             }
         }
         if self.materials.keys().any(|key| key.trim().is_empty()) {
-            return Err("材料记录须包含有效的 GOOD 标识".into());
+            return Err("材料记录缺少有效的材料标识".into());
         }
         Ok(())
     }

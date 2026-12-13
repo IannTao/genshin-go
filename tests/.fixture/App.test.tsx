@@ -617,7 +617,7 @@ test("creates and switches independent game UID spaces without signing in", asyn
   await app.press("角色资料");
   expect(app.texts()).toContain("当前游戏 UID：123456789");
   expect(app.texts()).toContain("切换至 UID：987654321");
-  for (const control of ["读取 UIGF 文件", "读取 UIAF 文件", "读取 GOOD 文件", "角色养成计划"]) {
+  for (const control of ["读取 UIGF 文件", "读取 UIAF 文件", "读取背包导出文件", "角色养成计划"]) {
     expect(app.shows(control)).toBe(false);
   }
   await app.press("米游社");

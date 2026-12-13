@@ -379,7 +379,7 @@ fn snapshot_source(
             column = column
                 .child(text("当前 UID 暂无可用的材料快照").test_id("growth-stock-empty"))
                 .child(text(format!(
-                    "UID {} 暂无可用的材料快照。下一步：前往「背包仓库」导入 GOOD 文件、同步米游社材料或使用内置抓包。",
+                    "UID {} 暂无可用的材料快照。下一步：前往「背包仓库」导入背包导出文件、同步米游社材料或使用内置抓包。",
                     planner.uid
                 )))
                 .child(button("前往背包仓库", move || open_inventory()));

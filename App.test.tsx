@@ -67,8 +67,8 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   expect(app.texts().some(text => text.startsWith("跨类别命中"))).toBe(true);
   expect(app.shows("id:encyclopedia-search-group-materials")).toBe(true);
   expect(app.shows("id:encyclopedia-search-group-domains")).toBe(true);
-  for (const technical of ["GOOD", "goodKey", "内部 ID", "已缓存图片", "按需懒加载", "离线占位"]) {
-    expect(app.texts()).not.toContain(technical);
+  for (const technical of ["GOOD", "goodKey", "内部 ID", "SQLite", "DPAPI", "已缓存图片", "按需懒加载", "离线占位"]) {
+    expect(app.texts().some(t => t.includes(technical))).toBe(false);
   }
 
   for (const technical of ["HuTao", "10000046"]) {
@@ -866,19 +866,20 @@ windowsTest("opens material details from a growth plan and returns with edits in
   expect(app.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
 }, 60000);
 
-windowsTest("shows inventory snapshot, GOOD import, and MiYouShe sync entry points", async () => {
+windowsTest("shows inventory snapshot, backpack export import, and MiYouShe sync entry points", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await app.press("角色资料");
   await app.type("game-uid", "123450120");
   await app.press("创建 UID 数据空间");
   await app.press("背包仓库");
-  expect(app.texts()).toContain("导入 GOOD 背包快照");
+  expect(app.texts()).toContain("导入背包导出文件");
   expect(app.texts()).toContain("从米游社同步材料");
   expect(app.texts()).toContain("暂无背包快照");
-  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("导入 GOOD 背包快照"))).toBe(true);
+  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("导入背包导出文件"))).toBe(true);
   await app.press("id:inventory-import-toggle");
-  expect(app.texts()).toContain("读取 GOOD v1 至 v3，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。");
-  expect(app.texts()).toContain("读取 GOOD 文件");
+  expect(app.texts()).toContain("支持第三方背包扫描工具导出的文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。");
+  expect(app.texts()).toContain("读取背包导出文件");
+  expect(app.texts().some(t => t.includes("GOOD"))).toBe(false);
   await app.press("id:inventory-sync-toggle");
   expect(app.texts()).toContain("只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。");
 }, 60000);

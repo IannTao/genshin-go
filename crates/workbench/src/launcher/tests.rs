@@ -1031,7 +1031,8 @@ impl LayoutHarness {
     }
 
     fn assert_no_technical_jargon(&self, label: &str) {
-        const FORBIDDEN_PLAYER_JARGON: [&str; 7] = [
+        const FORBIDDEN_PLAYER_JARGON: [&str; 8] = [
+            "GOOD",
             "goodKey",
             "内部 ID",
             "SQLite",
@@ -5364,12 +5365,9 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     assert_eq!(
         app.text("inventory-import-message"),
         "",
-        "GOOD file should load without error"
+        "backpack export file should load without error"
     );
-    assert!(
-        app.text("inventory-import-source")
-            .contains("Test-Export · GOOD v3")
-    );
+    assert_eq!(app.text("inventory-import-source"), "来源：Test-Export");
     assert!(app.text("inventory-import-uid").contains(UID_A));
     assert!(
         app.text("inventory-import-captured-at")
@@ -5386,7 +5384,7 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     app.press("inventory-import-cancel");
     assert!(
         app.text("inventory-import-message")
-            .contains("已取消 GOOD 导入")
+            .contains("已取消导入背包导出文件")
     );
     assert!(
         app.has("inventory-material-subtitle-0"),

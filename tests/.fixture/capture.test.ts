@@ -68,8 +68,8 @@ windowsTest(
     expect(app.texts()).toContain("3 条");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("Genshin-Go · GOOD v3");
-    expect(app.texts()).toContain("导入 GOOD 背包快照");
+    expect(app.texts()).toContain("Genshin-Go");
+    expect(app.texts()).toContain("导入背包导出文件");
     expect(app.texts()).toContain("从米游社同步材料");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     expect(app.texts().join("\n")).toContain("无锋剑");
@@ -339,7 +339,7 @@ windowsTest(
     await app.press("重新打开启动器");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("Genshin-Go · GOOD v3");
+    expect(app.texts()).toContain("Genshin-Go");
     expect(app.texts().join("\n")).toContain("UnknownBlade");
     expect(app.texts().join("\n")).toContain("等级 1");
     expect(app.texts()).toContain("暂无对应资料");

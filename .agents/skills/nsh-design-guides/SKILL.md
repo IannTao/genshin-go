@@ -22,11 +22,29 @@ When rules appear to conflict, resolve in strict order from top to bottom:
 
 1. **[docs/genshin-go.fig](../../../docs/genshin-go.fig)** — Authoritative screen structure, information hierarchy, and interactive states (`figcraft` MCP).
 2. **[DESIGN.md](../../../DESIGN.md) & [crates/ui](../../../crates/ui/README.md)** — Paper-terminal dual themes (`genshin_go_ui::tokens` + `nsh_core::prelude::dark()`), 7 desktop font tiers (`11/12/13/14/16/20/30px`), `4px` spacing grid, `<= 6px` container radii, 5-state UX matrix, safe modal defaults (`confirm_dialog` / `with_modal_scope`), keyboard focus registration (`register_button*`), and workbench Motion Inventory. Static zero-allowlist gates forbid `theme()`, inline `AdaptiveColor::rgb(...)`, and bare `.on_press(...)` in `crates/workbench`.
-3. **[GLOSSARY.md](../../../GLOSSARY.md)** — Canonical Chinese player copy; zero leaked internal terms; no negative letter-spacing on Chinese text; `.tabular_nums()` on metrics/IDs/timestamps.
+3. **[GLOSSARY.md](../../../GLOSSARY.md)** — Canonical Chinese player copy and zero leaked internal terms (for example `GOOD` is banned; say 「背包导出文件」). Typography rules such as no negative letter-spacing and `.tabular_nums()` live in DESIGN.md §03.
 4. **[references/motion-gate.md](references/motion-gate.md)** — Motion frequency gate (`0ms` for keyboard & 100+/day surfaces), `< 300ms` UI ceiling, `ease-out` priority (`ease-in` banned), and `scale(0.95)` physicality.
 5. **[references/design-guides.md](references/design-guides.md)** — Normative NSH patterns, component composition, accessibility rules, Accessibility checklist, Finishing checklist, and Design review checklist.
 
 For Rust NSH APIs, reactive lifetimes, and crate setup, use [nsh](../nsh/SKILL.md) (or check `nsh` MCP `docs` / `https://nsh.dev/llms.txt`). Target platform here is **Windows Desktop** (`Operate` workbench mode); preserve surrounding screens on narrow changes.
+
+## Genshin-Go Overrides of the Upstream Guide
+
+[references/design-guides.md](references/design-guides.md) is copied from upstream NSH and targets every platform. Its examples are illustrations, never copy-paste templates. Where it conflicts with this repository, the rule below wins (the source of truth is [DESIGN.md](../../../DESIGN.md)):
+
+| Upstream guide says / shows | Genshin-Go rule |
+| --- | --- |
+| Read colors with `theme()`; examples use `theme()`, `black()`, palette roles (`muted`, `primary`, `popover`) | `theme()` and `black()` are banned. Use `genshin_go_ui::tokens` (`PAPER`, `CARD`, `INK`, `NAV_ACTIVE_BG`, ...) and `nsh_core::prelude::dark()` |
+| Examples call `.on_press(...)` on `button()` / `tab()` directly | Register through `genshin_go_ui::keyboard::register_button*` or the `components` button primitives |
+| Selection via the item's own surface; no leading-edge bar | **Same, and binding here**: no leading-edge vertical bar or one-sided border to mark selection. Use `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` and expose `selected` |
+| Popups and floating surfaces may use progressively stronger shadows | Flat: no `drop-shadow`. Separate layers with `CARD` / `SURFACE` / `PAPER` contrast, a `1px BORDER`, and `DIALOG_BACKDROP` for modals |
+| Two radius tokens: `radius` 6pt for controls, `radius-lg` 8pt for containers | One cap: every container and control is `<= 6px`; `2px` for slim indicators; `rounded_full()` only inside `crates/ui` |
+| Motion tokens `instant 120 / fast 180 / base 240 / slow 360 / slower 500`; `ease-in` when leaving; staggered list waves; sliding tab selection | [motion-gate.md](references/motion-gate.md) wins: `0ms` for keyboard, 100+/day, and functional-data paths; regular UI `< 300ms`; overlays exit faster than they enter; `ease-in` is banned; no list waves or sliding selections |
+| "A screen whose every change is an instant swap is unfinished" | Instant swaps are valid and preferred on gated paths. Record `None — instant swap` in the Motion Inventory |
+| Nothing below 12pt for reading | `11px` (`eyebrow`) only for non-reading badges and corner labels; reading text is `>= 12px` |
+| Spacing and type scales follow Tailwind steps (`text-sm`, `p-4`, 16pt base body) | DESIGN.md §03/§04: the 7-tier font whitelist and the `4px` grid; body text is `13px`/`14px` |
+| Draw your own title bar; full macOS application menu; touch targets 44pt; TUI; Liquid Glass; host-app theming | Not applicable to this Windows-only desktop workbench unless DESIGN.md adopts it |
+| Text characters such as `✓ ▾ ⋯` appear in examples | Never use text characters or emoji as icons; draw them with `icon_svg` and SVG assets |
 
 ## Workflow for UI Changes
 
@@ -38,12 +56,12 @@ Follow this closed loop for every screen or shared primitive change:
 4. **Static, contract & visual verification**:
    - Run `./scripts/check-static.ps1` (zero-allowlist UI & link checks).
    - Run `cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib` (verify `LayoutHarness::assert_page_ui_contract` across `1040x720` wide / `760x600` narrow, expanded / collapsed sidebar, light / dark themes).
-   - Run `./scripts/capture-ui.ps1 -Page <page>` to capture 4-state Windows screenshots and inspect them side by side with `docs/genshin-go.fig`. Behavior tests alone never prove visual alignment or contrast.
+   - Run `./scripts/capture-ui.ps1 -Page <page>` to capture the four viewport screenshots (`light-wide`, `dark-wide`, `dark-narrow`, `light-narrow`, all with the sidebar expanded) and inspect them side by side with `docs/genshin-go.fig`. Capture the collapsed sidebar by hand when the change touches it. Behavior tests alone never prove visual alignment or contrast, and no unit test computes WCAG contrast.
 5. **Run & report closing checklists**: Check every group in [references/design-guides.md](references/design-guides.md) (`Accessibility checklist`, `Finishing checklist`, `Design review checklist`) plus [references/motion-gate.md](references/motion-gate.md) review criteria, and report pass/fix findings per group.
 
 ## Reference Section Map
 
-Resolve paths relative to this skill directory (`C:\Users\tyc\code\Genshin-Go\.agents\skills\nsh-design-guides\`). Read the full [references/design-guides.md](references/design-guides.md) for a new screen or redesign; for narrow changes, read *"Design thesis"*, *"Establish the app's design system first"*, and *"Start from the task"* first, then jump to the section for the change (`grep -n '^## ' references/design-guides.md`):
+Resolve paths relative to this skill directory (`.agents/skills/nsh-design-guides/` under the repository root). `design-guides.md` is the generic upstream NSH guide: always apply the **Genshin-Go overrides** section above first. For a new screen or redesign, read the sections in the table below that apply to a Windows desktop workbench (skip mobile, TUI, macOS menu, and Liquid Glass content); for narrow changes, read *"Design thesis"*, *"Establish the app's design system first"*, and *"Start from the task"* first, then jump to the section for the change (`grep -n '^## ' references/design-guides.md`):
 
 | Section / Reference | Read when |
 | --- | --- |

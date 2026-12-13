@@ -1,5 +1,5 @@
 use super::{
-    ACCENT, BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, Page, SURFACE,
+    BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, Page, SURFACE,
     WorkbenchAppearance, icon_svg, styled_tooltip,
 };
 use nsh_core::AccessibilityCurrent;
@@ -49,8 +49,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
         .rounded(px(6.0))
         .flex_row()
         .items_center()
-        .px(move || px(if appearance.is_collapsed() { 4.0 } else { 8.0 }))
-        .gap(move || px(if appearance.is_collapsed() { 0.0 } else { 8.0 }))
+        .px(move || px(if appearance.is_collapsed() { 4.0 } else { 12.0 }))
         .role(AccessibilityRole::Button)
         .label(meta.label)
         .accessibility_state(move || AccessibilityState {
@@ -66,13 +65,6 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
             move || !appearance.is_collapsed(),
             meta.label,
         ))
-        .child(view().w(px(3.0)).h(px(20.0)).rounded(px(2.0)).bg(move || {
-            if selected() {
-                ACCENT
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        }))
         .child(
             view()
                 .flex_1()

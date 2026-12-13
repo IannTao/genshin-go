@@ -5,7 +5,7 @@ use super::{
     store::{self, Header, ImportEffect},
 };
 use crate::{
-    archive_json::file_button,
+    archive_json::file_button_labeled,
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
     launcher::{
         BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, MiyoushePort, action_button, button,
@@ -79,7 +79,7 @@ fn warehouse(
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    secondary_button_style(action_button("导入 GOOD 背包快照", move || {
+                    secondary_button_style(action_button("导入背包导出文件", move || {
                         import_toggle.update(|open| *open = !*open);
                     }))
                     .test_id("inventory-import-toggle"),
@@ -135,7 +135,7 @@ fn browser(
             Ok(history) if history.is_empty() => heading
                 .child(text("暂无背包快照"))
                 .child(text(
-                    "下一步：在「首页」普通启动游戏交给内置抓包同步，或用下方「导入 GOOD 背包快照」读取 GOOD v1–v3 文件。",
+                    "下一步：在「首页」普通启动游戏交给内置抓包同步，或用下方「导入背包导出文件」导入第三方扫描工具导出的背包。",
                 )),
             Ok(history) => heading.child(snapshot_browser(
                 db.clone(),
@@ -282,10 +282,7 @@ fn snapshot_browser(
                     "inventory-status-strip",
                     [
                         ("UID".into(), uid.clone().into()),
-                        (
-                            "来源".into(),
-                            format!("{} · GOOD v{}", header.source, header.version).into(),
-                        ),
+                        ("来源".into(), header.source.clone().into()),
                         ("采集时间".into(), header.captured_at.clone().into()),
                         ("时区".into(), timezone.into()),
                         (
@@ -887,14 +884,14 @@ impl ImportControls {
         view()
             .gap_2()
             .child(
-                text("导入 GOOD 背包快照")
+                text("导入背包导出文件")
                     .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(INK),
             )
             .child(
                 text(
-                    "读取 GOOD v1 至 v3，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。",
+                    "支持第三方背包扫描工具导出的文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。",
                 )
                 .text_size(px(13.0))
                 .text_color(MUTED_INK),
@@ -902,8 +899,8 @@ impl ImportControls {
             .child(
                 input()
                     .test_id("inventory-file")
-                    .label("GOOD JSON 文件路径")
-                    .placeholder("GOOD JSON 文件路径")
+                    .label("背包导出文件路径")
+                    .placeholder("背包导出文件路径")
                     .h(px(36.0))
                     .px_3()
                     .rounded(px(6.0))
@@ -921,7 +918,7 @@ impl ImportControls {
                     .flex_row()
                     .flex_wrap()
                     .gap_2()
-                    .child(file_button("GOOD", move |result| match result {
+                    .child(file_button_labeled("选择背包导出文件", "背包导出", move |result| match result {
                         Ok(path) => {
                             pick.path.set(path.to_string_lossy().into_owned());
                             pick.load();
@@ -929,7 +926,7 @@ impl ImportControls {
                         Err(error) => pick.message.set(error),
                     }))
                     .child(
-                        secondary_button_style(action_button("读取 GOOD 文件", move || {
+                        secondary_button_style(action_button("读取背包导出文件", move || {
                             read.load();
                         }))
                         .test_id("inventory-import-read"),
@@ -957,7 +954,7 @@ impl ImportControls {
         self.clear_file();
         self.timestamp.set(String::new());
         self.message
-            .set("已取消 GOOD 导入，本机背包记录未变更".into());
+            .set("已取消导入背包导出文件，本机背包记录未变更".into());
     }
 
     fn load(&self) {
@@ -965,7 +962,7 @@ impl ImportControls {
         let path = self.path.get_untracked();
         let path = path.trim().trim_matches('"');
         if path.is_empty() {
-            self.message.set("请先选择 GOOD JSON 文件".into());
+            self.message.set("请先选择背包导出文件".into());
             return;
         }
         let path = std::path::Path::new(path);
@@ -1007,10 +1004,7 @@ impl ImportControls {
                 view()
                     .gap_2()
                     .child(
-                        text(format!(
-                            "来源：{} · GOOD v{}",
-                            archive.source, archive.version
-                        ))
+                        text(format!("来源：{}", archive.source))
                         .test_id("inventory-import-source")
                         .text_size(px(13.0))
                         .text_color(MUTED_INK),

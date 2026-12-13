@@ -7,7 +7,7 @@
 - **懒加载工具参数**：
   - `run_command`：传 `command` 与 `params`。
   - `export`：传 `ids` 与 `path`；导出前先确保目标目录已创建，避免 `os error 3`。
-  - `save_file`：显式传入完整 `path`（如 `C:\Users\tyc\code\Genshin-Go\docs\genshin-go.fig`）。
+  - `save_file`：显式传入完整绝对 `path`（仓库根下的 `docs\genshin-go.fig`，按当前工作区实际路径拼接）。
 - **常用命令约束**：
   - 批量创建与改写多变体画板优先使用 `edit.duplicate`（带 `map: true` 直接取映射 ID）+ `node.set`，单次 `batch` 控制在 1–2 张画板（≤40 条命令）以内。
   - `node.create` 的视觉样式（`fill`、`stroke`、`cornerRadius`、字体等）必须嵌套在 `props` 中；纯布局容器显式传 `props: { fill: "none" }`（默认 `#FFFFFF`）；含子弹窗的模态遮罩层保持 `opacity: 1` 并用 `"#RRGGBBAA"`（如 `"#00000073"`）设置半透明背景。
