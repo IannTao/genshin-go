@@ -208,6 +208,7 @@ struct Calendar {
     entries: BTreeMap<u64, Status>,
     blocked: Option<Failure>,
     notice: Option<String>,
+    retrying: bool,
 }
 
 impl Calendar {
@@ -216,6 +217,9 @@ impl Calendar {
     }
 
     fn status_label(&self) -> String {
+        if self.retrying {
+            return "社区签到：正在重试…".into();
+        }
         self.blocked.as_ref().map_or_else(
             || self.today().label(),
             |failure| Status::Failed(failure.clone()).label(),
@@ -235,6 +239,13 @@ impl Calendar {
     }
 
     fn retry_label(&self) -> Option<&'static str> {
+        if self.retrying {
+            return None;
+        }
+        self.retry_action_label()
+    }
+
+    fn retry_action_label(&self) -> Option<&'static str> {
         match (&self.blocked, self.today()) {
             (Some(Failure::Authorization), _) => None,
             (Some(Failure::Verification), _) | (_, Status::Failed(_)) => Some("重试社区签到"),
@@ -246,6 +257,7 @@ impl Calendar {
     }
 
     fn record(&mut self, status: Status) {
+        self.retrying = false;
         self.blocked = match &status {
             Status::Failed(error @ (Failure::Authorization | Failure::Verification)) => {
                 Some(error.clone())
@@ -259,6 +271,7 @@ impl Calendar {
 
     fn advance(&mut self, day: u64) {
         self.day = day;
+        self.retrying = false;
         self.notice = None;
         self.entries
             .retain(|saved, _| (day.saturating_sub(6)..=day).contains(saved));
@@ -499,7 +512,7 @@ impl CommunitySignIn {
                                     .map(|(day, label)| {
                                         button(label, move || {
                                             calendar.update(|calendar| {
-                                                calendar.record(Status::Pending);
+                                                calendar.retrying = true;
                                             });
                                             retry.set(Some(day));
                                         })
@@ -602,6 +615,7 @@ async fn run(
                 completed.is_none(),
             )
             .await;
+            calendar.update(|calendar| calendar.retrying = false);
             if let Some(result) = result
                 && (matches!(result, Err(Failure::Authorization | Failure::Verification))
                     || miyoushe
@@ -652,7 +666,7 @@ async fn run(
         let requested = retry.get_untracked() == Some(now.day);
         retry.set(None);
         check = calendar.with_untracked(|calendar| {
-            let manual = requested && calendar.retry_label().is_some();
+            let manual = requested && calendar.retry_action_label().is_some();
             match calendar.blocked {
                 Some(Failure::Authorization) => false,
                 Some(Failure::Verification) => manual,
