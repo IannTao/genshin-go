@@ -148,8 +148,12 @@ fn latest_artifacts(
         params![id, uid],
         |row| row.get(0),
     )?;
-    let artifacts: Vec<Artifact> = serde_json::from_str(&json)
-        .map_err(|error| DbError::from(format!("无法读取已保存的圣遗物快照：{error}")))?;
+    let artifacts: Vec<Artifact> = serde_json::from_str(&json).map_err(|error| {
+        DbError::from(format!(
+            "无法读取已保存的圣遗物快照：{}",
+            crate::player_error::json(&error)
+        ))
+    })?;
     Ok(Some((captured_at, artifact_entries(&artifacts))))
 }
 
@@ -218,7 +222,12 @@ pub fn inventory(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<Inventory, DbErr
         params![uid, id],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
-    let decode_error = |error| DbError::from(format!("无法读取已保存的背包记录：{error}"));
+    let decode_error = |error: serde_json::Error| {
+        DbError::from(format!(
+            "无法读取已保存的背包记录：{}",
+            crate::player_error::json(&error)
+        ))
+    };
     Ok(Inventory {
         weapons: serde_json::from_str(&weapons).map_err(decode_error)?,
         artifacts: serde_json::from_str(&artifacts).map_err(decode_error)?,

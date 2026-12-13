@@ -1,5 +1,8 @@
 use super::{DesktopHost, LibraryServices, LoginItemState, WorkbenchAppearance};
 use crate::diagnostics::{self, DiagnosticsRequest};
+use crate::error_text::{
+    banner_for_text, banner_for_text_with_id, local_db, status_banner, status_banner_with_id,
+};
 use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
 use crate::{
@@ -14,17 +17,15 @@ use genshin_go_core::settings::{
     save_at,
 };
 use genshin_go_ui::components::{
-    ConfirmDialogProps, action_button_with, confirm_dialog, segment_button, segmented_control,
+    BadgeTone, ConfirmDialogProps, action_button_with, alert_banner_with_id, card_surface,
+    confirm_dialog, hairline, pill_badge_with_text_id, segment_button, segmented_control,
     toggle_switch,
 };
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
-    PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
+    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, PRIMARY_BG, PRIMARY_INK, Tone,
 };
-use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
-};
+use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::progress;
 use nsh_core::element::desktop::current_window;
 #[cfg(target_os = "windows")]
@@ -61,6 +62,7 @@ pub(super) struct SettingsStore {
     path: Signal<Option<PathBuf>>,
     data_dir: Signal<Option<PathBuf>>,
     load_notice: Signal<Option<String>>,
+    load_is_error: bool,
     save_error: Signal<Option<String>>,
     read_only: bool,
 }
@@ -95,8 +97,18 @@ impl SettingsStore {
         self.data_dir.get_untracked()
     }
 
-    pub(super) fn notice(self) -> Option<String> {
-        self.save_error.get().or_else(|| self.load_notice.get())
+    pub(super) fn notice(self) -> Option<(Tone, String)> {
+        if let Some(error) = self.save_error.get() {
+            return Some((Tone::Danger, local_db(&error).to_owned()));
+        }
+        self.load_notice.get().map(|notice| {
+            let tone = if self.load_is_error {
+                Tone::Danger
+            } else {
+                Tone::Warning
+            };
+            (tone, local_db(&notice).to_owned())
+        })
     }
 
     /// Applies a change to the in-memory settings and persists it.
@@ -287,7 +299,7 @@ impl SettingsRuntime {
         app_data: &Result<AppDataDir, String>,
         library: Option<LibraryServices>,
     ) -> Self {
-        let (path, data_dir, settings, notice, read_only) = match app_data {
+        let (path, data_dir, settings, notice, read_only, load_is_error) = match app_data {
             Ok(directory) => {
                 let path = directory.settings_path();
                 let loaded = load_at(&path);
@@ -298,15 +310,29 @@ impl SettingsRuntime {
                     loaded.settings,
                     notice,
                     loaded.read_only,
+                    false,
                 )
             }
-            Err(_) => (None, None, LauncherSettings::default(), None, false),
+            Err(error) => {
+                log::warn!("启动器数据目录不可用：{error}");
+                (
+                    None,
+                    None,
+                    LauncherSettings::default(),
+                    Some(
+                        "无法访问启动器数据目录，设置将不会保存；请检查系统权限后重试。".to_owned(),
+                    ),
+                    false,
+                    true,
+                )
+            }
         };
         let store = SettingsStore {
             settings: signal(settings),
             path: signal(path),
             data_dir: signal(data_dir),
             load_notice: signal(notice),
+            load_is_error,
             save_error: signal(None),
             read_only,
         };
@@ -532,12 +558,7 @@ impl LibraryRuntime {
 }
 
 fn settings_card(title: &'static str, description: &'static str, controls: View) -> View {
-    view()
-        .p_4()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
+    card_surface()
         .gap_2()
         .child(card_heading(title))
         .child(muted_text(description))
@@ -699,7 +720,10 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                         message.try_set(String::new());
                     }
                     Err(error) => {
-                        message.try_set(format!("开机自启未修改：{error}"));
+                        log::warn!("修改开机自启失败：{error}");
+                        message.try_set(
+                            "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。".into(),
+                        );
                         state.try_set(LoginItemView::from(host.login_item().await));
                     }
                 }
@@ -764,17 +788,18 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                     .child(body_text("开机自启").text_color(INK))
                     .child(toggle),
             )
-            .child(
-                muted_text(move || {
-                    let message = login_message.get();
-                    if message.is_empty() {
-                        login_item_status(login_state.get()).to_owned()
-                    } else {
-                        message
-                    }
-                })
-                .test_id("startup-login-status"),
-            )
+            .child(dynamic(move || {
+                let message = login_message.get();
+                if message.is_empty() {
+                    Some(
+                        muted_text(login_item_status(login_state.get()).to_owned())
+                            .test_id("startup-login-status")
+                            .into_element(),
+                    )
+                } else {
+                    Some(banner_for_text_with_id("startup-login-status", &message).into_element())
+                }
+            }))
             .child(refresh_button)
             .child(
                 muted_text("开机自启直接读取系统登录项，不写入启动器设置文件；切换回本窗口或点击“刷新状态”时会重新读取。"),
@@ -797,22 +822,11 @@ fn general_settings(
         .test_id("settings-general")
         .gap_3()
         .child(dynamic(move || {
-            store.notice().map(|message| {
-                view()
-                    .test_id("settings-notice")
-                    .w_full()
-                    .p_3()
-                    .rounded(px(6.0))
-                    .bg(CONTROL)
-                    .border_1()
-                    .border_color(BORDER)
-                    .child(
-                        body_text(message)
-                            .w_full()
-                            .min_w(px(0.0))
-                            .text_color(INK),
-                    )
-            })
+            store
+                .notice()
+                .map(|(tone, message)| {
+                    alert_banner_with_id("settings-notice", tone, message)
+                })
         }))
         .child(settings_card(
             "界面主题",
@@ -910,7 +924,10 @@ fn data_cache_card(
             };
             match result {
                 Ok(()) => message.set("已在文件管理器中打开数据目录".into()),
-                Err(error) => message.set(format!("无法打开数据目录：{error}")),
+                Err(error) => {
+                    log::warn!("打开数据目录失败：{error}");
+                    message.set("无法打开数据目录，请检查系统权限后重试。".into());
+                }
             }
         }
     };
@@ -957,10 +974,16 @@ fn data_cache_card(
                             "诊断包已保存到 {}（仅保存在本机）",
                             saved.display()
                         )),
-                        Err(error) => message.try_set(format!("无法导出诊断包：{error}")),
+                        Err(error) => {
+                            log::warn!("导出诊断包失败：{error}");
+                            message.try_set("无法导出诊断包，请检查保存位置后重试。".into())
+                        }
                     },
                     Ok(None) => message.try_set("已取消导出诊断包".into()),
-                    Err(error) => message.try_set(format!("无法选择保存位置：{error}")),
+                    Err(error) => {
+                        log::warn!("选择诊断包保存位置失败：{error}");
+                        message.try_set("无法选择保存位置，请稍后重试。".into())
+                    }
                 }
             });
         }
@@ -1037,8 +1060,7 @@ fn data_cache_card(
                     .test_id("settings-diagnostics-note"),
             )
             .child(
-                muted_text(move || message.get())
-                    .test_id("settings-data-message"),
+                status_banner_with_id("settings-data-message", message),
             ),
     )
 }
@@ -1162,7 +1184,8 @@ fn log_directory_button(
         if let Some(logs) = logs.as_ref()
             && let Err(error) = fs::create_dir_all(logs)
         {
-            message.set(format!("无法创建日志目录：{error}"));
+            log::warn!("创建日志目录失败：{error}");
+            message.set("无法创建日志目录，请检查系统权限后重试。".into());
             return;
         }
         let result = match (desktop.as_ref(), logs.as_ref()) {
@@ -1172,7 +1195,10 @@ fn log_directory_button(
         };
         match result {
             Ok(()) => message.set("已在文件管理器中打开日志文件夹".into()),
-            Err(error) => message.set(format!("无法打开日志文件夹：{error}")),
+            Err(error) => {
+                log::warn!("打开日志文件夹失败：{error}");
+                message.set("无法打开日志文件夹，请检查系统权限后重试。".into());
+            }
         }
     };
     let (button, _) = action_button_with("打开日志文件夹", open, None);
@@ -1318,8 +1344,23 @@ fn friendly_update_failure(message: &str) -> String {
         "当前安装方式不支持应用内更新，请从发布页手动下载新版本。".into()
     } else if message.contains("空间不足") || message.contains("磁盘空间") {
         "磁盘空间不足，请清理空间后重试。".into()
+    } else if message.contains("窗口") || message.contains("占用") || message.contains("更新锁")
+    {
+        "另一个启动器窗口正在更新，请关闭其他窗口后重试。".into()
+    } else if message.contains("下载更新超时") {
+        "下载更新超时，请检查网络后重试；已下载的部分会保留。".into()
     } else if message.contains("超时") {
         "检查更新超时，请检查网络后重试。".into()
+    } else if message.contains("读取更新清单") || message.contains("更新清单") {
+        "更新信息读取失败，请检查网络后重试。".into()
+    } else if message.contains("读取")
+        || message.contains("读盘")
+        || message.contains("写入更新包")
+        || message.contains("保存更新包")
+    {
+        "读取或保存更新文件失败，请检查磁盘后重试。".into()
+    } else if message.contains("下载更新失败") {
+        "下载更新失败，请检查网络后重试。".into()
     } else if message.contains("取消")
         || message.contains("已不存在")
         || message.contains("重新检查")
@@ -1764,16 +1805,15 @@ fn app_update_card(
             .child(dynamic(move || {
                 update_actions(&actions, desktop.clone(), &actions.state.get())
             }))
-            .child(
-                muted_text({
-                    let update = update.clone();
-                    move || update_message_text(&update)
-                })
-                .tabular_nums()
-                .test_id("update-message")
-                .w_full()
-                .min_w(px(0.0)),
-            )
+            .child(dynamic({
+                let update = update.clone();
+                move || {
+                    let message = update_message_text(&update);
+                    view()
+                        .test_id("update-message")
+                        .child((!message.trim().is_empty()).then(|| banner_for_text(&message)))
+                }
+            }))
             .child(check_button)
             .child(beta_channel_dialog(update, store)),
     )
@@ -2013,7 +2053,7 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
             .child(muted_text(
                 "重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
             ))
-            .child(muted_text(move || refresh_message.get()))
+            .child(status_banner(refresh_message))
             .child(when(
                 move || dialog_check.get(),
                 move || reset_encyclopedia_dialog(&dialog_library),
@@ -2100,7 +2140,7 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
             .child(muted_text("缓存空间上限"))
             .child(limit_row)
             .child(clear_button)
-            .child(muted_text(move || cache_message.get()).tabular_nums()),
+            .child(status_banner(cache_message)),
     )
 }
 
@@ -2208,10 +2248,10 @@ const ABOUT_LICENSES: [AboutLicense; 5] = [
 ];
 
 fn license_entry(entry: &AboutLicense) -> View {
-    let (badge_bg, badge_ink) = if entry.licensed {
-        (POSITIVE_BADGE_BG, POSITIVE_BADGE_INK)
+    let tone = if entry.licensed {
+        BadgeTone::Positive
     } else {
-        (SUBTLE_BADGE_BG, MUTED_INK)
+        BadgeTone::Subtle
     };
     view()
         .test_id(entry.test_id)
@@ -2236,16 +2276,11 @@ fn license_entry(entry: &AboutLicense) -> View {
                         .min_w(px(0.0))
                         .font_weight(FontWeight::BOLD),
                 )
-                .child(
-                    view()
-                        .test_id(entry.badge_test_id)
-                        .flex_shrink_0()
-                        .px(px(8.0))
-                        .py(px(2.0))
-                        .rounded(px(6.0))
-                        .bg(badge_bg)
-                        .child(eyebrow_text(entry.badge).text_color(badge_ink)),
-                ),
+                .child(pill_badge_with_text_id(
+                    entry.badge_test_id,
+                    entry.badge,
+                    tone,
+                )),
         )
         .child(meta_text(entry.description))
 }
@@ -2293,7 +2328,7 @@ pub(super) fn settings_page(
                     move || tab.set(SettingsTab::About),
                 )),
         )
-        .child(view().h(px(1.0)).w_full().bg(BORDER));
+        .child(hairline());
 
     let panel = dynamic(move || match tab.get() {
         SettingsTab::General => general_settings(
@@ -2409,6 +2444,35 @@ mod tests {
         assert_eq!(
             friendly_update_failure("当前运行方式不支持应用内更新，请从发布页手动下载"),
             "当前安装方式不支持应用内更新，请从发布页手动下载新版本。"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn update_failure_copy_distinguishes_timeout_disk_and_other_windows() {
+        assert_eq!(
+            friendly_update_failure("下载更新超时"),
+            "下载更新超时，请检查网络后重试；已下载的部分会保留。"
+        );
+        assert_eq!(
+            friendly_update_failure("读取更新清单失败：connection reset"),
+            "更新信息读取失败，请检查网络后重试。"
+        );
+        assert_eq!(
+            friendly_update_failure("读取续传文件失败：磁盘 I/O 错误"),
+            "读取或保存更新文件失败，请检查磁盘后重试。"
+        );
+        assert_eq!(
+            friendly_update_failure("另一个 Genshin-Go 窗口正在安装更新，请关闭其他窗口后重试"),
+            "另一个启动器窗口正在更新，请关闭其他窗口后重试。"
+        );
+        assert_eq!(
+            friendly_update_failure("更新文件正被占用，请关闭其他 Genshin-Go 窗口后重试"),
+            "另一个启动器窗口正在更新，请关闭其他窗口后重试。"
+        );
+        assert_eq!(
+            friendly_update_failure("未知内部错误 status=500"),
+            "更新未完成，请检查网络后重试。"
         );
     }
 

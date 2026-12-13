@@ -9,12 +9,13 @@ use crate::local_db::LocalDb;
 use chrono::Datelike;
 use genshin_go_ui::components::{
     ConfirmDialogProps, DotSize, ProgressSize, ProgressTone, StatusTone, action_button_with,
-    confirm_dialog, progress_bar, reactive_tone_badge, status_dot,
+    alert_banner_with_id, card_surface, confirm_dialog, progress_bar, reactive_tone_badge,
+    status_dot,
 };
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, INK, MUTED_INK,
-    NAV_ACTIVE_BG, SURFACE, Tone,
+    ACCENT, BORDER, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, INK, MUTED_INK, NAV_ACTIVE_BG,
+    SURFACE, Tone,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
@@ -723,15 +724,8 @@ impl PlaytimeSession {
         let board = self.board;
         let dialog_controller = self.clone();
         let dialog_check = self.clone();
-        view()
+        card_surface()
             .test_id("playtime-section")
-            .w_full()
-            .min_w(px(0.0))
-            .p(px(16.0))
-            .rounded(px(6.0))
-            .bg(CARD)
-            .border_1()
-            .border_color(BORDER)
             .gap(px(12.0))
             .child(card_header(board, self.clear_button()))
             .child(
@@ -741,10 +735,11 @@ impl PlaytimeSession {
             )
             .child(dynamic(move || {
                 board.with(|board| board.error.clone()).map(|error| {
-                    body_text(error)
-                        .test_id("playtime-error")
-                        .text_color(DANGER_INK)
-                        .into_element()
+                    alert_banner_with_id(
+                        "playtime-error",
+                        Tone::Danger,
+                        crate::error_text::sanitize(&error),
+                    )
                 })
             }))
             .child(metrics_row(board))

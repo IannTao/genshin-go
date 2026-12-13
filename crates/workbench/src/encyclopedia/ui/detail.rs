@@ -11,7 +11,8 @@ use super::{
     enemy_type_label, entry_facts, image_slot, player_blurb, px, rarity_badge, readable,
     stat_label, view,
 };
-use genshin_go_ui::tokens::CONTROL;
+use genshin_go_ui::components::{alert_banner, card_surface};
+use genshin_go_ui::tokens::{CONTROL, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, Tone};
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, detail_title, meta_text, muted_text,
 };
@@ -226,15 +227,21 @@ fn split_columns(left: View, right: View, columns: u16) -> View {
 }
 
 fn section_card(test_id: &str, title: &str) -> View {
-    view()
+    card_surface()
         .test_id(test_id)
         .gap_2()
         .p_3()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .child(card_heading(title.to_owned()))
+}
+
+fn nested_card() -> View {
+    view()
+        .gap_1()
+        .p_2()
+        .rounded(px(6.0))
+        .bg(SUBTLE_CELL_BG)
+        .border_1()
+        .border_color(SUBTLE_CELL_BORDER)
 }
 
 fn stat_row(label: &str, value: String, test_id: &str) -> View {
@@ -442,7 +449,7 @@ fn step_chip(
 
 fn character(context: &DetailContext, top: Detail) -> View {
     let Some(character) = context.data.character(top.entry) else {
-        return error_card("游戏资料包未收录该角色".into());
+        return error_card("游戏资料包未收录该角色");
     };
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     if let Some(growth) = context.data.growth() {
@@ -462,7 +469,7 @@ fn character(context: &DetailContext, top: Detail) -> View {
                 .child(stats),
         );
     } else {
-        body = body.child(error_card("游戏资料包缺少成长表".into()));
+        body = body.child(error_card("游戏资料包缺少成长表"));
     }
     let materials = view().gap_3().child(cost_section(
         context,
@@ -533,11 +540,7 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
     card = card.child(talent_level_selector(context, top));
     for talent in calc::CombatTalent::ALL {
         let skill = talent.skill(depot);
-        let mut block = view()
-            .gap_1()
-            .p_2()
-            .rounded(px(6.0))
-            .bg(CARD)
+        let mut block = nested_card()
             .child(control_text(skill.name.clone()).font_weight(FontWeight::BOLD))
             .child(meta_text(player_blurb(&skill.description)));
         match context.data.talent_rows(depot, *talent, top.talent_level) {
@@ -552,11 +555,7 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
     }
     for passive in &depot.passives {
         card = card.child(
-            view()
-                .gap_1()
-                .p_2()
-                .rounded(px(6.0))
-                .bg(CARD)
+            nested_card()
                 .child(
                     control_text(format!("固有天赋 · {}", passive.name))
                         .font_weight(FontWeight::BOLD),
@@ -606,11 +605,7 @@ fn constellations(character: &entities::Character) -> View {
         for constellation in &depot.constellations {
             any = true;
             card = card.child(
-                view()
-                    .gap_1()
-                    .p_2()
-                    .rounded(px(6.0))
-                    .bg(CARD)
+                nested_card()
                     .child(
                         control_text(format!(
                             "{} 命 · {}",
@@ -631,7 +626,7 @@ fn constellations(character: &entities::Character) -> View {
 
 fn weapon(context: &DetailContext, top: Detail) -> View {
     let Some(weapon) = context.data.weapon(top.entry) else {
-        return error_card("游戏资料包未收录该武器".into());
+        return error_card("游戏资料包未收录该武器");
     };
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     if let Some(growth) = context.data.growth() {
@@ -651,7 +646,7 @@ fn weapon(context: &DetailContext, top: Detail) -> View {
                 .child(stats),
         );
     } else {
-        body = body.child(error_card("游戏资料包缺少成长表".into()));
+        body = body.child(error_card("游戏资料包缺少成长表"));
     }
     let materials = cost_section(
         context,
@@ -732,13 +727,13 @@ fn refinement(context: &DetailContext, top: Detail, weapon: &entities::Weapon) -
             }
             block
         }
-        Err(error) => card.child(muted_text(error)),
+        Err(error) => error_card(error),
     }
 }
 
 fn material(context: &DetailContext, top: Detail) -> View {
     let Some(item) = context.data.material(top.entry) else {
-        return error_card("游戏资料包未收录该材料".into());
+        return error_card("游戏资料包未收录该材料");
     };
     let left = view()
         .gap_3()
@@ -849,7 +844,7 @@ fn material_users_card(context: &DetailContext, entry: EntryRef) -> View {
 
 fn artifact(context: &DetailContext, top: Detail) -> View {
     let Some(item) = context.data.artifact_set(top.entry) else {
-        return error_card("游戏资料包未收录该圣遗物套装".into());
+        return error_card("游戏资料包未收录该圣遗物套装");
     };
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     body = body.child(
@@ -870,11 +865,7 @@ fn artifact(context: &DetailContext, top: Detail) -> View {
             continue;
         }
         pieces = pieces.child(
-            view()
-                .gap_1()
-                .p_2()
-                .rounded(px(6.0))
-                .bg(CARD)
+            nested_card()
                 .child(
                     control_text(format!("{label} · {}", piece.name)).font_weight(FontWeight::BOLD),
                 )
@@ -904,7 +895,7 @@ fn artifact_domains(context: &DetailContext, artifact: EntryRef) -> View {
 
 fn domain(context: &DetailContext, top: Detail) -> View {
     let Some(item) = context.data.domain(top.entry) else {
-        return error_card("游戏资料包未收录该秘境".into());
+        return error_card("游戏资料包未收录该秘境");
     };
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     let mut schedule = section_card("encyclopedia-detail-schedule", "开放与推荐");
@@ -977,7 +968,7 @@ fn monster_section(context: &DetailContext, monsters: &[entities::MonsterSpawn])
 
 fn enemy(context: &DetailContext, top: Detail) -> View {
     let Some(item) = context.data.enemy(top.entry) else {
-        return error_card("游戏资料包未收录该敌人".into());
+        return error_card("游戏资料包未收录该敌人");
     };
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     body = body.child(
@@ -1008,7 +999,7 @@ fn enemy(context: &DetailContext, top: Detail) -> View {
 
 fn food(context: &DetailContext, top: Detail) -> View {
     let Some(item) = context.data.food(top.entry) else {
-        return error_card("游戏资料包未收录该食物".into());
+        return error_card("游戏资料包未收录该食物");
     };
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     body = body.child(
@@ -1023,11 +1014,7 @@ fn food(context: &DetailContext, top: Detail) -> View {
             ("美味的", &variants.delicious),
         ] {
             qualities = qualities.child(
-                view()
-                    .gap_1()
-                    .p_2()
-                    .rounded(px(6.0))
-                    .bg(CARD)
+                nested_card()
                     .child(control_text(format!("{label}品质")).font_weight(FontWeight::BOLD))
                     .child(meta_text(variant.effect.clone()).text_color(INK))
                     .child(meta_text(player_blurb(&variant.description))),
@@ -1053,7 +1040,7 @@ fn food(context: &DetailContext, top: Detail) -> View {
 
 fn craft(context: &DetailContext, top: Detail) -> View {
     let Some(item) = context.data.craft(top.entry) else {
-        return error_card("游戏资料包未收录该合成配方".into());
+        return error_card("游戏资料包未收录该合成配方");
     };
     let body = view().gap_3().child(archive_card(context, top.entry));
     let mut card = section_card("encyclopedia-detail-recipe", "合成配方");
@@ -1086,7 +1073,7 @@ fn craft(context: &DetailContext, top: Detail) -> View {
 
 fn achievement(context: &DetailContext, top: Detail) -> View {
     let Some(item) = context.data.achievement(top.entry) else {
-        return error_card("游戏资料包未收录该成就".into());
+        return error_card("游戏资料包未收录该成就");
     };
     let body = view().gap_3().child(archive_card(context, top.entry));
     let mut card = section_card("encyclopedia-detail-achievement", "成就信息");
@@ -1293,6 +1280,13 @@ fn link_chip(context: &DetailContext, label: String, test_id: &str, target: Entr
         .text_color(INK)
 }
 
-fn error_card(error: String) -> View {
-    section_card("encyclopedia-detail-error", "资料暂不可用").child(meta_text(error))
+fn error_card(error: impl Into<String>) -> View {
+    let error = error.into();
+    card_surface()
+        .gap_2()
+        .child(card_heading("资料暂不可用"))
+        .child(alert_banner(
+            Tone::Danger,
+            crate::error_text::sanitize(&error),
+        ))
 }

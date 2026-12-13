@@ -257,7 +257,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.shows("id:update-auto-check")).toBe(true);
   expect(app.shows("id:update-check")).toBe(true);
   expect(app.shows("id:update-status")).toBe(true);
-  expect(app.shows("id:update-message")).toBe(true);
+  expect(app.shows("id:update-message")).toBe(false);
   expect(app.shows("id:encyclopedia-auto-check")).toBe(false);
   expect(app.texts()).toContain("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。");
   await app.press("id:settings-tab-general");

@@ -256,7 +256,12 @@ fn upsert_records(tx: &WriteTx<'_>, uid: &str, records: &[Record]) -> Result<(),
 }
 
 fn decode_record(json: &str) -> Result<Record, DbError> {
-    serde_json::from_str(json).map_err(|error| DbError::from(format!("读取成就进度失败：{error}")))
+    serde_json::from_str(json).map_err(|error| {
+        DbError::from(format!(
+            "读取成就进度失败：{}",
+            crate::player_error::json(&error)
+        ))
+    })
 }
 
 pub fn load_records(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Record>, DbError> {
@@ -531,8 +536,12 @@ mod tests {
             .err()
             .ok_or("triggered batch must fail")?;
         assert!(
-            error.contains("batch write failed"),
+            error.contains("本机数据读写失败"),
             "unexpected error: {error}"
+        );
+        assert!(
+            !error.contains("batch write failed"),
+            "storage internals must not leak: {error}"
         );
         assert_eq!(records(&db, UID)?, []);
         Ok(())

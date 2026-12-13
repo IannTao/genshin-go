@@ -4,26 +4,23 @@ use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use crate::archive_json::file_button;
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
+use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    action_button, button, empty_state, focusable_button, primary_button, segment_button,
-    segmented_control, selectable_button,
+    action_button, button, card_surface, empty_state, focusable_button, primary_button,
+    segment_button, segmented_control, selectable_button, styled_input,
 };
-use genshin_go_ui::keyboard::{
-    FocusHandle, register_input, restore_focus, with_modal_scope, with_scope,
-};
+use genshin_go_ui::keyboard::{FocusHandle, restore_focus, with_modal_scope, with_scope};
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, CARD, DIALOG_BACKDROP, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL,
     MUTED_INK, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
-    RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK,
-    RARITY_THREE_SOLID, TABLE_HEADER,
+    PROGRESS_TRACK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID,
+    RARITY_THREE_INK, RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
 };
-use nsh_core::element::{
-    KeyOptions, SignalEquals, input, on_key_with, open_url, pick_paths, signal_with,
-};
+use nsh_core::element::{KeyOptions, SignalEquals, on_key_with, open_url, pick_paths, signal_with};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -48,7 +45,7 @@ struct PagePosition {
 #[derive(Clone, PartialEq, Eq)]
 struct UidMessage {
     uid: String,
-    text: String,
+    notice: Notice,
 }
 
 #[derive(Clone, Copy)]
@@ -124,7 +121,7 @@ struct ImportControls {
     pending: Signal<Option<Rc<PendingImport>>>,
     group: Signal<usize>,
     target: Signal<String>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
     revision: Signal<u64>,
     open_profile: Rc<dyn Fn()>,
     start_handle: Signal<Option<FocusHandle>>,
@@ -142,7 +139,7 @@ impl ImportControls {
     fn set_input(&self, value: String) {
         self.input.set(value);
         self.clear_loaded();
-        self.message.set(String::new());
+        self.message.set(None);
     }
 
     fn toggle_panel(&self) {
@@ -150,7 +147,7 @@ impl ImportControls {
             self.panel_open.set(false);
             self.clear_loaded();
             self.input.set(String::new());
-            self.message.set(String::new());
+            self.message.set(None);
         } else {
             self.panel_open.set(true);
         }
@@ -160,22 +157,24 @@ impl ImportControls {
         self.panel_open.set(false);
         self.clear_loaded();
         self.input.set(String::new());
-        self.message.set(String::new());
+        self.message.set(None);
     }
 
     fn read(&self, profile: Signal<Profile>) {
-        self.message.set(String::new());
+        self.message.set(None);
         self.clear_loaded();
         let raw = self.input.get_untracked();
         let path = raw.trim().trim_matches('"').to_owned();
         if path.is_empty() {
-            self.message.set("请先选择 UIGF JSON 文件".into());
+            self.message
+                .set(Some(Notice::warning("请先选择 UIGF JSON 文件")));
             return;
         }
         match Archive::read(Path::new(&path)) {
             Ok(archive) => {
                 if archive.groups.is_empty() {
-                    self.message.set("该文件不包含原神祈愿记录".into());
+                    self.message
+                        .set(Some(Notice::warning("该文件不包含原神祈愿记录")));
                     return;
                 }
                 let archive = Rc::new(archive);
@@ -194,7 +193,7 @@ impl ImportControls {
                     archive,
                 })));
             }
-            Err(error) => self.message.set(error),
+            Err(error) => self.message.set(Some(danger(error))),
         }
     }
 
@@ -205,18 +204,18 @@ impl ImportControls {
         let plan = match store::preview(&self.db, uid, group) {
             Ok(plan) => plan,
             Err(error) => {
-                self.message.set(error);
+                self.message.set(Some(danger(error)));
                 return;
             }
         };
         if !plan.has_changes() {
-            self.message.set(with_skipped_note(
+            self.message.set(Some(Notice::info(with_skipped_note(
                 archive,
                 format!(
                     "{}。没有可导入的新增记录，本机祈愿记录未变更",
                     plan.summary()
                 ),
-            ));
+            ))));
             return;
         }
         match store::import(&self.db, group, &plan) {
@@ -227,10 +226,12 @@ impl ImportControls {
                     self.pending.set(None);
                 }
                 self.revision.update(|revision| *revision += 1);
-                self.message
-                    .set(with_skipped_note(archive, plan.result_summary(&backup)));
+                self.message.set(Some(Notice::success(with_skipped_note(
+                    archive,
+                    plan.result_summary(&backup),
+                ))));
             }
-            Err(error) => self.message.set(format!("导入失败：{error}")),
+            Err(error) => self.message.set(Some(danger(format!("导入失败：{error}")))),
         }
     }
 
@@ -260,22 +261,23 @@ impl ImportControls {
             &profile.get_untracked(),
             &self.target.get_untracked(),
         ) else {
-            self.message.set("请选择目标游戏 UID".into());
+            self.message
+                .set(Some(Notice::warning("请选择目标游戏 UID")));
             return;
         };
         let plan = match store::preview(&self.db, &uid, group) {
             Ok(plan) => plan,
             Err(error) => {
-                self.message.set(error);
+                self.message.set(Some(danger(error)));
                 return;
             }
         };
         if !plan.has_changes() {
             self.pending.set(None);
-            self.message.set(format!(
+            self.message.set(Some(Notice::info(format!(
                 "{}。没有可导入的新增记录，本机祈愿记录未变更",
                 plan.summary()
-            ));
+            ))));
             return;
         }
         match store::import(&self.db, group, &plan) {
@@ -284,9 +286,10 @@ impl ImportControls {
                 self.panel_open.set(false);
                 self.input.set(String::new());
                 self.revision.update(|revision| *revision += 1);
-                self.message.set(plan.result_summary(&backup));
+                self.message
+                    .set(Some(Notice::success(plan.result_summary(&backup))));
             }
-            Err(error) => self.message.set(format!("导入失败：{error}")),
+            Err(error) => self.message.set(Some(danger(format!("导入失败：{error}")))),
         }
     }
 
@@ -296,7 +299,7 @@ impl ImportControls {
         }
         self.pending.set(None);
         self.message
-            .set("已取消 UIGF 导入，本机祈愿记录未变更".into());
+            .set(Some(Notice::info("已取消 UIGF 导入，本机祈愿记录未变更")));
     }
 
     fn open_profile_action(&self) {
@@ -314,11 +317,9 @@ impl ImportControls {
         let load = self.clone();
         let (start, handle) = focusable_button("开始导入", move |_| load.read(profile));
         self.start_handle.set(handle);
-        view()
+        card_surface()
             .test_id("wish-import-panel")
             .p_3()
-            .rounded(px(6.0))
-            .bg(CARD)
             .gap_2()
             .style_when(move || !panel_open.get(), Styled::hidden)
             .child(
@@ -328,20 +329,14 @@ impl ImportControls {
                     .w_full()
                     .min_w(px(0.0)),
             )
-            .child(register_input(
-                input()
+            .child(
+                styled_input()
                     .test_id("uigf-file")
                     .label("UIGF JSON 文件路径")
                     .placeholder("UIGF v4.0–v4.2 JSON 文件路径")
-                    .h(px(36.0))
-                    .px_3()
-                    .rounded(px(6.0))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER)
                     .value(move || value.get())
                     .on_change(move |value: &str| edit.set_input(value.to_owned())),
-            ))
+            )
             .child(
                 view()
                     .flex_row()
@@ -352,7 +347,7 @@ impl ImportControls {
                             browse.set_input(path.to_string_lossy().into_owned());
                             browse.read(profile);
                         }
-                        Err(error) => browse.message.set(error),
+                        Err(error) => browse.message.set(Some(danger(error))),
                     }))
                     .child(start.test_id("wish-import-start"))
                     .child(button("取消", move || cancel.cancel_panel())),
@@ -502,7 +497,7 @@ impl ImportControls {
                     area = area.child(muted_text("没有可导入的新增记录"));
                 }
             }
-            Err(error) => area = area.child(control_text(error)),
+            Err(error) => area = area.child(notice_banner(&danger(error))),
         }
         area.child(
             muted_text("确认后将先备份目标 UID 的现有祈愿记录，再直接写入新增记录。")
@@ -660,7 +655,7 @@ fn group_label(index: usize, group: &Group) -> String {
 pub(super) fn section(context: WishesContext) -> View {
     let db = match context.db {
         Ok(db) => db,
-        Err(error) => return view().gap_2().child(control_text(error)),
+        Err(error) => return view().gap_2().child(notice_banner(&danger(error))),
     };
     let profile = context.profile;
     let revision = context.revision;
@@ -679,7 +674,7 @@ pub(super) fn section(context: WishesContext) -> View {
         pending: signal_with(None, SignalEquals::Never),
         group: signal(0),
         target: signal(String::new()),
-        message: signal(String::new()),
+        message: signal(None::<Notice>),
         revision,
         open_profile: open_profile.clone(),
         start_handle: signal(None),
@@ -756,6 +751,7 @@ fn context_bar(
     let export_db = db.clone();
     let picker_db = db.clone();
     let switch_controls = controls.clone();
+    let link_controls = controls.clone();
     let (import_button, _) = focusable_button("导入 UIGF", move |_| controls.toggle_panel());
     view()
         .gap_2()
@@ -777,8 +773,14 @@ fn context_bar(
                 .child(button("切换 UID", move || {
                     (switch_controls.open_profile)();
                 }))
-                .child(button("UIGF 规范", || {
-                    drop(open_url("https://uigf.org/zh/standards/UIGF.html"));
+                .child(button("UIGF 规范", move || {
+                    spawn(async move {
+                        if !open_url("https://uigf.org/zh/standards/UIGF.html").await {
+                            link_controls.message.set(Some(Notice::warning(
+                                "无法打开浏览器，请检查默认浏览器设置后重试。",
+                            )));
+                        }
+                    });
                 }))
                 .child(button("导出 UIGF v4.2", move || {
                     export_current(&export_db, profile, export_message);
@@ -791,15 +793,12 @@ fn context_bar(
             export_message
                 .get()
                 .filter(|message| message.uid == current_uid)
-                .map(|message| control_text(message.text).w_full().min_w(px(0.0)))
+                .map(|message| notice_banner(&message.notice))
         }))
 }
 
-fn status_text(message: Signal<String>) -> impl IntoElement {
-    dynamic(move || {
-        let value = message.get();
-        (!value.is_empty()).then(|| control_text(value).w_full().min_w(px(0.0)))
-    })
+fn status_text(message: Signal<Option<Notice>>) -> impl IntoElement {
+    dynamic(move || message.get().as_ref().map(notice_banner))
 }
 
 fn module_body(args: ModuleBodyArgs) -> View {
@@ -807,26 +806,27 @@ fn module_body(args: ModuleBodyArgs) -> View {
         args.revision.get();
         let Some(uid) = args.profile.get().active_uid else {
             let open_profile = args.open_profile.clone();
-            return view()
-                .test_id("wishes-empty-state")
-                .gap_2()
-                .child(control_text("尚未选择游戏 UID，暂无祈愿记录").font_weight(FontWeight::BOLD))
-                .child(control_text(
-                    "下一步：前往「角色资料」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入 UIGF 祈愿记录。",
-                ))
-                .child(button("前往角色资料", move || open_profile()));
+            return empty_state(
+                "尚未选择游戏 UID",
+                "下一步：前往「角色资料」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入 UIGF 祈愿记录。",
+                Some(primary_button("前往角色资料", move || open_profile())),
+            )
+            .test_id("wishes-empty-state");
         };
         let records = match store::load_uid(&args.db, &uid) {
             Ok(records) => records,
-            Err(error) => return view().gap_2().child(control_text(error)),
+            Err(error) => {
+                return view().gap_2().child(notice_banner(&danger(error)));
+            }
         };
         if records.is_empty() {
             let open_import = args.open_import.clone();
-            return view().test_id("wishes-empty-state").child(empty_state(
+            return empty_state(
                 format!("UID {uid} 暂无祈愿记录"),
                 "导入祈愿记录后，这里会显示卡池总览、当次水位与抽卡明细；导入前会自动备份该 UID 的现有记录。",
                 Some(primary_button("导入 UIGF 记录", move || open_import())),
-            ));
+            )
+            .test_id("wishes-empty-state");
         }
         let overview = overview_section(
             &uid,
@@ -856,7 +856,7 @@ fn overview_section(
     let growth = data.as_deref().and_then(Data::growth);
     let pools = match statistics::summarize(records, growth) {
         Ok(pools) => Rc::new(pools),
-        Err(error) => return view().gap_2().child(control_text(error)),
+        Err(error) => return view().gap_2().child(notice_banner(&danger(error))),
     };
     let grid_pools = pools.clone();
     view()
@@ -920,16 +920,7 @@ fn pool_card(
     let five_bar = PityBarState::new(stats, pool, Rarity::Five);
     let four_bar = PityBarState::new(stats, pool, Rarity::Four);
 
-    let mut card = view()
-        .test_id(meta.card_test_id)
-        .w_full()
-        .min_w(px(0.0))
-        .p_4()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
-        .gap_2();
+    let mut card = card_surface().test_id(meta.card_test_id);
 
     card = card
         .child(pool_card_summary(pool, stats, total))
@@ -1097,7 +1088,7 @@ fn pity_bar(state: &PityBarState) -> View {
                 .h(px(28.0))
                 .rounded(px(6.0))
                 .overflow_hidden()
-                .bg(BORDER)
+                .bg(PROGRESS_TRACK)
                 .child(
                     view()
                         .absolute()
@@ -1255,7 +1246,7 @@ fn progress_row(
         .h(px(30.0))
         .rounded(px(6.0))
         .overflow_hidden()
-        .bg(BORDER)
+        .bg(PROGRESS_TRACK)
         .child(
             view()
                 .absolute()
@@ -1286,7 +1277,7 @@ fn first_char_badge(name: &str, rarity: Rarity) -> View {
         .child(
             meta_text(first)
                 .font_weight(FontWeight::BOLD)
-                .text_color(white()),
+                .text_color(SOLID_BADGE_INK),
         )
 }
 
@@ -1371,13 +1362,8 @@ fn records_section(
     // Rebuilt with the section, so switching UID (or importing new records)
     // starts from an unfiltered table instead of a stale empty result.
     let browser = RecordBrowserState::new();
-    view()
+    card_surface()
         .test_id("wish-detail-card")
-        .p_4()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .gap_2()
         .child(
             card_heading(format!("UID {uid} 的抽卡明细"))
@@ -1507,23 +1493,15 @@ fn kind_filter_chips(browser: RecordBrowserState) -> View {
 }
 
 fn filter_search_input(browser: RecordBrowserState) -> impl IntoElement {
-    register_input(
-        input()
-            .test_id("wish-search")
-            .label("筛选抽卡明细")
-            .placeholder("按名称、物品 ID 或记录 ID 搜索")
-            .h(px(36.0))
-            .px_3()
-            .rounded(px(6.0))
-            .bg(CARD)
-            .border_1()
-            .border_color(BORDER)
-            .value(move || browser.search_query.get())
-            .on_change(move |value: &str| {
-                browser.search_query.set(value.to_owned());
-                browser.reset_page();
-            }),
-    )
+    styled_input()
+        .test_id("wish-search")
+        .label("筛选抽卡明细")
+        .placeholder("按名称、物品 ID 或记录 ID 搜索")
+        .value(move || browser.search_query.get())
+        .on_change(move |value: &str| {
+            browser.search_query.set(value.to_owned());
+            browser.reset_page();
+        })
 }
 
 fn clear_filters_button(browser: RecordBrowserState) -> impl IntoElement {
@@ -1557,7 +1535,11 @@ fn record_table(
         },
     );
     if filtered.is_empty() {
-        return view().child(control_text("当前筛选条件下没有匹配的祈愿记录"));
+        return empty_state(
+            "当前筛选条件下没有匹配的祈愿记录",
+            "可以清除筛选条件，或调整关键词后重试。",
+            Some(button("清除筛选", move || browser.clear())),
+        );
     }
     let total = filtered.len();
     let page_count = total.div_ceil(PAGE_SIZE);
@@ -1720,7 +1702,7 @@ fn detail_row(
                         eyebrow_text(rarity_meta(rarity).label)
                             .tabular_nums()
                             .font_weight(FontWeight::BOLD)
-                            .text_color(white()),
+                            .text_color(SOLID_BADGE_INK),
                     ),
             ),
         )
@@ -1762,7 +1744,7 @@ fn export_current(
     let Some(uid) = profile.get_untracked().active_uid else {
         message.set(Some(UidMessage {
             uid: String::new(),
-            text: "请先选择游戏 UID".into(),
+            notice: Notice::warning("请先选择游戏 UID"),
         }));
         return;
     };
@@ -1778,13 +1760,13 @@ fn export_to(
     folder: &Path,
     message: Signal<Option<UidMessage>>,
 ) {
-    let text = match store::export(database, uid, folder) {
-        Ok(path) => format!("UID {uid} 的 UIGF v4.2 已导出：{}", path.display()),
-        Err(error) => format!("导出失败：{error}"),
+    let notice = match store::export(database, uid, folder) {
+        Ok(path) => Notice::success(format!("UID {uid} 的 UIGF v4.2 已导出：{}", path.display())),
+        Err(error) => danger(format!("导出失败：{error}")),
     };
     message.set(Some(UidMessage {
         uid: uid.to_owned(),
-        text,
+        notice,
     }));
 }
 
@@ -1798,7 +1780,7 @@ fn export_picker(
         let Some(uid) = profile.get_untracked().active_uid else {
             message.set(Some(UidMessage {
                 uid: String::new(),
-                text: "请先选择游戏 UID".into(),
+                notice: Notice::warning("请先选择游戏 UID"),
             }));
             return;
         };
@@ -1813,7 +1795,13 @@ fn export_picker(
                         }
                     }
                     Ok(None) => (),
-                    Err(error) => message.set(Some(UidMessage { uid, text: error })),
+                    Err(error) => {
+                        log::warn!("选择 UIGF 导出目录失败：{error}");
+                        message.set(Some(UidMessage {
+                            uid,
+                            notice: Notice::danger("无法打开目录选择窗口，请稍后重试。"),
+                        }));
+                    }
                 }
             });
         });

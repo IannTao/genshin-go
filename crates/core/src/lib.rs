@@ -31,6 +31,8 @@ pub mod local_db;
 pub mod miyoushe;
 /// Domain values shared across crates.
 pub mod model;
+/// Player-facing, redacted descriptions for common failure types.
+pub mod player_error;
 #[doc(hidden)]
 pub mod plugins;
 #[doc(hidden)]

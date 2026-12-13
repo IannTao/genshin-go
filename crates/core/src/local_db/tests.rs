@@ -978,7 +978,7 @@ fn read_tx_enforces_read_only_and_rejects_future_schema_version()
     }) else {
         return Err("expected read-only connection to reject writes".into());
     };
-    assert!(read_only_err.contains("数据库为只读"));
+    assert!(read_only_err.contains("不可写入"));
 
     let future_dir = std::env::temp_dir().join(format!("genshin-go-future-{}", random_uuid()));
     fs::create_dir_all(&future_dir)?;

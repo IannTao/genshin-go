@@ -2,6 +2,7 @@
 
 pub(crate) use genshin_go_core::plugins::*;
 
+use crate::error_text::status_banner_with_id;
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess,
 };
@@ -9,23 +10,23 @@ use crate::launcher::DesktopHost;
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, SwitchSize, confirm_dialog as shared_confirm_dialog, pill_badge,
-    pill_badge_with_text_id, toggle_switch, toggle_switch_sized,
+    BadgeTone, ConfirmDialogProps, InputSize, SwitchSize, alert_banner_with_id, card_surface,
+    confirm_dialog as shared_confirm_dialog, empty_state, pill_badge, pill_badge_with_text_id,
+    styled_input, styled_input_sized, toggle_switch, toggle_switch_sized,
 };
 use genshin_go_ui::keyboard::{
-    FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
+    FocusHandle, register_button_with_handle, restore_focus, with_modal_scope,
 };
 use genshin_go_ui::tokens::{
     BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
     DIALOG_SURFACE, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
-    SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, WARNING_BG, WARNING_BORDER, WARNING_INK,
+    SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, Tone, WARNING_BG, WARNING_BORDER, WARNING_INK,
 };
 use genshin_go_ui::typography::{
-    CONTROL as CONTROL_TEXT, body_text, card_heading, control_text, eyebrow_text, meta_text,
-    muted_text,
+    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
 };
 use nsh_base::collapsible;
-use nsh_core::element::{KeyOptions, input, on_key_with, pick_paths};
+use nsh_core::element::{KeyOptions, on_key_with, pick_paths};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
@@ -561,7 +562,10 @@ impl PluginsSession {
                         }
                     }
                     Ok(None) => {}
-                    Err(error) => notice.set(format!("无法选择压缩包文件：{error}")),
+                    Err(error) => {
+                        log::warn!("选择插件压缩包失败：{error}");
+                        notice.set("无法打开文件选择窗口，请稍后重试。".into());
+                    }
                 }
             });
         });
@@ -649,14 +653,16 @@ pub(crate) fn section(
         .gap_3()
         .child(risk_card(controller))
         .child(builtin_agent_card(controller, game_proxy))
-        .child(
-            body_text(move || status.get())
-                .tabular_nums()
-                .w_full()
-                .min_w(px(0.0))
-                .text_color(DANGER_INK)
-                .style_when(move || status.get().is_empty(), Styled::hidden),
-        )
+        .child(dynamic(move || {
+            let message = status.get();
+            (!message.trim().is_empty()).then(|| {
+                alert_banner_with_id(
+                    "plugins-status",
+                    Tone::Danger,
+                    crate::error_text::sanitize(&message),
+                )
+            })
+        }))
         .child(when(
             move || manage_check.is_injection_enabled(),
             move || management_area(manage_controller.clone()),
@@ -764,16 +770,10 @@ fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess)
         BadgeTone::Subtle,
     );
 
-    view()
+    card_surface()
         .test_id("plugins-builtin-agent")
-        .w_full()
-        .min_w(px(0.0))
         .px(px(16.0))
         .py(px(12.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .flex_col()
         .gap_1()
         .child(
@@ -928,25 +928,12 @@ fn management_area(controller: PluginsSession) -> View {
 }
 
 fn empty_state_card() -> View {
-    view()
-        .test_id("plugins-empty-state")
-        .w_full()
-        .min_w(px(0.0))
-        .px(px(16.0))
-        .py(px(12.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
-        .gap_1()
-        .child(card_heading("暂未发现游戏插件").font_weight(FontWeight::BOLD))
-        .child(
-            muted_text(
-                "点击「获取插件」下载或导入压缩包，或将游戏插件放入 Plugins 目录即可自动识别。",
-            )
-            .w_full()
-            .min_w(px(0.0)),
-        )
+    empty_state(
+        "暂未发现游戏插件",
+        "点击「获取插件」下载或导入压缩包，或将游戏插件放入 Plugins 目录即可自动识别。",
+        None,
+    )
+    .test_id("plugins-empty-state")
 }
 
 fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
@@ -1020,16 +1007,11 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
         );
 
     let card_id = format!("plugin-card-{}", meta.dir_name);
-    view()
+    card_surface()
         .test_id(&card_id)
-        .w_full()
-        .min_w(px(0.0))
         .px(px(16.0))
         .py(px(12.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
+        .gap(px(0.0))
         .flex_col()
         .child(header)
         .child(
@@ -1153,16 +1135,11 @@ fn setting_cell(
     index: usize,
     entry: &SettingControl,
 ) -> View {
-    view()
+    card_surface()
         .test_id(&format!("plugin-setting-{dir}-{index}"))
-        .w_full()
-        .min_w(px(0.0))
         .min_h(px(36.0))
         .px(px(12.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
+        .py(px(0.0))
         .flex_row()
         .items_center()
         .justify_between()
@@ -1203,24 +1180,6 @@ fn setting_control(
     }
 }
 
-fn setting_field(
-    input: nsh_core::element::Input,
-    id: &str,
-    label: String,
-) -> nsh_core::element::Input {
-    input
-        .test_id(id)
-        .label(label)
-        .h(px(26.0))
-        .w_full()
-        .px(px(8.0))
-        .rounded(px(6.0))
-        .bg(SUBTLE_CELL_BG)
-        .border_1()
-        .border_color(SUBTLE_CELL_BORDER)
-        .text_size(px(CONTROL_TEXT))
-}
-
 fn text_setting_input(
     controller: &PluginsSession,
     dir: &str,
@@ -1233,20 +1192,16 @@ fn text_setting_input(
     let change_dir = dir.to_owned();
     let change_section = entry.section.clone();
     let id = format!("plugin-setting-input-{dir}-{index}");
-    view()
-        .w(px(96.0))
-        .min_w(px(0.0))
-        .flex_shrink_0()
-        .child(register_input(setting_field(
-            input()
-                .placeholder(placeholder)
-                .value(move || value.get())
-                .on_change(move |text: &str| {
-                    change_controller.update_plugin_setting(&change_dir, &change_section, text);
-                }),
-            &id,
-            setting_accessibility_label(entry),
-        )))
+    view().w(px(96.0)).min_w(px(0.0)).flex_shrink_0().child(
+        styled_input_sized(InputSize::Compact)
+            .test_id(&id)
+            .label(setting_accessibility_label(entry))
+            .placeholder(placeholder)
+            .value(move || value.get())
+            .on_change(move |text: &str| {
+                change_controller.update_plugin_setting(&change_dir, &change_section, text);
+            }),
+    )
 }
 
 fn numeric_setting_input(
@@ -1261,37 +1216,29 @@ fn numeric_setting_input(
     let change_dir = dir.to_owned();
     let change_section = entry.section.clone();
     let id = format!("plugin-setting-input-{dir}-{index}");
-    view()
-        .w(px(68.0))
-        .min_w(px(0.0))
-        .flex_shrink_0()
-        .child(register_input(setting_field(
-            input()
-                .placeholder(if integer { "整数" } else { "数值" })
-                .value(move || value.get())
-                .on_change(move |text: &str| {
-                    let next = if integer {
-                        sanitize_integer(text)
-                    } else {
-                        sanitize_number(text)
-                    };
-                    value.set(next.clone());
-                    let valid = if integer {
-                        next.parse::<i64>().is_ok()
-                    } else {
-                        next.parse::<f64>().is_ok()
-                    };
-                    if valid {
-                        change_controller.update_plugin_setting(
-                            &change_dir,
-                            &change_section,
-                            &next,
-                        );
-                    }
-                }),
-            &id,
-            setting_accessibility_label(entry),
-        )))
+    view().w(px(68.0)).min_w(px(0.0)).flex_shrink_0().child(
+        styled_input_sized(InputSize::Compact)
+            .test_id(&id)
+            .label(setting_accessibility_label(entry))
+            .placeholder(if integer { "整数" } else { "数值" })
+            .value(move || value.get())
+            .on_change(move |text: &str| {
+                let next = if integer {
+                    sanitize_integer(text)
+                } else {
+                    sanitize_number(text)
+                };
+                value.set(next.clone());
+                let valid = if integer {
+                    next.parse::<i64>().is_ok()
+                } else {
+                    next.parse::<f64>().is_ok()
+                };
+                if valid {
+                    change_controller.update_plugin_setting(&change_dir, &change_section, &next);
+                }
+            }),
+    )
 }
 
 fn bool_setting_switch(
@@ -1660,13 +1607,15 @@ fn catalog_area(controller: &PluginsSession) -> View {
             match state {
                 CatalogState::Loading => vec![muted_text("正在获取插件仓库…").into_element()],
                 CatalogState::Failed(error) => {
+                    log::warn!("获取插件仓库失败：{error}");
                     let reload_controller = retry_controller.clone();
                     vec![
-                        body_text(format!("获取插件仓库失败：{error}"))
-                            .w_full()
-                            .min_w(px(0.0))
-                            .text_color(DANGER_INK)
-                            .into_element(),
+                        alert_banner_with_id(
+                            "plugins-catalog-error",
+                            Tone::Danger,
+                            "获取插件仓库失败，请检查网络后重试。",
+                        )
+                        .into_element(),
                         dialog_button("plugins-catalog-retry", "重新获取", false, move || {
                             reload_controller.load_catalog();
                         })
@@ -1727,17 +1676,14 @@ fn direct_link_area(controller: &PluginsSession) -> View {
         .min_w(px(0.0))
         .gap(px(8.0))
         .child(control_text("直链导入").font_weight(FontWeight::BOLD))
-        .child(register_input(
-            input()
+        .child(
+            styled_input()
                 .test_id("plugins-url-input")
                 .label("插件压缩包直链或本地路径")
                 .placeholder("https://…/plugin.zip 或本地 .zip 路径")
-                .h_10()
-                .px_3()
-                .bg(DIALOG_SURFACE)
                 .value(move || url.get())
                 .on_change(move |value: &str| value_controller.acquire_url.set(value.to_owned())),
-        ))
+        )
         .child(install_btn)
 }
 
@@ -1777,21 +1723,16 @@ fn local_import_area(controller: &PluginsSession) -> View {
                 .items_center()
                 .gap_2()
                 .child(
-                    register_input(
-                        input()
-                            .test_id("plugins-local-input")
-                            .label("本地插件压缩包路径")
-                            .placeholder("本地 .zip 压缩包路径")
-                            .h_10()
-                            .px_3()
-                            .bg(DIALOG_SURFACE)
-                            .value(move || local.get())
-                            .on_change(move |value: &str| {
-                                value_controller.acquire_local.set(value.to_owned());
-                            }),
-                    )
-                    .flex_1()
-                    .min_w(px(160.0)),
+                    styled_input()
+                        .test_id("plugins-local-input")
+                        .label("本地插件压缩包路径")
+                        .placeholder("本地 .zip 压缩包路径")
+                        .value(move || local.get())
+                        .on_change(move |value: &str| {
+                            value_controller.acquire_local.set(value.to_owned());
+                        })
+                        .flex_1()
+                        .min_w(px(160.0)),
                 )
                 .child(pick_btn),
         )
@@ -1810,15 +1751,7 @@ fn acquire_status(controller: &PluginsSession) -> View {
             move || busy.get(),
             move || muted_text("正在处理，请稍候…").test_id("plugins-get-busy"),
         ))
-        .child(
-            body_text(move || notice.get())
-                .tabular_nums()
-                .test_id("plugins-get-notice")
-                .w_full()
-                .min_w(px(0.0))
-                .text_color(INK)
-                .style_when(move || notice.get().is_empty(), Styled::hidden),
-        )
+        .child(status_banner_with_id("plugins-get-notice", notice))
 }
 
 fn archive_name_hint(source: &str) -> Option<String> {

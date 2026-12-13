@@ -173,10 +173,13 @@ pub fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), String> {
     } else {
         parent
     };
-    fs::create_dir_all(parent_dir).map_err(|error| error.to_string())?;
+    fs::create_dir_all(parent_dir).map_err(|error| crate::player_error::io(&error).to_owned())?;
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| {
+            log::warn!("系统时间早于 Unix 纪元：{error}");
+            "系统时间异常，请检查系统时间后重试".to_owned()
+        })?
         .as_nanos();
     let sequence = WRITE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let stem = destination
@@ -193,10 +196,10 @@ pub fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), String> {
             .create_new(true)
             .write(true)
             .open(&temporary)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| crate::player_error::io(&error).to_owned())?;
         file.write_all(bytes)
             .and_then(|()| file.sync_all())
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| crate::player_error::io(&error).to_owned())?;
         drop(file);
         replace_file(&temporary, destination)?;
         Ok(())
@@ -242,12 +245,15 @@ fn replace_file(from: &Path, to: &Path) -> Result<(), String> {
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
         )
     }
-    .map_err(|error| error.to_string())
+    .map_err(|error| {
+        log::warn!("替换目标文件失败：{error}");
+        "无法写入目标文件，请检查目录权限或磁盘空间后重试。".to_owned()
+    })
 }
 
 #[cfg(not(target_os = "windows"))]
 fn replace_file(from: &Path, to: &Path) -> Result<(), String> {
-    fs::rename(from, to).map_err(|error| error.to_string())
+    fs::rename(from, to).map_err(|error| crate::player_error::io(&error).to_owned())
 }
 
 fn random_u64() -> u64 {
