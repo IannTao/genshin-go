@@ -26,6 +26,10 @@ use std::{
 };
 
 const PAGE_SIZE: usize = 30;
+/// Collections a sidebar or narrow selector mounts at once. The catalog ships
+/// 75+ collections, so both are paged instead of mounting every button and its
+/// keyboard focus stop together (issue #185).
+const COLLECTION_PAGE_SIZE: usize = 20;
 const SIDEBAR_MAX_HEIGHT: f32 = 520.0;
 
 struct Catalog {
@@ -154,6 +158,8 @@ struct Browse {
     version_open: Signal<bool>,
     selector_open: Signal<bool>,
     position: Signal<(String, usize)>,
+    sidebar_page: Signal<usize>,
+    selector_page: Signal<usize>,
     batch_refocus: Signal<bool>,
 }
 
@@ -184,6 +190,8 @@ impl Browse {
             .on_change(move |value: &str| {
                 self.query.set(value.to_owned());
                 self.position.set((String::new(), 0));
+                self.sidebar_page.set(0);
+                self.selector_page.set(0);
             })
     }
 }
@@ -235,6 +243,10 @@ pub(super) struct Context {
     pub(super) encyclopedia: Option<Encyclopedia>,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one page keeps its catalog, progress store, filter and batch wiring together"
+)]
 pub(super) fn section(context: Context) -> View {
     let Context {
         db,
@@ -255,6 +267,8 @@ pub(super) fn section(context: Context) -> View {
         version_open: signal(false),
         selector_open: signal(false),
         position: signal((String::new(), 0)),
+        sidebar_page: signal(0_usize),
+        selector_page: signal(0_usize),
         batch_refocus: signal(false),
     };
     let batch: Signal<Option<Rc<Batch>>> = signal(None);
@@ -294,8 +308,17 @@ pub(super) fn section(context: Context) -> View {
         });
         let version = catalog.version.clone();
         let entries = Rc::new(Entries::new(catalog, records));
+        // The filtered counts and the filtered groups need the same pass over
+        // every achievement; compute them once per filter change instead of
+        // scanning the whole table in both the filter bar and the list
+        // (issue #185).
+        let scope = computed({
+            let entries = entries.clone();
+            move || ScopeRef::build(&entries, &browse.filters.get(), &browse.search())
+        });
         let workspace_state = WorkspaceState {
             entries,
+            scope,
             profile,
             progress: progress.clone(),
             browse,
@@ -400,6 +423,7 @@ fn batch_dialog(
 #[derive(Clone)]
 struct WorkspaceState {
     entries: Rc<Entries>,
+    scope: Memo<ScopeRef>,
     profile: Signal<Profile>,
     progress: Rc<UidProgress>,
     browse: Browse,
@@ -418,7 +442,7 @@ fn workspace(state: &WorkspaceState) -> View {
             if (state.is_narrow)() {
                 view()
                     .gap_3()
-                    .child(narrow_selector(state.entries.clone(), state.browse))
+                    .child(narrow_selector(&state.entries, state.browse))
                     .child(workspace)
             } else {
                 view()
@@ -433,6 +457,7 @@ fn workspace(state: &WorkspaceState) -> View {
 
 fn workspace_right(state: &WorkspaceState) -> View {
     let entries = state.entries.clone();
+    let scope = state.scope;
     let progress = state.progress.clone();
     let browse = state.browse;
     let profile = state.profile;
@@ -453,7 +478,7 @@ fn workspace_right(state: &WorkspaceState) -> View {
                 .gap_2()
                 .child(dynamic({
                     let entries = entries.clone();
-                    move || filter_controls(&entries, browse, batch, &batch_handle)
+                    move || filter_controls(&entries, scope, browse, batch, &batch_handle)
                 }))
                 .child(browse.search_input(profile))
                 .child(dynamic({
@@ -469,7 +494,7 @@ fn workspace_right(state: &WorkspaceState) -> View {
                 .child(dynamic({
                     let entries = entries.clone();
                     let progress = progress.clone();
-                    move || list_view(&entries, &progress, browse)
+                    move || list_view(&entries, &progress, scope, browse)
                 })),
         )
 }
@@ -583,9 +608,9 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
     .0
 }
 
-fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
-    let listed = catalog_categories(entries);
+fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
     let outside = entries.stats(Category::Outside);
+    let page_entries = entries.clone();
     card_surface()
         .test_id("achievement-collection-sidebar")
         .w(px(252.0))
@@ -599,22 +624,39 @@ fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
             browse,
             "achievement-collection-all",
         ))
-        .child(
-            scroll().w_full().max_h(px(SIDEBAR_MAX_HEIGHT)).child(
-                view()
-                    .w_full()
-                    .gap_1()
-                    .children(listed.into_iter().map(|(category, id)| {
-                        collection_button(
-                            entries,
-                            category,
-                            browse,
-                            &format!("achievement-collection-{id}"),
-                        )
-                        .into_element()
-                    })),
-            ),
-        )
+        .child(dynamic(move || {
+            let listed = catalog_categories(&page_entries);
+            let page_count = listed.len().div_ceil(COLLECTION_PAGE_SIZE).max(1);
+            let page = browse.sidebar_page.get().min(page_count - 1);
+            let start = page * COLLECTION_PAGE_SIZE;
+            let end = (start + COLLECTION_PAGE_SIZE).min(listed.len());
+            let mut column = view().w_full().gap_2();
+            if page_count > 1 {
+                column = column.child(collection_pager(
+                    browse.sidebar_page,
+                    page,
+                    page_count,
+                    "achievement-collection",
+                ));
+            }
+            column = column.child(
+                scroll().w_full().max_h(px(SIDEBAR_MAX_HEIGHT)).child(
+                    view()
+                        .w_full()
+                        .gap_1()
+                        .children(listed[start..end].iter().map(|&(category, id)| {
+                            collection_button(
+                                &page_entries,
+                                category,
+                                browse,
+                                &format!("achievement-collection-{id}"),
+                            )
+                            .into_element()
+                        })),
+                ),
+            );
+            column
+        }))
         .child((outside.total > 0).then(|| {
             collection_button(
                 entries,
@@ -625,8 +667,68 @@ fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
         }))
 }
 
-fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
+/// Pages the 75+ collection buttons so a sidebar or selector mounts one page
+/// of them, and keeps the current page on the shared browse state.
+fn collection_pager(page: Signal<usize>, current: usize, pages: usize, prefix: &str) -> View {
+    let previous = current.saturating_sub(1);
+    let next = (current + 1).min(pages - 1);
+    view()
+        .test_id(&format!("{prefix}-pager"))
+        .w_full()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_1()
+        .child(
+            meta_text(format!("第 {} / {pages} 页", current + 1))
+                .tabular_nums()
+                .test_id(&format!("{prefix}-page-status")),
+        )
+        .child(
+            view()
+                .flex_row()
+                .gap_1()
+                .child(pager_step(
+                    "上一页",
+                    &format!("{prefix}-prev"),
+                    current > 0,
+                    move || page.set(previous),
+                ))
+                .child(pager_step(
+                    "下一页",
+                    &format!("{prefix}-next"),
+                    current + 1 < pages,
+                    move || page.set(next),
+                )),
+        )
+}
+
+fn pager_step(label: &str, test_id: &str, enabled: bool, action: impl Fn() + 'static) -> View {
+    register_button(
+        view()
+            .test_id(test_id)
+            .px_2()
+            .py_1()
+            .rounded(px(6.0))
+            .bg(CARD)
+            .border_1()
+            .border_color(BORDER)
+            .role(AccessibilityRole::Button)
+            .child(
+                meta_text(label.to_owned())
+                    .tabular_nums()
+                    .text_color(if enabled { INK } else { MUTED_INK }),
+            ),
+        Rc::new(action),
+        Some(Rc::new(move || enabled)),
+    )
+    .0
+}
+
+fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
     let current = browse.filters.get().category;
+    let page_entries = entries.clone();
     card_surface()
         .test_id("achievement-collection-switch")
         .p_3()
@@ -643,7 +745,7 @@ fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
                     .border_color(BORDER)
                     .role(AccessibilityRole::Button)
                     .child(
-                        control_text(format!("当前合辑 · {}", category_name(&entries, current)))
+                        control_text(format!("当前合辑 · {}", category_name(entries, current)))
                             .min_w(px(0.0)),
                     ),
                 Rc::new(move || browse.selector_open.update(|open| *open = !*open)),
@@ -653,38 +755,50 @@ fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
         )
         .child(dynamic(move || {
             browse.selector_open.get().then(|| {
-                let listed = catalog_categories(&entries);
-                view().child(
-                    scroll().max_h(px(240.0)).child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_1()
-                            .child(collection_button(
-                                &entries,
-                                Category::All,
+                let listed = catalog_categories(&page_entries);
+                let page_count = listed.len().div_ceil(COLLECTION_PAGE_SIZE).max(1);
+                let page = browse.selector_page.get().min(page_count - 1);
+                let start = page * COLLECTION_PAGE_SIZE;
+                let end = (start + COLLECTION_PAGE_SIZE).min(listed.len());
+                let mut content = view().gap_2();
+                if page_count > 1 {
+                    content = content.child(collection_pager(
+                        browse.selector_page,
+                        page,
+                        page_count,
+                        "achievement-selector",
+                    ));
+                }
+                content = content.child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(collection_button(
+                            &page_entries,
+                            Category::All,
+                            browse,
+                            "achievement-collection-all",
+                        ))
+                        .children(listed[start..end].iter().map(|&(category, id)| {
+                            collection_button(
+                                &page_entries,
+                                category,
                                 browse,
-                                "achievement-collection-all",
-                            ))
-                            .children(listed.into_iter().map(|(category, id)| {
-                                collection_button(
-                                    &entries,
-                                    category,
-                                    browse,
-                                    &format!("achievement-collection-{id}"),
-                                )
-                                .into_element()
-                            }))
-                            .child((entries.stats(Category::Outside).total > 0).then(|| {
-                                collection_button(
-                                    &entries,
-                                    Category::Outside,
-                                    browse,
-                                    "achievement-collection-outside",
-                                )
-                            })),
-                    ),
-                )
+                                &format!("achievement-collection-{id}"),
+                            )
+                            .into_element()
+                        }))
+                        .child((page_entries.stats(Category::Outside).total > 0).then(|| {
+                            collection_button(
+                                &page_entries,
+                                Category::Outside,
+                                browse,
+                                "achievement-collection-outside",
+                            )
+                        })),
+                );
+                scroll().max_h(px(240.0)).child(content)
             })
         }))
 }
@@ -762,25 +876,72 @@ fn version_label(version: Option<&str>) -> String {
     version.map_or_else(|| "全部版本".into(), |value| format!("v{value}"))
 }
 
-fn scope_stats(entries: &Entries, filters: &Filters, search: &SearchQuery) -> Stats {
-    let mut stats = Stats::default();
-    for row in entries.groups.values().flatten().copied() {
-        if row.matches_scope(entries, filters, search) {
-            stats.add(row, row.reward(entries), row.hidden(entries));
-        }
+/// Every achievement matching the current category, version, hidden and
+/// search scope: the counts the filter bar shows and the groups the list
+/// renders, from a single pass.
+struct Scope {
+    /// Every achievement in scope, for the filter bar's counts.
+    stats: Stats,
+    /// The rows the list shows, after the completion filter.
+    shown: Stats,
+    groups: Vec<(u32, Vec<Row>)>,
+}
+
+/// A [`Scope`] memo whose equality is by identity, so dependents always read
+/// the run the last change produced.
+#[derive(Clone)]
+struct ScopeRef(Rc<Scope>);
+
+impl PartialEq for ScopeRef {
+    fn eq(&self, _other: &Self) -> bool {
+        false
     }
-    stats
+}
+
+impl ScopeRef {
+    fn build(entries: &Entries, filters: &Filters, search: &SearchQuery) -> Self {
+        let mut stats = Stats::default();
+        let mut shown = Stats::default();
+        let mut groups = Vec::new();
+        for (&id, rows) in &entries.groups {
+            let mut matching = Vec::new();
+            for &row in rows {
+                if !row.matches_scope(entries, filters, search) {
+                    continue;
+                }
+                // The filter bar shows every scoped achievement; the list
+                // narrows to the chosen completion state.
+                let (reward, hidden) = (row.reward(entries), row.hidden(entries));
+                stats.add(row, reward, hidden);
+                if filters
+                    .completed
+                    .is_none_or(|completed| row.completed() == completed)
+                {
+                    shown.add(row, reward, hidden);
+                    matching.push(row);
+                }
+            }
+            if !matching.is_empty() {
+                groups.push((id, matching));
+            }
+        }
+        Self(Rc::new(Scope {
+            stats,
+            shown,
+            groups,
+        }))
+    }
 }
 
 fn filter_controls(
     entries: &Entries,
+    scope: Memo<ScopeRef>,
     browse: Browse,
     batch: Signal<Option<Rc<Batch>>>,
     batch_handle: &Rc<Cell<Option<FocusHandle>>>,
 ) -> View {
     let filters = browse.filters.get();
-    let search = browse.search();
-    let count = scope_stats(entries, &filters, &search);
+    let count = scope.get().0.stats;
     let incomplete = count.total.saturating_sub(count.completed);
     let all_completed = entries.all_completed(filters.category);
     let target_completed = !all_completed;
@@ -890,25 +1051,15 @@ fn version_menu(entries: &Entries, browse: Browse) -> Option<View> {
     })
 }
 
-fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> View {
-    let filters = browse.filters.get();
-    let search = browse.search();
-    let mut stats = Stats::default();
-    let groups: Vec<_> = entries
-        .groups
-        .iter()
-        .filter_map(|(&id, rows)| {
-            let matching: Vec<_> = rows
-                .iter()
-                .copied()
-                .filter(|row| row.matches(entries, &filters, &search))
-                .collect();
-            for &row in &matching {
-                stats.add(row, row.reward(entries), row.hidden(entries));
-            }
-            (!matching.is_empty()).then_some((id, rows.as_slice(), matching))
-        })
-        .collect();
+fn list_view(
+    entries: &Entries,
+    progress: &Rc<UidProgress>,
+    scope: Memo<ScopeRef>,
+    browse: Browse,
+) -> View {
+    let scope = scope.get();
+    let stats = scope.0.shown;
+    let groups = &scope.0.groups;
     if groups.is_empty() {
         return view().child(control_text("未找到匹配的成就"));
     }
@@ -919,11 +1070,12 @@ fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> V
     } else {
         0
     };
-    let page_button = |label, target| {
+    let page_button = |label, target, test_id: &'static str| {
         let progress = progress.clone();
         button(label, move || {
             browse.position.set((progress.uid.clone(), target));
         })
+        .test_id(test_id)
         .into_element()
     };
     view()
@@ -942,15 +1094,21 @@ fn list_view(entries: &Entries, progress: &Rc<UidProgress>, browse: Browse) -> V
                 .flex_row()
                 .flex_wrap()
                 .gap_2()
-                .child((page > 0).then(|| page_button("上一页", page - 1)))
-                .child((page + 1 < page_count).then(|| page_button("下一页", page + 1))),
+                .child((page > 0).then(|| page_button("上一页", page - 1, "achievement-page-prev")))
+                .child(
+                    (page + 1 < page_count)
+                        .then(|| page_button("下一页", page + 1, "achievement-page-next")),
+                ),
         )
         .children(
             groups
-                .into_iter()
+                .iter()
                 .skip(page * PAGE_SIZE)
                 .take(PAGE_SIZE)
-                .map(|(id, rows, matching)| group_view(entries, progress, id, rows, matching)),
+                .map(|(id, matching)| {
+                    let rows = entries.groups.get(id).map_or(&[][..], Vec::as_slice);
+                    group_view(entries, progress, *id, rows, matching)
+                }),
         )
 }
 
@@ -959,7 +1117,7 @@ fn group_view(
     progress: &Rc<UidProgress>,
     id: u32,
     rows: &[Row],
-    matching: Vec<Row>,
+    matching: &[Row],
 ) -> View {
     let Some(entry) = rows
         .first()
@@ -968,7 +1126,8 @@ fn group_view(
     else {
         return view().gap_2().children(
             matching
-                .into_iter()
+                .iter()
+                .copied()
                 .map(|row| row.render(entries, progress.clone())),
         );
     };
@@ -1041,7 +1200,7 @@ fn group_view(
             view()
                 .pl_3()
                 .gap_2()
-                .children(matching.into_iter().map(move |row| {
+                .children(matching.iter().copied().map(move |row| {
                     let toggle_progress = child_progress.clone();
                     row.render_with_stages(entries, toggle_progress, all_rows.clone())
                 })),
@@ -1177,13 +1336,6 @@ impl Row {
 
     fn matches_scope(self, entries: &Entries, filters: &Filters, search: &SearchQuery) -> bool {
         self.matches_search(entries, search) && self.matches_filters(entries, filters)
-    }
-
-    fn matches(self, entries: &Entries, filters: &Filters, search: &SearchQuery) -> bool {
-        self.matches_scope(entries, filters, search)
-            && filters
-                .completed
-                .is_none_or(|completed| self.completed() == completed)
     }
 
     fn render(self, entries: &Entries, progress: Rc<UidProgress>) -> View {
@@ -1409,20 +1561,8 @@ impl Entries {
     }
 
     fn all_completed(&self, category: Category) -> bool {
-        let mut found = false;
-        for row in self
-            .groups
-            .values()
-            .flatten()
-            .filter(|row| row.entry.is_some())
-            .filter(|row| category == Category::All || row.category(self) == category)
-        {
-            found = true;
-            if !row.completed() {
-                return false;
-            }
-        }
-        found
+        let stats = self.stats(category);
+        stats.total > 0 && stats.completed == stats.total
     }
 }
 

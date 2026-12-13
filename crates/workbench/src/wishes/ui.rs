@@ -980,7 +980,7 @@ fn pool_card(
                 .child(progress_list(
                     pool,
                     rarity,
-                    &records,
+                    records,
                     data.as_ref(),
                     &open_library,
                 ))
@@ -1165,45 +1165,28 @@ fn pity_bar(state: &PityBarState) -> View {
         )
 }
 
+/// Virtualized list of one pool's five- or four-star records: only the rows
+/// near the viewport exist, so a long imported history mounts a bounded number
+/// of focus stops (issue #185).
 fn progress_list(
     pool: Pool,
     rarity: Rarity,
-    records: &[PityRecord],
+    records: Rc<Vec<PityRecord>>,
     data: Option<&Arc<Data>>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> Scroll {
     let meta = pool.meta();
-    let mut content = view().w_full().gap_1();
+    let mut content = view().w_full();
     if records.is_empty() {
-        let mut empty = view()
-            .w_full()
-            .h(px(super::PROGRESS_MAX_HEIGHT))
-            .items_center()
-            .justify_center()
-            .gap_1();
-        empty = empty.child(
-            muted_text(format!(
-                "暂无 {} 星 记录",
-                if rarity == Rarity::Four { 4 } else { 5 }
-            ))
-            .tabular_nums(),
-        );
-        if pool == Pool::ChronicledAndLightrace && rarity == Rarity::Five {
-            empty = empty.child(meta_text("集录与溯光共享 90 抽保底"));
-        }
-        content = content.child(empty);
+        content = content.child(progress_empty(pool, rarity));
     } else {
-        content = content.children(records.iter().enumerate().map(|(index, record)| {
-            progress_row(
-                record,
-                index,
-                pool,
-                rarity,
-                data.map(|data| &**data),
-                open_library,
-            )
-            .into_element()
-        }));
+        content = content.child(progress_rows(
+            pool,
+            rarity,
+            records,
+            data.cloned(),
+            open_library.clone(),
+        ));
     }
     scroll()
         .test_id(meta.progress_test_id)
@@ -1212,12 +1195,63 @@ fn progress_list(
         .child(content)
 }
 
-fn progress_row(
-    record: &PityRecord,
-    index: usize,
+fn progress_rows(
     pool: Pool,
     rarity: Rarity,
-    data: Option<&Data>,
+    records: Rc<Vec<PityRecord>>,
+    data: Option<Arc<Data>>,
+    open_library: Rc<dyn Fn(EntryRef)>,
+) -> List {
+    // A cell's content is made once and then reused for other rows, so a
+    // per-row test id cannot follow the row. Cells still need distinct ids.
+    let next_cell = Rc::new(std::cell::Cell::new(0_u64));
+    list(records.len(), move |at| {
+        let cell = next_cell.get();
+        next_cell.set(cell + 1);
+        let record = computed({
+            let records = records.clone();
+            move || records.get(at.index()).cloned()
+        });
+        progress_row(record, cell, pool, rarity, data.as_ref(), &open_library)
+    })
+    .estimated_item_size(px(32.0))
+    .row_gap(px(4.0))
+    .w_full()
+    // The card's bounded scroll is the viewport: the list lays out at its
+    // full length and only renders the rows near what the card shows.
+    .viewport(ListViewport::Parent)
+}
+
+fn progress_empty(pool: Pool, rarity: Rarity) -> View {
+    let mut empty = view()
+        .w_full()
+        .h(px(super::PROGRESS_MAX_HEIGHT))
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .child(
+            muted_text(format!(
+                "暂无 {} 星 记录",
+                if rarity == Rarity::Four { 4 } else { 5 }
+            ))
+            .tabular_nums(),
+        );
+    if pool == Pool::ChronicledAndLightrace && rarity == Rarity::Five {
+        empty = empty.child(meta_text("集录与溯光共享 90 抽保底"));
+    }
+    empty
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one record row keeps its progress bar, name, optional library link and badges together"
+)]
+fn progress_row(
+    record: Memo<Option<PityRecord>>,
+    cell: u64,
+    pool: Pool,
+    rarity: Rarity,
+    data: Option<&Arc<Data>>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let limit = if rarity == Rarity::Four {
@@ -1225,14 +1259,105 @@ fn progress_row(
     } else {
         pool.meta().five_star_limit.unwrap_or(90)
     };
-    let ratio = statistics_ratio(record.draws(), limit);
-    let fill = tier_color(record.draws(), pool, rarity);
-    let resolved = data.and_then(|data| resolve_item(data, record.item_id(), record.item_kind()));
-    let name = resolved
-        .as_ref()
-        .map_or_else(|| record.name().to_owned(), |(name, _)| name.clone());
-
-    let mut content = view()
+    let ratio = {
+        move || {
+            record.with(|record| {
+                record
+                    .as_ref()
+                    .map_or(0.0, |record| statistics_ratio(record.draws(), limit))
+            })
+        }
+    };
+    let fill = {
+        move || {
+            record.with(|record| {
+                record.as_ref().map_or(METER_GOOD_FILL, |record| {
+                    tier_color(record.draws(), pool, rarity)
+                })
+            })
+        }
+    };
+    let resolved = computed({
+        let data = data.cloned();
+        move || {
+            record.with(|record| {
+                let record = record.as_ref()?;
+                resolve_item(data.as_deref()?, record.item_id(), record.item_kind())
+            })
+        }
+    });
+    let name = {
+        move || {
+            record.with(|record| {
+                record.as_ref().map_or_else(String::new, |record| {
+                    resolved.with(|resolved| {
+                        resolved
+                            .as_ref()
+                            .map_or_else(|| record.name().to_owned(), |(name, _)| name.clone())
+                    })
+                })
+            })
+        }
+    };
+    let badge = {
+        move || {
+            name()
+                .chars()
+                .next()
+                .map_or_else(|| "?".to_owned(), |character| character.to_string())
+        }
+    };
+    let open_library = open_library.clone();
+    let link = dynamic({
+        move || {
+            resolved.get().map(|(_, entry)| {
+                let open_library = open_library.clone();
+                action_button("资料", move || open_library(entry))
+                    .test_id(&format!(
+                        "wish-progress-link-{}-{cell}",
+                        pool.meta()
+                            .filter_test_id
+                            .trim_start_matches("wish-filter-pool-")
+                    ))
+                    .h(px(24.0))
+                    .px_1()
+                    .py(px(0.0))
+            })
+        }
+    });
+    let up_badge = dynamic({
+        move || {
+            record
+                .with(|record| record.as_ref().and_then(PityRecord::up_label))
+                .map(|label| {
+                    let (background, ink_color) = if label == "up!" {
+                        (POSITIVE_BADGE_BG, POSITIVE_BADGE_INK)
+                    } else {
+                        (NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK)
+                    };
+                    view()
+                        .flex_shrink_0()
+                        .px_1()
+                        .rounded(px(2.0))
+                        .bg(background)
+                        .child(
+                            eyebrow_text(label)
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(ink_color),
+                        )
+                })
+        }
+    });
+    let draws = {
+        move || {
+            record.with(|record| {
+                record
+                    .as_ref()
+                    .map_or_else(String::new, PityRecord::draws_label)
+            })
+        }
+    };
+    let content = view()
         .relative()
         .w_full()
         .h_full()
@@ -1240,47 +1365,29 @@ fn progress_row(
         .items_center()
         .gap_2()
         .px_2()
-        .child(first_char_badge(&name, rarity))
-        .child(body_text(name).truncate().flex_1().min_w(px(0.0)));
-    if let Some((_, entry)) = resolved {
-        let open_library = open_library.clone();
-        content = content.child(
-            action_button("资料", move || open_library(entry))
-                .test_id(&format!(
-                    "wish-progress-link-{}-{index}",
-                    pool.meta()
-                        .filter_test_id
-                        .trim_start_matches("wish-filter-pool-")
-                ))
-                .h(px(24.0))
-                .px_1()
-                .py(px(0.0)),
-        );
-    }
-    if let Some(label) = record.up_label() {
-        let (background, ink) = if label == "up!" {
-            (POSITIVE_BADGE_BG, POSITIVE_BADGE_INK)
-        } else {
-            (NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK)
-        };
-        content = content.child(
+        .child(
             view()
                 .flex_shrink_0()
-                .px_1()
-                .rounded(px(2.0))
-                .bg(background)
+                .w(px(20.0))
+                .h(px(20.0))
+                .rounded(px(6.0))
+                .items_center()
+                .justify_center()
+                .bg(rarity_meta(rarity).badge)
                 .child(
-                    eyebrow_text(label)
+                    meta_text(badge)
                         .font_weight(FontWeight::BOLD)
-                        .text_color(ink),
+                        .text_color(SOLID_BADGE_INK),
                 ),
+        )
+        .child(body_text(name).truncate().flex_1().min_w(px(0.0)))
+        .child(link)
+        .child(up_badge)
+        .child(
+            body_text(draws)
+                .tabular_nums()
+                .font_weight(FontWeight::BOLD),
         );
-    }
-    content = content.child(
-        body_text(record.draws_label())
-            .tabular_nums()
-            .font_weight(FontWeight::BOLD),
-    );
 
     view()
         .relative()
@@ -1295,7 +1402,7 @@ fn progress_row(
                 .left(px(0.0))
                 .top(px(0.0))
                 .bottom(px(0.0))
-                .w(relative(ratio))
+                .w(move || relative(ratio()))
                 .bg(fill),
         )
         .child(content)
@@ -1401,6 +1508,10 @@ fn records_section(
 ) -> View {
     let uid = uid.to_owned();
     let records: Rc<[Wish]> = records.into();
+    // The watermarks are computed over the full imported history, so they do
+    // not depend on the filter: compute them once here instead of on every
+    // keystroke or page change (issue #185).
+    let watermarks: Rc<BTreeMap<String, String>> = Rc::new(statistics::watermarks(&records));
     // Rebuilt with the section, so switching UID (or importing new records)
     // starts from an unfiltered table instead of a stale empty result.
     let browser = RecordBrowserState::new();
@@ -1415,7 +1526,14 @@ fn records_section(
         )
         .child(record_filter_bar(&records, browser))
         .child(dynamic(move || {
-            record_table(&uid, &records, browser, data.as_deref(), &open_library)
+            record_table(
+                &uid,
+                &records,
+                &watermarks,
+                browser,
+                data.as_deref(),
+                &open_library,
+            )
         }))
 }
 
@@ -1557,6 +1675,7 @@ fn clear_filters_button(browser: RecordBrowserState) -> impl IntoElement {
 fn record_table(
     uid: &str,
     records: &[Wish],
+    watermarks: &BTreeMap<String, String>,
     browser: RecordBrowserState,
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
@@ -1586,7 +1705,6 @@ fn record_table(
     let total = filtered.len();
     let page_count = total.div_ceil(PAGE_SIZE);
     let index = index.min(page_count - 1);
-    let watermarks = statistics::watermarks(records);
     let previous_uid = uid.to_owned();
     let next_uid = uid.to_owned();
     view()
@@ -1635,6 +1753,7 @@ fn record_table(
                             index: index - 1,
                         });
                     })
+                    .test_id("wish-detail-prev")
                 }))
                 .child((index + 1 < page_count).then(|| {
                     button("下一页", move || {
@@ -1643,6 +1762,7 @@ fn record_table(
                             index: index + 1,
                         });
                     })
+                    .test_id("wish-detail-next")
                 })),
         )
 }
