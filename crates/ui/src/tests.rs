@@ -645,7 +645,7 @@ fn assert_min_contrast(
 
 #[test]
 fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
-    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 43] = [
+    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 44] = [
         ("正文/卡片", INK, CARD),
         ("正文/画布", INK, PAPER),
         ("正文/顶侧栏", INK, SURFACE),
@@ -666,6 +666,7 @@ fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
         ("弹窗正文", BODY_INK, DIALOG_SURFACE),
         ("弹窗次级文字", MUTED_INK, DIALOG_SURFACE),
         ("弹窗细格", INK, SUBTLE_CELL_BG),
+        ("紧凑输入框占位", MUTED_INK, SUBTLE_CELL_BG),
         ("主按钮", PRIMARY_INK, PRIMARY_BG),
         ("主按钮悬停", PRIMARY_INK, PRIMARY_HOVER_BG),
         ("主按钮按压", PRIMARY_INK, PRIMARY_PRESS_BG),

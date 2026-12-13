@@ -210,7 +210,7 @@
 |---|---|---|---|
 | 主 / 次 / 危险按钮（`primary_button` / `button` / `danger_button`） | 约 `36px`（内容自适应） | `px(SPACE_4)` `16px` / `py(SPACE_2)` `8px` | `14px`（`CONTROL`） |
 | 纯图标按钮（`icon_button`） | `36 × 36px` | 居中 | `IconSize::Medium`（`20px`） |
-| 文本输入框（`styled_input` / `styled_input_with`） | `h(36px)` | `px(SPACE_3)` `12px` | `14px`（`CONTROL`） |
+| 文本输入框（`styled_input` / `styled_input_sized` / `styled_input_with` / `styled_input_sized_with`） | `Regular`: `h(36px)`；`Compact`: `h(26px)`（紧凑设置组） | `Regular`: `px(SPACE_3)` `12px`；`Compact`: `px(SPACE_2)` `8px` | `14px`（`CONTROL`） |
 | 侧栏导航项（`sidebar` `page_button`） | `h(40px)` | 展开 `px(12px)` / 收起 `px(4px)` | `14px` + `20px` 图标 |
 | 分段控件项（`segmented_control` + `segment_button`） | 约 `32px` | 外轨 `p(2px)` + `gap(2px)`；项 `px(12px)` `py(4px)` | `13px`（`BODY`） |
 | 开关控件（`toggle_switch_sized`） | `Regular`: `48 × 24px`；`Compact`: `36 × 20px` | 滑块拇指 `16px`，内距 `4px` / `2px` | — |
@@ -290,11 +290,11 @@ crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零�
 | 高危确认弹窗 | `confirm_dialog` + `ConfirmDialogProps` | 自动挂载 `with_modal_scope`、`Enter`/`Esc` 默认取消、关闭后焦点归还 `restore_to` |
 | 分段单选切换 | `segmented_control` + `segment_button`（`SegmentButton`） | 互斥选项禁止并排放两个 `primary_button`；内置 `FocusGroup` 左右方向键巡航 |
 | 常规/可点击卡片与空态 | `card_surface` / `card_button` / `empty_state` + `card_heading` | 自动应用 `CARD` + `1px BORDER` + `6px` 圆角 + `16px` 内边距；空态带原因与单一 CTA |
-| 警示横幅、表单行与输入框 | `alert_banner(Tone, ...)` / `field_row` / `styled_input` / `styled_input_with(StyledInputProps)` | 统一承载警告/错误反馈与稳定焦点输入框（含无效边框与禁用态） |
+| 警示横幅、表单行与输入框 | `alert_banner(Tone, ...)` / `alert_banner_with_id` / `field_row` / `styled_input` / `styled_input_sized(InputSize)` / `styled_input_with(StyledInputProps)` / `styled_input_sized_with` | 统一承载警告/错误反馈与稳定焦点输入框（含常规 `Regular` / 紧凑 `Compact` 尺寸、无效边框与禁用态） |
 | 悬浮提示与焦点工具 | `styled_tooltip(StyledTooltipProps, ...)`、`keyboard::{create_focus_group, register_button_in_group, with_scope, restore_focus, restore_focus_with, current_focus}`、`motion::*` | 禁止在业务页手写 `tooltip()` 样式或绕过 `keyboard`/`motion` |
 | 页内状态条与键值行 | `status_strip` / `status_strip_with_id` / `property_line` / `property_line_tabular` | 展示当前 UID、来源、采集时间与数量；`property_line*` 为固定 `96px` 标签列 + 自适应值列；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 轻量状态徽章与进度原语 | `quiet_badge` / `tone_badge` / `reactive_tone_badge` / `pill_badge` / `pill_badge_with_text_id` / `status_dot` / `progress_bar` | 胶囊圆角与线性进度条统一封装于 `crates/ui`，业务页禁止直接调用 `.rounded_full()` |
-| 分隔线与开关选中态 | `hairline` / `toggle_switch` / `toggle_switch_with` / `toggle_switch_sized` / `toggle_switch_sized_with` / `selectable_button` | 内置焦点注册、开关尺码与无障碍状态 |
+| 分隔线与开关选中态 | `hairline` / `vertical_hairline` / `toggle_switch` / `toggle_switch_with` / `toggle_switch_sized` / `toggle_switch_sized_with` / `selectable_button` | `1px` 水平/垂直发丝分隔线、内置焦点注册、开关尺码与无障碍状态 |
 
 ### 高频复合模式规范与待收敛原语
 
