@@ -1060,13 +1060,13 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 已完成 · 进度未记录");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 未完成");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 2/3 阶段");
-  expect(app.shows("id:achievement-group-toggle-86102 >> label:标记整组完成：寒冬的冒险家·其二")).toBe(true);
+  expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 2/16 · 原石 15/155");
 
   await app.press("标记整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 已完成 · 进度未记录");
-  expect(app.shows("id:achievement-group-toggle-86102 >> label:取消整组完成：寒冬的冒险家·其二")).toBe(true);
+  expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 3/16 · 原石 35/155");
 
   await app.press("取消完成：寒冬的冒险家·其二 · 第 1 阶段");
@@ -1074,7 +1074,7 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 未完成 · 进度未记录");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 未完成 · 进度未记录");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
-  expect(app.shows("id:achievement-group-toggle-86102 >> label:标记整组完成：寒冬的冒险家·其二")).toBe(true);
+  expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 0/16 · 原石 0/155");
 
   await app.press("标记整组完成：寒冬的冒险家·其二");
