@@ -226,9 +226,9 @@
 
 | 常量 / 部位 | 阈值 / 尺寸 | 行为与归属 |
 |---|---|---|
-| 默认桌面启动尺寸 | `1040 × 720` | [apps/desktop/src/main.rs](apps/desktop/src/main.rs) `AppOptions.size`（Windows） |
-| 窄窗测试与布局下限 | `760 × 600` | 全工作台无水平越界与信息可操作下限基线 |
-| 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮，开启 Windows `window_drag`；当前保留系统原生标题栏与边框，自定义无边框标题栏留待 `#179` 推进 |
+| 默认桌面启动尺寸 | `1040 × 720` | [apps/desktop/src/main.rs](apps/desktop/src/main.rs) `AppOptions.size` 与 [nsh.json](nsh.json) `window.defaultSize`（所有桌面平台，横屏比例） |
+| 窗口最小尺寸 | `760 × 600` | [nsh.json](nsh.json) `window.minSize`（`nsh run`/打包）与 `apps/desktop/src/main.rs` `MainWindowOptions`（`cargo run`）；同时是全工作台无水平越界与信息可操作下限基线 |
+| 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮；窗口隐藏系统标题栏（`TitleBarStyle::Hidden`）后，应用顶栏按 `title_bar()` 报告的系统控制区宽度留出左右安全留白，整条可拖拽，最小化/最大化/关闭由平台绘制并响应 |
 | `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度；状态持久化至本地配置 `appearance.sidebar_collapsed`，由用户点击顶栏按钮或设置项手动切换（不做视口自动折起） |
 | `NARROW_CONTENT_WIDTH` | `560px` | 内容区宽度低于 `560px` 触发窄窗布局（页边距降为 `12px`，多栏切换为单栏或堆叠） |
 | `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `800px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换 |

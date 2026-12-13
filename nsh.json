@@ -6,6 +6,20 @@
   "rust": "apps/desktop",
   "root": "App",
   "singleInstance": true,
+  "window": {
+    "titleBar": {
+      "style": "hidden",
+      "height": 48
+    },
+    "defaultSize": {
+      "width": 1040,
+      "height": 720
+    },
+    "minSize": {
+      "width": 760,
+      "height": 600
+    }
+  },
   "updater": {
     "github": "IannTao/genshin-go"
   },
