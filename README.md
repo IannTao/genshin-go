@@ -143,18 +143,21 @@ Genshin-Go ships in two forms, both from the fixed `app` (stable) and `app-beta`
 
 - **Portable zip** (`Genshin-Go-<version>-windows-x86_64.zip`): unpack anywhere
   and run `Genshin-Go.exe`. This stays the payload for in-app updates.
-- **Setup** (`Genshin-Go-Setup-<version>.exe`): per-user NSIS installer that
-  installs to `%LOCALAPPDATA%\Programs\Genshin-Go` without administrator rights,
-  adds a Start menu shortcut (desktop shortcut optional) and an entry in
-  Windows **Apps & features**, upgrades in place and uninstalls. User data stays
-  in `%LOCALAPPDATA%\Genshin-Go` and survives upgrades and a default uninstall.
+- **Setup** (`Genshin-Go-Setup-<version>.exe`): per-user installer built from
+  the Inno Setup script `nsh package` generates, installed to
+  `%LOCALAPPDATA%\Programs\Genshin-Go` without administrator rights. It adds a
+  Start menu shortcut (desktop shortcut optional) and an entry in Windows
+  **Apps & features**, upgrades in place and uninstalls. User data stays in
+  `%LOCALAPPDATA%\Genshin-Go` and survives upgrades and a default uninstall.
 
-Silent install accepts `/S` (`/D=<dir>` last); a silent uninstall keeps user
-data unless `/DELETEUSERDATA=1` is passed. Neither the portable executable nor
-the setup is code-signed: a SmartScreen warning on first run is expected, and
-the published `.sha256` file only helps confirm the download is intact. The
-installer choice, exact paths, uninstall behavior and build commands are
-documented in [docs/app-installer.md](docs/app-installer.md).
+Silent install uses Inno Setup's `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`
+(`/DIR="<dir>"`, `/TASKS="desktopicon"` when needed); a silent uninstall keeps
+user data unless `/DELETEUSERDATA=1` is passed and the GUI uninstaller asks
+before deleting it. Neither the portable executable nor the setup is
+code-signed: a SmartScreen warning on first run is expected, and the published
+`.sha256` file only helps confirm the download is intact. The installer choice,
+exact paths, uninstall behavior and build commands are documented in
+[docs/app-installer.md](docs/app-installer.md).
 
 ## Windows launcher updates
 

@@ -54,18 +54,30 @@ jobs:
       - name: Install NSH
         uses: ./.github/actions/install-nsh
 
-      - name: Install NSIS
+      - name: Install Inno Setup 6
         shell: pwsh
-        # The Windows runner image ships no NSIS; pin the version the installer
-        # is built and tested with (see docs/app-installer.md). Nothing is
-        # downloaded from a private source.
+        # The Windows runner image ships no Inno Setup. Pin the version the
+        # installer is built and tested with (see docs/app-installer.md). The
+        # official setup is fetched from the Inno Setup releases, never a
+        # private mirror, and its checksum is pinned here.
         run: |
           $ErrorActionPreference = 'Stop'
-          choco install nsis --version=3.13.0 --no-progress -y
-          if ($LASTEXITCODE -ne 0) { throw "安装 NSIS 3.13.0 失败（退出码 $LASTEXITCODE）" }
-          $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
-          if (-not (Test-Path -LiteralPath $makensis -PathType Leaf)) { throw "未找到 $makensis" }
-          & $makensis -VERSION
+          $version = '6.7.3'
+          $installer = Join-Path $env:RUNNER_TEMP "innosetup-$version.exe"
+          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe" -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+            throw "Inno Setup 安装器校验和不匹配：$hash"
+          }
+          $process = Start-Process -FilePath $installer `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' `
+            -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "安装 Inno Setup $version 失败（退出码 $($process.ExitCode)）" }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw "未找到 $iscc" }
+          $installed = (Get-Item -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\unins000.exe')).VersionInfo.ProductVersion.Trim()
+          if ($installed -ne $version) { throw "Inno Setup 版本为 $installed，预期 $version" }
+          Write-Host "Inno Setup $installed：$iscc"
 
       - name: Validate version and channel
         shell: pwsh
@@ -137,8 +149,10 @@ jobs:
           if (-not (Test-Path -LiteralPath (Join-Path $appDir 'Genshin-Go.exe') -PathType Leaf)) {
             throw "nsh package 未生成 Genshin-Go/Genshin-Go.exe"
           }
-          # The NSH package also writes a same-name zip; the release zip below replaces it.
+          # The NSH package also writes a same-name zip and a setup built before
+          # the agent is staged; the release zip and setup below replace both.
           Remove-Item -LiteralPath (Join-Path $outputRoot 'Genshin-Go.zip') -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath (Join-Path $outputRoot 'Genshin-Go-setup.exe') -Force -ErrorAction SilentlyContinue
 
           ./scripts/build-agent.ps1 -Release -Destination $appDir
 
@@ -158,15 +172,50 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Same payload as the zip; the setup keeps the portable layout beneath
-          # %LOCALAPPDATA%\Programs\Genshin-Go and stays unsigned.
-          $appDir = Join-Path $env:RUNNER_TEMP 'app-package' 'Genshin-Go'
+          # NSH's generated Inno script is the installer definition. It is
+          # compiled again after build-agent staged GenshinGoAgent/, so the
+          # setup carries the same payload as the release zip.
+          $outputRoot = Join-Path $env:RUNNER_TEMP 'app-package'
+          $appDir = Join-Path $outputRoot 'Genshin-Go'
+          $iss = Join-Path $outputRoot 'Genshin-Go.iss'
           $setup = Join-Path $env:RUNNER_TEMP "Genshin-Go-Setup-$env:APP_VERSION.exe"
           $checksum = "$setup.sha256"
-          ./scripts/build-installer.ps1 -AppDir $appDir -OutputPath $setup -ChecksumPath $checksum
+          ./scripts/build-installer.ps1 -AppDir $appDir -IssPath $iss -OutputPath $setup -ChecksumPath $checksum
           Get-Content -LiteralPath $checksum
           "setup=$setup" >> $env:GITHUB_OUTPUT
           "checksum=$checksum" >> $env:GITHUB_OUTPUT
+
+      - name: Smoke-test the installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Install into an isolated directory, prove the agent made it into the
+          # setup, then uninstall and require the directory to disappear.
+          $install = Join-Path $env:RUNNER_TEMP 'installer-smoke\Genshin-Go'
+          New-Item -ItemType Directory -Path (Split-Path -Parent $install) -Force | Out-Null
+          $process = Start-Process -FilePath '${{ steps.installer.outputs.setup }}' `
+            -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$install`"" `
+            -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "安装器静默安装失败（退出码 $($process.ExitCode)）" }
+          foreach ($relative in @(
+              'Genshin-Go.exe',
+              'GenshinGoAgent\GenshinGoAgent.dll',
+              'nsh\app.json',
+              'nsh\assets\nsh-updater.json',
+              'unins000.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $install $relative) -PathType Leaf)) {
+              throw "安装后缺少 $relative"
+            }
+          }
+          $uninstall = Start-Process -FilePath (Join-Path $install 'unins000.exe') `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' `
+            -PassThru -Wait
+          if ($uninstall.ExitCode -ne 0) { throw "静默卸载失败（退出码 $($uninstall.ExitCode)）" }
+          for ($attempt = 0; $attempt -lt 120 -and (Test-Path -LiteralPath $install); $attempt++) {
+            Start-Sleep -Milliseconds 500
+          }
+          if (Test-Path -LiteralPath $install) { throw "卸载后程序目录仍然存在：$install" }
+          Write-Host '安装器冒烟通过：按用户安装、包含代理、静默卸载清理程序目录'
 
       - name: Write latest.json
         id: manifest
@@ -276,7 +325,7 @@ jobs:
             throw "回读安装器 SHA-256 不一致：$setupSha != $expectedSetupSha"
           }
           if ((Get-Item -LiteralPath $setupFile).Length -lt 1MB) { throw '回读安装器体积异常' }
-          $setupVersion = (Get-Item -LiteralPath $setupFile).VersionInfo.ProductVersion
+          $setupVersion = (Get-Item -LiteralPath $setupFile).VersionInfo.ProductVersion.Trim()
           if ([string]$setupVersion -ne [string]$remote.version) {
             throw "回读安装器版本 $setupVersion 与清单版本 $($remote.version) 不一致"
           }

@@ -49,7 +49,7 @@
 4. `nsh package --target windows` → `scripts/build-agent.ps1 -Release` → `Compress-Archive` 生成 `Genshin-Go-<version>-windows-x86_64.zip`。
 5. `scripts/assert-app-package.ps1` 断言：zip 只有单一根目录 `Genshin-Go/`，没有 `..`、绝对路径、符号链接或重解析点，条目数与解压体积有上限，且包内存在
    `Genshin-Go/Genshin-Go.exe`、`Genshin-Go/nsh/app.json`、`Genshin-Go/nsh/assets/nsh-updater.json`、`GenshinGoAgent/GenshinGoAgent.dll`；`app.json` 与 `nsh-updater.json` 的 id/version 必须与本次发布一致。
-6. `scripts/build-installer.ps1` 用同一份 `Genshin-Go/` 目录与 NSIS 3.13.0 生成 `Genshin-Go-Setup-<version>.exe` 和 sha256sum 格式的 `.sha256`；安装器版本必须等于 `nsh.json` 与包内 `app.json` 的版本。
+6. `scripts/build-installer.ps1` 用同一份 `Genshin-Go/` 目录与 `nsh package` 生成的 Inno Setup 脚本（Inno Setup 6.7.3）生成 `Genshin-Go-Setup-<version>.exe` 和 sha256sum 格式的 `.sha256`；安装器版本必须等于 `nsh.json` 与包内 `app.json` 的版本。
 7. `scripts/write-app-manifest.ps1` 计算 zip 的 SHA-256 与字节数，写出 `latest.json`。清单只描述便携 zip，不随安装器改变。
 8. 创建或更新固定标签 Release（`--latest=false`），上传 `latest.json`、zip、`Genshin-Go-Setup-<version>.exe` 与其 `.sha256`（`--clobber`）。
 9. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；再下载安装器与 `.sha256`，比对哈希、体积与 ProductVersion；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
@@ -131,7 +131,7 @@ gh release list -R IannTao/genshin-go
 
 启动器是便携目录，更新时按条目替换 `Genshin-Go/` 下的内容，不属于新包的条目会被重命名并清理。
 
-使用 Setup 安装时，同一个 `Genshin-Go/` 目录就是 `%LOCALAPPDATA%\Programs\Genshin-Go`，因此安装版的应用内更新走完全相同的 stage / finish / restart（见下节）；安装器自己的 `unins000.exe` 按 `nsh-updater` 的“安装器保留文件”规则留在原地，卸载项不会因为一次应用内更新而失效。安装目录名必须是 `Genshin-Go`，且用户不能用 `/D` 把它改到其他名字，否则更新包的单根目录校验会拒绝安装。详见 [安装器说明](app-installer.md)。
+使用 Setup 安装时，同一个 `Genshin-Go/` 目录就是 `%LOCALAPPDATA%\Programs\Genshin-Go`，因此安装版的应用内更新走完全相同的 stage / finish / restart（见下节）；Inno Setup 的卸载器 `unins000.exe` / `unins000.dat` 按 `nsh-updater` 的“安装器保留文件”规则留在原地，卸载项不会因为一次应用内更新而失效。安装目录名必须是 `Genshin-Go`，且用户不能用 `/DIR` 把它改到其他名字，否则更新包的单根目录校验会拒绝安装。详见 [安装器说明](app-installer.md)。
 
 **不要把个人文件（截图、存档、笔记、插件源码等）放进应用目录 `Genshin-Go/`。** 用户数据应留在 `%LOCALAPPDATA%\Genshin-Go`；需要长期保留的文件请放到应用目录之外。
 
