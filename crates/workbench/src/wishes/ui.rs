@@ -964,9 +964,9 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
         stats.five_average_label()
     };
     let average_title = if pool == Pool::Character {
-        "5★ 平均 / UP"
+        "5 星 平均 / UP"
     } else {
-        "5★ 平均"
+        "5 星 平均"
     };
     let unknown_stat =
         (stats.rarity_count(Rarity::Unknown) > 0).then(|| stats.stat_label(Rarity::Unknown));
@@ -991,17 +991,17 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
         )
         .child(metric_row(average_title, average_label, ACCENT))
         .child(metric_row(
-            "5★ 统计",
+            "5 星 统计",
             stats.stat_label(Rarity::Five),
             RARITY_FIVE_INK,
         ))
         .child(metric_row(
-            "4★ 统计",
+            "4 星 统计",
             stats.stat_label(Rarity::Four),
             RARITY_FOUR_INK,
         ))
         .child(metric_row(
-            "3★ 统计",
+            "3 星 统计",
             stats.stat_label(Rarity::Three),
             RARITY_THREE_INK,
         ))
@@ -1030,13 +1030,13 @@ fn rarity_toggle(pool: Pool, selected: Signal<Rarity>) -> View {
     segmented_control([
         segment_button(
             meta.five_toggle_test_id,
-            "5★",
+            "5 星",
             move || selected.get() == Rarity::Five,
             move || selected.set(Rarity::Five),
         ),
         segment_button(
             meta.four_toggle_test_id,
-            "4★",
+            "4 星",
             move || selected.get() == Rarity::Four,
             move || selected.set(Rarity::Four),
         ),
@@ -1141,7 +1141,7 @@ fn progress_list(
             .gap_1();
         empty = empty.child(
             muted_text(format!(
-                "暂无 {}★ 记录",
+                "暂无 {} 星 记录",
                 if rarity == Rarity::Four { 4 } else { 5 }
             ))
             .tabular_nums(),
@@ -1210,7 +1210,7 @@ fn progress_row(
                         .filter_test_id
                         .trim_start_matches("wish-filter-pool-")
                 ))
-                .h(px(22.0))
+                .h(px(24.0))
                 .px_1()
                 .py(px(0.0)),
         );
@@ -1243,7 +1243,7 @@ fn progress_row(
     view()
         .relative()
         .w_full()
-        .h(px(30.0))
+        .h(px(32.0))
         .rounded(px(6.0))
         .overflow_hidden()
         .bg(PROGRESS_TRACK)
@@ -1325,19 +1325,19 @@ struct RarityMeta {
 fn rarity_meta(rarity: Rarity) -> RarityMeta {
     match rarity {
         Rarity::Five => RarityMeta {
-            label: "5★",
+            label: "5 星",
             ink: RARITY_FIVE_INK,
             badge: RARITY_FIVE_SOLID,
             filter_test_id: "wish-filter-rarity-5",
         },
         Rarity::Four => RarityMeta {
-            label: "4★",
+            label: "4 星",
             ink: RARITY_FOUR_INK,
             badge: RARITY_FOUR_SOLID,
             filter_test_id: "wish-filter-rarity-4",
         },
         Rarity::Three => RarityMeta {
-            label: "3★",
+            label: "3 星",
             ink: RARITY_THREE_INK,
             badge: RARITY_THREE_SOLID,
             filter_test_id: "wish-filter-rarity-3",
@@ -1670,7 +1670,7 @@ fn detail_row(
         item_cell = item_cell.child(
             action_button("查看资料", move || open_library(entry))
                 .test_id(&format!("wish-detail-link-{}", wish.id))
-                .h(px(26.0))
+                .h(px(24.0))
                 .px_2()
                 .py(px(2.0)),
         );

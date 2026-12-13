@@ -24,10 +24,16 @@ $pageCatalog = [ordered]@{
     plugins      = 'nav-plugins'
     settings     = 'nav-settings'
 }
+$pageAliases = @{
+    playtime = 'game'
+}
 
 $selectedKeys = [Collections.Generic.List[string]]::new()
 foreach ($item in $Page) {
     $key = $item.Trim().ToLowerInvariant()
+    if ($pageAliases.ContainsKey($key)) {
+        $key = $pageAliases[$key]
+    }
     if ($key -eq 'all') {
         foreach ($allKey in $pageCatalog.Keys) {
             if (-not $selectedKeys.Contains($allKey)) {

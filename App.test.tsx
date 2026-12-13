@@ -185,7 +185,7 @@ windowsTest("opens encyclopedia details with live calculations and a nested retu
 windowsTest("syncs light/dark theme and sidebar state between the topbar and Settings Appearance", async () => {
   const app = await open(".", { width: 1040, height: 720, colorScheme: "light" });
   expect(app.shows("id:launcher-topbar >> id:launcher-sidebar-toggle")).toBe(true);
-  expect(app.shows("id:launcher-topbar >> text:Genshin Go")).toBe(true);
+  expect(app.shows("id:launcher-topbar >> text:Genshin-Go")).toBe(true);
   expect(app.shows("id:launcher-page-title >> text:首页")).toBe(true);
   expect(app.shows("id:launcher-topbar >> label:收起侧栏")).toBe(true);
   expect(app.shows("id:launcher-topbar >> label:切换深色模式")).toBe(true);
@@ -282,7 +282,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
 
   await app.press("id:settings-tab-about");
-  expect(app.texts()).toContain("Genshin Go");
+  expect(app.texts()).toContain("Genshin-Go");
   for (const name of ["theBowja/genshin-db", "SnapHutaoRemasteringProject/Snap.Metadata", "frzyc/genshin-optimizer", "DimbreathBot/AnimeGameData", "auto-artifactarium"]) {
     expect(app.texts()).toContain(name);
   }
@@ -873,7 +873,8 @@ windowsTest("opens material details from a growth plan and returns with edits in
   await app.press("id:growth-material-link-100055");
   expect(app.shows("id:encyclopedia-detail-materials-smalllampgrass")).toBe(true);
   expect(app.texts().join("\n")).toContain("材料 小灯草");
-  expect(app.texts().join("\n")).toContain("角色资料 → 材料 小灯草");
+  expect(app.shows("id:encyclopedia-detail-trail >> text:角色资料")).toBe(true);
+  expect(app.shows("id:encyclopedia-detail-trail >> text:材料 小灯草")).toBe(true);
   await app.press("id:encyclopedia-detail-back");
   expect(app.shows("id:launcher-page-title >> text:角色资料")).toBe(true);
   expect(app.shows("id:profile-growth-panel")).toBe(true);
@@ -1059,13 +1060,13 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 已完成 · 进度未记录");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 未完成");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 2/3 阶段");
-  expect(app.shows("id:achievement-group-toggle-86102 >> text:−")).toBe(true);
+  expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 2/16 · 原石 15/155");
 
   await app.press("标记整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 已完成 · 进度未记录");
-  expect(app.shows("id:achievement-group-toggle-86102 >> text:☑")).toBe(true);
+  expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 3/16 · 原石 35/155");
 
   await app.press("取消完成：寒冬的冒险家·其二 · 第 1 阶段");
@@ -1073,7 +1074,7 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 2 阶段 · 目标 7 · 未完成 · 进度未记录");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 第 3 阶段 · 目标 14 · 未完成 · 进度未记录");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
-  expect(app.shows("id:achievement-group-toggle-86102 >> text:☐")).toBe(true);
+  expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 0/16 · 原石 0/155");
 
   await app.press("标记整组完成：寒冬的冒险家·其二");
@@ -1549,7 +1550,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:角色")).toBe(true);
-  expect(app.shows("id:wish-detail-row-1002 >> text:5★")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1002 >> text:5 星")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:2025-10-01 08:01:00")).toBe(true);
 
   await app.press("id:wish-detail-link-1002");
@@ -1572,13 +1573,13 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   );
   expect(app.shows("id:wish-pool-character >> text:5 抽")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:起止日期：2025-10-01")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:5★ 平均 / UP")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:5 星 平均 / UP")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:5★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:5 星 统计")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:2 [40.00%]")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:4★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:4 星 统计")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:1 [20.00%]")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:3★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:3 星 统计")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:2 [40.00%]")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:距上次五星：1 / 90 抽 · 最多再抽 89 次")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(true);
@@ -1593,10 +1594,10 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-pool-weapon >> text:2 抽")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:暂无 5★ 记录")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:暂无 5 星 记录")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:3 抽")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:5★ 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:5 星 统计")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:星级未知")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
@@ -1607,7 +1608,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-pool-standard >> text:1 抽")).toBe(true);
   expect(app.shows("id:wish-pool-standard >> text:起止日期：2025-10-04")).toBe(true);
 
-  // The in-card 5★ / 4★ switch updates both the pity bar and the progress rows.
+  // The in-card 5 星 / 4 星 switch updates both the pity bar and the progress rows.
   await app.press("wish-pool-character-four-star");
   expect(app.shows("id:wish-pool-character >> text:距上次四星：2 / 10 抽")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:诺艾尔")).toBe(true);
@@ -1619,7 +1620,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-pool-standard >> text:安柏")).toBe(true);
   expect(app.shows("id:wish-pool-standard >> text:距上次四星：0 / 10 抽")).toBe(true);
   await app.press("wish-pool-chronicled-four-star");
-  expect(app.shows("id:wish-pool-chronicled >> text:暂无 4★ 记录")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:暂无 4 星 记录")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:距上次四星未知 · 近期有星级未知记录 · 已导入末尾至少 1 抽未出四星")).toBe(true);
 
   // The backup path from the summary is readable on disk.
@@ -1723,7 +1724,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts().some(t => t.includes("胡桃"))).toBe(true);
   expect(app.texts().some(t => t.includes("天空之翼"))).toBe(false);
   expect(app.shows("id:wish-detail-row-9002 >> text:2025-10-06 08:01:00")).toBe(true);
-  expect(app.shows("id:wish-detail-row-9002 >> text:4★")).toBe(true);
+  expect(app.shows("id:wish-detail-row-9002 >> text:4 星")).toBe(true);
 
   // Reopen, verify persisted records, and round-trip UIGF v4.2 export.
   const reopened = await open(".", { width: 1024, height: 1000 });

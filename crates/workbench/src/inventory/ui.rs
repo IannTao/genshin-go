@@ -721,7 +721,7 @@ fn item_card(
         .flex_1()
         .min_w(px(220.0))
         .max_w(px(260.0))
-        .min_h(px(190.0))
+        .min_h(px(192.0))
         .child(
             view()
                 .w_full()
@@ -790,7 +790,7 @@ fn item_card(
                 data.slug(entry),
                 row.index
             ))
-            .h(px(30.0))
+            .h(px(32.0))
             .px_2()
             .py_1(),
         );

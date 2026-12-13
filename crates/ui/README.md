@@ -23,6 +23,7 @@ Genshin-Go 桌面工作台的纯 UI 设计系统 crate：提供唯一权威的�
 | `keyboard` | 全局 `Tab` / `Shift+Tab` / `Enter` / `Space` 焦点管理器、`with_modal_scope` 与输入注册 |
 | `motion` | 桌面动效时长、缓动与按压缩放令牌，并统一守卫 `reduce_motion()` |
 | `components` | 工作台按钮、卡片、状态条、分段控件、开关、高危确认弹窗、空态卡、警示横幅、胶囊徽章（`pill_badge`/`reactive_tone_badge`）、状态点（`status_dot`）、进度条（`progress_bar`）与表单行原语 |
+| `icons` | 统一描边（`stroke-width="2"`）的 `24x24` SVG 图标集，供导航、按钮与页内指示器复用 |
 
 ## 验证
 

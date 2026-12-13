@@ -191,7 +191,7 @@
 
 ### 图标系统
 
-- **图标库与 SVG 规范**：工作台图标统一采用 Lucide 风格内联 SVG（集中定义于 [crates/workbench/src/launcher/icons.rs](crates/workbench/src/launcher/icons.rs)），规范为 `viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-linecap="round"`、`stroke-linejoin="round"`，常规描边 `stroke-width="2"`（顶部工具图标如亮暗/侧栏切换可用 `1.8`）。
+- **图标库与 SVG 规范**：工作台图标统一采用 Lucide 风格内联 SVG（集中定义于 [crates/ui/src/icons.rs](crates/ui/src/icons.rs)），规范为 `viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-linecap="round"`、`stroke-linejoin="round"`，全量统一 `stroke-width="2"`。
 - **尺寸档位**：统一消费 `genshin_go_ui::components::IconSize` 并通过 `icon_svg(markup, size)` 渲染：
   - `IconSize::Small` (`16px`)：行内装饰或紧凑条目图标；
   - `IconSize::Medium` (`20px`)：顶栏、侧栏导航与纯图标按钮标准图标；
@@ -228,7 +228,7 @@
 |---|---|---|
 | 默认桌面启动尺寸 | `1040 × 720` | [apps/desktop/src/main.rs](apps/desktop/src/main.rs) `AppOptions.size`（Windows） |
 | 窄窗测试与布局下限 | `760 × 600` | 全工作台无水平越界与信息可操作下限基线 |
-| 顶栏（`launcher-topbar`） | 高度 `46px` | 承载侧栏切换、品牌标与深浅模式按钮，开启 Windows `window_drag`；当前保留系统原生标题栏与边框，自定义无边框标题栏留待 `#179` 推进 |
+| 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮，开启 Windows `window_drag`；当前保留系统原生标题栏与边框，自定义无边框标题栏留待 `#179` 推进 |
 | `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度；状态持久化至本地配置 `appearance.sidebar_collapsed`，由用户点击顶栏按钮或设置项手动切换（不做视口自动折起） |
 | `NARROW_CONTENT_WIDTH` | `560px` | 内容区宽度低于 `560px` 触发窄窗布局（页边距降为 `12px`，多栏切换为单栏或堆叠） |
 | `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `800px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换 |

@@ -466,7 +466,7 @@ fn progress_fields(key: &str, state: &str, fields: Signal<[String; 5]>, draft: D
                         format!("{}-{key}-{field_key}", draft.kind.field_prefix()),
                         label,
                     )
-                    .w(px(110.0))
+                    .w(px(112.0))
                     .value(move || fields.with(|fields| fields[index].clone()))
                     .on_change(move |value: &str| {
                         fields.update(|fields| value.clone_into(&mut fields[index]));
@@ -524,7 +524,7 @@ fn material_link(planner: &Planner, id: i32, name: &str, target: EntryRef) -> Vi
         open(target);
     }))
     .test_id(&format!("growth-material-link-{id}"))
-    .h(px(30.0))
+    .h(px(32.0))
     .px_2()
     .py_1()
 }

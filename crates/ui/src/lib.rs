@@ -1,6 +1,7 @@
 //! Shared design tokens, typography, keyboard focus, and workbench primitives for Genshin-Go.
 
 pub mod components;
+pub mod icons;
 pub mod keyboard;
 pub mod motion;
 pub mod spacing;

@@ -11,7 +11,8 @@ use super::{
     enemy_type_label, entry_facts, image_slot, player_blurb, px, rarity_badge, readable,
     stat_label, view,
 };
-use genshin_go_ui::components::{alert_banner, card_surface};
+use genshin_go_ui::components::{IconSize, alert_banner, card_surface, icon_svg};
+use genshin_go_ui::icons;
 use genshin_go_ui::tokens::{CONTROL, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, Tone};
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, detail_title, meta_text, muted_text,
@@ -126,17 +127,6 @@ fn back_bar(
     back: &Rc<dyn Fn()>,
     origin: Option<crate::launcher::Page>,
 ) -> View {
-    let trail = stack
-        .iter()
-        .map(|detail| {
-            format!(
-                "{} {}",
-                detail.entry.category().label(),
-                data.name(detail.entry)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" → ");
     let label = if stack.len() > 1 {
         "返回上一级".to_owned()
     } else if let Some(origin) = origin {
@@ -144,10 +134,32 @@ fn back_bar(
     } else {
         "返回资料库列表".to_owned()
     };
-    let trail = format!(
-        "{} → {trail}",
-        origin.map_or("资料库列表", |page| page.label())
-    );
+    let mut segments = Vec::with_capacity(stack.len() + 1);
+    segments.push(origin.map_or("资料库列表", |page| page.label()).to_owned());
+    segments.extend(stack.iter().map(|detail| {
+        format!(
+            "{} {}",
+            detail.entry.category().label(),
+            data.name(detail.entry)
+        )
+    }));
+    let mut trail = view()
+        .test_id("encyclopedia-detail-trail")
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .min_w(px(0.0));
+    for (index, segment) in segments.into_iter().enumerate() {
+        if index > 0 {
+            trail = trail.child(
+                icon_svg(icons::ARROW_RIGHT, IconSize::Small)
+                    .flex_shrink_0()
+                    .text_color(MUTED_INK),
+            );
+        }
+        trail = trail.child(meta_text(segment).tabular_nums().min_w(px(0.0)));
+    }
     let back = back.clone();
     view()
         .test_id("encyclopedia-detail-bar")
@@ -166,12 +178,7 @@ fn back_bar(
                 .border_1()
                 .border_color(BORDER),
         )
-        .child(
-            meta_text(trail)
-                .tabular_nums()
-                .test_id("encyclopedia-detail-trail")
-                .min_w(px(0.0)),
-        )
+        .child(trail)
 }
 
 fn archive_card(context: &DetailContext, entry: EntryRef) -> View {
@@ -280,7 +287,7 @@ fn is_percentage(stat: crate::encyclopedia::keys::StatKey) -> bool {
 fn chip(label: String, test_id: &str, selected: bool, action: impl Fn() + 'static) -> View {
     action_button(label, action)
         .test_id(test_id)
-        .h(px(26.0))
+        .h(px(28.0))
         .px_2()
         .py_1()
         .rounded(px(6.0))
@@ -1272,7 +1279,7 @@ fn link_chip(context: &DetailContext, label: String, test_id: &str, target: Entr
     let open = context.open.clone();
     action_button(label, move || open(target))
         .test_id(test_id)
-        .h(px(26.0))
+        .h(px(28.0))
         .px_2()
         .py_1()
         .rounded(px(6.0))

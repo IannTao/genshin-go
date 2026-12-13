@@ -10,10 +10,11 @@ use crate::launcher::DesktopHost;
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, InputSize, SwitchSize, alert_banner_with_id, card_surface,
-    confirm_dialog as shared_confirm_dialog, empty_state, pill_badge, pill_badge_with_text_id,
-    styled_input, styled_input_sized, toggle_switch, toggle_switch_sized,
+    BadgeTone, ConfirmDialogProps, IconSize, InputSize, SwitchSize, alert_banner_with_id,
+    card_surface, confirm_dialog as shared_confirm_dialog, empty_state, icon_svg, pill_badge,
+    pill_badge_with_text_id, styled_input, styled_input_sized, toggle_switch, toggle_switch_sized,
 };
+use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button_with_handle, restore_focus, with_modal_scope,
 };
@@ -22,9 +23,7 @@ use genshin_go_ui::tokens::{
     DIALOG_SURFACE, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
     SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, Tone, WARNING_BG, WARNING_BORDER, WARNING_INK,
 };
-use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
-};
+use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::collapsible;
 use nsh_core::element::{KeyOptions, on_key_with, pick_paths};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
@@ -1061,7 +1060,9 @@ fn plugin_settings_button(
     let expanded_bg = expanded.clone();
     let expanded_border = expanded.clone();
     let expanded_label = expanded.clone();
+    let expanded_icon = expanded_label.clone();
     let collapsed_label = expanded.clone();
+    let collapsed_icon = collapsed_label.clone();
     let frame = view()
         .test_id(test_id)
         .h(px(32.0))
@@ -1085,19 +1086,42 @@ fn plugin_settings_button(
             expanded: Some(expanded_state()),
             ..Default::default()
         })
-        .child(when(
-            move || expanded_label(),
-            || {
-                control_text("插件设置 ▴")
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(NAV_ACTIVE_INK)
-                    .min_w(px(0.0))
-            },
-        ))
-        .child(when(
-            move || !collapsed_label(),
-            || control_text("插件设置 ▾").text_color(INK).min_w(px(0.0)),
-        ));
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .min_w(px(0.0))
+                .child(when(
+                    move || expanded_label(),
+                    || {
+                        control_text("插件设置")
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(NAV_ACTIVE_INK)
+                            .min_w(px(0.0))
+                    },
+                ))
+                .child(when(
+                    move || !collapsed_label(),
+                    || control_text("插件设置").text_color(INK).min_w(px(0.0)),
+                ))
+                .child(when(
+                    move || expanded_icon(),
+                    || {
+                        icon_svg(icons::CHEVRON_UP, IconSize::Small)
+                            .flex_shrink_0()
+                            .text_color(NAV_ACTIVE_INK)
+                    },
+                ))
+                .child(when(
+                    move || !collapsed_icon(),
+                    || {
+                        icon_svg(icons::CHEVRON_DOWN, IconSize::Small)
+                            .flex_shrink_0()
+                            .text_color(INK)
+                    },
+                )),
+        );
     register_button_with_handle(frame, move |_| action(), None).0
 }
 
@@ -1107,7 +1131,13 @@ fn settings_panel(controller: &PluginsSession, dir: &str, panel: &SettingsPanel)
         .w_full()
         .min_w(px(0.0))
         .grid()
-        .grid_template_columns("repeat(auto-fit, minmax(320px, 1fr))")
+        .grid_template_columns(move || {
+            if window().width.0 < 640.0 {
+                "minmax(0, 1fr)".to_owned()
+            } else {
+                "repeat(auto-fit, minmax(320px, 1fr))".to_owned()
+            }
+        })
         .gap(px(8.0));
     if panel.entries.is_empty() {
         grid = grid.child(muted_text("暂无可调整的参数"));
@@ -1305,7 +1335,7 @@ fn enum_trigger(
         .test_id(&format!("plugin-setting-select-{dir}-{index}"))
         .w_full()
         .min_w(px(0.0))
-        .h(px(26.0))
+        .h(px(28.0))
         .px(px(8.0))
         .flex_row()
         .items_center()
@@ -1335,7 +1365,11 @@ fn enum_trigger(
             .text_color(INK)
             .text_overflow(nsh_core::EllipsizeMode::Tail),
         )
-        .child(eyebrow_text("▾").flex_shrink_0());
+        .child(
+            icon_svg(icons::CHEVRON_DOWN, IconSize::Small)
+                .flex_shrink_0()
+                .text_color(INK),
+        );
     let press_open = open;
     register_button_with_handle(
         trigger,

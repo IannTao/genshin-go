@@ -591,7 +591,7 @@ fn settings_tab(
         .child(
             view()
                 .test_id(indicator_id)
-                .h(px(3.0))
+                .h(px(2.0))
                 .w_full()
                 .rounded(px(2.0))
                 .bg(move || {
@@ -2175,7 +2175,7 @@ fn about_settings() -> View {
         .test_id("settings-about")
         .gap_3()
         .child(settings_card(
-            "Genshin Go",
+            "Genshin-Go",
             "本地优先的原神记录与养成工作台：祈愿、成就、背包与养成数据保存在本机，无需登录即可使用。",
             view().child(
                 view()

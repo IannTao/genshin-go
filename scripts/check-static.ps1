@@ -222,6 +222,7 @@ try {
     $uiViolations = [Collections.Generic.List[string]]::new()
     $workbenchSources = $rustSources | Where-Object { $_.StartsWith('crates/ui/src/') -or $_.StartsWith('crates/workbench/src/') }
     $allowedTextSizes = @(11.0, 12.0, 13.0, 14.0, 16.0, 20.0, 30.0)
+    $pseudoIcons = '[▴▾▸▹►▲▼☑☐☒★☆✓✔✕✖●○■□◆◇]'
 
     foreach ($file in $workbenchSources) {
         $isWorkbenchTest = $file -match '(^|/)tests\.rs$|(^|/)tests/'
@@ -295,6 +296,24 @@ try {
                     }
                 }
 
+                # 7b. Unicode 伪图标全仓强制（统一改用 genshin_go_ui::icons + icon_svg）
+                if ($code -match $pseudoIcons) {
+                    $uiViolations.Add("${file}:${lineNo}: 禁止使用 Unicode 伪图标，请改用 genshin_go_ui::icons 的 SVG 图标")
+                }
+
+                # 7c. 4px 尺寸网格全仓强制（宽高/最小最大尺寸仅允许 0/1/2 细件或 4 的倍数）
+                foreach ($dm in [regex]::Matches($code, '\.(w|h|min_w|max_w|min_h|max_h|size)\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
+                    $dim = [double]$dm.Groups[2].Value
+                    if ($dim -gt 2.0 -and ($dim % 4.0) -ne 0.0) {
+                        $uiViolations.Add("${file}:${lineNo}: .$($dm.Groups[1].Value)(px($dim)) 不在 4px 尺寸网格内")
+                    }
+                }
+
+                # 7d. 品牌名统一使用 Genshin-Go
+                if ($code -match 'Genshin Go') {
+                    $uiViolations.Add("${file}:${lineNo}: 品牌名必须写 Genshin-Go")
+                }
+
                 # 8. rounded_full() 胶囊圆角全仓收口（仅 crates/ui/src/ 共享原语可调用）
                 if (-not $isSharedUiPrimitive -and $code -match '\.rounded_full\s*\(') {
                     $uiViolations.Add("${file}:${lineNo}: 禁止在共享原语之外直接调用 .rounded_full()，请复用 pill_badge / toggle_switch / status_dot / progress_bar")
@@ -314,6 +333,19 @@ try {
                 if ($code -match '(?<![\w.])text\s*\(') {
                     $uiViolations.Add("${file}:${lineNo}: 业务页禁止裸 text(...)，请使用 crates/ui::typography 原语（page_title/detail_title/card_heading/control_text/body_text/muted_text/meta_text/eyebrow_text/tabular_value）")
                 }
+            }
+        }
+    }
+
+    # 9b. 共享图标集描边统一为 stroke-width="2"。
+    $iconSetPath = 'crates/ui/src/icons.rs'
+    if (Test-Path -LiteralPath $iconSetPath) {
+        $iconLines = Get-Content -LiteralPath $iconSetPath -Encoding UTF8
+        for ($idx = 0; $idx -lt $iconLines.Count; $idx++) {
+            $line = $iconLines[$idx]
+            if ($line -notmatch '<svg') { continue }
+            if ($line -notmatch 'stroke-width="2"') {
+                $uiViolations.Add("${iconSetPath}:$($idx + 1): SVG 图标必须使用 stroke-width=""2""")
             }
         }
     }

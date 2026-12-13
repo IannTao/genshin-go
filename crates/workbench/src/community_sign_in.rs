@@ -306,8 +306,8 @@ struct CalendarDay {
     today: bool,
 }
 
-const CALENDAR_DATE_WIDTH: f32 = 150.0;
-const CALENDAR_STATUS_WIDTH: f32 = 96.0;
+const CALENDAR_DATE_WIDTH: f32 = 144.0;
+const CALENDAR_STATUS_WIDTH: f32 = 88.0;
 
 fn calendar_header() -> View {
     view()
@@ -332,7 +332,8 @@ fn calendar_header() -> View {
 fn calendar_header_cell(label: &'static str, width: f32) -> impl IntoElement {
     meta_text(label)
         .w(px(width))
-        .flex_shrink_0()
+        .min_w(px(0.0))
+        .flex_shrink(1.0)
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -340,7 +341,8 @@ fn calendar_row_view(day: &CalendarDay) -> View {
     let row_id = format!("community-sign-in-day-{}", day.date);
     let date = view()
         .w(px(CALENDAR_DATE_WIDTH))
-        .flex_shrink_0()
+        .min_w(px(0.0))
+        .flex_shrink(1.0)
         .flex_row()
         .items_center()
         .gap_1()
@@ -363,7 +365,8 @@ fn calendar_row_view(day: &CalendarDay) -> View {
         .child(
             tabular_value(day.status.clone())
                 .w(px(CALENDAR_STATUS_WIDTH))
-                .flex_shrink_0(),
+                .min_w(px(0.0))
+                .flex_shrink(1.0),
         )
         .child(tabular_value(day.reward.clone()).flex_1().min_w(px(0.0)))
 }

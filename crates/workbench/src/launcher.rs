@@ -1,7 +1,6 @@
 //! Application boundary shared by the native root and the isolated test host.
 
 mod home;
-mod icons;
 mod launch;
 mod settings;
 mod sidebar;
@@ -18,6 +17,7 @@ use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
 use genshin_go_ui::components::{
     action_button, hairline, secondary_button_style, vertical_hairline,
 };
+use genshin_go_ui::icons;
 use genshin_go_ui::tokens::{INK, PAPER};
 use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
