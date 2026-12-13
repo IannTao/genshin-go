@@ -1295,9 +1295,7 @@ dependencies = [
 name = "genshin-go-workbench"
 version = "1.0.0"
 dependencies = [
- "async-trait",
  "auto-artifactarium",
- "azure_core",
  "base64 0.22.1",
  "chrono",
  "etherparse",
@@ -1321,7 +1319,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
- "uigf-mihoyo",
  "url",
  "windows",
  "zip",

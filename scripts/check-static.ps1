@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 # Keep Chinese check output readable in Windows terminals.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
+. (Join-Path $PSScriptRoot 'semver.ps1')
+
 function Strip-RustLineComment([string]$line) {
     $inStr = $false
     $escaped = $false
@@ -520,8 +522,7 @@ try {
 
     $nshManifest = Get-Content -LiteralPath 'nsh.json' -Raw -Encoding UTF8 | ConvertFrom-Json
     $appVersion = [string]$nshManifest.version
-    $semverPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$'
-    if ($appVersion -notmatch $semverPattern) {
+    if (-not (Test-SemVer $appVersion)) {
         $versionViolations.Add("nsh.json version 不是合法 semver：$appVersion")
     }
     if (-not ($nshManifest.build -is [int] -or $nshManifest.build -is [long]) -or [long]$nshManifest.build -lt 1) {

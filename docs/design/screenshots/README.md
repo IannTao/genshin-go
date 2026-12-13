@@ -7,15 +7,14 @@
 
 ## 第二批（Top 8 第 8 项，四个页面骨架）
 
-- `roster-light-batch2.png` / `roster-dark-batch2.png` / `roster-narrow.png`
-- `inventory-light-batch2.png` / `inventory-dark-batch2.png` / `inventory-narrow.png`
-- `community-light-batch2.png` / `community-dark-batch2.png` / `community-narrow.png`
-- `game-light-batch2.png` / `game-dark-batch2.png` / `game-narrow.png`
+八个宽窗 `*-batch2.png`（浅色 / 深色）与六个 P2 修正 `*-p2.png`（米游社签到日历三列对齐、
+角色资料去除重复状态行）已在 #202 中删除以缩小仓库；需要取证时从 git 历史取回。
+同批窄窗截图保留：
 
-## 第二批 P2 修正
-
-- `community-light-p2.png` / `community-dark-p2.png` / `community-narrow-p2.png`：米游社签到日历三列对齐
-- `roster-light-p2.png` / `roster-dark-p2.png` / `roster-narrow-p2.png`：角色资料去除重复状态行
+- `roster-narrow.png`
+- `inventory-narrow.png`
+- `community-narrow.png`
+- `game-narrow.png`
 
 生成方式：在仓库根目录创建一个临时 TSX 测试，用 `open(".", { width: 1040, height: 1000 })` 打开真实工作台，
 依次点击侧栏四个导航项，在浅色 / 深色下截图，再用 `setViewport(760, 600)` 截窄窗；

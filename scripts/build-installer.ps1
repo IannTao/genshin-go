@@ -53,6 +53,7 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | Convert
 if ([string]::IsNullOrWhiteSpace($Version)) { $Version = [string]$manifest.version }
 
 . (Join-Path $PSScriptRoot 'semver.ps1')
+. (Join-Path $PSScriptRoot 'package-layout.ps1')
 Assert-SemVer -Version $Version
 
 # `nsh package` writes an output root holding Genshin-Go/; accept either that
@@ -66,16 +67,11 @@ if (Test-Path -LiteralPath (Join-Path $appRoot 'Genshin-Go.exe') -PathType Leaf)
     throw "AppDir 下没有 Genshin-Go/Genshin-Go.exe：$appRoot"
 }
 
-$required = @(
-    'Genshin-Go.exe',
-    'nsh\app.json',
-    'nsh\assets\nsh-updater.json',
-    'GenshinGoAgent\GenshinGoAgent.dll'
-)
-foreach ($relative in $required) {
+foreach ($relative in $PackageLayoutRequiredFiles.Values) {
     $candidate = Join-Path $appSource $relative
     if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
-        throw "安装内容缺少 $relative（先运行 nsh package 与 scripts/build-agent.ps1）：$appSource"
+        $display = $relative.Replace('/', [IO.Path]::DirectorySeparatorChar)
+        throw "安装内容缺少 $display（先运行 nsh package 与 scripts/build-agent.ps1）：$appSource"
     }
 }
 

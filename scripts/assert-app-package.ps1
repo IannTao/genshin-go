@@ -16,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 . (Join-Path $PSScriptRoot 'semver.ps1')
+. (Join-Path $PSScriptRoot 'package-layout.ps1')
 Assert-SemVer -Version $Version
 
 $repository = Split-Path -Parent $PSScriptRoot
@@ -33,13 +34,8 @@ $nshJson = Get-Content -LiteralPath (Join-Path $repository 'nsh.json') -Raw -Enc
 $expectedId = [string]$nshJson.id
 if ([string]::IsNullOrWhiteSpace($expectedId)) { throw 'nsh.json 缺少应用 id' }
 
-$rootName = 'Genshin-Go'
-$required = @(
-    "$rootName/$rootName.exe",
-    "$rootName/nsh/app.json",
-    "$rootName/nsh/assets/nsh-updater.json",
-    "$rootName/GenshinGoAgent/GenshinGoAgent.dll"
-)
+$rootName = $PackageLayoutAppRoot
+$required = @($PackageLayoutRequiredFiles.Values | ForEach-Object { Get-PackageEntryPath $_ })
 
 function Read-ZipText([IO.Compression.ZipArchive]$Archive, [string]$Name) {
     $entry = $Archive.GetEntry($Name)

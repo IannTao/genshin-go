@@ -6,6 +6,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'package-layout.ps1')
+
 # Assemble one runnable Windows nightly: the NSH-packaged launcher (runner plus
 # its bundle) with the in-game agent staged at GenshinGoAgent/GenshinGoAgent.dll.
 # Both builds are release builds and any failure fails the caller.
@@ -13,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 $zip = [IO.Path]::GetFullPath($ZipPath)
 $outputRoot = Join-Path ([IO.Path]::GetDirectoryName($zip)) ('nightly-' + [guid]::NewGuid().ToString('N'))
-$appName = 'Genshin-Go'
+$appName = $PackageLayoutAppRoot
 
 # `nsh package` builds its generated runner in `.nsh/rust`, a workspace of its
 # own, so this repository's `[profile.release]` does not reach it: the release
@@ -61,9 +63,10 @@ try {
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
-        foreach ($required in @(
-                "$appName/$appName.exe",
-                "$appName/GenshinGoAgent/GenshinGoAgent.dll")) {
+        $requiredEntries = @(
+            (Get-PackageEntryPath $PackageLayoutRequiredFiles.Launcher),
+            (Get-PackageEntryPath $PackageLayoutRequiredFiles.Agent))
+        foreach ($required in $requiredEntries) {
             if ($entries -notcontains $required) { throw "nightly zip 缺少 $required" }
         }
         Write-Host "已生成 $zip"
