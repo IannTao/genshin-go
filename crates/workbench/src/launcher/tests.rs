@@ -21,8 +21,8 @@ use genshin_go_ui::tokens::{
     PRIMARY_BG, PRIMARY_INK, SURFACE, TABLE_HEADER,
 };
 use nsh_core::{
-    ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId, Points,
-    element::Root, prelude::*,
+    ApproxTextEngine, Bounds, Color, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
+    Points, element::Root, prelude::*,
 };
 use std::{
     cell::RefCell,
@@ -600,6 +600,15 @@ const SETTINGS_TAB_IDS: [(&str, &str); 4] = [
     ("settings-tab-about", "settings-tab-indicator-about"),
 ];
 
+/// Seed state a page contract is evaluated against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PageDataState {
+    /// No UID, no authorization, no imported records.
+    Empty,
+    /// One active UID with authorization, roster, inventory, wishes, and achievements.
+    Filled,
+}
+
 struct LayoutHarness {
     core: Core<ApproxTextEngine>,
     node_test_ids: HashMap<NodeId, String>,
@@ -608,8 +617,10 @@ struct LayoutHarness {
     parents: HashMap<NodeId, NodeId>,
     attached: HashSet<NodeId>,
     hidden: HashSet<NodeId>,
+    horizontal_scrolls: HashSet<NodeId>,
     texts: HashMap<NodeId, String>,
     labels: HashMap<NodeId, String>,
+    backgrounds: HashMap<NodeId, u32>,
     root: Rc<TempDirGuard>,
     discovered: Vec<PathBuf>,
     saved: Option<PathBuf>,
@@ -738,8 +749,10 @@ impl LayoutHarness {
             parents: HashMap::new(),
             attached: HashSet::new(),
             hidden: HashSet::new(),
+            horizontal_scrolls: HashSet::new(),
             texts: HashMap::new(),
             labels: HashMap::new(),
+            backgrounds: HashMap::new(),
             root,
             discovered,
             saved,
@@ -845,6 +858,14 @@ impl LayoutHarness {
                     } else {
                         self.hidden.remove(&id);
                     }
+                    self.backgrounds.insert(id, style.background_color.0);
+                }
+                MountItem::ScrollConfig { id, horizontal, .. } => {
+                    if horizontal {
+                        self.horizontal_scrolls.insert(id);
+                    } else {
+                        self.horizontal_scrolls.remove(&id);
+                    }
                 }
                 MountItem::Text { id, text, .. } => {
                     self.texts.insert(id, text.text.clone());
@@ -854,9 +875,11 @@ impl LayoutHarness {
                     self.parents.remove(&id);
                     self.attached.remove(&id);
                     self.hidden.remove(&id);
+                    self.horizontal_scrolls.remove(&id);
                     self.node_test_ids.remove(&id);
                     self.texts.remove(&id);
                     self.labels.remove(&id);
+                    self.backgrounds.remove(&id);
                 }
                 _ => {}
             }
@@ -1014,6 +1037,18 @@ impl LayoutHarness {
         frames
     }
 
+    /// Whether `id` sits inside a horizontally scrollable viewport, where
+    /// content is allowed to be wider than the window.
+    fn inside_horizontal_scroll(&self, mut id: NodeId) -> bool {
+        while let Some(&parent) = self.parents.get(&id) {
+            if self.horizontal_scrolls.contains(&parent) {
+                return true;
+            }
+            id = parent;
+        }
+        false
+    }
+
     fn assert_prefix_within_viewport(&self, prefix: &str, viewport_width: f32) {
         let frames = self.absolute_frames_with_prefix(prefix);
         assert!(
@@ -1023,6 +1058,13 @@ impl LayoutHarness {
         let mut seen = HashSet::new();
         for (test_id, frame) in &frames {
             assert!(seen.insert(test_id.clone()), "duplicate test_id {test_id}");
+            if self
+                .ids
+                .get(test_id)
+                .is_some_and(|&id| self.inside_horizontal_scroll(id))
+            {
+                continue;
+            }
             let right = frame.origin.x.0 + frame.size.width.0;
             assert!(
                 frame.origin.x.0 >= -0.5 && right <= viewport_width + 1.0,
@@ -1065,11 +1107,45 @@ impl LayoutHarness {
         }
     }
 
+    /// Visible nodes whose resolved background is the primary action fill.
+    ///
+    /// `primary_button` and the few direct `PRIMARY_BG` action buttons are the
+    /// only places the palette uses this fill, so matching the resolved token
+    /// counts primary actions without depending on per-page test-id naming.
+    fn primary_action_nodes(&self) -> Vec<String> {
+        let fills = [
+            Color::from(PRIMARY_BG.light).0,
+            Color::from(PRIMARY_BG.dark).0,
+        ];
+        let mut nodes = self
+            .backgrounds
+            .iter()
+            .filter(|(id, color)| fills.contains(color) && self.is_visible(**id))
+            .map(|(&id, _)| {
+                self.node_test_ids
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| format!("node-{id}"))
+            })
+            .collect::<Vec<_>>();
+        nodes.sort();
+        nodes
+    }
+
+    fn assert_single_primary_action(&self, label: &str) {
+        let primaries = self.primary_action_nodes();
+        assert!(
+            primaries.len() <= 1,
+            "{label}: single screen must hold at most one primary action, found {primaries:?}"
+        );
+    }
+
     fn assert_page_ui_contract(
         &mut self,
         nav_test_id: &str,
         expected_title: &str,
         content_prefix: &str,
+        data_state: PageDataState,
     ) {
         self.press(nav_test_id);
         let title = self.text("launcher-page-title");
@@ -1078,55 +1154,71 @@ impl LayoutHarness {
             "{nav_test_id}: expected title '{expected_title}', got '{title}'"
         );
 
-        self.set_viewport(1040.0, 720.0);
-        assert_eq!(self.label("launcher-theme-toggle"), "切换深色模式");
-        assert!(
-            (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_EXPANDED_WIDTH).abs() < 0.5,
-            "{nav_test_id}: expected expanded sidebar width {SIDEBAR_EXPANDED_WIDTH}"
-        );
-        self.assert_prefix_within_viewport(content_prefix, 1040.0);
-        self.assert_prefix_within_viewport("launcher-", 1040.0);
-        self.assert_no_technical_jargon(&format!("{nav_test_id} light wide"));
+        // Normalize to the default appearance before walking the matrix.
+        if self.label("launcher-theme-toggle") == "切换浅色模式" {
+            self.press("launcher-theme-toggle");
+        }
+        if self.label("launcher-sidebar-toggle") == "展开侧栏" {
+            self.press("launcher-sidebar-toggle");
+        }
 
-        self.press("launcher-theme-toggle");
-        self.press("launcher-sidebar-toggle");
-        assert_eq!(self.label("launcher-theme-toggle"), "切换浅色模式");
-        assert!(
-            (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_COLLAPSED_WIDTH).abs() < 0.5,
-            "{nav_test_id}: expected collapsed sidebar width {SIDEBAR_COLLAPSED_WIDTH}"
-        );
-        self.assert_prefix_within_viewport(content_prefix, 1040.0);
-        self.assert_prefix_within_viewport("launcher-", 1040.0);
-        self.assert_no_technical_jargon(&format!("{nav_test_id} dark wide"));
+        for (width, height) in [(1040.0, 720.0), (760.0, 600.0)] {
+            self.set_viewport(width, height);
+            for dark in [false, true] {
+                let is_dark = self.label("launcher-theme-toggle") == "切换浅色模式";
+                if is_dark != dark {
+                    self.press("launcher-theme-toggle");
+                }
+                for collapsed in [false, true] {
+                    let is_collapsed = self.label("launcher-sidebar-toggle") == "展开侧栏";
+                    if is_collapsed != collapsed {
+                        self.press("launcher-sidebar-toggle");
+                    }
+                    let expected_width = if collapsed {
+                        SIDEBAR_COLLAPSED_WIDTH
+                    } else {
+                        SIDEBAR_EXPANDED_WIDTH
+                    };
+                    assert!(
+                        (self.frame("launcher-sidebar").size.width.0 - expected_width).abs() < 0.5,
+                        "{nav_test_id}: expected sidebar width {expected_width} for collapsed={collapsed}"
+                    );
+                    assert_eq!(
+                        self.label("launcher-theme-toggle") == "切换浅色模式",
+                        dark,
+                        "{nav_test_id}: theme toggle did not reach dark={dark}"
+                    );
+                    let label = format!(
+                        "{nav_test_id} {width}x{height} dark={dark} collapsed={collapsed} {data_state:?}"
+                    );
+                    self.assert_prefix_within_viewport(content_prefix, width);
+                    self.assert_prefix_within_viewport("launcher-", width);
+                    self.assert_no_technical_jargon(&label);
+                    self.assert_single_primary_action(&label);
+                }
+            }
+        }
 
-        self.set_viewport(760.0, 600.0);
-        self.assert_prefix_within_viewport(content_prefix, 760.0);
-        self.assert_prefix_within_viewport("launcher-", 760.0);
-        self.assert_no_technical_jargon(&format!("{nav_test_id} dark narrow"));
+        if data_state == PageDataState::Empty {
+            // Issue #183: the tightest supported content width is 280px; with
+            // the icon-only sidebar that is a 353px viewport. The matrix ends
+            // dark + collapsed, so this keeps the original tightest state.
+            self.set_viewport(353.0, 600.0);
+            assert!(
+                (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_COLLAPSED_WIDTH).abs() < 0.5,
+                "{nav_test_id}: expected collapsed sidebar at the 280px content breakpoint"
+            );
+            self.assert_prefix_within_viewport(content_prefix, 353.0);
+            self.assert_prefix_within_viewport("launcher-", 353.0);
+            self.assert_no_technical_jargon(&format!("{nav_test_id} tight narrow"));
+        }
 
-        // Issue #183: the tightest supported content width is 280px; with the
-        // icon-only sidebar that is a 353px viewport.
-        self.set_viewport(353.0, 600.0);
-        assert!(
-            (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_COLLAPSED_WIDTH).abs() < 0.5,
-            "{nav_test_id}: expected collapsed sidebar at the 280px content breakpoint"
-        );
-        self.assert_prefix_within_viewport(content_prefix, 353.0);
-        self.assert_prefix_within_viewport("launcher-", 353.0);
-        self.assert_no_technical_jargon(&format!("{nav_test_id} tight narrow"));
-
-        self.press("launcher-theme-toggle");
-        self.set_viewport(760.0, 600.0);
-        self.press("launcher-sidebar-toggle");
-        assert_eq!(self.label("launcher-theme-toggle"), "切换深色模式");
-        assert!(
-            (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_EXPANDED_WIDTH).abs() < 0.5,
-            "{nav_test_id}: expected restored sidebar width {SIDEBAR_EXPANDED_WIDTH}"
-        );
-        self.assert_prefix_within_viewport(content_prefix, 760.0);
-        self.assert_prefix_within_viewport("launcher-", 760.0);
-        self.assert_no_technical_jargon(&format!("{nav_test_id} light narrow"));
-
+        if self.label("launcher-theme-toggle") == "切换浅色模式" {
+            self.press("launcher-theme-toggle");
+        }
+        if self.label("launcher-sidebar-toggle") == "展开侧栏" {
+            self.press("launcher-sidebar-toggle");
+        }
         self.set_viewport(1040.0, 720.0);
     }
 }
@@ -2057,6 +2149,69 @@ fn seed_game_sign_in_record(db: &LocalDb, account: &VerifiedAccount) -> Result<(
             updated_at: SAMPLE_WALL,
         },
     )
+}
+
+/// Seeds the filled contract state: one active UID with a verified account,
+/// roster, inventory, imported wishes, and completed achievements.
+fn seed_filled_workbench(db: &LocalDb) -> Result<VerifiedAccount, String> {
+    const UID: &str = "123450541";
+
+    let profile = db.save_authorization(
+        Authorization {
+            account_id: "200000001".into(),
+            cookie_header: "account_id_v2=fixture; ltoken=fixture".into(),
+            community_cookie: Some("ltoken_v2=fixture".into()),
+        },
+        UID,
+        None,
+    )?;
+    let account = profile
+        .account
+        .ok_or_else(|| "missing seeded account".to_owned())?;
+    seed_game_sign_in_record(db, &account)?;
+
+    crate::roster::save_captured(
+        db,
+        UID,
+        &[preset_character("guid-anemo", "Anemo")],
+        1_760_000_000_000,
+        1_760_000_000_100,
+    )?;
+    let inventory = crate::inventory::archive::Inventory {
+        weapons: vec![crate::inventory::archive::Weapon {
+            key: "DullBlade".into(),
+            level: 20,
+            ascension: 1,
+            refinement: 1,
+            location: None,
+            lock: Some(false),
+            extra: std::collections::BTreeMap::default(),
+        }],
+        artifacts: vec![preset_artifact(
+            "GladiatorsFinale",
+            "flower",
+            20,
+            "hp",
+            Some("Traveler"),
+            &[],
+        )],
+        materials: std::collections::BTreeMap::default(),
+    };
+    crate::inventory::save_captured_inventory(db, UID, &inventory, 1_760_000_000_000)?;
+    crate::achievements::store::save_captured_completions(db, UID, &[80_001, 83_009])?;
+
+    let fixture =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/uigf-v4.0-initial.json");
+    let archive = crate::wishes::archive::Archive::read(&fixture)?;
+    let group = archive
+        .groups
+        .first()
+        .ok_or_else(|| "wish fixture has no group".to_owned())?;
+    let plan = crate::wishes::store::preview(db, UID, group)?;
+    crate::wishes::store::import(db, group, &plan)?;
+
+    db.select_uid(UID, false)?;
+    Ok(account)
 }
 
 fn assert_within_width(inner: Bounds<Points>, outer: Bounds<Points>, label: &str) {
@@ -5204,7 +5359,12 @@ fn about_page_lists_five_license_entries_in_every_appearance_form() -> Result<()
     ];
 
     let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
-    app.assert_page_ui_contract("nav-settings", "系统设置", "settings-");
+    app.assert_page_ui_contract(
+        "nav-settings",
+        "系统设置",
+        "settings-",
+        PageDataState::Empty,
+    );
     app.press("settings-tab-about");
 
     for (entry_id, badge_id, name, badge) in ENTRIES {
@@ -5867,7 +6027,7 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
         ("nav-encyclopedia", "游戏资料库", "encyclopedia-"),
         ("nav-plugins", "插件管理", "plugins-"),
     ] {
-        app.assert_page_ui_contract(nav_id, title, prefix);
+        app.assert_page_ui_contract(nav_id, title, prefix, PageDataState::Empty);
         if let Some(empty_state) = match nav_id {
             "nav-wishes" => Some("wishes-empty-state"),
             "nav-inventory" => Some("inventory-empty-state"),
@@ -5893,6 +6053,84 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
                 !app.has("game-sign-in-card"),
                 "未授权空态不应挂载空壳 game-sign-in-card"
             );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
+    const UID: &str = "123450541";
+
+    let mut app = LayoutHarness::open_prepared(
+        1040.0,
+        720.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            seed_filled_workbench(db)?;
+            Ok(())
+        },
+    )?;
+
+    for (nav_id, title, prefix) in [
+        ("nav-home", "首页", "home-"),
+        ("nav-game", "游戏管理", "game-"),
+        ("nav-community", "米游社", "account-"),
+        ("nav-profile", "角色资料", "profile-"),
+        ("nav-settings", "系统设置", "settings-"),
+        ("nav-wishes", "祈愿分析", "wish-"),
+        ("nav-inventory", "背包仓库", "inventory-"),
+        ("nav-achievements", "成就管理", "achievement-"),
+        ("nav-encyclopedia", "游戏资料库", "encyclopedia-"),
+        ("nav-plugins", "插件管理", "plugins-"),
+    ] {
+        app.assert_page_ui_contract(nav_id, title, prefix, PageDataState::Filled);
+        match nav_id {
+            "nav-home" => assert!(
+                app.text("home-current-uid-value").contains(UID),
+                "填充态首页必须显示当前 UID"
+            ),
+            "nav-community" => {
+                assert!(
+                    app.has("game-sign-in-card"),
+                    "已授权填充态应渲染游戏签到卡片"
+                );
+                assert!(
+                    app.text("account-authorization-card").contains("有效"),
+                    "已授权填充态应显示有效授权"
+                );
+            }
+            "nav-profile" => {
+                assert_eq!(
+                    app.text("profile-active-uid"),
+                    format!("当前游戏 UID：{UID}")
+                );
+                assert!(
+                    app.has("roster-character-open-Traveler-Anemo"),
+                    "填充态角色资料应挂载捕获到的角色"
+                );
+            }
+            "nav-wishes" => {
+                assert!(
+                    !app.has("wishes-empty-state") && app.has("wish-pool-character"),
+                    "有记录祈愿页不应再显示空态"
+                );
+            }
+            "nav-inventory" => {
+                assert!(
+                    !app.has("inventory-empty-state") && app.has("inventory-summary"),
+                    "有记录背包页不应再显示空态"
+                );
+            }
+            "nav-achievements" => {
+                assert!(
+                    !app.has("achievements-empty-state") && app.has("achievement-overview"),
+                    "有记录成就页不应再显示空态"
+                );
+            }
+            _ => {}
         }
     }
     Ok(())

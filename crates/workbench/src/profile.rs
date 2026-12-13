@@ -4,8 +4,8 @@ use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::components::{
-    action_button, alert_banner, button, focusable_button, segment_button, segmented_control,
-    styled_input,
+    action_button, alert_banner, focusable_button, primary_button, segment_button,
+    segmented_control, styled_input,
 };
 use genshin_go_ui::keyboard::{FocusHandle, restore_focus};
 use genshin_go_ui::tokens::{BORDER, CARD, INK, Tone};
@@ -173,7 +173,7 @@ fn uid_creation(
                 .value(move || input.get())
                 .on_change(move |value: &str| input.set(value.to_owned())),
         )
-        .child(button("创建 UID 数据空间", move || {
+        .child(primary_button("创建 UID 数据空间", move || {
             let value = input.get_untracked();
             let uid = value.trim();
             if uid.is_empty()

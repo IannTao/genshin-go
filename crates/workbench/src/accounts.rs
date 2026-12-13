@@ -4,7 +4,7 @@ use crate::launcher::MiyoushePort;
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
 use genshin_go_ui::components::{ConfirmDialogProps, alert_banner, confirm_dialog, tone_badge};
-use genshin_go_ui::components::{button, card_surface, focusable_button};
+use genshin_go_ui::components::{button, card_surface, focusable_button, primary_button_style};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::INK;
 use genshin_go_ui::tokens::Tone;
@@ -217,7 +217,7 @@ fn saved_account_view(
                         focus_add_button.set(false);
                         genshin_go_ui::keyboard::restore_focus(handle);
                     }
-                    add_button
+                    primary_button_style(add_button)
                 }))
                 .into_element();
         };
