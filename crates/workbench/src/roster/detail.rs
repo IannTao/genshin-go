@@ -6,7 +6,8 @@ use crate::{
     local_db::LocalDb,
     presets::{Slot, auto_wear::AutoWearSession},
 };
-use genshin_go_ui::components::{action_button, secondary_button_style};
+use genshin_go_ui::components::{action_button, alert_banner, secondary_button_style};
+use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::{body_text, control_text, muted_text};
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
@@ -236,7 +237,13 @@ fn artifacts(
         .map(|artifact| (artifact.slot_key.as_str(), artifact))
         .collect();
     if let Some(error) = artifact_error {
-        section = section.child(control_text(format!("无法读取圣遗物快照：{error}")));
+        section = section.child(alert_banner(
+            Tone::Danger,
+            format!(
+                "无法读取圣遗物快照：{}",
+                crate::error_text::local_db(&error)
+            ),
+        ));
     } else if let Some(captured_at) = captured_at {
         section = section.child(labeled(
             "profile-character-detail-artifact-time",

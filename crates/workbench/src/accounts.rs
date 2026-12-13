@@ -1,8 +1,9 @@
 //! Account authorization UI; external effects use the application's environment.
+use crate::error_text::status_banner;
 use crate::launcher::MiyoushePort;
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
-use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog, tone_badge};
+use genshin_go_ui::components::{ConfirmDialogProps, alert_banner, confirm_dialog, tone_badge};
 use genshin_go_ui::components::{button, card_surface, focusable_button};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::INK;
@@ -52,7 +53,9 @@ fn qr_element(url: &str) -> impl IntoElement + use<> {
             .test_id("authorization-qr")
             .label("米游社授权二维码")
             .into_element(),
-        Err(error) => control_text(error).into_element(),
+        Err(error) => {
+            alert_banner(Tone::Danger, crate::error_text::sanitize(&error)).into_element()
+        }
     }
 }
 
@@ -311,7 +314,7 @@ impl AccountControls {
                             .tabular_nums()
                     })
             }))
-            .child(control_text(move || self.message.get()).tabular_nums())
+            .child(status_banner(self.message))
             .child(dynamic(move || match scan.get() {
                 Scan::Ready(url) => Some(qr_element(&url)),
                 Scan::Idle | Scan::Creating | Scan::Verifying | Scan::Retry => None,
@@ -495,7 +498,10 @@ impl AccountControls {
                 self.message.set("已移除米游社授权，已保留 UID 数据".into());
             }
             Err(error) => {
-                self.message.set(format!("移除账号失败：{error}"));
+                self.message.set(format!(
+                    "移除账号失败：{}",
+                    crate::error_text::local_db(&error)
+                ));
                 genshin_go_ui::keyboard::restore_focus(self.removal_handle.get_untracked());
             }
         }
@@ -626,7 +632,10 @@ fn commit_authorization(
             message.set(status.into());
         }
         Err(error) => {
-            let mut status = format!("保存米游社授权失败：{error}");
+            let mut status = format!(
+                "保存米游社授权失败：{}",
+                crate::error_text::local_db(&error)
+            );
             match db.and_then(LocalDb::load_profile) {
                 Ok(state) => profile.set(state),
                 Err(_) => status.push_str("。请重新打开启动器"),

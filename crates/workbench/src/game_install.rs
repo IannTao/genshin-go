@@ -1,5 +1,6 @@
 //! Connects the launcher UI to resumable installation operations.
 
+use crate::error_text::banner_for_text;
 use crate::launcher::{DesktopHost, DirectoryPurpose};
 use genshin_go_ui::components::{
     ProgressSize, ProgressTone, action_button, button, card_heading, card_surface, primary_button,
@@ -1361,12 +1362,10 @@ impl InstallSession {
                 ProgressSize::Regular,
             ))
             .child(self.task_status(true))
-            .child(when(
-                move || state.with(|view| view.notice.is_some()),
-                move || {
-                    control_text(move || state.with(|view| view.notice.clone().unwrap_or_default()))
-                },
-            ))
+            .child(dynamic(move || {
+                let text = state.with(|view| view.notice.clone().unwrap_or_default());
+                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+            }))
             .child(
                 view()
                     .w_full()
@@ -1457,10 +1456,10 @@ impl InstallSession {
                         Tone::Neutral,
                     )),
             )
-            .child(
-                control_text(move || notice_state.with(InstallView::verify_notice_or_default))
-                    .tabular_nums(),
-            )
+            .child(dynamic(move || {
+                let text = notice_state.with(InstallView::verify_notice_or_default);
+                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+            }))
             .child(when(
                 move || {
                     scan_progress_state.with(|view| {
@@ -1714,10 +1713,10 @@ impl InstallSession {
                         Tone::Neutral,
                     )),
             )
-            .child(
-                control_text(move || notice_state.with(InstallView::update_notice_or_default))
-                    .tabular_nums(),
-            )
+            .child(dynamic(move || {
+                let text = notice_state.with(InstallView::update_notice_or_default);
+                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+            }))
             .child(when(
                 move || {
                     progress_state.with(|view| {
@@ -1840,10 +1839,10 @@ impl InstallSession {
                         .text_color(INK)
                 },
             ))
-            .child(
-                control_text(move || notice_state.with(InstallView::preload_notice_or_default))
-                    .tabular_nums(),
-            )
+            .child(dynamic(move || {
+                let text = notice_state.with(InstallView::preload_notice_or_default);
+                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+            }))
             .child(when(
                 move || {
                     progress_state.with(|view| {
@@ -1958,10 +1957,16 @@ impl InstallSession {
                 move || state.with(|view| view.phase == InstallPhase::Setup),
                 Styled::hidden,
             )
-            .child(
-                control_text(move || state.with(|view| view.phase.message(show_reason).to_owned()))
-                    .tabular_nums(),
-            )
+            .child(dynamic(move || {
+                let text = state.with(|view| view.phase.message(show_reason).to_owned());
+                if text.trim().is_empty() {
+                    None
+                } else if state.with(|view| matches!(view.phase, InstallPhase::Interrupted(_))) {
+                    Some(banner_for_text(&text).into_element())
+                } else {
+                    Some(control_text(text).tabular_nums().into_element())
+                }
+            }))
             .child(when(
                 move || {
                     state.with(|view| {

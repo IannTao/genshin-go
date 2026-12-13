@@ -1,10 +1,8 @@
 use super::{Page, WorkbenchAppearance};
 use genshin_go_ui::components::{
-    IconSize, StyledTooltipProps, TooltipOffset, icon_svg, styled_tooltip,
+    IconSize, StyledTooltipProps, TooltipOffset, hairline, icon_svg, styled_tooltip,
 };
-use genshin_go_ui::tokens::{
-    BORDER, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, SURFACE,
-};
+use genshin_go_ui::tokens::{INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, SURFACE};
 use genshin_go_ui::typography::{control_text, muted_text, page_title};
 use nsh_core::AccessibilityCurrent;
 use nsh_core::prelude::*;
@@ -19,7 +17,7 @@ pub(super) fn sidebar(
     let settings = view()
         .test_id("launcher-sidebar-bottom")
         .gap_2()
-        .child(view().h(px(1.0)).bg(BORDER))
+        .child(hairline())
         .child(page_button(page, Page::Settings, appearance));
     view()
         .test_id("launcher-sidebar")

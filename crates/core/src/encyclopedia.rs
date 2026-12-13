@@ -231,31 +231,32 @@ pub struct Data {
 impl Data {
     /// Parses, checksums, type-checks and validates one raw `encyclopedia-v3` pack.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let pack = GamePack::<EntityCatalog>::from_bytes(bytes)
-            .map_err(|error| format!("游戏资料包格式无效：{error}"))?;
+        let pack = GamePack::<EntityCatalog>::from_bytes(bytes).map_err(|error| {
+            format!("游戏资料包无法读取：{}", crate::player_error::data(&error))
+        })?;
         Self::from_pack(pack)
     }
 
     fn from_pack(pack: GamePack<EntityCatalog>) -> Result<Self, String> {
         let meta = pack.meta();
-        for (field, value) in [
-            ("gameVersion", meta.game_version.as_str()),
-            ("sourceRevision", meta.source_revision.as_str()),
-            ("generatedAt", meta.generated_at.as_str()),
+        for value in [
+            meta.game_version.as_str(),
+            meta.source_revision.as_str(),
+            meta.generated_at.as_str(),
         ] {
             if value.trim().is_empty() {
-                return Err(format!("游戏资料包缺少 {field}"));
+                return Err("游戏资料包缺少必要信息，请重新下载资料包。".into());
             }
         }
         let game_version = meta.game_version.clone();
         let source_revision = meta.source_revision.clone();
         let generated_at = meta.generated_at.clone();
         let catalog = pack.into_body();
-        catalog
-            .validate()
-            .map_err(|error| format!("游戏资料包强类型校验失败：{error}"))?;
+        catalog.validate().map_err(|error| {
+            format!("游戏资料包校验失败：{}", crate::player_error::data(&error))
+        })?;
         if catalog.growth_table.is_none() {
-            return Err("游戏资料包缺少 growthTable".into());
+            return Err("游戏资料包缺少养成资料，请重新下载资料包。".into());
         }
         validate_categories(&catalog)?;
         let references = build_references(&catalog);
@@ -1280,8 +1281,7 @@ impl Encyclopedia {
         let Some(_guard) = RefreshGuard::acquire(&self.inner.refreshing) else {
             return Err("正在检查更新，请稍候再重置；资料包缓存保持不变".into());
         };
-        let data = bundled_data()
-            .map_err(|error| format!("读取内置资料包失败：{error}；资料包缓存保持不变"))?;
+        let data = bundled_data().map_err(|error| format!("{error}；资料包缓存保持不变"))?;
         let cache_path = &self.inner.cache_path;
         let backup_path = reset_backup_path(cache_path);
         match rename(cache_path, &backup_path) {
@@ -1340,7 +1340,12 @@ impl Encyclopedia {
         match local_override {
             Ok(Some(path)) => {
                 let data = fs::read(&path)
-                    .map_err(|error| format!("读取自定义游戏资料包失败：{error}"))
+                    .map_err(|error| {
+                        format!(
+                            "读取自定义游戏资料包失败：{}",
+                            crate::player_error::io(&error)
+                        )
+                    })
                     .and_then(|bytes| Data::parse(&bytes));
                 return match data {
                     Ok(data) => Ok(Self::new(Startup {
@@ -1509,8 +1514,10 @@ impl Encyclopedia {
         write: impl FnOnce(&Path, u64, &str) -> Result<(), String>,
     ) -> Result<(), String> {
         let data = Data::parse(bytes)?;
-        let document = std::str::from_utf8(trim_newlines(bytes))
-            .map_err(|error| format!("游戏资料包不是有效的 UTF-8：{error}"))?;
+        let document = std::str::from_utf8(trim_newlines(bytes)).map_err(|error| {
+            log::warn!("游戏资料包不是有效的 UTF-8：{error}");
+            "游戏资料包内容无法识别，请重新下载。".to_owned()
+        })?;
         write(&self.inner.cache_path, now, document)
             .map_err(|error| format!("写入本地游戏资料包缓存失败：{error}"))?;
         let version = data.game_version.clone();
@@ -1596,18 +1603,27 @@ fn read_cache_meta(path: &Path) -> Result<Option<CacheMeta>, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("读取本地游戏资料包缓存失败：{error}")),
+        Err(error) => {
+            return Err(format!(
+                "读取本地游戏资料包缓存失败：{}",
+                crate::player_error::io(&error)
+            ));
+        }
     };
     if bytes.len() > MAX_DOCUMENT_BYTES * 2 {
         return Err("本地游戏资料包缓存超过大小限制".into());
     }
-    let cache: CacheFile = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("本地游戏资料包缓存格式无效：{error}"))?;
+    let cache: CacheFile = serde_json::from_slice(&bytes).map_err(|error| {
+        format!(
+            "本地游戏资料包缓存无法读取：{}",
+            crate::player_error::json(&error)
+        )
+    })?;
     if cache.fetched_at == 0 {
         return Err("本地游戏资料包缓存缺少下载时间".into());
     }
     let game_version = document_game_version(cache.document.as_bytes())
-        .ok_or_else(|| "本地游戏资料包缓存缺少 gameVersion".to_owned())?;
+        .ok_or_else(|| "本地游戏资料包缓存缺少版本信息，请重新下载资料包".to_owned())?;
     Ok(Some(CacheMeta {
         fetched_at: cache.fetched_at,
         game_version,
@@ -1646,13 +1662,22 @@ fn read_cache(path: &Path) -> Result<Option<(u64, Arc<Data>)>, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("读取本地游戏资料包缓存失败：{error}")),
+        Err(error) => {
+            return Err(format!(
+                "读取本地游戏资料包缓存失败：{}",
+                crate::player_error::io(&error)
+            ));
+        }
     };
     if bytes.len() > MAX_DOCUMENT_BYTES * 2 {
         return Err("本地游戏资料包缓存超过大小限制".into());
     }
-    let cache: CacheFile = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("本地游戏资料包缓存格式无效：{error}"))?;
+    let cache: CacheFile = serde_json::from_slice(&bytes).map_err(|error| {
+        format!(
+            "本地游戏资料包缓存无法读取：{}",
+            crate::player_error::json(&error)
+        )
+    })?;
     if cache.fetched_at == 0 {
         return Err("本地游戏资料包缓存缺少下载时间".into());
     }
@@ -1666,8 +1691,12 @@ fn write_cache(path: &Path, fetched_at: u64, document: &str) -> Result<(), Strin
         fetched_at,
         document: document.to_owned(),
     };
-    let bytes =
-        serde_json::to_vec(&cache).map_err(|error| format!("序列化游戏资料包缓存失败：{error}"))?;
+    let bytes = serde_json::to_vec(&cache).map_err(|error| {
+        format!(
+            "无法编码游戏资料包缓存：{}",
+            crate::player_error::json(&error)
+        )
+    })?;
     atomic_write(path, &bytes)
 }
 

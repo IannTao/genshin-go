@@ -1,21 +1,19 @@
 use super::{archive::Record, store};
 use crate::encyclopedia::{Data, Encyclopedia};
+use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
-use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
-use genshin_go_ui::components::{button, focusable_button, selectable_button};
+use genshin_go_ui::components::{
+    BadgeTone, ConfirmDialogProps, button, card_surface, confirm_dialog, empty_state,
+    focusable_button, pill_badge, progress_bar, selectable_button, styled_input,
+};
 use genshin_go_ui::keyboard::{
-    FocusHandle, register_button, register_button_with_handle, register_input, restore_focus,
+    FocusHandle, register_button, register_button_with_handle, restore_focus,
 };
 use genshin_go_ui::spacing::RADIUS_INDICATOR;
-use genshin_go_ui::tokens::{ACCENT, BORDER, CARD, CONTROL, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
 use genshin_go_ui::tokens::{
-    CATEGORY_PALETTE, HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK,
-    SOLID_BADGE_INK,
+    BORDER, CARD, CATEGORY_PALETTE, CONTROL, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, SOLID_BADGE_INK,
 };
-use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, detail_title, meta_text, muted_text,
-};
-use nsh_core::element::input;
+use genshin_go_ui::typography::{body_text, card_heading, control_text, detail_title, meta_text};
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
 use std::{
@@ -174,24 +172,16 @@ impl Browse {
         use nsh_core::element::Styled;
 
         let no_uid = computed(move || profile.get().active_uid.is_none());
-        register_input(
-            input()
-                .test_id("achievement-search")
-                .label("搜索成就名称、描述或 ID")
-                .placeholder("搜索成就名称、描述或 ID")
-                .h(px(36.0))
-                .px_3()
-                .rounded(px(6.0))
-                .bg(CARD)
-                .border_1()
-                .border_color(BORDER)
-                .style_when(move || no_uid.get(), Styled::hidden)
-                .value(move || self.query.get())
-                .on_change(move |value: &str| {
-                    self.query.set(value.to_owned());
-                    self.position.set((String::new(), 0));
-                }),
-        )
+        styled_input()
+            .test_id("achievement-search")
+            .label("搜索成就名称、描述或 ID")
+            .placeholder("搜索成就名称、描述或 ID")
+            .style_when(move || no_uid.get(), Styled::hidden)
+            .value(move || self.query.get())
+            .on_change(move |value: &str| {
+                self.query.set(value.to_owned());
+                self.position.set((String::new(), 0));
+            })
     }
 }
 
@@ -199,7 +189,7 @@ impl Browse {
 struct UidProgress {
     db: crate::local_db::LocalDb,
     uid: String,
-    message: Signal<Option<(String, String)>>,
+    message: Signal<Option<(String, Notice)>>,
     revision: Signal<u64>,
 }
 
@@ -224,12 +214,12 @@ impl UidProgress {
                 self.message.set(None);
                 self.revision.update(|value| *value += 1);
             }
-            Err(error) => self.notify(format!("保存成就失败：{error}")),
+            Err(error) => self.notify(danger(format!("保存成就失败：{error}"))),
         }
     }
 
-    fn notify(&self, message: String) {
-        self.message.set(Some((self.uid.clone(), message)));
+    fn notify(&self, notice: Notice) {
+        self.message.set(Some((self.uid.clone(), notice)));
     }
 }
 
@@ -238,7 +228,7 @@ pub(super) struct Context {
     pub(super) profile: Signal<Profile>,
     pub(super) revision: Signal<u64>,
     pub(super) is_narrow: Rc<dyn Fn() -> bool>,
-    pub(super) message: Signal<Option<(String, String)>>,
+    pub(super) message: Signal<Option<(String, Notice)>>,
     pub(super) encyclopedia: Option<Encyclopedia>,
 }
 
@@ -270,20 +260,27 @@ pub(super) fn section(context: Context) -> View {
     view().gap_3().child(dynamic(move || {
         revision.get();
         let Some(uid) = profile.get().active_uid else {
-            return view().test_id("achievements-empty-state").gap_2().child(
-                control_text("请在角色资料中创建或选择游戏 UID").font_weight(FontWeight::BOLD),
-            );
+            return empty_state(
+                "请在角色资料中创建或选择游戏 UID",
+                "选择游戏 UID 后，才能查看并记录该 UID 的成就进度。",
+                None,
+            )
+            .test_id("achievements-empty-state");
         };
         let catalog = match &catalog {
             Ok(Some(catalog)) => catalog.clone(),
-            Ok(None) => return view().child(control_text("游戏资料包暂不可用，无法读取成就数据")),
+            Ok(None) => {
+                return view().child(notice_banner(&Notice::warning(
+                    "游戏资料包暂不可用，无法读取成就数据",
+                )));
+            }
             Err(error) => {
-                return view().child(control_text(format!("无法读取成就数据：{error}")));
+                return view().child(notice_banner(&danger(format!("无法读取成就数据：{error}"))));
             }
         };
         let records = match store::records(&db, &uid) {
             Ok(records) => records,
-            Err(error) => return view().child(control_text(error)),
+            Err(error) => return view().child(notice_banner(&danger(error))),
         };
         let has_records = !records.is_empty();
         let progress = Rc::new(UidProgress {
@@ -313,12 +310,11 @@ pub(super) fn section(context: Context) -> View {
             )
             .child(control_text(format!("成就目录 · 原神 {version}")).tabular_nums())
             .child((!has_records).then(|| {
-                view()
-                    .gap_1()
-                    .child(control_text("暂无成就进度"))
-                    .child(muted_text(
-                        "下一步：点击成就右侧勾选框标记完成，或使用上方「导入 UIAF」导入已有进度。",
-                    ))
+                empty_state(
+                    "暂无成就进度",
+                    "下一步：点击成就右侧勾选框标记完成，或使用上方「导入 UIAF」导入已有进度。",
+                    None,
+                )
             }))
             .child(workspace(&workspace_state))
             .child(dynamic(move || {
@@ -448,11 +444,9 @@ fn workspace_right(state: &WorkspaceState) -> View {
             move || overview_card(&entries, browse)
         }))
         .child(
-            view()
+            card_surface()
                 .test_id("achievement-filter-card")
                 .p_3()
-                .rounded(px(6.0))
-                .bg(CARD)
                 .gap_2()
                 .child(dynamic({
                     let entries = entries.clone();
@@ -465,11 +459,9 @@ fn workspace_right(state: &WorkspaceState) -> View {
                 })),
         )
         .child(
-            view()
+            card_surface()
                 .test_id("achievement-list-card")
                 .p_3()
-                .rounded(px(6.0))
-                .bg(CARD)
                 .gap_2()
                 .child(dynamic({
                     let entries = entries.clone();
@@ -591,15 +583,11 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
 fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
     let listed = catalog_categories(entries);
     let outside = entries.stats(Category::Outside);
-    view()
+    card_surface()
         .test_id("achievement-collection-sidebar")
         .w(px(252.0))
         .flex_shrink_0()
         .p_3()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .gap_2()
         .child(card_heading("成就合辑"))
         .child(collection_button(
@@ -636,11 +624,9 @@ fn collection_sidebar(entries: &Entries, browse: Browse) -> View {
 
 fn narrow_selector(entries: Rc<Entries>, browse: Browse) -> View {
     let current = browse.filters.get().category;
-    view()
+    card_surface()
         .test_id("achievement-collection-switch")
         .p_3()
-        .rounded(px(6.0))
-        .bg(CARD)
         .gap_2()
         .child(
             register_button(
@@ -704,11 +690,8 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
     let category = browse.filters.get().category;
     let stats = entries.stats(category);
     let percent = stats.percentage();
-    view()
+    card_surface()
         .test_id("achievement-overview")
-        .p_4()
-        .rounded(px(6.0))
-        .bg(CARD)
         .gap_2()
         .child(
             view()
@@ -742,57 +725,34 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
                 .items_center()
                 .gap_2()
                 .child(reward_badge(stats.earned_reward, stats.total_reward))
-                .child(
-                    view()
-                        .px_2()
-                        .py_1()
-                        .rounded(px(6.0))
-                        .bg(HIGHLIGHT_BADGE_BG)
-                        .child(
-                            body_text(format!(
-                                "隐藏成就 {}/{}",
-                                stats.hidden_completed, stats.hidden_total
-                            ))
-                            .tabular_nums()
-                            .text_color(HIGHLIGHT_BADGE_INK),
-                        ),
-                ),
+                .child(pill_badge(
+                    format!("隐藏成就 {}/{}", stats.hidden_completed, stats.hidden_total),
+                    BadgeTone::Highlight,
+                )),
         )
-        .child(progress_bar(stats.completed, stats.total))
-        .child(progress_bar(stats.hidden_completed, stats.hidden_total))
+        .child(completion_bar(stats.completed, stats.total))
+        .child(completion_bar(stats.hidden_completed, stats.hidden_total))
 }
 
 #[expect(
     clippy::cast_precision_loss,
     reason = "achievement counts stay far below the exact f32 integer range"
 )]
-fn progress_bar(completed: usize, total: usize) -> View {
+fn completion_bar(completed: usize, total: usize) -> View {
     let width = if total == 0 {
         0.0
     } else {
         (completed as f32 / total as f32).clamp(0.0, 1.0)
     };
-    view()
-        .w_full()
-        .h(px(8.0))
-        .rounded(px(RADIUS_INDICATOR))
-        .overflow_hidden()
-        .bg(BORDER)
-        .child(view().h_full().w(relative(width)).bg(ACCENT))
+    progress_bar(
+        move || width,
+        genshin_go_ui::components::ProgressTone::Accent,
+        genshin_go_ui::components::ProgressSize::Regular,
+    )
 }
 
 fn reward_badge(earned: u32, total: u32) -> View {
-    view()
-        .px_2()
-        .py_1()
-        .rounded(px(6.0))
-        .bg(INFO_BADGE_BG)
-        .child(
-            body_text(format!("原石 {earned}/{total}"))
-                .tabular_nums()
-                .font_weight(FontWeight::BOLD)
-                .text_color(INFO_BADGE_INK),
-        )
+    pill_badge(format!("原石 {earned}/{total}"), BadgeTone::Info)
 }
 
 fn version_label(version: Option<&str>) -> String {
@@ -1098,39 +1058,15 @@ fn stage_badge(number: u32) -> View {
         5 => "V",
         _ => "…",
     };
-    view()
-        .px_2()
-        .py_1()
-        .rounded(px(6.0))
-        .bg(BORDER)
-        .child(meta_text(label).font_weight(FontWeight::BOLD))
+    pill_badge(label, BadgeTone::Neutral)
 }
 
 fn achievement_reward_badge(reward: u32) -> View {
-    view()
-        .px_2()
-        .py_1()
-        .rounded(px(6.0))
-        .bg(INFO_BADGE_BG)
-        .child(
-            meta_text(format!("原石 {reward}"))
-                .tabular_nums()
-                .font_weight(FontWeight::BOLD)
-                .text_color(INFO_BADGE_INK),
-        )
+    pill_badge(format!("原石 {reward}"), BadgeTone::Info)
 }
 
 fn hidden_badge() -> View {
-    view()
-        .px_2()
-        .py_1()
-        .rounded(px(6.0))
-        .bg(HIGHLIGHT_BADGE_BG)
-        .child(
-            meta_text("隐藏")
-                .font_weight(FontWeight::BOLD)
-                .text_color(HIGHLIGHT_BADGE_INK),
-        )
+    pill_badge("隐藏", BadgeTone::Highlight)
 }
 
 #[derive(Clone, Copy)]

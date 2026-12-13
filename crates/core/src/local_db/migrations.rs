@@ -5,13 +5,31 @@ use std::{fs, path::Path, time::Duration};
 pub const SCHEMA_VERSION: u32 = 23;
 
 pub fn database_error(error: &rusqlite::Error) -> String {
-    if let rusqlite::Error::SqliteFailure(code, _) = error
-        && code.code == rusqlite::ErrorCode::ReadOnly
-    {
-        return "本机 SQLite 操作失败：数据库为只读。请确认数据目录可写，并用当前 Windows 用户重新启动启动器"
-            .into();
+    if let rusqlite::Error::SqliteFailure(code, _) = error {
+        match code.code {
+            rusqlite::ErrorCode::ReadOnly => {
+                return "本机数据目录不可写入。请确认目录权限，并用当前 Windows 用户重新启动启动器"
+                    .into();
+            }
+            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {
+                return "本机数据正被其他程序占用，请关闭其他启动器窗口后重试".into();
+            }
+            rusqlite::ErrorCode::DiskFull | rusqlite::ErrorCode::SystemIoFailure => {
+                return "本机磁盘空间不足或读写失败，请清理空间后重试".into();
+            }
+            rusqlite::ErrorCode::DatabaseCorrupt
+            | rusqlite::ErrorCode::NotADatabase
+            | rusqlite::ErrorCode::CannotOpen => {
+                return "本机数据文件损坏或无法打开，可在设置中导出诊断包后重试".into();
+            }
+            rusqlite::ErrorCode::PermissionDenied => {
+                return "没有权限访问本机数据，请检查系统权限后重试".into();
+            }
+            _ => {}
+        }
     }
-    format!("本机 SQLite 操作失败：{error}")
+    log::warn!("本机数据库操作失败：{error}");
+    "本机数据读写失败，请稍后重试；若持续失败，可在设置中导出诊断包".into()
 }
 
 pub fn configure_connection(db: &Connection, read_only: bool) -> Result<(), String> {

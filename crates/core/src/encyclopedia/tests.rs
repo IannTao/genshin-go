@@ -556,10 +556,10 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
     })?;
 
     let failures: [(&str, Vec<u8>); 4] = [
-        ("SHA-256", tampered),
-        ("少于最低", below_minimum),
-        ("格式", bad_format),
-        ("growthTable", missing_growth),
+        ("损坏", tampered),
+        ("不完整", below_minimum),
+        ("损坏", bad_format),
+        ("养成资料", missing_growth),
     ];
     for (expected, payload) in failures {
         let outcome = encyclopedia
@@ -695,7 +695,7 @@ async fn loopback_update_atomically_switches_or_keeps_the_previous_pack() -> Res
     let RefreshOutcome::Failed(detail) = outcome else {
         panic!("坏包应返回 Failed");
     };
-    assert!(detail.contains("格式无效"), "错误详情：{detail}");
+    assert!(detail.contains("无法读取"), "错误详情：{detail}");
     let status = encyclopedia.status();
     assert_eq!(status.source, Source::Cache);
     assert_eq!(status.game_version, "7.2");

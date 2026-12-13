@@ -1,12 +1,14 @@
 //! Locally managed game UID spaces and the current verified account.
+use crate::error_text::status_banner;
 use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::components::{
-    action_button, button, focusable_button, segment_button, segmented_control,
+    action_button, alert_banner, button, focusable_button, segment_button, segmented_control,
+    styled_input,
 };
-use genshin_go_ui::keyboard::{FocusHandle, register_input, restore_focus};
-use genshin_go_ui::tokens::{BORDER, CARD, INK};
+use genshin_go_ui::keyboard::{FocusHandle, restore_focus};
+use genshin_go_ui::tokens::{BORDER, CARD, INK, Tone};
 use genshin_go_ui::typography::control_text;
 use nsh_core::prelude::*;
 
@@ -61,7 +63,9 @@ pub(crate) fn spaces(
     let switch = db.clone();
     view()
         .gap_2()
-        .child(load_error.map(control_text))
+        .child(load_error.map(|error| {
+            alert_banner(Tone::Danger, crate::error_text::local_db(&error).to_owned())
+        }))
         .child(
             view()
                 .flex_row()
@@ -114,7 +118,7 @@ pub(crate) fn spaces(
         )
         .child(uid_creation(db.clone(), profile, managing, message))
         .child(history_controls(db, profile, managing, message, revisions))
-        .child(control_text(move || message.get()).tabular_nums())
+        .child(status_banner(message))
         .child(panels.map(profile_tabs))
 }
 
@@ -161,20 +165,14 @@ fn uid_creation(
     let input = signal(String::new());
     view()
         .gap_2()
-        .child(register_input(
-            nsh_core::element::input()
+        .child(
+            styled_input()
                 .test_id("game-uid")
                 .label("游戏 UID")
-                .h(px(36.0))
-                .px_3()
-                .rounded(px(6.0))
-                .bg(CARD)
-                .border_1()
-                .border_color(BORDER)
                 .placeholder("输入要添加的游戏 UID")
                 .value(move || input.get())
                 .on_change(move |value: &str| input.set(value.to_owned())),
-        ))
+        )
         .child(button("创建 UID 数据空间", move || {
             let value = input.get_untracked();
             let uid = value.trim();

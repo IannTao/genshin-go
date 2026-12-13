@@ -9,8 +9,8 @@ use crate::{
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
-use genshin_go_ui::components::{button, toggle_switch};
-use genshin_go_ui::tokens::DANGER_INK;
+use genshin_go_ui::components::{alert_banner_with_id, button, toggle_switch};
+use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::{body_text, card_heading, control_text};
 use nsh_core::element::{AnyElement, Memo, timer};
 use nsh_core::prelude::*;
@@ -539,8 +539,14 @@ impl GameSignIn {
                     let saved = toggle_db
                         .as_ref()
                         .is_ok_and(|local_db| local_db.set_game_sign_in_enabled(enabled).is_ok());
-                    if !saved {
-                        toggle_board.update(|board| board.auto_enabled = previous);
+                    if saved {
+                        toggle_board.update(|board| board.save_error = None);
+                    } else {
+                        toggle_board.update(|board| {
+                            board.auto_enabled = previous;
+                            board.save_error =
+                                Some("自动游戏签到开关未能保存到本机，请稍后重试。".into());
+                        });
                     }
                 },
             );
@@ -587,9 +593,7 @@ impl GameSignInView {
         .child(control_text(move || board.with(GameSignInBoard::month_label)).tabular_nums())
         .child(dynamic(move || {
             board.with(|board| board.save_error.clone()).map(|error| {
-                body_text(error)
-                    .test_id("game-sign-in-save-error")
-                    .text_color(DANGER_INK)
+                alert_banner_with_id("game-sign-in-save-error", Tone::Danger, error)
             })
         }))
         .child(control_text(move || {
@@ -778,9 +782,12 @@ async fn check_today(
         if board.session == session && board.generation == generation && board.day == day {
             board.records.insert(day, record);
             board.running = false;
-            board.save_error = save_error
-                .clone()
-                .map(|error| format!("签到记录未能保存到本机：{error}"));
+            board.save_error = save_error.clone().map(|error| {
+                format!(
+                    "签到记录未能保存到本机：{}",
+                    crate::error_text::sanitize(&error)
+                )
+            });
             match result {
                 Ok(_) => {
                     board.blocked = None;

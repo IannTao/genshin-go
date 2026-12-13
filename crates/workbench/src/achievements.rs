@@ -2,16 +2,17 @@ mod progress;
 pub(crate) use genshin_go_core::achievements::*;
 
 use crate::archive_json::file_button_labeled;
+use crate::error_text::{Notice, danger, notice_banner};
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
-use genshin_go_ui::components::{button, focusable_button};
+use genshin_go_ui::components::{button, focusable_button, styled_input};
 use genshin_go_ui::keyboard::{
-    FocusHandle, register_button_with_handle, register_input, restore_focus, with_modal_scope,
+    FocusHandle, register_button_with_handle, restore_focus, with_modal_scope,
 };
 use genshin_go_ui::tokens::{BORDER, CARD, DIALOG_BACKDROP, MUTED_INK};
 use genshin_go_ui::typography::{card_heading, control_text};
-use nsh_core::element::{KeyOptions, input, on_key_with, open_url};
+use nsh_core::element::{KeyOptions, on_key_with, open_url};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use std::cell::Cell;
@@ -33,7 +34,7 @@ struct ImportControls {
     db: LocalDb,
     path: Signal<String>,
     pending: Signal<Option<Rc<Archive>>>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
     revision: Signal<u64>,
     open_profile: Rc<dyn Fn()>,
     read_handle: Rc<Cell<Option<FocusHandle>>>,
@@ -45,7 +46,7 @@ impl ImportControls {
         if self.pending.get_untracked().is_some() {
             self.pending.set(None);
         }
-        self.message.set(String::new());
+        self.message.set(None);
     }
 
     fn load(&self, profile: Signal<Profile>) {
@@ -55,7 +56,8 @@ impl ImportControls {
         let path = self.path.get_untracked();
         let path = path.trim().trim_matches('"');
         if path.is_empty() {
-            self.message.set("请先选择 UIAF JSON 文件".into());
+            self.message
+                .set(Some(Notice::warning("请先选择 UIAF JSON 文件")));
             return;
         }
         match Archive::read(Path::new(path)) {
@@ -68,12 +70,12 @@ impl ImportControls {
                         self.import_into(&uid, &archive);
                     }
                     Some(_) | None => {
-                        self.message.set(String::new());
+                        self.message.set(None);
                         self.pending.set(Some(archive));
                     }
                 }
             }
-            Err(error) => self.message.set(error),
+            Err(error) => self.message.set(Some(danger(error))),
         }
     }
 
@@ -82,29 +84,29 @@ impl ImportControls {
         let preview = match store::preview(&self.db, uid, archive) {
             Ok(preview) => preview,
             Err(error) => {
-                self.message.set(format!("导入失败：{error}"));
+                self.message.set(Some(danger(format!("导入失败：{error}"))));
                 return;
             }
         };
         if !preview.has_changes() {
-            self.message.set(format!(
+            self.message.set(Some(Notice::info(format!(
                 "已检查 UID {uid} 的成就进度：{}\n{}",
                 preview.summary(),
                 preview.overlap(),
-            ));
+            ))));
             return;
         }
         match store::import(&self.db, &preview) {
             Ok(backup) => {
                 self.revision.update(|revision| *revision += 1);
-                self.message.set(format!(
+                self.message.set(Some(Notice::success(format!(
                     "已导入 UID {uid} 的成就进度。导入前备份：{}\n{}\n{}",
                     backup.display(),
                     preview.summary(),
                     preview.overlap(),
-                ));
+                ))));
             }
-            Err(error) => self.message.set(format!("导入失败：{error}")),
+            Err(error) => self.message.set(Some(danger(format!("导入失败：{error}")))),
         }
     }
 
@@ -125,22 +127,14 @@ impl ImportControls {
             .items_center()
             .gap_2()
             .child(
-                register_input(
-                    input()
-                        .test_id("uiaf-file")
-                        .label("UIAF JSON 文件路径")
-                        .placeholder("UIAF JSON 文件路径")
-                        .h(px(36.0))
-                        .px_3()
-                        .rounded(px(6.0))
-                        .bg(CARD)
-                        .border_1()
-                        .border_color(BORDER)
-                        .value(move || path.get())
-                        .on_change(move |value: &str| edit.set_path(value.to_owned())),
-                )
-                .flex_1()
-                .min_w(px(160.0)),
+                styled_input()
+                    .test_id("uiaf-file")
+                    .label("UIAF JSON 文件路径")
+                    .placeholder("UIAF JSON 文件路径")
+                    .value(move || path.get())
+                    .on_change(move |value: &str| edit.set_path(value.to_owned()))
+                    .flex_1()
+                    .min_w(px(160.0)),
             )
             .child(file_button_labeled(
                 "导入 UIAF",
@@ -150,7 +144,12 @@ impl ImportControls {
                         browse.set_path(path.to_string_lossy().into_owned());
                         browse.load(profile);
                     }
-                    Err(error) => browse.message.set(error),
+                    Err(error) => {
+                        log::warn!("选择 UIAF 文件失败：{error}");
+                        browse
+                            .message
+                            .set(Some(Notice::danger("无法打开文件选择窗口，请稍后重试。")));
+                    }
                 },
             ))
             .child(read_button)
@@ -320,10 +319,10 @@ pub(crate) fn section(context: AchievementsContext) -> View {
     } = context;
     let db = match db {
         Ok(db) => db,
-        Err(error) => return view().gap_4().child(control_text(error)),
+        Err(error) => return view().gap_4().child(notice_banner(&danger(error))),
     };
-    let import_message = signal(String::new());
-    let progress_message = signal(None::<(String, String)>);
+    let import_message = signal(None::<Notice>);
+    let progress_message = signal(None::<(String, Notice)>);
     let controls = ImportControls {
         db: db.clone(),
         path: signal(String::new()),
@@ -354,12 +353,18 @@ pub(crate) fn section(context: AchievementsContext) -> View {
                     })
                     .tabular_nums(),
                 )
-                .child(button("UIAF v1.1 格式规范", || {
-                    drop(open_url("https://uigf.org/zh/standards/uiaf.html"));
+                .child(button("UIAF v1.1 格式规范", move || {
+                    spawn(async move {
+                        if !open_url("https://uigf.org/zh/standards/uiaf.html").await {
+                            import_message.set(Some(Notice::warning(
+                                "无法打开浏览器，请检查默认浏览器设置后重试。",
+                            )));
+                        }
+                    });
                 }))
                 .child(button("导出 UIAF v1.1", move || {
                     let Some(uid) = current_profile.get_untracked().active_uid else {
-                        export_message.set(Some((String::new(), "请先选择游戏 UID".into())));
+                        export_message.set(Some((String::new(), danger("请先选择游戏 UID"))));
                         return;
                     };
                     export_uid(&export_db, &uid, export_message);
@@ -377,10 +382,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
         }))
         .child(dynamic({
             let controls = controls.clone();
-            move || {
-                let value = controls.message.get();
-                (!value.is_empty()).then(|| control_text(value).w_full().min_w(px(0.0)))
-            }
+            move || controls.message.get().as_ref().map(notice_banner)
         }))
         .child(dynamic(move || {
             progress_message
@@ -388,7 +390,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
                 .filter(|(uid, _)| {
                     uid.is_empty() || current_profile.get().active_uid.as_deref() == Some(uid)
                 })
-                .map(|(_, value)| control_text(value).w_full().min_w(px(0.0)))
+                .map(|(_, notice)| notice_banner(&notice))
         }))
         .child(progress::section(progress::Context {
             db,
@@ -400,15 +402,13 @@ pub(crate) fn section(context: AchievementsContext) -> View {
         }))
 }
 
-fn export_uid(db: &LocalDb, uid: &str, message: Signal<Option<(String, String)>>) {
+fn export_uid(db: &LocalDb, uid: &str, message: Signal<Option<(String, Notice)>>) {
     let folder = db
         .app_data()
         .bucket_dir(crate::local_db::ArchiveBucket::AchievementExports);
-    match store::export(db, uid, &folder) {
-        Ok(path) => message.set(Some((
-            uid.to_owned(),
-            format!("UID {uid} 的 UIAF v1.1 已导出：{}", path.display()),
-        ))),
-        Err(error) => message.set(Some((uid.to_owned(), format!("导出失败：{error}")))),
-    }
+    let notice = match store::export(db, uid, &folder) {
+        Ok(path) => Notice::success(format!("UID {uid} 的 UIAF v1.1 已导出：{}", path.display())),
+        Err(error) => danger(format!("导出失败：{error}")),
+    };
+    message.set(Some((uid.to_owned(), notice)));
 }

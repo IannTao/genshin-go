@@ -24,6 +24,7 @@ use tokio::sync::oneshot;
 
 use genshin_go_ui::components::button;
 
+use crate::error_text::status_banner;
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
     launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess},
@@ -33,7 +34,6 @@ use crate::{
 };
 
 use diagnosis::{ACHIEVEMENT_GUIDE, Diagnosis};
-use genshin_go_ui::typography::control_text;
 use store::{Counts, Saved, Saver};
 
 const PREPARATION_LIMIT: Duration = Duration::from_secs(15);
@@ -111,7 +111,7 @@ impl Sync {
         view()
             .gap_2()
             .style_when(move || message.get().is_empty(), Styled::hidden)
-            .child(control_text(move || message.get()))
+            .child(status_banner(message))
             .child(genshin_go_ui::keyboard::with_scope(
                 move || phase.get() == Phase::Preparing,
                 move || {

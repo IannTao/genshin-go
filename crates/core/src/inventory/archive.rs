@@ -202,13 +202,21 @@ impl Archive {
         let mut bytes = Vec::new();
         File::open(path)
             .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-            .map_err(|error| format!("无法读取背包快照文件：{error}"))?;
+            .map_err(|error| {
+                format!("无法读取背包快照文件：{}", crate::player_error::io(&error))
+            })?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err("背包快照文件超过 16 MB".into());
         }
-        let Object(good): Object<Good> =
-            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
-                .map_err(|error| format!("背包快照文件格式无效：{error}"))?;
+        let Object(good): Object<Good> = serde_json::from_slice(
+            bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes),
+        )
+        .map_err(|error| {
+            format!(
+                "背包快照文件无法读取：{}",
+                crate::player_error::json(&error)
+            )
+        })?;
         if good.format != "GOOD" || !valid_good_source(good.version, &good.source) {
             return Err("无法识别该背包快照文件，请使用扫描工具重新导出".into());
         }
@@ -622,7 +630,7 @@ mod tests {
         assert!(
             Archive::read(&path)
                 .expect_err("duplicate material")
-                .contains("材料")
+                .contains("无法读取")
         );
         std::fs::remove_file(path).expect("remove fixture");
     }
