@@ -75,11 +75,13 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
     "补签",
     "保底上限",
     "内部 ID",
+    "SQLite",
+    "DPAPI",
     "已缓存图片",
     "按需懒加载",
     "离线占位",
   ]) {
-    expect(app.texts()).not.toContain(technical);
+    expect(app.texts().some(t => t.includes(technical))).toBe(false);
   }
 
   for (const technical of ["HuTao", "10000046"]) {

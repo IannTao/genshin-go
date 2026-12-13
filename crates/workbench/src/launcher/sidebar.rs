@@ -2,9 +2,7 @@ use super::{Page, WorkbenchAppearance};
 use genshin_go_ui::components::{
     IconSize, StyledTooltipProps, TooltipOffset, hairline, icon_svg, styled_tooltip,
 };
-use genshin_go_ui::tokens::{
-    ACCENT, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, SURFACE,
-};
+use genshin_go_ui::tokens::{INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG, SURFACE};
 use genshin_go_ui::typography::{control_text, muted_text, page_title};
 use nsh_core::AccessibilityCurrent;
 use nsh_core::prelude::*;
@@ -55,8 +53,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
         .rounded(px(6.0))
         .flex_row()
         .items_center()
-        .px(move || px(if appearance.is_collapsed() { 4.0 } else { 8.0 }))
-        .gap(move || px(if appearance.is_collapsed() { 0.0 } else { 8.0 }))
+        .px(move || px(if appearance.is_collapsed() { 4.0 } else { 12.0 }))
         .role(AccessibilityRole::Button)
         .label(meta.label)
         .accessibility_state(move || AccessibilityState {
@@ -75,21 +72,6 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
         ))
         .child(
             view()
-                .w(px(2.0))
-                .h(px(20.0))
-                .flex_shrink_0()
-                .rounded(px(2.0))
-                .bg(move || {
-                    if selected() {
-                        ACCENT
-                    } else {
-                        AdaptiveColor::TRANSPARENT
-                    }
-                })
-                .style_when(move || appearance.is_collapsed(), Styled::hidden),
-        )
-        .child(
-            view()
                 .flex_1()
                 .min_w(px(0.0))
                 .flex_row()
@@ -106,7 +88,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
                 .child(
                     control_text(meta.label)
                         .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
-                        .style_when(selected, |style| style.font_weight(FontWeight::SEMIBOLD))
+                        .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
                         .style_when(move || appearance.is_collapsed(), Styled::hidden),
                 ),
         );

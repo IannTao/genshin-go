@@ -28,7 +28,7 @@ Apply these project rules ahead of any generic defaults in the bundled upstream 
 
 ## Rust Reference Map
 
-Resolve `references/` paths relative to this skill directory (`C:\Users\tyc\code\Genshin-Go\.agents\skills\nsh\`), not the repository root. Read only the references needed for the current task.
+Resolve `references/` paths relative to this skill directory (`.agents/skills/nsh/` under the repository root), not the repository root itself. Read only the references needed for the current task.
 
 | Topic | Reference | Use for |
 | --- | --- | --- |
