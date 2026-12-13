@@ -78,8 +78,8 @@ pub const TOOLTIP_INK: AdaptiveColor = AdaptiveColor::rgb(0x00fa_fafa, 0x0017_17
 pub const DIALOG_BACKDROP: AdaptiveColor = AdaptiveColor::rgb(0x0017_1717, 0x0000_0000);
 /// Keyboard focus ring color (`#297a3a` / `#83dfc3`).
 pub const FOCUS_RING: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
-/// Switch track background color when unchecked.
-pub const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x00e4_e6e5, 0x002a_3a48);
+/// Switch track background color when unchecked (`#89928d` / `#5c7182`, WCAG 1.4.11 >= 3:1).
+pub const SWITCH_OFF_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0089_928d, 0x005c_7182);
 /// Switch track background color when checked.
 pub const SWITCH_ON_TRACK: AdaptiveColor = AdaptiveColor::rgb(0x0029_7a3a, 0x0083_dfc3);
 /// Switch thumb fill color when unchecked.

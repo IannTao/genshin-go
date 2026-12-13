@@ -10,13 +10,17 @@ use crate::{
     },
     keyboard::{KeyboardFocus, register_button, register_button_with_handle, with_scope},
     tokens::{
-        BODY_INK, BUTTON_HOVER_BG, BUTTON_PRESS_BG, CARD, CARD_HOVER_BG, CATEGORY_PALETTE,
-        DANGER_BG, DANGER_HOVER_BG, DANGER_INK, DANGER_PRESS_BG, DANGER_SOLID_BG, DANGER_SOLID_INK,
-        HIGHLIGHT_BADGE_BG, HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK, INK, MUTED_INK,
-        NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, PAPER, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
-        PRIMARY_BG, PRIMARY_HOVER_BG, PRIMARY_INK, PRIMARY_PRESS_BG, RARITY_FIVE_BG,
-        RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
-        SUBTLE_BADGE_BG, Tone, WARNING_BADGE_BG, WARNING_BADGE_INK,
+        ACCENT, BODY_INK, BUTTON_HOVER_BG, BUTTON_PRESS_BG, CARD, CARD_HOVER_BG, CATEGORY_PALETTE,
+        CONTROL, CONTROL_HOVER_BG, DANGER_BG, DANGER_HOVER_BG, DANGER_INK, DANGER_PRESS_BG,
+        DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_SURFACE, FOCUS_RING, HIGHLIGHT_BADGE_BG,
+        HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK, INK, MUTED_INK, NAV_ACTIVE_BG,
+        NAV_ACTIVE_INK, NAV_HOVER_BG, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, PAPER,
+        POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_HOVER_BG, PRIMARY_INK,
+        PRIMARY_PRESS_BG, PROGRESS_TRACK, RARITY_FIVE_BG, RARITY_FIVE_INK, RARITY_FOUR_BG,
+        RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK, RARITY_THREE_INK, SOLID_BADGE_INK,
+        SUBTLE_BADGE_BG, SUBTLE_CELL_BG, SURFACE, SWITCH_OFF_THUMB, SWITCH_OFF_TRACK,
+        SWITCH_ON_THUMB, SWITCH_ON_TRACK, TABLE_HEADER, TOOLTIP_BG, TOOLTIP_INK, Tone,
+        WARNING_BADGE_BG, WARNING_BADGE_INK, WARNING_BG, WARNING_INK,
     },
 };
 use nsh_core::{
@@ -624,12 +628,44 @@ fn contrast_ratio(foreground: AdaptiveColor, background: AdaptiveColor, dark: bo
     (lighter + 0.05) / (darker + 0.05)
 }
 
+fn assert_min_contrast(
+    label: &str,
+    foreground: AdaptiveColor,
+    background: AdaptiveColor,
+    min_ratio: f32,
+) {
+    for (theme, dark) in [("浅色", false), ("深色", true)] {
+        let ratio = contrast_ratio(foreground, background, dark);
+        assert!(
+            ratio >= min_ratio,
+            "{theme}主题「{label}」对比度 {ratio:.2}:1 低于 WCAG {min_ratio:.1}:1"
+        );
+    }
+}
+
 #[test]
 fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
-    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 22] = [
+    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 43] = [
         ("正文/卡片", INK, CARD),
+        ("正文/画布", INK, PAPER),
+        ("正文/顶侧栏", INK, SURFACE),
         ("辅助正文/画布", BODY_INK, PAPER),
+        ("辅助正文/卡片", BODY_INK, CARD),
         ("弱化文本/画布", MUTED_INK, PAPER),
+        ("弱化文本/卡片", MUTED_INK, CARD),
+        ("弱化文本/顶侧栏", MUTED_INK, SURFACE),
+        ("弱化文本/轻控件", MUTED_INK, CONTROL),
+        ("弱化文本/表头", MUTED_INK, TABLE_HEADER),
+        ("导航选中", NAV_ACTIVE_INK, NAV_ACTIVE_BG),
+        ("强调文字/卡片", ACCENT, CARD),
+        ("强调文字/画布", ACCENT, PAPER),
+        ("导航悬停", INK, NAV_HOVER_BG),
+        ("控件悬停", INK, CONTROL_HOVER_BG),
+        ("提示框", TOOLTIP_INK, TOOLTIP_BG),
+        ("弹窗标题", INK, DIALOG_SURFACE),
+        ("弹窗正文", BODY_INK, DIALOG_SURFACE),
+        ("弹窗次级文字", MUTED_INK, DIALOG_SURFACE),
+        ("弹窗细格", INK, SUBTLE_CELL_BG),
         ("主按钮", PRIMARY_INK, PRIMARY_BG),
         ("主按钮悬停", PRIMARY_INK, PRIMARY_HOVER_BG),
         ("主按钮按压", PRIMARY_INK, PRIMARY_PRESS_BG),
@@ -639,7 +675,11 @@ fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
         ("危险按钮", DANGER_SOLID_INK, DANGER_SOLID_BG),
         ("危险按钮悬停", DANGER_SOLID_INK, DANGER_HOVER_BG),
         ("危险按钮按压", DANGER_SOLID_INK, DANGER_PRESS_BG),
+        ("警告横幅", WARNING_INK, WARNING_BG),
         ("危险横幅", DANGER_INK, DANGER_BG),
+        ("危险文字/卡片", DANGER_INK, CARD),
+        ("危险文字/画布", DANGER_INK, PAPER),
+        ("三星稀有度文字", RARITY_THREE_INK, CARD),
         ("正向徽标", POSITIVE_BADGE_INK, POSITIVE_BADGE_BG),
         ("负向徽标", NEGATIVE_BADGE_INK, NEGATIVE_BADGE_BG),
         ("警告徽标", WARNING_BADGE_INK, WARNING_BADGE_BG),
@@ -651,13 +691,80 @@ fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
         ("弱化徽标", MUTED_INK, SUBTLE_BADGE_BG),
     ];
     for (label, foreground, background) in pairs {
-        for (theme, dark) in [("浅色", false), ("深色", true)] {
-            let ratio = contrast_ratio(foreground, background, dark);
-            assert!(
-                ratio >= 4.5,
-                "{theme}主题「{label}」对比度 {ratio:.2}:1 低于 WCAG AA 4.5:1"
-            );
-        }
+        assert_min_contrast(label, foreground, background, 4.5);
+    }
+
+    for (label, tone) in [
+        ("Tone::Neutral", Tone::Neutral),
+        ("Tone::Accent", Tone::Accent),
+        ("Tone::Warning", Tone::Warning),
+        ("Tone::Danger", Tone::Danger),
+    ] {
+        let (background, _, foreground) = tone.colors();
+        assert_min_contrast(label, foreground, background, 4.5);
+    }
+
+    for (label, tone) in [
+        ("BadgeTone::Neutral", BadgeTone::Neutral),
+        ("BadgeTone::Subtle", BadgeTone::Subtle),
+        ("BadgeTone::Accent", BadgeTone::Accent),
+        ("BadgeTone::Warning", BadgeTone::Warning),
+        ("BadgeTone::Danger", BadgeTone::Danger),
+        ("BadgeTone::Positive", BadgeTone::Positive),
+        ("BadgeTone::Negative", BadgeTone::Negative),
+        ("BadgeTone::Info", BadgeTone::Info),
+        ("BadgeTone::Highlight", BadgeTone::Highlight),
+        ("BadgeTone::RarityFive", BadgeTone::RarityFive),
+        ("BadgeTone::RarityFour", BadgeTone::RarityFour),
+        ("BadgeTone::RarityOther", BadgeTone::RarityOther),
+    ] {
+        let (background, foreground) = tone.colors();
+        assert_min_contrast(label, foreground, background, 4.5);
+    }
+
+    for (index, background) in CATEGORY_PALETTE.into_iter().enumerate() {
+        assert_min_contrast(
+            &format!("合辑色板[{index}]"),
+            SOLID_BADGE_INK,
+            background,
+            4.5,
+        );
+    }
+}
+
+#[test]
+fn dual_theme_non_text_ui_controls_meet_wcag_contrast() {
+    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 27] = [
+        ("焦点环/画布", FOCUS_RING, PAPER),
+        ("焦点环/顶侧栏", FOCUS_RING, SURFACE),
+        ("焦点环/卡片", FOCUS_RING, CARD),
+        ("焦点环/轻控件", FOCUS_RING, CONTROL),
+        ("焦点环/导航选中底", FOCUS_RING, NAV_ACTIVE_BG),
+        ("开关开启轨/卡片", SWITCH_ON_TRACK, CARD),
+        ("开关开启轨/顶侧栏", SWITCH_ON_TRACK, SURFACE),
+        ("开关开启拇指/开启轨", SWITCH_ON_THUMB, SWITCH_ON_TRACK),
+        ("开关关闭轨/卡片", SWITCH_OFF_TRACK, CARD),
+        ("开关关闭轨/顶侧栏", SWITCH_OFF_TRACK, SURFACE),
+        ("开关关闭拇指/关闭轨", SWITCH_OFF_THUMB, SWITCH_OFF_TRACK),
+        ("进度条强调/轨道", ACCENT, PROGRESS_TRACK),
+        ("进度条警告/轨道", WARNING_BADGE_INK, PROGRESS_TRACK),
+        ("进度条危险/轨道", DANGER_INK, PROGRESS_TRACK),
+        ("进度条中性/轨道", MUTED_INK, PROGRESS_TRACK),
+        ("状态点强调/卡片", ACCENT, CARD),
+        ("状态点强调/画布", ACCENT, PAPER),
+        ("状态点警告/卡片", WARNING_BADGE_INK, CARD),
+        ("状态点警告/画布", WARNING_BADGE_INK, PAPER),
+        ("状态点危险/卡片", DANGER_INK, CARD),
+        ("状态点危险/画布", DANGER_INK, PAPER),
+        ("状态点中性/卡片", MUTED_INK, CARD),
+        ("状态点中性/画布", MUTED_INK, PAPER),
+        ("状态点正向/卡片", POSITIVE_BADGE_INK, CARD),
+        ("状态点正向/画布", POSITIVE_BADGE_INK, PAPER),
+        ("状态点负向/卡片", NEGATIVE_BADGE_INK, CARD),
+        ("状态点负向/画布", NEGATIVE_BADGE_INK, PAPER),
+    ];
+    for (label, foreground, background) in pairs {
+        assert_min_contrast(label, foreground, background, 3.0);
     }
 }
 

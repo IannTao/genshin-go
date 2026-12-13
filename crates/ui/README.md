@@ -11,7 +11,7 @@ Genshin-Go 桌面工作台的纯 UI 设计系统 crate：提供唯一权威的�
 - 禁止依赖 `reqwest`、`hyper`、`tokio`、`rusqlite`、`windows`、`winapi`、`objc2`、`cocoa`、`gtk4`、`glib`、`webkit2gtk`、`zbus`，禁止声明 `[target.*]` 平台依赖；
 - 源码不得直接使用 `std::fs`、`std::net` 或 `std::process`。
 
-`scripts/check-static.ps1` **全仓零豁免强制**校验本 crate 的依赖边界，以及全仓颜色单源（仅 `src/tokens.rs` 允许 `AdaptiveColor::rgb`）、焦点注册（仅 `src/keyboard.rs` 允许裸 `.on_press`）、胶囊圆角（仅 `crates/ui/src/` 允许 `.rounded_full()`）、字面量 7 档字号白名单与 `4px` 间距网格规范。设计规范见 [DESIGN.md](../../DESIGN.md)。
+`scripts/check-static.ps1` **全仓零豁免强制**校验本 crate 的依赖边界，以及全仓颜色单源（仅 `src/tokens.rs` 允许 `AdaptiveColor::rgb`）、焦点注册（仅 `src/keyboard.rs` 允许裸 `.on_press`）、胶囊圆角（仅 `crates/ui/src/` 允许 `.rounded_full()`）、业务页排版原语（禁裸 `text()` / `.text_size(px(...))`）、字面量 7 档字号白名单与 `4px` 间距网格规范。设计规范见 [DESIGN.md](../../DESIGN.md)。
 
 ## 模块
 
