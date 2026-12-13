@@ -7,10 +7,9 @@ use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    IconSize, action_button, button, card_surface, empty_state, focusable_button, icon_svg,
-    primary_button, segment_button, segmented_control, selectable_button, styled_input,
+    action_button, button, card_surface, empty_state, focusable_button, primary_button,
+    segment_button, segmented_control, selectable_button, styled_input,
 };
-use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{FocusHandle, restore_focus, with_modal_scope, with_scope};
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, CARD, DIALOG_BACKDROP, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL,
@@ -965,9 +964,9 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
         stats.five_average_label()
     };
     let average_title = if pool == Pool::Character {
-        rarity_title(5, "平均 / UP", ACCENT)
+        "5 星 平均 / UP"
     } else {
-        rarity_title(5, "平均", ACCENT)
+        "5 星 平均"
     };
     let unknown_stat =
         (stats.rarity_count(Rarity::Unknown) > 0).then(|| stats.stat_label(Rarity::Unknown));
@@ -990,19 +989,19 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
                 .w_full()
                 .min_w(px(0.0)),
         )
-        .child(metric_row_with_label(average_title, average_label, ACCENT))
-        .child(metric_row_with_label(
-            rarity_title(5, "统计", RARITY_FIVE_INK),
+        .child(metric_row(average_title, average_label, ACCENT))
+        .child(metric_row(
+            "5 星 统计",
             stats.stat_label(Rarity::Five),
             RARITY_FIVE_INK,
         ))
-        .child(metric_row_with_label(
-            rarity_title(4, "统计", RARITY_FOUR_INK),
+        .child(metric_row(
+            "4 星 统计",
             stats.stat_label(Rarity::Four),
             RARITY_FOUR_INK,
         ))
-        .child(metric_row_with_label(
-            rarity_title(3, "统计", RARITY_THREE_INK),
+        .child(metric_row(
+            "3 星 统计",
             stats.stat_label(Rarity::Three),
             RARITY_THREE_INK,
         ))
@@ -1010,10 +1009,6 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
 }
 
 fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View {
-    metric_row_with_label(meta_text(label), value, color)
-}
-
-fn metric_row_with_label(label: impl IntoElement, value: String, color: AdaptiveColor) -> View {
     view()
         .w_full()
         .flex_row()
@@ -1021,28 +1016,13 @@ fn metric_row_with_label(label: impl IntoElement, value: String, color: Adaptive
         .items_center()
         .justify_between()
         .gap_1()
-        .child(label)
+        .child(meta_text(label))
         .child(
             meta_text(value)
                 .tabular_nums()
                 .font_weight(FontWeight::BOLD)
                 .text_color(color),
         )
-}
-
-fn rarity_title(rarity: u8, suffix: &'static str, ink: AdaptiveColor) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(2.0))
-        .min_w(px(0.0))
-        .child(meta_text(rarity.to_string()).tabular_nums().text_color(ink))
-        .child(
-            icon_svg(icons::STAR, IconSize::Small)
-                .flex_shrink_0()
-                .text_color(ink),
-        )
-        .child(meta_text(suffix))
 }
 
 fn rarity_toggle(pool: Pool, selected: Signal<Rarity>) -> View {
@@ -1160,16 +1140,11 @@ fn progress_list(
             .justify_center()
             .gap_1();
         empty = empty.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(muted_text("暂无"))
-                .child(rarity_title(
-                    if rarity == Rarity::Four { 4 } else { 5 },
-                    "记录",
-                    MUTED_INK,
-                )),
+            muted_text(format!(
+                "暂无 {} 星 记录",
+                if rarity == Rarity::Four { 4 } else { 5 }
+            ))
+            .tabular_nums(),
         );
         if pool == Pool::ChronicledAndLightrace && rarity == Rarity::Five {
             empty = empty.child(meta_text("集录与溯光共享 90 抽保底"));
