@@ -245,16 +245,13 @@ impl ImportControls {
     }
 
     fn has_pending_changes(&self, pending: &Rc<PendingImport>, profile: Signal<Profile>) -> bool {
-        let index = self.group.get_untracked();
+        let index = self.group.get();
         let Some(group) = pending.archive.groups.get(index) else {
             return false;
         };
-        let Some(uid) = effective_target(
-            &pending.archive,
-            index,
-            &profile.get_untracked(),
-            &self.target.get_untracked(),
-        ) else {
+        let Some(uid) =
+            effective_target(&pending.archive, index, &profile.get(), &self.target.get())
+        else {
             return false;
         };
         store::preview(&self.db, &uid, group).is_ok_and(|plan| plan.has_changes())
