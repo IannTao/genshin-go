@@ -742,7 +742,13 @@ impl PlaytimeSession {
                     )
                 })
             }))
-            .child(metrics_row(board))
+            .child(dynamic(move || {
+                if board.with(PlaytimeBoard::empty) {
+                    None
+                } else {
+                    Some(metrics_row(board).into_element())
+                }
+            }))
             .child(dynamic(move || {
                 if board.with(PlaytimeBoard::empty) {
                     Some(empty_state().into_element())

@@ -670,7 +670,7 @@ fn wear_picker(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-wear-picker-title"
                 ))
-                .child(control_text("选择穿戴目标角色").font_weight(FontWeight::BOLD)),
+                .child(control_text("选择穿戴游戏角色").font_weight(FontWeight::BOLD)),
         );
     let preset_id = preset.id;
     for (target_index, target) in roster.iter().enumerate() {
@@ -708,7 +708,7 @@ fn wear_picker(
                     "profile-character-detail-preset-{index}-wear-target-invalid"
                 ))
                 .child(
-                    control_text("目标角色不属于当前 UID 或缺少游戏内实例编号，无法穿戴。")
+                    control_text("游戏角色不属于当前 UID 或缺少游戏内实例编号，无法穿戴。")
                         .text_color(MUTED_INK),
                 ),
         );
@@ -1232,9 +1232,9 @@ fn execute_wear(
     let target = roster
         .iter()
         .find(|character| identity(character) == target_guid)
-        .ok_or_else(|| "目标角色不属于当前 UID".to_owned())?;
+        .ok_or_else(|| "游戏角色不属于当前 UID".to_owned())?;
     let target_numeric =
-        wear_guid(target).ok_or_else(|| "目标角色缺少游戏内实例编号".to_owned())?;
+        wear_guid(target).ok_or_else(|| "游戏角色缺少游戏内实例编号".to_owned())?;
     let status = proxy.status();
     if !status.writable() {
         return Err(status
@@ -1376,11 +1376,11 @@ fn automation_status_text(
     global_auto_enabled: bool,
 ) -> &'static str {
     match (enabled, writable, global_auto_enabled) {
-        (true, true, true) => "自动换装：已开启",
-        (true, true, false) => "自动换装：已开启（等待首页开启全局总开关）",
-        (true, false, _) => "自动换装：已开启（代理离线，仅可关闭）",
-        (false, true, _) => "自动换装：未开启",
-        (false, false, _) => "自动换装：未开启（代理离线不可开启）",
+        (true, true, true) => "自动穿戴：已开启",
+        (true, true, false) => "自动穿戴：已开启（等待首页开启全局总开关）",
+        (true, false, _) => "自动穿戴：已开启（代理离线，仅可关闭）",
+        (false, true, _) => "自动穿戴：未开启",
+        (false, false, _) => "自动穿戴：未开启（代理离线不可开启）",
     }
 }
 
@@ -1412,12 +1412,12 @@ fn automation_section(
     let toggle_signals = *signals;
     let (auto_switch, _) = toggle_switch_sized_with(
         &format!("profile-character-detail-preset-{index}-auto-toggle"),
-        format!("切换预设「{}」自动换装", preset.name),
+        format!("切换预设「{}」自动穿戴", preset.name),
         move || enabled,
         move || {
             if !enabled && !writable {
                 toggle_signals.error.set(Some(
-                    "游戏内代理离线或版本不匹配，无法开启预设自动换装。".into(),
+                    "游戏内代理离线或版本不匹配，无法开启预设自动穿戴。".into(),
                 ));
                 return;
             }
@@ -1851,7 +1851,7 @@ fn save_preset_automation(
         }
         Err(error) => {
             signals.error.set(Some(format!(
-                "无法保存自动换装配置：{}",
+                "无法保存自动穿戴配置：{}",
                 crate::error_text::local_db(&error)
             )));
             false

@@ -88,7 +88,7 @@ async fn platform_session(desktop: Rc<dyn DesktopHost>) -> Result<CaptureSession
 
 #[cfg(not(target_os = "windows"))]
 async fn platform_session(_desktop: Rc<dyn DesktopHost>) -> Result<CaptureSession, String> {
-    Err("本期仅支持 Windows 内置抓包".into())
+    Err("当前仅支持 Windows 内置抓包".into())
 }
 
 #[cfg(test)]

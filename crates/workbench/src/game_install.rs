@@ -3,12 +3,13 @@
 use crate::error_text::banner_for_text;
 use crate::launcher::{DesktopHost, DirectoryPurpose};
 use genshin_go_ui::components::{
-    ProgressSize, ProgressTone, action_button, button, card_heading, card_surface, primary_button,
-    progress_bar, secondary_button_style, tone_badge,
+    ConfirmDialogProps, ProgressSize, ProgressTone, action_button, button, card_heading,
+    card_surface, confirm_dialog, focusable_button, primary_button, progress_bar,
+    secondary_button_style, tone_badge,
 };
-use genshin_go_ui::keyboard::register_button;
-use genshin_go_ui::tokens::INK;
+use genshin_go_ui::keyboard::{FocusHandle, register_button};
 use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::tokens::{BORDER, CARD, INK};
 use genshin_go_ui::typography::{body_text, control_text, meta_text};
 use nsh_core::prelude::*;
 use std::{
@@ -407,6 +408,7 @@ impl InstallView {
         })
     }
 
+    #[cfg(test)]
     fn notice_or_boundary(&self) -> String {
         self.notice.clone().unwrap_or_else(|| {
             if self.phase == InstallPhase::Setup {
@@ -429,10 +431,16 @@ impl InstallView {
         self.update_directory.is_some()
             && !self.update_phase.in_progress()
             && !self.update_phase.can_continue()
+            && !self.phase.in_progress()
+            && !self.verify_phase.in_progress()
+            && !self.preload_phase.in_progress()
     }
 
     fn can_continue_update(&self) -> bool {
         self.update_phase.can_continue()
+            && !self.phase.in_progress()
+            && !self.verify_phase.in_progress()
+            && !self.preload_phase.in_progress()
     }
 
     fn update_phase_label(&self) -> &'static str {
@@ -1064,6 +1072,9 @@ pub(crate) struct InstallSession {
     active_verify: RefCell<Option<verify::VerifyControl>>,
     active_repair: RefCell<Option<verify::VerifyControl>>,
     active_preload: RefCell<Option<preload::PreloadControl>>,
+    confirming_clear_preload: Signal<bool>,
+    clearing_preload: Signal<bool>,
+    clear_preload_handle: Signal<Option<FocusHandle>>,
     desktop: Rc<dyn DesktopHost>,
     on_installed: Box<dyn Fn(PathBuf)>,
 }
@@ -1162,6 +1173,9 @@ impl InstallSession {
             active_verify: RefCell::default(),
             active_repair: RefCell::default(),
             active_preload: RefCell::default(),
+            confirming_clear_preload: signal(false),
+            clearing_preload: signal(false),
+            clear_preload_handle: signal(None),
             desktop,
             on_installed: Box::new(on_installed),
         });
@@ -1239,80 +1253,6 @@ impl InstallSession {
         when(enabled, move || session.game_controls())
     }
 
-    /// Renders the three status cards below the install task card.
-    pub(crate) fn status_cards(self: &Rc<Self>) -> View {
-        let state = self.state;
-        let (first, second, third) = (state, state, state);
-        view()
-            .test_id("game-status-cards")
-            .w_full()
-            .min_w(px(0.0))
-            .flex_row()
-            .flex_wrap()
-            .items_stretch()
-            .gap_3()
-            .child(
-                card_surface()
-                    .flex_1()
-                    .min_w(px(220.0))
-                    .child(card_heading("安装状态"))
-                    .child(
-                        control_text(move || first.with(InstallView::phase_label)).tabular_nums(),
-                    )
-                    .child(
-                        meta_text(move || {
-                            first.with(|view| {
-                                view.progress.map_or_else(
-                                    || view.phase.message(false).to_owned(),
-                                    |progress| {
-                                        format!(
-                                            "已写入 {}%（{} / {}）",
-                                            progress.percent(),
-                                            format_bytes(progress.written),
-                                            format_bytes(progress.total)
-                                        )
-                                    },
-                                )
-                            })
-                        })
-                        .tabular_nums(),
-                    ),
-            )
-            .child(
-                card_surface()
-                    .flex_1()
-                    .min_w(px(220.0))
-                    .child(card_heading("目标位置"))
-                    .child(
-                        body_text(move || {
-                            let destination = second.with(InstallView::destination);
-                            if destination.is_empty() {
-                                "尚未选择安装位置".to_owned()
-                            } else {
-                                destination
-                            }
-                        })
-                        .w_full()
-                        .min_w(px(0.0))
-                        .text_color(INK),
-                    )
-                    .child(meta_text("下载完成后会写入默认游戏目录。")),
-            )
-            .child(
-                card_surface()
-                    .flex_1()
-                    .min_w(px(220.0))
-                    .child(card_heading("系统边界"))
-                    .child(
-                        body_text(move || third.with(InstallView::notice_or_boundary))
-                            .w_full()
-                            .min_w(px(0.0))
-                            .text_color(INK),
-                    )
-                    .child(meta_text("仅国服官服 · 退出游戏后才应用更新")),
-            )
-    }
-
     fn game_controls(self: &Rc<Self>) -> View {
         let state = self.state;
         let picker = self.clone();
@@ -1361,6 +1301,7 @@ impl InstallSession {
                 ProgressTone::Accent,
                 ProgressSize::Regular,
             ))
+            .child(meta_text("仅国服官服 · 退出游戏后才应用更新"))
             .child(self.task_status(true))
             .child(dynamic(move || {
                 let text = state.with(|view| view.notice.clone().unwrap_or_default());
@@ -1803,6 +1744,7 @@ impl InstallSession {
         let continuer = self.clone();
         let pauser = self.clone();
         let clearer = self.clone();
+        let clear_state = self.clearing_preload;
         let check_weight = self.clone();
         let download_weight = self.clone();
         let install_weight = self.clone();
@@ -1940,10 +1882,41 @@ impl InstallSession {
                         move || state.with(InstallView::can_clear_preload),
                         move || {
                             let clearer = clearer.clone();
-                            button("清理预下载", move || clearer.clear_preload())
+                            let confirming = clearer.confirming_clear_preload;
+                            let clearing = clearer.clearing_preload;
+                            let handle = clearer.clear_preload_handle;
+                            let (clear_button, button_handle) =
+                                focusable_button("清理预下载", move |_| {
+                                    if !clearing.get_untracked() {
+                                        confirming.set(true);
+                                    }
+                                });
+                            handle.set(button_handle);
+                            clear_button
+                                .test_id("game-preload-clear")
+                                .bg(CARD)
+                                .text_color(INK)
+                                .border_1()
+                                .border_color(BORDER)
+                                .disabled(move || clearing.get())
+                                .disabled_style(|style| style.opacity(0.5))
                         },
+                    ))
+                    .child(when(
+                        move || clear_state.get(),
+                        move || control_text("正在清理预下载…"),
                     )),
             )
+            .child(when(
+                {
+                    let session = self.clone();
+                    move || session.confirming_clear_preload.get()
+                },
+                {
+                    let session = self.clone();
+                    move || session.clear_preload_dialog()
+                },
+            ))
     }
 
     fn task_status(self: &Rc<Self>, show_reason: bool) -> View {
@@ -2007,6 +1980,9 @@ impl InstallSession {
         let state = self.state;
         let current = state.get_untracked();
         if current.phase.in_progress() || current.picking || current.preload_phase.in_progress() {
+            return;
+        }
+        if current.update_phase.in_progress() || current.verify_phase.in_progress() {
             return;
         }
         let parent = if current.pending.is_some() {
@@ -2079,6 +2055,7 @@ impl InstallSession {
         let current = state.get_untracked();
         if current.phase.in_progress()
             || current.update_phase.in_progress()
+            || current.verify_phase.in_progress()
             || current.preload_phase.in_progress()
             || self.active_update.borrow().is_some()
         {
@@ -2525,22 +2502,58 @@ impl InstallSession {
         }
     }
 
+    fn cancel_clear_preload(&self) {
+        if self.confirming_clear_preload.get_untracked() {
+            self.confirming_clear_preload.set(false);
+        }
+    }
+
+    fn perform_clear_preload(self: &Rc<Self>) {
+        self.confirming_clear_preload.set(false);
+        self.clear_preload();
+    }
+
+    fn clear_preload_dialog(self: &Rc<Self>) -> nsh_core::element::Dialog {
+        let cancel = self.clone();
+        let accept = self.clone();
+        confirm_dialog(
+            ConfirmDialogProps {
+                dialog_test_id: "game-preload-clear-dialog",
+                card_test_id: "game-preload-clear-card",
+                body_test_id: "game-preload-clear-body",
+                cancel_test_id: "game-preload-clear-cancel",
+                accept_test_id: "game-preload-clear-confirm",
+                title: "清理预下载暂存？".into(),
+                body: "会删除已下载或暂停中的预下载资源，之后需要重新检查并下载；不会删除已安装的游戏文件。".into(),
+                cancel_label: "取消".into(),
+                accept_label: "清理预下载".into(),
+                destructive: true,
+                restore_to: self.clear_preload_handle.get_untracked(),
+            },
+            move || cancel.cancel_clear_preload(),
+            move || accept.perform_clear_preload(),
+        )
+    }
+
     fn clear_preload(self: &Rc<Self>) {
         let Some(installer) = self.desktop.installer() else {
             return;
         };
         let state = self.state;
         let current = state.get_untracked();
-        if !current.can_clear_preload() {
+        if !current.can_clear_preload() || self.clearing_preload.get_untracked() {
             return;
         }
         let Some(directory) = current.preload_directory.clone() else {
             return;
         };
+        self.clearing_preload.set(true);
         let operation = installer.clear_preload(directory);
+        let clearing = self.clearing_preload;
         self.owner.run(|| {
             spawn(async move {
                 let result = operation.await;
+                clearing.set(false);
                 state.update(|view| match result {
                     Ok(()) => {
                         view.preload_phase = preload::PreloadPhase::Idle;

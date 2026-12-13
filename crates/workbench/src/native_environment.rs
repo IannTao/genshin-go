@@ -291,7 +291,7 @@ impl DesktopHost for NativeDesktopHost {
         #[cfg(not(target_os = "windows"))]
         {
             let _ = (directory, plugins);
-            GameLaunch::Ready(Err("本期仅支持 Windows 启动游戏".into()))
+            GameLaunch::Ready(Err("当前仅支持 Windows 启动游戏".into()))
         }
     }
 
@@ -303,7 +303,7 @@ impl DesktopHost for NativeDesktopHost {
         #[cfg(not(target_os = "windows"))]
         {
             let _ = directory;
-            Err("本期仅支持在 Windows 打开插件文件夹".into())
+            Err("当前仅支持在 Windows 打开插件文件夹".into())
         }
     }
 
@@ -315,7 +315,7 @@ impl DesktopHost for NativeDesktopHost {
         #[cfg(not(target_os = "windows"))]
         {
             let _ = url;
-            Err("本期仅支持在 Windows 打开浏览器".into())
+            Err("当前仅支持在 Windows 打开浏览器".into())
         }
     }
 
@@ -336,7 +336,7 @@ impl DesktopHost for NativeDesktopHost {
         }
         #[cfg(not(target_os = "windows"))]
         {
-            Err("本期仅支持 Windows 检测原神运行状态".into())
+            Err("当前仅支持 Windows 检测原神运行状态".into())
         }
     }
 

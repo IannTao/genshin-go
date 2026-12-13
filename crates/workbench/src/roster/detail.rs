@@ -236,6 +236,7 @@ fn artifacts(
         .iter()
         .map(|artifact| (artifact.slot_key.as_str(), artifact))
         .collect();
+    let snapshot_available = captured_at.is_some();
     if let Some(error) = artifact_error {
         section = section.child(alert_banner(
             Tone::Danger,
@@ -255,21 +256,23 @@ fn artifacts(
             "暂无包含圣遗物的背包快照",
         ));
     }
-    for slot in Slot::ALL {
-        let test_id = format!("profile-character-detail-artifact-{}", slot.key());
-        let content = by_slot.get(slot.key()).map_or_else(
-            || format!("{} · 空位", slot.label()),
-            |artifact| {
-                format!(
-                    "{} · {} · +{} · {}",
-                    slot.label(),
-                    artifact_name(data, &artifact.set_key),
-                    artifact.level,
-                    stat_label(&artifact.main_stat_key)
-                )
-            },
-        );
-        section = section.child(labeled(&test_id, content));
+    if snapshot_available {
+        for slot in Slot::ALL {
+            let test_id = format!("profile-character-detail-artifact-{}", slot.key());
+            let content = by_slot.get(slot.key()).map_or_else(
+                || format!("{} · 空位", slot.label()),
+                |artifact| {
+                    format!(
+                        "{} · {} · +{} · {}",
+                        slot.label(),
+                        artifact_name(data, &artifact.set_key),
+                        artifact.level,
+                        stat_label(&artifact.main_stat_key)
+                    )
+                },
+            );
+            section = section.child(labeled(&test_id, content));
+        }
     }
     if let Some(refreshed) = signals
         .refreshed()

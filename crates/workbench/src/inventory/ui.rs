@@ -13,8 +13,9 @@ use crate::{
     profile::{Profile, VerifiedAccount},
 };
 use genshin_go_ui::components::{
-    action_button, alert_banner, button, card_surface, empty_state, primary_button, quiet_badge,
-    secondary_button_style, segment_button, segmented_control, status_strip_with_id, styled_input,
+    action_button, action_button_with, alert_banner, button, card_surface, empty_state,
+    primary_button, quiet_badge, secondary_button_style, segment_button, segmented_control,
+    status_strip_with_id, styled_input,
 };
 use genshin_go_ui::tokens::{CONTROL, Tone};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
@@ -70,6 +71,7 @@ fn warehouse(
         revision,
         miyoushe,
         syncing: signal(false),
+        generation: signal(0_u64),
         message: signal(None),
         data: data.clone(),
     };
@@ -312,11 +314,6 @@ fn snapshot_browser(
                         ),
                     ],
                 ))
-                .child(
-                    muted_text(format!("原始采集时间：{}", header.captured_at))
-                        .tabular_nums()
-                        .test_id("inventory-view-captured-at"),
-                )
                 .child(content)
         }))
 }
@@ -1291,6 +1288,7 @@ struct SyncControls {
     revision: Signal<u64>,
     miyoushe: Rc<dyn MiyoushePort>,
     syncing: Signal<bool>,
+    generation: Signal<u64>,
     message: Signal<Option<(String, String)>>,
     data: Option<Arc<Data>>,
 }
@@ -1309,15 +1307,42 @@ impl SyncControls {
                     return view();
                 }
                 let action = action.clone();
-                secondary_button_style(action_button("从米游社同步材料", move || {
-                    if action.syncing.get_untracked() {
-                        return;
-                    }
-                    if let Some(account) = action.matching_account() {
-                        action.run(account);
-                    }
-                }))
-                .test_id("inventory-sync-materials")
+                let cancel = action.clone();
+                let syncing = action.syncing;
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        secondary_button_style(
+                            action_button_with(
+                                "从米游社同步材料",
+                                move || {
+                                    if action.syncing.get_untracked() {
+                                        return;
+                                    }
+                                    if let Some(account) = action.matching_account() {
+                                        action.run(account);
+                                    }
+                                },
+                                Some(Rc::new(move || !syncing.get())),
+                            )
+                            .0,
+                        )
+                        .test_id("inventory-sync-materials")
+                        .disabled(move || syncing.get())
+                        .disabled_style(|style| style.opacity(0.5)),
+                    )
+                    .child(when(
+                        move || syncing.get(),
+                        move || {
+                            let cancel = cancel.clone();
+                            secondary_button_style(action_button("取消同步", move || {
+                                cancel.cancel();
+                            }))
+                            .test_id("inventory-sync-cancel")
+                        },
+                    ))
             }))
     }
 
@@ -1373,6 +1398,20 @@ impl SyncControls {
             )
     }
 
+    fn cancel(&self) {
+        if !self.syncing.get_untracked() {
+            return;
+        }
+        self.generation.update(|value| *value += 1);
+        self.syncing.set(false);
+        if let Some(account) = self.matching_account() {
+            self.message.set(Some((
+                account.uid,
+                "已取消材料同步，本次结果不会写入。".into(),
+            )));
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one material sync keeps its authorization guard, revision checks, save, and status copy together"
@@ -1407,14 +1446,19 @@ impl SyncControls {
         let profile = self.profile;
         let revision = self.revision;
         let syncing = self.syncing;
+        let generation = self.generation;
         let message = self.message;
         let miyoushe = self.miyoushe.clone();
         let starting_revision = revision.get_untracked();
+        let starting_generation = generation.get_untracked();
         syncing.set(true);
         message.set(None);
         {
             spawn(async move {
                 let result = miyoushe.sync_mihoyo_materials(request).await;
+                if generation.get_untracked() != starting_generation {
+                    return;
+                }
                 syncing.set(false);
                 if profile.get_untracked().account.as_ref() != Some(&account) {
                     message.set(Some((

@@ -290,7 +290,7 @@ pub(crate) fn global_auto_wear(db: &LocalDb) -> Result<GlobalAutoWear, String> {
         } else {
             Some(
                 serde_json::from_str::<AutoWearSummary>(&last_json)
-                    .map_err(|_| DbError::from("本机自动换装结果记录无效"))?,
+                    .map_err(|_| DbError::from("本机自动穿戴结果记录无效"))?,
             )
         };
         Ok(GlobalAutoWear {
@@ -323,7 +323,7 @@ pub(crate) fn save_global_auto_wear_summary(
 ) -> Result<(), String> {
     let encoded = match summary {
         Some(summary) => serde_json::to_string(summary)
-            .map_err(|error| format!("无法保存自动换装结果：{error}"))?,
+            .map_err(|error| format!("无法保存自动穿戴结果：{error}"))?,
         None => String::new(),
     };
     db.write(|tx| {

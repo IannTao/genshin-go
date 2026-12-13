@@ -146,7 +146,7 @@ pub trait MiyoushePort {
         &self,
         _device_id: String,
     ) -> crate::accounts::AccountOperation<crate::accounts::QrSession> {
-        Box::pin(async { Err("本期仅支持 Windows 扫码授权".into()) })
+        Box::pin(async { Err("当前仅支持 Windows 扫码授权".into()) })
     }
 
     /// Retrieves the current state of a QR authorization session.
@@ -154,7 +154,7 @@ pub trait MiyoushePort {
         &self,
         _qr: crate::accounts::QrSession,
     ) -> crate::accounts::AccountOperation<crate::accounts::QrStatus> {
-        Box::pin(async { Err("本期仅支持 Windows 扫码授权".into()) })
+        Box::pin(async { Err("当前仅支持 Windows 扫码授权".into()) })
     }
 
     /// Resolves the unique game `UID` associated with the scanned authorization.
@@ -163,7 +163,7 @@ pub trait MiyoushePort {
         _authorization: crate::accounts::Authorization,
         _device_id: String,
     ) -> crate::accounts::AccountOperation<String> {
-        Box::pin(async { Err("本期仅支持 Windows 账号归属验证".into()) })
+        Box::pin(async { Err("当前仅支持 Windows 账号归属验证".into()) })
     }
 
     /// Checks a saved account authorization with the remote `MiYouShe` service.
@@ -172,7 +172,7 @@ pub trait MiyoushePort {
         _authorization: crate::accounts::Authorization,
         _device_id: String,
     ) -> crate::accounts::AccountOperation<bool> {
-        Box::pin(async { Err("本期仅支持 Windows 授权验证".into()) })
+        Box::pin(async { Err("当前仅支持 Windows 授权验证".into()) })
     }
 
     /// Samples the community service date and cumulative system suspend time.
@@ -187,7 +187,7 @@ pub trait MiyoushePort {
     ) -> crate::community_sign_in::Operation {
         Box::pin(async {
             Err(crate::community_sign_in::Failure::Other(
-                "本期仅支持 Windows 社区签到".into(),
+                "当前仅支持 Windows 社区签到".into(),
             ))
         })
     }
@@ -206,7 +206,7 @@ pub trait MiyoushePort {
 
     /// Fetches the authorized UID's growth materials from the `MiYouShe` calculator.
     fn sync_mihoyo_materials(&self, _request: MaterialSyncRequest) -> MaterialSyncOperation {
-        Box::pin(async { Err("本期仅支持 Windows 米游社材料同步".into()) })
+        Box::pin(async { Err("当前仅支持 Windows 米游社材料同步".into()) })
     }
 }
 
@@ -376,7 +376,7 @@ pub trait DesktopHost {
 
     /// Requests a game launch from a validated directory, optionally with ordered plugin DLLs.
     fn launch_game(&self, _directory: &Path, _plugins: &[PathBuf]) -> GameLaunch {
-        GameLaunch::Ready(Err("本期仅支持 Windows 启动游戏".into()))
+        GameLaunch::Ready(Err("当前仅支持 Windows 启动游戏".into()))
     }
 
     /// Opens a local directory in the system file manager.
@@ -840,7 +840,7 @@ impl Page {
         match self {
             Self::Home => "国服官服工作台入口，集中启动、签到与本地数据。",
             Self::Game => "游戏目录、下载安装与运行状态。",
-            Self::Community => "米游社账号、社区签到与游戏福利。",
+            Self::Community => "米哈游账号、社区签到与游戏福利。",
             Self::Profile => "本机 UID 数据空间、已拥有角色与养成计划。",
             #[cfg(target_os = "windows")]
             Self::Wishes => "四池总览、保底水位与抽卡明细。",

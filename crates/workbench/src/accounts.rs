@@ -202,7 +202,7 @@ fn saved_account_view(
         let Some(account) = profile.get().account else {
             return card_surface()
                 .test_id("account-authorization-card")
-                .child(card_heading("米哈游授权"))
+                .child(card_heading("米游社授权"))
                 .child(control_text("尚未保存米哈游账号"))
                 .child(muted_text(
                     "扫码添加米哈游账号后，社区签到与游戏签到会自动检查并保存到本机。",
@@ -257,7 +257,7 @@ fn saved_account_view(
                             .flex_wrap()
                             .items_center()
                             .gap_2()
-                            .child(card_heading("米哈游授权"))
+                            .child(card_heading("米游社授权"))
                             .child(tone_badge(
                                 if needs_renewal.get() {
                                     "需续期"

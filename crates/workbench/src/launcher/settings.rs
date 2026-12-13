@@ -7,7 +7,7 @@ use crate::local_db::AppDataDir;
 #[cfg(target_os = "windows")]
 use crate::{
     app_update::{AppUpdateService, InstallOutcome, UpdatePhase, UpdateState},
-    encyclopedia::{Encyclopedia, RefreshOutcome, Status},
+    encyclopedia::{Encyclopedia, RefreshOutcome, Source, Status},
     image_cache::{CacheLimit, ImageCache},
 };
 #[cfg(target_os = "windows")]
@@ -18,8 +18,8 @@ use genshin_go_core::settings::{
 };
 use genshin_go_ui::components::{
     BadgeTone, ConfirmDialogProps, action_button_with, alert_banner_with_id, card_surface,
-    confirm_dialog, hairline, pill_badge_with_text_id, segment_button, segmented_control,
-    toggle_switch,
+    confirm_dialog, focusable_button, hairline, pill_badge_with_text_id, segment_button,
+    segmented_control, toggle_switch,
 };
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{
@@ -160,6 +160,7 @@ struct AdvancedSettingsUi {
     expanded: Signal<bool>,
     message: Signal<String>,
     confirming_reset: Signal<bool>,
+    reset_handle: Signal<Option<FocusHandle>>,
 }
 
 /// Application-update state mirrored into the Settings page.
@@ -175,6 +176,8 @@ struct UpdateRuntime {
     notes_expanded: Signal<bool>,
     confirming_beta: Signal<bool>,
     confirming_rollback: Signal<bool>,
+    beta_handle: Rc<std::cell::Cell<Option<FocusHandle>>>,
+    rollback_handle: Rc<std::cell::Cell<Option<FocusHandle>>>,
     message: Signal<String>,
 }
 
@@ -202,6 +205,8 @@ impl UpdateRuntime {
             notes_expanded: signal(false),
             confirming_beta: signal(false),
             confirming_rollback: signal(false),
+            beta_handle: Rc::new(std::cell::Cell::new(None)),
+            rollback_handle: Rc::new(std::cell::Cell::new(None)),
             message: signal(String::new()),
         }
     }
@@ -250,9 +255,7 @@ impl UpdateRuntime {
         match update.service.install_downloaded() {
             Ok(InstallOutcome::Simulated) => {
                 update.refresh();
-                let _ = update
-                    .message
-                    .try_set("已模拟安装更新包（测试环境未替换文件）。".into());
+                let _ = update.message.try_set("已模拟安装更新包。".into());
             }
             Ok(InstallOutcome::Started) => {
                 update.refresh();
@@ -275,9 +278,7 @@ impl UpdateRuntime {
         match update.service.rollback() {
             Ok(InstallOutcome::Simulated) => {
                 update.refresh();
-                let _ = update
-                    .message
-                    .try_set("已模拟回滚（测试环境未替换文件）。".into());
+                let _ = update.message.try_set("已模拟回滚。".into());
             }
             Ok(InstallOutcome::Started) => {
                 update.refresh();
@@ -340,6 +341,7 @@ impl SettingsRuntime {
             expanded: signal(false),
             message: signal("暂无操作结果。".to_owned()),
             confirming_reset: signal(false),
+            reset_handle: signal(None),
         };
         #[cfg(target_os = "windows")]
         {
@@ -577,6 +579,7 @@ fn settings_tab(
         .pt_2()
         .gap_2()
         .role(AccessibilityRole::Tab)
+        .label(label)
         .accessibility_state(move || AccessibilityState {
             selected: selected(),
             ..Default::default()
@@ -668,11 +671,14 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
     let (refresh_button, _) = action_button_with(
         "刷新状态",
         move || {
+            if busy.get_untracked() {
+                return;
+            }
             if let Some(value) = refresh.try_get() {
                 refresh.try_set(value.wrapping_add(1));
             }
         },
-        None,
+        Some(Rc::new(move || !busy.get())),
     );
     let refresh_button = refresh_button
         .test_id("startup-login-refresh")
@@ -735,7 +741,7 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
 
     settings_card(
         "启动与窗口",
-        "设置关闭主窗口后的去向与登录 Windows 后的启动行为。启动后仍显示首页，本期不提供直接启动游戏。",
+        "设置关闭主窗口后的去向与登录 Windows 后的启动行为。启动后仍显示首页，暂不提供直接启动游戏。",
         view()
             .w_full()
             .min_w(px(0.0))
@@ -913,6 +919,7 @@ fn data_cache_card(
     let size = directory.as_deref().map(database_bytes);
     let logs = directory.as_ref().map(|directory| directory.join("logs"));
     let message = signal(String::new());
+    let export_busy = signal(false);
     let open_data = {
         let desktop = desktop.cloned();
         let directory = directory.clone();
@@ -949,11 +956,17 @@ fn data_cache_card(
     let export = {
         let directory = directory.clone();
         let encyclopedia_version = encyclopedia_version.map(str::to_owned);
+        let busy = export_busy;
         move || {
+            if busy.get_untracked() {
+                return;
+            }
             let Some(app_data) = directory.clone() else {
                 message.set("无法确定本机数据目录".into());
                 return;
             };
+            busy.set(true);
+            message.set("正在准备诊断包…".into());
             let request = DiagnosticsRequest {
                 app_data,
                 app_version: crate::app_version::version(),
@@ -970,25 +983,34 @@ fn data_cache_card(
                 .await;
                 match picked {
                     Ok(Some(path)) => match diagnostics::export_async(request, path).await {
-                        Ok(saved) => message.try_set(format!(
-                            "诊断包已保存到 {}（仅保存在本机）",
-                            saved.display()
-                        )),
+                        Ok(saved) => {
+                            message.try_set(format!(
+                                "诊断包已保存到 {}（仅保存在本机）",
+                                saved.display()
+                            ));
+                        }
                         Err(error) => {
                             log::warn!("导出诊断包失败：{error}");
-                            message.try_set("无法导出诊断包，请检查保存位置后重试。".into())
+                            message.try_set("无法导出诊断包，请检查保存位置后重试。".into());
                         }
                     },
-                    Ok(None) => message.try_set("已取消导出诊断包".into()),
+                    Ok(None) => {
+                        message.try_set("已取消导出诊断包".into());
+                    }
                     Err(error) => {
                         log::warn!("选择诊断包保存位置失败：{error}");
-                        message.try_set("无法选择保存位置，请稍后重试。".into())
+                        message.try_set("无法选择保存位置，请稍后重试。".into());
                     }
                 }
+                busy.try_set(false);
             });
         }
     };
-    let (export_button, _) = action_button_with("导出诊断包", export, None);
+    let (export_button, _) = action_button_with(
+        "导出诊断包",
+        export,
+        Some(Rc::new(move || !export_busy.get())),
+    );
     let export_button = export_button
         .test_id("settings-export-diagnostics")
         .bg(CARD)
@@ -1065,6 +1087,10 @@ fn data_cache_card(
     )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one card keeps the advanced toggle, log level, log folder, and reset dialog together"
+)]
 fn advanced_settings_card(
     store: SettingsStore,
     desktop: Option<Rc<dyn DesktopHost>>,
@@ -1074,6 +1100,7 @@ fn advanced_settings_card(
         expanded,
         message,
         confirming_reset,
+        reset_handle,
     } = ui;
     let directory = store.data_dir();
 
@@ -1159,7 +1186,7 @@ fn advanced_settings_card(
                                     logs,
                                     message,
                                 ))
-                                .child(reset_update_button(confirming_reset)),
+                                .child(reset_update_button(confirming_reset, reset_handle)),
                         )
                         .child(
                             muted_text("重置更新状态只清除更新状态文件；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。"),
@@ -1167,6 +1194,7 @@ fn advanced_settings_card(
                         .child(reset_update_dialog(
                             directory.clone(),
                             confirming_reset,
+                            reset_handle,
                             message,
                         )),
                 )
@@ -1210,8 +1238,13 @@ fn log_directory_button(
         .border_color(BORDER)
 }
 
-fn reset_update_button(confirming: Signal<bool>) -> View {
-    let (button, _) = action_button_with("重置更新状态", move || confirming.set(true), None);
+fn reset_update_button(confirming: Signal<bool>, handle: Signal<Option<FocusHandle>>) -> View {
+    let (button, button_handle) = focusable_button("重置更新状态", move |_| {
+        if !confirming.get_untracked() {
+            confirming.set(true);
+        }
+    });
+    handle.set(button_handle);
     button
         .test_id("settings-reset-update-state")
         .bg(CARD)
@@ -1223,6 +1256,7 @@ fn reset_update_button(confirming: Signal<bool>) -> View {
 fn reset_update_dialog(
     directory: Option<PathBuf>,
     confirming: Signal<bool>,
+    handle: Signal<Option<FocusHandle>>,
     message: Signal<String>,
 ) -> impl IntoElement {
     dynamic(move || {
@@ -1242,7 +1276,7 @@ fn reset_update_dialog(
                 cancel_label: "取消".into(),
                 accept_label: "确认重置".into(),
                 destructive: false,
-                restore_to: None,
+                restore_to: handle.get_untracked(),
             },
             move || confirming.set(false),
             move || {
@@ -1587,7 +1621,7 @@ fn beta_channel_dialog(update: &UpdateRuntime, store: SettingsStore) -> impl Int
                 cancel_label: "取消".into(),
                 accept_label: "切换到体验版".into(),
                 destructive: false,
-                restore_to: None,
+                restore_to: update.beta_handle.get(),
             },
             move || {
                 let _ = cancel.confirming_beta.try_set(false);
@@ -1613,7 +1647,7 @@ fn rollback_dialog(update: &UpdateRuntime) -> impl IntoElement {
         }
         let previous = update
             .state
-            .get()
+            .get_untracked()
             .previous_version
             .clone()
             .unwrap_or_default();
@@ -1631,7 +1665,7 @@ fn rollback_dialog(update: &UpdateRuntime) -> impl IntoElement {
                 cancel_label: "取消".into(),
                 accept_label: "确认回滚".into(),
                 destructive: false,
-                restore_to: None,
+                restore_to: update.rollback_handle.get(),
             },
             move || {
                 let _ = cancel.confirming_rollback.try_set(false);
@@ -1655,18 +1689,19 @@ fn rollback_card(update: &UpdateRuntime) -> impl IntoElement {
         Some(settings_card(
             "版本回滚",
             "安装新版本前会保留上一版本的安装包。仅在当前版本出现问题时使用。",
-            view()
-                .w_full()
-                .min_w(px(0.0))
-                .gap_2()
-                .child(update_action_button(
-                    "update-rollback",
-                    format!("回滚到 {previous}"),
-                    move || {
+            view().w_full().min_w(px(0.0)).gap_2().child({
+                let (rollback_button, rollback_handle) =
+                    focusable_button(format!("回滚到 {previous}"), move |_| {
                         let _ = confirming.confirming_rollback.try_set(true);
-                    },
-                ))
-                .child(rollback_dialog(&update)),
+                    });
+                update.rollback_handle.set(rollback_handle);
+                rollback_button
+                    .test_id("update-rollback")
+                    .bg(CARD)
+                    .text_color(INK)
+                    .border_1()
+                    .border_color(BORDER)
+            }),
         ))
     })
 }
@@ -1758,7 +1793,8 @@ fn app_update_card(
                                     let _ = beta.confirming_beta.try_set(true);
                                 }
                             },
-                        ),
+                        )
+                        .with_handle_cell(update.beta_handle.clone()),
                     ])),
             )
             .child(
@@ -1840,7 +1876,9 @@ fn updates_settings(
     };
     let mut page = view().test_id("settings-updates").gap_3().child(card);
     if let Some(update) = update {
-        page = page.child(rollback_card(update));
+        page = page
+            .child(rollback_card(update))
+            .child(rollback_dialog(update));
     }
     page.child(settings_card(
         "游戏资料包",
@@ -1972,8 +2010,17 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
     .0;
     let (reset_button, reset_handle) = action_button_with(
         "重置资料包缓存",
-        move || reset.confirm_reset_encyclopedia(),
-        None,
+        move || {
+            if reset.confirming_reset.get_untracked() {
+                return;
+            }
+            reset.confirm_reset_encyclopedia();
+        },
+        Some(Rc::new(move || {
+            status
+                .get()
+                .is_some_and(|status| matches!(status.source, Source::Downloaded | Source::Cache))
+        })),
     );
     library.reset_handle.set(reset_handle);
     let reset_button = reset_button
@@ -2092,7 +2139,11 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
     let set_limit = library.clone();
     let clear = library.clone();
     let active_limit = move || limit.get().megabytes().saturating_mul(megabyte());
-    let (clear_button, _) = action_button_with("清理图片缓存", move || clear.clear_cache(), None);
+    let (clear_button, _) = action_button_with(
+        "清理图片缓存",
+        move || clear.clear_cache(),
+        Some(Rc::new(move || used_bytes.get() > 0)),
+    );
     let clear_button = clear_button
         .test_id("image-cache-clear")
         .bg(CARD)
@@ -2296,6 +2347,7 @@ pub(super) fn settings_page(
         .child(
             view()
                 .role(AccessibilityRole::Tablist)
+                .label("设置页签")
                 .flex_row()
                 .flex_wrap()
                 .gap_4()

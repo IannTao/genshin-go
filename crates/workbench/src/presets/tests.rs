@@ -865,7 +865,7 @@ fn scene_trigger_executes_resolved_wear_through_the_proxy_port()
     let proxy = GameProxyAccess::new(port.clone(), Rc::new(|| true), Rc::new(|| true));
     let signature = super::auto_wear::TriggerSignature::new(UID_A.into(), Some(100), vec![1001]);
     let summary = super::auto_wear::execute_trigger(&temp, &proxy, None, &signature)?
-        .ok_or("场景命中时应执行自动换装")?;
+        .ok_or("场景命中时应执行自动穿戴")?;
     assert_eq!(summary.entries.len(), 1);
     assert_eq!(summary.entries[0].outcome, WearOutcome::Complete);
 
@@ -904,7 +904,7 @@ fn team_trigger_executes_resolved_wear_and_ignores_other_teams()
 
     let signature = super::auto_wear::TriggerSignature::new(UID_A.into(), None, vec![1001, 1002]);
     let summary = super::auto_wear::execute_trigger(&temp, &proxy, None, &signature)?
-        .ok_or("队伍命中时应执行自动换装")?;
+        .ok_or("队伍命中时应执行自动穿戴")?;
     assert_eq!(summary.entries.len(), 1);
     assert_eq!(summary.entries[0].outcome, WearOutcome::Complete);
     let commands = port.commands.borrow();

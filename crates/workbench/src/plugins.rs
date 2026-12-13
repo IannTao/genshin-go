@@ -13,6 +13,7 @@ use genshin_go_ui::components::{
     BadgeTone, ConfirmDialogProps, IconSize, InputSize, SwitchSize, alert_banner_with_id,
     card_surface, confirm_dialog as shared_confirm_dialog, empty_state, icon_svg, pill_badge,
     pill_badge_with_text_id, styled_input, styled_input_sized, toggle_switch, toggle_switch_sized,
+    toggle_switch_with,
 };
 use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{
@@ -429,7 +430,7 @@ impl PluginsSession {
                 let result = remote::fetch_catalog().await;
                 #[cfg(not(target_os = "windows"))]
                 let result: Result<Vec<PluginAsset>, String> =
-                    Err("本期仅支持 Windows 获取预置插件仓库".into());
+                    Err("当前仅支持 Windows 获取预置插件仓库".into());
                 match result {
                     Ok(assets) => catalog.set(CatalogState::Assets(assets)),
                     Err(error) => catalog.set(CatalogState::Failed(error)),
@@ -488,7 +489,7 @@ impl PluginsSession {
                 #[cfg(not(target_os = "windows"))]
                 let download: Result<PathBuf, String> = {
                     let _ = source;
-                    Err("本期仅支持 Windows 下载插件压缩包".into())
+                    Err("当前仅支持 Windows 下载插件压缩包".into())
                 };
                 let result = match download {
                     Ok(archive) => {
@@ -748,11 +749,13 @@ fn risk_card(controller: &PluginsSession) -> View {
 fn builtin_agent_card(controller: &PluginsSession, game_proxy: &GameProxyAccess) -> View {
     let checked = controller.clone();
     let toggled = controller.clone();
-    let (switch, _) = toggle_switch(
+    let switch_enabled = controller.clone();
+    let (switch, _) = toggle_switch_with(
         &format!("plugin-toggle-{BUILTIN_AGENT_DIR}"),
         format!("启用插件：{BUILTIN_AGENT_NAME}"),
         move || checked.is_builtin_agent_enabled(),
         move || toggled.toggle_plugin(BUILTIN_AGENT_DIR),
+        move || switch_enabled.is_injection_enabled(),
     );
 
     let enabled = controller.clone();
@@ -943,12 +946,14 @@ fn plugin_card(controller: &PluginsSession, meta: &PluginMeta) -> View {
 
     let checked_controller = controller.clone();
     let toggle_controller = controller.clone();
+    let enabled_controller = controller.clone();
     let toggle_id = format!("plugin-toggle-{dir_name}");
-    let (switch_view, _) = toggle_switch(
+    let (switch_view, _) = toggle_switch_with(
         &toggle_id,
         format!("启用插件：{}", meta.name),
         move || checked_controller.is_plugin_enabled(&toggle_dir),
         move || toggle_controller.toggle_plugin(&toggle_plugin_dir),
+        move || enabled_controller.is_injection_enabled(),
     );
 
     let delete_id = format!("plugin-delete-{}", meta.dir_name);
@@ -1304,12 +1309,13 @@ fn enum_setting_control(
     options: &[EnumOption],
 ) -> View {
     let open = signal(false);
+    let anchor = element_ref();
     view()
-        .w(px(84.0))
+        .w(px(120.0))
         .min_w(px(0.0))
         .flex_shrink_0()
         .gap(px(4.0))
-        .child(enum_trigger(dir, index, entry, options, open))
+        .child(enum_trigger(dir, index, entry, options, open, anchor))
         .child(enum_option_list(
             controller,
             dir,
@@ -1318,6 +1324,7 @@ fn enum_setting_control(
             options,
             entry.value,
             open,
+            anchor,
         ))
 }
 
@@ -1327,6 +1334,7 @@ fn enum_trigger(
     entry: &SettingControl,
     options: &[EnumOption],
     open: Signal<bool>,
+    anchor: ElementRef,
 ) -> View {
     let selected = entry.value;
     let trigger_open = open;
@@ -1352,6 +1360,7 @@ fn enum_trigger(
             has_popup: true,
             ..Default::default()
         })
+        .element_ref(&anchor)
         .child(
             body_text(move || {
                 let current = selected.get();
@@ -1379,6 +1388,10 @@ fn enum_trigger(
     .0
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the enum popup needs the plugin row and the trigger anchor it opens beside"
+)]
 fn enum_option_list(
     controller: &PluginsSession,
     dir: &str,
@@ -1387,66 +1400,99 @@ fn enum_option_list(
     options: &[EnumOption],
     selected: Signal<String>,
     open: Signal<bool>,
+    anchor: ElementRef,
 ) -> View {
     let list_controller = controller.clone();
     let list_dir = dir.to_owned();
     let list_section = section.to_owned();
     let list_options = options.to_vec();
     let option_id_prefix = format!("plugin-setting-option-{dir}-{index}-");
-    let list = dynamic(move || {
-        if !open.get() {
-            return Vec::new();
-        }
-        list_options
-            .iter()
-            .enumerate()
-            .map(|(option_index, option)| {
-                let selected_value = option.value.clone();
-                let row = view()
-                    .test_id(&format!("{option_id_prefix}{option_index}"))
-                    .w_full()
-                    .min_w(px(0.0))
-                    .px(px(8.0))
-                    .py(px(4.0))
-                    .rounded(px(6.0))
-                    .bg(move || {
-                        if selected.get() == selected_value {
-                            SUBTLE_BADGE_BG
-                        } else {
-                            CARD
-                        }
-                    })
-                    .border_1()
-                    .border_color(BORDER)
-                    .role(AccessibilityRole::Button)
-                    .label(option.label.clone())
-                    .child(
-                        meta_text(option.label.clone())
-                            .min_w(px(0.0))
-                            .text_color(INK),
-                    );
-                let select_controller = list_controller.clone();
-                let select_dir = list_dir.clone();
-                let select_section = list_section.clone();
-                let select_open = open;
-                let option_value = option.value.clone();
-                let (row, _) = register_button_with_handle(
-                    row,
-                    move |_| {
-                        select_open.set(false);
-                        select_controller.update_plugin_setting(
-                            &select_dir,
-                            &select_section,
-                            &option_value,
-                        );
-                    },
-                    None,
+    let popup_id = format!("plugin-setting-popup-{dir}-{index}");
+    let popup = when(
+        move || open.get(),
+        move || {
+            let close = open;
+            let list = view()
+                .test_id(&popup_id)
+                .w(px(180.0))
+                .p(px(4.0))
+                .gap(px(2.0))
+                .rounded(px(6.0))
+                .bg(DIALOG_SURFACE)
+                .border_1()
+                .border_color(BORDER)
+                .children(
+                    list_options
+                        .iter()
+                        .enumerate()
+                        .map(|(option_index, option)| {
+                            let selected_bg = option.value.clone();
+                            let selected_state = option.value.clone();
+                            let row = view()
+                                .test_id(&format!("{option_id_prefix}{option_index}"))
+                                .w_full()
+                                .min_w(px(0.0))
+                                .px(px(8.0))
+                                .py(px(4.0))
+                                .rounded(px(6.0))
+                                .bg(move || {
+                                    if selected.get() == selected_bg {
+                                        SUBTLE_BADGE_BG
+                                    } else {
+                                        CARD
+                                    }
+                                })
+                                .border_1()
+                                .border_color(BORDER)
+                                .role(AccessibilityRole::Button)
+                                .label(option.label.clone())
+                                .accessibility_state(move || AccessibilityState {
+                                    selected: selected.get() == selected_state,
+                                    ..Default::default()
+                                })
+                                .child(
+                                    meta_text(option.label.clone())
+                                        .min_w(px(0.0))
+                                        .text_color(INK),
+                                );
+                            let select_controller = list_controller.clone();
+                            let select_dir = list_dir.clone();
+                            let select_section = list_section.clone();
+                            let option_value = option.value.clone();
+                            let (row, _) = register_button_with_handle(
+                                row,
+                                move |_| {
+                                    close.set(false);
+                                    select_controller.update_plugin_setting(
+                                        &select_dir,
+                                        &select_section,
+                                        &option_value,
+                                    );
+                                },
+                                None,
+                            );
+                            row.into_element()
+                        }),
                 );
-                row.into_element()
-            })
-            .collect()
-    });
-    view().w_full().min_w(px(0.0)).child(list)
+            overlay()
+                .anchor(&anchor)
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .offset(px(4.0))
+                .on_press_outside(move |_: &nsh_core::Point<nsh_core::Points>| {
+                    if close.get_untracked() {
+                        close.set(false);
+                    }
+                })
+                .on_cancel(move || {
+                    if close.get_untracked() {
+                        close.set(false);
+                    }
+                })
+                .child(list)
+        },
+    );
+    view().w_full().min_w(px(0.0)).relative().child(popup)
 }
 
 fn sanitize_integer(text: &str) -> String {
@@ -1626,6 +1672,7 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
 
 fn catalog_area(controller: &PluginsSession) -> View {
     let retry_controller = controller.clone();
+    let busy = controller.acquire_busy;
     let title = view()
         .w_full()
         .min_w(px(0.0))
@@ -1650,9 +1697,15 @@ fn catalog_area(controller: &PluginsSession) -> View {
                             "获取插件仓库失败，请检查网络后重试。",
                         )
                         .into_element(),
-                        dialog_button("plugins-catalog-retry", "重新获取", false, move || {
-                            reload_controller.load_catalog();
-                        })
+                        dialog_button_with_enabled(
+                            "plugins-catalog-retry",
+                            "重新获取",
+                            false,
+                            move || !busy.get(),
+                            move || {
+                                reload_controller.load_catalog();
+                            },
+                        )
                         .0
                         .into_element(),
                     ]
@@ -1674,10 +1727,17 @@ fn catalog_area(controller: &PluginsSession) -> View {
 fn catalog_asset_row(controller: &PluginsSession, index: usize, asset: PluginAsset) -> View {
     let name = asset.name.clone();
     let install_controller = controller.clone();
+    let busy = controller.acquire_busy;
     let install_id = format!("plugins-asset-install-{index}");
-    let (install_btn, _) = dialog_button(&install_id, "下载安装", false, move || {
-        install_controller.install_catalog_asset(&asset);
-    });
+    let (install_btn, _) = dialog_button_with_enabled(
+        &install_id,
+        "下载安装",
+        false,
+        move || !busy.get(),
+        move || {
+            install_controller.install_catalog_asset(&asset);
+        },
+    );
     let row_id = format!("plugins-asset-{index}");
     view()
         .test_id(&row_id)
@@ -1695,10 +1755,12 @@ fn catalog_asset_row(controller: &PluginsSession, index: usize, asset: PluginAss
 fn direct_link_area(controller: &PluginsSession) -> View {
     let value_controller = controller.clone();
     let install_controller = controller.clone();
-    let (install_btn, _) = dialog_button(
+    let busy = controller.acquire_busy;
+    let (install_btn, _) = dialog_button_with_enabled(
         "plugins-url-install",
         "安装直链压缩包",
         false,
+        move || !busy.get(),
         move || {
             install_controller.install_from_url();
         },
@@ -1725,18 +1787,21 @@ fn local_import_area(controller: &PluginsSession) -> View {
     let value_controller = controller.clone();
     let install_controller = controller.clone();
     let pick_controller = controller.clone();
-    let (install_btn, _) = dialog_button(
+    let busy = controller.acquire_busy;
+    let (install_btn, _) = dialog_button_with_enabled(
         "plugins-local-install",
         "安装本地压缩包",
         false,
+        move || !busy.get(),
         move || {
             install_controller.install_from_local();
         },
     );
-    let (pick_btn, _) = dialog_button(
+    let (pick_btn, _) = dialog_button_with_enabled(
         "plugins-local-pick",
         "选择 ZIP 文件",
         false,
+        move || !busy.get(),
         move || {
             pick_controller.pick_local_archive();
         },
@@ -1908,6 +1973,16 @@ fn dialog_button(
     destructive: bool,
     action: impl Fn() + 'static,
 ) -> (View, Option<FocusHandle>) {
+    dialog_button_with_enabled(test_id, label, destructive, || true, action)
+}
+
+fn dialog_button_with_enabled(
+    test_id: &str,
+    label: impl Into<String>,
+    destructive: bool,
+    enabled: impl Fn() -> bool + 'static,
+    action: impl Fn() + 'static,
+) -> (View, Option<FocusHandle>) {
     let label = label.into();
     let bg = if destructive {
         DANGER_SOLID_BG
@@ -1928,11 +2003,12 @@ fn dialog_button(
                 .font_weight(FontWeight::BOLD)
                 .text_color(ink)
                 .min_w(px(0.0)),
-        );
+        )
+        .disabled_style(|style| style.opacity(0.5));
     if !destructive {
         frame = frame.border_1().border_color(BORDER);
     }
-    register_button_with_handle(frame, move |_| action(), None)
+    register_button_with_handle(frame, move |_| action(), Some(Rc::new(enabled)))
 }
 
 #[cfg(test)]

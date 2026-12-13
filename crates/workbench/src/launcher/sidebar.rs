@@ -54,7 +54,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
         .flex_row()
         .items_center()
         .px(move || px(if appearance.is_collapsed() { 4.0 } else { 12.0 }))
-        .role(AccessibilityRole::Button)
+        .role(AccessibilityRole::Link)
         .label(meta.label)
         .accessibility_state(move || AccessibilityState {
             selected: selected(),

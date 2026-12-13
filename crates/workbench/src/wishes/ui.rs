@@ -7,15 +7,16 @@ use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    action_button, button, card_surface, empty_state, focusable_button, primary_button,
-    segment_button, segmented_control, selectable_button, styled_input,
+    action_button, action_button_with, button, card_surface, empty_state, focusable_button,
+    primary_button, segment_button, segmented_control, selectable_button, styled_input,
 };
 use genshin_go_ui::keyboard::{FocusHandle, restore_focus, with_modal_scope, with_scope};
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, DIALOG_BACKDROP, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL,
-    MUTED_INK, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
-    PROGRESS_TRACK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID,
-    RARITY_THREE_INK, RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
+    ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, METER_GOOD_FILL, METER_HIGH_FILL,
+    METER_MID_FILL, MUTED_INK, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG,
+    POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_INK, PROGRESS_TRACK, RARITY_FIVE_INK,
+    RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID,
+    SOLID_BADGE_INK, TABLE_HEADER,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
@@ -241,6 +242,19 @@ impl ImportControls {
             let target = default_target(&pending.archive, index, &profile.get_untracked());
             self.target.set(target);
         }
+    }
+
+    fn has_pending_changes(&self, pending: &Rc<PendingImport>, profile: Signal<Profile>) -> bool {
+        let index = self.group.get();
+        let Some(group) = pending.archive.groups.get(index) else {
+            return false;
+        };
+        let Some(uid) =
+            effective_target(&pending.archive, index, &profile.get(), &self.target.get())
+        else {
+            return false;
+        };
+        store::preview(&self.db, &uid, group).is_ok_and(|plan| plan.has_changes())
     }
 
     fn confirm_pending(&self, pending: &Rc<PendingImport>, profile: Signal<Profile>) {
@@ -487,13 +501,7 @@ impl ImportControls {
                 if plan.has_conflicts() {
                     area = area.child(muted_text("冲突记录将跳过，已保存记录会保留"));
                 }
-                if plan.has_changes() {
-                    let controls = self.clone();
-                    let plan_pending = pending.clone();
-                    area = area.child(button("备份并导入", move || {
-                        controls.confirm_pending(&plan_pending, profile);
-                    }));
-                } else {
+                if !plan.has_changes() {
                     area = area.child(muted_text("没有可导入的新增记录"));
                 }
             }
@@ -506,6 +514,10 @@ impl ImportControls {
         )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one dialog keeps source facts, group selection, target mapping, and confirmation in one flow"
+    )]
     fn import_dialog(
         &self,
         pending: &Rc<PendingImport>,
@@ -528,6 +540,22 @@ impl ImportControls {
             let (cancel_button, cancel_handle) =
                 focusable_button("取消导入", move |_| cancel_controls.cancel_pending());
             restore_focus(cancel_handle);
+
+            let confirm_controls = controls.clone();
+            let confirm_pending = pending.clone();
+            let check_controls = controls.clone();
+            let check_pending = pending.clone();
+            let can_confirm = move || check_controls.has_pending_changes(&check_pending, profile);
+            let (confirm_button, _) = action_button_with(
+                "备份并导入",
+                move || confirm_controls.confirm_pending(&confirm_pending, profile),
+                Some(Rc::new(can_confirm)),
+            );
+            let confirm_button = confirm_button
+                .test_id("wish-import-confirm")
+                .bg(PRIMARY_BG)
+                .text_color(PRIMARY_INK)
+                .disabled_style(|style| style.bg(CONTROL).text_color(MUTED_INK));
 
             let body_controls = controls.clone();
             let body_pending = pending.clone();
@@ -552,33 +580,46 @@ impl ImportControls {
                         .test_id("wish-import-card")
                         .w_full()
                         .max_w(px(560.0))
+                        .max_h(relative(1.0))
                         .p(px(24.0))
                         .gap(px(12.0))
                         .rounded(px(6.0))
                         .bg(CARD)
                         .border_1()
                         .border_color(BORDER)
+                        .flex_col()
                         .child(card_heading("选择 UIGF 导入归属").w_full().min_w(px(0.0)))
                         .child(
-                            muted_text(format!("来源文件：{}", pending.source_path))
-                                .w_full()
-                                .min_w(px(0.0)),
+                            scroll().flex_1().min_h(px(0.0)).w_full().child(
+                                view()
+                                    .w_full()
+                                    .min_w(px(0.0))
+                                    .gap(px(12.0))
+                                    .child(
+                                        muted_text(format!("来源文件：{}", pending.source_path))
+                                            .w_full()
+                                            .min_w(px(0.0)),
+                                    )
+                                    .child(
+                                        muted_text(format!(
+                                            "来源格式：UIGF {}",
+                                            pending.archive.version
+                                        ))
+                                        .tabular_nums()
+                                        .w_full()
+                                        .min_w(px(0.0)),
+                                    )
+                                    .child((!pending.archive.skipped.is_empty()).then(|| {
+                                        muted_text(format!(
+                                            "已跳过其他游戏数据：{}",
+                                            pending.archive.skipped.join("、")
+                                        ))
+                                        .w_full()
+                                        .min_w(px(0.0))
+                                    }))
+                                    .child(body_controls.pending_body(&body_pending, profile)),
+                            ),
                         )
-                        .child(
-                            muted_text(format!("来源格式：UIGF {}", pending.archive.version))
-                                .tabular_nums()
-                                .w_full()
-                                .min_w(px(0.0)),
-                        )
-                        .child((!pending.archive.skipped.is_empty()).then(|| {
-                            muted_text(format!(
-                                "已跳过其他游戏数据：{}",
-                                pending.archive.skipped.join("、")
-                            ))
-                            .w_full()
-                            .min_w(px(0.0))
-                        }))
-                        .child(body_controls.pending_body(&body_pending, profile))
                         .child(
                             view()
                                 .w_full()
@@ -587,7 +628,8 @@ impl ImportControls {
                                 .items_center()
                                 .justify_end()
                                 .gap(px(8.0))
-                                .child(cancel_button.test_id("wish-import-cancel")),
+                                .child(cancel_button.test_id("wish-import-cancel"))
+                                .child(confirm_button),
                         ),
                 )
         })

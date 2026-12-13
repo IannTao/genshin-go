@@ -755,7 +755,7 @@ impl AutoWearSession {
         }
         if !self.proxy.status().writable() {
             self.error.set(Some(
-                "游戏内代理离线或版本不匹配，无法开启全局自动换装。".into(),
+                "游戏内代理离线或版本不匹配，无法开启全局自动穿戴。".into(),
             ));
             return;
         }
@@ -775,7 +775,7 @@ impl AutoWearSession {
         self.confirming.set(false);
         if !self.proxy.status().writable() {
             self.error.set(Some(
-                "游戏内代理离线或版本不匹配，无法开启全局自动换装。".into(),
+                "游戏内代理离线或版本不匹配，无法开启全局自动穿戴。".into(),
             ));
             return;
         }
@@ -809,7 +809,7 @@ impl AutoWearSession {
 
     fn persist_global(&self, settings: AutoWear) -> bool {
         let Some(db) = self.db.as_ref() else {
-            self.error.set(Some("当前环境不可保存自动换装开关".into()));
+            self.error.set(Some("当前环境不可保存自动穿戴开关".into()));
             return false;
         };
         match save_global_auto_wear(db, settings) {
@@ -870,7 +870,7 @@ impl AutoWearSession {
             }
             Ok(None) => {}
             Err(error) => {
-                self.error.set(Some(format!("自动换装执行失败：{error}")));
+                self.error.set(Some(format!("自动穿戴执行失败：{error}")));
             }
         }
     }

@@ -1816,9 +1816,9 @@ fn assert_plugin_controls_match_design(app: &LayoutHarness, label: &str) {
         "{label}: expected a 36x20 setting switch: switch={boolean:?}"
     );
     assert!(
-        (enum_field.size.width.0 - 84.0).abs() < 1.0
+        (enum_field.size.width.0 - 120.0).abs() < 1.0
             && (enum_field.size.height.0 - 28.0).abs() < 1.0,
-        "{label}: expected an 84x28 enum field: field={enum_field:?}"
+        "{label}: expected a 120x28 enum field: field={enum_field:?}"
     );
 }
 
@@ -2764,11 +2764,9 @@ fn game_management_renders_the_playtime_empty_state() -> Result<(), String> {
     assert!(app.has("playtime-empty"));
     assert!(app.has("playtime-clear"));
     assert_eq!(app.text("playtime-badge-text"), "未运行");
-    assert_eq!(app.text("playtime-metric-total-value"), "0 分钟");
-    assert_eq!(app.text("playtime-metric-today-value"), "0 分钟");
-    assert_eq!(app.text("playtime-metric-week-value"), "0 分钟");
-    assert_eq!(app.text("playtime-metric-month-value"), "0 分钟");
-    assert_eq!(app.text("playtime-metric-count-value"), "0 次");
+    assert!(!app.has("playtime-metric-total"));
+    assert!(!app.has("playtime-metric-total-value"));
+    assert!(!app.has("playtime-metric-count"));
     assert!(app.text("playtime-empty-text").contains("不足 10 秒"));
     assert!(!app.has("playtime-session-0"));
     Ok(())
@@ -2859,16 +2857,7 @@ fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(
 
     let assert_playtime_fits = |app: &LayoutHarness, label: &str| {
         let content = app.frame("launcher-content");
-        for test_id in [
-            "playtime-section",
-            "playtime-badge",
-            "playtime-metric-total",
-            "playtime-metric-today",
-            "playtime-metric-week",
-            "playtime-metric-month",
-            "playtime-metric-count",
-            "playtime-empty",
-        ] {
+        for test_id in ["playtime-section", "playtime-badge", "playtime-empty"] {
             assert!(
                 app.has(test_id),
                 "{label}: missing game management test id {test_id}"
@@ -3107,9 +3096,9 @@ fn character_detail_keeps_roster_tab_and_scopes_presets_to_the_browsed_uid() -> 
         app.text("profile-character-detail-artifact-empty"),
         "暂无包含圣遗物的背包快照"
     );
-    assert_eq!(
-        app.text("profile-character-detail-artifact-flower"),
-        "生之花 · 空位"
+    assert!(
+        !app.has("profile-character-detail-artifact-flower"),
+        "no snapshot should not render five empty slot rows"
     );
     assert_eq!(app.text("profile-character-detail-preset-0-name"), "B 配装");
     assert!(!app.has("profile-character-detail-preset-1-name"));
@@ -3926,7 +3915,7 @@ fn preset_wear_entry_disables_with_uid_proxy_and_target_reasons() -> Result<(), 
     assert!(
         invalid_target
             .text("profile-character-detail-preset-0-wear-target-invalid")
-            .contains("目标角色不属于当前 UID")
+            .contains("游戏角色不属于当前 UID")
     );
     assert!(!invalid_target.has("profile-character-detail-preset-0-wear-confirm"));
     invalid_target.press("profile-character-detail-preset-0-wear-cancel");
@@ -4043,7 +4032,7 @@ fn auto_wear_first_enable_risk_confirmation_and_offline_switch_gating() -> Resul
     app.press("profile-character-detail-preset-0-auto-toggle");
     assert_eq!(
         app.text("profile-character-detail-preset-0-automation"),
-        "自动换装：已开启"
+        "自动穿戴：已开启"
     );
 
     app.set_proxy_status("disconnected");
@@ -5395,12 +5384,9 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     write_good_materials_fixture(&path, UID_A, "2026-10-09T08:00:00+08:00", 500)?;
 
     app.press("nav-inventory");
-    assert_eq!(
-        app.text("inventory-view-captured-at"),
-        format!(
-            "原始采集时间：{}",
-            crate::inventory::archive::CaptureTime::from_millis(CAPTURED_MS)?.original
-        )
+    assert!(
+        app.text("inventory-status-strip")
+            .contains(&crate::inventory::archive::CaptureTime::from_millis(CAPTURED_MS)?.original)
     );
     assert!(app.text("inventory-summary").contains("武器 · 共 3 项"));
 
@@ -5483,10 +5469,10 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
 
     app.press("inventory-history-toggle");
     app.press("inventory-history-1");
-    assert!(app.text("inventory-view-captured-at").contains("2025-"));
+    assert!(app.text("inventory-status-strip").contains("2025-"));
     app.press("inventory-history-0");
     assert!(
-        app.text("inventory-view-captured-at")
+        app.text("inventory-status-strip")
             .contains("2026-10-09T08:00:00+08:00")
     );
 

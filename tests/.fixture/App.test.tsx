@@ -24,7 +24,7 @@ async function setGameSignInMode(
 
 test("navigates launcher pages and launches from a reopened home without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  expect(app.texts()).toContain("原神启动器");
+  expect(app.texts()).not.toContain("原神启动器");
   expect(app.texts()).not.toContain("常规启动");
   expect(app.texts()).toContain("选择：C:/原神");
   expect(app.texts()).toContain("选择：D:/原神");
@@ -175,6 +175,9 @@ test("keeps the reward unconfirmed when only community sign-in is confirmed", as
   await app.press("模拟当天签到尚未完成");
   await app.press("检查奖励领取");
   await app.waitFor("签到请求次数：2");
+  await app.waitUntil(() =>
+    app.texts().some(line => line.includes("1970-01-02") && line.includes("已签到")),
+  );
   await app.wait(2000);
   expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
   await app.press("模拟签到状态已确认领取");
@@ -217,6 +220,9 @@ test("does not carry a verification retry into the next day's blocked sign-in", 
   await app.press("重试社区签到");
   await app.press("模拟签到跨日");
   await app.wait(4000);
+  await app.waitUntil(() =>
+    app.texts().some(line => line.includes("1970-01-02") && line.includes("已签到")),
+  );
   expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
   expect(app.texts()).toContain("签到请求次数：2");
 });
@@ -283,7 +289,7 @@ test("automatically completes and persists today's game sign-in alongside commun
   await app.waitFor("今日已签到");
   await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
 
-  expect(app.texts()).toContain("目标角色：UID 123456789 · 天空岛（国服官服）");
+  expect(app.texts()).toContain("游戏角色：UID 123456789 · 天空岛（国服官服）");
   expect(app.texts()).toContain("本月已签 12 天");
   expect(app.texts()).toContain("今日奖励：原石 × 20");
   expect(app.texts()).toContain("游戏签到请求次数：1");
@@ -358,7 +364,7 @@ test("keeps game sign-in history isolated when the authorized account changes", 
   await app.press("模拟扫码确认");
   await app.waitFor("米游社授权已保存");
   await app.waitFor("1970-01-02（今日） · 已签到 · 摩拉 × 5000 · 本月 3 天");
-  expect(app.texts()).toContain("目标角色：UID 987654321 · 天空岛（国服官服）");
+  expect(app.texts()).toContain("游戏角色：UID 987654321 · 天空岛（国服官服）");
   expect(app.texts()).not.toContain("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
@@ -1469,7 +1475,7 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   await app.press("重新打开启动器");
   await app.press("游戏管理");
   await app.waitFor("暂无游玩记录");
-  expect(app.texts()).toContain("0 次");
+  expect(app.texts()).not.toContain("0 次");
 });
 
 test("keeps playtime after removing the account and deleting a UID's history", async () => {
@@ -1654,6 +1660,7 @@ test("restores a paused preload after restart and cleans up expired staging", as
   await app.waitFor("预下载资源已过期：官方已不再提供 7.3.0（官方当前版本 7.4.0），可清理暂存后重新检查");
 
   await app.press("清理预下载");
+  await app.press("id:game-preload-clear-confirm");
   await app.waitFor("预下载暂存已清理");
   expect(app.texts()).not.toContain("预下载版本 7.3.0");
 });

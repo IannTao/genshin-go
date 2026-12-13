@@ -277,8 +277,8 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
   expect(app.viewStyle("id:image-cache-limit-512")?.backgroundColor)
     .not.toBe(app.viewStyle("id:image-cache-limit-128")?.backgroundColor);
-  await app.press("id:image-cache-clear");
-  await app.waitFor("已清理图片缓存");
+  // With an empty cache the clear action is disabled, so no receipt is shown.
+  expect(app.texts()).not.toContain("已清理图片缓存");
   expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
 
   await app.press("id:settings-tab-about");
@@ -901,7 +901,8 @@ windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry poin
 
 test("opens the launcher home and reaches installation controls", async () => {
   const app = await open(".");
-  expect(app.texts()).toContain("原神启动器");
+  expect(app.texts()).toContain("Windows · 国服官服");
+  expect(app.texts()).not.toContain("原神启动器");
   await app.press("管理游戏");
   expect(app.texts()).not.toContain("选择游戏目录");
   await app.press("更换目录");
