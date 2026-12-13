@@ -6,8 +6,8 @@ use crate::encyclopedia::{Data, EntryRef};
 use crate::error_text::{danger, local_db, notice_banner, status_banner};
 use crate::local_db::LocalDb;
 use genshin_go_ui::components::{
-    action_button, alert_banner_with_id, button, secondary_button_style, selectable_button,
-    styled_input,
+    action_button, alert_banner_with_id, button, empty_state, secondary_button_style,
+    selectable_button, styled_input,
 };
 use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::control_text;
@@ -45,15 +45,13 @@ pub(super) fn section(context: GrowthContext) -> View {
             let kind = selected_kind.get();
             let subject = kind.subject();
             let Some(uid) = active_uid.get() else {
-                return view()
-                    .gap_2()
-                    .child(
-                        control_text(format!("尚未选择游戏 UID，暂无{subject}养成计划")).tabular_nums()
-                            .font_weight(FontWeight::BOLD),
-                    )
-                    .child(control_text(format!(
+                return empty_state(
+                    format!("尚未选择游戏 UID，暂无{subject}养成计划"),
+                    format!(
                         "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，即可为该 UID 创建{subject}养成计划。"
-                    )).tabular_nums());
+                    ),
+                    None,
+                );
             };
             context.plan_revision.get();
             let query = match kind {
@@ -192,17 +190,15 @@ impl Planner {
                     })
                     .collect::<Vec<_>>();
                 view().gap_2().child(if buttons.is_empty() {
-                    view()
-                        .gap_1()
-                        .child(control_text(format!("暂无{subject}养成计划")))
-                        .child(
-                            control_text(format!(
-                                "UID {uid} 暂无{subject}养成计划。下一步：{}",
-                                meta.empty_step
-                            ))
-                            .tabular_nums(),
-                        )
-                        .into_element()
+                    empty_state(
+                        format!("暂无{subject}养成计划"),
+                        format!(
+                            "UID {uid} 暂无{subject}养成计划。下一步：{}",
+                            meta.empty_step
+                        ),
+                        None,
+                    )
+                    .into_element()
                 } else {
                     button_row().children(buttons).into_element()
                 })
@@ -229,13 +225,13 @@ impl Planner {
                 }),
             )
             .child(dynamic(move || {
-                let query = query.get();
-                let query = query.trim();
+                let keyword = query.get();
+                let keyword = keyword.trim().to_owned();
                 let matches = catalog
                     .items
                     .iter()
                     .enumerate()
-                    .filter(|(_, item)| item.name.contains(query) || item.key.contains(query))
+                    .filter(|(_, item)| item.name.contains(&keyword) || item.key.contains(&keyword))
                     .collect::<Vec<_>>();
                 let page_index = page.get();
                 let choices = matches
@@ -249,13 +245,18 @@ impl Planner {
                         .into_element()
                     })
                     .collect::<Vec<_>>();
+                let empty = choices.is_empty().then(|| {
+                    let clear = (!keyword.is_empty())
+                        .then(|| button("清除搜索", move || query.set(String::new())));
+                    empty_state(
+                        format!("没有匹配的{subject}"),
+                        "可以调整名称或 ID 关键词后重试。",
+                        clear,
+                    )
+                });
                 view()
                     .gap_2()
-                    .child(
-                        choices
-                            .is_empty()
-                            .then(|| control_text(format!("没有匹配的{subject}"))),
-                    )
+                    .child(empty)
                     .child(button_row().children(choices))
                     .child(
                         button_row()

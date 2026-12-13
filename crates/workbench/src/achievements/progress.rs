@@ -3,8 +3,8 @@ use crate::encyclopedia::{Data, Encyclopedia};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, button, card_surface, confirm_dialog, focusable_button,
-    pill_badge, progress_bar, selectable_button, styled_input,
+    BadgeTone, ConfirmDialogProps, button, card_surface, confirm_dialog, empty_state,
+    focusable_button, pill_badge, progress_bar, selectable_button, styled_input,
 };
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button, register_button_with_handle, restore_focus,
@@ -13,9 +13,7 @@ use genshin_go_ui::spacing::RADIUS_INDICATOR;
 use genshin_go_ui::tokens::{
     BORDER, CARD, CATEGORY_PALETTE, CONTROL, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, SOLID_BADGE_INK,
 };
-use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, detail_title, meta_text, muted_text,
-};
+use genshin_go_ui::typography::{body_text, card_heading, control_text, detail_title, meta_text};
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
 use std::{
@@ -262,9 +260,12 @@ pub(super) fn section(context: Context) -> View {
     view().gap_3().child(dynamic(move || {
         revision.get();
         let Some(uid) = profile.get().active_uid else {
-            return view().test_id("achievements-empty-state").gap_2().child(
-                control_text("请在角色资料中创建或选择游戏 UID").font_weight(FontWeight::BOLD),
-            );
+            return empty_state(
+                "请在角色资料中创建或选择游戏 UID",
+                "选择游戏 UID 后，才能查看并记录该 UID 的成就进度。",
+                None,
+            )
+            .test_id("achievements-empty-state");
         };
         let catalog = match &catalog {
             Ok(Some(catalog)) => catalog.clone(),
@@ -309,12 +310,11 @@ pub(super) fn section(context: Context) -> View {
             )
             .child(control_text(format!("成就目录 · 原神 {version}")).tabular_nums())
             .child((!has_records).then(|| {
-                view()
-                    .gap_1()
-                    .child(control_text("暂无成就进度"))
-                    .child(muted_text(
-                        "下一步：点击成就右侧勾选框标记完成，或使用上方「导入 UIAF」导入已有进度。",
-                    ))
+                empty_state(
+                    "暂无成就进度",
+                    "下一步：点击成就右侧勾选框标记完成，或使用上方「导入 UIAF」导入已有进度。",
+                    None,
+                )
             }))
             .child(workspace(&workspace_state))
             .child(dynamic(move || {

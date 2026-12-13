@@ -1535,7 +1535,11 @@ fn record_table(
         },
     );
     if filtered.is_empty() {
-        return view().child(control_text("当前筛选条件下没有匹配的祈愿记录"));
+        return empty_state(
+            "当前筛选条件下没有匹配的祈愿记录",
+            "可以清除筛选条件，或调整关键词后重试。",
+            Some(button("清除筛选", move || browser.clear())),
+        );
     }
     let total = filtered.len();
     let page_count = total.div_ceil(PAGE_SIZE);

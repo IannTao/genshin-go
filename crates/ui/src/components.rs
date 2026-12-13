@@ -796,6 +796,12 @@ pub fn hairline() -> View {
     view().w_full().h(px(1.0)).bg(BORDER)
 }
 
+/// Builds a `1px` full-height hairline vertical divider.
+#[must_use]
+pub fn vertical_hairline() -> View {
+    view().h_full().w(px(1.0)).bg(BORDER)
+}
+
 /// Builds an accessible `48×24` toggle switch registered in keyboard navigation.
 pub fn toggle_switch(
     test_id: &str,

@@ -154,3 +154,25 @@ pub(crate) fn status_banner_with_id(
         view().test_id(test_id).child(banner)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn danger_hides_technical_tails_and_storage_internals() {
+        let notice = danger("导入失败：os error 5");
+        assert_eq!(notice.text, "导入失败。");
+        assert_eq!(notice.tone, Tone::Danger);
+
+        let locked = danger("本机 SQLite 操作失败：database is locked");
+        assert!(locked.text.contains("本机数据读写失败"));
+    }
+
+    #[test]
+    fn plain_status_copy_keeps_success_and_failure_tones() {
+        assert_eq!(tone_for_message("已保存设置"), Tone::Accent);
+        assert_eq!(tone_for_message("更新未完成"), Tone::Danger);
+        assert_eq!(tone_for_message("正在检查更新"), Tone::Neutral);
+    }
+}

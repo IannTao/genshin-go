@@ -53,7 +53,9 @@ fn qr_element(url: &str) -> impl IntoElement + use<> {
             .test_id("authorization-qr")
             .label("米游社授权二维码")
             .into_element(),
-        Err(error) => alert_banner(Tone::Danger, error).into_element(),
+        Err(error) => {
+            alert_banner(Tone::Danger, crate::error_text::sanitize(&error)).into_element()
+        }
     }
 }
 

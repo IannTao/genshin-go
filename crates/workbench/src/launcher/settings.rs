@@ -60,6 +60,7 @@ pub(super) struct SettingsStore {
     path: Signal<Option<PathBuf>>,
     data_dir: Signal<Option<PathBuf>>,
     load_notice: Signal<Option<String>>,
+    load_is_error: bool,
     save_error: Signal<Option<String>>,
     read_only: bool,
 }
@@ -98,9 +99,14 @@ impl SettingsStore {
         if let Some(error) = self.save_error.get() {
             return Some((Tone::Danger, local_db(&error).to_owned()));
         }
-        self.load_notice
-            .get()
-            .map(|notice| (Tone::Warning, local_db(&notice).to_owned()))
+        self.load_notice.get().map(|notice| {
+            let tone = if self.load_is_error {
+                Tone::Danger
+            } else {
+                Tone::Warning
+            };
+            (tone, local_db(&notice).to_owned())
+        })
     }
 
     /// Applies a change to the in-memory settings and persists it.
@@ -291,7 +297,7 @@ impl SettingsRuntime {
         app_data: &Result<AppDataDir, String>,
         library: Option<LibraryServices>,
     ) -> Self {
-        let (path, data_dir, settings, notice, read_only) = match app_data {
+        let (path, data_dir, settings, notice, read_only, load_is_error) = match app_data {
             Ok(directory) => {
                 let path = directory.settings_path();
                 let loaded = load_at(&path);
@@ -302,6 +308,7 @@ impl SettingsRuntime {
                     loaded.settings,
                     notice,
                     loaded.read_only,
+                    false,
                 )
             }
             Err(error) => {
@@ -314,6 +321,7 @@ impl SettingsRuntime {
                         "无法访问启动器数据目录，设置将不会保存；请检查系统权限后重试。".to_owned(),
                     ),
                     false,
+                    true,
                 )
             }
         };
@@ -322,6 +330,7 @@ impl SettingsRuntime {
             path: signal(path),
             data_dir: signal(data_dir),
             load_notice: signal(notice),
+            load_is_error,
             save_error: signal(None),
             read_only,
         };

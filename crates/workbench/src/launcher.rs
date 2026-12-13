@@ -15,8 +15,10 @@ use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
-use genshin_go_ui::components::{action_button, hairline, secondary_button_style};
-use genshin_go_ui::tokens::{BORDER, INK, PAPER};
+use genshin_go_ui::components::{
+    action_button, hairline, secondary_button_style, vertical_hairline,
+};
+use genshin_go_ui::tokens::{INK, PAPER};
 use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
@@ -1154,7 +1156,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
                 .min_h(px(0.0))
                 .flex_row()
                 .child(sidebar(page, appearance, has_desktop, download_status))
-                .child(view().w(px(1.0)).bg(BORDER))
+                .child(vertical_hairline())
                 .child(content),
         )
 }

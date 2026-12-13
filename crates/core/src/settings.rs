@@ -297,11 +297,14 @@ pub fn backup_path(path: &Path) -> PathBuf {
 pub fn load_at(path: &Path) -> LoadedSettings {
     match fs::read(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => LoadedSettings::default(),
-        Err(error) => LoadedSettings {
-            settings: LauncherSettings::default(),
-            notice: Some(SettingsNotice::Unreadable { kind: error.kind() }),
-            read_only: false,
-        },
+        Err(error) => {
+            log::warn!("读取设置文件失败：{error}");
+            LoadedSettings {
+                settings: LauncherSettings::default(),
+                notice: Some(SettingsNotice::Unreadable { kind: error.kind() }),
+                read_only: false,
+            }
+        }
         Ok(bytes) => match serde_json::from_slice::<LauncherSettings>(&bytes) {
             Ok(settings) if settings.version > SETTINGS_VERSION => LoadedSettings {
                 settings: LauncherSettings::default(),

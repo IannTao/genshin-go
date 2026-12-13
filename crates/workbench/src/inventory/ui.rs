@@ -44,7 +44,10 @@ pub(super) fn section(context: super::InventoryContext) -> View {
             open_profile,
             open_library,
         ),
-        Err(error) => view().child(control_text(error)),
+        Err(error) => view().child(alert_banner(
+            Tone::Danger,
+            format!("无法读取背包数据：{}", local_db(&error)),
+        )),
     }
 }
 
@@ -279,7 +282,10 @@ fn snapshot_browser(
                         data.clone(),
                         open_library.clone(),
                     ),
-                    Err(error) => view().child(control_text(error)),
+                    Err(error) => view().child(alert_banner(
+                        Tone::Danger,
+                        format!("无法读取背包快照：{}", local_db(&error)),
+                    )),
                 }
             };
             let timezone = CaptureTime::parse(&header.captured_at)
