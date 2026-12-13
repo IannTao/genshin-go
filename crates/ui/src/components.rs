@@ -301,6 +301,35 @@ pub struct StyledInputProps {
     pub disabled: bool,
 }
 
+/// Size tier for a [`styled_input_sized_with`] field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputSize {
+    /// Standard `36px` field used by page-level forms.
+    #[default]
+    Regular,
+    /// Compact `26px` field used inside dense settings groups.
+    Compact,
+}
+
+impl InputSize {
+    const fn metrics(self) -> (f32, f32) {
+        match self {
+            Self::Regular => (36.0, SPACE_3),
+            Self::Compact => (26.0, SPACE_2),
+        }
+    }
+
+    const fn surface(self) -> (AdaptiveColor, AdaptiveColor) {
+        match self {
+            Self::Regular => (CARD, BORDER),
+            Self::Compact => (
+                crate::tokens::SUBTLE_CELL_BG,
+                crate::tokens::SUBTLE_CELL_BORDER,
+            ),
+        }
+    }
+}
+
 /// Renders an inline SVG icon sized by an [`IconSize`] tier.
 #[must_use]
 pub fn icon_svg(markup: &'static str, size: IconSize) -> Svg {
@@ -1036,12 +1065,30 @@ pub fn segmented_control(segments: impl IntoIterator<Item = SegmentButton>) -> V
 /// Builds a non-blocking status, warning, or error banner styled from [`Tone`].
 #[must_use]
 pub fn alert_banner(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
+    alert_banner_inner(None, tone, message)
+}
+
+/// Builds an [`alert_banner`] carrying an explicit test identifier.
+#[must_use]
+pub fn alert_banner_with_id(
+    test_id: &'static str,
+    tone: Tone,
+    message: impl IntoReactive<SharedString>,
+) -> View {
+    alert_banner_inner(Some(test_id), tone, message)
+}
+
+fn alert_banner_inner(
+    test_id: Option<&'static str>,
+    tone: Tone,
+    message: impl IntoReactive<SharedString>,
+) -> View {
     let (bg, border, ink) = tone.colors();
     let role = match tone {
         Tone::Warning | Tone::Danger => AccessibilityRole::Alert,
         Tone::Neutral | Tone::Accent => AccessibilityRole::None,
     };
-    view()
+    let mut banner = view()
         .w_full()
         .min_w(px(0.0))
         .p(px(SPACE_3))
@@ -1049,14 +1096,17 @@ pub fn alert_banner(tone: Tone, message: impl IntoReactive<SharedString>) -> Vie
         .bg(bg)
         .border_1()
         .border_color(border)
-        .role(role)
-        .child(
-            text(message)
-                .w_full()
-                .min_w(px(0.0))
-                .text_size(px(BODY))
-                .text_color(ink),
-        )
+        .role(role);
+    if let Some(test_id) = test_id {
+        banner = banner.test_id(test_id);
+    }
+    banner.child(
+        text(message)
+            .w_full()
+            .min_w(px(0.0))
+            .text_size(px(BODY))
+            .text_color(ink),
+    )
 }
 
 /// Builds a standard empty-state card with explanation and an optional single call-to-action.
@@ -1121,21 +1171,35 @@ pub fn styled_input() -> Input {
     styled_input_with(StyledInputProps::default())
 }
 
+/// Builds a text input of the given [`InputSize`] with default validity and enabled state.
+#[must_use]
+pub fn styled_input_sized(size: InputSize) -> Input {
+    styled_input_sized_with(StyledInputProps::default(), size)
+}
+
 /// Builds a standard text input with explicit invalid and disabled states.
 #[must_use]
 pub fn styled_input_with(props: StyledInputProps) -> Input {
+    styled_input_sized_with(props, InputSize::Regular)
+}
+
+/// Builds a text input of the given [`InputSize`] with explicit invalid and disabled states.
+#[must_use]
+pub fn styled_input_sized_with(props: StyledInputProps, size: InputSize) -> Input {
+    let (height, padding) = size.metrics();
+    let (surface, border) = size.surface();
     register_input(
         input()
-            .h(px(36.0))
+            .h(px(height))
             .min_w(px(0.0))
-            .px(px(SPACE_3))
+            .px(px(padding))
             .rounded(px(RADIUS_CONTROL))
-            .bg(CARD)
+            .bg(surface)
             .border_1()
             .border_color(if props.invalid {
                 crate::tokens::DANGER_BORDER
             } else {
-                BORDER
+                border
             })
             .placeholder_color(adaptive_hsla(MUTED_INK))
             .caret_color(adaptive_hsla(INK))

@@ -242,7 +242,7 @@ impl AppUpdateConfig {
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty());
         let allow_loopback_http = if let Some(url) = &manifest_override {
-            let parsed = Url::parse(url).map_err(|error| format!("更新清单地址无效：{error}"))?;
+            let parsed = Url::parse(url).map_err(|_error| "更新清单地址无效。")?;
             let loopback = is_loopback_http(&parsed);
             if parsed.scheme() != "https" && !loopback {
                 return Err("更新清单地址必须使用安全连接".into());
@@ -669,8 +669,10 @@ impl AppUpdateService {
         let bytes = self
             .fetch_manifest(&manifest_url, channel, receiver)
             .await?;
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|error| RunFailure::Failed(format!("更新清单文字编码无效：{error}")))?;
+        let text = std::str::from_utf8(&bytes).map_err(|error| {
+            log::warn!("更新清单文字编码无效：{error}");
+            RunFailure::Failed("更新清单无法读取，请稍后重试。".to_owned())
+        })?;
         let manifest = parse_manifest(
             text,
             &self.inner.config.app_id,
@@ -756,7 +758,7 @@ impl AppUpdateService {
                 let response = request
                     .send()
                     .await
-                    .map_err(|error| format!("检查更新失败：{error}"))?;
+                    .map_err(|error| format!("检查更新失败：{}", crate::error_text::reqwest(&error)))?;
                 let status = response.status();
                 if !status.is_success() {
                     return Err(format!("检查更新失败：服务器返回 {}", status.as_u16()));
@@ -765,7 +767,7 @@ impl AppUpdateService {
                     .bytes()
                     .await
                     .map(|bytes| bytes.to_vec())
-                    .map_err(|error| format!("读取更新清单失败：{error}"))
+                    .map_err(|error| format!("读取更新清单失败：{}", crate::error_text::reqwest(&error)))
             }) => result.map_err(|_| RunFailure::Failed("检查更新超时".to_owned()))?,
         };
         body.map_err(RunFailure::Failed)
@@ -777,7 +779,7 @@ impl AppUpdateService {
             .redirect(reqwest::redirect::Policy::limited(5))
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
-            .map_err(|error| format!("创建更新客户端失败：{error}"))
+            .map_err(|error| format!("创建更新客户端失败：{}", crate::error_text::reqwest(&error)))
     }
 
     async fn download_asset(
@@ -786,8 +788,12 @@ impl AppUpdateService {
         receiver: &mut tokio::sync::watch::Receiver<bool>,
     ) -> Result<PathBuf, DownloadFailure> {
         let updates_dir = &self.inner.updates_dir;
-        fs::create_dir_all(updates_dir)
-            .map_err(|error| DownloadFailure::Failed(format!("创建更新目录失败：{error}")))?;
+        fs::create_dir_all(updates_dir).map_err(|error| {
+            DownloadFailure::Failed(format!(
+                "创建更新目录失败：{}",
+                crate::error_text::io(&error)
+            ))
+        })?;
         let version = manifest.version.to_string();
         let part = updates_dir.join(format!("{version}.zip.part"));
         let destination = updates_dir.join(format!("{version}.zip"));
@@ -843,7 +849,7 @@ impl AppUpdateService {
         let response = tokio::select! {
             () = cancelled(receiver) => return Err(DownloadFailure::Cancelled),
             response = request.send() => response
-                .map_err(|error| DownloadFailure::Failed(format!("下载更新失败：{error}")))?,
+                .map_err(|error| DownloadFailure::Failed(format!("下载更新失败：{}", crate::error_text::reqwest(&error))))?,
         };
         let status = response.status();
         if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
@@ -907,7 +913,10 @@ impl AppUpdateService {
             )
             .await;
         if let Err(error) = file.flush() {
-            return Err(DownloadFailure::Failed(format!("写入更新包失败：{error}")));
+            return Err(DownloadFailure::Failed(format!(
+                "写入更新包失败：{}",
+                crate::error_text::io(&error)
+            )));
         }
         drop(file);
         match outcome {
@@ -919,15 +928,16 @@ impl AppUpdateService {
             }
             Err(PumpFailure::Failed(message)) => return Err(DownloadFailure::Failed(message)),
         }
-        download.finish().map_err(|error| {
+        download.finish().map_err(|_error| {
             let _ = fs::remove_file(part);
-            DownloadFailure::Failed(format!("更新包校验失败：{error}"))
+            DownloadFailure::Failed("更新包校验失败，请重新下载。".to_owned())
         })?;
         if destination.exists() {
             let _ = fs::remove_file(destination);
         }
-        fs::rename(part, destination)
-            .map_err(|error| DownloadFailure::Failed(format!("保存更新包失败：{error}")))?;
+        fs::rename(part, destination).map_err(|error| {
+            DownloadFailure::Failed(format!("保存更新包失败：{}", crate::error_text::io(&error)))
+        })?;
         Ok(destination.to_path_buf())
     }
 
@@ -943,19 +953,22 @@ impl AppUpdateService {
             return Err(DownloadFailure::Failed("更新包校验失败".into()));
         }
         let mut file = open_part(part, false).map_err(DownloadFailure::Failed)?;
-        file.write_all(FIXTURE_ASSET)
-            .map_err(|error| DownloadFailure::Failed(format!("写入更新包失败：{error}")))?;
-        file.flush()
-            .map_err(|error| DownloadFailure::Failed(format!("写入更新包失败：{error}")))?;
+        file.write_all(FIXTURE_ASSET).map_err(|error| {
+            DownloadFailure::Failed(format!("写入更新包失败：{}", crate::error_text::io(&error)))
+        })?;
+        file.flush().map_err(|error| {
+            DownloadFailure::Failed(format!("写入更新包失败：{}", crate::error_text::io(&error)))
+        })?;
         drop(file);
         download
             .finish()
-            .map_err(|error| DownloadFailure::Failed(format!("更新包校验失败：{error}")))?;
+            .map_err(|_error| DownloadFailure::Failed("更新包校验失败，请重新下载。".to_owned()))?;
         if destination.exists() {
             let _ = fs::remove_file(destination);
         }
-        fs::rename(part, destination)
-            .map_err(|error| DownloadFailure::Failed(format!("保存更新包失败：{error}")))?;
+        fs::rename(part, destination).map_err(|error| {
+            DownloadFailure::Failed(format!("保存更新包失败：{}", crate::error_text::io(&error)))
+        })?;
         self.update_state(|state| state.downloaded_bytes = manifest.asset.size);
         Ok(destination.to_path_buf())
     }
@@ -978,7 +991,7 @@ impl AppUpdateService {
                         Err(_) => return Err(PumpFailure::Failed("下载更新超时".into())),
                         Ok(None) => break,
                         Ok(Some(Err(error))) => {
-                            return Err(PumpFailure::Failed(format!("下载更新失败：{error}")));
+                            return Err(PumpFailure::Failed(format!("下载更新失败：{}", crate::error_text::reqwest(&error))));
                         }
                         Ok(Some(Ok(chunk))) => chunk,
                     }
@@ -987,11 +1000,12 @@ impl AppUpdateService {
             if next.is_empty() {
                 continue;
             }
-            let written = download
-                .update(&next)
-                .map_err(|error| PumpFailure::Invalid(format!("更新包校验失败：{error}")))?;
-            file.write_all(&next)
-                .map_err(|error| PumpFailure::Failed(format!("写入更新包失败：{error}")))?;
+            let written = download.update(&next).map_err(|_error| {
+                PumpFailure::Invalid("更新包校验失败，请重新下载。".to_owned())
+            })?;
+            file.write_all(&next).map_err(|error| {
+                PumpFailure::Failed(format!("写入更新包失败：{}", crate::error_text::io(&error)))
+            })?;
             self.record_progress(written.min(total), &mut last_persist);
         }
         Ok(PumpOutcome::Complete)
@@ -1104,11 +1118,12 @@ impl AppUpdateService {
 
     fn persist(&self, state: &UpdateState) {
         let Ok(bytes) = serde_json::to_vec_pretty(state) else {
+            log::warn!("序列化应用更新状态失败，更新状态不会保存");
             return;
         };
         let path = self.inner.updates_dir.join("state.json");
         if let Err(error) = atomic_write(&path, &bytes) {
-            log::debug!("写入应用更新状态失败：{error}");
+            log::warn!("写入应用更新状态失败：{error}");
         }
     }
 
@@ -1229,10 +1244,20 @@ fn read_identity(path: &Path) -> Option<(Option<String>, Option<String>)> {
 }
 
 fn load_state(path: &Path) -> UpdateState {
-    fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    match fs::read(path) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(state) => state,
+            Err(error) => {
+                log::warn!("读取应用更新状态失败：{}", crate::error_text::json(&error));
+                UpdateState::default()
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => UpdateState::default(),
+        Err(error) => {
+            log::warn!("读取应用更新状态失败：{}", crate::error_text::io(&error));
+            UpdateState::default()
+        }
+    }
 }
 
 /// Parses and validates one manifest document.
@@ -1243,8 +1268,8 @@ fn parse_manifest(
     manifest_url: &str,
     allow_loopback_http: bool,
 ) -> Result<Manifest, String> {
-    let file: ManifestFile =
-        serde_json::from_str(text).map_err(|error| format!("更新清单格式无效：{error}"))?;
+    let file: ManifestFile = serde_json::from_str(text)
+        .map_err(|error| format!("更新清单格式无效：{}", crate::error_text::json(&error)))?;
     if file.schema != MANIFEST_SCHEMA {
         return Err(format!("更新清单格式版本不受支持：{}", file.schema));
     }
@@ -1269,9 +1294,7 @@ fn parse_manifest(
         return Err("更新包校验值格式无效".into());
     }
     let base = Url::parse(manifest_url).map_err(|_| "更新清单地址无效".to_owned())?;
-    let url = base
-        .join(&asset.url)
-        .map_err(|error| format!("更新包地址无效：{error}"))?;
+    let url = base.join(&asset.url).map_err(|_error| "更新包地址无效。")?;
     if !is_allowed_asset_url(&url, &base, allow_loopback_http) {
         return Err("更新包地址必须来自同一安全来源".into());
     }
@@ -1347,7 +1370,10 @@ fn truncate_file(path: &Path) -> Result<(), String> {
     match OpenOptions::new().write(true).truncate(true).open(path) {
         Ok(_) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!("清理续传文件失败：{error}")),
+        Err(error) => Err(format!(
+            "清理续传文件失败：{}",
+            crate::error_text::io(&error)
+        )),
     }
 }
 
@@ -1361,25 +1387,26 @@ fn open_part(path: &Path, append: bool) -> Result<File, String> {
     }
     options
         .open(path)
-        .map_err(|error| format!("打开更新包文件失败：{error}"))
+        .map_err(|error| format!("打开更新包文件失败：{}", crate::error_text::io(&error)))
 }
 
 fn replay_prefix(path: &Path, download: &mut nsh_updater::Download) -> Result<(), String> {
     if file_len(path) == 0 {
         return Ok(());
     }
-    let mut file = File::open(path).map_err(|error| format!("读取续传文件失败：{error}"))?;
+    let mut file = File::open(path)
+        .map_err(|error| format!("读取续传文件失败：{}", crate::error_text::io(&error)))?;
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
         let read = file
             .read(&mut buffer)
-            .map_err(|error| format!("读取续传文件失败：{error}"))?;
+            .map_err(|error| format!("读取续传文件失败：{}", crate::error_text::io(&error)))?;
         if read == 0 {
             break;
         }
         download
             .update(&buffer[..read])
-            .map_err(|error| format!("续传文件校验失败：{error}"))?;
+            .map_err(|_error| "续传文件校验失败，请重新下载。".to_owned())?;
     }
     Ok(())
 }
@@ -1513,7 +1540,7 @@ fn available_bytes(path: &Path) -> Result<u64, String> {
         reason = "Windows reports free disk space through a UTF-16 path"
     )]
     unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&raw mut free), None, None) }
-        .map_err(|error| error.to_string())?;
+        .map_err(|_error| "无法读取磁盘可用空间".to_owned())?;
     Ok(free)
 }
 

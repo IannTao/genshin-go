@@ -10,13 +10,12 @@ use crate::{
     },
 };
 use genshin_go_ui::components::{
-    ConfirmDialogProps, SwitchSize, action_button, action_button_with, confirm_dialog,
-    toggle_switch_sized_with,
+    ConfirmDialogProps, SwitchSize, action_button, action_button_with, alert_banner_with_id,
+    confirm_dialog, empty_state, styled_input, toggle_switch_sized_with,
 };
-use genshin_go_ui::keyboard::{FocusHandle, register_input};
-use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG};
+use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG, Tone};
 use genshin_go_ui::typography::{control_text, muted_text};
-use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,6 +54,7 @@ pub(in crate::roster) struct PresetSignals {
     confirm_delete: Signal<Option<i64>>,
     delete_handle: Signal<Option<FocusHandle>>,
     error: Signal<Option<String>>,
+    notice: Signal<Option<String>>,
     revision: Signal<u64>,
     wear: Signal<Option<WearState>>,
     refreshed: Signal<Option<RefreshedEquipment>>,
@@ -70,6 +70,7 @@ impl PresetSignals {
             confirm_delete: signal(None::<i64>),
             delete_handle: signal(None),
             error: signal(None::<String>),
+            notice: signal(None::<String>),
             revision,
             wear: signal(None::<WearState>),
             refreshed: signal(None::<RefreshedEquipment>),
@@ -91,6 +92,9 @@ impl PresetSignals {
         }
         if self.error.get_untracked().is_some() {
             self.error.set(None);
+        }
+        if self.notice.get_untracked().is_some() {
+            self.notice.set(None);
         }
         if self.wear.get_untracked().is_some() {
             self.wear.set(None);
@@ -194,6 +198,7 @@ pub(super) fn section(
 
 #[expect(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "rendering the preset list coordinates storage, proxy status, auto-wear session, and editor state"
 )]
 fn render(
@@ -212,10 +217,20 @@ fn render(
     let wear = signals.wear.get();
     let auto_config = signals.auto_config.get();
     let error = signals.error.get();
+    let notice = signals.notice.get();
     let writable = proxy.status().writable();
     let current_scene_id = proxy.scene_id();
     let gate = wear_gate(proxy, uid);
-    let warehouse = artifact_warehouse(db, uid).unwrap_or_default();
+    let (warehouse, warehouse_error) = match artifact_warehouse(db, uid) {
+        Ok(warehouse) => (warehouse, None),
+        Err(error) => {
+            log::warn!("读取圣遗物仓库失败：{error}");
+            (
+                Vec::new(),
+                Some(crate::error_text::local_db(&error).to_owned()),
+            )
+        }
+    };
     let mut section = view().gap_2().child(
         view()
             .key("profile-preset-header")
@@ -226,6 +241,13 @@ fn render(
             .child(control_text("圣遗物预设").font_weight(FontWeight::BOLD))
             .child(create_control(writable, editor.is_some(), signals)),
     );
+    if let Some(error) = warehouse_error {
+        section = section.child(alert_banner_with_id(
+            "profile-preset-warehouse-error",
+            Tone::Danger,
+            format!("无法读取圣遗物仓库：{error}"),
+        ));
+    }
     if !writable {
         section = section.child(
             view()
@@ -240,25 +262,29 @@ fn render(
         );
     }
     if let Some(error) = error {
-        section = section.child(
-            view()
-                .key("profile-preset-error")
-                .test_id("profile-preset-error")
-                .child(control_text(error).text_color(MUTED_INK)),
-        );
+        section = section.child(alert_banner_with_id(
+            "profile-preset-error",
+            Tone::Danger,
+            error,
+        ));
+    }
+    if let Some(notice) = notice {
+        section = section.child(alert_banner_with_id(
+            "profile-preset-notice",
+            Tone::Warning,
+            notice,
+        ));
     }
     match presets::list_character_presets(db, uid, &identity(character)) {
         Ok(stored) => {
             if stored.is_empty() && editor.is_none() {
                 section = section.child(
-                    view()
-                        .key("profile-preset-empty")
-                        .test_id("profile-character-detail-preset-empty")
-                        .gap_1()
-                        .child(control_text("暂无圣遗物预设"))
-                        .child(control_text(
-                            "预设会按五件圣遗物保存部位绑定；空位在穿戴时保留该部位当前装备。",
-                        )),
+                    empty_state(
+                        "暂无圣遗物预设",
+                        "预设会按五件圣遗物保存部位绑定；空位在穿戴时保留该部位当前装备。",
+                        None,
+                    )
+                    .test_id("profile-character-detail-preset-empty"),
                 );
             }
             section = section.children(stored.iter().enumerate().map(|(index, preset)| {
@@ -294,7 +320,14 @@ fn render(
             }
         }
         Err(error) => {
-            section = section.child(control_text(format!("无法读取圣遗物预设：{error}")));
+            section = section.child(alert_banner_with_id(
+                "profile-preset-list-error",
+                Tone::Danger,
+                format!(
+                    "无法读取圣遗物预设：{}",
+                    crate::error_text::local_db(&error)
+                ),
+            ));
         }
     }
     if let Some(state) = editor {
@@ -598,7 +631,7 @@ fn delete_preset_dialog(
                 Err(error) => {
                     accept_signals
                         .error
-                        .set(Some(format!("无法删除圣遗物预设：{error}")));
+                        .set(Some(format!("无法删除圣遗物预设：{}", crate::error_text::local_db(&error))));
                 }
             }
         },
@@ -714,9 +747,10 @@ fn wear_picker(
                         confirm_signals.revision.update(|value| *value += 1);
                     }
                     Err(error) => {
-                        confirm_signals
-                            .error
-                            .set(Some(format!("无法穿戴圣遗物预设：{error}")));
+                        confirm_signals.error.set(Some(format!(
+                            "无法穿戴圣遗物预设：{}",
+                            crate::error_text::local_db(&error)
+                        )));
                     }
                 }
             })
@@ -771,25 +805,16 @@ fn editor_view(
         .border_color(BORDER)
         .child(control_text(title).font_weight(FontWeight::BOLD))
         .child(
-            view()
-                .gap_1()
-                .child(control_text("预设名称"))
-                .child(register_input(
-                    input()
-                        .test_id("profile-preset-editor-name")
-                        .label("预设名称")
-                        .placeholder("例如：深渊输出")
-                        .h_10()
-                        .px_3()
-                        .rounded(px(6.0))
-                        .bg(CARD)
-                        .border_1()
-                        .border_color(BORDER)
-                        .value(move || name_signals.name.get())
-                        .on_change(move |value: &str| {
-                            name_signals.name.set(value.to_owned());
-                        }),
-                )),
+            view().gap_1().child(control_text("预设名称")).child(
+                styled_input()
+                    .test_id("profile-preset-editor-name")
+                    .label("预设名称")
+                    .placeholder("例如：深渊输出")
+                    .value(move || name_signals.name.get())
+                    .on_change(move |value: &str| {
+                        name_signals.name.set(value.to_owned());
+                    }),
+            ),
         );
     for slot in Slot::ALL {
         editor = editor.child(slot_row(
@@ -970,9 +995,10 @@ fn slot_row(
                             Ok(None) => current_signals
                                 .error
                                 .set(Some("暂无可填入的当前装备快照".into())),
-                            Err(error) => current_signals
-                                .error
-                                .set(Some(format!("无法读取当前装备：{error}"))),
+                            Err(error) => current_signals.error.set(Some(format!(
+                                "无法读取当前装备：{}",
+                                crate::error_text::local_db(&error)
+                            ))),
                         }
                     })
                     .test_id(&format!("profile-preset-editor-current-{}", slot.key()))
@@ -1224,9 +1250,10 @@ fn execute_wear(
             "实际登录 UID {active_uid} 与当前浏览 UID {uid} 不一致"
         ));
     }
-    let artifacts = proxy
-        .artifacts()
-        .map_err(|error| format!("无法读取代理圣遗物仓库：{error}"))?;
+    let artifacts = proxy.artifacts().map_err(|error| {
+        log::warn!("读取代理圣遗物仓库失败：{error}");
+        "无法读取代理圣遗物仓库，请稍后重试。".to_owned()
+    })?;
     let resolution = presets::resolve_wear(target_numeric, &preset.slots, &artifacts);
     let report = match resolution.command() {
         Some(command) => proxy.wear(command),
@@ -1255,11 +1282,20 @@ fn execute_wear(
             recorded_at: chrono::Utc::now().timestamp(),
         },
     )?;
-    if let Ok(refreshed) = proxy.equipment(target_numeric) {
-        signals.refreshed.set(Some(RefreshedEquipment {
-            character_guid: target_guid.to_owned(),
-            slots: refreshed,
-        }));
+    match proxy.equipment(target_numeric) {
+        Ok(refreshed) => {
+            signals.refreshed.set(Some(RefreshedEquipment {
+                character_guid: target_guid.to_owned(),
+                slots: refreshed,
+            }));
+            signals.notice.set(None);
+        }
+        Err(error) => {
+            log::warn!("穿戴成功后刷新代理圣遗物失败：{error}");
+            signals.notice.set(Some(
+                "穿戴已完成，但未能刷新代理圣遗物数据；可稍后重新检查。".into(),
+            ));
+        }
     }
     Ok(())
 }
@@ -1579,24 +1615,18 @@ fn scene_condition_editor(
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(register_input(
-                input()
+            .child(
+                styled_input()
                     .test_id(&format!(
                         "profile-character-detail-preset-{index}-scene-input"
                     ))
                     .label("手动输入场景编号")
                     .placeholder("输入场景编号，如 1001")
-                    .h_10()
-                    .px_3()
-                    .rounded(px(6.0))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER)
                     .value(move || input_signals.scene_input.get())
                     .on_change(move |value: &str| {
                         input_signals.scene_input.set(value.to_owned());
                     }),
-            ))
+            )
             .child(
                 action_button("添加场景", move || {
                     let raw = manual_signals.scene_input.get_untracked();
@@ -1820,9 +1850,10 @@ fn save_preset_automation(
             true
         }
         Err(error) => {
-            signals
-                .error
-                .set(Some(format!("无法保存自动换装配置：{error}")));
+            signals.error.set(Some(format!(
+                "无法保存自动换装配置：{}",
+                crate::error_text::local_db(&error)
+            )));
             false
         }
     }

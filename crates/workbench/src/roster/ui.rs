@@ -2,10 +2,11 @@ use super::{RosterContext, detail, load};
 use crate::encyclopedia::Category as EncyclopediaCategory;
 use chrono::DateTime;
 use genshin_go_ui::components::{
-    action_button, button, card_surface, secondary_button_style, status_strip, tone_badge,
+    action_button, alert_banner, card_surface, empty_state, secondary_button_style, status_strip,
+    tone_badge,
 };
 use genshin_go_ui::tokens::Tone;
-use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
+use genshin_go_ui::typography::{body_text, card_heading, meta_text};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -44,7 +45,10 @@ pub(super) fn section(context: RosterContext) -> View {
                 return view()
                     .gap_3()
                     .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
-                    .child(card_surface().child(control_text(error.clone())));
+                    .child(alert_banner(
+                        Tone::Danger,
+                        crate::error_text::local_db(error).to_owned(),
+                    ));
             }
         };
         match load(local_db, &uid) {
@@ -206,43 +210,30 @@ pub(super) fn section(context: RosterContext) -> View {
             Err(error) => view()
                 .gap_3()
                 .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
-                .child(card_surface().child(control_text(error))),
+                .child(alert_banner(
+                    Tone::Danger,
+                    crate::error_text::local_db(&error).to_owned(),
+                )),
         }
     }))
 }
 
 fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {
-    let view = view()
-        .gap_2()
-        .child(
-            card_heading("尚未选择游戏 UID，暂无已拥有角色记录"),
-        )
-        .child(control_text(
-            "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，再前往「首页」点击「常规启动」并登录游戏自动同步已拥有角色。",
-        ))
-        .child(
-            muted_text("角色列表会以卡片网格展示名字、元素、等级、突破、命座与天赋。"),
-        );
-    match open_home {
-        Some(open_home) => view.child(button("前往首页", move || open_home())),
-        None => view,
-    }
+    empty_state(
+        "尚未选择游戏 UID，暂无已拥有角色记录",
+        "下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，再前往「首页」点击「常规启动」并登录游戏自动同步已拥有角色。角色列表会以卡片网格展示名字、元素、等级、突破、命座与天赋。",
+        open_home.map(|open_home| action_button("前往首页", move || open_home())),
+    )
 }
 
 fn empty_roster_view(uid: &str, strip: View, open_home: Option<Rc<dyn Fn()>>) -> View {
-    let mut empty = card_surface()
-        .child(
-            card_heading("已拥有角色尚未同步"),
-        )
-        .child(control_text(format!(
-            "UID {uid} 暂无已拥有角色记录。下一步：前往「首页」点击「常规启动」并登录游戏，内置抓包会自动同步已拥有角色。"
-        )).tabular_nums())
-        .child(
-            muted_text("同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。"),
-        );
-    if let Some(open_home) = open_home {
-        empty = empty.child(button("前往首页", move || open_home()));
-    }
+    let empty = empty_state(
+        "已拥有角色尚未同步",
+        format!(
+            "UID {uid} 暂无已拥有角色记录。下一步：前往「首页」点击「常规启动」并登录游戏，内置抓包会自动同步已拥有角色。同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。"
+        ),
+        open_home.map(|open_home| action_button("前往首页", move || open_home())),
+    );
     view()
         .gap_3()
         .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())

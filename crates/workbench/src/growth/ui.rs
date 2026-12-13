@@ -3,12 +3,16 @@ use super::{
     requirements, store, weapon,
 };
 use crate::encyclopedia::{Data, EntryRef};
+use crate::error_text::{danger, local_db, notice_banner, status_banner};
 use crate::local_db::LocalDb;
-use genshin_go_ui::components::{action_button, button, secondary_button_style, selectable_button};
-use genshin_go_ui::keyboard::register_input;
-use genshin_go_ui::tokens::{BORDER, CARD};
+use genshin_go_ui::components::{
+    action_button, alert_banner_with_id, button, secondary_button_style, selectable_button,
+    styled_input,
+};
+use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::control_text;
-use nsh_core::{element::input, prelude::*};
+use nsh_core::element::Input;
+use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
 const PAGE_SIZE: usize = 8;
@@ -127,7 +131,7 @@ fn planner(kind: Kind, uid: &str, query: Signal<String>, context: &GrowthContext
     });
     let (catalog, saved, db) = match loaded {
         Ok(loaded) => loaded,
-        Err(error) => return view().child(control_text(error)),
+        Err(error) => return view().child(notice_banner(&danger(error))),
     };
     let planner = Planner {
         kind,
@@ -350,7 +354,7 @@ fn editor(planner: &Planner, index: usize) -> View {
                 .and_then(|plan| requirements(&preview.catalog, item, plan))
             {
                 Ok(needed) => materials(&preview, &needed, stock, draft),
-                Err(error) => view().child(control_text(error)),
+                Err(error) => view().child(notice_banner(&danger(error))),
             }
         }))
         .child(
@@ -363,7 +367,7 @@ fn editor(planner: &Planner, index: usize) -> View {
                     selected.set(None);
                 })),
         )
-        .child(control_text(move || draft.message.get()))
+        .child(status_banner(draft.message))
 }
 
 fn snapshot_source(
@@ -392,9 +396,11 @@ fn snapshot_source(
                 .child(button("前往背包仓库", move || open_inventory()));
         }
         Err(error) => {
-            column = column.child(
-                control_text(format!("无法读取材料快照：{error}")).test_id("growth-stock-error"),
-            );
+            column = column.child(alert_banner_with_id(
+                "growth-stock-error",
+                Tone::Danger,
+                format!("无法读取材料快照：{}", local_db(error)),
+            ));
         }
     }
     column
@@ -443,7 +449,7 @@ fn save(planner: &Planner, index: usize, draft: Draft) {
     })();
     draft.message.set(match result {
         Ok(()) => format!("已保存{}的养成计划", item.name),
-        Err(error) => error,
+        Err(error) => local_db(&error).to_owned(),
     });
 }
 
@@ -587,18 +593,10 @@ fn experience_fields(
 
 fn field(id: impl Into<String>, label: impl Into<String>) -> Input {
     let label = label.into();
-    register_input(
-        input()
-            .test_id(&id.into())
-            .label(label.clone())
-            .placeholder(label)
-            .h(px(36.0))
-            .px_3()
-            .rounded(px(6.0))
-            .bg(CARD)
-            .border_1()
-            .border_color(BORDER),
-    )
+    styled_input()
+        .test_id(&id.into())
+        .label(label.clone())
+        .placeholder(label)
 }
 
 fn button_row() -> View {

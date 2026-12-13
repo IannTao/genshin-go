@@ -794,14 +794,19 @@ async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
         .connect_timeout(std::time::Duration::from_secs(8))
         .timeout(std::time::Duration::from_secs(15))
         .build()
-        .map_err(|error| format!("创建图片下载客户端失败：{error}"))?;
+        .map_err(|error| {
+            format!(
+                "创建图片下载客户端失败：{}",
+                crate::error_text::reqwest(&error)
+            )
+        })?;
     let response = client
         .get(&url)
         .send()
         .await
-        .map_err(|error| format!("下载图片失败：{error}"))?;
+        .map_err(|error| format!("下载图片失败：{}", crate::error_text::reqwest(&error)))?;
     if !response.status().is_success() {
-        return Err(format!("图片下载返回 {}", response.status()));
+        return Err("图片下载失败，请稍后重试".into());
     }
     if response
         .content_length()
@@ -812,7 +817,8 @@ async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| format!("读取图片失败：{error}"))?;
+        let chunk = chunk
+            .map_err(|error| format!("读取图片失败：{}", crate::error_text::reqwest(&error)))?;
         if bytes.len() + chunk.len() > MAX_IMAGE_BYTES {
             return Err("图片超过大小限制".into());
         }

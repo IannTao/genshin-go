@@ -6,26 +6,24 @@ use super::{
 #[cfg(target_os = "windows")]
 use crate::presets::auto_wear::AutoWearSession;
 use crate::{
-    community_sign_in::CommunitySignIn, game_install::InstallSession, game_proxy::GameProxyAccess,
-    game_sign_in::GameSignIn, profile::Profile,
+    community_sign_in::CommunitySignIn, error_text::banner_for_text, game_install::InstallSession,
+    game_proxy::GameProxyAccess, game_sign_in::GameSignIn, profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use genshin_go_ui::components::{
     BadgeTone, action_button, action_button_with, button, card_surface, pill_badge_with_text_id,
-    secondary_button_style, toggle_switch_with,
+    secondary_button_style, styled_input, toggle_switch_with,
 };
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
-use genshin_go_ui::keyboard::{register_button, register_input, with_scope};
+use genshin_go_ui::keyboard::{register_button, with_scope};
 use genshin_go_ui::tokens::{
-    BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG,
-    PRIMARY_INK,
+    BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
     responsive_page_title,
 };
-use nsh_core::element::input;
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
 
@@ -107,12 +105,10 @@ pub(super) fn home(
                 .child(responsive_page_title("原神启动器", move || {
                     appearance.narrow_content()
                 }))
-                .child(
-                    control_text(move || state.with(|state| state.message.clone()))
-                        .w_full()
-                        .min_w(px(0.0))
-                        .text_color(BODY_INK),
-                )
+                .child(dynamic(move || {
+                    let message = state.with(|state| state.message.clone());
+                    (!message.trim().is_empty()).then(|| banner_for_text(&message))
+                }))
                 .child(playtime)
                 .child(directory.home_actions(install, open_install))
                 .child(install.home_status()),
@@ -165,16 +161,7 @@ fn home_cards(
 }
 
 fn card(test_id: &'static str) -> View {
-    view()
-        .test_id(test_id)
-        .flex_1()
-        .min_w(px(220.0))
-        .p(px(16.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
-        .gap_2()
+    card_surface().test_id(test_id).flex_1().min_w(px(220.0))
 }
 
 fn card_header(
@@ -408,15 +395,8 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
         move || auto_gate.is_enabled() || auto_gate.is_available(),
     );
     auto_wear.set_switch_handle(switch_handle);
-    view()
+    card_surface()
         .test_id("home-preset-card")
-        .w_full()
-        .min_w(px(0.0))
-        .p(px(16.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .gap_2()
         .child(card_header(
             "home-preset-title",
@@ -581,15 +561,8 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
     let badge_proxy = proxy.clone();
     let status_proxy = proxy.clone();
     let detail_proxy = proxy.clone();
-    view()
+    card_surface()
         .test_id("home-preset-card")
-        .w_full()
-        .min_w(px(0.0))
-        .p(px(16.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .gap_2()
         .child(card_header(
             "home-preset-title",
@@ -802,11 +775,10 @@ impl DirectoryControls {
                 .w_full()
                 .min_w(px(0.0)),
             )
-            .child(
-                control_text(move || state.with(|s| s.message.clone()))
-                    .w_full()
-                    .min_w(px(0.0)),
-            )
+            .child(dynamic(move || {
+                let message = state.with(|s| s.message.clone());
+                (!message.trim().is_empty()).then(|| banner_for_text(&message))
+            }))
             .child(button("更换目录", move || {
                 state.update(|s| s.editing = !s.editing);
             }))
@@ -823,20 +795,14 @@ impl DirectoryControls {
                         }))
                         .child(self.candidates(None))
                         .child(self.directory_picker("选择游戏目录"))
-                        .child(register_input(
-                            input()
+                        .child(
+                            styled_input()
                                 .test_id("game-directory")
                                 .label("游戏目录")
-                                .h(px(36.0))
-                                .px_3()
-                                .rounded(px(6.0))
-                                .bg(CARD)
-                                .border_1()
-                                .border_color(BORDER)
                                 .placeholder("游戏目录（含 YuanShen.exe）")
                                 .value(move || manual.get())
                                 .on_change(move |value: &str| manual.set(value.to_owned())),
-                        ))
+                        )
                         .child(button("使用此目录", move || {
                             select(
                                 path_desktop.as_ref(),
@@ -870,10 +836,12 @@ impl DirectoryControls {
                     {
                         Ok(Some(path)) => select(desktop.as_ref(), state, &path),
                         Ok(None) => {}
-                        Err(error) => state.update(|s| {
-                            s.message =
-                                format!("目录选择失败：{error}。可在游戏管理页手动输入路径。");
-                        }),
+                        Err(error) => {
+                            log::warn!("选择游戏目录失败：{error}");
+                            state.update(|s| {
+                                s.message = "目录选择失败。可在游戏管理页手动输入路径。".into();
+                            });
+                        }
                     }
                     picking.set(false);
                 });

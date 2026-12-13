@@ -6,14 +6,14 @@ use super::{
     keys::StatKey,
 };
 use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
-use genshin_go_ui::components::{action_button, secondary_button_style, selectable_button};
-use genshin_go_ui::keyboard::{register_button, register_input};
-use genshin_go_ui::tokens::{
-    BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, RARITY_FIVE_BG, RARITY_FIVE_INK,
-    RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
+use genshin_go_ui::components::{
+    BadgeTone, action_button, card_surface, empty_state, pill_badge, quiet_badge,
+    secondary_button_style, selectable_button, styled_input,
 };
-use genshin_go_ui::typography::{card_heading, control_text, eyebrow_text, meta_text, muted_text};
-use nsh_core::element::{image, input};
+use genshin_go_ui::keyboard::register_button;
+use genshin_go_ui::tokens::{BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
+use genshin_go_ui::typography::{card_heading, control_text, meta_text, muted_text};
+use nsh_core::element::image;
 use nsh_core::prelude::*;
 use std::{collections::BTreeSet, rc::Rc};
 
@@ -312,13 +312,12 @@ pub(crate) fn section(
 }
 
 fn unavailable() -> View {
-    view()
-        .test_id("encyclopedia-page")
-        .gap_2()
-        .child(control_text("游戏资料暂时不可用").font_weight(FontWeight::BOLD))
-        .child(muted_text(
-            "可以稍后重新打开本页；游戏管理、祈愿与成就记录不受影响。",
-        ))
+    empty_state(
+        "游戏资料暂时不可用",
+        "可以稍后重新打开本页；游戏管理、祈愿与成就记录不受影响。",
+        None,
+    )
+    .test_id("encyclopedia-page")
 }
 
 fn header(data: &Data) -> View {
@@ -329,32 +328,19 @@ fn header(data: &Data) -> View {
         .items_center()
         .gap_2()
         .child(
-            view()
-                .test_id("encyclopedia-version")
-                .px_3()
-                .py_1()
-                .rounded(px(6.0))
-                .bg(CARD)
-                .border_1()
-                .border_color(BORDER)
-                .child(meta_text(format!("资料版本 {}", data.game_version())).tabular_nums()),
+            quiet_badge(format!("资料版本 {}", data.game_version()))
+                .test_id("encyclopedia-version"),
         )
 }
 
 fn category_tabs(browse: Browse) -> View {
-    view()
+    card_surface()
         .test_id("encyclopedia-tabs")
-        .w_full()
-        .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
         .items_center()
         .gap_2()
         .p(px(8.0))
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .children(Tab::ALL.into_iter().map(|target| {
             selectable_button(
                 target.test_id(),
@@ -372,22 +358,14 @@ fn category_tabs(browse: Browse) -> View {
 }
 
 fn search_row(query: Signal<String>) -> View {
-    let field = register_input(
-        input()
-            .test_id("encyclopedia-search")
-            .label("搜索中文名称、称号、材料或效果关键词")
-            .placeholder("搜索中文名称、称号、材料或效果关键词")
-            .h(px(36.0))
-            .flex_1()
-            .min_w(px(200.0))
-            .px_3()
-            .rounded(px(6.0))
-            .bg(CARD)
-            .border_1()
-            .border_color(BORDER)
-            .value(move || query.get())
-            .on_change(move |value: &str| query.set(value.to_owned())),
-    );
+    let field = styled_input()
+        .test_id("encyclopedia-search")
+        .label("搜索中文名称、称号、材料或效果关键词")
+        .placeholder("搜索中文名称、称号、材料或效果关键词")
+        .flex_1()
+        .min_w(px(200.0))
+        .value(move || query.get())
+        .on_change(move |value: &str| query.set(value.to_owned()));
     view()
         .test_id("encyclopedia-search-row")
         .flex_row()
@@ -467,29 +445,14 @@ fn empty(tab: Tab, browse: Browse, selected: &Filters) -> View {
     } else {
         format!("暂无{}资料", tab.label())
     };
-    let mut empty = view()
+    let action = selected.is_active().then(|| {
+        secondary_button_style(action_button("清除筛选", move || {
+            browse.filters.set(Filters::default());
+        }))
+        .test_id("encyclopedia-clear-filters")
+    });
+    empty_state(message, "可以调整筛选条件，或换一个分类继续浏览。", action)
         .test_id("encyclopedia-empty")
-        .gap_2()
-        .items_start()
-        .p_4()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
-        .child(control_text(message).font_weight(FontWeight::BOLD))
-        .child(muted_text("可以调整筛选条件，或换一个分类继续浏览。"));
-    if selected.is_active() {
-        empty = empty.child(
-            secondary_button_style(action_button("清除筛选", move || {
-                browse.filters.set(Filters::default());
-            }))
-            .test_id("encyclopedia-clear-filters")
-            .px_3()
-            .py_2()
-            .rounded(px(6.0)),
-        );
-    }
-    empty
 }
 
 fn cards(
@@ -526,20 +489,14 @@ fn card(
     open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let (name, fact) = entry_summary(data, entry);
-    let mut card = view()
+    let mut card = card_surface()
         .test_id(&format!(
             "encyclopedia-card-{}-{}",
             entry.category().key(),
             data.slug(entry)
         ))
-        .w_full()
-        .min_w(px(0.0))
         .gap_3()
         .p_3()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .role(AccessibilityRole::Button)
         .child(
             view()
@@ -634,14 +591,10 @@ fn search_group(
     open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let shown = entries.len().min(PAGE_SIZE);
-    let mut group = view()
+    let mut group = card_surface()
         .test_id(&format!("encyclopedia-search-group-{}", tab.key()))
         .gap_1()
         .p_3()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .child(card_heading(format!("{} · {} 项", tab.label(), entries.len())).tabular_nums());
     for &entry in &entries[..shown] {
         group = group.child(search_row_item(data, images, entry, open));
@@ -773,7 +726,7 @@ fn pagination(
     total: usize,
     unit: &'static str,
 ) -> View {
-    view()
+    card_surface()
         .test_id("encyclopedia-pagination")
         .flex_row()
         .flex_wrap()
@@ -781,10 +734,6 @@ fn pagination(
         .justify_between()
         .gap_2()
         .p_3()
-        .rounded(px(6.0))
-        .bg(CARD)
-        .border_1()
-        .border_color(BORDER)
         .child(
             meta_text(format!(
                 "共 {total} {unit} · 第 {} / {pages} 页",
@@ -1375,17 +1324,12 @@ fn rarity_badge(data: &Data, entry: EntryRef) -> View {
     let Some(rarity) = entry_rarities(data, entry).into_iter().max() else {
         return view();
     };
-    let (background, ink) = match rarity {
-        5 => (RARITY_FIVE_BG, RARITY_FIVE_INK),
-        4 => (RARITY_FOUR_BG, RARITY_FOUR_INK),
-        _ => (RARITY_OTHER_BG, RARITY_OTHER_INK),
+    let tone = match rarity {
+        5 => BadgeTone::RarityFive,
+        4 => BadgeTone::RarityFour,
+        _ => BadgeTone::RarityOther,
     };
-    view().px_2().py_1().rounded(px(6.0)).bg(background).child(
-        eyebrow_text(format!("{rarity}★"))
-            .tabular_nums()
-            .font_weight(FontWeight::BOLD)
-            .text_color(ink),
-    )
+    pill_badge(format!("{rarity}★"), tone)
 }
 
 /// Returns the player-facing Chinese element label.

@@ -202,13 +202,14 @@ impl Archive {
         let mut bytes = Vec::new();
         File::open(path)
             .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-            .map_err(|error| format!("无法读取 GOOD 文件：{error}"))?;
+            .map_err(|error| format!("无法读取 GOOD 文件：{}", crate::player_error::io(&error)))?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err("GOOD 文件超过 16 MB".into());
         }
-        let Object(good): Object<Good> =
-            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
-                .map_err(|error| format!("GOOD 文件格式无效：{error}"))?;
+        let Object(good): Object<Good> = serde_json::from_slice(
+            bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes),
+        )
+        .map_err(|error| format!("GOOD 文件无法读取：{}", crate::player_error::json(&error)))?;
         if good.format != "GOOD" || !valid_good_source(good.version, &good.source) {
             return Err("请选择包含来源信息的 GOOD v1、v2 或 v3 文件".into());
         }
@@ -622,7 +623,7 @@ mod tests {
         assert!(
             Archive::read(&path)
                 .expect_err("duplicate material")
-                .contains("材料")
+                .contains("无法读取")
         );
         std::fs::remove_file(path).expect("remove fixture");
     }

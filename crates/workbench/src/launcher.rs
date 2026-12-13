@@ -15,7 +15,7 @@ use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
-use genshin_go_ui::components::{action_button, secondary_button_style};
+use genshin_go_ui::components::{action_button, hairline, secondary_button_style};
 use genshin_go_ui::tokens::{BORDER, INK, PAPER};
 use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
@@ -573,18 +573,25 @@ fn find_installations(desktop: &dyn DesktopHost) -> InstallationState {
     };
     match desktop.discover() {
         Ok(paths) => state.directories = paths,
-        Err(error) => state.message = format!("自动查找失败：{error}。请选择游戏目录。"),
+        Err(error) => {
+            log::warn!("自动查找游戏目录失败：{error}");
+            state.message = "自动查找失败，请手动选择游戏目录。".into();
+        }
     }
     match desktop.load_default() {
         Ok(Some(directory)) => match desktop.validate(&directory) {
             Ok(directory) => state.saved = Some(SavedDirectory::Valid(directory)),
             Err(error) => {
+                log::warn!("默认游戏目录已失效：{error}");
                 state.saved = Some(SavedDirectory::Invalid(directory));
-                state.message = format!("默认目录已失效：{error}。请重新选择游戏目录。");
+                state.message = "默认目录已失效，请重新选择游戏目录。".into();
             }
         },
         Ok(None) => {}
-        Err(error) => state.message = format!("读取默认目录失败：{error}。请重新选择游戏目录。"),
+        Err(error) => {
+            log::warn!("读取默认游戏目录失败：{error}");
+            state.message = "读取默认目录失败，请重新选择游戏目录。".into();
+        }
     }
     if state.message.is_empty() {
         state.message = if state.launch_directory().is_some() {
@@ -607,13 +614,17 @@ fn select(desktop: &dyn DesktopHost, state: Signal<InstallationState>, path: &Pa
     let directory = match desktop.validate(path) {
         Ok(directory) => directory,
         Err(error) => {
-            state.update(|s| s.message = format!("无法选择目录：{error}"));
+            log::warn!("校验游戏目录失败：{error}");
+            state.update(|s| s.message = "无法选择目录，请确认目录中包含游戏文件。".into());
             return;
         }
     };
     match desktop.save_default(&directory) {
         Ok(()) => set_default(state, directory),
-        Err(error) => state.update(|s| s.message = format!("无法保存默认目录：{error}")),
+        Err(error) => {
+            log::warn!("保存默认游戏目录失败：{error}");
+            state.update(|s| s.message = "无法保存默认目录，请检查系统权限后重试。".into());
+        }
     }
 }
 
@@ -1136,7 +1147,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         .bg(PAPER)
         .text_color(INK)
         .child(topbar(appearance))
-        .child(view().h(px(1.0)).bg(BORDER))
+        .child(hairline())
         .child(
             view()
                 .flex_1()
@@ -1434,7 +1445,10 @@ fn load_profile(
         Ok(profile) => (signal(profile), None),
         Err(error) => (
             signal(crate::profile::Profile::default()),
-            Some(format!("读取本机数据失败：{error}")),
+            Some(format!(
+                "读取本机数据失败：{}",
+                crate::error_text::local_db(&error)
+            )),
         ),
     }
 }

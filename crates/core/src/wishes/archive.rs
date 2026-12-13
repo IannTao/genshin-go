@@ -413,7 +413,8 @@ pub struct Archive {
 
 impl Archive {
     pub fn read(path: &Path) -> Result<Self, String> {
-        let bytes = fs::read(path).map_err(|error| format!("无法读取 UIGF 文件：{error}"))?;
+        let bytes = fs::read(path)
+            .map_err(|error| format!("无法读取 UIGF 文件：{}", crate::player_error::io(&error)))?;
         let json = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
         let Object(RawArchive {
             info: Object(info),
@@ -423,9 +424,9 @@ impl Archive {
             hk4e_ugc,
         }) = serde_json::from_slice(json).map_err(|error| {
             if error.is_data() {
-                format!("UIGF 字段无效：{error}")
+                "UIGF 文件字段不完整或格式不正确，请重新导出后再试。".to_owned()
             } else {
-                format!("UIGF JSON 损坏：{error}")
+                format!("UIGF 文件无法读取：{}", crate::player_error::json(&error))
             }
         })?;
         let version = info

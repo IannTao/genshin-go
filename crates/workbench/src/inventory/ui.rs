@@ -7,19 +7,19 @@ use super::{
 use crate::{
     archive_json::file_button,
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
+    error_text::{banner_for_text_with_id, local_db, status_banner_with_id},
     launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
 use genshin_go_ui::components::{
-    action_button, button, card_surface, quiet_badge, secondary_button_style, segment_button,
-    segmented_control, status_strip_with_id,
+    action_button, alert_banner, button, card_surface, empty_state, primary_button, quiet_badge,
+    secondary_button_style, segment_button, segmented_control, status_strip_with_id, styled_input,
 };
-use genshin_go_ui::keyboard::register_input;
-use genshin_go_ui::tokens::{BORDER, CARD, CONTROL, MUTED_INK};
+use genshin_go_ui::tokens::{CONTROL, Tone};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_core::element::Styled;
-use nsh_core::{element::input, prelude::*};
+use nsh_core::prelude::*;
 use std::{rc::Rc, sync::Arc};
 
 const PAGE_SIZE: usize = 30;
@@ -59,6 +59,7 @@ fn warehouse(
 ) -> View {
     let db = db.clone();
     let data = encyclopedia.and_then(|encyclopedia| encyclopedia.data().ok());
+    let browser_open_profile = open_profile.clone();
     let import = ImportControls::new(db.clone(), profile, revision, open_profile);
     let sync = SyncControls {
         db: db.clone(),
@@ -107,6 +108,7 @@ fn warehouse(
             revision,
             data.clone(),
             open_library,
+            browser_open_profile,
         ))
 }
 
@@ -116,13 +118,20 @@ fn browser(
     revision: Signal<u64>,
     data: Option<Arc<Data>>,
     open_library: Rc<dyn Fn(EntryRef)>,
+    open_profile: Rc<dyn Fn()>,
 ) -> impl IntoElement {
     dynamic(move || {
         revision.get();
         let Some(uid) = profile.get().active_uid else {
-            return view()
-                .test_id("inventory-empty-state")
-                .child(control_text("请在角色资料中选择游戏 UID"));
+            return empty_state(
+                "请在角色资料中选择游戏 UID",
+                "选择游戏 UID 后，才能查看该 UID 的背包仓库快照。",
+                Some(primary_button("前往角色资料", {
+                    let open_profile = open_profile.clone();
+                    move || open_profile()
+                })),
+            )
+            .test_id("inventory-empty-state");
         };
         let heading = view()
             .gap_1()
@@ -131,11 +140,11 @@ fn browser(
                 "按类别读取最新可用快照；旧快照保留原采集时间与来源。",
             ));
         match store::list(&db, &uid) {
-            Ok(history) if history.is_empty() => heading
-                .child(control_text("暂无背包快照"))
-                .child(control_text(
-                    "下一步：在「首页」常规启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
-                )),
+            Ok(history) if history.is_empty() => heading.child(empty_state(
+                "暂无背包快照",
+                "下一步：在「首页」常规启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
+                None,
+            )),
             Ok(history) => heading.child(snapshot_browser(
                 db.clone(),
                 uid,
@@ -143,7 +152,10 @@ fn browser(
                 data.clone(),
                 open_library.clone(),
             )),
-            Err(error) => heading.child(control_text(error)),
+            Err(error) => heading.child(alert_banner(
+                Tone::Danger,
+                local_db(&error).to_owned(),
+            )),
         }
     })
 }
@@ -213,23 +225,17 @@ fn snapshot_browser(
                 )
             },
         )))
-        .child(register_input(
-            input()
+        .child(
+            styled_input()
                 .test_id("inventory-search")
                 .label("查找背包物品")
                 .placeholder("按名称、类型或品质查找")
-                .h(px(36.0))
-                .px_3()
-                .rounded(px(6.0))
-                .bg(CARD)
-                .border_1()
-                .border_color(BORDER)
                 .value(move || query.get())
                 .on_change(move |value: &str| {
                     query.set(value.to_owned());
                     position.update(|(_, page)| *page = 0);
                 }),
-        ))
+        )
         .child(dynamic(move || {
             let category = position.get().0;
             segmented_control(category.orders().iter().copied().map(|candidate| {
@@ -409,6 +415,7 @@ fn inventory_rows(
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     view().child(dynamic(move || {
+        let query_signal = query;
         let query = query.get();
         let order = order.get();
         let mut rows = collect_rows(&inventory, category, data.as_deref())
@@ -419,18 +426,20 @@ fn inventory_rows(
         let total = rows.len();
         if total == 0 {
             return if query.trim().is_empty() {
-                card_surface().child(
-                    control_text(format!("此快照无{}记录", category.label())).text_color(MUTED_INK),
+                empty_state(
+                    format!("此快照无{}记录", category.label()),
+                    "该快照未包含这一类别的条目；可切换类别或导入覆盖该类别的快照。",
+                    None,
                 )
             } else {
-                card_surface().child(
-                    control_text(format!(
-                        "没有匹配的{}。请调整名称、类型或品质关键词。",
-                        category.label()
-                    ))
-                    .test_id("inventory-empty-filter")
-                    .text_color(MUTED_INK),
+                empty_state(
+                    format!("没有匹配的{}", category.label()),
+                    "请调整名称、类型或品质关键词；也可以清除当前搜索条件。",
+                    Some(button("清除搜索", move || {
+                        query_signal.set(String::new());
+                    })),
                 )
+                .test_id("inventory-empty-filter")
             };
         }
         let start = page * PAGE_SIZE;
@@ -858,7 +867,7 @@ impl ImportControls {
             .child(self.captured_at_field())
             .child(self.target_options())
             .child(self.confirmation())
-            .child(control_text(move || message.get()).test_id("inventory-import-message"))
+            .child(status_banner_with_id("inventory-import-message", message))
     }
 
     fn file_input(&self) -> View {
@@ -873,23 +882,17 @@ impl ImportControls {
             .child(muted_text(
                 "读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。",
             ))
-            .child(register_input(
-                input()
+            .child(
+                styled_input()
                     .test_id("inventory-file")
                     .label("背包快照文件路径")
                     .placeholder("背包快照文件路径")
-                    .h(px(36.0))
-                    .px_3()
-                    .rounded(px(6.0))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER)
                     .value(move || path.get())
                     .on_change(move |value: &str| {
                         path.set(value.to_owned());
                         edit.clear_file();
                     }),
-            ))
+            )
             .child(
                 view()
                     .flex_row()
@@ -938,17 +941,11 @@ impl ImportControls {
             .child(
                 muted_text("请输入原始采集时间及其时区。Inventory Kamera 或 GGScanner 的原始文件名可提供本地时间。"),
             )
-            .child(register_input(
-                input()
+            .child(
+                styled_input()
                     .test_id("inventory-captured-at")
                     .label("原始采集时间（含时区）")
                     .placeholder("2026-10-09T08:00:00+08:00")
-                    .h(px(36.0))
-                    .px_3()
-                    .rounded(px(6.0))
-                    .bg(CARD)
-                    .border_1()
-                    .border_color(BORDER)
                     .value(move || timestamp.get())
                     .on_change(move |value: &str| {
                         timestamp.set(value.to_owned());
@@ -957,7 +954,7 @@ impl ImportControls {
                         }
                         message.set(String::new());
                     }),
-            ))
+            )
     }
 
     fn clear_file(&self) {
@@ -1269,7 +1266,7 @@ impl ImportControls {
                     pending.plan.uid,
                 ));
             }
-            Err(error) => self.message.set(format!("导入失败：{error}")),
+            Err(error) => self.message.set(format!("导入失败：{}", local_db(&error))),
         }
     }
 }
@@ -1336,37 +1333,54 @@ impl SyncControls {
                     muted_text("只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。"),
                 );
         };
-        let status = if self.syncing.get() {
-            "正在从米游社同步材料…".to_owned()
+        let syncing = self.syncing;
+        let status = if syncing.get() {
+            None
         } else {
             self.message
                 .get()
                 .filter(|(uid, _)| *uid == account.uid)
-                .map_or_else(|| "尚未从米游社同步材料。".to_owned(), |(_, text)| text)
+                .map(|(_, text)| text)
         };
         view()
             .gap_1()
             .child(
                 muted_text("通过当前米游社授权的养成计算器同步角色与武器培养材料，自动备份并保留已有武器与圣遗物记录。"),
             )
-            .child(
-                body_text(status)
-                    .test_id("inventory-sync-status"),
-            )
+            .child(dynamic(move || match status.clone() {
+                Some(text) => {
+                    Some(banner_for_text_with_id("inventory-sync-status", &text).into_element())
+                }
+                None => Some(
+                    body_text(if syncing.get() {
+                        "正在从米游社同步材料…"
+                    } else {
+                        "尚未从米游社同步材料。"
+                    })
+                    .test_id("inventory-sync-status")
+                    .into_element(),
+                ),
+            }))
             .child(
                 meta_text(format!("同步目标 UID：{}", account.uid))
                     .tabular_nums(),
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one material sync keeps its authorization guard, revision checks, save, and status copy together"
+    )]
     fn run(&self, account: VerifiedAccount) {
         let uid = account.uid.clone();
         let request = {
             let grant = match self.db.grant(GrantScope::VerifiedWeb(&account)) {
                 Ok(grant) => grant,
                 Err(error) => {
-                    self.message
-                        .set(Some((uid, format!("米游社材料同步失败：{error}"))));
+                    self.message.set(Some((
+                        uid,
+                        format!("米游社材料同步失败：{}", local_db(&error)),
+                    )));
                     return;
                 }
             };
@@ -1445,12 +1459,18 @@ impl SyncControls {
                                 )));
                             }
                             Err(error) => {
-                                message.set(Some((uid, format!("保存米游社材料失败：{error}"))));
+                                message.set(Some((
+                                    uid,
+                                    format!("保存米游社材料失败：{}", local_db(&error)),
+                                )));
                             }
                         }
                     }
                     Err(error) => {
-                        message.set(Some((uid, format!("米游社材料同步失败：{error}"))));
+                        message.set(Some((
+                            uid,
+                            format!("米游社材料同步失败：{}", local_db(&error)),
+                        )));
                     }
                 }
             });

@@ -63,14 +63,16 @@ fn write_archive(request: &DiagnosticsRequest, destination: &Path) -> Result<(),
         "privacy": "日志与诊断包只保存在本机，不会上传。",
     });
     let environment_bytes = serde_json::to_vec_pretty(&environment)
-        .map_err(|error| format!("无法生成诊断信息：{error}"))?;
+        .map_err(|error| format!("无法生成诊断信息：{}", crate::error_text::json(&error)))?;
 
     if let Some(parent) = destination.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|error| format!("无法创建保存目录：{error}"))?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("无法创建保存目录：{}", crate::error_text::io(&error)))?;
     }
-    let file = File::create(destination).map_err(|error| format!("无法创建诊断包：{error}"))?;
+    let file = File::create(destination)
+        .map_err(|error| format!("无法创建诊断包：{}", crate::error_text::io(&error)))?;
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
@@ -99,8 +101,10 @@ fn write_archive(request: &DiagnosticsRequest, destination: &Path) -> Result<(),
             contents.as_bytes(),
         )?;
     }
-    zip.finish()
-        .map_err(|error| format!("无法完成诊断包：{error}"))?;
+    zip.finish().map_err(|error| {
+        log::warn!("完成诊断包失败：{error}");
+        "诊断包写入失败，请检查保存位置后重试。".to_owned()
+    })?;
     Ok(())
 }
 
@@ -144,7 +148,12 @@ pub(crate) fn reset_update_state(app_data: &Path) -> Result<ResetOutcome, String
     let removed = match fs::remove_file(updates.join("state.json")) {
         Ok(()) => true,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => return Err(format!("无法重置更新状态：{error}")),
+        Err(error) => {
+            return Err(format!(
+                "无法重置更新状态：{}",
+                crate::error_text::io(&error)
+            ));
+        }
     };
     Ok(ResetOutcome { removed, archives })
 }
@@ -163,10 +172,14 @@ fn write_entry(
     name: &str,
     bytes: &[u8],
 ) -> Result<(), String> {
-    zip.start_file(name, options)
-        .map_err(|error| format!("无法写入诊断包：{error}"))?;
-    zip.write_all(bytes)
-        .map_err(|error| format!("无法写入诊断包：{error}"))
+    zip.start_file(name, options).map_err(|error| {
+        log::warn!("写入诊断包条目失败：{error}");
+        "诊断包写入失败，请检查保存位置后重试。".to_owned()
+    })?;
+    zip.write_all(bytes).map_err(|error| {
+        log::warn!("写入诊断包内容失败：{error}");
+        "诊断包写入失败，请检查保存位置后重试。".to_owned()
+    })
 }
 
 fn log_contents(directory: &Path) -> Vec<(String, String)> {

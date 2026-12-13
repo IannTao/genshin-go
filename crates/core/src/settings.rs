@@ -219,8 +219,8 @@ pub enum SettingsNotice {
     },
     /// The file could not be read at all.
     Unreadable {
-        /// Underlying filesystem error.
-        error: String,
+        /// Kind of filesystem failure that blocked the read.
+        kind: std::io::ErrorKind,
     },
 }
 
@@ -245,8 +245,14 @@ impl SettingsNotice {
             Self::NewerVersion { version } => format!(
                 "设置来自更新版本的启动器（version {version}），本次不会覆盖；请升级启动器后再修改。"
             ),
-            Self::Unreadable { error } => {
-                format!("无法读取设置文件，已使用默认设置：{error}")
+            Self::Unreadable { kind } => {
+                let reason = match kind {
+                    std::io::ErrorKind::PermissionDenied => "没有权限读取设置文件",
+                    std::io::ErrorKind::StorageFull => "磁盘空间不足",
+                    std::io::ErrorKind::ReadOnlyFilesystem => "设置所在位置不可写入",
+                    _ => "设置文件暂时无法读取",
+                };
+                format!("{reason}，已使用默认设置；请检查文件权限后重试。")
             }
         }
     }
@@ -293,9 +299,7 @@ pub fn load_at(path: &Path) -> LoadedSettings {
         Err(error) if error.kind() == ErrorKind::NotFound => LoadedSettings::default(),
         Err(error) => LoadedSettings {
             settings: LauncherSettings::default(),
-            notice: Some(SettingsNotice::Unreadable {
-                error: error.to_string(),
-            }),
+            notice: Some(SettingsNotice::Unreadable { kind: error.kind() }),
             read_only: false,
         },
         Ok(bytes) => match serde_json::from_slice::<LauncherSettings>(&bytes) {

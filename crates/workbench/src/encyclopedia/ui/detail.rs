@@ -11,7 +11,8 @@ use super::{
     enemy_type_label, entry_facts, image_slot, player_blurb, px, rarity_badge, readable,
     stat_label, view,
 };
-use genshin_go_ui::tokens::CONTROL;
+use genshin_go_ui::components::{alert_banner, card_surface};
+use genshin_go_ui::tokens::{CONTROL, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, Tone};
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, detail_title, meta_text, muted_text,
 };
@@ -235,6 +236,16 @@ fn section_card(test_id: &str, title: &str) -> View {
         .border_1()
         .border_color(BORDER)
         .child(card_heading(title.to_owned()))
+}
+
+fn nested_card() -> View {
+    view()
+        .gap_1()
+        .p_2()
+        .rounded(px(6.0))
+        .bg(SUBTLE_CELL_BG)
+        .border_1()
+        .border_color(SUBTLE_CELL_BORDER)
 }
 
 fn stat_row(label: &str, value: String, test_id: &str) -> View {
@@ -533,11 +544,7 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
     card = card.child(talent_level_selector(context, top));
     for talent in calc::CombatTalent::ALL {
         let skill = talent.skill(depot);
-        let mut block = view()
-            .gap_1()
-            .p_2()
-            .rounded(px(6.0))
-            .bg(CARD)
+        let mut block = nested_card()
             .child(control_text(skill.name.clone()).font_weight(FontWeight::BOLD))
             .child(meta_text(player_blurb(&skill.description)));
         match context.data.talent_rows(depot, *talent, top.talent_level) {
@@ -552,11 +559,7 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
     }
     for passive in &depot.passives {
         card = card.child(
-            view()
-                .gap_1()
-                .p_2()
-                .rounded(px(6.0))
-                .bg(CARD)
+            nested_card()
                 .child(
                     control_text(format!("固有天赋 · {}", passive.name))
                         .font_weight(FontWeight::BOLD),
@@ -606,11 +609,7 @@ fn constellations(character: &entities::Character) -> View {
         for constellation in &depot.constellations {
             any = true;
             card = card.child(
-                view()
-                    .gap_1()
-                    .p_2()
-                    .rounded(px(6.0))
-                    .bg(CARD)
+                nested_card()
                     .child(
                         control_text(format!(
                             "{} 命 · {}",
@@ -732,7 +731,7 @@ fn refinement(context: &DetailContext, top: Detail, weapon: &entities::Weapon) -
             }
             block
         }
-        Err(error) => card.child(muted_text(error)),
+        Err(error) => error_card(error),
     }
 }
 
@@ -870,11 +869,7 @@ fn artifact(context: &DetailContext, top: Detail) -> View {
             continue;
         }
         pieces = pieces.child(
-            view()
-                .gap_1()
-                .p_2()
-                .rounded(px(6.0))
-                .bg(CARD)
+            nested_card()
                 .child(
                     control_text(format!("{label} · {}", piece.name)).font_weight(FontWeight::BOLD),
                 )
@@ -1023,11 +1018,7 @@ fn food(context: &DetailContext, top: Detail) -> View {
             ("美味的", &variants.delicious),
         ] {
             qualities = qualities.child(
-                view()
-                    .gap_1()
-                    .p_2()
-                    .rounded(px(6.0))
-                    .bg(CARD)
+                nested_card()
                     .child(control_text(format!("{label}品质")).font_weight(FontWeight::BOLD))
                     .child(meta_text(variant.effect.clone()).text_color(INK))
                     .child(meta_text(player_blurb(&variant.description))),
@@ -1294,5 +1285,8 @@ fn link_chip(context: &DetailContext, label: String, test_id: &str, target: Entr
 }
 
 fn error_card(error: String) -> View {
-    section_card("encyclopedia-detail-error", "资料暂不可用").child(meta_text(error))
+    card_surface()
+        .gap_2()
+        .child(card_heading("资料暂不可用"))
+        .child(alert_banner(Tone::Danger, error))
 }
