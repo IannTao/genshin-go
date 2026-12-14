@@ -1,9 +1,13 @@
 use super::*;
 
+use crate::http::{Client, Config as HttpConfig, MemoryTransport};
+use genshin_data::entities::Character;
 use serde_json::{Map, Value};
 use std::{
     fs,
-    time::{SystemTime, UNIX_EPOCH},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 struct TempDir {
@@ -58,7 +62,7 @@ fn resign(value: &Value) -> Result<Vec<u8>, String> {
         .ok_or("测试资料包必须是 JSON 对象")?;
     object.remove("checksum");
     let payload = serde_json::to_vec(&Value::Object(object)).map_err(|error| error.to_string())?;
-    let checksum = sha256_hex(&payload);
+    let checksum = genshin_data::container::checksum_hex(&payload);
     let mut signed = payload;
     signed.pop();
     signed.extend_from_slice(format!(",\"checksum\":\"{checksum}\"}}").as_bytes());
@@ -75,6 +79,14 @@ fn modified(mutate: impl FnOnce(&mut Map<String, Value>)) -> Result<Vec<u8>, Str
 fn bundled_document() -> Result<String, String> {
     String::from_utf8(trim_newlines(&super::bundled_bytes()?).to_vec())
         .map_err(|error| error.to_string())
+}
+
+fn http_transport(timeout: Duration) -> Client {
+    Client::new(HttpConfig {
+        timeout,
+        connect_timeout: timeout,
+        ..HttpConfig::default()
+    })
 }
 
 fn approx(actual: f64, expected: f64) {
@@ -427,9 +439,8 @@ async fn successful_refresh_swaps_snapshot_and_rewrites_cache() -> Result<(), St
     })?;
     let now = 1_000 + CACHE_TTL_SECS;
 
-    let outcome = encyclopedia
-        .refresh_with(now, |_url| async move { Ok(next) })
-        .await;
+    let transport = MemoryTransport::body(next);
+    let outcome = encyclopedia.refresh_with_transport(now, &transport).await;
     assert_eq!(outcome, RefreshOutcome::Updated);
     assert_eq!(encyclopedia.status().source, Source::Downloaded);
     assert_eq!(encyclopedia.status().game_version, "9.9-test");
@@ -487,9 +498,8 @@ async fn reset_cache_returns_to_bundled_and_keeps_unrelated_files() -> Result<()
     let next = modified(|object| {
         object.insert("gameVersion".into(), Value::String("9.9-test".into()));
     })?;
-    let outcome = encyclopedia
-        .refresh_with(1_000, |_url| async move { Ok(next) })
-        .await;
+    let transport = MemoryTransport::body(next);
+    let outcome = encyclopedia.refresh_with_transport(1_000, &transport).await;
     assert_eq!(outcome, RefreshOutcome::Updated);
     assert_eq!(encyclopedia.status().source, Source::Downloaded);
     assert!(dir.cache_path().exists());
@@ -562,9 +572,8 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
         ("养成资料", missing_growth),
     ];
     for (expected, payload) in failures {
-        let outcome = encyclopedia
-            .refresh_with(now, |_url| async move { Ok(payload) })
-            .await;
+        let transport = MemoryTransport::body(payload);
+        let outcome = encyclopedia.refresh_with_transport(now, &transport).await;
         let RefreshOutcome::Failed(message) = outcome else {
             panic!("失败刷新应返回 Failed");
         };
@@ -576,11 +585,8 @@ async fn failed_refresh_preserves_snapshot_and_cache_bytes() -> Result<(), Strin
         assert_eq!(after, before, "失败刷新改写了缓存字节");
     }
 
-    let timeout = encyclopedia
-        .refresh_with(now, |_url| async move {
-            Err("下载游戏资料包超时".to_owned())
-        })
-        .await;
+    let transport = MemoryTransport::timeout();
+    let timeout = encyclopedia.refresh_with_transport(now, &transport).await;
     let RefreshOutcome::Failed(message) = timeout else {
         panic!("超时应返回 Failed");
     };
@@ -667,7 +673,7 @@ async fn loopback_update_atomically_switches_or_keeps_the_previous_pack() -> Res
     let now = 1_000 + CACHE_TTL_SECS;
     assert_eq!(
         encyclopedia
-            .refresh_over_http(now, Duration::from_secs(5))
+            .refresh_with_transport(now, &http_transport(Duration::from_secs(5)))
             .await,
         RefreshOutcome::Updated
     );
@@ -690,7 +696,7 @@ async fn loopback_update_atomically_switches_or_keeps_the_previous_pack() -> Res
     let server = Loopback::serve(Some(br#"{"format":"broken"}"#.to_vec()), Duration::ZERO).await?;
     let encyclopedia = Encyclopedia::open_with_url(bad.cache_path(), Ok(None), server.url())?;
     let outcome = encyclopedia
-        .refresh_over_http(now, Duration::from_secs(5))
+        .refresh_with_transport(now, &http_transport(Duration::from_secs(5)))
         .await;
     let RefreshOutcome::Failed(detail) = outcome else {
         panic!("坏包应返回 Failed");
@@ -718,7 +724,7 @@ async fn loopback_update_atomically_switches_or_keeps_the_previous_pack() -> Res
     let server = Loopback::serve(None, Duration::from_secs(5)).await?;
     let encyclopedia = Encyclopedia::open_with_url(timeout.cache_path(), Ok(None), server.url())?;
     let outcome = encyclopedia
-        .refresh_over_http(now, Duration::from_millis(250))
+        .refresh_with_transport(now, &http_transport(Duration::from_millis(250)))
         .await;
     let RefreshOutcome::Failed(detail) = outcome else {
         panic!("超时应返回 Failed");
@@ -744,7 +750,6 @@ async fn cache_write_failure_rejects_the_new_pack() -> Result<(), String> {
     let dir = TempDir::new("cache-write-failure")?;
     let document = bundled_document()?;
     write_cache(&dir.cache_path(), 1_000, &document)?;
-    let before = fs::read(dir.cache_path()).map_err(|error| error.to_string())?;
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
     let baseline = encyclopedia.data()?;
     let next = modified(|object| {
@@ -752,24 +757,20 @@ async fn cache_write_failure_rejects_the_new_pack() -> Result<(), String> {
     })?;
     let now = 1_000 + CACHE_TTL_SECS;
 
-    let outcome = encyclopedia
-        .refresh_with_writer(
-            now,
-            |_url| async move { Ok(next) },
-            |_path, _now, _document| Err("磁盘已满".to_owned()),
-        )
-        .await;
+    // A directory at the cache path cannot be replaced by an atomic file move.
+    fs::remove_file(dir.cache_path()).map_err(|error| error.to_string())?;
+    fs::create_dir(dir.cache_path()).map_err(|error| error.to_string())?;
+    let transport = MemoryTransport::body(next);
+    let outcome = encyclopedia.refresh_with_transport(now, &transport).await;
     let RefreshOutcome::Failed(message) = outcome else {
         panic!("缓存写入失败时应拒绝新资料包");
     };
-    assert!(message.contains("写入本地游戏资料包缓存失败"));
-    assert!(message.contains("磁盘已满"));
+    assert!(message.contains("无法写入目标文件"), "错误详情：{message}");
     assert_eq!(encyclopedia.status().source, Source::Cache);
     assert_eq!(encyclopedia.status().fetched_at, Some(1_000));
     assert_eq!(encyclopedia.revision(), 0);
     assert_eq!(encyclopedia.data()?.game_version(), baseline.game_version());
-    let after = fs::read(dir.cache_path()).map_err(|error| error.to_string())?;
-    assert_eq!(after, before);
+    assert!(dir.cache_path().is_dir());
     Ok(())
 }
 
@@ -780,12 +781,10 @@ async fn local_override_never_downloads() -> Result<(), String> {
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(Some(dir.fixture_path())))?;
     assert_eq!(encyclopedia.status().source, Source::Local);
     assert!(!encyclopedia.needs_refresh_at(1_000));
-    let outcome = encyclopedia
-        .refresh_with(1_000, |_url| async move {
-            Err("覆盖模式不应联网".to_owned())
-        })
-        .await;
+    let transport = MemoryTransport::connect_failure();
+    let outcome = encyclopedia.refresh_with_transport(1_000, &transport).await;
     assert_eq!(outcome, RefreshOutcome::LocalOverride);
+    assert_eq!(transport.calls(), 0);
     Ok(())
 }
 

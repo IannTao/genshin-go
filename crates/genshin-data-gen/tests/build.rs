@@ -6,15 +6,13 @@
 )]
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use genshin_data::container::{GameDataTable, GamePack, inflate_document};
+use genshin_data::container::{GameDataTable, GamePack, checksum_hex, inflate_document};
 use genshin_data::entities::EntityCatalog;
 use genshin_data_gen::{BuildOptions, PackOptions, build, pack, verify, verify_pack};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -57,15 +55,6 @@ fn observation_options(output: &Path) -> BuildOptions {
 fn read_json(path: &Path) -> Value {
     let bytes = std::fs::read(path).expect("reads JSON");
     serde_json::from_slice(&bytes).expect("parses JSON")
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(output, "{byte:02x}");
-    }
-    output
 }
 
 fn all_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -295,7 +284,7 @@ fn observation_snapshot_fills_icons_and_is_recorded_in_manifest() {
     assert_eq!(manifest["observation"]["fetchedAt"], "2026-01-02T03:04:05Z");
     let snapshot_bytes =
         std::fs::read(fixture("observation/snapshot.json")).expect("reads snapshot");
-    let expected = sha256_hex(&snapshot_bytes);
+    let expected = checksum_hex(&snapshot_bytes);
     assert_eq!(manifest["observation"]["sha256"], expected);
 
     for (file, name, url) in [
@@ -403,7 +392,7 @@ fn pack_products_pass_checksum_deflate_typed_and_minimum_gates() {
         let artifact = report.files.get(name).expect("artifact report");
         let bytes = std::fs::read(dist.join(name)).expect("reads artifact");
         assert_eq!(artifact.bytes, bytes.len());
-        assert_eq!(artifact.sha256, sha256_hex(&bytes));
+        assert_eq!(artifact.sha256, checksum_hex(&bytes));
     }
 
     let plain = std::fs::read(dist.join("encyclopedia-v3.json")).expect("reads encyclopedia");

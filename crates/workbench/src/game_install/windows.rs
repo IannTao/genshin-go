@@ -905,38 +905,6 @@ mod tests {
         Ok(())
     }
 
-    #[derive(prost::Message)]
-    struct FixtureManifest {
-        #[prost(message, repeated, tag = "1")]
-        assets: Vec<FixtureAsset>,
-    }
-
-    #[derive(prost::Message)]
-    struct FixtureAsset {
-        #[prost(string, tag = "1")]
-        path: String,
-        #[prost(message, repeated, tag = "2")]
-        chunks: Vec<FixtureChunk>,
-        #[prost(uint64, tag = "4")]
-        size: u64,
-        #[prost(string, tag = "5")]
-        md5: String,
-    }
-
-    #[derive(prost::Message)]
-    struct FixtureChunk {
-        #[prost(string, tag = "1")]
-        id: String,
-        #[prost(string, tag = "2")]
-        md5: String,
-        #[prost(uint64, tag = "3")]
-        offset: u64,
-        #[prost(uint64, tag = "4")]
-        compressed_size: u64,
-        #[prost(uint64, tag = "5")]
-        size: u64,
-    }
-
     struct ChunkTransfer(BTreeMap<String, Vec<u8>>);
 
     impl sophon::Transfer for ChunkTransfer {
@@ -994,7 +962,7 @@ mod tests {
         let mut chunks = Vec::new();
         for (index, (bytes, packed)) in raw.iter().zip(&compressed).enumerate() {
             let size = u64::try_from(bytes.len()).map_err(|error| error.to_string())?;
-            chunks.push(FixtureChunk {
+            chunks.push(sophon::Chunk {
                 id: format!("chunk{index}"),
                 md5: format!("{:x}", md5::compute(bytes)),
                 offset,
@@ -1004,20 +972,16 @@ mod tests {
             offset = offset.checked_add(size).ok_or("夹具大小溢出")?;
         }
         let full = raw.concat();
-        let mut manifest = sophon::Manifest::decode(
-            FixtureManifest {
-                assets: vec![FixtureAsset {
-                    path: "YuanShen.exe".into(),
-                    chunks,
-                    size: u64::try_from(full.len()).map_err(|error| error.to_string())?,
-                    md5: format!("{:x}", md5::compute(&full)),
-                }],
-            }
-            .encode_to_vec()
-            .as_slice(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut asset = manifest.assets.pop().ok_or("夹具清单为空")?;
+        let manifest = sophon::Manifest {
+            assets: vec![sophon::Asset {
+                path: "YuanShen.exe".into(),
+                chunks,
+                size: u64::try_from(full.len()).map_err(|error| error.to_string())?,
+                md5: format!("{:x}", md5::compute(&full)),
+                ..Default::default()
+            }],
+        };
+        let mut asset = manifest.assets.into_iter().next().ok_or("夹具清单为空")?;
         asset.validate_chunks()?;
         let source = serde_json::json!({
             "url_prefix": "https://autopatchcn.yuanshen.com/client_app/sophon/chunks/fixture",

@@ -7,10 +7,11 @@ use std::{collections::BTreeSet, fmt};
 
 use auto_artifactarium::{
     GameSniffer,
-    r#gen::protos::{PacketHead, Unk},
+    r#gen::protos::PacketHead,
+    wire::{self, Field, Value},
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use protobuf::{Message, UnknownValueRef};
+use prost::Message;
 
 #[cfg(test)]
 use super::login_keys::DispatchKeys;
@@ -136,7 +137,7 @@ impl LoginDecoder {
 /// between game versions, so this identifies the session even when the token
 /// response fields move or the client's first packet is missed.
 pub fn header_uid(proto_header: &[u8]) -> Option<u32> {
-    let header = PacketHead::parse_from_bytes(proto_header).ok()?;
+    let header = PacketHead::decode(proto_header).ok()?;
     (u64::from(header.user_id) >= MIN_GAME_UID).then_some(header.user_id)
 }
 
@@ -144,20 +145,20 @@ pub fn parse_login_response(
     sniffer: &GameSniffer,
     data: &[u8],
 ) -> Result<LoginResponse, LoginError> {
-    let Ok(message) = Unk::parse_from_bytes(data) else {
+    let Ok(fields) = wire::fields(data) else {
         return Err(LoginError::NotLoginResponse);
     };
-    if has_reviewed_layout(&message) {
-        parse_reviewed_layout(sniffer, &message)
+    if has_reviewed_layout(&fields) {
+        parse_reviewed_layout(sniffer, &fields)
     } else {
-        parse_discovered_layout(sniffer, &message)
+        parse_discovered_layout(sniffer, &fields)
     }
 }
 
-fn has_reviewed_layout(message: &Unk) -> bool {
+fn has_reviewed_layout(fields: &[Field<'_>]) -> bool {
     let mut present = [false; 4];
-    for (field, _) in message.unknown_fields() {
-        match field {
+    for field in fields {
+        match field.number {
             GAME_UID_FIELD => present[0] = true,
             RETCODE_FIELD => present[1] = true,
             KEY_ID_FIELD => present[2] = true,
@@ -170,18 +171,18 @@ fn has_reviewed_layout(message: &Unk) -> bool {
 
 fn parse_reviewed_layout(
     sniffer: &GameSniffer,
-    message: &Unk,
+    fields: &[Field<'_>],
 ) -> Result<LoginResponse, LoginError> {
     let mut uid = None;
     let mut retcode = None;
     let mut key_id = None;
     let mut server_seed = None;
-    for (field, value) in message.unknown_fields() {
-        match field {
-            GAME_UID_FIELD => set_varint(&mut uid, &value, "游戏 UID")?,
-            RETCODE_FIELD => set_varint(&mut retcode, &value, "结果码")?,
-            KEY_ID_FIELD => set_varint(&mut key_id, &value, "密钥编号")?,
-            SERVER_SEED_FIELD => set_bytes(&mut server_seed, &value)?,
+    for field in fields {
+        match field.number {
+            GAME_UID_FIELD => set_varint(&mut uid, &field.value, "游戏 UID")?,
+            RETCODE_FIELD => set_varint(&mut retcode, &field.value, "结果码")?,
+            KEY_ID_FIELD => set_varint(&mut key_id, &field.value, "密钥编号")?,
+            SERVER_SEED_FIELD => set_bytes(&mut server_seed, &field.value)?,
             _ => {}
         }
     }
@@ -228,14 +229,14 @@ fn parse_reviewed_layout(
 /// token message itself.
 fn parse_discovered_layout(
     sniffer: &GameSniffer,
-    message: &Unk,
+    fields: &[Field<'_>],
 ) -> Result<LoginResponse, LoginError> {
     let mut key_id = None;
     let mut seed_candidate = false;
     let mut uids = BTreeSet::new();
-    for (_, value) in message.unknown_fields() {
-        match value {
-            UnknownValueRef::LengthDelimited(bytes) => {
+    for field in fields {
+        match field.value {
+            Value::LengthDelimited(bytes) => {
                 if !(340..=344).contains(&bytes.len()) {
                     continue;
                 }
@@ -253,9 +254,7 @@ fn parse_discovered_layout(
                     key_id = Some(found);
                 }
             }
-            UnknownValueRef::Varint(value)
-                if (MIN_GAME_UID..=u64::from(u32::MAX)).contains(&value) =>
-            {
+            Value::Varint(value) if (MIN_GAME_UID..=u64::from(u32::MAX)).contains(&value) => {
                 if let Ok(uid) = u32::try_from(value) {
                     uids.insert(uid);
                 }
@@ -289,12 +288,8 @@ fn parse_discovered_layout(
     Ok(LoginResponse { uid, key_id })
 }
 
-fn set_varint(
-    slot: &mut Option<u64>,
-    value: &UnknownValueRef<'_>,
-    name: &str,
-) -> Result<(), LoginError> {
-    let UnknownValueRef::Varint(value) = value else {
+fn set_varint(slot: &mut Option<u64>, value: &Value<'_>, name: &str) -> Result<(), LoginError> {
+    let Value::Varint(value) = value else {
         return Err(LoginError::Invalid(format!("{name}字段类型异常")));
     };
     if slot.replace(*value).is_some() {
@@ -303,8 +298,8 @@ fn set_varint(
     Ok(())
 }
 
-fn set_bytes(slot: &mut Option<Vec<u8>>, value: &UnknownValueRef<'_>) -> Result<(), LoginError> {
-    let UnknownValueRef::LengthDelimited(value) = value else {
+fn set_bytes(slot: &mut Option<Vec<u8>>, value: &Value<'_>) -> Result<(), LoginError> {
+    let Value::LengthDelimited(value) = value else {
         return Err(LoginError::Invalid("服务器种子字段类型异常".to_owned()));
     };
     if slot.replace(value.to_vec()).is_some() {
@@ -317,7 +312,7 @@ fn set_bytes(slot: &mut Option<Vec<u8>>, value: &UnknownValueRef<'_>) -> Result<
 mod tests {
     use super::*;
     use crate::capture::login_keys::KeyTableError;
-    use protobuf::CodedOutputStream;
+    use crate::capture::test_wire::{bytes_field, message, varint_field};
     use serde::Deserialize;
 
     #[derive(Deserialize)]
@@ -327,24 +322,13 @@ mod tests {
         frames: Vec<String>,
     }
 
-    macro_rules! write_ok {
-        ($write:expr) => {
-            let Ok(()) = $write else {
-                panic!("测试 protobuf 写入失败");
-            };
-        };
-    }
-
     fn token_body(uid: u64, retcode: u32, key_id: u32, seed: &[u8]) -> Vec<u8> {
-        let mut body = Vec::new();
-        let mut output = CodedOutputStream::vec(&mut body);
-        write_ok!(output.write_uint64(GAME_UID_FIELD, uid));
-        write_ok!(output.write_uint32(RETCODE_FIELD, retcode));
-        write_ok!(output.write_uint32(KEY_ID_FIELD, key_id));
-        write_ok!(output.write_bytes(SERVER_SEED_FIELD, seed));
-        write_ok!(output.flush());
-        drop(output);
-        body
+        message([
+            varint_field(GAME_UID_FIELD, uid),
+            varint_field(RETCODE_FIELD, u64::from(retcode)),
+            varint_field(KEY_ID_FIELD, u64::from(key_id)),
+            bytes_field(SERVER_SEED_FIELD, seed),
+        ])
     }
 
     fn decoder() -> Result<LoginDecoder, KeyTableError> {
@@ -353,19 +337,44 @@ mod tests {
 
     #[test]
     fn command_header_uid_is_extracted_without_the_token_body() {
-        let mut header = PacketHead::new();
-        header.user_id = 249_917_230;
-        let Ok(bytes) = header.write_to_bytes() else {
-            panic!("header serialization failed");
+        let header = PacketHead {
+            user_id: 249_917_230,
+            ..Default::default()
         };
+        let bytes = header.encode_to_vec();
         assert_eq!(header_uid(&bytes), Some(249_917_230));
 
-        let empty = PacketHead::new();
-        let Ok(bytes) = empty.write_to_bytes() else {
-            panic!("header serialization failed");
-        };
+        let empty = PacketHead::default();
+        let bytes = empty.encode_to_vec();
         assert_eq!(header_uid(&bytes), None);
         assert_eq!(header_uid(&[0xFF]), None);
+    }
+
+    #[test]
+    fn login_seed_discovery_reads_only_length_delimited_fields() {
+        // Base64 RSA-2048 (PKCS#1 v1.5) ciphertext of the fixed seed
+        // 123456789, encrypted with the vendored login key 4.
+        const FIXED_SEED: &str = concat!(
+            "mz8JGleSACbmr5PIruGvWbzS5k35fTD53H9RmmW23yXzeKZ91+IHCTADnJY/2StJ",
+            "rf5GVHlv2mcixcFoZelVKbG+aIGY5ibXYF5HhtSzoYy4wXj1LrxJi3liNlNhqXtkP",
+            "PDVEqp67g2yRUzzJ0CsLPygiOSXwPZwEw419ltqpU0F/nbfnBe46WneFa9fTOC2pj",
+            "CBvp2IQaY5tUBqGnFC3FpcBTzJZcQ1SjXhRwFY0eEOqqk2/fDTS/U/2O1A9Xq17RF",
+            "aFsvZ+kN+sAiFDaQXlck5k0RafsB3AVKjwRqrZQ98D8dvnwfy+x5KllBK3QAJodGb",
+            "XJ+IvQzK4LGSv2+msg=="
+        );
+        let body = message([
+            varint_field(9, 800_000_001),
+            bytes_field(14, b"not a ciphertext"),
+            bytes_field(477, FIXED_SEED.as_bytes()),
+        ]);
+        assert_eq!(
+            GameSniffer::new().discover_login_seeds(&body),
+            Some(vec![123_456_789])
+        );
+        assert_eq!(
+            GameSniffer::new().discover_login_seeds(&varint_field(9, 800_000_001)),
+            None
+        );
     }
 
     #[test]
@@ -378,14 +387,12 @@ mod tests {
         ))?;
         let encrypted =
             PublicKey::from(&private).pkcs1v15_encrypt(&123_456_789u64.to_be_bytes())?;
-        let mut body = Vec::new();
-        let mut output = CodedOutputStream::vec(&mut body);
-        write_ok!(output.write_uint64(7, 249_917_230));
-        write_ok!(output.write_uint32(20, 0));
-        write_ok!(output.write_uint32(99, 4));
-        write_ok!(output.write_bytes(888, BASE64_STANDARD.encode(encrypted).as_bytes()));
-        write_ok!(output.flush());
-        drop(output);
+        let body = message([
+            varint_field(7, 249_917_230),
+            varint_field(20, 0),
+            varint_field(99, 4),
+            bytes_field(888, BASE64_STANDARD.encode(encrypted).as_bytes()),
+        ]);
 
         let response = parse_login_response(&GameSniffer::new(), &body)?;
         assert_eq!(response.uid(), 249_917_230);
@@ -402,14 +409,12 @@ mod tests {
         ))?;
         let encrypted =
             PublicKey::from(&private).pkcs1v15_encrypt(&123_456_789u64.to_be_bytes())?;
-        let mut body = Vec::new();
-        let mut output = CodedOutputStream::vec(&mut body);
-        write_ok!(output.write_uint64(7, 249_917_230));
-        write_ok!(output.write_uint64(8, 349_917_230));
-        write_ok!(output.write_uint32(99, 4));
-        write_ok!(output.write_bytes(888, BASE64_STANDARD.encode(encrypted).as_bytes()));
-        write_ok!(output.flush());
-        drop(output);
+        let body = message([
+            varint_field(7, 249_917_230),
+            varint_field(8, 349_917_230),
+            varint_field(99, 4),
+            bytes_field(888, BASE64_STANDARD.encode(encrypted).as_bytes()),
+        ]);
 
         let Err(error) = parse_login_response(&GameSniffer::new(), &body) else {
             panic!("ambiguous UID candidates were accepted");
@@ -469,21 +474,19 @@ mod tests {
     #[test]
     fn duplicate_or_mistyped_identity_fields_are_rejected() {
         let sniffer = GameSniffer::new();
-        let mut duplicate = token_body(800_000_001, 0, 4, b"seed");
-        let mut output = CodedOutputStream::vec(&mut duplicate);
-        write_ok!(output.write_uint64(GAME_UID_FIELD, 800_000_002));
-        write_ok!(output.flush());
-        drop(output);
+        let duplicate = message([
+            token_body(800_000_001, 0, 4, b"seed"),
+            varint_field(GAME_UID_FIELD, 800_000_002),
+        ]);
         let Err(error) = parse_login_response(&sniffer, &duplicate) else {
             panic!("重复 UID 应被拒绝");
         };
         assert!(matches!(error, LoginError::Invalid(reason) if reason.contains("重复")));
 
-        let mut mistyped = token_body(800_000_001, 0, 4, b"seed");
-        let mut output = CodedOutputStream::vec(&mut mistyped);
-        write_ok!(output.write_bytes(GAME_UID_FIELD, b"800000001"));
-        write_ok!(output.flush());
-        drop(output);
+        let mistyped = message([
+            token_body(800_000_001, 0, 4, b"seed"),
+            bytes_field(GAME_UID_FIELD, b"800000001"),
+        ]);
         let Err(error) = parse_login_response(&sniffer, &mistyped) else {
             panic!("错误字段类型应被拒绝");
         };
@@ -493,11 +496,7 @@ mod tests {
     #[test]
     fn arbitrary_commands_are_not_login_responses() {
         let sniffer = GameSniffer::new();
-        let mut body = Vec::new();
-        let mut output = CodedOutputStream::vec(&mut body);
-        write_ok!(output.write_uint32(1, 42));
-        write_ok!(output.flush());
-        drop(output);
+        let body = varint_field(1, 42);
         assert_eq!(
             parse_login_response(&sniffer, &body),
             Err(LoginError::NotLoginResponse)

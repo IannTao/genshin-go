@@ -390,7 +390,7 @@ fn encode<B: Serialize>(
     };
     let mut document = serde_json::to_vec(&payload).map_err(DataError::from_json)?;
     debug_assert_eq!(document.last(), Some(&b'}'), "a document is a JSON object");
-    let checksum = sha256_hex(&document);
+    let checksum = checksum_hex(&document);
     document.pop();
     document.extend_from_slice(CHECKSUM_MARKER);
     document.extend_from_slice(checksum.as_bytes());
@@ -432,7 +432,7 @@ fn decode<B: DeserializeOwned>(
             actual: parsed.version,
         });
     }
-    let actual = sha256_hex(&payload);
+    let actual = checksum_hex(&payload);
     if actual != expected {
         return Err(DataError::ChecksumMismatch {
             expected: expected.to_owned(),
@@ -518,7 +518,8 @@ fn deflate(document: &[u8]) -> Result<Vec<u8>, DataError> {
 }
 
 /// Returns the lowercase hexadecimal SHA-256 digest of `bytes`.
-fn sha256_hex(bytes: &[u8]) -> String {
+#[must_use]
+pub fn checksum_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let digest = Sha256::digest(bytes);
     let mut output = String::with_capacity(CHECKSUM_HEX_BYTES);

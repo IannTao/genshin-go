@@ -25,12 +25,15 @@ struct Branches {
 
 #[derive(Deserialize)]
 struct Game {
-    game: GameId,
+    #[serde(rename = "game")]
+    identity: GameEntry,
     main: Branch,
+    #[serde(default)]
+    pre_download: Option<Branch>,
 }
 
 #[derive(Deserialize)]
-struct GameId {
+struct GameEntry {
     id: String,
     biz: String,
 }
@@ -42,6 +45,12 @@ struct Branch {
     package_id: String,
     password: String,
     tag: String,
+}
+
+/// Official release branch plus the optional early pre-download branch.
+pub(crate) struct Releases {
+    pub(crate) main: Release,
+    pub(crate) pre_download: Option<Release>,
 }
 
 /// Official release channel shared by full and incremental downloads.
@@ -297,24 +306,32 @@ async fn api<T: DeserializeOwned>(transfer: &dyn Transfer, url: &Url) -> Result<
         .ok_or_else(|| "官方清单服务没有返回数据".into())
 }
 
-pub(super) async fn release(transfer: &dyn Transfer) -> Result<Release, String> {
+/// Reads both official branches published for the mainland official server.
+pub(crate) async fn releases(transfer: &dyn Transfer) -> Result<Releases, String> {
     let url = Url::parse(BRANCHES).map_err(|error| error.to_string())?;
     let branches: Branches = api(transfer, &url).await?;
-    let branch = branches
+    let game = branches
         .game_branches
         .into_iter()
-        .find(|game| game.game.id == "1Z8W5NHUQb" && game.game.biz == "hk4e_cn")
-        .ok_or("官方清单未返回国服官服分支")?
-        .main;
-    if branch.name != "main" {
+        .find(|game| game.identity.id == "1Z8W5NHUQb" && game.identity.biz == "hk4e_cn")
+        .ok_or("官方清单未返回国服官服分支")?;
+    if game.main.name != "main" {
         return Err("官方清单未返回国服官服正式分支".into());
     }
-    Ok(Release {
+    let release = |branch: Branch| Release {
         branch: branch.name,
         package_id: branch.package_id,
         password: branch.password,
         tag: branch.tag,
+    };
+    Ok(Releases {
+        main: release(game.main),
+        pre_download: game.pre_download.map(release),
     })
+}
+
+pub(super) async fn release(transfer: &dyn Transfer) -> Result<Release, String> {
+    Ok(releases(transfer).await?.main)
 }
 
 pub(crate) async fn latest(transfer: &dyn Transfer) -> Result<Build, String> {
@@ -546,14 +563,11 @@ pub(crate) struct DeleteFile {
     pub(crate) md5: String,
 }
 
-/// Fetches the patch build without requiring its tag to equal the release
-/// branch tag.
-///
-/// Preload discovery uses this shape: the patch build may publish the next
-/// version before the release branch switches to it. The incremental update
-/// path keeps the stricter [`patch`] contract.
-pub(crate) async fn patch_build(transfer: &dyn Transfer) -> Result<(Release, PatchBuild), String> {
-    let release = release(transfer).await?;
+/// Fetches the patch build of `release` using its own branch credentials.
+pub(crate) async fn patch_build_for(
+    transfer: &dyn Transfer,
+    release: &Release,
+) -> Result<PatchBuild, String> {
     let url = Url::parse_with_params(
         PATCH_BUILD,
         [
@@ -568,6 +582,18 @@ pub(crate) async fn patch_build(transfer: &dyn Transfer) -> Result<(Release, Pat
         .manifests
         .retain(|category| matches!(category.matching_field.as_str(), "game" | "zh-cn"));
     build.validate()?;
+    Ok(build)
+}
+
+/// Fetches the patch build without requiring its tag to equal the release
+/// branch tag.
+///
+/// Preload discovery uses this shape: the patch build may publish the next
+/// version before the release branch switches to it. The incremental update
+/// path keeps the stricter [`patch`] contract.
+pub(crate) async fn patch_build(transfer: &dyn Transfer) -> Result<(Release, PatchBuild), String> {
+    let release = release(transfer).await?;
+    let build = patch_build_for(transfer, &release).await?;
     Ok((release, build))
 }
 
@@ -693,6 +719,48 @@ mod tests {
     }
 
     #[test]
+    fn branch_payload_deserializes_the_pre_download_branch() -> Result<(), String> {
+        let branches: Branches = serde_json::from_value(json!({
+            "game_branches": [{
+                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+                "main": {
+                    "branch": "main", "package_id": "main_package",
+                    "password": "main_password", "tag": "7.2.0"
+                },
+                "pre_download": {
+                    "branch": "predownload", "package_id": "pre_package",
+                    "password": "pre_password", "tag": "7.3.0"
+                }
+            }]
+        }))
+        .map_err(|error| error.to_string())?;
+        let game = &branches.game_branches[0];
+        let pre_download = game
+            .pre_download
+            .as_ref()
+            .ok_or_else(|| "missing pre_download branch".to_owned())?;
+        assert_eq!(game.main.name, "main");
+        assert_eq!(game.main.tag, "7.2.0");
+        assert_eq!(pre_download.name, "predownload");
+        assert_eq!(pre_download.package_id, "pre_package");
+        assert_eq!(pre_download.password, "pre_password");
+        assert_eq!(pre_download.tag, "7.3.0");
+
+        let without: Branches = serde_json::from_value(json!({
+            "game_branches": [{
+                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+                "main": {
+                    "branch": "main", "package_id": "main_package",
+                    "password": "main_password", "tag": "7.2.0"
+                }
+            }]
+        }))
+        .map_err(|error| error.to_string())?;
+        assert!(without.game_branches[0].pre_download.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn rejects_download_urls_outside_the_official_sophon_cdn() -> Result<(), String> {
         let prefix = "https://autopatchcn.yuanshen.com/client_app/sophon/chunks/fixture";
         assert_eq!(
@@ -773,6 +841,168 @@ mod tests {
             manifests: vec![category("game")?, category("zh-cn")?],
         };
         assert!(bad_version.validate().is_err());
+        Ok(())
+    }
+
+    /// Official-shape manifest bytes committed next to the tests.
+    const GOLDEN_MANIFEST: &[u8] = include_bytes!("testdata/manifest.bin");
+    /// Official-shape patch manifest bytes committed next to the tests.
+    const GOLDEN_PATCH_MANIFEST: &[u8] = include_bytes!("testdata/patch_manifest.bin");
+
+    #[test]
+    #[ignore = "writes the committed golden manifests; run only when the reviewed shape changes"]
+    fn regenerate_golden_manifests() -> Result<(), String> {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("game_install")
+            .join("testdata");
+        std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+
+        let manifest = Manifest {
+            assets: vec![
+                Asset {
+                    path: "YuanShen.exe".into(),
+                    chunks: vec![
+                        Chunk {
+                            id: "chunk_0".into(),
+                            md5: "0d1e2f3a4b5c6d7e8f9012345678abcd".into(),
+                            offset: 0,
+                            compressed_size: 4096,
+                            size: 8192,
+                        },
+                        Chunk {
+                            id: "chunk_1".into(),
+                            md5: "1234567890abcdef1234567890abcdef".into(),
+                            offset: 8192,
+                            compressed_size: 2048,
+                            size: 1000,
+                        },
+                    ],
+                    directory: false,
+                    size: 9192,
+                    md5: "fedcba0987654321fedcba0987654321".into(),
+                },
+                Asset {
+                    path: "YuanShen_Data/StreamingAssets".into(),
+                    directory: true,
+                    ..Default::default()
+                },
+            ],
+        };
+        std::fs::write(directory.join("manifest.bin"), manifest.encode_to_vec())
+            .map_err(|error| error.to_string())?;
+
+        let patch = PatchManifest {
+            files: vec![PatchFile {
+                path: "YuanShen_Data/StreamingAssets/AssetBundle".into(),
+                size: 123_456,
+                md5: "900150983cd24fb0d6963f7d28e17f72".into(),
+                diffs: vec![
+                    DiffInfo {
+                        tag: "7.1.0".into(),
+                        diff: Some(DiffFile {
+                            id: "diff_0".into(),
+                            tag: "7.2.0".into(),
+                            build_id: "build_7_2_0".into(),
+                            bundle_size: 65_536,
+                            bundle_md5: "d41d8cd98f00b204e9800998ecf8427e".into(),
+                            offset: 0,
+                            length: 4096,
+                            original_file_name: "block_1".into(),
+                            original_file_size: 123_456,
+                            original_file_md5: "900150983cd24fb0d6963f7d28e17f72".into(),
+                        }),
+                    },
+                    DiffInfo {
+                        tag: "7.0.0".into(),
+                        diff: None,
+                    },
+                ],
+            }],
+            delete_tags: vec![DeleteTag {
+                tag: "7.0.0".into(),
+                delete: Some(DeleteCollection {
+                    files: vec![DeleteFile {
+                        path: "YuanShen_Data/StreamingAssets/old.bin".into(),
+                        size: 512,
+                        md5: "0123456789abcdef0123456789abcdef".into(),
+                    }],
+                }),
+            }],
+            patch_mode: 2,
+        };
+        std::fs::write(directory.join("patch_manifest.bin"), patch.encode_to_vec())
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    #[test]
+    fn golden_manifest_decodes_every_field() -> Result<(), String> {
+        let manifest = Manifest::decode(GOLDEN_MANIFEST).map_err(|error| error.to_string())?;
+        assert_eq!(manifest.assets.len(), 2);
+
+        let asset = &manifest.assets[0];
+        assert_eq!(asset.path, "YuanShen.exe");
+        assert!(!asset.directory);
+        assert_eq!(asset.size, 9192);
+        assert_eq!(asset.md5, "fedcba0987654321fedcba0987654321");
+        assert_eq!(asset.chunks.len(), 2);
+        assert_eq!(asset.chunks[0].id, "chunk_0");
+        assert_eq!(asset.chunks[0].md5, "0d1e2f3a4b5c6d7e8f9012345678abcd");
+        assert_eq!(asset.chunks[0].offset, 0);
+        assert_eq!(asset.chunks[0].compressed_size, 4096);
+        assert_eq!(asset.chunks[0].size, 8192);
+        assert_eq!(asset.chunks[1].id, "chunk_1");
+        assert_eq!(asset.chunks[1].offset, 8192);
+        assert_eq!(asset.chunks[1].compressed_size, 2048);
+        assert_eq!(asset.chunks[1].size, 1000);
+
+        let directory = &manifest.assets[1];
+        assert_eq!(directory.path, "YuanShen_Data/StreamingAssets");
+        assert!(directory.directory);
+        assert!(directory.chunks.is_empty());
+        assert_eq!(directory.size, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn golden_patch_manifest_decodes_every_field() -> Result<(), String> {
+        let patch =
+            PatchManifest::decode(GOLDEN_PATCH_MANIFEST).map_err(|error| error.to_string())?;
+        assert_eq!(patch.patch_mode, 2);
+        assert_eq!(patch.files.len(), 1);
+        let file = &patch.files[0];
+        assert_eq!(file.path, "YuanShen_Data/StreamingAssets/AssetBundle");
+        assert_eq!(file.size, 123_456);
+        assert_eq!(file.md5, "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(file.diffs.len(), 2);
+
+        let diff = file.diffs[0].diff.as_ref().ok_or("缺少增量文件")?;
+        assert_eq!(file.diffs[0].tag, "7.1.0");
+        assert_eq!(diff.id, "diff_0");
+        assert_eq!(diff.tag, "7.2.0");
+        assert_eq!(diff.build_id, "build_7_2_0");
+        assert_eq!(diff.bundle_size, 65_536);
+        assert_eq!(diff.bundle_md5, "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(diff.offset, 0);
+        assert_eq!(diff.length, 4096);
+        assert_eq!(diff.original_file_name, "block_1");
+        assert_eq!(diff.original_file_size, 123_456);
+        assert_eq!(diff.original_file_md5, "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(file.diffs[1].tag, "7.0.0");
+        assert!(file.diffs[1].diff.is_none());
+
+        assert_eq!(patch.delete_tags.len(), 1);
+        let tag = &patch.delete_tags[0];
+        assert_eq!(tag.tag, "7.0.0");
+        let delete = tag.delete.as_ref().ok_or("缺少删除集合")?;
+        assert_eq!(delete.files.len(), 1);
+        assert_eq!(
+            delete.files[0].path,
+            "YuanShen_Data/StreamingAssets/old.bin"
+        );
+        assert_eq!(delete.files[0].size, 512);
+        assert_eq!(delete.files[0].md5, "0123456789abcdef0123456789abcdef");
         Ok(())
     }
 }

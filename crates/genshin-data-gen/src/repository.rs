@@ -7,7 +7,6 @@
 
 #![expect(
     clippy::collapsible_if,
-    clippy::format_push_string,
     clippy::too_many_lines,
     reason = "writer, reader and integrity gates stay in one module so the manifest contract is visible end to end"
 )]
@@ -27,7 +26,8 @@ use genshin_data::growth::{
 use genshin_data::keys::InternalId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+
+pub(crate) use genshin_data::container::checksum_hex as sha256_hex;
 
 use crate::convert::{Converted, GrowthRulesDocument};
 use crate::error::GenError;
@@ -473,15 +473,6 @@ fn to_bytes<T: Serialize>(value: &T) -> Result<Vec<u8>, GenError> {
         .map_err(|error| GenError::Invalid(format!("无法序列化输出文件：{error}")))?;
     bytes.push(b'\n');
     Ok(bytes)
-}
-
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    output
 }
 
 /// One fully validated repository, shared by `verify` and `pack`.

@@ -1,20 +1,22 @@
 //! Windows executor for preloading the next version without applying it.
 //!
 //! Discovery compares the installed version, the release branch tag, and the
-//! patch build tag. Downloading reuses the incremental bundle transfer into
-//! an independent staging area beside the game directory, so it may run
-//! while the game is open and never rewrites game files. Installing seeds
-//! the verified staged bundles into the incremental update task, which then
-//! owns waiting for exit, the directory lock, backups, applying, verifying,
-//! and rollback. Whether the official service publishes an ahead-of-release
-//! patch build during a preload window is pending real-service verification.
+//! patch build of the official `pre_download` branch. When that branch exists
+//! and runs ahead of the installed version it supplies its own credentials and
+//! patch build; otherwise discovery falls back to the release branch, which
+//! keeps the "no preload available" conclusion. Downloading reuses the
+//! incremental bundle transfer into an independent staging area beside the
+//! game directory, so it may run while the game is open and never rewrites
+//! game files. Installing seeds the verified staged bundles into the
+//! incremental update task, which then owns waiting for exit, the directory
+//! lock, backups, applying, verifying, and rollback.
 
 use super::{
     preload::{
         PendingPreload, PreloadControl, PreloadDecision, PreloadJournalPhase, PreloadReport,
         decide_preload, is_staged_target_expired, remaining_to_download,
     },
-    update::{PatchPlan, RollbackReport, UpdateReport, verify_bundle},
+    update::{PatchPlan, RollbackReport, UpdateReport, Version, verify_bundle},
     update_windows::{
         download_bundles, fetch_manifests, local_tag, open_transfer, patch_input, update_with_seed,
     },
@@ -149,10 +151,27 @@ struct Discovery {
     plan: Option<PatchPlan>,
 }
 
-/// Fetches the release tag and the patch build, then decides preloadability.
+/// Whether the official `pre_download` tag runs ahead of the installation.
+fn is_ahead(tag: &str, current: &str) -> bool {
+    matches!(
+        (Version::parse(tag), Version::parse(current)),
+        (Some(tag), Some(current)) if tag > current
+    )
+}
+
+/// Fetches the official branches and the patch build preload should target.
+///
+/// The `pre_download` branch is only used when it is ahead of `current`; its
+/// package id, branch name, and password belong together, so mixing them with
+/// the release credentials would request the wrong build.
 async fn discover(transfer: &dyn sophon::Transfer, current: &str) -> Result<Discovery, String> {
-    let (release, build) = sophon::patch_build(transfer).await?;
-    let released = release.tag;
+    let branches = sophon::releases(transfer).await?;
+    let released = branches.main.tag.clone();
+    let source = match branches.pre_download {
+        Some(pre_download) if is_ahead(&pre_download.tag, current) => pre_download,
+        _ => branches.main,
+    };
+    let build = sophon::patch_build_for(transfer, &source).await?;
     let patch_target = build.tag.clone();
     let plan_result = match fetch_manifests(transfer, &build, current).await {
         Ok(manifests) => PatchPlan::build(current, &patch_input(&build, &manifests, current)),
@@ -490,7 +509,10 @@ mod tests {
     use std::{
         future::Future,
         pin::Pin,
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
         time::SystemTime,
     };
 
@@ -498,6 +520,7 @@ mod tests {
     const NEW_EXE: &[u8] = b"new-exe-virtual-content-v2x";
     const NEW_DATA: &[u8] = b"brand-new-file-bytes";
     const OBSOLETE: &[u8] = b"obsolete";
+    const KEPT: &[u8] = b"unchanged-file-content";
     const CONFIG_OLD: &str =
         "[General]\nchannel=1\nsub_channel=1\ngame_biz=hk4e_cn\ngame_version=7.2.0\n";
 
@@ -537,12 +560,29 @@ mod tests {
     }
 
     fn branches_json(tag: &str) -> Result<Vec<u8>, String> {
+        branches_json_with_preload(tag, None)
+    }
+
+    /// Builds `getGameBranches`; `pre_download` carries its own credentials.
+    fn branches_json_with_preload(
+        tag: &str,
+        pre_download: Option<(&str, &str, &str)>,
+    ) -> Result<Vec<u8>, String> {
+        let mut game = serde_json::json!({
+            "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+            "main": {"branch": "main", "package_id": "package", "password": "password", "tag": tag}
+        });
+        if let Some((tag, package_id, password)) = pre_download {
+            game["pre_download"] = serde_json::json!({
+                "branch": "predownload",
+                "package_id": package_id,
+                "password": password,
+                "tag": tag
+            });
+        }
         serde_json::to_vec(&serde_json::json!({
             "retcode": 0, "message": "OK",
-            "data": {"game_branches": [{
-                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
-                "main": {"branch": "main", "package_id": "package", "password": "password", "tag": tag}
-            }]}
+            "data": {"game_branches": [game]}
         }))
         .map_err(|error| error.to_string())
     }
@@ -604,6 +644,7 @@ mod tests {
         manifest: Vec<u8>,
         bundle: Vec<u8>,
         bundle_requests: AtomicUsize,
+        patch_requests: Mutex<Vec<Vec<(String, String)>>>,
     }
 
     impl sophon::Transfer for FixtureTransfer {
@@ -630,9 +671,16 @@ mod tests {
 
         fn post<'a>(
             &'a self,
-            _url: &'a Url,
+            url: &'a Url,
             _limit: u64,
         ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            let params = url
+                .query_pairs()
+                .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                .collect();
+            if let Ok(mut requests) = self.patch_requests.lock() {
+                requests.push(params);
+            }
             let bytes = self.patch_build.clone();
             Box::pin(async move { Ok(bytes) })
         }
@@ -669,6 +717,26 @@ mod tests {
         fn set_patch_tag(&mut self, tag: &str) -> Result<(), String> {
             self.transfer.patch_build = patch_build_json(tag)?;
             Ok(())
+        }
+
+        fn set_pre_download(
+            &mut self,
+            pre_download: Option<(&str, &str, &str)>,
+        ) -> Result<(), String> {
+            self.transfer.branches = branches_json_with_preload("7.2.0", pre_download)?;
+            Ok(())
+        }
+
+        /// Last `getPatchBuild` query, to assert which credentials were used.
+        fn patch_param(&self, key: &str) -> Option<String> {
+            self.transfer
+                .patch_requests
+                .lock()
+                .ok()?
+                .last()?
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.clone())
         }
 
         fn check(&self) -> Result<PreloadReport, String> {
@@ -713,8 +781,25 @@ mod tests {
             );
             assert!(!self.game.join("new.bin").exists());
             assert!(self.game.join("obsolete.bin").exists());
+            assert_eq!(
+                fs::read(self.game.join("kept.bin")).map_err(io_error)?,
+                KEPT
+            );
             let config = fs::read_to_string(self.game.join("config.ini")).map_err(io_error)?;
             assert!(config.contains("game_version=7.2.0"), "{config}");
+            Ok(())
+        }
+
+        /// A check must never create the journal or a staging directory.
+        fn assert_no_staging(&self) -> Result<(), String> {
+            assert!(!journal_path(&self.app_data).exists());
+            for entry in fs::read_dir(&self.root).map_err(io_error)? {
+                let name = entry.map_err(io_error)?.file_name();
+                assert!(
+                    !name.to_string_lossy().starts_with(".genshin-go-preload-"),
+                    "{name:?}"
+                );
+            }
             Ok(())
         }
     }
@@ -745,6 +830,7 @@ mod tests {
         fs::write(game.join("config.ini"), CONFIG_OLD).map_err(io_error)?;
         fs::write(game.join("YuanShen.exe"), OLD_EXE).map_err(io_error)?;
         fs::write(game.join("obsolete.bin"), OBSOLETE).map_err(io_error)?;
+        fs::write(game.join("kept.bin"), KEPT).map_err(io_error)?;
 
         let hdiff = hdiff_literal(OLD_EXE, NEW_EXE);
         let mut bundle = NEW_DATA.to_vec();
@@ -789,6 +875,12 @@ mod tests {
                             Some(("YuanShen.exe", OLD_EXE.len() as u64, md5_hex(OLD_EXE))),
                         )),
                     }],
+                },
+                sophon::PatchFile {
+                    path: "kept.bin".into(),
+                    size: KEPT.len() as u64,
+                    md5: md5_hex(KEPT),
+                    diffs: Vec::new(),
                 },
             ],
             delete_tags: vec![sophon::DeleteTag {
@@ -849,8 +941,87 @@ mod tests {
                 manifest: compressed,
                 bundle,
                 bundle_requests: AtomicUsize::new(0),
+                patch_requests: Mutex::new(Vec::new()),
             },
         })
+    }
+
+    #[test]
+    fn check_prefers_an_ahead_pre_download_branch_with_its_own_credentials() -> Result<(), String> {
+        let mut fixture = fixture(None)?;
+        fixture.set_pre_download(Some(("7.3.0", "prepackage", "prepassword")))?;
+        assert_eq!(
+            fixture.check()?,
+            PreloadReport::Available {
+                current: "7.2.0".into(),
+                released: "7.2.0".into(),
+                target: "7.3.0".into(),
+                download_bytes: fixture.bundle_len,
+                staged_bytes: 0,
+            }
+        );
+        // The branch credentials travel together: the build must be requested
+        // with the pre_download package id, branch, and password.
+        assert_eq!(
+            fixture.patch_param("branch").as_deref(),
+            Some("predownload")
+        );
+        assert_eq!(
+            fixture.patch_param("package_id").as_deref(),
+            Some("prepackage")
+        );
+        assert_eq!(
+            fixture.patch_param("password").as_deref(),
+            Some("prepassword")
+        );
+        fixture.assert_untouched()?;
+        fixture.assert_no_staging()?;
+        assert_eq!(fixture.bundle_requests(), 0);
+        fixture.clean()
+    }
+
+    #[test]
+    fn pre_download_not_ahead_falls_back_to_the_release_branch() -> Result<(), String> {
+        for tag in ["7.2.0", "7.1.0"] {
+            let mut fixture = fixture(None)?;
+            fixture.set_pre_download(Some((tag, "prepackage", "prepassword")))?;
+            fixture.set_patch_tag("7.2.0")?;
+            assert_eq!(
+                fixture.check()?,
+                PreloadReport::NotAvailable {
+                    current: "7.2.0".into(),
+                    released: "7.2.0".into(),
+                }
+            );
+            assert_eq!(fixture.patch_param("branch").as_deref(), Some("main"));
+            assert_eq!(
+                fixture.patch_param("package_id").as_deref(),
+                Some("package")
+            );
+            assert_eq!(fixture.patch_param("password").as_deref(), Some("password"));
+            fixture.assert_untouched()?;
+            fixture.assert_no_staging()?;
+            fixture.clean()?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_pre_download_falls_back_to_the_release_branch() -> Result<(), String> {
+        let mut fixture = fixture(None)?;
+        fixture.set_pre_download(None)?;
+        fixture.set_patch_tag("7.2.0")?;
+        assert_eq!(
+            fixture.check()?,
+            PreloadReport::NotAvailable {
+                current: "7.2.0".into(),
+                released: "7.2.0".into(),
+            }
+        );
+        assert_eq!(fixture.patch_param("branch").as_deref(), Some("main"));
+        fixture.assert_untouched()?;
+        fixture.assert_no_staging()?;
+        fixture.clean()
     }
 
     #[test]

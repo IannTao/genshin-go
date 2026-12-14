@@ -8,3 +8,6 @@
 - **运行时复用**：`windows::install` 改为接收 `&tokio::runtime::Handle`；`NativeDesktopHost::install_game` 在异步入口捕获 `Handle::current()`，连同安装任务一起送入 `spawn_blocking`。阻塞线程使用同一应用运行时 `block_on` 下载，不再创建内层 runtime；UI 仍由阻塞线程隔离，安装期间不会占用引擎线程。
 
 `GameInstaller::install_game` 与 `InstallOperation` 接口保持不变。测试通过 `NoNetwork` 假传输证明缓存清单路径不会触网，并用 `BuildTransfer` 验证 `sophon::latest` 的清单解析；真实官方下载仍由 `ignored` 的 `official_installation` 实机探针覆盖。
+
+> 2026-12-14 后续修订（[#195](https://github.com/IannTao/genshin-go/issues/195)）：同样的「运行时复用」原则推广到米游社账号服务。`core::account_service` 原先把每次扫码创建/轮询、UID 查询与授权检查都包进 `run()`：新建 current-thread Tokio runtime 后 `block_on` 30 秒超时包装，工作台适配器再用 `spawn_blocking` 把同步入口桥回异步端口。现在这些入口直接是 `async fn`，在应用运行时上执行，仅用 `tokio::time::timeout` 保留原有 30 秒上限；`NativeMiyousheAdapter` 的 `spawn_blocking` 桥接已删除。协议层的传输/风控收敛与测试接缝见 [ADR-0009](0009-miyoushe-communication.md) 的同日修订。
+
