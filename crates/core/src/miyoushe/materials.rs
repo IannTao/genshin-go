@@ -1,13 +1,20 @@
+//! `MiYouShe` growth-calculator material sync protocol.
+//!
+//! The calculator endpoints accept the authorized Cookie header and return the
+//! player's owned materials for the verified UID. This module only translates
+//! those replies into GOOD material keys; player-facing text stays here.
+
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data};
-use crate::launcher::MaterialSyncRequest;
-use crate::miyoushe::{self, Outcome};
-use reqwest::header;
+use crate::model::VerifiedAccount;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
+    sync::Arc,
     time::Duration,
 };
+
+use super::Transport;
 
 const AVATAR_LIST_URL: &str =
     "https://api-takumi.mihoyo.com/event/e20200928calculate/v1/avatar/list";
@@ -21,6 +28,17 @@ const OFFICIAL_REGION: &str = "cn_gf01";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REPLY_BYTES: usize = 12 * 1024 * 1024;
 const TRAVELER_IDS: [i64; 2] = [10_000_005, 10_000_007];
+
+/// Preloaded credentials for one `MiYouShe` calculator material sync.
+#[derive(Clone)]
+pub struct MaterialSyncRequest {
+    /// Verified game account that owns the materials.
+    pub account: VerifiedAccount,
+    /// Web Cookie header used for the calculator endpoints.
+    pub web_cookie: String,
+    /// Active typed game pack used to reverse internal material IDs into GOOD keys.
+    pub data: Option<Arc<Data>>,
+}
 
 #[derive(Deserialize)]
 struct AvatarListData {
@@ -88,61 +106,61 @@ struct SyncedMaterials {
     unmapped_count: usize,
 }
 
-fn build_client() -> Result<miyoushe::Client, String> {
-    miyoushe::Client::new(REQUEST_TIMEOUT).map_err(|_| "无法初始化米游社材料同步客户端".into())
-}
-
-fn remote_failure(failure: &miyoushe::Failure) -> String {
+fn remote_failure(failure: &super::Failure) -> String {
     match failure {
-        miyoushe::Failure::Timeout => "连接米游社养成计算器超时，请重试".into(),
-        miyoushe::Failure::Authorization => "米游社授权已失效，请重新扫码".into(),
-        miyoushe::Failure::Cookie => "米游社授权格式无效，请重新扫码".into(),
-        miyoushe::Failure::Network => "网络失败：无法连接米游社养成计算器".into(),
-        miyoushe::Failure::Http(status) if miyoushe::is_timeout_status(*status) => {
+        super::Failure::Timeout => "连接米游社养成计算器超时，请重试".into(),
+        super::Failure::Authorization => "米游社授权已失效，请重新扫码".into(),
+        super::Failure::Cookie => "米游社授权格式无效，请重新扫码".into(),
+        super::Failure::Network => "网络失败：无法连接米游社养成计算器".into(),
+        super::Failure::Http(status) if super::is_timeout_status(*status) => {
             "米游社养成计算器响应超时，请重试".into()
         }
-        miyoushe::Failure::Http(status) => {
+        super::Failure::Http(status) => {
             format!("米游社养成计算器请求失败（HTTP {status}）")
         }
-        miyoushe::Failure::TooLarge => "米游社养成计算器响应过大".into(),
-        miyoushe::Failure::Format => "米游社养成计算器响应格式异常".into(),
-        miyoushe::Failure::MissingCode => "米游社养成计算器响应缺少状态码".into(),
-        miyoushe::Failure::Verification(1034) => {
-            "米游社要求安全验证，请在米游社完成验证后重试".into()
-        }
-        miyoushe::Failure::Verification(code) => {
+        super::Failure::TooLarge => "米游社养成计算器响应过大".into(),
+        super::Failure::Format => "米游社养成计算器响应格式异常".into(),
+        super::Failure::MissingCode => "米游社养成计算器响应缺少状态码".into(),
+        super::Failure::Verification(1034) => "米游社要求安全验证，请在米游社完成验证后重试".into(),
+        super::Failure::Verification(code) => {
             format!("米游社要求安全验证（服务代码 {code}），请稍后重试")
         }
-        miyoushe::Failure::Client | miyoushe::Failure::Signing => {
+        super::Failure::Client | super::Failure::Signing => {
             "网络失败：无法连接米游社养成计算器".into()
         }
     }
 }
 
 async fn post_json(
-    client: &miyoushe::Client,
+    transport: &dyn Transport,
     url: &str,
     cookie: &str,
     body: &Value,
 ) -> Result<Value, String> {
     let request_bytes =
-        serde_json::to_vec(body).map_err(|_| "无法构造米游社养成计算器请求".to_owned())?;
-    let payload = client
-        .send_json(
-            client
-                .post(url)
-                .header(header::USER_AGENT, USER_AGENT)
-                .header(header::REFERER, REFERER)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(request_bytes),
-            Some(cookie),
-            MAX_REPLY_BYTES,
-        )
+        serde_json::to_string(body).map_err(|_| "无法构造米游社养成计算器请求".to_owned())?;
+    let headers = [
+        ("user-agent", USER_AGENT),
+        ("referer", REFERER),
+        ("content-type", "application/json"),
+    ];
+    let payload = transport
+        .send(super::Request {
+            method: super::Method::Post,
+            url,
+            headers: &headers,
+            body: Some(&request_bytes),
+            cookie: Some(cookie),
+            timeout: REQUEST_TIMEOUT,
+            limit: MAX_REPLY_BYTES,
+        })
         .await
         .map_err(|failure| remote_failure(&failure))?;
-    match miyoushe::classify(&payload).map_err(|failure| remote_failure(&failure))? {
-        Outcome::Success => Ok(payload["data"].clone()),
-        Outcome::Rejected(code) => Err(format!("米游社养成计算器拒绝请求（服务代码 {code}）")),
+    match super::classify(&payload).map_err(|failure| remote_failure(&failure))? {
+        super::Outcome::Success => Ok(payload["data"].clone()),
+        super::Outcome::Rejected(code) => {
+            Err(format!("米游社养成计算器拒绝请求（服务代码 {code}）"))
+        }
     }
 }
 
@@ -255,13 +273,13 @@ fn parse_compute_materials(data: &Data, compute: &ComputeData) -> Result<SyncedM
 }
 
 async fn fetch_compute_data(
-    client: &miyoushe::Client,
+    transport: &dyn Transport,
     cookie: &str,
     uid: &str,
 ) -> Result<ComputeData, String> {
     let avatar_data: AvatarListData = serde_json::from_value(
         post_json(
-            client,
+            transport,
             AVATAR_LIST_URL,
             cookie,
             &json!({ "page": 1, "size": 1000, "is_all": true }),
@@ -271,7 +289,7 @@ async fn fetch_compute_data(
     .map_err(|_| "米游社角色列表格式异常")?;
     let weapon_data: WeaponListData = serde_json::from_value(
         post_json(
-            client,
+            transport,
             WEAPON_LIST_URL,
             cookie,
             &json!({ "page": 1, "size": 1000, "weapon_levels": [1, 2, 3, 4, 5] }),
@@ -285,7 +303,7 @@ async fn fetch_compute_data(
     }
     serde_json::from_value(
         post_json(
-            client,
+            transport,
             BATCH_COMPUTE_URL,
             cookie,
             &json!({
@@ -299,16 +317,17 @@ async fn fetch_compute_data(
     .map_err(|_| "米游社养成计算结果格式异常".into())
 }
 
-pub(crate) async fn fetch_materials(
+/// Fetches the authorized UID's growth materials from the `MiYouShe` calculator.
+pub async fn fetch_materials(
+    transport: &dyn Transport,
     request: MaterialSyncRequest,
 ) -> Result<BTreeMap<String, u32>, String> {
     let data = request
         .data
         .clone()
         .ok_or("游戏资料包暂不可用，无法反查材料键")?;
-    let client = build_client()?;
     let compute_data =
-        fetch_compute_data(&client, &request.web_cookie, &request.account.uid).await?;
+        fetch_compute_data(transport, &request.web_cookie, &request.account.uid).await?;
     Ok(parse_compute_materials(data.as_ref(), &compute_data)?.good_materials)
 }
 
@@ -319,23 +338,23 @@ mod tests {
     #[test]
     fn maps_shared_failures_to_calculator_messages() {
         assert_eq!(
-            remote_failure(&miyoushe::Failure::Http(504)),
+            remote_failure(&super::super::Failure::Http(504)),
             "米游社养成计算器响应超时，请重试"
         );
         assert_eq!(
-            remote_failure(&miyoushe::Failure::Http(500)),
+            remote_failure(&super::super::Failure::Http(500)),
             "米游社养成计算器请求失败（HTTP 500）"
         );
         assert_eq!(
-            remote_failure(&miyoushe::Failure::Authorization),
+            remote_failure(&super::super::Failure::Authorization),
             "米游社授权已失效，请重新扫码"
         );
         assert_eq!(
-            remote_failure(&miyoushe::Failure::Verification(1034)),
+            remote_failure(&super::super::Failure::Verification(1034)),
             "米游社要求安全验证，请在米游社完成验证后重试"
         );
         assert_eq!(
-            remote_failure(&miyoushe::Failure::Verification(-1)),
+            remote_failure(&super::super::Failure::Verification(-1)),
             "米游社要求安全验证（服务代码 -1），请稍后重试"
         );
     }
