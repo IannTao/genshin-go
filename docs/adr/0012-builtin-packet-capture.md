@@ -13,3 +13,7 @@
 术语与规格 [#64](https://github.com/IannTao/genshin-go/issues/64) 保持一致：能力定名**内置抓包**，外部路线在过渡期称 **GGScanner 启动同步**。
 
 > 2026-12-05 后续修订：按架构评审决策提前退役并整体移除 GGScanner 外部路线（删除 `src/scanner`、外部配置界面与 PowerShell 提权辅助，新增迁移 `v19` 删除 `scanner_settings` 与 `sync_source` 表，保留 `owned_characters` 历史记录），不再等待 [issue-75.md](../validation/issue-75.md) 实机验证记录；永久「已拥有角色」存储与界面独立至 `src/roster`，并由内置抓包通过强类型接口直接写入。
+
+> 2026-12-14 后续修订：protobuf 运行时应统一为 `prost`。此前 vendored 库用 rust-protobuf 并在构建期运行 `protobuf-codegen` 生成 20 个消息，workbench 的 Sophon 清单解码另用 `prost`，依赖图里同时存在两套运行时。现以 `prost` 为唯一运行时：`vendor/auto-artifactarium/protos/protos.proto` 仍是唯一协议源与本文的 vendored 复用边界，`.proto` 文本、字段号与消息形状均未改；生成物 `src/gen/protos.rs` 由 `prost-build 0.14.6`（配合纯 Rust 的 `protox`，不依赖系统 `protoc`）生成一次后入库，`build.rs` 与 `protobuf-codegen` 构建依赖被删除，日常构建不再运行 codegen。选择 `prost` 而不是反向统一到 rust-protobuf 的原因是：前者可少 10 个可达包并移除整套 codegen 链，后者只少 3 个包且要为 Sophon 的 10 个消息新增一套 codegen 或手写编解码。
+>
+> 等价性保证分两层。线格式层由 `src/wire.rs` 直接读取字段号、线类型与值，登录种子发现、抓包结构匹配与成就推断不再依赖运行时的未知字段存储；跨运行时层使用旧运行时（rust-protobuf）生成的固定二进制向量：登录握手命令头与登录响应、两批物品、角色列表、成就列表逐字段断言，`recorded_inventory.json` 全量重放后与 `recorded_inventory_expected.json` 完全一致，Sophon 普通清单与增量清单各有一份入库 golden 字节并逐字段解码。风险边界同样明确：`prost` 解码会丢弃未知字段，任何新增启发式都不得再依赖未知字段 API；协议升级仍须按 vendored 边界评审 `.proto`，生成方式与本地改动记录在 [VENDORED.md](../../vendor/auto-artifactarium/VENDORED.md)。

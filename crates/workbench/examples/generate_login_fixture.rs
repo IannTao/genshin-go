@@ -5,9 +5,11 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use protobuf::CodedOutputStream;
 use rsa::{PublicKey, pkcs1::DecodeRsaPrivateKey};
 use serde_json::json;
+
+mod support;
+use support::{bytes_field, message, varint_field};
 
 const KEY_BYTES: usize = 4096;
 
@@ -27,16 +29,13 @@ fn token_body(
     let private = rsa::PrivateKey::from_pkcs1_pem(&pem)?;
     let encrypted = PublicKey::from(&private).pkcs1v15_encrypt(&seed.to_be_bytes())?;
 
-    let mut body = Vec::new();
-    let mut output = CodedOutputStream::vec(&mut body);
-    output.write_string(5, "900000002")?;
-    output.write_uint64(9, uid)?;
-    output.write_uint32(14, retcode)?;
-    output.write_uint32(440, key_id)?;
-    output.write_bytes(477, BASE64_STANDARD.encode(encrypted).as_bytes())?;
-    output.flush()?;
-    drop(output);
-    Ok(body)
+    Ok(message([
+        bytes_field(5, b"900000002"),
+        varint_field(9, uid),
+        varint_field(14, u64::from(retcode)),
+        varint_field(440, u64::from(key_id)),
+        bytes_field(477, BASE64_STANDARD.encode(encrypted).as_bytes()),
+    ]))
 }
 
 fn command(proto_header: &[u8], proto_data: &[u8]) -> Vec<u8> {
@@ -117,11 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("内置密钥长度不是 4096 字节".into());
     }
 
-    let mut header = Vec::new();
-    let mut output = CodedOutputStream::vec(&mut header);
-    output.write_uint64(6, 1_700_000_000_000)?;
-    output.flush()?;
-    drop(output);
+    let header = varint_field(6, 1_700_000_000_000);
 
     let mut encrypted = command(&header, &token_body(800_000_001, 0, 4, 123_456_789)?);
     for (index, byte) in encrypted.iter_mut().enumerate() {

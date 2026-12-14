@@ -7,7 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use auto_artifactarium::r#gen::protos::{AvatarInfo, Item};
+use auto_artifactarium::r#gen::protos::{
+    AvatarInfo, Item, equip::Detail as EquipDetail, item::Detail as ItemDetail,
+};
 use serde::Serialize;
 
 use super::AchievementCapture;
@@ -226,41 +228,44 @@ pub fn export_items(
     let mut artifacts = Vec::new();
     let mut materials = BTreeMap::<String, u32>::new();
     for item in items.values() {
-        if item.has_equip() {
-            let equip = item.equip();
-            let location = locations.get(&item.guid).cloned().unwrap_or_default();
-            if equip.has_weapon() {
-                if let Some(weapon) = export_weapon(
-                    item.item_id,
-                    equip.weapon(),
-                    location,
-                    equip.is_locked,
-                    resolver,
-                ) {
-                    weapons.push(weapon);
+        match item.detail.as_ref() {
+            Some(ItemDetail::Equip(equip)) => {
+                let location = locations.get(&item.guid).cloned().unwrap_or_default();
+                match equip.detail.as_ref() {
+                    Some(EquipDetail::Weapon(weapon)) => {
+                        if let Some(weapon) =
+                            export_weapon(item.item_id, weapon, location, equip.is_locked, resolver)
+                        {
+                            weapons.push(weapon);
+                        }
+                    }
+                    Some(EquipDetail::Reliquary(reliquary)) => {
+                        if let Some(artifact) = export_artifact(
+                            item.item_id,
+                            reliquary,
+                            location,
+                            equip.is_locked,
+                            resolver,
+                        ) {
+                            artifacts.push(artifact);
+                        }
+                    }
+                    _ => {}
                 }
-            } else if equip.has_reliquary()
-                && let Some(artifact) = export_artifact(
-                    item.item_id,
-                    equip.reliquary(),
-                    location,
-                    equip.is_locked,
-                    resolver,
-                )
-            {
-                artifacts.push(artifact);
             }
-        } else if item.has_material() {
-            // Unmapped new-version materials keep their game item ID so the
-            // inventory can show the original key with a safe fallback hint.
-            let key = resolver
-                .material(item.item_id)
-                .map_or_else(|| item.item_id.to_string(), str::to_owned);
-            let count = item.material().count;
-            materials
-                .entry(key)
-                .and_modify(|total| *total = total.saturating_add(count))
-                .or_insert(count);
+            Some(ItemDetail::Material(material)) => {
+                // Unmapped new-version materials keep their game item ID so the
+                // inventory can show the original key with a safe fallback hint.
+                let key = resolver
+                    .material(item.item_id)
+                    .map_or_else(|| item.item_id.to_string(), str::to_owned);
+                let count = material.count;
+                materials
+                    .entry(key)
+                    .and_modify(|total| *total = total.saturating_add(count))
+                    .or_insert(count);
+            }
+            _ => {}
         }
     }
     (weapons, artifacts, materials)

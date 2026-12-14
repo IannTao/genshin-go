@@ -4,6 +4,8 @@
 
 #[doc(hidden)]
 pub mod game_data;
+#[cfg(test)]
+mod golden;
 #[doc(hidden)]
 pub mod login;
 #[doc(hidden)]
@@ -12,3 +14,7 @@ pub mod login_keys;
 pub mod pcap;
 #[doc(hidden)]
 pub mod pipeline;
+#[cfg(test)]
+pub(super) mod test_wire;
+#[cfg(test)]
+mod wire_tests;

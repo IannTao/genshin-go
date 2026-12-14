@@ -7,8 +7,11 @@
 
 use std::collections::BTreeMap;
 
-use auto_artifactarium::r#gen::protos::{AvatarInfo, Item, Unk};
-use protobuf::{Message, UnknownValueRef};
+use auto_artifactarium::{
+    r#gen::protos::{AvatarInfo, Item, equip::Detail as EquipDetail, item::Detail as ItemDetail},
+    wire::{self, Field, Value},
+};
+use prost::Message;
 
 /// Minimum parsed item entries before a field is treated as an item list.
 const MIN_ITEMS: usize = 10;
@@ -75,7 +78,13 @@ fn items(data: &[u8]) -> Option<Vec<Item>> {
 }
 
 fn is_gear(item: &Item) -> bool {
-    item.has_equip() && (item.equip().has_weapon() || item.equip().has_reliquary())
+    let Some(ItemDetail::Equip(equip)) = item.detail.as_ref() else {
+        return false;
+    };
+    matches!(
+        equip.detail,
+        Some(EquipDetail::Weapon(_) | EquipDetail::Reliquary(_))
+    )
 }
 
 fn characters(data: &[u8]) -> Option<Vec<AvatarInfo>> {
@@ -89,13 +98,13 @@ fn characters(data: &[u8]) -> Option<Vec<AvatarInfo>> {
     (with_properties >= MIN_CHARACTER_PROPS).then_some(characters)
 }
 
-fn find_best_field<T: Message>(
+fn find_best_field<T: Message + Default>(
     data: &[u8],
     minimum: usize,
     accept: impl Fn(&T) -> bool,
 ) -> Option<Vec<T>> {
-    let outer = Unk::parse_from_bytes(data).ok()?;
-    let fields = length_delimited_fields(&outer);
+    let fields = wire::fields(data).ok()?;
+    let fields = length_delimited_fields(&fields);
     let mut best = None;
     for blobs in fields.into_values() {
         if blobs.len() < minimum {
@@ -103,7 +112,7 @@ fn find_best_field<T: Message>(
         }
         let parsed: Vec<T> = blobs
             .iter()
-            .filter_map(|blob| T::parse_from_bytes(blob).ok())
+            .filter_map(|blob| T::decode(*blob).ok())
             .filter(|value| accept(value))
             .collect();
         if parsed.len() >= minimum
@@ -118,8 +127,8 @@ fn find_best_field<T: Message>(
 }
 
 fn achievements(data: &[u8]) -> Option<AchievementBatch> {
-    let outer = Unk::parse_from_bytes(data).ok()?;
-    let fields = length_delimited_fields(&outer);
+    let fields = wire::fields(data).ok()?;
+    let fields = length_delimited_fields(&fields);
     let mut best = None;
     for blobs in fields.into_values() {
         if blobs.len() < MIN_ACHIEVEMENTS {
@@ -225,24 +234,24 @@ fn complete_status_tag(records: &[BTreeMap<u32, u64>], has_timestamps: bool) -> 
         .map(|(tag, _)| tag)
 }
 
-fn length_delimited_fields<'a>(message: &'a Unk) -> BTreeMap<u32, Vec<&'a [u8]>> {
-    let mut fields: BTreeMap<u32, Vec<&'a [u8]>> = BTreeMap::new();
-    for (tag, value) in message.unknown_fields() {
-        if let UnknownValueRef::LengthDelimited(bytes) = value {
-            fields.entry(tag).or_default().push(bytes);
+fn length_delimited_fields<'a>(fields: &[Field<'a>]) -> BTreeMap<u32, Vec<&'a [u8]>> {
+    let mut grouped: BTreeMap<u32, Vec<&'a [u8]>> = BTreeMap::new();
+    for field in fields {
+        if let Value::LengthDelimited(bytes) = field.value {
+            grouped.entry(field.number).or_default().push(bytes);
         }
     }
-    fields
+    grouped
 }
 
 fn parse_varint_record(bytes: &[u8]) -> Option<BTreeMap<u32, u64>> {
-    let record = Unk::parse_from_bytes(bytes).ok()?;
+    let fields = wire::fields(bytes).ok()?;
     let mut values = BTreeMap::new();
-    for (tag, value) in record.unknown_fields() {
-        let UnknownValueRef::Varint(value) = value else {
+    for field in fields {
+        let Value::Varint(value) = field.value else {
             return None;
         };
-        values.insert(tag, value);
+        values.insert(field.number, value);
     }
     (!values.is_empty()).then_some(values)
 }

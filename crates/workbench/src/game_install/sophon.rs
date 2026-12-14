@@ -775,4 +775,166 @@ mod tests {
         assert!(bad_version.validate().is_err());
         Ok(())
     }
+
+    /// Official-shape manifest bytes committed next to the tests.
+    const GOLDEN_MANIFEST: &[u8] = include_bytes!("testdata/manifest.bin");
+    /// Official-shape patch manifest bytes committed next to the tests.
+    const GOLDEN_PATCH_MANIFEST: &[u8] = include_bytes!("testdata/patch_manifest.bin");
+
+    #[test]
+    #[ignore = "writes the committed golden manifests; run only when the reviewed shape changes"]
+    fn regenerate_golden_manifests() -> Result<(), String> {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("game_install")
+            .join("testdata");
+        std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+
+        let manifest = Manifest {
+            assets: vec![
+                Asset {
+                    path: "YuanShen.exe".into(),
+                    chunks: vec![
+                        Chunk {
+                            id: "chunk_0".into(),
+                            md5: "0d1e2f3a4b5c6d7e8f9012345678abcd".into(),
+                            offset: 0,
+                            compressed_size: 4096,
+                            size: 8192,
+                        },
+                        Chunk {
+                            id: "chunk_1".into(),
+                            md5: "1234567890abcdef1234567890abcdef".into(),
+                            offset: 8192,
+                            compressed_size: 2048,
+                            size: 1000,
+                        },
+                    ],
+                    directory: false,
+                    size: 9192,
+                    md5: "fedcba0987654321fedcba0987654321".into(),
+                },
+                Asset {
+                    path: "YuanShen_Data/StreamingAssets".into(),
+                    directory: true,
+                    ..Default::default()
+                },
+            ],
+        };
+        std::fs::write(directory.join("manifest.bin"), manifest.encode_to_vec())
+            .map_err(|error| error.to_string())?;
+
+        let patch = PatchManifest {
+            files: vec![PatchFile {
+                path: "YuanShen_Data/StreamingAssets/AssetBundle".into(),
+                size: 123_456,
+                md5: "900150983cd24fb0d6963f7d28e17f72".into(),
+                diffs: vec![
+                    DiffInfo {
+                        tag: "7.1.0".into(),
+                        diff: Some(DiffFile {
+                            id: "diff_0".into(),
+                            tag: "7.2.0".into(),
+                            build_id: "build_7_2_0".into(),
+                            bundle_size: 65_536,
+                            bundle_md5: "d41d8cd98f00b204e9800998ecf8427e".into(),
+                            offset: 0,
+                            length: 4096,
+                            original_file_name: "block_1".into(),
+                            original_file_size: 123_456,
+                            original_file_md5: "900150983cd24fb0d6963f7d28e17f72".into(),
+                        }),
+                    },
+                    DiffInfo {
+                        tag: "7.0.0".into(),
+                        diff: None,
+                    },
+                ],
+            }],
+            delete_tags: vec![DeleteTag {
+                tag: "7.0.0".into(),
+                delete: Some(DeleteCollection {
+                    files: vec![DeleteFile {
+                        path: "YuanShen_Data/StreamingAssets/old.bin".into(),
+                        size: 512,
+                        md5: "0123456789abcdef0123456789abcdef".into(),
+                    }],
+                }),
+            }],
+            patch_mode: 2,
+        };
+        std::fs::write(directory.join("patch_manifest.bin"), patch.encode_to_vec())
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    #[test]
+    fn golden_manifest_decodes_every_field() -> Result<(), String> {
+        let manifest = Manifest::decode(GOLDEN_MANIFEST).map_err(|error| error.to_string())?;
+        assert_eq!(manifest.assets.len(), 2);
+
+        let asset = &manifest.assets[0];
+        assert_eq!(asset.path, "YuanShen.exe");
+        assert!(!asset.directory);
+        assert_eq!(asset.size, 9192);
+        assert_eq!(asset.md5, "fedcba0987654321fedcba0987654321");
+        assert_eq!(asset.chunks.len(), 2);
+        assert_eq!(asset.chunks[0].id, "chunk_0");
+        assert_eq!(asset.chunks[0].md5, "0d1e2f3a4b5c6d7e8f9012345678abcd");
+        assert_eq!(asset.chunks[0].offset, 0);
+        assert_eq!(asset.chunks[0].compressed_size, 4096);
+        assert_eq!(asset.chunks[0].size, 8192);
+        assert_eq!(asset.chunks[1].id, "chunk_1");
+        assert_eq!(asset.chunks[1].offset, 8192);
+        assert_eq!(asset.chunks[1].compressed_size, 2048);
+        assert_eq!(asset.chunks[1].size, 1000);
+
+        let directory = &manifest.assets[1];
+        assert_eq!(directory.path, "YuanShen_Data/StreamingAssets");
+        assert!(directory.directory);
+        assert!(directory.chunks.is_empty());
+        assert_eq!(directory.size, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn golden_patch_manifest_decodes_every_field() -> Result<(), String> {
+        let patch =
+            PatchManifest::decode(GOLDEN_PATCH_MANIFEST).map_err(|error| error.to_string())?;
+        assert_eq!(patch.patch_mode, 2);
+        assert_eq!(patch.files.len(), 1);
+        let file = &patch.files[0];
+        assert_eq!(file.path, "YuanShen_Data/StreamingAssets/AssetBundle");
+        assert_eq!(file.size, 123_456);
+        assert_eq!(file.md5, "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(file.diffs.len(), 2);
+
+        let diff = file.diffs[0].diff.as_ref().ok_or("缺少增量文件")?;
+        assert_eq!(file.diffs[0].tag, "7.1.0");
+        assert_eq!(diff.id, "diff_0");
+        assert_eq!(diff.tag, "7.2.0");
+        assert_eq!(diff.build_id, "build_7_2_0");
+        assert_eq!(diff.bundle_size, 65_536);
+        assert_eq!(diff.bundle_md5, "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(diff.offset, 0);
+        assert_eq!(diff.length, 4096);
+        assert_eq!(diff.original_file_name, "block_1");
+        assert_eq!(diff.original_file_size, 123_456);
+        assert_eq!(diff.original_file_md5, "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(file.diffs[1].tag, "7.0.0");
+        assert!(file.diffs[1].diff.is_none());
+
+        assert_eq!(patch.delete_tags.len(), 1);
+        let tag = &patch.delete_tags[0];
+        assert_eq!(tag.tag, "7.0.0");
+        let delete = tag.delete.as_ref().ok_or("缺少删除集合")?;
+        assert_eq!(delete.files.len(), 1);
+        assert_eq!(
+            delete.files[0].path,
+            "YuanShen_Data/StreamingAssets/old.bin"
+        );
+        assert_eq!(delete.files[0].size, 512);
+        assert_eq!(delete.files[0].md5, "0123456789abcdef0123456789abcdef");
+        Ok(())
+    }
 }
