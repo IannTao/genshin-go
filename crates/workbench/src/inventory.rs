@@ -2,14 +2,11 @@
 
 pub(crate) use genshin_go_core::inventory::*;
 
-mod mihoyo;
 mod ui;
 
 use crate::{launcher::MiyoushePort, local_db::LocalDb, profile::Profile};
 use nsh_core::prelude::*;
 use std::rc::Rc;
-
-pub(crate) use mihoyo::fetch_materials;
 
 /// Runtime inputs for the inventory page.
 #[derive(Clone)]

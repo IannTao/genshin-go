@@ -134,6 +134,15 @@ pub(crate) struct BundlePlan {
     pub(crate) slices: Vec<(u64, u64)>,
 }
 
+/// One target file that already matches in the installation and is not written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KeptEntry {
+    pub(crate) category: String,
+    pub(crate) path: String,
+    pub(crate) size: u64,
+    pub(crate) md5: String,
+}
+
 /// A complete incremental update plan derived from the official manifests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PatchPlan {
@@ -141,6 +150,7 @@ pub(crate) struct PatchPlan {
     pub(crate) build_id: String,
     pub(crate) patch_mode: i32,
     pub(crate) entries: Vec<PatchEntry>,
+    pub(crate) kept: Vec<KeptEntry>,
     pub(crate) deletes: Vec<String>,
     pub(crate) bundles: BTreeMap<String, BundlePlan>,
     pub(crate) download_bytes: u64,
@@ -159,6 +169,7 @@ impl PatchPlan {
             return Err(FullReason::UnsupportedPatchMode(input.patch_mode));
         }
         let mut entries = Vec::new();
+        let mut kept = Vec::new();
         let mut bundles = BTreeMap::<String, BundlePlan>::new();
         let mut seen = BTreeSet::new();
         for file in &input.files {
@@ -176,7 +187,17 @@ impl PatchPlan {
                 )));
             }
             let Some(diff) = file.diffs.iter().find(|diff| diff.tag == current) else {
-                return Err(FullReason::NoDiffFromCurrent);
+                // Official patch manifests list every target file, including
+                // files that do not change from the installed version. Those
+                // stay untouched, but the apply phase verifies they already
+                // match the target before and after writing.
+                kept.push(KeptEntry {
+                    category: file.category.clone(),
+                    path: file.path.clone(),
+                    size: file.size,
+                    md5: file.md5.clone(),
+                });
+                continue;
             };
             let entry = diff_entry(file, diff)?;
             let bundle = bundles
@@ -220,6 +241,7 @@ impl PatchPlan {
             build_id: input.build_id.clone(),
             patch_mode: input.patch_mode,
             entries,
+            kept,
             deletes: deletes.into_iter().collect(),
             bundles,
             download_bytes,
@@ -745,12 +767,25 @@ mod tests {
     }
 
     #[test]
-    fn plan_requires_a_diff_for_the_installed_version() {
-        let patch = input(vec![file("a.bin", vec![diff("7.1.0", "bundle", true)])]);
+    fn plan_keeps_target_files_without_a_diff_from_the_installed_version() {
+        let patch = input(vec![
+            file("a.bin", vec![diff("7.2.0", "bundle", true)]),
+            file("b.bin", vec![diff("7.1.0", "old_bundle", true)]),
+            file("c.bin", Vec::new()),
+        ]);
+        let plan = PatchPlan::build("7.2.0", &patch)
+            .unwrap_or_else(|reason| unreachable!("fixture plan: {reason:?}"));
+        assert_eq!(plan.entries.len(), 1);
+        assert_eq!(plan.entries[0].path, "a.bin");
         assert_eq!(
-            PatchPlan::build("7.2.0", &patch),
-            Err(FullReason::NoDiffFromCurrent)
+            plan.kept
+                .iter()
+                .map(|entry| entry.path.as_str())
+                .collect::<Vec<_>>(),
+            ["b.bin", "c.bin"]
         );
+        assert_eq!(plan.download_bytes, 64);
+        assert_eq!(plan.bundles.len(), 1);
     }
 
     #[test]

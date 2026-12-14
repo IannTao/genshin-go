@@ -6,15 +6,23 @@
 //! achievement commands. Data commands deliberately use rotating command IDs
 //! and outer field numbers so the pipeline cannot rely on either.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::Path,
+};
 
 use auto_artifactarium::r#gen::protos::{
-    AvatarInfo, Equip, Item, Material, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
+    AvatarInfo, Equip, Item, Material, PropValue, Reliquary, Weapon as ProtoWeapon,
+    equip::Detail as EquipDetail, item::Detail as ItemDetail,
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use protobuf::{CodedOutputStream, Message};
+use prost::Message;
 use rsa::{PublicKey, pkcs1::DecodeRsaPrivateKey};
 use serde_json::json;
+
+mod support;
+use support::{bytes_field, message, varint_field};
 
 const KEY_BYTES: usize = 4096;
 const CONV: u32 = 0x51ce_4e5a;
@@ -36,16 +44,13 @@ fn token_body(
     let private = rsa::PrivateKey::from_pkcs1_pem(&pem)?;
     let encrypted = PublicKey::from(&private).pkcs1v15_encrypt(&seed.to_be_bytes())?;
 
-    let mut body = Vec::new();
-    let mut output = CodedOutputStream::vec(&mut body);
-    output.write_string(5, "900000002")?;
-    output.write_uint64(9, uid)?;
-    output.write_uint32(14, retcode)?;
-    output.write_uint32(440, key_id)?;
-    output.write_bytes(477, BASE64_STANDARD.encode(encrypted).as_bytes())?;
-    output.flush()?;
-    drop(output);
-    Ok(body)
+    Ok(message([
+        bytes_field(5, b"900000002"),
+        varint_field(9, uid),
+        varint_field(14, u64::from(retcode)),
+        varint_field(440, u64::from(key_id)),
+        bytes_field(477, BASE64_STANDARD.encode(encrypted).as_bytes()),
+    ]))
 }
 
 fn command(command_id: u16, proto_header: &[u8], proto_data: &[u8]) -> Vec<u8> {
@@ -107,13 +112,16 @@ fn kcp_frame(sequence: u32, command: &[u8]) -> Vec<u8> {
 }
 
 fn weapon(guid: u64, item_id: u32, level: u32, promote_level: u32, affix: u32, lock: bool) -> Item {
-    let mut weapon = ProtoWeapon::new();
-    weapon.level = level;
-    weapon.promote_level = promote_level;
-    weapon.affix_map.insert(1, affix);
-    let mut equip = Equip::new();
-    equip.is_locked = lock;
-    equip.set_weapon(weapon);
+    let weapon = ProtoWeapon {
+        level,
+        promote_level,
+        affix_map: HashMap::from([(1, affix)]),
+        ..Default::default()
+    };
+    let equip = Equip {
+        is_locked: lock,
+        detail: Some(EquipDetail::Weapon(weapon)),
+    };
     item(guid, item_id, equip)
 }
 
@@ -126,50 +134,49 @@ fn artifact(
     unactivated: &[u32],
     lock: bool,
 ) -> Item {
-    let mut reliquary = Reliquary::new();
-    reliquary.level = level;
-    reliquary.main_prop_id = main_prop_id;
-    reliquary.append_prop_id_list = append.to_vec();
-    reliquary.unactivated_prop_id_list = unactivated.to_vec();
-    let mut equip = Equip::new();
-    equip.is_locked = lock;
-    equip.set_reliquary(reliquary);
+    let reliquary = Reliquary {
+        level,
+        main_prop_id,
+        append_prop_id_list: append.to_vec(),
+        unactivated_prop_id_list: unactivated.to_vec(),
+        ..Default::default()
+    };
+    let equip = Equip {
+        is_locked: lock,
+        detail: Some(EquipDetail::Reliquary(reliquary)),
+    };
     item(guid, item_id, equip)
 }
 
 fn item(guid: u64, item_id: u32, equip: Equip) -> Item {
-    let mut item = Item::new();
-    item.item_id = item_id;
-    item.guid = guid;
-    item.set_equip(equip);
-    item
+    Item {
+        item_id,
+        guid,
+        detail: Some(ItemDetail::Equip(equip)),
+    }
 }
 
 fn material(guid: u64, item_id: u32, count: u32) -> Item {
-    let mut item = Item::new();
-    item.item_id = item_id;
-    item.guid = guid;
-    let mut detail = Material::new();
-    detail.count = count;
-    item.set_material(detail);
-    item
+    Item {
+        item_id,
+        guid,
+        detail: Some(ItemDetail::Material(Material {
+            count,
+            ..Default::default()
+        })),
+    }
 }
 
 fn serialized(message: &impl Message) -> Vec<u8> {
-    let Ok(bytes) = message.write_to_bytes() else {
-        panic!("fixture protobuf serialization failed");
-    };
-    bytes
+    message.encode_to_vec()
 }
 
 fn packet(field: u32, entries: &[Item]) -> Vec<u8> {
-    let mut outer = Unk::new();
-    for entry in entries {
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(field, serialized(entry));
-    }
-    serialized(&outer)
+    message(
+        entries
+            .iter()
+            .map(|entry| bytes_field(field, &serialized(entry))),
+    )
 }
 
 #[expect(
@@ -186,53 +193,56 @@ fn avatar(
     skills: &[(u32, u32)],
     equipment: &[u64],
 ) -> AvatarInfo {
-    let mut avatar = AvatarInfo::new();
-    avatar.avatar_id = avatar_id;
-    avatar.guid = guid;
-    avatar.avatar_type = avatar_type;
-    let mut level_value = PropValue::new();
-    level_value.val = level;
-    avatar.prop_map.insert(4001, level_value);
-    let mut ascension_value = PropValue::new();
-    ascension_value.val = ascension;
-    avatar.prop_map.insert(1002, ascension_value);
+    let mut avatar = AvatarInfo {
+        avatar_id,
+        guid,
+        avatar_type,
+        equip_guid_list: equipment.to_vec(),
+        ..Default::default()
+    };
+    avatar.prop_map.insert(
+        4001,
+        PropValue {
+            val: level,
+            ..Default::default()
+        },
+    );
+    avatar.prop_map.insert(
+        1002,
+        PropValue {
+            val: ascension,
+            ..Default::default()
+        },
+    );
     avatar.talent_id_list = (0..constellations)
         .map(|id| u32::try_from(id).unwrap_or_default())
         .collect();
     for &(id, level) in skills {
         avatar.skill_level_map.insert(id, level);
     }
-    avatar.equip_guid_list = equipment.to_vec();
     avatar
 }
 
 fn avatar_packet(entries: &[AvatarInfo]) -> Vec<u8> {
-    let mut outer = Unk::new();
-    for entry in entries {
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(23, serialized(entry));
-    }
-    serialized(&outer)
+    message(
+        entries
+            .iter()
+            .map(|entry| bytes_field(23, &serialized(entry))),
+    )
 }
 
 fn achievement_packet(records: &[(u32, Option<u64>)]) -> Vec<u8> {
-    let mut outer = Unk::new();
-    for (index, &(id, timestamp)) in records.iter().enumerate() {
-        let mut record = Unk::new();
-        record.mut_unknown_fields().add_varint(2, 2);
-        record.mut_unknown_fields().add_varint(37, u64::from(id));
-        record
-            .mut_unknown_fields()
-            .add_varint(61, u64::try_from(index).unwrap_or_default());
+    message(records.iter().enumerate().map(|(index, &(id, timestamp))| {
+        let mut record = vec![
+            varint_field(2, 2),
+            varint_field(37, u64::from(id)),
+            varint_field(61, u64::try_from(index).unwrap_or_default()),
+        ];
         if let Some(timestamp) = timestamp {
-            record.mut_unknown_fields().add_varint(83, timestamp);
+            record.push(varint_field(83, timestamp));
         }
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(91, serialized(&record));
-    }
-    serialized(&outer)
+        bytes_field(91, &message(record))
+    }))
 }
 
 fn encrypted(command: Vec<u8>, key: &[u8]) -> Vec<u8> {
@@ -333,11 +343,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (83_009, None),
     ];
 
-    let mut header = Vec::new();
-    let mut output = CodedOutputStream::vec(&mut header);
-    output.write_uint64(6, 1_700_000_000_000)?;
-    output.flush()?;
-    drop(output);
+    let header = varint_field(6, 1_700_000_000_000);
 
     let login = encrypted(
         command(20_001, &header, &token_body(UID, 0, 4, 123_456_789)?),

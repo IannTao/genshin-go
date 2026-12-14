@@ -20,8 +20,6 @@ mod archive_json;
     )
 )]
 mod capture;
-#[cfg(target_os = "windows")]
-mod community_service;
 pub mod community_sign_in;
 mod diagnostics;
 #[cfg(target_os = "windows")]
@@ -31,8 +29,6 @@ pub mod game_install;
 /// First-party in-game agent status model and runtime port.
 pub mod game_proxy;
 pub mod game_sign_in;
-#[cfg(target_os = "windows")]
-mod game_sign_in_service;
 #[cfg(target_os = "windows")]
 mod growth;
 #[cfg(target_os = "windows")]
@@ -44,8 +40,6 @@ pub mod launcher;
 pub mod local_db;
 /// Local, redacted file logging for the desktop launcher.
 pub mod logging;
-#[cfg(target_os = "windows")]
-mod miyoushe;
 mod native_environment;
 #[cfg(target_os = "windows")]
 mod playtime;

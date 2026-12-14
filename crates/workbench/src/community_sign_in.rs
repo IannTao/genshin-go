@@ -27,121 +27,12 @@ use nsh_core::{
     element::{AnyElement, Memo, computed, effect, timer},
     prelude::*,
 };
-use std::{
-    collections::BTreeMap, fmt, future::Future, pin::Pin, rc::Rc, sync::Arc, time::Duration,
+use std::{collections::BTreeMap, rc::Rc, time::Duration};
+
+pub use genshin_go_core::miyoushe::community_sign_in::{
+    Completion, Failure, Operation, Reward, SignInRequest, SignInResult,
 };
-
-/// Opaque handle verifying that the bound authorization revision is still current.
-#[derive(Clone)]
-pub struct AuthGuard(Arc<dyn Fn() -> Result<bool, String> + Send + Sync>);
-
-impl AuthGuard {
-    pub(crate) fn new(check: impl Fn() -> Result<bool, String> + Send + Sync + 'static) -> Self {
-        Self(Arc::new(check))
-    }
-
-    /// Checks synchronously whether the bound [`VerifiedAccount`] still matches local storage.
-    pub fn is_current(&self) -> Result<bool, String> {
-        (self.0)()
-    }
-
-    /// Runs [`Self::is_current`] on a blocking worker thread between remote HTTP requests.
-    #[cfg(target_os = "windows")]
-    pub async fn is_current_async(&self) -> Result<bool, String> {
-        let guard = self.clone();
-        tokio::task::spawn_blocking(move || guard.is_current())
-            .await
-            .map_err(|_| "无法核验本机签到授权".to_owned())?
-    }
-}
-
-/// Request passed across [`MiyoushePort::community_sign_in`] with loaded credentials and revision guard.
-pub struct SignInRequest {
-    /// Verified account whose daily sign-in is being checked or submitted.
-    pub account: VerifiedAccount,
-    /// Decrypted credentials and device identifier loaded from [`LocalDb`].
-    pub grant: CommunityGrant,
-    /// Expected Beijing calendar day as days since the Unix epoch.
-    pub day: u64,
-    /// Whether submitting sign-in is permitted when today is not yet signed.
-    pub allow_submission: bool,
-    /// Revision check run before HTTP submission.
-    pub auth_guard: AuthGuard,
-}
-
-impl fmt::Debug for SignInRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SignInRequest")
-            .field("account", &self.account)
-            .field("grant", &self.grant)
-            .field("day", &self.day)
-            .field("allow_submission", &self.allow_submission)
-            .field("auth_guard", &"[guard]")
-            .finish()
-    }
-}
-
-/// Represents one clock sample for community sign-in.
-#[derive(Clone, Copy)]
-pub struct Clock {
-    /// Identifies the current Beijing calendar date as days since the Unix epoch.
-    pub day: u64,
-    /// Counts the time the system has spent suspended since boot.
-    pub suspended: Duration,
-}
-
-/// Describes the day's completed community sign-in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Completion {
-    /// Indicates that the launcher completed sign-in.
-    Signed,
-    /// Indicates that sign-in was already complete.
-    AlreadySigned,
-}
-
-/// Describes the reward associated with one community sign-in day.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reward {
-    /// Contains the point currency name reported by the mission definition.
-    pub name: String,
-    /// Contains the confirmed point amount from the mission definition.
-    pub count: u64,
-}
-
-impl Reward {
-    /// Returns the amount followed by the currency name, for example `30 米游币`.
-    #[must_use]
-    pub fn label(&self) -> String {
-        format!("{} {}", self.count, self.name)
-    }
-}
-
-/// Describes the confirmed sign-in and its reward status for the checked day.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SignInResult {
-    /// Indicates how sign-in completed.
-    pub completion: Completion,
-    /// Indicates whether the service confirmed that the award was received.
-    pub reward_claimed: bool,
-    /// Contains the reward when both the task state and definition are available.
-    pub reward: Option<Reward>,
-}
-
-/// Describes a community sign-in failure and its recovery path.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Failure {
-    /// Indicates that the service request timed out.
-    Timeout,
-    /// Indicates that the saved authorization requires a new scan.
-    Authorization,
-    /// Indicates that the service requires manual verification.
-    Verification,
-    /// Contains a displayable error for other failures.
-    Other(String),
-}
-
-/// Represents a community sign-in check at the application boundary.
-pub type Operation = Pin<Box<dyn Future<Output = Result<SignInResult, Failure>>>>;
+pub use genshin_go_core::miyoushe::sign_in::{AuthGuard, Clock};
 
 #[derive(Clone, PartialEq, Eq)]
 enum Status {
@@ -886,7 +777,7 @@ mod tests {
     #[test]
     fn today_badge_and_calendar_rows_share_the_beijing_day_boundary() {
         let before = Calendar {
-            day: crate::miyoushe::beijing_day(57_599),
+            day: genshin_go_core::miyoushe::beijing_day(57_599),
             ..Calendar::default()
         };
         let before_rows = before.calendar_days();
@@ -895,7 +786,7 @@ mod tests {
         assert!(!before_rows[1].today);
 
         let after = Calendar {
-            day: crate::miyoushe::beijing_day(57_600),
+            day: genshin_go_core::miyoushe::beijing_day(57_600),
             ..Calendar::default()
         };
         let after_rows = after.calendar_days();
