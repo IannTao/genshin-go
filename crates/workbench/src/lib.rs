@@ -54,6 +54,7 @@ mod roster;
 pub mod settings {
     pub use genshin_go_core::settings::*;
 }
+pub mod sign_in;
 
 #[cfg(target_os = "windows")]
 mod wishes;

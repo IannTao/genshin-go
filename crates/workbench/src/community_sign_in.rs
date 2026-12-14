@@ -13,11 +13,14 @@
 //!   明确状态（`未知` / `不可用`），不以任务定义的数量回填，也不显示 0。
 //!
 //! [T13 验证记录]: ../../../docs/validation/t13.md
-use crate::error_text::{Notice, notice_banner_with_id};
 use crate::{
+    error_text::{Notice, notice_banner_with_id},
     launcher::MiyoushePort,
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
+    sign_in::scheduler::{
+        CheckPlan, DriverFuture, SchedulerTrigger, SignInDriver, TickTransition, run_sign_in,
+    },
 };
 use genshin_go_ui::components::{
     button, card_heading, card_surface, hairline, property_line, quiet_badge,
@@ -28,12 +31,12 @@ use nsh_core::{
     element::{AnyElement, Memo, computed, effect, timer},
     prelude::*,
 };
-use std::{collections::BTreeMap, rc::Rc, time::Duration};
+use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
 
+pub use crate::sign_in::{AuthGuard, Clock, Completion, Failure};
 pub use genshin_go_core::miyoushe::community_sign_in::{
-    Completion, Failure, Operation, Reward, SignInRequest, SignInResult,
+    Operation, Reward, SignInRequest, SignInResult,
 };
-pub use genshin_go_core::miyoushe::sign_in::{AuthGuard, Clock};
 
 #[derive(Clone, PartialEq, Eq)]
 enum Status {
@@ -296,13 +299,17 @@ impl CommunitySignIn {
         let account = computed(move || profile.get().account);
         let calendar = signal(Calendar::default());
         let retry = signal(None);
-        let supported = miyoushe.community_clock().is_some();
+        let supported = miyoushe.sign_in_clock().is_some();
         let visible = move || supported && account.get().is_some();
         let needs_renewal = computed(move || visible() && calendar.with(Calendar::needs_renewal));
         let watch_remote = Rc::clone(miyoushe);
+        let sessions = Rc::new(Cell::new(0_u64));
+        let watch_sessions = Rc::clone(&sessions);
         effect(move || {
+            let session = watch_sessions.get().wrapping_add(1);
+            watch_sessions.set(session);
             let Some(account) = account.get() else { return };
-            let Some(clock) = watch_remote.community_clock() else {
+            let Some(clock) = watch_remote.sign_in_clock() else {
                 return;
             };
             retry.set(None);
@@ -314,7 +321,8 @@ impl CommunitySignIn {
                 db.clone(),
                 watch_remote.clone(),
                 account,
-                clock,
+                session,
+                Rc::clone(&watch_sessions),
                 calendar,
                 retry,
             ));
@@ -481,119 +489,171 @@ fn build_sign_in_request(
     })
 }
 
+struct CommunitySignInDriver {
+    db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    account: VerifiedAccount,
+    session: u64,
+    sessions: Rc<Cell<u64>>,
+    calendar: Signal<Calendar>,
+    retry: Signal<Option<u64>>,
+    previous_completed: Option<SignInResult>,
+}
+
+impl SignInDriver for CommunitySignInDriver {
+    type Result = SignInResult;
+
+    fn clock(&self) -> Option<Clock> {
+        self.miyoushe.sign_in_clock()
+    }
+
+    fn sleep(
+        &self,
+        duration: Duration,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+        Box::pin(timer(duration))
+    }
+
+    fn is_active(&self) -> bool {
+        self.sessions.get() == self.session
+    }
+
+    fn on_start(&mut self, now: Clock) -> Option<CheckPlan> {
+        self.plan_check(now, SchedulerTrigger::Startup)
+    }
+
+    fn on_tick(&mut self, now: Clock, transition: TickTransition) {
+        if transition.new_day {
+            self.calendar.update(|calendar| calendar.advance(now.day));
+        }
+    }
+
+    fn take_manual(&mut self, day: u64) -> bool {
+        let requested = self.retry.get_untracked() == Some(day);
+        self.retry.set(None);
+        requested
+            && self
+                .calendar
+                .with_untracked(Calendar::retry_action_label)
+                .is_some()
+    }
+
+    fn plan_check(&mut self, now: Clock, trigger: SchedulerTrigger) -> Option<CheckPlan> {
+        let should_check = self
+            .calendar
+            .with_untracked(|calendar| match calendar.blocked {
+                Some(Failure::Authorization) => false,
+                Some(Failure::Verification) => trigger.manual(),
+                _ => {
+                    trigger.startup()
+                        || trigger.new_day()
+                        || trigger.resumed()
+                        || trigger.manual()
+                        || matches!(calendar.today(), Status::Pending)
+                }
+            });
+        if !should_check {
+            return None;
+        }
+        let completed = self
+            .calendar
+            .with_untracked(|calendar| match calendar.today() {
+                Status::Complete(result) => Some(result.clone()),
+                _ => None,
+            });
+        if completed.is_none() {
+            self.calendar
+                .update(|calendar| calendar.record(Status::Pending));
+        }
+        self.previous_completed = completed;
+        Some(CheckPlan {
+            day: now.day,
+            allow_submission: self.previous_completed.is_none(),
+            automatic: true,
+        })
+    }
+
+    fn attempt(&mut self, plan: CheckPlan) -> DriverFuture<SignInResult> {
+        let request =
+            build_sign_in_request(&self.db, &self.account, plan.day, plan.allow_submission);
+        let miyoushe = Rc::clone(&self.miyoushe);
+        Box::pin(async move {
+            match request {
+                Ok(request) => miyoushe.community_sign_in(request).await,
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    fn timeout_retry_allowed(&self, _plan: CheckPlan) -> bool {
+        true
+    }
+
+    fn apply_result(&mut self, _plan: CheckPlan, result: Result<SignInResult, Failure>) {
+        self.calendar.update(|calendar| calendar.retrying = false);
+        let previous = self.previous_completed.take();
+        match (result, previous) {
+            (Ok(mut result), previous) => {
+                if let Some(previous) = previous {
+                    if result.completion == Completion::AlreadySigned {
+                        result.completion = previous.completion;
+                    }
+                    result.reward_claimed |= previous.reward_claimed;
+                    result.reward = previous.reward.or(result.reward);
+                }
+                self.calendar.update(|calendar| {
+                    calendar.notice = None;
+                    calendar.record(Status::Complete(result));
+                });
+            }
+            (Err(Failure::Timeout | Failure::Other(_)), Some(_)) => {
+                self.calendar.update(|calendar| {
+                    calendar.notice = Some(Notice::warning(
+                        "今日已签到，但奖励领取状态检查未完成；稍后会自动重试。",
+                    ));
+                });
+            }
+            (Err(error), _) => {
+                self.calendar
+                    .update(|calendar| calendar.record(Status::Failed(error)));
+            }
+        }
+    }
+
+    fn apply_blocking(&mut self, _plan: CheckPlan, failure: Failure) {
+        self.previous_completed = None;
+        self.calendar.update(|calendar| {
+            calendar.retrying = false;
+            calendar.record(Status::Failed(failure));
+        });
+    }
+
+    fn cancel_check(&mut self, _plan: CheckPlan) {
+        self.previous_completed = None;
+        self.calendar.update(|calendar| calendar.retrying = false);
+    }
+}
+
 async fn run(
     db: Result<LocalDb, String>,
     miyoushe: Rc<dyn MiyoushePort>,
     account: VerifiedAccount,
-    mut previous: Clock,
+    session: u64,
+    sessions: Rc<Cell<u64>>,
     calendar: Signal<Calendar>,
     retry: Signal<Option<u64>>,
 ) {
-    let mut check = true;
-    loop {
-        if check {
-            let completed = calendar.with_untracked(|calendar| match calendar.today() {
-                Status::Complete(result) => Some(result.clone()),
-                _ => None,
-            });
-            if completed.is_none() {
-                calendar.update(|calendar| calendar.record(Status::Pending));
-            }
-            let result = attempt(
-                &db,
-                miyoushe.as_ref(),
-                &account,
-                previous.day,
-                completed.is_none(),
-            )
-            .await;
-            calendar.update(|calendar| calendar.retrying = false);
-            if let Some(result) = result
-                && (matches!(result, Err(Failure::Authorization | Failure::Verification))
-                    || miyoushe
-                        .community_clock()
-                        .is_some_and(|now| now.day == previous.day))
-            {
-                match (result, completed) {
-                    (Ok(mut result), previous) => {
-                        if let Some(previous) = previous {
-                            if result.completion == Completion::AlreadySigned {
-                                result.completion = previous.completion;
-                            }
-                            result.reward_claimed |= previous.reward_claimed;
-                            result.reward = previous.reward.or(result.reward);
-                        }
-                        calendar.update(|calendar| {
-                            calendar.notice = None;
-                            calendar.record(Status::Complete(result));
-                        });
-                    }
-                    (Err(Failure::Timeout | Failure::Other(_)), Some(_)) => {
-                        calendar.update(|calendar| {
-                            calendar.notice = Some(Notice::warning(
-                                "今日已签到，但奖励领取状态检查未完成；稍后会自动重试。",
-                            ));
-                        });
-                    }
-                    (Err(error), _) => {
-                        calendar.update(|calendar| calendar.record(Status::Failed(error)));
-                    }
-                }
-            }
-        }
-
-        timer(Duration::from_secs(1)).await;
-        let Some(now) = miyoushe.community_clock() else {
-            return;
-        };
-        let new_day = now.day != previous.day;
-        if new_day {
-            calendar.update(|calendar| calendar.advance(now.day));
-        }
-        let resumed = now.suspended.saturating_sub(previous.suspended) >= Duration::from_secs(1);
-        if resumed {
-            previous.suspended = now.suspended;
-        }
-        previous.day = now.day;
-        let requested = retry.get_untracked() == Some(now.day);
-        retry.set(None);
-        check = calendar.with_untracked(|calendar| {
-            let manual = requested && calendar.retry_action_label().is_some();
-            match calendar.blocked {
-                Some(Failure::Authorization) => false,
-                Some(Failure::Verification) => manual,
-                _ => new_day || resumed || manual || matches!(calendar.today(), Status::Pending),
-            }
-        });
-    }
-}
-
-async fn attempt(
-    db: &Result<LocalDb, String>,
-    miyoushe: &dyn MiyoushePort,
-    account: &VerifiedAccount,
-    day: u64,
-    allow_submission: bool,
-) -> Option<Result<SignInResult, Failure>> {
-    for delay in [1, 2] {
-        let request = match build_sign_in_request(db, account, day, allow_submission) {
-            Ok(request) => request,
-            Err(error) => return Some(Err(error)),
-        };
-        let result = miyoushe.community_sign_in(request).await;
-        if result != Err(Failure::Timeout) {
-            return Some(result);
-        }
-        timer(Duration::from_secs(delay)).await;
-        if miyoushe.community_clock()?.day != day {
-            return None;
-        }
-    }
-    let request = match build_sign_in_request(db, account, day, allow_submission) {
-        Ok(request) => request,
-        Err(error) => return Some(Err(error)),
+    let driver = CommunitySignInDriver {
+        db,
+        miyoushe,
+        account,
+        session,
+        sessions,
+        calendar,
+        retry,
+        previous_completed: None,
     };
-    Some(miyoushe.community_sign_in(request).await)
+    run_sign_in(driver).await;
 }
 
 #[cfg(test)]
