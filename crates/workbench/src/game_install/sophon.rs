@@ -25,12 +25,15 @@ struct Branches {
 
 #[derive(Deserialize)]
 struct Game {
-    game: GameId,
+    #[serde(rename = "game")]
+    identity: GameEntry,
     main: Branch,
+    #[serde(default)]
+    pre_download: Option<Branch>,
 }
 
 #[derive(Deserialize)]
-struct GameId {
+struct GameEntry {
     id: String,
     biz: String,
 }
@@ -42,6 +45,12 @@ struct Branch {
     package_id: String,
     password: String,
     tag: String,
+}
+
+/// Official release branch plus the optional early pre-download branch.
+pub(crate) struct Releases {
+    pub(crate) main: Release,
+    pub(crate) pre_download: Option<Release>,
 }
 
 /// Official release channel shared by full and incremental downloads.
@@ -297,24 +306,32 @@ async fn api<T: DeserializeOwned>(transfer: &dyn Transfer, url: &Url) -> Result<
         .ok_or_else(|| "官方清单服务没有返回数据".into())
 }
 
-pub(super) async fn release(transfer: &dyn Transfer) -> Result<Release, String> {
+/// Reads both official branches published for the mainland official server.
+pub(crate) async fn releases(transfer: &dyn Transfer) -> Result<Releases, String> {
     let url = Url::parse(BRANCHES).map_err(|error| error.to_string())?;
     let branches: Branches = api(transfer, &url).await?;
-    let branch = branches
+    let game = branches
         .game_branches
         .into_iter()
-        .find(|game| game.game.id == "1Z8W5NHUQb" && game.game.biz == "hk4e_cn")
-        .ok_or("官方清单未返回国服官服分支")?
-        .main;
-    if branch.name != "main" {
+        .find(|game| game.identity.id == "1Z8W5NHUQb" && game.identity.biz == "hk4e_cn")
+        .ok_or("官方清单未返回国服官服分支")?;
+    if game.main.name != "main" {
         return Err("官方清单未返回国服官服正式分支".into());
     }
-    Ok(Release {
+    let release = |branch: Branch| Release {
         branch: branch.name,
         package_id: branch.package_id,
         password: branch.password,
         tag: branch.tag,
+    };
+    Ok(Releases {
+        main: release(game.main),
+        pre_download: game.pre_download.map(release),
     })
+}
+
+pub(super) async fn release(transfer: &dyn Transfer) -> Result<Release, String> {
+    Ok(releases(transfer).await?.main)
 }
 
 pub(crate) async fn latest(transfer: &dyn Transfer) -> Result<Build, String> {
@@ -546,14 +563,11 @@ pub(crate) struct DeleteFile {
     pub(crate) md5: String,
 }
 
-/// Fetches the patch build without requiring its tag to equal the release
-/// branch tag.
-///
-/// Preload discovery uses this shape: the patch build may publish the next
-/// version before the release branch switches to it. The incremental update
-/// path keeps the stricter [`patch`] contract.
-pub(crate) async fn patch_build(transfer: &dyn Transfer) -> Result<(Release, PatchBuild), String> {
-    let release = release(transfer).await?;
+/// Fetches the patch build of `release` using its own branch credentials.
+pub(crate) async fn patch_build_for(
+    transfer: &dyn Transfer,
+    release: &Release,
+) -> Result<PatchBuild, String> {
     let url = Url::parse_with_params(
         PATCH_BUILD,
         [
@@ -568,6 +582,18 @@ pub(crate) async fn patch_build(transfer: &dyn Transfer) -> Result<(Release, Pat
         .manifests
         .retain(|category| matches!(category.matching_field.as_str(), "game" | "zh-cn"));
     build.validate()?;
+    Ok(build)
+}
+
+/// Fetches the patch build without requiring its tag to equal the release
+/// branch tag.
+///
+/// Preload discovery uses this shape: the patch build may publish the next
+/// version before the release branch switches to it. The incremental update
+/// path keeps the stricter [`patch`] contract.
+pub(crate) async fn patch_build(transfer: &dyn Transfer) -> Result<(Release, PatchBuild), String> {
+    let release = release(transfer).await?;
+    let build = patch_build_for(transfer, &release).await?;
     Ok((release, build))
 }
 
@@ -690,6 +716,48 @@ mod tests {
             }
         }))
         .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn branch_payload_deserializes_the_pre_download_branch() -> Result<(), String> {
+        let branches: Branches = serde_json::from_value(json!({
+            "game_branches": [{
+                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+                "main": {
+                    "branch": "main", "package_id": "main_package",
+                    "password": "main_password", "tag": "7.2.0"
+                },
+                "pre_download": {
+                    "branch": "predownload", "package_id": "pre_package",
+                    "password": "pre_password", "tag": "7.3.0"
+                }
+            }]
+        }))
+        .map_err(|error| error.to_string())?;
+        let game = &branches.game_branches[0];
+        let pre_download = game
+            .pre_download
+            .as_ref()
+            .ok_or_else(|| "missing pre_download branch".to_owned())?;
+        assert_eq!(game.main.name, "main");
+        assert_eq!(game.main.tag, "7.2.0");
+        assert_eq!(pre_download.name, "predownload");
+        assert_eq!(pre_download.package_id, "pre_package");
+        assert_eq!(pre_download.password, "pre_password");
+        assert_eq!(pre_download.tag, "7.3.0");
+
+        let without: Branches = serde_json::from_value(json!({
+            "game_branches": [{
+                "game": {"id": "1Z8W5NHUQb", "biz": "hk4e_cn"},
+                "main": {
+                    "branch": "main", "package_id": "main_package",
+                    "password": "main_password", "tag": "7.2.0"
+                }
+            }]
+        }))
+        .map_err(|error| error.to_string())?;
+        assert!(without.game_branches[0].pre_download.is_none());
+        Ok(())
     }
 
     #[test]
