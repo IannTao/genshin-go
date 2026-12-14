@@ -13,6 +13,7 @@ use crate::game_install::{InstallControl, InstallOperation, InstallSession};
 use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
+use crate::settings::Settings;
 use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
 use genshin_go_ui::components::{
     action_button, hairline, secondary_button_style, vertical_hairline,
@@ -354,16 +355,6 @@ pub trait DesktopHost {
         Ok(Vec::new())
     }
 
-    /// Loads the saved default game directory.
-    fn load_default(&self) -> Result<Option<PathBuf>, String> {
-        Ok(None)
-    }
-
-    /// Saves a default game directory.
-    fn save_default(&self, _directory: &Path) -> Result<(), String> {
-        Err("当前环境不支持保存默认游戏目录".into())
-    }
-
     /// Validates and normalizes a candidate game installation directory.
     fn validate(&self, _directory: &Path) -> Result<PathBuf, String> {
         Err("当前环境不支持校验游戏目录".into())
@@ -455,6 +446,8 @@ pub struct WorkbenchRuntime {
     pub desktop: Option<Rc<dyn DesktopHost>>,
     /// First-party in-game agent port used by preset and proxy status views.
     pub game_proxy: Rc<dyn GameProxyPort>,
+    /// Single writer of `settings.json` shared by the shell and install tasks.
+    pub settings: Settings,
 }
 
 impl WorkbenchRuntime {
@@ -466,13 +459,17 @@ impl WorkbenchRuntime {
             .as_ref()
             .map(|dir| LocalDb::open_deferred(dir.clone()))
             .map_err(Clone::clone);
+        let settings = app_data.as_ref().map_or_else(
+            |_| Settings::memory(),
+            |dir| Settings::open(&dir.settings_path()),
+        );
         #[cfg(target_os = "windows")]
         let miyoushe: Rc<dyn MiyoushePort> =
             Rc::new(crate::native_environment::NativeMiyousheAdapter);
         #[cfg(not(target_os = "windows"))]
         let miyoushe: Rc<dyn MiyoushePort> = Rc::new(NoopMiyoushePort);
         let desktop: Option<Rc<dyn DesktopHost>> = Some(Rc::new(
-            crate::native_environment::NativeDesktopHost::new(app_data.clone()),
+            crate::native_environment::NativeDesktopHost::new(app_data.clone(), settings.clone()),
         ));
         Self {
             app_data,
@@ -480,18 +477,21 @@ impl WorkbenchRuntime {
             miyoushe,
             desktop,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            settings,
         }
     }
 
     /// Builds a minimal companion runtime from an open [`LocalDb`] with no [`DesktopHost`].
     #[must_use]
     pub fn with_local_db(db: LocalDb) -> Self {
+        let settings = Settings::open(&db.app_data().settings_path());
         Self {
             app_data: Ok(db.app_data().clone()),
             local_db: Ok(db),
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            settings,
         }
     }
 
@@ -502,12 +502,17 @@ impl WorkbenchRuntime {
             .as_ref()
             .map(|dir| LocalDb::open_deferred(dir.clone()))
             .map_err(Clone::clone);
+        let settings = app_data.as_ref().map_or_else(
+            |_| Settings::memory(),
+            |dir| Settings::open(&dir.settings_path()),
+        );
         Self {
             app_data,
             local_db,
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            settings,
         }
     }
 
@@ -565,7 +570,7 @@ impl InstallationState {
     }
 }
 
-fn find_installations(desktop: &dyn DesktopHost) -> InstallationState {
+fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> InstallationState {
     let mut state = InstallationState {
         directories: Vec::new(),
         candidate: None,
@@ -580,7 +585,7 @@ fn find_installations(desktop: &dyn DesktopHost) -> InstallationState {
             state.message = format!("自动查找失败：{error}。请选择游戏目录。");
         }
     }
-    match desktop.load_default() {
+    match settings.default_directory() {
         Ok(Some(directory)) => match desktop.validate(&directory) {
             Ok(directory) => state.saved = Some(SavedDirectory::Valid(directory)),
             Err(error) => {
@@ -612,7 +617,12 @@ fn find_installations(desktop: &dyn DesktopHost) -> InstallationState {
     state
 }
 
-fn select(desktop: &dyn DesktopHost, state: Signal<InstallationState>, path: &Path) {
+fn select(
+    desktop: &dyn DesktopHost,
+    settings: &Settings,
+    state: Signal<InstallationState>,
+    path: &Path,
+) {
     let directory = match desktop.validate(path) {
         Ok(directory) => directory,
         Err(error) => {
@@ -621,8 +631,8 @@ fn select(desktop: &dyn DesktopHost, state: Signal<InstallationState>, path: &Pa
             return;
         }
     };
-    match desktop.save_default(&directory) {
-        Ok(()) => set_default(state, directory),
+    match settings.set_default_directory(Some(&directory)) {
+        Ok(_) => set_default(state, directory),
         Err(error) => {
             log::warn!("保存默认游戏目录失败：{error}");
             state.update(|s| s.message = format!("无法保存默认目录：{error}"));
@@ -1039,9 +1049,10 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         miyoushe,
         desktop,
         game_proxy: proxy_port,
+        settings: settings_module,
     } = runtime;
     let library = open_library(&app_data);
-    let settings = SettingsRuntime::new(&app_data, library.clone());
+    let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
         let mut settings = settings;
@@ -1062,7 +1073,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     } else {
         Page::Community
     });
-    let appearance = WorkbenchAppearance::new(settings.store());
+    let store = settings.store();
+    let appearance = WorkbenchAppearance::new(store);
     let library = library_links(page);
     let game_panel = element_ref();
     let open_install = move || {
@@ -1074,8 +1086,11 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     #[cfg(target_os = "windows")]
     let playtime_db = local_db.clone();
     let desktop_host = desktop.clone();
+    let state_settings = settings_module.clone();
+    let directory_settings = settings_module.clone();
+    let install_settings = settings_module;
     let desktop_ui = desktop.map(|host| {
-        let state = signal(find_installations(host.as_ref()));
+        let state = signal(find_installations(host.as_ref(), &state_settings));
         let plugins = crate::plugins::PluginsSession::new(local_db.as_ref().ok(), host.clone());
         #[cfg(target_os = "windows")]
         let capture =
@@ -1089,8 +1104,11 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
             #[cfg(target_os = "windows")]
             capture,
         );
-        let directory = DirectoryControls::new(host.clone(), state, launch);
-        let install = InstallSession::new(host, move |path| set_default(state, path));
+        let directory = DirectoryControls::new(host.clone(), directory_settings, state, launch);
+        let install = InstallSession::new(host, &install_settings, move |path| {
+            store.refresh();
+            set_default(state, path);
+        });
         DesktopUi {
             plugins,
             directory,

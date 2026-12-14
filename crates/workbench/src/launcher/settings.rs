@@ -4,6 +4,7 @@ use crate::error_text::{
     banner_for_text, banner_for_text_with_id, local_db, status_banner, status_banner_with_id,
 };
 use crate::local_db::AppDataDir;
+use crate::settings::Settings;
 #[cfg(target_os = "windows")]
 use crate::{
     app_update::{AppUpdateService, InstallOutcome, UpdatePhase, UpdateState},
@@ -13,8 +14,7 @@ use crate::{
 #[cfg(target_os = "windows")]
 use genshin_go_core::settings::UpdateChannel;
 use genshin_go_core::settings::{
-    AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference, load_at,
-    save_at,
+    AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference,
 };
 use genshin_go_ui::components::{
     BadgeTone, ConfirmDialogProps, action_button_with, alert_banner_with_id, card_surface,
@@ -55,16 +55,15 @@ enum SettingsTab {
     About,
 }
 
-/// Copyable handle to the shared preferences signal and their persistence path.
+/// Copyable handle to the shared `settings.json` writer and the UI mirror of its snapshot.
 #[derive(Clone, Copy)]
 pub(super) struct SettingsStore {
+    module: Stored<Settings>,
     settings: Signal<LauncherSettings>,
-    path: Signal<Option<PathBuf>>,
     data_dir: Signal<Option<PathBuf>>,
     load_notice: Signal<Option<String>>,
     load_is_error: bool,
     save_error: Signal<Option<String>>,
-    read_only: bool,
 }
 
 impl SettingsStore {
@@ -111,35 +110,35 @@ impl SettingsStore {
         })
     }
 
-    /// Applies a change to the in-memory settings and persists it.
+    /// Applies a change to the shared settings and persists it.
     ///
-    /// The signal is only updated after a successful write, so a failed save
-    /// leaves the UI showing the value that is actually on disk.
+    /// The change is applied to the deep module's authoritative snapshot, so a
+    /// copy this store read earlier can never overwrite a background write. The
+    /// signal is only updated after a successful write, so a failed save leaves
+    /// the UI showing the value that is actually on disk.
     pub(super) fn update(self, change: impl FnOnce(&mut LauncherSettings)) -> bool {
-        if self.read_only {
-            self.save_error
-                .try_set(Some("设置来自更新版本，请升级启动器后再修改。".into()));
-            return false;
-        }
-        let Some(mut next) = self.settings.try_get() else {
-            return false;
-        };
-        change(&mut next);
-        let Some(path) = self.path.try_get().flatten() else {
-            return self.settings.try_set(next);
-        };
-        match save_at(&path, &next) {
-            Ok(()) => {
+        let module = self.module.get();
+        match module.update(change) {
+            Ok(next) => {
                 let stored = self.settings.try_set(next);
                 self.save_error.try_set(None);
                 stored
             }
             Err(error) => {
-                self.save_error
-                    .try_set(Some(format!("设置未保存：{error}")));
+                let message = if module.is_read_only() {
+                    error
+                } else {
+                    format!("设置未保存：{error}")
+                };
+                self.save_error.try_set(Some(message));
                 false
             }
         }
+    }
+
+    /// Re-reads the snapshot after a background task changed settings.
+    pub(super) fn refresh(self) {
+        let _ = self.settings.try_set(self.module.get().snapshot());
     }
 }
 
@@ -297,45 +296,34 @@ impl UpdateRuntime {
 
 impl SettingsRuntime {
     pub(super) fn new(
+        settings: &Settings,
         app_data: &Result<AppDataDir, String>,
         library: Option<LibraryServices>,
     ) -> Self {
-        let (path, data_dir, settings, notice, read_only, load_is_error) = match app_data {
-            Ok(directory) => {
-                let path = directory.settings_path();
-                let loaded = load_at(&path);
-                let notice = loaded.notice_message();
-                (
-                    Some(path),
-                    Some(directory.root().to_path_buf()),
-                    loaded.settings,
-                    notice,
-                    loaded.read_only,
-                    false,
-                )
-            }
+        let (data_dir, notice, load_is_error) = match app_data {
+            Ok(directory) => (
+                Some(directory.root().to_path_buf()),
+                settings.notice_message(),
+                false,
+            ),
             Err(error) => {
                 log::warn!("启动器数据目录不可用：{error}");
                 (
                     None,
-                    None,
-                    LauncherSettings::default(),
                     Some(
                         "无法访问启动器数据目录，设置将不会保存；请检查系统权限后重试。".to_owned(),
                     ),
-                    false,
                     true,
                 )
             }
         };
         let store = SettingsStore {
-            settings: signal(settings),
-            path: signal(path),
+            module: stored(settings.clone()),
+            settings: signal(settings.snapshot()),
             data_dir: signal(data_dir),
             load_notice: signal(notice),
             load_is_error,
             save_error: signal(None),
-            read_only,
         };
         let advanced = AdvancedSettingsUi {
             expanded: signal(false),

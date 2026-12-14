@@ -56,6 +56,10 @@ pub mod profile;
 mod role_data;
 #[cfg(target_os = "windows")]
 mod roster;
+/// Re-exports the shared `settings.json` single-writer deep module.
+pub mod settings {
+    pub use genshin_go_core::settings::*;
+}
 
 #[cfg(target_os = "windows")]
 mod wishes;

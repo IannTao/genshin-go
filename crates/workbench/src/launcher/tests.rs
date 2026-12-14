@@ -157,7 +157,6 @@ fn take_seeded_login_item() -> LoginItemState {
 
 struct LayoutDesktop {
     discovered: Vec<PathBuf>,
-    saved: Option<PathBuf>,
     running: bool,
     login_item: Arc<LayoutLoginItem>,
 }
@@ -165,14 +164,6 @@ struct LayoutDesktop {
 impl DesktopHost for LayoutDesktop {
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
         Ok(self.discovered.clone())
-    }
-
-    fn load_default(&self) -> Result<Option<PathBuf>, String> {
-        Ok(self.saved.clone())
-    }
-
-    fn save_default(&self, _directory: &Path) -> Result<(), String> {
-        Ok(())
     }
 
     fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
@@ -511,7 +502,6 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .into_iter()
             .map(PathBuf::from)
             .collect(),
-        saved: props.saved.get_untracked().map(PathBuf::from),
         running: props.running.get_untracked(),
         login_item: take_login_item(props.login_item_id.get_untracked()),
     });
@@ -532,10 +522,18 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
     ));
     let game_proxy: Rc<dyn GameProxyPort> = proxy.clone();
     let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
-        Ok(directory) => WorkbenchRuntime::headless(Ok(directory))
-            .with_desktop(desktop)
-            .with_miyoushe(miyoushe)
-            .with_game_proxy(game_proxy),
+        Ok(directory) => {
+            if let Some(saved) = props.saved.get_untracked() {
+                let settings = crate::settings::Settings::open(&directory.settings_path());
+                if settings.default_directory().ok().flatten().is_none() {
+                    let _ = settings.set_default_directory(Some(Path::new(&saved)));
+                }
+            }
+            WorkbenchRuntime::headless(Ok(directory))
+                .with_desktop(desktop)
+                .with_miyoushe(miyoushe)
+                .with_game_proxy(game_proxy)
+        }
         Err(error) => WorkbenchRuntime::headless(Err(error)),
     };
     view()
