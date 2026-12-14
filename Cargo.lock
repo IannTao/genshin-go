@@ -1244,7 +1244,7 @@ dependencies = [
  "async-trait",
  "auto-artifactarium",
  "azure_core",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "etherparse",
  "flate2",
@@ -1288,7 +1288,7 @@ name = "genshin-go-workbench"
 version = "1.0.0"
 dependencies = [
  "auto-artifactarium",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "etherparse",
  "futures-util",
