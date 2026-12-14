@@ -1,15 +1,20 @@
-use crate::miyoushe::{self, APP_ID};
+//! Account authorization service used by the desktop host.
+//!
+//! The generated Passport SDK endpoints and the shared `MiYouShe` transport are both
+//! reached directly from the application runtime. QR creation, polling, UID ownership
+//! checks, and authorization checks are plain `async` functions; no nested Tokio
+//! runtime or blocking worker bridge is involved.
+
+use crate::miyoushe::{self, APP_ID, Method, Request, Transport};
 use crate::model::{Authorization, QrSession, QrStatus};
 use azure_core::http::{
-    Context, Request,
+    Context,
     policies::{Policy, PolicyResult},
 };
 use serde_json::Value;
-use std::{
-    future::Future,
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
 use uigf_mihoyo::{
     PassportClient, PassportClientOptions,
     models::{JsonObject, QrLoginCreateRequest, QrLoginStatusRequest},
@@ -17,15 +22,21 @@ use uigf_mihoyo::{
 };
 
 const PASSPORT: &str = "https://passport-api.mihoyo.com";
+const PASSPORT_V4: &str = "https://passport-api-v4.mihoyo.com";
 const EXCHANGE: &str = "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange";
 const ROLE_ORIGIN: &str = "https://api-takumi.mihoyo.com";
 const ROLE_QUERY: &str = "game_biz=hk4e_cn";
+const SERVICE_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_REPLY_BYTES: usize = 64 * 1024;
 
 /// Passport exchange salt used to sign the token exchange payload.
 const EXCHANGE_SALT: &str = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS";
 const TOKEN_STOKEN: i64 = 1;
 const TOKEN_LTOKEN: i64 = 2;
 const TOKEN_COOKIE: i64 = 4;
+
+/// The HTTP status and bounded JSON body returned by one Passport SDK call.
+type Reply = Result<(u16, Value), String>;
 
 #[derive(Debug)]
 struct PassportHeaders(String);
@@ -35,7 +46,7 @@ impl Policy for PassportHeaders {
     async fn send(
         &self,
         ctx: &Context,
-        request: &mut Request,
+        request: &mut azure_core::http::Request,
         next: &[Arc<dyn Policy>],
     ) -> PolicyResult {
         request.insert_header("x-rpc-app_id", APP_ID);
@@ -45,6 +56,25 @@ impl Policy for PassportHeaders {
         next[0].send(ctx, request, &next[1..]).await
     }
 }
+
+/// Narrow seam over the generated Passport SDK endpoints.
+///
+/// Production uses [`SdkPassport`]; tests substitute scripted replies so QR creation,
+/// polling, and token exchange run as one multi-step protocol without network access.
+#[async_trait::async_trait]
+trait Passport {
+    /// Creates a QR login session on the Passport service.
+    async fn create(&self, device: &str) -> Reply;
+    /// Reads the current Passport state of a QR login session.
+    async fn status(&self, qr: &QrSession) -> Reply;
+    /// Verifies the saved `LToken` with the Passport v4 session endpoint.
+    async fn verify_ltoken(&self, cookie: &str) -> Reply;
+    /// Verifies the saved cookie token with the Passport web session endpoint.
+    async fn verify_cookie_token(&self, device: &str, cookie: &str) -> Reply;
+}
+
+/// Production Passport adapter over the generated SDK.
+struct SdkPassport;
 
 fn client(device: &str) -> Result<PassportClient, String> {
     let mut options = PassportClientOptions::default();
@@ -56,22 +86,77 @@ fn client(device: &str) -> Result<PassportClient, String> {
         .map_err(|_| "无法初始化米游社服务".into())
 }
 
-fn run<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, String> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| "无法启动授权服务")?
-        .block_on(async {
-            tokio::time::timeout(Duration::from_secs(30), future)
-                .await
-                .map_err(|_| "米游社服务超时，请重试")?
-        })
+#[async_trait::async_trait]
+impl Passport for SdkPassport {
+    async fn create(&self, device: &str) -> Reply {
+        let client = client(device)?.get_passport_qr_login_api_client();
+        let body = QrLoginCreateRequest {
+            app_id: Some(APP_ID.into()),
+            device: Some(device.into()),
+            ..Default::default()
+        };
+        response(
+            client
+                .create(body.try_into().map_err(|_| "无法创建扫码请求")?, None)
+                .await,
+        )
+    }
+
+    async fn status(&self, qr: &QrSession) -> Reply {
+        let passport = client(&qr.device)?;
+        let body = QrLoginStatusRequest {
+            app_id: Some(APP_ID.into()),
+            device: Some(qr.device.clone()),
+            ticket: Some(qr.ticket.clone()),
+            ..Default::default()
+        };
+        response(
+            passport
+                .get_passport_qr_login_api_client()
+                .get_status(body.try_into().map_err(|_| "无法创建扫码请求")?, None)
+                .await,
+        )
+    }
+
+    async fn verify_ltoken(&self, cookie: &str) -> Reply {
+        let v4 = PassportV4Client::with_no_credential(PASSPORT_V4, None)
+            .map_err(|_| "无法初始化授权检查")?;
+        let body = JsonObject::default()
+            .try_into()
+            .map_err(|_| "无法创建授权检查请求")?;
+        response(
+            v4.get_passport_v4_session_api_client()
+                .verify_l_token(cookie.to_owned(), body, None)
+                .await,
+        )
+    }
+
+    async fn verify_cookie_token(&self, device: &str, cookie: &str) -> Reply {
+        response(
+            client(device)?
+                .get_passport_web_session_api_client()
+                .verify_cookie_token(cookie.to_owned(), None)
+                .await,
+        )
+    }
+}
+
+/// Returns the shared transport or a Passport-specific initialization error.
+fn shared_transport() -> Result<&'static miyoushe::Client, String> {
+    miyoushe::Client::shared().map_err(|failure| exchange_failure(&failure))
+}
+
+/// Bounds one public authorization call with the shared service timeout.
+async fn within<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    tokio::time::timeout(SERVICE_TIMEOUT, future)
+        .await
+        .map_err(|_| "米游社服务超时，请重试".to_owned())?
 }
 
 fn response<T>(
     result: azure_core::Result<azure_core::http::Response<T>>,
 ) -> Result<(u16, Value), String> {
-    miyoushe::sdk_json(result, 64 * 1024).map_err(|failure| match failure {
+    miyoushe::sdk_json(result, MAX_REPLY_BYTES).map_err(|failure| match failure {
         miyoushe::Failure::Network => "网络失败：无法连接米游社服务，请重试".into(),
         miyoushe::Failure::TooLarge => "米游社响应过大".into(),
         _ => "米游社响应格式异常".into(),
@@ -104,76 +189,63 @@ fn deadline(url: &str) -> Result<u64, String> {
         })
         .ok_or_else(|| "二维码缺少有效期".into())
 }
-pub fn create(device: &str) -> Result<QrSession, String> {
-    run(async {
-        let client = client(device)?.get_passport_qr_login_api_client();
-        let body = QrLoginCreateRequest {
-            app_id: Some(APP_ID.into()),
-            device: Some(device.into()),
-            ..Default::default()
-        };
-        let (_, result) = response(
-            client
-                .create(body.try_into().map_err(|_| "无法创建扫码请求")?, None)
-                .await,
-        )?;
-        success(&result)?;
-        let url = nonempty(&result["data"]["url"])?;
-        let parsed = url::Url::parse(&url).map_err(|_| "二维码地址无效")?;
-        if parsed.scheme() != "https"
-            || parsed.host_str() != Some("user.mihoyo.com")
-            || parsed.path() != "/login-platform/mobile.html"
-            || !parsed.username().is_empty()
-            || parsed.password().is_some()
-            || parsed.port().is_some()
-        {
-            return Err("扫码服务返回不支持的二维码地址".into());
-        }
-        deadline(&url)?;
-        Ok(QrSession {
-            url,
-            ticket: nonempty(&result["data"]["ticket"])?,
-            device: device.into(),
-        })
+
+/// Creates a new QR authorization session for the given local device identifier.
+pub async fn create(device: &str) -> Result<QrSession, String> {
+    within(create_with(&SdkPassport, device)).await
+}
+
+async fn create_with(passport: &dyn Passport, device: &str) -> Result<QrSession, String> {
+    let (_, result) = passport.create(device).await?;
+    success(&result)?;
+    let url = nonempty(&result["data"]["url"])?;
+    let parsed = url::Url::parse(&url).map_err(|_| "二维码地址无效")?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("user.mihoyo.com")
+        || parsed.path() != "/login-platform/mobile.html"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return Err("扫码服务返回不支持的二维码地址".into());
+    }
+    deadline(&url)?;
+    Ok(QrSession {
+        url,
+        ticket: nonempty(&result["data"]["ticket"])?,
+        device: device.into(),
     })
 }
 
-pub fn poll(qr: &QrSession) -> Result<QrStatus, String> {
-    run(async {
-        if SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "系统时间异常")?
-            .as_secs()
-            >= deadline(&qr.url)?
-        {
-            return Ok(QrStatus::Expired);
-        }
-        let passport = client(&qr.device)?;
-        let body = QrLoginStatusRequest {
-            app_id: Some(APP_ID.into()),
-            device: Some(qr.device.clone()),
-            ticket: Some(qr.ticket.clone()),
-            ..Default::default()
-        };
-        let (_, result) = response(
-            passport
-                .get_passport_qr_login_api_client()
-                .get_status(body.try_into().map_err(|_| "无法创建扫码请求")?, None)
-                .await,
-        )?;
-        match code(&result)? {
-            -3501 => return Ok(QrStatus::Expired),
-            -3505 => return Ok(QrStatus::Cancelled),
-            _ => success(&result)?,
-        }
-        let data = &result["data"];
-        match data["status"].as_str() {
-            Some("Created") => Ok(QrStatus::Waiting),
-            Some("Scanned") => Ok(QrStatus::Scanned),
-            Some("Confirmed") => Ok(QrStatus::Confirmed(exchange(&qr.device, data).await?)),
-            _ => Err("扫码服务返回未知状态，请重新扫码".into()),
-        }
-    })
+/// Retrieves the current state of a QR authorization session.
+pub async fn poll(qr: &QrSession) -> Result<QrStatus, String> {
+    let transport = shared_transport()?;
+    within(poll_with(&SdkPassport, transport, qr)).await
+}
+
+async fn poll_with(
+    passport: &dyn Passport,
+    transport: &dyn Transport,
+    qr: &QrSession,
+) -> Result<QrStatus, String> {
+    if miyoushe::unix_seconds().ok_or("系统时间异常")? >= deadline(&qr.url)? {
+        return Ok(QrStatus::Expired);
+    }
+    let (_, result) = passport.status(qr).await?;
+    match code(&result)? {
+        -3501 => return Ok(QrStatus::Expired),
+        -3505 => return Ok(QrStatus::Cancelled),
+        _ => success(&result)?,
+    }
+    let data = &result["data"];
+    match data["status"].as_str() {
+        Some("Created") => Ok(QrStatus::Waiting),
+        Some("Scanned") => Ok(QrStatus::Scanned),
+        Some("Confirmed") => Ok(QrStatus::Confirmed(
+            exchange(transport, &qr.device, data).await?,
+        )),
+        _ => Err("扫码服务返回未知状态，请重新扫码".into()),
+    }
 }
 
 fn cookie_value(value: &Value) -> Result<&str, String> {
@@ -193,7 +265,11 @@ fn cookie_text(value: &str) -> Result<&str, String> {
     }
 }
 
-async fn exchange(device: &str, data: &Value) -> Result<Authorization, String> {
+async fn exchange(
+    transport: &dyn Transport,
+    device: &str,
+    data: &Value,
+) -> Result<Authorization, String> {
     let aid = cookie_value(&data["user_info"]["aid"])?;
     let mid = cookie_value(&data["user_info"]["mid"])?;
     let stoken = data["tokens"]
@@ -201,8 +277,8 @@ async fn exchange(device: &str, data: &Value) -> Result<Authorization, String> {
         .and_then(|tokens| tokens.iter().find(|t| t["token_type"] == TOKEN_STOKEN))
         .ok_or("扫码确认未返回 SToken")?;
     let stoken = cookie_value(&stoken["token"])?;
-    let cookie = exchange_token(device, mid, stoken, TOKEN_COOKIE).await?;
-    let ltoken = exchange_token(device, mid, stoken, TOKEN_LTOKEN).await?;
+    let cookie = exchange_token(transport, device, mid, stoken, TOKEN_COOKIE).await?;
+    let ltoken = exchange_token(transport, device, mid, stoken, TOKEN_LTOKEN).await?;
     let mut authorization = authorization_from_exchange(aid, mid, &cookie, &ltoken)?;
     authorization.community_cookie = Some(format!("stuid={aid}; stoken={stoken}; mid={mid}"));
     authorization.validate()?;
@@ -219,6 +295,7 @@ fn exchange_body(stoken: &str, mid: &str, token_type: i64) -> Result<String, Str
 }
 
 async fn exchange_token(
+    transport: &dyn Transport,
     device: &str,
     mid: &str,
     stoken: &str,
@@ -228,30 +305,32 @@ async fn exchange_token(
     let timestamp = miyoushe::unix_seconds().ok_or("系统时间异常")?;
     let ds = miyoushe::ds2(EXCHANGE_SALT, timestamp, &body, "")
         .map_err(|failure| exchange_failure(&failure))?;
-    let client = miyoushe::Client::new(Duration::from_secs(30))
-        .map_err(|failure| exchange_failure(&failure))?;
-    let value = client
-        .send_json(
-            client
-                .post(EXCHANGE)
-                .header("accept", "application/json, text/plain, */*")
-                .header("content-type", "application/json")
-                .header("DS", ds)
-                .header(
-                    "user-agent",
-                    "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/2.119.2",
-                )
-                .header("x-rpc-app_id", APP_ID)
-                .header("x-rpc-app_version", "2.119.2")
-                .header("x-rpc-client_type", "2")
-                .header("x-rpc-game_biz", "bbs_cn")
-                .header("x-rpc-sdk_version", "2.44.0")
-                .header("x-rpc-account_version", "2.44.0")
-                .header("x-rpc-device_id", device)
-                .body(body),
-            None,
-            64 * 1024,
-        )
+    let headers = [
+        ("accept", "application/json, text/plain, */*"),
+        ("content-type", "application/json"),
+        ("DS", ds.as_str()),
+        (
+            "user-agent",
+            "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/2.119.2",
+        ),
+        ("x-rpc-app_id", APP_ID),
+        ("x-rpc-app_version", "2.119.2"),
+        ("x-rpc-client_type", "2"),
+        ("x-rpc-game_biz", "bbs_cn"),
+        ("x-rpc-sdk_version", "2.44.0"),
+        ("x-rpc-account_version", "2.44.0"),
+        ("x-rpc-device_id", device),
+    ];
+    let value = transport
+        .send(Request {
+            method: Method::Post,
+            url: EXCHANGE,
+            headers: &headers,
+            body: Some(&body),
+            cookie: None,
+            timeout: SERVICE_TIMEOUT,
+            limit: MAX_REPLY_BYTES,
+        })
         .await
         .map_err(|failure| exchange_failure(&failure))?;
     exchange_success(&value)?;
@@ -321,41 +400,52 @@ fn authorization_from_exchange(
     Ok(authorization)
 }
 
-pub fn verify_uid(authorization: &Authorization, device: &str) -> Result<String, String> {
+/// Resolves the unique game UID associated with the scanned authorization.
+pub async fn verify_uid(authorization: &Authorization, device: &str) -> Result<String, String> {
+    let transport = shared_transport()?;
+    within(verify_uid_with(transport, authorization, device)).await
+}
+
+async fn verify_uid_with(
+    transport: &dyn Transport,
+    authorization: &Authorization,
+    device: &str,
+) -> Result<String, String> {
     authorization.validate()?;
-    run(async {
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "系统时间异常")?
-            .as_secs();
-        // DS2 (client type 5 and 4X salt), as documented for the binding endpoint.
-        let digest = miyoushe::ds2(miyoushe::BINDING_SALT, timestamp, "", ROLE_QUERY)
-            .map_err(|failure| uid_failure(&failure))?;
-        let url = url::Url::parse(&format!(
-            "{ROLE_ORIGIN}/binding/api/getUserGameRolesByCookie?{ROLE_QUERY}"
-        ))
-        .map_err(|_| "游戏 UID 查询地址无效")?;
-        let client = miyoushe::Client::new(Duration::from_secs(30))
-            .map_err(|_| "无法初始化米游社服务".to_owned())?;
-        let value = client
-            .send_json(
-                client
-                    .get(url.as_str())
-                    .header("origin", ROLE_ORIGIN)
-                    .header("referer", "https://webstatic.mihoyo.com/")
-                    .header("x-rpc-client_type", "5")
-                    .header("x-rpc-app_version", "2.51.1")
-                    .header("x-rpc-device_id", device)
-                    .header("x-requested-with", "com.mihoyo.hyperion")
-                    .header("user-agent", "Mozilla/5.0 (Linux; Android 13; M2101K9C Build/TKQ1.220829.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 Mobile Safari/537.36 miHoYoBBS/2.51.1")
-                    .header("ds", digest),
-                Some(authorization.cookie_header.as_str()),
-                64 * 1024,
-            )
-            .await
-            .map_err(|failure| uid_failure(&failure))?;
-        unique_official_uid(&value)
-    })
+    let timestamp = miyoushe::unix_seconds().ok_or("系统时间异常")?;
+    // DS2 (client type 5 and 4X salt), as documented for the binding endpoint.
+    let digest = miyoushe::ds2(miyoushe::BINDING_SALT, timestamp, "", ROLE_QUERY)
+        .map_err(|failure| uid_failure(&failure))?;
+    let url = url::Url::parse(&format!(
+        "{ROLE_ORIGIN}/binding/api/getUserGameRolesByCookie?{ROLE_QUERY}"
+    ))
+    .map_err(|_| "游戏 UID 查询地址无效")?;
+    let headers = [
+        ("origin", ROLE_ORIGIN),
+        ("referer", "https://webstatic.mihoyo.com/"),
+        ("x-rpc-client_type", "5"),
+        ("x-rpc-app_version", "2.51.1"),
+        ("x-rpc-device_id", device),
+        ("x-requested-with", "com.mihoyo.hyperion"),
+        (
+            "user-agent",
+            "Mozilla/5.0 (Linux; Android 13; M2101K9C Build/TKQ1.220829.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 Mobile Safari/537.36 miHoYoBBS/2.51.1",
+        ),
+        ("ds", digest.as_str()),
+    ];
+    let value = transport
+        .send(Request {
+            method: Method::Get,
+            url: url.as_str(),
+            headers: &headers,
+            body: None,
+            cookie: Some(authorization.cookie_header.as_str()),
+            timeout: SERVICE_TIMEOUT,
+            limit: MAX_REPLY_BYTES,
+        })
+        .await
+        .map_err(|failure| uid_failure(&failure))?;
+    unique_official_uid(&value)
 }
 
 fn uid_failure(failure: &miyoushe::Failure) -> String {
@@ -403,26 +493,26 @@ fn unique_official_uid(value: &Value) -> Result<String, String> {
         .ok_or_else(|| "未查到该米哈游账号的游戏 UID".into())
 }
 
-pub fn check(authorization: &Authorization, device: &str) -> Result<bool, String> {
+/// Checks a saved account authorization with the remote `MiYouShe` service.
+pub async fn check(authorization: &Authorization, device: &str) -> Result<bool, String> {
+    within(check_with(&SdkPassport, authorization, device)).await
+}
+
+async fn check_with(
+    passport: &dyn Passport,
+    authorization: &Authorization,
+    device: &str,
+) -> Result<bool, String> {
     authorization.validate()?;
-    run(async {
-        let v4 = PassportV4Client::with_no_credential("https://passport-api-v4.mihoyo.com", None)
-            .map_err(|_| "无法初始化授权检查")?;
-        let body = JsonObject::default()
-            .try_into()
-            .map_err(|_| "无法创建授权检查请求")?;
-        let ltoken = v4
-            .get_passport_v4_session_api_client()
-            .verify_l_token(authorization.cookie_header.clone(), body, None)
-            .await;
-        verify("verifyLtoken", response(ltoken)?)?;
-        let cookie = client(device)?
-            .get_passport_web_session_api_client()
-            .verify_cookie_token(authorization.cookie_header.clone(), None)
-            .await;
-        verify("verifyCookieToken", response(cookie)?)?;
-        Ok(true)
-    })
+    let ltoken = passport
+        .verify_ltoken(authorization.cookie_header.as_str())
+        .await;
+    verify("verifyLtoken", ltoken?)?;
+    let cookie = passport
+        .verify_cookie_token(device, authorization.cookie_header.as_str())
+        .await;
+    verify("verifyCookieToken", cookie?)?;
+    Ok(true)
 }
 
 fn verify(action: &str, (status, value): (u16, Value)) -> Result<(), String> {
@@ -464,10 +554,81 @@ fn trace_session_response(action: &str, status: u16, value: &Value) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::miyoushe::test_transport::MemoryTransport;
     use serde_json::json;
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
 
     fn probe_device() -> String {
         crate::local_db::random_uuid()
+    }
+
+    /// Scripted Passport adapter used by the QR orchestration tests.
+    struct ScriptedPassport {
+        create: Reply,
+        statuses: Mutex<VecDeque<Reply>>,
+        ltokens: Mutex<VecDeque<Reply>>,
+        cookies: Mutex<VecDeque<Reply>>,
+    }
+
+    impl ScriptedPassport {
+        fn new(create: Reply, statuses: Vec<Reply>) -> Self {
+            Self {
+                create,
+                statuses: Mutex::new(statuses.into()),
+                ltokens: Mutex::new(VecDeque::new()),
+                cookies: Mutex::new(VecDeque::new()),
+            }
+        }
+
+        fn with_checks(self, ltokens: Vec<Reply>, cookies: Vec<Reply>) -> Self {
+            Self {
+                ltokens: Mutex::new(ltokens.into()),
+                cookies: Mutex::new(cookies.into()),
+                ..self
+            }
+        }
+
+        fn next(replies: &Mutex<VecDeque<Reply>>) -> Reply {
+            match replies.lock() {
+                Ok(mut replies) => replies.pop_front().unwrap_or(Err("缺少脚本响应".into())),
+                Err(_) => Err("脚本响应不可用".into()),
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Passport for ScriptedPassport {
+        async fn create(&self, _device: &str) -> Reply {
+            self.create.clone()
+        }
+
+        async fn status(&self, _qr: &QrSession) -> Reply {
+            Self::next(&self.statuses)
+        }
+
+        async fn verify_ltoken(&self, _cookie: &str) -> Reply {
+            Self::next(&self.ltokens)
+        }
+
+        async fn verify_cookie_token(&self, _device: &str, _cookie: &str) -> Reply {
+            Self::next(&self.cookies)
+        }
+    }
+
+    fn qr_reply(status: &str) -> (u16, Value) {
+        (
+            200,
+            json!({"retcode": 0, "message": "OK", "data": {"status": status}}),
+        )
+    }
+
+    fn qr_url() -> String {
+        format!(
+            "https://user.mihoyo.com/login-platform/mobile.html?expire={}",
+            u64::MAX
+        )
     }
 
     #[test]
@@ -572,6 +733,10 @@ mod tests {
             Err("米游社服务需要人机验证（服务代码 1034），请稍后重试".into())
         );
         assert_eq!(
+            super::exchange_success(&json!({"retcode":0,"data":{"risk_code":1034}})),
+            Err("米游社服务需要人机验证（服务代码 1034），请稍后重试".into())
+        );
+        assert_eq!(
             super::exchange_success(&json!({"retcode":-1,"message":"当前操作频繁"})),
             Err("米游社服务失败（服务代码 -1）".into())
         );
@@ -603,42 +768,225 @@ mod tests {
         assert!(super::authorization_from_exchange("123", "mid-1", "cookie", "a;b=c").is_err());
         Ok(())
     }
-    #[test]
+
+    #[tokio::test]
+    async fn creates_expires_and_cancels_qr_sessions_from_the_passport_replies() {
+        let passport = ScriptedPassport::new(
+            Ok((
+                200,
+                json!({"retcode":0,"data":{"url": qr_url(), "ticket": "ticket-1"}}),
+            )),
+            vec![
+                Ok(qr_reply("Created")),
+                Ok((200, json!({"retcode":-3501,"message":"二维码已过期"}))),
+                Ok((200, json!({"retcode":-3505,"message":"已取消"}))),
+            ],
+        );
+        let qr = match create_with(&passport, "device-1").await {
+            Ok(qr) => qr,
+            Err(error) => panic!("qr creation failed: {error}"),
+        };
+        assert_eq!(qr.url, qr_url());
+        assert_eq!(qr.ticket, "ticket-1");
+        assert_eq!(qr.device, "device-1");
+        let transport = MemoryTransport::new(vec![]);
+
+        assert!(matches!(
+            poll_with(&passport, &transport, &qr).await,
+            Ok(QrStatus::Waiting)
+        ));
+        assert!(matches!(
+            poll_with(&passport, &transport, &qr).await,
+            Ok(QrStatus::Expired)
+        ));
+        assert!(matches!(
+            poll_with(&passport, &transport, &qr).await,
+            Ok(QrStatus::Cancelled)
+        ));
+    }
+
+    #[tokio::test]
+    async fn polls_scanned_then_confirms_and_exchanges_both_tokens() {
+        let passport = ScriptedPassport::new(
+            Ok((
+                200,
+                json!({"retcode":0,"data":{"url": qr_url(), "ticket": "ticket-1"}}),
+            )),
+            vec![
+                Ok(qr_reply("Scanned")),
+                Ok((
+                    200,
+                    json!({
+                        "retcode": 0,
+                        "message": "OK",
+                        "data": {
+                            "status": "Confirmed",
+                            "user_info": {"aid": "10001", "mid": "mid-1"},
+                            "tokens": [{"token": "stoken-1", "token_type": 1}]
+                        }
+                    }),
+                )),
+            ],
+        );
+        let transport = MemoryTransport::new(vec![
+            Ok(json!({"retcode":0,"data":{"token":{"token_type":4,"token":"v2_cookie"}}})),
+            Ok(json!({"retcode":0,"data":{"token":{"token_type":2,"token":"v2_login"}}})),
+        ]);
+        let Ok(qr) = create_with(&passport, "device-1").await else {
+            panic!("qr creation failed");
+        };
+
+        assert!(matches!(
+            poll_with(&passport, &transport, &qr).await,
+            Ok(QrStatus::Scanned)
+        ));
+        let confirmed = poll_with(&passport, &transport, &qr).await;
+        let Ok(QrStatus::Confirmed(authorization)) = confirmed else {
+            panic!("expected a confirmed authorization");
+        };
+        assert_eq!(authorization.account_id, "10001");
+        assert!(
+            authorization
+                .cookie_header
+                .contains("cookie_token=v2_cookie")
+        );
+        assert!(authorization.cookie_header.contains("ltoken=v2_login"));
+        assert_eq!(
+            authorization.community_cookie.as_deref(),
+            Some("stuid=10001; stoken=stoken-1; mid=mid-1")
+        );
+        assert_eq!(transport.requests().len(), 2);
+        assert_eq!(transport.requests()[0].method, Method::Post);
+        assert!(
+            transport.requests()[0]
+                .body
+                .as_deref()
+                .is_some_and(|body| body.contains("\"dst_token_type\":4"))
+        );
+        assert!(
+            transport.requests()[1]
+                .body
+                .as_deref()
+                .is_some_and(|body| body.contains("\"dst_token_type\":2"))
+        );
+    }
+
+    #[tokio::test]
+    async fn stops_qr_confirmation_when_the_exchange_requires_verification() {
+        let passport = ScriptedPassport::new(
+            Ok((
+                200,
+                json!({"retcode":0,"data":{"url": qr_url(), "ticket": "ticket-1"}}),
+            )),
+            vec![Ok((
+                200,
+                json!({
+                    "retcode": 0,
+                    "data": {
+                        "status": "Confirmed",
+                        "user_info": {"aid": "10001", "mid": "mid-1"},
+                        "tokens": [{"token": "stoken-1", "token_type": 1}]
+                    }
+                }),
+            ))],
+        );
+        let transport =
+            MemoryTransport::new(vec![Ok(json!({"retcode":0,"data":{"risk_code":1034}}))]);
+        let Ok(qr) = create_with(&passport, "device-1").await else {
+            panic!("qr creation failed");
+        };
+
+        match poll_with(&passport, &transport, &qr).await {
+            Err(error) => assert_eq!(error, "米游社服务需要人机验证（服务代码 1034），请稍后重试"),
+            Ok(_) => panic!("expected a risk-control failure"),
+        }
+        assert_eq!(transport.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_a_new_scan_when_the_exchange_authorization_expires() {
+        let passport = ScriptedPassport::new(
+            Ok((
+                200,
+                json!({"retcode":0,"data":{"url": qr_url(), "ticket": "ticket-1"}}),
+            )),
+            vec![Ok((
+                200,
+                json!({
+                    "retcode": 0,
+                    "data": {
+                        "status": "Confirmed",
+                        "user_info": {"aid": "10001", "mid": "mid-1"},
+                        "tokens": [{"token": "stoken-1", "token_type": 1}]
+                    }
+                }),
+            ))],
+        );
+        let transport = MemoryTransport::new(vec![Ok(json!({"retcode":-100}))]);
+        let Ok(qr) = create_with(&passport, "device-1").await else {
+            panic!("qr creation failed");
+        };
+
+        match poll_with(&passport, &transport, &qr).await {
+            Err(error) => assert_eq!(error, "米游社登录状态失效，请重新扫码"),
+            Ok(_) => panic!("expected an authorization fallback"),
+        }
+    }
+
+    #[tokio::test]
+    async fn verifies_both_saved_tokens_for_the_authorization_check() {
+        let authorization = Authorization {
+            account_id: "10001".into(),
+            cookie_header: "ltoken_v2=login; cookie_token_v2=cookie".into(),
+            community_cookie: None,
+        };
+        let passport = ScriptedPassport::new(Err("unused".into()), vec![]).with_checks(
+            vec![Ok((200, json!({"retcode":0})))],
+            vec![Ok((200, json!({"retcode":0})))],
+        );
+
+        assert_eq!(
+            check_with(&passport, &authorization, "device-1").await,
+            Ok(true)
+        );
+    }
+
+    #[tokio::test]
     #[ignore = "requires live Mihoyo service"]
-    fn live_unconfirmed_qr() -> Result<(), Box<dyn std::error::Error>> {
+    async fn live_unconfirmed_qr() -> Result<(), Box<dyn std::error::Error>> {
         let device = probe_device();
         for _ in 0..2 {
-            let qr = super::create(&device)?;
+            let qr = super::create(&device).await?;
             assert_eq!(qr.device, device);
-            assert!(matches!(super::poll(&qr)?, super::QrStatus::Waiting));
+            assert!(matches!(super::poll(&qr).await?, super::QrStatus::Waiting));
         }
         Ok(())
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "requires the live MiYouShe role service"]
-    fn live_role_lookup_rejects_invalid_cookies() {
+    async fn live_role_lookup_rejects_invalid_cookies() {
         let authorization = super::Authorization {
             account_id: "0".into(),
             cookie_header: "account_id=0; cookie_token=invalid; ltuid=0; ltoken=invalid".into(),
             community_cookie: None,
         };
         assert_eq!(
-            super::verify_uid(&authorization, &probe_device()),
+            super::verify_uid(&authorization, &probe_device()).await,
             Err("米游社服务失败（服务代码 -100）".into())
         );
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "requires the live passport service"]
-    fn live_passport_rejects_invalid_tokens() {
+    async fn live_passport_rejects_invalid_tokens() {
         let authorization = super::Authorization {
             account_id: "0".into(),
             cookie_header: "account_id_v2=0; ltoken_v2=invalid; cookie_token_v2=invalid".into(),
             community_cookie: None,
         };
         assert_eq!(
-            super::check(&authorization, &probe_device()),
+            super::check(&authorization, &probe_device()).await,
             Err("暂时无法验证授权（服务代码 -100）；可重试或重新扫码".into())
         );
     }

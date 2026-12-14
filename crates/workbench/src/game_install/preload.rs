@@ -7,10 +7,10 @@
 //! update flow live in the Windows adapter; a finished preload download is
 //! never applied automatically.
 //!
-//! Whether the official service actually publishes an ahead-of-release patch
-//! build during a preload window is pending real-service verification; until
-//! then discovery simply reports that no preload version is available instead
-//! of guessing a target.
+//! Whether the official service publishes an ahead-of-release patch build is
+//! read from the `pre_download` branch by the Windows adapter; this module
+//! compares the installed version, the release tag, and that patch target
+//! without guessing one when the branch is absent or not ahead.
 
 use super::update::{
     FullReason, PatchPlan, RollbackReport, UpdateControl, UpdateProgress, UpdateStage, Version,

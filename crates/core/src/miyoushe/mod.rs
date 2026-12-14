@@ -4,9 +4,21 @@
 //! common HTTP client, cookie handling, bounded JSON reads, retcode/risk-control rules,
 //! and the Passport SDK response adapter.
 
+#[doc(hidden)]
+pub mod community_sign_in;
+#[doc(hidden)]
+pub mod game_sign_in;
+#[doc(hidden)]
+pub mod materials;
+#[doc(hidden)]
+pub mod sign_in;
+#[cfg(test)]
+pub(crate) mod test_transport;
+
 use azure_core::http::Response as SdkResponse;
-use reqwest::{Client as HttpClient, RequestBuilder, Response, StatusCode, header};
+use reqwest::{Client as HttpClient, Response, StatusCode, header};
 use serde_json::Value;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uigf_mihoyo::ds::{DsGeneration, DsSigningOptions};
 
@@ -55,50 +67,94 @@ pub enum Outcome {
     Rejected(i64),
 }
 
+/// HTTP method used by one protocol request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Method {
+    /// A GET request without a body.
+    Get,
+    /// A POST request that may carry a JSON body.
+    Post,
+}
+
+/// One credentialed request sent through a [`Transport`].
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    /// Selects the HTTP method.
+    pub method: Method,
+    /// Contains the absolute endpoint URL.
+    pub url: &'a str,
+    /// Contains the protocol headers; the Cookie header is attached separately.
+    pub headers: &'a [(&'a str, &'a str)],
+    /// Contains an optional request body.
+    pub body: Option<&'a str>,
+    /// Contains the sensitive Cookie header value for authorized endpoints.
+    pub cookie: Option<&'a str>,
+    /// Bounds how long the request may take.
+    pub timeout: Duration,
+    /// Bounds the reply size in bytes.
+    pub limit: usize,
+}
+
+/// Sends protocol requests and returns their bounded JSON replies.
+///
+/// Production uses [`Client`]; tests substitute an in-memory adapter so multi-step
+/// protocol orchestration runs without network access.
+#[async_trait::async_trait]
+pub trait Transport: Send + Sync {
+    /// Sends one request and reads its bounded JSON reply.
+    async fn send(&self, request: Request<'_>) -> Result<Value, Failure>;
+}
+
 /// HTTP client configured for credentialed `MiYouShe` exchanges.
 pub struct Client {
     inner: HttpClient,
 }
 
 impl Client {
-    /// Builds a client that disables redirects and retries and applies `timeout` per request.
-    pub fn new(timeout: Duration) -> Result<Self, Failure> {
+    /// Builds a client that disables redirects and retries.
+    pub fn new() -> Result<Self, Failure> {
         HttpClient::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
-            .timeout(timeout)
             .build()
             .map(|inner| Self { inner })
             .map_err(|_| Failure::Client)
     }
 
-    /// Starts a GET request with this client.
-    pub fn get(&self, url: &str) -> RequestBuilder {
-        self.inner.get(url)
+    /// Returns the process-wide client shared by every `MiYouShe` adapter.
+    pub fn shared() -> Result<&'static Self, Failure> {
+        static CLIENT: OnceLock<Result<Client, Failure>> = OnceLock::new();
+        CLIENT
+            .get_or_init(Client::new)
+            .as_ref()
+            .map_err(Clone::clone)
     }
+}
 
-    /// Starts a POST request with this client.
-    pub fn post(&self, url: &str) -> RequestBuilder {
-        self.inner.post(url)
-    }
-
-    /// Sends a request with an optional sensitive Cookie header and reads bounded JSON.
-    pub async fn send_json(
-        &self,
-        mut request: RequestBuilder,
-        cookie: Option<&str>,
-        limit: usize,
-    ) -> Result<Value, Failure> {
-        if let Some(cookie) = cookie {
-            request = request.header(header::COOKIE, cookie_header(cookie)?);
+#[async_trait::async_trait]
+impl Transport for Client {
+    async fn send(&self, request: Request<'_>) -> Result<Value, Failure> {
+        let mut builder = match request.method {
+            Method::Get => self.inner.get(request.url),
+            Method::Post => self.inner.post(request.url),
+        };
+        builder = builder.timeout(request.timeout);
+        for (name, value) in request.headers {
+            builder = builder.header(*name, *value);
         }
-        let mut reply = request.send().await.map_err(|error| transport(&error))?;
+        if let Some(cookie) = request.cookie {
+            builder = builder.header(header::COOKIE, cookie_header(cookie)?);
+        }
+        if let Some(body) = request.body {
+            builder = builder.body(body.to_owned());
+        }
+        let mut reply = builder.send().await.map_err(|error| transport(&error))?;
         match reply.status() {
             StatusCode::UNAUTHORIZED => return Err(Failure::Authorization),
             status if !status.is_success() => return Err(Failure::Http(status.as_u16())),
             _ => {}
         }
-        read_json(&mut reply, limit).await
+        read_json(&mut reply, request.limit).await
     }
 }
 
@@ -169,9 +225,36 @@ pub fn retcode(value: &Value) -> Result<i64, Failure> {
     value["retcode"].as_i64().ok_or(Failure::MissingCode)
 }
 
+/// Reads the risk-control marker carried by a reply, if the service raised one.
+fn risk_code(value: &Value) -> Option<i64> {
+    let data = &value["data"];
+    let marker = |field: &Value| -> Option<i64> {
+        if let Some(code) = field.as_i64() {
+            return (code != 0).then_some(code);
+        }
+        if let Some(text) = field.as_str() {
+            return (!text.is_empty() && text != "0").then_some(1034);
+        }
+        (field.as_bool() == Some(true)).then_some(1034)
+    };
+    marker(&data["risk_code"])
+        .or_else(|| marker(&value["risk_code"]))
+        .or_else(|| marker(&data["is_risk"]))
+        .or_else(|| marker(&data["captcha"]))
+        .or_else(|| marker(&value["captcha"]))
+}
+
+/// Reports whether a reply carries a risk-control or captcha marker.
+pub fn has_risk_marker(value: &Value) -> bool {
+    risk_code(value).is_some()
+}
+
 /// Applies the shared authorization and risk-control rules to a JSON reply.
 pub fn classify(value: &Value) -> Result<Outcome, Failure> {
     let code = retcode(value)?;
+    if let Some(risk) = risk_code(value) {
+        return Err(Failure::Verification(risk));
+    }
     let message = value["message"].as_str().unwrap_or_default();
     let verification = message.contains("验证码") || message.contains("人机验证");
     Ok(match code {
@@ -180,6 +263,15 @@ pub fn classify(value: &Value) -> Result<Outcome, Failure> {
         1034 => return Err(Failure::Verification(1034)),
         code if verification => return Err(Failure::Verification(code)),
         code => Outcome::Rejected(code),
+    })
+}
+
+/// Detects the message phrase that sign-in endpoints use for an already completed day.
+pub fn already_signed(value: &Value) -> bool {
+    value["message"].as_str().is_some_and(|message| {
+        ["已签到", "已经签到", "请勿重复签到"]
+            .iter()
+            .any(|phrase| message.contains(phrase))
     })
 }
 
@@ -231,6 +323,39 @@ mod tests {
             Ok(Outcome::Rejected(-1))
         );
         assert_eq!(classify(&json!({"data": null})), Err(Failure::MissingCode));
+    }
+
+    #[test]
+    fn unified_classification_recognizes_risk_markers_for_every_protocol() {
+        assert!(has_risk_marker(&json!({"data": {"risk_code": 1034}})));
+        assert!(has_risk_marker(&json!({"data": {"is_risk": true}})));
+        assert!(has_risk_marker(
+            &json!({"data": {"captcha": "请完成验证码"}})
+        ));
+        assert!(!has_risk_marker(&json!({"data": {"risk_code": 0}})));
+        assert!(!has_risk_marker(&json!({"data": null})));
+        assert_eq!(
+            classify(&json!({"retcode": 0, "data": {"risk_code": 1034}})),
+            Err(Failure::Verification(1034))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": 0, "data": {"is_risk": true}})),
+            Err(Failure::Verification(1034))
+        );
+    }
+
+    #[test]
+    fn detects_the_shared_already_signed_message_phrase() {
+        assert!(already_signed(
+            &json!({"retcode": -1, "message": "今日已签到"})
+        ));
+        assert!(already_signed(
+            &json!({"retcode": -1, "message": "请勿重复签到"})
+        ));
+        assert!(!already_signed(
+            &json!({"retcode": -1, "message": "活动未开始"})
+        ));
+        assert!(!already_signed(&json!({"retcode": -1})));
     }
 
     #[test]
@@ -309,7 +434,8 @@ mod tests {
     }
 
     #[test]
-    fn builds_a_client_for_supported_timeouts() {
-        assert!(Client::new(Duration::from_secs(1)).is_ok());
+    fn builds_a_shared_client_once() {
+        assert!(Client::new().is_ok());
+        assert!(Client::shared().is_ok());
     }
 }

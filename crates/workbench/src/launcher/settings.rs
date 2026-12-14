@@ -300,8 +300,26 @@ impl SettingsRuntime {
         app_data: &Result<AppDataDir, String>,
         library: Option<LibraryServices>,
     ) -> Self {
+        Self::build(app_data, library, true)
+    }
+
+    /// Keeps appearance preferences in memory, without reading or writing
+    /// `settings.json`: layout tests exercise the UI, not persistence.
+    #[cfg(test)]
+    pub(super) fn in_memory(
+        app_data: &Result<AppDataDir, String>,
+        library: Option<LibraryServices>,
+    ) -> Self {
+        Self::build(app_data, library, false)
+    }
+
+    fn build(
+        app_data: &Result<AppDataDir, String>,
+        library: Option<LibraryServices>,
+        persist: bool,
+    ) -> Self {
         let (path, data_dir, settings, notice, read_only, load_is_error) = match app_data {
-            Ok(directory) => {
+            Ok(directory) if persist => {
                 let path = directory.settings_path();
                 let loaded = load_at(&path);
                 let notice = loaded.notice_message();
@@ -314,6 +332,14 @@ impl SettingsRuntime {
                     false,
                 )
             }
+            Ok(directory) => (
+                None,
+                Some(directory.root().to_path_buf()),
+                LauncherSettings::default(),
+                None,
+                false,
+                false,
+            ),
             Err(error) => {
                 log::warn!("启动器数据目录不可用：{error}");
                 (
