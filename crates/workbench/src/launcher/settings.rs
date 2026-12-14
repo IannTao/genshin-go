@@ -1,16 +1,18 @@
-use super::{DesktopHost, LibraryServices, LoginItemState, WorkbenchAppearance};
-use crate::diagnostics::{self, DiagnosticsRequest};
+mod app_update;
+mod library;
+mod preferences;
+mod startup;
+
+use super::{DesktopHost, LibraryServices};
+#[cfg(target_os = "windows")]
+use crate::app_update::{AppUpdateService, UpdatePhase, UpdateState};
 use crate::error_text::{
     banner_for_text, banner_for_text_with_id, local_db, status_banner, status_banner_with_id,
 };
+#[cfg(target_os = "windows")]
+use crate::image_cache::CacheLimit;
 use crate::local_db::AppDataDir;
 use crate::settings::Settings;
-#[cfg(target_os = "windows")]
-use crate::{
-    app_update::{AppUpdateService, InstallOutcome, UpdatePhase, UpdateState},
-    encyclopedia::{Encyclopedia, RefreshOutcome, Source, Status},
-    image_cache::{CacheLimit, ImageCache},
-};
 #[cfg(target_os = "windows")]
 use genshin_go_core::settings::UpdateChannel;
 use genshin_go_core::settings::{
@@ -21,23 +23,21 @@ use genshin_go_ui::components::{
     confirm_dialog, focusable_button, hairline, pill_badge_with_text_id, segment_button,
     segmented_control, toggle_switch,
 };
-use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, PRIMARY_BG, PRIMARY_INK, Tone,
 };
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::progress;
-use nsh_core::element::desktop::current_window;
-#[cfg(target_os = "windows")]
-use nsh_core::element::desktop::quit;
-use nsh_core::element::pick_save_path;
-use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    rc::Rc,
-};
+use std::{path::PathBuf, rc::Rc};
+
+#[cfg(target_os = "windows")]
+use self::app_update::{AppUpdateController, update_failure_needs_release, update_skip_version};
+#[cfg(target_os = "windows")]
+use self::library::LibraryController;
+pub(super) use self::preferences::PreferencesController;
+use self::preferences::log_level_label;
+use self::startup::LoginItemController;
 
 #[cfg(target_os = "windows")]
 const CACHE_LIMIT_OPTIONS: [(CacheLimit, &str, &str); 4] = [
@@ -77,13 +77,6 @@ impl SettingsStore {
 
     /// Reads the application-update preferences without subscribing the caller
     /// to settings changes; startup wiring must not re-render the whole shell.
-    #[cfg_attr(
-        not(all(target_os = "windows", not(test))),
-        expect(
-            dead_code,
-            reason = "startup update wiring only runs in the native Windows build"
-        )
-    )]
     pub(super) fn app_update(self) -> AppUpdateSettings {
         self.settings.get_untracked().updates.app
     }
@@ -137,156 +130,15 @@ impl SettingsStore {
     }
 }
 
-/// Owns the shared runtime services needed by the Settings page.
+/// Owns the shared runtime services and controllers needed by the Settings page.
 #[derive(Clone)]
 pub(super) struct SettingsRuntime {
     store: SettingsStore,
-    advanced: AdvancedSettingsUi,
+    preferences: PreferencesController,
     #[cfg(target_os = "windows")]
-    update: Option<UpdateRuntime>,
+    update: Option<AppUpdateController>,
     #[cfg(target_os = "windows")]
-    library: Option<LibraryRuntime>,
-}
-
-/// UI state that must survive page re-renders and tab switches.
-#[derive(Clone, Copy)]
-struct AdvancedSettingsUi {
-    expanded: Signal<bool>,
-    message: Signal<String>,
-    confirming_reset: Signal<bool>,
-    reset_handle: Signal<Option<FocusHandle>>,
-}
-
-/// Application-update state mirrored into the Settings page.
-///
-/// The service is the source of truth; the signal is refreshed by a light
-/// background poll so download progress and helper results appear without the
-/// UI duplicating any update logic.
-#[cfg(target_os = "windows")]
-#[derive(Clone)]
-struct UpdateRuntime {
-    service: AppUpdateService,
-    state: Signal<UpdateState>,
-    notes_expanded: Signal<bool>,
-    confirming_beta: Signal<bool>,
-    confirming_rollback: Signal<bool>,
-    beta_handle: Rc<std::cell::Cell<Option<FocusHandle>>>,
-    rollback_handle: Rc<std::cell::Cell<Option<FocusHandle>>>,
-    message: Signal<String>,
-}
-
-#[cfg(target_os = "windows")]
-impl UpdateRuntime {
-    fn new(service: AppUpdateService) -> Self {
-        let state = signal(service.state());
-        let polled = state;
-        let polled_service = service.clone();
-        spawn(async move {
-            loop {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                let Some(current) = polled.try_get() else {
-                    break;
-                };
-                let next = polled_service.state();
-                if current != next && !polled.try_set(next) {
-                    break;
-                }
-            }
-        });
-        Self {
-            service,
-            state,
-            notes_expanded: signal(false),
-            confirming_beta: signal(false),
-            confirming_rollback: signal(false),
-            beta_handle: Rc::new(std::cell::Cell::new(None)),
-            rollback_handle: Rc::new(std::cell::Cell::new(None)),
-            message: signal(String::new()),
-        }
-    }
-
-    fn refresh(&self) {
-        let _ = self.state.try_set(self.service.state());
-    }
-
-    fn check(&self, channel: UpdateChannel) {
-        self.run_check(channel, false);
-    }
-
-    fn switch_channel(&self, channel: UpdateChannel) {
-        self.run_check(channel, true);
-    }
-
-    fn run_check(&self, channel: UpdateChannel, after_switch: bool) {
-        let update = self.clone();
-        let _ = update.message.try_set(String::new());
-        spawn(async move {
-            let result = if after_switch {
-                update.service.check_after_channel_switch(channel).await
-            } else {
-                update.service.check_now(channel).await
-            };
-            if let Err(error) = result {
-                log::debug!("应用更新检查失败：{error}");
-            }
-            update.refresh();
-        });
-    }
-
-    fn cancel(&self) {
-        if !self.service.cancel() {
-            let _ = self.message.try_set("当前没有正在进行的更新下载。".into());
-        }
-    }
-
-    fn skip(&self, version: &str) {
-        self.service.skip_version(version);
-        self.refresh();
-    }
-
-    fn install(&self, quit_after_start: bool) {
-        let update = self.clone();
-        match update.service.install_downloaded() {
-            Ok(InstallOutcome::Simulated) => {
-                update.refresh();
-                let _ = update.message.try_set("已模拟安装更新包。".into());
-            }
-            Ok(InstallOutcome::Started) => {
-                update.refresh();
-                let _ = update
-                    .message
-                    .try_set("正在退出并安装更新，重启后会运行新版本。".into());
-                if quit_after_start {
-                    quit();
-                }
-            }
-            Err(error) => {
-                update.refresh();
-                let _ = update.message.try_set(friendly_update_failure(&error));
-            }
-        }
-    }
-
-    fn rollback(&self) {
-        let update = self.clone();
-        match update.service.rollback() {
-            Ok(InstallOutcome::Simulated) => {
-                update.refresh();
-                let _ = update.message.try_set("已模拟回滚。".into());
-            }
-            Ok(InstallOutcome::Started) => {
-                update.refresh();
-                let _ = update
-                    .message
-                    .try_set("正在退出并回滚，重启后会运行旧版本。".into());
-                quit();
-            }
-            Err(error) => {
-                update.refresh();
-                let _ = update.message.try_set(friendly_update_failure(&error));
-            }
-        }
-    }
+    library: Option<LibraryController>,
 }
 
 impl SettingsRuntime {
@@ -320,36 +172,31 @@ impl SettingsRuntime {
             load_is_error,
             save_error: signal(None),
         };
-        let advanced = AdvancedSettingsUi {
-            expanded: signal(false),
-            message: signal("暂无操作结果。".to_owned()),
-            confirming_reset: signal(false),
-            reset_handle: signal(None),
-        };
+        let preferences = PreferencesController::new(store);
         #[cfg(target_os = "windows")]
         {
             Self {
                 store,
-                advanced,
+                preferences,
                 update: None,
-                library: library.map(LibraryRuntime::open),
+                library: library.map(|services| LibraryController::new(services, store)),
             }
         }
         #[cfg(not(target_os = "windows"))]
         {
             let _ = library;
-            Self { store, advanced }
+            Self { store, preferences }
         }
     }
 
     /// Attaches the application-update session opened by the shell.
     #[cfg(target_os = "windows")]
     pub(super) fn set_app_update(&mut self, service: Option<AppUpdateService>) {
-        self.update = service.map(UpdateRuntime::new);
+        self.update = service.map(|service| AppUpdateController::new(service, self.store));
     }
 
     #[cfg(target_os = "windows")]
-    fn update(&self) -> Option<UpdateRuntime> {
+    fn update(&self) -> Option<AppUpdateController> {
         self.update.clone()
     }
 
@@ -357,20 +204,17 @@ impl SettingsRuntime {
         self.store
     }
 
-    fn advanced(&self) -> AdvancedSettingsUi {
-        self.advanced
+    pub(super) fn preferences(&self) -> PreferencesController {
+        self.preferences
     }
 
     /// Returns the loaded encyclopedia pack version for local diagnostics.
     pub(super) fn encyclopedia_version(&self) -> Option<String> {
         #[cfg(target_os = "windows")]
         {
-            self.library.as_ref().and_then(|library| {
-                library
-                    .status
-                    .get_untracked()
-                    .map(|status| status.game_version)
-            })
+            self.library
+                .as_ref()
+                .and_then(LibraryController::encyclopedia_version)
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -381,167 +225,10 @@ impl SettingsRuntime {
     #[cfg(all(target_os = "windows", not(test)))]
     pub(super) fn auto_refresh_if_needed(&self) {
         if let Some(library) = &self.library {
-            library.auto_refresh(self.store.settings().updates.encyclopedia.auto_check);
+            library.auto_refresh_if_needed();
         }
     }
 }
-
-#[cfg(all(target_os = "windows", not(test)))]
-const ENCYCLOPEDIA_AUTO_REFRESH_ENV: &str = "GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH";
-
-/// Resolves the startup check from the saved preference and the developer override.
-///
-/// The test/development environment variable wins when it is set; otherwise the
-/// saved setting decides, and the settings default is already `true`.
-#[cfg(any(target_os = "windows", test))]
-fn resolve_auto_refresh(configured: bool, override_value: Option<&str>) -> bool {
-    override_value.map_or(configured, |value| {
-        !matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "off" | "none" | "false" | "0"
-        )
-    })
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Clone)]
-struct LibraryRuntime {
-    encyclopedia: Result<Encyclopedia, String>,
-    image_cache: ImageCache,
-    status: Signal<Option<Status>>,
-    refreshing: Signal<bool>,
-    refresh_message: Signal<String>,
-    used_bytes: Signal<u64>,
-    limit: Signal<CacheLimit>,
-    cache_message: Signal<String>,
-    confirming_reset: Signal<bool>,
-    reset_handle: Signal<Option<FocusHandle>>,
-}
-
-#[cfg(target_os = "windows")]
-impl LibraryRuntime {
-    fn open(services: LibraryServices) -> Self {
-        let LibraryServices {
-            encyclopedia,
-            image_cache,
-        } = services;
-        let status = encyclopedia.as_ref().ok().map(Encyclopedia::status);
-        let refresh_message = encyclopedia.as_ref().err().cloned().unwrap_or_default();
-        let used_bytes = image_cache.used_bytes();
-        let limit = image_cache.limit();
-        Self {
-            encyclopedia,
-            image_cache,
-            status: signal(status),
-            refreshing: signal(false),
-            refresh_message: signal(refresh_message),
-            used_bytes: signal(used_bytes),
-            limit: signal(limit),
-            cache_message: signal(String::new()),
-            confirming_reset: signal(false),
-            reset_handle: signal(None),
-        }
-    }
-
-    #[cfg(not(test))]
-    fn auto_refresh(&self, configured: bool) {
-        let override_value = std::env::var(ENCYCLOPEDIA_AUTO_REFRESH_ENV).ok();
-        let enabled = resolve_auto_refresh(configured, override_value.as_deref());
-        if enabled
-            && self
-                .encyclopedia
-                .as_ref()
-                .is_ok_and(Encyclopedia::needs_refresh)
-        {
-            self.refresh();
-        }
-    }
-
-    fn refresh(&self) {
-        let Ok(encyclopedia) = self.encyclopedia.clone() else {
-            return;
-        };
-        if self.refreshing.get_untracked() {
-            return;
-        }
-        self.refreshing.set(true);
-        let status = self.status;
-        let refreshing = self.refreshing;
-        let message = self.refresh_message;
-        spawn(async move {
-            let outcome = encyclopedia.refresh().await;
-            let next = encyclopedia.status();
-            status.set(Some(next.clone()));
-            refreshing.set(false);
-            message.set(match outcome {
-                RefreshOutcome::Updated => {
-                    format!("资料包已更新到版本 {}", next.game_version)
-                }
-                RefreshOutcome::Failed(_) => String::new(),
-                RefreshOutcome::LocalOverride => "当前使用自定义资料包，无需在线更新".into(),
-                RefreshOutcome::Busy => "正在检查更新，请稍候".into(),
-            });
-        });
-    }
-
-    fn set_limit(&self, limit: CacheLimit) {
-        match self.image_cache.set_limit(limit) {
-            Ok(()) => {
-                self.limit.set(self.image_cache.limit());
-                self.used_bytes.set(self.image_cache.used_bytes());
-                self.cache_message.set(String::new());
-            }
-            Err(error) => self.cache_message.set(error),
-        }
-    }
-
-    fn clear_cache(&self) {
-        match self.image_cache.clear() {
-            Ok(()) => {
-                self.used_bytes.set(self.image_cache.used_bytes());
-                self.cache_message.set("已清理图片缓存".into());
-            }
-            Err(error) => self.cache_message.set(error),
-        }
-    }
-
-    fn confirm_reset_encyclopedia(&self) {
-        if !self.confirming_reset.get_untracked() {
-            self.confirming_reset.set(true);
-        }
-    }
-
-    fn cancel_reset_encyclopedia(&self) {
-        if self.confirming_reset.get_untracked() {
-            self.confirming_reset.set(false);
-        }
-    }
-
-    fn perform_reset_encyclopedia(&self) {
-        self.confirming_reset.set(false);
-        self.reset_encyclopedia();
-    }
-
-    fn reset_encyclopedia(&self) {
-        let result = match self.encyclopedia.as_ref() {
-            Ok(encyclopedia) => encyclopedia.reset_cache(),
-            Err(error) => Err(error.clone()),
-        };
-        match result {
-            Ok(()) => {
-                if let Ok(encyclopedia) = &self.encyclopedia {
-                    self.status.set(Some(encyclopedia.status()));
-                }
-                self.refresh_message
-                    .set("已重置资料包缓存，当前使用内置资料".into());
-            }
-            Err(error) => self
-                .refresh_message
-                .set(format!("重置资料包缓存失败：{error}")),
-        }
-    }
-}
-
 fn settings_card(title: &'static str, description: &'static str, controls: View) -> View {
     card_surface()
         .gap_2()
@@ -591,77 +278,19 @@ fn settings_tab(
     genshin_go_ui::keyboard::register_button(button, Rc::new(action), None).0
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LoginItemView {
-    Loading,
-    Enabled,
-    Disabled,
-    Unavailable,
-}
+fn startup_settings_card(
+    preferences: PreferencesController,
+    desktop: Option<Rc<dyn DesktopHost>>,
+) -> View {
+    let login = LoginItemController::new(desktop);
+    login.mount();
 
-impl From<LoginItemState> for LoginItemView {
-    fn from(state: LoginItemState) -> Self {
-        match state {
-            LoginItemState::Enabled => Self::Enabled,
-            LoginItemState::Disabled => Self::Disabled,
-            LoginItemState::Unavailable => Self::Unavailable,
-        }
-    }
-}
-
-fn login_item_status(view: LoginItemView) -> &'static str {
-    match view {
-        LoginItemView::Loading => "正在读取 Windows 登录项…",
-        LoginItemView::Enabled => "已开启：登录 Windows 后会自动启动 Genshin-Go。",
-        LoginItemView::Disabled => "未开启。",
-        LoginItemView::Unavailable => {
-            "不可用：当前运行方式没有系统登录项，只有打包后的独立应用可以设置。"
-        }
-    }
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "one card keeps close behavior, login startup and their explanations together"
-)]
-fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -> View {
-    let login_state = signal(LoginItemView::Loading);
-    let login_message = signal(String::new());
-    let busy = signal(false);
-    let refresh = signal(0_u64);
-
-    current_window().on_focus_change(move |focused| {
-        if focused && let Some(value) = refresh.try_get() {
-            refresh.try_set(value.wrapping_add(1));
-        }
-    });
-
-    let refresh_host = desktop.clone();
-    effect(move || {
-        let _ = refresh.get();
-        let state = login_state;
-        let message = login_message;
-        let Some(host) = refresh_host.clone() else {
-            state.try_set(LoginItemView::Unavailable);
-            return;
-        };
-        message.try_set(String::new());
-        spawn(async move {
-            state.try_set(LoginItemView::from(host.login_item().await));
-        });
-    });
-
+    let refresh_action = login.clone();
+    let refresh_enabled = login.clone();
     let (refresh_button, _) = action_button_with(
         "刷新状态",
-        move || {
-            if busy.get_untracked() {
-                return;
-            }
-            if let Some(value) = refresh.try_get() {
-                refresh.try_set(value.wrapping_add(1));
-            }
-        },
-        Some(Rc::new(move || !busy.get())),
+        move || refresh_action.request_refresh(),
+        Some(Rc::new(move || !refresh_enabled.is_busy())),
     );
     let refresh_button = refresh_button
         .test_id("startup-login-refresh")
@@ -670,57 +299,16 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
         .border_1()
         .border_color(BORDER);
 
+    let toggle_state = login.clone();
+    let toggle_action = login.clone();
     let toggle = toggle_switch(
         "startup-launch-at-login",
         "开机自启",
-        move || login_state.get() == LoginItemView::Enabled,
-        move || {
-            if busy.try_get().unwrap_or(true) {
-                return;
-            }
-            let Some(host) = desktop.clone() else {
-                login_message.try_set("不可用：当前环境不支持开机自启。".into());
-                return;
-            };
-            let Some(current) = login_state.try_get() else {
-                return;
-            };
-            if current == LoginItemView::Unavailable {
-                login_message.try_set(login_item_status(current).into());
-                return;
-            }
-            let enabled = current != LoginItemView::Enabled;
-            busy.try_set(true);
-            login_message.try_set(
-                if enabled {
-                    "正在开启开机自启…"
-                } else {
-                    "正在关闭开机自启…"
-                }
-                .into(),
-            );
-            let state = login_state;
-            let message = login_message;
-            let busy = busy;
-            spawn(async move {
-                match host.set_login_item(enabled).await {
-                    Ok(next) => {
-                        state.try_set(LoginItemView::from(next));
-                        message.try_set(String::new());
-                    }
-                    Err(error) => {
-                        log::warn!("修改开机自启失败：{error}");
-                        message.try_set(
-                            "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。".into(),
-                        );
-                        state.try_set(LoginItemView::from(host.login_item().await));
-                    }
-                }
-                busy.try_set(false);
-            });
-        },
+        move || toggle_state.enabled(),
+        move || toggle_action.toggle(),
     )
     .0;
+    let login_status = login.clone();
 
     settings_card(
         "启动与窗口",
@@ -739,26 +327,22 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                 segment_button(
                     "startup-close-quit",
                     "退出应用",
-                    move || store.settings().startup.on_close == OnCloseBehavior::Quit,
+                    move || preferences.close_behavior() == OnCloseBehavior::Quit,
                     move || {
-                        store.update(|settings| {
-                            settings.startup.on_close = OnCloseBehavior::Quit;
-                        });
+                        preferences.set_close_behavior(OnCloseBehavior::Quit);
                     },
                 ),
                 segment_button(
                     "startup-close-tray",
                     "最小化到托盘",
-                    move || store.settings().startup.on_close == OnCloseBehavior::Tray,
+                    move || preferences.close_behavior() == OnCloseBehavior::Tray,
                     move || {
-                        store.update(|settings| {
-                            settings.startup.on_close = OnCloseBehavior::Tray;
-                        });
+                        preferences.set_close_behavior(OnCloseBehavior::Tray);
                     },
                 ),
             ]))
             .child(
-                muted_text(move || match store.settings().startup.on_close {
+                muted_text(move || match preferences.close_behavior() {
                     OnCloseBehavior::Quit => "关闭主窗口即结束应用。".to_owned(),
                     OnCloseBehavior::Tray => {
                         "关闭主窗口会隐藏到托盘；托盘菜单的“显示主窗口”和“退出”可恢复或结束应用。"
@@ -778,10 +362,10 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                     .child(toggle),
             )
             .child(dynamic(move || {
-                let message = login_message.get();
+                let message = login_status.message();
                 if message.is_empty() {
                     Some(
-                        muted_text(login_item_status(login_state.get()).to_owned())
+                        muted_text(login_status.status_text().to_owned())
                             .test_id("startup-login-status")
                             .into_element(),
                     )
@@ -801,17 +385,15 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
     reason = "one shared desktop handle is cloned into each card's static action closures"
 )]
 fn general_settings(
-    appearance: WorkbenchAppearance,
-    store: SettingsStore,
+    preferences: PreferencesController,
     desktop: Option<Rc<dyn DesktopHost>>,
     encyclopedia_version: Option<String>,
-    advanced: AdvancedSettingsUi,
 ) -> View {
     view()
         .test_id("settings-general")
         .gap_3()
         .child(dynamic(move || {
-            store
+            preferences
                 .notice()
                 .map(|(tone, message)| {
                     alert_banner_with_id("settings-notice", tone, message)
@@ -824,20 +406,20 @@ fn general_settings(
                 segment_button(
                     "theme-option-system",
                     "跟随系统",
-                    move || appearance.theme_preference() == ThemePreference::System,
-                    move || appearance.set_theme(ThemePreference::System),
+                    move || preferences.theme_preference() == ThemePreference::System,
+                    move || preferences.set_theme(ThemePreference::System),
                 ),
                 segment_button(
                     "theme-option-light",
                     "浅色",
-                    move || appearance.theme_preference() == ThemePreference::Light,
-                    move || appearance.set_theme(ThemePreference::Light),
+                    move || preferences.theme_preference() == ThemePreference::Light,
+                    move || preferences.set_theme(ThemePreference::Light),
                 ),
                 segment_button(
                     "theme-option-dark",
                     "深色",
-                    move || appearance.theme_preference() == ThemePreference::Dark,
-                    move || appearance.set_theme(ThemePreference::Dark),
+                    move || preferences.theme_preference() == ThemePreference::Dark,
+                    move || preferences.set_theme(ThemePreference::Dark),
                 ),
             ])),
         ))
@@ -848,14 +430,14 @@ fn general_settings(
                 segment_button(
                     "sidebar-option-expanded",
                     "展开",
-                    move || !appearance.is_collapsed(),
-                    move || appearance.set_sidebar_collapsed(false),
+                    move || !preferences.is_collapsed(),
+                    move || preferences.set_sidebar_collapsed(false),
                 ),
                 segment_button(
                     "sidebar-option-collapsed",
                     "仅图标",
-                    move || appearance.is_collapsed(),
-                    move || appearance.set_sidebar_collapsed(true),
+                    move || preferences.is_collapsed(),
+                    move || preferences.set_sidebar_collapsed(true),
                 ),
             ])),
         ))
@@ -880,48 +462,27 @@ fn general_settings(
                         .child(body_text("简体中文").text_color(INK)),
                 ),
         ))
-        .child(startup_settings_card(store, desktop.clone()))
+        .child(startup_settings_card(preferences, desktop.clone()))
         .child(data_cache_card(
-            store,
+            preferences,
             desktop.as_ref(),
             encyclopedia_version.as_deref(),
         ))
-        .child(advanced_settings_card(store, desktop, advanced))
+        .child(advanced_settings_card(preferences, desktop))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one card keeps the database, log directory, and diagnostics export together"
-)]
 fn data_cache_card(
-    store: SettingsStore,
+    preferences: PreferencesController,
     desktop: Option<&Rc<dyn DesktopHost>>,
     encyclopedia_version: Option<&str>,
 ) -> View {
-    let directory = store.data_dir();
-    let size = directory.as_deref().map(database_bytes);
-    let logs = directory.as_ref().map(|directory| directory.join("logs"));
-    let message = signal(String::new());
-    let export_busy = signal(false);
-    let open_data = {
-        let desktop = desktop.cloned();
-        let directory = directory.clone();
-        move || {
-            let result = match (desktop.as_ref(), directory.as_ref()) {
-                (Some(desktop), Some(directory)) => desktop.open_directory(directory),
-                (None, _) => Err("当前环境不支持打开数据目录".into()),
-                (_, None) => Err("无法确定本机数据目录".into()),
-            };
-            match result {
-                Ok(()) => message.set("已在文件管理器中打开数据目录".into()),
-                Err(error) => {
-                    log::warn!("打开数据目录失败：{error}");
-                    message.set("无法打开数据目录，请检查系统权限后重试。".into());
-                }
-            }
-        }
-    };
-    let (open_button, _) = action_button_with("打开数据目录", open_data, None);
+    let logs = preferences.logs_dir();
+    let open_data_desktop = desktop.cloned();
+    let (open_button, _) = action_button_with(
+        "打开数据目录",
+        move || preferences.open_data_directory(open_data_desktop.as_deref()),
+        None,
+    );
     let open_button = open_button
         .test_id("settings-open-data-directory")
         .bg(CARD)
@@ -929,70 +490,17 @@ fn data_cache_card(
         .border_1()
         .border_color(BORDER);
 
-    let open_logs_button = log_directory_button(
-        "settings-open-log-directory",
-        desktop.cloned(),
-        logs.clone(),
-        message,
-    );
+    let open_logs_desktop = desktop.cloned();
+    let open_logs_button = log_directory_button("settings-open-log-directory", move || {
+        preferences.open_log_directory_in_data(open_logs_desktop.as_deref());
+    });
 
-    let export = {
-        let directory = directory.clone();
-        let encyclopedia_version = encyclopedia_version.map(str::to_owned);
-        let busy = export_busy;
-        move || {
-            if busy.get_untracked() {
-                return;
-            }
-            let Some(app_data) = directory.clone() else {
-                message.set("无法确定本机数据目录".into());
-                return;
-            };
-            busy.set(true);
-            message.set("正在准备诊断包…".into());
-            let request = DiagnosticsRequest {
-                app_data,
-                app_version: crate::app_version::version(),
-                system: crate::native_environment::system_description(),
-                encyclopedia_version: encyclopedia_version.clone(),
-            };
-            spawn(async move {
-                let picked = pick_save_path(
-                    SaveDialog::new()
-                        .title("保存诊断包")
-                        .file_name(diagnostics::suggested_archive_name())
-                        .filter(FileFilter::new("ZIP 压缩包", ["zip"])),
-                )
-                .await;
-                match picked {
-                    Ok(Some(path)) => match diagnostics::export_async(request, path).await {
-                        Ok(saved) => {
-                            message.try_set(format!(
-                                "诊断包已保存到 {}（仅保存在本机）",
-                                saved.display()
-                            ));
-                        }
-                        Err(error) => {
-                            log::warn!("导出诊断包失败：{error}");
-                            message.try_set("无法导出诊断包，请检查保存位置后重试。".into());
-                        }
-                    },
-                    Ok(None) => {
-                        message.try_set("已取消导出诊断包".into());
-                    }
-                    Err(error) => {
-                        log::warn!("选择诊断包保存位置失败：{error}");
-                        message.try_set("无法选择保存位置，请稍后重试。".into());
-                    }
-                }
-                busy.try_set(false);
-            });
-        }
-    };
+    let encyclopedia_version = encyclopedia_version.map(str::to_owned);
+    let export_busy = preferences;
     let (export_button, _) = action_button_with(
         "导出诊断包",
-        export,
-        Some(Rc::new(move || !export_busy.get())),
+        move || preferences.export_diagnostics(encyclopedia_version.clone()),
+        Some(Rc::new(move || !export_busy.is_export_busy())),
     );
     let export_button = export_button
         .test_id("settings-export-diagnostics")
@@ -1021,7 +529,7 @@ fn data_cache_card(
                     )
                     .child(
                         view().test_id("settings-database-size").child(
-                            body_text(size.map_or_else(|| "不可用".to_owned(), format_database_size)).tabular_nums()
+                            body_text(preferences.database_size_text()).tabular_nums()
                                 .text_color(INK),
                         ),
                     ),
@@ -1065,7 +573,7 @@ fn data_cache_card(
                     .test_id("settings-diagnostics-note"),
             )
             .child(
-                status_banner_with_id("settings-data-message", message),
+                status_banner_with_id("settings-data-message", preferences.data_message_signal()),
             ),
     )
 }
@@ -1075,18 +583,9 @@ fn data_cache_card(
     reason = "one card keeps the advanced toggle, log level, log folder, and reset dialog together"
 )]
 fn advanced_settings_card(
-    store: SettingsStore,
+    preferences: PreferencesController,
     desktop: Option<Rc<dyn DesktopHost>>,
-    ui: AdvancedSettingsUi,
 ) -> View {
-    let AdvancedSettingsUi {
-        expanded,
-        message,
-        confirming_reset,
-        reset_handle,
-    } = ui;
-    let directory = store.data_dir();
-
     let toggle = {
         let frame = view()
             .test_id("settings-advanced-toggle")
@@ -1099,11 +598,11 @@ fn advanced_settings_card(
             .border_1()
             .border_color(BORDER)
             .accessibility_state(move || AccessibilityState {
-                expanded: Some(expanded.get()),
+                expanded: Some(preferences.advanced_expanded()),
                 ..Default::default()
             })
             .child(control_text(move || {
-                if expanded.get() {
+                if preferences.advanced_expanded() {
                     "收起高级选项".to_owned()
                 } else {
                     "展开高级选项".to_owned()
@@ -1111,7 +610,7 @@ fn advanced_settings_card(
             }));
         genshin_go_ui::keyboard::register_button(
             frame,
-            Rc::new(move || expanded.set(!expanded.get())),
+            Rc::new(move || preferences.toggle_advanced()),
             None,
         )
         .0
@@ -1124,12 +623,10 @@ fn advanced_settings_card(
             .gap_2()
             .child(toggle)
             .child(dynamic(move || {
-                if !expanded.get() {
+                if !preferences.advanced_expanded() {
                     return None;
                 }
-                let logs = directory
-                    .as_ref()
-                    .map(|directory| directory.join("logs"));
+                let logs_desktop = desktop.clone();
                 Some(
                     view()
                         .w_full()
@@ -1137,16 +634,36 @@ fn advanced_settings_card(
                         .gap_2()
                         .child(muted_text("日志级别"))
                         .child(segmented_control([
-                            log_level_button(store, LogLevel::Error, "log-level-error", "错误"),
-                            log_level_button(store, LogLevel::Warn, "log-level-warn", "警告"),
-                            log_level_button(store, LogLevel::Info, "log-level-info", "信息"),
-                            log_level_button(store, LogLevel::Debug, "log-level-debug", "调试"),
+                            log_level_button(
+                                preferences,
+                                LogLevel::Error,
+                                "log-level-error",
+                                "错误",
+                            ),
+                            log_level_button(
+                                preferences,
+                                LogLevel::Warn,
+                                "log-level-warn",
+                                "警告",
+                            ),
+                            log_level_button(
+                                preferences,
+                                LogLevel::Info,
+                                "log-level-info",
+                                "信息",
+                            ),
+                            log_level_button(
+                                preferences,
+                                LogLevel::Debug,
+                                "log-level-debug",
+                                "调试",
+                            ),
                         ]))
                         .child(
                             muted_text(move || {
                                 format!(
                                     "当前：{}。开发调试时可用环境变量覆盖此设置。",
-                                    log_level_label(store.settings().logging.level)
+                                    log_level_label(preferences.log_level())
                                 )
                             })
                             .test_id("settings-log-level-note"),
@@ -1154,7 +671,7 @@ fn advanced_settings_card(
                         .child(
                             view()
                                 .test_id("settings-advanced-message")
-                                .child(muted_text(move || message.get())),
+                                .child(muted_text(move || preferences.advanced_message())),
                         )
                         .child(
                             view()
@@ -1165,53 +682,24 @@ fn advanced_settings_card(
                                 .gap_3()
                                 .child(log_directory_button(
                                     "settings-advanced-open-logs",
-                                    desktop.clone(),
-                                    logs,
-                                    message,
+                                    move || {
+                                        preferences.open_log_directory_in_advanced(
+                                            logs_desktop.as_deref(),
+                                        );
+                                    },
                                 ))
-                                .child(reset_update_button(confirming_reset, reset_handle)),
+                                .child(reset_update_button(preferences)),
                         )
                         .child(
                             muted_text("重置更新状态只清除更新状态文件；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。"),
                         )
-                        .child(reset_update_dialog(
-                            directory.clone(),
-                            confirming_reset,
-                            reset_handle,
-                            message,
-                        )),
+                        .child(reset_update_dialog(preferences)),
                 )
             })),
     )
 }
 
-fn log_directory_button(
-    test_id: &'static str,
-    desktop: Option<Rc<dyn DesktopHost>>,
-    logs: Option<PathBuf>,
-    message: Signal<String>,
-) -> View {
-    let open = move || {
-        if let Some(logs) = logs.as_ref()
-            && let Err(error) = fs::create_dir_all(logs)
-        {
-            log::warn!("创建日志目录失败：{error}");
-            message.set("无法创建日志目录，请检查系统权限后重试。".into());
-            return;
-        }
-        let result = match (desktop.as_ref(), logs.as_ref()) {
-            (Some(desktop), Some(logs)) => desktop.open_directory(logs),
-            (None, _) => Err("当前环境不支持打开日志文件夹".into()),
-            (_, None) => Err("无法确定本机日志目录".into()),
-        };
-        match result {
-            Ok(()) => message.set("已在文件管理器中打开日志文件夹".into()),
-            Err(error) => {
-                log::warn!("打开日志文件夹失败：{error}");
-                message.set("无法打开日志文件夹，请检查系统权限后重试。".into());
-            }
-        }
-    };
+fn log_directory_button(test_id: &'static str, open: impl Fn() + 'static) -> View {
     let (button, _) = action_button_with("打开日志文件夹", open, None);
     button
         .test_id(test_id)
@@ -1221,13 +709,11 @@ fn log_directory_button(
         .border_color(BORDER)
 }
 
-fn reset_update_button(confirming: Signal<bool>, handle: Signal<Option<FocusHandle>>) -> View {
+fn reset_update_button(preferences: PreferencesController) -> View {
     let (button, button_handle) = focusable_button("重置更新状态", move |_| {
-        if !confirming.get_untracked() {
-            confirming.set(true);
-        }
+        preferences.request_reset_update();
     });
-    handle.set(button_handle);
+    preferences.set_advanced_reset_handle(button_handle);
     button
         .test_id("settings-reset-update-state")
         .bg(CARD)
@@ -1236,17 +722,11 @@ fn reset_update_button(confirming: Signal<bool>, handle: Signal<Option<FocusHand
         .border_color(BORDER)
 }
 
-fn reset_update_dialog(
-    directory: Option<PathBuf>,
-    confirming: Signal<bool>,
-    handle: Signal<Option<FocusHandle>>,
-    message: Signal<String>,
-) -> impl IntoElement {
+fn reset_update_dialog(preferences: PreferencesController) -> impl IntoElement {
     dynamic(move || {
-        if !confirming.get() {
+        if !preferences.confirming_reset_update() {
             return None;
         }
-        let directory = directory.clone();
         Some(confirm_dialog(
             ConfirmDialogProps {
                 dialog_test_id: "update-state-reset-dialog",
@@ -1259,36 +739,16 @@ fn reset_update_dialog(
                 cancel_label: "取消".into(),
                 accept_label: "确认重置".into(),
                 destructive: false,
-                restore_to: handle.get_untracked(),
+                restore_to: preferences.advanced_reset_restore_target(),
             },
-            move || confirming.set(false),
-            move || {
-                confirming.set(false);
-                let Some(directory) = directory.as_ref() else {
-                    message.set("无法确定本机数据目录".into());
-                    return;
-                };
-                match diagnostics::reset_update_state(directory) {
-                    Ok(outcome) => message.set(if outcome.removed {
-                        format!(
-                            "已重置更新状态，保留 {} 个已下载安装包；重启启动器后生效。",
-                            outcome.archives
-                        )
-                    } else {
-                        format!(
-                            "没有可重置的更新状态，已保留 {} 个已下载安装包。",
-                            outcome.archives
-                        )
-                    }),
-                    Err(error) => message.set(error),
-                }
-            },
+            move || preferences.cancel_reset_update(),
+            move || preferences.confirm_reset_update(),
         ))
     })
 }
 
 fn log_level_button(
-    store: SettingsStore,
+    preferences: PreferencesController,
     level: LogLevel,
     test_id: &'static str,
     label: &'static str,
@@ -1296,126 +756,22 @@ fn log_level_button(
     segment_button(
         test_id,
         label,
-        move || store.settings().logging.level == level,
+        move || preferences.log_level() == level,
         move || {
-            if store.update(|settings| settings.logging.level = level) {
-                crate::logging::set_level(level);
-            }
+            preferences.set_log_level(level);
         },
     )
 }
 
-fn log_level_label(level: LogLevel) -> &'static str {
-    match level {
-        LogLevel::Error => "错误",
-        LogLevel::Warn => "警告",
-        LogLevel::Info => "信息",
-        LogLevel::Debug => "调试",
-    }
-}
-
-/// Public release page offered when the app cannot install its own update.
 #[cfg(target_os = "windows")]
-const APP_RELEASE_URL: &str = "https://github.com/IannTao/genshin-go/releases";
-
-#[cfg(target_os = "windows")]
-fn update_status_text(state: &UpdateState) -> String {
-    let version = state.version.clone().unwrap_or_default();
-    match state.phase {
-        UpdatePhase::Idle => state.last_check_at.map_or_else(
-            || "尚未检查更新".to_owned(),
-            |checked| format!("上次检查：{}", format_update_time(checked)),
-        ),
-        UpdatePhase::Checking => "正在检查更新…".to_owned(),
-        UpdatePhase::UpToDate => {
-            if state.skipped_version.is_some()
-                && state.skipped_version.as_deref() == state.version.as_deref()
-            {
-                format!("已跳过版本 {version}")
-            } else {
-                "已是最新版本".to_owned()
-            }
-        }
-        UpdatePhase::Available => state.total_bytes.map_or_else(
-            || format!("发现新版本 {version}"),
-            |size| format!("发现新版本 {version}（{}）", format_megabytes(size)),
-        ),
-        UpdatePhase::Downloading => format!("正在下载更新 {version}"),
-        UpdatePhase::Ready => format!("版本 {version} 已下载，重启后更新"),
-        UpdatePhase::Installing => "正在退出并安装更新…".to_owned(),
-        UpdatePhase::Done => "更新已完成。".to_owned(),
-        UpdatePhase::Failed => "更新未完成".to_owned(),
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn update_failure_needs_release(message: &str) -> bool {
-    message.contains("目录不可写") || message.contains("不支持应用内")
-}
-
-#[cfg(target_os = "windows")]
-fn friendly_update_failure(message: &str) -> String {
-    if message.contains("目录不可写") {
-        "当前目录不可写，请从发布页手动下载新版本。".into()
-    } else if update_failure_needs_release(message) {
-        "当前安装方式不支持应用内更新，请从发布页手动下载新版本。".into()
-    } else if message.contains("空间不足") || message.contains("磁盘空间") {
-        "磁盘空间不足，请清理空间后重试。".into()
-    } else if message.contains("窗口") || message.contains("占用") || message.contains("更新锁")
-    {
-        "另一个启动器窗口正在更新，请关闭其他窗口后重试。".into()
-    } else if message.contains("下载更新超时") {
-        "下载更新超时，请检查网络后重试；已下载的部分会保留。".into()
-    } else if message.contains("超时") {
-        "检查更新超时，请检查网络后重试。".into()
-    } else if message.contains("读取更新清单") || message.contains("更新清单") {
-        "更新信息读取失败，请检查网络后重试。".into()
-    } else if message.contains("读取")
-        || message.contains("读盘")
-        || message.contains("写入更新包")
-        || message.contains("保存更新包")
-    {
-        "读取或保存更新文件失败，请检查磁盘后重试。".into()
-    } else if message.contains("下载更新失败") {
-        "下载更新失败，请检查网络后重试。".into()
-    } else if message.contains("取消")
-        || message.contains("已不存在")
-        || message.contains("重新检查")
-    {
-        message.to_owned()
-    } else {
-        "更新未完成，请检查网络后重试。".into()
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn update_message_text(update: &UpdateRuntime) -> String {
-    let transient = update.message.get();
-    if !transient.is_empty() {
-        return transient;
-    }
-    let state = update.state.get();
-    if state.phase == UpdatePhase::Failed {
-        return friendly_update_failure(state.message.as_deref().unwrap_or_default());
-    }
-    state.message.unwrap_or_default()
-}
-
-#[cfg(target_os = "windows")]
-fn update_notes_toggle(update: &UpdateRuntime) -> View {
-    let expanded = update.notes_expanded;
-    let label = if expanded.get_untracked() {
+fn update_notes_toggle(update: &AppUpdateController) -> View {
+    let label = if update.notes_expanded() {
         "收起更新说明"
     } else {
         "展开更新说明"
     };
-    let (button, _) = action_button_with(
-        label,
-        move || {
-            let _ = expanded.try_set(!expanded.get_untracked());
-        },
-        None,
-    );
+    let controller = update.clone();
+    let (button, _) = action_button_with(label, move || controller.toggle_notes(), None);
     button
         .test_id("update-notes-toggle")
         .bg(CARD)
@@ -1454,14 +810,8 @@ fn update_action_button(
 }
 
 #[cfg(target_os = "windows")]
-fn update_skip_button(update: &UpdateRuntime, state: &UpdateState) -> Option<View> {
-    let version = state.version.clone()?;
-    if state.skipped_version.as_deref() == Some(version.as_str()) {
-        return None;
-    }
-    if !matches!(state.phase, UpdatePhase::Available | UpdatePhase::Ready) {
-        return None;
-    }
+fn update_skip_button(update: &AppUpdateController, state: &UpdateState) -> Option<View> {
+    let version = update_skip_version(state)?;
     let update = update.clone();
     Some(update_action_button(
         "update-skip",
@@ -1474,7 +824,7 @@ fn update_skip_button(update: &UpdateRuntime, state: &UpdateState) -> Option<Vie
 
 #[cfg(target_os = "windows")]
 fn update_actions(
-    update: &UpdateRuntime,
+    update: &AppUpdateController,
     desktop: Option<Rc<dyn DesktopHost>>,
     state: &UpdateState,
 ) -> Option<View> {
@@ -1533,13 +883,7 @@ fn update_actions(
                 "update-open-release",
                 "打开发布页",
                 move || {
-                    let result = match desktop.as_ref() {
-                        Some(desktop) => desktop.open_url(APP_RELEASE_URL),
-                        None => Err("当前环境不支持打开浏览器".into()),
-                    };
-                    if let Err(error) = result {
-                        let _ = update.message.try_set(format!("无法打开发布页：{error}"));
-                    }
+                    update.open_release(desktop.as_deref());
                 },
             ));
             any = true;
@@ -1550,14 +894,15 @@ fn update_actions(
 }
 
 #[cfg(target_os = "windows")]
-fn update_progress(update: &UpdateRuntime) -> impl IntoElement {
-    let state = update.state;
+fn update_progress(update: &AppUpdateController) -> impl IntoElement {
+    let update = update.clone();
     dynamic(move || {
-        let current = state.get();
+        let current = update.state();
         if current.phase != UpdatePhase::Downloading {
             return None;
         }
         let total = current.total_bytes.unwrap_or(0);
+        let progress_update = update.clone();
         Some(
             view()
                 .test_id("update-progress")
@@ -1574,7 +919,9 @@ fn update_progress(update: &UpdateRuntime) -> impl IntoElement {
                 )
                 .child(
                     progress()
-                        .value(move || progress_percent(state.get().downloaded_bytes, total))
+                        .value(move || {
+                            progress_percent(progress_update.state().downloaded_bytes, total)
+                        })
                         .track_style(|style| style.h(px(8.0)).w_full().rounded(px(2.0)).bg(CONTROL))
                         .indicator_style(|style| style.bg(ACCENT).rounded(px(2.0)))
                         .w_full(),
@@ -1584,10 +931,10 @@ fn update_progress(update: &UpdateRuntime) -> impl IntoElement {
 }
 
 #[cfg(target_os = "windows")]
-fn beta_channel_dialog(update: &UpdateRuntime, store: SettingsStore) -> impl IntoElement {
+fn beta_channel_dialog(update: &AppUpdateController) -> impl IntoElement {
     let update = update.clone();
     dynamic(move || {
-        if !update.confirming_beta.get() {
+        if !update.confirming_beta() {
             return None;
         }
         let cancel = update.clone();
@@ -1604,36 +951,22 @@ fn beta_channel_dialog(update: &UpdateRuntime, store: SettingsStore) -> impl Int
                 cancel_label: "取消".into(),
                 accept_label: "切换到体验版".into(),
                 destructive: false,
-                restore_to: update.beta_handle.get(),
+                restore_to: update.beta_restore_target(),
             },
-            move || {
-                let _ = cancel.confirming_beta.try_set(false);
-            },
-            move || {
-                let _ = accept.confirming_beta.try_set(false);
-                if store.update(|settings| {
-                    settings.updates.app.channel = UpdateChannel::Beta;
-                }) {
-                    accept.switch_channel(UpdateChannel::Beta);
-                }
-            },
+            move || cancel.cancel_beta_switch(),
+            move || accept.confirm_beta_switch(),
         ))
     })
 }
 
 #[cfg(target_os = "windows")]
-fn rollback_dialog(update: &UpdateRuntime) -> impl IntoElement {
+fn rollback_dialog(update: &AppUpdateController) -> impl IntoElement {
     let update = update.clone();
     dynamic(move || {
-        if !update.confirming_rollback.get() {
+        if !update.confirming_rollback() {
             return None;
         }
-        let previous = update
-            .state
-            .get_untracked()
-            .previous_version
-            .clone()
-            .unwrap_or_default();
+        let previous = update.state().previous_version.clone().unwrap_or_default();
         let cancel = update.clone();
         let accept = update.clone();
         Some(confirm_dialog(
@@ -1648,26 +981,19 @@ fn rollback_dialog(update: &UpdateRuntime) -> impl IntoElement {
                 cancel_label: "取消".into(),
                 accept_label: "确认回滚".into(),
                 destructive: false,
-                restore_to: update.rollback_handle.get(),
+                restore_to: update.rollback_restore_target(),
             },
-            move || {
-                let _ = cancel.confirming_rollback.try_set(false);
-            },
-            move || {
-                let _ = accept.confirming_rollback.try_set(false);
-                accept.rollback();
-            },
+            move || cancel.cancel_rollback(),
+            move || accept.confirm_rollback(),
         ))
     })
 }
 
 #[cfg(target_os = "windows")]
-fn rollback_card(update: &UpdateRuntime) -> impl IntoElement {
+fn rollback_card(update: &AppUpdateController) -> impl IntoElement {
     let update = update.clone();
     dynamic(move || {
-        let state = update.state.get();
-        let previous = state.previous_version.clone()?;
-        state.rollback_path.as_ref()?;
+        let previous = update.rollback_version()?;
         let confirming = update.clone();
         Some(settings_card(
             "版本回滚",
@@ -1675,9 +1001,9 @@ fn rollback_card(update: &UpdateRuntime) -> impl IntoElement {
             view().w_full().min_w(px(0.0)).gap_2().child({
                 let (rollback_button, rollback_handle) =
                     focusable_button(format!("回滚到 {previous}"), move |_| {
-                        let _ = confirming.confirming_rollback.try_set(true);
+                        confirming.request_rollback();
                     });
-                update.rollback_handle.set(rollback_handle);
+                update.set_rollback_handle(rollback_handle);
                 rollback_button
                     .test_id("update-rollback")
                     .bg(CARD)
@@ -1694,43 +1020,39 @@ fn rollback_card(update: &UpdateRuntime) -> impl IntoElement {
     clippy::too_many_lines,
     reason = "one card keeps version, channel, status, progress, notes, and update actions together"
 )]
-fn app_update_card(
-    store: SettingsStore,
-    update: &UpdateRuntime,
-    desktop: Option<Rc<dyn DesktopHost>>,
-) -> View {
-    let state = update.state;
+fn app_update_card(update: &AppUpdateController, desktop: Option<Rc<dyn DesktopHost>>) -> View {
     let current_version = crate::app_version::version();
+    let auto_state = update.clone();
+    let auto_action = update.clone();
     let auto_check = toggle_switch(
         "update-auto-check",
         "应用自动检查",
-        move || store.settings().updates.app.auto_check,
-        move || {
-            store.update(|settings| {
-                settings.updates.app.auto_check = !settings.updates.app.auto_check;
-            });
-        },
+        move || auto_state.auto_check(),
+        move || auto_action.toggle_auto_check(),
     )
     .0;
     let switch_update = update.clone();
-    let check = move || switch_update.check(store.settings().updates.app.channel);
-    let check_enabled: Rc<dyn Fn() -> bool> = Rc::new(move || {
-        !matches!(
-            state.get().phase,
-            UpdatePhase::Checking | UpdatePhase::Downloading | UpdatePhase::Installing
-        )
-    });
-    let (check_button, _) = action_button_with("检查更新", check, Some(check_enabled));
+    let check_enabled = update.clone();
+    let check_enabled: Rc<dyn Fn() -> bool> = Rc::new(move || check_enabled.check_enabled());
+    let (check_button, _) = action_button_with(
+        "检查更新",
+        move || switch_update.check(),
+        Some(check_enabled),
+    );
     let check_button = check_button
         .test_id("update-check")
         .bg(CARD)
         .text_color(INK)
         .border_1()
         .border_color(BORDER);
-    let stable = update.clone();
-    let beta = update.clone();
+    let stable_state = update.clone();
+    let stable_action = update.clone();
+    let beta_state = update.clone();
+    let beta_action = update.clone();
     let notes = update.clone();
     let actions = update.clone();
+    let status_update = update.clone();
+    let message_update = update.clone();
 
     settings_card(
         "应用更新",
@@ -1756,28 +1078,16 @@ fn app_update_card(
                         segment_button(
                             "update-channel-stable",
                             "稳定版",
-                            move || store.settings().updates.app.channel == UpdateChannel::Stable,
-                            move || {
-                                if store.settings().updates.app.channel != UpdateChannel::Stable
-                                    && store.update(|settings| {
-                                        settings.updates.app.channel = UpdateChannel::Stable;
-                                    })
-                                {
-                                    stable.switch_channel(UpdateChannel::Stable);
-                                }
-                            },
+                            move || stable_state.channel() == UpdateChannel::Stable,
+                            move || stable_action.request_channel(UpdateChannel::Stable),
                         ),
                         segment_button(
                             "update-channel-beta",
                             "体验版",
-                            move || store.settings().updates.app.channel == UpdateChannel::Beta,
-                            move || {
-                                if store.settings().updates.app.channel != UpdateChannel::Beta {
-                                    let _ = beta.confirming_beta.try_set(true);
-                                }
-                            },
+                            move || beta_state.channel() == UpdateChannel::Beta,
+                            move || beta_action.request_channel(UpdateChannel::Beta),
                         )
-                        .with_handle_cell(update.beta_handle.clone()),
+                        .with_handle_cell(update.beta_handle()),
                     ])),
             )
             .child(
@@ -1792,7 +1102,7 @@ fn app_update_card(
                     .child(auto_check),
             )
             .child(
-                body_text(move || update_status_text(&state.get()))
+                body_text(move || status_update.status_text())
                     .tabular_nums()
                     .test_id("update-status")
                     .w_full()
@@ -1801,12 +1111,12 @@ fn app_update_card(
             )
             .child(update_progress(update))
             .child(dynamic(move || {
-                let current = notes.state.get();
+                let current = notes.state();
                 let text = current.notes.as_deref()?.trim();
                 if text.is_empty() {
                     return None;
                 }
-                let expanded = notes.notes_expanded.get();
+                let expanded = notes.notes_expanded();
                 let toggle = update_notes_toggle(&notes);
                 Some(
                     view()
@@ -1822,30 +1132,26 @@ fn app_update_card(
                 )
             }))
             .child(dynamic(move || {
-                update_actions(&actions, desktop.clone(), &actions.state.get())
+                update_actions(&actions, desktop.clone(), &actions.state())
             }))
-            .child(dynamic({
-                let update = update.clone();
-                move || {
-                    let message = update_message_text(&update);
-                    view()
-                        .test_id("update-message")
-                        .child((!message.trim().is_empty()).then(|| banner_for_text(&message)))
-                }
+            .child(dynamic(move || {
+                let message = message_update.message();
+                view()
+                    .test_id("update-message")
+                    .child((!message.trim().is_empty()).then(|| banner_for_text(&message)))
             }))
             .child(check_button)
-            .child(beta_channel_dialog(update, store)),
+            .child(beta_channel_dialog(update)),
     )
 }
 
 #[cfg(target_os = "windows")]
 fn updates_settings(
-    store: SettingsStore,
-    update: Option<&UpdateRuntime>,
+    update: Option<&AppUpdateController>,
     desktop: Option<Rc<dyn DesktopHost>>,
 ) -> View {
     let card = match update {
-        Some(update) => app_update_card(store, update, desktop),
+        Some(update) => app_update_card(update, desktop),
         None => settings_card(
             "应用更新",
             "当前环境无法读取应用更新状态。",
@@ -1873,7 +1179,7 @@ fn updates_settings(
 }
 
 #[cfg(not(target_os = "windows"))]
-fn updates_settings_without_service(store: SettingsStore) -> View {
+fn updates_settings_without_service(preferences: PreferencesController) -> View {
     view()
         .test_id("settings-updates")
         .gap_3()
@@ -1893,7 +1199,7 @@ fn updates_settings_without_service(store: SettingsStore) -> View {
             view(),
         ))
         .child(muted_text(move || {
-            if store.settings().updates.app.auto_check {
+            if preferences.app_auto_check() {
                 "已开启应用自动检查。"
             } else {
                 "已关闭应用自动检查。"
@@ -1902,36 +1208,12 @@ fn updates_settings_without_service(store: SettingsStore) -> View {
         }))
 }
 
-fn database_bytes(directory: &Path) -> u64 {
-    [
-        "launcher.sqlite3",
-        "launcher.sqlite3-wal",
-        "launcher.sqlite3-shm",
-    ]
-    .iter()
-    .filter_map(|name| fs::metadata(directory.join(name)).ok())
-    .map(|metadata| metadata.len())
-    .sum()
-}
-
-fn format_database_size(bytes: u64) -> String {
-    const KILOBYTE: u64 = 1024;
-    const MEGABYTE: u64 = 1024 * 1024;
-    if bytes >= MEGABYTE {
-        format_megabytes(bytes)
-    } else if bytes >= KILOBYTE {
-        format!("{} KB", bytes / KILOBYTE)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
 #[cfg(target_os = "windows")]
-fn library_settings(store: SettingsStore, library: &LibraryRuntime) -> View {
+fn library_settings(library: &LibraryController) -> View {
     view()
         .test_id("settings-library")
         .gap_3()
-        .child(encyclopedia_card(store, library))
+        .child(encyclopedia_card(library))
         .child(image_cache_card(library))
 }
 
@@ -1940,24 +1222,19 @@ fn library_settings(store: SettingsStore, library: &LibraryRuntime) -> View {
     clippy::too_many_lines,
     reason = "one card keeps the pack status, update controls and reset explanation together"
 )]
-fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
-    let refresh = library.clone();
-    let reset = library.clone();
-    let refreshing = library.refreshing;
-    let refresh_message = library.refresh_message;
-    let status = library.status;
+fn encyclopedia_card(library: &LibraryController) -> View {
+    let auto_state = library.clone();
+    let auto_action = library.clone();
     let auto_check = toggle_switch(
         "encyclopedia-auto-check",
         "资料包自动检查",
-        move || store.settings().updates.encyclopedia.auto_check,
-        move || {
-            store.update(|settings| {
-                settings.updates.encyclopedia.auto_check =
-                    !settings.updates.encyclopedia.auto_check;
-            });
-        },
+        move || auto_state.encyclopedia_auto_check(),
+        move || auto_action.toggle_encyclopedia_auto_check(),
     )
     .0;
+    let refresh_bg = library.clone();
+    let refresh_color = library.clone();
+    let refresh_label = library.clone();
     let refresh_button = view()
         .test_id("encyclopedia-refresh")
         .px(px(16.0))
@@ -1965,55 +1242,52 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
         .rounded(px(6.0))
         .role(AccessibilityRole::Button)
         .bg(move || {
-            if refreshing.get() {
+            if refresh_bg.refreshing() {
                 CONTROL
             } else {
                 PRIMARY_BG
             }
         })
         .text_color(move || {
-            if refreshing.get() {
+            if refresh_color.refreshing() {
                 MUTED_INK
             } else {
                 PRIMARY_INK
             }
         })
         .child(control_text(move || {
-            if refreshing.get() {
+            if refresh_label.refreshing() {
                 "正在检查更新…".to_owned()
             } else {
                 "检查更新".to_owned()
             }
         }));
+    let refresh_action = library.clone();
+    let refresh_enabled = library.clone();
     let refresh_button = genshin_go_ui::keyboard::register_button(
         refresh_button,
-        Rc::new(move || refresh.refresh()),
-        Some(Rc::new(move || !refreshing.get())),
+        Rc::new(move || refresh_action.refresh()),
+        Some(Rc::new(move || !refresh_enabled.refreshing())),
     )
     .0;
+    let reset_action = library.clone();
+    let reset_enabled = library.clone();
     let (reset_button, reset_handle) = action_button_with(
         "重置资料包缓存",
-        move || {
-            if reset.confirming_reset.get_untracked() {
-                return;
-            }
-            reset.confirm_reset_encyclopedia();
-        },
-        Some(Rc::new(move || {
-            status
-                .get()
-                .is_some_and(|status| matches!(status.source, Source::Downloaded | Source::Cache))
-        })),
+        move || reset_action.confirm_reset_encyclopedia(),
+        Some(Rc::new(move || reset_enabled.reset_enabled())),
     );
-    library.reset_handle.set(reset_handle);
+    library.set_reset_handle(reset_handle);
     let reset_button = reset_button
         .test_id("encyclopedia-reset")
         .bg(CARD)
         .text_color(INK)
         .border_1()
         .border_color(BORDER);
-    let dialog_library = library.clone();
-    let dialog_check = library.confirming_reset;
+    let version_state = library.clone();
+    let source_state = library.clone();
+    let checked_state = library.clone();
+    let warning_state = library.clone();
 
     settings_card(
         "游戏资料包",
@@ -2024,8 +1298,8 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
                 "当前资料版本",
                 "encyclopedia-version",
                 move || {
-                    status
-                        .get()
+                    version_state
+                        .status()
                         .map_or_else(|| "不可用".to_owned(), |status| status.game_version)
                 },
             ))
@@ -2033,7 +1307,7 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
                 "当前来源",
                 "encyclopedia-source",
                 move || {
-                    status.get().map_or_else(
+                    source_state.status().map_or_else(
                         || "不可用".to_owned(),
                         |status| status.source.label().into(),
                     )
@@ -2043,15 +1317,15 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
                 "上次检查",
                 "encyclopedia-checked-at",
                 move || {
-                    status
-                        .get()
+                    checked_state
+                        .status()
                         .and_then(|status| status.checked_at)
                         .map_or_else(|| "尚未检查".to_owned(), format_time)
                 },
             ))
             .child(dynamic(move || {
-                status
-                    .get()
+                warning_state
+                    .status()
                     .and_then(|status| status.warning)
                     .map(|warning| {
                         view()
@@ -2083,16 +1357,22 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
             .child(muted_text(
                 "重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
             ))
-            .child(status_banner(refresh_message))
+            .child(status_banner(library.refresh_message_signal()))
             .child(when(
-                move || dialog_check.get(),
-                move || reset_encyclopedia_dialog(&dialog_library),
+                {
+                    let dialog_check = library.clone();
+                    move || dialog_check.confirming_reset()
+                },
+                {
+                    let dialog_library = library.clone();
+                    move || reset_encyclopedia_dialog(&dialog_library)
+                },
             )),
     )
 }
 
 #[cfg(target_os = "windows")]
-fn reset_encyclopedia_dialog(library: &LibraryRuntime) -> nsh_core::element::Dialog {
+fn reset_encyclopedia_dialog(library: &LibraryController) -> nsh_core::element::Dialog {
     let cancel = library.clone();
     let accept = library.clone();
     confirm_dialog(
@@ -2107,7 +1387,7 @@ fn reset_encyclopedia_dialog(library: &LibraryRuntime) -> nsh_core::element::Dia
             cancel_label: "取消".into(),
             accept_label: "确认重置".into(),
             destructive: true,
-            restore_to: library.reset_handle.get_untracked(),
+            restore_to: library.reset_restore_target(),
         },
         move || cancel.cancel_reset_encyclopedia(),
         move || accept.perform_reset_encyclopedia(),
@@ -2115,17 +1395,13 @@ fn reset_encyclopedia_dialog(library: &LibraryRuntime) -> nsh_core::element::Dia
 }
 
 #[cfg(target_os = "windows")]
-fn image_cache_card(library: &LibraryRuntime) -> View {
-    let used_bytes = library.used_bytes;
-    let limit = library.limit;
-    let cache_message = library.cache_message;
-    let set_limit = library.clone();
-    let clear = library.clone();
-    let active_limit = move || limit.get().megabytes().saturating_mul(megabyte());
+fn image_cache_card(library: &LibraryController) -> View {
+    let clear_action = library.clone();
+    let clear_enabled = library.clone();
     let (clear_button, _) = action_button_with(
         "清理图片缓存",
-        move || clear.clear_cache(),
-        Some(Rc::new(move || used_bytes.get() > 0)),
+        move || clear_action.clear_cache(),
+        Some(Rc::new(move || clear_enabled.used_bytes() > 0)),
     );
     let clear_button = clear_button
         .test_id("image-cache-clear")
@@ -2137,15 +1413,20 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
         .flex_row()
         .child(segmented_control(CACHE_LIMIT_OPTIONS.map(
             |(target, test_id, label)| {
-                let set_limit = set_limit.clone();
+                let limit_state = library.clone();
+                let set_limit = library.clone();
                 segment_button(
                     test_id,
                     label,
-                    move || limit.get() == target,
+                    move || limit_state.limit() == target,
                     move || set_limit.set_limit(target),
                 )
             },
         )));
+    let used_text = library.clone();
+    let limit_text = library.clone();
+    let used_progress = library.clone();
+    let limit_progress = library.clone();
 
     settings_card(
         "图片缓存",
@@ -2154,10 +1435,12 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
             .gap_2()
             .child(
                 control_text(move || {
+                    let used = used_text.used_bytes();
+                    let limit = limit_text.limit().megabytes().saturating_mul(megabyte());
                     format!(
                         "已用 {} / {}",
-                        format_megabytes(used_bytes.get()),
-                        format_megabytes(active_limit())
+                        format_megabytes(used),
+                        format_megabytes(limit)
                     )
                 })
                 .tabular_nums(),
@@ -2165,7 +1448,13 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
             .child(
                 view().test_id("image-cache-progress").w_full().child(
                     progress()
-                        .value(move || progress_percent(used_bytes.get(), active_limit()))
+                        .value(move || {
+                            let limit = limit_progress
+                                .limit()
+                                .megabytes()
+                                .saturating_mul(megabyte());
+                            progress_percent(used_progress.used_bytes(), limit)
+                        })
                         .track_style(|style| style.h(px(8.0)).w_full().rounded(px(2.0)).bg(CONTROL))
                         .indicator_style(|style| style.bg(ACCENT).rounded(px(2.0)))
                         .w_full(),
@@ -2174,7 +1463,7 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
             .child(muted_text("缓存空间上限"))
             .child(limit_row)
             .child(clear_button)
-            .child(status_banner(cache_message)),
+            .child(status_banner(library.cache_message_signal())),
     )
 }
 
@@ -2320,7 +1609,7 @@ fn license_entry(entry: &AboutLicense) -> View {
 }
 
 pub(super) fn settings_page(
-    appearance: WorkbenchAppearance,
+    preferences: PreferencesController,
     runtime: SettingsRuntime,
     desktop: Option<Rc<dyn DesktopHost>>,
 ) -> View {
@@ -2366,30 +1655,25 @@ pub(super) fn settings_page(
         .child(hairline());
 
     let panel = dynamic(move || match tab.get() {
-        SettingsTab::General => general_settings(
-            appearance,
-            runtime.store(),
-            desktop.clone(),
-            runtime.encyclopedia_version(),
-            runtime.advanced(),
-        )
-        .into_element(),
+        SettingsTab::General => {
+            general_settings(preferences, desktop.clone(), runtime.encyclopedia_version())
+                .into_element()
+        }
         SettingsTab::Updates => {
             #[cfg(target_os = "windows")]
             {
-                updates_settings(runtime.store(), runtime.update().as_ref(), desktop.clone())
-                    .into_element()
+                updates_settings(runtime.update().as_ref(), desktop.clone()).into_element()
             }
             #[cfg(not(target_os = "windows"))]
             {
-                updates_settings_without_service(runtime.store()).into_element()
+                updates_settings_without_service(preferences).into_element()
             }
         }
         SettingsTab::Library => {
             #[cfg(target_os = "windows")]
             {
                 match runtime.library.as_ref() {
-                    Some(library) => library_settings(runtime.store(), library).into_element(),
+                    Some(library) => library_settings(library).into_element(),
                     None => view()
                         .test_id("settings-library")
                         .child(control_text("无法确定本机数据目录，游戏资料库不可用。"))
@@ -2463,77 +1747,4 @@ fn progress_percent(used: u64, limit: u64) -> f32 {
 
 const fn megabyte() -> u64 {
     1024 * 1024
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn update_failure_copy_names_the_read_only_directory() {
-        assert_eq!(
-            friendly_update_failure("当前目录不可写，请从发布页手动下载新版本"),
-            "当前目录不可写，请从发布页手动下载新版本。"
-        );
-        assert_eq!(
-            friendly_update_failure("当前运行方式不支持应用内更新，请从发布页手动下载"),
-            "当前安装方式不支持应用内更新，请从发布页手动下载新版本。"
-        );
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn update_failure_copy_distinguishes_timeout_disk_and_other_windows() {
-        assert_eq!(
-            friendly_update_failure("下载更新超时"),
-            "下载更新超时，请检查网络后重试；已下载的部分会保留。"
-        );
-        assert_eq!(
-            friendly_update_failure("读取更新清单失败：connection reset"),
-            "更新信息读取失败，请检查网络后重试。"
-        );
-        assert_eq!(
-            friendly_update_failure("读取续传文件失败：磁盘 I/O 错误"),
-            "读取或保存更新文件失败，请检查磁盘后重试。"
-        );
-        assert_eq!(
-            friendly_update_failure("另一个 Genshin-Go 窗口正在安装更新，请关闭其他窗口后重试"),
-            "另一个启动器窗口正在更新，请关闭其他窗口后重试。"
-        );
-        assert_eq!(
-            friendly_update_failure("更新文件正被占用，请关闭其他 Genshin-Go 窗口后重试"),
-            "另一个启动器窗口正在更新，请关闭其他窗口后重试。"
-        );
-        assert_eq!(
-            friendly_update_failure("未知内部错误 status=500"),
-            "更新未完成，请检查网络后重试。"
-        );
-    }
-
-    #[test]
-    fn saved_preference_decides_when_the_override_is_absent() {
-        assert!(resolve_auto_refresh(true, None));
-        assert!(!resolve_auto_refresh(false, None));
-    }
-
-    #[test]
-    fn environment_override_beats_the_saved_preference() {
-        for disabled in ["off", "none", "false", "0", " OFF "] {
-            assert!(
-                !resolve_auto_refresh(true, Some(disabled)),
-                "{disabled:?} 应关闭自动检查"
-            );
-            assert!(
-                !resolve_auto_refresh(false, Some(disabled)),
-                "{disabled:?} 应关闭自动检查"
-            );
-        }
-        for enabled in ["on", "true", "1", "yes"] {
-            assert!(
-                resolve_auto_refresh(false, Some(enabled)),
-                "{enabled:?} 应覆盖已关闭的设置"
-            );
-        }
-    }
 }

@@ -14,7 +14,7 @@ use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use crate::settings::Settings;
-use genshin_go_core::settings::{OnCloseBehavior, ThemePreference};
+use genshin_go_core::settings::OnCloseBehavior;
 use genshin_go_ui::components::{
     action_button, hairline, secondary_button_style, vertical_hairline,
 };
@@ -28,7 +28,7 @@ use nsh_core::element::desktop::{
     MenuItem, current_window, on_reopen, quit, set_quit_mode, set_tray, tray,
 };
 use nsh_core::prelude::*;
-use settings::{SettingsRuntime, SettingsStore, settings_page};
+use settings::{PreferencesController, SettingsRuntime, SettingsStore, settings_page};
 use sidebar::{panel, panel_with_actions, sidebar};
 use std::{
     future::Future,
@@ -656,96 +656,6 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
     let _ = state.try_set(next);
 }
 
-pub(crate) use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
-
-#[derive(Clone, Copy)]
-struct WorkbenchAppearance {
-    settings: SettingsStore,
-}
-
-impl WorkbenchAppearance {
-    fn new(settings: SettingsStore) -> Self {
-        let appearance = Self { settings };
-        Self::apply_scheme(appearance.settings.theme_preference());
-        appearance
-    }
-
-    fn apply_scheme(theme: ThemePreference) {
-        set_color_scheme(match theme {
-            ThemePreference::System => Appearance::System,
-            ThemePreference::Light => Appearance::Light,
-            ThemePreference::Dark => Appearance::Dark,
-        });
-    }
-
-    fn theme_preference(self) -> ThemePreference {
-        self.settings.theme_preference()
-    }
-
-    fn set_theme(self, theme: ThemePreference) {
-        if self
-            .settings
-            .update(|settings| settings.appearance.theme = theme)
-        {
-            Self::apply_scheme(theme);
-        }
-    }
-
-    fn is_dark() -> bool {
-        dark()
-    }
-
-    fn toggle_dark(self) {
-        self.set_theme(if Self::is_dark() {
-            ThemePreference::Light
-        } else {
-            ThemePreference::Dark
-        });
-    }
-
-    fn is_collapsed(self) -> bool {
-        self.settings.sidebar_collapsed()
-    }
-
-    fn set_sidebar_collapsed(self, collapsed: bool) {
-        self.settings
-            .update(|settings| settings.appearance.sidebar_collapsed = collapsed);
-    }
-
-    fn toggle_sidebar(self) {
-        genshin_go_ui::motion::animate_layout_once();
-        self.set_sidebar_collapsed(!self.is_collapsed());
-    }
-
-    fn sidebar_width(self) -> f32 {
-        if self.is_collapsed() {
-            SIDEBAR_COLLAPSED_WIDTH
-        } else {
-            SIDEBAR_EXPANDED_WIDTH
-        }
-    }
-
-    fn content_width(self) -> f32 {
-        (window().width.0 - self.sidebar_width() - 1.0).max(0.0)
-    }
-
-    fn narrow_content(self) -> bool {
-        self.content_width() < genshin_go_ui::spacing::NARROW_CONTENT_WIDTH
-    }
-
-    fn overview_columns(self) -> u16 {
-        match self.content_width() {
-            width if width < genshin_go_ui::spacing::OVERVIEW_ONE_COLUMN_WIDTH => 1,
-            width if width < genshin_go_ui::spacing::OVERVIEW_TWO_COLUMN_WIDTH => 2,
-            _ => 4,
-        }
-    }
-
-    fn tight_content(self) -> bool {
-        self.content_width() < genshin_go_ui::spacing::TIGHT_CONTENT_WIDTH
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Home,
@@ -882,7 +792,7 @@ struct DesktopUi {
 
 struct WorkbenchSession {
     page: Signal<Page>,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     local_db: Result<LocalDb, String>,
     miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<crate::profile::Profile>,
@@ -1080,8 +990,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     } else {
         Page::Community
     });
-    let store = settings.store();
-    let appearance = WorkbenchAppearance::new(store);
+    let appearance = settings.preferences();
     let library = library_links(page);
     let game_panel = element_ref();
     let open_install = move || {
@@ -1192,7 +1101,7 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
 fn desktop_pages(
     ui: &DesktopUi,
     page: Signal<Page>,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     game_panel: ElementRef,
     open_install: impl Fn() + Copy + 'static,
     profile: Signal<crate::profile::Profile>,
@@ -1397,7 +1306,7 @@ struct ProfilePageContext {
 
 fn profile_panel(
     page: Signal<Page>,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     context: ProfilePageContext,
 ) -> impl IntoElement {
     let ProfilePageContext {
@@ -1486,7 +1395,7 @@ fn load_profile(
 )]
 fn record_pages(
     page: Signal<Page>,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     local_db: &Result<LocalDb, String>,
     profile: Signal<crate::profile::Profile>,
     revisions: RoleDataRevisions,

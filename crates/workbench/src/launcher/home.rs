@@ -1,6 +1,6 @@
 use super::launch::GameLauncher;
 use super::{
-    DesktopHost, DirectoryPurpose, InstallationState, Page, SavedDirectory, WorkbenchAppearance,
+    DesktopHost, DirectoryPurpose, InstallationState, Page, PreferencesController, SavedDirectory,
     find_installations, select,
 };
 #[cfg(target_os = "windows")]
@@ -53,7 +53,7 @@ pub(super) fn game_management(
 )]
 pub(super) fn home(
     page: Signal<Page>,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     directory: &DirectoryControls,
     install: &Rc<InstallSession>,
     profile: Signal<Profile>,
