@@ -28,3 +28,16 @@ cargo run -p genshin-go-workbench --example generate_capture_fixture
 ```
 
 生成器只写入帧序列；期望导出需按 GOOD 语义人工维护。
+
+## 跨运行时 golden 向量
+
+`golden/` 保存从上述两份夹具解出的原始命令字节，作为 protobuf 运行时的跨实现参照：
+
+- `login_header.bin`、`login_token_rsp.bin`：登录握手里的命令头（`PacketHead`）与登录响应包体。
+- `recorded_item_weapons.bin`、`recorded_item_artifacts.bin`、`recorded_roster.bin`、`recorded_achievements.bin`：库存夹具中两批物品、角色列表与成就列表的包体。
+
+这些 `.bin` 由 rust-protobuf 运行时生成，测试用当前运行时解码并逐字段断言，因此能在更换运行时后证明线格式未变；同运行时再把同一对象编码回字节的 round-trip 不算验证。夹具变化后用以下命令重新生成：
+
+```powershell
+cargo test -p genshin-go-core --lib capture::golden -- --ignored
+```
