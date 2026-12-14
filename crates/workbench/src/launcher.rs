@@ -646,12 +646,14 @@ fn select(
 }
 
 fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
-    state.update(|s| {
-        s.saved = Some(SavedDirectory::Valid(directory));
-        s.candidate = None;
-        s.message = "默认目录已保存".into();
-        s.editing = false;
-    });
+    let Some(mut next) = state.try_get() else {
+        return;
+    };
+    next.saved = Some(SavedDirectory::Valid(directory));
+    next.candidate = None;
+    next.message = "默认目录已保存".into();
+    next.editing = false;
+    let _ = state.try_set(next);
 }
 
 pub(crate) use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
@@ -1111,7 +1113,6 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         );
         let directory = DirectoryControls::new(host.clone(), directory_settings, state, launch);
         let install = InstallSession::new(host, &install_settings, move |path| {
-            store.refresh();
             set_default(state, path);
         });
         DesktopUi {

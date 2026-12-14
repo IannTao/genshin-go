@@ -135,11 +135,6 @@ impl SettingsStore {
             }
         }
     }
-
-    /// Re-reads the snapshot after a background task changed settings.
-    pub(super) fn refresh(self) {
-        let _ = self.settings.try_set(self.module.get().snapshot());
-    }
 }
 
 /// Owns the shared runtime services needed by the Settings page.
