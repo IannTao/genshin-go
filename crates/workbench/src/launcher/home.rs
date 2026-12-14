@@ -5,6 +5,7 @@ use super::{
 };
 #[cfg(target_os = "windows")]
 use crate::presets::auto_wear::AutoWearSession;
+use crate::settings::Settings;
 use crate::{
     community_sign_in::CommunitySignIn, error_text::banner_for_text, game_install::InstallSession,
     game_proxy::GameProxyAccess, game_sign_in::GameSignIn, profile::Profile,
@@ -630,6 +631,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
 #[derive(Clone)]
 pub(super) struct DirectoryControls {
     desktop: Rc<dyn DesktopHost>,
+    settings: Settings,
     state: Signal<InstallationState>,
     picking: Signal<bool>,
     launcher: GameLauncher,
@@ -638,11 +640,13 @@ pub(super) struct DirectoryControls {
 impl DirectoryControls {
     pub(super) fn new(
         desktop: Rc<dyn DesktopHost>,
+        settings: Settings,
         state: Signal<InstallationState>,
         launcher: GameLauncher,
     ) -> Self {
         Self {
             desktop,
+            settings,
             state,
             picking: signal(false),
             launcher,
@@ -719,6 +723,7 @@ impl DirectoryControls {
     fn candidates(&self, path_test_id: Option<&'static str>) -> View {
         let state = self.state;
         let desktop = self.desktop.clone();
+        let settings = self.settings.clone();
         view()
             .w_full()
             .min_w(px(0.0))
@@ -773,7 +778,7 @@ impl DirectoryControls {
                         if let Some(path) =
                             state.with_untracked(|s| s.chosen_candidate().map(Path::to_path_buf))
                         {
-                            select(desktop.as_ref(), state, &path);
+                            select(desktop.as_ref(), &settings, state, &path);
                         }
                     },
                     Some(Rc::new(move || {
@@ -792,7 +797,9 @@ impl DirectoryControls {
         let state = self.state;
         let manual = signal(String::new());
         let refresh_desktop = self.desktop.clone();
+        let refresh_settings = self.settings.clone();
         let path_desktop = self.desktop.clone();
+        let path_settings = self.settings.clone();
         card_surface()
             .test_id("game-directory-card")
             .gap_2()
@@ -826,7 +833,8 @@ impl DirectoryControls {
                         .gap_2()
                         .style_when(move || state.with(|s| !s.editing), Styled::hidden)
                         .child(button("重新查找", move || {
-                            let mut refreshed = find_installations(refresh_desktop.as_ref());
+                            let mut refreshed =
+                                find_installations(refresh_desktop.as_ref(), &refresh_settings);
                             refreshed.editing = true;
                             state.set(refreshed);
                         }))
@@ -843,6 +851,7 @@ impl DirectoryControls {
                         .child(button("使用此目录", move || {
                             select(
                                 path_desktop.as_ref(),
+                                &path_settings,
                                 state,
                                 Path::new(manual.get().trim().trim_matches('"')),
                             );
@@ -854,6 +863,7 @@ impl DirectoryControls {
     fn directory_picker(&self, label: &'static str) -> impl IntoElement {
         let Self {
             desktop,
+            settings,
             state,
             picking,
             ..
@@ -866,12 +876,13 @@ impl DirectoryControls {
                 }
                 picking.set(true);
                 let desktop = desktop.clone();
+                let settings = settings.clone();
                 spawn(async move {
                     match desktop
                         .pick_directory(DirectoryPurpose::GameInstallation)
                         .await
                     {
-                        Ok(Some(path)) => select(desktop.as_ref(), state, &path),
+                        Ok(Some(path)) => select(desktop.as_ref(), &settings, state, &path),
                         Ok(None) => {}
                         Err(error) => {
                             log::warn!("选择游戏目录失败：{error}");

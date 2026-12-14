@@ -158,7 +158,6 @@ fn take_seeded_login_item() -> LoginItemState {
 
 struct LayoutDesktop {
     discovered: Vec<PathBuf>,
-    saved: Option<PathBuf>,
     running: bool,
     login_item: Arc<LayoutLoginItem>,
 }
@@ -166,14 +165,6 @@ struct LayoutDesktop {
 impl DesktopHost for LayoutDesktop {
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
         Ok(self.discovered.clone())
-    }
-
-    fn load_default(&self) -> Result<Option<PathBuf>, String> {
-        Ok(self.saved.clone())
-    }
-
-    fn save_default(&self, _directory: &Path) -> Result<(), String> {
-        Ok(())
     }
 
     fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
@@ -513,7 +504,6 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .into_iter()
             .map(PathBuf::from)
             .collect(),
-        saved: props.saved.get_untracked().map(PathBuf::from),
         running: props.running.get_untracked(),
         login_item: take_login_item(props.login_item_id.get_untracked()),
     });
@@ -539,6 +529,18 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
     };
     if props.in_memory_settings.get_untracked() {
         runtime = runtime.with_in_memory_settings();
+    }
+    if let Some(saved) = props.saved.get_untracked()
+        && runtime
+            .settings
+            .default_directory()
+            .ok()
+            .flatten()
+            .is_none()
+    {
+        let _ = runtime
+            .settings
+            .set_default_directory(Some(Path::new(&saved)));
     }
     let runtime = runtime
         .with_desktop(desktop)

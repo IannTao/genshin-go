@@ -772,7 +772,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("genshin-go-install-test-{seed}"));
         fs::create_dir(&root).map_err(io_error)?;
         let app_data = AppDataDir::new(&root)?;
-        let settings = app_data.settings_path();
+        let settings_path = app_data.settings_path();
+        let settings = crate::settings::Settings::open(&settings_path);
         let journal = app_data.install_journal_path();
         let mut job = Job::new(&root)?;
         let destination = job.destination();
@@ -846,32 +847,38 @@ mod tests {
         assert_eq!(pending(&app_data)?, Some(destination.clone()));
         assert!(!destination.exists());
 
+        // A real directory at the settings file path makes the next save fail.
+        fs::create_dir(&settings_path).map_err(io_error)?;
         let outcome = install_with_transfer(
             &app_data,
             None,
             &InstallControl::default(),
             runtime.handle(),
             Some(&NoNetwork),
-            |_| Err("配置不可写".into()),
+            |directory| settings.set_default_directory(Some(directory)).map(|_| ()),
         );
-        assert_eq!(outcome, Err("配置不可写".into()));
+        let Err(error) = outcome else {
+            return Err("a blocked settings path must fail the default save".into());
+        };
+        assert!(error.contains("无法写入目标文件"), "{error}");
         assert_eq!(pending(&app_data)?, Some(destination.clone()));
         assert!(destination.join("YuanShen_Data/Chinese").is_dir());
         assert_eq!(validate_installation(&destination)?, destination);
 
+        fs::remove_dir(&settings_path).map_err(io_error)?;
         let outcome = install_with_transfer(
             &app_data,
             None,
             &InstallControl::default(),
             runtime.handle(),
             Some(&NoNetwork),
-            |directory| crate::native_environment::save_default_at(&settings, directory),
+            |directory| settings.set_default_directory(Some(directory)).map(|_| ()),
         )?;
         assert_eq!(outcome, Some(destination.clone()));
         assert_eq!(pending(&app_data)?, None);
         assert!(!stage.exists());
         assert!(!destination.join(MARKER).exists());
-        remove_installed_fixture(&root, &settings, &journal, &destination)?;
+        remove_installed_fixture(&root, &settings_path, &journal, &destination)?;
         Ok(())
     }
 
@@ -1219,7 +1226,7 @@ mod tests {
             std::env::var("GENSHIN_GO_INSTALL_PROBE_STEP").map_err(|error| error.to_string())?;
         let target = root.join("games");
         let app_data = AppDataDir::new(root.join("profile"))?;
-        let settings = app_data.settings_path();
+        let settings = crate::settings::Settings::open(&app_data.settings_path());
         fs::create_dir_all(&target).map_err(io_error)?;
         let saved = pending(&app_data)?;
         let parent = match mode.as_str() {
@@ -1237,7 +1244,7 @@ mod tests {
                     parent.as_deref(),
                     &control,
                     runtime,
-                    |directory| crate::native_environment::save_default_at(&settings, directory),
+                    |directory| settings.set_default_directory(Some(directory)).map(|_| ()),
                 )
             });
             let stop_after = match mode.as_str() {

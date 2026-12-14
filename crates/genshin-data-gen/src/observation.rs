@@ -26,11 +26,9 @@
 //! HTTPS and its host must be one of the official domains (or a subdomain).
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::error::GenError;
 
@@ -182,7 +180,7 @@ impl ObservationSnapshot {
         Ok(Self {
             provenance: SnapshotProvenance {
                 fetched_at: fetched_at.to_owned(),
-                sha256: sha256_hex(&bytes),
+                sha256: genshin_data::container::checksum_hex(&bytes),
             },
             icons,
         })
@@ -275,16 +273,6 @@ pub(crate) fn validate_icon_url(url: &str) -> Result<(), String> {
     } else {
         Err(format!("主机 `{host}` 不在官方白名单内"))
     }
-}
-
-/// Returns the lowercase SHA-256 of one byte slice.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(output, "{byte:02x}");
-    }
-    output
 }
 
 #[cfg(test)]

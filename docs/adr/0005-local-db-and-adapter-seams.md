@@ -11,3 +11,5 @@
 > 2026-12-05 后续修订（[#103](https://github.com/IannTao/genshin-go/issues/103)）：米游社材料同步已移除，背包与养成材料统一由内置抓包写入；`MiyoushePort` 不再包含材料同步方法。
 >
 > 2026-12-05 后续修订：外部 GGScanner 路线已退役，`DesktopHost` 移除 `start_scanner`，本机数据库迁移演进至 `v1..=v19` 并删除 `scanner_settings` 与 `sync_source` 表。
+>
+> 2026-12-14 后续修订（[#191](https://github.com/IannTao/genshin-go/issues/191)）：`settings.json` 的磁盘读写与内存快照收归 `genshin_go_core::settings::Settings` 单一写者深模块，同一把锁同时服务 UI 线程与后台官服安装任务，写入始终基于权威快照而非调用方旧副本；`DesktopHost` 移除 `load_default` 与 `save_default`，启动发现、首页选目录、安装落盘与外观/设置修改统一经由该 interface，安装仍先落盘默认目录再清理安装日志。UI 以 signal 镜像展示快照，并在写入成功或安装完成后刷新，失败写入不回写镜像；端到端夹具改用隔离临时目录中的真实 `settings.json`（以备份路径占位为目录）触发写失败，生产 interface 不保留测试专用故障开关。取舍是核心库新增互斥锁与共享快照的所有权，换取跨线程 read-modify-write 不会用陈旧内存覆盖已保存的默认游戏目录。

@@ -1056,7 +1056,7 @@ test("does not claim to save a new default when settings cannot be written", asy
   await app.press("模拟配置写入失败");
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
-  expect(app.texts()).toContain("无法保存默认目录：配置不可写");
+  expect(app.texts()).toContain("无法保存默认目录：无法写入目标文件，请检查目录权限或磁盘空间后重试。");
   expect(app.texts()).toContain("默认目录：C:/原神");
   await app.press("重新打开启动器");
   await app.press("游戏管理");
@@ -1064,6 +1064,28 @@ test("does not claim to save a new default when settings cannot be written", asy
   await app.press("首页");
   await app.press("常规启动");
   expect(app.texts()).toContain("请求启动：C:/原神");
+});
+
+test("keeps the saved game directory after changing appearance", async () => {
+  const app = await open(".");
+  await app.press("id:nav-game");
+  await app.press("更换目录");
+  await app.press("选择：D:/原神");
+  await app.press("确认保存目录");
+  expect(app.texts()).toContain("默认目录：D:/原神");
+
+  await app.press("id:nav-settings");
+  expect(app.shows("id:launcher-page-title >> text:系统设置")).toBe(true);
+  // Fixture 的 launcher 由动态节点承载，写入外观设置会让它重建回首页。
+  await app.press("id:theme-option-dark");
+  await app.press("id:nav-settings");
+  await app.press("id:sidebar-option-collapsed");
+
+  await app.press("id:nav-game");
+  expect(app.texts()).toContain("默认目录：D:/原神");
+  await app.press("重新打开启动器");
+  await app.press("id:nav-game");
+  expect(app.texts()).toContain("默认目录：D:/原神");
 });
 
 test("reports a system launch failure without reporting success", async () => {

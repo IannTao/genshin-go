@@ -17,6 +17,7 @@ use genshin_go_workbench::launcher::{
     MiyoushePort, PlaytimeSample, WorkbenchRuntime, launcher,
 };
 use genshin_go_workbench::local_db::{AppDataDir, LocalDb};
+use genshin_go_workbench::settings::{Settings, backup_path};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -86,9 +87,9 @@ struct Environment {
     qr_status: Signal<u32>,
     slow_qr_creation: Signal<bool>,
     next_account: Signal<u32>,
-    selected: Rc<RefCell<Option<PathBuf>>>,
+    settings: Settings,
+    settings_path: PathBuf,
     directories: RefCell<Vec<PathBuf>>,
-    fail_save: Signal<bool>,
     fail_launch: Signal<bool>,
     fail_open_directory: Signal<bool>,
     plugins_dir: PathBuf,
@@ -232,18 +233,6 @@ impl DesktopHost for Environment {
             .filter(|p| p.as_path() != Path::new("E:/手动目录"))
             .cloned()
             .collect())
-    }
-
-    fn load_default(&self) -> Result<Option<PathBuf>, String> {
-        Ok(self.selected.borrow().clone())
-    }
-
-    fn save_default(&self, path: &Path) -> Result<(), String> {
-        if self.fail_save.get_untracked() {
-            return Err("配置不可写".into());
-        }
-        self.selected.replace(Some(path.into()));
-        Ok(())
     }
 
     fn validate(&self, path: &Path) -> Result<PathBuf, String> {
@@ -393,7 +382,7 @@ impl GameInstaller for Environment {
         let outcome = self.install_outcome.clone();
         let pending = self.install_target.clone();
         let installed = self.installed.clone();
-        let selected = self.selected.clone();
+        let settings = self.settings.clone();
         Box::pin(async move {
             while !control.is_paused() {
                 control.report(progress.get(), 100);
@@ -401,8 +390,10 @@ impl GameInstaller for Environment {
                     Some(DownloadOutcome::Interrupted) => return Err("下载连接断开".into()),
                     Some(DownloadOutcome::Complete) => {
                         let path = pending.take();
+                        settings
+                            .set_default_directory(path.as_deref())
+                            .map_err(|error| format!("保存默认目录失败：{error}"))?;
                         installed.replace(path.clone());
-                        selected.replace(path.clone());
                         return Ok(path);
                     }
                     None => nsh_core::element::timer(Duration::from_millis(200)).await,
@@ -580,7 +571,7 @@ impl GameInstaller for Environment {
         let downloaded = self.preload_downloaded.clone();
         let stored = self.preload_stored.clone();
         let installed = self.installed.clone();
-        let selected = self.selected.clone();
+        let settings = self.settings.clone();
         Box::pin(async move {
             nsh_core::element::timer(Duration::from_millis(200)).await;
             if expired {
@@ -591,8 +582,10 @@ impl GameInstaller for Environment {
             }
             downloaded.set(false);
             *stored.borrow_mut() = None;
-            installed.replace(Some(directory.clone()));
-            selected.replace(Some(directory));
+            settings
+                .set_default_directory(Some(&directory))
+                .map_err(|error| format!("保存默认目录失败：{error}"))?;
+            installed.replace(Some(directory));
             Ok(PreloadReport::Applied {
                 target: "7.3.0".into(),
             })
@@ -672,6 +665,8 @@ pub fn Fixture() -> impl IntoElement {
     let seed_db = db.clone();
     let plugins_dir = app_data.plugins_root();
     let database_file = app_data.database_path();
+    let settings_path = app_data.settings_path();
+    let settings = Settings::open(&settings_path);
     #[cfg(target_os = "windows")]
     let capture = Rc::new(capture::Capture::new());
     let environment = Rc::new(Environment {
@@ -708,13 +703,13 @@ pub fn Fixture() -> impl IntoElement {
         qr_status: signal(0),
         slow_qr_creation: signal(false),
         next_account: signal(1),
-        selected: Rc::default(),
+        settings: settings.clone(),
+        settings_path: settings_path.clone(),
         directories: RefCell::new(vec![
             "C:/原神".into(),
             "D:/原神".into(),
             "E:/手动目录".into(),
         ]),
-        fail_save: signal(false),
         fail_launch: signal(false),
         fail_open_directory: signal(false),
         plugins_dir,
@@ -745,6 +740,7 @@ pub fn Fixture() -> impl IntoElement {
         miyoushe: environment.clone(),
         desktop: Some(environment.clone()),
         game_proxy: Rc::new(NoopGameProxyPort),
+        settings,
     };
     let remove_environment = environment.clone();
     let undiscoverable_environment = environment.clone();
@@ -763,7 +759,7 @@ pub fn Fixture() -> impl IntoElement {
     let uid_lookup = environment.uid_lookup;
     let slow_qr_creation = environment.slow_qr_creation;
     let next_account = environment.next_account;
-    let fail_save = environment.fail_save;
+    let fail_settings = environment.settings_path.clone();
     let fail_launch = environment.fail_launch;
     let fail_open_directory = environment.fail_open_directory;
     let opened_directory = environment.opened_directory;
@@ -1190,7 +1186,11 @@ pub fn Fixture() -> impl IntoElement {
         )
         .child(
             view()
-                .on_press(move || fail_save.set(true))
+                .on_press(move || {
+                    let backup = backup_path(&fail_settings);
+                    let _ = std::fs::remove_file(&backup);
+                    let _ = std::fs::create_dir(&backup);
+                })
                 .child(text("模拟配置写入失败")),
         )
         .child(
