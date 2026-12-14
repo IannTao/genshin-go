@@ -124,15 +124,7 @@ impl Drop for CaptureSession {
 pub type CaptureLaunch = Pin<Box<dyn Future<Output = Result<CaptureSession, String>>>>;
 
 /// Preloaded credentials for one `MiYouShe` calculator material sync.
-#[derive(Clone)]
-pub struct MaterialSyncRequest {
-    /// Verified game account that owns the materials.
-    pub account: crate::profile::VerifiedAccount,
-    /// Web Cookie header used for the calculator endpoints.
-    pub web_cookie: String,
-    /// Active typed game pack used to reverse internal material IDs into GOOD keys.
-    pub data: Option<std::sync::Arc<crate::encyclopedia::Data>>,
-}
+pub use genshin_go_core::miyoushe::materials::MaterialSyncRequest;
 
 /// Outstanding `MiYouShe` calculator material sync keyed to GOOD material counts.
 pub type MaterialSyncOperation = std::pin::Pin<
