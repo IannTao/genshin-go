@@ -455,6 +455,13 @@ pub struct WorkbenchRuntime {
     pub desktop: Option<Rc<dyn DesktopHost>>,
     /// First-party in-game agent port used by preset and proxy status views.
     pub game_proxy: Rc<dyn GameProxyPort>,
+    /// Keeps appearance preferences in memory instead of writing `settings.json`.
+    ///
+    /// Layout tests drive hundreds of sidebar and theme presses; persisting
+    /// each one lets a transient Windows file-replace failure turn a press
+    /// into a no-op. Production runtimes always persist.
+    #[cfg(test)]
+    pub in_memory_settings: bool,
 }
 
 impl WorkbenchRuntime {
@@ -480,6 +487,8 @@ impl WorkbenchRuntime {
             miyoushe,
             desktop,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            #[cfg(test)]
+            in_memory_settings: false,
         }
     }
 
@@ -492,6 +501,8 @@ impl WorkbenchRuntime {
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            #[cfg(test)]
+            in_memory_settings: false,
         }
     }
 
@@ -508,7 +519,17 @@ impl WorkbenchRuntime {
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            #[cfg(test)]
+            in_memory_settings: false,
         }
+    }
+
+    /// Keeps appearance preferences in memory: layout tests do not persist them.
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_in_memory_settings(mut self) -> Self {
+        self.in_memory_settings = true;
+        self
     }
 
     /// Replaces the [`MiyoushePort`] adapter on this runtime.
@@ -1033,14 +1054,24 @@ fn start_app_update(
 )]
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+    #[cfg(test)]
+    let in_memory_settings = runtime.in_memory_settings;
     let WorkbenchRuntime {
         app_data,
         local_db,
         miyoushe,
         desktop,
         game_proxy: proxy_port,
+        ..
     } = runtime;
     let library = open_library(&app_data);
+    #[cfg(test)]
+    let settings = if in_memory_settings {
+        SettingsRuntime::in_memory(&app_data, library.clone())
+    } else {
+        SettingsRuntime::new(&app_data, library.clone())
+    };
+    #[cfg(not(test))]
     let settings = SettingsRuntime::new(&app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
