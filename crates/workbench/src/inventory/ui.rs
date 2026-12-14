@@ -17,6 +17,10 @@ use genshin_go_ui::components::{
     primary_button, quiet_badge, secondary_button_style, segment_button, segmented_control,
     status_strip_with_id, styled_input,
 };
+use genshin_go_ui::dialog::{DialogContent, PanelDialogProps, panel_dialog};
+use genshin_go_ui::pagination::{
+    PageState, PagerLayout, PagerProps, page_status_text, pager, pager_buttons,
+};
 use genshin_go_ui::tokens::{CONTROL, Tone};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_core::element::Styled;
@@ -181,9 +185,9 @@ fn snapshot_browser(
 ) -> View {
     let selected = signal(0);
     let category = signal(Category::Weapons);
-    let page = signal(0_usize);
+    let page = PageState::new();
     let history_open = signal(false);
-    let history_page = signal(0_usize);
+    let history_page = PageState::new();
     let query = signal(String::new());
     let order = signal(Order::Rarity);
     let history = Rc::new(history);
@@ -198,16 +202,13 @@ fn snapshot_browser(
         }))
         .child(dynamic(move || {
             history_open.get().then(|| {
-                let page_count = options.len().div_ceil(HISTORY_PAGE_SIZE).max(1);
-                let current = history_page.get().min(page_count - 1);
-                let start = current * HISTORY_PAGE_SIZE;
-                let end = (start + HISTORY_PAGE_SIZE).min(options.len());
+                let window = history_page.window(options.len(), HISTORY_PAGE_SIZE);
                 let mut list =
                     view()
                         .gap_1()
-                        .children(options[start..end].iter().enumerate().map(
+                        .children(window.slice(&options).iter().enumerate().map(
                             |(offset, header)| {
-                                let index = start + offset;
+                                let index = window.start + offset;
                                 let label = if index == 0 {
                                     format!(
                                         "最新背包快照 · {} · {}",
@@ -223,39 +224,23 @@ fn snapshot_browser(
                                 };
                                 secondary_button_style(action_button(label, move || {
                                     selected.set(index);
-                                    page.set(0);
+                                    page.reset();
                                 }))
                                 .test_id(&format!("inventory-history-{index}"))
                                 .into_element()
                             },
                         ));
-                if page_count > 1 {
-                    let previous = current.saturating_sub(1);
-                    let next = (current + 1).min(page_count - 1);
-                    list = list.child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                muted_text(format!("第 {} / {page_count} 页", current + 1))
-                                    .tabular_nums()
-                                    .test_id("inventory-history-status"),
-                            )
-                            .child(history_page_button(
-                                "上一页快照",
-                                "inventory-history-prev",
-                                current > 0,
-                                move || history_page.set(previous),
-                            ))
-                            .child(history_page_button(
-                                "下一页快照",
-                                "inventory-history-next",
-                                current + 1 < page_count,
-                                move || history_page.set(next),
-                            )),
-                    );
+                if window.pages > 1 {
+                    list = list.child(pager(
+                        &PagerProps::new(window)
+                            .id_prefix("inventory-history")
+                            .status_text(page_status_text(window))
+                            .status_test_id("inventory-history-status")
+                            .previous_label("上一页快照")
+                            .next_label("下一页快照")
+                            .layout(PagerLayout::Inline),
+                        move |target| history_page.set(target),
+                    ));
                 }
                 list
             })
@@ -267,7 +252,7 @@ fn snapshot_browser(
                 move || category.get() == target,
                 move || {
                     category.set(target);
-                    page.set(0);
+                    page.reset();
                     if !target.orders().contains(&order.get()) {
                         order.set(Order::Rarity);
                     }
@@ -282,7 +267,7 @@ fn snapshot_browser(
                 .value(move || query.get())
                 .on_change(move |value: &str| {
                     query.set(value.to_owned());
-                    page.set(0);
+                    page.reset();
                 }),
         )
         .child(dynamic(move || {
@@ -294,7 +279,7 @@ fn snapshot_browser(
                     move || order.get() == candidate,
                     move || {
                         order.set(candidate);
-                        page.set(0);
+                        page.reset();
                     },
                 )
             }))
@@ -359,17 +344,6 @@ fn snapshot_browser(
                 ))
                 .child(content)
         }))
-}
-
-fn history_page_button(
-    label: &'static str,
-    test_id: &'static str,
-    enabled: bool,
-    action: impl Fn() + 'static,
-) -> View {
-    secondary_button_style(action_button(label, action))
-        .test_id(test_id)
-        .disabled(!enabled)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -457,21 +431,16 @@ struct Row {
     target: Option<EntryRef>,
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one category view keeps its page, search, order, data, link callback and bounded rows together"
-)]
 fn inventory_rows(
     inventory: &Inventory,
     category: Category,
-    page: Signal<usize>,
+    page: PageState,
     query: Signal<String>,
     order: Signal<Order>,
     data: Option<Arc<Data>>,
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let query_signal = query;
-    let page_signal = page;
     // Resolving each entry against the encyclopedia is the expensive part, so
     // rows are collected once per snapshot/category instead of on every
     // keystroke and page turn.
@@ -497,7 +466,7 @@ fn inventory_rows(
     view().child(dynamic(move || {
         let indices = indexed.get();
         let total = indices.len();
-        let page = page.get();
+        let window = page.window(total, PAGE_SIZE);
         let order = order.get();
         if total == 0 {
             return if query.get().trim().is_empty() {
@@ -517,16 +486,24 @@ fn inventory_rows(
                 .test_id("inventory-empty-filter")
             };
         }
-        let start = page * PAGE_SIZE;
-        let visible = indices
+        let visible = window
+            .slice(&indices)
             .iter()
-            .skip(start)
-            .take(PAGE_SIZE)
             .enumerate()
             .map(|(offset, &index)| {
-                item_card(&rows[index], start + offset, data.as_deref(), &open_library)
+                item_card(
+                    &rows[index],
+                    window.start + offset,
+                    data.as_deref(),
+                    &open_library,
+                )
             })
             .collect::<Vec<_>>();
+        let pager = PagerProps::new(window)
+            .id_prefix("inventory-page")
+            .previous_label("上一页背包")
+            .next_label("下一页背包")
+            .hide_unavailable();
         view()
             .gap_2()
             .child(
@@ -539,10 +516,9 @@ fn inventory_rows(
                     .gap_2()
                     .child(
                         muted_text(format!(
-                            "{} · 共 {total} 项 · 第 {}/{} 页 · {}",
+                            "{} · 共 {total} 项 · {} · {}",
                             category.label(),
-                            page + 1,
-                            total.div_ceil(PAGE_SIZE),
+                            page_status_text(window),
                             order.label()
                         ))
                         .test_id("inventory-summary")
@@ -559,24 +535,7 @@ fn inventory_rows(
                     .gap_3()
                     .children(visible.into_iter().map(IntoElement::into_element)),
             )
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child((page > 0).then(|| {
-                        button("上一页背包", move || {
-                            page_signal.set(page - 1);
-                        })
-                        .test_id("inventory-page-prev")
-                    }))
-                    .child((start + PAGE_SIZE < total).then(|| {
-                        button("下一页背包", move || {
-                            page_signal.set(page + 1);
-                        })
-                        .test_id("inventory-page-next")
-                    })),
-            )
+            .child(pager_buttons(&pager, move |target| page.set(target)))
     }))
 }
 
@@ -940,14 +899,35 @@ impl ImportControls {
     }
 
     fn panel(&self) -> View {
-        let message = self.message;
-        view()
-            .gap_2()
-            .child(self.file_input())
-            .child(self.captured_at_field())
-            .child(self.target_options())
-            .child(self.confirmation())
-            .child(status_banner_with_id("inventory-import-message", message))
+        let content = self.clone();
+        let cancel = self.clone();
+        panel_dialog(
+            PanelDialogProps {
+                test_id: "inventory-import-panel",
+                title: "导入背包快照".into(),
+                cancel_test_id: "inventory-import-cancel",
+                cancel_label: "取消导入".into(),
+            },
+            move || cancel.cancel(),
+            move || {
+                DialogContent::new(
+                    view()
+                        .gap_2()
+                        .child(muted_text(
+                            "读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。",
+                        ))
+                        .child(content.file_input())
+                        .child(content.captured_at_field())
+                        .child(content.target_options())
+                        .child(content.confirmation())
+                        .child(status_banner_with_id(
+                            "inventory-import-message",
+                            content.message,
+                        )),
+                    Vec::new(),
+                )
+            },
+        )
     }
 
     fn file_input(&self) -> View {
@@ -955,13 +935,8 @@ impl ImportControls {
         let edit = self.clone();
         let pick = self.clone();
         let read = self.clone();
-        let cancel = self.clone();
         view()
             .gap_2()
-            .child(card_heading("导入背包快照"))
-            .child(muted_text(
-                "读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。",
-            ))
             .child(
                 styled_input()
                     .test_id("inventory-file")
@@ -990,12 +965,6 @@ impl ImportControls {
                             read.load();
                         }))
                         .test_id("inventory-import-read"),
-                    )
-                    .child(
-                        secondary_button_style(action_button("取消导入", move || {
-                            cancel.cancel();
-                        }))
-                        .test_id("inventory-import-cancel"),
                     ),
             )
     }

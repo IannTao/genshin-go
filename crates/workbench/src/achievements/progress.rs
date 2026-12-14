@@ -11,6 +11,10 @@ use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button, register_button_with_handle, restore_focus,
 };
+use genshin_go_ui::pagination::{
+    PageState, PageWindow, PagerLayout, PagerProps, page_status_text, pager, pager_buttons,
+    pager_status,
+};
 use genshin_go_ui::spacing::RADIUS_INDICATOR;
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, CARD, CATEGORY_PALETTE, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
@@ -158,8 +162,8 @@ struct Browse {
     version_open: Signal<bool>,
     selector_open: Signal<bool>,
     position: Signal<(String, usize)>,
-    sidebar_page: Signal<usize>,
-    selector_page: Signal<usize>,
+    sidebar_page: PageState,
+    selector_page: PageState,
     batch_refocus: Signal<bool>,
 }
 
@@ -167,6 +171,8 @@ impl Browse {
     fn change(self, update: impl FnOnce(&mut Filters)) {
         self.filters.update(update);
         self.position.set((String::new(), 0));
+        self.sidebar_page.reset();
+        self.selector_page.reset();
         self.version_open.set(false);
         self.selector_open.set(false);
     }
@@ -190,8 +196,8 @@ impl Browse {
             .on_change(move |value: &str| {
                 self.query.set(value.to_owned());
                 self.position.set((String::new(), 0));
-                self.sidebar_page.set(0);
-                self.selector_page.set(0);
+                self.sidebar_page.reset();
+                self.selector_page.reset();
             })
     }
 }
@@ -269,8 +275,8 @@ pub(super) fn section(context: Context) -> View {
         version_open: signal(false),
         selector_open: signal(false),
         position: signal((String::new(), 0)),
-        sidebar_page: signal(0_usize),
-        selector_page: signal(0_usize),
+        sidebar_page: PageState::new(),
+        selector_page: PageState::new(),
         batch_refocus: signal(false),
     };
     let batch: Signal<Option<Rc<Batch>>> = signal(None);
@@ -629,16 +635,14 @@ fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
         ))
         .child(dynamic(move || {
             let listed = catalog_categories(&page_entries);
-            let page_count = listed.len().div_ceil(COLLECTION_PAGE_SIZE).max(1);
-            let page = browse.sidebar_page.get().min(page_count - 1);
-            let start = page * COLLECTION_PAGE_SIZE;
-            let end = (start + COLLECTION_PAGE_SIZE).min(listed.len());
+            let window = browse
+                .sidebar_page
+                .window(listed.len(), COLLECTION_PAGE_SIZE);
             let mut column = view().w_full().gap_2();
-            if page_count > 1 {
+            if window.pages > 1 {
                 column = column.child(collection_pager(
                     browse.sidebar_page,
-                    page,
-                    page_count,
+                    window,
                     "achievement-collection",
                 ));
             }
@@ -647,7 +651,7 @@ fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
                     view()
                         .w_full()
                         .gap_1()
-                        .children(listed[start..end].iter().map(|&(category, id)| {
+                        .children(window.slice(&listed).iter().map(|&(category, id)| {
                             collection_button(
                                 &page_entries,
                                 category,
@@ -672,61 +676,13 @@ fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
 
 /// Pages the 75+ collection buttons so a sidebar or selector mounts one page
 /// of them, and keeps the current page on the shared browse state.
-fn collection_pager(page: Signal<usize>, current: usize, pages: usize, prefix: &str) -> View {
-    let previous = current.saturating_sub(1);
-    let next = (current + 1).min(pages - 1);
-    view()
-        .test_id(&format!("{prefix}-pager"))
-        .w_full()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_1()
-        .child(
-            meta_text(format!("第 {} / {pages} 页", current + 1))
-                .tabular_nums()
-                .test_id(&format!("{prefix}-page-status")),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_1()
-                .child(pager_step(
-                    "上一页",
-                    &format!("{prefix}-prev"),
-                    current > 0,
-                    move || page.set(previous),
-                ))
-                .child(pager_step(
-                    "下一页",
-                    &format!("{prefix}-next"),
-                    current + 1 < pages,
-                    move || page.set(next),
-                )),
-        )
-}
-
-fn pager_step(label: &str, test_id: &str, enabled: bool, action: impl Fn() + 'static) -> View {
-    register_button(
-        view()
-            .test_id(test_id)
-            .px_2()
-            .py_1()
-            .rounded(px(6.0))
-            .bg(CARD)
-            .border_1()
-            .border_color(BORDER)
-            .role(AccessibilityRole::Button)
-            .child(
-                meta_text(label.to_owned())
-                    .tabular_nums()
-                    .text_color(if enabled { INK } else { MUTED_INK }),
-            ),
-        Rc::new(action),
-        Some(Rc::new(move || enabled)),
+fn collection_pager(page: PageState, window: PageWindow, prefix: &str) -> View {
+    pager(
+        &PagerProps::new(window)
+            .id_prefix(prefix)
+            .status_text(page_status_text(window)),
+        move |target| page.set(target),
     )
-    .0
 }
 
 fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
@@ -759,16 +715,14 @@ fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
         .child(dynamic(move || {
             browse.selector_open.get().then(|| {
                 let listed = catalog_categories(&page_entries);
-                let page_count = listed.len().div_ceil(COLLECTION_PAGE_SIZE).max(1);
-                let page = browse.selector_page.get().min(page_count - 1);
-                let start = page * COLLECTION_PAGE_SIZE;
-                let end = (start + COLLECTION_PAGE_SIZE).min(listed.len());
+                let window = browse
+                    .selector_page
+                    .window(listed.len(), COLLECTION_PAGE_SIZE);
                 let mut content = view().gap_2();
-                if page_count > 1 {
+                if window.pages > 1 {
                     content = content.child(collection_pager(
                         browse.selector_page,
-                        page,
-                        page_count,
+                        window,
                         "achievement-selector",
                     ));
                 }
@@ -783,7 +737,7 @@ fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
                             browse,
                             "achievement-collection-all",
                         ))
-                        .children(listed[start..end].iter().map(|&(category, id)| {
+                        .children(window.slice(&listed).iter().map(|&(category, id)| {
                             collection_button(
                                 &page_entries,
                                 category,
@@ -1067,52 +1021,37 @@ fn list_view(
         return view().child(control_text("未找到匹配的成就"));
     }
     let (shown_uid, position) = browse.position.get();
-    let page_count = groups.len().div_ceil(PAGE_SIZE);
-    let page = if shown_uid == progress.uid {
-        position.min(page_count.saturating_sub(1))
-    } else {
-        0
-    };
-    let page_button = |label, target, test_id: &'static str| {
-        let progress = progress.clone();
-        button(label, move || {
-            browse.position.set((progress.uid.clone(), target));
-        })
-        .test_id(test_id)
-        .into_element()
-    };
+    let window = PageWindow::new(
+        groups.len(),
+        PAGE_SIZE,
+        if shown_uid == progress.uid {
+            position
+        } else {
+            0
+        },
+    );
+    let props = PagerProps::new(window)
+        .id_prefix("achievement-page")
+        .status_text(format!(
+            "已完成 {} 项 · 共 {} 项 · {}",
+            stats.completed,
+            stats.total,
+            page_status_text(window)
+        ))
+        .status_test_id("achievement-page-status")
+        .layout(PagerLayout::Inline)
+        .hide_unavailable();
+    let page_uid = progress.uid.clone();
     view()
         .gap_2()
-        .child(
-            control_text(format!(
-                "已完成 {} 项 · 共 {} 项 · 第 {}/{page_count} 页",
-                stats.completed,
-                stats.total,
-                page + 1
-            ))
-            .tabular_nums(),
-        )
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child((page > 0).then(|| page_button("上一页", page - 1, "achievement-page-prev")))
-                .child(
-                    (page + 1 < page_count)
-                        .then(|| page_button("下一页", page + 1, "achievement-page-next")),
-                ),
-        )
-        .children(
-            groups
-                .iter()
-                .skip(page * PAGE_SIZE)
-                .take(PAGE_SIZE)
-                .map(|(id, matching)| {
-                    let rows = entries.groups.get(id).map_or(&[][..], Vec::as_slice);
-                    group_view(entries, progress, *id, rows, matching)
-                }),
-        )
+        .child(pager_status(&props))
+        .child(pager_buttons(&props, move |target| {
+            browse.position.set((page_uid.clone(), target));
+        }))
+        .children(window.slice(groups).iter().map(|(id, matching)| {
+            let rows = entries.groups.get(id).map_or(&[][..], Vec::as_slice);
+            group_view(entries, progress, *id, rows, matching)
+        }))
 }
 
 fn group_view(

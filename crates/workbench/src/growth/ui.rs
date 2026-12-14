@@ -9,8 +9,9 @@ use genshin_go_ui::components::{
     action_button, alert_banner_with_id, button, empty_state, secondary_button_style,
     selectable_button, styled_input,
 };
+use genshin_go_ui::pagination::{PageState, PagerLayout, PagerProps, page_status_text, pager};
 use genshin_go_ui::tokens::Tone;
-use genshin_go_ui::typography::{control_text, meta_text};
+use genshin_go_ui::typography::control_text;
 use nsh_core::element::Input;
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
@@ -168,7 +169,7 @@ impl Planner {
         let subject = kind.subject();
         let meta = kind.meta();
         let uid = self.uid.clone();
-        let page = signal(0_usize);
+        let page = PageState::new();
         dynamic(move || {
             plans.with(|plans| {
                 let saved = catalog
@@ -193,11 +194,9 @@ impl Planner {
                 // One page of plan links at a time keeps a long plan list from
                 // mounting every focus stop; turning the page only slices the
                 // saved plans instead of rebuilding them (issue #185).
-                let page_count = saved.len().div_ceil(PAGE_SIZE);
-                let current = page.get().min(page_count - 1);
-                let start = current * PAGE_SIZE;
-                let end = (start + PAGE_SIZE).min(saved.len());
-                let buttons = saved[start..end]
+                let window = page.window(saved.len(), PAGE_SIZE);
+                let buttons = window
+                    .slice(&saved)
                     .iter()
                     .map(|&(index, current_level, target_level)| {
                         let name = &catalog.items[index].name;
@@ -214,29 +213,22 @@ impl Planner {
                     })
                     .collect::<Vec<_>>();
                 let mut column = view().gap_2().child(button_row().children(buttons));
-                if page_count > 1 {
-                    column = column.child(
-                        button_row()
-                            .child(
-                                meta_text(format!(
-                                    "第 {} / {page_count} 页 · 共 {} 项",
-                                    current + 1,
-                                    saved.len()
-                                ))
-                                .tabular_nums()
-                                .test_id("growth-plan-status"),
-                            )
-                            .child((current > 0).then(|| {
-                                button("上一页计划", move || {
-                                    page.set(current - 1);
-                                })
-                            }))
-                            .child((current + 1 < page_count).then(|| {
-                                button("下一页计划", move || {
-                                    page.set(current + 1);
-                                })
-                            })),
-                    );
+                if window.pages > 1 {
+                    column = column.child(pager(
+                        &PagerProps::new(window)
+                            .id_prefix("growth-plan")
+                            .status_text(format!(
+                                "{} · 共 {} 项",
+                                page_status_text(window),
+                                saved.len()
+                            ))
+                            .status_test_id("growth-plan-status")
+                            .previous_label("上一页计划")
+                            .next_label("下一页计划")
+                            .layout(PagerLayout::Inline)
+                            .hide_unavailable(),
+                        move |target| page.set(target),
+                    ));
                 }
                 column
             })
@@ -244,10 +236,11 @@ impl Planner {
     }
 
     fn item_picker(&self, query: Signal<String>) -> View {
-        let page = signal(0_usize);
+        let page = PageState::new();
         let selected = self.selected;
         let catalog = self.catalog.clone();
         let subject = self.kind.subject();
+        let kind = self.kind;
         // The keyword filter reruns only when the keyword changes; turning a
         // page only slices the matches instead of rebuilding them.
         let matches = computed({
@@ -277,17 +270,16 @@ impl Planner {
                 )
                 .value(move || query.get())
                 .on_change(move |value: &str| {
-                    page.set(0);
+                    page.reset();
                     query.set(value.to_owned());
                 }),
             )
             .child(dynamic(move || {
                 let matches = matches.get();
-                let page_index = page.get();
-                let choices = matches
+                let window = page.window(matches.len(), PAGE_SIZE);
+                let choices = window
+                    .slice(&matches)
                     .iter()
-                    .skip(page_index * PAGE_SIZE)
-                    .take(PAGE_SIZE)
                     .map(|&index| {
                         button(format!("规划{}", catalog.items[index].name), move || {
                             selected.set(Some(index));
@@ -295,8 +287,12 @@ impl Planner {
                         .into_element()
                     })
                     .collect::<Vec<_>>();
-                let clear_search = (!query.get().trim().is_empty())
-                    .then(|| button("清除搜索", move || query.set(String::new())));
+                let clear_search = (!query.get().trim().is_empty()).then(|| {
+                    button("清除搜索", move || {
+                        page.reset();
+                        query.set(String::new());
+                    })
+                });
                 let empty = choices.is_empty().then(|| {
                     empty_state(
                         format!("没有匹配的{subject}"),
@@ -304,23 +300,22 @@ impl Planner {
                         clear_search,
                     )
                 });
+                let pager_row = (window.pages > 1).then(|| {
+                    pager(
+                        &PagerProps::new(window)
+                            .id_prefix(&format!("{}-picker", kind.field_prefix()))
+                            .previous_label(format!("上一页{subject}"))
+                            .next_label(format!("下一页{subject}"))
+                            .layout(PagerLayout::Inline)
+                            .hide_unavailable(),
+                        move |target| page.set(target),
+                    )
+                });
                 view()
                     .gap_2()
                     .child(empty)
                     .child(button_row().children(choices))
-                    .child(
-                        button_row()
-                            .child((page_index > 0).then(|| {
-                                button(format!("上一页{subject}"), move || {
-                                    page.set(page_index - 1);
-                                })
-                            }))
-                            .child(((page_index + 1) * PAGE_SIZE < matches.len()).then(|| {
-                                button(format!("下一页{subject}"), move || {
-                                    page.set(page_index + 1);
-                                })
-                            })),
-                    )
+                    .child(pager_row)
             }))
     }
 }
