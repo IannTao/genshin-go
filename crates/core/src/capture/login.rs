@@ -11,7 +11,7 @@ use auto_artifactarium::{
     wire::{self, Field, Value},
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use protobuf::Message;
+use prost::Message;
 
 #[cfg(test)]
 use super::login_keys::DispatchKeys;
@@ -137,7 +137,7 @@ impl LoginDecoder {
 /// between game versions, so this identifies the session even when the token
 /// response fields move or the client's first packet is missed.
 pub fn header_uid(proto_header: &[u8]) -> Option<u32> {
-    let header = PacketHead::parse_from_bytes(proto_header).ok()?;
+    let header = PacketHead::decode(proto_header).ok()?;
     (u64::from(header.user_id) >= MIN_GAME_UID).then_some(header.user_id)
 }
 
@@ -337,17 +337,15 @@ mod tests {
 
     #[test]
     fn command_header_uid_is_extracted_without_the_token_body() {
-        let mut header = PacketHead::new();
-        header.user_id = 249_917_230;
-        let Ok(bytes) = header.write_to_bytes() else {
-            panic!("header serialization failed");
+        let header = PacketHead {
+            user_id: 249_917_230,
+            ..Default::default()
         };
+        let bytes = header.encode_to_vec();
         assert_eq!(header_uid(&bytes), Some(249_917_230));
 
-        let empty = PacketHead::new();
-        let Ok(bytes) = empty.write_to_bytes() else {
-            panic!("header serialization failed");
-        };
+        let empty = PacketHead::default();
+        let bytes = empty.encode_to_vec();
         assert_eq!(header_uid(&bytes), None);
         assert_eq!(header_uid(&[0xFF]), None);
     }

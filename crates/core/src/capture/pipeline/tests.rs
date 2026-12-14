@@ -1,11 +1,12 @@
 use auto_artifactarium::r#gen::protos::{
     AvatarInfo, Equip, Item, Material, PacketHead, PropValue, Reliquary, Weapon as ProtoWeapon,
+    equip::Detail as EquipDetail, item::Detail as ItemDetail,
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use protobuf::Message;
+use prost::Message;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::{Pipeline, export::round_stat, matcher};
 use crate::capture::test_wire::{bytes_field, message, varint_field};
@@ -62,10 +63,7 @@ fn recorded_fixture_exports_known_good() -> Result<(), Box<dyn std::error::Error
 }
 
 fn serialized(message: &impl Message) -> Vec<u8> {
-    let Ok(bytes) = message.write_to_bytes() else {
-        panic!("test protobuf serialization failed");
-    };
-    bytes
+    message.encode_to_vec()
 }
 
 fn item_packet(field: u32, items: &[Item]) -> Vec<u8> {
@@ -77,38 +75,47 @@ fn item_packet(field: u32, items: &[Item]) -> Vec<u8> {
 }
 
 fn weapon(guid: u64, item_id: u32, level: u32, promote: u32, affix: u32) -> Item {
-    let mut weapon = ProtoWeapon::new();
-    weapon.level = level;
-    weapon.promote_level = promote;
-    weapon.affix_map.insert(1, affix);
-    let mut equip = Equip::new();
-    equip.set_weapon(weapon);
+    let weapon = ProtoWeapon {
+        level,
+        promote_level: promote,
+        affix_map: HashMap::from([(1, affix)]),
+        ..Default::default()
+    };
+    let equip = Equip {
+        detail: Some(EquipDetail::Weapon(weapon)),
+        ..Default::default()
+    };
     item(guid, item_id, equip)
 }
 
 fn artifact(guid: u64, item_id: u32, level: u32, main: u32, append: &[u32]) -> Item {
-    let mut reliquary = Reliquary::new();
-    reliquary.level = level;
-    reliquary.main_prop_id = main;
-    reliquary.append_prop_id_list = append.to_vec();
-    let mut equip = Equip::new();
-    equip.set_reliquary(reliquary);
+    let reliquary = Reliquary {
+        level,
+        main_prop_id: main,
+        append_prop_id_list: append.to_vec(),
+        ..Default::default()
+    };
+    let equip = Equip {
+        detail: Some(EquipDetail::Reliquary(reliquary)),
+        ..Default::default()
+    };
     item(guid, item_id, equip)
 }
 
 fn item(guid: u64, item_id: u32, equip: Equip) -> Item {
-    let mut item = Item::new();
-    item.item_id = item_id;
-    item.guid = guid;
-    item.set_equip(equip);
-    item
+    Item {
+        item_id,
+        guid,
+        detail: Some(ItemDetail::Equip(equip)),
+    }
 }
 
 fn material(guid: u64, item_id: u32) -> Item {
-    let mut item = Item::new();
-    item.item_id = item_id;
-    item.guid = guid;
-    item
+    Item {
+        item_id,
+        guid,
+        detail: None,
+    }
 }
 
 fn materials(start: u64) -> Vec<Item> {
@@ -121,9 +128,10 @@ fn unmapped_material_items_keep_their_game_id_as_a_safe_fallback()
     let data = bundled_data()?;
     let mut resolver = data.resolver();
     let mut item = material(1, 999_999);
-    let mut detail = Material::new();
-    detail.count = 7;
-    item.set_material(detail);
+    item.detail = Some(ItemDetail::Material(Material {
+        count: 7,
+        ..Default::default()
+    }));
     let items = BTreeMap::from([(1, item)]);
     let (_, _, materials) = super::export::export_items(&items, &BTreeMap::new(), &mut resolver);
     assert_eq!(materials.get("999999"), Some(&7));
@@ -145,16 +153,26 @@ fn avatar(
     constellations: usize,
     skills: &[(u32, u32)],
 ) -> AvatarInfo {
-    let mut avatar = AvatarInfo::new();
-    avatar.avatar_id = avatar_id;
-    avatar.guid = guid;
-    avatar.avatar_type = avatar_type;
-    let mut level_value = PropValue::new();
-    level_value.val = level;
-    avatar.prop_map.insert(4001, level_value);
-    let mut ascension_value = PropValue::new();
-    ascension_value.val = ascension;
-    avatar.prop_map.insert(1002, ascension_value);
+    let mut avatar = AvatarInfo {
+        avatar_id,
+        guid,
+        avatar_type,
+        ..Default::default()
+    };
+    avatar.prop_map.insert(
+        4001,
+        PropValue {
+            val: level,
+            ..Default::default()
+        },
+    );
+    avatar.prop_map.insert(
+        1002,
+        PropValue {
+            val: ascension,
+            ..Default::default()
+        },
+    );
     avatar.talent_id_list = (0..constellations)
         .map(|id| u32::try_from(id).unwrap_or_default())
         .collect();
@@ -283,9 +301,11 @@ fn command_header_uid_adopts_the_session_without_a_token_response()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut pipeline = pipeline()?;
     let header = |uid: u32| {
-        let mut head = PacketHead::new();
-        head.user_id = uid;
-        head.write_to_bytes().unwrap_or_default()
+        PacketHead {
+            user_id: uid,
+            ..Default::default()
+        }
+        .encode_to_vec()
     };
     let base = u64::from(249_917_230_u32) << 32;
     let mut items = vec![
@@ -634,14 +654,17 @@ fn artifacts_aggregate_substats_and_keep_each_roll() -> Result<(), Box<dyn std::
 }
 
 fn artifact_with_rolls(guid: u64, append: &[u32], unactivated: &[u32]) -> Item {
-    let mut reliquary = Reliquary::new();
-    reliquary.level = 5;
-    reliquary.main_prop_id = 15_002;
-    reliquary.append_prop_id_list = append.to_vec();
-    reliquary.unactivated_prop_id_list = unactivated.to_vec();
-    let mut equip = Equip::new();
-    equip.is_locked = true;
-    equip.set_reliquary(reliquary);
+    let reliquary = Reliquary {
+        level: 5,
+        main_prop_id: 15_002,
+        append_prop_id_list: append.to_vec(),
+        unactivated_prop_id_list: unactivated.to_vec(),
+        ..Default::default()
+    };
+    let equip = Equip {
+        is_locked: true,
+        detail: Some(EquipDetail::Reliquary(reliquary)),
+    };
     item(guid, 20412, equip)
 }
 

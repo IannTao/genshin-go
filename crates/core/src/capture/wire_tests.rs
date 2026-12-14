@@ -3,10 +3,7 @@
 //! The capture heuristics read fields whose numbers change between builds, so
 //! these tests cover the wire format itself instead of one reviewed schema.
 
-use auto_artifactarium::r#gen::protos::Unk;
 use auto_artifactarium::wire::{self, Value};
-use protobuf::{Message, UnknownValueRef};
-use std::collections::BTreeMap;
 
 use super::test_wire::{bytes_field, message, tag, varint_field};
 
@@ -148,99 +145,6 @@ fn rejects_malformed_input() {
     ];
     for case in cases {
         assert!(wire::fields(&case).is_err(), "accepted {case:02x?}");
-    }
-}
-
-/// The values a heuristic can observe for one field number.
-///
-/// Rust-protobuf stores unknown fields as a map from field number to one queue
-/// per wire type, so its iteration order groups by wire type instead of
-/// following the wire. The heuristics only use membership and values, so the
-/// test compares this grouped view instead of raw iteration order.
-#[derive(Debug, Default, PartialEq)]
-struct Grouped {
-    fixed32: Vec<u32>,
-    fixed64: Vec<u64>,
-    varint: Vec<u64>,
-    length_delimited: Vec<Vec<u8>>,
-}
-
-/// Wire type of the entries fed to [`group`].
-const WIRE_VARINT: u8 = 0;
-const WIRE_FIXED64: u8 = 1;
-const WIRE_LENGTH_DELIMITED: u8 = 2;
-const WIRE_FIXED32: u8 = 5;
-
-fn group(values: impl IntoIterator<Item = (u32, u8, u64, Vec<u8>)>) -> BTreeMap<u32, Grouped> {
-    let mut grouped: BTreeMap<u32, Grouped> = BTreeMap::new();
-    for (number, wire_type, value, bytes) in values {
-        let entry = grouped.entry(number).or_default();
-        match wire_type {
-            WIRE_VARINT => entry.varint.push(value),
-            WIRE_FIXED64 => entry.fixed64.push(value),
-            WIRE_LENGTH_DELIMITED => entry.length_delimited.push(bytes),
-            _ => entry.fixed32.push(u32::try_from(value).unwrap_or_default()),
-        }
-    }
-    grouped
-}
-
-#[test]
-fn matches_the_unknown_field_storage_of_the_current_runtime() {
-    fn current_runtime(bytes: &[u8]) -> Option<BTreeMap<u32, Grouped>> {
-        let message = Unk::parse_from_bytes(bytes).ok()?;
-        Some(group(message.unknown_fields().iter().map(
-            |(number, value)| match value {
-                UnknownValueRef::Varint(value) => (number, WIRE_VARINT, value, Vec::new()),
-                UnknownValueRef::Fixed64(value) => (number, WIRE_FIXED64, value, Vec::new()),
-                UnknownValueRef::Fixed32(value) => {
-                    (number, WIRE_FIXED32, u64::from(value), Vec::new())
-                }
-                UnknownValueRef::LengthDelimited(value) => {
-                    (number, WIRE_LENGTH_DELIMITED, 0, value.to_vec())
-                }
-            },
-        )))
-    }
-
-    fn scanner(bytes: &[u8]) -> Option<BTreeMap<u32, Grouped>> {
-        let fields = wire::fields(bytes).ok()?;
-        Some(group(fields.into_iter().map(|field| match field.value {
-            Value::Varint(value) => (field.number, WIRE_VARINT, value, Vec::new()),
-            Value::Fixed64(value) => (field.number, WIRE_FIXED64, value, Vec::new()),
-            Value::Fixed32(value) => (field.number, WIRE_FIXED32, u64::from(value), Vec::new()),
-            Value::LengthDelimited(value) => {
-                (field.number, WIRE_LENGTH_DELIMITED, 0, value.to_vec())
-            }
-        })))
-    }
-
-    let cases: Vec<Vec<u8>> = vec![
-        message([]),
-        message([
-            varint_field(1, 1),
-            varint_field(1, 2),
-            bytes_field(2, b""),
-            bytes_field(2, b"bytes"),
-        ]),
-        message([fixed64_field(3, 1), fixed32_field(4, 2)]),
-        message([tag(7, 3), varint_field(1, 4), tag(7, 4), varint_field(2, 5)]),
-        message([tag(7, 3), varint_field(1, 4)]),
-        vec![0x00],
-        vec![0x08, 0x80],
-        tag(1, 4),
-        {
-            let mut bytes = tag(1, 2);
-            bytes.extend_from_slice(&[9, b'x']);
-            bytes
-        },
-    ];
-    for case in cases {
-        assert_eq!(
-            scanner(&case),
-            current_runtime(&case),
-            "wire reader differs on {case:02x?}"
-        );
     }
 }
 

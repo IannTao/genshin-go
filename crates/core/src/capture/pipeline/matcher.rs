@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 
 use auto_artifactarium::{
-    r#gen::protos::{AvatarInfo, Item},
+    r#gen::protos::{AvatarInfo, Item, equip::Detail as EquipDetail, item::Detail as ItemDetail},
     wire::{self, Field, Value},
 };
-use protobuf::Message;
+use prost::Message;
 
 /// Minimum parsed item entries before a field is treated as an item list.
 const MIN_ITEMS: usize = 10;
@@ -78,7 +78,13 @@ fn items(data: &[u8]) -> Option<Vec<Item>> {
 }
 
 fn is_gear(item: &Item) -> bool {
-    item.has_equip() && (item.equip().has_weapon() || item.equip().has_reliquary())
+    let Some(ItemDetail::Equip(equip)) = item.detail.as_ref() else {
+        return false;
+    };
+    matches!(
+        equip.detail,
+        Some(EquipDetail::Weapon(_) | EquipDetail::Reliquary(_))
+    )
 }
 
 fn characters(data: &[u8]) -> Option<Vec<AvatarInfo>> {
@@ -92,7 +98,7 @@ fn characters(data: &[u8]) -> Option<Vec<AvatarInfo>> {
     (with_properties >= MIN_CHARACTER_PROPS).then_some(characters)
 }
 
-fn find_best_field<T: Message>(
+fn find_best_field<T: Message + Default>(
     data: &[u8],
     minimum: usize,
     accept: impl Fn(&T) -> bool,
@@ -106,7 +112,7 @@ fn find_best_field<T: Message>(
         }
         let parsed: Vec<T> = blobs
             .iter()
-            .filter_map(|blob| T::parse_from_bytes(blob).ok())
+            .filter_map(|blob| T::decode(*blob).ok())
             .filter(|value| accept(value))
             .collect();
         if parsed.len() >= minimum

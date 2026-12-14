@@ -171,13 +171,13 @@ impl GameCommand {
         })
     }
 
-    pub fn parse_proto<T: protobuf::Message>(&self) -> protobuf::Result<T> {
-        T::parse_from_bytes(&self.proto_data)
+    pub fn parse_proto<T: prost::Message + Default>(&self) -> Result<T, prost::DecodeError> {
+        T::decode(self.proto_data.as_slice())
     }
 
     /// Parses the header bytes into `T`.
-    pub fn parse_header<T: protobuf::Message>(&self) -> protobuf::Result<T> {
-        T::parse_from_bytes(&self.proto_header)
+    pub fn parse_header<T: prost::Message + Default>(&self) -> Result<T, prost::DecodeError> {
+        T::decode(self.proto_header.as_slice())
     }
 
     pub fn is_avatar_data_notify(&self) -> bool {

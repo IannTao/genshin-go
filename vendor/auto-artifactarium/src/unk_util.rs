@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use protobuf::Message;
+use prost::Message;
 use rsa::{Pkcs1v15Encrypt, RsaPrivateKey};
 
 use crate::r#gen::protos::AvatarDataNotify;
@@ -143,7 +143,7 @@ pub fn matches_achievement_all_data_notify(data: Vec<u8>) -> Option<Vec<Achievem
 }
 
 pub fn matches_items_all_data_notify(data: &[u8]) -> Option<Vec<Item>> {
-    let packet = PacketWithItems::parse_from_bytes(data).ok()?;
+    let packet = PacketWithItems::decode(data).ok()?;
 
     // Filter out items with 0 (default) item ID.
     let items: Vec<Item> = packet
@@ -161,7 +161,7 @@ pub fn matches_items_all_data_notify(data: &[u8]) -> Option<Vec<Item>> {
 }
 
 pub fn matches_avatars_all_data_notify(data: &[u8]) -> Option<Vec<AvatarInfo>> {
-    let packet = AvatarDataNotify::parse_from_bytes(data).ok()?;
+    let packet = AvatarDataNotify::decode(data).ok()?;
     let avatar_list: Vec<AvatarInfo> = packet
         .avatar_list
         .into_iter()
