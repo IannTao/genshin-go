@@ -7,8 +7,12 @@ use super::{
 use crate::presets::auto_wear::AutoWearSession;
 use crate::settings::Settings;
 use crate::{
-    community_sign_in::CommunitySignIn, error_text::banner_for_text, game_install::InstallSession,
-    game_proxy::GameProxyAccess, game_sign_in::GameSignIn, profile::Profile,
+    community_sign_in::CommunitySignIn,
+    error_text::{danger, notice_banner},
+    game_install::InstallSession,
+    game_proxy::GameProxyAccess,
+    game_sign_in::GameSignIn,
+    profile::Profile,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 #[cfg(target_os = "windows")]
@@ -103,8 +107,10 @@ pub(super) fn home(
                 .items_start()
                 .child(muted_text("Windows · 国服官服"))
                 .child(dynamic(move || {
-                    let message = state.with(|state| state.message.clone());
-                    (!message.trim().is_empty()).then(|| banner_for_text(&message))
+                    state
+                        .with(|state| state.message.clone())
+                        .as_ref()
+                        .map(notice_banner)
                 }))
                 .child(playtime)
                 .child(directory.home_actions(install, open_install))
@@ -820,8 +826,10 @@ impl DirectoryControls {
                 .min_w(px(0.0)),
             )
             .child(dynamic(move || {
-                let message = state.with(|s| s.message.clone());
-                (!message.trim().is_empty()).then(|| banner_for_text(&message))
+                state
+                    .with(|s| s.message.clone())
+                    .as_ref()
+                    .map(notice_banner)
             }))
             .child(button("更换目录", move || {
                 state.update(|s| s.editing = !s.editing);
@@ -887,7 +895,8 @@ impl DirectoryControls {
                         Err(error) => {
                             log::warn!("选择游戏目录失败：{error}");
                             state.update(|s| {
-                                s.message = "目录选择失败。可在游戏管理页手动输入路径。".into();
+                                s.message =
+                                    Some(danger("目录选择失败。可在游戏管理页手动输入路径。"));
                             });
                         }
                     }

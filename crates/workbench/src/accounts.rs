@@ -1,9 +1,9 @@
 //! Account authorization UI; external effects use the application's environment.
-use crate::error_text::status_banner;
+use crate::error_text::{Notice, danger, local_db, notice_banner, status_notice};
 use crate::launcher::MiyoushePort;
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
-use genshin_go_ui::components::{ConfirmDialogProps, alert_banner, confirm_dialog, tone_badge};
+use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog, tone_badge};
 use genshin_go_ui::components::{button, card_surface, focusable_button, primary_button_style};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::INK;
@@ -53,9 +53,7 @@ fn qr_element(url: &str) -> impl IntoElement + use<> {
             .test_id("authorization-qr")
             .label("米游社授权二维码")
             .into_element(),
-        Err(error) => {
-            alert_banner(Tone::Danger, crate::error_text::sanitize(&error)).into_element()
-        }
+        Err(error) => notice_banner(&danger(error)).into_element(),
     }
 }
 
@@ -69,7 +67,7 @@ enum AuthorizationEntry {
 struct AccountControls {
     page_owner: Owner,
     profile: Signal<Profile>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
     scan: Signal<Scan>,
     target: Signal<Option<VerifiedAccount>>,
     entry: Signal<AuthorizationEntry>,
@@ -92,7 +90,7 @@ pub(crate) fn community_page(
     let controls = AccountControls {
         page_owner: Owner::current(),
         profile,
-        message: signal(String::new()),
+        message: signal(None),
         scan: signal(Scan::Idle),
         target: signal(None),
         entry: signal(AuthorizationEntry::Account),
@@ -314,7 +312,7 @@ impl AccountControls {
                             .tabular_nums()
                     })
             }))
-            .child(status_banner(self.message))
+            .child(status_notice(self.message))
             .child(dynamic(move || match scan.get() {
                 Scan::Ready(url) => Some(qr_element(&url)),
                 Scan::Idle | Scan::Creating | Scan::Verifying | Scan::Retry => None,
@@ -348,14 +346,14 @@ impl AccountControls {
         self.generation.update(|g| *g += 1);
         let current = self.generation.get_untracked();
         self.scan.set(Scan::Creating);
-        self.message.set("正在获取二维码…".into());
+        self.message.set(Some(Notice::info("正在获取二维码…")));
         self.spawn_on_page(self.authorize(db, miyoushe, current, self.target.get_untracked()));
     }
 
     fn cancel_scan(self) {
         self.generation.update(|g| *g += 1);
         self.scan.set(Scan::Idle);
-        self.message.set("已取消扫码".into());
+        self.message.set(Some(Notice::info("已取消扫码")));
     }
 
     #[expect(
@@ -397,7 +395,8 @@ impl AccountControls {
         self.entry.set(AuthorizationEntry::Account);
         self.checking.set(true);
         let current = self.generation.get_untracked();
-        self.message.set(format!("正在检查账号 {id} 授权…"));
+        self.message
+            .set(Some(Notice::info(format!("正在检查账号 {id} 授权…"))));
         let grant = db.and_then(|db| db.grant(GrantScope::WebAccountById(&id)));
         self.spawn_on_page(async move {
             let result = match grant {
@@ -409,11 +408,11 @@ impl AccountControls {
             };
             self.checking.set(false);
             if self.generation.get_untracked() == current {
-                self.message.set(match result {
-                    Ok(true) => format!("账号 {id} 米游社授权有效"),
-                    Ok(false) => format!("账号 {id} 授权已失效，请重新扫码"),
-                    Err(error) => error,
-                });
+                self.message.set(Some(match result {
+                    Ok(true) => Notice::success(format!("账号 {id} 米游社授权有效")),
+                    Ok(false) => Notice::warning(format!("账号 {id} 授权已失效，请重新扫码")),
+                    Err(error) => danger(error),
+                }));
             }
         });
     }
@@ -495,13 +494,12 @@ impl AccountControls {
                 self.focus_add_button.set(true);
                 self.managing.set(false);
                 self.profile.set(state);
-                self.message.set("已移除米游社授权，已保留 UID 数据".into());
+                self.message
+                    .set(Some(Notice::success("已移除米游社授权，已保留 UID 数据")));
             }
             Err(error) => {
-                self.message.set(format!(
-                    "移除账号失败：{}",
-                    crate::error_text::local_db(&error)
-                ));
+                self.message
+                    .set(Some(danger(format!("移除账号失败：{}", local_db(&error)))));
                 genshin_go_ui::keyboard::restore_focus(self.removal_handle.get_untracked());
             }
         }
@@ -530,7 +528,7 @@ impl AccountControls {
             Ok(grant) => grant.device_id,
             Err(error) => {
                 scan.set(Scan::Retry);
-                message.set(error);
+                message.set(Some(danger(error)));
                 return;
             }
         };
@@ -541,7 +539,7 @@ impl AccountControls {
         match result {
             Ok(qr) => {
                 scan.set(Scan::Ready(qr.url.clone()));
-                message.set("等待扫描：请使用米游社扫码".into());
+                message.set(Some(Notice::info("等待扫描：请使用米游社扫码")));
                 loop {
                     nsh_core::element::timer(std::time::Duration::from_secs(2)).await;
                     if generation.get_untracked() != current {
@@ -554,12 +552,12 @@ impl AccountControls {
                     match result {
                         Ok(QrStatus::Waiting) => continue,
                         Ok(QrStatus::Scanned) => {
-                            message.set("等待确认：请在米游社确认授权".into());
+                            message.set(Some(Notice::info("等待确认：请在米游社确认授权")));
                             continue;
                         }
                         Ok(QrStatus::Confirmed(authorization)) => {
                             scan.set(Scan::Verifying);
-                            message.set("正在验证游戏 UID 归属…".into());
+                            message.set(Some(Notice::info("正在验证游戏 UID 归属…")));
                             let result = verify_authorization(
                                 miyoushe.as_ref(),
                                 &authorization,
@@ -574,7 +572,7 @@ impl AccountControls {
                             let uid = match result {
                                 Ok(uid) => uid,
                                 Err(error) => {
-                                    message.set(error);
+                                    message.set(Some(danger(error)));
                                     break;
                                 }
                             };
@@ -589,13 +587,13 @@ impl AccountControls {
                             break;
                         }
                         Ok(QrStatus::Expired) => {
-                            message.set("二维码已过期，请刷新二维码".into());
+                            message.set(Some(Notice::warning("二维码已过期，请刷新二维码")));
                         }
                         Ok(QrStatus::Cancelled) => {
                             self.cancel_scan();
                             break;
                         }
-                        Err(error) => message.set(error),
+                        Err(error) => message.set(Some(danger(error))),
                     }
                     scan.set(Scan::Retry);
                     break;
@@ -603,7 +601,7 @@ impl AccountControls {
             }
             Err(error) => {
                 scan.set(Scan::Retry);
-                message.set(error);
+                message.set(Some(danger(error)));
             }
         }
     }
@@ -615,7 +613,7 @@ fn commit_authorization(
     uid: &str,
     expected_account: Option<&VerifiedAccount>,
     profile: Signal<Profile>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 ) {
     let db = db.map_err(Clone::clone);
     match db
@@ -629,18 +627,15 @@ fn commit_authorization(
             } else {
                 "米游社授权已保存"
             };
-            message.set(status.into());
+            message.set(Some(Notice::success(status)));
         }
         Err(error) => {
-            let mut status = format!(
-                "保存米游社授权失败：{}",
-                crate::error_text::local_db(&error)
-            );
+            let mut status = format!("保存米游社授权失败：{}", local_db(&error));
             match db.and_then(LocalDb::load_profile) {
                 Ok(state) => profile.set(state),
                 Err(_) => status.push_str("。请重新打开启动器"),
             }
-            message.set(status);
+            message.set(Some(danger(status)));
         }
     }
 }
@@ -735,7 +730,7 @@ mod windows_tests {
             None,
         )?;
         let profile = signal(initial.clone());
-        let message = signal(String::new());
+        let message = signal(None::<Notice>);
 
         fail_protect.store(true, Ordering::Release);
         commit_authorization(
@@ -750,7 +745,12 @@ mod windows_tests {
             profile,
             message,
         );
-        assert!(message.get_untracked().starts_with("保存米游社授权失败："));
+        assert!(
+            message
+                .get_untracked()
+                .as_ref()
+                .is_some_and(|notice| notice.message().starts_with("保存米游社授权失败："))
+        );
         assert_eq!(profile.get_untracked().account, initial.account);
         let kept = db
             .grant(GrantScope::WebAccountById("10001"))?
@@ -771,7 +771,10 @@ mod windows_tests {
             profile,
             message,
         );
-        assert_eq!(message.get_untracked(), "米游社授权已续期");
+        assert_eq!(
+            message.get_untracked().as_ref().map(Notice::message),
+            Some("米游社授权已续期")
+        );
         assert_ne!(profile.get_untracked().account, initial.account);
         let updated = db
             .grant(GrantScope::WebAccountById("10001"))?
@@ -809,7 +812,7 @@ mod windows_tests {
             None,
         )?;
         let profile = signal(initial);
-        let message = signal(String::new());
+        let message = signal(None::<Notice>);
         commit_authorization(
             Ok(&db),
             Authorization {
@@ -822,7 +825,12 @@ mod windows_tests {
             profile,
             message,
         );
-        assert!(message.get_untracked().starts_with("保存米游社授权失败："));
+        assert!(
+            message
+                .get_untracked()
+                .as_ref()
+                .is_some_and(|notice| notice.message().starts_with("保存米游社授权失败："))
+        );
         assert_eq!(profile.get_untracked().account, other.account);
         Ok(())
     }

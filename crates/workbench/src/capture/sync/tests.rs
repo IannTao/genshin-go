@@ -93,14 +93,15 @@ const PARTIAL_COUNTS: Counts = Counts {
 
 #[test]
 fn timeout_message_keeps_partial_results_without_leaking_diagnostics() {
-    let message = describe_stop(
-        Stop::TimedOut,
+    let notice = describe_stop(
+        &Stop::TimedOut,
         "已同步 UID 800000001：角色 3，武器 5，圣遗物 0，成就 0",
         &partial_diagnosis(),
         PARTIAL_COUNTS,
         false,
         None,
     );
+    let message = notice.message();
     assert!(message.contains("等待内置抓包数据超时（300 秒）"));
     assert!(message.contains("部分结果：已保存 角色、武器"));
     assert!(message.contains("请确认游戏已登录并保持运行"));
@@ -112,15 +113,19 @@ fn timeout_message_keeps_partial_results_without_leaking_diagnostics() {
 #[test]
 fn cancel_and_game_exit_report_incomplete_categories() {
     for stop in [Stop::Cancelled, Stop::GameExited] {
-        let message = describe_stop(
-            stop,
+        let notice = describe_stop(
+            &stop,
             "已同步 UID 800000001：角色 3，武器 5，圣遗物 0，成就 0",
             &partial_diagnosis(),
             PARTIAL_COUNTS,
             false,
             None,
         );
-        assert!(message.contains("部分结果：已保存 角色、武器，圣遗物、成就尚未收齐"));
+        assert!(
+            notice
+                .message()
+                .contains("部分结果：已保存 角色、武器，圣遗物、成就尚未收齐")
+        );
     }
 }
 

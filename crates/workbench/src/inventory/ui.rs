@@ -7,22 +7,24 @@ use super::{
 use crate::{
     archive_json::file_button,
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
-    error_text::{banner_for_text_with_id, local_db, status_banner_with_id},
+    error_text::{
+        Notice, danger, local_db, notice_banner, notice_banner_with_id, status_notice_with_id,
+    },
     launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
 };
 use genshin_go_ui::components::{
-    action_button, action_button_with, alert_banner, button, card_surface, empty_state,
-    primary_button, quiet_badge, secondary_button_style, segment_button, segmented_control,
-    status_strip_with_id, styled_input,
+    action_button, action_button_with, button, card_surface, empty_state, primary_button,
+    quiet_badge, secondary_button_style, segment_button, segmented_control, status_strip_with_id,
+    styled_input,
 };
 use genshin_go_ui::dialog::{DialogContent, PanelDialogProps, panel_dialog};
 use genshin_go_ui::pagination::{
     PageState, PagerLayout, PagerProps, page_status_text, page_status_text_compact, pager,
     pager_buttons,
 };
-use genshin_go_ui::tokens::{CONTROL, Tone};
+use genshin_go_ui::tokens::CONTROL;
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_core::element::Styled;
 use nsh_core::prelude::*;
@@ -53,10 +55,10 @@ pub(super) fn section(context: super::InventoryContext) -> View {
             open_profile,
             open_library,
         ),
-        Err(error) => view().child(alert_banner(
-            Tone::Danger,
-            format!("无法读取背包数据：{}", local_db(&error)),
-        )),
+        Err(error) => view().child(notice_banner(&danger(format!(
+            "无法读取背包数据：{}",
+            local_db(&error)
+        )))),
     }
 }
 
@@ -165,10 +167,7 @@ fn browser(
                 data.clone(),
                 open_library.clone(),
             )),
-            Err(error) => heading.child(alert_banner(
-                Tone::Danger,
-                local_db(&error).to_owned(),
-            )),
+            Err(error) => heading.child(notice_banner(&danger(error))),
         }
     })
 }
@@ -313,10 +312,10 @@ fn snapshot_browser(
                         data.clone(),
                         open_library.clone(),
                     ),
-                    Err(error) => view().child(alert_banner(
-                        Tone::Danger,
-                        format!("无法读取背包快照：{}", local_db(&error)),
-                    )),
+                    Err(error) => view().child(notice_banner(&danger(format!(
+                        "无法读取背包快照：{}",
+                        local_db(&error)
+                    )))),
                 }
             };
             let timezone = CaptureTime::parse(&header.captured_at)
@@ -868,7 +867,7 @@ struct ImportControls {
     archive: Signal<Option<Rc<Archive>>>,
     omitted_confirmed: Signal<bool>,
     preview: Signal<Option<Rc<PendingImport>>>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 }
 
 struct PendingImport {
@@ -895,7 +894,7 @@ impl ImportControls {
             archive: signal_with(None, SignalEquals::Never),
             omitted_confirmed: signal(false),
             preview: signal_with(None, SignalEquals::Never),
-            message: signal(String::new()),
+            message: signal(None),
         }
     }
 
@@ -921,7 +920,7 @@ impl ImportControls {
                         .child(content.captured_at_field())
                         .child(content.target_options())
                         .child(content.confirmation())
-                        .child(status_banner_with_id(
+                        .child(status_notice_with_id(
                             "inventory-import-message",
                             content.message,
                         )),
@@ -959,7 +958,7 @@ impl ImportControls {
                             pick.path.set(path.to_string_lossy().into_owned());
                             pick.load();
                         }
-                        Err(error) => pick.message.set(error),
+                        Err(error) => pick.message.set(Some(danger(error))),
                     }))
                     .child(
                         secondary_button_style(action_button("读取文件", move || {
@@ -1002,7 +1001,7 @@ impl ImportControls {
                         if preview.get_untracked().is_some() {
                             preview.set(None);
                         }
-                        message.set(String::new());
+                        message.set(None);
                     }),
             )
     }
@@ -1015,7 +1014,7 @@ impl ImportControls {
             self.archive.set(None);
         }
         self.omitted_confirmed.set(false);
-        self.message.set(String::new());
+        self.message.set(None);
     }
 
     fn cancel(&self) {
@@ -1025,7 +1024,7 @@ impl ImportControls {
         self.clear_file();
         self.timestamp.set(String::new());
         self.message
-            .set("已取消背包快照导入，本机背包记录未变更".into());
+            .set(Some(Notice::info("已取消背包快照导入，本机背包记录未变更")));
     }
 
     fn load(&self) {
@@ -1033,7 +1032,8 @@ impl ImportControls {
         let path = self.path.get_untracked();
         let path = path.trim().trim_matches('"');
         if path.is_empty() {
-            self.message.set("请先选择背包快照文件".into());
+            self.message
+                .set(Some(Notice::warning("请先选择背包快照文件")));
             return;
         }
         let path = std::path::Path::new(path);
@@ -1042,7 +1042,7 @@ impl ImportControls {
                 self.timestamp.set(archive.suggested_time(path));
                 self.archive.set(Some(Rc::new(archive)));
             }
-            Err(error) => self.message.set(error),
+            Err(error) => self.message.set(Some(danger(error))),
         }
     }
 
@@ -1193,10 +1193,10 @@ impl ImportControls {
         );
         match result {
             Ok(pending) => {
-                self.message.set(String::new());
+                self.message.set(None);
                 self.preview.set(Some(Rc::new(pending)));
             }
-            Err(error) => self.message.set(error),
+            Err(error) => self.message.set(Some(danger(error))),
         }
     }
 
@@ -1311,12 +1311,14 @@ impl ImportControls {
                     .map(|path| path.display().to_string())
                     .collect::<Vec<_>>()
                     .join("、");
-                self.message.set(format!(
+                self.message.set(Some(Notice::success(format!(
                     "已导入 UID {} 的背包快照。导入前备份：{paths}",
                     pending.plan.uid,
-                ));
+                ))));
             }
-            Err(error) => self.message.set(format!("导入失败：{}", local_db(&error))),
+            Err(error) => self
+                .message
+                .set(Some(danger(format!("导入失败：{}", local_db(&error))))),
         }
     }
 }
@@ -1336,7 +1338,7 @@ struct SyncControls {
     miyoushe: Rc<dyn MiyoushePort>,
     syncing: Signal<bool>,
     generation: Signal<u64>,
-    message: Signal<Option<(String, String)>>,
+    message: Signal<Option<(String, Notice)>>,
     data: Option<Arc<Data>>,
 }
 
@@ -1418,7 +1420,7 @@ impl SyncControls {
             self.message
                 .get()
                 .filter(|(uid, _)| *uid == account.uid)
-                .map(|(_, text)| text)
+                .map(|(_, notice)| notice)
         };
         view()
             .gap_1()
@@ -1426,9 +1428,9 @@ impl SyncControls {
                 muted_text("通过当前米游社授权的养成计算器同步角色与武器培养材料，自动备份并保留已有武器与圣遗物记录。"),
             )
             .child(dynamic(move || match status.clone() {
-                Some(text) => {
-                    Some(banner_for_text_with_id("inventory-sync-status", &text).into_element())
-                }
+                Some(notice) => Some(
+                    notice_banner_with_id("inventory-sync-status", &notice).into_element(),
+                ),
                 None => Some(
                     body_text(if syncing.get() {
                         "正在从米游社同步材料…"
@@ -1454,7 +1456,7 @@ impl SyncControls {
         if let Some(account) = self.matching_account() {
             self.message.set(Some((
                 account.uid,
-                "已取消材料同步，本次结果不会写入。".into(),
+                Notice::info("已取消材料同步，本次结果不会写入。"),
             )));
         }
     }
@@ -1471,7 +1473,7 @@ impl SyncControls {
                 Err(error) => {
                     self.message.set(Some((
                         uid,
-                        format!("米游社材料同步失败：{}", local_db(&error)),
+                        danger(format!("米游社材料同步失败：{}", local_db(&error))),
                     )));
                     return;
                 }
@@ -1479,7 +1481,7 @@ impl SyncControls {
             let Some(auth) = grant.authorization else {
                 self.message.set(Some((
                     uid,
-                    "米游社材料同步失败：米游社授权已变化或移除，请先重新检查授权".into(),
+                    Notice::danger("米游社材料同步失败：米游社授权已变化或移除，请先重新检查授权"),
                 )));
                 return;
             };
@@ -1510,14 +1512,14 @@ impl SyncControls {
                 if profile.get_untracked().account.as_ref() != Some(&account) {
                     message.set(Some((
                         uid,
-                        "米游社授权已变化，本次材料同步结果未写入。".into(),
+                        Notice::warning("米游社授权已变化，本次材料同步结果未写入。"),
                     )));
                     return;
                 }
                 if revision.get_untracked() != starting_revision {
                     message.set(Some((
                         uid,
-                        "本机历史已变化，本次材料同步结果未写入，请重新同步。".into(),
+                        Notice::warning("本机历史已变化，本次材料同步结果未写入，请重新同步。"),
                     )));
                     return;
                 }
@@ -1549,16 +1551,16 @@ impl SyncControls {
                                 };
                                 message.set(Some((
                                     uid,
-                                    format!(
+                                    Notice::success(format!(
                                         "已从米游社同步 UID {} 的 {count} 种材料{note}。同步前备份：{paths}",
                                         account.uid
-                                    ),
+                                    )),
                                 )));
                             }
                             Err(error) => {
                                 message.set(Some((
                                     uid,
-                                    format!("保存米游社材料失败：{}", local_db(&error)),
+                                    danger(format!("保存米游社材料失败：{}", local_db(&error))),
                                 )));
                             }
                         }
@@ -1566,7 +1568,7 @@ impl SyncControls {
                     Err(error) => {
                         message.set(Some((
                             uid,
-                            format!("米游社材料同步失败：{}", local_db(&error)),
+                            danger(format!("米游社材料同步失败：{}", local_db(&error))),
                         )));
                     }
                 }

@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 
 use genshin_go_ui::components::button;
 
-use crate::error_text::status_banner;
+use crate::error_text::{Notice, danger, status_notice};
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
     launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess},
@@ -76,7 +76,7 @@ pub(crate) struct Sync {
     revisions: RoleDataRevisions,
     phase: Signal<Phase>,
     interrupt: RefCell<Option<oneshot::Sender<()>>>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 }
 
 impl Sync {
@@ -94,7 +94,7 @@ impl Sync {
             revisions,
             phase: signal(Phase::Idle),
             interrupt: RefCell::new(None),
-            message: signal(String::new()),
+            message: signal(None),
         })
     }
 
@@ -110,8 +110,8 @@ impl Sync {
         let cancel = self.clone();
         view()
             .gap_2()
-            .style_when(move || message.get().is_empty(), Styled::hidden)
-            .child(status_banner(message))
+            .style_when(move || message.get().is_none(), Styled::hidden)
+            .child(status_notice(message))
             .child(genshin_go_ui::keyboard::with_scope(
                 move || phase.get() == Phase::Preparing,
                 move || {
@@ -150,10 +150,10 @@ impl Sync {
     }
 
     /// Ends the current phase and reports its outcome on the home page.
-    pub(crate) fn finish(&self, message: impl Into<String>) {
+    pub(crate) fn finish(&self, notice: Notice) {
         self.interrupt.take();
         self.phase.set(Phase::Idle);
-        self.message.set(message.into());
+        self.message.set(Some(notice));
     }
 
     /// Marks the launch step between preparation and synchronization.
@@ -169,23 +169,23 @@ impl Sync {
             return None;
         }
         let skip = self.begin(Phase::Preparing);
-        self.message.set("正在准备内置抓包监听".into());
+        self.message.set(Some(Notice::info("正在准备内置抓包监听")));
         let prepared = tokio::select! {
             biased;
-            _ = skip => Err("已跳过本次同步".to_owned()),
+            _ = skip => Err(Notice::info("已跳过本次同步")),
             result = tokio::time::timeout(PREPARATION_LIMIT, self.load()) => match result {
                 Ok(Ok(prepared)) => Ok(prepared),
-                Ok(Err(error)) => Err(Diagnosis::not_started(&error)),
-                Err(_) => Err(Diagnosis::not_started(&format!(
+                Ok(Err(error)) => Err(danger(Diagnosis::not_started(&error))),
+                Err(_) => Err(danger(Diagnosis::not_started(&format!(
                     "等待监听就绪超过 {} 秒",
                     PREPARATION_LIMIT.as_secs()
-                ))),
+                )))),
             },
         };
         match prepared {
             Ok(prepared) => Some(prepared),
-            Err(message) => {
-                self.finish(message);
+            Err(notice) => {
+                self.finish(notice);
                 None
             }
         }
@@ -217,11 +217,11 @@ impl Sync {
     /// Consumes the prepared source after the game launch attempt.
     pub(crate) async fn track(&self, prepared: Prepared, game: Result<Option<GameProcess>, ()>) {
         let Ok(game) = game else {
-            self.finish("游戏启动失败，已结束本次同步");
+            self.finish(Notice::danger("游戏启动失败，已结束本次同步"));
             return;
         };
         let Ok(db) = self.db().cloned() else {
-            self.finish("内置抓包同步失败：本机数据不可用");
+            self.finish(Notice::danger("内置抓包同步失败：本机数据不可用"));
             return;
         };
         let mut runner = Runner::new(db, prepared, self.profile, self.revisions, self.message);
@@ -249,7 +249,7 @@ struct Runner {
     saver: Saver,
     profile: Signal<Profile>,
     revisions: RoleDataRevisions,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
     last_generation: u64,
     uid: Option<u32>,
     transport_error: Option<String>,
@@ -261,7 +261,7 @@ impl Runner {
         prepared: Prepared,
         profile: Signal<Profile>,
         revisions: RoleDataRevisions,
-        message: Signal<String>,
+        message: Signal<Option<Notice>>,
     ) -> Self {
         let pipeline = Pipeline::new(prepared.data, &prepared.keys);
         Self {
@@ -289,7 +289,8 @@ impl Runner {
     }
 
     fn waiting(&self) {
-        self.message.set(self.diagnosis().waiting());
+        self.message
+            .set(Some(Notice::info(self.diagnosis().waiting())));
     }
 
     fn complete(&self) -> bool {
@@ -398,7 +399,7 @@ impl Runner {
                 message.push('；');
                 message.push_str(ACHIEVEMENT_GUIDE);
             }
-            self.message.set(message);
+            self.message.set(Some(Notice::info(message)));
         }
     }
 
@@ -445,7 +446,7 @@ fn clock(millis: i64) -> String {
 }
 
 impl Stop {
-    fn describe(self, runner: &Runner, flush_error: Option<String>) -> String {
+    fn describe(&self, runner: &Runner, flush_error: Option<String>) -> Notice {
         describe_stop(
             self,
             &runner.summary(),
@@ -457,14 +458,21 @@ impl Stop {
     }
 }
 
+enum NoticeKind {
+    Info,
+    Success,
+    Warning,
+    Danger,
+}
+
 fn describe_stop(
-    stop: Stop,
+    stop: &Stop,
     summary: &str,
     diagnosis: &Diagnosis,
     counts: Counts,
     complete: bool,
     flush_error: Option<String>,
-) -> String {
+) -> Notice {
     let mut message = summary.to_owned();
     let partial = Diagnosis::partial_note(counts);
     match stop {
@@ -499,11 +507,24 @@ fn describe_stop(
             message = format!("内置抓包同步失败：{error}；{summary}");
         }
     }
+    let mut kind = match stop {
+        Stop::Complete => NoticeKind::Success,
+        Stop::SourceEnded | Stop::GameExited if complete => NoticeKind::Success,
+        Stop::SourceEnded | Stop::GameExited => NoticeKind::Warning,
+        Stop::Cancelled => NoticeKind::Info,
+        Stop::TimedOut | Stop::Failed(_) => NoticeKind::Danger,
+    };
     if let Some(error) = flush_error {
         message.push_str("；最后一批数据保存失败：");
         message.push_str(&error);
+        kind = NoticeKind::Danger;
     }
-    message
+    match kind {
+        NoticeKind::Info => Notice::info(message),
+        NoticeKind::Success => Notice::success(message),
+        NoticeKind::Warning => Notice::warning(message),
+        NoticeKind::Danger => danger(message),
+    }
 }
 
 fn append_note(message: &mut String, note: Option<&str>) {

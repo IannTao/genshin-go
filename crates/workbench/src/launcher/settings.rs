@@ -1,7 +1,8 @@
 use super::{DesktopHost, LibraryServices, LoginItemState, WorkbenchAppearance};
 use crate::diagnostics::{self, DiagnosticsRequest};
 use crate::error_text::{
-    banner_for_text, banner_for_text_with_id, local_db, status_banner, status_banner_with_id,
+    Notice, danger, local_db, notice_banner, notice_banner_with_id, status_notice,
+    status_notice_with_id,
 };
 use crate::local_db::AppDataDir;
 use crate::settings::Settings;
@@ -17,13 +18,13 @@ use genshin_go_core::settings::{
     AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference,
 };
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, action_button_with, alert_banner_with_id, card_surface,
-    confirm_dialog, focusable_button, hairline, pill_badge_with_text_id, segment_button,
-    segmented_control, toggle_switch,
+    BadgeTone, ConfirmDialogProps, action_button_with, card_surface, confirm_dialog,
+    focusable_button, hairline, pill_badge_with_text_id, segment_button, segmented_control,
+    toggle_switch,
 };
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, PRIMARY_BG, PRIMARY_INK, Tone,
+    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, PRIMARY_BG, PRIMARY_INK,
 };
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::progress;
@@ -61,9 +62,8 @@ pub(super) struct SettingsStore {
     module: Stored<Settings>,
     settings: Signal<LauncherSettings>,
     data_dir: Signal<Option<PathBuf>>,
-    load_notice: Signal<Option<String>>,
-    load_is_error: bool,
-    save_error: Signal<Option<String>>,
+    load_notice: Signal<Option<Notice>>,
+    save_error: Signal<Option<Notice>>,
 }
 
 impl SettingsStore {
@@ -96,18 +96,8 @@ impl SettingsStore {
         self.data_dir.get_untracked()
     }
 
-    pub(super) fn notice(self) -> Option<(Tone, String)> {
-        if let Some(error) = self.save_error.get() {
-            return Some((Tone::Danger, local_db(&error).to_owned()));
-        }
-        self.load_notice.get().map(|notice| {
-            let tone = if self.load_is_error {
-                Tone::Danger
-            } else {
-                Tone::Warning
-            };
-            (tone, local_db(&notice).to_owned())
-        })
+    pub(super) fn notice(self) -> Option<Notice> {
+        self.save_error.get().or_else(|| self.load_notice.get())
     }
 
     /// Applies a change to the shared settings and persists it.
@@ -130,7 +120,7 @@ impl SettingsStore {
                 } else {
                     format!("设置未保存：{error}")
                 };
-                self.save_error.try_set(Some(message));
+                self.save_error.try_set(Some(danger(message)));
                 false
             }
         }
@@ -152,7 +142,7 @@ pub(super) struct SettingsRuntime {
 #[derive(Clone, Copy)]
 struct AdvancedSettingsUi {
     expanded: Signal<bool>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
     confirming_reset: Signal<bool>,
     reset_handle: Signal<Option<FocusHandle>>,
 }
@@ -172,7 +162,7 @@ struct UpdateRuntime {
     confirming_rollback: Signal<bool>,
     beta_handle: Rc<std::cell::Cell<Option<FocusHandle>>>,
     rollback_handle: Rc<std::cell::Cell<Option<FocusHandle>>>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 }
 
 #[cfg(target_os = "windows")]
@@ -201,7 +191,7 @@ impl UpdateRuntime {
             confirming_rollback: signal(false),
             beta_handle: Rc::new(std::cell::Cell::new(None)),
             rollback_handle: Rc::new(std::cell::Cell::new(None)),
-            message: signal(String::new()),
+            message: signal(None),
         }
     }
 
@@ -219,7 +209,7 @@ impl UpdateRuntime {
 
     fn run_check(&self, channel: UpdateChannel, after_switch: bool) {
         let update = self.clone();
-        let _ = update.message.try_set(String::new());
+        let _ = update.message.try_set(None);
         spawn(async move {
             let result = if after_switch {
                 update.service.check_after_channel_switch(channel).await
@@ -235,7 +225,9 @@ impl UpdateRuntime {
 
     fn cancel(&self) {
         if !self.service.cancel() {
-            let _ = self.message.try_set("当前没有正在进行的更新下载。".into());
+            let _ = self
+                .message
+                .try_set(Some(Notice::info("当前没有正在进行的更新下载。")));
         }
     }
 
@@ -249,20 +241,24 @@ impl UpdateRuntime {
         match update.service.install_downloaded() {
             Ok(InstallOutcome::Simulated) => {
                 update.refresh();
-                let _ = update.message.try_set("已模拟安装更新包。".into());
+                let _ = update
+                    .message
+                    .try_set(Some(Notice::success("已模拟安装更新包。")));
             }
             Ok(InstallOutcome::Started) => {
                 update.refresh();
-                let _ = update
-                    .message
-                    .try_set("正在退出并安装更新，重启后会运行新版本。".into());
+                let _ = update.message.try_set(Some(Notice::info(
+                    "正在退出并安装更新，重启后会运行新版本。",
+                )));
                 if quit_after_start {
                     quit();
                 }
             }
             Err(error) => {
                 update.refresh();
-                let _ = update.message.try_set(friendly_update_failure(&error));
+                let _ = update
+                    .message
+                    .try_set(Some(danger(friendly_update_failure(&error))));
             }
         }
     }
@@ -272,18 +268,22 @@ impl UpdateRuntime {
         match update.service.rollback() {
             Ok(InstallOutcome::Simulated) => {
                 update.refresh();
-                let _ = update.message.try_set("已模拟回滚。".into());
+                let _ = update
+                    .message
+                    .try_set(Some(Notice::success("已模拟回滚。")));
             }
             Ok(InstallOutcome::Started) => {
                 update.refresh();
                 let _ = update
                     .message
-                    .try_set("正在退出并回滚，重启后会运行旧版本。".into());
+                    .try_set(Some(Notice::info("正在退出并回滚，重启后会运行旧版本。")));
                 quit();
             }
             Err(error) => {
                 update.refresh();
-                let _ = update.message.try_set(friendly_update_failure(&error));
+                let _ = update
+                    .message
+                    .try_set(Some(danger(friendly_update_failure(&error))));
             }
         }
     }
@@ -295,20 +295,20 @@ impl SettingsRuntime {
         app_data: &Result<AppDataDir, String>,
         library: Option<LibraryServices>,
     ) -> Self {
-        let (data_dir, notice, load_is_error) = match app_data {
+        let (data_dir, notice) = match app_data {
             Ok(directory) => (
                 Some(directory.root().to_path_buf()),
-                settings.notice_message(),
-                false,
+                settings
+                    .notice_message()
+                    .map(|notice| Notice::warning(local_db(&notice))),
             ),
             Err(error) => {
                 log::warn!("启动器数据目录不可用：{error}");
                 (
                     None,
-                    Some(
-                        "无法访问启动器数据目录，设置将不会保存；请检查系统权限后重试。".to_owned(),
-                    ),
-                    true,
+                    Some(Notice::danger(
+                        "无法访问启动器数据目录，设置将不会保存；请检查系统权限后重试。",
+                    )),
                 )
             }
         };
@@ -317,12 +317,11 @@ impl SettingsRuntime {
             settings: signal(settings.snapshot()),
             data_dir: signal(data_dir),
             load_notice: signal(notice),
-            load_is_error,
             save_error: signal(None),
         };
         let advanced = AdvancedSettingsUi {
             expanded: signal(false),
-            message: signal("暂无操作结果。".to_owned()),
+            message: signal(Some(Notice::info("暂无操作结果。"))),
             confirming_reset: signal(false),
             reset_handle: signal(None),
         };
@@ -410,10 +409,10 @@ struct LibraryRuntime {
     image_cache: ImageCache,
     status: Signal<Option<Status>>,
     refreshing: Signal<bool>,
-    refresh_message: Signal<String>,
+    refresh_message: Signal<Option<Notice>>,
     used_bytes: Signal<u64>,
     limit: Signal<CacheLimit>,
-    cache_message: Signal<String>,
+    cache_message: Signal<Option<Notice>>,
     confirming_reset: Signal<bool>,
     reset_handle: Signal<Option<FocusHandle>>,
 }
@@ -426,7 +425,10 @@ impl LibraryRuntime {
             image_cache,
         } = services;
         let status = encyclopedia.as_ref().ok().map(Encyclopedia::status);
-        let refresh_message = encyclopedia.as_ref().err().cloned().unwrap_or_default();
+        let refresh_message = encyclopedia
+            .as_ref()
+            .err()
+            .map(|error| Notice::danger(local_db(error)));
         let used_bytes = image_cache.used_bytes();
         let limit = image_cache.limit();
         Self {
@@ -437,7 +439,7 @@ impl LibraryRuntime {
             refresh_message: signal(refresh_message),
             used_bytes: signal(used_bytes),
             limit: signal(limit),
-            cache_message: signal(String::new()),
+            cache_message: signal(None),
             confirming_reset: signal(false),
             reset_handle: signal(None),
         }
@@ -474,12 +476,15 @@ impl LibraryRuntime {
             status.set(Some(next.clone()));
             refreshing.set(false);
             message.set(match outcome {
-                RefreshOutcome::Updated => {
-                    format!("资料包已更新到版本 {}", next.game_version)
+                RefreshOutcome::Updated => Some(Notice::success(format!(
+                    "资料包已更新到版本 {}",
+                    next.game_version
+                ))),
+                RefreshOutcome::Failed(_) => None,
+                RefreshOutcome::LocalOverride => {
+                    Some(Notice::info("当前使用自定义资料包，无需在线更新"))
                 }
-                RefreshOutcome::Failed(_) => String::new(),
-                RefreshOutcome::LocalOverride => "当前使用自定义资料包，无需在线更新".into(),
-                RefreshOutcome::Busy => "正在检查更新，请稍候".into(),
+                RefreshOutcome::Busy => Some(Notice::info("正在检查更新，请稍候")),
             });
         });
     }
@@ -489,9 +494,9 @@ impl LibraryRuntime {
             Ok(()) => {
                 self.limit.set(self.image_cache.limit());
                 self.used_bytes.set(self.image_cache.used_bytes());
-                self.cache_message.set(String::new());
+                self.cache_message.set(None);
             }
-            Err(error) => self.cache_message.set(error),
+            Err(error) => self.cache_message.set(Some(danger(error))),
         }
     }
 
@@ -499,9 +504,10 @@ impl LibraryRuntime {
         match self.image_cache.clear() {
             Ok(()) => {
                 self.used_bytes.set(self.image_cache.used_bytes());
-                self.cache_message.set("已清理图片缓存".into());
+                self.cache_message
+                    .set(Some(Notice::success("已清理图片缓存")));
             }
-            Err(error) => self.cache_message.set(error),
+            Err(error) => self.cache_message.set(Some(danger(error))),
         }
     }
 
@@ -533,11 +539,11 @@ impl LibraryRuntime {
                     self.status.set(Some(encyclopedia.status()));
                 }
                 self.refresh_message
-                    .set("已重置资料包缓存，当前使用内置资料".into());
+                    .set(Some(Notice::success("已重置资料包缓存，当前使用内置资料")));
             }
             Err(error) => self
                 .refresh_message
-                .set(format!("重置资料包缓存失败：{error}")),
+                .set(Some(danger(format!("重置资料包缓存失败：{error}")))),
         }
     }
 }
@@ -626,7 +632,7 @@ fn login_item_status(view: LoginItemView) -> &'static str {
 )]
 fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHost>>) -> View {
     let login_state = signal(LoginItemView::Loading);
-    let login_message = signal(String::new());
+    let login_message = signal(None::<Notice>);
     let busy = signal(false);
     let refresh = signal(0_u64);
 
@@ -645,7 +651,7 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
             state.try_set(LoginItemView::Unavailable);
             return;
         };
-        message.try_set(String::new());
+        message.try_set(None);
         spawn(async move {
             state.try_set(LoginItemView::from(host.login_item().await));
         });
@@ -679,26 +685,23 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                 return;
             }
             let Some(host) = desktop.clone() else {
-                login_message.try_set("不可用：当前环境不支持开机自启。".into());
+                login_message.try_set(Some(Notice::warning("不可用：当前环境不支持开机自启。")));
                 return;
             };
             let Some(current) = login_state.try_get() else {
                 return;
             };
             if current == LoginItemView::Unavailable {
-                login_message.try_set(login_item_status(current).into());
+                login_message.try_set(Some(Notice::warning(login_item_status(current))));
                 return;
             }
             let enabled = current != LoginItemView::Enabled;
             busy.try_set(true);
-            login_message.try_set(
-                if enabled {
-                    "正在开启开机自启…"
-                } else {
-                    "正在关闭开机自启…"
-                }
-                .into(),
-            );
+            login_message.try_set(Some(Notice::info(if enabled {
+                "正在开启开机自启…"
+            } else {
+                "正在关闭开机自启…"
+            })));
             let state = login_state;
             let message = login_message;
             let busy = busy;
@@ -706,13 +709,13 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                 match host.set_login_item(enabled).await {
                     Ok(next) => {
                         state.try_set(LoginItemView::from(next));
-                        message.try_set(String::new());
+                        message.try_set(None);
                     }
                     Err(error) => {
                         log::warn!("修改开机自启失败：{error}");
-                        message.try_set(
-                            "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。".into(),
-                        );
+                        message.try_set(Some(Notice::danger(
+                            "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。",
+                        )));
                         state.try_set(LoginItemView::from(host.login_item().await));
                     }
                 }
@@ -777,17 +780,15 @@ fn startup_settings_card(store: SettingsStore, desktop: Option<Rc<dyn DesktopHos
                     .child(body_text("开机自启").text_color(INK))
                     .child(toggle),
             )
-            .child(dynamic(move || {
-                let message = login_message.get();
-                if message.is_empty() {
-                    Some(
-                        muted_text(login_item_status(login_state.get()).to_owned())
-                            .test_id("startup-login-status")
-                            .into_element(),
-                    )
-                } else {
-                    Some(banner_for_text_with_id("startup-login-status", &message).into_element())
-                }
+            .child(dynamic(move || match login_message.get() {
+                Some(notice) => Some(
+                    notice_banner_with_id("startup-login-status", &notice).into_element(),
+                ),
+                None => Some(
+                    muted_text(login_item_status(login_state.get()).to_owned())
+                        .test_id("startup-login-status")
+                        .into_element(),
+                ),
             }))
             .child(refresh_button)
             .child(
@@ -813,9 +814,8 @@ fn general_settings(
         .child(dynamic(move || {
             store
                 .notice()
-                .map(|(tone, message)| {
-                    alert_banner_with_id("settings-notice", tone, message)
-                })
+                .as_ref()
+                .map(|notice| notice_banner_with_id("settings-notice", notice))
         }))
         .child(settings_card(
             "界面主题",
@@ -901,7 +901,7 @@ fn data_cache_card(
     let directory = store.data_dir();
     let size = directory.as_deref().map(database_bytes);
     let logs = directory.as_ref().map(|directory| directory.join("logs"));
-    let message = signal(String::new());
+    let message = signal(None::<Notice>);
     let export_busy = signal(false);
     let open_data = {
         let desktop = desktop.cloned();
@@ -913,10 +913,12 @@ fn data_cache_card(
                 (_, None) => Err("无法确定本机数据目录".into()),
             };
             match result {
-                Ok(()) => message.set("已在文件管理器中打开数据目录".into()),
+                Ok(()) => message.set(Some(Notice::success("已在文件管理器中打开数据目录"))),
                 Err(error) => {
                     log::warn!("打开数据目录失败：{error}");
-                    message.set("无法打开数据目录，请检查系统权限后重试。".into());
+                    message.set(Some(Notice::danger(
+                        "无法打开数据目录，请检查系统权限后重试。",
+                    )));
                 }
             }
         }
@@ -945,11 +947,11 @@ fn data_cache_card(
                 return;
             }
             let Some(app_data) = directory.clone() else {
-                message.set("无法确定本机数据目录".into());
+                message.set(Some(Notice::danger("无法确定本机数据目录")));
                 return;
             };
             busy.set(true);
-            message.set("正在准备诊断包…".into());
+            message.set(Some(Notice::info("正在准备诊断包…")));
             let request = DiagnosticsRequest {
                 app_data,
                 app_version: crate::app_version::version(),
@@ -967,22 +969,24 @@ fn data_cache_card(
                 match picked {
                     Ok(Some(path)) => match diagnostics::export_async(request, path).await {
                         Ok(saved) => {
-                            message.try_set(format!(
+                            message.try_set(Some(Notice::success(format!(
                                 "诊断包已保存到 {}（仅保存在本机）",
                                 saved.display()
-                            ));
+                            ))));
                         }
                         Err(error) => {
                             log::warn!("导出诊断包失败：{error}");
-                            message.try_set("无法导出诊断包，请检查保存位置后重试。".into());
+                            message.try_set(Some(Notice::danger(
+                                "无法导出诊断包，请检查保存位置后重试。",
+                            )));
                         }
                     },
                     Ok(None) => {
-                        message.try_set("已取消导出诊断包".into());
+                        message.try_set(Some(Notice::info("已取消导出诊断包")));
                     }
                     Err(error) => {
                         log::warn!("选择诊断包保存位置失败：{error}");
-                        message.try_set("无法选择保存位置，请稍后重试。".into());
+                        message.try_set(Some(Notice::danger("无法选择保存位置，请稍后重试。")));
                     }
                 }
                 busy.try_set(false);
@@ -1064,9 +1068,7 @@ fn data_cache_card(
                 muted_text("诊断包包含最近日志与环境信息（版本、系统、数据目录体积、资料包版本、更新状态），保存位置由你选择。")
                     .test_id("settings-diagnostics-note"),
             )
-            .child(
-                status_banner_with_id("settings-data-message", message),
-            ),
+            .child(status_notice_with_id("settings-data-message", message)),
     )
 }
 
@@ -1154,7 +1156,12 @@ fn advanced_settings_card(
                         .child(
                             view()
                                 .test_id("settings-advanced-message")
-                                .child(muted_text(move || message.get())),
+                                .child(muted_text(move || {
+                                    message
+                                        .get()
+                                        .as_ref()
+                                        .map_or_else(String::new, |notice| notice.message().to_owned())
+                                })),
                         )
                         .child(
                             view()
@@ -1189,14 +1196,16 @@ fn log_directory_button(
     test_id: &'static str,
     desktop: Option<Rc<dyn DesktopHost>>,
     logs: Option<PathBuf>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 ) -> View {
     let open = move || {
         if let Some(logs) = logs.as_ref()
             && let Err(error) = fs::create_dir_all(logs)
         {
             log::warn!("创建日志目录失败：{error}");
-            message.set("无法创建日志目录，请检查系统权限后重试。".into());
+            message.set(Some(Notice::danger(
+                "无法创建日志目录，请检查系统权限后重试。",
+            )));
             return;
         }
         let result = match (desktop.as_ref(), logs.as_ref()) {
@@ -1205,10 +1214,12 @@ fn log_directory_button(
             (_, None) => Err("无法确定本机日志目录".into()),
         };
         match result {
-            Ok(()) => message.set("已在文件管理器中打开日志文件夹".into()),
+            Ok(()) => message.set(Some(Notice::success("已在文件管理器中打开日志文件夹"))),
             Err(error) => {
                 log::warn!("打开日志文件夹失败：{error}");
-                message.set("无法打开日志文件夹，请检查系统权限后重试。".into());
+                message.set(Some(Notice::danger(
+                    "无法打开日志文件夹，请检查系统权限后重试。",
+                )));
             }
         }
     };
@@ -1240,7 +1251,7 @@ fn reset_update_dialog(
     directory: Option<PathBuf>,
     confirming: Signal<bool>,
     handle: Signal<Option<FocusHandle>>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 ) -> impl IntoElement {
     dynamic(move || {
         if !confirming.get() {
@@ -1265,22 +1276,22 @@ fn reset_update_dialog(
             move || {
                 confirming.set(false);
                 let Some(directory) = directory.as_ref() else {
-                    message.set("无法确定本机数据目录".into());
+                    message.set(Some(Notice::danger("无法确定本机数据目录")));
                     return;
                 };
                 match diagnostics::reset_update_state(directory) {
-                    Ok(outcome) => message.set(if outcome.removed {
-                        format!(
+                    Ok(outcome) => message.set(Some(if outcome.removed {
+                        Notice::success(format!(
                             "已重置更新状态，保留 {} 个已下载安装包；重启启动器后生效。",
                             outcome.archives
-                        )
+                        ))
                     } else {
-                        format!(
+                        Notice::info(format!(
                             "没有可重置的更新状态，已保留 {} 个已下载安装包。",
                             outcome.archives
-                        )
-                    }),
-                    Err(error) => message.set(error),
+                        ))
+                    })),
+                    Err(error) => message.set(Some(danger(error))),
                 }
             },
         ))
@@ -1389,16 +1400,21 @@ fn friendly_update_failure(message: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn update_message_text(update: &UpdateRuntime) -> String {
-    let transient = update.message.get();
-    if !transient.is_empty() {
-        return transient;
+fn update_message_text(update: &UpdateRuntime) -> Option<Notice> {
+    if let Some(notice) = update.message.get() {
+        return Some(notice);
     }
     let state = update.state.get();
     if state.phase == UpdatePhase::Failed {
-        return friendly_update_failure(state.message.as_deref().unwrap_or_default());
+        return Some(danger(friendly_update_failure(
+            state.message.as_deref().unwrap_or_default(),
+        )));
     }
-    state.message.unwrap_or_default()
+    state.message.map(|text| match state.phase {
+        UpdatePhase::Done | UpdatePhase::UpToDate => Notice::success(text),
+        UpdatePhase::Failed => danger(text),
+        _ => Notice::info(text),
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -1538,7 +1554,9 @@ fn update_actions(
                         None => Err("当前环境不支持打开浏览器".into()),
                     };
                     if let Err(error) = result {
-                        let _ = update.message.try_set(format!("无法打开发布页：{error}"));
+                        let _ = update
+                            .message
+                            .try_set(Some(danger(format!("无法打开发布页：{error}"))));
                     }
                 },
             ));
@@ -1830,7 +1848,7 @@ fn app_update_card(
                     let message = update_message_text(&update);
                     view()
                         .test_id("update-message")
-                        .child((!message.trim().is_empty()).then(|| banner_for_text(&message)))
+                        .child(message.as_ref().map(notice_banner))
                 }
             }))
             .child(check_button)
@@ -2083,7 +2101,7 @@ fn encyclopedia_card(store: SettingsStore, library: &LibraryRuntime) -> View {
             .child(muted_text(
                 "重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
             ))
-            .child(status_banner(refresh_message))
+            .child(status_notice(refresh_message))
             .child(when(
                 move || dialog_check.get(),
                 move || reset_encyclopedia_dialog(&dialog_library),
@@ -2174,7 +2192,7 @@ fn image_cache_card(library: &LibraryRuntime) -> View {
             .child(muted_text("缓存空间上限"))
             .child(limit_row)
             .child(clear_button)
-            .child(status_banner(cache_message)),
+            .child(status_notice(cache_message)),
     )
 }
 

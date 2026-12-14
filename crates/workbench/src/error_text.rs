@@ -1,6 +1,6 @@
 //! Player-facing notice and error helpers shared by workbench pages.
 
-use genshin_go_ui::components::alert_banner;
+use genshin_go_ui::components::{alert_banner, alert_banner_with_id};
 use genshin_go_ui::tokens::Tone;
 use nsh_core::prelude::*;
 
@@ -43,11 +43,37 @@ impl Notice {
     pub(crate) fn danger(text: impl Into<String>) -> Self {
         Self::new(text, Tone::Danger)
     }
+
+    /// Returns the player-facing copy carried by this notice.
+    pub(crate) fn message(&self) -> &str {
+        &self.text
+    }
 }
 
 /// Renders a [`Notice`] through the shared alert banner primitive.
 pub(crate) fn notice_banner(notice: &Notice) -> View {
     alert_banner(notice.tone, notice.text.clone())
+}
+
+/// Renders a [`Notice`] with an explicit test identifier.
+pub(crate) fn notice_banner_with_id(test_id: &'static str, notice: &Notice) -> View {
+    alert_banner_with_id(test_id, notice.tone, notice.text.clone())
+}
+
+/// Renders an optional structured notice through the shared alert banner.
+pub(crate) fn status_notice(message: Signal<Option<Notice>>) -> impl IntoElement {
+    dynamic(move || message.get().as_ref().map(notice_banner))
+}
+
+/// Renders an optional structured notice inside a stable test identifier wrapper.
+pub(crate) fn status_notice_with_id(
+    test_id: &'static str,
+    message: Signal<Option<Notice>>,
+) -> impl IntoElement {
+    dynamic(move || {
+        let banner = message.get().as_ref().map(notice_banner);
+        view().test_id(test_id).child(banner)
+    })
 }
 
 /// Wraps a message with the danger tone and redacts local-storage internals.
@@ -89,72 +115,6 @@ pub(crate) fn sanitize(message: &str) -> String {
     message.to_owned()
 }
 
-/// Classifies plain status copy that predates structured notices.
-fn tone_for_message(text: &str) -> Tone {
-    const DANGER_MARKERS: [&str; 12] = [
-        "失败",
-        "错误",
-        "无法",
-        "未保存",
-        "异常",
-        "不可用",
-        "损坏",
-        "超时",
-        "拒绝",
-        "占用",
-        "未完成",
-        "未修改",
-    ];
-    if DANGER_MARKERS.iter().any(|marker| text.contains(marker)) {
-        Tone::Danger
-    } else if text.starts_with('已') || text.contains("成功") || text.contains("完成") {
-        Tone::Accent
-    } else {
-        Tone::Neutral
-    }
-}
-
-/// Renders one plain status string through the shared alert banner primitive.
-pub(crate) fn banner_for_text(text: &str) -> View {
-    let text = sanitize(text);
-    alert_banner(tone_for_message(&text), text)
-}
-
-/// Renders one plain status string with an explicit test identifier.
-pub(crate) fn banner_for_text_with_id(test_id: &'static str, text: &str) -> View {
-    let text = sanitize(text);
-    genshin_go_ui::components::alert_banner_with_id(test_id, tone_for_message(&text), text)
-}
-
-/// Renders one plain status signal through the shared alert banner primitive.
-pub(crate) fn status_banner(message: Signal<String>) -> impl IntoElement {
-    dynamic(move || {
-        let text = message.get();
-        if text.trim().is_empty() {
-            return view();
-        }
-        let text = sanitize(&text);
-        alert_banner(tone_for_message(&text), text)
-    })
-}
-
-/// Renders one plain status signal with an explicit test identifier.
-pub(crate) fn status_banner_with_id(
-    test_id: &'static str,
-    message: Signal<String>,
-) -> impl IntoElement {
-    dynamic(move || {
-        let text = message.get();
-        let banner = if text.trim().is_empty() {
-            view()
-        } else {
-            let text = sanitize(&text);
-            alert_banner(tone_for_message(&text), text)
-        };
-        view().test_id(test_id).child(banner)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,9 +130,17 @@ mod tests {
     }
 
     #[test]
-    fn plain_status_copy_keeps_success_and_failure_tones() {
-        assert_eq!(tone_for_message("已保存设置"), Tone::Accent);
-        assert_eq!(tone_for_message("更新未完成"), Tone::Danger);
-        assert_eq!(tone_for_message("正在检查更新"), Tone::Neutral);
+    fn sanitize_keeps_player_copy_and_hides_technical_tails() {
+        assert_eq!(sanitize("加载失败：connection reset"), "加载失败。");
+        assert_eq!(sanitize("导出失败：HTTP 500"), "导出失败。");
+        assert_eq!(sanitize("祈愿记录格式无效"), "祈愿记录格式无效");
+    }
+
+    #[test]
+    fn notice_constructors_carry_explicit_tones() {
+        assert_eq!(Notice::info("正在检查更新").tone, Tone::Neutral);
+        assert_eq!(Notice::success("已保存设置").tone, Tone::Accent);
+        assert_eq!(Notice::warning("更新未完成").tone, Tone::Warning);
+        assert_eq!(Notice::danger("更新未完成").tone, Tone::Danger);
     }
 }

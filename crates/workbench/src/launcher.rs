@@ -9,6 +9,7 @@ mod tests;
 mod topbar;
 mod window_visibility;
 
+use crate::error_text::{Notice, danger};
 use crate::game_install::{InstallControl, InstallOperation, InstallSession};
 use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
@@ -554,7 +555,7 @@ struct InstallationState {
     directories: Vec<PathBuf>,
     candidate: Option<PathBuf>,
     saved: Option<SavedDirectory>,
-    message: String,
+    message: Option<Notice>,
     editing: bool,
 }
 
@@ -580,14 +581,14 @@ fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> Install
         directories: Vec::new(),
         candidate: None,
         saved: None,
-        message: String::new(),
+        message: None,
         editing: false,
     };
     match desktop.discover() {
         Ok(paths) => state.directories = paths,
         Err(error) => {
             log::warn!("自动查找游戏目录失败：{error}");
-            state.message = format!("自动查找失败：{error}。请选择游戏目录。");
+            state.message = Some(danger(format!("自动查找失败：{error}。请选择游戏目录。")));
         }
     }
     match settings.default_directory() {
@@ -596,28 +597,31 @@ fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> Install
             Err(error) => {
                 log::warn!("默认游戏目录已失效：{error}");
                 state.saved = Some(SavedDirectory::Invalid(directory));
-                state.message = format!("默认目录已失效：{error}。请重新选择游戏目录。");
+                state.message = Some(danger(format!(
+                    "默认目录已失效：{error}。请重新选择游戏目录。"
+                )));
             }
         },
         Ok(None) => {}
         Err(error) => {
             log::warn!("读取默认游戏目录失败：{error}");
-            state.message = format!("读取默认目录失败：{error}。请重新选择游戏目录。");
+            state.message = Some(danger(format!(
+                "读取默认目录失败：{error}。请重新选择游戏目录。"
+            )));
         }
     }
-    if state.message.is_empty() {
-        state.message = if state.launch_directory().is_some() {
-            "默认目录已载入"
+    if state.message.is_none() {
+        state.message = Some(if state.launch_directory().is_some() {
+            Notice::success("默认目录已载入")
         } else if state.directories.is_empty() {
             if desktop.installer().is_some() {
-                "未找到游戏。可选择已有游戏目录，或下载国服官服。"
+                Notice::warning("未找到游戏。可选择已有游戏目录，或下载国服官服。")
             } else {
-                "未找到游戏，请先安装国服官服，再选择游戏目录。"
+                Notice::warning("未找到游戏，请先安装国服官服，再选择游戏目录。")
             }
         } else {
-            "请选择游戏目录并设为默认目录。"
-        }
-        .into();
+            Notice::info("请选择游戏目录并设为默认目录。")
+        });
     }
     state
 }
@@ -632,7 +636,7 @@ fn select(
         Ok(directory) => directory,
         Err(error) => {
             log::warn!("校验游戏目录失败：{error}");
-            state.update(|s| s.message = format!("无法选择目录：{error}"));
+            state.update(|s| s.message = Some(danger(format!("无法选择目录：{error}"))));
             return;
         }
     };
@@ -640,7 +644,7 @@ fn select(
         Ok(_) => set_default(state, directory),
         Err(error) => {
             log::warn!("保存默认游戏目录失败：{error}");
-            state.update(|s| s.message = format!("无法保存默认目录：{error}"));
+            state.update(|s| s.message = Some(danger(format!("无法保存默认目录：{error}"))));
         }
     }
 }
@@ -651,7 +655,7 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
     };
     next.saved = Some(SavedDirectory::Valid(directory));
     next.candidate = None;
-    next.message = "默认目录已保存".into();
+    next.message = Some(Notice::success("默认目录已保存"));
     next.editing = false;
     let _ = state.try_set(next);
 }
