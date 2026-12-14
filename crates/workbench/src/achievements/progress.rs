@@ -12,8 +12,8 @@ use genshin_go_ui::keyboard::{
     FocusHandle, register_button, register_button_with_handle, restore_focus,
 };
 use genshin_go_ui::pagination::{
-    PageState, PageWindow, PagerLayout, PagerProps, page_status_text, pager, pager_buttons,
-    pager_status,
+    PageState, PageWindow, PagerLayout, PagerProps, page_status_text, page_status_text_compact,
+    pager, pager_buttons, pager_status,
 };
 use genshin_go_ui::spacing::RADIUS_INDICATOR;
 use genshin_go_ui::tokens::{
@@ -1036,7 +1036,7 @@ fn list_view(
             "已完成 {} 项 · 共 {} 项 · {}",
             stats.completed,
             stats.total,
-            page_status_text(window)
+            page_status_text_compact(window)
         ))
         .status_test_id("achievement-page-status")
         .layout(PagerLayout::Inline)

@@ -249,6 +249,15 @@ pub fn page_status_text(window: PageWindow) -> String {
     format!("第 {} / {} 页", window.index + 1, window.pages)
 }
 
+/// Returns the legacy compact `第 N/M 页` status text.
+///
+/// Pages whose contracts predate the shared spacing keep this variant; new
+/// pagers should use [`page_status_text`].
+#[must_use]
+pub fn page_status_text_compact(window: PageWindow) -> String {
+    format!("第 {}/{} 页", window.index + 1, window.pages)
+}
+
 /// Builds the shared page status line for `props`.
 #[must_use]
 pub fn pager_status(props: &PagerProps) -> Text {

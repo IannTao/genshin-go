@@ -12,7 +12,7 @@ use genshin_go_ui::components::{
 };
 use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
 use genshin_go_ui::keyboard::{FocusHandle, with_scope};
-use genshin_go_ui::pagination::{PageWindow, PagerProps, page_status_text, pager_buttons};
+use genshin_go_ui::pagination::{PageWindow, PagerProps, page_status_text_compact, pager_buttons};
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, CONTROL, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK,
     NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG,
@@ -1670,7 +1670,7 @@ fn record_table(
         .child(
             control_text(format!(
                 "共 {total} 条 · {} · 时间 UTC+8",
-                page_status_text(window)
+                page_status_text_compact(window)
             ))
             .tabular_nums(),
         )

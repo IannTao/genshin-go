@@ -12,7 +12,10 @@ use crate::{
     keyboard::{
         FocusHandle, KeyboardFocus, register_button, register_button_with_handle, with_scope,
     },
-    pagination::{PageState, PageWindow, PagerLayout, PagerProps, page_count, pager},
+    pagination::{
+        PageState, PageWindow, PagerLayout, PagerProps, page_count, page_status_text,
+        page_status_text_compact, pager,
+    },
     tokens::{
         ACCENT, BODY_INK, BUTTON_HOVER_BG, BUTTON_PRESS_BG, CARD, CARD_HOVER_BG, CATEGORY_PALETTE,
         CONTROL, CONTROL_HOVER_BG, DANGER_BG, DANGER_HOVER_BG, DANGER_INK, DANGER_PRESS_BG,
@@ -1096,6 +1099,8 @@ fn page_window_clamps_pages_and_slices_into_bounds() {
         (window.index, window.pages, window.start, window.end),
         (2, 3, 20, 25)
     );
+    assert_eq!(page_status_text(window), "第 3 / 3 页");
+    assert_eq!(page_status_text_compact(window), "第 3/3 页");
     assert_eq!(window.previous(), Some(1));
     assert_eq!(window.next(), None);
     let items = (0..25).collect::<Vec<_>>();

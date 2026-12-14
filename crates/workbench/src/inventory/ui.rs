@@ -19,7 +19,8 @@ use genshin_go_ui::components::{
 };
 use genshin_go_ui::dialog::{DialogContent, PanelDialogProps, panel_dialog};
 use genshin_go_ui::pagination::{
-    PageState, PagerLayout, PagerProps, page_status_text, pager, pager_buttons,
+    PageState, PagerLayout, PagerProps, page_status_text, page_status_text_compact, pager,
+    pager_buttons,
 };
 use genshin_go_ui::tokens::{CONTROL, Tone};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
@@ -518,7 +519,7 @@ fn inventory_rows(
                         muted_text(format!(
                             "{} · 共 {total} 项 · {} · {}",
                             category.label(),
-                            page_status_text(window),
+                            page_status_text_compact(window),
                             order.label()
                         ))
                         .test_id("inventory-summary")
