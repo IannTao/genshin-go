@@ -491,6 +491,7 @@ struct TestLauncherProps {
     proxy: Prop<String>,
     proxy_control_id: Prop<u64>,
     login_item_id: Prop<u64>,
+    in_memory_settings: Prop<bool>,
 }
 
 #[component]
@@ -521,21 +522,29 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
         take_proxy_control(props.proxy_control_id.get_untracked()),
     ));
     let game_proxy: Rc<dyn GameProxyPort> = proxy.clone();
-    let runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
-        Ok(directory) => {
-            if let Some(saved) = props.saved.get_untracked() {
-                let settings = crate::settings::Settings::open(&directory.settings_path());
-                if settings.default_directory().ok().flatten().is_none() {
-                    let _ = settings.set_default_directory(Some(Path::new(&saved)));
-                }
-            }
-            WorkbenchRuntime::headless(Ok(directory))
-                .with_desktop(desktop)
-                .with_miyoushe(miyoushe)
-                .with_game_proxy(game_proxy)
-        }
+    let mut runtime = match AppDataDir::new(props.data_dir.get_untracked()) {
+        Ok(directory) => WorkbenchRuntime::headless(Ok(directory)),
         Err(error) => WorkbenchRuntime::headless(Err(error)),
     };
+    if props.in_memory_settings.get_untracked() {
+        runtime = runtime.with_in_memory_settings();
+    }
+    if let Some(saved) = props.saved.get_untracked()
+        && runtime
+            .settings
+            .default_directory()
+            .ok()
+            .flatten()
+            .is_none()
+    {
+        let _ = runtime
+            .settings
+            .set_default_directory(Some(Path::new(&saved)));
+    }
+    let runtime = runtime
+        .with_desktop(desktop)
+        .with_miyoushe(miyoushe)
+        .with_game_proxy(game_proxy);
     view()
         .w_full()
         .h_full()
@@ -626,6 +635,7 @@ struct LayoutHarness {
     proxy: String,
     proxy_control: Arc<LayoutProxyControl>,
     login_item: Arc<LayoutLoginItem>,
+    persist_settings: bool,
 }
 
 impl LayoutHarness {
@@ -644,6 +654,23 @@ impl LayoutHarness {
         })
     }
 
+    /// Opens the harness with a persisted `settings.json`, for tests that
+    /// verify appearance preferences across a reopen.
+    fn open_persisting(
+        width: f32,
+        height: f32,
+        discovered: Vec<PathBuf>,
+        saved: Option<PathBuf>,
+        uids: &[String],
+    ) -> Result<Self, String> {
+        Self::open_prepared_at(width, height, discovered, saved, true, |db| {
+            for uid in uids {
+                db.select_uid(uid, true)?;
+            }
+            Ok(())
+        })
+    }
+
     fn open_prepared(
         width: f32,
         height: f32,
@@ -651,7 +678,37 @@ impl LayoutHarness {
         saved: Option<PathBuf>,
         prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
     ) -> Result<Self, String> {
-        Self::open_prepared_running(width, height, discovered, saved, false, prepare)
+        Self::open_prepared_at(width, height, discovered, saved, false, prepare)
+    }
+
+    /// Like [`Self::open_prepared`], with settings written to `settings.json`.
+    fn open_prepared_persisting(
+        width: f32,
+        height: f32,
+        discovered: Vec<PathBuf>,
+        saved: Option<PathBuf>,
+        prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        Self::open_prepared_at(width, height, discovered, saved, true, prepare)
+    }
+
+    fn open_prepared_at(
+        width: f32,
+        height: f32,
+        discovered: Vec<PathBuf>,
+        saved: Option<PathBuf>,
+        persist_settings: bool,
+        prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        Self::open_prepared_running(
+            width,
+            height,
+            discovered,
+            saved,
+            false,
+            persist_settings,
+            prepare,
+        )
     }
 
     fn open_prepared_running(
@@ -660,6 +717,7 @@ impl LayoutHarness {
         discovered: Vec<PathBuf>,
         saved: Option<PathBuf>,
         running: bool,
+        persist_settings: bool,
         prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
     ) -> Result<Self, String> {
         let root = Rc::new(TempDirGuard::new("layout")?);
@@ -670,6 +728,7 @@ impl LayoutHarness {
             discovered,
             saved,
             running,
+            persist_settings,
             "disconnected".to_owned(),
             Some(prepare),
         )
@@ -691,6 +750,7 @@ impl LayoutHarness {
             discovered,
             saved,
             false,
+            false,
             proxy.to_owned(),
             Some(prepare),
         )
@@ -707,6 +767,7 @@ impl LayoutHarness {
         discovered: Vec<PathBuf>,
         saved: Option<PathBuf>,
         running: bool,
+        persist_settings: bool,
         proxy: String,
         prepare: Option<impl FnOnce(&LocalDb) -> Result<(), String>>,
     ) -> Result<Self, String> {
@@ -738,6 +799,7 @@ impl LayoutHarness {
             proxy: Prop::new(proxy_props.clone()),
             proxy_control_id: Prop::new(proxy_control_id),
             login_item_id: Prop::new(login_item_id),
+            in_memory_settings: Prop::new(!persist_settings),
         }));
         let mut harness = Self {
             core,
@@ -758,6 +820,7 @@ impl LayoutHarness {
             proxy,
             proxy_control,
             login_item,
+            persist_settings,
         };
         harness.sync();
         Ok(harness)
@@ -771,6 +834,7 @@ impl LayoutHarness {
             self.discovered.clone(),
             self.saved.clone(),
             self.running,
+            self.persist_settings,
             self.proxy.clone(),
             None::<fn(&LocalDb) -> Result<(), String>>,
         )
@@ -1138,6 +1202,92 @@ impl LayoutHarness {
         );
     }
 
+    /// Puts the topbar in the requested theme and requires the toggle to
+    /// report it, so a dropped press fails where it happened.
+    fn set_dark(&mut self, dark: bool) {
+        if (self.label("launcher-theme-toggle") == "切换浅色模式") != dark {
+            self.press("launcher-theme-toggle");
+        }
+        assert_eq!(
+            self.label("launcher-theme-toggle") == "切换浅色模式",
+            dark,
+            "theme toggle did not reach dark={dark}"
+        );
+    }
+
+    /// Puts the topbar in the requested sidebar state and requires the
+    /// toggle's label (and its `expanded` accessibility state) to report it.
+    fn set_sidebar_collapsed(&mut self, collapsed: bool) {
+        if (self.label("launcher-sidebar-toggle") == "展开侧栏") != collapsed {
+            self.press("launcher-sidebar-toggle");
+        }
+        assert_eq!(
+            self.label("launcher-sidebar-toggle") == "展开侧栏",
+            collapsed,
+            "sidebar toggle did not reach collapsed={collapsed}"
+        );
+    }
+
+    /// Checks the structural sidebar contract instead of one pixel width:
+    /// the toggle reports the state, the content starts at the sidebar's
+    /// right edge and fills the window, and collapsing strictly narrows the
+    /// sidebar while widening content. `expanded` carries the width pair seen
+    /// in the expanded state of the current viewport.
+    fn assert_sidebar_contract(
+        &self,
+        label: &str,
+        viewport_width: f32,
+        collapsed: bool,
+        expanded: &mut Option<(f32, f32)>,
+    ) {
+        self.assert_sidebar_fills_viewport(label, viewport_width);
+        let sidebar = self.absolute_frame("launcher-sidebar");
+        let content = self.absolute_frame("launcher-content");
+        if collapsed {
+            let (expanded_sidebar, expanded_content) = expanded.unwrap_or_else(|| {
+                panic!("{label}: the expanded state must be measured before the collapsed one")
+            });
+            assert!(
+                sidebar.size.width.0 < expanded_sidebar,
+                "{label}: collapsing must narrow the sidebar: {} vs {expanded_sidebar}",
+                sidebar.size.width.0
+            );
+            assert!(
+                content.size.width.0 > expanded_content,
+                "{label}: collapsing must widen content: {} vs {expanded_content}",
+                content.size.width.0
+            );
+        } else {
+            *expanded = Some((sidebar.size.width.0, content.size.width.0));
+        }
+    }
+
+    /// Checks that the sidebar is a navigation column that the content
+    /// follows with no gap or overlap, and that both fill the window width.
+    fn assert_sidebar_fills_viewport(&self, label: &str, viewport_width: f32) {
+        assert_eq!(self.label("launcher-sidebar"), "主导航");
+        let sidebar = self.absolute_frame("launcher-sidebar");
+        let content = self.absolute_frame("launcher-content");
+        assert!(
+            sidebar.size.width.0 > 0.0 && sidebar.size.height.0 > 0.0,
+            "{label}: empty sidebar {sidebar:?}"
+        );
+        assert!(
+            content.size.width.0 > 0.0 && content.size.height.0 > 0.0,
+            "{label}: empty content {content:?}"
+        );
+        assert!(
+            content.origin.x.0 >= sidebar.size.width.0
+                && content.origin.x.0 - sidebar.size.width.0 <= 1.0,
+            "{label}: content must follow the sidebar's right edge (a 1px separator at most): \
+             sidebar={sidebar:?}, content={content:?}"
+        );
+        assert!(
+            (content.origin.x.0 + content.size.width.0 - viewport_width).abs() <= 0.5,
+            "{label}: sidebar and content must fill {viewport_width}px: sidebar={sidebar:?}, content={content:?}"
+        );
+    }
+
     fn assert_page_ui_contract(
         &mut self,
         nav_test_id: &str,
@@ -1153,42 +1303,23 @@ impl LayoutHarness {
         );
 
         // Normalize to the default appearance before walking the matrix.
-        if self.label("launcher-theme-toggle") == "切换浅色模式" {
-            self.press("launcher-theme-toggle");
-        }
-        if self.label("launcher-sidebar-toggle") == "展开侧栏" {
-            self.press("launcher-sidebar-toggle");
-        }
+        self.set_dark(false);
+        self.set_sidebar_collapsed(false);
 
         for (width, height) in [(1040.0, 720.0), (760.0, 600.0)] {
             self.set_viewport(width, height);
+            // Sidebar/content widths of the expanded state in this viewport:
+            // the collapsed state must shrink the sidebar and widen content,
+            // without fixing either to a pixel value the contract does not own.
+            let mut expanded = None;
             for dark in [false, true] {
-                let is_dark = self.label("launcher-theme-toggle") == "切换浅色模式";
-                if is_dark != dark {
-                    self.press("launcher-theme-toggle");
-                }
+                self.set_dark(dark);
                 for collapsed in [false, true] {
-                    let is_collapsed = self.label("launcher-sidebar-toggle") == "展开侧栏";
-                    if is_collapsed != collapsed {
-                        self.press("launcher-sidebar-toggle");
-                    }
-                    let expected_width = if collapsed {
-                        SIDEBAR_COLLAPSED_WIDTH
-                    } else {
-                        SIDEBAR_EXPANDED_WIDTH
-                    };
-                    assert!(
-                        (self.frame("launcher-sidebar").size.width.0 - expected_width).abs() < 0.5,
-                        "{nav_test_id}: expected sidebar width {expected_width} for collapsed={collapsed}"
-                    );
-                    assert_eq!(
-                        self.label("launcher-theme-toggle") == "切换浅色模式",
-                        dark,
-                        "{nav_test_id}: theme toggle did not reach dark={dark}"
-                    );
+                    self.set_sidebar_collapsed(collapsed);
                     let label = format!(
                         "{nav_test_id} {width}x{height} dark={dark} collapsed={collapsed} {data_state:?}"
                     );
+                    self.assert_sidebar_contract(&label, width, collapsed, &mut expanded);
                     self.assert_prefix_within_viewport(content_prefix, width);
                     self.assert_prefix_within_viewport("launcher-", width);
                     self.assert_no_technical_jargon(&label);
@@ -1202,21 +1333,19 @@ impl LayoutHarness {
             // the icon-only sidebar that is a 353px viewport. The matrix ends
             // dark + collapsed, so this keeps the original tightest state.
             self.set_viewport(353.0, 600.0);
-            assert!(
-                (self.frame("launcher-sidebar").size.width.0 - SIDEBAR_COLLAPSED_WIDTH).abs() < 0.5,
-                "{nav_test_id}: expected collapsed sidebar at the 280px content breakpoint"
+            assert_eq!(
+                self.label("launcher-sidebar-toggle"),
+                "展开侧栏",
+                "{nav_test_id}: the tightest viewport must stay icon-only"
             );
+            self.assert_sidebar_fills_viewport(nav_test_id, 353.0);
             self.assert_prefix_within_viewport(content_prefix, 353.0);
             self.assert_prefix_within_viewport("launcher-", 353.0);
             self.assert_no_technical_jargon(&format!("{nav_test_id} tight narrow"));
         }
 
-        if self.label("launcher-theme-toggle") == "切换浅色模式" {
-            self.press("launcher-theme-toggle");
-        }
-        if self.label("launcher-sidebar-toggle") == "展开侧栏" {
-            self.press("launcher-sidebar-toggle");
-        }
+        self.set_dark(false);
+        self.set_sidebar_collapsed(false);
         self.set_viewport(1040.0, 720.0);
     }
 }
@@ -2913,7 +3042,7 @@ fn achievement_layout_keeps_columns_and_collapses_to_selector_on_narrow() -> Res
 #[test]
 fn game_management_renders_playtime_history_and_the_running_row() -> Result<(), String> {
     let mut app =
-        LayoutHarness::open_prepared_running(1040.0, 720.0, Vec::new(), None, true, |db| {
+        LayoutHarness::open_prepared_running(1040.0, 720.0, Vec::new(), None, true, false, |db| {
             let start = SAMPLE_WALL - 3_600;
             let id = db.playtime_begin(start, start)?;
             db.playtime_finish(id, start + 900, 900, start + 900)
@@ -3145,6 +3274,7 @@ fn home_playtime_summary_tracks_a_running_game() -> Result<(), String> {
         Vec::new(),
         Some(PathBuf::from(r"D:\Genshin")),
         true,
+        false,
         |db| {
             let account = seed_sign_in_account(db)?;
             seed_game_sign_in_record(db, &account)
@@ -5115,7 +5245,7 @@ fn theme_tokens_satisfy_wcag_aa_and_surface_hierarchy() {
 #[test]
 fn settings_appearance_updates_in_place_via_topbar_toggle() -> Result<(), String> {
     for (width, height) in [(1040.0, 720.0), (760.0, 600.0)] {
-        let mut app = LayoutHarness::open(
+        let mut app = LayoutHarness::open_persisting(
             width,
             height,
             Vec::new(),
@@ -5238,7 +5368,7 @@ fn startup_card_explains_an_unavailable_login_item_without_calling_it() -> Resul
 
 #[test]
 fn settings_appearance_and_update_preferences_survive_reopen() -> Result<(), String> {
-    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    let mut app = LayoutHarness::open_persisting(1040.0, 720.0, Vec::new(), None, &[])?;
     app.press("nav-settings");
     app.press("theme-option-dark");
     app.press("sidebar-option-collapsed");
@@ -5286,7 +5416,7 @@ fn settings_appearance_and_update_preferences_survive_reopen() -> Result<(), Str
 
 #[test]
 fn a_failed_settings_write_keeps_the_previous_signal_value() -> Result<(), String> {
-    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+    let mut app = LayoutHarness::open_prepared_persisting(1040.0, 720.0, Vec::new(), None, |db| {
         let path = db.app_data().settings_path();
         std::fs::create_dir(&path).map_err(|error| error.to_string())?;
         std::fs::write(path.join("blocks-replacement"), b"not a settings file")
@@ -5305,6 +5435,26 @@ fn a_failed_settings_write_keeps_the_previous_signal_value() -> Result<(), Strin
         app.text("settings-notice").contains("设置未保存"),
         "the page must explain the failed save: {}",
         app.text("settings-notice")
+    );
+    Ok(())
+}
+
+#[test]
+fn layout_contract_presses_do_not_depend_on_settings_persistence() -> Result<(), String> {
+    // A directory where `settings.json` would be: any load or save fails.
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+        std::fs::create_dir(db.app_data().settings_path()).map_err(|error| error.to_string())
+    })?;
+
+    let mut expanded = None;
+    app.assert_sidebar_contract("layout expanded", 1040.0, false, &mut expanded);
+    app.set_dark(true);
+    app.set_sidebar_collapsed(true);
+    app.assert_sidebar_contract("layout collapsed", 1040.0, true, &mut expanded);
+    app.press("nav-settings");
+    assert!(
+        !app.has("settings-notice"),
+        "layout contracts must not surface a settings persistence notice"
     );
     Ok(())
 }
@@ -5391,17 +5541,13 @@ fn about_page_lists_five_license_entries_in_every_appearance_form() -> Result<()
 
     for (width, height) in [(1040.0, 720.0), (760.0, 600.0)] {
         app.set_viewport(width, height);
+        let mut expanded = None;
         for dark in [false, true] {
-            let is_dark = app.label("launcher-theme-toggle") == "切换浅色模式";
-            if is_dark != dark {
-                app.press("launcher-theme-toggle");
-            }
+            app.set_dark(dark);
             for collapsed in [false, true] {
-                let is_collapsed = app.label("launcher-sidebar-toggle") == "展开侧栏";
-                if is_collapsed != collapsed {
-                    app.press("launcher-sidebar-toggle");
-                }
+                app.set_sidebar_collapsed(collapsed);
                 let label = format!("关于页 {width} 宽 / 深色={dark} / 仅图标={collapsed}");
+                app.assert_sidebar_contract(&label, width, collapsed, &mut expanded);
                 app.assert_prefix_within_viewport("about-", width);
                 app.assert_no_technical_jargon(&label);
                 let frames = ENTRIES
@@ -5443,7 +5589,7 @@ fn general_data_controls_stay_read_only_and_report_an_unsupported_host() -> Resu
 
 #[test]
 fn general_log_controls_stay_local_and_advanced_options_are_collapsed() -> Result<(), String> {
-    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+    let mut app = LayoutHarness::open_prepared_persisting(1040.0, 720.0, Vec::new(), None, |db| {
         let root = db.app_data().root();
         let updates = root.join("updates");
         std::fs::create_dir_all(&updates).map_err(|error| error.to_string())?;

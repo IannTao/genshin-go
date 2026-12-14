@@ -11,6 +11,9 @@ use genshin_go_ui::components::{
     secondary_button_style, selectable_button, styled_input,
 };
 use genshin_go_ui::keyboard::register_button;
+use genshin_go_ui::pagination::{
+    PageState, PageWindow, PagerLayout, PagerProps, page_status_text, pager,
+};
 use genshin_go_ui::tokens::{BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
 use genshin_go_ui::typography::{card_heading, control_text, meta_text, muted_text};
 use nsh_core::element::image;
@@ -200,7 +203,7 @@ struct Browse {
     tab: Signal<Tab>,
     query: Signal<String>,
     filters: Signal<Filters>,
-    page: Signal<usize>,
+    page: PageState,
 }
 
 struct FilterOption {
@@ -240,7 +243,7 @@ pub(crate) fn section(
         tab: signal(Tab::Characters),
         query: signal(String::new()),
         filters: signal(Filters::default()),
-        page: signal(0_usize),
+        page: PageState::new(),
     };
     let route: Signal<Vec<Detail>> = signal(Vec::new());
     effect(move || {
@@ -350,7 +353,7 @@ fn category_tabs(browse: Browse) -> View {
                     browse.tab.set(target);
                     browse.query.set(String::new());
                     browse.filters.set(Filters::default());
-                    browse.page.set(0);
+                    browse.page.reset();
                 },
             )
             .into_element()
@@ -418,10 +421,7 @@ fn browse_body(
     let selected = browse.filters.get();
     let entries = filtered_entries(data, tab, &selected);
     let total = entries.len();
-    let pages = total.div_ceil(PAGE_SIZE).max(1);
-    let current = browse.page.get().min(pages - 1);
-    let start = current.saturating_mul(PAGE_SIZE);
-    let end = (start + PAGE_SIZE).min(total);
+    let window = browse.page.window(total, PAGE_SIZE);
     let count = muted_text(format!("共 {} {}", total, tab.unit()))
         .tabular_nums()
         .test_id("encyclopedia-count");
@@ -432,9 +432,9 @@ fn browse_body(
     if total == 0 {
         return content.child(empty(tab, browse, &selected));
     }
-    content = content.child(cards(data, images, columns, &entries[start..end], open));
-    if pages > 1 {
-        content = content.child(pagination(browse, current, pages, total, tab.unit()));
+    content = content.child(cards(data, images, columns, window.slice(&entries), open));
+    if window.pages > 1 {
+        content = content.child(pagination(browse, window, total, tab.unit()));
     }
     content
 }
@@ -448,6 +448,7 @@ fn empty(tab: Tab, browse: Browse, selected: &Filters) -> View {
     let action = selected.is_active().then(|| {
         secondary_button_style(action_button("清除筛选", move || {
             browse.filters.set(Filters::default());
+            browse.page.reset();
         }))
         .test_id("encyclopedia-clear-filters")
     });
@@ -753,7 +754,7 @@ fn filter_chip(field: Field, value: Option<String>, label: String, browse: Brows
         browse
             .filters
             .update(|current| current.set(field, value.clone()));
-        browse.page.set(0);
+        browse.page.reset();
     })
     .h(px(28.0))
     .px_2()
@@ -781,73 +782,18 @@ fn filter_chip(field: Field, value: Option<String>, label: String, browse: Brows
     })
 }
 
-fn pagination(
-    browse: Browse,
-    current: usize,
-    pages: usize,
-    total: usize,
-    unit: &'static str,
-) -> View {
+fn pagination(browse: Browse, window: PageWindow, total: usize, unit: &'static str) -> View {
     card_surface()
         .test_id("encyclopedia-pagination")
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
         .p_3()
-        .child(
-            meta_text(format!(
-                "共 {total} {unit} · 第 {} / {pages} 页",
-                current + 1
-            ))
-            .tabular_nums()
-            .test_id("encyclopedia-page-status"),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(pager_button(
-                    "上一页",
-                    "encyclopedia-prev",
-                    move || current > 0,
-                    move || browse.page.update(|value| *value = value.saturating_sub(1)),
-                ))
-                .child(pager_button(
-                    "下一页",
-                    "encyclopedia-next",
-                    move || current + 1 < pages,
-                    move || {
-                        browse
-                            .page
-                            .update(|value| *value = (*value + 1).min(pages - 1));
-                    },
-                )),
-        )
-}
-
-fn pager_button(
-    label: &'static str,
-    test_id: &'static str,
-    enabled: impl Fn() -> bool + 'static,
-    action: impl Fn() + 'static,
-) -> View {
-    let enabled: Rc<dyn Fn() -> bool> = Rc::new(enabled);
-    let text_enabled = enabled.clone();
-    let base = view()
-        .px_3()
-        .py_1()
-        .rounded(px(6.0))
-        .role(AccessibilityRole::Button)
-        .child(
-            control_text(label)
-                .min_w(px(0.0))
-                .text_color(move || if text_enabled() { INK } else { MUTED_INK }),
-        )
-        .test_id(test_id)
-        .bg(CARD);
-    register_button(base, Rc::new(action), Some(enabled)).0
+        .child(pager(
+            &PagerProps::new(window)
+                .id_prefix("encyclopedia")
+                .status_text(format!("共 {total} {unit} · {}", page_status_text(window)))
+                .status_test_id("encyclopedia-page-status")
+                .layout(PagerLayout::Split),
+            move |target| browse.page.set(target),
+        ))
 }
 
 fn filtered_entries(data: &Data, tab: Tab, filters: &Filters) -> Vec<EntryRef> {

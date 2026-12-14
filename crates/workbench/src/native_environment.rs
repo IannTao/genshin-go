@@ -38,14 +38,14 @@ impl MiyoushePort for NativeMiyousheAdapter {
         &self,
         device_id: String,
     ) -> crate::accounts::AccountOperation<crate::accounts::QrSession> {
-        account_work(move || crate::account_service::create(&device_id))
+        Box::pin(async move { crate::account_service::create(&device_id).await })
     }
 
     fn poll_qr(
         &self,
         qr: crate::accounts::QrSession,
     ) -> crate::accounts::AccountOperation<crate::accounts::QrStatus> {
-        account_work(move || crate::account_service::poll(&qr))
+        Box::pin(async move { crate::account_service::poll(&qr).await })
     }
 
     fn verify_uid(
@@ -53,7 +53,9 @@ impl MiyoushePort for NativeMiyousheAdapter {
         authorization: crate::accounts::Authorization,
         device_id: String,
     ) -> crate::accounts::AccountOperation<String> {
-        account_work(move || crate::account_service::verify_uid(&authorization, &device_id))
+        Box::pin(
+            async move { crate::account_service::verify_uid(&authorization, &device_id).await },
+        )
     }
 
     fn check_authorization(
@@ -61,33 +63,73 @@ impl MiyoushePort for NativeMiyousheAdapter {
         authorization: crate::accounts::Authorization,
         device_id: String,
     ) -> crate::accounts::AccountOperation<bool> {
-        account_work(move || crate::account_service::check(&authorization, &device_id))
+        Box::pin(async move { crate::account_service::check(&authorization, &device_id).await })
     }
 
     fn community_clock(&self) -> Option<crate::community_sign_in::Clock> {
-        crate::community_service::clock()
+        community_clock()
     }
 
     fn community_sign_in(
         &self,
         request: crate::community_sign_in::SignInRequest,
     ) -> crate::community_sign_in::Operation {
-        Box::pin(crate::community_service::sign_in(request))
+        Box::pin(async move {
+            let transport = shared_transport().map_err(|_| {
+                crate::community_sign_in::Failure::Other("无法初始化米游社签到".into())
+            })?;
+            genshin_go_core::miyoushe::community_sign_in::sign_in(transport, request).await
+        })
     }
 
     fn game_sign_in(
         &self,
         request: crate::game_sign_in::GameSignInRequest,
     ) -> crate::game_sign_in::Operation {
-        Box::pin(crate::game_sign_in_service::sign_in(request))
+        Box::pin(async move {
+            let transport = shared_transport().map_err(|_| {
+                crate::community_sign_in::Failure::Other("无法初始化米游社游戏签到".into())
+            })?;
+            genshin_go_core::miyoushe::game_sign_in::sign_in(transport, request).await
+        })
     }
 
     fn sync_mihoyo_materials(
         &self,
         request: crate::launcher::MaterialSyncRequest,
     ) -> crate::launcher::MaterialSyncOperation {
-        Box::pin(crate::inventory::fetch_materials(request))
+        Box::pin(async move {
+            let transport =
+                shared_transport().map_err(|_| "无法初始化米游社材料同步客户端".to_owned())?;
+            genshin_go_core::miyoushe::materials::fetch_materials(transport, request).await
+        })
     }
+}
+
+/// Returns the shared `MiYouShe` HTTP transport used by every protocol adapter.
+#[cfg(target_os = "windows")]
+fn shared_transport() -> Result<&'static genshin_go_core::miyoushe::Client, String> {
+    genshin_go_core::miyoushe::Client::shared().map_err(|_| "无法初始化米游社客户端".to_owned())
+}
+
+/// Samples the Beijing service date and cumulative system suspend time.
+#[cfg(target_os = "windows")]
+#[expect(
+    unsafe_code,
+    reason = "Windows clock queries take no arguments and return counts by value"
+)]
+fn community_clock() -> Option<crate::community_sign_in::Clock> {
+    use windows::Win32::System::WindowsProgramming::{
+        QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
+    };
+    let day = genshin_go_core::miyoushe::beijing_day(genshin_go_core::miyoushe::unix_seconds()?);
+    // These clocks share the same epoch and tick size. Only the first includes sleep.
+    let ticks =
+        unsafe { QueryInterruptTimePrecise().saturating_sub(QueryUnbiasedInterruptTimePrecise()) };
+    Some(crate::community_sign_in::Clock {
+        day,
+        suspended: std::time::Duration::from_nanos(ticks.saturating_mul(100)),
+    })
 }
 
 pub(crate) struct NativeDesktopHost {
@@ -102,17 +144,6 @@ impl NativeDesktopHost {
     ) -> Self {
         Self { app_data, settings }
     }
-}
-
-#[cfg(target_os = "windows")]
-fn account_work<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> crate::accounts::AccountOperation<T> {
-    Box::pin(async move {
-        tokio::task::spawn_blocking(work)
-            .await
-            .map_err(|_| "账号操作未能完成，请重试".to_owned())?
-    })
 }
 
 pub(crate) fn ini_value<'a>(contents: &'a str, section: &str, key: &str) -> Option<&'a str> {

@@ -125,15 +125,7 @@ impl Drop for CaptureSession {
 pub type CaptureLaunch = Pin<Box<dyn Future<Output = Result<CaptureSession, String>>>>;
 
 /// Preloaded credentials for one `MiYouShe` calculator material sync.
-#[derive(Clone)]
-pub struct MaterialSyncRequest {
-    /// Verified game account that owns the materials.
-    pub account: crate::profile::VerifiedAccount,
-    /// Web Cookie header used for the calculator endpoints.
-    pub web_cookie: String,
-    /// Active typed game pack used to reverse internal material IDs into GOOD keys.
-    pub data: Option<std::sync::Arc<crate::encyclopedia::Data>>,
-}
+pub use genshin_go_core::miyoushe::materials::MaterialSyncRequest;
 
 /// Outstanding `MiYouShe` calculator material sync keyed to GOOD material counts.
 pub type MaterialSyncOperation = std::pin::Pin<
@@ -514,6 +506,19 @@ impl WorkbenchRuntime {
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
             settings,
         }
+    }
+
+    /// Keeps appearance preferences in memory: layout tests do not persist them.
+    ///
+    /// Layout tests drive hundreds of sidebar and theme presses; persisting each
+    /// one lets a transient Windows file-replace failure turn a press into a
+    /// no-op. Swapping the shared module keeps every writer (UI thread and
+    /// install tasks) on the same in-memory snapshot.
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_in_memory_settings(mut self) -> Self {
+        self.settings = Settings::memory();
+        self
     }
 
     /// Replaces the [`MiyoushePort`] adapter on this runtime.

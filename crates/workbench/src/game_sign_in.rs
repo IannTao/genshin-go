@@ -17,57 +17,16 @@ use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
-    fmt,
-    future::Future,
-    pin::Pin,
     rc::Rc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub use genshin_go_core::miyoushe::game_sign_in::{GameSignInRequest, GameSignInResult, Operation};
 pub use genshin_go_core::model::{GameSignInRecord, GameSignInStatus, UNSUPPORTED};
 pub use genshin_go_core::schema::GAME_SIGN_IN as SCHEMA;
 
 /// Number of Beijing dates shown for each authorized character.
 const HISTORY_DAYS: u64 = 7;
-
-/// Request passed across [`MiyoushePort::game_sign_in`] with loaded credentials and revision guard.
-pub struct GameSignInRequest {
-    /// Verified account whose game character is being checked or signed in.
-    pub account: VerifiedAccount,
-    /// Decrypted web credentials and device identifier loaded from [`LocalDb`].
-    pub grant: CommunityGrant,
-    /// Expected Beijing calendar day as days since the Unix epoch.
-    pub day: u64,
-    /// Revision check run before HTTP submission.
-    pub auth_guard: AuthGuard,
-}
-
-impl fmt::Debug for GameSignInRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GameSignInRequest")
-            .field("account", &self.account)
-            .field("grant", &self.grant)
-            .field("day", &self.day)
-            .field("auth_guard", &"[guard]")
-            .finish()
-    }
-}
-
-/// Describes the confirmed game sign-in and the day's reward.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GameSignInResult {
-    /// Indicates how the day's game sign-in completed.
-    pub completion: Completion,
-    /// Contains the reward name parsed from the activity definition.
-    pub reward_name: Option<String>,
-    /// Contains the reward amount parsed from the activity definition.
-    pub reward_count: Option<u64>,
-    /// Contains the number of days already signed in the current month.
-    pub month_signed_days: Option<u32>,
-}
-
-/// Represents a game sign-in check at the application boundary.
-pub type Operation = Pin<Box<dyn Future<Output = Result<GameSignInResult, Failure>>>>;
 
 fn record_from_result(day: u64, result: &GameSignInResult, updated_at: u64) -> GameSignInRecord {
     let status = match result.completion {

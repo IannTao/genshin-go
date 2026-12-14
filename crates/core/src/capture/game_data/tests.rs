@@ -4,14 +4,11 @@
 )]
 
 use super::*;
-use genshin_data::container::{DocumentMeta, GameDataTable};
-use sha2::{Digest, Sha256};
+use crate::http::MemoryTransport;
+use genshin_data::container::{DocumentMeta, GameDataTable, checksum_hex};
 use std::{
-    cell::Cell,
-    fmt::Write as _,
     fs,
-    rc::Rc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 struct TempDir {
@@ -76,12 +73,7 @@ fn valid_bytes(revision: &str) -> Vec<u8> {
 /// Wraps one JSON object with its trailing checksum member.
 fn seal(payload: &str) -> Vec<u8> {
     assert!(payload.ends_with('}'), "payload must be a JSON object");
-    let mut digest = Sha256::new();
-    digest.update(payload.as_bytes());
-    let mut checksum = String::with_capacity(64);
-    for byte in digest.finalize() {
-        let _ = write!(checksum, "{byte:02x}");
-    }
+    let checksum = checksum_hex(payload.as_bytes());
     let mut document = payload[..payload.len() - 1].to_owned();
     document.push_str(",\"checksum\":\"");
     document.push_str(&checksum);
@@ -163,19 +155,15 @@ async fn fresh_cache_is_reused_without_downloading() -> Result<(), String> {
     let dir = TempDir::new("fresh")?;
     let path = dir.cache_path();
     write_cache(&path, 1_000, &with_revision("cached"))?;
-    let calls = Rc::new(Cell::new(0));
-    let observed = calls.clone();
+    let transport = MemoryTransport::connect_failure();
     let loaded = load_with(
         &path,
         "https://example.invalid/game-data-v2.json".into(),
         1_000 + CACHE_TTL_SECS - 1,
-        |_url| async move {
-            observed.set(observed.get() + 1);
-            Err("缓存仍在有效期内，不应下载".to_owned())
-        },
+        &transport,
     )
     .await;
-    assert_eq!(calls.get(), 0);
+    assert_eq!(transport.calls(), 0);
     assert_eq!(loaded.source, Source::Cache);
     assert_eq!(loaded.data.meta().source_revision, "cached");
     assert!(loaded.warning.is_none());
@@ -188,11 +176,12 @@ async fn future_cache_timestamp_is_refreshed_instead_of_trusted() -> Result<(), 
     let path = dir.cache_path();
     write_cache(&path, 5_000, &with_revision("cached"))?;
     let next = valid_bytes("downloaded");
+    let transport = MemoryTransport::body(next);
     let loaded = load_with(
         &path,
         "https://example.invalid/game-data-v2.json".into(),
         1_000,
-        |_url| async move { Ok(next) },
+        &transport,
     )
     .await;
     assert_eq!(loaded.source, Source::Downloaded);
@@ -206,19 +195,20 @@ async fn expired_cache_downloads_and_replaces_the_cache() -> Result<(), String> 
     let path = dir.cache_path();
     write_cache(&path, 1_000, &with_revision("cached"))?;
     let next = valid_bytes("downloaded");
+    let transport = MemoryTransport::body(next);
     let loaded = load_with(
         &path,
         "https://example.invalid/game-data-v2.json".into(),
         1_000 + CACHE_TTL_SECS,
-        |_url| async move { Ok(next) },
+        &transport,
     )
     .await;
     assert_eq!(loaded.source, Source::Downloaded);
     assert_eq!(loaded.data.meta().source_revision, "downloaded");
     assert!(loaded.warning.is_none());
     let refreshed = read_cache(&path)?.ok_or("刷新后未写入本地缓存")?;
-    assert_eq!(refreshed.fetched_at, 1_000 + CACHE_TTL_SECS);
-    assert_eq!(refreshed.meta.source_revision, "downloaded");
+    assert_eq!(refreshed.0, 1_000 + CACHE_TTL_SECS);
+    assert_eq!(refreshed.1.meta().source_revision, "downloaded");
     Ok(())
 }
 
@@ -227,17 +217,18 @@ async fn download_failure_keeps_the_stale_cache() -> Result<(), String> {
     let dir = TempDir::new("offline")?;
     let path = dir.cache_path();
     write_cache(&path, 1_000, &with_revision("cached"))?;
+    let transport = MemoryTransport::connect_failure();
     let loaded = load_with(
         &path,
         "https://example.invalid/game-data-v2.json".into(),
         1_000 + CACHE_TTL_SECS,
-        |_url| async move { Err("网络不可达".to_owned()) },
+        &transport,
     )
     .await;
     assert_eq!(loaded.source, Source::Cache);
     assert_eq!(loaded.data.meta().source_revision, "cached");
     let warning = loaded.warning.ok_or("回退缓存时缺少告警")?;
-    assert!(warning.contains("网络不可达"));
+    assert!(warning.contains("无法连接下载服务器"));
     assert!(warning.contains("本地缓存"));
     Ok(())
 }
@@ -247,17 +238,12 @@ async fn download_timeout_keeps_the_stale_cache() -> Result<(), String> {
     let dir = TempDir::new("timeout")?;
     let path = dir.cache_path();
     write_cache(&path, 1_000, &with_revision("cached"))?;
+    let transport = MemoryTransport::timeout();
     let loaded = load_with(
         &path,
         "https://example.invalid/game-data-v2.json".into(),
         1_000 + CACHE_TTL_SECS,
-        |_url| async move {
-            match tokio::time::timeout(Duration::from_millis(1), std::future::pending::<()>()).await
-            {
-                Ok(()) => unreachable!("the pending future never completes"),
-                Err(_) => Err("下载游戏数据表失败：请求超时".to_owned()),
-            }
-        },
+        &transport,
     )
     .await;
     assert_eq!(loaded.source, Source::Cache);
@@ -280,11 +266,12 @@ async fn invalid_download_is_rejected_and_preserves_the_previous_cache() -> Resu
         ("catalog", "目录不完整"),
     ] {
         let payload = corrupted(case);
+        let transport = MemoryTransport::body(payload);
         let loaded = load_with(
             &path,
             "https://example.invalid/game-data-v2.json".into(),
             1_000 + CACHE_TTL_SECS,
-            |_url| async move { Ok(payload) },
+            &transport,
         )
         .await;
         assert_eq!(loaded.source, Source::Cache, "{case}");
@@ -303,17 +290,18 @@ async fn corrupt_cache_and_offline_download_use_bundled_tables() -> Result<(), S
     let dir = TempDir::new("corrupt")?;
     let path = dir.cache_path();
     fs::write(&path, b"not json").map_err(|error| error.to_string())?;
+    let transport = MemoryTransport::connect_failure();
     let loaded = load_with(
         &path,
         "https://example.invalid/game-data-v2.json".into(),
         1_000 + CACHE_TTL_SECS,
-        |_url| async move { Err("网络不可达".to_owned()) },
+        &transport,
     )
     .await;
     assert_eq!(loaded.source, Source::Bundled);
     assert!(loaded.data.tables().weapons.len() >= MINIMUMS.weapons);
     let warning = loaded.warning.ok_or("坏缓存回退时缺少告警")?;
-    assert!(warning.contains("网络不可达"));
+    assert!(warning.contains("无法连接下载服务器"));
     assert!(warning.contains("本地缓存不可用"));
     assert!(warning.contains("内置基础映射"));
     Ok(())
@@ -322,17 +310,18 @@ async fn corrupt_cache_and_offline_download_use_bundled_tables() -> Result<(), S
 #[tokio::test]
 async fn first_run_offline_uses_bundled_tables() -> Result<(), String> {
     let dir = TempDir::new("first-run")?;
+    let transport = MemoryTransport::connect_failure();
     let loaded = load_with(
         &dir.cache_path(),
         "https://example.invalid/game-data-v2.json".into(),
         1_000,
-        |_url| async move { Err("离线".to_owned()) },
+        &transport,
     )
     .await;
     assert_eq!(loaded.source, Source::Bundled);
     assert!(loaded.data.tables().weapons.len() >= MINIMUMS.weapons);
     let warning = loaded.warning.ok_or("首次离线时缺少告警")?;
-    assert!(warning.contains("离线"));
+    assert!(warning.contains("无法连接下载服务器"));
     assert!(warning.contains("内置基础映射"));
     Ok(())
 }
@@ -342,7 +331,8 @@ fn local_override_document_is_used_without_network() -> Result<(), String> {
     let dir = TempDir::new("override")?;
     let path = dir.cache_path();
     fs::write(&path, valid_bytes("fixture")).map_err(|error| error.to_string())?;
-    let loaded = load_local(&path);
+    let resource = test_resource(&path, &data_url());
+    let loaded = load_local(&path, &resource);
     assert_eq!(loaded.source, Source::Local);
     assert_eq!(loaded.data.meta().source_revision, "fixture");
     assert!(loaded.warning.is_none());
@@ -354,7 +344,8 @@ fn invalid_local_override_falls_back_to_bundled_tables() -> Result<(), String> {
     let dir = TempDir::new("bad-override")?;
     let path = dir.cache_path();
     fs::write(&path, b"broken").map_err(|error| error.to_string())?;
-    let loaded = load_local(&path);
+    let resource = test_resource(&path, &data_url());
+    let loaded = load_local(&path, &resource);
     assert_eq!(loaded.source, Source::Bundled);
     let warning = loaded.warning.ok_or("自定义数据损坏时缺少告警")?;
     assert!(warning.contains("自定义游戏数据表不可用"));

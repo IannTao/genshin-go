@@ -609,12 +609,26 @@ fn temp_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Verifies target files the patch leaves untouched already match the target.
+fn verify_kept(directory: &Path, plan: &PatchPlan) -> Result<(), String> {
+    for entry in &plan.kept {
+        let target = directory.join(&entry.path);
+        let metadata = regular_file(&target)?
+            .ok_or_else(|| format!("缺少无需更新的目标文件：{}", entry.path))?;
+        if metadata.len() != entry.size || file_md5(&target)? != entry.md5.to_ascii_lowercase() {
+            return Err(format!("无需更新的目标文件与目标版本不符：{}", entry.path));
+        }
+    }
+    Ok(())
+}
+
 /// Backs up every target and verifies every original before any write.
 fn prepare_apply(
     directory: &Path,
     plan: &PatchPlan,
     backup_dir: &Path,
 ) -> Result<Vec<ApplyRecord>, String> {
+    verify_kept(directory, plan)?;
     for entry in &plan.entries {
         let target = directory.join(&entry.path);
         if let Some(original) = &entry.original {
@@ -780,6 +794,7 @@ fn verify(directory: &Path, plan: &PatchPlan, target: &str) -> Result<(), String
             return Err(format!("更新后文件校验失败：{}", entry.path));
         }
     }
+    verify_kept(directory, plan)?;
     for path in &plan.deletes {
         if optional(fs::symlink_metadata(directory.join(path)))?.is_some() {
             return Err(format!("更新后仍存在应删除的文件：{path}"));
@@ -921,6 +936,7 @@ mod tests {
     const NEW_EXE: &[u8] = b"new-exe-virtual-content-v2x";
     const NEW_DATA: &[u8] = b"brand-new-file-bytes";
     const OBSOLETE: &[u8] = b"obsolete";
+    const KEPT: &[u8] = b"unchanged-file-content";
     const CONFIG_OLD: &str =
         "[General]\nchannel=1\nsub_channel=1\ngame_biz=hk4e_cn\ngame_version=7.2.0\n";
 
@@ -1062,6 +1078,7 @@ mod tests {
         fs::write(game.join(CONFIG), CONFIG_OLD).map_err(io_error)?;
         fs::write(game.join("YuanShen.exe"), OLD_EXE).map_err(io_error)?;
         fs::write(game.join("obsolete.bin"), OBSOLETE).map_err(io_error)?;
+        fs::write(game.join("kept.bin"), KEPT).map_err(io_error)?;
 
         let hdiff = hdiff_literal(OLD_EXE, NEW_EXE);
         let mut bundle = NEW_DATA.to_vec();
@@ -1106,6 +1123,14 @@ mod tests {
                             Some(("YuanShen.exe", OLD_EXE.len() as u64, md5_hex(OLD_EXE))),
                         )),
                     }],
+                },
+                // Official patch manifests list unchanged files without a
+                // diff; the plan keeps them and verifies they already match.
+                sophon::PatchFile {
+                    path: "kept.bin".into(),
+                    size: KEPT.len() as u64,
+                    md5: md5_hex(KEPT),
+                    diffs: Vec::new(),
                 },
             ],
             delete_tags: vec![sophon::DeleteTag {

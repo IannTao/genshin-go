@@ -706,9 +706,9 @@ fn account_and_uid_history_cleanup_preserves_machine_wide_playtime()
     Ok(())
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "requires an isolated Windows directory with a real QR authorization"]
-fn restored_passport_authorization_has_paired_cookie_fields()
+async fn restored_passport_authorization_has_paired_cookie_fields()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = std::env::var_os("GENSHIN_GO_VALIDATION_LOCALAPPDATA")
         .ok_or("isolated validation directory missing")?;
@@ -724,7 +724,7 @@ fn restored_passport_authorization_has_paired_cookie_fields()
     assert!(authorization.cookie_header.contains("cookie_token="));
     assert!(authorization.cookie_header.contains("ltuid="));
     assert_eq!(
-        crate::account_service::verify_uid(&authorization, &grant.device_id)?,
+        crate::account_service::verify_uid(&authorization, &grant.device_id).await?,
         account.uid
     );
     Ok(())

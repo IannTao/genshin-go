@@ -251,6 +251,8 @@ crates/ui (`genshin-go-ui`，对应 NSH `src/ui/` 层)
   ├── spacing.rs     4px 网格步进、≤ 6px 圆角上限与响应式断点常量
   ├── typography.rs  7 档桌面字号白名单与排版原语（含 .tabular_nums()）
   ├── keyboard.rs    全局焦点管理器、FocusGroup、register_button* / register_input 与 with_modal_scope
+  ├── dialog.rs      共享模态/内联导入弹窗壳层（焦点隔离与安全 Esc 取消）
+  ├── pagination.rs  共享分页数学、页码状态与已注册焦点的翻页条
   ├── motion.rs      桌面动效时长、缓动与按压缩放令牌，统一守卫 reduce_motion()
   ├── components.rs  工作台共享按钮、卡片、状态条、分段控件、开关、confirm_dialog、徽章等
   └── tests.rs       双主题 WCAG AA 文本/徽标与 1.4.11 非文本对比度、宽窄视口、弹窗焦点陷阱与 roving focus 单测
@@ -293,6 +295,8 @@ crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零�
 | 警示横幅、表单行与输入框 | `alert_banner(Tone, ...)` / `alert_banner_with_id` / `field_row` / `styled_input` / `styled_input_sized(InputSize)` / `styled_input_with(StyledInputProps)` / `styled_input_sized_with` | 统一承载警告/错误反馈与稳定焦点输入框（含常规 `Regular` / 紧凑 `Compact` 尺寸、无效边框与禁用态） |
 | 悬浮提示与焦点工具 | `styled_tooltip(StyledTooltipProps, ...)`、`keyboard::{create_focus_group, register_button_in_group, with_scope, restore_focus, restore_focus_with, current_focus}`、`motion::*` | 禁止在业务页手写 `tooltip()` 样式或绕过 `keyboard`/`motion` |
 | 页内状态条与键值行 | `status_strip` / `status_strip_with_id` / `property_line` / `property_line_tabular` | 展示当前 UID、来源、采集时间与数量；`property_line*` 为固定 `96px` 标签列 + 自适应值列；**同一信息不在页面正文重复堆叠第二条状态行** |
+| 分页与翻页条 | `pagination::{PageWindow, PageState, PagerProps, pager, pager_status, pager_buttons}`（[crates/ui/src/pagination.rs](crates/ui/src/pagination.rs)） | 统一总页数计算、越界夹紧、筛选归零、页码状态与焦点注册按钮；`id_prefix` 保持既有 `test_id` 契约 |
+| 归档导入弹窗 | `dialog::{modal_dialog, panel_dialog}` + `ModalDialogProps` / `PanelDialogProps`（[crates/ui/src/dialog.rs](crates/ui/src/dialog.rs)） | 自动封装模态焦点隔离、安全 `Esc` 取消与标题/正文/动作布局；业务页不再手写重复弹窗骨架 |
 | 轻量状态徽章与进度原语 | `quiet_badge` / `tone_badge` / `reactive_tone_badge` / `pill_badge` / `pill_badge_with_text_id` / `status_dot` / `progress_bar` | 胶囊圆角与线性进度条统一封装于 `crates/ui`，业务页禁止直接调用 `.rounded_full()` |
 | 分隔线与开关选中态 | `hairline` / `vertical_hairline` / `toggle_switch` / `toggle_switch_with` / `toggle_switch_sized` / `toggle_switch_sized_with` / `selectable_button` | `1px` 水平/垂直发丝分隔线、内置焦点注册、开关尺码与无障碍状态 |
 

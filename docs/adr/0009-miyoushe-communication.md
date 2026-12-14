@@ -14,3 +14,11 @@
 Passport 扫码状态（如 `-3501` 过期、`-3505` 取消）仍留在 `account_service` 的协议层，因为它们是扫码会话状态而非通用风控分类。`NativeMiyousheAdapter` 接缝与 `MiyoushePort` 接口保持不变，用户可见行为、重试策略与文案不变。
 
 > 2026-12-05 后续修订（[#103](https://github.com/IannTao/genshin-go/issues/103)）：背包与养成材料统一改由内置抓包提供，`inventory/mihoyo` 养成计算器同步与 `MiyoushePort::sync_mihoyo_materials` 已移除。本文保留当时下沉通信层的背景，`src/miyoushe.rs` 继续服务扫码、授权检查与签到。
+
+> 2026-12-14 后续修订（[#195](https://github.com/IannTao/genshin-go/issues/195)）：`src/miyoushe.rs` 升级为 `core/src/miyoushe/` 深模块目录，社区签到、游戏签到与养成材料同步协议（`#103` 后仍保留的 calculator 实现）连同纯请求/结果结构整体迁入 `core::miyoushe`；工作台只在原有模块路径上公开重导出，既有夹具与 UI 装配不变。
+>
+> - **传输 seam**：新增 `Transport::send(Request)` 内部接缝，一次请求携带方法、URL、协议头、可选敏感 Cookie、可选 JSON 正文、单次超时与响应上限。生产适配器是共享的 `Client`（进程级 `OnceLock`，禁用重定向与重试）；测试适配器 `MemoryTransport` 按脚本回放内存响应并记录请求顺序，无需触网即可覆盖多步协议编排。
+> - **统一风控**：`classify` 现在先识别 `data/根级` 的 `risk_code`、`is_risk`、`captcha`，命中即返回 `Verification`；原先只存在于游戏签到的 `has_risk_marker` 下沉为共享 `has_risk_marker`，各协议不再各自判断。
+> - **合并重复判定**：两个签到协议共用 `sign_in::submission` 的「成功 / 已签到 / 拒绝」判定（游戏签到的 `-5003` 作为可选已签到码传入）、共用「已签到」文案短语识别与 `Failure` 映射；玩家文案仍由各协议 module 通过 `ReplyText` 与本地 `rejected` 文本翻译，`account_service` 与材料同步保留各自文案。
+> - **直接 async**：扫码创建/轮询、UID 归属校验与授权检查改为 `async fn`，运行在应用运行时上；删除每次调用新建的 current-thread Tokio runtime 与 `spawn_blocking` 桥接。Passport SDK 端点另设私有 `Passport` 接缝（生产 `SdkPassport`，测试脚本适配器），使扫码轮询与换票在同一假传输下完成多步编排验证。
+

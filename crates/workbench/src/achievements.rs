@@ -7,13 +7,11 @@ use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
 use genshin_go_ui::components::{button, focusable_button, styled_input};
-use genshin_go_ui::keyboard::{
-    FocusHandle, register_button_with_handle, restore_focus, with_modal_scope,
-};
-use genshin_go_ui::tokens::{BORDER, CARD, DIALOG_BACKDROP, MUTED_INK};
-use genshin_go_ui::typography::{card_heading, control_text};
-use nsh_core::element::{KeyOptions, on_key_with, open_url};
-use nsh_core::keymap::When;
+use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
+use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::tokens::MUTED_INK;
+use genshin_go_ui::typography::control_text;
+use nsh_core::element::open_url;
 use nsh_core::prelude::*;
 use std::cell::Cell;
 use std::path::Path;
@@ -158,107 +156,84 @@ impl ImportControls {
     fn import_dialog(
         &self,
         profile: Signal<Profile>,
-        archive: Rc<Archive>,
+        archive: &Rc<Archive>,
     ) -> nsh_core::element::Dialog {
         let controls = self.clone();
-        with_modal_scope(self.read_handle.get(), move || {
-            let escape_controls = controls.clone();
-            on_key_with(
-                "escape",
-                KeyOptions {
-                    when: When::Always,
-                    ..KeyOptions::default()
-                },
-                move |_| escape_controls.pending.set(None),
-            );
-
-            let (cancel, cancel_handle) =
-                dialog_button("uiaf-import-cancel", "取消", move || {
-                    controls.pending.set(None);
-                });
-            restore_focus(cancel_handle);
-
-            let uids = profile.get_untracked().uids;
-            let mut content = view()
-                .test_id("uiaf-import-card")
-                .w_full()
-                .max_w(px(440.0))
-                .p(px(24.0))
-                .gap(px(12.0))
-                .rounded(px(6.0))
-                .bg(CARD)
-                .border_1()
-                .border_color(BORDER);
-            let mut actions = view()
-                .w_full()
-                .flex_row()
-                .flex_wrap()
-                .justify_end()
-                .gap_2()
-                .child(cancel);
-            let mut instruction = None;
-            let mut target_options = None;
-            match archive.uid.as_deref() {
-                Some(uid) if uids.iter().any(|target| target == uid) => {
-                    let target = controls.clone();
-                    let archive = archive.clone();
-                    let uid = uid.to_owned();
-                    actions = actions.child(button(format!("导入至 UID {uid}"), move || {
-                        target.import_into(&uid, &archive);
-                    }));
+        let restore_to = self.read_handle.get();
+        let uids = profile.get_untracked().uids;
+        let archive = archive.clone();
+        let content_controls = controls.clone();
+        let cancel_controls = controls;
+        modal_dialog(
+            ModalDialogProps {
+                dialog_test_id: "uiaf-import-dialog",
+                card_test_id: "uiaf-import-card",
+                title: "导入 UIAF".into(),
+                cancel_test_id: "uiaf-import-cancel",
+                cancel_label: "取消".into(),
+                max_width: 440.0,
+                restore_to,
+            },
+            move || cancel_controls.pending.set(None),
+            move || {
+                let mut actions = Vec::<View>::new();
+                let mut instructions = Vec::<View>::new();
+                let mut target_options = None;
+                match archive.uid.as_deref() {
+                    Some(uid) if uids.iter().any(|target| target == uid) => {
+                        let target = content_controls.clone();
+                        let archive = archive.clone();
+                        let uid = uid.to_owned();
+                        actions.push(button(format!("导入至 UID {uid}"), move || {
+                            target.import_into(&uid, &archive);
+                        }));
+                    }
+                    Some(uid) => {
+                        instructions.push(
+                            view().child(
+                                control_text(format!(
+                                    "文件声明的 UID 为 {uid}，请先在角色资料中创建该数据空间"
+                                ))
+                                .tabular_nums()
+                                .text_color(MUTED_INK),
+                            ),
+                        );
+                        actions.push(profile_guide_button(&content_controls));
+                    }
+                    None if uids.is_empty() => {
+                        instructions.push(
+                            view().child(
+                                control_text("文件未声明 UID，请先在角色资料中创建 UID 数据空间")
+                                    .text_color(MUTED_INK),
+                            ),
+                        );
+                        actions.push(profile_guide_button(&content_controls));
+                    }
+                    None => {
+                        instructions.push(view().child(
+                            control_text("文件未声明 UID，请选择导入目标").text_color(MUTED_INK),
+                        ));
+                        target_options =
+                            Some(import_target_options(&content_controls, &archive, uids));
+                    }
                 }
-                Some(uid) => {
-                    instruction = Some(
-                        control_text(format!(
-                            "文件声明的 UID 为 {uid}，请先在角色资料中创建该数据空间"
-                        ))
-                        .tabular_nums(),
-                    );
-                    actions = actions.child(profile_guide_button(&controls));
+                let mut body = view()
+                    .gap(px(12.0))
+                    .child(control_text(format!(
+                        "已读取 {} 项成就",
+                        archive.records.len()
+                    )))
+                    .children(instructions);
+                if let Some(options) = target_options {
+                    body = body.child(options);
                 }
-                None if uids.is_empty() => {
-                    instruction = Some(control_text(
-                        "文件未声明 UID，请先在角色资料中创建 UID 数据空间",
-                    ));
-                    actions = actions.child(profile_guide_button(&controls));
-                }
-                None => {
-                    instruction = Some(control_text("文件未声明 UID，请选择导入目标"));
-                    target_options = Some(import_target_options(&controls, &archive, uids));
-                }
-            }
-            content = content
-                .child(card_heading("导入 UIAF"))
-                .child(control_text(format!(
-                    "已读取 {} 项成就",
-                    archive.records.len()
-                )));
-            if let Some(instruction) = instruction {
-                content = content.child(instruction.text_color(MUTED_INK));
-            }
-            if let Some(options) = target_options {
-                content = content.child(options);
-            }
-            content = content.child(actions);
-            nsh_base::dialog()
-                .test_id("uiaf-import-dialog")
-                .role(AccessibilityRole::AlertDialog)
-                .label("导入 UIAF")
-                .close_on_escape(true)
-                .close_on_backdrop_press(false)
-                .on_cancel(move || controls.pending.set(None))
-                .w_full()
-                .h_full()
-                .items_center()
-                .justify_center()
-                .p_4()
-                .bg(DIALOG_BACKDROP.opacity(0.45))
-                .child(content)
-        })
+                DialogContent::new(body, actions)
+            },
+        )
     }
 }
 
-fn profile_guide_button(controls: &ImportControls) -> impl IntoElement {
+fn profile_guide_button(controls: &ImportControls) -> View {
     let controls = controls.clone();
     let open_profile = controls.open_profile.clone();
     button("前往角色资料", move || {
@@ -289,28 +264,6 @@ fn import_target_options(
                         .into_element()
                     })),
             ),
-    )
-}
-
-pub(super) fn dialog_button(
-    test_id: &'static str,
-    label: &'static str,
-    action: impl Fn() + 'static,
-) -> (View, Option<FocusHandle>) {
-    register_button_with_handle(
-        view()
-            .test_id(test_id)
-            .px_4()
-            .py_2()
-            .rounded(px(6.0))
-            .bg(CARD)
-            .border_1()
-            .border_color(BORDER)
-            .role(AccessibilityRole::Button)
-            .label(label)
-            .child(control_text(label).min_w(px(0.0))),
-        move |_| action(),
-        None,
     )
 }
 
@@ -383,7 +336,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
                 controls
                     .pending
                     .get()
-                    .map(|archive| controls.import_dialog(profile, archive))
+                    .map(|archive| controls.import_dialog(profile, &archive))
             }
         }))
         .child(dynamic({

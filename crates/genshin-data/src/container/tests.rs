@@ -92,7 +92,7 @@ fn sample_table() -> GameDataTable {
 /// Wraps one JSON object with its trailing checksum member.
 fn seal(payload: &str) -> Vec<u8> {
     assert!(payload.ends_with('}'), "payload must be a JSON object");
-    let checksum = sha256_hex(payload.as_bytes());
+    let checksum = checksum_hex(payload.as_bytes());
     let mut document = payload[..payload.len() - 1].to_owned();
     document.push_str(",\"checksum\":\"");
     document.push_str(&checksum);
