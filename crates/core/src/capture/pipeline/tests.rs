@@ -1,5 +1,5 @@
 use auto_artifactarium::r#gen::protos::{
-    AvatarInfo, Equip, Item, Material, PacketHead, PropValue, Reliquary, Unk, Weapon as ProtoWeapon,
+    AvatarInfo, Equip, Item, Material, PacketHead, PropValue, Reliquary, Weapon as ProtoWeapon,
 };
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use protobuf::Message;
@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 use super::{Pipeline, export::round_stat, matcher};
+use crate::capture::test_wire::{bytes_field, message, varint_field};
 use crate::capture::{game_data::GameData, login_keys::DispatchKeys};
 use genshin_data::container::TableId;
 
@@ -68,13 +69,11 @@ fn serialized(message: &impl Message) -> Vec<u8> {
 }
 
 fn item_packet(field: u32, items: &[Item]) -> Vec<u8> {
-    let mut outer = Unk::new();
-    for item in items {
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(field, serialized(item));
-    }
-    serialized(&outer)
+    message(
+        items
+            .iter()
+            .map(|item| bytes_field(field, &serialized(item))),
+    )
 }
 
 fn weapon(guid: u64, item_id: u32, level: u32, promote: u32, affix: u32) -> Item {
@@ -166,13 +165,11 @@ fn avatar(
 }
 
 fn avatar_packet(field: u32, avatars: &[AvatarInfo]) -> Vec<u8> {
-    let mut outer = Unk::new();
-    for avatar in avatars {
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(field, serialized(avatar));
-    }
-    serialized(&outer)
+    message(
+        avatars
+            .iter()
+            .map(|avatar| bytes_field(field, &serialized(avatar))),
+    )
 }
 
 fn achievement_packet(
@@ -181,28 +178,17 @@ fn achievement_packet(
     timestamp_tag: u32,
     records: &[(u32, Option<u64>)],
 ) -> Vec<u8> {
-    let mut outer = Unk::new();
-    for (index, &(id, timestamp)) in records.iter().enumerate() {
-        let mut record = Unk::new();
-        record
-            .mut_unknown_fields()
-            .add_varint(2, if timestamp.is_some() { 2 } else { 1 });
-        record
-            .mut_unknown_fields()
-            .add_varint(id_tag, u64::from(id));
-        record
-            .mut_unknown_fields()
-            .add_varint(19, u64::try_from(index).unwrap_or_default());
+    message(records.iter().enumerate().map(|(index, &(id, timestamp))| {
+        let mut record = vec![
+            varint_field(2, if timestamp.is_some() { 2 } else { 1 }),
+            varint_field(id_tag, u64::from(id)),
+            varint_field(19, u64::try_from(index).unwrap_or_default()),
+        ];
         if let Some(timestamp) = timestamp {
-            record
-                .mut_unknown_fields()
-                .add_varint(timestamp_tag, timestamp);
+            record.push(varint_field(timestamp_tag, timestamp));
         }
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(outer_tag, serialized(&record));
-    }
-    serialized(&outer)
+        bytes_field(outer_tag, &message(record))
+    }))
 }
 
 fn handshake_frame() -> Vec<u8> {
@@ -507,26 +493,22 @@ fn achievement_packet_with_status(
         padded.push((id, 1, None));
         id += 1;
     }
-    let mut outer = Unk::new();
-    for (index, &(id, status, timestamp)) in padded.iter().enumerate() {
-        let mut record = Unk::new();
-        record.mut_unknown_fields().add_varint(status_tag, status);
-        record
-            .mut_unknown_fields()
-            .add_varint(id_tag, u64::from(id));
-        record
-            .mut_unknown_fields()
-            .add_varint(19, u64::try_from(index).unwrap_or_default());
-        if let Some(timestamp) = timestamp {
-            record
-                .mut_unknown_fields()
-                .add_varint(timestamp_tag, timestamp);
-        }
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(outer_tag, serialized(&record));
-    }
-    serialized(&outer)
+    message(
+        padded
+            .iter()
+            .enumerate()
+            .map(|(index, &(id, status, timestamp))| {
+                let mut record = vec![
+                    varint_field(status_tag, status),
+                    varint_field(id_tag, u64::from(id)),
+                    varint_field(19, u64::try_from(index).unwrap_or_default()),
+                ];
+                if let Some(timestamp) = timestamp {
+                    record.push(varint_field(timestamp_tag, timestamp));
+                }
+                bytes_field(outer_tag, &message(record))
+            }),
+    )
 }
 
 fn achievement_update_packet(
@@ -535,23 +517,14 @@ fn achievement_update_packet(
     timestamp_tag: u32,
     records: &[(u32, u64)],
 ) -> Vec<u8> {
-    let mut outer = Unk::new();
-    for (index, &(id, timestamp)) in records.iter().enumerate() {
-        let mut record = Unk::new();
-        record
-            .mut_unknown_fields()
-            .add_varint(19, u64::try_from(index).unwrap_or_default());
-        record
-            .mut_unknown_fields()
-            .add_varint(id_tag, u64::from(id));
-        record
-            .mut_unknown_fields()
-            .add_varint(timestamp_tag, timestamp);
-        outer
-            .mut_unknown_fields()
-            .add_length_delimited(outer_tag, serialized(&record));
-    }
-    serialized(&outer)
+    message(records.iter().enumerate().map(|(index, &(id, timestamp))| {
+        let record = message([
+            varint_field(19, u64::try_from(index).unwrap_or_default()),
+            varint_field(id_tag, u64::from(id)),
+            varint_field(timestamp_tag, timestamp),
+        ]);
+        bytes_field(outer_tag, &record)
+    }))
 }
 
 #[test]

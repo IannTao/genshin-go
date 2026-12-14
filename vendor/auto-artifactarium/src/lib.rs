@@ -78,6 +78,7 @@ mod crypto;
 mod cs_rand;
 mod kcp;
 mod unk_util;
+pub mod wire;
 
 const PORTS: [u16; 2] = [22101, 22102];
 
@@ -255,6 +256,17 @@ impl GameSniffer {
             })
     }
 
+    /// Discovers the possible session seeds carried by a token response body.
+    ///
+    /// Field numbers are not assumed: every length-delimited value is treated as
+    /// a base64 RSA ciphertext and decrypted with the embedded login keys.
+    pub fn discover_login_seeds(&self, data: &[u8]) -> Option<Vec<u64>> {
+        matches_get_player_token_rsp(
+            data.to_vec(),
+            self.rsa_keys.iter().map(|(_, key)| key.clone()).collect(),
+        )
+    }
+
     #[instrument(skip_all, fields(len = bytes.len()))]
     pub fn receive_packet(&mut self, bytes: Vec<u8>) -> Option<GamePacket> {
         let packet = parse_connection_packet(&PORTS, bytes)?;
@@ -409,10 +421,7 @@ impl GameSniffer {
         // }
 
         if let Some(Dispatch(_)) = self.key {
-            if let Some(possible_seeds) = matches_get_player_token_rsp(
-                command.proto_data.clone(),
-                self.rsa_keys.iter().map(|(_, key)| key.clone()).collect(),
-            ) {
+            if let Some(possible_seeds) = self.discover_login_seeds(&command.proto_data) {
                 self.possible_seeds = possible_seeds;
                 info!(?self.possible_seeds, "setting new possible session seeds");
                 match command.parse_header::<PacketHead>() {
