@@ -41,5 +41,8 @@ pub mod roster;
 pub mod schema;
 #[doc(hidden)]
 pub mod settings;
+/// Shared sign-in values neutral to community and game sign-in protocols.
+#[doc(hidden)]
+pub mod sign_in;
 #[doc(hidden)]
 pub mod wishes;

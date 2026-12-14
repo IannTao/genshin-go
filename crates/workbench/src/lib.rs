@@ -50,6 +50,7 @@ pub mod profile;
 mod role_data;
 #[cfg(target_os = "windows")]
 mod roster;
+pub mod sign_in;
 
 #[cfg(target_os = "windows")]
 mod wishes;

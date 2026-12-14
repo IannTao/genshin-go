@@ -4,10 +4,15 @@
 //! Sky Island game UID, persists one record per Beijing date, and never requests
 //! or caches remote reward icons.
 use crate::{
-    community_sign_in::{AuthGuard, Clock, Completion, Failure},
     launcher::MiyoushePort,
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
+    sign_in::{
+        AuthGuard, Clock, Completion, Failure,
+        scheduler::{
+            CheckPlan, DriverFuture, SchedulerTrigger, SignInDriver, TickTransition, run_sign_in,
+        },
+    },
 };
 use genshin_go_ui::components::{alert_banner_with_id, button, toggle_switch};
 use genshin_go_ui::tokens::Tone;
@@ -134,7 +139,6 @@ struct GameSignInBoard {
     blocked: Option<Failure>,
     error: Option<Failure>,
     save_error: Option<String>,
-    generation: u64,
 }
 
 const OFF_HINT: &str = "关闭后启动器不再自动发起游戏签到请求（不影响社区签到），可随时点击「立即游戏签到」手动执行一次。";
@@ -390,7 +394,7 @@ impl GameSignIn {
         profile: Signal<Profile>,
     ) -> Self {
         let account = computed(move || profile.get().account);
-        let supported = miyoushe.community_clock().is_some();
+        let supported = miyoushe.sign_in_clock().is_some();
         let board = signal(GameSignInBoard::default());
         let manual = signal(None);
         let visible = move || supported && account.get().is_some();
@@ -406,7 +410,7 @@ impl GameSignIn {
                 board.set(GameSignInBoard::default());
                 return;
             };
-            let Some(clock) = watch_remote.community_clock() else {
+            let Some(clock) = watch_remote.sign_in_clock() else {
                 board.set(GameSignInBoard::default());
                 return;
             };
@@ -430,13 +434,11 @@ impl GameSignIn {
                 blocked,
                 error: None,
                 save_error: None,
-                generation: 0,
             });
             spawn(run(
                 effect_db.clone(),
                 Rc::clone(&watch_remote),
                 account,
-                clock,
                 session,
                 board,
                 manual,
@@ -622,42 +624,54 @@ impl GameSignInView {
     }
 }
 
-async fn run(
+struct GameSignInDriver {
     db: Result<LocalDb, String>,
     miyoushe: Rc<dyn MiyoushePort>,
     account: VerifiedAccount,
-    mut previous: Clock,
     session: u64,
     board: Signal<GameSignInBoard>,
     manual: Signal<Option<u64>>,
-) {
-    loop {
-        timer(Duration::from_secs(1)).await;
-        if !is_current_session(board, session) {
-            return;
-        }
-        let Some(now) = miyoushe.community_clock() else {
-            return;
-        };
-        let new_day = now.day != previous.day;
-        let resumed = now.suspended.saturating_sub(previous.suspended) >= Duration::from_secs(1);
-        previous = now;
-        if new_day {
-            let records = load_records(&db, &account, now.day);
-            let keep_authorization =
-                board.with_untracked(|board| board.blocked_kind() == Some(Blocked::Authorization));
-            board.update(|board| {
+}
+
+impl SignInDriver for GameSignInDriver {
+    type Result = GameSignInResult;
+
+    fn clock(&self) -> Option<Clock> {
+        self.miyoushe.sign_in_clock()
+    }
+
+    fn sleep(
+        &self,
+        duration: Duration,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+        Box::pin(timer(duration))
+    }
+
+    fn is_active(&self) -> bool {
+        is_current_session(self.board, self.session)
+    }
+
+    fn on_start(&mut self, now: Clock) -> Option<CheckPlan> {
+        self.plan_check(now, SchedulerTrigger::Startup)
+    }
+
+    fn on_tick(&mut self, now: Clock, transition: TickTransition) {
+        if transition.new_day {
+            let records = load_records(&self.db, &self.account, now.day);
+            let keep_authorization = self
+                .board
+                .with_untracked(|board| board.blocked_kind() == Some(Blocked::Authorization));
+            self.board.update(|board| {
                 board.day = now.day;
                 board.records = records;
                 board.running = false;
                 board.error = None;
-                board.generation = board.generation.wrapping_add(1);
                 if !keep_authorization {
                     board.blocked = None;
                 }
             });
-        } else if resumed {
-            board.update(|board| {
+        } else if transition.resumed {
+            self.board.update(|board| {
                 if board.blocked.as_ref().is_some_and(|failure| {
                     !matches!(failure, Failure::Authorization | Failure::Verification)
                 }) {
@@ -665,165 +679,140 @@ async fn run(
                 }
             });
         }
-        let requested = manual.get_untracked();
-        manual.set(None);
-        let manual_request = requested == Some(now.day);
+    }
+
+    fn take_manual(&mut self, day: u64) -> bool {
+        let requested = self.manual.get_untracked();
+        self.manual.set(None);
+        let manual_request = requested == Some(day);
         if manual_request {
-            board.update(|board| {
+            self.board.update(|board| {
                 board.blocked = None;
                 board.error = None;
             });
         }
-        let should_check = board.with_untracked(|board| {
+        manual_request
+    }
+
+    fn plan_check(&mut self, now: Clock, trigger: SchedulerTrigger) -> Option<CheckPlan> {
+        let should_check = self.board.with_untracked(|board| {
             if board.day != now.day {
                 return false;
             }
-            manual_request
+            trigger.manual()
                 || (!board.running
                     && board.auto_enabled
                     && board.blocked.is_none()
                     && needs_check(&board.records, now.day))
         });
-        if should_check {
-            check_today(
-                db.clone(),
-                Rc::clone(&miyoushe),
-                account.clone(),
-                now.day,
-                session,
-                board,
-                !manual_request,
-            )
-            .await;
+        if !should_check {
+            return None;
         }
+        self.board.update(|board| {
+            if board.session == self.session && board.day == now.day {
+                board.running = true;
+            }
+        });
+        Some(CheckPlan {
+            day: now.day,
+            allow_submission: true,
+            automatic: !trigger.manual(),
+        })
     }
-}
 
-async fn check_today(
-    db: Result<LocalDb, String>,
-    miyoushe: Rc<dyn MiyoushePort>,
-    account: VerifiedAccount,
-    day: u64,
-    session: u64,
-    board: Signal<GameSignInBoard>,
-    automatic: bool,
-) {
-    board.update(|board| {
-        if board.session == session && board.day == day {
-            board.generation = board.generation.wrapping_add(1);
-            board.running = true;
-        }
-    });
-    let generation = board.with_untracked(|board| board.generation);
-    let Some(result) = attempt(&db, miyoushe.as_ref(), &account, day, board, automatic).await
-    else {
-        board.update(|board| {
-            if board.session == session && board.day == day {
+    fn attempt(&mut self, plan: CheckPlan) -> DriverFuture<GameSignInResult> {
+        let request = build_request(&self.db, &self.account, plan.day);
+        let miyoushe = Rc::clone(&self.miyoushe);
+        Box::pin(async move {
+            match request {
+                Ok(request) => miyoushe.game_sign_in(request).await,
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    fn timeout_retry_allowed(&self, plan: CheckPlan) -> bool {
+        !plan.automatic || self.board.with_untracked(|board| board.auto_enabled)
+    }
+
+    fn apply_result(&mut self, plan: CheckPlan, result: Result<GameSignInResult, Failure>) {
+        let day = plan.day;
+        let updated_at = unix_seconds();
+        let record = match &result {
+            Ok(result) => record_from_result(day, result, updated_at),
+            Err(Failure::Verification) => {
+                record_blocked(day, GameSignInStatus::Verification, updated_at)
+            }
+            Err(Failure::Authorization) => {
+                record_blocked(day, GameSignInStatus::Authorization, updated_at)
+            }
+            Err(_) => record_failed(day, updated_at),
+        };
+        let save_error = self.db.as_ref().err().cloned().or_else(|| {
+            self.db.as_ref().ok().and_then(|local_db| {
+                local_db
+                    .save_game_sign_in_record(&self.account, &record)
+                    .err()
+            })
+        });
+        self.board.update(|board| {
+            if board.session == self.session && board.day == day {
+                board.records.insert(day, record);
+                board.running = false;
+                board.save_error = save_error.clone().map(|error| {
+                    format!(
+                        "签到记录未能保存到本机：{}",
+                        crate::error_text::sanitize(&error)
+                    )
+                });
+                match result {
+                    Ok(_) => {
+                        board.blocked = None;
+                        board.error = None;
+                    }
+                    Err(failure) => {
+                        board.blocked = Some(failure.clone());
+                        board.error = Some(failure);
+                    }
+                }
+            }
+        });
+    }
+
+    fn apply_blocking(&mut self, plan: CheckPlan, failure: Failure) {
+        self.apply_result(plan, Err(failure));
+    }
+
+    fn cancel_check(&mut self, plan: CheckPlan) {
+        self.board.update(|board| {
+            if board.session == self.session && board.day == plan.day {
                 board.running = false;
             }
         });
-        return;
-    };
-    if !is_current_check(board, &account, day, session, generation) {
-        return;
     }
-    let updated_at = unix_seconds();
-    let record = match &result {
-        Ok(result) => record_from_result(day, result, updated_at),
-        Err(Failure::Verification) => {
-            record_blocked(day, GameSignInStatus::Verification, updated_at)
-        }
-        Err(Failure::Authorization) => {
-            record_blocked(day, GameSignInStatus::Authorization, updated_at)
-        }
-        Err(_) => record_failed(day, updated_at),
-    };
-    let save_error = db.as_ref().err().cloned().or_else(|| {
-        db.as_ref()
-            .ok()
-            .and_then(|local_db| local_db.save_game_sign_in_record(&account, &record).err())
-    });
-    board.update(|board| {
-        if board.session == session && board.generation == generation && board.day == day {
-            board.records.insert(day, record);
-            board.running = false;
-            board.save_error = save_error.clone().map(|error| {
-                format!(
-                    "签到记录未能保存到本机：{}",
-                    crate::error_text::sanitize(&error)
-                )
-            });
-            match result {
-                Ok(_) => {
-                    board.blocked = None;
-                    board.error = None;
-                }
-                Err(failure) => {
-                    board.blocked = Some(failure.clone());
-                    board.error = Some(failure);
-                }
-            }
-        }
-    });
 }
 
-async fn attempt(
-    db: &Result<LocalDb, String>,
-    miyoushe: &dyn MiyoushePort,
-    account: &VerifiedAccount,
-    day: u64,
+async fn run(
+    db: Result<LocalDb, String>,
+    miyoushe: Rc<dyn MiyoushePort>,
+    account: VerifiedAccount,
+    session: u64,
     board: Signal<GameSignInBoard>,
-    automatic: bool,
-) -> Option<Result<GameSignInResult, Failure>> {
-    for delay in [1, 2] {
-        let result = run_once(db, miyoushe, account, day).await;
-        if result != Err(Failure::Timeout)
-            || (automatic && !board.with_untracked(|board| board.auto_enabled))
-        {
-            return Some(result);
-        }
-        timer(Duration::from_secs(delay)).await;
-        if automatic && !board.with_untracked(|board| board.auto_enabled) {
-            return Some(result);
-        }
-        if miyoushe.community_clock()?.day != day {
-            return None;
-        }
-    }
-    Some(run_once(db, miyoushe, account, day).await)
-}
-
-async fn run_once(
-    db: &Result<LocalDb, String>,
-    miyoushe: &dyn MiyoushePort,
-    account: &VerifiedAccount,
-    day: u64,
-) -> Result<GameSignInResult, Failure> {
-    match build_request(db, account, day) {
-        Ok(request) => miyoushe.game_sign_in(request).await,
-        Err(error) => Err(error),
-    }
+    manual: Signal<Option<u64>>,
+) {
+    run_sign_in(GameSignInDriver {
+        db,
+        miyoushe,
+        account,
+        session,
+        board,
+        manual,
+    })
+    .await;
 }
 
 fn is_current_session(board: Signal<GameSignInBoard>, session: u64) -> bool {
     board.with_untracked(|board| board.session == session)
-}
-
-fn is_current_check(
-    board: Signal<GameSignInBoard>,
-    account: &VerifiedAccount,
-    day: u64,
-    session: u64,
-    generation: u64,
-) -> bool {
-    board.with_untracked(|board| {
-        board.session == session
-            && board.generation == generation
-            && board.day == day
-            && board.account.as_ref().is_some_and(|current| {
-                current.account_id == account.account_id && current.uid == account.uid
-            })
-    })
 }
 
 fn build_request(

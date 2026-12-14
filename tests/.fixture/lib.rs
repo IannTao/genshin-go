@@ -1,7 +1,8 @@
 use genshin_go_workbench::accounts::{AccountOperation, Authorization, QrSession, QrStatus};
 use genshin_go_workbench::community_sign_in::{
-    Clock, Completion, Failure, Operation, Reward, SignInRequest, SignInResult,
+    Operation, Reward, SignInRequest, SignInResult,
 };
+use genshin_go_workbench::sign_in::{Clock, Completion, Failure};
 use genshin_go_workbench::game_install::{
     ClearPreloadOperation, ExpectedFile, InstallControl, InstallOperation, Issue, IssueKind,
     PendingPreload, PreloadControl, PreloadOperation, PreloadReport, RepairOperation,
@@ -114,7 +115,7 @@ struct Environment {
 }
 
 impl MiyoushePort for Environment {
-    fn community_clock(&self) -> Option<Clock> {
+    fn sign_in_clock(&self) -> Option<Clock> {
         Some(Clock {
             day: self.sign_in_day.get_untracked(),
             suspended: Duration::from_secs(self.suspended_seconds.get_untracked()),

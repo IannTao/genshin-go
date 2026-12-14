@@ -4,7 +4,10 @@ use super::{
 };
 use crate::{
     accounts::Authorization,
-    community_sign_in::{Clock, Completion, Operation as CommunityOperation, Reward, SignInResult},
+    community_sign_in::{
+        Operation as CommunityOperation, Reward, SignInRequest as CommunitySignInRequest,
+        SignInResult,
+    },
     game_proxy::{
         DisabledReason, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
         ProxyMismatch, WearCommand, WearReport, WearSlotReport, WearSlotStatus,
@@ -15,6 +18,7 @@ use crate::{
     },
     local_db::{AppDataDir, LocalDb},
     profile::VerifiedAccount,
+    sign_in::{Clock, Completion},
 };
 use genshin_go_ui::tokens::{
     ACCENT, BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PAPER,
@@ -45,17 +49,14 @@ struct LayoutMiyoushe {
 }
 
 impl MiyoushePort for LayoutMiyoushe {
-    fn community_clock(&self) -> Option<Clock> {
+    fn sign_in_clock(&self) -> Option<Clock> {
         Some(Clock {
             day: self.day,
             suspended: Duration::ZERO,
         })
     }
 
-    fn community_sign_in(
-        &self,
-        _request: crate::community_sign_in::SignInRequest,
-    ) -> CommunityOperation {
+    fn community_sign_in(&self, _request: CommunitySignInRequest) -> CommunityOperation {
         Box::pin(async {
             Ok(SignInResult {
                 completion: Completion::AlreadySigned,

@@ -167,18 +167,18 @@ pub trait MiyoushePort {
         Box::pin(async { Err("当前仅支持 Windows 授权验证".into()) })
     }
 
-    /// Samples the community service date and cumulative system suspend time.
-    fn community_clock(&self) -> Option<crate::community_sign_in::Clock> {
+    /// Samples the shared sign-in clock (Beijing day and cumulative suspend time).
+    fn sign_in_clock(&self) -> Option<crate::sign_in::Clock> {
         None
     }
 
     /// Checks or submits today's community sign-in using preloaded credentials and guard.
     fn community_sign_in(
         &self,
-        _request: crate::community_sign_in::SignInRequest,
-    ) -> crate::community_sign_in::Operation {
+        _request: genshin_go_core::miyoushe::community_sign_in::SignInRequest,
+    ) -> genshin_go_core::miyoushe::community_sign_in::Operation {
         Box::pin(async {
-            Err(crate::community_sign_in::Failure::Other(
+            Err(crate::sign_in::Failure::Other(
                 "当前仅支持 Windows 社区签到".into(),
             ))
         })
@@ -190,7 +190,7 @@ pub trait MiyoushePort {
         _request: crate::game_sign_in::GameSignInRequest,
     ) -> crate::game_sign_in::Operation {
         Box::pin(async {
-            Err(crate::community_sign_in::Failure::Other(
+            Err(crate::sign_in::Failure::Other(
                 crate::game_sign_in::UNSUPPORTED.into(),
             ))
         })

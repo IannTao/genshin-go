@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 use super::Transport;
-use super::sign_in::{AuthGuard, Completion, Failure, ReplyText, Submission};
+use super::sign_in::{ReplyText, Submission};
+use crate::sign_in::{AuthGuard, Completion, Failure};
 
 const HOST: &str = "https://api-takumi.mihoyo.com";
 const ACT_ID: &str = "e202311201442471";
@@ -65,7 +66,7 @@ pub struct GameSignInResult {
 }
 
 /// Represents a game sign-in check at the application boundary.
-pub type Operation = super::sign_in::Operation<GameSignInResult>;
+pub type Operation = crate::sign_in::Operation<GameSignInResult>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Reward {
