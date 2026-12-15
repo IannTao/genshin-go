@@ -7,7 +7,8 @@ use super::{DesktopHost, LibraryServices};
 #[cfg(target_os = "windows")]
 use crate::app_update::{AppUpdateService, UpdatePhase, UpdateState};
 use crate::error_text::{
-    banner_for_text, banner_for_text_with_id, local_db, status_banner, status_banner_with_id,
+    Notice, danger, local_db, notice_banner, notice_banner_with_id, status_notice,
+    status_notice_with_id,
 };
 #[cfg(target_os = "windows")]
 use crate::image_cache::CacheLimit;
@@ -19,12 +20,12 @@ use genshin_go_core::settings::{
     AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference,
 };
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, action_button_with, alert_banner_with_id, card_surface,
-    confirm_dialog, focusable_button, hairline, pill_badge_with_text_id, segment_button,
-    segmented_control, toggle_switch,
+    BadgeTone, ConfirmDialogProps, action_button_with, card_surface, confirm_dialog,
+    focusable_button, hairline, pill_badge_with_text_id, segment_button, segmented_control,
+    toggle_switch,
 };
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, PRIMARY_BG, PRIMARY_INK, Tone,
+    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, PRIMARY_BG, PRIMARY_INK,
 };
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::progress;
@@ -61,9 +62,8 @@ pub(super) struct SettingsStore {
     module: Stored<Settings>,
     settings: Signal<LauncherSettings>,
     data_dir: Signal<Option<PathBuf>>,
-    load_notice: Signal<Option<String>>,
-    load_is_error: bool,
-    save_error: Signal<Option<String>>,
+    load_notice: Signal<Option<Notice>>,
+    save_error: Signal<Option<Notice>>,
 }
 
 impl SettingsStore {
@@ -89,18 +89,8 @@ impl SettingsStore {
         self.data_dir.get_untracked()
     }
 
-    pub(super) fn notice(self) -> Option<(Tone, String)> {
-        if let Some(error) = self.save_error.get() {
-            return Some((Tone::Danger, local_db(&error).to_owned()));
-        }
-        self.load_notice.get().map(|notice| {
-            let tone = if self.load_is_error {
-                Tone::Danger
-            } else {
-                Tone::Warning
-            };
-            (tone, local_db(&notice).to_owned())
-        })
+    pub(super) fn notice(self) -> Option<Notice> {
+        self.save_error.get().or_else(|| self.load_notice.get())
     }
 
     /// Applies a change to the shared settings and persists it.
@@ -123,7 +113,7 @@ impl SettingsStore {
                 } else {
                     format!("设置未保存：{error}")
                 };
-                self.save_error.try_set(Some(message));
+                self.save_error.try_set(Some(danger(message)));
                 false
             }
         }
@@ -147,20 +137,20 @@ impl SettingsRuntime {
         app_data: &Result<AppDataDir, String>,
         library: Option<LibraryServices>,
     ) -> Self {
-        let (data_dir, notice, load_is_error) = match app_data {
+        let (data_dir, notice) = match app_data {
             Ok(directory) => (
                 Some(directory.root().to_path_buf()),
-                settings.notice_message(),
-                false,
+                settings
+                    .notice_message()
+                    .map(|notice| Notice::warning(local_db(&notice))),
             ),
             Err(error) => {
                 log::warn!("启动器数据目录不可用：{error}");
                 (
                     None,
-                    Some(
-                        "无法访问启动器数据目录，设置将不会保存；请检查系统权限后重试。".to_owned(),
-                    ),
-                    true,
+                    Some(Notice::danger(
+                        "无法访问启动器数据目录，设置将不会保存；请检查系统权限后重试。",
+                    )),
                 )
             }
         };
@@ -169,7 +159,6 @@ impl SettingsRuntime {
             settings: signal(settings.snapshot()),
             data_dir: signal(data_dir),
             load_notice: signal(notice),
-            load_is_error,
             save_error: signal(None),
         };
         let preferences = PreferencesController::new(store);
@@ -361,17 +350,15 @@ fn startup_settings_card(
                     .child(body_text("开机自启").text_color(INK))
                     .child(toggle),
             )
-            .child(dynamic(move || {
-                let message = login_status.message();
-                if message.is_empty() {
-                    Some(
-                        muted_text(login_status.status_text().to_owned())
-                            .test_id("startup-login-status")
-                            .into_element(),
-                    )
-                } else {
-                    Some(banner_for_text_with_id("startup-login-status", &message).into_element())
-                }
+            .child(dynamic(move || match login_status.message() {
+                Some(notice) => Some(
+                    notice_banner_with_id("startup-login-status", &notice).into_element(),
+                ),
+                None => Some(
+                    muted_text(login_status.status_text().to_owned())
+                        .test_id("startup-login-status")
+                        .into_element(),
+                ),
             }))
             .child(refresh_button)
             .child(
@@ -395,9 +382,8 @@ fn general_settings(
         .child(dynamic(move || {
             preferences
                 .notice()
-                .map(|(tone, message)| {
-                    alert_banner_with_id("settings-notice", tone, message)
-                })
+                .as_ref()
+                .map(|notice| notice_banner_with_id("settings-notice", notice))
         }))
         .child(settings_card(
             "界面主题",
@@ -572,9 +558,10 @@ fn data_cache_card(
                 muted_text("诊断包包含最近日志与环境信息（版本、系统、数据目录体积、资料包版本、更新状态），保存位置由你选择。")
                     .test_id("settings-diagnostics-note"),
             )
-            .child(
-                status_banner_with_id("settings-data-message", preferences.data_message_signal()),
-            ),
+            .child(status_notice_with_id(
+                "settings-data-message",
+                preferences.data_message_signal(),
+            )),
     )
 }
 
@@ -1138,7 +1125,7 @@ fn app_update_card(update: &AppUpdateController, desktop: Option<Rc<dyn DesktopH
                 let message = message_update.message();
                 view()
                     .test_id("update-message")
-                    .child((!message.trim().is_empty()).then(|| banner_for_text(&message)))
+                    .child(message.as_ref().map(notice_banner))
             }))
             .child(check_button)
             .child(beta_channel_dialog(update)),
@@ -1357,7 +1344,7 @@ fn encyclopedia_card(library: &LibraryController) -> View {
             .child(muted_text(
                 "重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
             ))
-            .child(status_banner(library.refresh_message_signal()))
+            .child(status_notice(library.refresh_message_signal()))
             .child(when(
                 {
                     let dialog_check = library.clone();
@@ -1463,7 +1450,7 @@ fn image_cache_card(library: &LibraryController) -> View {
             .child(muted_text("缓存空间上限"))
             .child(limit_row)
             .child(clear_button)
-            .child(status_banner(library.cache_message_signal())),
+            .child(status_notice(library.cache_message_signal())),
     )
 }
 

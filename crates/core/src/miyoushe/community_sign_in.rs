@@ -19,10 +19,9 @@ use crate::model::VerifiedAccount;
 use serde_json::Value;
 use std::time::Duration;
 
-use super::sign_in::{AuthGuard, ReplyText, Submission};
+use super::sign_in::{ReplyText, Submission};
 use super::{APP_ID, SIGN_IN_SALT, Transport};
-
-pub use super::sign_in::{Completion, Failure};
+use crate::sign_in::{AuthGuard, Completion, Failure};
 
 const HOST: &str = "https://bbs-api.miyoushe.com";
 const SIGN_BODY: &str = r#"{"gids":2}"#;
@@ -84,7 +83,7 @@ impl Reward {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignInResult {
     /// Indicates how sign-in completed.
-    pub completion: super::sign_in::Completion,
+    pub completion: Completion,
     /// Indicates whether the service confirmed that the award was received.
     pub reward_claimed: bool,
     /// Contains the reward when both the task state and definition are available.
@@ -92,7 +91,7 @@ pub struct SignInResult {
 }
 
 /// Represents a community sign-in check at the application boundary.
-pub type Operation = super::sign_in::Operation<SignInResult>;
+pub type Operation = crate::sign_in::Operation<SignInResult>;
 
 fn invalid_reply() -> Failure {
     Failure::Other(REPLY_TEXT.malformed.into())
@@ -210,7 +209,7 @@ pub async fn sign_in(
     } = request;
     let state = fetch_mission_state(transport, &grant.web_cookie).await?;
     let (completion, claimed) = if state.signed {
-        (super::sign_in::Completion::AlreadySigned, state.claimed)
+        (Completion::AlreadySigned, state.claimed)
     } else if allow_submission {
         let completion = submit(transport, day, &grant, &auth_guard).await?;
         // The submit result confirms sign-in. The task state confirms award delivery.
@@ -238,7 +237,7 @@ async fn submit(
     day: u64,
     grant: &CommunityGrant,
     auth_guard: &AuthGuard,
-) -> Result<super::sign_in::Completion, Failure> {
+) -> Result<Completion, Failure> {
     let cookie = grant
         .community_cookie
         .as_deref()
@@ -281,8 +280,8 @@ async fn submit(
         .await
         .map_err(|failure| super::sign_in::remote_failure(&failure, REPLY_TEXT))?;
     match super::sign_in::submission(&reply, None, REPLY_TEXT)? {
-        Submission::Signed => Ok(super::sign_in::Completion::Signed),
-        Submission::AlreadySigned => Ok(super::sign_in::Completion::AlreadySigned),
+        Submission::Signed => Ok(Completion::Signed),
+        Submission::AlreadySigned => Ok(Completion::AlreadySigned),
         Submission::Rejected(code) => Err(rejected(code)),
     }
 }
@@ -478,7 +477,7 @@ mod tests {
         assert_eq!(
             result,
             Ok(SignInResult {
-                completion: super::super::sign_in::Completion::Signed,
+                completion: Completion::Signed,
                 reward_claimed: true,
                 reward: Some(Reward {
                     name: "米游币".into(),
@@ -503,7 +502,7 @@ mod tests {
         assert_eq!(
             result,
             Ok(SignInResult {
-                completion: super::super::sign_in::Completion::AlreadySigned,
+                completion: Completion::AlreadySigned,
                 reward_claimed: false,
                 reward: None,
             })

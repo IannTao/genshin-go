@@ -4,13 +4,13 @@
 use super::super::DesktopHost;
 use super::SettingsStore;
 use crate::diagnostics::{self, DiagnosticsRequest, ResetOutcome};
+use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::{LogLevel, OnCloseBehavior, ThemePreference};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::spacing::{
     NARROW_CONTENT_WIDTH, OVERVIEW_ONE_COLUMN_WIDTH, OVERVIEW_TWO_COLUMN_WIDTH,
     SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, TIGHT_CONTENT_WIDTH,
 };
-use genshin_go_ui::tokens::Tone;
 use nsh_core::element::pick_save_path;
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
@@ -43,7 +43,7 @@ enum ExportOutcome {
 /// Player-facing status of the data card.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct DataPanelState {
-    message: String,
+    message: Option<Notice>,
     export_busy: bool,
 }
 
@@ -60,24 +60,25 @@ impl DataPanelState {
             return ExportStart::Busy;
         }
         if directory.is_none() {
-            self.message = "无法确定本机数据目录".into();
+            self.message = Some(Notice::danger("无法确定本机数据目录"));
             return ExportStart::MissingDirectory;
         }
         self.export_busy = true;
-        self.message = "正在准备诊断包…".into();
+        self.message = Some(Notice::info("正在准备诊断包…"));
         ExportStart::Started
     }
 
     fn finish_export(&mut self, outcome: &ExportOutcome) {
         self.export_busy = false;
-        self.message = match outcome {
-            ExportOutcome::Saved(saved) => {
-                format!("诊断包已保存到 {}（仅保存在本机）", saved.display())
-            }
-            ExportOutcome::Cancelled => "已取消导出诊断包".into(),
-            ExportOutcome::SavePathFailed => "无法选择保存位置，请稍后重试。".into(),
-            ExportOutcome::ExportFailed => "无法导出诊断包，请检查保存位置后重试。".into(),
-        };
+        self.message = Some(match outcome {
+            ExportOutcome::Saved(saved) => Notice::success(format!(
+                "诊断包已保存到 {}（仅保存在本机）",
+                saved.display()
+            )),
+            ExportOutcome::Cancelled => Notice::info("已取消导出诊断包"),
+            ExportOutcome::SavePathFailed => Notice::danger("无法选择保存位置，请稍后重试。"),
+            ExportOutcome::ExportFailed => Notice::danger("无法导出诊断包，请检查保存位置后重试。"),
+        });
     }
 }
 
@@ -85,7 +86,7 @@ impl DataPanelState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AdvancedState {
     expanded: bool,
-    message: String,
+    message: Option<Notice>,
     confirming_reset: bool,
 }
 
@@ -93,7 +94,7 @@ impl AdvancedState {
     fn new() -> Self {
         Self {
             expanded: false,
-            message: "暂无操作结果。".into(),
+            message: Some(Notice::info("暂无操作结果。")),
             confirming_reset: false,
         }
     }
@@ -102,8 +103,8 @@ impl AdvancedState {
         self.expanded = !self.expanded;
     }
 
-    fn set_message(&mut self, message: String) {
-        self.message = message;
+    fn set_message(&mut self, message: Notice) {
+        self.message = Some(message);
     }
 
     fn begin_reset_confirmation(&mut self) {
@@ -127,7 +128,7 @@ impl AdvancedState {
 #[derive(Clone, Copy)]
 pub(in crate::launcher) struct PreferencesController {
     store: SettingsStore,
-    data_message: Signal<String>,
+    data_message: Signal<Option<Notice>>,
     export_busy: Signal<bool>,
     advanced: Signal<AdvancedState>,
     reset_handle: Signal<Option<FocusHandle>>,
@@ -137,7 +138,7 @@ impl PreferencesController {
     pub(super) fn new(store: SettingsStore) -> Self {
         let controller = Self {
             store,
-            data_message: signal(String::new()),
+            data_message: signal(None),
             export_busy: signal(false),
             advanced: signal(AdvancedState::new()),
             reset_handle: signal(None),
@@ -225,7 +226,7 @@ impl PreferencesController {
         self.content_width() < TIGHT_CONTENT_WIDTH
     }
 
-    pub(super) fn notice(self) -> Option<(Tone, String)> {
+    pub(super) fn notice(self) -> Option<Notice> {
         self.store.notice()
     }
 
@@ -270,7 +271,7 @@ impl PreferencesController {
         )
     }
 
-    pub(super) fn data_message_signal(self) -> Signal<String> {
+    pub(super) fn data_message_signal(self) -> Signal<Option<Notice>> {
         self.data_message
     }
 
@@ -293,13 +294,13 @@ impl PreferencesController {
     pub(super) fn open_data_directory(self, desktop: Option<&dyn DesktopHost>) {
         let opener = desktop.map(DesktopOpener);
         let message = open_data_directory_result(opener.as_ref(), self.data_dir().as_deref());
-        let _ = self.data_message.try_set(message);
+        let _ = self.data_message.try_set(Some(message));
     }
 
     pub(super) fn open_log_directory_in_data(self, desktop: Option<&dyn DesktopHost>) {
         let opener = desktop.map(DesktopOpener);
         let message = open_log_directory_result(opener.as_ref(), self.logs_dir().as_deref());
-        let _ = self.data_message.try_set(message);
+        let _ = self.data_message.try_set(Some(message));
     }
 
     pub(super) fn open_log_directory_in_advanced(self, desktop: Option<&dyn DesktopHost>) {
@@ -364,7 +365,11 @@ impl PreferencesController {
     }
 
     pub(super) fn advanced_message(self) -> String {
-        self.advanced.get().message
+        self.advanced
+            .get()
+            .message
+            .as_ref()
+            .map_or_else(String::new, |notice| notice.message().to_owned())
     }
 
     pub(super) fn confirming_reset_update(self) -> bool {
@@ -420,17 +425,17 @@ fn persist_log_level(
 fn open_data_directory_result<O: DirectoryOpener>(
     opener: Option<&O>,
     directory: Option<&Path>,
-) -> String {
+) -> Notice {
     let result = match (opener, directory) {
         (Some(opener), Some(directory)) => opener.open_directory(directory),
         (None, _) => Err("当前环境不支持打开数据目录".into()),
         (_, None) => Err("无法确定本机数据目录".into()),
     };
     match result {
-        Ok(()) => "已在文件管理器中打开数据目录".into(),
+        Ok(()) => Notice::success("已在文件管理器中打开数据目录"),
         Err(error) => {
             log::warn!("打开数据目录失败：{error}");
-            "无法打开数据目录，请检查系统权限后重试。".into()
+            Notice::danger("无法打开数据目录，请检查系统权限后重试。")
         }
     }
 }
@@ -438,12 +443,12 @@ fn open_data_directory_result<O: DirectoryOpener>(
 fn open_log_directory_result<O: DirectoryOpener>(
     opener: Option<&O>,
     logs: Option<&Path>,
-) -> String {
+) -> Notice {
     if let Some(logs) = logs
         && let Err(error) = fs::create_dir_all(logs)
     {
         log::warn!("创建日志目录失败：{error}");
-        return "无法创建日志目录，请检查系统权限后重试。".into();
+        return Notice::danger("无法创建日志目录，请检查系统权限后重试。");
     }
     let result = match (opener, logs) {
         (Some(opener), Some(logs)) => opener.open_directory(logs),
@@ -451,32 +456,32 @@ fn open_log_directory_result<O: DirectoryOpener>(
         (_, None) => Err("无法确定本机日志目录".into()),
     };
     match result {
-        Ok(()) => "已在文件管理器中打开日志文件夹".into(),
+        Ok(()) => Notice::success("已在文件管理器中打开日志文件夹"),
         Err(error) => {
             log::warn!("打开日志文件夹失败：{error}");
-            "无法打开日志文件夹，请检查系统权限后重试。".into()
+            Notice::danger("无法打开日志文件夹，请检查系统权限后重试。")
         }
     }
 }
 
-fn reset_update_state_message(directory: Option<&Path>) -> String {
+fn reset_update_state_message(directory: Option<&Path>) -> Notice {
     let Some(directory) = directory else {
-        return "无法确定本机数据目录".into();
+        return Notice::danger("无法确定本机数据目录");
     };
     reset_update_state_result(diagnostics::reset_update_state(directory))
 }
 
-fn reset_update_state_result(result: Result<ResetOutcome, String>) -> String {
+fn reset_update_state_result(result: Result<ResetOutcome, String>) -> Notice {
     match result {
-        Ok(outcome) if outcome.removed => format!(
+        Ok(outcome) if outcome.removed => Notice::success(format!(
             "已重置更新状态，保留 {} 个已下载安装包；重启启动器后生效。",
             outcome.archives
-        ),
-        Ok(outcome) => format!(
+        )),
+        Ok(outcome) => Notice::info(format!(
             "没有可重置的更新状态，已保留 {} 个已下载安装包。",
             outcome.archives
-        ),
-        Err(error) => error,
+        )),
+        Err(error) => danger(error),
     }
 }
 
@@ -583,23 +588,23 @@ mod tests {
         let directory = Path::new("C:/data");
         assert_eq!(
             open_data_directory_result(Some(&opener), Some(directory)),
-            "已在文件管理器中打开数据目录"
+            Notice::success("已在文件管理器中打开数据目录")
         );
         assert_eq!(opener.opened.borrow().as_slice(), [directory.to_path_buf()]);
 
         let none: Option<&FakeOpener> = None;
         assert_eq!(
             open_data_directory_result(none, Some(directory)),
-            "无法打开数据目录，请检查系统权限后重试。"
+            Notice::danger("无法打开数据目录，请检查系统权限后重试。")
         );
         let failing = FakeOpener::failing("denied");
         assert_eq!(
             open_data_directory_result(Some(&failing), Some(directory)),
-            "无法打开数据目录，请检查系统权限后重试。"
+            Notice::danger("无法打开数据目录，请检查系统权限后重试。")
         );
         assert_eq!(
             open_data_directory_result(Some(&opener), None),
-            "无法打开数据目录，请检查系统权限后重试。"
+            Notice::danger("无法打开数据目录，请检查系统权限后重试。")
         );
     }
 
@@ -613,7 +618,7 @@ mod tests {
         let _ = fs::remove_dir_all(&logs);
         assert_eq!(
             open_log_directory_result(Some(&opener), Some(&logs)),
-            "已在文件管理器中打开日志文件夹"
+            Notice::success("已在文件管理器中打开日志文件夹")
         );
         assert_eq!(opener.opened.borrow().len(), 1);
         assert_eq!(opener.opened.borrow()[0], logs);
@@ -629,7 +634,7 @@ mod tests {
         let blocked_logs = blocking.join("logs");
         assert_eq!(
             open_log_directory_result(Some(&opener), Some(&blocked_logs)),
-            "无法创建日志目录，请检查系统权限后重试。"
+            Notice::danger("无法创建日志目录，请检查系统权限后重试。")
         );
         let _ = fs::remove_file(&blocking);
         let _ = fs::remove_dir_all(&logs);
@@ -637,50 +642,58 @@ mod tests {
         let none: Option<&FakeOpener> = None;
         assert_eq!(
             open_log_directory_result(none, Some(Path::new("C:/logs"))),
-            "无法打开日志文件夹，请检查系统权限后重试。"
+            Notice::danger("无法打开日志文件夹，请检查系统权限后重试。")
         );
         let failing = FakeOpener::failing("denied");
         assert_eq!(
             open_log_directory_result(Some(&failing), Some(Path::new("C:/logs"))),
-            "无法打开日志文件夹，请检查系统权限后重试。"
+            Notice::danger("无法打开日志文件夹，请检查系统权限后重试。")
         );
+    }
+
+    fn notice_text(message: Option<&Notice>) -> &str {
+        message.map_or("", Notice::message)
     }
 
     #[test]
     fn export_flow_guards_reentry_and_maps_every_outcome() {
         let mut state = DataPanelState::default();
         assert_eq!(state.begin_export(None), ExportStart::MissingDirectory);
-        assert_eq!(state.message, "无法确定本机数据目录");
+        assert_eq!(state.message, Some(Notice::danger("无法确定本机数据目录")));
         assert!(!state.export_busy);
 
         let directory = Path::new("C:/data");
         assert_eq!(state.begin_export(Some(directory)), ExportStart::Started);
         assert!(state.export_busy);
-        assert_eq!(state.message, "正在准备诊断包…");
+        assert_eq!(state.message, Some(Notice::info("正在准备诊断包…")));
         assert_eq!(state.begin_export(Some(directory)), ExportStart::Busy);
 
         let saved = PathBuf::from("C:/out/diagnostics.zip");
         state.finish_export(&ExportOutcome::Saved(saved));
         assert!(!state.export_busy);
         assert!(
-            state
-                .message
-                .contains("诊断包已保存到 C:/out/diagnostics.zip")
+            notice_text(state.message.as_ref()).contains("诊断包已保存到 C:/out/diagnostics.zip")
         );
-        assert!(state.message.contains("仅保存在本机"));
+        assert!(notice_text(state.message.as_ref()).contains("仅保存在本机"));
 
         state.finish_export(&ExportOutcome::Cancelled);
-        assert_eq!(state.message, "已取消导出诊断包");
+        assert_eq!(state.message, Some(Notice::info("已取消导出诊断包")));
         state.finish_export(&ExportOutcome::SavePathFailed);
-        assert_eq!(state.message, "无法选择保存位置，请稍后重试。");
+        assert_eq!(
+            state.message,
+            Some(Notice::danger("无法选择保存位置，请稍后重试。"))
+        );
         state.finish_export(&ExportOutcome::ExportFailed);
-        assert_eq!(state.message, "无法导出诊断包，请检查保存位置后重试。");
+        assert_eq!(
+            state.message,
+            Some(Notice::danger("无法导出诊断包，请检查保存位置后重试。"))
+        );
     }
 
     #[test]
     fn advanced_reset_confirmation_and_messages_follow_the_dialog_flow() {
         let mut state = AdvancedState::new();
-        assert_eq!(state.message, "暂无操作结果。");
+        assert_eq!(state.message, Some(Notice::info("暂无操作结果。")));
         state.toggle_expanded();
         assert!(state.expanded);
         state.toggle_expanded();
@@ -696,8 +709,8 @@ mod tests {
         state.begin_reset_confirmation();
         state.close_reset_confirmation();
         assert!(!state.confirming_reset);
-        state.set_message("已重置".into());
-        assert_eq!(state.message, "已重置");
+        state.set_message(Notice::success("已重置"));
+        assert_eq!(state.message, Some(Notice::success("已重置")));
     }
 
     #[test]
@@ -707,20 +720,23 @@ mod tests {
                 removed: true,
                 archives: 2,
             })),
-            "已重置更新状态，保留 2 个已下载安装包；重启启动器后生效。"
+            Notice::success("已重置更新状态，保留 2 个已下载安装包；重启启动器后生效。")
         );
         assert_eq!(
             reset_update_state_result(Ok(ResetOutcome {
                 removed: false,
                 archives: 1,
             })),
-            "没有可重置的更新状态，已保留 1 个已下载安装包。"
+            Notice::info("没有可重置的更新状态，已保留 1 个已下载安装包。")
         );
         assert_eq!(
             reset_update_state_result(Err("无法重置更新状态：权限不足".into())),
-            "无法重置更新状态：权限不足"
+            danger("无法重置更新状态：权限不足")
         );
-        assert_eq!(reset_update_state_message(None), "无法确定本机数据目录");
+        assert_eq!(
+            reset_update_state_message(None),
+            Notice::danger("无法确定本机数据目录")
+        );
     }
 
     #[test]

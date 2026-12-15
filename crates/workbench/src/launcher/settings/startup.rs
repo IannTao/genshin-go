@@ -2,6 +2,7 @@
 //! enable/disable transitions for the startup card.
 
 use super::super::{DesktopHost, LoginItemRead, LoginItemState, LoginItemWrite};
+use crate::error_text::{Notice, danger};
 use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
 use std::rc::Rc;
@@ -70,7 +71,7 @@ enum ToggleOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct LoginItemModel {
     view: LoginItemView,
-    message: String,
+    message: Option<Notice>,
     busy: bool,
 }
 
@@ -78,7 +79,7 @@ impl LoginItemModel {
     fn new() -> Self {
         Self {
             view: LoginItemView::Loading,
-            message: String::new(),
+            message: None,
             busy: false,
         }
     }
@@ -88,20 +89,20 @@ impl LoginItemModel {
             return ToggleAction::Ignore;
         }
         if !host_available {
-            self.message = "不可用：当前环境不支持开机自启。".into();
+            self.message = Some(Notice::warning("不可用：当前环境不支持开机自启。"));
             return ToggleAction::Ignore;
         }
         if self.view == LoginItemView::Unavailable {
-            self.message = status_text(self.view).into();
+            self.message = Some(Notice::warning(status_text(self.view)));
             return ToggleAction::Ignore;
         }
         let enabled = self.view != LoginItemView::Enabled;
         self.busy = true;
-        self.message = if enabled {
-            "正在开启开机自启…".into()
+        self.message = Some(Notice::info(if enabled {
+            "正在开启开机自启…"
         } else {
-            "正在关闭开机自启…".into()
-        };
+            "正在关闭开机自启…"
+        }));
         ToggleAction::Write(enabled)
     }
 
@@ -110,17 +111,19 @@ impl LoginItemModel {
         match outcome {
             ToggleOutcome::Success(view) => {
                 self.view = view;
-                self.message.clear();
+                self.message = None;
             }
             ToggleOutcome::Failure(fallback) => {
                 self.view = fallback;
-                self.message = "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。".into();
+                self.message = Some(danger(
+                    "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。",
+                ));
             }
         }
     }
 
     fn start_refresh(&mut self) {
-        self.message.clear();
+        self.message = None;
     }
 
     fn apply_loaded(&mut self, view: LoginItemView) {
@@ -164,7 +167,7 @@ impl LoginItemController {
         self.model.get().view
     }
 
-    pub(super) fn message(&self) -> String {
+    pub(super) fn message(&self) -> Option<Notice> {
         self.model.get().message
     }
 
@@ -263,19 +266,19 @@ mod tests {
         model.apply_loaded(LoginItemView::Disabled);
         assert_eq!(model.plan_toggle(true), ToggleAction::Write(true));
         assert!(model.busy);
-        assert_eq!(model.message, "正在开启开机自启…");
+        assert_eq!(model.message, Some(Notice::info("正在开启开机自启…")));
         assert_eq!(model.plan_toggle(true), ToggleAction::Ignore);
 
         model.apply_toggle_outcome(ToggleOutcome::Success(LoginItemView::Enabled));
         assert!(!model.busy);
         assert_eq!(model.view, LoginItemView::Enabled);
-        assert_eq!(model.message, "");
+        assert_eq!(model.message, None);
 
         assert_eq!(model.plan_toggle(true), ToggleAction::Write(false));
-        assert_eq!(model.message, "正在关闭开机自启…");
+        assert_eq!(model.message, Some(Notice::info("正在关闭开机自启…")));
         model.apply_toggle_outcome(ToggleOutcome::Success(LoginItemView::Disabled));
         assert_eq!(model.view, LoginItemView::Disabled);
-        assert_eq!(model.message, "");
+        assert_eq!(model.message, None);
     }
 
     #[test]
@@ -283,13 +286,19 @@ mod tests {
         let mut model = LoginItemModel::new();
         model.apply_loaded(LoginItemView::Disabled);
         assert_eq!(model.plan_toggle(false), ToggleAction::Ignore);
-        assert_eq!(model.message, "不可用：当前环境不支持开机自启。");
+        assert_eq!(
+            model.message,
+            Some(Notice::warning("不可用：当前环境不支持开机自启。"))
+        );
         assert!(!model.busy);
 
         let mut model = LoginItemModel::new();
         model.apply_loaded(LoginItemView::Unavailable);
         assert_eq!(model.plan_toggle(true), ToggleAction::Ignore);
-        assert_eq!(model.message, status_text(LoginItemView::Unavailable));
+        assert_eq!(
+            model.message,
+            Some(Notice::warning(status_text(LoginItemView::Unavailable)))
+        );
         assert!(!model.busy);
     }
 
@@ -303,7 +312,9 @@ mod tests {
         assert_eq!(model.view, LoginItemView::Disabled);
         assert_eq!(
             model.message,
-            "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。"
+            Some(danger(
+                "开机自启未修改：系统拒绝或暂时无法完成操作，请稍后重试。"
+            ))
         );
     }
 
@@ -311,9 +322,9 @@ mod tests {
     fn refresh_clears_previous_message_and_applies_the_read_state() {
         let mut model = LoginItemModel::new();
         model.apply_loaded(LoginItemView::Disabled);
-        model.message = "旧提示".into();
+        model.message = Some(Notice::info("旧提示"));
         model.start_refresh();
-        assert_eq!(model.message, "");
+        assert_eq!(model.message, None);
         assert_eq!(model.view, LoginItemView::Disabled);
         model.apply_loaded(LoginItemView::Enabled);
         assert_eq!(model.view, LoginItemView::Enabled);

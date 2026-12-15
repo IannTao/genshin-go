@@ -66,18 +66,17 @@ impl MiyoushePort for NativeMiyousheAdapter {
         Box::pin(async move { crate::account_service::check(&authorization, &device_id).await })
     }
 
-    fn community_clock(&self) -> Option<crate::community_sign_in::Clock> {
-        community_clock()
+    fn sign_in_clock(&self) -> Option<crate::sign_in::Clock> {
+        sign_in_clock()
     }
 
     fn community_sign_in(
         &self,
-        request: crate::community_sign_in::SignInRequest,
-    ) -> crate::community_sign_in::Operation {
+        request: genshin_go_core::miyoushe::community_sign_in::SignInRequest,
+    ) -> genshin_go_core::miyoushe::community_sign_in::Operation {
         Box::pin(async move {
-            let transport = shared_transport().map_err(|_| {
-                crate::community_sign_in::Failure::Other("无法初始化米游社签到".into())
-            })?;
+            let transport = shared_transport()
+                .map_err(|_| crate::sign_in::Failure::Other("无法初始化米游社签到".into()))?;
             genshin_go_core::miyoushe::community_sign_in::sign_in(transport, request).await
         })
     }
@@ -87,9 +86,8 @@ impl MiyoushePort for NativeMiyousheAdapter {
         request: crate::game_sign_in::GameSignInRequest,
     ) -> crate::game_sign_in::Operation {
         Box::pin(async move {
-            let transport = shared_transport().map_err(|_| {
-                crate::community_sign_in::Failure::Other("无法初始化米游社游戏签到".into())
-            })?;
+            let transport = shared_transport()
+                .map_err(|_| crate::sign_in::Failure::Other("无法初始化米游社游戏签到".into()))?;
             genshin_go_core::miyoushe::game_sign_in::sign_in(transport, request).await
         })
     }
@@ -118,7 +116,7 @@ fn shared_transport() -> Result<&'static genshin_go_core::miyoushe::Client, Stri
     unsafe_code,
     reason = "Windows clock queries take no arguments and return counts by value"
 )]
-fn community_clock() -> Option<crate::community_sign_in::Clock> {
+fn sign_in_clock() -> Option<crate::sign_in::Clock> {
     use windows::Win32::System::WindowsProgramming::{
         QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
     };
@@ -126,7 +124,7 @@ fn community_clock() -> Option<crate::community_sign_in::Clock> {
     // These clocks share the same epoch and tick size. Only the first includes sleep.
     let ticks =
         unsafe { QueryInterruptTimePrecise().saturating_sub(QueryUnbiasedInterruptTimePrecise()) };
-    Some(crate::community_sign_in::Clock {
+    Some(crate::sign_in::Clock {
         day,
         suspended: std::time::Duration::from_nanos(ticks.saturating_mul(100)),
     })

@@ -4,6 +4,7 @@
 use super::super::DesktopHost;
 use super::SettingsStore;
 use crate::app_update::{AppUpdateService, CheckOutcome, InstallOutcome, UpdatePhase, UpdateState};
+use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::UpdateChannel;
 use genshin_go_ui::keyboard::FocusHandle;
 use nsh_core::element::desktop::quit;
@@ -65,7 +66,7 @@ struct AppUpdateViewState {
     notes_expanded: bool,
     confirming_beta: bool,
     confirming_rollback: bool,
-    message: String,
+    message: Option<Notice>,
 }
 
 impl AppUpdateViewState {
@@ -75,7 +76,7 @@ impl AppUpdateViewState {
             notes_expanded: false,
             confirming_beta: false,
             confirming_rollback: false,
-            message: String::new(),
+            message: None,
         }
     }
 
@@ -109,7 +110,7 @@ impl AppUpdateViewState {
     }
 
     fn clear_message(&mut self) {
-        self.message.clear();
+        self.message = None;
     }
 
     fn apply_install_outcome(
@@ -119,15 +120,15 @@ impl AppUpdateViewState {
     ) -> bool {
         match result {
             Ok(InstallOutcome::Simulated) => {
-                self.message = "已模拟安装更新包。".into();
+                self.message = Some(Notice::success("已模拟安装更新包。"));
                 false
             }
             Ok(InstallOutcome::Started) => {
-                self.message = "正在退出并安装更新，重启后会运行新版本。".into();
+                self.message = Some(Notice::info("正在退出并安装更新，重启后会运行新版本。"));
                 quit_after_start
             }
             Err(error) => {
-                self.message = friendly_update_failure(&error);
+                self.message = Some(danger(friendly_update_failure(&error)));
                 false
             }
         }
@@ -136,15 +137,15 @@ impl AppUpdateViewState {
     fn apply_rollback_outcome(&mut self, result: Result<InstallOutcome, String>) -> bool {
         match result {
             Ok(InstallOutcome::Simulated) => {
-                self.message = "已模拟回滚。".into();
+                self.message = Some(Notice::success("已模拟回滚。"));
                 false
             }
             Ok(InstallOutcome::Started) => {
-                self.message = "正在退出并回滚，重启后会运行旧版本。".into();
+                self.message = Some(Notice::info("正在退出并回滚，重启后会运行旧版本。"));
                 true
             }
             Err(error) => {
-                self.message = friendly_update_failure(&error);
+                self.message = Some(danger(friendly_update_failure(&error)));
                 false
             }
         }
@@ -152,7 +153,7 @@ impl AppUpdateViewState {
 
     fn apply_cancel(&mut self, cancelled: bool) {
         if !cancelled {
-            self.message = "当前没有正在进行的更新下载。".into();
+            self.message = Some(Notice::info("当前没有正在进行的更新下载。"));
         }
     }
 }
@@ -220,7 +221,7 @@ impl AppUpdateController {
         update_status_text(&self.state.get().update)
     }
 
-    pub(super) fn message(&self) -> String {
+    pub(super) fn message(&self) -> Option<Notice> {
         update_message_text(&self.state.get())
     }
 
@@ -389,7 +390,9 @@ impl AppUpdateController {
             None => Err("当前环境不支持打开浏览器".into()),
         };
         if let Err(error) = result {
-            self.modify(|state| state.message = format!("无法打开发布页：{error}"));
+            self.modify(|state| {
+                state.message = Some(danger(format!("无法打开发布页：{error}")));
+            });
         }
     }
 }
@@ -472,14 +475,24 @@ pub(super) fn update_skip_version(state: &UpdateState) -> Option<String> {
     Some(version)
 }
 
-fn update_message_text(state: &AppUpdateViewState) -> String {
-    if !state.message.is_empty() {
-        return state.message.clone();
+fn update_message_text(state: &AppUpdateViewState) -> Option<Notice> {
+    if let Some(notice) = state.message.clone() {
+        return Some(notice);
     }
     if state.update.phase == UpdatePhase::Failed {
-        return friendly_update_failure(state.update.message.as_deref().unwrap_or_default());
+        return Some(danger(friendly_update_failure(
+            state.update.message.as_deref().unwrap_or_default(),
+        )));
     }
-    state.update.message.clone().unwrap_or_default()
+    state
+        .update
+        .message
+        .clone()
+        .map(|text| match state.update.phase {
+            UpdatePhase::Done | UpdatePhase::UpToDate => Notice::success(text),
+            UpdatePhase::Failed => danger(text),
+            _ => Notice::info(text),
+        })
 }
 
 #[cfg(test)]
@@ -536,7 +549,7 @@ mod tests {
         let mut state = AppUpdateViewState::new(initial.clone());
         state.toggle_notes();
         state.request_beta_switch();
-        state.message = "notice".into();
+        state.message = Some(Notice::info("notice"));
 
         assert!(!state.sync_update(initial));
         let next = UpdateState {
@@ -549,7 +562,7 @@ mod tests {
         assert_eq!(state.update, next);
         assert!(state.notes_expanded);
         assert!(state.confirming_beta);
-        assert_eq!(state.message, "notice");
+        assert_eq!(state.message, Some(Notice::info("notice")));
         assert!(!state.sync_update(state.update.clone()));
     }
 
@@ -557,30 +570,45 @@ mod tests {
     fn install_outcomes_map_messages_and_quit_decision() {
         let mut state = AppUpdateViewState::new(UpdateState::default());
         assert!(!state.apply_install_outcome(Ok(InstallOutcome::Simulated), true));
-        assert_eq!(state.message, "已模拟安装更新包。");
+        assert_eq!(state.message, Some(Notice::success("已模拟安装更新包。")));
 
         assert!(state.apply_install_outcome(Ok(InstallOutcome::Started), true));
-        assert_eq!(state.message, "正在退出并安装更新，重启后会运行新版本。");
+        assert_eq!(
+            state.message,
+            Some(Notice::info("正在退出并安装更新，重启后会运行新版本。"))
+        );
         assert!(!state.apply_install_outcome(Ok(InstallOutcome::Started), false));
         assert!(!state.apply_install_outcome(Err("当前目录不可写".into()), true));
-        assert_eq!(state.message, "当前目录不可写，请从发布页手动下载新版本。");
+        assert_eq!(
+            state.message,
+            Some(danger("当前目录不可写，请从发布页手动下载新版本。"))
+        );
     }
 
     #[test]
     fn rollback_and_cancel_outcomes_map_copy_and_quit_decision() {
         let mut state = AppUpdateViewState::new(UpdateState::default());
         assert!(!state.apply_rollback_outcome(Ok(InstallOutcome::Simulated)));
-        assert_eq!(state.message, "已模拟回滚。");
+        assert_eq!(state.message, Some(Notice::success("已模拟回滚。")));
         assert!(state.apply_rollback_outcome(Ok(InstallOutcome::Started)));
-        assert_eq!(state.message, "正在退出并回滚，重启后会运行旧版本。");
+        assert_eq!(
+            state.message,
+            Some(Notice::info("正在退出并回滚，重启后会运行旧版本。"))
+        );
         assert!(!state.apply_rollback_outcome(Err("没有可回滚的版本".into())));
-        assert_eq!(state.message, "更新未完成，请检查网络后重试。");
+        assert_eq!(
+            state.message,
+            Some(danger("更新未完成，请检查网络后重试。"))
+        );
 
         state.clear_message();
         state.apply_cancel(true);
-        assert_eq!(state.message, "");
+        assert_eq!(state.message, None);
         state.apply_cancel(false);
-        assert_eq!(state.message, "当前没有正在进行的更新下载。");
+        assert_eq!(
+            state.message,
+            Some(Notice::info("当前没有正在进行的更新下载。"))
+        );
     }
 
     #[test]
@@ -659,9 +687,28 @@ mod tests {
         });
         assert_eq!(
             update_message_text(&state),
-            "更新信息读取失败，请检查网络后重试。"
+            Some(danger("更新信息读取失败，请检查网络后重试。"))
         );
-        state.message = "已模拟回滚。".into();
-        assert_eq!(update_message_text(&state), "已模拟回滚。");
+        state.message = Some(Notice::success("已模拟回滚。"));
+        assert_eq!(
+            update_message_text(&state),
+            Some(Notice::success("已模拟回滚。"))
+        );
+        state.message = None;
+        state.update = UpdateState {
+            phase: UpdatePhase::Done,
+            message: Some("更新已完成。".into()),
+            ..UpdateState::default()
+        };
+        assert_eq!(
+            update_message_text(&state),
+            Some(Notice::success("更新已完成。"))
+        );
+        state.update = UpdateState {
+            phase: UpdatePhase::Downloading,
+            message: Some("正在下载".into()),
+            ..UpdateState::default()
+        };
+        assert_eq!(update_message_text(&state), Some(Notice::info("正在下载")));
     }
 }

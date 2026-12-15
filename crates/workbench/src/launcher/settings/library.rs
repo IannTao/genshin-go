@@ -5,6 +5,7 @@
 use super::super::LibraryServices;
 use super::SettingsStore;
 use crate::encyclopedia::{Encyclopedia, RefreshOutcome, Source, Status};
+use crate::error_text::{Notice, danger, local_db};
 use crate::image_cache::{CacheLimit, ImageCache};
 use genshin_go_ui::keyboard::FocusHandle;
 use nsh_core::prelude::*;
@@ -18,10 +19,10 @@ const ENCYCLOPEDIA_AUTO_REFRESH_ENV: &str = "GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRES
 struct LibrarySnapshot {
     status: Option<Status>,
     refreshing: bool,
-    refresh_message: String,
+    refresh_message: Option<Notice>,
     used_bytes: u64,
     limit: CacheLimit,
-    cache_message: String,
+    cache_message: Option<Notice>,
     confirming_reset: bool,
 }
 
@@ -30,10 +31,13 @@ impl LibrarySnapshot {
         Self {
             status: encyclopedia.as_ref().ok().map(Encyclopedia::status),
             refreshing: false,
-            refresh_message: encyclopedia.as_ref().err().cloned().unwrap_or_default(),
+            refresh_message: encyclopedia
+                .as_ref()
+                .err()
+                .map(|error| Notice::danger(local_db(error))),
             used_bytes: image_cache.used_bytes(),
             limit: image_cache.limit(),
-            cache_message: String::new(),
+            cache_message: None,
             confirming_reset: false,
         }
     }
@@ -49,10 +53,15 @@ impl LibrarySnapshot {
     fn finish_refresh(&mut self, outcome: &RefreshOutcome, next: Status) {
         self.refreshing = false;
         self.refresh_message = match outcome {
-            RefreshOutcome::Updated => format!("资料包已更新到版本 {}", next.game_version),
-            RefreshOutcome::Failed(_) => String::new(),
-            RefreshOutcome::LocalOverride => "当前使用自定义资料包，无需在线更新".into(),
-            RefreshOutcome::Busy => "正在检查更新，请稍候".into(),
+            RefreshOutcome::Updated => Some(Notice::success(format!(
+                "资料包已更新到版本 {}",
+                next.game_version
+            ))),
+            RefreshOutcome::Failed(_) => None,
+            RefreshOutcome::LocalOverride => {
+                Some(Notice::info("当前使用自定义资料包，无需在线更新"))
+            }
+            RefreshOutcome::Busy => Some(Notice::info("正在检查更新，请稍候")),
         };
         self.status = Some(next);
     }
@@ -83,10 +92,10 @@ impl LibrarySnapshot {
                 if let Some(next) = next_status {
                     self.status = Some(next);
                 }
-                self.refresh_message = "已重置资料包缓存，当前使用内置资料".into();
+                self.refresh_message = Some(Notice::success("已重置资料包缓存，当前使用内置资料"));
             }
             Err(error) => {
-                self.refresh_message = format!("重置资料包缓存失败：{error}");
+                self.refresh_message = Some(danger(format!("重置资料包缓存失败：{error}")));
             }
         }
     }
@@ -101,9 +110,9 @@ impl LibrarySnapshot {
             Ok(()) => {
                 self.limit = limit;
                 self.used_bytes = used_bytes;
-                self.cache_message = String::new();
+                self.cache_message = None;
             }
-            Err(error) => self.cache_message = error,
+            Err(error) => self.cache_message = Some(danger(error)),
         }
     }
 
@@ -111,9 +120,9 @@ impl LibrarySnapshot {
         match result {
             Ok(()) => {
                 self.used_bytes = used_bytes;
-                self.cache_message = "已清理图片缓存".into();
+                self.cache_message = Some(Notice::success("已清理图片缓存"));
             }
-            Err(error) => self.cache_message = error,
+            Err(error) => self.cache_message = Some(danger(error)),
         }
     }
 }
@@ -126,10 +135,10 @@ pub(super) struct LibraryController {
     image_cache: ImageCache,
     status: Signal<Option<Status>>,
     refreshing: Signal<bool>,
-    refresh_message: Signal<String>,
+    refresh_message: Signal<Option<Notice>>,
     used_bytes: Signal<u64>,
     limit: Signal<CacheLimit>,
-    cache_message: Signal<String>,
+    cache_message: Signal<Option<Notice>>,
     confirming_reset: Signal<bool>,
     reset_handle: Signal<Option<FocusHandle>>,
 }
@@ -186,7 +195,7 @@ impl LibraryController {
         self.refreshing.get()
     }
 
-    pub(super) fn refresh_message_signal(&self) -> Signal<String> {
+    pub(super) fn refresh_message_signal(&self) -> Signal<Option<Notice>> {
         self.refresh_message
     }
 
@@ -198,7 +207,7 @@ impl LibraryController {
         self.limit.get()
     }
 
-    pub(super) fn cache_message_signal(&self) -> Signal<String> {
+    pub(super) fn cache_message_signal(&self) -> Signal<Option<Notice>> {
         self.cache_message
     }
 
@@ -349,10 +358,10 @@ mod tests {
         LibrarySnapshot {
             status: Some(status(Source::Bundled)),
             refreshing: false,
-            refresh_message: String::new(),
+            refresh_message: None,
             used_bytes: 0,
             limit: CacheLimit::Mb256,
-            cache_message: String::new(),
+            cache_message: None,
             confirming_reset: false,
         }
     }
@@ -392,7 +401,10 @@ mod tests {
 
         state.finish_refresh(&RefreshOutcome::Updated, status(Source::Downloaded));
         assert!(!state.refreshing);
-        assert_eq!(state.refresh_message, "资料包已更新到版本 7.0.0");
+        assert_eq!(
+            state.refresh_message,
+            Some(Notice::success("资料包已更新到版本 7.0.0"))
+        );
         assert_eq!(
             state.status.as_ref().map(|status| status.source),
             Some(Source::Downloaded)
@@ -403,7 +415,7 @@ mod tests {
             &RefreshOutcome::Failed("offline".into()),
             status(Source::Bundled),
         );
-        assert_eq!(state.refresh_message, "");
+        assert_eq!(state.refresh_message, None);
         assert_eq!(
             state.status.as_ref().map(|status| status.source),
             Some(Source::Bundled)
@@ -411,11 +423,17 @@ mod tests {
 
         state.begin_refresh();
         state.finish_refresh(&RefreshOutcome::LocalOverride, status(Source::Local));
-        assert_eq!(state.refresh_message, "当前使用自定义资料包，无需在线更新");
+        assert_eq!(
+            state.refresh_message,
+            Some(Notice::info("当前使用自定义资料包，无需在线更新"))
+        );
 
         state.begin_refresh();
         state.finish_refresh(&RefreshOutcome::Busy, status(Source::Cache));
-        assert_eq!(state.refresh_message, "正在检查更新，请稍候");
+        assert_eq!(
+            state.refresh_message,
+            Some(Notice::info("正在检查更新，请稍候"))
+        );
     }
 
     #[test]
@@ -432,7 +450,10 @@ mod tests {
         state.begin_confirm_reset();
         state.close_reset_confirmation();
         state.finish_reset(Ok(()), Some(status(Source::Bundled)));
-        assert_eq!(state.refresh_message, "已重置资料包缓存，当前使用内置资料");
+        assert_eq!(
+            state.refresh_message,
+            Some(Notice::success("已重置资料包缓存，当前使用内置资料"))
+        );
         assert_eq!(
             state.status.as_ref().map(|status| status.source),
             Some(Source::Bundled)
@@ -441,7 +462,10 @@ mod tests {
 
         let previous = state.status.clone();
         state.finish_reset(Err("无法删除缓存".into()), Some(status(Source::Downloaded)));
-        assert_eq!(state.refresh_message, "重置资料包缓存失败：无法删除缓存");
+        assert_eq!(
+            state.refresh_message,
+            Some(danger("重置资料包缓存失败：无法删除缓存"))
+        );
         assert_eq!(state.status, previous);
     }
 
@@ -469,18 +493,18 @@ mod tests {
         state.apply_limit_result(CacheLimit::Mb512, 100, Ok(()));
         assert_eq!(state.limit, CacheLimit::Mb512);
         assert_eq!(state.used_bytes, 100);
-        assert_eq!(state.cache_message, "");
+        assert_eq!(state.cache_message, None);
 
         state.apply_limit_result(CacheLimit::Mb128, 0, Err("无法保存图片空间上限".into()));
         assert_eq!(state.limit, CacheLimit::Mb512);
         assert_eq!(state.used_bytes, 100);
-        assert_eq!(state.cache_message, "无法保存图片空间上限");
+        assert_eq!(state.cache_message, Some(danger("无法保存图片空间上限")));
 
         state.apply_clear_result(0, Ok(()));
         assert_eq!(state.used_bytes, 0);
-        assert_eq!(state.cache_message, "已清理图片缓存");
+        assert_eq!(state.cache_message, Some(Notice::success("已清理图片缓存")));
 
         state.apply_clear_result(0, Err("无法清理图片".into()));
-        assert_eq!(state.cache_message, "无法清理图片");
+        assert_eq!(state.cache_message, Some(danger("无法清理图片")));
     }
 }
