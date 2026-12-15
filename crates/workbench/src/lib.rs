@@ -33,6 +33,7 @@ pub mod game_sign_in;
 mod growth;
 #[cfg(target_os = "windows")]
 mod image_cache;
+mod instance;
 #[cfg(target_os = "windows")]
 mod inventory;
 pub mod launcher;
@@ -66,12 +67,36 @@ pub fn prepare_desktop_environment() {
     native_environment::prepare_desktop_environment();
 }
 
+/// Blocks debug builds that lack an isolated data directory before logging or
+/// UI startup; the caller exits with the returned code.
+#[cfg(target_os = "windows")]
+#[must_use]
+pub fn prepare_desktop_guard() -> Option<i32> {
+    native_environment::prepare_desktop_guard()
+}
+
 /// Handles the hidden elevated-helper arguments before desktop GUI startup and
 /// marks the process as supporting self-elevated helpers.
 #[cfg(target_os = "windows")]
 #[must_use]
 pub fn prepare_desktop_host() -> Option<i32> {
     native_environment::prepare_desktop_host()
+}
+
+/// Takes the per-data-directory instance lock before the UI opens; the caller
+/// exits with the returned code when another instance already owns it.
+#[cfg(target_os = "windows")]
+#[must_use]
+pub fn prepare_desktop_instance() -> Option<i32> {
+    native_environment::prepare_desktop_instance()
+}
+
+/// Runs the pre-UI guard and per-data-directory instance lock; the caller exits
+/// with the returned code when this process must not open the UI.
+#[cfg(target_os = "windows")]
+#[must_use]
+pub fn prepare_desktop_startup() -> Option<i32> {
+    native_environment::prepare_desktop_startup()
 }
 
 #[component]

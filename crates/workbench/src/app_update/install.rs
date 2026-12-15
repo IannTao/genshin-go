@@ -686,6 +686,20 @@ pub(crate) fn run_helper(parent_pid: u32, archive: &Path) -> i32 {
 }
 
 fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), UpdateError> {
+    helper_inner_with_isolation(parent_pid, archive, crate::local_db::data_dir_is_isolated())
+}
+
+fn helper_inner_with_isolation(
+    parent_pid: u32,
+    archive: &Path,
+    isolated_data_dir: bool,
+) -> Result<(), UpdateError> {
+    if isolated_data_dir {
+        return Err(UpdateError::with_detail(
+            UpdateFailureKind::UnsupportedInstall,
+            "隔离数据目录下拒绝执行应用更新助手",
+        ));
+    }
     let resolved = current_installation().ok_or_else(|| {
         UpdateError::with_detail(
             UpdateFailureKind::UnsupportedInstall,

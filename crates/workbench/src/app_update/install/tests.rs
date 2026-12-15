@@ -578,6 +578,57 @@ fn startup_cleanup_keeps_the_newest_rollback_archive() -> Result<(), Box<dyn Err
 }
 
 #[test]
+fn isolated_data_dir_refuses_install_rollback_and_helper_without_touching_install()
+-> Result<(), Box<dyn Error>> {
+    let root = sandbox("isolated")?;
+    let app_root = app_tree(&root, "1.0.1")?;
+    let archive = root.join("updates/1.0.1.zip");
+    write_archive(&archive, "1.0.1")?;
+    let service = AppUpdateService::for_tests_with_isolation(
+        &root,
+        "1.0.1",
+        "http://127.0.0.1:9/latest.json",
+        true,
+    )?;
+    service.set_state(ready_state(&archive, "1.0.1"));
+
+    let Err(error) = service.install_downloaded() else {
+        panic!("隔离数据目录不得替换启动器程序目录");
+    };
+    assert_eq!(error.kind(), UpdateFailureKind::UnsupportedInstall);
+    assert!(error.detail().contains("隔离数据目录"), "{error}");
+    assert_eq!(
+        fs::read(app_root.join("Genshin-Go.exe"))?,
+        b"old executable"
+    );
+    assert!(
+        !root.join("updates/rollback").exists(),
+        "拒绝安装前不得写入回滚包"
+    );
+
+    let rollback_archive = root.join("updates/rollback/Genshin-Go-1.0.0.zip");
+    write_archive(&rollback_archive, "1.0.0")?;
+    let Err(error) = service.start_install(
+        &resolved(&app_root),
+        &rollback_archive,
+        &InstallIntent::Rollback {
+            version: Version::parse("1.0.0")?,
+        },
+    ) else {
+        panic!("隔离数据目录不得执行回滚");
+    };
+    assert_eq!(error.kind(), UpdateFailureKind::UnsupportedInstall);
+    assert!(error.detail().contains("隔离数据目录"), "{error}");
+
+    let Err(error) = helper_inner_with_isolation(999_999, &archive, true) else {
+        panic!("隔离数据目录不得运行应用更新助手");
+    };
+    assert_eq!(error.kind(), UpdateFailureKind::UnsupportedInstall);
+    assert!(error.detail().contains("更新助手"), "{error}");
+    Ok(())
+}
+
+#[test]
 fn rollback_uses_the_same_install_path_and_keeps_the_app() -> Result<(), Box<dyn Error>> {
     let _lock = env_lock();
     let _env = ApplyEnv::set("noop");

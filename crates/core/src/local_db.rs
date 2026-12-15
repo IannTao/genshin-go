@@ -17,7 +17,7 @@ pub use cipher::ToggleFailingCipher;
 pub use files::AppDataDir;
 #[cfg(all(any(test, feature = "test-support"), target_os = "windows"))]
 pub use files::random_uuid;
-pub use files::{ArchiveBucket, atomic_write, write_unique_in};
+pub use files::{ArchiveBucket, atomic_write, data_dir_is_isolated, write_unique_in};
 #[doc(hidden)]
 pub use migrations::SCHEMA_VERSION;
 #[cfg(target_os = "windows")]

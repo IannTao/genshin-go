@@ -31,7 +31,7 @@ fn status_text(view: LoginItemView) -> &'static str {
         LoginItemView::Enabled => "已开启：登录 Windows 后会自动启动 Genshin-Go。",
         LoginItemView::Disabled => "未开启。",
         LoginItemView::Unavailable => {
-            "不可用：当前运行方式没有系统登录项，只有打包后的独立应用可以设置。"
+            "不可用：当前运行方式为开发宿主或隔离数据目录，只有真实数据目录下的打包独立应用可以设置。"
         }
     }
 }
@@ -258,6 +258,7 @@ mod tests {
         );
         assert_eq!(status_text(LoginItemView::Disabled), "未开启。");
         assert!(status_text(LoginItemView::Unavailable).contains("不可用"));
+        assert!(status_text(LoginItemView::Unavailable).contains("隔离数据目录"));
     }
 
     #[test]

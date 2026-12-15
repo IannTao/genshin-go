@@ -5,7 +5,7 @@
   "build": 1,
   "rust": "apps/desktop",
   "root": "App",
-  "singleInstance": true,
+  "singleInstance": false,
   "window": {
     "titleBar": {
       "style": "hidden",

@@ -33,10 +33,19 @@ fn app_icon_path() -> Option<std::path::PathBuf> {
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
     #[cfg(target_os = "windows")]
-    nsh_app_genshin_go::prepare_desktop_environment();
+    {
+        nsh_app_genshin_go::prepare_desktop_environment();
+        if let Some(code) = nsh_app_genshin_go::prepare_desktop_guard() {
+            std::process::exit(code);
+        }
+    }
     let _log_directory = genshin_go_workbench::logging::init();
     #[cfg(target_os = "windows")]
     if let Some(code) = nsh_app_genshin_go::prepare_desktop_host() {
+        std::process::exit(code);
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(code) = nsh_app_genshin_go::prepare_desktop_instance() {
         std::process::exit(code);
     }
     // The hidden title bar, its height and the window's minimum size come
@@ -54,8 +63,10 @@ fn main() -> impl std::process::Termination {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             icon: app_icon_path(),
             size: nsh_app_genshin_go::WINDOW_SIZE,
+            // Single-instance is owned by `genshin_go_workbench::instance`
+            // keyed by the resolved data directory, not by the app id.
             #[cfg(target_os = "windows")]
-            single_instance: true,
+            single_instance: false,
             ..Default::default()
         },
     )
