@@ -30,6 +30,9 @@ use nsh_core::element::Styled;
 use nsh_core::prelude::*;
 use std::{rc::Rc, sync::Arc};
 
+#[cfg(test)]
+mod tests;
+
 const PAGE_SIZE: usize = 30;
 /// Snapshot history entries mounted at once; long histories keep their old
 /// snapshots reachable through paging instead of mounting every button.

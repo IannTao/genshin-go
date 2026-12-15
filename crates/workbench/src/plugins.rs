@@ -2,6 +2,10 @@
 
 pub(crate) use genshin_go_core::plugins::*;
 
+#[cfg(test)]
+#[path = "plugins/tests.rs"]
+mod ui_tests;
+
 use crate::error_text::{Notice, danger, notice_banner_with_id, status_notice_with_id};
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess,

@@ -1,0 +1,230 @@
+use super::*;
+use crate::game_proxy::{GameProxyAccess, NoopGameProxyPort};
+use crate::launcher::fixtures::{seed_game_sign_in_record, seed_sign_in_account};
+use crate::launcher::page_harness::{
+    PageHarness, SAMPLE_DAY, TempDirGuard, TestDesktopHost, TestMiyoushe, assert_within_width,
+};
+use crate::local_db::{AppDataDir, LocalDb};
+use crate::role_data::RoleDataRevisions;
+use std::{
+    ops::{Deref, DerefMut},
+    path::Path,
+    rc::Rc,
+};
+
+struct HomeHarness {
+    ui: PageHarness,
+    _root: TempDirGuard,
+}
+
+impl Deref for HomeHarness {
+    type Target = PageHarness;
+
+    fn deref(&self) -> &Self::Target {
+        &self.ui
+    }
+}
+
+impl DerefMut for HomeHarness {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.ui
+    }
+}
+
+fn open_home(
+    width: f32,
+    height: f32,
+    running: bool,
+    prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
+) -> Result<HomeHarness, String> {
+    let root = TempDirGuard::new("home-page")?;
+    let app_data = AppDataDir::new(&root.0)?;
+    let db = {
+        let db = LocalDb::open(app_data.clone())?;
+        prepare(&db)?;
+        db
+    };
+    let initial_profile = db.load_profile()?;
+    let desktop_host: Rc<dyn DesktopHost> = Rc::new(TestDesktopHost::new(Vec::new(), running));
+    let ui = PageHarness::open(width, height, move || {
+        let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+        let settings = crate::settings::Settings::memory();
+        let _ = settings.set_default_directory(Some(Path::new(r"D:\Genshin")));
+        let runtime = super::super::settings::SettingsRuntime::new(&settings, &Ok(app_data), None);
+        let appearance = runtime.preferences();
+        appearance.mount_startup_launch(Some(Rc::clone(&desktop_host)));
+        let page = signal(super::super::Page::Home);
+        let profile = signal(initial_profile);
+        let revisions = RoleDataRevisions::new();
+        let state = signal(super::super::find_installations(
+            desktop_host.as_ref(),
+            &settings,
+        ));
+        let plugins = crate::plugins::PluginsSession::new(Some(&db), Rc::clone(&desktop_host));
+        #[cfg(target_os = "windows")]
+        let capture = crate::capture::sync::Sync::new(
+            Ok(db.clone()),
+            Rc::clone(&desktop_host),
+            profile,
+            revisions,
+        );
+        let launcher = super::super::launch::GameLauncher::new(
+            Rc::clone(&desktop_host),
+            state,
+            Rc::new(plugins),
+            #[cfg(target_os = "windows")]
+            capture,
+        );
+        let directory =
+            DirectoryControls::new(Rc::clone(&desktop_host), settings.clone(), state, launcher);
+        let install =
+            crate::game_install::InstallSession::new(Rc::clone(&desktop_host), &settings, |_| {});
+        let miyoushe: Rc<dyn super::super::MiyoushePort> = Rc::new(TestMiyoushe::new(SAMPLE_DAY));
+        let (community_sign_in, game_sign_in) =
+            super::super::sign_in_sessions(&Ok(db.clone()), &miyoushe, profile);
+        #[cfg(target_os = "windows")]
+        let playtime = Some(
+            crate::playtime::PlaytimeSession::new(Ok(db.clone()), Rc::clone(&desktop_host))
+                .summary(move || page.set(super::super::Page::Game)),
+        );
+        #[cfg(not(target_os = "windows"))]
+        let playtime = None::<View>;
+        let proxy = GameProxyAccess::new(
+            Rc::new(NoopGameProxyPort),
+            Rc::new(|| false),
+            Rc::new(|| true),
+        );
+        #[cfg(target_os = "windows")]
+        let auto_wear =
+            crate::presets::auto_wear::AutoWearSession::new(Some(db), proxy.clone(), None);
+        let open_install = move || page.set(super::super::Page::Game);
+        let panel =
+            super::super::sidebar::panel(page, super::super::Page::Home, appearance, move || {
+                home(
+                    page,
+                    appearance,
+                    &directory,
+                    &install,
+                    profile,
+                    &community_sign_in,
+                    &game_sign_in,
+                    playtime,
+                    open_install,
+                    &proxy,
+                    #[cfg(target_os = "windows")]
+                    &auto_wear,
+                )
+            });
+        super::super::page_harness::shell_layout(appearance, page, true, panel)
+    });
+    Ok(HomeHarness { ui, _root: root })
+}
+
+fn assert_home_cards_layout(app: &PageHarness, label: &str) {
+    let content = app.frame("launcher-content");
+    let card_ids = [
+        "home-signin-card",
+        "home-current-space-card",
+        "home-install-card",
+    ];
+    let cards: Vec<_> = card_ids.iter().map(|id| app.frame(id)).collect();
+    for (id, frame) in card_ids.iter().zip(&cards) {
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0,
+            "{label}: {id} has no positive bounds: {frame:?}"
+        );
+        assert_within_width(*frame, content, &format!("{label} {id}"));
+    }
+    for (index, first) in cards.iter().enumerate() {
+        for second in &cards[index + 1..] {
+            let apart_x = first.origin.x.0 + first.size.width.0 <= second.origin.x.0 + 1.0
+                || second.origin.x.0 + second.size.width.0 <= first.origin.x.0 + 1.0;
+            let apart_y = first.origin.y.0 + first.size.height.0 <= second.origin.y.0 + 1.0
+                || second.origin.y.0 + second.size.height.0 <= first.origin.y.0 + 1.0;
+            assert!(
+                apart_x || apart_y,
+                "{label}: home cards overlap: first={first:?}, second={second:?}"
+            );
+        }
+    }
+    let preset = app.frame("home-preset-card");
+    assert!(
+        preset.size.width.0 > 0.0 && preset.size.height.0 > 0.0,
+        "{label}: preset card has no positive bounds: {preset:?}"
+    );
+    assert_within_width(preset, content, &format!("{label} home-preset-card"));
+    for (id, card) in card_ids.iter().zip(&cards) {
+        assert!(
+            card.origin.y.0 + card.size.height.0 <= preset.origin.y.0 + 1.0,
+            "{label}: preset card overlaps {id}: card={card:?}, preset={preset:?}"
+        );
+    }
+}
+
+#[test]
+fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(), String> {
+    let mut app = open_home(1320.0, 870.0, false, |db| {
+        let account = seed_sign_in_account(db)?;
+        seed_game_sign_in_record(db, &account)
+    })?;
+
+    assert!(app.has("home-playtime-summary"));
+    assert_eq!(app.text("home-playtime-text"), "累计游玩 0 分钟");
+    assert_eq!(app.text("home-signin-title"), "米游社每日签到");
+    assert!(app.text("home-signin-role-value").contains("UID 100000001"));
+    assert!(
+        app.text("home-signin-community-value").contains("米游币")
+            || app.text("home-signin-community-value").contains("待处理")
+    );
+    let game_value = app.text("home-signin-game-value");
+    assert!(
+        game_value.contains("已签到")
+            && game_value.contains("原石 × 20")
+            && game_value.contains("本月 12 天"),
+        "unexpected home game sign-in value: {game_value:?}"
+    );
+
+    assert_home_cards_layout(&app, "wide 1320x870");
+
+    app.set_viewport(1040.0, 720.0);
+    assert_home_cards_layout(&app, "expanded 1040x720");
+
+    app.press("launcher-sidebar-toggle");
+    assert_home_cards_layout(&app, "collapsed 1040x720");
+
+    // 760 px is the narrow breakpoint called out by issue #111; keep it
+    // explicit instead of relying only on the tighter 520 px case.
+    app.set_viewport(760.0, 900.0);
+    assert_home_cards_layout(&app, "narrow 760x900");
+
+    app.set_viewport(520.0, 640.0);
+    assert_home_cards_layout(&app, "narrow 520x640");
+
+    app.press("launcher-theme-toggle");
+    assert_home_cards_layout(&app, "dark narrow 520x640");
+
+    app.set_viewport(760.0, 900.0);
+    assert_home_cards_layout(&app, "dark narrow 760x900");
+
+    Ok(())
+}
+
+#[test]
+fn home_playtime_summary_tracks_a_running_game() -> Result<(), String> {
+    let app = open_home(1320.0, 870.0, true, |db| {
+        let account = seed_sign_in_account(db)?;
+        seed_game_sign_in_record(db, &account)
+    })?;
+
+    assert!(app.has("home-playtime-dot"));
+    let summary = app.text("home-playtime-text");
+    assert!(
+        summary.starts_with("游戏中 · 本次已玩"),
+        "unexpected running playtime summary: {summary:?}"
+    );
+    assert!(
+        summary.contains("累计"),
+        "unexpected running summary: {summary:?}"
+    );
+    Ok(())
+}

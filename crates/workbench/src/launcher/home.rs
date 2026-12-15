@@ -32,6 +32,9 @@ use genshin_go_ui::typography::{
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
 
+#[cfg(test)]
+mod tests;
+
 static HOME_LANDSCAPE: LazyLock<String> = LazyLock::new(|| {
     format!(
         "data:image/jpeg;base64,{}",

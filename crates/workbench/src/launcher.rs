@@ -1,7 +1,16 @@
 //! Application boundary shared by the native root and the isolated test host.
 
+#[cfg(test)]
+#[path = "launcher/tests/fixtures.rs"]
+pub(crate) mod fixtures;
 mod home;
 mod launch;
+#[cfg(test)]
+#[path = "launcher/tests/page_harness.rs"]
+pub(crate) mod page_harness;
+#[cfg(test)]
+#[path = "launcher/presets/tests.rs"]
+mod presets;
 mod settings;
 mod sidebar;
 #[cfg(test)]

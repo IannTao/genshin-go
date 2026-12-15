@@ -16,6 +16,9 @@ use nsh_core::element::Input;
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
+#[cfg(test)]
+mod tests;
+
 const PAGE_SIZE: usize = 8;
 const PROGRESS_FIELDS: [(&str, &str); 5] = [
     ("level", "等级"),

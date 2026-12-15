@@ -4,6 +4,10 @@
 //! `YuanShen.exe` process and an unbiased monotonic clock, so time spent with
 //! the machine suspended is never counted.
 
+#[cfg(test)]
+#[path = "playtime/tests.rs"]
+mod ui_tests;
+
 use crate::error_text::{Notice, danger, notice_banner_with_id};
 use crate::launcher::{DesktopHost, PlaytimeSample};
 use crate::local_db::LocalDb;
