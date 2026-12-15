@@ -470,6 +470,17 @@ try {
     if ($measureAssign -lt 0 -or $measureAssign -gt $measureRaw.IndexOf('Start-Process')) {
         $isolationViolations.Add('scripts/measure-memory.ps1 必须在启动应用前设置隔离 GENSHIN_GO_DATA_DIR')
     }
+    $devLaunchRaw = Get-Content -LiteralPath 'scripts/dev-launch.ps1' -Raw -Encoding UTF8
+    $devLaunchAssign = $devLaunchRaw.IndexOf('$env:GENSHIN_GO_DATA_DIR =')
+    if ($devLaunchAssign -lt 0 -or $devLaunchAssign -gt $devLaunchRaw.IndexOf('Start-Process')) {
+        $isolationViolations.Add('scripts/dev-launch.ps1 必须在启动应用前设置隔离 GENSHIN_GO_DATA_DIR')
+    }
+    if ($devLaunchRaw -notmatch '拒绝使用用户真实数据目录') {
+        $isolationViolations.Add('scripts/dev-launch.ps1 必须显式拒绝真实用户数据目录')
+    }
+    if ($devLaunchRaw -notmatch '\$env:APPDATA\s*=\s*\$isolatedAppData') {
+        $isolationViolations.Add('scripts/dev-launch.ps1 必须隔离 APPDATA 以覆盖 NSH 运行器日志目录')
+    }
 
     if ($isolationViolations.Count) {
         $isolationViolations | ForEach-Object { Write-Host $_ }

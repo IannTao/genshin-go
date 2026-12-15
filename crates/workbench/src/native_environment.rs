@@ -378,9 +378,7 @@ impl DesktopHost for NativeDesktopHost {
         #[cfg(target_os = "windows")]
         {
             if !login_item_available() {
-                return Box::pin(async {
-                    Err("当前运行方式不支持开机自启：只有打包后的独立应用可以设置。".into())
-                });
+                return Box::pin(async { Err(LOGIN_ITEM_UNAVAILABLE.into()) });
             }
             Box::pin(async move {
                 match nsh_core::element::desktop::set_launch_at_login(enabled).await {
@@ -402,7 +400,7 @@ impl DesktopHost for NativeDesktopHost {
                         })
                     }
                     Err(nsh_core::desktop::LaunchAtLoginError::Unavailable) => {
-                        Err("当前运行方式不支持开机自启：只有打包后的独立应用可以设置。".into())
+                        Err(LOGIN_ITEM_UNAVAILABLE.into())
                     }
                     Err(nsh_core::desktop::LaunchAtLoginError::Denied) => {
                         Err("应用没有声明注册开机自启所需的 application 能力。".into())
@@ -462,17 +460,31 @@ impl DesktopHost for NativeDesktopHost {
     }
 }
 
-/// Whether this process is the packaged standalone app, the only run with a
-/// login-item backend. `nsh run` sets `NSH_APP_DIR`; a plain `cargo run`
-/// development binary has neither that nor the package's `nsh/app.json`.
+/// Whether this process is the packaged standalone app in the default (real
+/// user) data directory, the only run with a login-item backend. `nsh run`
+/// sets `NSH_APP_DIR`; an isolated `GENSHIN_GO_DATA_DIR` run must never read or
+/// write the real user's Run key, even when started from a packaged copy.
 #[cfg(target_os = "windows")]
 fn login_item_available() -> bool {
-    std::env::var_os("NSH_APP_DIR").is_none()
-        && std::env::current_exe()
+    login_item_allowed(
+        crate::local_db::data_dir_is_isolated(),
+        std::env::var_os("NSH_APP_DIR").is_some(),
+        std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join("nsh/app.json").is_file()))
-            .unwrap_or(false)
+            .unwrap_or(false),
+    )
 }
+
+/// Pure policy behind [`login_item_available`].
+#[cfg(target_os = "windows")]
+fn login_item_allowed(is_isolated: bool, development_host: bool, packaged: bool) -> bool {
+    !is_isolated && !development_host && packaged
+}
+
+#[cfg(target_os = "windows")]
+const LOGIN_ITEM_UNAVAILABLE: &str =
+    "当前运行方式或隔离数据目录不支持开机自启：只有真实数据目录下的打包独立应用可以设置。";
 
 /// Login-item commands start this executable with a marker so the app knows
 /// the launch came from Windows logon and keeps it non-elevated.
@@ -496,7 +508,7 @@ fn with_login_start_marker(command: &str) -> String {
 /// by disabling it or uninstalling.
 #[cfg(target_os = "windows")]
 fn mark_login_item_start() {
-    if std::env::var_os("NSH_APP_DIR").is_some() {
+    if crate::local_db::data_dir_is_isolated() || std::env::var_os("NSH_APP_DIR").is_some() {
         return;
     }
     let Some(id) = login_item_app_id() else {
@@ -625,6 +637,14 @@ mod login_marker_tests {
         );
         let marked = with_login_start_marker("\"C:\\Apps\\Genshin-Go.exe\"");
         assert_eq!(with_login_start_marker(&marked), marked);
+    }
+
+    #[test]
+    fn login_item_is_only_available_for_packaged_default_data_dir_runs() {
+        assert!(login_item_allowed(false, false, true));
+        assert!(!login_item_allowed(true, false, true));
+        assert!(!login_item_allowed(false, true, true));
+        assert!(!login_item_allowed(false, false, false));
     }
 }
 

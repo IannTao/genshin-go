@@ -33,6 +33,7 @@ pub mod game_sign_in;
 mod growth;
 #[cfg(target_os = "windows")]
 mod image_cache;
+mod instance;
 #[cfg(target_os = "windows")]
 mod inventory;
 pub mod launcher;

@@ -8,6 +8,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// Reports whether `GENSHIN_GO_DATA_DIR` explicitly isolates this process's data directory.
+#[must_use]
+pub fn data_dir_is_isolated() -> bool {
+    std::env::var_os("GENSHIN_GO_DATA_DIR").is_some()
+}
+
 /// Owns the local application data root directory and derives every managed path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppDataDir {

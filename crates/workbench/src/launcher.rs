@@ -1051,6 +1051,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });
+    #[cfg(target_os = "windows")]
+    crate::instance::mark_current_main_window();
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {

@@ -9,6 +9,7 @@
 - 开发中默认快检：`./scripts/check-windows.ps1 -Fast`（只跑 Clippy 与 `cargo test --locked --lib`，跳过静态、脚本离线与 NSH 阶段）；全量验收只在本地合并前跑一次：`./scripts/check-windows.ps1`；更轻的增量门禁：`./scripts/check-static.ps1` 或直接 `cargo fmt`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --lib <filter>`。
 - 长跑全量检查前先 `./scripts/target-usage.ps1`；对不再使用的工作区执行 `./scripts/clean-targets.ps1 -Apply -Worktree <路径>`（默认只列出）。
 - 构建默认值以仓库根 `.cargo/config.toml` 为准：`jobs = 10` 是有意给 20 线程机器留余量（多个 worker 各自冷编译时避免抢满），dev/test 的 `debug = 1` 只保留行号级调试信息以缩小 `target/` 与链接 IO；临时提高并行用 `CARGO_BUILD_JOBS`，临时需要完整调试变量用 `CARGO_PROFILE_DEV_DEBUG=2`。依据与实测数字见 [docs/performance/build-config.md](docs/performance/build-config.md)。
+- **Worktree 运行隔离**：worktree 构建只能通过 `./scripts/dev-launch.ps1` 启动（自动设置临时隔离 `GENSHIN_GO_DATA_DIR` 与 `APPDATA`，可传 `-DataDir`/`-Build`/`-DryRun`）；禁止直接双击、默认数据目录运行或绕过脚本启动 worktree/packaged 构建；不要启动真实游戏或写真实游戏目录/真实数据目录，不要运行真实安装器/卸载器。原理、隔离检查清单与仍共享的路径（游戏目录、Program Files 暂存）见 [docs/dev-isolation.md](docs/dev-isolation.md)。
 
 ## 实证保留的判断性规范（按需读取）
 

@@ -72,7 +72,8 @@ fn process_handoff_data_dir() -> Option<OsString> {
 }
 
 /// Applies the elevated hand-off data directory before logging or settings are
-/// resolved. Normal launches do nothing.
+/// resolved, and blocks debug builds that lack an isolated data directory.
+/// Normal launches otherwise do nothing.
 pub(super) fn prepare_desktop_environment() {
     if let Some(directory) = process_handoff_data_dir() {
         #[expect(
@@ -82,6 +83,12 @@ pub(super) fn prepare_desktop_environment() {
         unsafe {
             std::env::set_var("GENSHIN_GO_DATA_DIR", directory);
         }
+    }
+    if crate::instance::refuse_unusable_development_launch() {
+        eprintln!(
+            "开发构建必须通过 ./scripts/dev-launch.ps1 启动，或显式设置绝对路径的 GENSHIN_GO_DATA_DIR；拒绝使用默认用户数据目录。"
+        );
+        std::process::exit(2);
     }
 }
 
@@ -113,7 +120,7 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         LAUNCHED_VIA_HANDOFF.store(true, Ordering::Release);
         wait_for_process_exit(pid);
         SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
-        return None;
+        return startup_after_instance_lock();
     }
     if mode.as_deref() == Some(OsStr::new("--internal-capture-launch")) {
         let code = match helper_arguments(args) {
@@ -130,7 +137,17 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         return Some(code);
     }
     SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
-    None
+    startup_after_instance_lock()
+}
+
+/// Takes the per-data-directory instance lock before the UI opens; a second
+/// launch for the same data directory focuses the first and exits.
+fn startup_after_instance_lock() -> Option<i32> {
+    if crate::instance::ensure_single_instance() {
+        None
+    } else {
+        Some(0)
+    }
 }
 
 /// Reports whether this process was started by the elevated hand-off helper path.

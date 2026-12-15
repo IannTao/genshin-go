@@ -81,4 +81,18 @@ mod tests {
             .unwrap_or_else(|error| panic!("nsh.json \"window\": {error}"));
         assert_eq!(options, main_window_options());
     }
+
+    /// Single-instance ownership is scoped to the resolved data directory by
+    /// `genshin_go_workbench::instance`; NSH's app-id mutex must stay off.
+    #[test]
+    fn nsh_json_keeps_nsh_single_instance_disabled() {
+        let json = serde_json::from_str::<serde_json::Value>(include_str!("../../../nsh.json"))
+            .unwrap_or_else(|error| panic!("nsh.json is not valid JSON: {error}"));
+        assert_eq!(
+            json.get("singleInstance")
+                .and_then(serde_json::Value::as_bool),
+            Some(false),
+            "nsh.json singleInstance must remain false; the data-directory lock owns single-instance behavior"
+        );
+    }
 }

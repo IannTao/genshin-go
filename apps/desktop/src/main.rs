@@ -54,8 +54,10 @@ fn main() -> impl std::process::Termination {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             icon: app_icon_path(),
             size: nsh_app_genshin_go::WINDOW_SIZE,
+            // Single-instance is owned by `genshin_go_workbench::instance`
+            // keyed by the resolved data directory, not by the app id.
             #[cfg(target_os = "windows")]
-            single_instance: true,
+            single_instance: false,
             ..Default::default()
         },
     )
