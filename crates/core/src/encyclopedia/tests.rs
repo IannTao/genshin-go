@@ -83,7 +83,7 @@ fn bundled_document() -> Result<String, String> {
 
 fn http_transport(timeout: Duration) -> Client {
     Client::new(HttpConfig {
-        timeout,
+        timeout: Some(timeout),
         connect_timeout: timeout,
         ..HttpConfig::default()
     })

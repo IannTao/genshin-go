@@ -552,6 +552,7 @@ impl GameInstaller for Environment {
             current: "7.2.0".into(),
             target: "7.3.0".into(),
             downloaded: false,
+            download_bytes: 100,
         }));
         let progress = self.preload_progress.clone();
         let complete = self.preload_complete.clone();

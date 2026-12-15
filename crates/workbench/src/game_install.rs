@@ -817,10 +817,11 @@ impl InstallView {
             return String::new();
         };
         let mut label = match &self.preload_target {
-            Some(target) => format!(
+            Some(target) if self.preload_download_bytes > 0 => format!(
                 "当前版本 {current} → 预下载版本 {target}（约 {}）",
                 format_bytes(self.preload_download_bytes)
             ),
+            Some(target) => format!("当前版本 {current} → 预下载版本 {target}"),
             None => format!("当前版本 {current}"),
         };
         if let Some(released) = &self.preload_released
@@ -897,6 +898,29 @@ impl InstallView {
                     | preload::PreloadPhase::Expired
                     | preload::PreloadPhase::Failed
             )
+    }
+
+    /// Restores a saved preload task read back from the journal at startup.
+    fn restore_preload(&mut self, saved: preload::PendingPreload) {
+        self.preload_directory = Some(saved.directory);
+        if !saved.current.is_empty() {
+            self.preload_current = Some(saved.current);
+        }
+        if !saved.target.is_empty() {
+            self.preload_target = Some(saved.target);
+        }
+        self.preload_downloaded = saved.downloaded;
+        self.preload_download_bytes = saved.download_bytes;
+        self.preload_phase = preload::restored_phase(if saved.downloaded {
+            preload::PreloadJournalPhase::Downloaded
+        } else {
+            preload::PreloadJournalPhase::Downloading
+        });
+        self.preload_notice = Some(if saved.downloaded {
+            Notice::warning("有已下载的预下载资源，尚未安装，等待手动继续")
+        } else {
+            Notice::warning("有未完成的预下载，等待手动继续")
+        });
     }
 
     /// Applies one finished preload operation to the view.
@@ -1118,10 +1142,6 @@ pub(crate) struct InstallSession {
 }
 
 impl InstallSession {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one constructor restores install, update, repair, and preload tasks"
-    )]
     pub(crate) fn new(
         desktop: Rc<dyn DesktopHost>,
         settings: &Settings,
@@ -1166,26 +1186,7 @@ impl InstallSession {
                 }
             }
             match installer.pending_preload() {
-                Ok(Some(saved)) => {
-                    initial.preload_directory = Some(saved.directory);
-                    if !saved.current.is_empty() {
-                        initial.preload_current = Some(saved.current);
-                    }
-                    if !saved.target.is_empty() {
-                        initial.preload_target = Some(saved.target);
-                    }
-                    initial.preload_downloaded = saved.downloaded;
-                    initial.preload_phase = preload::restored_phase(if saved.downloaded {
-                        preload::PreloadJournalPhase::Downloaded
-                    } else {
-                        preload::PreloadJournalPhase::Downloading
-                    });
-                    initial.preload_notice = Some(if saved.downloaded {
-                        Notice::warning("有已下载的预下载资源，尚未安装，等待手动继续")
-                    } else {
-                        Notice::warning("有未完成的预下载，等待手动继续")
-                    });
-                }
+                Ok(Some(saved)) => initial.restore_preload(saved),
                 Ok(None) => {}
                 Err(error) => {
                     initial.preload_notice = Some(danger(format!("读取预下载任务失败：{error}")));
@@ -3323,6 +3324,37 @@ mod tests {
         assert!(!view.can_check_preload());
         assert_eq!(view.preload_progress_label(), "已下载 40%（40 B / 100 B）");
         assert_eq!(view.sidebar_label(), "预下载已暂停 · 40%");
+    }
+
+    #[test]
+    fn restored_preload_uses_persisted_size_and_hides_unknown_size() {
+        let mut view = InstallView::default();
+        view.restore_preload(preload::PendingPreload {
+            directory: PathBuf::from(r"D:\games\Genshin Impact Game"),
+            current: "7.2.0".into(),
+            target: "7.3.0".into(),
+            downloaded: false,
+            download_bytes: 10_200_000_000,
+        });
+        assert_eq!(view.preload_phase, preload::PreloadPhase::Paused);
+        assert!(view.can_continue_preload());
+        assert_eq!(
+            view.preload_versions_label(),
+            "当前版本 7.2.0 → 预下载版本 7.3.0（约 9.5 GB）"
+        );
+
+        // An older journal without the field restores as 0; never show "0 B".
+        let mut legacy = InstallView::default();
+        legacy.restore_preload(preload::PendingPreload {
+            directory: PathBuf::from(r"D:\games\Genshin Impact Game"),
+            current: "7.2.0".into(),
+            target: "7.3.0".into(),
+            downloaded: false,
+            download_bytes: 0,
+        });
+        let label = legacy.preload_versions_label();
+        assert_eq!(label, "当前版本 7.2.0 → 预下载版本 7.3.0");
+        assert!(!label.contains("0 B"), "{label}");
     }
 
     #[test]

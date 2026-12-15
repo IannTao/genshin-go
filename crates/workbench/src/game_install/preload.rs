@@ -253,6 +253,9 @@ pub struct PendingPreload {
     pub target: String,
     /// Whether every bundle was verified into staging.
     pub downloaded: bool,
+    /// Total bytes of the preload bundle set; 0 when an older journal did not
+    /// record it.
+    pub download_bytes: u64,
 }
 
 /// Final outcome of one preload check, download, or install operation.

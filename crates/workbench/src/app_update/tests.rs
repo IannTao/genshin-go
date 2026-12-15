@@ -748,10 +748,15 @@ async fn manifest_timeout_reports_timeout_without_downloading() -> Result<(), Bo
         .await
         .err()
         .ok_or("迟到的清单必须超时")?;
-    assert_eq!(error, "检查更新超时");
+    assert_eq!(error.kind(), UpdateFailureKind::CheckTimeout);
+    assert_eq!(error.player_message(), "检查更新超时，请检查网络后重试。");
     let state = service.state();
     assert_eq!(state.phase, UpdatePhase::Failed);
-    assert_eq!(state.message.as_deref(), Some("检查更新超时"));
+    assert_eq!(state.failure, Some(UpdateFailureKind::CheckTimeout));
+    assert_eq!(
+        state.message.as_deref(),
+        Some("检查更新超时，请检查网络后重试。")
+    );
     assert!(!root.join("updates/1.0.1.zip.part").exists());
     assert!(!root.join("updates/1.0.1.zip").exists());
     Ok(())
@@ -1245,18 +1250,47 @@ async fn auto_check_respects_preferences_and_environment() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
-async fn fixture_sequence_drives_valid_corrupt_timeout_and_up_to_date() -> Result<(), Box<dyn Error>>
-{
+async fn loopback_sequence_drives_valid_corrupt_timeout_and_up_to_date()
+-> Result<(), Box<dyn Error>> {
     let _env = ENV_LOCK.lock().await;
-    let root = sandbox("fixture")?;
+    let root = sandbox("sequence")?;
+    let asset = b"fixture update archive".to_vec();
+    let sha = sha256_hex(&asset);
+    let valid = manifest_json("1.0.1", "stable", "asset.zip", &sha, len_u64(&asset));
+    let up_to_date = manifest_json("1.0.0", "stable", "asset.zip", &sha, len_u64(&asset));
+    let requests = std::sync::Arc::new(AtomicUsize::new(0));
+    let handler = {
+        let requests = requests.clone();
+        let asset = asset.clone();
+        let valid = valid.clone();
+        let up_to_date = up_to_date.clone();
+        move |request: Request| {
+            let requests = requests.clone();
+            let asset = asset.clone();
+            let valid = valid.clone();
+            let up_to_date = up_to_date.clone();
+            async move {
+                match request.path.as_str() {
+                    "/latest.json" => {
+                        let index = requests.fetch_add(1, Ordering::SeqCst);
+                        match index {
+                            0 => Reply::ok(valid),
+                            1 => Reply::ok(br#"{"schema":1,"broken":"#.to_vec()),
+                            2 => Reply::status(504, Vec::new()),
+                            _ => Reply::ok(up_to_date),
+                        }
+                    }
+                    "/asset.zip" => Reply::ok(asset),
+                    _ => Reply::status(404, Vec::new()),
+                }
+            }
+        }
+    };
+    let server = start_server(handler).await?;
     let mut guard = EnvGuard::new();
     guard.set(
         "GENSHIN_GO_APP_UPDATE_URL",
-        Some("http://127.0.0.1:9/latest.json"),
-    );
-    guard.set(
-        "GENSHIN_GO_APP_UPDATE_FIXTURE",
-        Some("valid,corrupt,timeout,up-to-date"),
+        Some(&format!("{}/latest.json", server.base)),
     );
     let app_data = AppDataDir::new(&root)?;
     let service = AppUpdateService::open(&app_data)?;
@@ -1265,13 +1299,24 @@ async fn fixture_sequence_drives_valid_corrupt_timeout_and_up_to_date() -> Resul
         service.check_now(UpdateChannel::Stable).await?,
         CheckOutcome::Ready
     );
-    assert!(service.check_now(UpdateChannel::Stable).await.is_err());
-    assert!(service.check_now(UpdateChannel::Stable).await.is_err());
+    let corrupt = service
+        .check_now(UpdateChannel::Stable)
+        .await
+        .err()
+        .ok_or("损坏清单应失败")?;
+    assert_eq!(corrupt.kind(), UpdateFailureKind::ManifestInvalid);
+    let timeout = service
+        .check_now(UpdateChannel::Stable)
+        .await
+        .err()
+        .ok_or("504 应失败")?;
+    assert_eq!(timeout.kind(), UpdateFailureKind::CheckTimeout);
     assert_eq!(service.state().failure_count, 2, "两次失败应累计退避次数");
     assert_eq!(
         service.check_now(UpdateChannel::Stable).await?,
         CheckOutcome::UpToDate
     );
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
     Ok(())
 }
 

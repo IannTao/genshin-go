@@ -5,7 +5,7 @@ mod startup;
 
 use super::{DesktopHost, ElevationStatus, LibraryServices};
 #[cfg(target_os = "windows")]
-use crate::app_update::{AppUpdateService, UpdatePhase, UpdateState};
+use crate::app_update::{AppUpdateService, UpdateFailureKind, UpdatePhase, UpdateState};
 use crate::error_text::{
     Notice, danger, local_db, notice_banner, notice_banner_with_id, status_notice,
     status_notice_with_id,
@@ -33,7 +33,7 @@ use nsh_core::prelude::*;
 use std::{path::PathBuf, rc::Rc};
 
 #[cfg(target_os = "windows")]
-use self::app_update::{AppUpdateController, update_failure_needs_release, update_skip_version};
+use self::app_update::{AppUpdateController, update_skip_version};
 #[cfg(target_os = "windows")]
 use self::library::LibraryController;
 pub(super) use self::preferences::PreferencesController;
@@ -942,9 +942,8 @@ fn update_actions(
         }
         UpdatePhase::Failed
             if state
-                .message
-                .as_deref()
-                .is_some_and(update_failure_needs_release) =>
+                .failure
+                .is_some_and(UpdateFailureKind::requires_release) =>
         {
             let update = update.clone();
             row = row.child(update_action_button(
