@@ -1,6 +1,7 @@
 use super::{
-    DesktopHost, LoginItemRead, LoginItemState, LoginItemWrite, MiyoushePort, PlaytimeSample,
-    WorkbenchRuntime, launcher,
+    DesktopHost, ElevatedRestartError, ElevationStatus, LoginItemRead, LoginItemState,
+    LoginItemWrite, MiyoushePort, PlaytimeSample, StartupElevationBlock, WorkbenchRuntime,
+    launcher,
 };
 use crate::{
     accounts::Authorization,
@@ -157,10 +158,135 @@ fn take_seeded_login_item() -> LoginItemState {
     NEXT_LOGIN_ITEM_STATE.with(|seed| seed.borrow_mut().take().unwrap_or(LoginItemState::Disabled))
 }
 
+struct LayoutElevation {
+    status: Mutex<ElevationStatus>,
+    outcome: Mutex<Result<(), ElevatedRestartError>>,
+    block: Mutex<Option<StartupElevationBlock>>,
+    restarts: Mutex<u32>,
+}
+
+impl LayoutElevation {
+    fn new(
+        status: ElevationStatus,
+        outcome: Result<(), ElevatedRestartError>,
+        block: Option<StartupElevationBlock>,
+    ) -> Self {
+        Self {
+            status: Mutex::new(status),
+            outcome: Mutex::new(outcome),
+            block: Mutex::new(block),
+            restarts: Mutex::new(0),
+        }
+    }
+
+    fn status(&self) -> ElevationStatus {
+        *self
+            .status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn set_outcome(&self, outcome: Result<(), ElevatedRestartError>) {
+        *self
+            .outcome
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = outcome;
+    }
+
+    fn block(&self) -> Option<StartupElevationBlock> {
+        *self
+            .block
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn restart(&self) -> Result<(), ElevatedRestartError> {
+        *self
+            .restarts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
+        self.outcome
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn restarts(&self) -> u32 {
+        *self
+            .restarts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+static NEXT_ELEVATION_ID: AtomicU64 = AtomicU64::new(1);
+static ELEVATIONS: LazyLock<Mutex<HashMap<u64, Arc<LayoutElevation>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+struct LayoutElevationSeed {
+    status: ElevationStatus,
+    outcome: Result<(), ElevatedRestartError>,
+    block: Option<StartupElevationBlock>,
+}
+
+impl Default for LayoutElevationSeed {
+    fn default() -> Self {
+        Self {
+            status: ElevationStatus::Unsupported,
+            outcome: Err(ElevatedRestartError::Unsupported),
+            block: None,
+        }
+    }
+}
+
+thread_local! {
+    static NEXT_ELEVATION: RefCell<LayoutElevationSeed> = RefCell::new(LayoutElevationSeed::default());
+}
+
+fn seed_elevation(
+    status: ElevationStatus,
+    outcome: Result<(), ElevatedRestartError>,
+    block: Option<StartupElevationBlock>,
+) {
+    NEXT_ELEVATION.with(|seed| {
+        *seed.borrow_mut() = LayoutElevationSeed {
+            status,
+            outcome,
+            block,
+        };
+    });
+}
+
+fn register_elevation() -> (u64, Arc<LayoutElevation>) {
+    let seed = NEXT_ELEVATION.with(|seed| std::mem::take(&mut *seed.borrow_mut()));
+    let id = NEXT_ELEVATION_ID.fetch_add(1, Ordering::Relaxed);
+    let control = Arc::new(LayoutElevation::new(seed.status, seed.outcome, seed.block));
+    ELEVATIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(id, Arc::clone(&control));
+    (id, control)
+}
+
+fn take_elevation(id: u64) -> Arc<LayoutElevation> {
+    ELEVATIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&id)
+        .unwrap_or_else(|| {
+            Arc::new(LayoutElevation::new(
+                ElevationStatus::Unsupported,
+                Err(ElevatedRestartError::Unsupported),
+                None,
+            ))
+        })
+}
+
 struct LayoutDesktop {
     discovered: Vec<PathBuf>,
     running: bool,
     login_item: Arc<LayoutLoginItem>,
+    elevation: Arc<LayoutElevation>,
 }
 
 impl DesktopHost for LayoutDesktop {
@@ -206,6 +332,18 @@ impl DesktopHost for LayoutDesktop {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
         Box::pin(async move { Ok(next) })
+    }
+
+    fn elevation_status(&self) -> ElevationStatus {
+        self.elevation.status()
+    }
+
+    fn restart_elevated(&self) -> Result<(), ElevatedRestartError> {
+        self.elevation.restart()
+    }
+
+    fn startup_elevation_block(&self) -> Option<StartupElevationBlock> {
+        self.elevation.block()
     }
 }
 
@@ -493,6 +631,7 @@ struct TestLauncherProps {
     proxy: Prop<String>,
     proxy_control_id: Prop<u64>,
     login_item_id: Prop<u64>,
+    elevation_id: Prop<u64>,
     in_memory_settings: Prop<bool>,
 }
 
@@ -507,6 +646,7 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .collect(),
         running: props.running.get_untracked(),
         login_item: take_login_item(props.login_item_id.get_untracked()),
+        elevation: take_elevation(props.elevation_id.get_untracked()),
     });
     let miyoushe: Rc<dyn MiyoushePort> = Rc::new(LayoutMiyoushe { day: SAMPLE_DAY });
     let (initial_status, initial_uid) = proxy_config(&props.proxy.get_untracked());
@@ -637,6 +777,7 @@ struct LayoutHarness {
     proxy: String,
     proxy_control: Arc<LayoutProxyControl>,
     login_item: Arc<LayoutLoginItem>,
+    elevation: Arc<LayoutElevation>,
     persist_settings: bool,
 }
 
@@ -793,6 +934,7 @@ impl LayoutHarness {
         let proxy_props = proxy.clone();
         let (proxy_control_id, proxy_control) = register_proxy_control();
         let (login_item_id, login_item) = register_login_item(take_seeded_login_item());
+        let (elevation_id, elevation) = register_elevation();
         core.mount_root(&Root::new::<TestLauncher>(move || TestLauncherProps {
             data_dir: Prop::new(data_dir.clone()),
             discovered: Prop::new(discovered_props.clone()),
@@ -801,6 +943,7 @@ impl LayoutHarness {
             proxy: Prop::new(proxy_props.clone()),
             proxy_control_id: Prop::new(proxy_control_id),
             login_item_id: Prop::new(login_item_id),
+            elevation_id: Prop::new(elevation_id),
             in_memory_settings: Prop::new(!persist_settings),
         }));
         let mut harness = Self {
@@ -822,6 +965,7 @@ impl LayoutHarness {
             proxy,
             proxy_control,
             login_item,
+            elevation,
             persist_settings,
         };
         harness.sync();
@@ -873,6 +1017,14 @@ impl LayoutHarness {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
+    }
+
+    fn elevation_restarts(&self) -> u32 {
+        self.elevation.restarts()
+    }
+
+    fn set_elevation_outcome(&self, outcome: Result<(), ElevatedRestartError>) {
+        self.elevation.set_outcome(outcome);
     }
 
     fn run_tasks(&mut self) {
@@ -5364,6 +5516,167 @@ fn startup_card_explains_an_unavailable_login_item_without_calling_it() -> Resul
         app.text("startup-login-status").contains("不可用"),
         "{}",
         app.text("startup-login-status")
+    );
+    Ok(())
+}
+
+#[test]
+fn startup_admin_toggle_persists_requests_restart_and_declines_once() -> Result<(), String> {
+    seed_elevation(ElevationStatus::Standard, Ok(()), None);
+    let mut app = LayoutHarness::open_persisting(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.run_tasks();
+    assert!(app.has("startup-launch-as-admin"));
+    assert!(
+        app.text("startup-admin-status").contains("普通权限"),
+        "{}",
+        app.text("startup-admin-status")
+    );
+    assert_eq!(app.elevation_restarts(), 0);
+
+    app.press("startup-launch-as-admin");
+    app.run_tasks();
+    assert_eq!(app.elevation_restarts(), 1);
+    assert!(
+        app.text("startup-admin-status")
+            .contains("正在请求以管理员身份重启启动器"),
+        "{}",
+        app.text("startup-admin-status")
+    );
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .get("startup")
+            .and_then(|value| value.get("launch_as_admin"))
+            .and_then(serde_json::Value::as_bool),
+        Some(true)
+    );
+
+    // Reopening simulates a fresh launch with the saved switch enabled: the
+    // startup check requests elevation once, and a declined UAC becomes a
+    // recorded state with a clear notice instead of retrying.
+    seed_elevation(
+        ElevationStatus::Standard,
+        Err(ElevatedRestartError::Cancelled),
+        None,
+    );
+    let mut reopened = app.reopen(1040.0, 720.0)?;
+    reopened.press("nav-settings");
+    reopened.run_tasks();
+    assert_eq!(reopened.elevation_restarts(), 1);
+    let declined = reopened.text("startup-admin-status");
+    assert!(declined.contains("已取消管理员权限请求"), "{declined}");
+    assert!(declined.contains("不会自动重试"), "{declined}");
+
+    // Waiting and running tasks again never retries the declined request.
+    for _ in 0..4 {
+        reopened.run_tasks();
+    }
+    assert_eq!(reopened.elevation_restarts(), 1);
+
+    // The explicit restart action is still allowed after a decline.
+    reopened.set_elevation_outcome(Ok(()));
+    reopened.press("startup-admin-restart");
+    reopened.run_tasks();
+    assert_eq!(reopened.elevation_restarts(), 2);
+    assert!(
+        reopened
+            .text("startup-admin-status")
+            .contains("正在请求以管理员身份重启启动器"),
+        "{}",
+        reopened.text("startup-admin-status")
+    );
+    Ok(())
+}
+
+#[test]
+fn startup_admin_already_elevated_never_prompts_and_failure_keeps_instance_usable()
+-> Result<(), String> {
+    seed_elevation(ElevationStatus::Elevated, Ok(()), None);
+    let mut app = LayoutHarness::open_persisting(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.run_tasks();
+    app.press("startup-launch-as-admin");
+    app.run_tasks();
+    assert_eq!(app.elevation_restarts(), 0);
+    assert!(
+        app.text("startup-admin-status").contains("无需重复提权"),
+        "{}",
+        app.text("startup-admin-status")
+    );
+
+    seed_elevation(
+        ElevationStatus::Standard,
+        Err(ElevatedRestartError::Failed(
+            "系统拒绝启动管理员实例".into(),
+        )),
+        None,
+    );
+    let reopened = app.reopen(1040.0, 720.0)?;
+    let mut reopened = reopened;
+    reopened.press("nav-settings");
+    reopened.run_tasks();
+    assert_eq!(reopened.elevation_restarts(), 1);
+    let failed = reopened.text("startup-admin-status");
+    assert!(failed.contains("无法以管理员身份重启启动器"), "{failed}");
+    assert!(failed.contains("本次仍以普通权限运行"), "{failed}");
+    assert!(reopened.has("startup-admin-restart"));
+    Ok(())
+}
+
+#[test]
+fn startup_admin_login_launch_stays_standard_until_manual_restart() -> Result<(), String> {
+    seed_elevation(ElevationStatus::Standard, Ok(()), None);
+    let mut app = LayoutHarness::open_persisting(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.run_tasks();
+    app.press("startup-launch-as-admin");
+    app.run_tasks();
+    assert_eq!(app.elevation_restarts(), 1);
+
+    // Next launch carries the login-item marker: keep this instance standard
+    // and do not show a UAC prompt at logon.
+    seed_elevation(
+        ElevationStatus::Standard,
+        Ok(()),
+        Some(StartupElevationBlock::LaunchedAtLogin),
+    );
+    let mut logged_in = app.reopen(1040.0, 720.0)?;
+    logged_in.press("nav-settings");
+    logged_in.run_tasks();
+    assert_eq!(logged_in.elevation_restarts(), 0);
+    let login_notice = logged_in.text("startup-admin-status");
+    assert!(login_notice.contains("开机自启启动"), "{login_notice}");
+    assert!(
+        login_notice.contains("不会在登录时弹出 UAC"),
+        "{login_notice}"
+    );
+
+    logged_in.press("startup-admin-restart");
+    logged_in.run_tasks();
+    assert_eq!(logged_in.elevation_restarts(), 1);
+    assert!(
+        logged_in
+            .text("startup-admin-status")
+            .contains("正在请求以管理员身份重启启动器"),
+        "{}",
+        logged_in.text("startup-admin-status")
+    );
+
+    seed_elevation(
+        ElevationStatus::Standard,
+        Ok(()),
+        Some(StartupElevationBlock::HandoffLoopGuard),
+    );
+    let mut looped = logged_in.reopen(1040.0, 720.0)?;
+    looped.press("nav-settings");
+    looped.run_tasks();
+    assert_eq!(looped.elevation_restarts(), 0);
+    assert!(
+        looped
+            .text("startup-admin-status")
+            .contains("已停止自动重试"),
+        "{}",
+        looped.text("startup-admin-status")
     );
     Ok(())
 }

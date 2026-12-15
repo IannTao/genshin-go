@@ -86,8 +86,7 @@ cargo test --locked --lib published_release_asset -- --ignored  # 真实网络�
 ## 测试接缝
 
 - `GENSHIN_GO_ENCYCLOPEDIA`：运行时离线覆盖路径；命中后不访问网络。隔离夹具测试前注入仓库基线，并在结束时还原原值。
-- `GENSHIN_GO_ENCYCLOPEDIA_URL`：运行时下载地址覆盖。根组件测试指向本地回环 URL；真实 HTTP 下载与成功、坏包、超时路径由 `encyclopedia::tests` 的本地回环 HTTP 夹具覆盖。
-- `GENSHIN_GO_ENCYCLOPEDIA_FIXTURE`：逗号分隔的离线更新响应序列（`valid` 返回重标为 7.3 的内置基线，`corrupt` 返回坏包，`timeout` 模拟下载超时，`invalid` 模拟网络失败），供根组件测试按「成功、坏包、超时」验证手动检查更新的原子刷新与失败回退。
+- `GENSHIN_GO_ENCYCLOPEDIA_URL`：运行时下载地址覆盖。根组件测试指向 `scripts/check-windows.ps1` 启动的临时 `127.0.0.1` 回环 HTTP 夹具，按「有效包（7.3）→ 坏包 → HTTP 504 超时」验证手动检查更新的原子刷新与失败回退；真实 HTTP 下载路径同样由 `encyclopedia::tests` 的本地回环 HTTP 夹具覆盖。
 - `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH`：启动自动检查的环境变量覆盖，优先级高于「系统设置 → 资料库」的「资料包自动检查」；设置为 `off`（或 `0` / `false`）时跳过启动时的后台检查更新。
 - `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
 - 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；「重置资料包缓存」先重命名缓存再删除，失败回滚原缓存，成功则回退内置资料包，不触碰数据库、图片缓存与其他设置。

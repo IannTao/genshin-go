@@ -59,6 +59,13 @@ pub mod sign_in;
 #[cfg(target_os = "windows")]
 mod wishes;
 
+/// Applies the isolated data-directory argument carried by an elevated hand-off
+/// before logging or settings resolve their data directory.
+#[cfg(target_os = "windows")]
+pub fn prepare_desktop_environment() {
+    native_environment::prepare_desktop_environment();
+}
+
 /// Handles the hidden elevated-helper arguments before desktop GUI startup and
 /// marks the process as supporting self-elevated helpers.
 #[cfg(target_os = "windows")]

@@ -1,11 +1,12 @@
 //! Windows access to the preset plugin release and plugin archive downloads.
 
 use super::PluginAsset;
-use futures_util::StreamExt;
+use crate::http::{Client, Config as HttpConfig, Error as HttpError, StreamTransport, Transport};
+use futures_util::StreamExt as _;
 use serde::Deserialize;
 use std::{
     fs,
-    io::Write,
+    io::Write as _,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -20,6 +21,9 @@ const RELEASE_EXPANDED_ASSETS_URL: &str =
 const DOWNLOAD_MARKER: &str = "/releases/download/Plugins/";
 const USER_AGENT: &str = "Genshin-Go";
 const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
+const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
+const DOWNLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Resolves the preset catalog, preferring a local override when configured.
 pub async fn fetch_catalog() -> Result<Vec<PluginAsset>, String> {
@@ -112,14 +116,42 @@ pub async fn install_offscreen(
     .map_err(|_| "插件安装未能完成，请重试".to_owned())?
 }
 
-fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|error| format!("创建网络客户端失败：{error}"))
+fn catalog_client() -> Client {
+    Client::new(HttpConfig {
+        user_agent: USER_AGENT.to_owned(),
+        redirect_limit: 5,
+        connect_timeout: Duration::from_secs(8),
+        timeout: Some(Duration::from_secs(30)),
+    })
+}
+
+fn archive_client() -> Client {
+    Client::new(HttpConfig {
+        user_agent: USER_AGENT.to_owned(),
+        redirect_limit: 5,
+        connect_timeout: Duration::from_secs(8),
+        timeout: None,
+    })
+}
+
+fn catalog_failure(context: &str, error: HttpError) -> String {
+    log::warn!("{context}失败：{error}");
+    match error {
+        HttpError::Timeout => "获取插件仓库超时，请检查网络后重试".into(),
+        HttpError::Connect => "无法连接插件仓库，请检查网络后重试".into(),
+        HttpError::TooLarge { .. } => "插件仓库响应超出大小限制".into(),
+        _ => "获取插件仓库失败，请稍后重试".into(),
+    }
+}
+
+fn download_failure(context: &str, error: HttpError) -> String {
+    log::warn!("{context}失败：{error}");
+    match error {
+        HttpError::Timeout => "下载插件压缩包超时，请检查网络后重试".into(),
+        HttpError::Connect => "无法连接插件仓库，请检查网络后重试".into(),
+        HttpError::TooLarge { .. } => "插件压缩包超出大小限制".into(),
+        _ => "下载插件压缩包失败，请稍后重试".into(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -134,22 +166,14 @@ struct Release {
 }
 
 async fn fetch_release_assets() -> Result<Vec<PluginAsset>, String> {
-    let response = client()?
-        .get(RELEASE_API_URL)
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .send()
+    let release = catalog_client()
+        .get(RELEASE_API_URL, MAX_CATALOG_BYTES)
         .await
-        .map_err(|error| format!("访问 GitHub 接口失败：{error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("GitHub 接口返回 {status}"));
-    }
-    let release = response
-        .bytes()
-        .await
-        .map_err(|error| format!("读取 GitHub 接口响应失败：{error}"))?;
-    let release: Release = serde_json::from_slice(&release)
-        .map_err(|error| format!("解析 GitHub 接口响应失败：{error}"))?;
+        .map_err(|error| catalog_failure("访问插件仓库接口", error))?;
+    let release: Release = serde_json::from_slice(&release).map_err(|error| {
+        log::warn!("解析插件仓库接口响应失败：{error}");
+        "插件仓库响应格式无效，请稍后重试".to_owned()
+    })?;
     Ok(release
         .assets
         .into_iter()
@@ -184,19 +208,14 @@ async fn fetch_html_assets() -> Result<Vec<PluginAsset>, String> {
 }
 
 async fn fetch_html(label: &str, url: &str) -> Result<String, String> {
-    let response = client()?
-        .get(url)
-        .send()
+    let bytes = catalog_client()
+        .get(url, MAX_PAGE_BYTES)
         .await
-        .map_err(|error| format!("访问 GitHub {label}失败：{error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("GitHub {label}返回 {status}"));
-    }
-    response
-        .text()
-        .await
-        .map_err(|error| format!("读取 GitHub {label}失败：{error}"))
+        .map_err(|error| catalog_failure(&format!("访问插件仓库{label}"), error))?;
+    String::from_utf8(bytes).map_err(|error| {
+        log::warn!("插件仓库{label}编码无效：{error}");
+        format!("读取插件仓库{label}失败，请稍后重试")
+    })
 }
 
 /// Extracts the `.zip` asset links from a release page or its expanded asset list.
@@ -278,33 +297,37 @@ fn local_catalog_override() -> Result<Option<Vec<PluginAsset>>, String> {
 }
 
 async fn http_download(url: &url::Url, destination: &Path) -> Result<(), String> {
-    let response = client()?
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(|error| format!("下载插件压缩包失败：{error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("下载插件压缩包失败：服务器返回 {status}"));
-    }
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_ARCHIVE_BYTES)
-    {
-        return Err("插件压缩包超出大小限制".into());
-    }
+    let max_bytes = usize::try_from(MAX_ARCHIVE_BYTES).unwrap_or(usize::MAX);
+    let response = tokio::time::timeout(
+        DOWNLOAD_IDLE_TIMEOUT,
+        archive_client().open(url.as_str(), None, max_bytes),
+    )
+    .await
+    .map_err(|_| "下载插件压缩包超时，请检查网络后重试".to_owned())?
+    .map_err(|error| download_failure("下载插件压缩包", error))?;
     let mut file =
         fs::File::create(destination).map_err(|error| format!("创建临时文件失败：{error}"))?;
-    let mut stream = response.bytes_stream();
+    let mut chunks = response.into_chunks();
     let mut written: u64 = 0;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| format!("下载插件压缩包失败：{error}"))?;
-        written += chunk.len() as u64;
+    loop {
+        let next = match tokio::time::timeout(DOWNLOAD_IDLE_TIMEOUT, chunks.next()).await {
+            Err(_) => {
+                let _ = fs::remove_file(destination);
+                return Err("下载插件压缩包超时，请检查网络后重试".into());
+            }
+            Ok(None) => break,
+            Ok(Some(Err(error))) => {
+                let _ = fs::remove_file(destination);
+                return Err(download_failure("下载插件压缩包", error));
+            }
+            Ok(Some(Ok(chunk))) => chunk,
+        };
+        written = written.saturating_add(next.len() as u64);
         if written > MAX_ARCHIVE_BYTES {
             let _ = fs::remove_file(destination);
             return Err("插件压缩包超出大小限制".into());
         }
-        file.write_all(&chunk)
+        file.write_all(&next)
             .map_err(|error| format!("写入临时文件失败：{error}"))?;
     }
     Ok(())

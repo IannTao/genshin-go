@@ -6,20 +6,16 @@
 
 use super::catalog::Data;
 use crate::{
-    http::{self, Client, Transport},
+    http::{Client, Transport},
     local_db::AppDataDir,
     resource::{self, Config as ResourceConfig, Format, Labels, Pending as ResourcePending, Store},
 };
-use genshin_data::container::{DocumentMeta, GamePack};
-use genshin_data::entities::EntityCatalog;
 use std::{
-    fs,
-    future::Future,
-    io,
+    fs, io,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock,
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -251,10 +247,8 @@ impl Encyclopedia {
 
     /// Downloads, validates and atomically applies a new data pack.
     pub async fn refresh(&self) -> RefreshOutcome {
-        let transport = LiveTransport {
-            http: Client::default(),
-        };
-        self.refresh_with_transport(unix_now(), &transport).await
+        self.refresh_with_transport(unix_now(), &Client::default())
+            .await
     }
 
     /// Runs one refresh through an explicit transport seam.
@@ -625,67 +619,6 @@ fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs())
-}
-
-/// Serves a comma-separated response sequence for offline update tests:
-/// `valid` returns the bundled pack, `invalid` fails the download.
-fn fixture_response() -> Option<Result<Vec<u8>, http::Error>> {
-    static STEP: AtomicUsize = AtomicUsize::new(0);
-    let sequence = std::env::var("GENSHIN_GO_ENCYCLOPEDIA_FIXTURE").ok()?;
-    let steps = sequence
-        .split(',')
-        .map(str::trim)
-        .filter(|step| !step.is_empty())
-        .collect::<Vec<_>>();
-    if steps.is_empty() {
-        return None;
-    }
-    let index = STEP.fetch_add(1, Ordering::SeqCst).min(steps.len() - 1);
-    Some(match steps[index] {
-        "valid" => fixture_pack().map_err(|error| {
-            log::warn!("资料包夹具无法生成：{error}");
-            http::Error::Response
-        }),
-        "corrupt" => Ok(br#"{"format":"broken"}"#.to_vec()),
-        "timeout" => Err(http::Error::Timeout),
-        "invalid" => Err(http::Error::Connect),
-        _ => Err(http::Error::Response),
-    })
-}
-
-/// Re-stamps the bundled pack as version 7.3 through the shared container.
-fn fixture_pack() -> Result<Vec<u8>, String> {
-    let bundled = bundled_bytes()?;
-    let pack = GamePack::<EntityCatalog>::from_bytes(&bundled)
-        .map_err(|error| format!("资料包夹具无法读取内置资料包：{error}"))?;
-    let meta = DocumentMeta {
-        game_version: "7.3".into(),
-        source_revision: pack.meta().source_revision.clone(),
-        generated_at: pack.meta().generated_at.clone(),
-    };
-    GamePack::new(meta, pack.into_body())
-        .to_bytes()
-        .map_err(|error| format!("资料包夹具无法编码：{error}"))
-}
-
-struct LiveTransport {
-    http: Client,
-}
-
-impl Transport for LiveTransport {
-    fn get(
-        &self,
-        url: &str,
-        max_bytes: usize,
-    ) -> impl Future<Output = Result<Vec<u8>, http::Error>> + Send {
-        let url = url.to_owned();
-        async move {
-            if let Some(response) = fixture_response() {
-                return response;
-            }
-            self.http.get(&url, max_bytes).await
-        }
-    }
 }
 
 #[cfg(test)]

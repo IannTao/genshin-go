@@ -9,6 +9,7 @@
 #![expect(dead_code, reason = "游戏资料库与系统设置任务将依次接入该图片缓存服务")]
 
 use crate::local_db::{AppDataDir, atomic_write};
+use genshin_go_core::http::{Client, Config as HttpConfig, Error as HttpError, Transport};
 use nsh_core::element::ImageSrc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -490,7 +491,7 @@ impl ImageCache {
     ) -> ImageOutcome
     where
         F: FnOnce(String) -> Fut,
-        Fut: Future<Output = Result<Vec<u8>, String>>,
+        Fut: Future<Output = Result<Vec<u8>, HttpError>>,
     {
         let Ok(parsed) = Url::parse(url) else {
             return placeholder_outcome(placeholder);
@@ -785,44 +786,18 @@ fn unix_now() -> u64 {
         .map_or(0, |duration| duration.as_secs())
 }
 
-async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
-    use futures_util::StreamExt as _;
-
-    let client = reqwest::Client::builder()
-        .user_agent("Genshin-Go")
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(std::time::Duration::from_secs(8))
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|error| {
-            format!(
-                "创建图片下载客户端失败：{}",
-                crate::error_text::reqwest(&error)
-            )
-        })?;
-    let response = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|error| format!("下载图片失败：{}", crate::error_text::reqwest(&error)))?;
-    if !response.status().is_success() {
-        return Err("图片下载失败，请稍后重试".into());
-    }
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_IMAGE_BYTES as u64)
-    {
-        return Err("图片超过大小限制".into());
-    }
-    let mut stream = response.bytes_stream();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk
-            .map_err(|error| format!("读取图片失败：{}", crate::error_text::reqwest(&error)))?;
-        if bytes.len() + chunk.len() > MAX_IMAGE_BYTES {
-            return Err("图片超过大小限制".into());
-        }
-        bytes.extend_from_slice(&chunk);
+async fn fetch_url(url: String) -> Result<Vec<u8>, HttpError> {
+    let client = Client::new(HttpConfig {
+        user_agent: "Genshin-Go".to_owned(),
+        redirect_limit: 0,
+        connect_timeout: std::time::Duration::from_secs(8),
+        timeout: Some(std::time::Duration::from_secs(15)),
+    });
+    let bytes = client.get(&url, MAX_IMAGE_BYTES).await?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(HttpError::TooLarge {
+            limit: MAX_IMAGE_BYTES,
+        });
     }
     Ok(bytes)
 }

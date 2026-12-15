@@ -381,33 +381,31 @@ Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR
 that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
 and reproducible, point `GENSHIN_GO_GAME_DATA` at `assets/game-data-v2.json`
-so game data tables never hit GitHub during tests, point
-`GENSHIN_GO_ENCYCLOPEDIA_URL` at a loopback fixture URL, set
-`GENSHIN_GO_ENCYCLOPEDIA_FIXTURE` to `valid,corrupt,timeout` for the update success,
-bad-pack and timeout sequence, and set `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH` to `off` so the root pages
-start from the bundled encyclopedia and only the explicit update test performs the
-fixture refresh, set `GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty so image requests are disabled and fall
-back to inline SVG placeholders, point `GENSHIN_GO_CAPTURE_FIXTURE` at
-`crates/core/src/capture/testdata/login_handshake.json` so
-the built-in packet source replays fixture frames instead of starting the
-elevated pktmon helper, set `GENSHIN_GO_APP_UPDATE_AUTO_CHECK` to `off` so no
-startup check races the assertions, set `GENSHIN_GO_APP_UPDATE_FIXTURE` to
-`valid,corrupt,timeout,up-to-date` for the Updates-tab sequence, and set
-`GENSHIN_GO_APP_UPDATE_APPLY` to `noop` so an install only stages a dry run.
-NSH keeps its normal cache location. Real `pktmon`, UAC prompts
-and game logins remain manual validation steps. When running
-`nsh test` or `nsh test nsh.json` directly against the Rust root, set those environment
-variables first: `GENSHIN_GO_DATA_DIR` to an isolated absolute directory,
-`GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above,
-`GENSHIN_GO_GAME_DATA` to the game data snapshot,
-`GENSHIN_GO_ENCYCLOPEDIA_URL` to a loopback fixture URL,
-`GENSHIN_GO_ENCYCLOPEDIA_FIXTURE` to `valid,corrupt,timeout`,
-`GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH` to `off`,
-`GENSHIN_GO_IMAGE_CACHE_ORIGIN` to empty (disabled) or to a local loopback image
-origin when a test needs real image responses, and
-`GENSHIN_GO_CAPTURE_FIXTURE` to the capture fixture above. Also set
-`GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off`, `GENSHIN_GO_APP_UPDATE_FIXTURE=valid,corrupt,timeout,up-to-date`
-and `GENSHIN_GO_APP_UPDATE_APPLY=noop` when exercising the Updates tab.
+so game data tables never hit GitHub during tests, and start a temporary
+`127.0.0.1` loopback HTTP fixture that serves the encyclopedia pack sequence
+(valid pack → corrupt pack → HTTP 504 timeout) and the app update sequence
+(valid manifest + archive → corrupt manifest → HTTP 504 timeout → up-to-date).
+`GENSHIN_GO_ENCYCLOPEDIA_URL` and `GENSHIN_GO_APP_UPDATE_URL` point at that
+fixture, `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH` and
+`GENSHIN_GO_APP_UPDATE_AUTO_CHECK` are `off` so only the explicit update tests
+perform checks, `GENSHIN_GO_IMAGE_CACHE_ORIGIN` is empty so image requests are
+disabled and fall back to inline SVG placeholders,
+`GENSHIN_GO_CAPTURE_FIXTURE` points at
+`crates/core/src/capture/testdata/login_handshake.json` so the built-in packet
+source replays fixture frames instead of starting the elevated pktmon helper,
+and `GENSHIN_GO_APP_UPDATE_APPLY=noop` makes an install only stage a dry run.
+Production code has no environment-variable update fixtures. NSH keeps its
+normal cache location. Real `pktmon`, UAC prompts and game logins remain manual
+validation steps. When running `nsh test` or `nsh test nsh.json` directly
+against the Rust root, set `GENSHIN_GO_DATA_DIR` to an isolated absolute
+directory, `GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above,
+`GENSHIN_GO_GAME_DATA` to the game data snapshot, `GENSHIN_GO_IMAGE_CACHE_ORIGIN`
+to empty (disabled) or to a local loopback image origin when a test needs real
+image responses, `GENSHIN_GO_CAPTURE_FIXTURE` to the capture fixture above,
+and run the same temporary loopback HTTP fixture for
+`GENSHIN_GO_ENCYCLOPEDIA_URL` and `GENSHIN_GO_APP_UPDATE_URL`;
+also set `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH=off`,
+`GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off` and `GENSHIN_GO_APP_UPDATE_APPLY=noop`.
 The isolated fixture suite also runs the built-in capture decoder, so the
 script points `GENSHIN_GO_GAME_DATA` and `GENSHIN_GO_ENCYCLOPEDIA` at the same
 snapshots there; set them too when running `nsh test` from `tests/.fixture`

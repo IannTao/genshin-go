@@ -229,8 +229,11 @@ fn an_unwritable_directory_never_starts_an_install_or_elevation() -> Result<(), 
         panic!("不可写目录必须拒绝安装");
     };
 
+    assert_eq!(error.kind(), UpdateFailureKind::ReadOnlyDirectory);
     assert!(
-        error.contains("当前目录不可写，请从发布页手动下载新版本"),
+        error
+            .player_message()
+            .contains("当前目录不可写，请从发布页手动下载新版本"),
         "{error}"
     );
     let state = service.state();
@@ -254,7 +257,7 @@ fn a_development_host_asks_for_a_manual_download() -> Result<(), Box<dyn Error>>
         panic!("没有打包安装目录时必须拒绝应用内安装");
     };
 
-    assert!(error.contains("手动下载"), "{error}");
+    assert!(error.player_message().contains("手动下载"), "{error}");
     assert_eq!(service.state().phase, UpdatePhase::Failed);
     Ok(())
 }
@@ -287,7 +290,8 @@ fn a_rejected_archive_leaves_the_installed_app_untouched() -> Result<(), Box<dyn
         panic!("缺少可执行文件的更新包必须被拒绝");
     };
 
-    assert!(error.contains("缺少可执行文件"), "{error}");
+    assert_eq!(error.kind(), UpdateFailureKind::InvalidArchive);
+    assert!(error.detail().contains("缺少可执行文件"), "{error}");
     assert_eq!(fs::read(app_root.join("Genshin-Go.exe"))?, before);
     assert_eq!(
         fs::read(app_root.join("GenshinGoAgent/GenshinGoAgent.dll"))?,
@@ -295,7 +299,8 @@ fn a_rejected_archive_leaves_the_installed_app_untouched() -> Result<(), Box<dyn
     );
     let state = service.state();
     assert_eq!(state.phase, UpdatePhase::Failed);
-    assert_eq!(state.message.as_deref(), Some(error.as_str()));
+    assert_eq!(state.failure, Some(UpdateFailureKind::InvalidArchive));
+    assert_eq!(state.message.as_deref(), Some(error.player_message()));
     assert!(state.previous_version.is_none(), "被拒绝的包不应写回滚记录");
     assert!(
         !root.join("updates/rollback/Genshin-Go-1.0.0.zip").exists(),
@@ -335,7 +340,7 @@ fn traversal_archives_are_rejected_before_staging_or_backup() -> Result<(), Box<
         panic!("穿越路径的更新包必须在 stage 前被拒绝");
     };
 
-    assert!(error.contains("穿越路径"), "{error}");
+    assert!(error.detail().contains("穿越路径"), "{error}");
     assert_eq!(fs::read(app_root.join("Genshin-Go.exe"))?, before);
     assert_eq!(service.state().phase, UpdatePhase::Failed);
     assert!(
@@ -380,7 +385,8 @@ fn a_stage_failure_keeps_the_current_install_and_reports_failed() -> Result<(), 
         panic!("损坏的更新包必须让 stage 失败");
     };
 
-    assert!(error.contains("安装更新失败"), "{error}");
+    assert_eq!(error.kind(), UpdateFailureKind::Helper);
+    assert!(error.detail().contains("安装更新失败"), "{error}");
     assert_eq!(
         fs::read(app_root.join("Genshin-Go.exe"))?,
         b"old executable"
@@ -623,6 +629,7 @@ fn startup_turns_an_interrupted_install_into_a_failure() -> Result<(), Box<dyn E
     service.cleanup();
     let state = service.state();
     assert_eq!(state.phase, UpdatePhase::Failed);
+    assert_eq!(state.failure, Some(UpdateFailureKind::InterruptedInstall));
     assert_eq!(
         state.message.as_deref(),
         Some("上次更新安装未完成，当前版本仍可使用")

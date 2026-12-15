@@ -46,6 +46,10 @@ struct PreloadJob {
     from_tag: String,
     to_tag: String,
     phase: PreloadJournalPhase,
+    /// Total bytes of the preload bundle set, persisted so a restored card can
+    /// show the real size. Older journals lack this field and default to 0.
+    #[serde(default)]
+    download_bytes: u64,
 }
 
 impl PreloadJob {
@@ -78,6 +82,7 @@ impl PreloadJob {
             from_tag: String::new(),
             to_tag: String::new(),
             phase: PreloadJournalPhase::Downloading,
+            download_bytes: 0,
         }
     }
 
@@ -139,6 +144,7 @@ pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PendingPreload>, S
             current: job.from_tag,
             target: job.to_tag,
             downloaded: job.phase == PreloadJournalPhase::Downloaded,
+            download_bytes: job.download_bytes,
         }),
     )
 }
@@ -383,6 +389,7 @@ pub(crate) fn download(
     job.from_tag.clone_from(&current);
     job.to_tag.clone_from(&target);
     job.phase = PreloadJournalPhase::Downloading;
+    job.download_bytes = plan.download_bytes;
     job.save(&journal)?;
 
     let downloaded = runtime.block_on(download_bundles(
@@ -1054,6 +1061,7 @@ mod tests {
             pending(&fixture.app_data)?.ok_or_else(|| "missing preload journal".to_owned())?;
         assert!(saved.downloaded);
         assert_eq!(saved.target, "7.3.0");
+        assert_eq!(saved.download_bytes, fixture.bundle_len);
         // A later check sees the staged bytes and still applies nothing.
         assert_eq!(
             fixture.check()?,
@@ -1082,6 +1090,7 @@ mod tests {
         let saved =
             pending(&fixture.app_data)?.ok_or_else(|| "missing preload journal".to_owned())?;
         assert!(!saved.downloaded);
+        assert_eq!(saved.download_bytes, fixture.bundle_len);
 
         // Stage the correct bundle by hand, then make the network copy fail:
         // the resume must reuse the verified staging instead of fetching.
@@ -1096,6 +1105,35 @@ mod tests {
         ));
         assert_eq!(fixture.bundle_requests(), 0);
         fixture.assert_untouched()?;
+        fixture.clean()
+    }
+
+    #[test]
+    fn legacy_journal_without_download_bytes_still_loads() -> Result<(), String> {
+        let fixture = fixture(None)?;
+        let journal = journal_path(&fixture.app_data);
+        let legacy = serde_json::json!({
+            "id": "123",
+            "directory": fixture.game,
+            "from_tag": "7.2.0",
+            "to_tag": "7.3.0",
+            "phase": "downloading"
+        });
+        fs::write(
+            &journal,
+            serde_json::to_vec(&legacy).map_err(|e| e.to_string())?,
+        )
+        .map_err(io_error)?;
+        assert_eq!(
+            pending(&fixture.app_data)?,
+            Some(PendingPreload {
+                directory: fixture.game.clone(),
+                current: "7.2.0".into(),
+                target: "7.3.0".into(),
+                downloaded: false,
+                download_bytes: 0,
+            })
+        );
         fixture.clean()
     }
 

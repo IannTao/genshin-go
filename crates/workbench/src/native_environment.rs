@@ -1,6 +1,9 @@
 #[cfg(target_os = "windows")]
 use crate::launcher::MiyoushePort;
-use crate::launcher::{DesktopHost, DirectoryChoice, DirectoryPurpose, GameLaunch};
+use crate::launcher::{
+    DesktopHost, DirectoryChoice, DirectoryPurpose, ElevatedRestartError, ElevationStatus,
+    GameLaunch, StartupElevationBlock,
+};
 use crate::settings::Settings;
 use std::{
     fs,
@@ -19,6 +22,11 @@ mod inject;
 mod process;
 
 #[cfg(target_os = "windows")]
+pub(crate) fn prepare_desktop_environment() {
+    process::prepare_desktop_environment();
+}
+
+#[cfg(target_os = "windows")]
 pub(crate) fn prepare_desktop_host() -> Option<i32> {
     process::prepare_desktop_host()
 }
@@ -27,6 +35,14 @@ pub(crate) fn prepare_desktop_host() -> Option<i32> {
 #[cfg(target_os = "windows")]
 pub(crate) fn is_process_elevated() -> bool {
     inject::is_process_elevated()
+}
+
+/// Shared elevated self-restart used by the settings switch and the repair prompt.
+#[cfg(target_os = "windows")]
+fn restart_elevated_launcher() -> Result<(), ElevatedRestartError> {
+    process::restart_elevated()?;
+    nsh_core::element::desktop::quit();
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -369,6 +385,9 @@ impl DesktopHost for NativeDesktopHost {
             Box::pin(async move {
                 match nsh_core::element::desktop::set_launch_at_login(enabled).await {
                     Ok(()) => {
+                        if enabled {
+                            mark_login_item_start();
+                        }
                         let active = nsh_core::element::desktop::launch_at_login().await;
                         if enabled && !active {
                             return Err(
@@ -398,6 +417,49 @@ impl DesktopHost for NativeDesktopHost {
             Box::pin(async { Err("当前平台不支持开机自启".into()) })
         }
     }
+
+    fn elevation_status(&self) -> ElevationStatus {
+        #[cfg(target_os = "windows")]
+        {
+            if is_process_elevated() {
+                ElevationStatus::Elevated
+            } else {
+                ElevationStatus::Standard
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            ElevationStatus::Unsupported
+        }
+    }
+
+    fn restart_elevated(&self) -> Result<(), ElevatedRestartError> {
+        #[cfg(target_os = "windows")]
+        {
+            restart_elevated_launcher()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Err(ElevatedRestartError::Unsupported)
+        }
+    }
+
+    fn startup_elevation_block(&self) -> Option<StartupElevationBlock> {
+        #[cfg(target_os = "windows")]
+        {
+            if process::launched_at_login() {
+                Some(StartupElevationBlock::LaunchedAtLogin)
+            } else if process::launched_via_handoff() {
+                Some(StartupElevationBlock::HandoffLoopGuard)
+            } else {
+                None
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            None
+        }
+    }
 }
 
 /// Whether this process is the packaged standalone app, the only run with a
@@ -410,6 +472,160 @@ fn login_item_available() -> bool {
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join("nsh/app.json").is_file()))
             .unwrap_or(false)
+}
+
+/// Login-item commands start this executable with a marker so the app knows
+/// the launch came from Windows logon and keeps it non-elevated.
+#[cfg(target_os = "windows")]
+const LOGIN_RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+#[cfg(target_os = "windows")]
+fn with_login_start_marker(command: &str) -> String {
+    let trimmed = command.trim_end();
+    if trimmed.ends_with(process::LOGIN_START_FLAG) {
+        trimmed.to_owned()
+    } else {
+        format!("{trimmed} {}", process::LOGIN_START_FLAG)
+    }
+}
+
+/// Adds the logon marker to the existing Run value written by NSH.
+///
+/// NSH and the installer both compare the quoted executable path and ignore
+/// trailing arguments, so the login item still reads as enabled and is removed
+/// by disabling it or uninstalling.
+#[cfg(target_os = "windows")]
+fn mark_login_item_start() {
+    if std::env::var_os("NSH_APP_DIR").is_some() {
+        return;
+    }
+    let Some(id) = login_item_app_id() else {
+        return;
+    };
+    match read_login_run_value(&id) {
+        Ok(Some(command)) => {
+            let marked = with_login_start_marker(&command);
+            if marked != command
+                && let Err(error) = write_login_run_value(&id, &marked)
+            {
+                log::warn!("为开机自启写入登录启动标记失败：{error}");
+            }
+        }
+        Ok(None) => {}
+        Err(error) => log::warn!("读取开机自启登录项失败：{error}"),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn login_item_app_id() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let manifest = exe.parent()?.join("nsh/app.json");
+    let text = fs::read_to_string(manifest).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    value
+        .get("id")?
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
+#[cfg(target_os = "windows")]
+fn read_login_run_value(name: &str) -> Result<Option<String>, String> {
+    use windows::Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_UNSUPPORTED_TYPE, WIN32_ERROR},
+        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW},
+    };
+    use windows::core::HSTRING;
+    let key = HSTRING::from(LOGIN_RUN_KEY);
+    let value = HSTRING::from(name);
+    let get = |data: Option<&mut Vec<u8>>, size: &mut u32| {
+        #[expect(unsafe_code, reason = "Reads a REG_SZ login-item value from HKCU")]
+        unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                &value,
+                RRF_RT_REG_SZ,
+                None,
+                data.map(|bytes| bytes.as_mut_ptr().cast()),
+                Some(size),
+            )
+        }
+    };
+    let missing =
+        |code: WIN32_ERROR| code == ERROR_FILE_NOT_FOUND || code == ERROR_UNSUPPORTED_TYPE;
+    let mut size = 0_u32;
+    let code = get(None, &mut size);
+    if missing(code) {
+        return Ok(None);
+    }
+    if code.is_err() {
+        return Err(format!("读取登录项失败（错误码 {}）", code.0));
+    }
+    for _ in 0..3 {
+        let mut data = vec![0_u8; size as usize];
+        let code = get(Some(&mut data), &mut size);
+        if missing(code) {
+            return Ok(None);
+        }
+        if code.is_ok() {
+            data.truncate(size as usize);
+            let units: Vec<u16> = data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|bytes| u16::from_le_bytes(*bytes))
+                .collect();
+            let len = units
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(units.len());
+            return Ok(Some(String::from_utf16_lossy(&units[..len])));
+        }
+        if code != ERROR_MORE_DATA {
+            return Err(format!("读取登录项失败（错误码 {}）", code.0));
+        }
+    }
+    Err("登录项内容持续变化，未能读取".into())
+}
+
+#[cfg(target_os = "windows")]
+fn write_login_run_value(name: &str, value: &str) -> Result<(), String> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+    use windows::core::HSTRING;
+    let data: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
+    let byte_len =
+        u32::try_from(data.len().saturating_mul(2)).map_err(|_| "登录项内容过长".to_owned())?;
+    #[expect(unsafe_code, reason = "Writes a REG_SZ login-item value to HKCU")]
+    let code = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(LOGIN_RUN_KEY),
+            &HSTRING::from(name),
+            REG_SZ.0,
+            Some(data.as_ptr().cast()),
+            byte_len,
+        )
+    };
+    if code.is_err() {
+        return Err(format!("写入登录项失败（错误码 {}）", code.0));
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod login_marker_tests {
+    use super::*;
+
+    #[test]
+    fn login_marker_is_appended_once_and_preserves_the_quoted_path() {
+        assert_eq!(
+            with_login_start_marker("\"C:\\Apps\\Genshin-Go.exe\""),
+            "\"C:\\Apps\\Genshin-Go.exe\" --internal-login-start"
+        );
+        let marked = with_login_start_marker("\"C:\\Apps\\Genshin-Go.exe\"");
+        assert_eq!(with_login_start_marker(&marked), marked);
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -528,10 +744,8 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
     }
 
     fn restart_elevated(&self) -> Result<(), String> {
-        process::restart_elevated()?;
         // The saved task (needs_elevation) is resumed by the elevated instance.
-        nsh_core::element::desktop::quit();
-        Ok(())
+        restart_elevated_launcher().map_err(|error| error.message())
     }
 
     fn pending_preload(

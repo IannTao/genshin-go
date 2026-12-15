@@ -11,7 +11,9 @@
 //! Tests never replace anything: `GENSHIN_GO_APP_UPDATE_APPLY=noop` stages the
 //! archive (which validates it) and drops it again.
 
-use super::{UpdatePhase, UpdateState, available_bytes, load_state, unix_now};
+use super::{
+    UpdateError, UpdateFailureKind, UpdatePhase, UpdateState, available_bytes, load_state, unix_now,
+};
 use crate::local_db::AppDataDir;
 use genshin_go_core::local_db::atomic_write;
 use nsh_updater::install::Installation;
@@ -108,7 +110,10 @@ pub(super) fn app_updates_dir() -> Option<PathBuf> {
 /// The release pipeline writes the same limits into
 /// `scripts/assert-app-package.ps1`; a rejected archive never reaches the
 /// installed app, and a failed `stage` leaves the current version untouched.
-pub(super) fn audit_archive(resolved: &ResolvedInstallation, archive: &Path) -> Result<(), String> {
+pub(super) fn audit_archive(
+    resolved: &ResolvedInstallation,
+    archive: &Path,
+) -> Result<(), UpdateError> {
     audit_archive_with_limits(resolved, archive, MAX_ENTRIES, MAX_UNPACKED)
 }
 
@@ -117,40 +122,43 @@ fn audit_archive_with_limits(
     archive: &Path,
     max_entries: usize,
     max_unpacked: u64,
-) -> Result<(), String> {
+) -> Result<(), UpdateError> {
     let root_name = resolved
         .root
         .file_name()
         .and_then(OsStr::to_str)
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| "应用目录名称无效".to_owned())?;
+        .ok_or_else(|| invalid_archive("应用目录名称无效"))?;
     let executable = resolved
         .executable
         .strip_prefix(&resolved.root)
-        .map_err(|_| "可执行文件不在应用目录内".to_owned())?;
+        .map_err(|_| invalid_archive("可执行文件不在应用目录内"))?;
     let expected_executable = format!(
         "{root_name}/{}",
         executable.to_string_lossy().replace('\\', "/")
     );
-    let file = File::open(archive).map_err(|error| format!("打开更新包失败：{error}"))?;
-    let mut zip =
-        zip::ZipArchive::new(file).map_err(|error| format!("更新包不是有效 zip：{error}"))?;
+    let file =
+        File::open(archive).map_err(|error| storage_error(format!("打开更新包失败：{error}")))?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|error| invalid_archive(format!("更新包不是有效 zip：{error}")))?;
     let entries = zip.len();
     if entries == 0 {
-        return Err("更新包为空".into());
+        return Err(invalid_archive("更新包为空"));
     }
     if entries > max_entries {
-        return Err(format!("更新包条目过多（{entries}），已拒绝安装"));
+        return Err(invalid_archive(format!(
+            "更新包条目过多（{entries}），已拒绝安装"
+        )));
     }
     let mut total = 0_u64;
     let mut executable_found = false;
     for index in 0..entries {
         let entry = zip
             .by_index(index)
-            .map_err(|error| format!("读取更新包条目失败：{error}"))?;
+            .map_err(|error| invalid_archive(format!("读取更新包条目失败：{error}")))?;
         let name = entry
             .name()
-            .map_err(|error| format!("读取更新包条目失败：{error}"))?
+            .map_err(|error| invalid_archive(format!("读取更新包条目失败：{error}")))?
             .into_owned();
         if entry.is_symlink()
             || entry
@@ -158,30 +166,32 @@ fn audit_archive_with_limits(
                 .is_some_and(|mode| mode & 0o170_000 == 0o120_000)
             || entry.external_attributes() & 0x400 != 0
         {
-            return Err(format!("更新包包含链接条目：{name}"));
+            return Err(invalid_archive(format!("更新包包含链接条目：{name}")));
         }
         let normalized = name.replace('\\', "/");
         validate_entry(&normalized, root_name)?;
         total = total.saturating_add(entry.size());
         if total > max_unpacked {
-            return Err("更新包解压体积超过 2 GiB，已拒绝安装".into());
+            return Err(invalid_archive("更新包解压体积超过 2 GiB，已拒绝安装"));
         }
         if normalized == expected_executable && !entry.is_dir() {
             executable_found = true;
         }
     }
     if !executable_found {
-        return Err(format!("更新包缺少可执行文件 {expected_executable}"));
+        return Err(invalid_archive(format!(
+            "更新包缺少可执行文件 {expected_executable}"
+        )));
     }
     Ok(())
 }
 
-fn validate_entry(name: &str, root_name: &str) -> Result<(), String> {
+fn validate_entry(name: &str, root_name: &str) -> Result<(), UpdateError> {
     if name.is_empty() {
-        return Err("更新包包含空条目".into());
+        return Err(invalid_archive("更新包包含空条目"));
     }
     if name.starts_with('/') || name.starts_with('\\') {
-        return Err(format!("更新包包含绝对路径：{name}"));
+        return Err(invalid_archive(format!("更新包包含绝对路径：{name}")));
     }
     let segments = name
         .trim_end_matches(['/', '\\'])
@@ -191,18 +201,32 @@ fn validate_entry(name: &str, root_name: &str) -> Result<(), String> {
         .iter()
         .any(|segment| segment.is_empty() || *segment == "." || *segment == "..")
     {
-        return Err(format!("更新包包含穿越路径：{name}"));
+        return Err(invalid_archive(format!("更新包包含穿越路径：{name}")));
     }
     if segments.iter().any(|segment| segment.contains(':')) {
-        return Err(format!("更新包包含盘符路径：{name}"));
+        return Err(invalid_archive(format!("更新包包含盘符路径：{name}")));
     }
     if segments.first().copied() != Some(root_name) {
-        return Err(format!("更新包必须只有单一根目录 {root_name}/：{name}"));
+        return Err(invalid_archive(format!(
+            "更新包必须只有单一根目录 {root_name}/：{name}"
+        )));
     }
     if segments.len() < 2 && !name.ends_with(['/', '\\']) {
-        return Err(format!("更新包包含不安全的根条目：{name}"));
+        return Err(invalid_archive(format!("更新包包含不安全的根条目：{name}")));
     }
     Ok(())
+}
+
+fn invalid_archive(detail: impl Into<String>) -> UpdateError {
+    UpdateError::with_detail(UpdateFailureKind::InvalidArchive, detail)
+}
+
+fn storage_error(detail: impl Into<String>) -> UpdateError {
+    UpdateError::with_detail(UpdateFailureKind::Storage, detail)
+}
+
+fn rollback_error(detail: impl Into<String>) -> UpdateError {
+    UpdateError::with_detail(UpdateFailureKind::RollbackUnavailable, detail)
 }
 
 /// A rollback archive written before replacing the app.
@@ -222,19 +246,27 @@ pub(super) fn backup_current(
     root: &Path,
     rollback_dir: &Path,
     version: &Version,
-) -> Result<BackupArchive, String> {
+) -> Result<BackupArchive, UpdateError> {
     let root_name = root
         .file_name()
         .and_then(OsStr::to_str)
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| "应用目录名称无效".to_owned())?;
+        .ok_or_else(|| storage_error("应用目录名称无效"))?;
     let entries = collect_backup_entries(root, root_name)?;
     let total = entries.iter().map(|entry| entry.size).sum::<u64>();
-    fs::create_dir_all(rollback_dir).map_err(|error| format!("创建回滚目录失败：{error}"))?;
-    if available_bytes(rollback_dir)? < total.saturating_add(ROLLBACK_SPACE_MARGIN) {
+    fs::create_dir_all(rollback_dir)
+        .map_err(|error| storage_error(format!("创建回滚目录失败：{error}")))?;
+    let free = available_bytes(rollback_dir)
+        .map_err(|error| storage_error(format!("读取磁盘空间失败：{error}")))?;
+    if free < total.saturating_add(ROLLBACK_SPACE_MARGIN) {
         prune_rollbacks(rollback_dir, None);
-        if available_bytes(rollback_dir)? < total.saturating_add(ROLLBACK_SPACE_MARGIN) {
-            return Err("磁盘空间不足，无法备份当前版本，请清理后重试".into());
+        let free = available_bytes(rollback_dir)
+            .map_err(|error| storage_error(format!("读取磁盘空间失败：{error}")))?;
+        if free < total.saturating_add(ROLLBACK_SPACE_MARGIN) {
+            return Err(UpdateError::with_detail(
+                UpdateFailureKind::DiskFull,
+                "磁盘空间不足，无法备份当前版本，请清理后重试",
+            ));
         }
     }
     let file_name = rollback_file_name(version);
@@ -252,11 +284,12 @@ pub(super) fn backup_current(
         }
     };
     if destination.exists() {
-        fs::remove_file(&destination).map_err(|error| format!("替换旧回滚包失败：{error}"))?;
+        fs::remove_file(&destination)
+            .map_err(|error| storage_error(format!("替换旧回滚包失败：{error}")))?;
     }
     fs::rename(&part, &destination).map_err(|error| {
         let _ = fs::remove_file(&part);
-        format!("保存回滚包失败：{error}")
+        storage_error(format!("保存回滚包失败：{error}"))
     })?;
     prune_rollbacks(rollback_dir, Some(&destination));
     Ok(BackupArchive {
@@ -271,14 +304,15 @@ struct BackupEntry {
     size: u64,
 }
 
-fn collect_backup_entries(root: &Path, root_name: &str) -> Result<Vec<BackupEntry>, String> {
+fn collect_backup_entries(root: &Path, root_name: &str) -> Result<Vec<BackupEntry>, UpdateError> {
     let mut entries = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        let children =
-            fs::read_dir(&directory).map_err(|error| format!("读取应用目录失败：{error}"))?;
+        let children = fs::read_dir(&directory)
+            .map_err(|error| storage_error(format!("读取应用目录失败：{error}")))?;
         for child in children {
-            let child = child.map_err(|error| format!("读取应用目录失败：{error}"))?;
+            let child =
+                child.map_err(|error| storage_error(format!("读取应用目录失败：{error}")))?;
             let path = child.path();
             let name = child.file_name();
             let name_text = name.to_string_lossy();
@@ -288,20 +322,20 @@ fn collect_backup_entries(root: &Path, root_name: &str) -> Result<Vec<BackupEntr
             }
             let file_type = child
                 .file_type()
-                .map_err(|error| format!("读取应用目录条目失败：{error}"))?;
+                .map_err(|error| storage_error(format!("读取应用目录条目失败：{error}")))?;
             if file_type.is_symlink() {
                 continue;
             }
             let relative = path
                 .strip_prefix(root)
-                .map_err(|_| "应用目录条目不在应用目录内".to_owned())?;
+                .map_err(|_| storage_error("应用目录条目不在应用目录内"))?;
             if file_type.is_dir() {
                 pending.push(path);
                 continue;
             }
             let size = child
                 .metadata()
-                .map_err(|error| format!("读取应用目录条目失败：{error}"))?
+                .map_err(|error| storage_error(format!("读取应用目录条目失败：{error}")))?
                 .len();
             let name = format!(
                 "{root_name}/{}",
@@ -318,34 +352,36 @@ fn collect_backup_entries(root: &Path, root_name: &str) -> Result<Vec<BackupEntr
     Ok(entries)
 }
 
-fn write_rollback_archive(entries: &[BackupEntry], destination: &Path) -> Result<(), String> {
-    let file = File::create(destination).map_err(|error| format!("创建回滚包失败：{error}"))?;
+fn write_rollback_archive(entries: &[BackupEntry], destination: &Path) -> Result<(), UpdateError> {
+    let file = File::create(destination)
+        .map_err(|error| storage_error(format!("创建回滚包失败：{error}")))?;
     let mut writer = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     for entry in entries {
         writer
             .start_file(&entry.name, options)
-            .map_err(|error| format!("写入回滚包失败：{error}"))?;
-        let mut source =
-            File::open(&entry.source).map_err(|error| format!("读取应用文件失败：{error}"))?;
+            .map_err(|error| storage_error(format!("写入回滚包失败：{error}")))?;
+        let mut source = File::open(&entry.source)
+            .map_err(|error| storage_error(format!("读取应用文件失败：{error}")))?;
         std::io::copy(&mut source, &mut writer)
-            .map_err(|error| format!("写入回滚包失败：{error}"))?;
+            .map_err(|error| storage_error(format!("写入回滚包失败：{error}")))?;
     }
     writer
         .finish()
-        .map_err(|error| format!("写入回滚包失败：{error}"))?;
+        .map_err(|error| storage_error(format!("写入回滚包失败：{error}")))?;
     Ok(())
 }
 
-fn file_sha256(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path).map_err(|error| format!("读取回滚包失败：{error}"))?;
+fn file_sha256(path: &Path) -> Result<String, UpdateError> {
+    let mut file =
+        File::open(path).map_err(|error| storage_error(format!("读取回滚包失败：{error}")))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
         let read = file
             .read(&mut buffer)
-            .map_err(|error| format!("读取回滚包失败：{error}"))?;
+            .map_err(|error| storage_error(format!("读取回滚包失败：{error}")))?;
         if read == 0 {
             break;
         }
@@ -365,20 +401,27 @@ fn rollback_version(name: &str) -> Option<Version> {
 }
 
 /// Verifies a recorded rollback archive: its name, hash and readability.
-pub(super) fn verify_rollback(path: &Path, sha256: &str, version: &Version) -> Result<(), String> {
+pub(super) fn verify_rollback(
+    path: &Path,
+    sha256: &str,
+    version: &Version,
+) -> Result<(), UpdateError> {
     let name = path
         .file_name()
         .and_then(OsStr::to_str)
-        .ok_or_else(|| "回滚包名称无效".to_owned())?;
+        .ok_or_else(|| rollback_error("回滚包名称无效"))?;
     if name != rollback_file_name(version) {
-        return Err("回滚包名称与记录的版本不符".into());
+        return Err(rollback_error("回滚包名称与记录的版本不符"));
     }
     if !path.is_file() {
-        return Err("回滚包已不存在，请重新检查更新".into());
+        return Err(rollback_error("回滚包已不存在，请重新检查更新"));
     }
     let actual = file_sha256(path)?;
     if !actual.eq_ignore_ascii_case(sha256) {
-        return Err("回滚包校验失败，已拒绝回滚".into());
+        return Err(UpdateError::with_detail(
+            UpdateFailureKind::RollbackVerification,
+            "回滚包校验失败，已拒绝回滚",
+        ));
     }
     Ok(())
 }
@@ -442,10 +485,11 @@ pub(super) struct InstallLock {
 
 impl InstallLock {
     /// Takes `updates/.lock`, taking over a lock left by a dead process.
-    pub(super) fn acquire(path: &Path) -> Result<Self, String> {
+    pub(super) fn acquire(path: &Path) -> Result<Self, UpdateError> {
         let pid = std::process::id();
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| format!("创建更新目录失败：{error}"))?;
+            fs::create_dir_all(parent)
+                .map_err(|error| storage_error(format!("创建更新目录失败：{error}")))?;
         }
         for _ in 0..2 {
             match OpenOptions::new().write(true).create_new(true).open(path) {
@@ -461,16 +505,22 @@ impl InstallLock {
                         .ok()
                         .and_then(|text| text.trim().parse::<u32>().ok());
                     if owner.is_some_and(|owner| !process_exited(owner)) {
-                        return Err(
-                            "另一个 Genshin-Go 窗口正在安装更新，请关闭其他窗口后重试".into()
-                        );
+                        return Err(UpdateError::with_detail(
+                            UpdateFailureKind::Busy,
+                            "另一个 Genshin-Go 窗口正在安装更新，请关闭其他窗口后重试",
+                        ));
                     }
                     let _ = fs::remove_file(path);
                 }
-                Err(error) => return Err(format!("创建更新锁失败：{error}")),
+                Err(error) => {
+                    return Err(storage_error(format!("创建更新锁失败：{error}")));
+                }
             }
         }
-        Err("无法获取更新锁，请关闭其他 Genshin-Go 窗口后重试".into())
+        Err(UpdateError::with_detail(
+            UpdateFailureKind::Busy,
+            "无法获取更新锁，请关闭其他 Genshin-Go 窗口后重试",
+        ))
     }
 }
 
@@ -548,7 +598,7 @@ pub(super) fn wait_for_parent_exit(pid: u32, timeout: Duration) -> Result<(), St
 pub(super) fn apply_installation(
     resolved: &ResolvedInstallation,
     archive: &Path,
-) -> Result<Option<PathBuf>, String> {
+) -> Result<Option<PathBuf>, UpdateError> {
     let staged = resolved
         .installation
         .stage(archive)
@@ -563,34 +613,46 @@ pub(super) fn apply_installation(
         .map_err(|error| install_error(&error))
 }
 
-fn install_error(error: &nsh_updater::Error) -> String {
+fn install_error(error: &nsh_updater::Error) -> UpdateError {
     if let nsh_updater::Error::Io(io) = &error {
         if matches!(io.raw_os_error(), Some(5 | 32 | 33)) {
-            return "更新文件正被占用，请关闭其他 Genshin-Go 窗口后重试".into();
+            return UpdateError::with_detail(
+                UpdateFailureKind::Busy,
+                "更新文件正被占用，请关闭其他 Genshin-Go 窗口后重试",
+            );
         }
         if io.kind() == std::io::ErrorKind::PermissionDenied {
-            return "没有写入应用目录的权限，请从发布页手动下载新版本".into();
+            return UpdateError::with_detail(
+                UpdateFailureKind::ReadOnlyDirectory,
+                "没有写入应用目录的权限，请从发布页手动下载新版本",
+            );
         }
     }
-    format!("安装更新失败：{error}")
+    UpdateError::with_detail(UpdateFailureKind::Helper, format!("安装更新失败：{error}"))
 }
 
 /// Starts the new executable after a successful swap.
-pub(super) fn start_installed(executable: &Path) -> Result<(), String> {
+pub(super) fn start_installed(executable: &Path) -> Result<(), UpdateError> {
     let mut command = Command::new(executable);
     if let Some(directory) = executable.parent() {
         command.current_dir(directory);
     }
-    command
-        .spawn()
-        .map(drop)
-        .map_err(|error| format!("启动新版本失败：{error}"))
+    command.spawn().map(drop).map_err(|error| {
+        UpdateError::with_detail(
+            UpdateFailureKind::Helper,
+            format!("启动新版本失败：{error}"),
+        )
+    })
 }
 
 /// Starts the hidden helper that replaces the app once this process exits.
-pub(super) fn spawn_helper(archive: &Path) -> Result<u32, String> {
-    let executable =
-        std::env::current_exe().map_err(|error| format!("无法定位启动器路径：{error}"))?;
+pub(super) fn spawn_helper(archive: &Path) -> Result<u32, UpdateError> {
+    let executable = std::env::current_exe().map_err(|error| {
+        UpdateError::with_detail(
+            UpdateFailureKind::Helper,
+            format!("无法定位启动器路径：{error}"),
+        )
+    })?;
     let mut command = Command::new(executable);
     command
         .arg(HELPER_FLAG)
@@ -601,10 +663,12 @@ pub(super) fn spawn_helper(archive: &Path) -> Result<u32, String> {
         use std::os::windows::process::CommandExt as _;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    command
-        .spawn()
-        .map(|child| child.id())
-        .map_err(|error| format!("无法启动更新 helper：{error}"))
+    command.spawn().map(|child| child.id()).map_err(|error| {
+        UpdateError::with_detail(
+            UpdateFailureKind::Helper,
+            format!("无法启动更新 helper：{error}"),
+        )
+    })
 }
 
 /// Runs the `--internal-update-apply` helper and returns its exit code.
@@ -615,17 +679,22 @@ pub(crate) fn run_helper(parent_pid: u32, archive: &Path) -> i32 {
     match helper_inner(parent_pid, archive) {
         Ok(()) => 0,
         Err(error) => {
-            log_helper(&error);
+            log_helper(error.detail());
             1
         }
     }
 }
 
-fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), String> {
-    let resolved =
-        current_installation().ok_or_else(|| "当前运行方式不支持应用内更新".to_owned())?;
+fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), UpdateError> {
+    let resolved = current_installation().ok_or_else(|| {
+        UpdateError::with_detail(
+            UpdateFailureKind::UnsupportedInstall,
+            "当前运行方式不支持应用内更新",
+        )
+    })?;
     let updates_dir = app_updates_dir();
-    wait_for_parent_exit(parent_pid, PARENT_EXIT_TIMEOUT)?;
+    wait_for_parent_exit(parent_pid, PARENT_EXIT_TIMEOUT)
+        .map_err(|detail| UpdateError::with_detail(UpdateFailureKind::Helper, detail))?;
     resolved.installation.remove_leftovers();
     let lock = updates_dir
         .as_deref()
@@ -643,6 +712,7 @@ fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), String> {
                     let _ = fs::remove_file(archive);
                 }
                 state.phase = UpdatePhase::Done;
+                state.failure = None;
                 state.message = Some(installed_message(executable.as_deref(), &resolved.root));
                 save_state(directory, &state);
             }
@@ -655,7 +725,8 @@ fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), String> {
         Err(error) => {
             if let Some(directory) = updates_dir.as_deref() {
                 state.phase = UpdatePhase::Failed;
-                state.message = Some(format!("安装更新失败，已保留原版本：{error}"));
+                state.failure = Some(error.kind());
+                state.message = Some(error.player_message().to_owned());
                 save_state(directory, &state);
             }
             Err(error)
