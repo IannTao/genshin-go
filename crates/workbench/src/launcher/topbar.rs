@@ -1,4 +1,4 @@
-use super::WorkbenchAppearance;
+use super::PreferencesController;
 use genshin_go_ui::components::{IconSize, icon_button, icon_svg};
 use genshin_go_ui::icons;
 use genshin_go_ui::tokens::{INK, SURFACE};
@@ -16,7 +16,7 @@ use nsh_core::prelude::*;
 /// spacing, so no control is drawn under them and the same space is the drag
 /// region. The whole row drags the window and a double click maximizes it, as
 /// the system's title bar does; the buttons inside still take their presses.
-pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
+pub(super) fn topbar(appearance: PreferencesController) -> View {
     let sidebar_toggle = icon_button(
         "launcher-sidebar-toggle",
         move || {
@@ -42,14 +42,14 @@ pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
     let theme_toggle = icon_button(
         "launcher-theme-toggle",
         move || {
-            if WorkbenchAppearance::is_dark() {
+            if PreferencesController::is_dark() {
                 "切换浅色模式"
             } else {
                 "切换深色模式"
             }
         },
         move || AccessibilityState {
-            pressed: Some(if WorkbenchAppearance::is_dark() {
+            pressed: Some(if PreferencesController::is_dark() {
                 Checked::True
             } else {
                 Checked::False
@@ -57,7 +57,7 @@ pub(super) fn topbar(appearance: WorkbenchAppearance) -> View {
             ..Default::default()
         },
         move || {
-            if WorkbenchAppearance::is_dark() {
+            if PreferencesController::is_dark() {
                 icons::SUN
             } else {
                 icons::MOON

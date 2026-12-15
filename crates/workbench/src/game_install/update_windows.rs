@@ -580,9 +580,20 @@ pub(super) async fn download_bundles(
             .category(&bundle.category)
             .ok_or_else(|| format!("增量构建缺少 {} 资源", bundle.category))?;
         let url = category.diff_url(id)?;
-        let bytes = transfer.get(&url, bundle.size).await?;
-        update::verify_bundle(bundle, &bytes)?;
-        atomic_write(&path, &bytes)?;
+        let partial = bundles.join(format!("{id}.part"));
+        if transfer
+            .get_file(&url, &partial, bundle.size, &|| control.is_paused())
+            .await?
+            == sophon::FileDownload::Paused
+        {
+            return Ok(false);
+        }
+        let bytes = tokio::fs::read(&partial).await.map_err(io_error)?;
+        if let Err(error) = update::verify_bundle(bundle, &bytes) {
+            let _ = tokio::fs::remove_file(&partial).await;
+            return Err(error);
+        }
+        tokio::fs::rename(&partial, &path).await.map_err(io_error)?;
         written = written.saturating_add(bundle.size);
         control.report(written, plan.download_bytes);
     }
@@ -1295,6 +1306,14 @@ mod tests {
         assert!(!fixture.game.join("new.bin").exists());
         let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
         assert!(config.contains("game_version=7.2.0"), "{config}");
+        let job =
+            UpdateJob::load(&journal_path(&fixture.app_data))?.ok_or("missing update journal")?;
+        let bundles = job.stage()?.join("bundles");
+        assert!(!bundles.join("bundle1").exists());
+        assert!(
+            !bundles.join("bundle1.part").exists(),
+            "corrupt partial bundle must be discarded"
+        );
         fixture.clean()
     }
 

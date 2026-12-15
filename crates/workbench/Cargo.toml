@@ -60,6 +60,6 @@ futures-util = "0.3"
 prost = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 zstd = "0.14"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 url = "2"
 rusqlite = { version = "0.38", features = ["bundled"] }

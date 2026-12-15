@@ -2,7 +2,14 @@ use futures_util::{StreamExt, stream};
 use prost::Message;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{future::Future, io::Read, pin::Pin, time::Duration};
+use std::{
+    future::Future,
+    io::{Read, SeekFrom},
+    path::Path,
+    pin::Pin,
+    time::Duration,
+};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 const BRANCHES: &str = "https://hyp-api.mihoyo.com/hyp/hyp-connect/api/getGameBranches?launcher_id=jGHBHlcOq1&game_ids%5B%5D=1Z8W5NHUQb";
 const BUILD: &str = "https://api-takumi.mihoyo.com/downloader/sophon_chunk/api/getBuild";
@@ -10,6 +17,9 @@ const PATCH_BUILD: &str = "https://api-takumi.mihoyo.com/downloader/sophon_chunk
 const MANIFEST_LIMIT: u64 = 64 * 1024 * 1024;
 const CHUNK_LIMIT: u64 = 16 * 1024 * 1024;
 const CONCURRENCY: usize = 12;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+/// Maximum silence between response bytes, not a cap on the whole response.
+const READ_IDLE_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Deserialize)]
 struct Response<T> {
@@ -157,6 +167,15 @@ pub(crate) struct Chunk {
     pub(crate) size: u64,
 }
 
+/// Outcome of a resumable file transfer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileDownload {
+    /// Every byte was written to the partial path.
+    Complete,
+    /// The transfer stopped at a chunk boundary and kept its partial bytes.
+    Paused,
+}
+
 /// Fetch primitive used by the official downloader.
 pub(crate) trait Transfer {
     /// Reads at most `limit` bytes from `url`, returning a displayable error.
@@ -175,6 +194,33 @@ pub(crate) trait Transfer {
         let _ = (url, limit);
         Box::pin(async { Err("当前下载通道不支持官方增量清单请求".into()) })
     }
+
+    /// Streams `url` into `partial`, staying within `limit` bytes.
+    ///
+    /// Implementations may reuse bytes already present in `partial`. A
+    /// `Paused` result keeps those bytes for the next call; an error may also
+    /// leave a partial file that the caller can either resume or discard.
+    fn get_file<'a>(
+        &'a self,
+        url: &'a Url,
+        partial: &'a Path,
+        limit: u64,
+        paused: &'a (dyn Fn() -> bool + Sync),
+    ) -> Pin<Box<dyn Future<Output = Result<FileDownload, String>> + 'a>> {
+        Box::pin(async move {
+            if paused() {
+                return Ok(FileDownload::Paused);
+            }
+            let bytes = self.get(url, limit).await?;
+            if bytes.len() as u64 > limit {
+                return Err("下载内容超出清单声明的大小".into());
+            }
+            tokio::fs::write(partial, &bytes)
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(FileDownload::Complete)
+        })
+    }
 }
 
 /// Production HTTP transport for the official Sophon CDN.
@@ -183,12 +229,17 @@ pub(crate) struct HttpTransfer {
 }
 
 impl HttpTransfer {
-    /// Builds the no-redirect, bounded-timeout client used by official downloads.
+    /// Builds the no-redirect client with bounded connect and read-idle waits.
     pub(crate) fn new() -> Result<Self, String> {
+        Self::with_timeouts(CONNECT_TIMEOUT, READ_IDLE_TIMEOUT)
+    }
+
+    /// Builds the HTTP client with explicit connect and read-idle timeouts.
+    fn with_timeouts(connect: Duration, read_idle: Duration) -> Result<Self, String> {
         Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(25))
+            .connect_timeout(connect)
+            .read_timeout(read_idle)
             .build()
             .map(|client| Self { client })
             .map_err(|error| error.to_string())
@@ -211,6 +262,16 @@ impl Transfer for HttpTransfer {
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
         Box::pin(post_http(&self.client, url, limit))
     }
+
+    fn get_file<'a>(
+        &'a self,
+        url: &'a Url,
+        partial: &'a Path,
+        limit: u64,
+        paused: &'a (dyn Fn() -> bool + Sync),
+    ) -> Pin<Box<dyn Future<Output = Result<FileDownload, String>> + 'a>> {
+        Box::pin(download_http(&self.client, url, partial, limit, paused))
+    }
 }
 
 const RETRY_DELAYS: [u64; 4] = [500, 2_000, 5_000, 10_000];
@@ -221,14 +282,8 @@ async fn get_http(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, Str
             Ok(Some(bytes)) => return Ok(bytes),
             Ok(None) => return Err("下载内容超出清单声明的大小".into()),
             Err(error) => {
-                let retryable = error.is_timeout()
-                    || error.is_connect()
-                    || error.is_body()
-                    || error
-                        .status()
-                        .is_some_and(|status| status.as_u16() == 429 || status.is_server_error());
-                if !retryable || attempt == RETRY_DELAYS.len() {
-                    return Err(error.without_url().to_string());
+                if !retryable_http_error(&error) || attempt == RETRY_DELAYS.len() {
+                    return Err(display_http_error(error));
                 }
                 tokio::time::sleep(Duration::from_millis(delay)).await;
             }
@@ -243,20 +298,32 @@ async fn post_http(client: &Client, url: &Url, limit: u64) -> Result<Vec<u8>, St
             Ok(Some(bytes)) => return Ok(bytes),
             Ok(None) => return Err("官方清单响应超出支持的大小".into()),
             Err(error) => {
-                let retryable = error.is_timeout()
-                    || error.is_connect()
-                    || error.is_body()
-                    || error
-                        .status()
-                        .is_some_and(|status| status.as_u16() == 429 || status.is_server_error());
-                if !retryable || attempt == RETRY_DELAYS.len() {
-                    return Err(error.without_url().to_string());
+                if !retryable_http_error(&error) || attempt == RETRY_DELAYS.len() {
+                    return Err(display_http_error(error));
                 }
                 tokio::time::sleep(Duration::from_millis(delay)).await;
             }
         }
     }
     Err("无法请求官方增量清单".into())
+}
+
+fn retryable_http_error(error: &reqwest::Error) -> bool {
+    error.is_timeout()
+        || error.is_connect()
+        || error.is_body()
+        || error.is_decode()
+        || error
+            .status()
+            .is_some_and(|status| status.as_u16() == 429 || status.is_server_error())
+}
+
+fn display_http_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "下载超时：长时间未收到响应数据".into()
+    } else {
+        error.without_url().to_string()
+    }
 }
 
 async fn post_once(
@@ -289,6 +356,154 @@ async fn get_once(
         bytes.extend_from_slice(&chunk);
     }
     Ok(Some(bytes))
+}
+
+enum FileFetchError {
+    Http(reqwest::Error),
+    TooLarge,
+    InvalidRange,
+    Io(String),
+}
+
+impl FileFetchError {
+    fn retryable(&self) -> bool {
+        matches!(self, Self::Http(error) if retryable_http_error(error))
+    }
+
+    fn into_message(self) -> String {
+        match self {
+            Self::Http(error) => display_http_error(error),
+            Self::TooLarge => "下载内容超出清单声明的大小".into(),
+            Self::InvalidRange => "服务器返回的断点续传范围无效".into(),
+            Self::Io(error) => error,
+        }
+    }
+}
+
+fn content_range_start(value: &str) -> Option<u64> {
+    let rest = value.strip_prefix("bytes ")?;
+    let (span, _) = rest.split_once('/')?;
+    let (start, _) = span.split_once('-')?;
+    start.parse().ok()
+}
+
+async fn download_http(
+    client: &Client,
+    url: &Url,
+    partial: &Path,
+    limit: u64,
+    paused: &(dyn Fn() -> bool + Sync),
+) -> Result<FileDownload, String> {
+    for (attempt, delay) in RETRY_DELAYS.iter().copied().chain(Some(0)).enumerate() {
+        match download_once(client, url, partial, limit, paused).await {
+            Ok(outcome) => return Ok(outcome),
+            Err(error) => {
+                if !error.retryable() || attempt == RETRY_DELAYS.len() {
+                    return Err(error.into_message());
+                }
+                if paused() {
+                    return Ok(FileDownload::Paused);
+                }
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+                if paused() {
+                    return Ok(FileDownload::Paused);
+                }
+            }
+        }
+    }
+    Err("无法下载官方资源".into())
+}
+
+async fn download_once(
+    client: &Client,
+    url: &Url,
+    partial: &Path,
+    limit: u64,
+    paused: &(dyn Fn() -> bool + Sync),
+) -> Result<FileDownload, FileFetchError> {
+    let offset = match tokio::fs::metadata(partial).await {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(FileFetchError::Io(error.to_string())),
+    };
+    if offset > limit {
+        let _ = tokio::fs::remove_file(partial).await;
+        return Err(FileFetchError::TooLarge);
+    }
+    if offset == limit {
+        return Ok(FileDownload::Complete);
+    }
+
+    let mut request = client.get(url.clone());
+    if offset > 0 {
+        request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(FileFetchError::Http)?
+        .error_for_status()
+        .map_err(FileFetchError::Http)?;
+    let append = if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        let start = response
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(content_range_start);
+        if offset == 0 || start != Some(offset) {
+            return Err(FileFetchError::InvalidRange);
+        }
+        true
+    } else {
+        false
+    };
+
+    let file = if append {
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(partial)
+            .await
+            .map_err(|error| FileFetchError::Io(error.to_string()))?;
+        file.seek(SeekFrom::Start(offset))
+            .await
+            .map_err(|error| FileFetchError::Io(error.to_string()))?;
+        file
+    } else {
+        tokio::fs::File::create(partial)
+            .await
+            .map_err(|error| FileFetchError::Io(error.to_string()))?
+    };
+    let mut writer = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
+    let mut written = if append { offset } else { 0 };
+    let mut response = response;
+    loop {
+        if paused() {
+            writer
+                .flush()
+                .await
+                .map_err(|error| FileFetchError::Io(error.to_string()))?;
+            return Ok(FileDownload::Paused);
+        }
+        let Some(chunk) = response.chunk().await.map_err(FileFetchError::Http)? else {
+            break;
+        };
+        let next = written.checked_add(chunk.len() as u64);
+        if next.is_none_or(|next| next > limit) {
+            drop(writer);
+            let _ = tokio::fs::remove_file(partial).await;
+            return Err(FileFetchError::TooLarge);
+        }
+        writer
+            .write_all(&chunk)
+            .await
+            .map_err(|error| FileFetchError::Io(error.to_string()))?;
+        written = next.unwrap_or(written);
+    }
+    writer
+        .flush()
+        .await
+        .map_err(|error| FileFetchError::Io(error.to_string()))?;
+    Ok(FileDownload::Complete)
 }
 
 async fn api<T: DeserializeOwned>(transfer: &dyn Transfer, url: &Url) -> Result<T, String> {
@@ -682,6 +897,18 @@ fn unpack(
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::{
+        fmt::Write as _,
+        fs,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
 
     fn download(prefix: &str, compression: u32) -> Result<Download, String> {
         serde_json::from_value(json!({
@@ -1003,6 +1230,426 @@ mod tests {
         );
         assert_eq!(delete.files[0].size, 512);
         assert_eq!(delete.files[0].md5, "0123456789abcdef0123456789abcdef");
+        Ok(())
+    }
+
+    struct TestDir {
+        path: std::path::PathBuf,
+    }
+
+    impl TestDir {
+        fn new(tag: &str) -> Result<Self, String> {
+            static SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+            let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "genshin-go-sophon-{tag}-{}-{nanos}-{sequence}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).map_err(|error| error.to_string())?;
+            Ok(Self { path })
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct ServeBehavior {
+        support_range: bool,
+        drop_after: Option<usize>,
+        stall_after: Option<usize>,
+        stall: Duration,
+    }
+
+    struct LoopbackServer {
+        url: Url,
+        task: tokio::task::JoinHandle<()>,
+        ranges: Arc<Mutex<Vec<Option<u64>>>>,
+    }
+
+    impl LoopbackServer {
+        fn ranges(&self) -> Vec<Option<u64>> {
+            self.ranges.lock().map_or_default(|ranges| ranges.clone())
+        }
+    }
+
+    impl Drop for LoopbackServer {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    fn request_range_start(request: &str) -> Option<u64> {
+        for line in request.lines() {
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("range")
+                && let Some(rest) = value.trim().strip_prefix("bytes=")
+                && let Some((start, _)) = rest.split_once('-')
+            {
+                return start.parse().ok();
+            }
+        }
+        None
+    }
+
+    async fn serve_connection(
+        mut socket: tokio::net::TcpStream,
+        body: &[u8],
+        chunk_size: usize,
+        delay: Duration,
+        behavior: &ServeBehavior,
+        request_index: usize,
+        ranges: &Mutex<Vec<Option<u64>>>,
+    ) -> Result<(), String> {
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        loop {
+            let read = socket
+                .read(&mut buffer)
+                .await
+                .map_err(|error| error.to_string())?;
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..read]);
+            if request.windows(4).any(|window| window == b"\r\n\r\n") || request.len() > 16 * 1024 {
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&request);
+        let range = request_range_start(&text);
+        if let Ok(mut ranges) = ranges.lock() {
+            ranges.push(range);
+        }
+        let start = range
+            .filter(|_| behavior.support_range && request_index > 0)
+            .and_then(|start| usize::try_from(start).ok())
+            .unwrap_or(0)
+            .min(body.len());
+        let partial = start > 0 && start < body.len();
+        let status = if partial {
+            "206 Partial Content"
+        } else {
+            "200 OK"
+        };
+        let mut headers = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
+            body.len() - start
+        );
+        if partial {
+            write!(
+                headers,
+                "Content-Range: bytes {start}-{}/{}\r\n",
+                body.len() - 1,
+                body.len()
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        headers.push_str("\r\n");
+        socket
+            .write_all(headers.as_bytes())
+            .await
+            .map_err(|error| error.to_string())?;
+
+        let drop_after = if request_index == 0 {
+            behavior.drop_after
+        } else {
+            None
+        };
+        let mut pieces = body[start..].chunks(chunk_size).peekable();
+        let mut sent = 0_usize;
+        while let Some(piece) = pieces.next() {
+            let take = drop_after.map_or(piece.len(), |limit| {
+                limit.saturating_sub(sent).min(piece.len())
+            });
+            if take > 0 {
+                socket
+                    .write_all(&piece[..take])
+                    .await
+                    .map_err(|error| error.to_string())?;
+                sent += take;
+            }
+            if behavior.stall_after.is_some_and(|limit| sent >= limit)
+                && behavior.stall > Duration::ZERO
+            {
+                tokio::time::sleep(behavior.stall).await;
+                if drop_after.is_some() {
+                    return Ok(());
+                }
+            }
+            if drop_after.is_some_and(|limit| sent >= limit) {
+                return Ok(());
+            }
+            if pieces.peek().is_some() && delay > Duration::ZERO {
+                tokio::time::sleep(delay).await;
+            }
+        }
+        Ok(())
+    }
+
+    async fn loopback_server(
+        body: Vec<u8>,
+        chunk_size: usize,
+        delay: Duration,
+        behavior: ServeBehavior,
+    ) -> Result<LoopbackServer, String> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .map_err(|error| error.to_string())?;
+        let address = listener.local_addr().map_err(|error| error.to_string())?;
+        let url =
+            Url::parse(&format!("http://{address}/bundle")).map_err(|error| error.to_string())?;
+        let ranges = Arc::new(Mutex::new(Vec::new()));
+        let server_ranges = Arc::clone(&ranges);
+        let task = tokio::spawn(async move {
+            let mut request_index = 0_usize;
+            while let Ok((socket, _)) = listener.accept().await {
+                let _ = serve_connection(
+                    socket,
+                    &body,
+                    chunk_size,
+                    delay,
+                    &behavior,
+                    request_index,
+                    &server_ranges,
+                )
+                .await;
+                request_index += 1;
+            }
+        });
+        Ok(LoopbackServer { url, task, ranges })
+    }
+
+    fn test_transfer(read_idle: Duration) -> Result<HttpTransfer, String> {
+        HttpTransfer::with_timeouts(Duration::from_secs(1), read_idle)
+    }
+
+    #[tokio::test]
+    async fn slow_response_longer_than_read_idle_timeout_succeeds_while_chunks_keep_arriving()
+    -> Result<(), String> {
+        let body: Vec<u8> = (0..80 * 1024)
+            .map(|index| u8::try_from(index % 251).unwrap_or_default())
+            .collect();
+        let server = loopback_server(
+            body.clone(),
+            4 * 1024,
+            Duration::from_millis(30),
+            ServeBehavior {
+                support_range: true,
+                ..ServeBehavior::default()
+            },
+        )
+        .await?;
+        let directory = TestDir::new("slow")?;
+        let partial = directory.path.join("bundle.part");
+        let transfer = test_transfer(Duration::from_millis(300))?;
+        let started = tokio::time::Instant::now();
+        let outcome = transfer
+            .get_file(&server.url, &partial, body.len() as u64, &|| false)
+            .await?;
+        let elapsed = started.elapsed();
+        assert_eq!(outcome, FileDownload::Complete);
+        assert!(
+            elapsed >= Duration::from_millis(500),
+            "test response was faster than the shortened read-idle timeout: {elapsed:?}"
+        );
+        assert_eq!(
+            tokio::fs::read(&partial)
+                .await
+                .map_err(|error| error.to_string())?,
+            body
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_stalled_body_fails_only_at_the_read_idle_timeout() -> Result<(), String> {
+        let body = vec![7_u8; 8 * 1024];
+        let server = loopback_server(
+            body.clone(),
+            4 * 1024,
+            Duration::ZERO,
+            ServeBehavior {
+                support_range: true,
+                stall_after: Some(4 * 1024),
+                stall: Duration::from_secs(5),
+                ..ServeBehavior::default()
+            },
+        )
+        .await?;
+        let directory = TestDir::new("stall")?;
+        let partial = directory.path.join("bundle.part");
+        let transfer = test_transfer(Duration::from_millis(100))?;
+        let started = tokio::time::Instant::now();
+        let Err(error) = download_once(
+            &transfer.client,
+            &server.url,
+            &partial,
+            body.len() as u64,
+            &|| false,
+        )
+        .await
+        else {
+            return Err("stalled response unexpectedly succeeded".into());
+        };
+        let elapsed = started.elapsed();
+        assert!(
+            matches!(&error, FileFetchError::Http(http) if http.is_timeout()),
+            "expected a read timeout, got another error"
+        );
+        assert!(error.retryable());
+        assert!(
+            elapsed >= Duration::from_millis(80),
+            "timed out before the configured idle window: {elapsed:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "timeout did not follow the shortened idle window: {elapsed:?}"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_dropped_bundle_resumes_from_the_partial_file() -> Result<(), String> {
+        let body: Vec<u8> = (0..2 * 1024 * 1024)
+            .map(|index| u8::try_from(index % 239).unwrap_or_default())
+            .collect();
+        let chunk = 64 * 1024;
+        let server = loopback_server(
+            body.clone(),
+            chunk,
+            Duration::ZERO,
+            ServeBehavior {
+                support_range: true,
+                drop_after: Some(17 * chunk),
+                ..ServeBehavior::default()
+            },
+        )
+        .await?;
+        let directory = TestDir::new("resume")?;
+        let partial = directory.path.join("bundle.part");
+        let transfer = test_transfer(Duration::from_secs(5))?;
+        let outcome = transfer
+            .get_file(&server.url, &partial, body.len() as u64, &|| false)
+            .await?;
+        assert_eq!(outcome, FileDownload::Complete);
+        assert_eq!(
+            tokio::fs::read(&partial)
+                .await
+                .map_err(|error| error.to_string())?,
+            body
+        );
+        let ranges = server.ranges();
+        assert_eq!(
+            ranges.len(),
+            2,
+            "expected one failed and one resumed request"
+        );
+        assert_eq!(ranges[0], None);
+        let resumed = ranges[1].ok_or_else(|| "resumed request omitted Range".to_owned())?;
+        assert!(
+            resumed > 0 && resumed < body.len() as u64,
+            "unexpected resume offset: {resumed}"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn pausing_stops_at_a_chunk_boundary_and_resumes_later() -> Result<(), String> {
+        let body: Vec<u8> = (0..512 * 1024)
+            .map(|index| u8::try_from(index % 233).unwrap_or_default())
+            .collect();
+        let chunk = 64 * 1024;
+        let server = loopback_server(
+            body.clone(),
+            chunk,
+            Duration::from_millis(20),
+            ServeBehavior {
+                support_range: true,
+                ..ServeBehavior::default()
+            },
+        )
+        .await?;
+        let directory = TestDir::new("pause")?;
+        let partial = directory.path.join("bundle.part");
+        let transfer = test_transfer(Duration::from_secs(5))?;
+        let checks = AtomicUsize::new(0);
+        let pause_after_first_chunk = || checks.fetch_add(1, Ordering::SeqCst) >= 1;
+        let outcome = transfer
+            .get_file(
+                &server.url,
+                &partial,
+                body.len() as u64,
+                &pause_after_first_chunk,
+            )
+            .await?;
+        assert_eq!(outcome, FileDownload::Paused);
+        let paused_bytes = fs::metadata(&partial)
+            .map_err(|error| error.to_string())?
+            .len();
+        assert!(
+            paused_bytes > 0 && paused_bytes < body.len() as u64,
+            "pause did not keep a bounded partial file: {paused_bytes}"
+        );
+
+        let outcome = transfer
+            .get_file(&server.url, &partial, body.len() as u64, &|| false)
+            .await?;
+        assert_eq!(outcome, FileDownload::Complete);
+        assert_eq!(
+            tokio::fs::read(&partial)
+                .await
+                .map_err(|error| error.to_string())?,
+            body
+        );
+        let ranges = server.ranges();
+        assert!(ranges.len() >= 2, "resume did not issue a second request");
+        assert!(
+            ranges.iter().flatten().any(|start| *start == paused_bytes),
+            "resume did not continue from the saved partial offset {paused_bytes}: {ranges:?}"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn file_and_buffer_downloads_enforce_the_declared_size_limit() -> Result<(), String> {
+        let body = vec![9_u8; 32 * 1024];
+        let server = loopback_server(
+            body.clone(),
+            4 * 1024,
+            Duration::ZERO,
+            ServeBehavior {
+                support_range: true,
+                ..ServeBehavior::default()
+            },
+        )
+        .await?;
+        let directory = TestDir::new("limit")?;
+        let partial = directory.path.join("bundle.part");
+        let transfer = test_transfer(Duration::from_secs(5))?;
+        let limit = 16 * 1024;
+        let Err(file_error) = transfer
+            .get_file(&server.url, &partial, limit, &|| false)
+            .await
+        else {
+            return Err("oversized file download unexpectedly succeeded".into());
+        };
+        assert!(file_error.contains("超出清单声明的大小"), "{file_error}");
+        assert!(!partial.exists(), "oversized partial file was not removed");
+        let Err(buffer_error) = transfer.get(&server.url, limit).await else {
+            return Err("oversized buffered download unexpectedly succeeded".into());
+        };
+        assert!(
+            buffer_error.contains("超出清单声明的大小"),
+            "{buffer_error}"
+        );
         Ok(())
     }
 }

@@ -1,9 +1,9 @@
 use super::{RosterContext, detail, load};
 use crate::encyclopedia::Category as EncyclopediaCategory;
+use crate::error_text::{danger, notice_banner};
 use chrono::DateTime;
 use genshin_go_ui::components::{
-    action_button, alert_banner, card_surface, empty_state, secondary_button_style, status_strip,
-    tone_badge,
+    action_button, card_surface, empty_state, secondary_button_style, status_strip, tone_badge,
 };
 use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::{body_text, card_heading, meta_text};
@@ -45,10 +45,7 @@ pub(super) fn section(context: RosterContext) -> View {
                 return view()
                     .gap_3()
                     .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
-                    .child(alert_banner(
-                        Tone::Danger,
-                        crate::error_text::local_db(error).to_owned(),
-                    ));
+                    .child(notice_banner(&danger(error)));
             }
         };
         match load(local_db, &uid) {
@@ -201,10 +198,7 @@ pub(super) fn section(context: RosterContext) -> View {
             Err(error) => view()
                 .gap_3()
                 .child(card_heading(format!("UID {uid} 的已拥有角色")).tabular_nums())
-                .child(alert_banner(
-                    Tone::Danger,
-                    crate::error_text::local_db(&error).to_owned(),
-                )),
+                .child(notice_banner(&danger(error))),
         }
     }))
 }

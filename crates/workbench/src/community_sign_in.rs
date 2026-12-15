@@ -14,6 +14,7 @@
 //!
 //! [T13 验证记录]: ../../../docs/validation/t13.md
 use crate::{
+    error_text::{Notice, notice_banner_with_id},
     launcher::MiyoushePort,
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
@@ -22,9 +23,9 @@ use crate::{
     },
 };
 use genshin_go_ui::components::{
-    alert_banner_with_id, button, card_heading, card_surface, hairline, property_line, quiet_badge,
+    button, card_heading, card_surface, hairline, property_line, quiet_badge,
 };
-use genshin_go_ui::tokens::{BORDER, TABLE_HEADER, Tone};
+use genshin_go_ui::tokens::{BORDER, TABLE_HEADER};
 use genshin_go_ui::typography::{control_text, meta_text, muted_text, tabular_value};
 use nsh_core::{
     element::{AnyElement, Memo, computed, effect, timer},
@@ -101,7 +102,7 @@ struct Calendar {
     day: u64,
     entries: BTreeMap<u64, Status>,
     blocked: Option<Failure>,
-    notice: Option<String>,
+    notice: Option<Notice>,
     retrying: bool,
 }
 
@@ -171,7 +172,7 @@ impl Calendar {
             .retain(|saved, _| (day.saturating_sub(6)..=day).contains(saved));
     }
 
-    fn notice(&self) -> Option<String> {
+    fn notice(&self) -> Option<Notice> {
         self.notice.clone()
     }
 
@@ -384,7 +385,7 @@ impl CommunitySignIn {
                     )
                     .child(dynamic(move || {
                         calendar.with(Calendar::notice).map(|notice| {
-                            alert_banner_with_id("community-sign-in-notice", Tone::Warning, notice)
+                            notice_banner_with_id("community-sign-in-notice", &notice)
                         })
                     }))
                     .child(property_line("今日奖励", move || {
@@ -607,8 +608,9 @@ impl SignInDriver for CommunitySignInDriver {
             }
             (Err(Failure::Timeout | Failure::Other(_)), Some(_)) => {
                 self.calendar.update(|calendar| {
-                    calendar.notice =
-                        Some("今日已签到，但奖励领取状态检查未完成；稍后会自动重试。".into());
+                    calendar.notice = Some(Notice::warning(
+                        "今日已签到，但奖励领取状态检查未完成；稍后会自动重试。",
+                    ));
                 });
             }
             (Err(error), _) => {

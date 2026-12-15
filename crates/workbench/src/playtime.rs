@@ -4,13 +4,13 @@
 //! `YuanShen.exe` process and an unbiased monotonic clock, so time spent with
 //! the machine suspended is never counted.
 
+use crate::error_text::{Notice, danger, notice_banner_with_id};
 use crate::launcher::{DesktopHost, PlaytimeSample};
 use crate::local_db::LocalDb;
 use chrono::Datelike;
 use genshin_go_ui::components::{
     ConfirmDialogProps, DotSize, ProgressSize, ProgressTone, StatusTone, action_button_with,
-    alert_banner_with_id, card_surface, confirm_dialog, progress_bar, reactive_tone_badge,
-    status_dot,
+    card_surface, confirm_dialog, progress_bar, reactive_tone_badge, status_dot,
 };
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{
@@ -76,7 +76,7 @@ pub(crate) struct PlaytimeBoard {
     summary: Summary,
     now: u64,
     offset: i32,
-    error: Option<String>,
+    error: Option<Notice>,
 }
 
 impl PlaytimeBoard {
@@ -431,7 +431,7 @@ struct Tracker {
     sessions: Vec<PlaytimeRecord>,
     now: u64,
     offset: i32,
-    error: Option<String>,
+    error: Option<Notice>,
 }
 
 impl Tracker {
@@ -446,7 +446,7 @@ impl Tracker {
             error: None,
         };
         if let Err(error) = &tracker.db {
-            tracker.error = Some(error.clone());
+            tracker.error = Some(danger(error));
         }
         tracker.recover();
         tracker.reload();
@@ -463,7 +463,7 @@ impl Tracker {
         let open = match db.playtime_open_sessions() {
             Ok(open) => open,
             Err(error) => {
-                self.error = Some(error);
+                self.error = Some(danger(error));
                 return;
             }
         };
@@ -475,7 +475,7 @@ impl Tracker {
                 db.playtime_finish(session.id, ended, session.active_seconds, ended)
             };
             if let Err(error) = result {
-                self.error = Some(error);
+                self.error = Some(danger(error));
             }
         }
     }
@@ -496,7 +496,7 @@ impl Tracker {
                     })
                     .collect();
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => self.error = Some(danger(error)),
         }
     }
 
@@ -505,7 +505,7 @@ impl Tracker {
         let sample = match self.desktop.playtime_sample() {
             Ok(sample) => sample,
             Err(error) => {
-                self.error = Some(error);
+                self.error = Some(danger(error));
                 return;
             }
         };
@@ -520,7 +520,7 @@ impl Tracker {
                         && let Err(error) =
                             db.playtime_update(live.id, live.active.as_secs(), self.now)
                     {
-                        self.error = Some(error);
+                        self.error = Some(danger(error));
                     }
                     live.last_flush_at = self.now;
                 }
@@ -548,7 +548,7 @@ impl Tracker {
                     last_flush_at: started_at,
                 });
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => self.error = Some(danger(error)),
         }
     }
 
@@ -564,7 +564,7 @@ impl Tracker {
             db.playtime_finish(live.id, ended, active_seconds, ended)
         };
         if let Err(error) = result {
-            self.error = Some(error);
+            self.error = Some(danger(error));
         }
         self.reload();
     }
@@ -582,7 +582,7 @@ impl Tracker {
                 self.now.max(live.last_flush_at),
             )
         {
-            self.error = Some(error);
+            self.error = Some(danger(error));
         }
     }
 
@@ -591,7 +591,7 @@ impl Tracker {
             return;
         };
         if let Err(error) = db.playtime_clear() {
-            self.error = Some(error);
+            self.error = Some(danger(error));
             return;
         }
         self.live = None;
@@ -735,11 +735,7 @@ impl PlaytimeSession {
             )
             .child(dynamic(move || {
                 board.with(|board| board.error.clone()).map(|error| {
-                    alert_banner_with_id(
-                        "playtime-error",
-                        Tone::Danger,
-                        crate::error_text::sanitize(&error),
-                    )
+                    notice_banner_with_id("playtime-error", &error)
                 })
             }))
             .child(dynamic(move || {

@@ -1,4 +1,5 @@
 use super::Character;
+use crate::error_text::{danger, local_db, notice_banner};
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef},
     game_proxy::GameProxyAccess,
@@ -6,8 +7,7 @@ use crate::{
     local_db::LocalDb,
     presets::{Slot, auto_wear::AutoWearSession},
 };
-use genshin_go_ui::components::{action_button, alert_banner, secondary_button_style};
-use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::components::{action_button, secondary_button_style};
 use genshin_go_ui::typography::{body_text, control_text, muted_text};
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
@@ -238,13 +238,10 @@ fn artifacts(
         .collect();
     let snapshot_available = captured_at.is_some();
     if let Some(error) = artifact_error {
-        section = section.child(alert_banner(
-            Tone::Danger,
-            format!(
-                "无法读取圣遗物快照：{}",
-                crate::error_text::local_db(&error)
-            ),
-        ));
+        section = section.child(notice_banner(&danger(format!(
+            "无法读取圣遗物快照：{}",
+            local_db(&error)
+        ))));
     } else if let Some(captured_at) = captured_at {
         section = section.child(labeled(
             "profile-character-detail-artifact-time",

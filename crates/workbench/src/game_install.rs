@@ -1,6 +1,6 @@
 //! Connects the launcher UI to resumable installation operations.
 
-use crate::error_text::banner_for_text;
+use crate::error_text::{Notice, danger, notice_banner};
 use crate::launcher::{DesktopHost, DirectoryPurpose};
 use crate::settings::Settings;
 use genshin_go_ui::components::{
@@ -142,23 +142,23 @@ struct InstallView {
     picking: bool,
     phase: InstallPhase,
     progress: Option<Progress>,
-    notice: Option<String>,
+    notice: Option<Notice>,
     update_directory: Option<PathBuf>,
     update_phase: update::UpdatePhase,
     update_progress: Option<update::UpdateProgress>,
-    update_notice: Option<String>,
+    update_notice: Option<Notice>,
     update_offer_full: bool,
     verify_directory: Option<PathBuf>,
     verify_phase: verify::VerifyPhase,
     verify_progress: Option<verify::VerifyProgress>,
     repair_progress: Option<verify::RepairProgress>,
     verify_report: Option<verify::ScanReport>,
-    verify_notice: Option<String>,
+    verify_notice: Option<Notice>,
     verify_resumable: bool,
     preload_directory: Option<PathBuf>,
     preload_phase: preload::PreloadPhase,
     preload_progress: Option<update::UpdateProgress>,
-    preload_notice: Option<String>,
+    preload_notice: Option<Notice>,
     preload_current: Option<String>,
     preload_released: Option<String>,
     preload_target: Option<String>,
@@ -411,13 +411,16 @@ impl InstallView {
 
     #[cfg(test)]
     fn notice_or_boundary(&self) -> String {
-        self.notice.clone().unwrap_or_else(|| {
-            if self.phase == InstallPhase::Setup {
-                "尚未开始下载".into()
-            } else {
-                self.phase.message(true).to_owned()
-            }
-        })
+        self.notice.as_ref().map_or_else(
+            || {
+                if self.phase == InstallPhase::Setup {
+                    "尚未开始下载".into()
+                } else {
+                    self.phase.message(true).to_owned()
+                }
+            },
+            |notice| notice.message().to_owned(),
+        )
     }
 
     fn can_continue(&self) -> bool {
@@ -459,10 +462,15 @@ impl InstallView {
         }
     }
 
-    fn update_notice_or_default(&self) -> String {
+    fn update_notice(&self) -> Notice {
         self.update_notice.clone().unwrap_or_else(|| {
-            "将比较已安装版本与官方最新版本，游戏运行中仅下载，退出后才应用".into()
+            Notice::info("将比较已安装版本与官方最新版本，游戏运行中仅下载，退出后才应用")
         })
+    }
+
+    #[cfg(test)]
+    fn update_notice_or_default(&self) -> String {
+        self.update_notice().message().to_owned()
     }
 
     fn update_progress_label(&self) -> String {
@@ -501,16 +509,27 @@ impl InstallView {
         }
     }
 
-    fn verify_notice_or_default(&self) -> String {
+    fn verify_notice(&self) -> Notice {
         if let Some(notice) = &self.verify_notice {
             return notice.clone();
         }
         match &self.verify_report {
-            Some(report) if report.is_clean() => "校验通过，全部文件完整，无需修复".into(),
-            Some(report) => format!("发现 {} 个问题文件，可以修复", report.issue_count()),
-            None => "将按官方清单只读校验全部游戏文件；修复只重写问题文件，且必须在游戏退出后写入"
-                .into(),
+            Some(report) if report.is_clean() => {
+                Notice::success("校验通过，全部文件完整，无需修复")
+            }
+            Some(report) => Notice::warning(format!(
+                "发现 {} 个问题文件，可以修复",
+                report.issue_count()
+            )),
+            None => Notice::info(
+                "将按官方清单只读校验全部游戏文件；修复只重写问题文件，且必须在游戏退出后写入",
+            ),
         }
+    }
+
+    #[cfg(test)]
+    fn verify_notice_or_default(&self) -> String {
+        self.verify_notice().message().to_owned()
     }
 
     fn can_start_verify(&self) -> bool {
@@ -593,32 +612,35 @@ impl InstallView {
                 self.verify_resumable = false;
                 self.verify_report = Some(report.clone());
                 self.verify_notice = Some(if report.is_clean() {
-                    "校验通过，全部文件完整，无需修复".into()
+                    Notice::success("校验通过，全部文件完整，无需修复")
                 } else {
-                    format!("发现 {} 个问题文件，可以修复", report.issue_count())
+                    Notice::warning(format!(
+                        "发现 {} 个问题文件，可以修复",
+                        report.issue_count()
+                    ))
                 });
             }
             Ok(verify::VerifyReport::Paused) => {
                 self.verify_phase = verify::VerifyPhase::Paused;
                 self.verify_resumable = false;
-                self.verify_notice = Some("校验已暂停，可重新开始校验".into());
+                self.verify_notice = Some(Notice::info("校验已暂停，可重新开始校验"));
             }
             Ok(verify::VerifyReport::Cancelled) => {
                 self.verify_phase = verify::VerifyPhase::Cancelled;
                 self.verify_resumable = false;
-                self.verify_notice = Some("校验已取消，未修改任何游戏文件".into());
+                self.verify_notice = Some(Notice::info("校验已取消，未修改任何游戏文件"));
             }
             Ok(verify::VerifyReport::VersionMismatch { current, target }) => {
                 self.verify_phase = verify::VerifyPhase::Failed;
                 self.verify_resumable = false;
-                self.verify_notice = Some(format!(
+                self.verify_notice = Some(danger(format!(
                     "无法校验：当前安装版本 {current} 与官方最新版本 {target} 不一致，请先更新后再校验"
-                ));
+                )));
             }
             Err(error) => {
                 self.verify_phase = verify::VerifyPhase::Failed;
                 self.verify_resumable = false;
-                self.verify_notice = Some(format!("校验失败：{error}，未完成校验"));
+                self.verify_notice = Some(danger(format!("校验失败：{error}，未完成校验")));
             }
         }
     }
@@ -641,55 +663,59 @@ impl InstallView {
                 self.verify_phase = verify::VerifyPhase::Complete;
                 self.verify_resumable = false;
                 self.verify_report = Some(recheck.clone());
-                self.verify_notice = Some(format!(
+                self.verify_notice = Some(Notice::success(format!(
                     "修复完成：已修复 {repaired} 个文件，重新校验全部通过"
-                ));
+                )));
             }
             Ok(verify::RepairReport::Repaired { recheck, .. }) => {
                 self.verify_phase = verify::VerifyPhase::Failed;
                 self.verify_resumable = true;
                 self.verify_report = Some(recheck.clone());
-                self.verify_notice = Some("修复未完成：重新校验仍发现问题，请再次校验".into());
+                self.verify_notice =
+                    Some(Notice::danger("修复未完成：重新校验仍发现问题，请再次校验"));
             }
             Ok(verify::RepairReport::Paused) => {
                 self.verify_phase = verify::VerifyPhase::Paused;
                 self.verify_resumable = true;
-                self.verify_notice =
-                    Some("修复已暂停，已下载的文件保留，可继续修复（尚未写入游戏文件）".into());
+                self.verify_notice = Some(Notice::info(
+                    "修复已暂停，已下载的文件保留，可继续修复（尚未写入游戏文件）",
+                ));
             }
             Ok(verify::RepairReport::WaitingForExit) => {
                 self.verify_phase = verify::VerifyPhase::WaitingForExit;
                 self.verify_resumable = true;
-                self.verify_notice = Some("修复文件已准备好，退出游戏后点击继续修复".into());
+                self.verify_notice = Some(Notice::info("修复文件已准备好，退出游戏后点击继续修复"));
             }
             Ok(verify::RepairReport::Cancelled) => {
                 self.verify_phase = verify::VerifyPhase::Cancelled;
                 self.verify_resumable = true;
-                self.verify_notice =
-                    Some("修复已取消，尚未写入游戏文件，已下载的临时文件保留".into());
+                self.verify_notice = Some(Notice::info(
+                    "修复已取消，尚未写入游戏文件，已下载的临时文件保留",
+                ));
             }
             Ok(verify::RepairReport::NothingToRepair { target }) => {
                 self.verify_phase = verify::VerifyPhase::Complete;
                 self.verify_resumable = false;
-                self.verify_notice = Some(format!("版本 {target} 的游戏文件完整，无需修复"));
+                self.verify_notice = Some(Notice::success(format!(
+                    "版本 {target} 的游戏文件完整，无需修复"
+                )));
             }
             Ok(verify::RepairReport::NeedsElevation { .. }) => {
                 self.verify_phase = verify::VerifyPhase::NeedsElevation;
                 self.verify_resumable = false;
-                self.verify_notice = Some(
-                    "当前游戏目录需要管理员权限才能修复：请以管理员身份重启启动器，重启后继续修复即可；取消不会修改任何游戏文件"
-                        .into(),
-                );
+                self.verify_notice = Some(Notice::warning(
+                    "当前游戏目录需要管理员权限才能修复：请以管理员身份重启启动器，重启后继续修复即可；取消不会修改任何游戏文件",
+                ));
             }
             Ok(verify::RepairReport::Failed { error, rollback }) => {
                 self.verify_phase = verify::VerifyPhase::Failed;
                 self.verify_resumable = matches!(rollback, update::RollbackReport::ManualRepair(_));
                 self.verify_notice = Some(match rollback {
-                    update::RollbackReport::RolledBack => {
-                        format!("修复失败：{error}。已回退到修复前状态，可重新校验或重试修复")
-                    }
+                    update::RollbackReport::RolledBack => danger(format!(
+                        "修复失败：{error}。已回退到修复前状态，可重新校验或重试修复"
+                    )),
                     update::RollbackReport::ManualRepair(message) => {
-                        format!("修复失败：{error}。{message}")
+                        danger(format!("修复失败：{error}。{message}"))
                     }
                 });
             }
@@ -699,7 +725,9 @@ impl InstallView {
                 // pinned "repair" button.
                 self.verify_phase = verify::VerifyPhase::Failed;
                 self.verify_resumable = false;
-                self.verify_notice = Some(format!("修复失败：{error}，未修改游戏文件，可重新校验"));
+                self.verify_notice = Some(danger(format!(
+                    "修复失败：{error}，未修改游戏文件，可重新校验"
+                )));
             }
         }
     }
@@ -718,39 +746,40 @@ impl InstallView {
         match result {
             Ok(update::UpdateReport::UpToDate { current, .. }) => {
                 self.update_phase = update::UpdatePhase::Complete;
-                self.update_notice = Some(format!("已是最新版本 {current}"));
+                self.update_notice = Some(Notice::success(format!("已是最新版本 {current}")));
             }
             Ok(update::UpdateReport::FullOnly { reason, .. }) => {
                 self.update_phase = update::UpdatePhase::Idle;
-                self.update_notice = Some(reason.clone());
+                self.update_notice = Some(Notice::warning(reason.clone()));
                 self.update_offer_full = true;
             }
             Ok(update::UpdateReport::Paused) => {
                 self.update_phase = update::UpdatePhase::Paused;
-                self.update_notice = Some("更新已暂停，可继续下载".into());
+                self.update_notice = Some(Notice::info("更新已暂停，可继续下载"));
             }
             Ok(update::UpdateReport::WaitingForExit) => {
                 self.update_phase = update::UpdatePhase::WaitingForExit;
-                self.update_notice = Some("增量包已下载完成，退出游戏后点击继续应用更新".into());
+                self.update_notice =
+                    Some(Notice::info("增量包已下载完成，退出游戏后点击继续应用更新"));
             }
             Ok(update::UpdateReport::Applied { target }) => {
                 self.update_phase = update::UpdatePhase::Complete;
-                self.update_notice = Some(format!("已更新到 {target}"));
+                self.update_notice = Some(Notice::success(format!("已更新到 {target}")));
             }
             Ok(update::UpdateReport::Failed { error, rollback }) => {
                 self.update_phase = update::UpdatePhase::Failed;
                 self.update_notice = Some(match rollback {
-                    update::RollbackReport::RolledBack => {
-                        format!("更新失败：{error}。已回退到更新前状态，可重新尝试或全量下载")
-                    }
+                    update::RollbackReport::RolledBack => danger(format!(
+                        "更新失败：{error}。已回退到更新前状态，可重新尝试或全量下载"
+                    )),
                     update::RollbackReport::ManualRepair(message) => {
-                        format!("更新失败：{error}。{message}")
+                        danger(format!("更新失败：{error}。{message}"))
                     }
                 });
             }
             Err(error) => {
                 self.update_phase = update::UpdatePhase::Failed;
-                self.update_notice = Some(format!("更新失败：{error}，未完成更新"));
+                self.update_notice = Some(danger(format!("更新失败：{error}，未完成更新")));
             }
         }
     }
@@ -772,10 +801,15 @@ impl InstallView {
         }
     }
 
-    fn preload_notice_or_default(&self) -> String {
+    fn preload_notice(&self) -> Notice {
         self.preload_notice.clone().unwrap_or_else(|| {
-            "将检查官方是否已发布可预下载的下一版本；下载只写入暂存区，不会立即安装".into()
+            Notice::info("将检查官方是否已发布可预下载的下一版本；下载只写入暂存区，不会立即安装")
         })
+    }
+
+    #[cfg(test)]
+    fn preload_notice_or_default(&self) -> String {
+        self.preload_notice().message().to_owned()
     }
 
     fn preload_versions_label(&self) -> String {
@@ -895,14 +929,15 @@ impl InstallView {
                 self.preload_downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
                 if self.preload_phase == preload::PreloadPhase::Paused {
                     self.preload_notice =
-                        Some("预下载已暂停，可继续下载（尚未写入游戏文件）".into());
+                        Some(Notice::info("预下载已暂停，可继续下载（尚未写入游戏文件）"));
                 } else if self.preload_downloaded {
                     self.preload_phase = preload::PreloadPhase::Downloaded;
-                    self.preload_notice = Some("预下载资源已在暂存区，尚未安装".into());
+                    self.preload_notice = Some(Notice::info("预下载资源已在暂存区，尚未安装"));
                 } else {
                     self.preload_phase = preload::PreloadPhase::Idle;
-                    self.preload_notice =
-                        Some(format!("可预下载 {target}，下载完成后不会立即安装"));
+                    self.preload_notice = Some(Notice::info(format!(
+                        "可预下载 {target}，下载完成后不会立即安装"
+                    )));
                 }
             }
             Ok(preload::PreloadReport::NotAvailable { current, released }) => {
@@ -912,8 +947,9 @@ impl InstallView {
                 self.preload_target = None;
                 self.preload_download_bytes = 0;
                 self.preload_downloaded = false;
-                self.preload_notice =
-                    Some(format!("当前没有可预下载的版本，官方最新版本 {released}"));
+                self.preload_notice = Some(Notice::info(format!(
+                    "当前没有可预下载的版本，官方最新版本 {released}"
+                )));
             }
             Ok(preload::PreloadReport::Released {
                 current,
@@ -928,16 +964,16 @@ impl InstallView {
                 self.preload_downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
                 if self.preload_downloaded {
                     self.preload_phase = preload::PreloadPhase::ReadyToInstall;
-                    self.preload_notice = Some(format!(
+                    self.preload_notice = Some(Notice::info(format!(
                         "{target} 已正式发布，预下载资源可直接安装（不会重复下载）"
-                    ));
+                    )));
                 } else {
                     if self.preload_phase != preload::PreloadPhase::Paused {
                         self.preload_phase = preload::PreloadPhase::Idle;
                     }
-                    self.preload_notice = Some(format!(
+                    self.preload_notice = Some(Notice::info(format!(
                         "{target} 已正式发布，可使用增量更新安装，或先预下载到暂存区"
-                    ));
+                    )));
                 }
             }
             Ok(preload::PreloadReport::Unavailable {
@@ -952,13 +988,13 @@ impl InstallView {
                 self.preload_target = Some(target.clone());
                 self.preload_download_bytes = 0;
                 self.preload_downloaded = false;
-                self.preload_notice = Some(format!("无法预下载 {target}：{reason}"));
+                self.preload_notice = Some(danger(format!("无法预下载 {target}：{reason}")));
             }
             Ok(preload::PreloadReport::Paused) => {
                 self.preload_phase = preload::PreloadPhase::Paused;
-                self.preload_notice = Some(
-                    "预下载已暂停，已下载部分保留在暂存区，可继续下载（尚未写入游戏文件）".into(),
-                );
+                self.preload_notice = Some(Notice::info(
+                    "预下载已暂停，已下载部分保留在暂存区，可继续下载（尚未写入游戏文件）",
+                ));
             }
             Ok(preload::PreloadReport::Downloaded {
                 current,
@@ -971,9 +1007,9 @@ impl InstallView {
                 self.preload_target = Some(target.clone());
                 self.preload_download_bytes = *download_bytes;
                 self.preload_downloaded = true;
-                self.preload_notice = Some(format!(
+                self.preload_notice = Some(Notice::success(format!(
                     "预下载完成：{target} 已下载到暂存区，尚未安装，等待正式发布"
-                ));
+                )));
             }
             Ok(preload::PreloadReport::ReadyToInstall {
                 current,
@@ -986,22 +1022,23 @@ impl InstallView {
                 self.preload_target = Some(target.clone());
                 self.preload_download_bytes = *download_bytes;
                 self.preload_downloaded = true;
-                self.preload_notice = Some(format!(
+                self.preload_notice = Some(Notice::success(format!(
                     "预下载完成：{target} 已正式发布，可安装更新（将复用已下载资源）"
-                ));
+                )));
             }
             Ok(preload::PreloadReport::NotReleased { target, released }) => {
                 self.preload_phase = preload::PreloadPhase::Downloaded;
                 self.preload_released = Some(released.clone());
                 self.preload_target = Some(target.clone());
                 self.preload_downloaded = true;
-                self.preload_notice = Some(format!(
+                self.preload_notice = Some(Notice::success(format!(
                     "预下载已完成，尚未安装：等待 {target} 正式发布（官方当前 {released}）"
-                ));
+                )));
             }
             Ok(preload::PreloadReport::WaitingForExit) => {
                 self.preload_phase = preload::PreloadPhase::WaitingForExit;
-                self.preload_notice = Some("预下载资源已准备好，退出游戏后点击继续安装".into());
+                self.preload_notice =
+                    Some(Notice::info("预下载资源已准备好，退出游戏后点击继续安装"));
             }
             Ok(preload::PreloadReport::Applied { target }) => {
                 self.preload_phase = preload::PreloadPhase::Applied;
@@ -1009,31 +1046,31 @@ impl InstallView {
                 self.preload_released = Some(target.clone());
                 self.preload_target = Some(target.clone());
                 self.preload_downloaded = false;
-                self.preload_notice = Some(format!("已安装到 {target}"));
+                self.preload_notice = Some(Notice::success(format!("已安装到 {target}")));
             }
             Ok(preload::PreloadReport::Expired { target, released }) => {
                 self.preload_phase = preload::PreloadPhase::Expired;
                 self.preload_released = Some(released.clone());
                 self.preload_target = Some(target.clone());
                 self.preload_downloaded = false;
-                self.preload_notice = Some(format!(
+                self.preload_notice = Some(Notice::warning(format!(
                     "预下载资源已过期：官方已不再提供 {target}（官方当前版本 {released}），可清理暂存后重新检查"
-                ));
+                )));
             }
             Ok(preload::PreloadReport::Failed { error, rollback }) => {
                 self.preload_phase = preload::PreloadPhase::Failed;
                 self.preload_notice = Some(match rollback {
-                    update::RollbackReport::RolledBack => {
-                        format!("预下载失败：{error}。未标记完成，已回退到操作前状态")
-                    }
+                    update::RollbackReport::RolledBack => danger(format!(
+                        "预下载失败：{error}。未标记完成，已回退到操作前状态"
+                    )),
                     update::RollbackReport::ManualRepair(message) => {
-                        format!("预下载失败：{error}。{message}")
+                        danger(format!("预下载失败：{error}。{message}"))
                     }
                 });
             }
             Err(error) => {
                 self.preload_phase = preload::PreloadPhase::Failed;
-                self.preload_notice = Some(format!("预下载失败：{error}，未标记完成"));
+                self.preload_notice = Some(danger(format!("预下载失败：{error}，未标记完成")));
             }
         }
     }
@@ -1099,18 +1136,19 @@ impl InstallSession {
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    initial.notice = Some(format!("读取安装任务失败：{error}"));
+                    initial.notice = Some(danger(format!("读取安装任务失败：{error}")));
                 }
             }
             match installer.pending_update() {
                 Ok(Some(path)) => {
                     initial.update_directory = Some(path);
                     initial.update_phase = update::UpdatePhase::Paused;
-                    initial.update_notice = Some("有未完成的增量更新，等待手动继续".into());
+                    initial.update_notice =
+                        Some(Notice::warning("有未完成的增量更新，等待手动继续"));
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    initial.update_notice = Some(format!("读取更新任务失败：{error}"));
+                    initial.update_notice = Some(danger(format!("读取更新任务失败：{error}")));
                 }
             }
             match installer.pending_repair() {
@@ -1118,12 +1156,12 @@ impl InstallSession {
                     initial.verify_directory = Some(path);
                     initial.verify_phase = verify::VerifyPhase::Paused;
                     initial.verify_resumable = true;
-                    initial.verify_notice = Some("有未完成的修复，等待手动继续".into());
+                    initial.verify_notice = Some(Notice::warning("有未完成的修复，等待手动继续"));
                 }
                 Ok(None) => {}
                 Err(error) => {
                     if initial.verify_notice.is_none() {
-                        initial.verify_notice = Some(format!("读取修复任务失败：{error}"));
+                        initial.verify_notice = Some(danger(format!("读取修复任务失败：{error}")));
                     }
                 }
             }
@@ -1143,14 +1181,14 @@ impl InstallSession {
                         preload::PreloadJournalPhase::Downloading
                     });
                     initial.preload_notice = Some(if saved.downloaded {
-                        "有已下载的预下载资源，尚未安装，等待手动继续".into()
+                        Notice::warning("有已下载的预下载资源，尚未安装，等待手动继续")
                     } else {
-                        "有未完成的预下载，等待手动继续".into()
+                        Notice::warning("有未完成的预下载，等待手动继续")
                     });
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    initial.preload_notice = Some(format!("读取预下载任务失败：{error}"));
+                    initial.preload_notice = Some(danger(format!("读取预下载任务失败：{error}")));
                 }
             }
         }
@@ -1306,8 +1344,10 @@ impl InstallSession {
             .child(meta_text("仅国服官服 · 退出游戏后才应用更新"))
             .child(self.task_status(true))
             .child(dynamic(move || {
-                let text = state.with(|view| view.notice.clone().unwrap_or_default());
-                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+                state
+                    .with(|view| view.notice.clone())
+                    .as_ref()
+                    .map(notice_banner)
             }))
             .child(
                 view()
@@ -1400,8 +1440,8 @@ impl InstallSession {
                     )),
             )
             .child(dynamic(move || {
-                let text = notice_state.with(InstallView::verify_notice_or_default);
-                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+                let notice = notice_state.with(InstallView::verify_notice);
+                Some(notice_banner(&notice))
             }))
             .child(when(
                 move || {
@@ -1657,8 +1697,8 @@ impl InstallSession {
                     )),
             )
             .child(dynamic(move || {
-                let text = notice_state.with(InstallView::update_notice_or_default);
-                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+                let notice = notice_state.with(InstallView::update_notice);
+                Some(notice_banner(&notice))
             }))
             .child(when(
                 move || {
@@ -1784,8 +1824,8 @@ impl InstallSession {
                 },
             ))
             .child(dynamic(move || {
-                let text = notice_state.with(InstallView::preload_notice_or_default);
-                (!text.trim().is_empty()).then(|| banner_for_text(&text))
+                let notice = notice_state.with(InstallView::preload_notice);
+                Some(notice_banner(&notice))
             }))
             .child(when(
                 move || {
@@ -1937,7 +1977,7 @@ impl InstallSession {
                 if text.trim().is_empty() {
                     None
                 } else if state.with(|view| matches!(view.phase, InstallPhase::Interrupted(_))) {
-                    Some(banner_for_text(&text).into_element())
+                    Some(notice_banner(&danger(text)).into_element())
                 } else {
                     Some(control_text(text).tabular_nums().into_element())
                 }
@@ -2227,10 +2267,10 @@ impl InstallSession {
         let state = self.state;
         match installer.restart_elevated() {
             Ok(()) => state.update(|view| {
-                view.verify_notice = Some("正在以管理员身份重启启动器…".into());
+                view.verify_notice = Some(Notice::info("正在以管理员身份重启启动器…"));
             }),
             Err(error) => state.update(|view| {
-                view.verify_notice = Some(format!("无法以管理员身份重启启动器：{error}"));
+                view.verify_notice = Some(danger(format!("无法以管理员身份重启启动器：{error}")));
             }),
         }
     }
@@ -2248,11 +2288,12 @@ impl InstallSession {
             Ok(()) => state.update(|view| {
                 view.verify_phase = verify::VerifyPhase::Cancelled;
                 view.verify_resumable = false;
-                view.verify_notice =
-                    Some("已取消管理员权限修复，未修改任何游戏文件，可重新校验".into());
+                view.verify_notice = Some(Notice::info(
+                    "已取消管理员权限修复，未修改任何游戏文件，可重新校验",
+                ));
             }),
             Err(error) => state.update(|view| {
-                view.verify_notice = Some(format!("无法取消待修复项：{error}"));
+                view.verify_notice = Some(danger(format!("无法取消待修复项：{error}")));
             }),
         }
     }
@@ -2283,7 +2324,7 @@ impl InstallSession {
                 match verify::repair_plan(report, &verify::all_issue_paths(report)) {
                     Ok(plan) => plan.files,
                     Err(error) => {
-                        state.update(|view| view.verify_notice = Some(error));
+                        state.update(|view| view.verify_notice = Some(danger(error)));
                         return;
                     }
                 }
@@ -2563,10 +2604,11 @@ impl InstallSession {
                         view.preload_target = None;
                         view.preload_download_bytes = 0;
                         view.preload_progress = None;
-                        view.preload_notice = Some("预下载暂存已清理".into());
+                        view.preload_notice = Some(Notice::success("预下载暂存已清理"));
                     }
                     Err(error) => {
-                        view.preload_notice = Some(format!("清理预下载失败：{error}，暂存仍保留"));
+                        view.preload_notice =
+                            Some(danger(format!("清理预下载失败：{error}，暂存仍保留")));
                     }
                 });
             })
@@ -2594,7 +2636,7 @@ impl InstallSession {
                         }
                         Ok(None) => {}
                         Err(error) => {
-                            view.notice = Some(format!("无法选择安装位置：{error}"));
+                            view.notice = Some(danger(format!("无法选择安装位置：{error}")));
                         }
                     }
                 });

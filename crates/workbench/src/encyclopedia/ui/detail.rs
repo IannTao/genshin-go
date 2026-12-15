@@ -11,10 +11,11 @@ use super::{
     enemy_type_label, entry_facts, image_slot, player_blurb, px, rarity_badge, readable,
     stat_label, view,
 };
-use genshin_go_ui::components::{IconSize, alert_banner, card_surface, icon_svg};
+use crate::error_text::{danger, notice_banner};
+use genshin_go_ui::components::{IconSize, card_surface, icon_svg};
 use genshin_go_ui::icons;
 use genshin_go_ui::pagination::{PageWindow, PagerLayout, PagerProps, page_status_text, pager};
-use genshin_go_ui::tokens::{CONTROL, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, Tone};
+use genshin_go_ui::tokens::{CONTROL, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER};
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, detail_title, meta_text, muted_text,
 };
@@ -1385,8 +1386,5 @@ fn error_card(error: impl Into<String>) -> View {
     card_surface()
         .gap_2()
         .child(card_heading("资料暂不可用"))
-        .child(alert_banner(
-            Tone::Danger,
-            crate::error_text::sanitize(&error),
-        ))
+        .child(notice_banner(&danger(error)))
 }

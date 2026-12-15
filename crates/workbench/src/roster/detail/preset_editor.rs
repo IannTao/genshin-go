@@ -1,6 +1,7 @@
 use super::{Character, artifact_name, identity, labeled};
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia},
+    error_text::{Notice, danger, local_db, notice_banner_with_id},
     game_proxy::{EquippedSlot, GameProxyAccess},
     inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label},
     local_db::LocalDb,
@@ -10,11 +11,11 @@ use crate::{
     },
 };
 use genshin_go_ui::components::{
-    ConfirmDialogProps, SwitchSize, action_button, action_button_with, alert_banner_with_id,
-    confirm_dialog, empty_state, styled_input, toggle_switch_sized_with,
+    ConfirmDialogProps, SwitchSize, action_button, action_button_with, confirm_dialog, empty_state,
+    styled_input, toggle_switch_sized_with,
 };
 use genshin_go_ui::keyboard::FocusHandle;
-use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG, Tone};
+use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG};
 use genshin_go_ui::typography::{control_text, muted_text};
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,8 +54,8 @@ pub(in crate::roster) struct PresetSignals {
     name: Signal<String>,
     confirm_delete: Signal<Option<i64>>,
     delete_handle: Signal<Option<FocusHandle>>,
-    error: Signal<Option<String>>,
-    notice: Signal<Option<String>>,
+    error: Signal<Option<Notice>>,
+    notice: Signal<Option<Notice>>,
     revision: Signal<u64>,
     wear: Signal<Option<WearState>>,
     refreshed: Signal<Option<RefreshedEquipment>>,
@@ -69,8 +70,8 @@ impl PresetSignals {
             name: signal(String::new()),
             confirm_delete: signal(None::<i64>),
             delete_handle: signal(None),
-            error: signal(None::<String>),
-            notice: signal(None::<String>),
+            error: signal(None::<Notice>),
+            notice: signal(None::<Notice>),
             revision,
             wear: signal(None::<WearState>),
             refreshed: signal(None::<RefreshedEquipment>),
@@ -227,7 +228,7 @@ fn render(
             log::warn!("读取圣遗物仓库失败：{error}");
             (
                 Vec::new(),
-                Some(crate::error_text::local_db(&error).to_owned()),
+                Some(danger(format!("无法读取圣遗物仓库：{}", local_db(&error)))),
             )
         }
     };
@@ -242,10 +243,9 @@ fn render(
             .child(create_control(writable, editor.is_some(), signals)),
     );
     if let Some(error) = warehouse_error {
-        section = section.child(alert_banner_with_id(
+        section = section.child(notice_banner_with_id(
             "profile-preset-warehouse-error",
-            Tone::Danger,
-            format!("无法读取圣遗物仓库：{error}"),
+            &error,
         ));
     }
     if !writable {
@@ -262,18 +262,10 @@ fn render(
         );
     }
     if let Some(error) = error {
-        section = section.child(alert_banner_with_id(
-            "profile-preset-error",
-            Tone::Danger,
-            error,
-        ));
+        section = section.child(notice_banner_with_id("profile-preset-error", &error));
     }
     if let Some(notice) = notice {
-        section = section.child(alert_banner_with_id(
-            "profile-preset-notice",
-            Tone::Warning,
-            notice,
-        ));
+        section = section.child(notice_banner_with_id("profile-preset-notice", &notice));
     }
     match presets::list_character_presets(db, uid, &identity(character)) {
         Ok(stored) => {
@@ -320,13 +312,9 @@ fn render(
             }
         }
         Err(error) => {
-            section = section.child(alert_banner_with_id(
+            section = section.child(notice_banner_with_id(
                 "profile-preset-list-error",
-                Tone::Danger,
-                format!(
-                    "无法读取圣遗物预设：{}",
-                    crate::error_text::local_db(&error)
-                ),
+                &danger(format!("无法读取圣遗物预设：{}", local_db(&error))),
             ));
         }
     }
@@ -629,9 +617,10 @@ fn delete_preset_dialog(
                     accept_signals.revision.update(|value| *value += 1);
                 }
                 Err(error) => {
-                    accept_signals
-                        .error
-                        .set(Some(format!("无法删除圣遗物预设：{}", crate::error_text::local_db(&error))));
+                    accept_signals.error.set(Some(danger(format!(
+                        "无法删除圣遗物预设：{}",
+                        local_db(&error)
+                    ))));
                 }
             }
         },
@@ -747,10 +736,10 @@ fn wear_picker(
                         confirm_signals.revision.update(|value| *value += 1);
                     }
                     Err(error) => {
-                        confirm_signals.error.set(Some(format!(
+                        confirm_signals.error.set(Some(danger(format!(
                             "无法穿戴圣遗物预设：{}",
-                            crate::error_text::local_db(&error)
-                        )));
+                            local_db(&error)
+                        ))));
                     }
                 }
             })
@@ -871,7 +860,7 @@ fn editor_view(
                             save_signals.error.set(None);
                             save_signals.revision.update(|value| *value += 1);
                         }
-                        Err(error) => save_signals.error.set(Some(error)),
+                        Err(error) => save_signals.error.set(Some(danger(error))),
                     }
                 })
                 .test_id("profile-preset-editor-save")
@@ -986,19 +975,18 @@ fn slot_row(
                                             state.picker = None;
                                         });
                                     }
-                                    None => current_signals.error.set(Some(format!(
-                                        "当前装备没有{}，请从圣遗物仓库选择",
-                                        slot.label()
+                                    None => current_signals.error.set(Some(Notice::danger(
+                                        format!("当前装备没有{}，请从圣遗物仓库选择", slot.label()),
                                     ))),
                                 }
                             }
                             Ok(None) => current_signals
                                 .error
-                                .set(Some("暂无可填入的当前装备快照".into())),
-                            Err(error) => current_signals.error.set(Some(format!(
+                                .set(Some(Notice::danger("暂无可填入的当前装备快照"))),
+                            Err(error) => current_signals.error.set(Some(danger(format!(
                                 "无法读取当前装备：{}",
-                                crate::error_text::local_db(&error)
-                            ))),
+                                local_db(&error)
+                            )))),
                         }
                     })
                     .test_id(&format!("profile-preset-editor-current-{}", slot.key()))
@@ -1292,9 +1280,9 @@ fn execute_wear(
         }
         Err(error) => {
             log::warn!("穿戴成功后刷新代理圣遗物失败：{error}");
-            signals.notice.set(Some(
-                "穿戴已完成，但未能刷新代理圣遗物数据；可稍后重新检查。".into(),
-            ));
+            signals.notice.set(Some(Notice::warning(
+                "穿戴已完成，但未能刷新代理圣遗物数据；可稍后重新检查。",
+            )));
         }
     }
     Ok(())
@@ -1416,9 +1404,9 @@ fn automation_section(
         move || enabled,
         move || {
             if !enabled && !writable {
-                toggle_signals.error.set(Some(
-                    "游戏内代理离线或版本不匹配，无法开启预设自动穿戴。".into(),
-                ));
+                toggle_signals.error.set(Some(Notice::danger(
+                    "游戏内代理离线或版本不匹配，无法开启预设自动穿戴。",
+                )));
                 return;
             }
             let mut next = toggle_automation.clone();
@@ -1582,7 +1570,7 @@ fn scene_condition_editor(
                             add_signals,
                         );
                     }
-                    Err(error) => add_signals.error.set(Some(error)),
+                    Err(error) => add_signals.error.set(Some(danger(error))),
                 }
             })
             .test_id(&format!(
@@ -1645,7 +1633,7 @@ fn scene_condition_editor(
                                 manual_signals.scene_input.set(String::new());
                             }
                         }
-                        Err(error) => manual_signals.error.set(Some(error)),
+                        Err(error) => manual_signals.error.set(Some(danger(error))),
                     }
                 })
                 .test_id(&format!(
@@ -1826,7 +1814,7 @@ fn teammate_toggle_button(
                     toggle_signals,
                 );
             }
-            Err(error) => toggle_signals.error.set(Some(error)),
+            Err(error) => toggle_signals.error.set(Some(danger(error))),
         }
     })
     .test_id(&format!(
@@ -1850,10 +1838,10 @@ fn save_preset_automation(
             true
         }
         Err(error) => {
-            signals.error.set(Some(format!(
+            signals.error.set(Some(danger(format!(
                 "无法保存自动穿戴配置：{}",
-                crate::error_text::local_db(&error)
-            )));
+                local_db(&error)
+            ))));
             false
         }
     }

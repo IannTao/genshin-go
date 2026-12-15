@@ -2,7 +2,7 @@
 
 pub(crate) use genshin_go_core::plugins::*;
 
-use crate::error_text::status_banner_with_id;
+use crate::error_text::{Notice, danger, notice_banner_with_id, status_notice_with_id};
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess,
 };
@@ -10,8 +10,8 @@ use crate::launcher::DesktopHost;
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, IconSize, InputSize, SwitchSize, alert_banner_with_id,
-    card_surface, confirm_dialog as shared_confirm_dialog, empty_state, icon_svg, pill_badge,
+    BadgeTone, ConfirmDialogProps, IconSize, InputSize, SwitchSize, card_surface,
+    confirm_dialog as shared_confirm_dialog, empty_state, icon_svg, pill_badge,
     pill_badge_with_text_id, styled_input, styled_input_sized, toggle_switch, toggle_switch_sized,
     toggle_switch_with,
 };
@@ -22,7 +22,7 @@ use genshin_go_ui::keyboard::{
 use genshin_go_ui::tokens::{
     BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
     DIALOG_SURFACE, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
-    SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, Tone, WARNING_BG, WARNING_BORDER, WARNING_INK,
+    SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, WARNING_BG, WARNING_BORDER, WARNING_INK,
 };
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::collapsible;
@@ -104,14 +104,14 @@ pub(crate) struct PluginsSession {
     confirming_enable: Signal<bool>,
     confirming_delete: Signal<Option<PluginMeta>>,
     delete_handle: Signal<Option<FocusHandle>>,
-    status_message: Signal<String>,
+    status_message: Signal<Option<Notice>>,
     master_switch_handle: Signal<Option<FocusHandle>>,
     acquiring: Signal<bool>,
     catalog: Signal<CatalogState>,
     acquire_url: Signal<String>,
     acquire_local: Signal<String>,
     acquire_busy: Signal<bool>,
-    acquire_notice: Signal<String>,
+    acquire_notice: Signal<Option<Notice>>,
     get_handle: Signal<Option<FocusHandle>>,
     settings_open: Signal<BTreeSet<String>>,
     settings_panels: Rc<RefCell<BTreeMap<String, Rc<SettingsPanel>>>>,
@@ -160,14 +160,14 @@ impl PluginsSession {
             confirming_enable: signal(false),
             confirming_delete: signal(None),
             delete_handle: signal(None),
-            status_message: signal(initial_error),
+            status_message: signal((!initial_error.is_empty()).then(|| danger(initial_error))),
             master_switch_handle: signal(None),
             acquiring: signal(false),
             catalog: signal(CatalogState::Loading),
             acquire_url: signal(String::new()),
             acquire_local: signal(String::new()),
             acquire_busy: signal(false),
-            acquire_notice: signal(String::new()),
+            acquire_notice: signal(None),
             get_handle: signal(None),
             settings_open: signal(BTreeSet::new()),
             settings_panels: Rc::new(RefCell::new(BTreeMap::new())),
@@ -198,7 +198,8 @@ impl PluginsSession {
 
     fn persist_state(&self, update: impl FnOnce(&mut PluginState)) -> bool {
         let Some(db) = self.db.as_ref() else {
-            self.status_message.set("当前环境不可保存插件设置".into());
+            self.status_message
+                .set(Some(Notice::danger("当前环境不可保存插件设置")));
             return false;
         };
         let mut next = self.plugin_state.get_untracked();
@@ -206,11 +207,11 @@ impl PluginsSession {
         match next.save(db) {
             Ok(()) => {
                 self.plugin_state.set(next);
-                self.status_message.set(String::new());
+                self.status_message.set(None);
                 true
             }
             Err(error) => {
-                self.status_message.set(error);
+                self.status_message.set(Some(danger(error)));
                 false
             }
         }
@@ -226,7 +227,7 @@ impl PluginsSession {
         }
         let Some(root) = self.plugins_root.as_deref() else {
             self.status_message
-                .set("当前环境不可管理本机插件目录".into());
+                .set(Some(Notice::danger("当前环境不可管理本机插件目录")));
             return;
         };
         match store::discover_plugins(root) {
@@ -235,11 +236,11 @@ impl PluginsSession {
                 if self.plugins.get_untracked() != discovered {
                     self.plugins.set(discovered);
                 }
-                if !self.status_message.get_untracked().is_empty() {
-                    self.status_message.set(String::new());
+                if self.status_message.get_untracked().is_some() {
+                    self.status_message.set(None);
                 }
             }
-            Err(error) => self.status_message.set(error),
+            Err(error) => self.status_message.set(Some(danger(error))),
         }
     }
 
@@ -251,7 +252,7 @@ impl PluginsSession {
         }
         let Some(root) = self.plugins_root.as_deref() else {
             self.status_message
-                .set("当前环境不可管理本机插件目录".into());
+                .set(Some(Notice::danger("当前环境不可管理本机插件目录")));
             return;
         };
         match PluginSettings::load(&root.join(dir_name)) {
@@ -263,9 +264,9 @@ impl PluginsSession {
                 self.settings_open.set(open);
                 self.settings_revision
                     .update(|revision| *revision = revision.wrapping_add(1));
-                self.status_message.set(String::new());
+                self.status_message.set(None);
             }
-            Err(error) => self.status_message.set(error),
+            Err(error) => self.status_message.set(Some(danger(error))),
         }
     }
 
@@ -283,9 +284,9 @@ impl PluginsSession {
                 {
                     entry.value.set(value.to_owned());
                 }
-                self.status_message.set(String::new());
+                self.status_message.set(None);
             }
-            Err(error) => self.status_message.set(error),
+            Err(error) => self.status_message.set(Some(danger(error))),
         }
     }
 
@@ -324,7 +325,7 @@ impl PluginsSession {
                 self.plugins.set(Vec::new());
             }
         } else {
-            self.status_message.set(String::new());
+            self.status_message.set(None);
             self.confirming_enable.set(true);
         }
     }
@@ -345,15 +346,15 @@ impl PluginsSession {
     fn open_folder(&self) {
         let Some(root) = self.plugins_root.as_deref() else {
             self.status_message
-                .set("当前环境不可管理本机插件目录".into());
+                .set(Some(Notice::danger("当前环境不可管理本机插件目录")));
             return;
         };
         match store::ensure_plugins_root(root).and_then(|()| self.desktop.open_directory(root)) {
             Ok(()) => {
-                self.status_message.set(String::new());
+                self.status_message.set(None);
                 self.refresh();
             }
-            Err(error) => self.status_message.set(error),
+            Err(error) => self.status_message.set(Some(danger(error))),
         }
     }
 
@@ -389,26 +390,26 @@ impl PluginsSession {
     fn delete_plugin(&self, dir_name: &str) {
         let (Some(root), Some(db)) = (self.plugins_root.as_deref(), self.db.as_ref()) else {
             self.status_message
-                .set("当前环境不可管理本机插件目录".into());
+                .set(Some(Notice::danger("当前环境不可管理本机插件目录")));
             return;
         };
         let mut next = self.plugin_state.get_untracked();
         match store::delete_plugin(root, db, &mut next, dir_name) {
             Ok(()) => {
                 self.plugin_state.set(next);
-                self.status_message.set(String::new());
+                self.status_message.set(None);
                 self.refresh();
             }
             Err(error) => {
                 self.refresh();
-                self.status_message.set(error);
+                self.status_message.set(Some(danger(error)));
             }
         }
     }
 
     fn open_get_plugins(&self) {
         self.acquiring.set(true);
-        self.acquire_notice.set(String::new());
+        self.acquire_notice.set(None);
         if !matches!(self.catalog.get_untracked(), CatalogState::Assets(_)) {
             self.load_catalog();
         }
@@ -435,7 +436,7 @@ impl PluginsSession {
                     Ok(assets) => catalog.set(CatalogState::Assets(assets)),
                     Err(error) => catalog.set(CatalogState::Failed(error)),
                 }
-                notice.set(String::new());
+                notice.set(None);
             });
         });
     }
@@ -444,8 +445,9 @@ impl PluginsSession {
         let source = self.acquire_url.get_untracked();
         let source = source.trim().to_owned();
         if source.is_empty() {
-            self.acquire_notice
-                .set("请输入插件压缩包的 http(s) 直链或本地路径".into());
+            self.acquire_notice.set(Some(Notice::warning(
+                "请输入插件压缩包的 http(s) 直链或本地路径",
+            )));
             return;
         }
         let hint = archive_name_hint(&source);
@@ -456,12 +458,14 @@ impl PluginsSession {
         let source = self.acquire_local.get_untracked();
         let source = source.trim().to_owned();
         if source.is_empty() {
-            self.acquire_notice.set("请输入或选择本地插件压缩包".into());
+            self.acquire_notice
+                .set(Some(Notice::warning("请输入或选择本地插件压缩包")));
             return;
         }
         if !Path::new(&source).is_file() {
-            self.acquire_notice
-                .set(format!("未找到本地压缩包文件：{source}"));
+            self.acquire_notice.set(Some(Notice::warning(format!(
+                "未找到本地压缩包文件：{source}"
+            ))));
             return;
         }
         let hint = archive_name_hint(&source);
@@ -479,7 +483,7 @@ impl PluginsSession {
         }
         self.acquire_busy.set(true);
         self.acquire_notice
-            .set(format!("正在获取并安装「{source}」…"));
+            .set(Some(Notice::info(format!("正在获取并安装「{source}」…"))));
         let source = source.to_owned();
         let session = self.clone();
         self.owner.run(move || {
@@ -533,11 +537,11 @@ impl PluginsSession {
                 } else {
                     format!("已安装「{}」并默认启用", outcome.name)
                 };
-                self.acquire_notice.set(message);
+                self.acquire_notice.set(Some(Notice::success(message)));
                 self.refresh();
             }
             Err(error) => {
-                self.acquire_notice.set(error);
+                self.acquire_notice.set(Some(danger(error)));
             }
         }
         self.acquire_busy.set(false);
@@ -558,13 +562,13 @@ impl PluginsSession {
                     Ok(Some(paths)) => {
                         if let Some(path) = paths.into_iter().next() {
                             field.set(path.to_string_lossy().into_owned());
-                            notice.set(String::new());
+                            notice.set(None);
                         }
                     }
                     Ok(None) => {}
                     Err(error) => {
                         log::warn!("选择插件压缩包失败：{error}");
-                        notice.set("无法打开文件选择窗口，请稍后重试。".into());
+                        notice.set(Some(Notice::danger("无法打开文件选择窗口，请稍后重试。")));
                     }
                 }
             });
@@ -654,14 +658,10 @@ pub(crate) fn section(
         .child(risk_card(controller))
         .child(builtin_agent_card(controller, game_proxy))
         .child(dynamic(move || {
-            let message = status.get();
-            (!message.trim().is_empty()).then(|| {
-                alert_banner_with_id(
-                    "plugins-status",
-                    Tone::Danger,
-                    crate::error_text::sanitize(&message),
-                )
-            })
+            status
+                .get()
+                .as_ref()
+                .map(|notice| notice_banner_with_id("plugins-status", notice))
         }))
         .child(when(
             move || manage_check.is_injection_enabled(),
@@ -1691,10 +1691,9 @@ fn catalog_area(controller: &PluginsSession) -> View {
                     log::warn!("获取插件仓库失败：{error}");
                     let reload_controller = retry_controller.clone();
                     vec![
-                        alert_banner_with_id(
+                        notice_banner_with_id(
                             "plugins-catalog-error",
-                            Tone::Danger,
-                            "获取插件仓库失败，请检查网络后重试。",
+                            &Notice::danger("获取插件仓库失败，请检查网络后重试。"),
                         )
                         .into_element(),
                         dialog_button_with_enabled(
@@ -1850,7 +1849,7 @@ fn acquire_status(controller: &PluginsSession) -> View {
             move || busy.get(),
             move || muted_text("正在处理，请稍候…").test_id("plugins-get-busy"),
         ))
-        .child(status_banner_with_id("plugins-get-notice", notice))
+        .child(status_notice_with_id("plugins-get-notice", notice))
 }
 
 fn archive_name_hint(source: &str) -> Option<String> {
