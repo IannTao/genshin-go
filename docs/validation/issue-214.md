@@ -52,7 +52,25 @@ Windows UAC 主动提权重启自身，保留原命令行参数与工作目录�
 
 ## 自动化检查
 
-（待全量检查完成后填入最终计数。）
+2026-12-15 合并 `origin/main`（`81cd432`）后执行 `./scripts/check-windows.ps1` 全量通过：
+
+| 阶段 | 结果 |
+|---|---|
+| `check-static.ps1`（格式/零宽字符/架构分层/UI 规范/数据目录隔离/NSH 版本/应用版本/文档链接） | 全部通过 |
+| Rust Clippy（`--workspace --all-targets -- -D warnings`） | 通过 |
+| `cargo test --locked --lib` | core 273 passed / 7 ignored；ui 14 passed；workbench 414 passed / 3 ignored；nsh-app-genshin-go 1 passed |
+| Issue 同步脚本与通用子任务发布脚本离线测试 | 通过 |
+| NSH 根项目 `nsh check` / `nsh test` | 通过，35 tests / 35 passed |
+| NSH 隔离夹具 `nsh check` / `nsh test` | 通过，83 tests / 83 passed |
+
+新增/更新测试：
+
+- `crates/core/src/settings.rs`：`launch_as_admin` 默认 `false`、缺字段兼容、`settings.json` 往返与 `startup.launch_as_admin` 键名。
+- `crates/workbench/src/launcher/settings/preferences.rs`：`LaunchAsAdminState` 控制器模型单测覆盖已是管理员/不支持不请求、开机自启与交接循环保护、单飞请求、UAC 取消记为 `Declined` 且不自动重试、显式重试与失败状态提示。
+- `crates/workbench/src/native_environment/process.rs`：`runas` 提权参数构造（原参数 Windows 引号转义、原工作目录、隔离数据目录参数）、引号规则与隐藏数据目录参数解析。
+- `crates/workbench/src/native_environment.rs`：登录启动标记追加幂等且保留带引号路径。
+- `crates/workbench/src/launcher/tests.rs`：布局交互测试覆盖开关立即请求、持久化与重开自动尝试、拒绝后不重试且可手动重试、已是管理员不弹、失败保留实例、登录启动不提权与交接循环保护。
+- `tests/.fixture/App.test.tsx` / `tests/.fixture/lib.rs`：NSH 交互测试覆盖设置页开关与提示、重开自动提权一次、拒绝状态、显式「以管理员身份重启」、登录启动保持普通权限，以及已是管理员不弹提示。
 
 ## Windows 真机验证
 
