@@ -902,13 +902,12 @@ mod tests {
         fs,
         sync::{
             Arc, Mutex,
-            atomic::{AtomicBool, AtomicUsize, Ordering},
+            atomic::{AtomicUsize, Ordering},
         },
     };
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
-        sync::Notify,
     };
 
     fn download(prefix: &str, compression: u32) -> Result<Download, String> {
@@ -1267,7 +1266,6 @@ mod tests {
         drop_after: Option<usize>,
         stall_after: Option<usize>,
         stall: Duration,
-        notify_after_first_chunk: Option<Arc<Notify>>,
     }
 
     struct LoopbackServer {
@@ -1367,7 +1365,6 @@ mod tests {
         };
         let mut pieces = body[start..].chunks(chunk_size).peekable();
         let mut sent = 0_usize;
-        let mut notified = false;
         while let Some(piece) = pieces.next() {
             let take = drop_after.map_or(piece.len(), |limit| {
                 limit.saturating_sub(sent).min(piece.len())
@@ -1378,12 +1375,6 @@ mod tests {
                     .await
                     .map_err(|error| error.to_string())?;
                 sent += take;
-            }
-            if !notified && sent > 0 {
-                notified = true;
-                if let Some(notify) = &behavior.notify_after_first_chunk {
-                    notify.notify_one();
-                }
             }
             if behavior.stall_after.is_some_and(|limit| sent >= limit)
                 && behavior.stall > Duration::ZERO
@@ -1572,35 +1563,34 @@ mod tests {
 
     #[tokio::test]
     async fn pausing_stops_at_a_chunk_boundary_and_resumes_later() -> Result<(), String> {
-        let body: Vec<u8> = (0..2 * 1024 * 1024)
+        let body: Vec<u8> = (0..512 * 1024)
             .map(|index| u8::try_from(index % 233).unwrap_or_default())
             .collect();
         let chunk = 64 * 1024;
-        let first_chunk = Arc::new(Notify::new());
-        let behavior = ServeBehavior {
-            support_range: true,
-            notify_after_first_chunk: Some(Arc::clone(&first_chunk)),
-            ..ServeBehavior::default()
-        };
-        let server =
-            loopback_server(body.clone(), chunk, Duration::from_millis(20), behavior).await?;
+        let server = loopback_server(
+            body.clone(),
+            chunk,
+            Duration::from_millis(20),
+            ServeBehavior {
+                support_range: true,
+                ..ServeBehavior::default()
+            },
+        )
+        .await?;
         let directory = TestDir::new("pause")?;
         let partial = directory.path.join("bundle.part");
         let transfer = test_transfer(Duration::from_secs(5))?;
-        let paused = Arc::new(AtomicBool::new(false));
-        let is_paused = || paused.load(Ordering::SeqCst);
-        let pause = {
-            let paused = Arc::clone(&paused);
-            let first_chunk = Arc::clone(&first_chunk);
-            async move {
-                first_chunk.notified().await;
-                tokio::time::sleep(Duration::from_millis(5)).await;
-                paused.store(true, Ordering::SeqCst);
-            }
-        };
-        let download = transfer.get_file(&server.url, &partial, body.len() as u64, &is_paused);
-        let (outcome, ()) = tokio::join!(download, pause);
-        assert_eq!(outcome?, FileDownload::Paused);
+        let checks = AtomicUsize::new(0);
+        let pause_after_first_chunk = || checks.fetch_add(1, Ordering::SeqCst) >= 1;
+        let outcome = transfer
+            .get_file(
+                &server.url,
+                &partial,
+                body.len() as u64,
+                &pause_after_first_chunk,
+            )
+            .await?;
+        assert_eq!(outcome, FileDownload::Paused);
         let paused_bytes = fs::metadata(&partial)
             .map_err(|error| error.to_string())?
             .len();
@@ -1609,9 +1599,8 @@ mod tests {
             "pause did not keep a bounded partial file: {paused_bytes}"
         );
 
-        paused.store(false, Ordering::SeqCst);
         let outcome = transfer
-            .get_file(&server.url, &partial, body.len() as u64, &is_paused)
+            .get_file(&server.url, &partial, body.len() as u64, &|| false)
             .await?;
         assert_eq!(outcome, FileDownload::Complete);
         assert_eq!(
