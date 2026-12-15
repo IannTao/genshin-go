@@ -312,10 +312,10 @@ async fn download_repairs(
         .iter()
         .try_fold(0_u64, |sum, file| sum.checked_add(file.size))
         .ok_or("修复文件总大小溢出")?;
-    let install_control = control.install_control();
+    let install_control = control.clone();
     let repaired_dir = stage.join("repaired");
     let mut written = 0_u64;
-    control.report_repair(written, total);
+    control.report(written, total);
     for (index, file) in selection.iter().enumerate() {
         if control.is_paused() || control.is_cancelled() {
             return Ok(false);
@@ -326,7 +326,7 @@ async fn download_repairs(
             && file_md5(&staged)?.eq_ignore_ascii_case(&file.md5)
         {
             written = written.saturating_add(file.size);
-            control.report_repair(written, total);
+            control.report(written, total);
             continue;
         }
         if optional(fs::symlink_metadata(&staged))?.is_some() {

@@ -13,18 +13,7 @@ use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::tokens::{BORDER, CARD, INK};
 use genshin_go_ui::typography::{body_text, control_text, meta_text};
 use nsh_core::prelude::*;
-use std::{
-    cell::RefCell,
-    future::Future,
-    path::PathBuf,
-    pin::Pin,
-    rc::Rc,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::{cell::RefCell, future::Future, path::PathBuf, pin::Pin, rc::Rc, time::Duration};
 
 #[cfg(target_os = "windows")]
 pub(crate) mod windows;
@@ -35,6 +24,7 @@ pub(super) const MARKER: &str = ".genshin-go-install-id";
 
 pub(crate) mod paths;
 pub(crate) mod preload;
+mod task;
 pub(crate) mod update;
 pub(crate) mod verify;
 
@@ -51,11 +41,27 @@ pub(crate) mod hdiff;
 pub(crate) mod update_windows;
 
 pub use preload::{ClearPreloadOperation, PendingPreload, PreloadOperation, PreloadReport};
-pub use update::{RollbackReport, UpdateControl, UpdateOperation, UpdateProgress, UpdateReport};
-pub use verify::{
-    ExpectedFile, Issue, IssueKind, RepairOperation, RepairReport, ScanReport, VerifyControl,
-    VerifyOperation, VerifyReport,
+pub(crate) use task::DirectoryTaskStage;
+pub use task::{
+    DirectoryTaskControl, DirectoryTaskKind, DirectoryTaskOperation, DirectoryTaskProgress,
+    DirectoryTaskReport, DirectoryTaskRequest, PendingDirectoryTask,
 };
+pub use update::{RollbackReport, UpdateOperation, UpdateReport};
+pub use verify::{
+    ExpectedFile, Issue, IssueKind, RepairOperation, RepairReport, ScanReport, VerifyOperation,
+    VerifyReport,
+};
+
+/// Alias kept for callers that name the shared install task control.
+pub type InstallControl = DirectoryTaskControl;
+/// Alias kept for callers that name the shared update task control.
+pub type UpdateControl = DirectoryTaskControl;
+/// Alias kept for callers that name the shared verify/repair task control.
+pub type VerifyControl = DirectoryTaskControl;
+/// Alias kept for callers that name the shared update progress snapshot.
+pub type UpdateProgress = DirectoryTaskProgress;
+/// Alias kept for callers that name the shared repair progress snapshot.
+pub type RepairProgress = DirectoryTaskProgress;
 
 fn weighted_button(
     test_id: &'static str,
@@ -79,62 +85,8 @@ fn weighted_button(
 /// Resolves to the saved default installation, or to no path after pausing.
 pub type InstallOperation = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
 
-/// Shares pause requests and byte progress with an installation worker.
-#[derive(Clone, Default)]
-pub struct InstallControl(Arc<Control>);
+type Progress = DirectoryTaskProgress;
 
-#[derive(Default)]
-struct Control {
-    paused: AtomicBool,
-    progress: Mutex<Option<Progress>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Progress {
-    written: u64,
-    total: u64,
-}
-
-impl InstallControl {
-    pub(crate) fn pause(&self) {
-        self.0.paused.store(true, Ordering::Relaxed);
-    }
-
-    /// Indicates whether the worker should stop at a recoverable boundary.
-    #[must_use]
-    pub fn is_paused(&self) -> bool {
-        self.0.paused.load(Ordering::Relaxed)
-    }
-
-    /// Reports the verified bytes written and total bytes required.
-    pub fn report(&self, written: u64, total: u64) {
-        if let Ok(mut progress) = self.0.progress.lock() {
-            *progress = Some(Progress { written, total });
-        }
-    }
-
-    fn progress(&self) -> Option<Progress> {
-        self.0.progress.lock().ok().and_then(|progress| *progress)
-    }
-
-    pub(crate) fn progress_tuple(&self) -> Option<(u64, u64)> {
-        self.progress()
-            .map(|progress| (progress.written, progress.total))
-    }
-}
-
-impl Progress {
-    fn percent(self) -> u128 {
-        (u128::from(self.written) * 100)
-            .checked_div(u128::from(self.total))
-            .unwrap_or(0)
-    }
-}
-
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each bool names one independently resumable task flag"
-)]
 #[derive(Clone, Default, PartialEq)]
 struct InstallView {
     parent: Option<PathBuf>,
@@ -143,27 +95,42 @@ struct InstallView {
     phase: InstallPhase,
     progress: Option<Progress>,
     notice: Option<Notice>,
-    update_directory: Option<PathBuf>,
-    update_phase: update::UpdatePhase,
-    update_progress: Option<update::UpdateProgress>,
-    update_notice: Option<Notice>,
-    update_offer_full: bool,
-    verify_directory: Option<PathBuf>,
-    verify_phase: verify::VerifyPhase,
-    verify_progress: Option<verify::VerifyProgress>,
+    update: UpdateView,
+    verify: VerifyView,
+    preload: PreloadView,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct UpdateView {
+    directory: Option<PathBuf>,
+    phase: update::UpdatePhase,
+    progress: Option<update::UpdateProgress>,
+    notice: Option<Notice>,
+    offer_full: bool,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct VerifyView {
+    directory: Option<PathBuf>,
+    phase: verify::VerifyPhase,
+    progress: Option<verify::VerifyProgress>,
     repair_progress: Option<verify::RepairProgress>,
-    verify_report: Option<verify::ScanReport>,
-    verify_notice: Option<Notice>,
-    verify_resumable: bool,
-    preload_directory: Option<PathBuf>,
-    preload_phase: preload::PreloadPhase,
-    preload_progress: Option<update::UpdateProgress>,
-    preload_notice: Option<Notice>,
-    preload_current: Option<String>,
-    preload_released: Option<String>,
-    preload_target: Option<String>,
-    preload_download_bytes: u64,
-    preload_downloaded: bool,
+    report: Option<verify::ScanReport>,
+    notice: Option<Notice>,
+    resumable: bool,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct PreloadView {
+    directory: Option<PathBuf>,
+    phase: preload::PreloadPhase,
+    progress: Option<update::UpdateProgress>,
+    notice: Option<Notice>,
+    current: Option<String>,
+    released: Option<String>,
+    target: Option<String>,
+    download_bytes: u64,
+    downloaded: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -224,18 +191,18 @@ impl InstallPhase {
 
 impl InstallView {
     fn primary_action(&self) -> Option<PrimaryAction> {
-        if self.verify_phase == verify::VerifyPhase::NeedsElevation
+        if self.verify.phase == verify::VerifyPhase::NeedsElevation
             || self.can_offer_repair()
             || self.can_resume_repair()
         {
             Some(PrimaryAction::Verify)
         } else if self.can_continue_update()
-            || self.update_phase == update::UpdatePhase::NeedsElevation
+            || self.update.phase == update::UpdatePhase::NeedsElevation
         {
             Some(PrimaryAction::Update)
         } else if self.can_install_preload()
             || self.can_continue_preload()
-            || self.preload_phase == preload::PreloadPhase::NeedsElevation
+            || self.preload.phase == preload::PreloadPhase::NeedsElevation
         {
             Some(PrimaryAction::Preload)
         } else if self.parent.is_some() && !self.phase.has_task() && self.can_pick() {
@@ -253,9 +220,9 @@ impl InstallView {
 
     fn has_sidebar_task(&self) -> bool {
         self.phase.has_task()
-            || self.update_phase.has_task()
-            || self.verify_phase.has_task()
-            || self.preload_phase.has_task()
+            || self.update.phase.has_task()
+            || self.verify.phase.has_task()
+            || self.preload.phase.has_task()
     }
 
     #[expect(
@@ -263,8 +230,8 @@ impl InstallView {
         reason = "one sidebar status resolves priority across install, update, verify, and preload phases"
     )]
     fn sidebar_label(&self) -> String {
-        if !self.phase.has_task() && self.update_phase.has_task() {
-            let status = match self.update_phase {
+        if !self.phase.has_task() && self.update.phase.has_task() {
+            let status = match self.update.phase {
                 update::UpdatePhase::Checking => "正在检查更新…",
                 update::UpdatePhase::Downloading => "更新下载中",
                 update::UpdatePhase::Pausing => "正在暂停更新…",
@@ -278,17 +245,17 @@ impl InstallView {
                 }
                 update::UpdatePhase::Idle | update::UpdatePhase::Complete => return String::new(),
             };
-            return self.update_progress.map_or_else(
+            return self.update.progress.map_or_else(
                 || status.into(),
                 |progress| format!("{status} · {}%", progress.percent()),
             );
         }
         if !self.phase.has_task()
-            && !self.update_phase.has_task()
-            && !self.verify_phase.has_task()
-            && self.preload_phase.has_task()
+            && !self.update.phase.has_task()
+            && !self.verify.phase.has_task()
+            && self.preload.phase.has_task()
         {
-            let status = match self.preload_phase {
+            let status = match self.preload.phase {
                 preload::PreloadPhase::Checking => "正在检查预下载…",
                 preload::PreloadPhase::Downloading => "预下载中",
                 preload::PreloadPhase::Pausing => "正在暂停预下载…",
@@ -307,24 +274,24 @@ impl InstallView {
                 }
             };
             let percent = if matches!(
-                self.preload_phase,
+                self.preload.phase,
                 preload::PreloadPhase::Downloading
                     | preload::PreloadPhase::Installing
                     | preload::PreloadPhase::Paused
             ) {
-                self.preload_progress.map(update::UpdateProgress::percent)
+                self.preload.progress.map(update::UpdateProgress::percent)
             } else {
                 None
             };
             return percent
                 .map_or_else(|| status.into(), |percent| format!("{status} · {percent}%"));
         }
-        if !self.phase.has_task() && !self.update_phase.has_task() && self.verify_phase.has_task() {
-            let status = match self.verify_phase {
+        if !self.phase.has_task() && !self.update.phase.has_task() && self.verify.phase.has_task() {
+            let status = match self.verify.phase {
                 verify::VerifyPhase::Scanning => "校验中",
                 verify::VerifyPhase::Pausing => "正在暂停校验…",
                 verify::VerifyPhase::Paused => {
-                    if self.verify_resumable {
+                    if self.verify.resumable {
                         "修复已暂停"
                     } else {
                         "校验已暂停"
@@ -342,16 +309,18 @@ impl InstallView {
                 | verify::VerifyPhase::Complete
                 | verify::VerifyPhase::Cancelled => return String::new(),
             };
-            let percent = if self.verify_resumable
+            let percent = if self.verify.resumable
                 || matches!(
-                    self.verify_phase,
+                    self.verify.phase,
                     verify::VerifyPhase::Downloading
                         | verify::VerifyPhase::Applying
                         | verify::VerifyPhase::Verifying
                 ) {
-                self.repair_progress.map(verify::RepairProgress::percent)
+                self.verify
+                    .repair_progress
+                    .map(verify::RepairProgress::percent)
             } else {
-                self.verify_progress.map(verify::VerifyProgress::percent)
+                self.verify.progress.map(verify::VerifyProgress::percent)
             };
             return percent
                 .map_or_else(|| status.into(), |percent| format!("{status} · {percent}%"));
@@ -425,6 +394,19 @@ impl InstallView {
     }
 
     #[cfg(test)]
+    fn notice_for(&self, kind: DirectoryTaskKind) -> String {
+        let notice = match kind {
+            DirectoryTaskKind::Install => &self.notice,
+            DirectoryTaskKind::Update => &self.update.notice,
+            DirectoryTaskKind::Repair => &self.verify.notice,
+            DirectoryTaskKind::Preload => &self.preload.notice,
+        };
+        notice
+            .as_ref()
+            .map_or_else(String::new, |notice| notice.message().to_owned())
+    }
+
+    #[cfg(test)]
     fn notice_or_boundary(&self) -> String {
         self.notice.as_ref().map_or_else(
             || {
@@ -447,24 +429,24 @@ impl InstallView {
     }
 
     fn can_offer_update(&self) -> bool {
-        self.update_directory.is_some()
-            && !self.update_phase.in_progress()
-            && !self.update_phase.can_continue()
-            && self.update_phase != update::UpdatePhase::NeedsElevation
+        self.update.directory.is_some()
+            && !self.update.phase.in_progress()
+            && !self.update.phase.can_continue()
+            && self.update.phase != update::UpdatePhase::NeedsElevation
             && !self.phase.in_progress()
-            && !self.verify_phase.in_progress()
-            && !self.preload_phase.in_progress()
+            && !self.verify.phase.in_progress()
+            && !self.preload.phase.in_progress()
     }
 
     fn can_continue_update(&self) -> bool {
-        self.update_phase.can_continue()
+        self.update.phase.can_continue()
             && !self.phase.in_progress()
-            && !self.verify_phase.in_progress()
-            && !self.preload_phase.in_progress()
+            && !self.verify.phase.in_progress()
+            && !self.preload.phase.in_progress()
     }
 
     fn update_phase_label(&self) -> &'static str {
-        match self.update_phase {
+        match self.update.phase {
             update::UpdatePhase::Idle => "尚未检查",
             update::UpdatePhase::Checking => "检查中",
             update::UpdatePhase::Downloading => "下载中",
@@ -480,7 +462,7 @@ impl InstallView {
     }
 
     fn update_notice(&self) -> Notice {
-        self.update_notice.clone().unwrap_or_else(|| {
+        self.update.notice.clone().unwrap_or_else(|| {
             Notice::info("将比较已安装版本与官方最新版本，游戏运行中仅下载，退出后才应用")
         })
     }
@@ -491,7 +473,7 @@ impl InstallView {
     }
 
     fn update_progress_label(&self) -> String {
-        self.update_progress.map_or_else(String::new, |progress| {
+        self.update.progress.map_or_else(String::new, |progress| {
             format!(
                 "已下载 {}%（{} / {}）",
                 progress.percent(),
@@ -502,7 +484,7 @@ impl InstallView {
     }
 
     fn update_continue_label(&self) -> &'static str {
-        match self.update_phase {
+        match self.update.phase {
             update::UpdatePhase::WaitingForExit => "继续应用更新",
             update::UpdatePhase::Failed => "重新更新",
             _ => "继续下载更新",
@@ -510,7 +492,7 @@ impl InstallView {
     }
 
     fn verify_phase_label(&self) -> &'static str {
-        match self.verify_phase {
+        match self.verify.phase {
             verify::VerifyPhase::Idle => "尚未校验",
             verify::VerifyPhase::Scanning => "校验中",
             verify::VerifyPhase::Pausing => "正在暂停",
@@ -527,10 +509,10 @@ impl InstallView {
     }
 
     fn verify_notice(&self) -> Notice {
-        if let Some(notice) = &self.verify_notice {
+        if let Some(notice) = &self.verify.notice {
             return notice.clone();
         }
-        match &self.verify_report {
+        match &self.verify.report {
             Some(report) if report.is_clean() => {
                 Notice::success("校验通过，全部文件完整，无需修复")
             }
@@ -550,49 +532,51 @@ impl InstallView {
     }
 
     fn can_start_verify(&self) -> bool {
-        self.verify_directory.is_some()
-            && self.verify_phase != verify::VerifyPhase::NeedsElevation
-            && !self.verify_phase.in_progress()
+        self.verify.directory.is_some()
+            && self.verify.phase != verify::VerifyPhase::NeedsElevation
+            && !self.verify.phase.in_progress()
             && !self.phase.in_progress()
-            && !self.update_phase.in_progress()
-            && !self.preload_phase.in_progress()
-            && (!self.can_resume_repair() || self.verify_phase == verify::VerifyPhase::Failed)
+            && !self.update.phase.in_progress()
+            && !self.preload.phase.in_progress()
+            && (!self.can_resume_repair() || self.verify.phase == verify::VerifyPhase::Failed)
     }
 
     fn can_offer_repair(&self) -> bool {
-        self.verify_report
+        self.verify
+            .report
             .as_ref()
             .is_some_and(|report| !report.is_clean())
-            && self.verify_phase != verify::VerifyPhase::NeedsElevation
-            && !self.verify_phase.in_progress()
+            && self.verify.phase != verify::VerifyPhase::NeedsElevation
+            && !self.verify.phase.in_progress()
             && !self.phase.in_progress()
-            && !self.update_phase.in_progress()
-            && !self.preload_phase.in_progress()
-            && !self.verify_resumable
+            && !self.update.phase.in_progress()
+            && !self.preload.phase.in_progress()
+            && !self.verify.resumable
     }
 
     fn can_resume_repair(&self) -> bool {
-        self.verify_resumable
-            && !self.verify_phase.in_progress()
-            && (self.verify_phase.can_continue()
-                || self.verify_phase == verify::VerifyPhase::Cancelled)
+        self.verify.resumable
+            && !self.verify.phase.in_progress()
+            && (self.verify.phase.can_continue()
+                || self.verify.phase == verify::VerifyPhase::Cancelled)
     }
 
     fn repair_issue_count(&self) -> usize {
-        self.verify_report
+        self.verify
+            .report
             .as_ref()
             .map_or(0, verify::ScanReport::issue_count)
     }
 
     fn repair_continue_label(&self) -> &'static str {
-        match self.verify_phase {
+        match self.verify.phase {
             verify::VerifyPhase::Failed => "重新修复",
             _ => "继续修复",
         }
     }
 
     fn scan_progress_label(&self) -> String {
-        self.verify_progress.map_or_else(String::new, |progress| {
+        self.verify.progress.map_or_else(String::new, |progress| {
             format!(
                 "已校验 {}%（{} / {} 个文件）",
                 progress.percent(),
@@ -603,14 +587,16 @@ impl InstallView {
     }
 
     fn repair_progress_label(&self) -> String {
-        self.repair_progress.map_or_else(String::new, |progress| {
-            format!(
-                "已下载 {}%（{} / {}）",
-                progress.percent(),
-                format_bytes(progress.written),
-                format_bytes(progress.total)
-            )
-        })
+        self.verify
+            .repair_progress
+            .map_or_else(String::new, |progress| {
+                format!(
+                    "已下载 {}%（{} / {}）",
+                    progress.percent(),
+                    format_bytes(progress.written),
+                    format_bytes(progress.total)
+                )
+            })
     }
 
     /// Applies one finished verification scan to the view.
@@ -622,13 +608,13 @@ impl InstallView {
         result: &Result<verify::VerifyReport, String>,
         progress: Option<verify::VerifyProgress>,
     ) {
-        self.verify_progress = progress.or(self.verify_progress);
+        self.verify.progress = progress.or(self.verify.progress);
         match result {
             Ok(verify::VerifyReport::Scanned(report)) => {
-                self.verify_phase = verify::VerifyPhase::Complete;
-                self.verify_resumable = false;
-                self.verify_report = Some(report.clone());
-                self.verify_notice = Some(if report.is_clean() {
+                self.verify.phase = verify::VerifyPhase::Complete;
+                self.verify.resumable = false;
+                self.verify.report = Some(report.clone());
+                self.verify.notice = Some(if report.is_clean() {
                     Notice::success("校验通过，全部文件完整，无需修复")
                 } else {
                     Notice::warning(format!(
@@ -638,26 +624,26 @@ impl InstallView {
                 });
             }
             Ok(verify::VerifyReport::Paused) => {
-                self.verify_phase = verify::VerifyPhase::Paused;
-                self.verify_resumable = false;
-                self.verify_notice = Some(Notice::info("校验已暂停，可重新开始校验"));
+                self.verify.phase = verify::VerifyPhase::Paused;
+                self.verify.resumable = false;
+                self.verify.notice = Some(Notice::info("校验已暂停，可重新开始校验"));
             }
             Ok(verify::VerifyReport::Cancelled) => {
-                self.verify_phase = verify::VerifyPhase::Cancelled;
-                self.verify_resumable = false;
-                self.verify_notice = Some(Notice::info("校验已取消，未修改任何游戏文件"));
+                self.verify.phase = verify::VerifyPhase::Cancelled;
+                self.verify.resumable = false;
+                self.verify.notice = Some(Notice::info("校验已取消，未修改任何游戏文件"));
             }
             Ok(verify::VerifyReport::VersionMismatch { current, target }) => {
-                self.verify_phase = verify::VerifyPhase::Failed;
-                self.verify_resumable = false;
-                self.verify_notice = Some(danger(format!(
+                self.verify.phase = verify::VerifyPhase::Failed;
+                self.verify.resumable = false;
+                self.verify.notice = Some(danger(format!(
                     "无法校验：当前安装版本 {current} 与官方最新版本 {target} 不一致，请先更新后再校验"
                 )));
             }
             Err(error) => {
-                self.verify_phase = verify::VerifyPhase::Failed;
-                self.verify_resumable = false;
-                self.verify_notice = Some(danger(format!("校验失败：{error}，未完成校验")));
+                self.verify.phase = verify::VerifyPhase::Failed;
+                self.verify.resumable = false;
+                self.verify.notice = Some(danger(format!("校验失败：{error}，未完成校验")));
             }
         }
     }
@@ -672,62 +658,60 @@ impl InstallView {
         result: &Result<verify::RepairReport, String>,
         progress: Option<verify::RepairProgress>,
     ) {
-        self.repair_progress = progress.or(self.repair_progress);
+        self.verify.repair_progress = progress.or(self.verify.repair_progress);
         match result {
             Ok(verify::RepairReport::Repaired {
                 repaired, recheck, ..
             }) if recheck.is_clean() && verify::repair_conclusion(recheck).is_complete() => {
-                self.verify_phase = verify::VerifyPhase::Complete;
-                self.verify_resumable = false;
-                self.verify_report = Some(recheck.clone());
-                self.verify_notice = Some(Notice::success(format!(
+                self.verify.phase = verify::VerifyPhase::Complete;
+                self.verify.resumable = false;
+                self.verify.report = Some(recheck.clone());
+                self.verify.notice = Some(Notice::success(format!(
                     "修复完成：已修复 {repaired} 个文件，重新校验全部通过"
                 )));
             }
             Ok(verify::RepairReport::Repaired { recheck, .. }) => {
-                self.verify_phase = verify::VerifyPhase::Failed;
-                self.verify_resumable = true;
-                self.verify_report = Some(recheck.clone());
-                self.verify_notice =
+                self.verify.phase = verify::VerifyPhase::Failed;
+                self.verify.resumable = true;
+                self.verify.report = Some(recheck.clone());
+                self.verify.notice =
                     Some(Notice::danger("修复未完成：重新校验仍发现问题，请再次校验"));
             }
             Ok(verify::RepairReport::Paused) => {
-                self.verify_phase = verify::VerifyPhase::Paused;
-                self.verify_resumable = true;
-                self.verify_notice = Some(Notice::info(
+                self.verify.phase = verify::VerifyPhase::Paused;
+                self.verify.resumable = true;
+                self.verify.notice = Some(Notice::info(
                     "修复已暂停，已下载的文件保留，可继续修复（尚未写入游戏文件）",
                 ));
             }
             Ok(verify::RepairReport::WaitingForExit) => {
-                self.verify_phase = verify::VerifyPhase::WaitingForExit;
-                self.verify_resumable = true;
-                self.verify_notice = Some(Notice::info("修复文件已准备好，退出游戏后点击继续修复"));
+                self.verify.phase = verify::VerifyPhase::WaitingForExit;
+                self.verify.resumable = true;
+                self.verify.notice = Some(Notice::info("修复文件已准备好，退出游戏后点击继续修复"));
             }
             Ok(verify::RepairReport::Cancelled) => {
-                self.verify_phase = verify::VerifyPhase::Cancelled;
-                self.verify_resumable = true;
-                self.verify_notice = Some(Notice::info(
+                self.verify.phase = verify::VerifyPhase::Cancelled;
+                self.verify.resumable = true;
+                self.verify.notice = Some(Notice::info(
                     "修复已取消，尚未写入游戏文件，已下载的临时文件保留",
                 ));
             }
             Ok(verify::RepairReport::NothingToRepair { target }) => {
-                self.verify_phase = verify::VerifyPhase::Complete;
-                self.verify_resumable = false;
-                self.verify_notice = Some(Notice::success(format!(
+                self.verify.phase = verify::VerifyPhase::Complete;
+                self.verify.resumable = false;
+                self.verify.notice = Some(Notice::success(format!(
                     "版本 {target} 的游戏文件完整，无需修复"
                 )));
             }
             Ok(verify::RepairReport::NeedsElevation { .. }) => {
-                self.verify_phase = verify::VerifyPhase::NeedsElevation;
-                self.verify_resumable = false;
-                self.verify_notice = Some(Notice::warning(
-                    "当前游戏目录需要管理员权限才能修复：请以管理员身份重启启动器，重启后继续修复即可；取消不会修改任何游戏文件",
-                ));
+                self.verify.phase = verify::VerifyPhase::NeedsElevation;
+                self.verify.resumable = false;
+                self.verify.notice = Some(elevation_notice("修复"));
             }
             Ok(verify::RepairReport::Failed { error, rollback }) => {
-                self.verify_phase = verify::VerifyPhase::Failed;
-                self.verify_resumable = matches!(rollback, update::RollbackReport::ManualRepair(_));
-                self.verify_notice = Some(match rollback {
+                self.verify.phase = verify::VerifyPhase::Failed;
+                self.verify.resumable = matches!(rollback, update::RollbackReport::ManualRepair(_));
+                self.verify.notice = Some(match rollback {
                     update::RollbackReport::RolledBack => danger(format!(
                         "修复失败：{error}。已回退到修复前状态，可重新校验或重试修复"
                     )),
@@ -740,9 +724,9 @@ impl InstallView {
                 // A repair that stopped before writing anything leaves nothing to
                 // resume; the card must offer verification again instead of a
                 // pinned "repair" button.
-                self.verify_phase = verify::VerifyPhase::Failed;
-                self.verify_resumable = false;
-                self.verify_notice = Some(danger(format!(
+                self.verify.phase = verify::VerifyPhase::Failed;
+                self.verify.resumable = false;
+                self.verify.notice = Some(danger(format!(
                     "修复失败：{error}，未修改游戏文件，可重新校验"
                 )));
             }
@@ -758,40 +742,38 @@ impl InstallView {
         result: &Result<update::UpdateReport, String>,
         progress: Option<update::UpdateProgress>,
     ) {
-        self.update_progress = progress.or(self.update_progress);
-        self.update_offer_full = false;
+        self.update.progress = progress.or(self.update.progress);
+        self.update.offer_full = false;
         match result {
             Ok(update::UpdateReport::UpToDate { current, .. }) => {
-                self.update_phase = update::UpdatePhase::Complete;
-                self.update_notice = Some(Notice::success(format!("已是最新版本 {current}")));
+                self.update.phase = update::UpdatePhase::Complete;
+                self.update.notice = Some(Notice::success(format!("已是最新版本 {current}")));
             }
             Ok(update::UpdateReport::FullOnly { reason, .. }) => {
-                self.update_phase = update::UpdatePhase::Idle;
-                self.update_notice = Some(Notice::warning(reason.clone()));
-                self.update_offer_full = true;
+                self.update.phase = update::UpdatePhase::Idle;
+                self.update.notice = Some(Notice::warning(reason.clone()));
+                self.update.offer_full = true;
             }
             Ok(update::UpdateReport::Paused) => {
-                self.update_phase = update::UpdatePhase::Paused;
-                self.update_notice = Some(Notice::info("更新已暂停，可继续下载"));
+                self.update.phase = update::UpdatePhase::Paused;
+                self.update.notice = Some(Notice::info("更新已暂停，可继续下载"));
             }
             Ok(update::UpdateReport::WaitingForExit) => {
-                self.update_phase = update::UpdatePhase::WaitingForExit;
-                self.update_notice =
+                self.update.phase = update::UpdatePhase::WaitingForExit;
+                self.update.notice =
                     Some(Notice::info("增量包已下载完成，退出游戏后点击继续应用更新"));
             }
             Ok(update::UpdateReport::Applied { target }) => {
-                self.update_phase = update::UpdatePhase::Complete;
-                self.update_notice = Some(Notice::success(format!("已更新到 {target}")));
+                self.update.phase = update::UpdatePhase::Complete;
+                self.update.notice = Some(Notice::success(format!("已更新到 {target}")));
             }
             Ok(update::UpdateReport::NeedsElevation { .. }) => {
-                self.update_phase = update::UpdatePhase::NeedsElevation;
-                self.update_notice = Some(Notice::warning(
-                    "当前游戏目录需要管理员权限才能更新：请以管理员身份重启启动器，重启后继续更新即可；不会修改任何游戏文件",
-                ));
+                self.update.phase = update::UpdatePhase::NeedsElevation;
+                self.update.notice = Some(elevation_notice("更新"));
             }
             Ok(update::UpdateReport::Failed { error, rollback }) => {
-                self.update_phase = update::UpdatePhase::Failed;
-                self.update_notice = Some(match rollback {
+                self.update.phase = update::UpdatePhase::Failed;
+                self.update.notice = Some(match rollback {
                     update::RollbackReport::RolledBack => danger(format!(
                         "更新失败：{error}。已回退到更新前状态，可重新尝试或全量下载"
                     )),
@@ -801,14 +783,14 @@ impl InstallView {
                 });
             }
             Err(error) => {
-                self.update_phase = update::UpdatePhase::Failed;
-                self.update_notice = Some(danger(format!("更新失败：{error}，未完成更新")));
+                self.update.phase = update::UpdatePhase::Failed;
+                self.update.notice = Some(danger(format!("更新失败：{error}，未完成更新")));
             }
         }
     }
 
     fn preload_phase_label(&self) -> &'static str {
-        match self.preload_phase {
+        match self.preload.phase {
             preload::PreloadPhase::Idle => "尚未检查",
             preload::PreloadPhase::Checking => "检查中",
             preload::PreloadPhase::Downloading => "下载中",
@@ -826,7 +808,7 @@ impl InstallView {
     }
 
     fn preload_notice(&self) -> Notice {
-        self.preload_notice.clone().unwrap_or_else(|| {
+        self.preload.notice.clone().unwrap_or_else(|| {
             Notice::info("将检查官方是否已发布可预下载的下一版本；下载只写入暂存区，不会立即安装")
         })
     }
@@ -837,19 +819,19 @@ impl InstallView {
     }
 
     fn preload_versions_label(&self) -> String {
-        let Some(current) = &self.preload_current else {
+        let Some(current) = &self.preload.current else {
             return String::new();
         };
-        let mut label = match &self.preload_target {
-            Some(target) if self.preload_download_bytes > 0 => format!(
+        let mut label = match &self.preload.target {
+            Some(target) if self.preload.download_bytes > 0 => format!(
                 "当前版本 {current} → 预下载版本 {target}（约 {}）",
-                format_bytes(self.preload_download_bytes)
+                format_bytes(self.preload.download_bytes)
             ),
             Some(target) => format!("当前版本 {current} → 预下载版本 {target}"),
             None => format!("当前版本 {current}"),
         };
-        if let Some(released) = &self.preload_released
-            && self.preload_target.as_deref() != Some(released.as_str())
+        if let Some(released) = &self.preload.released
+            && self.preload.target.as_deref() != Some(released.as_str())
         {
             use std::fmt::Write as _;
             let _ = write!(label, "，官方当前版本 {released}");
@@ -858,7 +840,7 @@ impl InstallView {
     }
 
     fn preload_progress_label(&self) -> String {
-        self.preload_progress.map_or_else(String::new, |progress| {
+        self.preload.progress.map_or_else(String::new, |progress| {
             format!(
                 "已下载 {}%（{} / {}）",
                 progress.percent(),
@@ -870,53 +852,53 @@ impl InstallView {
 
     fn preload_others_block(&self) -> bool {
         self.phase.in_progress()
-            || self.update_phase.in_progress()
-            || self.verify_phase.in_progress()
+            || self.update.phase.in_progress()
+            || self.verify.phase.in_progress()
     }
 
     fn can_check_preload(&self) -> bool {
-        self.preload_directory.is_some()
-            && !self.preload_phase.in_progress()
+        self.preload.directory.is_some()
+            && !self.preload.phase.in_progress()
             && !self.preload_others_block()
-            && self.preload_phase != preload::PreloadPhase::Paused
-            && self.preload_phase != preload::PreloadPhase::NeedsElevation
+            && self.preload.phase != preload::PreloadPhase::Paused
+            && self.preload.phase != preload::PreloadPhase::NeedsElevation
     }
 
     fn can_start_preload_download(&self) -> bool {
-        self.preload_directory.is_some()
-            && self.preload_phase == preload::PreloadPhase::Idle
-            && self.preload_target.is_some()
-            && !self.preload_downloaded
+        self.preload.directory.is_some()
+            && self.preload.phase == preload::PreloadPhase::Idle
+            && self.preload.target.is_some()
+            && !self.preload.downloaded
             && !self.preload_others_block()
     }
 
     fn can_install_preload(&self) -> bool {
-        self.preload_directory.is_some()
-            && self.preload_phase == preload::PreloadPhase::ReadyToInstall
+        self.preload.directory.is_some()
+            && self.preload.phase == preload::PreloadPhase::ReadyToInstall
             && !self.preload_others_block()
     }
 
     fn can_continue_preload(&self) -> bool {
-        self.preload_directory.is_some()
-            && self.preload_phase.can_continue()
+        self.preload.directory.is_some()
+            && self.preload.phase.can_continue()
             && !self.preload_others_block()
     }
 
     fn preload_continue_label(&self) -> &'static str {
-        match self.preload_phase {
+        match self.preload.phase {
             preload::PreloadPhase::WaitingForExit => "继续安装",
-            preload::PreloadPhase::Failed if self.preload_downloaded => "重试安装",
+            preload::PreloadPhase::Failed if self.preload.downloaded => "重试安装",
             preload::PreloadPhase::Failed => "重新预下载",
             _ => "继续预下载",
         }
     }
 
     fn can_clear_preload(&self) -> bool {
-        self.preload_directory.is_some()
-            && !self.preload_phase.in_progress()
+        self.preload.directory.is_some()
+            && !self.preload.phase.in_progress()
             && !self.preload_others_block()
             && matches!(
-                self.preload_phase,
+                self.preload.phase,
                 preload::PreloadPhase::Paused
                     | preload::PreloadPhase::Downloaded
                     | preload::PreloadPhase::ReadyToInstall
@@ -927,21 +909,21 @@ impl InstallView {
 
     /// Restores a saved preload task read back from the journal at startup.
     fn restore_preload(&mut self, saved: preload::PendingPreload) {
-        self.preload_directory = Some(saved.directory);
+        self.preload.directory = Some(saved.directory);
         if !saved.current.is_empty() {
-            self.preload_current = Some(saved.current);
+            self.preload.current = Some(saved.current);
         }
         if !saved.target.is_empty() {
-            self.preload_target = Some(saved.target);
+            self.preload.target = Some(saved.target);
         }
-        self.preload_downloaded = saved.downloaded;
-        self.preload_download_bytes = saved.download_bytes;
-        self.preload_phase = preload::restored_phase(if saved.downloaded {
+        self.preload.downloaded = saved.downloaded;
+        self.preload.download_bytes = saved.download_bytes;
+        self.preload.phase = preload::restored_phase(if saved.downloaded {
             preload::PreloadJournalPhase::Downloaded
         } else {
             preload::PreloadJournalPhase::Downloading
         });
-        self.preload_notice = Some(if saved.downloaded {
+        self.preload.notice = Some(if saved.downloaded {
             Notice::warning("有已下载的预下载资源，尚未安装，等待手动继续")
         } else {
             Notice::warning("有未完成的预下载，等待手动继续")
@@ -962,7 +944,7 @@ impl InstallView {
         result: &Result<preload::PreloadReport, String>,
         progress: Option<update::UpdateProgress>,
     ) {
-        self.preload_progress = progress.or(self.preload_progress);
+        self.preload.progress = progress.or(self.preload.progress);
         match result {
             Ok(preload::PreloadReport::Available {
                 current,
@@ -971,32 +953,32 @@ impl InstallView {
                 download_bytes,
                 staged_bytes,
             }) => {
-                self.preload_current = Some(current.clone());
-                self.preload_released = Some(released.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_download_bytes = *download_bytes;
-                self.preload_downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
-                if self.preload_phase == preload::PreloadPhase::Paused {
-                    self.preload_notice =
+                self.preload.current = Some(current.clone());
+                self.preload.released = Some(released.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.download_bytes = *download_bytes;
+                self.preload.downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
+                if self.preload.phase == preload::PreloadPhase::Paused {
+                    self.preload.notice =
                         Some(Notice::info("预下载已暂停，可继续下载（尚未写入游戏文件）"));
-                } else if self.preload_downloaded {
-                    self.preload_phase = preload::PreloadPhase::Downloaded;
-                    self.preload_notice = Some(Notice::info("预下载资源已在暂存区，尚未安装"));
+                } else if self.preload.downloaded {
+                    self.preload.phase = preload::PreloadPhase::Downloaded;
+                    self.preload.notice = Some(Notice::info("预下载资源已在暂存区，尚未安装"));
                 } else {
-                    self.preload_phase = preload::PreloadPhase::Idle;
-                    self.preload_notice = Some(Notice::info(format!(
+                    self.preload.phase = preload::PreloadPhase::Idle;
+                    self.preload.notice = Some(Notice::info(format!(
                         "可预下载 {target}，下载完成后不会立即安装"
                     )));
                 }
             }
             Ok(preload::PreloadReport::NotAvailable { current, released }) => {
-                self.preload_phase = preload::PreloadPhase::Idle;
-                self.preload_current = Some(current.clone());
-                self.preload_released = Some(released.clone());
-                self.preload_target = None;
-                self.preload_download_bytes = 0;
-                self.preload_downloaded = false;
-                self.preload_notice = Some(Notice::info(format!(
+                self.preload.phase = preload::PreloadPhase::Idle;
+                self.preload.current = Some(current.clone());
+                self.preload.released = Some(released.clone());
+                self.preload.target = None;
+                self.preload.download_bytes = 0;
+                self.preload.downloaded = false;
+                self.preload.notice = Some(Notice::info(format!(
                     "当前没有可预下载的版本，官方最新版本 {released}"
                 )));
             }
@@ -1006,21 +988,21 @@ impl InstallView {
                 download_bytes,
                 staged_bytes,
             }) => {
-                self.preload_current = Some(current.clone());
-                self.preload_released = Some(target.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_download_bytes = *download_bytes;
-                self.preload_downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
-                if self.preload_downloaded {
-                    self.preload_phase = preload::PreloadPhase::ReadyToInstall;
-                    self.preload_notice = Some(Notice::info(format!(
+                self.preload.current = Some(current.clone());
+                self.preload.released = Some(target.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.download_bytes = *download_bytes;
+                self.preload.downloaded = *download_bytes > 0 && *staged_bytes >= *download_bytes;
+                if self.preload.downloaded {
+                    self.preload.phase = preload::PreloadPhase::ReadyToInstall;
+                    self.preload.notice = Some(Notice::info(format!(
                         "{target} 已正式发布，预下载资源可直接安装（不会重复下载）"
                     )));
                 } else {
-                    if self.preload_phase != preload::PreloadPhase::Paused {
-                        self.preload_phase = preload::PreloadPhase::Idle;
+                    if self.preload.phase != preload::PreloadPhase::Paused {
+                        self.preload.phase = preload::PreloadPhase::Idle;
                     }
-                    self.preload_notice = Some(Notice::info(format!(
+                    self.preload.notice = Some(Notice::info(format!(
                         "{target} 已正式发布，可使用增量更新安装，或先预下载到暂存区"
                     )));
                 }
@@ -1031,17 +1013,17 @@ impl InstallView {
                 target,
                 reason,
             }) => {
-                self.preload_phase = preload::PreloadPhase::Idle;
-                self.preload_current = Some(current.clone());
-                self.preload_released = Some(released.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_download_bytes = 0;
-                self.preload_downloaded = false;
-                self.preload_notice = Some(danger(format!("无法预下载 {target}：{reason}")));
+                self.preload.phase = preload::PreloadPhase::Idle;
+                self.preload.current = Some(current.clone());
+                self.preload.released = Some(released.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.download_bytes = 0;
+                self.preload.downloaded = false;
+                self.preload.notice = Some(danger(format!("无法预下载 {target}：{reason}")));
             }
             Ok(preload::PreloadReport::Paused) => {
-                self.preload_phase = preload::PreloadPhase::Paused;
-                self.preload_notice = Some(Notice::info(
+                self.preload.phase = preload::PreloadPhase::Paused;
+                self.preload.notice = Some(Notice::info(
                     "预下载已暂停，已下载部分保留在暂存区，可继续下载（尚未写入游戏文件）",
                 ));
             }
@@ -1050,13 +1032,13 @@ impl InstallView {
                 target,
                 download_bytes,
             }) => {
-                self.preload_phase = preload::PreloadPhase::Downloaded;
-                self.preload_current = Some(current.clone());
-                self.preload_released = Some(current.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_download_bytes = *download_bytes;
-                self.preload_downloaded = true;
-                self.preload_notice = Some(Notice::success(format!(
+                self.preload.phase = preload::PreloadPhase::Downloaded;
+                self.preload.current = Some(current.clone());
+                self.preload.released = Some(current.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.download_bytes = *download_bytes;
+                self.preload.downloaded = true;
+                self.preload.notice = Some(Notice::success(format!(
                     "预下载完成：{target} 已下载到暂存区，尚未安装，等待正式发布"
                 )));
             }
@@ -1065,50 +1047,50 @@ impl InstallView {
                 target,
                 download_bytes,
             }) => {
-                self.preload_phase = preload::PreloadPhase::ReadyToInstall;
-                self.preload_current = Some(current.clone());
-                self.preload_released = Some(target.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_download_bytes = *download_bytes;
-                self.preload_downloaded = true;
-                self.preload_notice = Some(Notice::success(format!(
+                self.preload.phase = preload::PreloadPhase::ReadyToInstall;
+                self.preload.current = Some(current.clone());
+                self.preload.released = Some(target.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.download_bytes = *download_bytes;
+                self.preload.downloaded = true;
+                self.preload.notice = Some(Notice::success(format!(
                     "预下载完成：{target} 已正式发布，可安装更新（将复用已下载资源）"
                 )));
             }
             Ok(preload::PreloadReport::NotReleased { target, released }) => {
-                self.preload_phase = preload::PreloadPhase::Downloaded;
-                self.preload_released = Some(released.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_downloaded = true;
-                self.preload_notice = Some(Notice::success(format!(
+                self.preload.phase = preload::PreloadPhase::Downloaded;
+                self.preload.released = Some(released.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.downloaded = true;
+                self.preload.notice = Some(Notice::success(format!(
                     "预下载已完成，尚未安装：等待 {target} 正式发布（官方当前 {released}）"
                 )));
             }
             Ok(preload::PreloadReport::WaitingForExit) => {
-                self.preload_phase = preload::PreloadPhase::WaitingForExit;
-                self.preload_notice =
+                self.preload.phase = preload::PreloadPhase::WaitingForExit;
+                self.preload.notice =
                     Some(Notice::info("预下载资源已准备好，退出游戏后点击继续安装"));
             }
             Ok(preload::PreloadReport::Applied { target }) => {
-                self.preload_phase = preload::PreloadPhase::Applied;
-                self.preload_current = Some(target.clone());
-                self.preload_released = Some(target.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_downloaded = false;
-                self.preload_notice = Some(Notice::success(format!("已安装到 {target}")));
+                self.preload.phase = preload::PreloadPhase::Applied;
+                self.preload.current = Some(target.clone());
+                self.preload.released = Some(target.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.downloaded = false;
+                self.preload.notice = Some(Notice::success(format!("已安装到 {target}")));
             }
             Ok(preload::PreloadReport::Expired { target, released }) => {
-                self.preload_phase = preload::PreloadPhase::Expired;
-                self.preload_released = Some(released.clone());
-                self.preload_target = Some(target.clone());
-                self.preload_downloaded = false;
-                self.preload_notice = Some(Notice::warning(format!(
+                self.preload.phase = preload::PreloadPhase::Expired;
+                self.preload.released = Some(released.clone());
+                self.preload.target = Some(target.clone());
+                self.preload.downloaded = false;
+                self.preload.notice = Some(Notice::warning(format!(
                     "预下载资源已过期：官方已不再提供 {target}（官方当前版本 {released}），可清理暂存后重新检查"
                 )));
             }
             Ok(preload::PreloadReport::Failed { error, rollback }) => {
-                self.preload_phase = preload::PreloadPhase::Failed;
-                self.preload_notice = Some(match rollback {
+                self.preload.phase = preload::PreloadPhase::Failed;
+                self.preload.notice = Some(match rollback {
                     update::RollbackReport::RolledBack => danger(format!(
                         "预下载失败：{error}。未标记完成，已回退到操作前状态"
                     )),
@@ -1118,15 +1100,23 @@ impl InstallView {
                 });
             }
             Ok(preload::PreloadReport::NeedsElevation { .. }) => {
-                self.preload_phase = preload::PreloadPhase::NeedsElevation;
-                self.preload_notice = Some(Notice::warning(
-                    "当前游戏目录需要管理员权限才能预下载：请以管理员身份重启启动器，重启后继续预下载即可；不会修改任何游戏文件",
-                ));
+                self.preload.phase = preload::PreloadPhase::NeedsElevation;
+                self.preload.notice = Some(elevation_notice("预下载"));
             }
             Err(error) => {
-                self.preload_phase = preload::PreloadPhase::Failed;
-                self.preload_notice = Some(danger(format!("预下载失败：{error}，未标记完成")));
+                self.preload.phase = preload::PreloadPhase::Failed;
+                self.preload.notice = Some(danger(format!("预下载失败：{error}，未标记完成")));
             }
+        }
+    }
+
+    fn set_elevation_notice(&mut self, notice: Notice) {
+        if self.verify.phase == verify::VerifyPhase::NeedsElevation {
+            self.verify.notice = Some(notice);
+        } else if self.update.phase == update::UpdatePhase::NeedsElevation {
+            self.update.notice = Some(notice);
+        } else if self.preload.phase == preload::PreloadPhase::NeedsElevation {
+            self.preload.notice = Some(notice);
         }
     }
 
@@ -1157,14 +1147,42 @@ impl InstallView {
     }
 }
 
+fn elevation_notice(action: &str) -> Notice {
+    Notice::warning(format!(
+        "当前游戏目录需要管理员权限才能{action}：请以管理员身份重启启动器，重启后继续{action}即可；取消不会修改任何游戏文件"
+    ))
+}
+
+fn verify_phase_from_stage(stage: DirectoryTaskStage) -> Option<verify::VerifyPhase> {
+    match stage {
+        DirectoryTaskStage::Scanning => Some(verify::VerifyPhase::Scanning),
+        DirectoryTaskStage::Downloading => Some(verify::VerifyPhase::Downloading),
+        DirectoryTaskStage::WaitingForExit => Some(verify::VerifyPhase::WaitingForExit),
+        DirectoryTaskStage::Applying => Some(verify::VerifyPhase::Applying),
+        DirectoryTaskStage::Verifying => Some(verify::VerifyPhase::Verifying),
+        DirectoryTaskStage::Checking => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActiveTaskKind {
+    Install,
+    Update,
+    Verify,
+    Repair,
+    Preload(PreloadOpKind),
+    ClearPreload,
+}
+
+struct ActiveTask {
+    kind: ActiveTaskKind,
+    control: DirectoryTaskControl,
+}
+
 pub(crate) struct InstallSession {
     owner: Owner,
     state: Signal<InstallView>,
-    active: RefCell<Option<InstallControl>>,
-    active_update: RefCell<Option<update::UpdateControl>>,
-    active_verify: RefCell<Option<verify::VerifyControl>>,
-    active_repair: RefCell<Option<verify::VerifyControl>>,
-    active_preload: RefCell<Option<update::UpdateControl>>,
+    active: RefCell<Option<ActiveTask>>,
     confirming_clear_preload: Signal<bool>,
     clearing_preload: Signal<bool>,
     clear_preload_handle: Signal<Option<FocusHandle>>,
@@ -1180,71 +1198,69 @@ impl InstallSession {
     ) -> Rc<Self> {
         let mut initial = InstallView::default();
         if let Some(installer) = desktop.installer() {
-            match installer.pending_install() {
-                Ok(Some(path)) => {
+            match installer.pending(DirectoryTaskKind::Install) {
+                Ok(Some(PendingDirectoryTask::Install(path))) => {
                     initial.pending = Some(path);
                     initial.phase = InstallPhase::Restored;
                 }
-                Ok(None) => {}
+                Ok(Some(_) | None) => {}
                 Err(error) => {
                     initial.notice = Some(danger(format!("读取安装任务失败：{error}")));
                 }
             }
-            match installer.pending_update() {
-                Ok(Some(path)) => {
-                    initial.update_directory = Some(path);
-                    initial.update_phase = update::UpdatePhase::Paused;
-                    initial.update_notice =
+            match installer.pending(DirectoryTaskKind::Update) {
+                Ok(Some(PendingDirectoryTask::Update(path))) => {
+                    initial.update.directory = Some(path);
+                    initial.update.phase = update::UpdatePhase::Paused;
+                    initial.update.notice =
                         Some(Notice::warning("有未完成的增量更新，等待手动继续"));
                 }
-                Ok(None) => {}
+                Ok(Some(_) | None) => {}
                 Err(error) => {
-                    initial.update_notice = Some(danger(format!("读取更新任务失败：{error}")));
+                    initial.update.notice = Some(danger(format!("读取更新任务失败：{error}")));
                 }
             }
-            match installer.pending_repair() {
-                Ok(Some(path)) => {
-                    initial.verify_directory = Some(path);
-                    initial.verify_phase = verify::VerifyPhase::Paused;
-                    initial.verify_resumable = true;
-                    initial.verify_notice = Some(Notice::warning("有未完成的修复，等待手动继续"));
+            match installer.pending(DirectoryTaskKind::Repair) {
+                Ok(Some(PendingDirectoryTask::Repair(path))) => {
+                    initial.verify.directory = Some(path);
+                    initial.verify.phase = verify::VerifyPhase::Paused;
+                    initial.verify.resumable = true;
+                    initial.verify.notice = Some(Notice::warning("有未完成的修复，等待手动继续"));
                 }
-                Ok(None) => {}
+                Ok(Some(_) | None) => {}
                 Err(error) => {
-                    if initial.verify_notice.is_none() {
-                        initial.verify_notice = Some(danger(format!("读取修复任务失败：{error}")));
+                    if initial.verify.notice.is_none() {
+                        initial.verify.notice = Some(danger(format!("读取修复任务失败：{error}")));
                     }
                 }
             }
-            match installer.pending_preload() {
-                Ok(Some(saved)) => initial.restore_preload(saved),
-                Ok(None) => {}
+            match installer.pending(DirectoryTaskKind::Preload) {
+                Ok(Some(PendingDirectoryTask::Preload(saved))) => initial.restore_preload(saved),
+                Ok(Some(_) | None) => {}
                 Err(error) => {
-                    initial.preload_notice = Some(danger(format!("读取预下载任务失败：{error}")));
+                    initial.preload.notice = Some(danger(format!("读取预下载任务失败：{error}")));
                 }
             }
         }
-        if initial.update_directory.is_none() {
-            initial.update_directory = settings.default_directory().ok().flatten();
+        if initial.update.directory.is_none() {
+            initial.update.directory = settings.default_directory().ok().flatten();
         }
-        if initial.verify_directory.is_none() {
+        if initial.verify.directory.is_none() {
             initial
-                .verify_directory
-                .clone_from(&initial.update_directory);
+                .verify
+                .directory
+                .clone_from(&initial.update.directory);
         }
-        if initial.preload_directory.is_none() {
+        if initial.preload.directory.is_none() {
             initial
-                .preload_directory
-                .clone_from(&initial.update_directory);
+                .preload
+                .directory
+                .clone_from(&initial.update.directory);
         }
         let session = Rc::new(Self {
             owner: Owner::current(),
             state: signal(initial),
             active: RefCell::default(),
-            active_update: RefCell::default(),
-            active_verify: RefCell::default(),
-            active_repair: RefCell::default(),
-            active_preload: RefCell::default(),
             confirming_clear_preload: signal(false),
             clearing_preload: signal(false),
             clear_preload_handle: signal(None),
@@ -1253,20 +1269,8 @@ impl InstallSession {
         });
         let cleanup_session = session.clone();
         cleanup(move || {
-            if let Some(control) = cleanup_session.active.borrow_mut().take() {
-                control.pause();
-            }
-            if let Some(control) = cleanup_session.active_update.borrow_mut().take() {
-                control.pause();
-            }
-            if let Some(control) = cleanup_session.active_verify.borrow_mut().take() {
-                control.pause();
-            }
-            if let Some(control) = cleanup_session.active_repair.borrow_mut().take() {
-                control.pause();
-            }
-            if let Some(control) = cleanup_session.active_preload.borrow_mut().take() {
-                control.pause();
+            if let Some(task) = cleanup_session.active.borrow_mut().take() {
+                task.control.pause();
             }
         });
         session
@@ -1413,15 +1417,15 @@ impl InstallSession {
                     )),
             )
             .child(when(
-                move || update_state.with(|view| view.update_directory.is_some()),
+                move || update_state.with(|view| view.update.directory.is_some()),
                 move || updater.update_controls(),
             ))
             .child(when(
-                move || preload_state.with(|view| view.preload_directory.is_some()),
+                move || preload_state.with(|view| view.preload.directory.is_some()),
                 move || preloader.preload_controls(),
             ))
             .child(when(
-                move || verify_state.with(|view| view.verify_directory.is_some()),
+                move || verify_state.with(|view| view.verify.directory.is_some()),
                 move || verifier.verify_controls(),
             ))
     }
@@ -1439,9 +1443,7 @@ impl InstallSession {
         let repair_resumer = self.clone();
         let repair_pauser = self.clone();
         let repair_canceller = self.clone();
-        let elevation_restarter = self.clone();
-        let elevation_canceller = self.clone();
-        let elevation_weight = self.clone();
+        let elevation = self.clone();
         let scan_weight = self.clone();
         let repair_weight = self.clone();
         let resume_weight = self.clone();
@@ -1478,9 +1480,9 @@ impl InstallSession {
             .child(when(
                 move || {
                     scan_progress_state.with(|view| {
-                        view.verify_progress.is_some()
+                        view.verify.progress.is_some()
                             && matches!(
-                                view.verify_phase,
+                                view.verify.phase,
                                 verify::VerifyPhase::Scanning | verify::VerifyPhase::Pausing
                             )
                     })
@@ -1493,9 +1495,9 @@ impl InstallSession {
             .child(when(
                 move || {
                     repair_progress_state.with(|view| {
-                        view.repair_progress.is_some()
+                        view.verify.repair_progress.is_some()
                             && matches!(
-                                view.verify_phase,
+                                view.verify.phase,
                                 verify::VerifyPhase::Downloading
                                     | verify::VerifyPhase::Applying
                                     | verify::VerifyPhase::Verifying
@@ -1512,14 +1514,15 @@ impl InstallSession {
             .child(when(
                 move || {
                     report_state.with(|view| {
-                        view.verify_report
+                        view.verify
+                            .report
                             .as_ref()
                             .is_some_and(|report| !report.is_clean())
                     })
                 },
                 move || {
                     let report = report_state
-                        .with_untracked(|view| view.verify_report.clone())
+                        .with_untracked(|view| view.verify.report.clone())
                         .unwrap_or_else(|| verify::ScanReport::build("", 0, Vec::new()));
                     let list = report.issues.iter().take(50).fold(
                         view().gap_1().items_start(),
@@ -1550,7 +1553,8 @@ impl InstallSession {
             .child(when(
                 move || {
                     clean_state.with(|view| {
-                        view.verify_report
+                        view.verify
+                            .report
                             .as_ref()
                             .is_some_and(verify::ScanReport::is_clean)
                     })
@@ -1558,7 +1562,8 @@ impl InstallSession {
                 move || {
                     body_text(move || {
                         clean_state.with(|view| {
-                            view.verify_report
+                            view.verify
+                                .report
                                 .as_ref()
                                 .map_or_else(String::new, |report| {
                                     format!("{}，全部完整，无需修复", report.summary())
@@ -1579,27 +1584,15 @@ impl InstallSession {
                     .child(when(
                         move || {
                             state.with(|view| {
-                                view.verify_phase == verify::VerifyPhase::NeedsElevation
+                                view.verify.phase == verify::VerifyPhase::NeedsElevation
                             })
                         },
                         move || {
-                            let elevation_restarter = elevation_restarter.clone();
-                            let elevation_canceller = elevation_canceller.clone();
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(weighted_button(
-                                    "game-verify-primary",
-                                    "以管理员身份重启启动器",
-                                    move || {
-                                        elevation_restarter.restart_elevated();
-                                    },
-                                    elevation_weight.is_primary(PrimaryAction::Verify),
-                                ))
-                                .child(button("取消", move || {
-                                    elevation_canceller.cancel_elevation();
-                                }))
+                            elevation.elevation_controls(
+                                "game-verify-primary",
+                                PrimaryAction::Verify,
+                                DirectoryTaskKind::Repair,
+                            )
                         },
                     ))
                     .child(when(
@@ -1616,7 +1609,7 @@ impl InstallSession {
                     ))
                     .child(when(
                         move || {
-                            state.with(|view| view.verify_phase == verify::VerifyPhase::Scanning)
+                            state.with(|view| view.verify.phase == verify::VerifyPhase::Scanning)
                         },
                         move || {
                             let scan_pauser = scan_pauser.clone();
@@ -1662,7 +1655,7 @@ impl InstallSession {
                         move || {
                             state.with(|view| {
                                 matches!(
-                                    view.verify_phase,
+                                    view.verify.phase,
                                     verify::VerifyPhase::Downloading
                                         | verify::VerifyPhase::WaitingForExit
                                 )
@@ -1678,7 +1671,7 @@ impl InstallSession {
                                 .child(when(
                                     move || {
                                         state.with(|view| {
-                                            view.verify_phase == verify::VerifyPhase::Downloading
+                                            view.verify.phase == verify::VerifyPhase::Downloading
                                         })
                                     },
                                     move || {
@@ -1703,11 +1696,9 @@ impl InstallSession {
         let starter = self.clone();
         let continuer = self.clone();
         let pauser = self.clone();
-        let elevation_restarter = self.clone();
-        let elevation_canceller = self.clone();
+        let elevation = self.clone();
         let start_weight = self.clone();
         let continue_weight = self.clone();
-        let elevation_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let progress_state = state;
@@ -1738,9 +1729,9 @@ impl InstallSession {
             .child(when(
                 move || {
                     progress_state.with(|view| {
-                        view.update_progress.is_some()
+                        view.update.progress.is_some()
                             && matches!(
-                                view.update_phase,
+                                view.update.phase,
                                 update::UpdatePhase::Downloading
                                     | update::UpdatePhase::Paused
                                     | update::UpdatePhase::WaitingForExit
@@ -1753,7 +1744,7 @@ impl InstallSession {
                 },
             ))
             .child(when(
-                move || hint_state.with(|view| view.update_offer_full),
+                move || hint_state.with(|view| view.update.offer_full),
                 move || {
                     control_text(
                         "增量更新不可用，可使用上方全量下载重新安装最新版本（需选择新的安装位置）",
@@ -1794,34 +1785,22 @@ impl InstallSession {
                     .child(when(
                         move || {
                             state.with(|view| {
-                                view.update_phase == update::UpdatePhase::NeedsElevation
+                                view.update.phase == update::UpdatePhase::NeedsElevation
                             })
                         },
                         move || {
-                            let elevation_restarter = elevation_restarter.clone();
-                            let elevation_canceller = elevation_canceller.clone();
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(weighted_button(
-                                    "game-update-elevation",
-                                    "以管理员身份重启启动器",
-                                    move || {
-                                        elevation_restarter.restart_elevated();
-                                    },
-                                    elevation_weight.is_primary(PrimaryAction::Update),
-                                ))
-                                .child(button("取消", move || {
-                                    elevation_canceller.cancel_update_elevation();
-                                }))
+                            elevation.elevation_controls(
+                                "game-update-elevation",
+                                PrimaryAction::Update,
+                                DirectoryTaskKind::Update,
+                            )
                         },
                     ))
                     .child(when(
                         move || {
                             state.with(|view| {
                                 matches!(
-                                    view.update_phase,
+                                    view.update.phase,
                                     update::UpdatePhase::Checking
                                         | update::UpdatePhase::Downloading
                                 )
@@ -1847,9 +1826,7 @@ impl InstallSession {
         let continuer = self.clone();
         let pauser = self.clone();
         let clearer = self.clone();
-        let elevation_restarter = self.clone();
-        let elevation_canceller = self.clone();
-        let elevation_weight = self.clone();
+        let elevation = self.clone();
         let clear_state = self.clearing_preload;
         let check_weight = self.clone();
         let download_weight = self.clone();
@@ -1894,9 +1871,9 @@ impl InstallSession {
             .child(when(
                 move || {
                     progress_state.with(|view| {
-                        view.preload_progress.is_some()
+                        view.preload.progress.is_some()
                             && matches!(
-                                view.preload_phase,
+                                view.preload.phase,
                                 preload::PreloadPhase::Downloading
                                     | preload::PreloadPhase::Paused
                                     | preload::PreloadPhase::Installing
@@ -1972,34 +1949,22 @@ impl InstallSession {
                     .child(when(
                         move || {
                             state.with(|view| {
-                                view.preload_phase == preload::PreloadPhase::NeedsElevation
+                                view.preload.phase == preload::PreloadPhase::NeedsElevation
                             })
                         },
                         move || {
-                            let elevation_restarter = elevation_restarter.clone();
-                            let elevation_canceller = elevation_canceller.clone();
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(weighted_button(
-                                    "game-preload-elevation",
-                                    "以管理员身份重启启动器",
-                                    move || {
-                                        elevation_restarter.restart_elevated();
-                                    },
-                                    elevation_weight.is_primary(PrimaryAction::Preload),
-                                ))
-                                .child(button("取消", move || {
-                                    elevation_canceller.cancel_preload_elevation();
-                                }))
+                            elevation.elevation_controls(
+                                "game-preload-elevation",
+                                PrimaryAction::Preload,
+                                DirectoryTaskKind::Preload,
+                            )
                         },
                     ))
                     .child(when(
                         move || {
                             state.with(|view| {
                                 matches!(
-                                    view.preload_phase,
+                                    view.preload.phase,
                                     preload::PreloadPhase::Checking
                                         | preload::PreloadPhase::Downloading
                                 )
@@ -2098,11 +2063,294 @@ impl InstallSession {
             ))
     }
 
-    fn pause(&self) {
-        if let Some(control) = self.active.borrow().as_ref() {
-            control.pause();
-            self.state.update(|view| view.phase = InstallPhase::Pausing);
+    fn begin_task(&self, kind: ActiveTaskKind) -> Option<DirectoryTaskControl> {
+        let mut active = self.active.borrow_mut();
+        if active.is_some() {
+            return None;
         }
+        let control = DirectoryTaskControl::default();
+        *active = Some(ActiveTask {
+            kind,
+            control: control.clone(),
+        });
+        Some(control)
+    }
+
+    fn is_active(&self, control: &DirectoryTaskControl) -> bool {
+        self.active
+            .borrow()
+            .as_ref()
+            .is_some_and(|task| task.control.same(control))
+    }
+
+    fn spawn_task(
+        self: &Rc<Self>,
+        kind: ActiveTaskKind,
+        control: DirectoryTaskControl,
+        operation: DirectoryTaskOperation,
+    ) {
+        let poll_session = self.clone();
+        let finish_session = self.clone();
+        self.owner.run(|| {
+            let poll_control = control.clone();
+            spawn(async move {
+                while !poll_control.is_stopped() {
+                    poll_session.sync_task_progress(kind, &poll_control);
+                    timer(Duration::from_millis(200)).await;
+                }
+            });
+            spawn(async move {
+                let result = operation.await;
+                control.pause();
+                finish_session.finish_task(kind, &control, result);
+            });
+        });
+    }
+
+    fn sync_task_progress(&self, kind: ActiveTaskKind, control: &DirectoryTaskControl) {
+        let stage = control.stage();
+        let progress = control.progress();
+        let scan = control.scan_progress();
+        if stage.is_none() && progress.is_none() && scan.is_none() {
+            return;
+        }
+        self.state.update(|view| match kind {
+            ActiveTaskKind::Install => {
+                if let Some(progress) = progress {
+                    view.progress = Some(progress);
+                }
+            }
+            ActiveTaskKind::Update => {
+                if let Some(stage) = stage {
+                    view.update.phase = match stage {
+                        DirectoryTaskStage::Checking => update::UpdatePhase::Checking,
+                        DirectoryTaskStage::Downloading => update::UpdatePhase::Downloading,
+                        DirectoryTaskStage::WaitingForExit => update::UpdatePhase::WaitingForExit,
+                        DirectoryTaskStage::Applying => update::UpdatePhase::Applying,
+                        DirectoryTaskStage::Verifying => update::UpdatePhase::Verifying,
+                        DirectoryTaskStage::Scanning => view.update.phase.clone(),
+                    };
+                }
+                if let Some(progress) = progress {
+                    view.update.progress = Some(progress);
+                }
+            }
+            ActiveTaskKind::Verify => {
+                if let Some(progress) = scan {
+                    view.verify.progress = Some(progress);
+                }
+                if let Some(stage) = stage {
+                    view.verify.phase =
+                        verify_phase_from_stage(stage).unwrap_or_else(|| view.verify.phase.clone());
+                }
+            }
+            ActiveTaskKind::Repair => {
+                if let Some(stage) = stage {
+                    view.verify.phase =
+                        verify_phase_from_stage(stage).unwrap_or_else(|| view.verify.phase.clone());
+                }
+                if let Some(progress) = progress {
+                    view.verify.repair_progress = Some(progress);
+                }
+            }
+            ActiveTaskKind::Preload(op) => {
+                if let Some(stage) = stage {
+                    let mapped = if op == PreloadOpKind::Install {
+                        Some(match stage {
+                            DirectoryTaskStage::WaitingForExit => {
+                                preload::PreloadPhase::WaitingForExit
+                            }
+                            DirectoryTaskStage::Checking
+                            | DirectoryTaskStage::Scanning
+                            | DirectoryTaskStage::Downloading
+                            | DirectoryTaskStage::Applying
+                            | DirectoryTaskStage::Verifying => preload::PreloadPhase::Installing,
+                        })
+                    } else {
+                        match stage {
+                            DirectoryTaskStage::Checking => Some(preload::PreloadPhase::Checking),
+                            DirectoryTaskStage::Downloading => {
+                                Some(preload::PreloadPhase::Downloading)
+                            }
+                            DirectoryTaskStage::Scanning
+                            | DirectoryTaskStage::WaitingForExit
+                            | DirectoryTaskStage::Applying
+                            | DirectoryTaskStage::Verifying => None,
+                        }
+                    };
+                    if let Some(mapped) = mapped {
+                        view.preload.phase = mapped;
+                    }
+                }
+                if let Some(progress) = progress {
+                    view.preload.progress = Some(progress);
+                }
+            }
+            ActiveTaskKind::ClearPreload => {}
+        });
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one settlement dispatches every unified directory-task report"
+    )]
+    fn finish_task(
+        self: &Rc<Self>,
+        kind: ActiveTaskKind,
+        control: &DirectoryTaskControl,
+        result: Result<DirectoryTaskReport, String>,
+    ) {
+        if self.is_active(control) {
+            self.active.replace(None);
+        }
+        let progress = control.progress();
+        let scan = control.scan_progress();
+        match kind {
+            ActiveTaskKind::Install => {
+                let pending =
+                    self.desktop.installer().map_or(Ok(None), |installer| {
+                        match installer.pending(DirectoryTaskKind::Install) {
+                            Ok(Some(PendingDirectoryTask::Install(path))) => Ok(Some(path)),
+                            Ok(Some(_) | None) => Ok(None),
+                            Err(error) => Err(error),
+                        }
+                    });
+                let outcome: Result<Option<PathBuf>, String> = match result {
+                    Ok(DirectoryTaskReport::Install(outcome)) => Ok(outcome),
+                    Ok(_) => Err("安装任务返回了意外结果".to_owned()),
+                    Err(error) => Err(error),
+                };
+                let installed = match &outcome {
+                    Ok(Some(path)) => Some(path.clone()),
+                    _ => None,
+                };
+                self.state.update(|view| {
+                    view.settle(pending, &outcome, progress);
+                    if let Some(path) = &installed {
+                        view.update.directory = Some(path.clone());
+                        view.verify.directory = Some(path.clone());
+                        view.preload.directory = Some(path.clone());
+                    }
+                });
+                if let Some(path) = installed {
+                    (self.on_installed)(path);
+                }
+            }
+            ActiveTaskKind::Update => {
+                let directory = self
+                    .state
+                    .with_untracked(|view| view.update.directory.clone());
+                let result = match result {
+                    Ok(DirectoryTaskReport::Update(report)) => Ok(report),
+                    Ok(_) => Err("增量更新任务返回了意外结果".into()),
+                    Err(error) => Err(error),
+                };
+                let applied = matches!(result, Ok(update::UpdateReport::Applied { .. }));
+                self.state
+                    .update(|view| view.update_settle(&result, progress));
+                if applied && let Some(directory) = directory {
+                    (self.on_installed)(directory);
+                }
+            }
+            ActiveTaskKind::Verify => {
+                let result = match result {
+                    Ok(DirectoryTaskReport::Verify(report)) => Ok(report),
+                    Ok(_) => Err("校验任务返回了意外结果".into()),
+                    Err(error) => Err(error),
+                };
+                self.state.update(|view| view.verify_settle(&result, scan));
+            }
+            ActiveTaskKind::Repair => {
+                let result = match result {
+                    Ok(DirectoryTaskReport::Repair(report)) => Ok(report),
+                    Ok(_) => Err("修复任务返回了意外结果".into()),
+                    Err(error) => Err(error),
+                };
+                let cancelled_wait = matches!(&result, Ok(verify::RepairReport::WaitingForExit))
+                    && control.is_cancelled();
+                let mapped;
+                let effective = if cancelled_wait {
+                    mapped = Ok(verify::RepairReport::Cancelled);
+                    &mapped
+                } else {
+                    &result
+                };
+                let applied = matches!(
+                    effective,
+                    Ok(verify::RepairReport::Repaired { recheck, .. }) if recheck.is_clean()
+                );
+                let directory = self
+                    .state
+                    .with_untracked(|view| view.verify.directory.clone());
+                self.state
+                    .update(|view| view.repair_settle(effective, progress));
+                if applied && let Some(directory) = directory {
+                    (self.on_installed)(directory);
+                }
+            }
+            ActiveTaskKind::Preload(_) => {
+                let result = match result {
+                    Ok(DirectoryTaskReport::Preload(report)) => Ok(report),
+                    Ok(_) => Err("预下载任务返回了意外结果".into()),
+                    Err(error) => Err(error),
+                };
+                let applied = matches!(result, Ok(preload::PreloadReport::Applied { .. }));
+                let directory = self
+                    .state
+                    .with_untracked(|view| view.preload.directory.clone());
+                self.state
+                    .update(|view| view.preload_settle(&result, progress));
+                if applied && let Some(directory) = directory {
+                    (self.on_installed)(directory);
+                }
+            }
+            ActiveTaskKind::ClearPreload => {
+                self.clearing_preload.set(false);
+                self.state.update(|view| match result {
+                    Ok(DirectoryTaskReport::Cleared) => {
+                        view.preload.phase = preload::PreloadPhase::Idle;
+                        view.preload.downloaded = false;
+                        view.preload.target = None;
+                        view.preload.download_bytes = 0;
+                        view.preload.progress = None;
+                        view.preload.notice = Some(Notice::success("预下载暂存已清理"));
+                    }
+                    Ok(_) => {
+                        view.preload.notice = Some(danger("清理预下载返回了意外结果"));
+                    }
+                    Err(error) => {
+                        view.preload.notice =
+                            Some(danger(format!("清理预下载失败：{error}，暂存仍保留")));
+                    }
+                });
+            }
+        }
+    }
+
+    fn pause_kind(&self, expected: ActiveTaskKind, make_pausing: impl FnOnce(&mut InstallView)) {
+        let active = self.active.borrow();
+        let Some(task) = active.as_ref() else {
+            return;
+        };
+        if task.kind != expected {
+            return;
+        }
+        task.control.pause();
+        self.state.update(make_pausing);
+    }
+
+    fn cancel_kind(&self, expected: ActiveTaskKind) {
+        if let Some(task) = self.active.borrow().as_ref()
+            && task.kind == expected
+        {
+            task.control.cancel();
+        }
+    }
+
+    fn pause(&self) {
+        self.pause_kind(ActiveTaskKind::Install, |view| {
+            view.phase = InstallPhase::Pausing;
+        });
     }
 
     fn start(self: &Rc<Self>) {
@@ -2111,10 +2359,7 @@ impl InstallSession {
         };
         let state = self.state;
         let current = state.get_untracked();
-        if current.phase.in_progress() || current.picking || current.preload_phase.in_progress() {
-            return;
-        }
-        if current.update_phase.in_progress() || current.verify_phase.in_progress() {
+        if current.picking {
             return;
         }
         let parent = if current.pending.is_some() {
@@ -2124,59 +2369,21 @@ impl InstallSession {
         } else {
             return;
         };
-        let control = InstallControl::default();
-        self.active.replace(Some(control.clone()));
+        let Some(control) = self.begin_task(ActiveTaskKind::Install) else {
+            return;
+        };
         state.update(|view| {
             view.phase = InstallPhase::Downloading;
             view.notice = None;
         });
-        let operation = installer.install_game(parent, control.clone());
-        let session = self.clone();
-        self.owner.run(|| {
-            let progress_control = control.clone();
-            spawn(async move {
-                while !progress_control.is_paused() {
-                    let next = progress_control.progress();
-                    if next.is_some() && state.with_untracked(|view| view.progress != next) {
-                        state.update(|view| view.progress = next);
-                    }
-                    timer(Duration::from_millis(200)).await;
-                }
-            });
-            spawn(async move {
-                let result = operation.await;
-                control.pause();
-                session.finish(&control, result);
-            });
-        });
-    }
-
-    fn finish(&self, control: &InstallControl, result: Result<Option<PathBuf>, String>) {
-        let pending = self
-            .desktop
-            .installer()
-            .map_or(Ok(None), crate::launcher::GameInstaller::pending_install);
-        self.active.replace(None);
-        let progress = control.progress();
-        self.state.update(|view| {
-            view.settle(pending, &result, progress);
-            if let Ok(Some(path)) = &result {
-                view.update_directory = Some(path.clone());
-                view.verify_directory = Some(path.clone());
-                view.preload_directory = Some(path.clone());
-            }
-        });
-        if let Ok(Some(path)) = result {
-            (self.on_installed)(path);
-        }
+        let operation = installer.run(DirectoryTaskRequest::Install { parent }, control.clone());
+        self.spawn_task(ActiveTaskKind::Install, control, operation);
     }
 
     fn pause_update(&self) {
-        if let Some(control) = self.active_update.borrow().as_ref() {
-            control.pause();
-            self.state
-                .update(|view| view.update_phase = update::UpdatePhase::Pausing);
-        }
+        self.pause_kind(ActiveTaskKind::Update, |view| {
+            view.update.phase = update::UpdatePhase::Pausing;
+        });
     }
 
     fn start_update(self: &Rc<Self>) {
@@ -2185,96 +2392,30 @@ impl InstallSession {
         };
         let state = self.state;
         let current = state.get_untracked();
-        if current.phase.in_progress()
-            || current.update_phase.in_progress()
-            || current.verify_phase.in_progress()
-            || current.preload_phase.in_progress()
-            || self.active_update.borrow().is_some()
-        {
-            return;
-        }
-        let Some(directory) = current.update_directory.clone() else {
+        let Some(directory) = current.update.directory.clone() else {
             return;
         };
-        let control = update::UpdateControl::default();
-        self.active_update.replace(Some(control.clone()));
+        let Some(control) = self.begin_task(ActiveTaskKind::Update) else {
+            return;
+        };
         state.update(|view| {
-            view.update_phase = update::UpdatePhase::Checking;
-            view.update_progress = None;
-            view.update_notice = None;
-            view.update_offer_full = false;
+            view.update.phase = update::UpdatePhase::Checking;
+            view.update.progress = None;
+            view.update.notice = None;
+            view.update.offer_full = false;
         });
-        let operation = installer.update_game(directory, control.clone());
-        let session = self.clone();
-        self.owner.run(|| {
-            let progress_control = control.clone();
-            spawn(async move {
-                while !progress_control.is_paused() {
-                    let next_stage = progress_control.stage();
-                    let progress = progress_control.progress();
-                    if next_stage.is_some() || progress.is_some() {
-                        state.update(|view| {
-                            if let Some(stage) = next_stage {
-                                view.update_phase = match stage {
-                                    update::UpdateStage::Checking => update::UpdatePhase::Checking,
-                                    update::UpdateStage::Downloading => {
-                                        update::UpdatePhase::Downloading
-                                    }
-                                    update::UpdateStage::WaitingForExit => {
-                                        update::UpdatePhase::WaitingForExit
-                                    }
-                                    update::UpdateStage::Applying => update::UpdatePhase::Applying,
-                                    update::UpdateStage::Verifying => {
-                                        update::UpdatePhase::Verifying
-                                    }
-                                };
-                            }
-                            if progress.is_some() {
-                                view.update_progress = progress;
-                            }
-                        });
-                    }
-                    timer(Duration::from_millis(200)).await;
-                }
-            });
-            spawn(async move {
-                let result = operation.await;
-                control.pause();
-                session.finish_update(&control, &result);
-            });
-        });
-    }
-
-    fn finish_update(
-        &self,
-        control: &update::UpdateControl,
-        result: &Result<update::UpdateReport, String>,
-    ) {
-        self.active_update.replace(None);
-        let progress = control.progress();
-        let applied = matches!(result, Ok(update::UpdateReport::Applied { .. }));
-        let directory = self
-            .state
-            .with_untracked(|view| view.update_directory.clone());
-        self.state
-            .update(|view| view.update_settle(result, progress));
-        if applied && let Some(directory) = directory {
-            (self.on_installed)(directory);
-        }
+        let operation = installer.run(DirectoryTaskRequest::Update { directory }, control.clone());
+        self.spawn_task(ActiveTaskKind::Update, control, operation);
     }
 
     fn pause_verify(&self) {
-        if let Some(control) = self.active_verify.borrow().as_ref() {
-            control.pause();
-            self.state
-                .update(|view| view.verify_phase = verify::VerifyPhase::Pausing);
-        }
+        self.pause_kind(ActiveTaskKind::Verify, |view| {
+            view.verify.phase = verify::VerifyPhase::Pausing;
+        });
     }
 
     fn cancel_verify(&self) {
-        if let Some(control) = self.active_verify.borrow().as_ref() {
-            control.cancel();
-        }
+        self.cancel_kind(ActiveTaskKind::Verify);
     }
 
     fn start_verify(self: &Rc<Self>) {
@@ -2283,155 +2424,117 @@ impl InstallSession {
         };
         let state = self.state;
         let current = state.get_untracked();
-        if current.phase.in_progress()
-            || current.update_phase.in_progress()
-            || current.preload_phase.in_progress()
-            || current.verify_phase.in_progress()
-            || self.active_verify.borrow().is_some()
-            || self.active_repair.borrow().is_some()
-        {
-            return;
-        }
-        let Some(directory) = current.verify_directory.clone() else {
+        let Some(directory) = current.verify.directory.clone() else {
             return;
         };
-        let control = verify::VerifyControl::default();
-        self.active_verify.replace(Some(control.clone()));
+        let Some(control) = self.begin_task(ActiveTaskKind::Verify) else {
+            return;
+        };
         state.update(|view| {
-            view.verify_phase = verify::VerifyPhase::Scanning;
-            view.verify_progress = None;
-            view.verify_notice = None;
-            view.verify_resumable = false;
+            view.verify.phase = verify::VerifyPhase::Scanning;
+            view.verify.progress = None;
+            view.verify.notice = None;
+            view.verify.resumable = false;
         });
-        let operation = installer.verify_game(directory, control.clone());
-        let session = self.clone();
-        self.owner.run(|| {
-            let progress_control = control.clone();
-            spawn(async move {
-                while !progress_control.is_paused() && !progress_control.is_cancelled() {
-                    let progress = progress_control.scan_progress();
-                    if progress.is_some() {
-                        state.update(|view| view.verify_progress = progress);
-                    }
-                    timer(Duration::from_millis(200)).await;
-                }
-            });
-            spawn(async move {
-                let result = operation.await;
-                control.pause();
-                session.finish_verify(&control, &result);
-            });
-        });
-    }
-
-    fn finish_verify(
-        &self,
-        control: &verify::VerifyControl,
-        result: &Result<verify::VerifyReport, String>,
-    ) {
-        self.active_verify.replace(None);
-        let progress = control.scan_progress();
-        self.state
-            .update(|view| view.verify_settle(result, progress));
+        let operation = installer.run(DirectoryTaskRequest::Verify { directory }, control.clone());
+        self.spawn_task(ActiveTaskKind::Verify, control, operation);
     }
 
     fn pause_repair(&self) {
-        if let Some(control) = self.active_repair.borrow().as_ref() {
-            control.pause();
-            self.state
-                .update(|view| view.verify_phase = verify::VerifyPhase::Pausing);
-        }
+        self.pause_kind(ActiveTaskKind::Repair, |view| {
+            view.verify.phase = verify::VerifyPhase::Pausing;
+        });
     }
 
     fn cancel_repair(&self) {
-        if let Some(control) = self.active_repair.borrow().as_ref() {
-            control.cancel();
-        }
+        self.cancel_kind(ActiveTaskKind::Repair);
+    }
+
+    /// Shows the shared elevated-restart actions for one pending task prompt.
+    fn elevation_controls(
+        self: &Rc<Self>,
+        test_id: &'static str,
+        action: PrimaryAction,
+        kind: DirectoryTaskKind,
+    ) -> View {
+        let restarter = self.clone();
+        let canceller = self.clone();
+        let primary = self.is_primary(action);
+        view()
+            .flex_row()
+            .flex_wrap()
+            .gap_2()
+            .child(weighted_button(
+                test_id,
+                "以管理员身份重启启动器",
+                move || restarter.restart_elevated(),
+                primary,
+            ))
+            .child(button("取消", move || {
+                canceller.cancel_pending_elevation(kind);
+            }))
     }
 
     /// Restarts this launcher with administrator rights after saving the task.
     fn restart_elevated(self: &Rc<Self>) {
-        let Some(installer) = self.desktop.installer() else {
-            return;
-        };
         let state = self.state;
-        match installer.restart_elevated() {
+        match self.desktop.restart_elevated() {
             Ok(()) => state.update(|view| {
-                let notice = Some(Notice::info("正在以管理员身份重启启动器…"));
-                match view {
-                    _ if view.verify_phase == verify::VerifyPhase::NeedsElevation => {
-                        view.verify_notice = notice;
-                    }
-                    _ if view.update_phase == update::UpdatePhase::NeedsElevation => {
-                        view.update_notice = notice;
-                    }
-                    _ if view.preload_phase == preload::PreloadPhase::NeedsElevation => {
-                        view.preload_notice = notice;
-                    }
-                    _ => {}
-                }
+                view.set_elevation_notice(Notice::info("正在以管理员身份重启启动器…"));
             }),
             Err(error) => state.update(|view| {
-                let notice = Some(danger(format!("无法以管理员身份重启启动器：{error}")));
-                match view {
-                    _ if view.verify_phase == verify::VerifyPhase::NeedsElevation => {
-                        view.verify_notice = notice;
-                    }
-                    _ if view.update_phase == update::UpdatePhase::NeedsElevation => {
-                        view.update_notice = notice;
-                    }
-                    _ if view.preload_phase == preload::PreloadPhase::NeedsElevation => {
-                        view.preload_notice = notice;
-                    }
-                    _ => {}
-                }
+                view.set_elevation_notice(danger(format!(
+                    "无法以管理员身份重启启动器：{}",
+                    error.message()
+                )));
             }),
         }
-    }
-
-    /// Drops the pending update elevation prompt without touching files.
-    fn cancel_update_elevation(&self) {
-        self.state.update(|view| {
-            if view.update_phase == update::UpdatePhase::NeedsElevation {
-                view.update_phase = update::UpdatePhase::Idle;
-                view.update_notice = Some(Notice::info(
-                    "已取消管理员权限更新，未修改任何游戏文件，可重新检查并更新",
-                ));
-            }
-        });
-    }
-
-    /// Drops the pending preload elevation prompt without touching files.
-    fn cancel_preload_elevation(&self) {
-        self.state.update(|view| {
-            if view.preload_phase == preload::PreloadPhase::NeedsElevation {
-                view.preload_phase = preload::PreloadPhase::Idle;
-                view.preload_notice = Some(Notice::info(
-                    "已取消管理员权限预下载，未修改任何游戏文件，可重新检查预下载",
-                ));
-            }
-        });
     }
 
     /// Drops the saved task after the player declines the elevated restart.
     ///
     /// The task never touched the game files, so clearing it returns the card
-    /// to a plain "verify again" state instead of a dead end.
-    fn cancel_elevation(self: &Rc<Self>) {
+    /// to a plain resume state instead of a dead end.
+    fn cancel_pending_elevation(self: &Rc<Self>, kind: DirectoryTaskKind) {
         let Some(installer) = self.desktop.installer() else {
             return;
         };
         let state = self.state;
-        match installer.discard_pending_repair() {
-            Ok(()) => state.update(|view| {
-                view.verify_phase = verify::VerifyPhase::Cancelled;
-                view.verify_resumable = false;
-                view.verify_notice = Some(Notice::info(
-                    "已取消管理员权限修复，未修改任何游戏文件，可重新校验",
-                ));
+        match installer.discard_pending(kind) {
+            Ok(()) => state.update(|view| match kind {
+                DirectoryTaskKind::Update => {
+                    if view.update.phase == update::UpdatePhase::NeedsElevation {
+                        view.update.phase = update::UpdatePhase::Idle;
+                        view.update.notice = Some(Notice::info(
+                            "已取消管理员权限更新，未修改任何游戏文件，可重新检查并更新",
+                        ));
+                    }
+                }
+                DirectoryTaskKind::Repair => {
+                    view.verify.phase = verify::VerifyPhase::Cancelled;
+                    view.verify.resumable = false;
+                    view.verify.notice = Some(Notice::info(
+                        "已取消管理员权限修复，未修改任何游戏文件，可重新校验",
+                    ));
+                }
+                DirectoryTaskKind::Preload => {
+                    if view.preload.phase == preload::PreloadPhase::NeedsElevation {
+                        view.preload.phase = preload::PreloadPhase::Idle;
+                        view.preload.notice = Some(Notice::info(
+                            "已取消管理员权限预下载，未修改任何游戏文件，可重新检查预下载",
+                        ));
+                    }
+                }
+                DirectoryTaskKind::Install => {}
             }),
             Err(error) => state.update(|view| {
-                view.verify_notice = Some(danger(format!("无法取消待修复项：{error}")));
+                let notice = Some(danger(format!("无法取消待处理任务：{error}")));
+                match kind {
+                    DirectoryTaskKind::Update => view.update.notice = notice,
+                    DirectoryTaskKind::Repair => view.verify.notice = notice,
+                    DirectoryTaskKind::Preload => view.preload.notice = notice,
+                    DirectoryTaskKind::Install => {}
+                }
             }),
         }
     }
@@ -2442,19 +2545,10 @@ impl InstallSession {
         };
         let state = self.state;
         let current = state.get_untracked();
-        if current.phase.in_progress()
-            || current.update_phase.in_progress()
-            || current.preload_phase.in_progress()
-            || current.verify_phase.in_progress()
-            || self.active_verify.borrow().is_some()
-            || self.active_repair.borrow().is_some()
-        {
-            return;
-        }
-        let Some(directory) = current.verify_directory.clone() else {
+        let Some(directory) = current.verify.directory.clone() else {
             return;
         };
-        let files = match &current.verify_report {
+        let files = match &current.verify.report {
             Some(report) => {
                 if report.is_clean() {
                     return;
@@ -2462,97 +2556,39 @@ impl InstallSession {
                 match verify::repair_plan(report, &verify::all_issue_paths(report)) {
                     Ok(plan) => plan.files,
                     Err(error) => {
-                        state.update(|view| view.verify_notice = Some(danger(error)));
+                        state.update(|view| view.verify.notice = Some(danger(error)));
                         return;
                     }
                 }
             }
             None => Vec::new(),
         };
-        let control = verify::VerifyControl::default();
-        self.active_repair.replace(Some(control.clone()));
-        state.update(|view| {
-            view.verify_phase = verify::VerifyPhase::Downloading;
-            view.repair_progress = None;
-            view.verify_notice = None;
-        });
-        let operation = installer.repair_game(directory, files, control.clone());
-        let session = self.clone();
-        self.owner.run(|| {
-            let progress_control = control.clone();
-            spawn(async move {
-                while !progress_control.is_paused() && !progress_control.is_cancelled() {
-                    let worker_stage = progress_control.stage();
-                    let progress = progress_control.repair_progress();
-                    if worker_stage.is_some() || progress.is_some() {
-                        state.update(|view| {
-                            if let Some(worker_stage) = worker_stage {
-                                view.verify_phase = match worker_stage {
-                                    verify::VerifyStage::Scanning => verify::VerifyPhase::Scanning,
-                                    verify::VerifyStage::Downloading => {
-                                        verify::VerifyPhase::Downloading
-                                    }
-                                    verify::VerifyStage::WaitingForExit => {
-                                        verify::VerifyPhase::WaitingForExit
-                                    }
-                                    verify::VerifyStage::Applying => verify::VerifyPhase::Applying,
-                                    verify::VerifyStage::Verifying => {
-                                        verify::VerifyPhase::Verifying
-                                    }
-                                };
-                            }
-                            if progress.is_some() {
-                                view.repair_progress = progress;
-                            }
-                        });
-                    }
-                    timer(Duration::from_millis(200)).await;
-                }
-            });
-            spawn(async move {
-                let result = operation.await;
-                control.pause();
-                session.finish_repair(&control, &result);
-            });
-        });
-    }
-
-    fn finish_repair(
-        &self,
-        control: &verify::VerifyControl,
-        result: &Result<verify::RepairReport, String>,
-    ) {
-        self.active_repair.replace(None);
-        let progress = control.repair_progress();
-        let cancelled_wait =
-            matches!(result, Ok(verify::RepairReport::WaitingForExit)) && control.is_cancelled();
-        let mapped;
-        let effective = if cancelled_wait {
-            mapped = Ok(verify::RepairReport::Cancelled);
-            &mapped
-        } else {
-            result
+        let Some(control) = self.begin_task(ActiveTaskKind::Repair) else {
+            return;
         };
-        let applied = matches!(
-            effective,
-            Ok(verify::RepairReport::Repaired { recheck, .. }) if recheck.is_clean()
+        state.update(|view| {
+            view.verify.phase = verify::VerifyPhase::Downloading;
+            view.verify.repair_progress = None;
+            view.verify.notice = None;
+        });
+        let operation = installer.run(
+            DirectoryTaskRequest::Repair { directory, files },
+            control.clone(),
         );
-        let directory = self
-            .state
-            .with_untracked(|view| view.verify_directory.clone());
-        self.state
-            .update(|view| view.repair_settle(effective, progress));
-        if applied && let Some(directory) = directory {
-            (self.on_installed)(directory);
-        }
+        self.spawn_task(ActiveTaskKind::Repair, control, operation);
     }
 
     fn pause_preload(&self) {
-        if let Some(control) = self.active_preload.borrow().as_ref() {
-            control.pause();
-            self.state
-                .update(|view| view.preload_phase = preload::PreloadPhase::Pausing);
+        let active = self.active.borrow();
+        let Some(task) = active.as_ref() else {
+            return;
+        };
+        if !matches!(task.kind, ActiveTaskKind::Preload(_)) {
+            return;
         }
+        task.control.pause();
+        self.state
+            .update(|view| view.preload.phase = preload::PreloadPhase::Pausing);
     }
 
     fn start_preload_check(self: &Rc<Self>) {
@@ -2569,14 +2605,14 @@ impl InstallSession {
 
     fn start_preload_continue(self: &Rc<Self>) {
         let current = self.state.get_untracked();
-        if current.preload_phase == preload::PreloadPhase::Paused
-            || (current.preload_phase == preload::PreloadPhase::Failed
-                && !current.preload_downloaded)
+        if current.preload.phase == preload::PreloadPhase::Paused
+            || (current.preload.phase == preload::PreloadPhase::Failed
+                && !current.preload.downloaded)
         {
             self.start_preload_download();
-        } else if current.preload_phase == preload::PreloadPhase::WaitingForExit
-            || (current.preload_phase == preload::PreloadPhase::Failed
-                && current.preload_downloaded)
+        } else if current.preload.phase == preload::PreloadPhase::WaitingForExit
+            || (current.preload.phase == preload::PreloadPhase::Failed
+                && current.preload.downloaded)
         {
             self.start_preload_install();
         }
@@ -2588,99 +2624,28 @@ impl InstallSession {
         };
         let state = self.state;
         let current = state.get_untracked();
-        if current.preload_others_block()
-            || current.preload_phase.in_progress()
-            || self.active_preload.borrow().is_some()
-        {
+        if current.preload_others_block() || current.preload.phase.in_progress() {
             return;
         }
-        let Some(directory) = current.preload_directory.clone() else {
+        let Some(directory) = current.preload.directory.clone() else {
             return;
         };
-        let control = update::UpdateControl::default();
-        self.active_preload.replace(Some(control.clone()));
+        let active_kind = ActiveTaskKind::Preload(kind);
+        let Some(control) = self.begin_task(active_kind) else {
+            return;
+        };
         state.update(|view| {
-            view.preload_phase = initial;
-            view.preload_progress = None;
-            view.preload_notice = None;
+            view.preload.phase = initial;
+            view.preload.progress = None;
+            view.preload.notice = None;
         });
-        let operation = match kind {
-            PreloadOpKind::Check => installer.check_preload(directory, control.clone()),
-            PreloadOpKind::Download => installer.download_preload(directory, control.clone()),
-            PreloadOpKind::Install => installer.install_preload(directory, control.clone()),
+        let request = match kind {
+            PreloadOpKind::Check => DirectoryTaskRequest::PreloadCheck { directory },
+            PreloadOpKind::Download => DirectoryTaskRequest::PreloadDownload { directory },
+            PreloadOpKind::Install => DirectoryTaskRequest::PreloadInstall { directory },
         };
-        let installing = kind == PreloadOpKind::Install;
-        let session = self.clone();
-        self.owner.run(|| {
-            let progress_control = control.clone();
-            spawn(async move {
-                while !progress_control.is_paused() {
-                    let next_stage = progress_control.stage();
-                    let progress = progress_control.progress();
-                    if next_stage.is_some() || progress.is_some() {
-                        state.update(|view| {
-                            if let Some(stage) = next_stage {
-                                let mapped = if installing {
-                                    Some(match stage {
-                                        update::UpdateStage::WaitingForExit => {
-                                            preload::PreloadPhase::WaitingForExit
-                                        }
-                                        update::UpdateStage::Checking
-                                        | update::UpdateStage::Downloading
-                                        | update::UpdateStage::Applying
-                                        | update::UpdateStage::Verifying => {
-                                            preload::PreloadPhase::Installing
-                                        }
-                                    })
-                                } else {
-                                    match stage {
-                                        update::UpdateStage::Checking => {
-                                            Some(preload::PreloadPhase::Checking)
-                                        }
-                                        update::UpdateStage::Downloading => {
-                                            Some(preload::PreloadPhase::Downloading)
-                                        }
-                                        update::UpdateStage::WaitingForExit
-                                        | update::UpdateStage::Applying
-                                        | update::UpdateStage::Verifying => None,
-                                    }
-                                };
-                                if let Some(mapped) = mapped {
-                                    view.preload_phase = mapped;
-                                }
-                            }
-                            if progress.is_some() {
-                                view.preload_progress = progress;
-                            }
-                        });
-                    }
-                    timer(Duration::from_millis(200)).await;
-                }
-            });
-            spawn(async move {
-                let result = operation.await;
-                control.pause();
-                session.finish_preload(&control, &result);
-            });
-        });
-    }
-
-    fn finish_preload(
-        &self,
-        control: &update::UpdateControl,
-        result: &Result<preload::PreloadReport, String>,
-    ) {
-        self.active_preload.replace(None);
-        let progress = control.progress();
-        let applied = matches!(result, Ok(preload::PreloadReport::Applied { .. }));
-        let directory = self
-            .state
-            .with_untracked(|view| view.preload_directory.clone());
-        self.state
-            .update(|view| view.preload_settle(result, progress));
-        if applied && let Some(directory) = directory {
-            (self.on_installed)(directory);
-        }
+        let operation = installer.run(request, control.clone());
+        self.spawn_task(active_kind, control, operation);
     }
 
     fn cancel_clear_preload(&self) {
@@ -2725,32 +2690,18 @@ impl InstallSession {
         if !current.can_clear_preload() || self.clearing_preload.get_untracked() {
             return;
         }
-        let Some(directory) = current.preload_directory.clone() else {
+        let Some(directory) = current.preload.directory.clone() else {
+            return;
+        };
+        let Some(control) = self.begin_task(ActiveTaskKind::ClearPreload) else {
             return;
         };
         self.clearing_preload.set(true);
-        let operation = installer.clear_preload(directory);
-        let clearing = self.clearing_preload;
-        self.owner.run(|| {
-            spawn(async move {
-                let result = operation.await;
-                clearing.set(false);
-                state.update(|view| match result {
-                    Ok(()) => {
-                        view.preload_phase = preload::PreloadPhase::Idle;
-                        view.preload_downloaded = false;
-                        view.preload_target = None;
-                        view.preload_download_bytes = 0;
-                        view.preload_progress = None;
-                        view.preload_notice = Some(Notice::success("预下载暂存已清理"));
-                    }
-                    Err(error) => {
-                        view.preload_notice =
-                            Some(danger(format!("清理预下载失败：{error}，暂存仍保留")));
-                    }
-                });
-            })
-        });
+        let operation = installer.run(
+            DirectoryTaskRequest::PreloadClear { directory },
+            control.clone(),
+        );
+        self.spawn_task(ActiveTaskKind::ClearPreload, control, operation);
     }
 
     pub(crate) fn pick(&self) {
@@ -2807,6 +2758,7 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     fn progress(written: u64, total: u64) -> Progress {
         Progress { written, total }
@@ -2930,7 +2882,10 @@ mod tests {
 
     fn update_view() -> InstallView {
         InstallView {
-            update_directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+            update: UpdateView {
+                directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+                ..UpdateView::default()
+            },
             ..InstallView::default()
         }
     }
@@ -2947,8 +2902,8 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.update_phase, update::UpdatePhase::Idle);
-        assert!(view.update_offer_full);
+        assert_eq!(view.update.phase, update::UpdatePhase::Idle);
+        assert!(view.update.offer_full);
         assert!(view.can_offer_update());
         assert!(view.update_notice_or_default().contains("只能全量下载"));
         assert_eq!(view.update_phase_label(), "尚未检查");
@@ -2964,14 +2919,14 @@ mod tests {
                 total: 100,
             }),
         );
-        assert_eq!(view.update_phase, update::UpdatePhase::Paused);
+        assert_eq!(view.update.phase, update::UpdatePhase::Paused);
         assert!(view.can_continue_update());
         assert!(!view.can_offer_update());
         assert_eq!(view.update_progress_label(), "已下载 40%（40 B / 100 B）");
         assert_eq!(view.update_continue_label(), "继续下载更新");
 
         view.update_settle(&Ok(update::UpdateReport::WaitingForExit), None);
-        assert_eq!(view.update_phase, update::UpdatePhase::WaitingForExit);
+        assert_eq!(view.update.phase, update::UpdatePhase::WaitingForExit);
         assert!(view.can_continue_update());
         assert_eq!(view.update_continue_label(), "继续应用更新");
         assert!(view.update_notice_or_default().contains("退出游戏后"));
@@ -2987,7 +2942,7 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.update_phase, update::UpdatePhase::Complete);
+        assert_eq!(view.update.phase, update::UpdatePhase::Complete);
         assert_eq!(view.update_notice_or_default(), "已更新到 7.3.0");
 
         let mut view = update_view();
@@ -2998,8 +2953,8 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.update_phase, update::UpdatePhase::Failed);
-        assert_ne!(view.update_phase, update::UpdatePhase::Complete);
+        assert_eq!(view.update.phase, update::UpdatePhase::Failed);
+        assert_ne!(view.update.phase, update::UpdatePhase::Complete);
         assert!(
             view.update_notice_or_default()
                 .contains("已回退到更新前状态")
@@ -3019,7 +2974,7 @@ mod tests {
 
         let mut view = update_view();
         view.update_settle(&Err("无法下载官方资源".into()), None);
-        assert_eq!(view.update_phase, update::UpdatePhase::Failed);
+        assert_eq!(view.update.phase, update::UpdatePhase::Failed);
         assert!(view.update_notice_or_default().contains("未完成更新"));
     }
 
@@ -3032,7 +2987,7 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.update_phase, update::UpdatePhase::NeedsElevation);
+        assert_eq!(view.update.phase, update::UpdatePhase::NeedsElevation);
         assert_eq!(view.update_phase_label(), "需要管理员权限");
         assert!(!view.can_offer_update());
         assert!(!view.can_continue_update());
@@ -3051,15 +3006,18 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.update_phase, update::UpdatePhase::Complete);
-        assert!(!view.update_phase.has_task());
+        assert_eq!(view.update.phase, update::UpdatePhase::Complete);
+        assert!(!view.update.phase.has_task());
         assert_eq!(view.update_notice_or_default(), "已是最新版本 7.3.0");
         assert!(!view.has_sidebar_task());
     }
 
     fn verify_view() -> InstallView {
         InstallView {
-            verify_directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+            verify: VerifyView {
+                directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+                ..VerifyView::default()
+            },
             ..InstallView::default()
         }
     }
@@ -3109,7 +3067,7 @@ mod tests {
                 total: 4,
             }),
         );
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Complete);
         assert_eq!(view.verify_phase_label(), "已完成");
         assert!(view.can_offer_repair());
         assert!(view.can_start_verify());
@@ -3128,7 +3086,7 @@ mod tests {
             &Ok(verify::VerifyReport::Scanned(scanned_report(true))),
             None,
         );
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Complete);
         assert!(!view.can_offer_repair());
         assert!(view.verify_notice_or_default().contains("无需修复"));
         assert!(view.can_start_verify());
@@ -3138,16 +3096,16 @@ mod tests {
     fn paused_cancelled_and_mismatched_scans_never_complete() {
         let mut view = verify_view();
         view.verify_settle(&Ok(verify::VerifyReport::Paused), None);
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Paused);
-        assert_ne!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Paused);
+        assert_ne!(view.verify.phase, verify::VerifyPhase::Complete);
         assert!(view.verify_notice_or_default().contains("已暂停"));
         assert!(view.can_start_verify());
 
         let mut view = verify_view();
         view.verify_settle(&Ok(verify::VerifyReport::Cancelled), None);
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Cancelled);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Cancelled);
         assert!(view.verify_notice_or_default().contains("已取消"));
-        assert!(!view.verify_phase.has_task());
+        assert!(!view.verify.phase.has_task());
 
         let mut view = verify_view();
         view.verify_settle(
@@ -3157,13 +3115,13 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Failed);
         assert!(view.verify_notice_or_default().contains("7.1.0"));
         assert!(view.verify_notice_or_default().contains("请先更新"));
 
         let mut view = verify_view();
         view.verify_settle(&Err("无法下载官方清单".into()), None);
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Failed);
         assert!(view.verify_notice_or_default().contains("未完成校验"));
     }
 
@@ -3185,9 +3143,10 @@ mod tests {
                 total: 20,
             }),
         );
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Complete);
         assert!(
-            view.verify_report
+            view.verify
+                .report
                 .as_ref()
                 .is_some_and(verify::ScanReport::is_clean)
         );
@@ -3204,8 +3163,8 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
-        assert_ne!(view.verify_phase, verify::VerifyPhase::Complete);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Failed);
+        assert_ne!(view.verify.phase, verify::VerifyPhase::Complete);
     }
 
     #[test]
@@ -3222,7 +3181,7 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Failed);
         assert!(
             view.verify_notice_or_default()
                 .contains("已回退到修复前状态")
@@ -3254,8 +3213,8 @@ mod tests {
             None,
         );
         view.repair_settle(&Err("无法创建修复暂存目录：拒绝访问".into()), None);
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Failed);
-        assert!(!view.verify_resumable);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Failed);
+        assert!(!view.verify.resumable);
         assert!(!view.can_resume_repair());
         assert!(view.can_start_verify());
         assert!(view.can_offer_repair());
@@ -3276,9 +3235,9 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.verify_phase, verify::VerifyPhase::NeedsElevation);
-        assert!(view.verify_phase.has_task());
-        assert!(!view.verify_resumable);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::NeedsElevation);
+        assert!(view.verify.phase.has_task());
+        assert!(!view.verify.resumable);
         assert!(!view.can_start_verify());
         assert!(!view.can_offer_repair());
         assert!(!view.can_resume_repair());
@@ -3294,7 +3253,7 @@ mod tests {
     fn paused_and_waiting_repairs_stay_resumable() {
         let mut view = verify_view();
         view.repair_settle(&Ok(verify::RepairReport::Paused), None);
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Paused);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Paused);
         assert!(view.can_resume_repair());
         assert!(!view.can_start_verify());
 
@@ -3306,7 +3265,7 @@ mod tests {
 
         let mut view = verify_view();
         view.repair_settle(&Ok(verify::RepairReport::Cancelled), None);
-        assert_eq!(view.verify_phase, verify::VerifyPhase::Cancelled);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Cancelled);
         assert!(view.can_resume_repair());
     }
 
@@ -3314,8 +3273,8 @@ mod tests {
     fn verify_progress_appears_in_the_sidebar_label() {
         let mut view = verify_view();
         assert!(!view.has_sidebar_task());
-        view.verify_phase = verify::VerifyPhase::Scanning;
-        view.verify_progress = Some(verify::VerifyProgress {
+        view.verify.phase = verify::VerifyPhase::Scanning;
+        view.verify.progress = Some(verify::VerifyProgress {
             checked: 1,
             total: 4,
         });
@@ -3325,7 +3284,10 @@ mod tests {
 
     fn preload_view() -> InstallView {
         InstallView {
-            preload_directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+            preload: PreloadView {
+                directory: Some(PathBuf::from(r"D:\games\Genshin Impact Game")),
+                ..PreloadView::default()
+            },
             ..InstallView::default()
         }
     }
@@ -3344,9 +3306,9 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Idle);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Idle);
         assert!(view.can_start_preload_download());
-        assert!(!view.preload_downloaded);
+        assert!(!view.preload.downloaded);
         let label = view.preload_versions_label();
         assert!(
             label.contains("当前版本 7.2.0 → 预下载版本 7.3.0"),
@@ -3370,9 +3332,9 @@ mod tests {
                 total: 64,
             }),
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Downloaded);
-        assert_ne!(view.preload_phase, preload::PreloadPhase::Applied);
-        assert!(view.preload_downloaded);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Downloaded);
+        assert_ne!(view.preload.phase, preload::PreloadPhase::Applied);
+        assert!(view.preload.downloaded);
         assert!(!view.can_install_preload());
         assert!(view.can_clear_preload());
         assert!(view.preload_notice_or_default().contains("尚未安装"));
@@ -3390,7 +3352,7 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::ReadyToInstall);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::ReadyToInstall);
         assert!(view.can_install_preload());
         assert!(view.preload_notice_or_default().contains("复用已下载资源"));
 
@@ -3405,7 +3367,7 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Idle);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Idle);
         assert!(!view.can_install_preload());
         assert!(view.preload_notice_or_default().contains("已正式发布"));
     }
@@ -3413,19 +3375,19 @@ mod tests {
     #[test]
     fn only_an_applied_report_completes_a_preload_install() {
         let mut view = preload_view();
-        view.preload_downloaded = true;
+        view.preload.downloaded = true;
         view.preload_settle(
             &Ok(preload::PreloadReport::Applied {
                 target: "7.3.0".into(),
             }),
             None,
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Applied);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Applied);
         assert_eq!(view.preload_notice_or_default(), "已安装到 7.3.0");
-        assert!(!view.preload_phase.has_task());
+        assert!(!view.preload.phase.has_task());
 
         let mut view = preload_view();
-        view.preload_downloaded = true;
+        view.preload.downloaded = true;
         view.preload_settle(
             &Ok(preload::PreloadReport::Failed {
                 error: "写入后的文件校验失败：a.bin".into(),
@@ -3433,22 +3395,22 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Failed);
-        assert_ne!(view.preload_phase, preload::PreloadPhase::Applied);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Failed);
+        assert_ne!(view.preload.phase, preload::PreloadPhase::Applied);
         assert!(view.can_continue_preload());
         assert_eq!(view.preload_continue_label(), "重试安装");
         assert!(view.preload_notice_or_default().contains("未标记完成"));
 
         let mut view = preload_view();
         view.preload_settle(&Err("安装位置空间不足".into()), None);
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Failed);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Failed);
         assert_eq!(view.preload_continue_label(), "重新预下载");
     }
 
     #[test]
     fn expired_preload_offers_cleanup_not_install() {
         let mut view = preload_view();
-        view.preload_downloaded = true;
+        view.preload.downloaded = true;
         view.preload_settle(
             &Ok(preload::PreloadReport::Expired {
                 target: "7.3.0".into(),
@@ -3456,7 +3418,7 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Expired);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Expired);
         assert!(!view.can_install_preload());
         assert!(view.can_clear_preload());
         assert!(view.preload_notice_or_default().contains("已过期"));
@@ -3472,7 +3434,7 @@ mod tests {
             }),
             None,
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::NeedsElevation);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::NeedsElevation);
         assert_eq!(view.preload_phase_label(), "需要管理员权限");
         assert!(!view.can_check_preload());
         assert!(!view.can_start_preload_download());
@@ -3491,7 +3453,7 @@ mod tests {
                 total: 100,
             }),
         );
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Paused);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Paused);
         assert!(view.can_continue_preload());
         assert_eq!(view.preload_continue_label(), "继续预下载");
         assert!(!view.can_check_preload());
@@ -3509,7 +3471,7 @@ mod tests {
             downloaded: false,
             download_bytes: 10_200_000_000,
         });
-        assert_eq!(view.preload_phase, preload::PreloadPhase::Paused);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Paused);
         assert!(view.can_continue_preload());
         assert_eq!(
             view.preload_versions_label(),
@@ -3536,5 +3498,440 @@ mod tests {
         assert_eq!(format_bytes(1024), "1 KB");
         assert_eq!(format_bytes(12 * 1024 * 1024), "12.0 MB");
         assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
+    }
+
+    type TestCommand = Box<dyn FnOnce()>;
+
+    struct TestHost {
+        pending: RefCell<Vec<PendingDirectoryTask>>,
+        requests: RefCell<Vec<DirectoryTaskRequest>>,
+        results: RefCell<
+            std::collections::VecDeque<
+                tokio::sync::oneshot::Receiver<Result<DirectoryTaskReport, String>>,
+            >,
+        >,
+        last_control: RefCell<Option<DirectoryTaskControl>>,
+        discarded: RefCell<Vec<DirectoryTaskKind>>,
+        restarts: Cell<usize>,
+        restart_ok: Cell<bool>,
+    }
+
+    impl TestHost {
+        fn new(pending: Vec<PendingDirectoryTask>) -> Self {
+            Self {
+                pending: RefCell::new(pending),
+                requests: RefCell::new(Vec::new()),
+                results: RefCell::new(std::collections::VecDeque::new()),
+                last_control: RefCell::new(None),
+                discarded: RefCell::new(Vec::new()),
+                restarts: Cell::new(0),
+                restart_ok: Cell::new(true),
+            }
+        }
+
+        fn enqueue(&self) -> tokio::sync::oneshot::Sender<Result<DirectoryTaskReport, String>> {
+            let (sender, receiver) = tokio::sync::oneshot::channel();
+            self.results.borrow_mut().push_back(receiver);
+            sender
+        }
+
+        fn request_count(&self) -> usize {
+            self.requests.borrow().len()
+        }
+
+        fn last_control(&self) -> DirectoryTaskControl {
+            self.last_control
+                .borrow()
+                .clone()
+                .unwrap_or_else(|| unreachable!("no task control captured"))
+        }
+    }
+
+    impl DesktopHost for TestHost {
+        fn installer(&self) -> Option<&dyn crate::launcher::GameInstaller> {
+            Some(self)
+        }
+
+        fn restart_elevated(&self) -> Result<(), crate::launcher::ElevatedRestartError> {
+            self.restarts.set(self.restarts.get() + 1);
+            if self.restart_ok.get() {
+                Ok(())
+            } else {
+                Err(crate::launcher::ElevatedRestartError::Failed(
+                    "系统拒绝启动管理员实例".into(),
+                ))
+            }
+        }
+    }
+
+    impl crate::launcher::GameInstaller for TestHost {
+        fn pending(&self, kind: DirectoryTaskKind) -> Result<Option<PendingDirectoryTask>, String> {
+            Ok(self
+                .pending
+                .borrow()
+                .iter()
+                .find(|task| task.kind() == kind)
+                .cloned())
+        }
+
+        fn run(
+            &self,
+            request: DirectoryTaskRequest,
+            control: DirectoryTaskControl,
+        ) -> DirectoryTaskOperation {
+            self.requests.borrow_mut().push(request);
+            self.last_control.replace(Some(control));
+            let receiver = self
+                .results
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or_else(|| unreachable!("missing test task result"));
+            Box::pin(async move {
+                receiver
+                    .await
+                    .map_err(|_| "测试任务结果通道已关闭".to_owned())?
+            })
+        }
+
+        fn discard_pending(&self, kind: DirectoryTaskKind) -> Result<(), String> {
+            self.discarded.borrow_mut().push(kind);
+            Ok(())
+        }
+    }
+
+    thread_local! {
+        static PROBE_HOST: RefCell<Option<Rc<TestHost>>> = const { RefCell::new(None) };
+        static PROBE_RX: RefCell<Option<tokio::sync::mpsc::UnboundedReceiver<TestCommand>>> =
+            const { RefCell::new(None) };
+        static PROBE_SESSION: RefCell<Option<Rc<InstallSession>>> = const { RefCell::new(None) };
+    }
+
+    #[component]
+    fn SessionProbe() -> impl IntoElement {
+        let host = PROBE_HOST.with(|slot| slot.borrow().clone());
+        let receiver = PROBE_RX.with(|slot| slot.borrow_mut().take());
+        let settings = Settings::memory();
+        let directory = std::path::Path::new(r"D:\Game\Genshin Impact Game");
+        let set = settings.set_default_directory(Some(directory));
+        assert!(set.is_ok(), "{set:?}");
+        let host = host.unwrap_or_else(|| unreachable!("missing test host"));
+        let desktop: Rc<dyn DesktopHost> = host;
+        let session = InstallSession::new(desktop, &settings, |_| {});
+        PROBE_SESSION.with(|slot| *slot.borrow_mut() = Some(session));
+        spawn(async move {
+            let Some(mut receiver) = receiver else {
+                return;
+            };
+            while let Some(command) = receiver.recv().await {
+                command();
+            }
+        });
+        view()
+    }
+
+    struct SessionHarness {
+        core: nsh_core::Core<nsh_core::ApproxTextEngine>,
+        host: Rc<TestHost>,
+        session: Rc<InstallSession>,
+        commands: tokio::sync::mpsc::UnboundedSender<TestCommand>,
+    }
+
+    impl SessionHarness {
+        fn open(pending: Vec<PendingDirectoryTask>) -> Self {
+            let host = Rc::new(TestHost::new(pending));
+            let (commands, receiver) = tokio::sync::mpsc::unbounded_channel::<TestCommand>();
+            PROBE_HOST.with(|slot| *slot.borrow_mut() = Some(host.clone()));
+            PROBE_RX.with(|slot| *slot.borrow_mut() = Some(receiver));
+            PROBE_SESSION.with(|slot| *slot.borrow_mut() = None);
+            let mut core =
+                nsh_core::Core::new(nsh_core::ApproxTextEngine, size(px(200.0), px(200.0)));
+            core.mount_root(&nsh_core::element::Root::of::<SessionProbe>());
+            let _ = core.commit();
+            core.run_component_tasks();
+            let session = PROBE_SESSION
+                .with(|slot| slot.borrow().clone())
+                .unwrap_or_else(|| unreachable!("probe did not create a session"));
+            Self {
+                core,
+                host,
+                session,
+                commands,
+            }
+        }
+
+        fn run(&mut self, command: impl FnOnce() + 'static) {
+            let ran = Rc::new(Cell::new(false));
+            let marker = ran.clone();
+            let sent = self.commands.send(Box::new(move || {
+                command();
+                marker.set(true);
+            }));
+            assert!(sent.is_ok());
+            for _ in 0..16 {
+                self.core.run_component_tasks();
+                if ran.get() {
+                    return;
+                }
+            }
+            assert!(ran.get(), "test command did not run");
+        }
+
+        fn pump(&mut self) {
+            for _ in 0..8 {
+                self.core.run_component_tasks();
+            }
+        }
+
+        fn view(&mut self) -> InstallView {
+            let slot = Rc::new(RefCell::new(None));
+            let output = slot.clone();
+            let session = self.session.clone();
+            self.run(move || {
+                *output.borrow_mut() = Some(session.state.get_untracked());
+            });
+            let view = slot.borrow_mut().take();
+            view.unwrap_or_else(|| unreachable!("view command produced no snapshot"))
+        }
+    }
+
+    #[test]
+    fn install_session_allows_only_one_active_directory_task() {
+        let mut harness = SessionHarness::open(Vec::new());
+        let first_result = harness.host.enqueue();
+        let second_result = harness.host.enqueue();
+        let session = harness.session.clone();
+        harness.run(move || session.start_update());
+        assert_eq!(harness.host.request_count(), 1);
+        assert!(matches!(
+            harness.host.requests.borrow().first(),
+            Some(DirectoryTaskRequest::Update { .. })
+        ));
+        assert_eq!(harness.view().update.phase, update::UpdatePhase::Checking);
+        assert!(harness.session.active.borrow().is_some());
+
+        // Every other task start is rejected while the update owns the active slot.
+        let session = harness.session.clone();
+        harness.run(move || session.start_verify());
+        let session = harness.session.clone();
+        harness.run(move || session.start_preload_check());
+        let session = harness.session.clone();
+        harness.run(move || session.start_update());
+        assert_eq!(harness.host.request_count(), 1);
+        assert_eq!(harness.view().update.phase, update::UpdatePhase::Checking);
+
+        assert!(
+            first_result
+                .send(Ok(DirectoryTaskReport::Update(
+                    update::UpdateReport::Paused
+                )))
+                .is_ok()
+        );
+        harness.pump();
+        assert!(harness.session.active.borrow().is_none());
+        assert_eq!(harness.view().update.phase, update::UpdatePhase::Paused);
+
+        let session = harness.session.clone();
+        harness.run(move || session.start_verify());
+        assert_eq!(harness.host.request_count(), 2);
+        assert!(matches!(
+            harness.host.requests.borrow().first(),
+            Some(DirectoryTaskRequest::Update { .. })
+        ));
+        assert!(matches!(
+            harness.host.requests.borrow().get(1),
+            Some(DirectoryTaskRequest::Verify { .. })
+        ));
+        assert!(
+            second_result
+                .send(Ok(DirectoryTaskReport::Verify(
+                    verify::VerifyReport::Scanned(scanned_report(true))
+                )))
+                .is_ok()
+        );
+        harness.pump();
+        assert!(harness.session.active.borrow().is_none());
+        assert_eq!(harness.view().verify.phase, verify::VerifyPhase::Complete);
+    }
+
+    #[test]
+    fn install_session_pauses_and_resumes_an_update_task() {
+        let mut harness = SessionHarness::open(Vec::new());
+        let paused_result = harness.host.enqueue();
+        let session = harness.session.clone();
+        harness.run(move || session.start_update());
+        let control = harness.host.last_control();
+        control.report(40, 100);
+        std::thread::sleep(Duration::from_millis(220));
+        harness.pump();
+        assert_eq!(
+            harness
+                .view()
+                .update
+                .progress
+                .map(DirectoryTaskProgress::percent),
+            Some(40)
+        );
+        let session = harness.session.clone();
+        harness.run(move || session.pause_update());
+        assert!(control.is_paused());
+        assert_eq!(harness.view().update.phase, update::UpdatePhase::Pausing);
+        assert!(
+            paused_result
+                .send(Ok(DirectoryTaskReport::Update(
+                    update::UpdateReport::Paused
+                )))
+                .is_ok()
+        );
+        harness.pump();
+        assert_eq!(harness.view().update.phase, update::UpdatePhase::Paused);
+        assert!(harness.view().update.progress.is_some());
+        assert!(harness.session.active.borrow().is_none());
+
+        let applied_result = harness.host.enqueue();
+        let session = harness.session.clone();
+        harness.run(move || session.start_update());
+        assert_eq!(harness.host.request_count(), 2);
+        assert_eq!(harness.view().update.phase, update::UpdatePhase::Checking);
+        assert!(
+            applied_result
+                .send(Ok(DirectoryTaskReport::Update(
+                    update::UpdateReport::Applied {
+                        target: "7.3.0".into(),
+                    }
+                )))
+                .is_ok()
+        );
+        harness.pump();
+        assert_eq!(harness.view().update.phase, update::UpdatePhase::Complete);
+        assert_eq!(harness.view().update_notice_or_default(), "已更新到 7.3.0");
+        assert!(harness.session.active.borrow().is_none());
+    }
+
+    #[test]
+    fn install_session_cancels_verification_and_waiting_repair() {
+        let mut harness = SessionHarness::open(Vec::new());
+        let verify_result = harness.host.enqueue();
+        let session = harness.session.clone();
+        harness.run(move || session.start_verify());
+        let control = harness.host.last_control();
+        let session = harness.session.clone();
+        harness.run(move || session.cancel_verify());
+        assert!(control.is_cancelled());
+        assert!(control.is_paused());
+        assert!(
+            verify_result
+                .send(Ok(DirectoryTaskReport::Verify(
+                    verify::VerifyReport::Cancelled
+                )))
+                .is_ok()
+        );
+        harness.pump();
+        assert_eq!(harness.view().verify.phase, verify::VerifyPhase::Cancelled);
+        assert!(harness.session.active.borrow().is_none());
+        assert!(harness.view().can_start_verify());
+
+        let scan_result = harness.host.enqueue();
+        let session = harness.session.clone();
+        harness.run(move || session.start_verify());
+        assert!(
+            scan_result
+                .send(Ok(DirectoryTaskReport::Verify(
+                    verify::VerifyReport::Scanned(scanned_report(false))
+                )))
+                .is_ok()
+        );
+        harness.pump();
+        assert!(harness.view().can_offer_repair());
+
+        let repair_result = harness.host.enqueue();
+        let session = harness.session.clone();
+        harness.run(move || session.start_repair());
+        let control = harness.host.last_control();
+        let session = harness.session.clone();
+        harness.run(move || session.cancel_repair());
+        assert!(control.is_cancelled());
+        assert!(
+            repair_result
+                .send(Ok(DirectoryTaskReport::Repair(
+                    verify::RepairReport::WaitingForExit
+                )))
+                .is_ok()
+        );
+        harness.pump();
+        assert_eq!(harness.view().verify.phase, verify::VerifyPhase::Cancelled);
+        assert!(harness.session.active.borrow().is_none());
+    }
+
+    #[test]
+    fn install_session_restores_and_cancels_elevation_prompts_for_every_task() {
+        let dir = PathBuf::from(r"D:\Game\Genshin Impact Game");
+        let pending = vec![
+            PendingDirectoryTask::Update(dir.clone()),
+            PendingDirectoryTask::Repair(dir.clone()),
+            PendingDirectoryTask::Preload(preload::PendingPreload {
+                directory: dir.clone(),
+                current: "7.2.0".into(),
+                target: "7.3.0".into(),
+                downloaded: false,
+                download_bytes: 100,
+            }),
+        ];
+        let mut harness = SessionHarness::open(pending);
+        let view = harness.view();
+        assert_eq!(view.update.phase, update::UpdatePhase::Paused);
+        assert_eq!(view.verify.phase, verify::VerifyPhase::Paused);
+        assert_eq!(view.preload.phase, preload::PreloadPhase::Paused);
+
+        for (report, kind, notice) in [
+            (
+                DirectoryTaskReport::Update(update::UpdateReport::NeedsElevation {
+                    directory: dir.clone(),
+                }),
+                DirectoryTaskKind::Update,
+                "已取消管理员权限更新，未修改任何游戏文件，可重新检查并更新",
+            ),
+            (
+                DirectoryTaskReport::Repair(verify::RepairReport::NeedsElevation {
+                    directory: dir.clone(),
+                    target: "7.2.0".into(),
+                }),
+                DirectoryTaskKind::Repair,
+                "已取消管理员权限修复，未修改任何游戏文件，可重新校验",
+            ),
+            (
+                DirectoryTaskReport::Preload(preload::PreloadReport::NeedsElevation {
+                    directory: dir.clone(),
+                }),
+                DirectoryTaskKind::Preload,
+                "已取消管理员权限预下载，未修改任何游戏文件，可重新检查预下载",
+            ),
+        ] {
+            let result = harness.host.enqueue();
+            let session = harness.session.clone();
+            harness.run(move || match kind {
+                DirectoryTaskKind::Update => session.start_update(),
+                DirectoryTaskKind::Repair => session.start_repair(),
+                DirectoryTaskKind::Preload => session.start_preload_download(),
+                DirectoryTaskKind::Install => {}
+            });
+            assert!(result.send(Ok(report)).is_ok());
+            harness.pump();
+            let session = harness.session.clone();
+            harness.run(move || session.restart_elevated());
+            assert_eq!(
+                harness.host.restarts.get(),
+                harness.host.discarded.borrow().len() + 1
+            );
+            assert!(
+                harness
+                    .view()
+                    .notice_for(kind)
+                    .contains("正在以管理员身份重启启动器…")
+            );
+            let session = harness.session.clone();
+            harness.run(move || session.cancel_pending_elevation(kind));
+            assert_eq!(harness.host.discarded.borrow().last(), Some(&kind));
+            assert_eq!(harness.view().notice_for(kind), notice);
+        }
     }
 }

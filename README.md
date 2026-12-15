@@ -360,7 +360,9 @@ If the installation lives in a protected directory such as
 **当前游戏目录需要管理员权限才能修复**. The selected files are saved, so
 **以管理员身份重启启动器** hands the same task to the elevated instance, where
 **继续修复** finishes exactly those files; **取消** clears the saved task
-instead of leaving a dead end and **开始校验** stays available.
+instead of leaving a dead end and **开始校验** stays available. Incremental
+updates and preload downloads share the same prompt, restart, cancel, and
+post-restart resume flow when their directory needs administrator rights.
 
 The isolated interaction suite runs the same Rust launcher with a controlled
 application environment. It never launches the real game or writes the user's

@@ -52,7 +52,7 @@ pub(crate) fn is_process_elevated() -> bool {
     inject::is_process_elevated()
 }
 
-/// Shared elevated self-restart used by the settings switch and the repair prompt.
+/// Shared elevated self-restart used by the settings switch and directory-task prompts.
 #[cfg(target_os = "windows")]
 fn restart_elevated_launcher() -> Result<(), ElevatedRestartError> {
     process::restart_elevated()?;
@@ -665,206 +665,152 @@ mod login_marker_tests {
 
 #[cfg(target_os = "windows")]
 impl crate::launcher::GameInstaller for NativeDesktopHost {
-    fn pending_install(&self) -> Result<Option<PathBuf>, String> {
+    fn pending(
+        &self,
+        kind: crate::game_install::DirectoryTaskKind,
+    ) -> Result<Option<crate::game_install::PendingDirectoryTask>, String> {
+        use crate::game_install::{DirectoryTaskKind, PendingDirectoryTask};
         let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
-        crate::game_install::windows::pending(app_data)
+        Ok(match kind {
+            DirectoryTaskKind::Install => {
+                crate::game_install::windows::pending(app_data)?.map(PendingDirectoryTask::Install)
+            }
+            DirectoryTaskKind::Update => crate::game_install::update_windows::pending(app_data)?
+                .map(PendingDirectoryTask::Update),
+            DirectoryTaskKind::Repair => crate::game_install::verify_windows::pending(app_data)?
+                .map(PendingDirectoryTask::Repair),
+            DirectoryTaskKind::Preload => crate::game_install::preload_windows::pending(app_data)?
+                .map(PendingDirectoryTask::Preload),
+        })
     }
 
-    fn install_game(
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one adapter dispatches every unified directory-task request"
+    )]
+    fn run(
         &self,
-        parent: Option<PathBuf>,
-        control: crate::game_install::InstallControl,
-    ) -> crate::game_install::InstallOperation {
+        request: crate::game_install::DirectoryTaskRequest,
+        control: crate::game_install::DirectoryTaskControl,
+    ) -> crate::game_install::DirectoryTaskOperation {
+        use crate::game_install::{DirectoryTaskReport, DirectoryTaskRequest};
         let app_data = self.app_data.clone();
         let settings = self.settings.clone();
         Box::pin(async move {
             let app_data = app_data?;
             let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::windows::install(
-                    &app_data,
-                    parent.as_deref(),
-                    &control,
-                    &runtime,
-                    |dir| settings.set_default_directory(Some(dir)).map(|_| ()),
-                )
-            })
-            .await
-            .map_err(|error| format!("安装任务意外停止：{error}"))?
+            match request {
+                DirectoryTaskRequest::Install { parent } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::windows::install(
+                            &app_data,
+                            parent.as_deref(),
+                            &control,
+                            &runtime,
+                            |dir| settings.set_default_directory(Some(dir)).map(|_| ()),
+                        )
+                        .map(DirectoryTaskReport::Install)
+                    })
+                    .await
+                    .map_err(|error| format!("安装任务意外停止：{error}"))?
+                }
+                DirectoryTaskRequest::Update { directory } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::update_windows::update(
+                            &app_data,
+                            &directory,
+                            &control,
+                            &runtime,
+                            None,
+                            &process::game_running,
+                        )
+                        .map(DirectoryTaskReport::Update)
+                    })
+                    .await
+                    .map_err(|error| format!("增量更新任务意外停止：{error}"))?
+                }
+                DirectoryTaskRequest::Verify { directory } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::verify_windows::verify(
+                            &app_data, &directory, &control, &runtime, None,
+                        )
+                        .map(DirectoryTaskReport::Verify)
+                    })
+                    .await
+                    .map_err(|error| format!("校验任务意外停止：{error}"))?
+                }
+                DirectoryTaskRequest::Repair { directory, files } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::verify_windows::repair(
+                            &app_data,
+                            &directory,
+                            &files,
+                            &control,
+                            &runtime,
+                            None,
+                            &process::game_running,
+                        )
+                        .map(DirectoryTaskReport::Repair)
+                    })
+                    .await
+                    .map_err(|error| format!("修复任务意外停止：{error}"))?
+                }
+                DirectoryTaskRequest::PreloadCheck { directory } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::preload_windows::check(
+                            &app_data, &directory, &control, &runtime, None,
+                        )
+                        .map(DirectoryTaskReport::Preload)
+                    })
+                    .await
+                    .map_err(|error| format!("预下载检查任务意外停止：{error}"))?
+                }
+                DirectoryTaskRequest::PreloadDownload { directory } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::preload_windows::download(
+                            &app_data, &directory, &control, &runtime, None,
+                        )
+                        .map(DirectoryTaskReport::Preload)
+                    })
+                    .await
+                    .map_err(|error| format!("预下载任务意外停止：{error}"))?
+                }
+                DirectoryTaskRequest::PreloadInstall { directory } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::preload_windows::install(
+                            &app_data,
+                            &directory,
+                            &control,
+                            &runtime,
+                            None,
+                            &process::game_running,
+                        )
+                        .map(DirectoryTaskReport::Preload)
+                    })
+                    .await
+                    .map_err(|error| format!("预下载安装任务意外停止：{error}"))?
+                }
+                DirectoryTaskRequest::PreloadClear { directory } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::game_install::preload_windows::clear(&app_data, &directory)
+                            .map(|()| DirectoryTaskReport::Cleared)
+                    })
+                    .await
+                    .map_err(|error| format!("清理预下载任务意外停止：{error}"))?
+                }
+            }
         })
     }
 
-    fn pending_update(&self) -> Result<Option<PathBuf>, String> {
+    fn discard_pending(&self, kind: crate::game_install::DirectoryTaskKind) -> Result<(), String> {
+        use crate::game_install::DirectoryTaskKind;
         let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
-        crate::game_install::update_windows::pending(app_data)
-    }
-
-    fn update_game(
-        &self,
-        directory: PathBuf,
-        control: crate::game_install::update::UpdateControl,
-    ) -> crate::game_install::update::UpdateOperation {
-        let app_data = self.app_data.clone();
-        Box::pin(async move {
-            let app_data = app_data?;
-            let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::update_windows::update(
-                    &app_data,
-                    &directory,
-                    &control,
-                    &runtime,
-                    None,
-                    &process::game_running,
-                )
-            })
-            .await
-            .map_err(|error| format!("增量更新任务意外停止：{error}"))?
-        })
-    }
-
-    fn pending_repair(&self) -> Result<Option<PathBuf>, String> {
-        let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
-        crate::game_install::verify_windows::pending(app_data)
-    }
-
-    fn verify_game(
-        &self,
-        directory: PathBuf,
-        control: crate::game_install::verify::VerifyControl,
-    ) -> crate::game_install::verify::VerifyOperation {
-        let app_data = self.app_data.clone();
-        Box::pin(async move {
-            let app_data = app_data?;
-            let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::verify_windows::verify(
-                    &app_data, &directory, &control, &runtime, None,
-                )
-            })
-            .await
-            .map_err(|error| format!("校验任务意外停止：{error}"))?
-        })
-    }
-
-    fn repair_game(
-        &self,
-        directory: PathBuf,
-        files: Vec<crate::game_install::verify::ExpectedFile>,
-        control: crate::game_install::verify::VerifyControl,
-    ) -> crate::game_install::verify::RepairOperation {
-        let app_data = self.app_data.clone();
-        Box::pin(async move {
-            let app_data = app_data?;
-            let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::verify_windows::repair(
-                    &app_data,
-                    &directory,
-                    &files,
-                    &control,
-                    &runtime,
-                    None,
-                    &process::game_running,
-                )
-            })
-            .await
-            .map_err(|error| format!("修复任务意外停止：{error}"))?
-        })
-    }
-
-    fn discard_pending_repair(&self) -> Result<(), String> {
-        let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
-        crate::game_install::verify_windows::discard(app_data)
-    }
-
-    fn restart_elevated(&self) -> Result<(), String> {
-        // The saved task (needs_elevation) is resumed by the elevated instance.
-        restart_elevated_launcher().map_err(|error| error.message())
-    }
-
-    fn pending_preload(
-        &self,
-    ) -> Result<Option<crate::game_install::preload::PendingPreload>, String> {
-        let app_data = self.app_data.as_ref().map_err(Clone::clone)?;
-        crate::game_install::preload_windows::pending(app_data)
-    }
-
-    fn check_preload(
-        &self,
-        directory: PathBuf,
-        control: crate::game_install::update::UpdateControl,
-    ) -> crate::game_install::preload::PreloadOperation {
-        let app_data = self.app_data.clone();
-        Box::pin(async move {
-            let app_data = app_data?;
-            let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::preload_windows::check(
-                    &app_data, &directory, &control, &runtime, None,
-                )
-            })
-            .await
-            .map_err(|error| format!("预下载检查任务意外停止：{error}"))?
-        })
-    }
-
-    fn download_preload(
-        &self,
-        directory: PathBuf,
-        control: crate::game_install::update::UpdateControl,
-    ) -> crate::game_install::preload::PreloadOperation {
-        let app_data = self.app_data.clone();
-        Box::pin(async move {
-            let app_data = app_data?;
-            let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::preload_windows::download(
-                    &app_data, &directory, &control, &runtime, None,
-                )
-            })
-            .await
-            .map_err(|error| format!("预下载任务意外停止：{error}"))?
-        })
-    }
-
-    fn install_preload(
-        &self,
-        directory: PathBuf,
-        control: crate::game_install::update::UpdateControl,
-    ) -> crate::game_install::preload::PreloadOperation {
-        let app_data = self.app_data.clone();
-        Box::pin(async move {
-            let app_data = app_data?;
-            let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::preload_windows::install(
-                    &app_data,
-                    &directory,
-                    &control,
-                    &runtime,
-                    None,
-                    &process::game_running,
-                )
-            })
-            .await
-            .map_err(|error| format!("预下载安装任务意外停止：{error}"))?
-        })
-    }
-
-    fn clear_preload(
-        &self,
-        directory: PathBuf,
-    ) -> crate::game_install::preload::ClearPreloadOperation {
-        let app_data = self.app_data.clone();
-        Box::pin(async move {
-            let app_data = app_data?;
-            tokio::task::spawn_blocking(move || {
-                crate::game_install::preload_windows::clear(&app_data, &directory)
-            })
-            .await
-            .map_err(|error| format!("清理预下载任务意外停止：{error}"))?
-        })
+        match kind {
+            DirectoryTaskKind::Install => Err("当前环境不支持取消安装任务".into()),
+            DirectoryTaskKind::Update => crate::game_install::update_windows::discard(app_data),
+            DirectoryTaskKind::Repair => crate::game_install::verify_windows::discard(app_data),
+            DirectoryTaskKind::Preload => crate::game_install::preload_windows::discard(app_data),
+        }
     }
 }
 
