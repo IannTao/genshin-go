@@ -98,6 +98,23 @@ pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> 
     Ok(UpdateJob::load(&task)?.map(|job| job.directory))
 }
 
+/// Drops the saved task of an update that waits for administrator rights.
+///
+/// Only a `needs_elevation` record is removed: it proves that no game file was
+/// written. Anything else has started and must finish or roll back instead.
+pub(crate) fn discard(app_data: &AppDataDir) -> Result<(), String> {
+    let task = DirectoryTaskRuntime::new(app_data, TaskKind::Update);
+    let _lock = task.lock()?;
+    match UpdateJob::load(&task)? {
+        Some(job) if job.phase == JournalPhase::NeedsElevation => {
+            cleanup(&job, &task);
+            Ok(())
+        }
+        Some(_) => Err("更新已经开始，不能取消；请继续更新或等待回退".into()),
+        None => Ok(()),
+    }
+}
+
 /// Holds the per-directory update lock while a game process starts.
 ///
 /// The apply phase takes the same lock for its whole duration, so a launch can
@@ -348,6 +365,15 @@ fn update_task(
     if DirectoryTaskRuntime::write_permission_with(stage_parent, &directory, write_access)?
         == WritePermission::NeedsElevation
     {
+        job.phase = JournalPhase::NeedsElevation;
+        if job.from_tag.is_empty() {
+            job.from_tag.clone_from(&current);
+        }
+        job.save(&task)?;
+        log::info!(
+            "增量更新需要管理员权限，已保存待更新项：{}",
+            directory.display()
+        );
         return Ok(UpdateReport::NeedsElevation { directory });
     }
     let mut owned = None;
@@ -1444,7 +1470,14 @@ mod tests {
             }
         );
         assert_eq!(fixture.requests(), 0);
-        assert_eq!(pending(&fixture.app_data)?, None);
+        assert_eq!(
+            pending(&fixture.app_data)?,
+            Some(crate::native_environment::normalize_directory(
+                &fixture.game
+            )?)
+        );
+        let job = UpdateJob::load(&task(&fixture.app_data))?.ok_or("missing update journal")?;
+        assert_eq!(job.phase, JournalPhase::NeedsElevation);
         assert_eq!(
             fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
             OLD_EXE
@@ -1456,6 +1489,22 @@ mod tests {
         };
         assert!(error.contains("仍无法写入游戏目录"), "{error}");
         assert_eq!(fixture.requests(), 0);
+        discard(&fixture.app_data)?;
+        assert_eq!(pending(&fixture.app_data)?, None);
+        fixture.clean()
+    }
+
+    #[test]
+    fn only_a_needs_elevation_update_can_be_discarded() -> Result<(), String> {
+        let fixture = update_fixture()?;
+        let paused = UpdateControl::default();
+        paused.pause();
+        assert_eq!(fixture.run(&paused, &|| Ok(false))?, UpdateReport::Paused);
+        let Err(error) = discard(&fixture.app_data) else {
+            return Err("a started update was discarded".into());
+        };
+        assert!(error.contains("更新已经开始"), "{error}");
+        assert!(pending(&fixture.app_data)?.is_some());
         fixture.clean()
     }
 

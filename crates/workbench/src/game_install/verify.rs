@@ -7,14 +7,11 @@
 //! files, pausing between files, and writing repairs live in the Windows
 //! adapter; scanning is read-only and may run while the game is open.
 
-use super::{InstallControl, update::RollbackReport};
-use std::{
-    collections::BTreeSet,
-    path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+use super::update::RollbackReport;
+use std::{collections::BTreeSet, path::PathBuf};
+
+pub(crate) use super::task::{
+    DirectoryTaskControl as VerifyControl, DirectoryTaskStage as VerifyStage, VerifyProgress,
 };
 
 /// One non-directory file of the verified official manifest.
@@ -463,128 +460,7 @@ impl VerifyPhase {
     }
 }
 
-/// Stage reported by a verify or repair worker for the status line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VerifyStage {
-    Scanning,
-    Downloading,
-    WaitingForExit,
-    Applying,
-    Verifying,
-}
-
-/// Files checked so far in one scan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct VerifyProgress {
-    pub(crate) checked: usize,
-    pub(crate) total: usize,
-}
-
-impl VerifyProgress {
-    pub(crate) fn percent(self) -> u128 {
-        let checked = u128::try_from(self.checked).unwrap_or(0);
-        let total = u128::try_from(self.total).unwrap_or(0);
-        (checked * 100).checked_div(total).unwrap_or(0)
-    }
-}
-
-/// Replacement bytes staged so far in one repair.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct RepairProgress {
-    pub(crate) written: u64,
-    pub(crate) total: u64,
-}
-
-impl RepairProgress {
-    pub(crate) fn percent(self) -> u128 {
-        (u128::from(self.written) * 100)
-            .checked_div(u128::from(self.total))
-            .unwrap_or(0)
-    }
-}
-
-/// Shares pause and cancel requests, stage, and progress with a worker.
-///
-/// Pause delegates to the full-install control so the reused chunk transfer
-/// stops at the same boundaries; cancel is verify-specific and always wins
-/// over pause when the worker next checks.
-#[derive(Clone, Default)]
-pub struct VerifyControl(Arc<VerifyControlInner>);
-
-#[derive(Default)]
-struct VerifyControlInner {
-    install: InstallControl,
-    cancelled: AtomicBool,
-    scan_progress: Mutex<Option<VerifyProgress>>,
-    stage: Mutex<Option<VerifyStage>>,
-}
-
-impl VerifyControl {
-    /// Requests the worker to stop at the next recoverable boundary.
-    pub fn pause(&self) {
-        self.0.install.pause();
-    }
-
-    /// Indicates whether the worker should stop at a recoverable boundary.
-    #[must_use]
-    pub fn is_paused(&self) -> bool {
-        self.0.install.is_paused()
-    }
-
-    /// Requests the worker to abandon the operation; cancel wins over pause.
-    pub fn cancel(&self) {
-        self.0.cancelled.store(true, Ordering::Relaxed);
-        self.0.install.pause();
-    }
-
-    /// Indicates whether the worker should abandon the operation.
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        self.0.cancelled.load(Ordering::Relaxed)
-    }
-
-    /// Returns the install control backing the reused chunk transfer.
-    pub(crate) fn install_control(&self) -> InstallControl {
-        self.0.install.clone()
-    }
-
-    /// Reports how many manifest files have been checked so far.
-    pub fn report_scan(&self, checked: usize, total: usize) {
-        if let Ok(mut progress) = self.0.scan_progress.lock() {
-            *progress = Some(VerifyProgress { checked, total });
-        }
-    }
-
-    pub(crate) fn scan_progress(&self) -> Option<VerifyProgress> {
-        self.0
-            .scan_progress
-            .lock()
-            .ok()
-            .and_then(|progress| *progress)
-    }
-
-    /// Reports replacement download progress through the backing control.
-    pub(crate) fn report_repair(&self, written: u64, total: u64) {
-        self.0.install.report(written, total);
-    }
-
-    pub(crate) fn repair_progress(&self) -> Option<RepairProgress> {
-        self.0
-            .install
-            .progress_tuple()
-            .map(|(written, total)| RepairProgress { written, total })
-    }
-
-    pub(crate) fn set_stage(&self, stage: VerifyStage) {
-        if let Ok(mut current) = self.0.stage.lock() {
-            *current = Some(stage);
-        }
-    }
-
-    pub(crate) fn stage(&self) -> Option<VerifyStage> {
-        self.0.stage.lock().ok().and_then(|stage| *stage)
-    }
-}
+pub(crate) type RepairProgress = super::task::DirectoryTaskProgress;
 
 #[cfg(test)]
 mod tests {
@@ -874,7 +750,7 @@ mod tests {
     fn control_reports_scan_and_repair_progress_and_honours_cancel_over_pause() {
         let control = VerifyControl::default();
         assert_eq!(control.scan_progress(), None);
-        assert_eq!(control.repair_progress(), None);
+        assert_eq!(control.progress(), None);
         assert_eq!(control.stage(), None);
         assert!(!control.is_paused());
         assert!(!control.is_cancelled());
@@ -890,11 +766,8 @@ mod tests {
             Some(0)
         );
 
-        control.report_repair(40, 100);
-        assert_eq!(
-            control.repair_progress().map(RepairProgress::percent),
-            Some(40)
-        );
+        control.report(40, 100);
+        assert_eq!(control.progress().map(RepairProgress::percent), Some(40));
         control.set_stage(VerifyStage::Applying);
         assert_eq!(control.stage(), Some(VerifyStage::Applying));
 

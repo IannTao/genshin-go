@@ -43,6 +43,10 @@ struct PreloadJob {
     /// show the real size. Older journals lack this field and default to 0.
     #[serde(default)]
     download_bytes: u64,
+    /// Whether this saved task was stopped because the directory needs
+    /// administrator rights. Only such a task may be discarded.
+    #[serde(default)]
+    needs_elevation: bool,
 }
 
 impl PreloadJob {
@@ -75,6 +79,7 @@ impl PreloadJob {
             to_tag: String::new(),
             phase: PreloadJournalPhase::Downloading,
             download_bytes: 0,
+            needs_elevation: false,
         }
     }
 
@@ -344,7 +349,17 @@ fn download_with_access(
     if DirectoryTaskRuntime::write_permission_with(stage_parent, &directory, write_access)?
         == WritePermission::NeedsElevation
     {
+        job.needs_elevation = true;
+        job.save(&task)?;
+        log::info!(
+            "预下载需要管理员权限，已保存待预下载项：{}",
+            directory.display()
+        );
         return Ok(PreloadReport::NeedsElevation { directory });
+    }
+    if job.needs_elevation {
+        job.needs_elevation = false;
+        job.save(&task)?;
     }
 
     control.set_stage(super::update::UpdateStage::Checking);
@@ -361,7 +376,12 @@ fn download_with_access(
             .plan
             .clone()
             .ok_or_else(|| "预下载清单不可用".to_owned())?,
-        _ => return decision_report(&discovery, &directory, &current, Some(&job)),
+        _ => {
+            if job.from_tag.is_empty() && job.to_tag.is_empty() {
+                cleanup(&job, &task);
+            }
+            return decision_report(&discovery, &directory, &current, Some(&job));
+        }
     };
     let target = discovery.patch_target.clone();
     let bundles = job.bundles()?;
@@ -378,6 +398,7 @@ fn download_with_access(
     job.to_tag.clone_from(&target);
     job.phase = PreloadJournalPhase::Downloading;
     job.download_bytes = plan.download_bytes;
+    job.needs_elevation = false;
     job.save(&task)?;
 
     let downloaded = runtime.block_on(download_bundles(
@@ -424,7 +445,7 @@ pub(crate) fn install(
     let _lock = task.lock()?;
     task.ensure_directory_available_allowing(directory, &[TaskKind::Update])?;
 
-    let job = PreloadJob::load(&task)?
+    let mut job = PreloadJob::load(&task)?
         .filter(|job| job.directory == directory)
         .ok_or_else(|| "没有已下载的预下载资源，请先完成预下载".to_owned())?;
     let directory = validate_installation(directory)?;
@@ -441,7 +462,17 @@ pub(crate) fn install(
     if DirectoryTaskRuntime::write_permission(stage_parent, &directory)?
         == WritePermission::NeedsElevation
     {
+        job.needs_elevation = true;
+        job.save(&task)?;
+        log::info!(
+            "预下载安装需要管理员权限，已保存待预下载项：{}",
+            directory.display()
+        );
         return Ok(PreloadReport::NeedsElevation { directory });
+    }
+    if job.needs_elevation {
+        job.needs_elevation = false;
+        job.save(&task)?;
     }
 
     control.set_stage(super::update::UpdateStage::Checking);
@@ -481,7 +512,12 @@ pub(crate) fn install(
         }
         UpdateReport::WaitingForExit => PreloadReport::WaitingForExit,
         UpdateReport::Paused => PreloadReport::Paused,
-        UpdateReport::NeedsElevation { directory } => PreloadReport::NeedsElevation { directory },
+        UpdateReport::NeedsElevation { directory } => {
+            super::update_windows::discard(app_data)?;
+            job.needs_elevation = true;
+            job.save(&task)?;
+            PreloadReport::NeedsElevation { directory }
+        }
         UpdateReport::Failed { error, rollback } => PreloadReport::Failed { error, rollback },
         UpdateReport::FullOnly { reason, .. } => PreloadReport::Failed {
             error: format!("预下载无法安装：{reason}"),
@@ -502,6 +538,23 @@ pub(crate) fn clear(app_data: &AppDataDir, directory: &Path) -> Result<(), Strin
     }
     cleanup(&job, &task);
     Ok(())
+}
+
+/// Drops a saved preload task that waits for administrator rights.
+///
+/// Only a task stopped before touching the game files may be dropped. Staged
+/// bundles are removed with the journal so no stale task stays behind.
+pub(crate) fn discard(app_data: &AppDataDir) -> Result<(), String> {
+    let task = DirectoryTaskRuntime::new(app_data, TaskKind::Preload);
+    let _lock = task.lock()?;
+    match PreloadJob::load(&task)? {
+        Some(job) if job.needs_elevation => {
+            cleanup(&job, &task);
+            Ok(())
+        }
+        Some(_) => Err("预下载已经开始，不能取消；请继续预下载或清理暂存".into()),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -1261,8 +1314,19 @@ mod tests {
             }
         );
         assert_eq!(fixture.bundle_requests(), 0);
-        assert_eq!(pending(&fixture.app_data)?, None);
+        assert_eq!(
+            pending(&fixture.app_data)?,
+            Some(PendingPreload {
+                directory: crate::native_environment::normalize_directory(&fixture.game)?,
+                current: String::new(),
+                target: String::new(),
+                downloaded: false,
+                download_bytes: 0,
+            })
+        );
         fixture.assert_untouched()?;
+        discard(&fixture.app_data)?;
+        assert_eq!(pending(&fixture.app_data)?, None);
         fixture.assert_no_staging()?;
         let elevated = fixture.download_with_access(&UpdateControl::default(), false, true);
         let Err(error) = elevated else {
@@ -1270,6 +1334,20 @@ mod tests {
         };
         assert!(error.contains("仍无法写入游戏目录"), "{error}");
         assert_eq!(fixture.bundle_requests(), 0);
+        fixture.clean()
+    }
+
+    #[test]
+    fn only_a_needs_elevation_preload_can_be_discarded() -> Result<(), String> {
+        let fixture = fixture(None)?;
+        let paused = UpdateControl::default();
+        paused.pause();
+        assert_eq!(fixture.download(&paused)?, PreloadReport::Paused);
+        let Err(error) = discard(&fixture.app_data) else {
+            return Err("a started preload was discarded".into());
+        };
+        assert!(error.contains("预下载已经开始"), "{error}");
+        assert!(pending(&fixture.app_data)?.is_some());
         fixture.clean()
     }
 
