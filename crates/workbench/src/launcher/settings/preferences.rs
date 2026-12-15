@@ -1,7 +1,7 @@
 //! General preferences controller: appearance, close behavior, log level, and
 //! data-directory status interactions.
 
-use super::super::DesktopHost;
+use super::super::{DesktopHost, ElevatedRestartError, ElevationStatus, StartupElevationBlock};
 use super::SettingsStore;
 use crate::diagnostics::{self, DiagnosticsRequest, ResetOutcome};
 use crate::error_text::{Notice, danger};
@@ -82,6 +82,118 @@ impl DataPanelState {
     }
 }
 
+/// Player-visible status of the administrator-launch preference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LaunchAsAdminPhase {
+    /// No elevation request was made in this run.
+    Idle,
+    /// The process already holds administrator rights.
+    Elevated,
+    /// A UAC request is in flight.
+    Requesting,
+    /// The user declined UAC in this run; automatic retry is disabled.
+    Declined,
+    /// Elevation failed or is unsupported in this run.
+    Failed,
+    /// The login item started this process; login starts stay non-elevated.
+    SuppressedAtLogin,
+}
+
+/// Plain state model for the administrator-launch preference controller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LaunchAsAdminState {
+    startup_checked: bool,
+    phase: LaunchAsAdminPhase,
+    notice: Option<Notice>,
+}
+
+impl LaunchAsAdminState {
+    fn new() -> Self {
+        Self {
+            startup_checked: false,
+            phase: LaunchAsAdminPhase::Idle,
+            notice: None,
+        }
+    }
+
+    /// Plans one elevation request; returns whether the host should be called.
+    fn plan_launch(
+        &mut self,
+        status: ElevationStatus,
+        block: Option<StartupElevationBlock>,
+        startup: bool,
+    ) -> bool {
+        if self.phase == LaunchAsAdminPhase::Requesting {
+            return false;
+        }
+        match status {
+            ElevationStatus::Elevated => {
+                self.phase = LaunchAsAdminPhase::Elevated;
+                self.notice = Some(Notice::info("当前已以管理员身份运行，无需重复提权。"));
+                false
+            }
+            ElevationStatus::Unsupported => {
+                self.phase = LaunchAsAdminPhase::Failed;
+                self.notice = Some(Notice::warning(
+                    "当前运行方式不支持以管理员身份启动，设置已保存但不会生效。",
+                ));
+                false
+            }
+            ElevationStatus::Standard => {
+                if startup && let Some(block) = block {
+                    match block {
+                        StartupElevationBlock::LaunchedAtLogin => {
+                            self.phase = LaunchAsAdminPhase::SuppressedAtLogin;
+                            self.notice = Some(Notice::info(
+                                "检测到开机自启启动：登录项以普通权限启动，不会在登录时弹出 UAC；手动启动启动器或点击“以管理员身份重启”可提权。",
+                            ));
+                        }
+                        StartupElevationBlock::HandoffLoopGuard => {
+                            self.phase = LaunchAsAdminPhase::Failed;
+                            self.notice = Some(Notice::warning(
+                                "本次已通过管理员交接启动但仍未获得管理员权限，已停止自动重试；请手动重试或检查 Windows UAC 设置。",
+                            ));
+                        }
+                    }
+                    return false;
+                }
+                self.phase = LaunchAsAdminPhase::Requesting;
+                self.notice = Some(Notice::info("正在请求以管理员身份重启启动器…"));
+                true
+            }
+        }
+    }
+
+    fn apply_launch_result(&mut self, result: &Result<(), ElevatedRestartError>) {
+        match result {
+            Ok(()) => {
+                // The native host quits after Windows creates the elevated
+                // process; keep the progress notice if it is still visible.
+                self.phase = LaunchAsAdminPhase::Requesting;
+            }
+            Err(ElevatedRestartError::Cancelled) => {
+                self.phase = LaunchAsAdminPhase::Declined;
+                self.notice = Some(Notice::warning(
+                    "已取消管理员权限请求：本次仍以普通权限运行，不会自动重试；重新启动启动器或点击“以管理员身份重启”可重试。",
+                ));
+            }
+            Err(ElevatedRestartError::Unsupported) => {
+                self.phase = LaunchAsAdminPhase::Failed;
+                self.notice = Some(Notice::warning(
+                    "当前运行方式不支持以管理员身份启动，设置已保存但不会生效。",
+                ));
+            }
+            Err(ElevatedRestartError::Failed(error)) => {
+                log::warn!("以管理员身份重启启动器失败：{error}");
+                self.phase = LaunchAsAdminPhase::Failed;
+                self.notice = Some(danger(format!(
+                    "无法以管理员身份重启启动器：{error}。本次仍以普通权限运行。"
+                )));
+            }
+        }
+    }
+}
+
 /// UI state of the advanced options card, kept across page and tab changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AdvancedState {
@@ -132,6 +244,7 @@ pub(in crate::launcher) struct PreferencesController {
     export_busy: Signal<bool>,
     advanced: Signal<AdvancedState>,
     reset_handle: Signal<Option<FocusHandle>>,
+    launch_as_admin: Signal<LaunchAsAdminState>,
 }
 
 impl PreferencesController {
@@ -142,6 +255,7 @@ impl PreferencesController {
             export_busy: signal(false),
             advanced: signal(AdvancedState::new()),
             reset_handle: signal(None),
+            launch_as_admin: signal(LaunchAsAdminState::new()),
         };
         Self::apply_scheme(controller.store.theme_preference());
         controller
@@ -249,6 +363,135 @@ impl PreferencesController {
             |level| self.store.update(|settings| settings.logging.level = level),
             crate::logging::set_level,
         )
+    }
+
+    pub(super) fn launch_as_admin_enabled(self) -> bool {
+        self.store.launch_as_admin()
+    }
+
+    pub(super) fn launch_as_admin_phase(self) -> LaunchAsAdminPhase {
+        self.launch_as_admin.get().phase
+    }
+
+    pub(super) fn launch_as_admin_notice(self) -> Option<Notice> {
+        self.launch_as_admin.get().notice
+    }
+
+    pub(super) fn launch_as_admin_busy(self) -> bool {
+        self.launch_as_admin.get().phase == LaunchAsAdminPhase::Requesting
+    }
+
+    pub(super) fn launch_as_admin_status_text(self, host: Option<&dyn DesktopHost>) -> String {
+        let status = host.map_or(ElevationStatus::Unsupported, DesktopHost::elevation_status);
+        match (status, self.launch_as_admin_phase()) {
+            (ElevationStatus::Unsupported, _) => {
+                "当前运行方式不支持以管理员身份启动（仅 Windows 桌面版可用）。".to_owned()
+            }
+            (ElevationStatus::Elevated, _) => "当前已以管理员身份运行，无需再次提权。".to_owned(),
+            (ElevationStatus::Standard, LaunchAsAdminPhase::SuppressedAtLogin) => {
+                "本次由开机自启启动，保持普通权限；手动启动或点击“以管理员身份重启”可提权。"
+                    .to_owned()
+            }
+            (ElevationStatus::Standard, LaunchAsAdminPhase::Requesting) => {
+                "正在请求管理员身份…".to_owned()
+            }
+            (ElevationStatus::Standard, LaunchAsAdminPhase::Declined) => {
+                "当前为普通权限运行（本次管理员请求已取消）。".to_owned()
+            }
+            (ElevationStatus::Standard, _) => {
+                "当前为普通权限运行；开启后启动器会通过 Windows UAC 提权重启自身。".to_owned()
+            }
+        }
+    }
+
+    /// Persists the switch and applies it immediately when enabling.
+    pub(super) fn set_launch_as_admin(self, enabled: bool, host: Option<&dyn DesktopHost>) -> bool {
+        if !self.store.update(|settings| {
+            settings.startup.launch_as_admin = enabled;
+        }) {
+            return false;
+        }
+        if enabled {
+            self.attempt_launch_as_admin(host, false);
+        } else {
+            self.modify_launch_as_admin(|state| {
+                state.phase = LaunchAsAdminPhase::Idle;
+                state.notice = Some(Notice::info(
+                    "已关闭以管理员身份启动，下次启动不会自动请求管理员权限。",
+                ));
+            });
+        }
+        true
+    }
+
+    /// Explicitly retries the elevated restart after a decline or failure.
+    pub(super) fn retry_launch_as_admin(self, host: Option<&dyn DesktopHost>) {
+        if !self.launch_as_admin_enabled() {
+            return;
+        }
+        self.attempt_launch_as_admin(host, false);
+    }
+
+    /// Checks the startup preference once and elevates automatically if due.
+    pub(super) fn evaluate_startup_launch(self, host: Option<&dyn DesktopHost>) {
+        let Some(mut state) = self.launch_as_admin.try_get() else {
+            return;
+        };
+        if state.startup_checked {
+            return;
+        }
+        state.startup_checked = true;
+        let _ = self.launch_as_admin.try_set(state);
+        if self.store.launch_as_admin() {
+            self.attempt_launch_as_admin(host, true);
+        }
+    }
+
+    /// Schedules the one-time startup evaluation after the window mounts.
+    pub(in crate::launcher) fn mount_startup_launch(
+        self,
+        host: Option<std::rc::Rc<dyn DesktopHost>>,
+    ) {
+        effect(move || {
+            let controller = self;
+            let target = host.clone();
+            spawn(async move {
+                controller.evaluate_startup_launch(target.as_deref());
+            });
+        });
+    }
+
+    fn attempt_launch_as_admin(self, host: Option<&dyn DesktopHost>, startup: bool) {
+        let status = host.map_or(ElevationStatus::Unsupported, DesktopHost::elevation_status);
+        let block = host.and_then(DesktopHost::startup_elevation_block);
+        let should_request = {
+            let Some(mut state) = self.launch_as_admin.try_get() else {
+                return;
+            };
+            let request = state.plan_launch(status, block, startup);
+            let _ = self.launch_as_admin.try_set(state);
+            request
+        };
+        if !should_request {
+            return;
+        }
+        let result = match host {
+            Some(host) => host.restart_elevated(),
+            None => Err(ElevatedRestartError::Unsupported),
+        };
+        let Some(mut state) = self.launch_as_admin.try_get() else {
+            return;
+        };
+        state.apply_launch_result(&result);
+        let _ = self.launch_as_admin.try_set(state);
+    }
+
+    fn modify_launch_as_admin(self, change: impl FnOnce(&mut LaunchAsAdminState)) {
+        let Some(mut state) = self.launch_as_admin.try_get() else {
+            return;
+        };
+        change(&mut state);
+        let _ = self.launch_as_admin.try_set(state);
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -564,6 +807,76 @@ mod tests {
         );
         assert!(saved);
         assert_eq!(applied.get(), Some(LogLevel::Warn));
+    }
+
+    #[test]
+    fn launch_as_admin_elevated_and_unsupported_statuses_never_request_restart() {
+        let mut state = LaunchAsAdminState::new();
+        assert!(!state.plan_launch(ElevationStatus::Elevated, None, false));
+        assert_eq!(state.phase, LaunchAsAdminPhase::Elevated);
+        assert!(
+            notice_text(state.notice.as_ref()).contains("无需重复提权"),
+            "{:?}",
+            state.notice
+        );
+
+        let mut state = LaunchAsAdminState::new();
+        assert!(!state.plan_launch(ElevationStatus::Unsupported, None, true));
+        assert_eq!(state.phase, LaunchAsAdminPhase::Failed);
+        assert!(notice_text(state.notice.as_ref()).contains("不支持以管理员身份启动"));
+    }
+
+    #[test]
+    fn launch_as_admin_startup_blocks_login_and_handoff_loops() {
+        let mut login = LaunchAsAdminState::new();
+        assert!(!login.plan_launch(
+            ElevationStatus::Standard,
+            Some(StartupElevationBlock::LaunchedAtLogin),
+            true,
+        ));
+        assert_eq!(login.phase, LaunchAsAdminPhase::SuppressedAtLogin);
+        assert!(notice_text(login.notice.as_ref()).contains("开机自启启动"));
+        assert!(notice_text(login.notice.as_ref()).contains("不会在登录时弹出 UAC"));
+
+        let mut handoff = LaunchAsAdminState::new();
+        assert!(!handoff.plan_launch(
+            ElevationStatus::Standard,
+            Some(StartupElevationBlock::HandoffLoopGuard),
+            true,
+        ));
+        assert_eq!(handoff.phase, LaunchAsAdminPhase::Failed);
+        assert!(notice_text(handoff.notice.as_ref()).contains("已停止自动重试"));
+    }
+
+    #[test]
+    fn launch_as_admin_standard_request_is_single_flight_and_retryable() {
+        let mut state = LaunchAsAdminState::new();
+        assert!(state.plan_launch(ElevationStatus::Standard, None, true));
+        assert_eq!(state.phase, LaunchAsAdminPhase::Requesting);
+        assert!(notice_text(state.notice.as_ref()).contains("正在请求以管理员身份重启启动器"));
+        assert!(!state.plan_launch(ElevationStatus::Standard, None, false));
+
+        state.apply_launch_result(&Ok(()));
+        assert_eq!(state.phase, LaunchAsAdminPhase::Requesting);
+
+        state.apply_launch_result(&Err(ElevatedRestartError::Cancelled));
+        assert_eq!(state.phase, LaunchAsAdminPhase::Declined);
+        let declined = notice_text(state.notice.as_ref()).to_owned();
+        assert!(declined.contains("已取消管理员权限请求"), "{declined}");
+        assert!(declined.contains("普通权限运行"), "{declined}");
+        assert!(declined.contains("不会自动重试"), "{declined}");
+        assert!(declined.contains("以管理员身份重启"), "{declined}");
+
+        // Only an explicit action may retry after a decline.
+        assert!(state.plan_launch(ElevationStatus::Standard, None, false));
+        state.apply_launch_result(&Err(ElevatedRestartError::Failed("系统拒绝".into())));
+        assert_eq!(state.phase, LaunchAsAdminPhase::Failed);
+        assert!(
+            notice_text(state.notice.as_ref()).contains("无法以管理员身份重启启动器：系统拒绝"),
+            "{:?}",
+            state.notice
+        );
+        assert!(notice_text(state.notice.as_ref()).contains("本次仍以普通权限运行"));
     }
 
     #[test]

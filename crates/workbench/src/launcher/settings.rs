@@ -3,7 +3,7 @@ mod library;
 mod preferences;
 mod startup;
 
-use super::{DesktopHost, LibraryServices};
+use super::{DesktopHost, ElevationStatus, LibraryServices};
 #[cfg(target_os = "windows")]
 use crate::app_update::{AppUpdateService, UpdatePhase, UpdateState};
 use crate::error_text::{
@@ -79,6 +79,12 @@ impl SettingsStore {
     /// to settings changes; startup wiring must not re-render the whole shell.
     pub(super) fn app_update(self) -> AppUpdateSettings {
         self.settings.get_untracked().updates.app
+    }
+
+    /// Reads the administrator-launch preference without subscribing the caller
+    /// to settings changes; startup wiring runs inside a spawned task.
+    pub(super) fn launch_as_admin(self) -> bool {
+        self.settings.get_untracked().startup.launch_as_admin
     }
 
     pub(super) fn sidebar_collapsed(self) -> bool {
@@ -367,6 +373,80 @@ fn startup_settings_card(
     )
 }
 
+fn administrator_settings_card(
+    preferences: PreferencesController,
+    desktop: Option<Rc<dyn DesktopHost>>,
+) -> View {
+    let toggle_desktop = desktop.clone();
+    let toggle = toggle_switch(
+        "startup-launch-as-admin",
+        "以管理员身份启动",
+        move || preferences.launch_as_admin_enabled(),
+        move || {
+            let enabled = !preferences.launch_as_admin_enabled();
+            preferences.set_launch_as_admin(enabled, toggle_desktop.as_deref());
+        },
+    )
+    .0;
+    let status_desktop = desktop.clone();
+    let restart_desktop = desktop;
+    let restart_enabled = preferences;
+    let restart_status = restart_desktop.clone();
+    let (restart_button, _) = action_button_with(
+        "以管理员身份重启",
+        move || preferences.retry_launch_as_admin(restart_desktop.as_deref()),
+        Some(Rc::new(move || {
+            restart_enabled.launch_as_admin_enabled()
+                && !restart_enabled.launch_as_admin_busy()
+                && restart_status
+                    .as_deref()
+                    .is_some_and(|host| host.elevation_status() == ElevationStatus::Standard)
+        })),
+    );
+    let restart_button = restart_button
+        .test_id("startup-admin-restart")
+        .bg(CARD)
+        .text_color(INK)
+        .border_1()
+        .border_color(BORDER);
+
+    settings_card(
+        "管理员权限",
+        "开启后，手动启动启动器时若当前不是管理员，会通过 Windows UAC 提示以管理员身份重新打开（保留原命令行参数与工作目录）；适合写入 Program Files 下的游戏目录。已是管理员时不会重复提示，UAC 被拒绝或失败时保留当前普通权限实例且不会自动反复弹窗。",
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .gap_3()
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(body_text("以管理员身份启动").text_color(INK))
+                    .child(toggle),
+            )
+            .child(dynamic(move || match preferences.launch_as_admin_notice() {
+                Some(notice) => Some(
+                    notice_banner_with_id("startup-admin-status", &notice).into_element(),
+                ),
+                None => Some(
+                    muted_text(
+                        preferences.launch_as_admin_status_text(status_desktop.as_deref()),
+                    )
+                    .test_id("startup-admin-status")
+                    .into_element(),
+                ),
+            }))
+            .child(restart_button)
+            .child(muted_text(
+                "开机自启登录项本身不提权：登录启动时保持普通权限，不会在登录时弹出 UAC；手动启动或点击“以管理员身份重启”才会请求管理员权限。游戏修复失败时的“以管理员身份重启启动器”提示与此开关共用同一套提权逻辑。",
+            )),
+    )
+}
+
 #[expect(
     clippy::needless_pass_by_value,
     reason = "one shared desktop handle is cloned into each card's static action closures"
@@ -449,6 +529,7 @@ fn general_settings(
                 ),
         ))
         .child(startup_settings_card(preferences, desktop.clone()))
+        .child(administrator_settings_card(preferences, desktop.clone()))
         .child(data_cache_card(
             preferences,
             desktop.as_ref(),

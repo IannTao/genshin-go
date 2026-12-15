@@ -13,8 +13,9 @@ use genshin_go_workbench::game_sign_in::{
     GameSignInRequest, GameSignInResult, Operation as GameSignInOperation,
 };
 use genshin_go_workbench::launcher::{
-    DesktopHost, DirectoryChoice, DirectoryPurpose, GameInstaller, GameLaunch, GameProcess,
-    MiyoushePort, PlaytimeSample, WorkbenchRuntime, launcher,
+    DesktopHost, DirectoryChoice, DirectoryPurpose, ElevatedRestartError, ElevationStatus,
+    GameInstaller, GameLaunch, GameProcess, MiyoushePort, PlaytimeSample,
+    StartupElevationBlock, WorkbenchRuntime, launcher,
 };
 use genshin_go_workbench::local_db::{AppDataDir, LocalDb};
 use genshin_go_workbench::settings::{Settings, backup_path};
@@ -105,6 +106,9 @@ struct Environment {
     verify_outcome: Signal<u32>,
     repair_outcome: Signal<u32>,
     elevated_restarts: Signal<u32>,
+    elevation_status: Signal<ElevationStatus>,
+    admin_restart_outcome: Signal<u32>,
+    login_start: Signal<bool>,
     discarded_repairs: Signal<u32>,
     preload_released: Signal<bool>,
     preload_expired: Signal<bool>,
@@ -352,6 +356,26 @@ impl DesktopHost for Environment {
 
     fn installer(&self) -> Option<&dyn GameInstaller> {
         Some(self)
+    }
+
+    fn elevation_status(&self) -> ElevationStatus {
+        self.elevation_status.get_untracked()
+    }
+
+    fn restart_elevated(&self) -> Result<(), ElevatedRestartError> {
+        self.elevated_restarts.update(|count| *count += 1);
+        match self.admin_restart_outcome.get_untracked() {
+            0 => Ok(()),
+            1 => Err(ElevatedRestartError::Cancelled),
+            2 => Err(ElevatedRestartError::Failed("系统拒绝启动管理员实例".into())),
+            _ => Err(ElevatedRestartError::Unsupported),
+        }
+    }
+
+    fn startup_elevation_block(&self) -> Option<StartupElevationBlock> {
+        self.login_start
+            .get_untracked()
+            .then_some(StartupElevationBlock::LaunchedAtLogin)
     }
 }
 
@@ -725,6 +749,9 @@ pub fn Fixture() -> impl IntoElement {
         verify_outcome: signal(0),
         repair_outcome: signal(0),
         elevated_restarts: signal(0),
+        elevation_status: signal(ElevationStatus::Standard),
+        admin_restart_outcome: signal(0),
+        login_start: signal(false),
         discarded_repairs: signal(0),
         preload_released: signal(false),
         preload_expired: signal(false),
@@ -823,6 +850,10 @@ pub fn Fixture() -> impl IntoElement {
     let repair_fails = environment.repair_outcome;
     let repair_denied = environment.repair_outcome;
     let repair_needs_elevation = environment.repair_outcome;
+    let admin_elevation_status = environment.elevation_status;
+    let admin_restart_outcome = environment.admin_restart_outcome;
+    let admin_restarts = environment.elevated_restarts;
+    let fixture_login_start = environment.login_start;
     let preload_available = environment.preload_released;
     let preload_released = environment.preload_released;
     let preload_expired = environment.preload_expired;
@@ -1192,6 +1223,50 @@ pub fn Fixture() -> impl IntoElement {
                     let _ = std::fs::create_dir(&backup);
                 })
                 .child(text("模拟配置写入失败")),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    view()
+                        .on_press(move || admin_elevation_status.set(ElevationStatus::Standard))
+                        .child(text("模拟普通权限")),
+                )
+                .child(
+                    view()
+                        .on_press(move || admin_elevation_status.set(ElevationStatus::Elevated))
+                        .child(text("模拟已是管理员")),
+                )
+                .child(
+                    view()
+                        .on_press(move || admin_restart_outcome.set(0))
+                        .child(text("模拟管理员启动成功")),
+                )
+                .child(
+                    view()
+                        .on_press(move || admin_restart_outcome.set(1))
+                        .child(text("模拟取消管理员启动")),
+                )
+                .child(
+                    view()
+                        .on_press(move || admin_restart_outcome.set(2))
+                        .child(text("模拟管理员启动失败")),
+                )
+                .child(
+                    view()
+                        .on_press(move || fixture_login_start.set(true))
+                        .child(text("模拟开机自启启动")),
+                )
+                .child(
+                    view()
+                        .on_press(move || fixture_login_start.set(false))
+                        .child(text("模拟手动启动")),
+                )
+                .child(text(move || {
+                    format!("管理员重启次数：{}", admin_restarts.get())
+                })),
         )
         .child(
             view()

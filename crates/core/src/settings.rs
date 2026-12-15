@@ -84,12 +84,18 @@ pub struct LoggingSettings {
 pub struct StartupSettings {
     /// What closing the main window does.
     pub on_close: OnCloseBehavior,
+    /// Whether a normal, non-elevated start restarts the launcher through UAC.
+    ///
+    /// Login-item starts are marked separately and do not auto-elevate, so a
+    /// logon never shows a UAC prompt; the user can still restart manually.
+    pub launch_as_admin: bool,
 }
 
 impl Default for StartupSettings {
     fn default() -> Self {
         Self {
             on_close: OnCloseBehavior::Quit,
+            launch_as_admin: false,
         }
     }
 }
@@ -569,6 +575,7 @@ mod tests {
         assert_eq!(loaded.settings.appearance, AppearanceSettings::default());
         assert_eq!(loaded.settings.startup, StartupSettings::default());
         assert_eq!(loaded.settings.startup.on_close, OnCloseBehavior::Quit);
+        assert!(!loaded.settings.startup.launch_as_admin);
         assert_eq!(loaded.settings.updates, UpdateSettings::default());
         assert!(loaded.settings.updates.app.auto_check);
         assert!(loaded.settings.updates.encyclopedia.auto_check);
@@ -600,6 +607,33 @@ mod tests {
         assert_eq!(
             load_at(&path).settings.startup.on_close,
             OnCloseBehavior::Quit
+        );
+        assert!(!load_at(&path).settings.startup.launch_as_admin);
+        Ok(())
+    }
+
+    #[test]
+    fn launch_as_admin_round_trips_and_defaults_to_false() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let root = sandbox("launch-as-admin")?;
+        let path = root.join("settings.json");
+        fs::write(&path, br#"{"version":1}"#)?;
+        assert!(!load_at(&path).settings.startup.launch_as_admin);
+
+        let mut settings = LauncherSettings::default();
+        settings.startup.launch_as_admin = true;
+        save_at(&path, &settings)?;
+
+        let stored: LauncherSettings = serde_json::from_slice(&read(&path)?)?;
+        assert!(stored.startup.launch_as_admin);
+        assert!(load_at(&path).settings.startup.launch_as_admin);
+        let value = serde_json::to_value(&stored)?;
+        assert_eq!(
+            value
+                .get("startup")
+                .and_then(|startup| startup.get("launch_as_admin"))
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
         );
         Ok(())
     }
@@ -767,6 +801,12 @@ mod tests {
         assert_eq!(
             startup.get("on_close").and_then(|v| v.as_str()),
             Some("quit")
+        );
+        assert_eq!(
+            startup
+                .get("launch_as_admin")
+                .and_then(serde_json::Value::as_bool),
+            Some(false)
         );
         let updates = value
             .get("updates")

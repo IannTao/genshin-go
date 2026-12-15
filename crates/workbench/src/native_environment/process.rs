@@ -1,5 +1,5 @@
 use super::elevation::{AcceptError, Handshake};
-use crate::launcher::{GameProcess, PlaytimeSample};
+use crate::launcher::{ElevatedRestartError, GameProcess, PlaytimeSample};
 use std::{
     ffi::{OsStr, OsString},
     mem::size_of,
@@ -39,17 +39,63 @@ use windows::{
 };
 
 static SUPPORTS_SELF_ELEVATION: AtomicBool = AtomicBool::new(false);
+static LAUNCHED_VIA_HANDOFF: AtomicBool = AtomicBool::new(false);
+static LAUNCHED_AT_LOGIN: AtomicBool = AtomicBool::new(false);
 
-/// Hidden argument of the short-lived helper that restarts this launcher with
-/// administrator rights after the current instance exits.
-const RELAUNCH_FLAG: &str = "--internal-elevated-relaunch";
+/// Hidden argument added to the login item's Run command so a logon start can
+/// stay non-elevated without creating a scheduled task or elevated registration.
+pub(super) const LOGIN_START_FLAG: &str = "--internal-login-start";
+
+/// Hidden argument of the elevated launcher instance: carries the previous
+/// launcher's PID so the new process waits for it to release the single-instance
+/// lock before showing its window. Original command-line arguments follow.
+const HANDOFF_FLAG: &str = "--internal-elevated-handoff";
+/// Hidden argument carrying an isolated `GENSHIN_GO_DATA_DIR` across `runas`,
+/// whose elevated token otherwise starts with the user's default environment.
+const HANDOFF_DATA_DIR_FLAG: &str = "--internal-elevated-data-dir";
+
+fn handoff_data_dir_from_args(mut args: impl Iterator<Item = OsString>) -> Option<OsString> {
+    if args.next().as_deref() != Some(OsStr::new(HANDOFF_FLAG)) {
+        return None;
+    }
+    let _parent_pid = args.next()?;
+    if args.next().as_deref() != Some(OsStr::new(HANDOFF_DATA_DIR_FLAG)) {
+        return None;
+    }
+    args.next()
+}
+
+fn process_handoff_data_dir() -> Option<OsString> {
+    let mut args = std::env::args_os();
+    let _executable = args.next();
+    handoff_data_dir_from_args(args)
+}
+
+/// Applies the elevated hand-off data directory before logging or settings are
+/// resolved. Normal launches do nothing.
+pub(super) fn prepare_desktop_environment() {
+    if let Some(directory) = process_handoff_data_dir() {
+        #[expect(
+            unsafe_code,
+            reason = "Sets the isolated data-directory environment inherited through hand-off"
+        )]
+        unsafe {
+            std::env::set_var("GENSHIN_GO_DATA_DIR", directory);
+        }
+    }
+}
 
 /// Handles hidden elevated-helper arguments before desktop UI initialization or
 /// marks this executable as supporting self-elevated helper invocations.
 pub(super) fn prepare_desktop_host() -> Option<i32> {
+    prepare_desktop_environment();
     let mut args = std::env::args_os();
     let _executable = args.next();
-    let mode = args.next();
+    let mut mode = args.next();
+    if mode.as_deref() == Some(OsStr::new(LOGIN_START_FLAG)) {
+        LAUNCHED_AT_LOGIN.store(true, Ordering::Release);
+        mode = args.next();
+    }
     if mode.as_deref() == Some(OsStr::new("--internal-inject-launch")) {
         let code = match helper_arguments(args) {
             Some((port, token)) => super::inject::run_helper_cli(port, &token),
@@ -57,15 +103,17 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         };
         return Some(code);
     }
-    if mode.as_deref() == Some(OsStr::new(RELAUNCH_FLAG)) {
+    if mode.as_deref() == Some(OsStr::new(HANDOFF_FLAG)) {
         let parent = args
             .next()
             .and_then(|value| value.to_str()?.parse::<u32>().ok());
-        let code = match parent {
-            Some(pid) if pid != 0 => wait_then_relaunch(pid),
-            _ => 2,
+        let Some(pid) = parent.filter(|pid| *pid != 0) else {
+            return Some(2);
         };
-        return Some(code);
+        LAUNCHED_VIA_HANDOFF.store(true, Ordering::Release);
+        wait_for_process_exit(pid);
+        SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
+        return None;
     }
     if mode.as_deref() == Some(OsStr::new("--internal-capture-launch")) {
         let code = match helper_arguments(args) {
@@ -83,6 +131,16 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
     }
     SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
     None
+}
+
+/// Reports whether this process was started by the elevated hand-off helper path.
+pub(super) fn launched_via_handoff() -> bool {
+    LAUNCHED_VIA_HANDOFF.load(Ordering::Acquire)
+}
+
+/// Reports whether this process was started by the Windows login item.
+pub(super) fn launched_at_login() -> bool {
+    LAUNCHED_AT_LOGIN.load(Ordering::Acquire)
 }
 
 /// Parses the `<parent-pid> <archive>` payload of the update helper.
@@ -281,24 +339,119 @@ fn elevate_inject_helper(port: u16, token: &str) -> Result<Option<OwnedHandle>, 
     )
 }
 
-/// Spawns the hidden helper that restarts this launcher with administrator
-/// rights once this process has exited.
-///
-/// Single-instance launching would otherwise hand an early restart back to this
-/// still-running instance and lose it. The helper is short lived and never
-/// elevated: it only waits for the hand-off and then asks Windows to start the
-/// launcher with the `runas` verb.
-pub(super) fn restart_elevated() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|error| format!("无法获取启动器路径：{error}"))?;
-    let directory = exe.parent().unwrap_or_else(|| Path::new("."));
-    let parameters = format!("{RELAUNCH_FLAG} {}", std::process::id());
-    execute(&exe, directory, "open", Some(&parameters), SW_HIDE)
-        .map(drop)
-        .map_err(|error| format!("无法启动管理员重启助手（{error}）"))
+/// One planned `ShellExecute runas` self-restart.
+#[derive(Debug, PartialEq, Eq)]
+struct ElevatedLaunchPlan {
+    program: PathBuf,
+    directory: PathBuf,
+    parameters: String,
 }
 
-/// Waits for the previous launcher process to exit, then starts it elevated.
-fn wait_then_relaunch(parent_pid: u32) -> i32 {
+/// Quotes one Windows command-line argument for `ShellExecute` parameters.
+fn quote_windows_arg(arg: &OsStr) -> String {
+    let value = arg.to_string_lossy();
+    if !value.is_empty() && !value.chars().any(|ch| ch.is_whitespace() || ch == '"') {
+        return value.into_owned();
+    }
+    let mut quoted = String::from("\"");
+    let mut backslashes = 0_usize;
+    for ch in value.chars() {
+        match ch {
+            '\\' => backslashes += 1,
+            '"' => {
+                quoted.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
+                quoted.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                quoted.extend(std::iter::repeat_n('\\', backslashes));
+                backslashes = 0;
+                quoted.push(ch);
+            }
+        }
+    }
+    quoted.extend(std::iter::repeat_n('\\', backslashes * 2));
+    quoted.push('"');
+    quoted
+}
+
+/// Builds the hidden hand-off parameters carrying the original command line.
+fn elevated_handoff_parameters(
+    parent_pid: u32,
+    data_dir: Option<&OsStr>,
+    args: &[OsString],
+) -> String {
+    let mut parts = vec![HANDOFF_FLAG.to_owned(), parent_pid.to_string()];
+    if let Some(directory) = data_dir {
+        parts.push(HANDOFF_DATA_DIR_FLAG.to_owned());
+        parts.push(quote_windows_arg(directory));
+    }
+    parts.extend(args.iter().map(|arg| quote_windows_arg(arg.as_os_str())));
+    parts.join(" ")
+}
+
+fn elevated_handoff_plan(
+    program: PathBuf,
+    working_directory: Option<PathBuf>,
+    parent_pid: u32,
+    data_dir: Option<&OsStr>,
+    args: &[OsString],
+) -> ElevatedLaunchPlan {
+    let directory = working_directory.unwrap_or_else(|| {
+        program
+            .parent()
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    });
+    ElevatedLaunchPlan {
+        parameters: elevated_handoff_parameters(parent_pid, data_dir, args),
+        program,
+        directory,
+    }
+}
+
+/// Restarts this launcher with administrator rights through the same `runas`
+/// channel used by the repair prompt, preserving the original command line and
+/// working directory.
+///
+/// The old instance stays alive while the UAC prompt is open. Only after
+/// Windows creates the elevated process does the caller quit; the new process
+/// waits for this PID to exit before taking the single-instance lock.
+pub(super) fn restart_elevated() -> Result<(), ElevatedRestartError> {
+    if !SUPPORTS_SELF_ELEVATION.load(Ordering::Acquire) {
+        return Err(ElevatedRestartError::Unsupported);
+    }
+    let exe = std::env::current_exe()
+        .map_err(|error| ElevatedRestartError::Failed(format!("无法获取启动器路径（{error}）")))?;
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let data_dir = std::env::var_os("GENSHIN_GO_DATA_DIR");
+    let plan = elevated_handoff_plan(
+        exe,
+        std::env::current_dir().ok(),
+        std::process::id(),
+        data_dir.as_deref(),
+        &args,
+    );
+    execute(
+        &plan.program,
+        &plan.directory,
+        "runas",
+        Some(&plan.parameters),
+        SW_SHOWNORMAL,
+    )
+    .map(drop)
+    .map_err(|error| {
+        if error.code() == ERROR_CANCELLED.to_hresult() {
+            ElevatedRestartError::Cancelled
+        } else {
+            log::warn!("以管理员身份重启启动器失败：{error}");
+            ElevatedRestartError::Failed(format!("无法请求管理员权限（{error}）"))
+        }
+    })
+}
+
+/// Waits for the previous launcher process to exit so its single-instance lock
+/// is released before this elevated instance starts the UI.
+fn wait_for_process_exit(parent_pid: u32) {
     #[expect(
         unsafe_code,
         reason = "Waits on an owned process handle for the previous launcher to exit"
@@ -307,18 +460,6 @@ fn wait_then_relaunch(parent_pid: u32) -> i32 {
         if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) {
             let handle = OwnedHandle::from_raw_handle(handle.0);
             let _ = WaitForSingleObject(HANDLE(handle.as_raw_handle()), INFINITE);
-        }
-    }
-    let Ok(exe) = std::env::current_exe() else {
-        log::warn!("无法获取启动器路径，无法以管理员身份重启");
-        return 2;
-    };
-    let directory = exe.parent().unwrap_or_else(|| Path::new("."));
-    match execute(&exe, directory, "runas", None, SW_SHOWNORMAL) {
-        Ok(_) => 0,
-        Err(error) => {
-            log::warn!("以管理员身份重启启动器失败：{error}");
-            1
         }
     }
 }
@@ -445,6 +586,69 @@ mod tests {
         assert_eq!(parse(&["x", "1.0.1.zip"]), None);
         assert_eq!(parse(&["1234", ""]), None);
         assert_eq!(parse(&["1234", "1.0.1.zip", "extra"]), None);
+    }
+
+    #[test]
+    fn elevated_plan_preserves_original_arguments_and_working_directory() {
+        let args = vec![
+            OsString::from("--data-dir"),
+            OsString::from(r"C:\Users\测试 用户\Genshin-Go"),
+            OsString::from(r#"say "hi""#),
+            OsString::from(r"D:\trailing\"),
+            OsString::from(""),
+        ];
+        let plan = elevated_handoff_plan(
+            PathBuf::from(r"C:\Apps\Genshin-Go\Genshin-Go.exe"),
+            Some(PathBuf::from(r"D:\Working Folder")),
+            4242,
+            Some(OsStr::new(r"E:\Isolated Data")),
+            &args,
+        );
+        assert_eq!(plan.directory, PathBuf::from(r"D:\Working Folder"));
+        assert_eq!(
+            plan.parameters,
+            r#"--internal-elevated-handoff 4242 --internal-elevated-data-dir "E:\Isolated Data" --data-dir "C:\Users\测试 用户\Genshin-Go" "say \"hi\"" D:\trailing\ """#
+        );
+
+        let fallback = elevated_handoff_plan(
+            PathBuf::from(r"C:\Apps\Genshin-Go\Genshin-Go.exe"),
+            None,
+            7,
+            None,
+            &[],
+        );
+        assert_eq!(fallback.directory, PathBuf::from(r"C:\Apps\Genshin-Go"));
+        assert_eq!(fallback.parameters, "--internal-elevated-handoff 7");
+    }
+
+    #[test]
+    fn windows_argument_quoting_matches_common_argv_rules() {
+        assert_eq!(quote_windows_arg(OsStr::new("plain")), "plain");
+        assert_eq!(quote_windows_arg(OsStr::new("two words")), "\"two words\"");
+        assert_eq!(quote_windows_arg(OsStr::new("")), "\"\"");
+        assert_eq!(quote_windows_arg(OsStr::new(r"a\b")), r"a\b");
+        assert_eq!(quote_windows_arg(OsStr::new(r"a b\")), r#""a b\\""#);
+        assert_eq!(quote_windows_arg(OsStr::new(r#"a"b"#)), r#""a\"b""#);
+    }
+
+    #[test]
+    fn handoff_data_dir_is_read_before_original_arguments() {
+        let parse = |values: &[&str]| handoff_data_dir_from_args(values.iter().map(OsString::from));
+        assert_eq!(
+            parse(&[
+                "--internal-elevated-handoff",
+                "42",
+                "--internal-elevated-data-dir",
+                r"C:\Isolated Data",
+                "--original",
+            ]),
+            Some(OsString::from(r"C:\Isolated Data"))
+        );
+        assert_eq!(
+            parse(&["--internal-elevated-handoff", "42", "--original"]),
+            None
+        );
+        assert_eq!(parse(&["--other", "42"]), None);
     }
 
     #[test]

@@ -9,6 +9,8 @@ use nsh_core::prelude::*;
 
 pub use genshin_go_workbench::App;
 #[cfg(target_os = "windows")]
+pub use genshin_go_workbench::prepare_desktop_environment;
+#[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_host;
 
 /// The launcher's first window: the design's standard wide window

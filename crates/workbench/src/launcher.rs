@@ -330,6 +330,49 @@ pub trait GameInstaller {
     }
 }
 
+/// The elevation state of the currently running launcher process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElevationStatus {
+    /// The process already holds an administrator token.
+    Elevated,
+    /// The process runs with a standard user token.
+    Standard,
+    /// This environment has no Windows elevation support.
+    Unsupported,
+}
+
+/// Why an administrator restart did not happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ElevatedRestartError {
+    /// The user declined the Windows UAC prompt.
+    Cancelled,
+    /// This environment cannot request elevation.
+    Unsupported,
+    /// Windows could not start the elevated launcher.
+    Failed(String),
+}
+
+impl ElevatedRestartError {
+    /// Returns the player-facing reason for the failed restart.
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::Cancelled => "已取消管理员权限请求".to_owned(),
+            Self::Unsupported => "当前运行方式不支持以管理员身份启动".to_owned(),
+            Self::Failed(error) => error.clone(),
+        }
+    }
+}
+
+/// Why automatic elevation on startup must not run in this process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartupElevationBlock {
+    /// The login item started this process; login starts stay non-elevated.
+    LaunchedAtLogin,
+    /// This process is already an elevated hand-off that still lacks a token.
+    HandoffLoopGuard,
+}
+
 /// One read-only sample of the game process and both system clocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaytimeSample {
@@ -400,6 +443,25 @@ pub trait DesktopHost {
     /// Changes the system's login-item state for this app.
     fn set_login_item(&self, _enabled: bool) -> LoginItemWrite {
         Box::pin(async { Err("当前环境不支持开机自启".into()) })
+    }
+
+    /// Reports whether this launcher process already holds administrator rights.
+    fn elevation_status(&self) -> ElevationStatus {
+        ElevationStatus::Unsupported
+    }
+
+    /// Requests a UAC elevated restart of this launcher with its original
+    /// arguments and working directory.
+    ///
+    /// On success the current process exits after the elevated instance takes
+    /// over; on cancellation or failure this instance stays usable.
+    fn restart_elevated(&self) -> Result<(), ElevatedRestartError> {
+        Err(ElevatedRestartError::Unsupported)
+    }
+
+    /// Reports whether a startup start should skip automatic elevation.
+    fn startup_elevation_block(&self) -> Option<StartupElevationBlock> {
+        None
     }
 }
 
@@ -1006,6 +1068,9 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     #[cfg(target_os = "windows")]
     let playtime_db = local_db.clone();
     let desktop_host = desktop.clone();
+    settings
+        .preferences()
+        .mount_startup_launch(desktop_host.clone());
     let state_settings = settings_module.clone();
     let directory_settings = settings_module.clone();
     let install_settings = settings_module;

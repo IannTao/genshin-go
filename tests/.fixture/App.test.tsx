@@ -1772,3 +1772,58 @@ test("prompts for an administrator restart when the game directory needs elevati
   await app.waitFor("已取消管理员权限修复，未修改任何游戏文件，可重新校验");
   expect(app.texts()).toContain("开始校验");
 });
+
+test("persists the administrator launch switch and records a declined UAC once", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("id:nav-settings");
+  await app.waitFor("当前为普通权限运行");
+  expect(app.texts()).toContain("以管理员身份启动");
+  expect(app.texts()).toContain("管理员重启次数：0");
+
+  await app.press("模拟取消管理员启动");
+  await app.press("id:startup-launch-as-admin");
+  await app.waitFor("已取消管理员权限请求：本次仍以普通权限运行，不会自动重试；重新启动启动器或点击“以管理员身份重启”可重试。");
+  expect(app.texts()).toContain("管理员重启次数：1");
+  await app.wait(500);
+  expect(app.texts()).toContain("管理员重启次数：1");
+
+  await app.press("id:startup-admin-restart");
+  await app.waitFor("管理员重启次数：2");
+
+  // Reopening reads the saved switch and requests elevation once automatically.
+  await app.press("模拟管理员启动成功");
+  await app.press("重新打开启动器");
+  await app.press("id:nav-settings");
+  await app.waitFor("管理员重启次数：3");
+  await app.waitFor("正在请求以管理员身份重启启动器…");
+  await app.wait(500);
+  expect(app.texts()).toContain("管理员重启次数：3");
+});
+
+test("keeps login-item starts non-elevated and allows an explicit manual restart", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("id:nav-settings");
+  await app.press("模拟取消管理员启动");
+  await app.press("id:startup-launch-as-admin");
+  await app.waitFor("管理员重启次数：1");
+
+  await app.press("模拟管理员启动成功");
+  await app.press("模拟开机自启启动");
+  await app.press("重新打开启动器");
+  await app.press("id:nav-settings");
+  await app.waitFor("检测到开机自启启动：登录项以普通权限启动，不会在登录时弹出 UAC；手动启动启动器或点击“以管理员身份重启”可提权。");
+  expect(app.texts()).toContain("管理员重启次数：1");
+
+  await app.press("id:startup-admin-restart");
+  await app.waitFor("正在请求以管理员身份重启启动器…");
+  expect(app.texts()).toContain("管理员重启次数：2");
+});
+
+test("does not prompt when the launcher is already elevated", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟已是管理员");
+  await app.press("id:nav-settings");
+  await app.press("id:startup-launch-as-admin");
+  await app.waitFor("当前已以管理员身份运行，无需重复提权。");
+  expect(app.texts()).toContain("管理员重启次数：0");
+});
