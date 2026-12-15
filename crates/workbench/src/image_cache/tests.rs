@@ -208,7 +208,7 @@ async fn trusted_https_and_injected_loopback_origin_are_allowed() -> Result<(), 
     ] {
         let rejected = loopback
             .load_with(url, placeholder(), 1_000, |_url| async {
-                Err("不应发起请求".to_owned())
+                Err(HttpError::Response)
             })
             .await;
         assert!(rejected.is_placeholder(), "{url} 不应被注入源允许");
@@ -269,7 +269,7 @@ async fn successful_load_persists_and_reuses_the_disk_cache() -> Result<(), Stri
     let second = cache
         .load_with(url, placeholder(), 2_000, move |_url| async move {
             calls_for_fetch.fetch_add(1, Ordering::SeqCst);
-            Err("缓存命中不应下载".to_owned())
+            Err(HttpError::Response)
         })
         .await;
     assert_eq!(second.cached_path(), Some(path.as_path()));
@@ -299,7 +299,7 @@ async fn failed_or_invalid_downloads_show_the_placeholder() -> Result<(), String
             "https://upload-os-bbs.mihoyo.com/offline.png",
             placeholder(),
             1_000,
-            |_url| async { Err("离线".to_owned()) },
+            |_url| async { Err(HttpError::Connect) },
         )
         .await;
     assert!(offline.is_placeholder());

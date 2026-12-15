@@ -18,6 +18,10 @@ pub(crate) use install::{HELPER_FLAG, run_helper};
 use crate::local_db::AppDataDir;
 use futures_util::StreamExt as _;
 use genshin_go_core::{
+    http::{
+        Client as HttpClient, Config as HttpConfig, Error as HttpError, StreamTransport as _,
+        Transport as _,
+    },
     local_db::atomic_write,
     settings::{AppUpdateSettings, UpdateChannel},
 };
@@ -52,6 +56,8 @@ const MAX_ARCHIVE_BYTES: u64 = 200 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 /// Whole-manifest timeout.
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Largest manifest document accepted.
+const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 /// A download fails when no new bytes arrive for this long.
 const DOWNLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often download progress is flushed to `state.json`.
@@ -65,10 +71,6 @@ const PART_RETENTION_SECS: u64 = 7 * 24 * 60 * 60;
 /// Free-space multiplier checked before a download starts.
 const SPACE_MULTIPLIER: u64 = 5;
 const SPACE_DIVISOR: u64 = 2;
-/// The synthetic host the offline fixture serves archives from.
-const FIXTURE_ASSET_HOST: &str = "fixture.invalid";
-/// Bytes served for a fixture archive; only the hash and size matter here.
-const FIXTURE_ASSET: &[u8] = b"genshin-go app update fixture archive";
 
 /// Visible phase of the application update session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,7 +144,136 @@ pub(crate) struct UpdateState {
     pub rollback_sha256: Option<String>,
     /// Player-facing failure or cancellation message.
     pub message: Option<String>,
+    /// Typed failure category of the last failed operation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<UpdateFailureKind>,
 }
+
+/// Typed category of the last failed update operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum UpdateFailureKind {
+    /// The manifest request timed out or returned HTTP 408/504.
+    CheckTimeout,
+    /// The archive download timed out while waiting for data.
+    DownloadTimeout,
+    /// The manifest could not be fetched.
+    CheckFailed,
+    /// The manifest document is malformed or does not match this app.
+    ManifestInvalid,
+    /// The archive could not be fetched.
+    DownloadFailed,
+    /// The archive exceeds the declared size limit.
+    ArchiveTooLarge,
+    /// The downloaded archive failed checksum or size verification.
+    Verification,
+    /// The disk or app data volume has insufficient free space.
+    DiskFull,
+    /// A local file could not be read or written.
+    Storage,
+    /// Another launcher window holds the update lock or files are in use.
+    Busy,
+    /// The installation directory cannot be replaced by this process.
+    ReadOnlyDirectory,
+    /// The current run mode has no packaged installation to replace.
+    UnsupportedInstall,
+    /// The recorded archive is missing or no longer valid.
+    ArchiveUnavailable,
+    /// The archive failed the pre-install structure audit.
+    InvalidArchive,
+    /// There is no recorded rollback archive.
+    RollbackUnavailable,
+    /// The rollback archive failed its integrity check.
+    RollbackVerification,
+    /// The replacement helper could not be started or failed.
+    Helper,
+    /// A previous install was interrupted before the helper reported a result.
+    InterruptedInstall,
+    /// Any other failure.
+    Other,
+}
+
+impl UpdateFailureKind {
+    /// Returns the player-facing copy for this failure category.
+    pub(crate) const fn player_message(self) -> &'static str {
+        match self {
+            Self::CheckTimeout => "检查更新超时，请检查网络后重试。",
+            Self::DownloadTimeout => "下载更新超时，请检查网络后重试；已下载的部分会保留。",
+            Self::CheckFailed => "检查更新失败，请检查网络后重试。",
+            Self::ManifestInvalid => "更新信息无效，请稍后重试。",
+            Self::DownloadFailed => "下载更新失败，请检查网络后重试。",
+            Self::ArchiveTooLarge => "更新包大小超出允许范围，请重新检查更新。",
+            Self::Verification => "更新包校验失败，请重新检查更新。",
+            Self::DiskFull => "磁盘空间不足，请清理空间后重试。",
+            Self::Storage => "读取或保存更新文件失败，请检查磁盘后重试。",
+            Self::Busy => "另一个启动器窗口正在更新，请关闭其他窗口后重试。",
+            Self::ReadOnlyDirectory => "当前目录不可写，请从发布页手动下载新版本。",
+            Self::UnsupportedInstall => "当前安装方式不支持应用内更新，请从发布页手动下载新版本。",
+            Self::ArchiveUnavailable => "更新包已失效，请重新检查更新。",
+            Self::InvalidArchive => "更新包内容无效，请重新检查更新。",
+            Self::RollbackUnavailable => "没有可回滚的版本。",
+            Self::RollbackVerification => "回滚包校验失败，已拒绝回滚。",
+            Self::Helper => "更新安装未完成，请稍后重试。",
+            Self::InterruptedInstall => "上次更新安装未完成，当前版本仍可使用。",
+            Self::Other => "更新未完成，请稍后重试。",
+        }
+    }
+
+    /// Reports whether this failure needs the manual release-page action.
+    pub(crate) const fn requires_release(self) -> bool {
+        matches!(self, Self::ReadOnlyDirectory | Self::UnsupportedInstall)
+    }
+}
+
+/// Typed failure carrying a player message plus an internal diagnostic detail.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct UpdateError {
+    kind: UpdateFailureKind,
+    detail: Option<String>,
+}
+
+impl UpdateError {
+    /// Creates a failure without extra diagnostic detail.
+    #[cfg(test)]
+    pub(crate) const fn new(kind: UpdateFailureKind) -> Self {
+        Self { kind, detail: None }
+    }
+
+    /// Creates a failure and logs its internal diagnostic detail.
+    pub(crate) fn with_detail(kind: UpdateFailureKind, detail: impl Into<String>) -> Self {
+        let detail = detail.into();
+        log::warn!("应用更新失败（{kind:?}）：{detail}");
+        Self {
+            kind,
+            detail: Some(detail),
+        }
+    }
+
+    /// Returns the stable failure category.
+    pub(crate) const fn kind(&self) -> UpdateFailureKind {
+        self.kind
+    }
+
+    /// Returns the player-facing copy for this failure.
+    pub(crate) const fn player_message(&self) -> &'static str {
+        self.kind.player_message()
+    }
+
+    /// Returns the internal diagnostic detail when present.
+    pub(crate) fn detail(&self) -> &str {
+        self.detail
+            .as_deref()
+            .unwrap_or_else(|| self.kind.player_message())
+    }
+}
+
+impl std::fmt::Display for UpdateError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.player_message())
+    }
+}
+
+impl std::error::Error for UpdateError {}
 
 /// Result of one manifest check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,7 +333,7 @@ struct ManifestAssetFile {
 
 enum RunFailure {
     Cancelled,
-    Failed(String),
+    Failed(UpdateError),
 }
 
 enum PumpOutcome {
@@ -215,12 +346,12 @@ enum PumpFailure {
     /// The server sent bytes the manifest does not describe.
     Invalid(String),
     /// A transport or write failure; the partial file can be resumed.
-    Failed(String),
+    Failed(UpdateError),
 }
 
 enum DownloadFailure {
     Cancelled,
-    Failed(String),
+    Failed(UpdateError),
 }
 
 /// Resolved identity, version, and manifest source for this installation.
@@ -353,7 +484,7 @@ impl AppUpdateService {
     pub(crate) async fn auto_check_if_due(
         &self,
         preferences: AppUpdateSettings,
-    ) -> Result<CheckOutcome, String> {
+    ) -> Result<CheckOutcome, UpdateError> {
         if !preferences.auto_check || auto_check_disabled_by_env() {
             return Ok(CheckOutcome::Skipped);
         }
@@ -373,7 +504,10 @@ impl AppUpdateService {
     }
 
     /// Runs a manual check, ignoring the 24-hour and backoff windows.
-    pub(crate) async fn check_now(&self, channel: UpdateChannel) -> Result<CheckOutcome, String> {
+    pub(crate) async fn check_now(
+        &self,
+        channel: UpdateChannel,
+    ) -> Result<CheckOutcome, UpdateError> {
         self.check(channel).await
     }
 
@@ -381,7 +515,7 @@ impl AppUpdateService {
     pub(crate) async fn check_after_channel_switch(
         &self,
         channel: UpdateChannel,
-    ) -> Result<CheckOutcome, String> {
+    ) -> Result<CheckOutcome, UpdateError> {
         self.check_now(channel).await
     }
 
@@ -391,35 +525,60 @@ impl AppUpdateService {
     /// helper waits for this process to exit before swapping files. A read-only
     /// directory is refused with a manual-download message; the launcher never
     /// asks for elevation, so no UAC prompt appears.
-    pub(crate) fn install_downloaded(&self) -> Result<InstallOutcome, String> {
+    pub(crate) fn install_downloaded(&self) -> Result<InstallOutcome, UpdateError> {
         let state = self.state();
         if state.phase != UpdatePhase::Ready {
-            return Err(self.install_failed("更新包尚未下载完成，请先检查更新"));
+            return Err(self.install_failed(&UpdateError::with_detail(
+                UpdateFailureKind::ArchiveUnavailable,
+                "更新包尚未下载完成，请先检查更新",
+            )));
         }
         let archive = state
             .downloaded_path
             .as_deref()
             .map(PathBuf::from)
             .filter(|path| path.is_file())
-            .ok_or_else(|| self.install_failed("更新包已不存在，请重新检查更新"))?;
-        let sha256 = state
-            .sha256
-            .clone()
-            .ok_or_else(|| self.install_failed("更新包校验信息缺失，请重新检查更新"))?;
+            .ok_or_else(|| {
+                self.install_failed(&UpdateError::with_detail(
+                    UpdateFailureKind::ArchiveUnavailable,
+                    "更新包已不存在，请重新检查更新",
+                ))
+            })?;
+        let sha256 = state.sha256.clone().ok_or_else(|| {
+            self.install_failed(&UpdateError::with_detail(
+                UpdateFailureKind::ArchiveUnavailable,
+                "更新包校验信息缺失，请重新检查更新",
+            ))
+        })?;
         let version = state
             .downloaded_version
             .as_deref()
-            .ok_or_else(|| self.install_failed("更新包版本信息缺失，请重新检查更新"))
+            .ok_or_else(|| {
+                self.install_failed(&UpdateError::with_detail(
+                    UpdateFailureKind::ArchiveUnavailable,
+                    "更新包版本信息缺失，请重新检查更新",
+                ))
+            })
             .and_then(|version| {
-                Version::parse(version)
-                    .map_err(|_| self.install_failed("更新包版本号无效，请重新检查更新"))
+                Version::parse(version).map_err(|_| {
+                    self.install_failed(&UpdateError::with_detail(
+                        UpdateFailureKind::ArchiveUnavailable,
+                        "更新包版本号无效，请重新检查更新",
+                    ))
+                })
             })?;
         let size = state.total_bytes.unwrap_or_else(|| file_len(&archive));
         if !verify_file(&archive, &sha256, size) {
-            return Err(self.install_failed("更新包校验失败，请重新检查更新"));
+            return Err(self.install_failed(&UpdateError::with_detail(
+                UpdateFailureKind::Verification,
+                "更新包校验失败，请重新检查更新",
+            )));
         }
         let resolved = install::current_installation().ok_or_else(|| {
-            self.install_failed("当前运行方式不支持应用内更新，请从发布页手动下载")
+            self.install_failed(&UpdateError::with_detail(
+                UpdateFailureKind::UnsupportedInstall,
+                "当前运行方式不支持应用内更新，请从发布页手动下载",
+            ))
         })?;
         self.start_install(&resolved, &archive, &InstallIntent::Update { version })
     }
@@ -428,28 +587,49 @@ impl AppUpdateService {
     ///
     /// The archive's name, version and SHA-256 are checked before anything is
     /// staged, and the swap uses the same helper as an update.
-    pub(crate) fn rollback(&self) -> Result<InstallOutcome, String> {
+    pub(crate) fn rollback(&self) -> Result<InstallOutcome, UpdateError> {
         let state = self.state();
         let archive = state
             .rollback_path
             .as_deref()
             .map(PathBuf::from)
-            .ok_or_else(|| self.install_failed("没有可回滚的版本"))?;
-        let sha256 = state
-            .rollback_sha256
-            .clone()
-            .ok_or_else(|| self.install_failed("回滚包校验信息缺失"))?;
+            .ok_or_else(|| {
+                self.install_failed(&UpdateError::with_detail(
+                    UpdateFailureKind::RollbackUnavailable,
+                    "没有可回滚的版本",
+                ))
+            })?;
+        let sha256 = state.rollback_sha256.clone().ok_or_else(|| {
+            self.install_failed(&UpdateError::with_detail(
+                UpdateFailureKind::RollbackUnavailable,
+                "回滚包校验信息缺失",
+            ))
+        })?;
         let version = state
             .previous_version
             .as_deref()
-            .ok_or_else(|| self.install_failed("回滚版本记录缺失"))
+            .ok_or_else(|| {
+                self.install_failed(&UpdateError::with_detail(
+                    UpdateFailureKind::RollbackUnavailable,
+                    "回滚版本记录缺失",
+                ))
+            })
             .and_then(|version| {
-                Version::parse(version).map_err(|_| self.install_failed("回滚版本号无效"))
+                Version::parse(version).map_err(|_| {
+                    self.install_failed(&UpdateError::with_detail(
+                        UpdateFailureKind::RollbackUnavailable,
+                        "回滚版本号无效",
+                    ))
+                })
             })?;
         install::verify_rollback(&archive, &sha256, &version)
             .map_err(|error| self.install_failed(&error))?;
-        let resolved = install::current_installation()
-            .ok_or_else(|| self.install_failed("当前运行方式不支持应用内回滚"))?;
+        let resolved = install::current_installation().ok_or_else(|| {
+            self.install_failed(&UpdateError::with_detail(
+                UpdateFailureKind::UnsupportedInstall,
+                "当前运行方式不支持应用内回滚",
+            ))
+        })?;
         self.start_install(&resolved, &archive, &InstallIntent::Rollback { version })
     }
 
@@ -463,6 +643,7 @@ impl AppUpdateService {
             state.skipped_version = Some(version.to_owned());
             if state.version.as_deref() == Some(version) {
                 state.phase = UpdatePhase::UpToDate;
+                state.failure = None;
                 state.message = Some(format!("已忽略版本 {version}，手动检查仍会显示已跳过"));
             }
         });
@@ -473,14 +654,17 @@ impl AppUpdateService {
         resolved: &install::ResolvedInstallation,
         archive: &Path,
         intent: &InstallIntent,
-    ) -> Result<InstallOutcome, String> {
+    ) -> Result<InstallOutcome, UpdateError> {
         if self
             .inner
             .install_busy
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err("更新安装已经开始".into());
+            return Err(UpdateError::with_detail(
+                UpdateFailureKind::Busy,
+                "更新安装已经开始",
+            ));
         }
         let result = self.try_start_install(resolved, archive, intent);
         if result.is_err() {
@@ -494,9 +678,12 @@ impl AppUpdateService {
         resolved: &install::ResolvedInstallation,
         archive: &Path,
         intent: &InstallIntent,
-    ) -> Result<InstallOutcome, String> {
+    ) -> Result<InstallOutcome, UpdateError> {
         if !resolved.installation.can_install() {
-            return Err(self.install_failed("当前目录不可写，请从发布页手动下载新版本"));
+            return Err(self.install_failed(&UpdateError::with_detail(
+                UpdateFailureKind::ReadOnlyDirectory,
+                "当前目录不可写，请从发布页手动下载新版本",
+            )));
         }
         if self
             .inner
@@ -505,7 +692,10 @@ impl AppUpdateService {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_some()
         {
-            return Err("更新安装已经开始".into());
+            return Err(UpdateError::with_detail(
+                UpdateFailureKind::Busy,
+                "更新安装已经开始",
+            ));
         }
         let lock = install::InstallLock::acquire(&self.inner.updates_dir.join(".lock"))
             .map_err(|error| self.install_failed(&error))?;
@@ -532,6 +722,7 @@ impl AppUpdateService {
         };
         self.update_state(|state| {
             state.phase = UpdatePhase::Installing;
+            state.failure = None;
             state.message = Some(message);
             if let Some(backup) = backup {
                 state.previous_version = Some(old_version.to_string());
@@ -544,6 +735,7 @@ impl AppUpdateService {
                 Ok(_) => {
                     self.update_state(|state| {
                         state.phase = UpdatePhase::Done;
+                        state.failure = None;
                         state.message = Some("已模拟安装（未替换文件）".into());
                     });
                     Ok(InstallOutcome::Simulated)
@@ -559,11 +751,12 @@ impl AppUpdateService {
     }
 
     /// Records a failed install, releases the helper lock and returns the
-    /// message unchanged for the caller's `Result`.
-    fn install_failed(&self, message: &str) -> String {
+    /// typed failure for the caller's `Result`.
+    fn install_failed(&self, error: &UpdateError) -> UpdateError {
         self.update_state(|state| {
             state.phase = UpdatePhase::Failed;
-            state.message = Some(message.to_owned());
+            state.failure = Some(error.kind());
+            state.message = Some(error.player_message().to_owned());
         });
         let mut guard = self
             .inner
@@ -571,7 +764,7 @@ impl AppUpdateService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         drop(guard.take());
-        message.to_owned()
+        error.clone()
     }
 
     /// Requests cancellation of the running check or download.
@@ -588,7 +781,7 @@ impl AppUpdateService {
             .is_some_and(|sender| sender.send(true).is_ok())
     }
 
-    async fn check(&self, channel: UpdateChannel) -> Result<CheckOutcome, String> {
+    async fn check(&self, channel: UpdateChannel) -> Result<CheckOutcome, UpdateError> {
         if self
             .inner
             .busy
@@ -608,6 +801,7 @@ impl AppUpdateService {
         self.update_state(|state| {
             state.phase = UpdatePhase::Checking;
             state.channel = Some(channel);
+            state.failure = None;
             state.message = None;
             state.version = None;
             state.notes = None;
@@ -635,6 +829,7 @@ impl AppUpdateService {
                     } else {
                         UpdatePhase::Idle
                     };
+                    state.failure = None;
                     state.message = Some(
                         if downloading {
                             "已取消更新下载"
@@ -646,15 +841,16 @@ impl AppUpdateService {
                 });
                 Ok(CheckOutcome::Cancelled)
             }
-            Err(RunFailure::Failed(message)) => {
+            Err(RunFailure::Failed(error)) => {
                 self.update_state(|state| {
                     state.phase = UpdatePhase::Failed;
-                    state.message = Some(message.clone());
+                    state.failure = Some(error.kind());
+                    state.message = Some(error.player_message().to_owned());
                     state.failure_count = state.failure_count.saturating_add(1);
                     state.next_check_at =
                         Some(now.saturating_add(backoff_secs(state.failure_count)));
                 });
-                Err(message)
+                Err(error)
             }
         }
     }
@@ -666,12 +862,12 @@ impl AppUpdateService {
         receiver: &mut tokio::sync::watch::Receiver<bool>,
     ) -> Result<CheckOutcome, RunFailure> {
         let manifest_url = self.inner.config.manifest_url(channel);
-        let bytes = self
-            .fetch_manifest(&manifest_url, channel, receiver)
-            .await?;
+        let bytes = self.fetch_manifest(&manifest_url, receiver).await?;
         let text = std::str::from_utf8(&bytes).map_err(|error| {
-            log::warn!("更新清单文字编码无效：{error}");
-            RunFailure::Failed("更新清单无法读取，请稍后重试。".to_owned())
+            RunFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::ManifestInvalid,
+                format!("更新清单文字编码无效：{error}"),
+            ))
         })?;
         let manifest = parse_manifest(
             text,
@@ -680,7 +876,12 @@ impl AppUpdateService {
             &manifest_url,
             self.inner.config.allow_loopback_http,
         )
-        .map_err(RunFailure::Failed)?;
+        .map_err(|error| {
+            RunFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::ManifestInvalid,
+                error,
+            ))
+        })?;
 
         let version_text = manifest.version.to_string();
         let newer = manifest.version > self.inner.config.current_version;
@@ -689,6 +890,7 @@ impl AppUpdateService {
             state.last_check_at = Some(now);
             state.next_check_at = Some(now.saturating_add(CHECK_INTERVAL_SECS));
             state.failure_count = 0;
+            state.failure = None;
             state.phase = if newer && !skipped {
                 UpdatePhase::Available
             } else {
@@ -711,7 +913,10 @@ impl AppUpdateService {
             && let Some(path) = previous.downloaded_path.as_deref()
             && verify_file(Path::new(path), &manifest.asset.sha256, manifest.asset.size)
         {
-            self.update_state(|state| state.phase = UpdatePhase::Ready);
+            self.update_state(|state| {
+                state.phase = UpdatePhase::Ready;
+                state.failure = None;
+            });
             return Ok(CheckOutcome::Ready);
         }
 
@@ -723,6 +928,7 @@ impl AppUpdateService {
             Ok(path) => {
                 self.update_state(|state| {
                     state.phase = UpdatePhase::Ready;
+                    state.failure = None;
                     state.downloaded_version = Some(version_text.clone());
                     state.downloaded_path = Some(path.to_string_lossy().into_owned());
                     state.sha256 = Some(manifest.asset.sha256.clone());
@@ -733,53 +939,52 @@ impl AppUpdateService {
                 Ok(CheckOutcome::Ready)
             }
             Err(DownloadFailure::Cancelled) => Err(RunFailure::Cancelled),
-            Err(DownloadFailure::Failed(message)) => Err(RunFailure::Failed(message)),
+            Err(DownloadFailure::Failed(error)) => Err(RunFailure::Failed(error)),
         }
     }
 
     async fn fetch_manifest(
         &self,
         manifest_url: &str,
-        channel: UpdateChannel,
         receiver: &mut tokio::sync::watch::Receiver<bool>,
     ) -> Result<Vec<u8>, RunFailure> {
-        if let Some(step) = next_fixture_step() {
-            return fixture_manifest(&step, &self.inner.config, channel)
-                .map_err(RunFailure::Failed);
-        }
-
-        let client = self.client().map_err(RunFailure::Failed)?;
-        let request = client
-            .get(manifest_url)
-            .header(reqwest::header::ACCEPT, "application/json, text/plain, */*");
-        let body = tokio::select! {
+        let client = self.manifest_client();
+        let url = manifest_url.to_owned();
+        let result = tokio::select! {
             () = cancelled(receiver) => return Err(RunFailure::Cancelled),
-            result = tokio::time::timeout(MANIFEST_TIMEOUT, async {
-                let response = request
-                    .send()
-                    .await
-                    .map_err(|error| format!("检查更新失败：{}", crate::error_text::reqwest(&error)))?;
-                let status = response.status();
-                if !status.is_success() {
-                    return Err(format!("检查更新失败：服务器返回 {}", status.as_u16()));
-                }
-                response
-                    .bytes()
-                    .await
-                    .map(|bytes| bytes.to_vec())
-                    .map_err(|error| format!("读取更新清单失败：{}", crate::error_text::reqwest(&error)))
-            }) => result.map_err(|_| RunFailure::Failed("检查更新超时".to_owned()))?,
+            result = tokio::time::timeout(
+                MANIFEST_TIMEOUT,
+                client.get(&url, MAX_MANIFEST_BYTES),
+            ) => result,
         };
-        body.map_err(RunFailure::Failed)
+        match result {
+            Ok(Ok(bytes)) => Ok(bytes),
+            Err(_) | Ok(Err(HttpError::Timeout)) => Err(RunFailure::Failed(
+                UpdateError::with_detail(UpdateFailureKind::CheckTimeout, "读取更新信息超时"),
+            )),
+            Ok(Err(error)) => Err(RunFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::CheckFailed,
+                error.to_string(),
+            ))),
+        }
     }
 
-    fn client(&self) -> Result<reqwest::Client, String> {
-        reqwest::Client::builder()
-            .user_agent(self.inner.config.user_agent())
-            .redirect(reqwest::redirect::Policy::limited(5))
-            .connect_timeout(CONNECT_TIMEOUT)
-            .build()
-            .map_err(|error| format!("创建更新客户端失败：{}", crate::error_text::reqwest(&error)))
+    fn manifest_client(&self) -> HttpClient {
+        HttpClient::new(HttpConfig {
+            user_agent: self.inner.config.user_agent(),
+            redirect_limit: 5,
+            connect_timeout: CONNECT_TIMEOUT,
+            timeout: Some(MANIFEST_TIMEOUT),
+        })
+    }
+
+    fn download_client(&self) -> HttpClient {
+        HttpClient::new(HttpConfig {
+            user_agent: self.inner.config.user_agent(),
+            redirect_limit: 5,
+            connect_timeout: CONNECT_TIMEOUT,
+            timeout: None,
+        })
     }
 
     async fn download_asset(
@@ -789,9 +994,9 @@ impl AppUpdateService {
     ) -> Result<PathBuf, DownloadFailure> {
         let updates_dir = &self.inner.updates_dir;
         fs::create_dir_all(updates_dir).map_err(|error| {
-            DownloadFailure::Failed(format!(
-                "创建更新目录失败：{}",
-                crate::error_text::io(&error)
+            DownloadFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::Storage,
+                format!("创建更新目录失败：{}", crate::error_text::io(&error)),
             ))
         })?;
         let version = manifest.version.to_string();
@@ -808,17 +1013,20 @@ impl AppUpdateService {
             let _ = fs::remove_file(&destination);
         }
 
-        if is_fixture_asset(&manifest.asset.url) {
-            return self.write_fixture_asset(manifest, &part, &destination);
-        }
-
-        let free = available_bytes(updates_dir)
-            .map_err(|error| DownloadFailure::Failed(format!("读取磁盘空间失败：{error}")))?;
+        let free = available_bytes(updates_dir).map_err(|error| {
+            DownloadFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::Storage,
+                format!("读取磁盘空间失败：{error}"),
+            ))
+        })?;
         if free < manifest.asset.size.saturating_mul(SPACE_MULTIPLIER) / SPACE_DIVISOR {
-            return Err(DownloadFailure::Failed("磁盘空间不足，无法下载更新".into()));
+            return Err(DownloadFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::DiskFull,
+                "磁盘空间不足，无法下载更新",
+            )));
         }
 
-        let client = self.client().map_err(DownloadFailure::Failed)?;
+        let client = self.download_client();
         for attempt in 0..=1 {
             // `None` means the server answered in a way that needs a fresh
             // request (416 or an unexpected range), so retry once from zero.
@@ -829,7 +1037,10 @@ impl AppUpdateService {
                 return Ok(path);
             }
         }
-        Err(DownloadFailure::Failed("下载更新失败".into()))
+        Err(DownloadFailure::Failed(UpdateError::with_detail(
+            UpdateFailureKind::DownloadFailed,
+            "下载更新失败",
+        )))
     }
 
     async fn download_attempt(
@@ -837,42 +1048,58 @@ impl AppUpdateService {
         manifest: &Manifest,
         part: &Path,
         destination: &Path,
-        client: &reqwest::Client,
+        client: &HttpClient,
         receiver: &mut tokio::sync::watch::Receiver<bool>,
         attempt: usize,
     ) -> Result<Option<PathBuf>, DownloadFailure> {
         let offset = file_len(part);
-        let mut request = client.get(manifest.asset.url.clone());
-        if offset > 0 {
-            request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
-        }
+        let max_bytes = usize::try_from(MAX_ARCHIVE_BYTES).unwrap_or(usize::MAX);
         let response = tokio::select! {
             () = cancelled(receiver) => return Err(DownloadFailure::Cancelled),
-            response = request.send() => response
-                .map_err(|error| DownloadFailure::Failed(format!("下载更新失败：{}", crate::error_text::reqwest(&error))))?,
+            response = tokio::time::timeout(
+                DOWNLOAD_IDLE_TIMEOUT,
+                client.open(
+                    manifest.asset.url.as_str(),
+                    (offset > 0).then_some(offset),
+                    max_bytes,
+                ),
+            ) => match response {
+                Err(_) => {
+                    return Err(DownloadFailure::Failed(UpdateError::with_detail(
+                        UpdateFailureKind::DownloadTimeout,
+                        "等待下载响应超时",
+                    )));
+                }
+                Ok(Ok(response)) => response,
+                Ok(Err(HttpError::Status(416))) => {
+                    let _ = fs::remove_file(part);
+                    return if attempt == 0 {
+                        Ok(None)
+                    } else {
+                        Err(DownloadFailure::Failed(UpdateError::with_detail(
+                            UpdateFailureKind::DownloadFailed,
+                            "服务器无法续传，下载已失败",
+                        )))
+                    };
+                }
+                Ok(Err(error)) => {
+                    return Err(DownloadFailure::Failed(map_download_error(error)));
+                }
+            },
         };
         let status = response.status();
-        if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
-            let _ = fs::remove_file(part);
-            return if attempt == 0 {
-                Ok(None)
-            } else {
-                Err(DownloadFailure::Failed("服务器无法续传，下载已失败".into()))
-            };
-        }
-        let start = if status == reqwest::StatusCode::PARTIAL_CONTENT {
-            content_range_start(&response)
-                .ok_or_else(|| DownloadFailure::Failed("下载服务未能续传，请重试".into()))?
-        } else if status.is_success() {
+        let start = if status == 206 {
+            response.content_range_start().ok_or_else(|| {
+                DownloadFailure::Failed(UpdateError::with_detail(
+                    UpdateFailureKind::DownloadFailed,
+                    "下载服务未能续传，请重试",
+                ))
+            })?
+        } else {
             if offset > 0 {
                 truncate_file(part).map_err(DownloadFailure::Failed)?;
             }
             0
-        } else {
-            return Err(DownloadFailure::Failed(format!(
-                "下载更新失败：服务器返回 {}",
-                status.as_u16()
-            )));
         };
         if start != offset {
             truncate_file(part).map_err(DownloadFailure::Failed)?;
@@ -890,7 +1117,7 @@ impl AppUpdateService {
         manifest: &Manifest,
         part: &Path,
         destination: &Path,
-        response: reqwest::Response,
+        response: genshin_go_core::http::Response,
         start: u64,
         receiver: &mut tokio::sync::watch::Receiver<bool>,
     ) -> Result<PathBuf, DownloadFailure> {
@@ -913,9 +1140,9 @@ impl AppUpdateService {
             )
             .await;
         if let Err(error) = file.flush() {
-            return Err(DownloadFailure::Failed(format!(
-                "写入更新包失败：{}",
-                crate::error_text::io(&error)
+            return Err(DownloadFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::Storage,
+                format!("写入更新包失败：{}", crate::error_text::io(&error)),
             )));
         }
         drop(file);
@@ -924,74 +1151,54 @@ impl AppUpdateService {
             Ok(PumpOutcome::Complete) => {}
             Err(PumpFailure::Invalid(message)) => {
                 let _ = fs::remove_file(part);
-                return Err(DownloadFailure::Failed(message));
+                return Err(DownloadFailure::Failed(UpdateError::with_detail(
+                    UpdateFailureKind::Verification,
+                    message,
+                )));
             }
-            Err(PumpFailure::Failed(message)) => return Err(DownloadFailure::Failed(message)),
+            Err(PumpFailure::Failed(error)) => return Err(DownloadFailure::Failed(error)),
         }
         download.finish().map_err(|_error| {
             let _ = fs::remove_file(part);
-            DownloadFailure::Failed("更新包校验失败，请重新下载。".to_owned())
+            DownloadFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::Verification,
+                "更新包校验失败，请重新下载。",
+            ))
         })?;
         if destination.exists() {
             let _ = fs::remove_file(destination);
         }
         fs::rename(part, destination).map_err(|error| {
-            DownloadFailure::Failed(format!("保存更新包失败：{}", crate::error_text::io(&error)))
+            DownloadFailure::Failed(UpdateError::with_detail(
+                UpdateFailureKind::Storage,
+                format!("保存更新包失败：{}", crate::error_text::io(&error)),
+            ))
         })?;
-        Ok(destination.to_path_buf())
-    }
-
-    fn write_fixture_asset(
-        &self,
-        manifest: &Manifest,
-        part: &Path,
-        destination: &Path,
-    ) -> Result<PathBuf, DownloadFailure> {
-        let mut download =
-            nsh_updater::Download::new(&manifest.asset.sha256, Some(manifest.asset.size));
-        if download.update(FIXTURE_ASSET).is_err() {
-            return Err(DownloadFailure::Failed("更新包校验失败".into()));
-        }
-        let mut file = open_part(part, false).map_err(DownloadFailure::Failed)?;
-        file.write_all(FIXTURE_ASSET).map_err(|error| {
-            DownloadFailure::Failed(format!("写入更新包失败：{}", crate::error_text::io(&error)))
-        })?;
-        file.flush().map_err(|error| {
-            DownloadFailure::Failed(format!("写入更新包失败：{}", crate::error_text::io(&error)))
-        })?;
-        drop(file);
-        download
-            .finish()
-            .map_err(|_error| DownloadFailure::Failed("更新包校验失败，请重新下载。".to_owned()))?;
-        if destination.exists() {
-            let _ = fs::remove_file(destination);
-        }
-        fs::rename(part, destination).map_err(|error| {
-            DownloadFailure::Failed(format!("保存更新包失败：{}", crate::error_text::io(&error)))
-        })?;
-        self.update_state(|state| state.downloaded_bytes = manifest.asset.size);
         Ok(destination.to_path_buf())
     }
 
     async fn pump(
         &self,
-        response: reqwest::Response,
+        response: genshin_go_core::http::Response,
         file: &mut File,
         download: &mut nsh_updater::Download,
         total: u64,
         receiver: &mut tokio::sync::watch::Receiver<bool>,
     ) -> Result<PumpOutcome, PumpFailure> {
-        let mut stream = response.bytes_stream();
+        let mut stream = response.into_chunks();
         let mut last_persist = Instant::now();
         loop {
             let next = tokio::select! {
                 () = cancelled(receiver) => return Ok(PumpOutcome::Cancelled),
                 next = tokio::time::timeout(DOWNLOAD_IDLE_TIMEOUT, stream.next()) => {
                     match next {
-                        Err(_) => return Err(PumpFailure::Failed("下载更新超时".into())),
+                        Err(_) => return Err(PumpFailure::Failed(UpdateError::with_detail(
+                            UpdateFailureKind::DownloadTimeout,
+                            "下载更新超时",
+                        ))),
                         Ok(None) => break,
                         Ok(Some(Err(error))) => {
-                            return Err(PumpFailure::Failed(format!("下载更新失败：{}", crate::error_text::reqwest(&error))));
+                            return Err(PumpFailure::Failed(map_download_error(error)));
                         }
                         Ok(Some(Ok(chunk))) => chunk,
                     }
@@ -1004,7 +1211,10 @@ impl AppUpdateService {
                 PumpFailure::Invalid("更新包校验失败，请重新下载。".to_owned())
             })?;
             file.write_all(&next).map_err(|error| {
-                PumpFailure::Failed(format!("写入更新包失败：{}", crate::error_text::io(&error)))
+                PumpFailure::Failed(UpdateError::with_detail(
+                    UpdateFailureKind::Storage,
+                    format!("写入更新包失败：{}", crate::error_text::io(&error)),
+                ))
             })?;
             self.record_progress(written.min(total), &mut last_persist);
         }
@@ -1086,6 +1296,7 @@ impl AppUpdateService {
             // The helper never wrote a result: the app starts on the old
             // version, which the updater's own rollback left intact.
             state.phase = UpdatePhase::Failed;
+            state.failure = Some(UpdateFailureKind::InterruptedInstall);
             state.message = Some("上次更新安装未完成，当前版本仍可使用".into());
             changed = true;
         }
@@ -1366,18 +1577,18 @@ fn file_len(path: &Path) -> u64 {
     fs::metadata(path).map_or(0, |metadata| metadata.len())
 }
 
-fn truncate_file(path: &Path) -> Result<(), String> {
+fn truncate_file(path: &Path) -> Result<(), UpdateError> {
     match OpenOptions::new().write(true).truncate(true).open(path) {
         Ok(_) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!(
-            "清理续传文件失败：{}",
-            crate::error_text::io(&error)
+        Err(error) => Err(UpdateError::with_detail(
+            UpdateFailureKind::Storage,
+            format!("清理续传文件失败：{}", crate::error_text::io(&error)),
         )),
     }
 }
 
-fn open_part(path: &Path, append: bool) -> Result<File, String> {
+fn open_part(path: &Path, append: bool) -> Result<File, UpdateError> {
     let mut options = OpenOptions::new();
     options.create(true).write(true);
     if append {
@@ -1385,28 +1596,41 @@ fn open_part(path: &Path, append: bool) -> Result<File, String> {
     } else {
         options.truncate(true);
     }
-    options
-        .open(path)
-        .map_err(|error| format!("打开更新包文件失败：{}", crate::error_text::io(&error)))
+    options.open(path).map_err(|error| {
+        UpdateError::with_detail(
+            UpdateFailureKind::Storage,
+            format!("打开更新包文件失败：{}", crate::error_text::io(&error)),
+        )
+    })
 }
 
-fn replay_prefix(path: &Path, download: &mut nsh_updater::Download) -> Result<(), String> {
+fn replay_prefix(path: &Path, download: &mut nsh_updater::Download) -> Result<(), UpdateError> {
     if file_len(path) == 0 {
         return Ok(());
     }
-    let mut file = File::open(path)
-        .map_err(|error| format!("读取续传文件失败：{}", crate::error_text::io(&error)))?;
+    let mut file = File::open(path).map_err(|error| {
+        UpdateError::with_detail(
+            UpdateFailureKind::Storage,
+            format!("读取续传文件失败：{}", crate::error_text::io(&error)),
+        )
+    })?;
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|error| format!("读取续传文件失败：{}", crate::error_text::io(&error)))?;
+        let read = file.read(&mut buffer).map_err(|error| {
+            UpdateError::with_detail(
+                UpdateFailureKind::Storage,
+                format!("读取续传文件失败：{}", crate::error_text::io(&error)),
+            )
+        })?;
         if read == 0 {
             break;
         }
-        download
-            .update(&buffer[..read])
-            .map_err(|_error| "续传文件校验失败，请重新下载。".to_owned())?;
+        download.update(&buffer[..read]).map_err(|_error| {
+            UpdateError::with_detail(
+                UpdateFailureKind::Verification,
+                "续传文件校验失败，请重新下载。",
+            )
+        })?;
     }
     Ok(())
 }
@@ -1422,95 +1646,22 @@ fn verify_file(path: &Path, sha256: &str, size: u64) -> bool {
     download.finish().is_ok()
 }
 
-fn content_range_start(response: &reqwest::Response) -> Option<u64> {
-    let value = response
-        .headers()
-        .get(reqwest::header::CONTENT_RANGE)?
-        .to_str()
-        .ok()?;
-    let rest = value.trim().strip_prefix("bytes ")?;
-    let start = rest.split('-').next()?;
-    start.parse().ok()
-}
-
+#[cfg(test)]
 fn sha256_hex(bytes: &[u8]) -> String {
     nsh_updater::sha256(bytes)
 }
 
-/// Serves the offline UI fixture sequence: `valid`, `corrupt`, `timeout`,
-/// `up-to-date`. The sequence restarts when the variable value changes.
-fn next_fixture_step() -> Option<String> {
-    static STEP: Mutex<Option<(String, usize)>> = Mutex::new(None);
-    let sequence = std::env::var("GENSHIN_GO_APP_UPDATE_FIXTURE").ok()?;
-    let steps = sequence
-        .split(',')
-        .map(str::trim)
-        .filter(|step| !step.is_empty())
-        .collect::<Vec<_>>();
-    if steps.is_empty() {
-        return None;
-    }
-    let mut state = STEP
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let index = match state.as_mut() {
-        Some((current, index)) if current == &sequence => {
-            *index = index.saturating_add(1).min(steps.len() - 1);
-            *index
+fn map_download_error(error: HttpError) -> UpdateError {
+    match error {
+        HttpError::Timeout => {
+            UpdateError::with_detail(UpdateFailureKind::DownloadTimeout, "下载更新超时")
         }
-        _ => {
-            *state = Some((sequence.clone(), 0));
-            0
-        }
-    };
-    Some(steps[index].to_owned())
-}
-
-fn fixture_manifest(
-    step: &str,
-    config: &AppUpdateConfig,
-    channel: UpdateChannel,
-) -> Result<Vec<u8>, String> {
-    if step == "timeout" {
-        return Err("检查更新超时".into());
+        HttpError::TooLarge { limit } => UpdateError::with_detail(
+            UpdateFailureKind::ArchiveTooLarge,
+            format!("更新包超过大小上限（{limit} 字节）"),
+        ),
+        other => UpdateError::with_detail(UpdateFailureKind::DownloadFailed, other.to_string()),
     }
-    if step == "corrupt" {
-        return Ok(br#"{"schema":1,"broken":"#.to_vec());
-    }
-    let current = &config.current_version;
-    let version = if step == "up-to-date" {
-        current.to_string()
-    } else if step == "valid" {
-        format!(
-            "{}.{}.{}",
-            current.major,
-            current.minor,
-            current.patch.saturating_add(1)
-        )
-    } else {
-        return Err(format!("未知的应用更新夹具：{step}"));
-    };
-    let asset_url = format!("https://{FIXTURE_ASSET_HOST}/{version}.zip");
-    let manifest = serde_json::json!({
-        "schema": MANIFEST_SCHEMA,
-        "id": config.app_id,
-        "version": version,
-        "channel": channel,
-        "notes": "离线夹具更新说明",
-        "assets": {
-            "windows-x86_64": {
-                "url": asset_url,
-                "sha256": sha256_hex(FIXTURE_ASSET),
-                "size": u64::try_from(FIXTURE_ASSET.len()).unwrap_or_default(),
-            }
-        }
-    });
-    serde_json::to_vec(&manifest).map_err(|error| error.to_string())
-}
-
-fn is_fixture_asset(url: &Url) -> bool {
-    std::env::var_os("GENSHIN_GO_APP_UPDATE_FIXTURE").is_some()
-        && url.host_str() == Some(FIXTURE_ASSET_HOST)
 }
 
 async fn cancelled(receiver: &mut tokio::sync::watch::Receiver<bool>) {

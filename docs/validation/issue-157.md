@@ -29,14 +29,14 @@
 | `Installing` | — | 正在退出并安装更新… |
 | `Done` | — | 更新已完成。 |
 | `Failed` | 目录不可写 / 不支持应用内更新 | 更新未完成 + 打开发布页 |
-| `Failed` | 其他 | 更新未完成，请检查网络后重试。（超时单独提示检查网络；磁盘空间不足提示清理空间） |
+| `Failed` | 其他类型化失败 | 更新未完成 + 对应提示（检查/下载超时、更新信息无效、磁盘空间不足、文件读写失败等；#194 起由类型化错误映射生成） |
 
 失败提示不展示 manifest、签名、哈希、补丁或下载清单字段，只给出玩家能执行的动作。
 
 ## 测试覆盖
 
 - `App.test.tsx`：`drives the Updates tab through ready, skipped, failed and up-to-date states`
-  - 环境由 `scripts/check-windows.ps1` 注入：`GENSHIN_GO_APP_UPDATE_FIXTURE=valid,corrupt,timeout,up-to-date`、`GENSHIN_GO_APP_UPDATE_APPLY=noop`、`GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off`。
+  - 环境由 `scripts/check-windows.ps1` 注入：`GENSHIN_GO_APP_UPDATE_APPLY=noop`、`GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off`，应用更新列表与资产由该脚本启动的临时本地回环 HTTP 夹具按「有效包 → 坏包 → 504 超时 → 已是最新」返回（[#194](https://github.com/IannTao/genshin-go/issues/194) 起不再使用生产包内夹具环境变量）。
   - 覆盖初始状态、下载完成待重启、更新说明展开、忽略版本、坏包失败、超时失败、已是最新、体验版确认与取消、通道切回、自动检查开关。
 - `launcher::tests::update_tab_cards_fit_wide_narrow_themes_and_sidebar_states`（`LayoutHarness`）
   - 种子状态：`ready` + 下载包 + 回滚包 + 7 行更新说明。

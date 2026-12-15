@@ -6,7 +6,7 @@
 
 ## 回环夹具
 
-`GENSHIN_GO_APP_UPDATE_URL` 指向 `127.0.0.1` 的本地 HTTP 服务，`GENSHIN_GO_APP_UPDATE_FIXTURE` 继续提供 UI 的 `valid,corrupt,timeout,up-to-date` 序列；`GENSHIN_GO_APP_UPDATE_APPLY=noop` 与 `GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off` 的注入方式不变。
+`GENSHIN_GO_APP_UPDATE_URL` 指向 `127.0.0.1` 的本地 HTTP 服务；后续 [#194](https://github.com/IannTao/genshin-go/issues/194) 已移除生产包内的序列夹具环境变量，验证脚本改为启动临时回环 HTTP 服务按「有效包 → 坏包 → 504 超时 → 已是最新」返回真实响应，`GENSHIN_GO_APP_UPDATE_APPLY=noop` 与 `GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off` 的注入方式不变。
 
 | 场景 | 测试 |
 | --- | --- |
@@ -24,7 +24,7 @@
 | 已消费归档的状态清理 | `consumed_archive_state_is_cleared_for_updates_and_rollbacks` |
 | 只读目录文案 | `update_failure_copy_names_the_read_only_directory` |
 
-UI 夹具仍由 `scripts/check-windows.ps1` 注入：`GENSHIN_GO_APP_UPDATE_FIXTURE=valid,corrupt,timeout,up-to-date`、`GENSHIN_GO_APP_UPDATE_APPLY=noop`、`GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off`。
+UI 夹具现由 `scripts/check-windows.ps1` 启动的临时本地回环 HTTP 服务驱动，并继续注入 `GENSHIN_GO_APP_UPDATE_APPLY=noop` 与 `GENSHIN_GO_APP_UPDATE_AUTO_CHECK=off`。
 
 ## 实机验证
 
