@@ -25,7 +25,7 @@
 NSH 的 `singleInstance` 互斥量按应用 id 命名，无法区分不同数据目录，所以本仓库关闭了 NSH 的该能力（`nsh.json` 的 `"singleInstance": false`，`apps/desktop/src/main.rs` 的 `AppOptions.single_instance = false`），改由 `crates/workbench/src/instance.rs` 自己实现：
 
 - 将解析后的数据目录规范化（去 `\\?\` 前缀、统一斜杠、去尾部分隔符、小写）后取 SHA-256 前 16 字节作为键；
-- 在 UI 启动前（`prepare_desktop_host` / `native()` 注册阶段，以及原生入口挂载 UI 前）创建命名互斥量 `Local\Genshin-Go-Instance-<key>`，句柄保持到进程结束；进程退出或崩溃后由系统自动释放；
+- 在 UI 启动前获取：原生入口 `main.rs` 在 `prepare_desktop_host`（含提权交接等待）之后调用 `prepare_desktop_instance`；NSH 生成的宿主/打包运行器通过 `#[native_components(windows)]` 回调在创建首个窗口前调用 `prepare_desktop_startup`（`nsh check` 的描述程序只调用 `native` 注册模块，不触发启动守卫或实例锁）。互斥量 `Local\Genshin-Go-Instance-<key>` 的句柄保持到进程结束；进程退出或崩溃后由系统自动释放；
 - 第一个实例在 `launcher` 挂载主窗口时给标题为 `Genshin-Go` 的主窗口设置同名窗口属性 `Genshin-Go-Instance-<key>`；
 - 同一数据目录的后续启动发现互斥量已存在，不会打开新窗口：它在最多 5 秒内查找带同一属性的窗口，恢复/显示并调用 `SetForegroundWindow`，随后以退出码 0 结束；即使第一实例最小化到托盘也会唤回；
 - 不同数据目录得到不同互斥量与窗口属性，因此可同时运行且不会误聚焦或顶掉另一个目录的实例；
@@ -34,7 +34,7 @@ NSH 的 `singleInstance` 互斥量按应用 id 命名，无法区分不同数据
 
 ### 开发构建防误触
 
-- **调试构建拒绝默认数据目录**：`debug_assertions` 开启的构建在 `prepare_desktop_environment`（日志初始化与 UI 之前）检查 `GENSHIN_GO_DATA_DIR`；未设置时向 stderr 输出原因并以退出码 2 退出，不会读写真实数据目录。因此 `cargo run`、`nsh run` 也必须通过 `dev-launch.ps1` 或显式设置隔离 `GENSHIN_GO_DATA_DIR`。
+- **调试构建拒绝默认数据目录**：`debug_assertions` 开启的构建在 `prepare_desktop_guard`（日志初始化与 UI 之前；NSH 宿主在创建首个窗口前）检查 `GENSHIN_GO_DATA_DIR`；未设置时向 stderr 输出原因并以退出码 2 退出，不会读写真实数据目录。因此 `cargo run`、`nsh run` 也必须通过 `dev-launch.ps1` 或显式设置隔离 `GENSHIN_GO_DATA_DIR`。
 - **发布构建**（真实安装版/便携版）在默认数据目录下行为不变；通过 `dev-launch.ps1` 启动 worktree 打包产物时仍使用隔离目录。
 - **登录项隔离**：`GENSHIN_GO_DATA_DIR` 存在时 `NativeDesktopHost::login_item` 返回 `Unavailable`，`set_login_item` 明确拒绝，写入登录启动标记 `mark_login_item_start` 也会跳过；即使运行的是带 `nsh/app.json` 的 worktree 打包副本，也不会改真实用户的 `HKCU\...\Run` 值。
 - **应用内更新隔离**：

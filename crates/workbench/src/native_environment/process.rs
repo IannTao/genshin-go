@@ -72,8 +72,7 @@ fn process_handoff_data_dir() -> Option<OsString> {
 }
 
 /// Applies the elevated hand-off data directory before logging or settings are
-/// resolved, and blocks debug builds that lack an isolated data directory.
-/// Normal launches otherwise do nothing.
+/// resolved. Normal launches do nothing.
 pub(super) fn prepare_desktop_environment() {
     if let Some(directory) = process_handoff_data_dir() {
         #[expect(
@@ -84,11 +83,18 @@ pub(super) fn prepare_desktop_environment() {
             std::env::set_var("GENSHIN_GO_DATA_DIR", directory);
         }
     }
+}
+
+/// Blocks debug builds that lack an isolated data directory before logging or
+/// UI startup; the caller exits with the returned code.
+pub(super) fn prepare_desktop_guard() -> Option<i32> {
     if crate::instance::refuse_unusable_development_launch() {
         eprintln!(
             "开发构建必须通过 ./scripts/dev-launch.ps1 启动，或显式设置绝对路径的 GENSHIN_GO_DATA_DIR；拒绝使用默认用户数据目录。"
         );
-        std::process::exit(2);
+        Some(2)
+    } else {
+        None
     }
 }
 
@@ -120,7 +126,7 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         LAUNCHED_VIA_HANDOFF.store(true, Ordering::Release);
         wait_for_process_exit(pid);
         SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
-        return startup_after_instance_lock();
+        return None;
     }
     if mode.as_deref() == Some(OsStr::new("--internal-capture-launch")) {
         let code = match helper_arguments(args) {
@@ -137,12 +143,12 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         return Some(code);
     }
     SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
-    startup_after_instance_lock()
+    None
 }
 
 /// Takes the per-data-directory instance lock before the UI opens; a second
-/// launch for the same data directory focuses the first and exits.
-fn startup_after_instance_lock() -> Option<i32> {
+/// launch for the same data directory focuses the first and exits with code 0.
+pub(super) fn prepare_desktop_instance() -> Option<i32> {
     if crate::instance::ensure_single_instance() {
         None
     } else {

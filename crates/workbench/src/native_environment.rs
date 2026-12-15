@@ -31,6 +31,21 @@ pub(crate) fn prepare_desktop_host() -> Option<i32> {
     process::prepare_desktop_host()
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn prepare_desktop_guard() -> Option<i32> {
+    process::prepare_desktop_guard()
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn prepare_desktop_instance() -> Option<i32> {
+    process::prepare_desktop_instance()
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn prepare_desktop_startup() -> Option<i32> {
+    prepare_desktop_guard().or_else(prepare_desktop_instance)
+}
+
 /// Reports whether this launcher process already holds administrator rights.
 #[cfg(target_os = "windows")]
 pub(crate) fn is_process_elevated() -> bool {

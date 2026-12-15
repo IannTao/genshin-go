@@ -11,7 +11,11 @@ pub use genshin_go_workbench::App;
 #[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_environment;
 #[cfg(target_os = "windows")]
+pub use genshin_go_workbench::prepare_desktop_guard;
+#[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_host;
+#[cfg(target_os = "windows")]
+pub use genshin_go_workbench::prepare_desktop_instance;
 
 /// The launcher's first window: the design's standard wide window
 /// (`DESIGN.md` 「窗口外壳、响应式断点与防溢出」).
@@ -61,6 +65,17 @@ fn native(registry: &mut Registry) {
         std::process::exit(code);
     }
     registry.register::<App>();
+}
+
+/// Runs the runtime guard and per-data-directory single-instance lock inside
+/// the NSH-generated host before its first window opens, without firing for
+/// `nsh check`'s describe binary (which only calls `native`).
+#[cfg(target_os = "windows")]
+#[native_components(windows)]
+fn components(_components: &nsh_platform_windows::Components) {
+    if let Some(code) = genshin_go_workbench::prepare_desktop_startup() {
+        std::process::exit(code);
+    }
 }
 
 #[cfg(test)]
