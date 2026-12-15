@@ -3,14 +3,17 @@
 //! The on-disk shape stays snake_case and `version: 1`: every field added after
 //! the first release carries `#[serde(default)]`, so an older file keeps
 //! loading and a newer file keeps its existing keys when an older build reads
-//! it. This module only owns the data and its file semantics; the UI applies
-//! the values and the network code reads them.
+//! it. [`Settings`] is the only writer of the file: it keeps one authoritative
+//! in-memory snapshot behind a lock and serves both the UI thread and
+//! background install tasks, so a stale caller snapshot can never overwrite a
+//! directory or preference saved by the other thread.
 
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -274,6 +277,123 @@ impl LoadedSettings {
     #[must_use]
     pub fn notice_message(&self) -> Option<String> {
         self.notice.as_ref().map(SettingsNotice::message)
+    }
+}
+
+/// Single writer of `settings.json` shared by the UI thread and background tasks.
+///
+/// Clones share one snapshot: [`Settings::update`] applies a change to the
+/// authoritative value and the file while holding one lock, so callers never
+/// write a copy that was read before another thread saved its own change.
+#[derive(Clone)]
+pub struct Settings {
+    inner: Arc<SettingsInner>,
+}
+
+struct SettingsInner {
+    path: Option<PathBuf>,
+    state: Mutex<SettingsState>,
+}
+
+struct SettingsState {
+    value: LauncherSettings,
+    notice: Option<SettingsNotice>,
+    read_only: bool,
+}
+
+impl Settings {
+    /// Loads `path` once and keeps the result as the writable snapshot.
+    #[must_use]
+    pub fn open(path: &Path) -> Self {
+        Self::from_loaded(Some(path.to_path_buf()), load_at(path))
+    }
+
+    /// Creates a memory-only snapshot for callers without an application data directory.
+    #[must_use]
+    pub fn memory() -> Self {
+        Self::from_loaded(None, LoadedSettings::default())
+    }
+
+    fn from_loaded(path: Option<PathBuf>, loaded: LoadedSettings) -> Self {
+        Self {
+            inner: Arc::new(SettingsInner {
+                path,
+                state: Mutex::new(SettingsState {
+                    value: loaded.settings,
+                    notice: loaded.notice,
+                    read_only: loaded.read_only,
+                }),
+            }),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, SettingsState> {
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Returns a copy of the current snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> LauncherSettings {
+        self.lock().value.clone()
+    }
+
+    /// Returns the load-time recovery or compatibility notice, if any.
+    #[must_use]
+    pub fn notice_message(&self) -> Option<String> {
+        self.lock().notice.as_ref().map(SettingsNotice::message)
+    }
+
+    /// Returns whether a newer on-disk schema blocks every write.
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        self.lock().read_only
+    }
+
+    /// Reads the saved game directory, refusing when the file is newer.
+    pub fn default_directory(&self) -> Result<Option<PathBuf>, String> {
+        let state = self.lock();
+        if state.read_only {
+            return Err(state.notice.as_ref().map_or_else(
+                || "设置来自更新版本，请升级启动器后再修改。".to_owned(),
+                SettingsNotice::message,
+            ));
+        }
+        Ok(state.value.default_directory().map(Path::to_path_buf))
+    }
+
+    /// Applies `change` to the authoritative snapshot and the file under one lock.
+    ///
+    /// A failed write leaves both the snapshot and the file as they were, so the
+    /// UI keeps showing what is actually on disk.
+    pub fn update(
+        &self,
+        change: impl FnOnce(&mut LauncherSettings),
+    ) -> Result<LauncherSettings, String> {
+        let mut state = self.lock();
+        if state.read_only {
+            return Err(state.notice.as_ref().map_or_else(
+                || "设置来自更新版本，请升级启动器后再修改。".to_owned(),
+                SettingsNotice::message,
+            ));
+        }
+        let mut next = state.value.clone();
+        change(&mut next);
+        if let Some(path) = self.inner.path.as_ref() {
+            save_at(path, &next)?;
+        }
+        state.value = next.clone();
+        Ok(next)
+    }
+
+    /// Replaces the saved game directory, using `None` to clear it.
+    pub fn set_default_directory(
+        &self,
+        directory: Option<&Path>,
+    ) -> Result<LauncherSettings, String> {
+        self.update(|settings| settings.set_default_directory(directory))
     }
 }
 
@@ -694,6 +814,68 @@ mod tests {
                 level: LogLevel::Debug,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_later_appearance_change_keeps_the_saved_directory()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("single-writer")?;
+        let path = root.join("settings.json");
+        let settings = Settings::open(&path);
+        let stale = settings.snapshot();
+        assert_eq!(stale.default_directory(), None);
+        settings.set_default_directory(Some(Path::new(r"D:\Genshin")))?;
+
+        settings.update(|next| {
+            next.appearance.theme = ThemePreference::Dark;
+            next.appearance.sidebar_collapsed = true;
+        })?;
+
+        let reread = Settings::open(&path).snapshot();
+        assert_eq!(reread.default_directory(), Some(Path::new(r"D:\Genshin")));
+        assert_eq!(reread.appearance.theme, ThemePreference::Dark);
+        assert!(reread.appearance.sidebar_collapsed);
+        Ok(())
+    }
+
+    #[test]
+    fn directory_and_theme_writes_from_two_threads_keep_both()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("single-writer-threads")?;
+        let path = root.join("settings.json");
+        let settings = Settings::open(&path);
+        let install = settings.clone();
+        let handle =
+            std::thread::spawn(move || install.set_default_directory(Some(Path::new(r"E:\Game"))));
+
+        settings.update(|next| next.appearance.theme = ThemePreference::Light)?;
+        handle.join().map_err(|_| "the install thread panicked")??;
+
+        let stored = Settings::open(&path).snapshot();
+        assert_eq!(stored.default_directory(), Some(Path::new(r"E:\Game")));
+        assert_eq!(stored.appearance.theme, ThemePreference::Light);
+        Ok(())
+    }
+
+    #[test]
+    fn a_newer_file_blocks_snapshot_writes_and_directory_reads()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("single-writer-newer")?;
+        let path = root.join("settings.json");
+        let original = br#"{"version":9,"default_directory":"D:\\Kept"}"#;
+        fs::write(&path, original)?;
+
+        let settings = Settings::open(&path);
+        assert!(settings.is_read_only());
+        assert!(settings.notice_message().is_some());
+        assert!(settings.default_directory().is_err());
+        assert!(
+            settings
+                .update(|next| next.appearance.theme = ThemePreference::Dark)
+                .is_err()
+        );
+        assert_eq!(read(&path)?, original);
         Ok(())
     }
 }

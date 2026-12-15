@@ -8,7 +8,11 @@
 //! backs the very first offline run. The legacy `game-data.json` document stays
 //! published for older clients but is no longer read by this runtime.
 
-use crate::local_db::{AppDataDir, atomic_write};
+use crate::{
+    http::Client,
+    local_db::AppDataDir,
+    resource::{self, Config as ResourceConfig, Format, Labels, Source as ResourceSource, Store},
+};
 use genshin_data::{
     container::{
         ArtifactRow, CharacterRow, DocumentMeta, GameDataTable, GameDataTables, SkillKind,
@@ -16,13 +20,17 @@ use genshin_data::{
     },
     keys::{SlotKey, StatKey},
 };
-use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    future::Future,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
+};
+
+const LABELS: Labels = Labels {
+    name: "游戏数据表",
+    baseline: "内置基础映射",
 };
 
 const DATA_URL: &str =
@@ -30,7 +38,7 @@ const DATA_URL: &str =
 /// The bundled tables, raw-deflate compressed (see [`bundled_bytes`]).
 const BUNDLED: &[u8] = include_bytes!("../../../../assets/game-data-v2.json.deflate");
 const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
-const MAX_DOCUMENT_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
 const MINIMUMS: Minimums = Minimums {
     characters: 100,
     skills: 300,
@@ -86,16 +94,15 @@ impl GameData {
 
     /// Loads the tables, refreshing an expired cache and falling back at every step.
     pub async fn load(app_data: &AppDataDir) -> Loaded {
+        let resource = resource(&app_data.game_data_v2_path(), &data_url());
         if let Some(path) = local_override() {
-            return load_local(&path);
+            return load_local(&path, &resource);
         }
-        load_with(
-            &app_data.game_data_v2_path(),
-            data_url(),
-            unix_now(),
-            fetch_url,
-        )
-        .await
+        let transport = Client::default();
+        match resource.load(unix_now(), &transport).await {
+            Ok(loaded) => map_loaded(loaded),
+            Err(error) => unavailable(&error),
+        }
     }
 
     /// Returns the document provenance metadata.
@@ -333,59 +340,52 @@ fn warning(label: &str, ids: &BTreeSet<u32>) -> Option<String> {
     ))
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CacheFile {
-    fetched_at: u64,
-    meta: DocumentMeta,
-    tables: GameDataTables,
-}
+struct GameDataFormat;
 
-async fn load_with<F, Fut>(cache_path: &Path, url: String, now: u64, fetch: F) -> Loaded
-where
-    F: FnOnce(String) -> Fut,
-    Fut: Future<Output = Result<Vec<u8>, String>>,
-{
-    let cache_result = read_cache(cache_path);
-    let cache_error = cache_result.as_ref().err().cloned();
-    let cached = cache_result.ok().flatten();
-    let mut fallback = None;
-    if let Some(cached) = cached {
-        let CacheFile { fetched_at, .. } = &cached;
-        if now >= *fetched_at && now - *fetched_at < CACHE_TTL_SECS {
-            return Loaded {
-                data: GameData::new(cached.meta, cached.tables),
-                source: Source::Cache,
-                warning: None,
-            };
-        }
-        fallback = Some(GameData::new(cached.meta, cached.tables));
+impl Format for GameDataFormat {
+    type Data = GameData;
+
+    fn parse(bytes: &[u8]) -> Result<GameData, String> {
+        GameData::parse(bytes)
     }
 
-    match fetch(url).await.and_then(|bytes| GameData::parse(&bytes)) {
-        Ok(data) => {
-            let warning = write_cache(cache_path, now, &data)
-                .err()
-                .map(|error| format!("游戏数据表已更新，但写入本地缓存失败：{error}"));
-            Loaded {
-                data,
-                source: Source::Downloaded,
-                warning,
-            }
-        }
-        Err(error) => {
-            let message = match cache_error {
-                Some(cache_error) => {
-                    format!("无法更新游戏数据表：{error}；本地缓存不可用：{cache_error}")
-                }
-                None => format!("无法更新游戏数据表：{error}"),
-            };
-            fallback_or_bundled(fallback, &message)
-        }
+    fn version(data: &GameData) -> &str {
+        &data.meta().game_version
     }
 }
 
-fn load_local(path: &Path) -> Loaded {
+fn resource(cache_path: &Path, url: &str) -> Store<GameDataFormat> {
+    Store::new(ResourceConfig {
+        cache_path,
+        url,
+        bundled: BUNDLED,
+        labels: LABELS,
+        ttl_secs: CACHE_TTL_SECS,
+        max_bytes: MAX_DOCUMENT_BYTES,
+    })
+}
+
+fn map_loaded(loaded: resource::Loaded<GameData>) -> Loaded {
+    Loaded {
+        data: Arc::unwrap_or_clone(loaded.data),
+        source: match loaded.source {
+            ResourceSource::Downloaded => Source::Downloaded,
+            ResourceSource::Cache => Source::Cache,
+            ResourceSource::Bundled => Source::Bundled,
+        },
+        warning: loaded.warning,
+    }
+}
+
+fn unavailable(error: &resource::Error) -> Loaded {
+    Loaded {
+        data: GameData::new(unavailable_meta(), GameDataTables::default()),
+        source: Source::Bundled,
+        warning: Some(format!("游戏数据表不可用：{error}；内置基础映射不可用")),
+    }
+}
+
+fn load_local(path: &Path, resource: &Store<GameDataFormat>) -> Loaded {
     match fs::read(path)
         .map_err(|error| format!("读取游戏数据表失败：{error}"))
         .and_then(|bytes| GameData::parse(&bytes))
@@ -395,21 +395,14 @@ fn load_local(path: &Path) -> Loaded {
             source: Source::Local,
             warning: None,
         },
-        Err(error) => fallback_or_bundled(None, &format!("自定义游戏数据表不可用：{error}")),
+        Err(error) => baseline_or_warning(&format!("自定义游戏数据表不可用：{error}"), resource),
     }
 }
 
-fn fallback_or_bundled(fallback: Option<GameData>, message: &str) -> Loaded {
-    if let Some(data) = fallback {
-        return Loaded {
-            data,
-            source: Source::Cache,
-            warning: Some(format!("{message}；已继续使用本地缓存")),
-        };
-    }
-    match bundled_data() {
+fn baseline_or_warning(message: &str, resource: &Store<GameDataFormat>) -> Loaded {
+    match resource.baseline() {
         Ok(data) => Loaded {
-            data,
+            data: Arc::unwrap_or_clone(data),
             source: Source::Bundled,
             warning: Some(format!("{message}；已使用内置基础映射")),
         },
@@ -429,45 +422,10 @@ fn unavailable_meta() -> DocumentMeta {
     }
 }
 
-/// Inflates and parses the game data tables shipped inside the executable.
-fn bundled_data() -> Result<GameData, String> {
-    let bytes = bundled_bytes()?;
-    GameData::parse(&bytes)
-}
-
 /// Inflates the game data tables shipped inside the executable.
+#[cfg(test)]
 fn bundled_bytes() -> Result<Vec<u8>, String> {
-    genshin_data::container::inflate_document(BUNDLED)
-        .map_err(|error| format!("解压内置游戏数据表失败：{error}"))
-}
-
-fn read_cache(path: &Path) -> Result<Option<CacheFile>, String> {
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("读取本地游戏数据缓存失败：{error}")),
-    };
-    if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
-        return Err("本地游戏数据缓存超过大小限制".into());
-    }
-    let cache: CacheFile = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("本地游戏数据缓存格式无效：{error}"))?;
-    if cache.fetched_at == 0 {
-        return Err("本地游戏数据缓存缺少下载时间".into());
-    }
-    GameData::new(cache.meta.clone(), cache.tables.clone()).validate()?;
-    Ok(Some(cache))
-}
-
-fn write_cache(path: &Path, fetched_at: u64, data: &GameData) -> Result<(), String> {
-    let cache = CacheFile {
-        fetched_at,
-        meta: data.meta().clone(),
-        tables: data.tables().clone(),
-    };
-    let bytes =
-        serde_json::to_vec(&cache).map_err(|error| format!("序列化游戏数据缓存失败：{error}"))?;
-    atomic_write(path, &bytes)
+    resource::inflate_baseline(BUNDLED, MAX_DOCUMENT_BYTES)
 }
 
 fn data_url() -> String {
@@ -488,47 +446,41 @@ fn unix_now() -> u64 {
         .map_or(0, |duration| duration.as_secs())
 }
 
-#[cfg(target_os = "windows")]
-async fn fetch_url(url: String) -> Result<Vec<u8>, String> {
-    use futures_util::StreamExt as _;
-
-    let client = reqwest::Client::builder()
-        .user_agent("Genshin-Go")
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .connect_timeout(std::time::Duration::from_secs(8))
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|error| format!("创建游戏数据下载客户端失败：{error}"))?;
-    let response = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|error| format!("下载游戏数据表失败：{error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("游戏数据表下载返回 {status}"));
-    }
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_DOCUMENT_BYTES)
-    {
-        return Err("游戏数据表超过大小限制".into());
-    }
-    let mut stream = response.bytes_stream();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| format!("读取游戏数据表失败：{error}"))?;
-        if bytes.len() as u64 + chunk.len() as u64 > MAX_DOCUMENT_BYTES {
-            return Err("游戏数据表超过大小限制".into());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+#[cfg(test)]
+fn test_resource(cache_path: &Path, url: &str) -> Store<GameDataFormat> {
+    resource(cache_path, url)
 }
 
-#[cfg(not(target_os = "windows"))]
-async fn fetch_url(_url: String) -> Result<Vec<u8>, String> {
-    Err("当前平台不支持下载游戏数据表".into())
+#[cfg(test)]
+pub(super) fn write_cache(path: &Path, fetched_at: u64, data: &GameData) -> Result<(), String> {
+    let document = GameDataTable::new(data.meta().clone(), data.tables().clone())
+        .to_bytes()
+        .map_err(|error| error.to_string())?;
+    test_resource(path, &data_url())
+        .seed_cache(fetched_at, &document)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+pub(super) fn read_cache(path: &Path) -> Result<Option<(u64, GameData)>, String> {
+    match test_resource(path, &data_url()).read_cache() {
+        Ok(Some(cached)) => Ok(Some((cached.fetched_at, Arc::unwrap_or_clone(cached.data)))),
+        Ok(None) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+async fn load_with<T: crate::http::Transport>(
+    cache_path: &Path,
+    url: String,
+    now: u64,
+    transport: &T,
+) -> Loaded {
+    match test_resource(cache_path, &url).load(now, transport).await {
+        Ok(loaded) => map_loaded(loaded),
+        Err(error) => unavailable(&error),
+    }
 }
 
 #[cfg(all(test, target_os = "windows"))]

@@ -16,13 +16,14 @@ pub mod account_service;
 pub mod achievements;
 #[doc(hidden)]
 pub mod archive_json;
-mod assets;
 #[doc(hidden)]
 pub mod capture;
 #[doc(hidden)]
 pub mod encyclopedia;
 #[doc(hidden)]
 pub mod game_proxy;
+#[doc(hidden)]
+pub mod http;
 #[doc(hidden)]
 pub mod inventory;
 #[doc(hidden)]
@@ -36,10 +37,15 @@ pub mod player_error;
 #[doc(hidden)]
 pub mod plugins;
 #[doc(hidden)]
+pub mod resource;
+#[doc(hidden)]
 pub mod roster;
 #[doc(hidden)]
 pub mod schema;
 #[doc(hidden)]
 pub mod settings;
+/// Shared sign-in values neutral to community and game sign-in protocols.
+#[doc(hidden)]
+pub mod sign_in;
 #[doc(hidden)]
 pub mod wishes;

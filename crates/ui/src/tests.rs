@@ -8,7 +8,14 @@ use crate::{
         status_dot, status_strip, styled_input_with, styled_tooltip, toggle_switch,
         toggle_switch_with, tone_badge,
     },
-    keyboard::{KeyboardFocus, register_button, register_button_with_handle, with_scope},
+    dialog::{DialogContent, ModalDialogProps, PanelDialogProps, modal_dialog, panel_dialog},
+    keyboard::{
+        FocusHandle, KeyboardFocus, register_button, register_button_with_handle, with_scope,
+    },
+    pagination::{
+        PageState, PageWindow, PagerLayout, PagerProps, page_count, page_status_text,
+        page_status_text_compact, pager,
+    },
     tokens::{
         ACCENT, BODY_INK, BUTTON_HOVER_BG, BUTTON_PRESS_BG, CARD, CARD_HOVER_BG, CATEGORY_PALETTE,
         CONTROL, CONTROL_HOVER_BG, DANGER_BG, DANGER_HOVER_BG, DANGER_INK, DANGER_PRESS_BG,
@@ -980,4 +987,246 @@ fn toggle_switch_presses_only_while_enabled() -> Result<(), String> {
         "a disabled switch stays out of the keyboard path"
     );
     Ok(())
+}
+
+thread_local! {
+    static SAFE_MODAL_COUNTS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+    static SAFE_PANEL_COUNTS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+}
+
+#[component]
+fn SafeModalProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    let open = signal(false);
+    let trigger_handle = Rc::new(Cell::new(None::<FocusHandle>));
+    let trigger_slot = trigger_handle.clone();
+    let (trigger, _) = register_button_with_handle(
+        view()
+            .test_id("probe-modal-trigger")
+            .px_4()
+            .py_2()
+            .role(AccessibilityRole::Button)
+            .child(text("打开导入弹窗")),
+        move |handle| {
+            trigger_slot.set(handle);
+            open.set(true);
+        },
+        None,
+    );
+    view().w_full().h_full().child(trigger).child(when(
+        move || open.get(),
+        move || {
+            let cancel_open = open;
+            let confirm_open = open;
+            modal_dialog(
+                ModalDialogProps {
+                    dialog_test_id: "probe-modal",
+                    card_test_id: "probe-modal-card",
+                    title: "导入测试".into(),
+                    cancel_test_id: "probe-modal-cancel",
+                    cancel_label: "取消".into(),
+                    max_width: 440.0,
+                    restore_to: trigger_handle.get(),
+                },
+                move || {
+                    SAFE_MODAL_COUNTS.with(|counts| {
+                        let (cancel, confirm) = counts.get();
+                        counts.set((cancel + 1, confirm));
+                    });
+                    cancel_open.set(false);
+                },
+                move || {
+                    DialogContent::new(
+                        view().test_id("probe-modal-body").child(text("弹窗正文")),
+                        vec![
+                            button("确认", move || {
+                                SAFE_MODAL_COUNTS.with(|counts| {
+                                    let (cancel, confirm) = counts.get();
+                                    counts.set((cancel, confirm + 1));
+                                });
+                                confirm_open.set(false);
+                            })
+                            .test_id("probe-modal-confirm"),
+                        ],
+                    )
+                },
+            )
+        },
+    ))
+}
+
+#[component]
+fn SafePanelProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    panel_dialog(
+        PanelDialogProps {
+            test_id: "probe-panel",
+            title: "导入面板".into(),
+            cancel_test_id: "probe-panel-cancel",
+            cancel_label: "取消导入".into(),
+        },
+        || {
+            SAFE_PANEL_COUNTS.with(|counts| {
+                let (cancel, confirm) = counts.get();
+                counts.set((cancel + 1, confirm));
+            });
+        },
+        || {
+            DialogContent::new(
+                view().child(text("面板正文")),
+                vec![
+                    button("确认", || {
+                        SAFE_PANEL_COUNTS.with(|counts| {
+                            let (cancel, confirm) = counts.get();
+                            counts.set((cancel, confirm + 1));
+                        });
+                    })
+                    .test_id("probe-panel-confirm"),
+                ],
+            )
+        },
+    )
+}
+
+#[test]
+fn page_window_clamps_pages_and_slices_into_bounds() {
+    assert_eq!(page_count(0, 10), 1);
+    assert_eq!(page_count(21, 10), 3);
+    assert_eq!(page_count(10, 0), 1);
+
+    let window = PageWindow::new(25, 10, 99);
+    assert_eq!(
+        (window.index, window.pages, window.start, window.end),
+        (2, 3, 20, 25)
+    );
+    assert_eq!(page_status_text(window), "第 3 / 3 页");
+    assert_eq!(page_status_text_compact(window), "第 3/3 页");
+    assert_eq!(window.previous(), Some(1));
+    assert_eq!(window.next(), None);
+    let items = (0..25).collect::<Vec<_>>();
+    assert_eq!(window.slice(&items), &[20, 21, 22, 23, 24]);
+
+    let empty = PageWindow::new(0, 10, 3);
+    assert_eq!(
+        (empty.index, empty.pages, empty.start, empty.end),
+        (0, 1, 0, 0)
+    );
+    assert_eq!(empty.slice::<u8>(&[]), &[] as &[u8]);
+    assert_eq!(empty.previous(), None);
+    assert_eq!(empty.next(), None);
+}
+
+#[test]
+fn pager_clamps_pages_resets_filters_and_activates_by_keyboard() -> Result<(), String> {
+    let mut app = UiHarness::open::<PagerProbe>(1040.0, 720.0);
+    assert!(app.ids.contains_key("probe-pager-state-1-3"));
+
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert!(app.ids.contains_key("probe-pager-state-0-3"));
+
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert!(app.ids.contains_key("probe-pager-state-1-3"));
+
+    app.press("probe-filter")?;
+    assert!(app.ids.contains_key("probe-pager-state-0-4"));
+    app.press("probe-pager-next")?;
+    assert!(app.ids.contains_key("probe-pager-state-1-4"));
+    app.press("probe-shrink")?;
+    assert!(
+        app.ids.contains_key("probe-pager-state-0-1"),
+        "a shrunken result set must clamp the stored page"
+    );
+    Ok(())
+}
+
+#[test]
+fn safe_modal_defaults_enter_to_cancel_traps_tab_and_escapes_safely() -> Result<(), String> {
+    SAFE_MODAL_COUNTS.with(|counts| counts.set((0, 0)));
+    let mut app = UiHarness::open::<SafeModalProbe>(1040.0, 720.0);
+
+    app.press("probe-modal-trigger")?;
+    assert!(app.ids.contains_key("probe-modal"));
+    assert!(app.ids.contains_key("probe-modal-card"));
+    assert!(app.ids.contains_key("probe-modal-body"));
+
+    app.press_key("enter")?;
+    assert_eq!(SAFE_MODAL_COUNTS.with(Cell::get), (1, 0));
+    assert!(!app.ids.contains_key("probe-modal"));
+
+    app.press_key("enter")?;
+    assert!(app.ids.contains_key("probe-modal"));
+
+    app.press_key("tab")?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert_eq!(
+        SAFE_MODAL_COUNTS.with(Cell::get),
+        (2, 0),
+        "tab must wrap inside the dialog instead of reaching the page and confirming"
+    );
+    assert!(!app.ids.contains_key("probe-modal"));
+
+    app.press_key("enter")?;
+    assert!(app.ids.contains_key("probe-modal"));
+    app.press_key("escape")?;
+    assert_eq!(SAFE_MODAL_COUNTS.with(Cell::get), (3, 0));
+    assert!(!app.ids.contains_key("probe-modal"));
+    Ok(())
+}
+
+#[test]
+fn safe_panel_cancels_by_escape_and_registered_buttons() -> Result<(), String> {
+    SAFE_PANEL_COUNTS.with(|counts| counts.set((0, 0)));
+    let mut app = UiHarness::open::<SafePanelProbe>(1040.0, 720.0);
+    assert!(app.ids.contains_key("probe-panel"));
+
+    app.press_key("escape")?;
+    assert_eq!(SAFE_PANEL_COUNTS.with(Cell::get), (1, 0));
+
+    app.press("probe-panel-cancel")?;
+    assert_eq!(SAFE_PANEL_COUNTS.with(Cell::get), (2, 0));
+
+    app.press("probe-panel-confirm")?;
+    assert_eq!(SAFE_PANEL_COUNTS.with(Cell::get), (2, 1));
+    Ok(())
+}
+
+#[component]
+fn PagerProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    let total = signal(25_usize);
+    let page = PageState::new();
+    page.set(1);
+    view()
+        .p_4()
+        .gap_2()
+        .child(dynamic(move || {
+            let window = page.window(total.get(), 10);
+            view()
+                .child(
+                    view()
+                        .test_id(&format!(
+                            "probe-pager-state-{}-{}",
+                            window.index, window.pages
+                        ))
+                        .w(px(0.0))
+                        .h(px(0.0)),
+                )
+                .child(pager(
+                    &PagerProps::new(window)
+                        .id_prefix("probe-pager")
+                        .layout(PagerLayout::Inline),
+                    move |target| page.set(target),
+                ))
+        }))
+        .child(button("缩小结果", move || total.set(3)).test_id("probe-shrink"))
+        .child(
+            button("重置筛选", move || {
+                total.set(35);
+                page.reset();
+            })
+            .test_id("probe-filter"),
+        )
 }

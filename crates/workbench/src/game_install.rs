@@ -2,6 +2,7 @@
 
 use crate::error_text::banner_for_text;
 use crate::launcher::{DesktopHost, DirectoryPurpose};
+use crate::settings::Settings;
 use genshin_go_ui::components::{
     ConfirmDialogProps, ProgressSize, ProgressTone, action_button, button, card_heading,
     card_surface, confirm_dialog, focusable_button, primary_button, progress_bar,
@@ -1086,6 +1087,7 @@ impl InstallSession {
     )]
     pub(crate) fn new(
         desktop: Rc<dyn DesktopHost>,
+        settings: &Settings,
         on_installed: impl Fn(PathBuf) + 'static,
     ) -> Rc<Self> {
         let mut initial = InstallView::default();
@@ -1153,7 +1155,7 @@ impl InstallSession {
             }
         }
         if initial.update_directory.is_none() {
-            initial.update_directory = desktop.load_default().ok().flatten();
+            initial.update_directory = settings.default_directory().ok().flatten();
         }
         if initial.verify_directory.is_none() {
             initial

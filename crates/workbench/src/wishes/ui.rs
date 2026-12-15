@@ -10,20 +10,20 @@ use genshin_go_ui::components::{
     action_button, action_button_with, button, card_surface, empty_state, focusable_button,
     primary_button, segment_button, segmented_control, selectable_button, styled_input,
 };
-use genshin_go_ui::keyboard::{FocusHandle, restore_focus, with_modal_scope, with_scope};
+use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
+use genshin_go_ui::keyboard::{FocusHandle, with_scope};
+use genshin_go_ui::pagination::{PageWindow, PagerProps, page_status_text_compact, pager_buttons};
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, CONTROL, DIALOG_BACKDROP, METER_GOOD_FILL, METER_HIGH_FILL,
-    METER_MID_FILL, MUTED_INK, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG,
-    POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_INK, PROGRESS_TRACK, RARITY_FIVE_INK,
-    RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID,
-    SOLID_BADGE_INK, TABLE_HEADER,
+    ACCENT, BORDER, CONTROL, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK,
+    NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG,
+    PRIMARY_INK, PROGRESS_TRACK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK,
+    RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
 };
-use nsh_core::element::{KeyOptions, SignalEquals, on_key_with, open_url, pick_paths, signal_with};
+use nsh_core::element::{SignalEquals, open_url, pick_paths, signal_with};
 use nsh_core::file_dialog::OpenDialog;
-use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -514,125 +514,79 @@ impl ImportControls {
         )
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one dialog keeps source facts, group selection, target mapping, and confirmation in one flow"
-    )]
     fn import_dialog(
         &self,
         pending: &Rc<PendingImport>,
         profile: Signal<Profile>,
     ) -> nsh_core::element::Dialog {
         let controls = self.clone();
-        let trigger = controls.start_handle.get_untracked();
-        with_modal_scope(trigger, move || {
-            let escape_controls = controls.clone();
-            on_key_with(
-                "escape",
-                KeyOptions {
-                    when: When::Always,
-                    ..KeyOptions::default()
-                },
-                move |_| escape_controls.cancel_pending(),
-            );
+        let restore_to = controls.start_handle.get_untracked();
+        let content_controls = controls.clone();
+        let content_pending = pending.clone();
+        let cancel_controls = controls;
+        modal_dialog(
+            ModalDialogProps {
+                dialog_test_id: "wish-import-dialog",
+                card_test_id: "wish-import-card",
+                title: "选择 UIGF 导入归属".into(),
+                cancel_test_id: "wish-import-cancel",
+                cancel_label: "取消导入".into(),
+                max_width: 560.0,
+                restore_to,
+            },
+            move || cancel_controls.cancel_pending(),
+            move || {
+                let confirm_controls = content_controls.clone();
+                let confirm_pending = content_pending.clone();
+                let check_controls = content_controls.clone();
+                let check_pending = content_pending.clone();
+                let can_confirm =
+                    move || check_controls.has_pending_changes(&check_pending, profile);
+                let (confirm_button, _) = action_button_with(
+                    "备份并导入",
+                    move || confirm_controls.confirm_pending(&confirm_pending, profile),
+                    Some(Rc::new(can_confirm)),
+                );
+                let confirm_button = confirm_button
+                    .test_id("wish-import-confirm")
+                    .bg(PRIMARY_BG)
+                    .text_color(PRIMARY_INK)
+                    .disabled_style(|style| style.bg(CONTROL).text_color(MUTED_INK));
 
-            let cancel_controls = controls.clone();
-            let (cancel_button, cancel_handle) =
-                focusable_button("取消导入", move |_| cancel_controls.cancel_pending());
-            restore_focus(cancel_handle);
-
-            let confirm_controls = controls.clone();
-            let confirm_pending = pending.clone();
-            let check_controls = controls.clone();
-            let check_pending = pending.clone();
-            let can_confirm = move || check_controls.has_pending_changes(&check_pending, profile);
-            let (confirm_button, _) = action_button_with(
-                "备份并导入",
-                move || confirm_controls.confirm_pending(&confirm_pending, profile),
-                Some(Rc::new(can_confirm)),
-            );
-            let confirm_button = confirm_button
-                .test_id("wish-import-confirm")
-                .bg(PRIMARY_BG)
-                .text_color(PRIMARY_INK)
-                .disabled_style(|style| style.bg(CONTROL).text_color(MUTED_INK));
-
-            let body_controls = controls.clone();
-            let body_pending = pending.clone();
-            let backdrop_color = DIALOG_BACKDROP.opacity(0.45);
-            let cancel_modal = controls;
-            nsh_base::dialog()
-                .test_id("wish-import-dialog")
-                .role(AccessibilityRole::AlertDialog)
-                .label("选择 UIGF 导入归属")
-                .close_on_escape(true)
-                .close_on_backdrop_press(false)
-                .on_cancel(move || cancel_modal.cancel_pending())
-                .flex_1()
-                .w_full()
-                .h_full()
-                .bg(backdrop_color)
-                .items_center()
-                .justify_center()
-                .p_4()
-                .child(
+                let body_controls = content_controls.clone();
+                let body_pending = content_pending.clone();
+                let body = scroll().flex_1().min_h(px(0.0)).w_full().child(
                     view()
-                        .test_id("wish-import-card")
                         .w_full()
-                        .max_w(px(560.0))
-                        .max_h(relative(1.0))
-                        .p(px(24.0))
+                        .min_w(px(0.0))
                         .gap(px(12.0))
-                        .rounded(px(6.0))
-                        .bg(CARD)
-                        .border_1()
-                        .border_color(BORDER)
-                        .flex_col()
-                        .child(card_heading("选择 UIGF 导入归属").w_full().min_w(px(0.0)))
                         .child(
-                            scroll().flex_1().min_h(px(0.0)).w_full().child(
-                                view()
-                                    .w_full()
-                                    .min_w(px(0.0))
-                                    .gap(px(12.0))
-                                    .child(
-                                        muted_text(format!("来源文件：{}", pending.source_path))
-                                            .w_full()
-                                            .min_w(px(0.0)),
-                                    )
-                                    .child(
-                                        muted_text(format!(
-                                            "来源格式：UIGF {}",
-                                            pending.archive.version
-                                        ))
-                                        .tabular_nums()
-                                        .w_full()
-                                        .min_w(px(0.0)),
-                                    )
-                                    .child((!pending.archive.skipped.is_empty()).then(|| {
-                                        muted_text(format!(
-                                            "已跳过其他游戏数据：{}",
-                                            pending.archive.skipped.join("、")
-                                        ))
-                                        .w_full()
-                                        .min_w(px(0.0))
-                                    }))
-                                    .child(body_controls.pending_body(&body_pending, profile)),
-                            ),
+                            muted_text(format!("来源文件：{}", content_pending.source_path))
+                                .w_full()
+                                .min_w(px(0.0)),
                         )
                         .child(
-                            view()
-                                .w_full()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_end()
-                                .gap(px(8.0))
-                                .child(cancel_button.test_id("wish-import-cancel"))
-                                .child(confirm_button),
-                        ),
-                )
-        })
+                            muted_text(format!(
+                                "来源格式：UIGF {}",
+                                content_pending.archive.version
+                            ))
+                            .tabular_nums()
+                            .w_full()
+                            .min_w(px(0.0)),
+                        )
+                        .child((!content_pending.archive.skipped.is_empty()).then(|| {
+                            muted_text(format!(
+                                "已跳过其他游戏数据：{}",
+                                content_pending.archive.skipped.join("、")
+                            ))
+                            .w_full()
+                            .min_w(px(0.0))
+                        }))
+                        .child(body_controls.pending_body(&body_pending, profile)),
+                );
+                DialogContent::new(body, vec![confirm_button])
+            },
+        )
     }
 }
 
@@ -1681,11 +1635,6 @@ fn record_table(
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let position = browser.page_position.get();
-    let index = if position.uid == uid {
-        position.index
-    } else {
-        0
-    };
     let filtered = statistics::filter_records(
         records,
         &RecordFilter {
@@ -1703,16 +1652,25 @@ fn record_table(
         );
     }
     let total = filtered.len();
-    let page_count = total.div_ceil(PAGE_SIZE);
-    let index = index.min(page_count - 1);
-    let previous_uid = uid.to_owned();
-    let next_uid = uid.to_owned();
+    let window = PageWindow::new(
+        total,
+        PAGE_SIZE,
+        if position.uid == uid {
+            position.index
+        } else {
+            0
+        },
+    );
+    let page_uid = uid.to_owned();
+    let pager = PagerProps::new(window)
+        .id_prefix("wish-detail")
+        .hide_unavailable();
     view()
         .gap_2()
         .child(
             control_text(format!(
-                "共 {total} 条 · 第 {}/{page_count} 页 · 时间 UTC+8",
-                index + 1
+                "共 {total} 条 · {} · 时间 UTC+8",
+                page_status_text_compact(window)
             ))
             .tabular_nums(),
         )
@@ -1728,43 +1686,18 @@ fn record_table(
                         .min_w(px(super::DETAIL_TABLE_MIN_WIDTH))
                         .gap_1()
                         .child(detail_header())
-                        .children(
-                            filtered
-                                .into_iter()
-                                .skip(index * PAGE_SIZE)
-                                .take(PAGE_SIZE)
-                                .map(|wish| {
-                                    let watermark =
-                                        watermarks.get(&wish.id).map_or("?", String::as_str);
-                                    detail_row(wish, watermark, data, open_library).into_element()
-                                }),
-                        ),
+                        .children(window.slice(&filtered).iter().map(|wish| {
+                            let watermark = watermarks.get(&wish.id).map_or("?", String::as_str);
+                            detail_row(wish, watermark, data, open_library).into_element()
+                        })),
                 ),
         )
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child((index > 0).then(|| {
-                    button("上一页", move || {
-                        browser.page_position.set(PagePosition {
-                            uid: previous_uid.clone(),
-                            index: index - 1,
-                        });
-                    })
-                    .test_id("wish-detail-prev")
-                }))
-                .child((index + 1 < page_count).then(|| {
-                    button("下一页", move || {
-                        browser.page_position.set(PagePosition {
-                            uid: next_uid.clone(),
-                            index: index + 1,
-                        });
-                    })
-                    .test_id("wish-detail-next")
-                })),
-        )
+        .child(pager_buttons(&pager, move |target| {
+            browser.page_position.set(PagePosition {
+                uid: page_uid.clone(),
+                index: target,
+            });
+        }))
 }
 
 fn detail_header() -> View {

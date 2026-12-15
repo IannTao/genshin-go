@@ -4,7 +4,10 @@ use super::{
 };
 use crate::{
     accounts::Authorization,
-    community_sign_in::{Clock, Completion, Operation as CommunityOperation, Reward, SignInResult},
+    community_sign_in::{
+        Operation as CommunityOperation, Reward, SignInRequest as CommunitySignInRequest,
+        SignInResult,
+    },
     game_proxy::{
         DisabledReason, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
         ProxyMismatch, WearCommand, WearReport, WearSlotReport, WearSlotStatus,
@@ -15,6 +18,7 @@ use crate::{
     },
     local_db::{AppDataDir, LocalDb},
     profile::VerifiedAccount,
+    sign_in::{Clock, Completion},
 };
 use genshin_go_ui::tokens::{
     ACCENT, BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PAPER,
@@ -45,17 +49,14 @@ struct LayoutMiyoushe {
 }
 
 impl MiyoushePort for LayoutMiyoushe {
-    fn community_clock(&self) -> Option<Clock> {
+    fn sign_in_clock(&self) -> Option<Clock> {
         Some(Clock {
             day: self.day,
             suspended: Duration::ZERO,
         })
     }
 
-    fn community_sign_in(
-        &self,
-        _request: crate::community_sign_in::SignInRequest,
-    ) -> CommunityOperation {
+    fn community_sign_in(&self, _request: CommunitySignInRequest) -> CommunityOperation {
         Box::pin(async {
             Ok(SignInResult {
                 completion: Completion::AlreadySigned,
@@ -157,7 +158,6 @@ fn take_seeded_login_item() -> LoginItemState {
 
 struct LayoutDesktop {
     discovered: Vec<PathBuf>,
-    saved: Option<PathBuf>,
     running: bool,
     login_item: Arc<LayoutLoginItem>,
 }
@@ -165,14 +165,6 @@ struct LayoutDesktop {
 impl DesktopHost for LayoutDesktop {
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
         Ok(self.discovered.clone())
-    }
-
-    fn load_default(&self) -> Result<Option<PathBuf>, String> {
-        Ok(self.saved.clone())
-    }
-
-    fn save_default(&self, _directory: &Path) -> Result<(), String> {
-        Ok(())
     }
 
     fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
@@ -512,7 +504,6 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
             .into_iter()
             .map(PathBuf::from)
             .collect(),
-        saved: props.saved.get_untracked().map(PathBuf::from),
         running: props.running.get_untracked(),
         login_item: take_login_item(props.login_item_id.get_untracked()),
     });
@@ -538,6 +529,18 @@ fn TestLauncher(props: TestLauncherProps) -> impl IntoElement {
     };
     if props.in_memory_settings.get_untracked() {
         runtime = runtime.with_in_memory_settings();
+    }
+    if let Some(saved) = props.saved.get_untracked()
+        && runtime
+            .settings
+            .default_directory()
+            .ok()
+            .flatten()
+            .is_none()
+    {
+        let _ = runtime
+            .settings
+            .set_default_directory(Some(Path::new(&saved)));
     }
     let runtime = runtime
         .with_desktop(desktop)

@@ -13,6 +13,7 @@ use super::{
 };
 use genshin_go_ui::components::{IconSize, alert_banner, card_surface, icon_svg};
 use genshin_go_ui::icons;
+use genshin_go_ui::pagination::{PageWindow, PagerLayout, PagerProps, page_status_text, pager};
 use genshin_go_ui::tokens::{CONTROL, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, Tone};
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, detail_title, meta_text, muted_text,
@@ -1344,64 +1345,27 @@ fn paged_link_row(
     page: u16,
     page_action: &Rc<dyn Fn(u16)>,
 ) -> View {
-    let pages = entries.len().div_ceil(LINK_PAGE_SIZE).max(1);
-    let current = usize::from(page).min(pages - 1);
-    let start = current * LINK_PAGE_SIZE;
-    let end = (start + LINK_PAGE_SIZE).min(entries.len());
+    let window = PageWindow::new(entries.len(), LINK_PAGE_SIZE, usize::from(page));
     let mut row = view()
         .gap_2()
-        .child(link_row(context, &entries[start..end], prefix));
-    if pages <= 1 {
+        .child(link_row(context, window.slice(entries), prefix));
+    if window.pages <= 1 {
         return row;
     }
-    let previous = page_action.clone();
-    let next = page_action.clone();
-    let previous_page = u16::try_from(current.saturating_sub(1)).unwrap_or_default();
-    let next_page = u16::try_from((current + 1).min(pages - 1)).unwrap_or_default();
-    row = row.child(
-        view()
-            .test_id(&format!("{scope}-pager"))
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(
-                meta_text(format!(
-                    "共 {} 项 · 第 {} / {pages} 页",
-                    entries.len(),
-                    current + 1
-                ))
-                .tabular_nums()
-                .test_id(&format!("{scope}-status")),
-            )
-            .child(pager_chip(
-                "上一页",
-                &format!("{scope}-prev"),
-                current > 0,
-                move || previous(previous_page),
+    let action = page_action.clone();
+    row = row.child(pager(
+        &PagerProps::new(window)
+            .id_prefix(scope)
+            .status_text(format!(
+                "共 {} 项 · {}",
+                window.total,
+                page_status_text(window)
             ))
-            .child(pager_chip(
-                "下一页",
-                &format!("{scope}-next"),
-                current + 1 < pages,
-                move || next(next_page),
-            )),
-    );
+            .status_test_id(&format!("{scope}-status"))
+            .layout(PagerLayout::Inline),
+        move |target| action(u16::try_from(target).unwrap_or_default()),
+    ));
     row
-}
-
-fn pager_chip(label: &str, test_id: &str, enabled: bool, action: impl Fn() + 'static) -> View {
-    action_button(label.to_owned(), action)
-        .test_id(test_id)
-        .h(px(28.0))
-        .px_2()
-        .py_1()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(BORDER)
-        .bg(CARD)
-        .text_color(if enabled { INK } else { MUTED_INK })
-        .disabled(!enabled)
 }
 
 fn link_chip(context: &DetailContext, label: String, test_id: &str, target: EntryRef) -> View {

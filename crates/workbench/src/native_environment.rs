@@ -1,7 +1,7 @@
 #[cfg(target_os = "windows")]
 use crate::launcher::MiyoushePort;
 use crate::launcher::{DesktopHost, DirectoryChoice, DirectoryPurpose, GameLaunch};
-use genshin_go_core::settings::{load_at, save_at};
+use crate::settings::Settings;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -66,18 +66,17 @@ impl MiyoushePort for NativeMiyousheAdapter {
         Box::pin(async move { crate::account_service::check(&authorization, &device_id).await })
     }
 
-    fn community_clock(&self) -> Option<crate::community_sign_in::Clock> {
-        community_clock()
+    fn sign_in_clock(&self) -> Option<crate::sign_in::Clock> {
+        sign_in_clock()
     }
 
     fn community_sign_in(
         &self,
-        request: crate::community_sign_in::SignInRequest,
-    ) -> crate::community_sign_in::Operation {
+        request: genshin_go_core::miyoushe::community_sign_in::SignInRequest,
+    ) -> genshin_go_core::miyoushe::community_sign_in::Operation {
         Box::pin(async move {
-            let transport = shared_transport().map_err(|_| {
-                crate::community_sign_in::Failure::Other("无法初始化米游社签到".into())
-            })?;
+            let transport = shared_transport()
+                .map_err(|_| crate::sign_in::Failure::Other("无法初始化米游社签到".into()))?;
             genshin_go_core::miyoushe::community_sign_in::sign_in(transport, request).await
         })
     }
@@ -87,9 +86,8 @@ impl MiyoushePort for NativeMiyousheAdapter {
         request: crate::game_sign_in::GameSignInRequest,
     ) -> crate::game_sign_in::Operation {
         Box::pin(async move {
-            let transport = shared_transport().map_err(|_| {
-                crate::community_sign_in::Failure::Other("无法初始化米游社游戏签到".into())
-            })?;
+            let transport = shared_transport()
+                .map_err(|_| crate::sign_in::Failure::Other("无法初始化米游社游戏签到".into()))?;
             genshin_go_core::miyoushe::game_sign_in::sign_in(transport, request).await
         })
     }
@@ -118,7 +116,7 @@ fn shared_transport() -> Result<&'static genshin_go_core::miyoushe::Client, Stri
     unsafe_code,
     reason = "Windows clock queries take no arguments and return counts by value"
 )]
-fn community_clock() -> Option<crate::community_sign_in::Clock> {
+fn sign_in_clock() -> Option<crate::sign_in::Clock> {
     use windows::Win32::System::WindowsProgramming::{
         QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
     };
@@ -126,7 +124,7 @@ fn community_clock() -> Option<crate::community_sign_in::Clock> {
     // These clocks share the same epoch and tick size. Only the first includes sleep.
     let ticks =
         unsafe { QueryInterruptTimePrecise().saturating_sub(QueryUnbiasedInterruptTimePrecise()) };
-    Some(crate::community_sign_in::Clock {
+    Some(crate::sign_in::Clock {
         day,
         suspended: std::time::Duration::from_nanos(ticks.saturating_mul(100)),
     })
@@ -134,18 +132,15 @@ fn community_clock() -> Option<crate::community_sign_in::Clock> {
 
 pub(crate) struct NativeDesktopHost {
     app_data: Result<crate::local_db::AppDataDir, String>,
+    settings: Settings,
 }
 
 impl NativeDesktopHost {
-    pub(crate) fn new(app_data: Result<crate::local_db::AppDataDir, String>) -> Self {
-        Self { app_data }
-    }
-
-    fn settings_path(&self) -> Result<PathBuf, String> {
-        self.app_data
-            .as_ref()
-            .map(crate::local_db::AppDataDir::settings_path)
-            .map_err(Clone::clone)
+    pub(crate) fn new(
+        app_data: Result<crate::local_db::AppDataDir, String>,
+        settings: Settings,
+    ) -> Self {
+        Self { app_data, settings }
     }
 }
 
@@ -218,18 +213,6 @@ pub(crate) fn normalize_directory(directory: &Path) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-pub(crate) fn save_default_at(destination: &Path, directory: &Path) -> Result<(), String> {
-    let loaded = load_at(destination);
-    if loaded.read_only {
-        return Err(loaded
-            .notice_message()
-            .unwrap_or_else(|| "设置来自更新版本，请升级启动器后再修改。".to_owned()));
-    }
-    let mut settings = loaded.settings;
-    settings.set_default_directory(Some(directory));
-    save_at(destination, &settings)
-}
-
 impl DesktopHost for NativeDesktopHost {
     fn discover(&self) -> Result<Vec<PathBuf>, String> {
         #[cfg(target_os = "windows")]
@@ -260,22 +243,6 @@ impl DesktopHost for NativeDesktopHost {
         {
             Ok(Vec::new())
         }
-    }
-
-    fn load_default(&self) -> Result<Option<PathBuf>, String> {
-        let path = self.settings_path()?;
-        let loaded = load_at(&path);
-        if loaded.read_only {
-            return Err(loaded
-                .notice_message()
-                .unwrap_or_else(|| "设置来自更新版本，请升级启动器后再修改。".to_owned()));
-        }
-        Ok(loaded.settings.default_directory().map(Path::to_path_buf))
-    }
-
-    fn save_default(&self, directory: &Path) -> Result<(), String> {
-        let destination = self.settings_path()?;
-        save_default_at(&destination, directory)
     }
 
     fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
@@ -458,17 +425,17 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
         control: crate::game_install::InstallControl,
     ) -> crate::game_install::InstallOperation {
         let app_data = self.app_data.clone();
+        let settings = self.settings.clone();
         Box::pin(async move {
             let app_data = app_data?;
             let runtime = tokio::runtime::Handle::current();
             tokio::task::spawn_blocking(move || {
-                let settings = app_data.settings_path();
                 crate::game_install::windows::install(
                     &app_data,
                     parent.as_deref(),
                     &control,
                     &runtime,
-                    |dir| save_default_at(&settings, dir),
+                    |dir| settings.set_default_directory(Some(dir)).map(|_| ()),
                 )
             })
             .await
@@ -888,7 +855,7 @@ mod tests {
             root.join("config.ini"),
             "[launcher]\ngame_install_path=原神 Game\n",
         )?;
-        let desktop = NativeDesktopHost::new(AppDataDir::new(&root));
+        let desktop = NativeDesktopHost::new(AppDataDir::new(&root), Settings::memory());
         let expected = desktop.validate(&game)?;
         assert_eq!(desktop.validate(&root)?, expected);
         fs::write(
@@ -900,23 +867,24 @@ mod tests {
     }
 
     #[test]
-    fn saved_default_survives_a_new_native_desktop_and_can_be_replaced()
+    fn saved_default_survives_a_new_settings_reader_and_can_be_replaced()
     -> Result<(), Box<dyn std::error::Error>> {
         let root = sandbox()?;
         let app_data = AppDataDir::new(root.join("config"))?;
-        let settings = app_data.settings_path();
-        let first = NativeDesktopHost::new(Ok(app_data.clone()));
-        assert_eq!(first.load_default()?, None);
+        let path = app_data.settings_path();
+        let first = Settings::open(&path);
+        assert_eq!(first.default_directory()?, None);
         let game = installation(&root)?;
-        let game = first.validate(&game)?;
-        first.save_default(&game)?;
-        let reopened = NativeDesktopHost::new(Ok(app_data));
-        assert_eq!(reopened.load_default()?, Some(game.clone()));
+        let game = validate_installation(&game)?;
+        first.set_default_directory(Some(&game))?;
+        let reopened = Settings::open(&path);
+        assert_eq!(reopened.default_directory()?, Some(game.clone()));
         let other = root.join("another installation");
-        reopened.save_default(&other)?;
-        assert_eq!(first.load_default()?, Some(other));
-        fs::write(settings, b"corrupt json")?;
-        assert_eq!(reopened.load_default()?, Some(game));
+        reopened.set_default_directory(Some(&other))?;
+        assert_eq!(reopened.default_directory()?, Some(other));
+        fs::write(&path, b"corrupt json")?;
+        let recovered = Settings::open(&path);
+        assert_eq!(recovered.default_directory()?, Some(game));
         Ok(())
     }
 
@@ -924,7 +892,7 @@ mod tests {
     fn native_desktop_rejects_missing_game_files() -> Result<(), Box<dyn std::error::Error>> {
         let root = sandbox()?;
         let game = installation(&root)?;
-        let desktop = NativeDesktopHost::new(AppDataDir::new(&root));
+        let desktop = NativeDesktopHost::new(AppDataDir::new(&root), Settings::memory());
         fs::remove_file(game.join("YuanShen.exe"))?;
         assert!(desktop.validate(&game).is_err());
         Ok(())
