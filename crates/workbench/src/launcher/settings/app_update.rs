@@ -3,7 +3,10 @@
 
 use super::super::DesktopHost;
 use super::SettingsStore;
-use crate::app_update::{AppUpdateService, CheckOutcome, InstallOutcome, UpdatePhase, UpdateState};
+use crate::app_update::{
+    AppUpdateService, CheckOutcome, InstallOutcome, UpdateError, UpdateFailureKind, UpdatePhase,
+    UpdateState,
+};
 use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::UpdateChannel;
 use genshin_go_ui::keyboard::FocusHandle;
@@ -14,7 +17,7 @@ use std::{cell::Cell, future::Future, pin::Pin, rc::Rc, time::Duration};
 /// Public release page offered when the app cannot install its own update.
 const APP_RELEASE_URL: &str = "https://github.com/IannTao/genshin-go/releases";
 
-type UpdateFuture = Pin<Box<dyn Future<Output = Result<CheckOutcome, String>> + 'static>>;
+type UpdateFuture = Pin<Box<dyn Future<Output = Result<CheckOutcome, UpdateError>> + 'static>>;
 
 /// Async backend seam for the update service so controller transitions can be tested.
 trait AppUpdateDriver: 'static {
@@ -23,8 +26,8 @@ trait AppUpdateDriver: 'static {
     fn check_after_channel_switch(&self, channel: UpdateChannel) -> UpdateFuture;
     fn cancel(&self) -> bool;
     fn skip_version(&self, version: &str);
-    fn install_downloaded(&self) -> Result<InstallOutcome, String>;
-    fn rollback(&self) -> Result<InstallOutcome, String>;
+    fn install_downloaded(&self) -> Result<InstallOutcome, UpdateError>;
+    fn rollback(&self) -> Result<InstallOutcome, UpdateError>;
 }
 
 impl AppUpdateDriver for AppUpdateService {
@@ -50,11 +53,11 @@ impl AppUpdateDriver for AppUpdateService {
         AppUpdateService::skip_version(self, version);
     }
 
-    fn install_downloaded(&self) -> Result<InstallOutcome, String> {
+    fn install_downloaded(&self) -> Result<InstallOutcome, UpdateError> {
         AppUpdateService::install_downloaded(self)
     }
 
-    fn rollback(&self) -> Result<InstallOutcome, String> {
+    fn rollback(&self) -> Result<InstallOutcome, UpdateError> {
         AppUpdateService::rollback(self)
     }
 }
@@ -115,7 +118,7 @@ impl AppUpdateViewState {
 
     fn apply_install_outcome(
         &mut self,
-        result: Result<InstallOutcome, String>,
+        result: Result<InstallOutcome, UpdateError>,
         quit_after_start: bool,
     ) -> bool {
         match result {
@@ -128,13 +131,13 @@ impl AppUpdateViewState {
                 quit_after_start
             }
             Err(error) => {
-                self.message = Some(danger(friendly_update_failure(&error)));
+                self.message = Some(danger(error.player_message()));
                 false
             }
         }
     }
 
-    fn apply_rollback_outcome(&mut self, result: Result<InstallOutcome, String>) -> bool {
+    fn apply_rollback_outcome(&mut self, result: Result<InstallOutcome, UpdateError>) -> bool {
         match result {
             Ok(InstallOutcome::Simulated) => {
                 self.message = Some(Notice::success("已模拟回滚。"));
@@ -145,7 +148,7 @@ impl AppUpdateViewState {
                 true
             }
             Err(error) => {
-                self.message = Some(danger(friendly_update_failure(&error)));
+                self.message = Some(danger(error.player_message()));
                 false
             }
         }
@@ -426,44 +429,6 @@ pub(super) fn update_status_text(state: &UpdateState) -> String {
     }
 }
 
-pub(super) fn update_failure_needs_release(message: &str) -> bool {
-    message.contains("目录不可写") || message.contains("不支持应用内")
-}
-
-pub(super) fn friendly_update_failure(message: &str) -> String {
-    if message.contains("目录不可写") {
-        "当前目录不可写，请从发布页手动下载新版本。".into()
-    } else if update_failure_needs_release(message) {
-        "当前安装方式不支持应用内更新，请从发布页手动下载新版本。".into()
-    } else if message.contains("空间不足") || message.contains("磁盘空间") {
-        "磁盘空间不足，请清理空间后重试。".into()
-    } else if message.contains("窗口") || message.contains("占用") || message.contains("更新锁")
-    {
-        "另一个启动器窗口正在更新，请关闭其他窗口后重试。".into()
-    } else if message.contains("下载更新超时") {
-        "下载更新超时，请检查网络后重试；已下载的部分会保留。".into()
-    } else if message.contains("超时") {
-        "检查更新超时，请检查网络后重试。".into()
-    } else if message.contains("读取更新清单") || message.contains("更新清单") {
-        "更新信息读取失败，请检查网络后重试。".into()
-    } else if message.contains("读取")
-        || message.contains("读盘")
-        || message.contains("写入更新包")
-        || message.contains("保存更新包")
-    {
-        "读取或保存更新文件失败，请检查磁盘后重试。".into()
-    } else if message.contains("下载更新失败") {
-        "下载更新失败，请检查网络后重试。".into()
-    } else if message.contains("取消")
-        || message.contains("已不存在")
-        || message.contains("重新检查")
-    {
-        message.to_owned()
-    } else {
-        "更新未完成，请检查网络后重试。".into()
-    }
-}
-
 pub(super) fn update_skip_version(state: &UpdateState) -> Option<String> {
     let version = state.version.clone()?;
     if state.skipped_version.as_deref() == Some(version.as_str()) {
@@ -480,9 +445,17 @@ fn update_message_text(state: &AppUpdateViewState) -> Option<Notice> {
         return Some(notice);
     }
     if state.update.phase == UpdatePhase::Failed {
-        return Some(danger(friendly_update_failure(
-            state.update.message.as_deref().unwrap_or_default(),
-        )));
+        let message = state.update.failure.map_or_else(
+            || {
+                state
+                    .update
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| UpdateFailureKind::Other.player_message().to_owned())
+            },
+            |kind| kind.player_message().to_owned(),
+        );
+        return Some(danger(message));
     }
     state
         .update
@@ -502,41 +475,52 @@ mod tests {
     #[test]
     fn update_failure_copy_names_the_read_only_directory() {
         assert_eq!(
-            friendly_update_failure("当前目录不可写，请从发布页手动下载新版本"),
+            UpdateFailureKind::ReadOnlyDirectory.player_message(),
             "当前目录不可写，请从发布页手动下载新版本。"
         );
         assert_eq!(
-            friendly_update_failure("当前运行方式不支持应用内更新，请从发布页手动下载"),
+            UpdateFailureKind::UnsupportedInstall.player_message(),
             "当前安装方式不支持应用内更新，请从发布页手动下载新版本。"
         );
+        assert!(UpdateFailureKind::ReadOnlyDirectory.requires_release());
+        assert!(UpdateFailureKind::UnsupportedInstall.requires_release());
     }
 
     #[test]
     fn update_failure_copy_distinguishes_timeout_disk_and_other_windows() {
         assert_eq!(
-            friendly_update_failure("下载更新超时"),
+            UpdateFailureKind::DownloadTimeout.player_message(),
             "下载更新超时，请检查网络后重试；已下载的部分会保留。"
         );
         assert_eq!(
-            friendly_update_failure("读取更新清单失败：connection reset"),
-            "更新信息读取失败，请检查网络后重试。"
+            UpdateFailureKind::CheckTimeout.player_message(),
+            "检查更新超时，请检查网络后重试。"
         );
         assert_eq!(
-            friendly_update_failure("读取续传文件失败：磁盘 I/O 错误"),
+            UpdateFailureKind::CheckFailed.player_message(),
+            "检查更新失败，请检查网络后重试。"
+        );
+        assert_eq!(
+            UpdateFailureKind::ManifestInvalid.player_message(),
+            "更新信息无效，请稍后重试。"
+        );
+        assert_eq!(
+            UpdateFailureKind::Storage.player_message(),
             "读取或保存更新文件失败，请检查磁盘后重试。"
         );
         assert_eq!(
-            friendly_update_failure("另一个 Genshin-Go 窗口正在安装更新，请关闭其他窗口后重试"),
+            UpdateFailureKind::Busy.player_message(),
             "另一个启动器窗口正在更新，请关闭其他窗口后重试。"
         );
         assert_eq!(
-            friendly_update_failure("更新文件正被占用，请关闭其他 Genshin-Go 窗口后重试"),
-            "另一个启动器窗口正在更新，请关闭其他窗口后重试。"
+            UpdateFailureKind::DiskFull.player_message(),
+            "磁盘空间不足，请清理空间后重试。"
         );
         assert_eq!(
-            friendly_update_failure("未知内部错误 status=500"),
-            "更新未完成，请检查网络后重试。"
+            UpdateFailureKind::Other.player_message(),
+            "更新未完成，请稍后重试。"
         );
+        assert!(!UpdateFailureKind::CheckTimeout.requires_release());
     }
 
     #[test]
@@ -578,7 +562,10 @@ mod tests {
             Some(Notice::info("正在退出并安装更新，重启后会运行新版本。"))
         );
         assert!(!state.apply_install_outcome(Ok(InstallOutcome::Started), false));
-        assert!(!state.apply_install_outcome(Err("当前目录不可写".into()), true));
+        assert!(!state.apply_install_outcome(
+            Err(UpdateError::new(UpdateFailureKind::ReadOnlyDirectory)),
+            true
+        ));
         assert_eq!(
             state.message,
             Some(danger("当前目录不可写，请从发布页手动下载新版本。"))
@@ -595,11 +582,10 @@ mod tests {
             state.message,
             Some(Notice::info("正在退出并回滚，重启后会运行旧版本。"))
         );
-        assert!(!state.apply_rollback_outcome(Err("没有可回滚的版本".into())));
-        assert_eq!(
-            state.message,
-            Some(danger("更新未完成，请检查网络后重试。"))
-        );
+        assert!(!state.apply_rollback_outcome(Err(UpdateError::new(
+            UpdateFailureKind::RollbackUnavailable
+        ))));
+        assert_eq!(state.message, Some(danger("没有可回滚的版本。")));
 
         state.clear_message();
         state.apply_cancel(true);
@@ -682,12 +668,12 @@ mod tests {
     fn message_text_prefers_transient_notice_and_friendly_failure() {
         let mut state = AppUpdateViewState::new(UpdateState {
             phase: UpdatePhase::Failed,
-            message: Some("读取更新清单失败".into()),
+            failure: Some(UpdateFailureKind::CheckFailed),
             ..UpdateState::default()
         });
         assert_eq!(
             update_message_text(&state),
-            Some(danger("更新信息读取失败，请检查网络后重试。"))
+            Some(danger("检查更新失败，请检查网络后重试。"))
         );
         state.message = Some(Notice::success("已模拟回滚。"));
         assert_eq!(

@@ -7,25 +7,26 @@
 use std::{fmt, future::Future, time::Duration};
 
 /// Client settings shared by every bounded download.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
     /// User agent sent with every request.
-    pub user_agent: &'static str,
+    pub user_agent: String,
     /// Maximum number of redirects followed.
     pub redirect_limit: usize,
     /// Connect timeout.
     pub connect_timeout: Duration,
-    /// Whole-request timeout.
-    pub timeout: Duration,
+    /// Whole-request timeout; `None` leaves long streaming transfers to their
+    /// caller's idle timeout while still bounding the connect phase.
+    pub timeout: Option<Duration>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            user_agent: "Genshin-Go",
+            user_agent: "Genshin-Go".to_owned(),
             redirect_limit: 5,
             connect_timeout: Duration::from_secs(8),
-            timeout: Duration::from_secs(30),
+            timeout: Some(Duration::from_secs(30)),
         }
     }
 }
@@ -90,17 +91,68 @@ pub trait Transport {
     ) -> impl Future<Output = Result<Vec<u8>, Error>> + Send;
 }
 
+/// One accepted streaming response, already checked for a success status.
+pub struct Response {
+    status: u16,
+    content_range_start: Option<u64>,
+    chunks: futures_util::stream::BoxStream<'static, Result<Vec<u8>, Error>>,
+}
+
+impl Response {
+    /// Returns the HTTP success status (`200` or `206`).
+    pub const fn status(&self) -> u16 {
+        self.status
+    }
+
+    /// Returns the first byte offset advertised by a `206` `Content-Range`.
+    pub const fn content_range_start(&self) -> Option<u64> {
+        self.content_range_start
+    }
+
+    /// Consumes the response into bounded body chunks.
+    pub fn into_chunks(self) -> futures_util::stream::BoxStream<'static, Result<Vec<u8>, Error>> {
+        self.chunks
+    }
+}
+
+/// One bounded streaming GET seam, used by resumable and large downloads.
+pub trait StreamTransport {
+    /// Opens one GET response, optionally resuming at `range_start`, and
+    /// enforces `max_bytes` across the response body.
+    fn open(
+        &self,
+        url: &str,
+        range_start: Option<u64>,
+        max_bytes: usize,
+    ) -> impl Future<Output = Result<Response, Error>> + Send;
+}
+
 /// Reqwest-backed transport adapter.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Client {
     config: Config,
 }
 
 impl Client {
     /// Creates one adapter with explicit client settings.
-    pub const fn new(config: Config) -> Self {
+    pub fn new(config: Config) -> Self {
         Self { config }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn build_client(config: &Config) -> Result<reqwest::Client, Error> {
+    let mut builder = reqwest::Client::builder()
+        .user_agent(config.user_agent.as_str())
+        .redirect(reqwest::redirect::Policy::limited(config.redirect_limit))
+        .connect_timeout(config.connect_timeout);
+    if let Some(timeout) = config.timeout {
+        builder = builder.timeout(timeout);
+    }
+    builder.build().map_err(|error| {
+        log::warn!("创建网络客户端失败：{error}");
+        Error::Client
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -112,19 +164,10 @@ impl Transport for Client {
     ) -> impl Future<Output = Result<Vec<u8>, Error>> + Send {
         use futures_util::StreamExt as _;
 
-        let config = self.config;
+        let config = self.config.clone();
         let url = url.to_owned();
         async move {
-            let client = reqwest::Client::builder()
-                .user_agent(config.user_agent)
-                .redirect(reqwest::redirect::Policy::limited(config.redirect_limit))
-                .connect_timeout(config.connect_timeout)
-                .timeout(config.timeout)
-                .build()
-                .map_err(|error| {
-                    log::warn!("创建网络客户端失败：{error}");
-                    Error::Client
-                })?;
+            let client = build_client(&config)?;
             let response = client
                 .get(&url)
                 .send()
@@ -155,6 +198,77 @@ impl Transport for Client {
 }
 
 #[cfg(target_os = "windows")]
+impl StreamTransport for Client {
+    fn open(
+        &self,
+        url: &str,
+        range_start: Option<u64>,
+        max_bytes: usize,
+    ) -> impl Future<Output = Result<Response, Error>> + Send {
+        use futures_util::StreamExt as _;
+
+        let config = self.config.clone();
+        let url = url.to_owned();
+        async move {
+            let client = build_client(&config)?;
+            let mut request = client.get(&url);
+            if let Some(offset) = range_start {
+                request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
+            }
+            let response = request.send().await.map_err(|error| classify(&error))?;
+            let status = response.status().as_u16();
+            if !(200..300).contains(&status) {
+                return Err(Error::from_status(status));
+            }
+            if response
+                .content_length()
+                .is_some_and(|length| length > max_bytes as u64)
+            {
+                return Err(Error::TooLarge { limit: max_bytes });
+            }
+            let content_range_start = response
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(content_range_start);
+            let chunks = response
+                .bytes_stream()
+                .map(|chunk| match chunk {
+                    Ok(chunk) => Ok(chunk.to_vec()),
+                    Err(error) => Err(classify(&error)),
+                })
+                .scan(0_usize, move |seen, chunk| {
+                    let next = match chunk {
+                        Ok(bytes) => {
+                            if seen.saturating_add(bytes.len()) > max_bytes {
+                                Some(Err(Error::TooLarge { limit: max_bytes }))
+                            } else {
+                                *seen = seen.saturating_add(bytes.len());
+                                Some(Ok(bytes))
+                            }
+                        }
+                        Err(error) => Some(Err(error)),
+                    };
+                    std::future::ready(next)
+                })
+                .boxed();
+            Ok(Response {
+                status,
+                content_range_start,
+                chunks,
+            })
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn content_range_start(value: &str) -> Option<u64> {
+    let rest = value.trim().strip_prefix("bytes ")?;
+    let start = rest.split('-').next()?;
+    start.parse().ok()
+}
+
+#[cfg(target_os = "windows")]
 fn classify(error: &reqwest::Error) -> Error {
     if error.is_timeout() {
         Error::Timeout
@@ -173,6 +287,18 @@ impl Transport for Client {
         _url: &str,
         _max_bytes: usize,
     ) -> impl Future<Output = Result<Vec<u8>, Error>> + Send {
+        async { Err(Error::Unsupported) }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+impl StreamTransport for Client {
+    fn open(
+        &self,
+        _url: &str,
+        _range_start: Option<u64>,
+        _max_bytes: usize,
+    ) -> impl Future<Output = Result<Response, Error>> + Send {
         async { Err(Error::Unsupported) }
     }
 }

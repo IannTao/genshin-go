@@ -105,7 +105,6 @@ $previousPluginCatalog = $env:GENSHIN_GO_PLUGIN_CATALOG
 $previousGameData = $env:GENSHIN_GO_GAME_DATA
 $previousEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
 $previousEncyclopediaUrl = $env:GENSHIN_GO_ENCYCLOPEDIA_URL
-$previousEncyclopediaFixture = $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE
 $previousEncyclopediaAutoRefresh = $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH
 $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
@@ -163,7 +162,6 @@ try {
     $env:GENSHIN_GO_GAME_DATA = $gameData
     Remove-Item Env:GENSHIN_GO_ENCYCLOPEDIA -ErrorAction SilentlyContinue
     $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia-v3.json'
-    $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE = 'valid,corrupt,timeout'
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $captureFixture
@@ -248,7 +246,6 @@ try {
     $env:GENSHIN_GO_GAME_DATA = $previousGameData
     $env:GENSHIN_GO_ENCYCLOPEDIA = $previousEncyclopedia
     $env:GENSHIN_GO_ENCYCLOPEDIA_URL = $previousEncyclopediaUrl
-    $env:GENSHIN_GO_ENCYCLOPEDIA_FIXTURE = $previousEncyclopediaFixture
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = $previousEncyclopediaAutoRefresh
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture

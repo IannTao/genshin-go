@@ -6,9 +6,6 @@ use nsh_core::prelude::*;
 
 pub(crate) use genshin_go_core::player_error::{io, json, local_db};
 
-#[cfg(target_os = "windows")]
-pub(crate) use genshin_go_core::player_error::reqwest;
-
 /// One page-level status message paired with its semantic tone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Notice {
