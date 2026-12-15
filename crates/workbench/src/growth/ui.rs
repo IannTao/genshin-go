@@ -3,14 +3,14 @@ use super::{
     requirements, store, weapon,
 };
 use crate::encyclopedia::{Data, EntryRef};
-use crate::error_text::{danger, local_db, notice_banner, status_banner};
+use crate::error_text::{
+    Notice, danger, local_db, notice_banner, notice_banner_with_id, status_notice,
+};
 use crate::local_db::LocalDb;
 use genshin_go_ui::components::{
-    action_button, alert_banner_with_id, button, empty_state, secondary_button_style,
-    selectable_button, styled_input,
+    action_button, button, empty_state, secondary_button_style, selectable_button, styled_input,
 };
 use genshin_go_ui::pagination::{PageState, PagerLayout, PagerProps, page_status_text, pager};
-use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::control_text;
 use nsh_core::element::Input;
 use nsh_core::prelude::*;
@@ -325,7 +325,7 @@ struct Draft {
     kind: Kind,
     current: Signal<[String; 5]>,
     target: Signal<[String; 5]>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 }
 
 fn editor(planner: &Planner, index: usize) -> View {
@@ -342,7 +342,7 @@ fn editor(planner: &Planner, index: usize) -> View {
         kind: planner.kind,
         current: signal(display(plan.current)),
         target: signal(display(plan.target)),
-        message: signal(String::new()),
+        message: signal(None),
     };
     let preview = planner.clone();
     let stock_planner = planner.clone();
@@ -413,7 +413,7 @@ fn editor(planner: &Planner, index: usize) -> View {
                     selected.set(None);
                 })),
         )
-        .child(status_banner(draft.message))
+        .child(status_notice(draft.message))
 }
 
 fn snapshot_source(
@@ -442,10 +442,9 @@ fn snapshot_source(
                 .child(button("前往背包仓库", move || open_inventory()));
         }
         Err(error) => {
-            column = column.child(alert_banner_with_id(
+            column = column.child(notice_banner_with_id(
                 "growth-stock-error",
-                Tone::Danger,
-                format!("无法读取材料快照：{}", local_db(error)),
+                &danger(format!("无法读取材料快照：{}", local_db(error))),
             ));
         }
     }
@@ -493,10 +492,10 @@ fn save(planner: &Planner, index: usize, draft: Draft) {
         });
         Ok::<_, String>(())
     })();
-    draft.message.set(match result {
-        Ok(()) => format!("已保存{}的养成计划", item.name),
-        Err(error) => local_db(&error).to_owned(),
-    });
+    draft.message.set(Some(match result {
+        Ok(()) => Notice::success(format!("已保存{}的养成计划", item.name)),
+        Err(error) => danger(local_db(&error)),
+    }));
 }
 
 fn progress_fields(key: &str, state: &str, fields: Signal<[String; 5]>, draft: Draft) -> View {
@@ -515,7 +514,7 @@ fn progress_fields(key: &str, state: &str, fields: Signal<[String; 5]>, draft: D
                     .value(move || fields.with(|fields| fields[index].clone()))
                     .on_change(move |value: &str| {
                         fields.update(|fields| value.clone_into(&mut fields[index]));
-                        draft.message.set(String::new());
+                        draft.message.set(None);
                     }),
                 )
                 .into_element()

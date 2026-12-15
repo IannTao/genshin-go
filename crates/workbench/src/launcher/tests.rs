@@ -1,6 +1,6 @@
 use super::{
     DesktopHost, LoginItemRead, LoginItemState, LoginItemWrite, MiyoushePort, PlaytimeSample,
-    SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, WorkbenchRuntime, launcher,
+    WorkbenchRuntime, launcher,
 };
 use crate::{
     accounts::Authorization,
@@ -20,6 +20,7 @@ use crate::{
     profile::VerifiedAccount,
     sign_in::{Clock, Completion},
 };
+use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
 use genshin_go_ui::tokens::{
     ACCENT, BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PAPER,
     PRIMARY_BG, PRIMARY_INK, SURFACE, TABLE_HEADER,

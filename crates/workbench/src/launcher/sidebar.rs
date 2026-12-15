@@ -1,4 +1,4 @@
-use super::{Page, WorkbenchAppearance};
+use super::{Page, PreferencesController};
 use genshin_go_ui::components::{
     IconSize, StyledTooltipProps, TooltipOffset, hairline, icon_svg, styled_tooltip,
 };
@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 pub(super) fn sidebar(
     page: Signal<Page>,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     has_desktop: bool,
     download_status: Option<View>,
 ) -> View {
@@ -44,7 +44,7 @@ pub(super) fn sidebar(
         .child(settings)
 }
 
-fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance) -> View {
+fn page_button(page: Signal<Page>, target: Page, appearance: PreferencesController) -> View {
     let selected = move || page.get() == target;
     let meta = target.meta();
     let button = view()
@@ -98,7 +98,7 @@ fn page_button(page: Signal<Page>, target: Page, appearance: WorkbenchAppearance
 pub(super) fn panel<E: IntoElement>(
     page: Signal<Page>,
     target: Page,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     content: impl FnOnce() -> E,
 ) -> Scroll {
     panel_with_actions(page, target, appearance, || None, content)
@@ -108,7 +108,7 @@ pub(super) fn panel<E: IntoElement>(
 pub(super) fn panel_with_actions<E: IntoElement>(
     page: Signal<Page>,
     target: Page,
-    appearance: WorkbenchAppearance,
+    appearance: PreferencesController,
     actions: impl FnOnce() -> Option<View>,
     content: impl FnOnce() -> E,
 ) -> Scroll {

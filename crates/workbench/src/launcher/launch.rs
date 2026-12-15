@@ -1,4 +1,5 @@
 use super::{DesktopHost, GameLaunch, GameProcess, InstallationState, SavedDirectory};
+use crate::error_text::{Notice, danger};
 use crate::plugins::PluginInjection;
 use nsh_core::prelude::*;
 use std::{
@@ -101,7 +102,9 @@ impl GameLauncher {
                         .retain(|directory| directory.as_path() != path);
                     state.candidate = None;
                     state.saved = Some(SavedDirectory::Invalid(path.to_path_buf()));
-                    state.message = format!("启动失败：目录已失效：{error}。请重新选择游戏目录。");
+                    state.message = Some(danger(format!(
+                        "启动失败：目录已失效：{error}。请重新选择游戏目录。"
+                    )));
                 });
                 None
             }
@@ -118,10 +121,11 @@ impl GameLauncher {
     #[cfg(target_os = "windows")]
     async fn run_with_capture(&self, directory: PathBuf) {
         self.state
-            .update(|state| state.message = "正在准备启动游戏".into());
+            .update(|state| state.message = Some(Notice::info("正在准备启动游戏")));
         let prepared = self.capture.prepare().await;
         let Some(current) = self.revalidate(&directory) else {
-            self.capture.finish("游戏启动失败，已结束本次同步");
+            self.capture
+                .finish(Notice::danger("游戏启动失败，已结束本次同步"));
             return;
         };
         if prepared.is_some() {
@@ -139,10 +143,7 @@ impl GameLauncher {
         let current = self.current_directory()?;
         let current = self.validate(&current)?;
         if current != directory {
-            let _ = self.report::<()>(
-                Err("等待期间游戏目录已更换，请重新启动".into()),
-                String::new(),
-            );
+            let _ = self.report::<()>(Err("等待期间游戏目录已更换，请重新启动".into()), None);
             return None;
         }
         Some(current)
@@ -152,36 +153,44 @@ impl GameLauncher {
         let dlls = self.plugins.injectable_dlls();
         if !dlls.is_empty() {
             self.state
-                .update(|state| state.message = "正在启动游戏".into());
+                .update(|state| state.message = Some(Notice::info("正在启动游戏")));
         }
         match resolve_launch(self.desktop.launch_game(directory, &dlls)).await {
-            Ok(process) => self.report(Ok(process), "已请求启动游戏"),
+            Ok(process) => self.report(Ok(process), Some(Notice::success("已请求启动游戏"))),
             Err(error) if !dlls.is_empty() => {
                 log::warn!("插件注入启动失败，改为直接启动游戏：{error}");
                 match resolve_launch(self.desktop.launch_game(directory, &[])).await {
                     Ok(process) => self.report(
                         Ok(process),
-                        format!(
+                        Some(Notice::warning(format!(
                             "插件注入启动失败：{error}。已改为直接启动游戏；可在插件管理关闭注入后重试。"
-                        ),
+                        ))),
                     ),
                     Err(fallback) => self.report(
                         Err(format!("插件注入启动失败：{error}；直接启动也失败：{fallback}")),
-                        String::new(),
+                        None,
                     ),
                 }
             }
-            Err(error) => self.report(Err(error), String::new()),
+            Err(error) => self.report(Err(error), None),
         }
     }
 
-    fn report<T>(&self, result: Result<T, String>, success: impl Into<String>) -> Result<T, ()> {
-        let message = match &result {
-            Ok(_) => success.into(),
-            Err(error) => format!("启动失败：{error}"),
-        };
-        self.state.update(|state| state.message = message);
-        result.map_err(|_| ())
+    fn report<T>(&self, result: Result<T, String>, success: Option<Notice>) -> Result<T, ()> {
+        match result {
+            Ok(value) => {
+                if let Some(notice) = success {
+                    self.state.update(|state| state.message = Some(notice));
+                }
+                Ok(value)
+            }
+            Err(error) => {
+                self.state.update(|state| {
+                    state.message = Some(danger(format!("启动失败：{error}")));
+                });
+                Err(())
+            }
+        }
     }
 }
 

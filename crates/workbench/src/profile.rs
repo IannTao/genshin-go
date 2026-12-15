@@ -1,14 +1,14 @@
 //! Locally managed game UID spaces and the current verified account.
-use crate::error_text::status_banner;
+use crate::error_text::{Notice, danger, notice_banner, status_notice};
 use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::components::{
-    action_button, alert_banner, focusable_button, primary_button, segment_button,
-    segmented_control, styled_input,
+    action_button, focusable_button, primary_button, segment_button, segmented_control,
+    styled_input,
 };
 use genshin_go_ui::keyboard::{FocusHandle, restore_focus};
-use genshin_go_ui::tokens::{BORDER, CARD, INK, Tone};
+use genshin_go_ui::tokens::{BORDER, CARD, INK};
 use genshin_go_ui::typography::control_text;
 use nsh_core::prelude::*;
 
@@ -58,14 +58,12 @@ pub(crate) fn spaces(
     load_error: Option<String>,
     panels: Option<ProfilePanels>,
 ) -> impl IntoElement {
-    let message = signal(String::new());
+    let message = signal(None::<Notice>);
     let managing = signal(false);
     let switch = db.clone();
     view()
         .gap_2()
-        .child(load_error.map(|error| {
-            alert_banner(Tone::Danger, crate::error_text::local_db(&error).to_owned())
-        }))
+        .child(load_error.map(|error| notice_banner(&danger(error))))
         .child(
             view()
                 .flex_row()
@@ -101,9 +99,9 @@ pub(crate) fn spaces(
                                     Ok(state) => {
                                         profile.set(state);
                                         managing.set(false);
-                                        message.set(String::new());
+                                        message.set(None);
                                     }
-                                    Err(error) => message.set(error),
+                                    Err(error) => message.set(Some(danger(error))),
                                 }
                             })
                             .test_id(&switch_id)
@@ -118,7 +116,7 @@ pub(crate) fn spaces(
         )
         .child(uid_creation(db.clone(), profile, managing, message))
         .child(history_controls(db, profile, managing, message, revisions))
-        .child(status_banner(message))
+        .child(status_notice(message))
         .child(panels.map(profile_tabs))
 }
 
@@ -160,7 +158,7 @@ fn uid_creation(
     db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     managing: Signal<bool>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
 ) -> impl IntoElement {
     let input = signal(String::new());
     view()
@@ -179,10 +177,10 @@ fn uid_creation(
             if uid.is_empty()
                 && let Some(account) = profile.get_untracked().account
             {
-                message.set(format!(
+                message.set(Some(Notice::info(format!(
                     "扫码验证的 UID {} 已有数据空间。添加其他角色时，请输入游戏 UID。",
                     account.uid
-                ));
+                ))));
                 return;
             }
             match validate_uid(uid).and_then(|()| {
@@ -194,9 +192,11 @@ fn uid_creation(
                     profile.set(state);
                     managing.set(false);
                     input.set(String::new());
-                    message.set(format!("已打开 UID {uid} 的数据空间"));
+                    message.set(Some(Notice::success(format!(
+                        "已打开 UID {uid} 的数据空间"
+                    ))));
                 }
-                Err(error) => message.set(error),
+                Err(error) => message.set(Some(danger(error))),
             }
         }))
 }
@@ -205,7 +205,7 @@ fn uid_creation(
 struct HistoryControls {
     profile: Signal<Profile>,
     managing: Signal<bool>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
     revisions: RoleDataRevisions,
     manage_handle: Signal<Option<FocusHandle>>,
     focus_manage_button: Signal<bool>,
@@ -218,7 +218,7 @@ fn history_controls(
     db: Result<LocalDb, String>,
     profile: Signal<Profile>,
     managing: Signal<bool>,
-    message: Signal<String>,
+    message: Signal<Option<Notice>>,
     revisions: RoleDataRevisions,
 ) -> impl IntoElement {
     let controls = HistoryControls {
@@ -255,7 +255,7 @@ fn history_controls(
                         let uid = delete_uid.clone();
                         let (delete_button, delete_handle) =
                             focusable_button("删除历史记录", move |_| {
-                                controls.message.set(String::new());
+                                controls.message.set(None);
                                 controls.confirm_deletion(uid.clone());
                             });
                         controls.delete_handle.set(delete_handle);
@@ -328,10 +328,13 @@ impl HistoryControls {
                 self.focus_manage_button.set(true);
                 self.profile.set(state);
                 self.revisions.notify(RoleDataChanges::all());
-                self.message.set(format!("已清除 UID {uid} 的本机历史记录"));
+                self.message.set(Some(Notice::success(format!(
+                    "已清除 UID {uid} 的本机历史记录"
+                ))));
             }
             Err(error) => {
-                self.message.set(format!("删除历史记录失败：{error}"));
+                self.message
+                    .set(Some(danger(format!("删除历史记录失败：{error}"))));
                 restore_focus(self.delete_handle.get_untracked());
             }
         }
