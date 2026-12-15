@@ -41,6 +41,8 @@ pub(crate) mod verify;
 #[cfg(target_os = "windows")]
 pub(crate) mod preload_windows;
 #[cfg(target_os = "windows")]
+pub(crate) mod runtime;
+#[cfg(target_os = "windows")]
 pub(crate) mod verify_windows;
 
 #[cfg(target_os = "windows")]
@@ -48,9 +50,7 @@ pub(crate) mod hdiff;
 #[cfg(target_os = "windows")]
 pub(crate) mod update_windows;
 
-pub use preload::{
-    ClearPreloadOperation, PendingPreload, PreloadControl, PreloadOperation, PreloadReport,
-};
+pub use preload::{ClearPreloadOperation, PendingPreload, PreloadOperation, PreloadReport};
 pub use update::{RollbackReport, UpdateControl, UpdateOperation, UpdateProgress, UpdateReport};
 pub use verify::{
     ExpectedFile, Issue, IssueKind, RepairOperation, RepairReport, ScanReport, VerifyControl,
@@ -229,9 +229,14 @@ impl InstallView {
             || self.can_resume_repair()
         {
             Some(PrimaryAction::Verify)
-        } else if self.can_continue_update() {
+        } else if self.can_continue_update()
+            || self.update_phase == update::UpdatePhase::NeedsElevation
+        {
             Some(PrimaryAction::Update)
-        } else if self.can_install_preload() || self.can_continue_preload() {
+        } else if self.can_install_preload()
+            || self.can_continue_preload()
+            || self.preload_phase == preload::PreloadPhase::NeedsElevation
+        {
             Some(PrimaryAction::Preload)
         } else if self.parent.is_some() && !self.phase.has_task() && self.can_pick() {
             Some(PrimaryAction::Install)
@@ -253,6 +258,10 @@ impl InstallView {
             || self.preload_phase.has_task()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one sidebar status resolves priority across install, update, verify, and preload phases"
+    )]
     fn sidebar_label(&self) -> String {
         if !self.phase.has_task() && self.update_phase.has_task() {
             let status = match self.update_phase {
@@ -264,6 +273,9 @@ impl InstallView {
                 update::UpdatePhase::Applying => "正在应用更新…",
                 update::UpdatePhase::Verifying => "正在校验更新…",
                 update::UpdatePhase::Failed => return "更新失败 · 查看原因".into(),
+                update::UpdatePhase::NeedsElevation => {
+                    return "更新需要管理员权限 · 查看原因".into();
+                }
                 update::UpdatePhase::Idle | update::UpdatePhase::Complete => return String::new(),
             };
             return self.update_progress.map_or_else(
@@ -287,6 +299,9 @@ impl InstallView {
                 preload::PreloadPhase::WaitingForExit => "等待退出游戏后安装预下载",
                 preload::PreloadPhase::Expired => return "预下载已过期 · 查看原因".into(),
                 preload::PreloadPhase::Failed => return "预下载失败 · 查看原因".into(),
+                preload::PreloadPhase::NeedsElevation => {
+                    return "预下载需要管理员权限 · 查看原因".into();
+                }
                 preload::PreloadPhase::Idle | preload::PreloadPhase::Applied => {
                     return String::new();
                 }
@@ -435,6 +450,7 @@ impl InstallView {
         self.update_directory.is_some()
             && !self.update_phase.in_progress()
             && !self.update_phase.can_continue()
+            && self.update_phase != update::UpdatePhase::NeedsElevation
             && !self.phase.in_progress()
             && !self.verify_phase.in_progress()
             && !self.preload_phase.in_progress()
@@ -459,6 +475,7 @@ impl InstallView {
             update::UpdatePhase::Verifying => "校验中",
             update::UpdatePhase::Complete => "已完成",
             update::UpdatePhase::Failed => "已失败",
+            update::UpdatePhase::NeedsElevation => "需要管理员权限",
         }
     }
 
@@ -766,6 +783,12 @@ impl InstallView {
                 self.update_phase = update::UpdatePhase::Complete;
                 self.update_notice = Some(Notice::success(format!("已更新到 {target}")));
             }
+            Ok(update::UpdateReport::NeedsElevation { .. }) => {
+                self.update_phase = update::UpdatePhase::NeedsElevation;
+                self.update_notice = Some(Notice::warning(
+                    "当前游戏目录需要管理员权限才能更新：请以管理员身份重启启动器，重启后继续更新即可；不会修改任何游戏文件",
+                ));
+            }
             Ok(update::UpdateReport::Failed { error, rollback }) => {
                 self.update_phase = update::UpdatePhase::Failed;
                 self.update_notice = Some(match rollback {
@@ -798,6 +821,7 @@ impl InstallView {
             preload::PreloadPhase::Applied => "已安装",
             preload::PreloadPhase::Expired => "已过期",
             preload::PreloadPhase::Failed => "已失败",
+            preload::PreloadPhase::NeedsElevation => "需要管理员权限",
         }
     }
 
@@ -855,6 +879,7 @@ impl InstallView {
             && !self.preload_phase.in_progress()
             && !self.preload_others_block()
             && self.preload_phase != preload::PreloadPhase::Paused
+            && self.preload_phase != preload::PreloadPhase::NeedsElevation
     }
 
     fn can_start_preload_download(&self) -> bool {
@@ -1092,6 +1117,12 @@ impl InstallView {
                     }
                 });
             }
+            Ok(preload::PreloadReport::NeedsElevation { .. }) => {
+                self.preload_phase = preload::PreloadPhase::NeedsElevation;
+                self.preload_notice = Some(Notice::warning(
+                    "当前游戏目录需要管理员权限才能预下载：请以管理员身份重启启动器，重启后继续预下载即可；不会修改任何游戏文件",
+                ));
+            }
             Err(error) => {
                 self.preload_phase = preload::PreloadPhase::Failed;
                 self.preload_notice = Some(danger(format!("预下载失败：{error}，未标记完成")));
@@ -1133,7 +1164,7 @@ pub(crate) struct InstallSession {
     active_update: RefCell<Option<update::UpdateControl>>,
     active_verify: RefCell<Option<verify::VerifyControl>>,
     active_repair: RefCell<Option<verify::VerifyControl>>,
-    active_preload: RefCell<Option<preload::PreloadControl>>,
+    active_preload: RefCell<Option<update::UpdateControl>>,
     confirming_clear_preload: Signal<bool>,
     clearing_preload: Signal<bool>,
     clear_preload_handle: Signal<Option<FocusHandle>>,
@@ -1672,8 +1703,11 @@ impl InstallSession {
         let starter = self.clone();
         let continuer = self.clone();
         let pauser = self.clone();
+        let elevation_restarter = self.clone();
+        let elevation_canceller = self.clone();
         let start_weight = self.clone();
         let continue_weight = self.clone();
+        let elevation_weight = self.clone();
         let badge_state = state;
         let notice_state = state;
         let progress_state = state;
@@ -1760,6 +1794,32 @@ impl InstallSession {
                     .child(when(
                         move || {
                             state.with(|view| {
+                                view.update_phase == update::UpdatePhase::NeedsElevation
+                            })
+                        },
+                        move || {
+                            let elevation_restarter = elevation_restarter.clone();
+                            let elevation_canceller = elevation_canceller.clone();
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(weighted_button(
+                                    "game-update-elevation",
+                                    "以管理员身份重启启动器",
+                                    move || {
+                                        elevation_restarter.restart_elevated();
+                                    },
+                                    elevation_weight.is_primary(PrimaryAction::Update),
+                                ))
+                                .child(button("取消", move || {
+                                    elevation_canceller.cancel_update_elevation();
+                                }))
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            state.with(|view| {
                                 matches!(
                                     view.update_phase,
                                     update::UpdatePhase::Checking
@@ -1787,6 +1847,9 @@ impl InstallSession {
         let continuer = self.clone();
         let pauser = self.clone();
         let clearer = self.clone();
+        let elevation_restarter = self.clone();
+        let elevation_canceller = self.clone();
+        let elevation_weight = self.clone();
         let clear_state = self.clearing_preload;
         let check_weight = self.clone();
         let download_weight = self.clone();
@@ -1904,6 +1967,32 @@ impl InstallSession {
                                 move || continuer.start_preload_continue(),
                                 continue_weight.is_primary(PrimaryAction::Preload),
                             )
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            state.with(|view| {
+                                view.preload_phase == preload::PreloadPhase::NeedsElevation
+                            })
+                        },
+                        move || {
+                            let elevation_restarter = elevation_restarter.clone();
+                            let elevation_canceller = elevation_canceller.clone();
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(weighted_button(
+                                    "game-preload-elevation",
+                                    "以管理员身份重启启动器",
+                                    move || {
+                                        elevation_restarter.restart_elevated();
+                                    },
+                                    elevation_weight.is_primary(PrimaryAction::Preload),
+                                ))
+                                .child(button("取消", move || {
+                                    elevation_canceller.cancel_preload_elevation();
+                                }))
                         },
                     ))
                     .child(when(
@@ -2268,12 +2357,60 @@ impl InstallSession {
         let state = self.state;
         match installer.restart_elevated() {
             Ok(()) => state.update(|view| {
-                view.verify_notice = Some(Notice::info("正在以管理员身份重启启动器…"));
+                let notice = Some(Notice::info("正在以管理员身份重启启动器…"));
+                match view {
+                    _ if view.verify_phase == verify::VerifyPhase::NeedsElevation => {
+                        view.verify_notice = notice;
+                    }
+                    _ if view.update_phase == update::UpdatePhase::NeedsElevation => {
+                        view.update_notice = notice;
+                    }
+                    _ if view.preload_phase == preload::PreloadPhase::NeedsElevation => {
+                        view.preload_notice = notice;
+                    }
+                    _ => {}
+                }
             }),
             Err(error) => state.update(|view| {
-                view.verify_notice = Some(danger(format!("无法以管理员身份重启启动器：{error}")));
+                let notice = Some(danger(format!("无法以管理员身份重启启动器：{error}")));
+                match view {
+                    _ if view.verify_phase == verify::VerifyPhase::NeedsElevation => {
+                        view.verify_notice = notice;
+                    }
+                    _ if view.update_phase == update::UpdatePhase::NeedsElevation => {
+                        view.update_notice = notice;
+                    }
+                    _ if view.preload_phase == preload::PreloadPhase::NeedsElevation => {
+                        view.preload_notice = notice;
+                    }
+                    _ => {}
+                }
             }),
         }
+    }
+
+    /// Drops the pending update elevation prompt without touching files.
+    fn cancel_update_elevation(&self) {
+        self.state.update(|view| {
+            if view.update_phase == update::UpdatePhase::NeedsElevation {
+                view.update_phase = update::UpdatePhase::Idle;
+                view.update_notice = Some(Notice::info(
+                    "已取消管理员权限更新，未修改任何游戏文件，可重新检查并更新",
+                ));
+            }
+        });
+    }
+
+    /// Drops the pending preload elevation prompt without touching files.
+    fn cancel_preload_elevation(&self) {
+        self.state.update(|view| {
+            if view.preload_phase == preload::PreloadPhase::NeedsElevation {
+                view.preload_phase = preload::PreloadPhase::Idle;
+                view.preload_notice = Some(Notice::info(
+                    "已取消管理员权限预下载，未修改任何游戏文件，可重新检查预下载",
+                ));
+            }
+        });
     }
 
     /// Drops the saved task after the player declines the elevated restart.
@@ -2460,7 +2597,7 @@ impl InstallSession {
         let Some(directory) = current.preload_directory.clone() else {
             return;
         };
-        let control = preload::PreloadControl::default();
+        let control = update::UpdateControl::default();
         self.active_preload.replace(Some(control.clone()));
         state.update(|view| {
             view.preload_phase = initial;
@@ -2530,7 +2667,7 @@ impl InstallSession {
 
     fn finish_preload(
         &self,
-        control: &preload::PreloadControl,
+        control: &update::UpdateControl,
         result: &Result<preload::PreloadReport, String>,
     ) {
         self.active_preload.replace(None);
@@ -2884,6 +3021,24 @@ mod tests {
         view.update_settle(&Err("无法下载官方资源".into()), None);
         assert_eq!(view.update_phase, update::UpdatePhase::Failed);
         assert!(view.update_notice_or_default().contains("未完成更新"));
+    }
+
+    #[test]
+    fn an_update_needing_elevation_shows_the_restart_prompt_instead_of_actions() {
+        let mut view = update_view();
+        view.update_settle(
+            &Ok(update::UpdateReport::NeedsElevation {
+                directory: PathBuf::from(r"D:\games\Genshin Impact Game"),
+            }),
+            None,
+        );
+        assert_eq!(view.update_phase, update::UpdatePhase::NeedsElevation);
+        assert_eq!(view.update_phase_label(), "需要管理员权限");
+        assert!(!view.can_offer_update());
+        assert!(!view.can_continue_update());
+        assert_eq!(view.primary_action(), Some(PrimaryAction::Update));
+        assert_eq!(view.sidebar_label(), "更新需要管理员权限 · 查看原因");
+        assert!(view.update_notice_or_default().contains("需要管理员权限"));
     }
 
     #[test]
@@ -3306,6 +3461,24 @@ mod tests {
         assert!(view.can_clear_preload());
         assert!(view.preload_notice_or_default().contains("已过期"));
         assert_eq!(view.sidebar_label(), "预下载已过期 · 查看原因");
+    }
+
+    #[test]
+    fn a_preload_needing_elevation_shows_the_restart_prompt_instead_of_actions() {
+        let mut view = preload_view();
+        view.preload_settle(
+            &Ok(preload::PreloadReport::NeedsElevation {
+                directory: PathBuf::from(r"D:\games\Genshin Impact Game"),
+            }),
+            None,
+        );
+        assert_eq!(view.preload_phase, preload::PreloadPhase::NeedsElevation);
+        assert_eq!(view.preload_phase_label(), "需要管理员权限");
+        assert!(!view.can_check_preload());
+        assert!(!view.can_start_preload_download());
+        assert_eq!(view.primary_action(), Some(PrimaryAction::Preload));
+        assert_eq!(view.sidebar_label(), "预下载需要管理员权限 · 查看原因");
+        assert!(view.preload_notice_or_default().contains("需要管理员权限"));
     }
 
     #[test]

@@ -10,4 +10,6 @@
 `GameInstaller::install_game` 与 `InstallOperation` 接口保持不变。测试通过 `NoNetwork` 假传输证明缓存清单路径不会触网，并用 `BuildTransfer` 验证 `sophon::latest` 的清单解析；真实官方下载仍由 `ignored` 的 `official_installation` 实机探针覆盖。
 
 > 2026-12-14 后续修订（[#195](https://github.com/IannTao/genshin-go/issues/195)）：同样的「运行时复用」原则推广到米游社账号服务。`core::account_service` 原先把每次扫码创建/轮询、UID 查询与授权检查都包进 `run()`：新建 current-thread Tokio runtime 后 `block_on` 30 秒超时包装，工作台适配器再用 `spawn_blocking` 把同步入口桥回异步端口。现在这些入口直接是 `async fn`，在应用运行时上执行，仅用 `tokio::time::timeout` 保留原有 30 秒上限；`NativeMiyousheAdapter` 的 `spawn_blocking` 桥接已删除。协议层的传输/风控收敛与测试接缝见 [ADR-0009](0009-miyoushe-communication.md) 的同日修订。
+>
+> 2026-12-15 后续修订（[#197](https://github.com/IannTao/genshin-go/issues/197)）：`sophon::Transfer` 传输接缝保持不变，四类游戏目录任务（安装、增量更新、校验修复、预下载）共用的任务日志原子持久化、任务锁、前置写权限探测、等待游戏退出、目录锁、备份/替换与失败回滚收敛到内部 `game_install::runtime::DirectoryTaskRuntime`。增量更新与预下载在下载前执行同一写权限探测并返回 `NeedsElevation`（UI 提供以管理员身份重启入口），四类任务通过各自日志实现同目录双向互斥；预下载直接复用 `UpdateControl`，纯透传封装与恒返回 `false` 的预下载启动阻断逻辑已删除。官服安装完成后的默认目录仍只经单写者 `Settings` 写入。
 

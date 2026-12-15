@@ -12,9 +12,7 @@
 //! compares the installed version, the release tag, and that patch target
 //! without guessing one when the branch is absent or not ahead.
 
-use super::update::{
-    FullReason, PatchPlan, RollbackReport, UpdateControl, UpdateProgress, UpdateStage, Version,
-};
+use super::update::{FullReason, PatchPlan, RollbackReport, Version};
 use std::path::PathBuf;
 
 /// The three-way relationship between the installed version, the released
@@ -180,20 +178,6 @@ pub(crate) fn recovery(phase: PreloadJournalPhase) -> PreloadRecovery {
     }
 }
 
-/// Reason a launch would be refused because a preload is writing files.
-///
-/// Preload downloads never rewrite game files, so no current journal phase
-/// produces this refusal; applying staged bundles is owned by the update
-/// journal, which blocks launching while it rewrites files.
-pub(crate) const PRELOAD_BLOCKS_LAUNCH: &str =
-    "游戏目录正在写入预下载文件，请等待预下载完成后再启动";
-
-/// Preload only downloads into staging and never rewrites game files, so it
-/// never blocks launching in any journal phase.
-pub(crate) fn journal_blocks_launch(_phase: PreloadJournalPhase) -> bool {
-    false
-}
-
 /// User-visible phase of one preload task.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum PreloadPhase {
@@ -210,6 +194,7 @@ pub(crate) enum PreloadPhase {
     Applied,
     Expired,
     Failed,
+    NeedsElevation,
 }
 
 impl PreloadPhase {
@@ -229,7 +214,7 @@ impl PreloadPhase {
             || self.can_continue()
             || matches!(
                 self,
-                Self::Downloaded | Self::ReadyToInstall | Self::Expired
+                Self::Downloaded | Self::ReadyToInstall | Self::Expired | Self::NeedsElevation
             )
     }
 }
@@ -351,6 +336,12 @@ pub enum PreloadReport {
         /// Result of restoring the pre-install state after a failed apply.
         rollback: RollbackReport,
     },
+    /// The game directory needs administrator rights before preload may write
+    /// staging or install; nothing was downloaded or modified.
+    NeedsElevation {
+        /// Game directory that could not be written.
+        directory: PathBuf,
+    },
 }
 
 /// Resolves to the final report of one preload operation.
@@ -360,47 +351,6 @@ pub type PreloadOperation =
 /// Resolves when staged preload resources were cleared.
 pub type ClearPreloadOperation =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>>>>;
-
-/// Shares pause requests, stage, and byte progress with a preload worker.
-///
-/// The worker reuses the incremental update control underneath, so bundle
-/// downloads report through exactly the same pause and progress channels.
-#[derive(Clone, Default)]
-pub struct PreloadControl(UpdateControl);
-
-impl PreloadControl {
-    /// Requests the worker to stop at the next recoverable boundary.
-    pub fn pause(&self) {
-        self.0.pause();
-    }
-
-    /// Indicates whether the worker should stop at a recoverable boundary.
-    #[must_use]
-    pub fn is_paused(&self) -> bool {
-        self.0.is_paused()
-    }
-
-    /// Reports verified staged bytes and total bytes required.
-    pub fn report(&self, written: u64, total: u64) {
-        self.0.report(written, total);
-    }
-
-    pub(crate) fn set_stage(&self, stage: UpdateStage) {
-        self.0.set_stage(stage);
-    }
-
-    pub(crate) fn stage(&self) -> Option<UpdateStage> {
-        self.0.stage()
-    }
-
-    pub(crate) fn progress(&self) -> Option<UpdateProgress> {
-        self.0.progress()
-    }
-
-    pub(crate) fn update_control(&self) -> UpdateControl {
-        self.0.clone()
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -599,6 +549,7 @@ mod tests {
             PreloadPhase::Downloaded,
             PreloadPhase::ReadyToInstall,
             PreloadPhase::Expired,
+            PreloadPhase::NeedsElevation,
         ] {
             assert!(phase.has_task(), "{phase:?}");
             assert!(!phase.in_progress(), "{phase:?}");
@@ -624,12 +575,6 @@ mod tests {
             restored_phase(PreloadJournalPhase::Downloaded),
             PreloadPhase::Downloaded
         );
-        for phase in [
-            PreloadJournalPhase::Downloading,
-            PreloadJournalPhase::Downloaded,
-        ] {
-            assert!(!journal_blocks_launch(phase), "{phase:?}");
-        }
     }
 
     #[test]
@@ -638,19 +583,5 @@ mod tests {
         assert_eq!(remaining_to_download(100, 100), 0);
         assert_eq!(remaining_to_download(100, 150), 0);
         assert_eq!(remaining_to_download(0, 0), 0);
-    }
-
-    #[test]
-    fn control_delegates_pause_stage_and_progress() {
-        let control = PreloadControl::default();
-        assert!(!control.is_paused());
-        assert_eq!(control.progress(), None);
-        control.set_stage(UpdateStage::Downloading);
-        control.update_control().report(40, 100);
-        assert_eq!(control.stage(), Some(UpdateStage::Downloading));
-        assert_eq!(control.progress().map(UpdateProgress::percent), Some(40));
-        control.pause();
-        assert!(control.is_paused());
-        assert!(control.update_control().is_paused());
     }
 }

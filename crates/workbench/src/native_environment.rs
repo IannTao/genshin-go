@@ -778,7 +778,7 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
     fn check_preload(
         &self,
         directory: PathBuf,
-        control: crate::game_install::preload::PreloadControl,
+        control: crate::game_install::update::UpdateControl,
     ) -> crate::game_install::preload::PreloadOperation {
         let app_data = self.app_data.clone();
         Box::pin(async move {
@@ -797,7 +797,7 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
     fn download_preload(
         &self,
         directory: PathBuf,
-        control: crate::game_install::preload::PreloadControl,
+        control: crate::game_install::update::UpdateControl,
     ) -> crate::game_install::preload::PreloadOperation {
         let app_data = self.app_data.clone();
         Box::pin(async move {
@@ -816,7 +816,7 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
     fn install_preload(
         &self,
         directory: PathBuf,
-        control: crate::game_install::preload::PreloadControl,
+        control: crate::game_install::update::UpdateControl,
     ) -> crate::game_install::preload::PreloadOperation {
         let app_data = self.app_data.clone();
         Box::pin(async move {

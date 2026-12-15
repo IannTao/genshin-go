@@ -5,9 +5,13 @@
 //! that only runs after the game exits, and a rollback journal.
 
 use super::{
+    runtime::{
+        DIRECTORY_LOCK, DirectoryTaskRuntime, TaskKind, WaitOutcome, WriteAccess, WritePermission,
+        backup_record, file_md5, probe_write_access, rollback_records,
+    },
     update::{
         self, ApplyKind, ApplyRecord, JournalPhase, PatchInput, PatchPlan, Recovery,
-        RollbackAction, RollbackReport, UpdateControl, UpdateDecision, UpdateReport, UpdateStage,
+        RollbackReport, UpdateControl, UpdateDecision, UpdateReport, UpdateStage,
     },
     windows::{
         available_bytes, create_subdirectories, ensure_capacity, ensure_directory, io_error,
@@ -20,14 +24,12 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-const JOURNAL: &str = "game-update.json";
-pub(super) const DIRECTORY_LOCK: &str = ".genshin-go-update.lock";
 const CONFIG: &str = "config.ini";
 
 /// Persisted update task, enough to recover or resume after a restart.
@@ -45,8 +47,8 @@ struct UpdateJob {
 }
 
 impl UpdateJob {
-    fn load(path: &Path) -> Result<Option<Self>, String> {
-        let Some(bytes) = optional(fs::read(path))? else {
+    fn load(runtime: &DirectoryTaskRuntime) -> Result<Option<Self>, String> {
+        let Some(bytes) = runtime.read_bytes()? else {
             return Ok(None);
         };
         let job: Self = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
@@ -59,9 +61,8 @@ impl UpdateJob {
         Ok(Some(job))
     }
 
-    fn save(&self, path: &Path) -> Result<(), String> {
-        let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
-        atomic_write(path, &bytes)
+    fn save(&self, runtime: &DirectoryTaskRuntime) -> Result<(), String> {
+        runtime.write(self)
     }
 
     fn new(directory: &Path) -> Result<Self, String> {
@@ -91,13 +92,10 @@ impl UpdateJob {
     }
 }
 
-fn journal_path(app_data: &AppDataDir) -> PathBuf {
-    app_data.root().join(JOURNAL)
-}
-
 /// Reads the destination of an unfinished update task, if present.
 pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> {
-    Ok(UpdateJob::load(&journal_path(app_data))?.map(|job| job.directory))
+    let task = DirectoryTaskRuntime::new(app_data, TaskKind::Update);
+    Ok(UpdateJob::load(&task)?.map(|job| job.directory))
 }
 
 /// Holds the per-directory update lock while a game process starts.
@@ -108,7 +106,8 @@ pub(crate) fn launch_guard(
     app_data: &AppDataDir,
     directory: &Path,
 ) -> Result<Option<File>, String> {
-    if let Some(job) = UpdateJob::load(&journal_path(app_data))?
+    let task = DirectoryTaskRuntime::new(app_data, TaskKind::Update);
+    if let Some(job) = UpdateJob::load(&task)?
         && job.directory == directory
         && update::journal_blocks_launch(job.phase)
     {
@@ -117,12 +116,9 @@ pub(crate) fn launch_guard(
     if super::verify_windows::blocks_launch(app_data, directory)? {
         return Err(super::verify::REPAIR_BLOCKS_LAUNCH.into());
     }
-    if super::preload_windows::blocks_launch(app_data, directory)? {
-        return Err(super::preload::PRELOAD_BLOCKS_LAUNCH.into());
-    }
     // The apply phase creates the lock file, so an absent file means nobody
     // holds the directory; not creating it here keeps normal launches clean.
-    let Ok(lock) = OpenOptions::new()
+    let Ok(lock) = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(directory.join(DIRECTORY_LOCK))
@@ -267,14 +263,16 @@ pub(crate) fn update(
     transfer: Option<&dyn sophon::Transfer>,
     game_running: &dyn Fn() -> Result<bool, String>,
 ) -> Result<UpdateReport, String> {
-    update_with_seed(
+    update_task(
         app_data,
         directory,
         control,
         runtime,
         transfer,
         None,
+        false,
         game_running,
+        &probe_write_access,
     )
 }
 
@@ -285,10 +283,6 @@ pub(crate) fn update(
 /// area only when no bundle is staged yet; the shared download step verifies
 /// every staged bundle by size and MD5 before reuse and downloads only what
 /// is missing, so a stale or corrupt seed can never be applied blindly.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one task spans recovery, download, waiting, applying, and rollback"
-)]
 pub(crate) fn update_with_seed(
     app_data: &AppDataDir,
     directory: &Path,
@@ -298,21 +292,47 @@ pub(crate) fn update_with_seed(
     seed_bundles: Option<&Path>,
     game_running: &dyn Fn() -> Result<bool, String>,
 ) -> Result<UpdateReport, String> {
-    let journal = journal_path(app_data);
-    fs::create_dir_all(app_data.root()).map_err(io_error)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(journal.with_extension("lock"))
-        .map_err(io_error)?;
-    lock.try_lock()
-        .map_err(|error| format!("无法锁定本机更新任务，请在另一启动器停止更新后重试：{error}"))?;
+    update_task(
+        app_data,
+        directory,
+        control,
+        runtime,
+        transfer,
+        seed_bundles,
+        true,
+        game_running,
+        &probe_write_access,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "one task spans recovery, permission probing, download, waiting, applying, and rollback; the extra parameters are the conflict scope and write-access probe seam"
+)]
+fn update_task(
+    app_data: &AppDataDir,
+    directory: &Path,
+    control: &UpdateControl,
+    runtime: &tokio::runtime::Handle,
+    transfer: Option<&dyn sophon::Transfer>,
+    seed_bundles: Option<&Path>,
+    allow_preload_conflict: bool,
+    game_running: &dyn Fn() -> Result<bool, String>,
+    write_access: &dyn Fn(&Path, &Path) -> WriteAccess,
+) -> Result<UpdateReport, String> {
+    let task = DirectoryTaskRuntime::new(app_data, TaskKind::Update);
+    let _lock = task.lock()?;
+    if allow_preload_conflict {
+        task.ensure_directory_available_allowing(directory, &[TaskKind::Preload])?;
+    } else {
+        task.ensure_directory_available(directory)?;
+    }
 
     let directory = directory.to_path_buf();
-    let mut job = match UpdateJob::load(&journal)? {
+    let mut job = match UpdateJob::load(&task)? {
         Some(job) if job.directory == directory => {
-            if let Some(report) = recover(&job, &journal) {
+            if let Some(report) = recover(&job, &task) {
                 return Ok(report);
             }
             job
@@ -322,6 +342,14 @@ pub(crate) fn update_with_seed(
     };
     let directory = validate_installation(&directory)?;
     let current = local_tag(&directory)?;
+    let stage_parent = directory
+        .parent()
+        .ok_or_else(|| "游戏目录缺少上一级目录".to_owned())?;
+    if DirectoryTaskRuntime::write_permission_with(stage_parent, &directory, write_access)?
+        == WritePermission::NeedsElevation
+    {
+        return Ok(UpdateReport::NeedsElevation { directory });
+    }
     let mut owned = None;
     control.set_stage(UpdateStage::Checking);
 
@@ -342,7 +370,7 @@ pub(crate) fn update_with_seed(
         // The installation changed behind our back; the old staging and
         // backups no longer describe this directory.
         if let Ok(stage) = job.stage() {
-            let _ = fs::remove_dir_all(stage);
+            DirectoryTaskRuntime::cleanup_stage(&stage);
         }
         job = UpdateJob::new(&directory)?;
     }
@@ -350,11 +378,11 @@ pub(crate) fn update_with_seed(
         job.from_tag.clone_from(&current);
         job.to_tag.clone_from(&target);
         job.phase = JournalPhase::Downloading;
-        job.save(&journal)?;
+        job.save(&task)?;
     }
 
     let Some((patch_build, plan)) = plan else {
-        cleanup(&job, &journal);
+        cleanup(&job, &task);
         return Ok(UpdateReport::UpToDate { current, target });
     };
 
@@ -362,7 +390,7 @@ pub(crate) fn update_with_seed(
     let plan = match decision {
         UpdateDecision::Incremental { plan, .. } => *plan,
         UpdateDecision::UpToDate { current, target } => {
-            cleanup(&job, &journal);
+            cleanup(&job, &task);
             return Ok(UpdateReport::UpToDate { current, target });
         }
         UpdateDecision::FullOnly {
@@ -370,7 +398,7 @@ pub(crate) fn update_with_seed(
             target,
             reason,
         } => {
-            cleanup(&job, &journal);
+            cleanup(&job, &task);
             return Ok(UpdateReport::FullOnly {
                 current,
                 target,
@@ -399,30 +427,24 @@ pub(crate) fn update_with_seed(
         return Ok(UpdateReport::Paused);
     }
 
-    if game_running()? {
-        job.phase = JournalPhase::WaitingForExit;
-        job.save(&journal)?;
-        control.set_stage(UpdateStage::WaitingForExit);
-        while game_running()? {
-            if control.is_paused() {
-                return Ok(UpdateReport::WaitingForExit);
-            }
-            std::thread::sleep(Duration::from_secs(2));
-        }
+    match DirectoryTaskRuntime::wait_for_game_exit(
+        game_running,
+        &|| control.is_paused(),
+        &mut || {
+            job.phase = JournalPhase::WaitingForExit;
+            job.save(&task)?;
+            control.set_stage(UpdateStage::WaitingForExit);
+            Ok(())
+        },
+    )? {
+        WaitOutcome::Interrupted => return Ok(UpdateReport::WaitingForExit),
+        WaitOutcome::Exited => {}
     }
 
-    let directory_lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(directory.join(DIRECTORY_LOCK))
-        .map_err(io_error)?;
-    directory_lock
-        .try_lock()
-        .map_err(|error| format!("游戏目录正在被其他任务使用：{error}"))?;
+    let _directory_lock = DirectoryTaskRuntime::lock_directory(&directory)?;
     if game_running()? {
         job.phase = JournalPhase::WaitingForExit;
-        job.save(&journal)?;
+        job.save(&task)?;
         return Ok(UpdateReport::WaitingForExit);
     }
 
@@ -435,27 +457,25 @@ pub(crate) fn update_with_seed(
     fs::copy(&config, &config_backup).map_err(io_error)?;
     job.config_backup = Some(config_backup.to_string_lossy().into_owned());
     // The complete plan is on disk before the first game file changes.
-    job.save(&journal)?;
+    job.save(&task)?;
 
     let applied = apply(&directory, &plan, &bundles);
     let verified = applied.and_then(|()| {
         control.set_stage(UpdateStage::Verifying);
         job.phase = JournalPhase::Verifying;
-        job.save(&journal)?;
+        job.save(&task)?;
         verify(&directory, &plan, &target)
     });
     match verified {
         Ok(()) => {
             job.phase = JournalPhase::Complete;
-            job.save(&journal)?;
-            cleanup(&job, &journal);
-            let _ = fs::remove_file(directory.join(DIRECTORY_LOCK));
+            job.save(&task)?;
+            cleanup(&job, &task);
             Ok(UpdateReport::Applied { target })
         }
         Err(error) => match rollback(&job, &directory) {
             Ok(()) => {
-                cleanup(&job, &journal);
-                let _ = fs::remove_file(directory.join(DIRECTORY_LOCK));
+                cleanup(&job, &task);
                 Ok(UpdateReport::Failed {
                     error,
                     rollback: RollbackReport::RolledBack,
@@ -473,13 +493,13 @@ pub(crate) fn update_with_seed(
 }
 
 /// Recovers a saved task that was interrupted by a restart.
-fn recover(job: &UpdateJob, journal: &Path) -> Option<UpdateReport> {
+fn recover(job: &UpdateJob, task: &DirectoryTaskRuntime) -> Option<UpdateReport> {
     match update::recovery(job.phase) {
         Recovery::ResumeDownload | Recovery::WaitForExit => None,
         Recovery::RollBack => {
             let report = match rollback(job, &job.directory) {
                 Ok(()) => {
-                    cleanup(job, journal);
+                    cleanup(job, task);
                     UpdateReport::Failed {
                         error: "上次应用更新被中断".into(),
                         rollback: RollbackReport::RolledBack,
@@ -496,7 +516,7 @@ fn recover(job: &UpdateJob, journal: &Path) -> Option<UpdateReport> {
             let verified = local_tag(&job.directory).as_deref() == Ok(job.to_tag.as_str())
                 && validate_installation(&job.directory).is_ok();
             if verified {
-                cleanup(job, journal);
+                cleanup(job, task);
                 Some(UpdateReport::Applied {
                     target: job.to_tag.clone(),
                 })
@@ -512,7 +532,7 @@ fn recover(job: &UpdateJob, journal: &Path) -> Option<UpdateReport> {
             }
         }
         Recovery::CleanUp => {
-            cleanup(job, journal);
+            cleanup(job, task);
             Some(UpdateReport::Applied {
                 target: job.to_tag.clone(),
             })
@@ -520,11 +540,11 @@ fn recover(job: &UpdateJob, journal: &Path) -> Option<UpdateReport> {
     }
 }
 
-fn cleanup(job: &UpdateJob, journal: &Path) {
+fn cleanup(job: &UpdateJob, task: &DirectoryTaskRuntime) {
     if let Ok(stage) = job.stage() {
-        let _ = fs::remove_dir_all(stage);
+        DirectoryTaskRuntime::cleanup_stage(&stage);
     }
-    let _ = fs::remove_file(journal);
+    task.remove_journal();
 }
 
 /// Copies pre-staged preload bundles into the update staging area.
@@ -600,20 +620,6 @@ pub(super) async fn download_bundles(
     Ok(true)
 }
 
-pub(super) fn file_md5(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path).map_err(io_error)?;
-    let mut context = md5::Context::new();
-    let mut buffer = vec![0_u8; 1024 * 1024];
-    loop {
-        let read = file.read(&mut buffer).map_err(io_error)?;
-        if read == 0 {
-            break;
-        }
-        context.consume(&buffer[..read]);
-    }
-    Ok(format!("{:x}", context.finalize()))
-}
-
 fn temp_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".genshin-go.tmp");
@@ -671,54 +677,35 @@ fn prepare_apply(
 
     let mut records = Vec::new();
     for (index, entry) in plan.entries.iter().enumerate() {
-        let target = directory.join(&entry.path);
-        let backup = backup_existing(&target, &backup_dir.join(format!("file-{index}")))?;
-        records.push(ApplyRecord {
-            path: entry.path.clone(),
-            existed: backup.is_some(),
-            backup,
-            target_md5: entry.md5.clone(),
-        });
+        records.push(backup_record(
+            directory,
+            &entry.path,
+            &backup_dir.join(format!("file-{index}")),
+            entry.md5.clone(),
+        )?);
         if let Some(original) = &entry.original
             && update::folded_path(&original.path) != update::folded_path(&entry.path)
         {
-            let source = directory.join(&original.path);
-            let backup = backup_existing(&source, &backup_dir.join(format!("original-{index}")))?;
-            records.push(ApplyRecord {
-                path: original.path.clone(),
-                existed: backup.is_some(),
-                backup,
-                target_md5: String::new(),
-            });
+            records.push(backup_record(
+                directory,
+                &original.path,
+                &backup_dir.join(format!("original-{index}")),
+                String::new(),
+            )?);
         }
     }
     for (index, path) in plan.deletes.iter().enumerate() {
-        let target = directory.join(path);
-        let backup = backup_existing(&target, &backup_dir.join(format!("deleted-{index}")))?;
-        if backup.is_some() {
-            records.push(ApplyRecord {
-                path: path.clone(),
-                existed: true,
-                backup,
-                target_md5: String::new(),
-            });
+        let record = backup_record(
+            directory,
+            path,
+            &backup_dir.join(format!("deleted-{index}")),
+            String::new(),
+        )?;
+        if record.existed {
+            records.push(record);
         }
     }
     Ok(records)
-}
-
-/// Copies one existing file to a backup, preferring a space-free hard link.
-pub(super) fn backup_existing(path: &Path, backup: &Path) -> Result<Option<String>, String> {
-    if optional(fs::symlink_metadata(path))?.is_none() {
-        return Ok(None);
-    }
-    if optional(fs::symlink_metadata(backup))?.is_some() {
-        fs::remove_file(backup).map_err(io_error)?;
-    }
-    fs::hard_link(path, backup)
-        .or_else(|_| fs::copy(path, backup).map(drop))
-        .map_err(|error| format!("无法备份 {}：{error}", path.display()))?;
-    Ok(Some(backup.to_string_lossy().into_owned()))
 }
 
 fn apply(directory: &Path, plan: &PatchPlan, bundles: &Path) -> Result<(), String> {
@@ -824,41 +811,6 @@ fn rollback(job: &UpdateJob, directory: &Path) -> Result<(), String> {
         && let Err(error) = fs::copy(backup, directory.join(CONFIG))
     {
         failures.push(format!("恢复 config.ini 失败：{error}"));
-    }
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(failures.join("；"))
-    }
-}
-
-/// Executes the reverse-order rollback of recorded files, shared with repair.
-pub(super) fn rollback_records(records: &[ApplyRecord], directory: &Path) -> Result<(), String> {
-    let mut failures = Vec::new();
-    for action in update::rollback_actions(records) {
-        let result = match action {
-            RollbackAction::Restore { path, backup } => {
-                let target = directory.join(&path);
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent).map_err(io_error)?;
-                }
-                fs::rename(Path::new(&backup), &target).map_err(io_error)
-            }
-            RollbackAction::RemoveIfMatches { path, md5 } => {
-                let target = directory.join(&path);
-                match fs::symlink_metadata(&target) {
-                    Ok(_) if file_md5(&target)? == md5.to_ascii_lowercase() => {
-                        fs::remove_file(&target).map_err(io_error)
-                    }
-                    Ok(_) => Err(format!("{} 已被其他程序修改，未删除", target.display())),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(error) => Err(error.to_string()),
-                }
-            }
-        };
-        if let Err(error) = result {
-            failures.push(error);
-        }
     }
     if failures.is_empty() {
         Ok(())
@@ -992,6 +944,7 @@ mod tests {
         patch_build: Vec<u8>,
         manifest: Vec<u8>,
         bundle: Vec<u8>,
+        requests: AtomicUsize,
     }
 
     impl sophon::Transfer for FixtureTransfer {
@@ -1000,6 +953,7 @@ mod tests {
             url: &'a Url,
             _limit: u64,
         ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            self.requests.fetch_add(1, Ordering::SeqCst);
             let path = url.path().to_owned();
             let result = if path.ends_with("getGameBranches") {
                 Ok(self.branches.clone())
@@ -1020,9 +974,14 @@ mod tests {
             _url: &'a Url,
             _limit: u64,
         ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + 'a>> {
+            self.requests.fetch_add(1, Ordering::SeqCst);
             let bytes = self.patch_build.clone();
             Box::pin(async move { Ok(bytes) })
         }
+    }
+
+    fn task(app_data: &AppDataDir) -> DirectoryTaskRuntime {
+        DirectoryTaskRuntime::new(app_data, TaskKind::Update)
     }
 
     struct UpdateFixture {
@@ -1060,6 +1019,30 @@ mod tests {
                 Some(&self.transfer),
                 running,
             )
+        }
+
+        fn run_with_access(
+            &self,
+            control: &UpdateControl,
+            running: &dyn Fn() -> Result<bool, String>,
+            writable: bool,
+            elevated: bool,
+        ) -> Result<UpdateReport, String> {
+            update_task(
+                &self.app_data,
+                &self.game,
+                control,
+                self.runtime.handle(),
+                Some(&self.transfer),
+                None,
+                false,
+                running,
+                &|_, _| WriteAccess { writable, elevated },
+            )
+        }
+
+        fn requests(&self) -> usize {
+            self.transfer.requests.load(Ordering::SeqCst)
         }
     }
 
@@ -1224,6 +1207,7 @@ mod tests {
                 patch_build,
                 manifest: compressed,
                 bundle: bundle.clone(),
+                requests: AtomicUsize::new(0),
             },
             bundle,
         })
@@ -1306,8 +1290,7 @@ mod tests {
         assert!(!fixture.game.join("new.bin").exists());
         let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
         assert!(config.contains("game_version=7.2.0"), "{config}");
-        let job =
-            UpdateJob::load(&journal_path(&fixture.app_data))?.ok_or("missing update journal")?;
+        let job = UpdateJob::load(&task(&fixture.app_data))?.ok_or("missing update journal")?;
         let bundles = job.stage()?.join("bundles");
         assert!(!bundles.join("bundle1").exists());
         assert!(
@@ -1323,8 +1306,7 @@ mod tests {
         let paused = UpdateControl::default();
         paused.pause();
         assert_eq!(fixture.run(&paused, &|| Ok(false))?, UpdateReport::Paused);
-        let job =
-            UpdateJob::load(&journal_path(&fixture.app_data))?.ok_or("missing update journal")?;
+        let job = UpdateJob::load(&task(&fixture.app_data))?.ok_or("missing update journal")?;
         let staged = job.stage()?.join("bundles").join("bundle1");
         fs::write(&staged, &fixture.bundle).map_err(io_error)?;
         // A fresh download would now fail verification; the staged copy must win.
@@ -1393,7 +1375,7 @@ mod tests {
             ],
             config_backup: Some(config_backup.to_string_lossy().into_owned()),
         };
-        job.save(&journal_path(&fixture.app_data))?;
+        job.save(&task(&fixture.app_data))?;
         let report = fixture.run(&UpdateControl::default(), &|| Ok(false))?;
         assert_eq!(
             report,
@@ -1423,18 +1405,18 @@ mod tests {
         assert!(launch_guard(&fixture.app_data, &fixture.game)?.is_none());
         let mut job = UpdateJob::new(&fixture.game)?;
         job.phase = JournalPhase::Applying;
-        job.save(&journal_path(&fixture.app_data))?;
+        job.save(&task(&fixture.app_data))?;
         let blocked = launch_guard(&fixture.app_data, &fixture.game).map(|_| "launched".to_owned());
         let Err(blocked) = blocked else {
             return Err("launch unexpectedly allowed while applying".into());
         };
         assert_eq!(blocked, update::UPDATE_BLOCKS_LAUNCH);
         job.phase = JournalPhase::Downloading;
-        job.save(&journal_path(&fixture.app_data))?;
+        job.save(&task(&fixture.app_data))?;
         assert!(launch_guard(&fixture.app_data, &fixture.game)?.is_none());
         // A held per-directory lock also blocks launching.
         let lock_path = fixture.game.join(DIRECTORY_LOCK);
-        let held = OpenOptions::new()
+        let held = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
@@ -1448,5 +1430,64 @@ mod tests {
         assert_eq!(locked, update::UPDATE_BLOCKS_LAUNCH);
         drop(held);
         fixture.clean()
+    }
+
+    #[test]
+    fn a_read_only_directory_reports_needs_elevation_before_any_request() -> Result<(), String> {
+        let fixture = update_fixture()?;
+        let report =
+            fixture.run_with_access(&UpdateControl::default(), &|| Ok(false), false, false)?;
+        assert_eq!(
+            report,
+            UpdateReport::NeedsElevation {
+                directory: crate::native_environment::normalize_directory(&fixture.game)?,
+            }
+        );
+        assert_eq!(fixture.requests(), 0);
+        assert_eq!(pending(&fixture.app_data)?, None);
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            OLD_EXE
+        );
+        let elevated =
+            fixture.run_with_access(&UpdateControl::default(), &|| Ok(false), false, true);
+        let Err(error) = elevated else {
+            return Err("an elevated read-only directory must still fail".into());
+        };
+        assert!(error.contains("仍无法写入游戏目录"), "{error}");
+        assert_eq!(fixture.requests(), 0);
+        fixture.clean()
+    }
+
+    #[test]
+    fn update_refuses_a_directory_owned_by_another_directory_task() -> Result<(), String> {
+        for (journal, kind) in [
+            ("game-verify.json", "修复"),
+            ("game-preload.json", "预下载"),
+        ] {
+            let fixture = update_fixture()?;
+            fs::create_dir_all(fixture.app_data.root()).map_err(io_error)?;
+            let body = serde_json::json!({
+                "id": "123",
+                "directory": fixture.game,
+                "target": "7.2.0",
+                "phase": "downloading",
+                "from_tag": "7.2.0",
+                "to_tag": "7.3.0",
+            });
+            fs::write(
+                fixture.app_data.root().join(journal),
+                serde_json::to_vec(&body).map_err(|error| error.to_string())?,
+            )
+            .map_err(io_error)?;
+            let outcome = fixture.run(&UpdateControl::default(), &|| Ok(false));
+            let Err(error) = outcome else {
+                return Err(format!("update did not reject pending {journal}"));
+            };
+            assert!(error.contains(kind), "{error}");
+            assert_eq!(fixture.requests(), 0);
+            fixture.clean()?;
+        }
+        Ok(())
     }
 }

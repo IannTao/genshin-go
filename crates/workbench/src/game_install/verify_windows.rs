@@ -9,10 +9,12 @@
 //! and is never reported as complete.
 
 use super::{
-    update::{ApplyRecord, RollbackReport},
-    update_windows::{
-        DIRECTORY_LOCK, backup_existing, file_md5, local_tag, open_transfer, rollback_records,
+    runtime::{
+        DirectoryTaskRuntime, TaskKind, WaitOutcome, WriteAccess, WritePermission, backup_record,
+        file_md5, probe_write_access, replace_file, rollback_records,
     },
+    update::{ApplyRecord, RollbackReport},
+    update_windows::{local_tag, open_transfer},
     verify::{
         ExpectedFile, Issue, ObservedFile, RepairReport, ScanReport, VerifyControl,
         VerifyJournalPhase, VerifyRecovery, VerifyReport, VerifyStage, classify, recovery,
@@ -23,19 +25,14 @@ use super::{
         io_error, load_manifest, optional, regular_file, sophon,
     },
 };
-use crate::{
-    local_db::{AppDataDir, atomic_write},
-    native_environment::validate_installation,
-};
+use crate::{local_db::AppDataDir, native_environment::validate_installation};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs::{self, OpenOptions},
+    fs,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
-
-const JOURNAL: &str = "game-verify.json";
 
 /// Persisted repair task, enough to resume downloads or roll back after a restart.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -58,13 +55,13 @@ impl RepairJob {
     /// "continue repair". Such a record never staged anything, so it is removed
     /// instead of resuming it. Corrupt records are dropped for the same reason:
     /// a broken record must not block every future repair.
-    fn load(path: &Path) -> Result<Option<Self>, String> {
-        let Some(bytes) = optional(fs::read(path))? else {
+    fn load(runtime: &DirectoryTaskRuntime) -> Result<Option<Self>, String> {
+        let Some(bytes) = runtime.read_bytes()? else {
             return Ok(None);
         };
         let Ok(job) = serde_json::from_slice::<Self>(&bytes) else {
             log::warn!("丢弃无法解析的修复任务记录");
-            let _ = fs::remove_file(path);
+            runtime.remove_journal();
             return Ok(None);
         };
         if !job.directory.is_absolute()
@@ -72,7 +69,7 @@ impl RepairJob {
             || !job.id.bytes().all(|byte| byte.is_ascii_digit())
         {
             log::warn!("丢弃无效的修复任务记录：{}", job.directory.display());
-            let _ = fs::remove_file(path);
+            runtime.remove_journal();
             return Ok(None);
         }
         if job.phase.requires_target() && job.target.trim().is_empty() {
@@ -81,17 +78,16 @@ impl RepairJob {
                 job.phase
             );
             if let Ok(stage) = job.stage() {
-                let _ = fs::remove_dir_all(stage);
+                DirectoryTaskRuntime::cleanup_stage(&stage);
             }
-            let _ = fs::remove_file(path);
+            runtime.remove_journal();
             return Ok(None);
         }
         Ok(Some(job))
     }
 
-    fn save(&self, path: &Path) -> Result<(), String> {
-        let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
-        atomic_write(path, &bytes)
+    fn save(&self, runtime: &DirectoryTaskRuntime) -> Result<(), String> {
+        runtime.write(self)
     }
 
     fn new(directory: &Path, selection: Vec<ExpectedFile>) -> Self {
@@ -118,13 +114,10 @@ impl RepairJob {
     }
 }
 
-fn journal_path(app_data: &AppDataDir) -> PathBuf {
-    app_data.root().join(JOURNAL)
-}
-
 /// Reads the destination of an unfinished repair task, if present.
 pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> {
-    Ok(RepairJob::load(&journal_path(app_data))?.map(|job| job.directory))
+    let runtime = DirectoryTaskRuntime::new(app_data, TaskKind::Repair);
+    Ok(RepairJob::load(&runtime)?.map(|job| job.directory))
 }
 
 /// Drops the saved task of a repair that waits for administrator rights.
@@ -132,10 +125,10 @@ pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> 
 /// Only a `needs_elevation` record is removed: it proves that no game file was
 /// written. Anything else has started and must finish or roll back instead.
 pub(crate) fn discard(app_data: &AppDataDir) -> Result<(), String> {
-    let journal = journal_path(app_data);
-    match RepairJob::load(&journal)? {
+    let runtime = DirectoryTaskRuntime::new(app_data, TaskKind::Repair);
+    match RepairJob::load(&runtime)? {
         Some(job) if job.phase == VerifyJournalPhase::NeedsElevation => {
-            cleanup(&job, &journal);
+            cleanup(&job, &runtime);
             Ok(())
         }
         Some(_) => Err("修复已经开始，不能取消；请继续修复或等待回退".into()),
@@ -145,60 +138,18 @@ pub(crate) fn discard(app_data: &AppDataDir) -> Result<(), String> {
 
 /// Whether a repair is rewriting `directory` files right now.
 pub(crate) fn blocks_launch(app_data: &AppDataDir, directory: &Path) -> Result<bool, String> {
-    Ok(
-        RepairJob::load(&journal_path(app_data))?.is_some_and(|job| {
-            job.directory == directory && super::verify::journal_blocks_launch(job.phase)
-        }),
-    )
+    let runtime = DirectoryTaskRuntime::new(app_data, TaskKind::Repair);
+    Ok(RepairJob::load(&runtime)?.is_some_and(|job| {
+        job.directory == directory && super::verify::journal_blocks_launch(job.phase)
+    }))
 }
 
-fn cleanup(job: &RepairJob, journal: &Path) {
+fn cleanup(job: &RepairJob, runtime: &DirectoryTaskRuntime) {
     if let Ok(stage) = job.stage() {
-        let _ = fs::remove_dir_all(stage);
+        DirectoryTaskRuntime::cleanup_stage(&stage);
     }
-    let _ = fs::remove_file(journal);
-    let _ = fs::remove_file(job.directory.join(DIRECTORY_LOCK));
-}
-
-/// Whether repair may create its staging and write the game directory.
-///
-/// Repair needs to create `.genshin-go-verify-*` beside the game directory and
-/// write the directory lock plus replaced files inside it. Both are probed
-/// with a throwaway directory before any staging or download starts, so a
-/// protected installation reports the reason up front instead of failing with
-/// an `os error 5` after the UI has already promised a repair.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WriteAccess {
-    /// Both the staging parent and the game directory accept a probe.
-    pub(crate) writable: bool,
-    /// This process already holds administrator rights.
-    pub(crate) elevated: bool,
-}
-
-/// Creates and removes a probe directory, reporting whether it succeeded.
-///
-/// Any failure counts as not writable: the probe only asks whether this
-/// process may create a directory there, which is exactly what repair needs.
-fn probe_writable(directory: &Path) -> bool {
-    let probe = directory.join(format!(".genshin-go-write-probe-{}", std::process::id()));
-    match fs::create_dir(&probe) {
-        Ok(()) => {
-            let _ = fs::remove_dir(&probe);
-            true
-        }
-        Err(error) => {
-            log::debug!("目录不可写探测失败（{}）：{error}", directory.display());
-            false
-        }
-    }
-}
-
-/// Probes the staging parent and the game directory for repair write access.
-fn detect_write_access(stage_parent: &Path, directory: &Path) -> WriteAccess {
-    WriteAccess {
-        writable: probe_writable(stage_parent) && probe_writable(directory),
-        elevated: crate::native_environment::is_process_elevated(),
-    }
+    runtime.remove_journal();
+    DirectoryTaskRuntime::remove_directory_lock(&job.directory);
 }
 
 /// Fetches the latest build and its checksum-verified manifests.
@@ -412,10 +363,10 @@ fn records_match(directory: &Path, records: &[ApplyRecord]) -> bool {
     })
 }
 
-fn rollback_report(job: &RepairJob, journal: &Path, error: String) -> RepairReport {
+fn rollback_report(job: &RepairJob, runtime: &DirectoryTaskRuntime, error: String) -> RepairReport {
     match rollback_records(&job.records, &job.directory) {
         Ok(()) => {
-            cleanup(job, journal);
+            cleanup(job, runtime);
             RepairReport::Failed {
                 error,
                 rollback: RollbackReport::RolledBack,
@@ -434,9 +385,9 @@ fn rollback_report(job: &RepairJob, journal: &Path, error: String) -> RepairRepo
     }
 }
 
-fn recovered_report(job: &RepairJob, journal: &Path) -> RepairReport {
+fn recovered_report(job: &RepairJob, runtime: &DirectoryTaskRuntime) -> RepairReport {
     let recheck = ScanReport::build(&job.target, job.selection.len(), Vec::new());
-    cleanup(job, journal);
+    cleanup(job, runtime);
     RepairReport::Repaired {
         target: job.target.clone(),
         repaired: job.selection.len(),
@@ -463,7 +414,7 @@ pub(crate) fn repair(
         runtime,
         transfer,
         game_running,
-        &detect_write_access,
+        &probe_write_access,
     )
 }
 
@@ -486,24 +437,11 @@ fn repair_with(
     game_running: &dyn Fn() -> Result<bool, String>,
     write_access: &dyn Fn(&Path, &Path) -> WriteAccess,
 ) -> Result<RepairReport, String> {
-    let journal = journal_path(app_data);
-    fs::create_dir_all(app_data.root()).map_err(io_error)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(journal.with_extension("lock"))
-        .map_err(io_error)?;
-    lock.try_lock()
-        .map_err(|error| format!("无法锁定本机修复任务，请在另一启动器停止修复后重试：{error}"))?;
+    let task = DirectoryTaskRuntime::new(app_data, TaskKind::Repair);
+    let _lock = task.lock()?;
+    task.ensure_directory_available(directory)?;
 
-    if let Some(update_directory) = super::update_windows::pending(app_data)?
-        && update_directory.as_path() == directory
-    {
-        return Err("游戏目录正在增量更新，请等待更新完成后再修复".into());
-    }
-
-    let mut job = match RepairJob::load(&journal)? {
+    let mut job = match RepairJob::load(&task)? {
         Some(existing) if existing.directory != directory => {
             return Err("已有未完成的其他游戏修复，请先继续该任务".into());
         }
@@ -511,21 +449,21 @@ fn repair_with(
             VerifyRecovery::RollBack => {
                 return Ok(rollback_report(
                     &existing,
-                    &journal,
+                    &task,
                     "上次修复被中断，已回退到修复前状态".into(),
                 ));
             }
             VerifyRecovery::Verify => {
                 if records_match(&existing.directory, &existing.records) {
-                    return Ok(recovered_report(&existing, &journal));
+                    return Ok(recovered_report(&existing, &task));
                 }
                 return Ok(rollback_report(
                     &existing,
-                    &journal,
+                    &task,
                     "上次修复未能通过完成校验，已回退到修复前状态".into(),
                 ));
             }
-            VerifyRecovery::CleanUp => return Ok(recovered_report(&existing, &journal)),
+            VerifyRecovery::CleanUp => return Ok(recovered_report(&existing, &task)),
             VerifyRecovery::Resume => existing,
         },
         None => {
@@ -546,24 +484,14 @@ fn repair_with(
         .parent()
         .ok_or_else(|| "游戏目录缺少上一级目录".to_owned())?
         .to_path_buf();
-    let access = write_access(&stage_parent, &directory);
-    if !access.writable {
-        if access.elevated {
-            log::warn!(
-                "已提权仍无法写入游戏目录 {} 或暂存位置 {}",
-                directory.display(),
-                stage_parent.display()
-            );
-            return Err(format!(
-                "仍无法写入游戏目录 {}：请检查目录权限、只读属性或以其他安装位置重新安装",
-                directory.display()
-            ));
-        }
+    if DirectoryTaskRuntime::write_permission_with(&stage_parent, &directory, write_access)?
+        == WritePermission::NeedsElevation
+    {
         job.phase = VerifyJournalPhase::NeedsElevation;
         if job.target.is_empty() {
             job.target.clone_from(&current);
         }
-        job.save(&journal)?;
+        job.save(&task)?;
         log::info!(
             "修复需要管理员权限，已保存待修复项：{}（{} 个文件）",
             directory.display(),
@@ -591,14 +519,14 @@ fn repair_with(
             // A task that never reached its saved `downloading` phase has
             // nothing to resume: drop the staging it just created. A resumed
             // task keeps its partial downloads for the next attempt.
-            if !journal.exists() {
-                cleanup(&job, &journal);
+            if !task.journal_path().exists() {
+                cleanup(&job, &task);
             }
             return Err(error);
         }
     };
     if build.tag != current {
-        cleanup(&job, &journal);
+        cleanup(&job, &task);
         return Err(format!(
             "当前安装版本 {current} 与官方最新版本 {} 不一致，请先更新后再修复",
             build.tag
@@ -607,14 +535,14 @@ fn repair_with(
     if job.target.is_empty() {
         job.target.clone_from(&build.tag);
     } else if job.target != build.tag {
-        cleanup(&job, &journal);
+        cleanup(&job, &task);
         return Err("游戏版本已变化，请重新校验后再修复".into());
     }
 
     let expected = match expected_files(&build, &mut manifests) {
         Ok(expected) => expected,
         Err(error) => {
-            cleanup(&job, &journal);
+            cleanup(&job, &task);
             return Err(error);
         }
     };
@@ -632,7 +560,7 @@ fn repair_with(
                     && official.md5.eq_ignore_ascii_case(&selected.md5)
             });
         if !valid {
-            cleanup(&job, &journal);
+            cleanup(&job, &task);
             return Err("修复清单与官方最新清单不一致，请重新校验".into());
         }
     }
@@ -646,7 +574,7 @@ fn repair_with(
         available_bytes(&directory)?,
         &directory,
     ) {
-        cleanup(&job, &journal);
+        cleanup(&job, &task);
         return Err(error);
     }
 
@@ -665,7 +593,7 @@ fn repair_with(
     // The complete task is on disk before the first replacement byte is
     // fetched, so a restart can resume downloads instead of forgetting them.
     job.phase = VerifyJournalPhase::Downloading;
-    job.save(&journal)?;
+    job.save(&task)?;
     control.set_stage(VerifyStage::Downloading);
     let downloaded = runtime.block_on(download_repairs(
         transfer,
@@ -684,30 +612,24 @@ fn repair_with(
         });
     }
 
-    if game_running()? {
-        job.phase = VerifyJournalPhase::WaitingForExit;
-        job.save(&journal)?;
-        control.set_stage(VerifyStage::WaitingForExit);
-        while game_running()? {
-            if control.is_paused() || control.is_cancelled() {
-                return Ok(RepairReport::WaitingForExit);
-            }
-            std::thread::sleep(Duration::from_secs(2));
-        }
+    match DirectoryTaskRuntime::wait_for_game_exit(
+        game_running,
+        &|| control.is_paused() || control.is_cancelled(),
+        &mut || {
+            job.phase = VerifyJournalPhase::WaitingForExit;
+            job.save(&task)?;
+            control.set_stage(VerifyStage::WaitingForExit);
+            Ok(())
+        },
+    )? {
+        WaitOutcome::Interrupted => return Ok(RepairReport::WaitingForExit),
+        WaitOutcome::Exited => {}
     }
 
-    let directory_lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(directory.join(DIRECTORY_LOCK))
-        .map_err(io_error)?;
-    directory_lock
-        .try_lock()
-        .map_err(|error| format!("游戏目录正在被其他任务使用：{error}"))?;
+    let _directory_lock = DirectoryTaskRuntime::lock_directory(&directory)?;
     if game_running()? {
         job.phase = VerifyJournalPhase::WaitingForExit;
-        job.save(&journal)?;
+        job.save(&task)?;
         return Ok(RepairReport::WaitingForExit);
     }
 
@@ -719,23 +641,22 @@ fn repair_with(
         let target = directory.join(&file.path);
         let parent = target.parent().ok_or("官方文件缺少父目录")?;
         create_subdirectories(&directory, parent)?;
-        let backup = backup_existing(&target, &backup_dir.join(format!("file-{index}")))?;
-        records.push(ApplyRecord {
-            path: file.path.clone(),
-            existed: backup.is_some(),
-            backup,
-            target_md5: file.md5.clone(),
-        });
+        records.push(backup_record(
+            &directory,
+            &file.path,
+            &backup_dir.join(format!("file-{index}")),
+            file.md5.clone(),
+        )?);
     }
     job.records.clone_from(&records);
     // The complete plan is on disk before the first game file changes.
-    job.save(&journal)?;
+    job.save(&task)?;
 
     let mut apply_error: Option<String> = None;
     for (index, file) in job.selection.iter().enumerate() {
         let staged = stage.join("repaired").join(format!("file-{index}"));
         let target = directory.join(&file.path);
-        if let Err(error) = fs::rename(&staged, &target).map_err(io_error) {
+        if let Err(error) = replace_file(&staged, &target) {
             apply_error = Some(format!("写入 {} 失败：{error}", file.path));
             break;
         }
@@ -753,12 +674,12 @@ fn repair_with(
         if records.is_empty() {
             job.records.clone_from(&records);
         }
-        return Ok(rollback_report(&job, &journal, error));
+        return Ok(rollback_report(&job, &task, error));
     }
 
     control.set_stage(VerifyStage::Verifying);
     job.phase = VerifyJournalPhase::Verifying;
-    job.save(&journal)?;
+    job.save(&task)?;
     let recheck = match scan_files(
         &directory,
         &expected,
@@ -769,7 +690,7 @@ fn repair_with(
         ScanOutcome::Paused | ScanOutcome::Cancelled => {
             return Ok(rollback_report(
                 &job,
-                &journal,
+                &task,
                 "修复后重新校验被中断，已回退到修复前状态".into(),
             ));
         }
@@ -777,8 +698,8 @@ fn repair_with(
     match repair_conclusion(&recheck) {
         super::verify::RepairConclusion::Passed => {
             job.phase = VerifyJournalPhase::Complete;
-            job.save(&journal)?;
-            cleanup(&job, &journal);
+            job.save(&task)?;
+            cleanup(&job, &task);
             Ok(RepairReport::Repaired {
                 target: job.target.clone(),
                 repaired: job.selection.len(),
@@ -787,7 +708,7 @@ fn repair_with(
         }
         super::verify::RepairConclusion::StillFailing { .. } => Ok(rollback_report(
             &job,
-            &journal,
+            &task,
             format!("修复后重新校验仍未通过：{}", recheck.summary()),
         )),
     }
@@ -816,6 +737,14 @@ mod tests {
 
     fn md5_hex(bytes: &[u8]) -> String {
         format!("{:x}", md5::compute(bytes))
+    }
+
+    fn task(app_data: &AppDataDir) -> DirectoryTaskRuntime {
+        DirectoryTaskRuntime::new(app_data, TaskKind::Repair)
+    }
+
+    fn journal_path(app_data: &AppDataDir) -> PathBuf {
+        task(app_data).journal_path()
     }
 
     fn asset(
@@ -1286,7 +1215,7 @@ mod tests {
                 },
             ],
         };
-        job.save(&journal_path(&fixture.app_data))?;
+        job.save(&task(&fixture.app_data))?;
         let report = fixture.run_repair(&[], &VerifyControl::default(), &|| Ok(false))?;
         assert_eq!(
             report,
@@ -1311,7 +1240,7 @@ mod tests {
         let mut job = RepairJob::new(&fixture.game, Vec::new());
         job.target = "7.2.0".into();
         job.phase = VerifyJournalPhase::Applying;
-        job.save(&journal_path(&fixture.app_data))?;
+        job.save(&task(&fixture.app_data))?;
         assert!(blocks_launch(&fixture.app_data, &fixture.game)?);
         let blocked = super::super::update_windows::launch_guard(&fixture.app_data, &fixture.game)
             .map(|_| "launched".to_owned());
@@ -1320,7 +1249,7 @@ mod tests {
             Err(super::super::verify::REPAIR_BLOCKS_LAUNCH.to_owned())
         );
         job.phase = VerifyJournalPhase::Downloading;
-        job.save(&journal_path(&fixture.app_data))?;
+        job.save(&task(&fixture.app_data))?;
         assert!(!blocks_launch(&fixture.app_data, &fixture.game)?);
         assert!(
             super::super::update_windows::launch_guard(&fixture.app_data, &fixture.game)?.is_none()
@@ -1463,7 +1392,7 @@ mod tests {
         let mut job = RepairJob::new(&fixture.game, files);
         job.phase = VerifyJournalPhase::Downloading;
         job.target = "7.2.0".into();
-        job.save(&journal_path(&fixture.app_data))?;
+        job.save(&task(&fixture.app_data))?;
         assert!(discard(&fixture.app_data).is_err());
         assert_eq!(pending(&fixture.app_data)?, Some(fixture.game.clone()));
         fixture.clean()
@@ -1512,8 +1441,44 @@ mod tests {
     }
 
     #[test]
+    fn repair_refuses_a_directory_owned_by_another_directory_task() -> Result<(), String> {
+        for (journal, kind) in [
+            ("game-update.json", "增量更新"),
+            ("game-preload.json", "预下载"),
+        ] {
+            let fixture = fixture()?;
+            fs::create_dir_all(fixture.app_data.root()).map_err(io_error)?;
+            let body = serde_json::json!({
+                "id": "123",
+                "directory": fixture.game,
+                "from_tag": "7.2.0",
+                "to_tag": "7.3.0",
+                "phase": "downloading",
+            });
+            fs::write(
+                fixture.app_data.root().join(journal),
+                serde_json::to_vec(&body).map_err(|error| error.to_string())?,
+            )
+            .map_err(io_error)?;
+            let outcome = fixture.run_repair(&[], &VerifyControl::default(), &|| Ok(false));
+            let Err(error) = outcome else {
+                return Err(format!("repair did not reject pending {journal}"));
+            };
+            assert!(error.contains(kind), "{error}");
+            assert_eq!(
+                fs::read(fixture.game.join("data.bin")).map_err(io_error)?,
+                BAD_DATA
+            );
+            fixture.clean()?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn write_access_probe_accepts_a_temporary_directory_and_rejects_a_file() -> Result<(), String> {
-        assert!(probe_writable(&std::env::temp_dir()));
+        assert!(crate::game_install::runtime::probe_writable(
+            &std::env::temp_dir()
+        ));
         let not_a_directory = std::env::temp_dir().join(format!(
             "genshin-go-probe-file-{}",
             SystemTime::now()
@@ -1521,7 +1486,9 @@ mod tests {
                 .map_or(0, |span| span.as_nanos())
         ));
         fs::write(&not_a_directory, b"x").map_err(io_error)?;
-        assert!(!probe_writable(&not_a_directory));
+        assert!(!crate::game_install::runtime::probe_writable(
+            &not_a_directory
+        ));
         fs::remove_file(&not_a_directory).map_err(io_error)?;
         Ok(())
     }
