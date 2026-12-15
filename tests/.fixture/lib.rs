@@ -5,8 +5,8 @@ use genshin_go_workbench::community_sign_in::{
 use genshin_go_workbench::sign_in::{Clock, Completion, Failure};
 use genshin_go_workbench::game_install::{
     ClearPreloadOperation, ExpectedFile, InstallControl, InstallOperation, Issue, IssueKind,
-    PendingPreload, PreloadControl, PreloadOperation, PreloadReport, RepairOperation,
-    RepairReport, RollbackReport, ScanReport, VerifyControl, VerifyOperation, VerifyReport,
+    PendingPreload, PreloadOperation, PreloadReport, RepairOperation,
+    RepairReport, RollbackReport, ScanReport, UpdateControl, VerifyControl, VerifyOperation, VerifyReport,
 };
 use genshin_go_workbench::game_proxy::NoopGameProxyPort;
 use genshin_go_workbench::game_sign_in::{
@@ -116,7 +116,7 @@ struct Environment {
     preload_downloaded: Rc<Cell<bool>>,
     preload_complete: Rc<Cell<bool>>,
     preload_progress: Rc<Cell<u64>>,
-    previous_preload: RefCell<Option<PreloadControl>>,
+    previous_preload: RefCell<Option<UpdateControl>>,
 }
 
 impl MiyoushePort for Environment {
@@ -505,7 +505,7 @@ impl GameInstaller for Environment {
         Ok(self.preload_stored.borrow().clone())
     }
 
-    fn check_preload(&self, _directory: PathBuf, _control: PreloadControl) -> PreloadOperation {
+    fn check_preload(&self, _directory: PathBuf, _control: UpdateControl) -> PreloadOperation {
         let released = self.preload_released.get_untracked();
         let expired = self.preload_expired.get_untracked();
         let downloaded = self.preload_downloaded.get();
@@ -537,7 +537,7 @@ impl GameInstaller for Environment {
         })
     }
 
-    fn download_preload(&self, directory: PathBuf, control: PreloadControl) -> PreloadOperation {
+    fn download_preload(&self, directory: PathBuf, control: UpdateControl) -> PreloadOperation {
         if self
             .previous_preload
             .borrow()
@@ -591,7 +591,7 @@ impl GameInstaller for Environment {
         })
     }
 
-    fn install_preload(&self, directory: PathBuf, _control: PreloadControl) -> PreloadOperation {
+    fn install_preload(&self, directory: PathBuf, _control: UpdateControl) -> PreloadOperation {
         let expired = self.preload_expired.get_untracked();
         let downloaded = self.preload_downloaded.clone();
         let stored = self.preload_stored.clone();

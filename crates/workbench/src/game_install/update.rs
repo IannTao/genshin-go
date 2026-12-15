@@ -432,6 +432,12 @@ pub enum UpdateReport {
         /// Version now installed.
         target: String,
     },
+    /// The game directory needs administrator rights before update may write
+    /// staging or game files; nothing was downloaded or modified.
+    NeedsElevation {
+        /// Game directory that could not be written.
+        directory: std::path::PathBuf,
+    },
     /// The apply failed; `rollback` says whether the directory is consistent again.
     Failed {
         /// Displayable failure reason.
@@ -527,6 +533,7 @@ pub(crate) enum UpdatePhase {
     Verifying,
     Complete,
     Failed,
+    NeedsElevation,
 }
 
 impl UpdatePhase {
@@ -542,7 +549,7 @@ impl UpdatePhase {
     }
 
     pub(crate) fn has_task(&self) -> bool {
-        self.in_progress() || self.can_continue()
+        self.in_progress() || self.can_continue() || matches!(self, Self::NeedsElevation)
     }
 }
 
@@ -593,15 +600,19 @@ struct UpdateControlInner {
 }
 
 impl UpdateControl {
-    pub(crate) fn pause(&self) {
+    /// Requests the worker to stop at the next recoverable boundary.
+    pub fn pause(&self) {
         self.0.paused.store(true, Ordering::Relaxed);
     }
 
-    pub(crate) fn is_paused(&self) -> bool {
+    /// Indicates whether the worker should stop at a recoverable boundary.
+    #[must_use]
+    pub fn is_paused(&self) -> bool {
         self.0.paused.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn report(&self, written: u64, total: u64) {
+    /// Reports verified bytes written and total bytes required.
+    pub fn report(&self, written: u64, total: u64) {
         if let Ok(mut progress) = self.0.progress.lock() {
             *progress = Some(UpdateProgress { written, total });
         }

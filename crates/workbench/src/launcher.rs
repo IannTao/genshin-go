@@ -292,7 +292,7 @@ pub trait GameInstaller {
     fn check_preload(
         &self,
         _directory: PathBuf,
-        _control: crate::game_install::preload::PreloadControl,
+        _control: crate::game_install::update::UpdateControl,
     ) -> crate::game_install::preload::PreloadOperation {
         Box::pin(async { Err("当前环境不支持预下载检查".into()) })
     }
@@ -304,7 +304,7 @@ pub trait GameInstaller {
     fn download_preload(
         &self,
         _directory: PathBuf,
-        _control: crate::game_install::preload::PreloadControl,
+        _control: crate::game_install::update::UpdateControl,
     ) -> crate::game_install::preload::PreloadOperation {
         Box::pin(async { Err("当前环境不支持预下载".into()) })
     }
@@ -316,7 +316,7 @@ pub trait GameInstaller {
     fn install_preload(
         &self,
         _directory: PathBuf,
-        _control: crate::game_install::preload::PreloadControl,
+        _control: crate::game_install::update::UpdateControl,
     ) -> crate::game_install::preload::PreloadOperation {
         Box::pin(async { Err("当前环境不支持安装预下载".into()) })
     }

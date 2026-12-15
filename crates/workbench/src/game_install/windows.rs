@@ -1,4 +1,7 @@
-use super::{DIRECTORY_NAME, InstallControl, MARKER, format_bytes};
+use super::{
+    DIRECTORY_NAME, InstallControl, MARKER, format_bytes,
+    runtime::{DirectoryTaskRuntime, TaskKind, WritePermission},
+};
 use crate::local_db::{AppDataDir, atomic_write};
 use crate::native_environment::validate_installation;
 use futures_util::{StreamExt, pin_mut};
@@ -24,8 +27,8 @@ struct Job {
 }
 
 impl Job {
-    fn load(journal: &Path) -> Result<Option<Self>, String> {
-        let Some(bytes) = optional(fs::read(journal))? else {
+    fn load(runtime: &DirectoryTaskRuntime) -> Result<Option<Self>, String> {
+        let Some(bytes) = runtime.read_bytes()? else {
             return Ok(None);
         };
         let job: Self = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
@@ -41,9 +44,8 @@ impl Job {
         Ok(Some(job))
     }
 
-    fn save(&self, journal: &Path) -> Result<(), String> {
-        let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
-        atomic_write(journal, &bytes)
+    fn save(&self, runtime: &DirectoryTaskRuntime) -> Result<(), String> {
+        runtime.write(self)
     }
 
     fn new(parent: &Path) -> Result<Self, String> {
@@ -97,7 +99,8 @@ impl Job {
 }
 
 pub(crate) fn pending(app_data: &AppDataDir) -> Result<Option<PathBuf>, String> {
-    Ok(Job::load(&app_data.install_journal_path())?.map(|job| job.destination()))
+    let runtime = DirectoryTaskRuntime::new(app_data, TaskKind::Install);
+    Ok(Job::load(&runtime)?.map(|job| job.destination()))
 }
 
 pub(crate) fn install(
@@ -118,32 +121,45 @@ fn install_with_transfer(
     transfer: Option<&dyn sophon::Transfer>,
     set_default: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<Option<PathBuf>, String> {
-    let journal = app_data.install_journal_path();
-    if let Some(directory) = journal.parent() {
-        fs::create_dir_all(directory).map_err(io_error)?;
-    }
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(journal.with_extension("lock"))
-        .map_err(io_error)?;
-    lock.try_lock()
-        .map_err(|error| format!("无法锁定本机安装任务，请在另一启动器停止下载后重试：{error}"))?;
+    let task = DirectoryTaskRuntime::new(app_data, TaskKind::Install);
+    let _lock = task.lock()?;
 
-    let mut job = match (parent, Job::load(&journal)?) {
+    let mut job = match (parent, Job::load(&task)?) {
         (Some(parent), None) => {
             let job = Job::new(parent)?;
+            let destination = job.destination();
+            task.ensure_directory_available(&destination)?;
+            match DirectoryTaskRuntime::write_permission(&job.parent, &job.parent)? {
+                WritePermission::Writable => {}
+                WritePermission::NeedsElevation => {
+                    return Err(format!(
+                        "当前安装位置需要管理员权限：请以管理员身份重启启动器后再安装到 {}",
+                        job.parent.display()
+                    ));
+                }
+            }
             let stage = job.staging();
             fs::create_dir(&stage)
                 .map_err(|error| format!("无法写入安装位置 {}：{error}", job.parent.display()))?;
-            if let Err(error) = job.save(&journal) {
+            if let Err(error) = job.save(&task) {
                 let _ = fs::remove_dir(stage);
                 return Err(error);
             }
             job
         }
-        (None, Some(job)) => job,
+        (None, Some(job)) => {
+            task.ensure_directory_available(&job.destination())?;
+            match DirectoryTaskRuntime::write_permission(&job.parent, &job.parent)? {
+                WritePermission::Writable => {}
+                WritePermission::NeedsElevation => {
+                    return Err(format!(
+                        "当前安装位置需要管理员权限：请以管理员身份重启启动器后再安装到 {}",
+                        job.parent.display()
+                    ));
+                }
+            }
+            job
+        }
         (None, None) => return Err("没有可继续的安装任务".into()),
         (Some(_), Some(_)) => return Err("已有未完成的安装任务，请先继续该任务".into()),
     };
@@ -165,7 +181,7 @@ fn install_with_transfer(
                 owned_transfer = sophon::HttpTransfer::new()?;
                 &owned_transfer
             };
-            download(&journal, &mut job, control, transfer).await
+            download(&task, &mut job, control, transfer).await
         })?;
         if !completed || control.is_paused() {
             return Ok(None);
@@ -176,7 +192,7 @@ fn install_with_transfer(
 
     let directory = validate_installation(&destination)?;
     set_default(&directory)?;
-    fs::remove_file(journal).map_err(io_error)?;
+    task.remove_journal();
     let _ = fs::remove_file(destination.join(MARKER));
     if fs::symlink_metadata(&stage)
         .is_ok_and(|metadata| metadata.is_dir() && !is_reparse_point(&metadata))
@@ -191,7 +207,7 @@ fn install_with_transfer(
 }
 
 async fn download(
-    journal: &Path,
+    task: &DirectoryTaskRuntime,
     job: &mut Job,
     control: &InstallControl,
     transfer: &dyn sophon::Transfer,
@@ -202,7 +218,7 @@ async fn download(
             () = wait_for_pause(control) => return Ok(false),
         };
         job.build = Some(build);
-        job.save(journal)?;
+        job.save(task)?;
     }
     let build = job.build.as_ref().ok_or("安装任务未绑定官方构建")?;
     let stage = job.staging();
@@ -830,7 +846,8 @@ mod tests {
             }))
             .map_err(|error| error.to_string())?,
         );
-        job.save(&journal)?;
+        let task = DirectoryTaskRuntime::new(&app_data, TaskKind::Install);
+        job.save(&task)?;
         let runtime = test_runtime()?;
 
         let paused = InstallControl::default();
@@ -901,14 +918,17 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map_err(|error| error.to_string())?
             .as_nanos();
-        let journal = std::env::temp_dir().join(format!("genshin-go-journal-{seed}.json"));
+        let root = std::env::temp_dir().join(format!("genshin-go-journal-{seed}"));
+        fs::create_dir(&root).map_err(io_error)?;
+        let app_data = AppDataDir::new(&root)?;
         fs::write(
-            &journal,
+            app_data.install_journal_path(),
             br#"{"id":"1","parent":"relative-games","build":null}"#,
         )
         .map_err(io_error)?;
-        assert!(Job::load(&journal).is_err());
-        fs::remove_file(&journal).map_err(io_error)?;
+        let task = DirectoryTaskRuntime::new(&app_data, TaskKind::Install);
+        assert!(Job::load(&task).is_err());
+        fs::remove_dir_all(&root).map_err(io_error)?;
         Ok(())
     }
 
