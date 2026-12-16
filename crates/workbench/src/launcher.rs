@@ -16,7 +16,6 @@ mod sidebar;
 #[cfg(test)]
 mod tests;
 mod topbar;
-mod window_visibility;
 
 use crate::error_text::{Notice, danger};
 use crate::game_install::{
@@ -36,9 +35,10 @@ use genshin_go_ui::tokens::{INK, PAPER};
 use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
 use launch::GameLauncher;
-use nsh_core::desktop::{QuitMode, WindowAttributes};
+use nsh_core::desktop::{QuitMode, WindowAttributes, WindowKind};
 use nsh_core::element::desktop::{
-    MenuItem, current_window, on_reopen, quit, set_quit_mode, set_tray, tray,
+    MenuItem, WindowRef, current_window, on_reopen, quit, set_quit_mode, set_tray, tray,
+    window as app_window,
 };
 use nsh_core::prelude::*;
 use settings::{PreferencesController, SettingsRuntime, SettingsStore, settings_page};
@@ -868,29 +868,26 @@ fn startup_behaviour_supported() -> bool {
 /// Applies the window lifecycle the player chose: close-to-tray, tray menu and
 /// second-launch wake-up. The tray only exists while the player chose it, and
 /// quitting is explicit so hiding the window never ends the process.
-fn install_startup_behaviour(store: SettingsStore) {
-    let window = current_window();
+fn install_startup_behaviour(store: SettingsStore, window: WindowRef) {
     let mut attributes = WindowAttributes::default();
     attributes.close_on_press = Some(false);
     window.set(attributes);
     set_quit_mode(QuitMode::Explicit);
 
+    let close_window = window.clone();
     window.on_close_press(move |_reason| match store.settings().startup.on_close {
         OnCloseBehavior::Quit => quit(),
-        OnCloseBehavior::Tray => {
-            if let Err(error) = window_visibility::hide_main_window() {
-                log::warn!("隐藏主窗口失败：{error}");
-            }
-        }
+        OnCloseBehavior::Tray => close_window.hide(),
     });
 
-    on_reopen(|| {
-        if let Err(error) = window_visibility::show_main_window() {
-            log::warn!("唤回主窗口失败：{error}");
-        }
+    let reopen_window = window.clone();
+    on_reopen(move || {
+        reopen_window.show();
+        reopen_window.focus();
     });
 
     effect(move || {
+        let window = window.clone();
         if store.settings().startup.on_close != OnCloseBehavior::Tray {
             set_tray(None);
             return;
@@ -899,17 +896,21 @@ fn install_startup_behaviour(store: SettingsStore) {
             tray()
                 .tooltip("Genshin-Go")
                 .menu([
-                    MenuItem::new("显示主窗口").on_select(|| {
-                        if let Err(error) = window_visibility::show_main_window() {
-                            log::warn!("显示主窗口失败：{error}");
+                    MenuItem::new("显示主窗口").on_select({
+                        let window = window.clone();
+                        move || {
+                            window.show();
+                            window.focus();
                         }
                     }),
                     MenuItem::separator(),
                     MenuItem::new("退出").on_select(quit),
                 ])
-                .on_click(|_| {
-                    if let Err(error) = window_visibility::show_main_window() {
-                        log::warn!("显示主窗口失败：{error}");
+                .on_click({
+                    let window = window.clone();
+                    move |_| {
+                        window.show();
+                        window.focus();
                     }
                 }),
         );
@@ -935,13 +936,30 @@ fn start_app_update(
     }
 }
 
-/// Renders the workbench shell with explicit [`WorkbenchRuntime`] adapters.
+/// Renders the workbench shell as the app's main window.
+///
+/// NSH 0.9's window model v2 leaves the app root as an invisible host: a plain
+/// root renders there but never shows a window. The app declares its real
+/// `main` window with [`app_window`] (TS `<Window id="main">`), which inherits
+/// `nsh.json` `"window"` through `Root::main_window` and shows once its first
+/// frame is drawn. Off desktops (headless tests) the same element renders its
+/// content inline, so callers keep one tree.
+#[must_use]
+pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
+    app_window()
+        .id("main")
+        .kind(WindowKind::Normal)
+        .title("Genshin-Go")
+        .content(move || launcher_content(runtime.clone()))
+}
+
+/// Renders the workbench content inside the declared main window.
 #[must_use]
 #[expect(
     clippy::too_many_lines,
     reason = "one shell assembles the page signal, runtime adapters, and shared services"
 )]
-pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
+fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
     let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
     let WorkbenchRuntime {
         app_data,
@@ -961,15 +979,28 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
         settings
     };
     if startup_behaviour_supported() {
-        install_startup_behaviour(settings.store());
+        install_startup_behaviour(settings.store(), current_window());
     }
     #[cfg(all(target_os = "windows", not(test)))]
     settings.auto_refresh_if_needed();
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });
+    // The native window opens after this first render commits, so mark it once
+    // the platform reports its state (it is shown by then), not before it has
+    // an HWND.
     #[cfg(target_os = "windows")]
-    crate::instance::mark_current_main_window();
+    {
+        let window = current_window();
+        let marked = signal(false);
+        effect(move || {
+            if marked.get() || window.state().is_none() {
+                return;
+            }
+            crate::instance::mark_current_main_window();
+            marked.set(true);
+        });
+    }
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {

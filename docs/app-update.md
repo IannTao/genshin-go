@@ -55,6 +55,8 @@
 9. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；再下载安装器与 `.sha256`，比对哈希、体积与 ProductVersion；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
 10. 无论成功失败，最后一步用 `git checkout --` 恢复被临时改写的版本文件。
 
+构建前用 `Swatinem/rust-cache@v2`（`shared-key: app-release`）缓存仓库根 `target/`，同时覆盖 `scripts/build-agent.ps1` 的 `target/release` 与 `nsh package` 生成的 `.nsh/rust` 工作区（`target/describe`、`target/runner`）。缓存步骤在版本改写前，只保存依赖 crate；首次发布冷构建并上传缓存，之后同一工具链与 `Cargo.lock` 的发布命中缓存，版本号变化时工作区产物仍由 Cargo 重新编译，不会复用旧版本产物。
+
 发布完成后人工复核：
 
 ```powershell
