@@ -1646,9 +1646,8 @@ fn get_plugins_dialog(controller: PluginsSession) -> nsh_core::element::Dialog {
                     .child(
                         scroll()
                             .test_id("plugins-get-scroll")
-                            .flex_1()
-                            .min_h(px(0.0))
                             .w_full()
+                            .max_h(px(360.0))
                             .child(
                                 view()
                                     .w_full()

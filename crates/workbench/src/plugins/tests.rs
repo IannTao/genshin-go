@@ -318,14 +318,51 @@ fn plugin_delete_confirmation_and_get_dialog_scroll_at_760x600() -> Result<(), S
     assert!(app.has("plugin-card-AlphaTool"));
 
     app.press("plugins-get");
-    let dialog = app.absolute_frame("plugins-get-card");
+    let dialog = app.frame("plugins-get-dialog");
+    let card = app.frame("plugins-get-card");
     assert!(
-        dialog.origin.y.0 >= -1.0
-            && dialog.origin.y.0 + dialog.size.height.0 <= 601.0
-            && dialog.size.height.0 <= 600.0,
-        "760x600 下获取插件弹窗不应垂直溢出：{dialog:?}"
+        card.origin.y.0 >= -1.0
+            && card.origin.y.0 + card.size.height.0 <= dialog.size.height.0 + 1.0
+            && card.size.height.0 <= dialog.size.height.0,
+        "760x600 下获取插件弹窗不应垂直溢出：card={card:?}, dialog={dialog:?}"
     );
-    assert!(app.has("plugins-get-scroll"));
+    let scroll = app.frame("plugins-get-scroll");
+    assert!(
+        scroll.size.height.0 > 0.0 && scroll.size.width.0 > 0.0,
+        "获取插件弹窗滚动区不应塌陷为零高度：{scroll:?}"
+    );
+    assert!(
+        app.text("plugins-catalog-area").contains("预置插件仓库"),
+        "获取插件弹窗必须显示预置插件仓库区块"
+    );
+    let card_abs = app.absolute_frame("plugins-get-card");
+    for area in [
+        "plugins-catalog-area",
+        "plugins-url-area",
+        "plugins-local-area",
+    ] {
+        let frame = app.frame(area);
+        assert!(
+            frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0,
+            "获取插件弹窗内容区 {area} 必须可见：{frame:?}"
+        );
+        let area_abs = app.absolute_frame(area);
+        assert!(
+            area_abs.origin.y.0 >= card_abs.origin.y.0 - 1.0
+                && area_abs.origin.y.0 + area_abs.size.height.0
+                    <= card_abs.origin.y.0 + card_abs.size.height.0 + 1.0
+                && area_abs.origin.x.0 >= card_abs.origin.x.0 - 1.0
+                && area_abs.origin.x.0 + area_abs.size.width.0
+                    <= card_abs.origin.x.0 + card_abs.size.width.0 + 1.0,
+            "获取插件弹窗内容区 {area} 应在弹窗卡片内：area={area_abs:?}, card={card_abs:?}"
+        );
+    }
+    let catalog = app.frame("plugins-catalog-area");
+    assert!(
+        catalog.origin.y.0 >= 0.0
+            && catalog.origin.y.0 + catalog.size.height.0 <= scroll.size.height.0 + 1.0,
+        "预置插件仓库应出现在弹窗滚动区可视范围内：catalog={catalog:?}, scroll={scroll:?}"
+    );
     app.press("plugins-get-close");
 
     app.press("plugin-delete-AlphaTool");
