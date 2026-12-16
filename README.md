@@ -360,7 +360,9 @@ If the installation lives in a protected directory such as
 **当前游戏目录需要管理员权限才能修复**. The selected files are saved, so
 **以管理员身份重启启动器** hands the same task to the elevated instance, where
 **继续修复** finishes exactly those files; **取消** clears the saved task
-instead of leaving a dead end and **开始校验** stays available.
+instead of leaving a dead end and **开始校验** stays available. Incremental
+updates and preload downloads share the same prompt, restart, cancel, and
+post-restart resume flow when their directory needs administrator rights.
 
 The isolated interaction suite runs the same Rust launcher with a controlled
 application environment. It never launches the real game or writes the user's
@@ -457,8 +459,15 @@ cargo run -p nsh-app-genshin-go
 
 This starts the desktop entry directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS,
 Win32 on Windows. Install the backend's development libraries before building. `nsh run` and `cargo run` launch the
-real application against `%LOCALAPPDATA%/Genshin-Go`; test commands (`nsh test`, `cargo test`) must first point
-`GENSHIN_GO_DATA_DIR` at an isolated directory as described above, so they never touch live data.
+application; a development build requires an explicit isolated `GENSHIN_GO_DATA_DIR` and refuses to start against the
+default `%LOCALAPPDATA%\Genshin-Go` directory. Use `./scripts/dev-launch.ps1` to build when needed and launch the
+current worktree build with a temporary isolated data directory (see [docs/dev-isolation.md](docs/dev-isolation.md));
+the packaged app keeps the default user directory and per-data-directory single-instance behavior, while test commands
+(`nsh test`, `cargo test`) must first point `GENSHIN_GO_DATA_DIR` at an isolated directory as described above, so they
+never touch live data.
+
+See [docs/dev-isolation.md](docs/dev-isolation.md) for the isolation design, worker launch rules, checklist, and shared
+paths (the real game directory and game staging beside it).
 
 The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
 the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.

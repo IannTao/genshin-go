@@ -361,6 +361,8 @@ try {
             ./docs/specs/test-launcher-ticket-sync.ps1
             Write-Host '通用子任务发布脚本离线测试'
             ./scripts/test-publish-subissues.ps1
+            Write-Host '开发隔离启动脚本自测'
+            ./scripts/test-dev-launch.ps1
         }
     }
 

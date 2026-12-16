@@ -85,6 +85,19 @@ pub(super) fn prepare_desktop_environment() {
     }
 }
 
+/// Blocks debug builds that lack an isolated data directory before logging or
+/// UI startup; the caller exits with the returned code.
+pub(super) fn prepare_desktop_guard() -> Option<i32> {
+    if crate::instance::refuse_unusable_development_launch() {
+        eprintln!(
+            "开发构建必须通过 ./scripts/dev-launch.ps1 启动，或显式设置绝对路径的 GENSHIN_GO_DATA_DIR；拒绝使用默认用户数据目录。"
+        );
+        Some(2)
+    } else {
+        None
+    }
+}
+
 /// Handles hidden elevated-helper arguments before desktop UI initialization or
 /// marks this executable as supporting self-elevated helper invocations.
 pub(super) fn prepare_desktop_host() -> Option<i32> {
@@ -131,6 +144,16 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
     }
     SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
     None
+}
+
+/// Takes the per-data-directory instance lock before the UI opens; a second
+/// launch for the same data directory focuses the first and exits with code 0.
+pub(super) fn prepare_desktop_instance() -> Option<i32> {
+    if crate::instance::ensure_single_instance() {
+        None
+    } else {
+        Some(0)
+    }
 }
 
 /// Reports whether this process was started by the elevated hand-off helper path.

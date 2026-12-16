@@ -6,12 +6,11 @@
 //! and the official service live in the Windows adapter.
 
 use super::format_bytes;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) use super::task::{
+    DirectoryTaskControl as UpdateControl, DirectoryTaskProgress as UpdateProgress,
+    DirectoryTaskStage as UpdateStage,
 };
 
 /// Rejects duplicate manifest paths after case folding, matching Windows.
@@ -432,6 +431,12 @@ pub enum UpdateReport {
         /// Version now installed.
         target: String,
     },
+    /// The game directory needs administrator rights before update may write
+    /// staging or game files; nothing was downloaded or modified.
+    NeedsElevation {
+        /// Game directory that could not be written.
+        directory: std::path::PathBuf,
+    },
     /// The apply failed; `rollback` says whether the directory is consistent again.
     Failed {
         /// Displayable failure reason.
@@ -489,6 +494,9 @@ pub(crate) enum JournalPhase {
     Applying,
     Verifying,
     Complete,
+    /// Nothing was written: the installation needs administrator rights, so the
+    /// saved task waits for an elevated restart of the launcher.
+    NeedsElevation,
 }
 
 /// What the next run must do for a saved task.
@@ -505,7 +513,7 @@ pub(crate) enum Recovery {
 /// run first restores every backup and then starts over from the download.
 pub(crate) fn recovery(phase: JournalPhase) -> Recovery {
     match phase {
-        JournalPhase::Downloading => Recovery::ResumeDownload,
+        JournalPhase::Downloading | JournalPhase::NeedsElevation => Recovery::ResumeDownload,
         JournalPhase::WaitingForExit => Recovery::WaitForExit,
         JournalPhase::Applying => Recovery::RollBack,
         JournalPhase::Verifying => Recovery::Verify,
@@ -527,6 +535,7 @@ pub(crate) enum UpdatePhase {
     Verifying,
     Complete,
     Failed,
+    NeedsElevation,
 }
 
 impl UpdatePhase {
@@ -542,7 +551,7 @@ impl UpdatePhase {
     }
 
     pub(crate) fn has_task(&self) -> bool {
-        self.in_progress() || self.can_continue()
+        self.in_progress() || self.can_continue() || matches!(self, Self::NeedsElevation)
     }
 }
 
@@ -554,72 +563,6 @@ pub(crate) const UPDATE_BLOCKS_LAUNCH: &str =
 /// the update has verified, rolled back, or been cleaned up.
 pub(crate) fn journal_blocks_launch(phase: JournalPhase) -> bool {
     matches!(phase, JournalPhase::Applying | JournalPhase::Verifying)
-}
-
-/// Verified bytes reported by an update worker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UpdateProgress {
-    pub(crate) written: u64,
-    pub(crate) total: u64,
-}
-
-impl UpdateProgress {
-    pub(crate) fn percent(self) -> u128 {
-        (u128::from(self.written) * 100)
-            .checked_div(u128::from(self.total))
-            .unwrap_or(0)
-    }
-}
-
-/// Stage reported by an update worker for the status line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UpdateStage {
-    Checking,
-    Downloading,
-    WaitingForExit,
-    Applying,
-    Verifying,
-}
-
-/// Shares pause requests, stage, and byte progress with an update worker.
-#[derive(Clone, Default)]
-pub struct UpdateControl(Arc<UpdateControlInner>);
-
-#[derive(Default)]
-struct UpdateControlInner {
-    paused: AtomicBool,
-    progress: Mutex<Option<UpdateProgress>>,
-    stage: Mutex<Option<UpdateStage>>,
-}
-
-impl UpdateControl {
-    pub(crate) fn pause(&self) {
-        self.0.paused.store(true, Ordering::Relaxed);
-    }
-
-    pub(crate) fn is_paused(&self) -> bool {
-        self.0.paused.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn report(&self, written: u64, total: u64) {
-        if let Ok(mut progress) = self.0.progress.lock() {
-            *progress = Some(UpdateProgress { written, total });
-        }
-    }
-
-    pub(crate) fn progress(&self) -> Option<UpdateProgress> {
-        self.0.progress.lock().ok().and_then(|progress| *progress)
-    }
-
-    pub(crate) fn set_stage(&self, stage: UpdateStage) {
-        if let Ok(mut current) = self.0.stage.lock() {
-            *current = Some(stage);
-        }
-    }
-
-    pub(crate) fn stage(&self) -> Option<UpdateStage> {
-        self.0.stage.lock().ok().and_then(|stage| *stage)
-    }
 }
 
 /// Rewrites `game_version` in the `[General]` section, preserving other keys.
@@ -926,6 +869,10 @@ mod tests {
         assert_eq!(recovery(JournalPhase::Applying), Recovery::RollBack);
         assert_eq!(recovery(JournalPhase::Verifying), Recovery::Verify);
         assert_eq!(recovery(JournalPhase::Complete), Recovery::CleanUp);
+        assert_eq!(
+            recovery(JournalPhase::NeedsElevation),
+            Recovery::ResumeDownload
+        );
     }
 
     #[test]

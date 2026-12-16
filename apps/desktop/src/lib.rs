@@ -11,7 +11,11 @@ pub use genshin_go_workbench::App;
 #[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_environment;
 #[cfg(target_os = "windows")]
+pub use genshin_go_workbench::prepare_desktop_guard;
+#[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_host;
+#[cfg(target_os = "windows")]
+pub use genshin_go_workbench::prepare_desktop_instance;
 
 /// The launcher's first window: the design's standard wide window
 /// (`DESIGN.md` 「窗口外壳、响应式断点与防溢出」).
@@ -63,6 +67,17 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
+/// Runs the runtime guard and per-data-directory single-instance lock inside
+/// the NSH-generated host before its first window opens, without firing for
+/// `nsh check`'s describe binary (which only calls `native`).
+#[cfg(target_os = "windows")]
+#[native_components(windows)]
+fn components(_components: &nsh_platform_windows::Components) {
+    if let Some(code) = genshin_go_workbench::prepare_desktop_startup() {
+        std::process::exit(code);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::main_window_options;
@@ -80,5 +95,19 @@ mod tests {
         let options = MainWindowOptions::from_json(window)
             .unwrap_or_else(|error| panic!("nsh.json \"window\": {error}"));
         assert_eq!(options, main_window_options());
+    }
+
+    /// Single-instance ownership is scoped to the resolved data directory by
+    /// `genshin_go_workbench::instance`; NSH's app-id mutex must stay off.
+    #[test]
+    fn nsh_json_keeps_nsh_single_instance_disabled() {
+        let json = serde_json::from_str::<serde_json::Value>(include_str!("../../../nsh.json"))
+            .unwrap_or_else(|error| panic!("nsh.json is not valid JSON: {error}"));
+        assert_eq!(
+            json.get("singleInstance")
+                .and_then(serde_json::Value::as_bool),
+            Some(false),
+            "nsh.json singleInstance must remain false; the data-directory lock owns single-instance behavior"
+        );
     }
 }

@@ -426,6 +426,7 @@ pub(crate) struct AppUpdateService {
 struct Inner {
     config: AppUpdateConfig,
     updates_dir: PathBuf,
+    isolated_data_dir: bool,
     state: Mutex<UpdateState>,
     busy: AtomicBool,
     install_busy: AtomicBool,
@@ -440,15 +441,17 @@ impl AppUpdateService {
     /// archive that no longer exists.
     pub(crate) fn open(app_data: &AppDataDir) -> Result<Self, String> {
         let config = AppUpdateConfig::from_environment()?;
-        let service = Self::with_config(app_data.root().join("updates"), config);
+        let isolated_data_dir = crate::local_db::data_dir_is_isolated();
+        let service = Self::with_config(app_data.root().join("updates"), config, isolated_data_dir);
         service.cleanup();
         Ok(service)
     }
 
-    fn with_config(updates_dir: PathBuf, config: AppUpdateConfig) -> Self {
+    fn with_config(updates_dir: PathBuf, config: AppUpdateConfig, isolated_data_dir: bool) -> Self {
         let inner = Arc::new(Inner {
             config,
             updates_dir,
+            isolated_data_dir,
             state: Mutex::new(UpdateState::default()),
             busy: AtomicBool::new(false),
             install_busy: AtomicBool::new(false),
@@ -466,9 +469,20 @@ impl AppUpdateService {
     /// Builds an isolated session for tests.
     #[cfg(test)]
     fn for_tests(root: &Path, current: &str, manifest_url: &str) -> Result<Self, String> {
+        Self::for_tests_with_isolation(root, current, manifest_url, false)
+    }
+
+    #[cfg(test)]
+    fn for_tests_with_isolation(
+        root: &Path,
+        current: &str,
+        manifest_url: &str,
+        isolated_data_dir: bool,
+    ) -> Result<Self, String> {
         Ok(Self::with_config(
             root.join("updates"),
             AppUpdateConfig::for_tests(current, manifest_url)?,
+            isolated_data_dir,
         ))
     }
 
@@ -526,6 +540,9 @@ impl AppUpdateService {
     /// directory is refused with a manual-download message; the launcher never
     /// asks for elevation, so no UAC prompt appears.
     pub(crate) fn install_downloaded(&self) -> Result<InstallOutcome, UpdateError> {
+        if self.inner.isolated_data_dir {
+            return Err(self.install_failed(&isolated_install_error()));
+        }
         let state = self.state();
         if state.phase != UpdatePhase::Ready {
             return Err(self.install_failed(&UpdateError::with_detail(
@@ -588,6 +605,9 @@ impl AppUpdateService {
     /// The archive's name, version and SHA-256 are checked before anything is
     /// staged, and the swap uses the same helper as an update.
     pub(crate) fn rollback(&self) -> Result<InstallOutcome, UpdateError> {
+        if self.inner.isolated_data_dir {
+            return Err(self.install_failed(&isolated_install_error()));
+        }
         let state = self.state();
         let archive = state
             .rollback_path
@@ -679,6 +699,9 @@ impl AppUpdateService {
         archive: &Path,
         intent: &InstallIntent,
     ) -> Result<InstallOutcome, UpdateError> {
+        if self.inner.isolated_data_dir {
+            return Err(self.install_failed(&isolated_install_error()));
+        }
         if !resolved.installation.can_install() {
             return Err(self.install_failed(&UpdateError::with_detail(
                 UpdateFailureKind::ReadOnlyDirectory,
@@ -1244,8 +1267,11 @@ impl AppUpdateService {
         let dir = &self.inner.updates_dir;
         // Windows cannot remove the running executable, so the helper renames
         // it aside; this and any staging directory of a process that ended
-        // without finishing are removed by the next launch.
-        if let Some(resolved) = install::current_installation() {
+        // without finishing are removed by the next launch. An isolated data
+        // directory must never clean up the real installation's app folder.
+        if !self.inner.isolated_data_dir
+            && let Some(resolved) = install::current_installation()
+        {
             resolved.installation.remove_leftovers();
         }
         install::cleanup_rollbacks(&dir.join("rollback"));
@@ -1349,6 +1375,14 @@ impl AppUpdateService {
     fn set_state(&self, state: UpdateState) {
         *self.lock_state() = state;
     }
+}
+
+/// Error recorded when an isolated data directory tries to replace the app installation.
+fn isolated_install_error() -> UpdateError {
+    UpdateError::with_detail(
+        UpdateFailureKind::UnsupportedInstall,
+        "隔离数据目录下拒绝替换启动器程序目录；请使用真实数据目录下的安装版，或从发布页手动下载新版本",
+    )
 }
 
 /// Starts the delayed automatic check and returns the shared service.

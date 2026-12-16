@@ -2,6 +2,8 @@ mod app_update;
 mod library;
 mod preferences;
 mod startup;
+#[cfg(test)]
+mod tests;
 
 use super::{DesktopHost, ElevationStatus, LibraryServices};
 #[cfg(target_os = "windows")]

@@ -1687,6 +1687,91 @@ test("restores a paused preload after restart and cleans up expired staging", as
   expect(app.texts()).not.toContain("预下载版本 7.3.0");
 });
 
+test("shares the elevation restart prompt and recovery with incremental updates", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("增量更新");
+
+  await app.press("模拟修复需要管理员权限");
+  await app.press("检查并更新");
+  await app.waitUntil(() =>
+    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能更新")),
+  );
+  expect(app.texts()).toContain("以管理员身份重启启动器");
+  expect(app.texts()).not.toContain("检查并更新");
+
+  await app.press("以管理员身份重启启动器");
+  await app.waitFor("正在以管理员身份重启启动器…");
+  await app.press("取消");
+  await app.waitFor("已取消管理员权限更新，未修改任何游戏文件，可重新检查并更新");
+  expect(app.texts()).toContain("检查并更新");
+
+  await app.press("检查并更新");
+  await app.waitUntil(() =>
+    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能更新")),
+  );
+  await app.press("以管理员身份重启启动器");
+  await app.waitFor("正在以管理员身份重启启动器…");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("有未完成的增量更新，等待手动继续");
+
+  await app.press("模拟修复成功");
+  await app.press("继续下载更新");
+  await app.waitFor("已更新到 7.3.0");
+});
+
+
+test("shares the elevation restart prompt and recovery with preload", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("预下载更新");
+
+  await app.press("模拟修复需要管理员权限");
+  await app.press("检查预下载");
+  await app.waitFor("可预下载 7.3.0，下载完成后不会立即安装");
+  await app.press("开始预下载");
+  await app.waitUntil(() =>
+    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能预下载")),
+  );
+  expect(app.texts()).toContain("以管理员身份重启启动器");
+  expect(app.texts()).not.toContain("开始预下载");
+
+  await app.press("以管理员身份重启启动器");
+  await app.waitFor("正在以管理员身份重启启动器…");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("有未完成的预下载，等待手动继续");
+
+  await app.press("模拟修复成功");
+  await app.press("继续预下载");
+  await app.waitFor("暂停预下载");
+  await app.press("模拟预下载完成");
+  await app.waitFor("预下载完成：7.3.0 已下载到暂存区，尚未安装，等待正式发布");
+
+  await app.press("清理预下载");
+  await app.press("id:game-preload-clear-confirm");
+  await app.waitFor("预下载暂存已清理");
+  await app.press("检查预下载");
+  await app.waitFor("可预下载 7.3.0，下载完成后不会立即安装");
+  await app.press("模拟修复需要管理员权限");
+  await app.press("开始预下载");
+  await app.waitUntil(() =>
+    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能预下载")),
+  );
+  await app.press("取消");
+  await app.waitFor("已取消管理员权限预下载，未修改任何游戏文件，可重新检查预下载");
+  expect(app.texts()).toContain("检查预下载");
+});
+
 test("classifies character banner five stars from the game pack schedule", async () => {
   const app = await open(".", { clock: {}, width: 1200, height: 1600 });
   await app.press("角色资料");
@@ -1771,6 +1856,30 @@ test("prompts for an administrator restart when the game directory needs elevati
   await app.press("取消");
   await app.waitFor("已取消管理员权限修复，未修改任何游戏文件，可重新校验");
   expect(app.texts()).toContain("开始校验");
+});
+
+test("restores a repair waiting for elevation after the elevated restart", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.press("模拟校验发现问题");
+  await app.press("模拟修复需要管理员权限");
+  await app.press("开始校验");
+  await app.waitFor("发现 2 个问题文件，可以修复");
+  await app.press("修复 2 个问题文件");
+  await app.waitUntil(() => app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能修复")));
+  await app.press("以管理员身份重启启动器");
+  await app.waitFor("正在以管理员身份重启启动器…");
+
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.waitFor("有未完成的修复，等待手动继续");
+  await app.press("模拟修复成功");
+  await app.press("继续修复");
+  await app.waitFor("修复完成：已修复 2 个文件，重新校验全部通过");
 });
 
 test("persists the administrator launch switch and records a declined UAC once", async () => {

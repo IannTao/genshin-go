@@ -1,12 +1,9 @@
 use genshin_go_workbench::accounts::{AccountOperation, Authorization, QrSession, QrStatus};
-use genshin_go_workbench::community_sign_in::{
-    Operation, Reward, SignInRequest, SignInResult,
-};
-use genshin_go_workbench::sign_in::{Clock, Completion, Failure};
+use genshin_go_workbench::community_sign_in::{Operation, Reward, SignInRequest, SignInResult};
 use genshin_go_workbench::game_install::{
-    ClearPreloadOperation, ExpectedFile, InstallControl, InstallOperation, Issue, IssueKind,
-    PendingPreload, PreloadControl, PreloadOperation, PreloadReport, RepairOperation,
-    RepairReport, RollbackReport, ScanReport, VerifyControl, VerifyOperation, VerifyReport,
+    DirectoryTaskControl, DirectoryTaskKind, DirectoryTaskOperation, DirectoryTaskReport,
+    DirectoryTaskRequest, ExpectedFile, Issue, IssueKind, PendingDirectoryTask, PendingPreload,
+    PreloadReport, RepairReport, RollbackReport, ScanReport, UpdateReport, VerifyReport,
 };
 use genshin_go_workbench::game_proxy::NoopGameProxyPort;
 use genshin_go_workbench::game_sign_in::{
@@ -14,11 +11,12 @@ use genshin_go_workbench::game_sign_in::{
 };
 use genshin_go_workbench::launcher::{
     DesktopHost, DirectoryChoice, DirectoryPurpose, ElevatedRestartError, ElevationStatus,
-    GameInstaller, GameLaunch, GameProcess, MiyoushePort, PlaytimeSample,
-    StartupElevationBlock, WorkbenchRuntime, launcher,
+    GameInstaller, GameLaunch, GameProcess, MiyoushePort, PlaytimeSample, StartupElevationBlock,
+    WorkbenchRuntime, launcher,
 };
 use genshin_go_workbench::local_db::{AppDataDir, LocalDb};
 use genshin_go_workbench::settings::{Settings, backup_path};
+use genshin_go_workbench::sign_in::{Clock, Completion, Failure};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -101,22 +99,29 @@ struct Environment {
     install_target: Rc<RefCell<Option<PathBuf>>>,
     install_progress: Rc<Cell<u64>>,
     install_outcome: Rc<Cell<Option<DownloadOutcome>>>,
-    previous_install: RefCell<Option<InstallControl>>,
+    previous_install: RefCell<Option<DirectoryTaskControl>>,
     installed: Rc<RefCell<Option<PathBuf>>>,
+    update_target: Rc<RefCell<Option<PathBuf>>>,
+    update_outcome: Signal<u32>,
     verify_outcome: Signal<u32>,
     repair_outcome: Signal<u32>,
+    repair_target: Rc<RefCell<Option<PathBuf>>>,
+    repair_pending_files: Rc<Cell<usize>>,
     elevated_restarts: Signal<u32>,
     elevation_status: Signal<ElevationStatus>,
     admin_restart_outcome: Signal<u32>,
     login_start: Signal<bool>,
+    discarded_updates: Signal<u32>,
     discarded_repairs: Signal<u32>,
+    discarded_preloads: Signal<u32>,
     preload_released: Signal<bool>,
     preload_expired: Signal<bool>,
+    preload_outcome: Signal<u32>,
     preload_stored: Rc<RefCell<Option<PendingPreload>>>,
     preload_downloaded: Rc<Cell<bool>>,
     preload_complete: Rc<Cell<bool>>,
     preload_progress: Rc<Cell<u64>>,
-    previous_preload: RefCell<Option<PreloadControl>>,
+    previous_preload: RefCell<Option<DirectoryTaskControl>>,
 }
 
 impl MiyoushePort for Environment {
@@ -367,7 +372,9 @@ impl DesktopHost for Environment {
         match self.admin_restart_outcome.get_untracked() {
             0 => Ok(()),
             1 => Err(ElevatedRestartError::Cancelled),
-            2 => Err(ElevatedRestartError::Failed("系统拒绝启动管理员实例".into())),
+            2 => Err(ElevatedRestartError::Failed(
+                "系统拒绝启动管理员实例".into(),
+            )),
             _ => Err(ElevatedRestartError::Unsupported),
         }
     }
@@ -380,251 +387,340 @@ impl DesktopHost for Environment {
 }
 
 impl GameInstaller for Environment {
-    fn pending_install(&self) -> Result<Option<PathBuf>, String> {
-        Ok(self.install_target.borrow().clone())
-    }
-
-    fn install_game(&self, parent: Option<PathBuf>, control: InstallControl) -> InstallOperation {
-        if self
-            .previous_install
-            .borrow()
-            .as_ref()
-            .is_some_and(|previous| !previous.is_paused())
-        {
-            return Box::pin(async { Err("上次下载仍在运行".into()) });
-        }
-        if parent.is_some() == self.install_target.borrow().is_some() {
-            return Box::pin(async { Err("下载目标与保存的任务不一致".into()) });
-        }
-        self.previous_install.replace(Some(control.clone()));
-        if let Some(parent) = parent {
-            self.install_target
-                .replace(Some(parent.join("Genshin Impact Game")));
-            self.install_progress.set(1);
-        }
-        let progress = self.install_progress.clone();
-        let outcome = self.install_outcome.clone();
-        let pending = self.install_target.clone();
-        let installed = self.installed.clone();
-        let settings = self.settings.clone();
-        Box::pin(async move {
-            while !control.is_paused() {
-                control.report(progress.get(), 100);
-                match outcome.take() {
-                    Some(DownloadOutcome::Interrupted) => return Err("下载连接断开".into()),
-                    Some(DownloadOutcome::Complete) => {
-                        let path = pending.take();
-                        settings
-                            .set_default_directory(path.as_deref())
-                            .map_err(|error| format!("保存默认目录失败：{error}"))?;
-                        installed.replace(path.clone());
-                        return Ok(path);
-                    }
-                    None => nsh_core::element::timer(Duration::from_millis(200)).await,
-                }
-            }
-            Ok(None)
+    fn pending(&self, kind: DirectoryTaskKind) -> Result<Option<PendingDirectoryTask>, String> {
+        Ok(match kind {
+            DirectoryTaskKind::Install => self
+                .install_target
+                .borrow()
+                .clone()
+                .map(PendingDirectoryTask::Install),
+            DirectoryTaskKind::Update => self
+                .update_target
+                .borrow()
+                .clone()
+                .map(PendingDirectoryTask::Update),
+            DirectoryTaskKind::Repair => self
+                .repair_target
+                .borrow()
+                .clone()
+                .map(PendingDirectoryTask::Repair),
+            DirectoryTaskKind::Preload => self
+                .preload_stored
+                .borrow()
+                .clone()
+                .map(PendingDirectoryTask::Preload),
         })
     }
 
-    fn pending_repair(&self) -> Result<Option<PathBuf>, String> {
-        Ok(None)
-    }
-
-    fn verify_game(&self, _directory: PathBuf, control: VerifyControl) -> VerifyOperation {
-        let outcome = self.verify_outcome.get_untracked();
-        Box::pin(async move {
-            control.report_scan(1, 4);
-            nsh_core::element::timer(Duration::from_millis(200)).await;
-            if control.is_cancelled() {
-                return Ok(VerifyReport::Cancelled);
-            }
-            if control.is_paused() {
-                return Ok(VerifyReport::Paused);
-            }
-            Ok(VerifyReport::Scanned(if outcome == 1 {
-                verify_issues_report()
-            } else {
-                verify_clean_report()
-            }))
-        })
-    }
-
-    fn repair_game(
+    fn run(
         &self,
-        directory: PathBuf,
-        files: Vec<ExpectedFile>,
-        control: VerifyControl,
-    ) -> RepairOperation {
-        let outcome = self.repair_outcome.get_untracked();
-        Box::pin(async move {
-            nsh_core::element::timer(Duration::from_millis(200)).await;
-            if control.is_cancelled() {
-                return Ok(RepairReport::Cancelled);
-            }
-            if control.is_paused() {
-                return Ok(RepairReport::Paused);
-            }
-            if outcome == 3 {
-                return Err(
-                    "拒绝访问：当前用户没有该目录或文件的写入权限（Windows 错误 5）。如果游戏安装在 Program Files 等受保护目录，请以管理员身份重启启动器后重试"
-                        .into(),
-                );
-            }
-            if outcome == 2 {
-                return Ok(RepairReport::NeedsElevation {
-                    directory,
-                    target: "7.2.0".into(),
-                });
-            }
-            if outcome == 1 {
-                return Ok(RepairReport::Failed {
-                    error: "写入 data.bin 失败".into(),
-                    rollback: RollbackReport::RolledBack,
-                });
-            }
-            Ok(RepairReport::Repaired {
-                target: "7.2.0".into(),
-                repaired: files.len(),
-                recheck: verify_clean_report(),
-            })
-        })
-    }
-
-    fn discard_pending_repair(&self) -> Result<(), String> {
-        self.discarded_repairs.update(|count| *count += 1);
-        Ok(())
-    }
-
-    fn restart_elevated(&self) -> Result<(), String> {
-        self.elevated_restarts.update(|count| *count += 1);
-        Ok(())
-    }
-
-    fn pending_preload(&self) -> Result<Option<PendingPreload>, String> {
-        Ok(self.preload_stored.borrow().clone())
-    }
-
-    fn check_preload(&self, _directory: PathBuf, _control: PreloadControl) -> PreloadOperation {
-        let released = self.preload_released.get_untracked();
-        let expired = self.preload_expired.get_untracked();
-        let downloaded = self.preload_downloaded.get();
-        Box::pin(async move {
-            nsh_core::element::timer(Duration::from_millis(200)).await;
-            if expired {
-                return Ok(PreloadReport::Expired {
-                    target: "7.3.0".into(),
-                    released: "7.4.0".into(),
-                });
-            }
-            let staged_bytes = if downloaded { 100 } else { 0 };
-            if released {
-                Ok(PreloadReport::Released {
-                    current: "7.2.0".into(),
-                    target: "7.3.0".into(),
-                    download_bytes: 100,
-                    staged_bytes,
-                })
-            } else {
-                Ok(PreloadReport::Available {
-                    current: "7.2.0".into(),
-                    released: "7.2.0".into(),
-                    target: "7.3.0".into(),
-                    download_bytes: 100,
-                    staged_bytes,
-                })
-            }
-        })
-    }
-
-    fn download_preload(&self, directory: PathBuf, control: PreloadControl) -> PreloadOperation {
-        if self
-            .previous_preload
-            .borrow()
-            .as_ref()
-            .is_some_and(|previous| !previous.is_paused())
-        {
-            return Box::pin(async { Err("上次预下载仍在运行".into()) });
-        }
-        self.previous_preload.replace(Some(control.clone()));
-        self.preload_stored.replace(Some(PendingPreload {
-            directory,
-            current: "7.2.0".into(),
-            target: "7.3.0".into(),
-            downloaded: false,
-            download_bytes: 100,
-        }));
-        let progress = self.preload_progress.clone();
-        let complete = self.preload_complete.clone();
-        let released = self.preload_released;
-        let downloaded = self.preload_downloaded.clone();
-        let stored = self.preload_stored.clone();
-        Box::pin(async move {
-            loop {
-                if control.is_paused() {
-                    return Ok(PreloadReport::Paused);
+        request: DirectoryTaskRequest,
+        control: DirectoryTaskControl,
+    ) -> DirectoryTaskOperation {
+        match request {
+            DirectoryTaskRequest::Install { parent } => {
+                if self
+                    .previous_install
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|previous| !previous.is_paused())
+                {
+                    return Box::pin(async { Err("上次下载仍在运行".into()) });
                 }
-                if complete.get() {
-                    downloaded.set(true);
-                    if let Some(saved) = stored.borrow_mut().as_mut() {
-                        saved.downloaded = true;
-                    }
-                    control.report(100, 100);
-                    return Ok(if released.get_untracked() {
-                        PreloadReport::ReadyToInstall {
-                            current: "7.2.0".into(),
-                            target: "7.3.0".into(),
-                            download_bytes: 100,
-                        }
-                    } else {
-                        PreloadReport::Downloaded {
-                            current: "7.2.0".into(),
-                            target: "7.3.0".into(),
-                            download_bytes: 100,
-                        }
+                if parent.is_some() == self.install_target.borrow().is_some() {
+                    return Box::pin(async {
+                        Err("下载目标与保存的任务不一致".into())
                     });
                 }
-                progress.set((progress.get() + 20).min(80));
-                control.report(progress.get(), 100);
-                nsh_core::element::timer(Duration::from_millis(200)).await;
+                self.previous_install.replace(Some(control.clone()));
+                if let Some(parent) = parent {
+                    self.install_target
+                        .replace(Some(parent.join("Genshin Impact Game")));
+                    self.install_progress.set(1);
+                }
+                let progress = self.install_progress.clone();
+                let outcome = self.install_outcome.clone();
+                let pending = self.install_target.clone();
+                let installed = self.installed.clone();
+                let settings = self.settings.clone();
+                Box::pin(async move {
+                    while !control.is_paused() {
+                        control.report(progress.get(), 100);
+                        match outcome.take() {
+                            Some(DownloadOutcome::Interrupted) => {
+                                return Err("下载连接断开".into());
+                            }
+                            Some(DownloadOutcome::Complete) => {
+                                let path = pending.take();
+                                settings
+                                    .set_default_directory(path.as_deref())
+                                    .map_err(|error| format!("保存默认目录失败：{error}"))?;
+                                installed.replace(path.clone());
+                                return Ok(DirectoryTaskReport::Install(path));
+                            }
+                            None => {
+                                nsh_core::element::timer(Duration::from_millis(200)).await;
+                            }
+                        }
+                    }
+                    Ok(DirectoryTaskReport::Install(None))
+                })
             }
-        })
-    }
-
-    fn install_preload(&self, directory: PathBuf, _control: PreloadControl) -> PreloadOperation {
-        let expired = self.preload_expired.get_untracked();
-        let downloaded = self.preload_downloaded.clone();
-        let stored = self.preload_stored.clone();
-        let installed = self.installed.clone();
-        let settings = self.settings.clone();
-        Box::pin(async move {
-            nsh_core::element::timer(Duration::from_millis(200)).await;
-            if expired {
-                return Ok(PreloadReport::Expired {
+            DirectoryTaskRequest::Update { directory } => {
+                let outcome = self.update_outcome.get_untracked();
+                let pending = self.update_target.clone();
+                let installed = self.installed.clone();
+                Box::pin(async move {
+                    nsh_core::element::timer(Duration::from_millis(200)).await;
+                    if outcome == 2 {
+                        pending.replace(Some(directory.clone()));
+                        return Ok(DirectoryTaskReport::Update(UpdateReport::NeedsElevation {
+                            directory,
+                        }));
+                    }
+                    if outcome == 1 {
+                        pending.replace(None);
+                        return Ok(DirectoryTaskReport::Update(UpdateReport::Failed {
+                            error: "写入 data.bin 失败".into(),
+                            rollback: RollbackReport::RolledBack,
+                        }));
+                    }
+                    pending.replace(None);
+                    installed.replace(Some(directory));
+                    Ok(DirectoryTaskReport::Update(UpdateReport::Applied {
+                        target: "7.3.0".into(),
+                    }))
+                })
+            }
+            DirectoryTaskRequest::Verify { .. } => {
+                let outcome = self.verify_outcome.get_untracked();
+                Box::pin(async move {
+                    control.report_scan(1, 4);
+                    nsh_core::element::timer(Duration::from_millis(200)).await;
+                    if control.is_cancelled() {
+                        return Ok(DirectoryTaskReport::Verify(VerifyReport::Cancelled));
+                    }
+                    if control.is_paused() {
+                        return Ok(DirectoryTaskReport::Verify(VerifyReport::Paused));
+                    }
+                    Ok(DirectoryTaskReport::Verify(VerifyReport::Scanned(
+                        if outcome == 1 {
+                            verify_issues_report()
+                        } else {
+                            verify_clean_report()
+                        },
+                    )))
+                })
+            }
+            DirectoryTaskRequest::Repair { directory, files } => {
+                let outcome = self.repair_outcome.get_untracked();
+                let pending = self.repair_target.clone();
+                let pending_files = self.repair_pending_files.clone();
+                Box::pin(async move {
+                    nsh_core::element::timer(Duration::from_millis(200)).await;
+                    if control.is_cancelled() {
+                        return Ok(DirectoryTaskReport::Repair(RepairReport::Cancelled));
+                    }
+                    if control.is_paused() {
+                        return Ok(DirectoryTaskReport::Repair(RepairReport::Paused));
+                    }
+                    if outcome == 3 {
+                        return Err(
+                            "拒绝访问：当前用户没有该目录或文件的写入权限（Windows 错误 5）。如果游戏安装在 Program Files 等受保护目录，请以管理员身份重启启动器后重试"
+                                .into(),
+                        );
+                    }
+                    if outcome == 2 {
+                        pending.replace(Some(directory.clone()));
+                        pending_files.set(files.len());
+                        return Ok(DirectoryTaskReport::Repair(RepairReport::NeedsElevation {
+                            directory,
+                            target: "7.2.0".into(),
+                        }));
+                    }
+                    if outcome == 1 {
+                        return Ok(DirectoryTaskReport::Repair(RepairReport::Failed {
+                            error: "写入 data.bin 失败".into(),
+                            rollback: RollbackReport::RolledBack,
+                        }));
+                    }
+                    pending.replace(None);
+                    let repaired = if files.is_empty() {
+                        pending_files.replace(0)
+                    } else {
+                        pending_files.set(0);
+                        files.len()
+                    };
+                    Ok(DirectoryTaskReport::Repair(RepairReport::Repaired {
+                        target: "7.2.0".into(),
+                        repaired,
+                        recheck: verify_clean_report(),
+                    }))
+                })
+            }
+            DirectoryTaskRequest::PreloadCheck { .. } => {
+                let released = self.preload_released.get_untracked();
+                let expired = self.preload_expired.get_untracked();
+                let downloaded = self.preload_downloaded.get();
+                Box::pin(async move {
+                    nsh_core::element::timer(Duration::from_millis(200)).await;
+                    if expired {
+                        return Ok(DirectoryTaskReport::Preload(PreloadReport::Expired {
+                            target: "7.3.0".into(),
+                            released: "7.4.0".into(),
+                        }));
+                    }
+                    let staged_bytes = if downloaded { 100 } else { 0 };
+                    if released {
+                        Ok(DirectoryTaskReport::Preload(PreloadReport::Released {
+                            current: "7.2.0".into(),
+                            target: "7.3.0".into(),
+                            download_bytes: 100,
+                            staged_bytes,
+                        }))
+                    } else {
+                        Ok(DirectoryTaskReport::Preload(PreloadReport::Available {
+                            current: "7.2.0".into(),
+                            released: "7.2.0".into(),
+                            target: "7.3.0".into(),
+                            download_bytes: 100,
+                            staged_bytes,
+                        }))
+                    }
+                })
+            }
+            DirectoryTaskRequest::PreloadDownload { directory } => {
+                if self
+                    .previous_preload
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|previous| !previous.is_paused())
+                {
+                    return Box::pin(async { Err("上次预下载仍在运行".into()) });
+                }
+                let outcome = self.preload_outcome.get_untracked();
+                self.previous_preload.replace(Some(control.clone()));
+                if outcome == 1 {
+                    self.preload_stored.replace(Some(PendingPreload {
+                        directory: directory.clone(),
+                        current: String::new(),
+                        target: String::new(),
+                        downloaded: false,
+                        download_bytes: 0,
+                    }));
+                    return Box::pin(async move {
+                        Ok(DirectoryTaskReport::Preload(
+                            PreloadReport::NeedsElevation { directory },
+                        ))
+                    });
+                }
+                self.preload_stored.replace(Some(PendingPreload {
+                    directory,
+                    current: "7.2.0".into(),
                     target: "7.3.0".into(),
-                    released: "7.4.0".into(),
-                });
+                    downloaded: false,
+                    download_bytes: 100,
+                }));
+                let progress = self.preload_progress.clone();
+                let complete = self.preload_complete.clone();
+                let released = self.preload_released;
+                let downloaded = self.preload_downloaded.clone();
+                let stored = self.preload_stored.clone();
+                Box::pin(async move {
+                    loop {
+                        if control.is_paused() {
+                            return Ok(DirectoryTaskReport::Preload(PreloadReport::Paused));
+                        }
+                        if complete.get() {
+                            downloaded.set(true);
+                            if let Some(saved) = stored.borrow_mut().as_mut() {
+                                saved.downloaded = true;
+                            }
+                            control.report(100, 100);
+                            return Ok(DirectoryTaskReport::Preload(if released.get_untracked() {
+                                PreloadReport::ReadyToInstall {
+                                    current: "7.2.0".into(),
+                                    target: "7.3.0".into(),
+                                    download_bytes: 100,
+                                }
+                            } else {
+                                PreloadReport::Downloaded {
+                                    current: "7.2.0".into(),
+                                    target: "7.3.0".into(),
+                                    download_bytes: 100,
+                                }
+                            }));
+                        }
+                        progress.set((progress.get() + 20).min(80));
+                        control.report(progress.get(), 100);
+                        nsh_core::element::timer(Duration::from_millis(200)).await;
+                    }
+                })
             }
-            downloaded.set(false);
-            *stored.borrow_mut() = None;
-            settings
-                .set_default_directory(Some(&directory))
-                .map_err(|error| format!("保存默认目录失败：{error}"))?;
-            installed.replace(Some(directory));
-            Ok(PreloadReport::Applied {
-                target: "7.3.0".into(),
-            })
-        })
+            DirectoryTaskRequest::PreloadInstall { directory } => {
+                let expired = self.preload_expired.get_untracked();
+                let outcome = self.preload_outcome.get_untracked();
+                let downloaded = self.preload_downloaded.clone();
+                let stored = self.preload_stored.clone();
+                let installed = self.installed.clone();
+                let settings = self.settings.clone();
+                Box::pin(async move {
+                    nsh_core::element::timer(Duration::from_millis(200)).await;
+                    if expired {
+                        return Ok(DirectoryTaskReport::Preload(PreloadReport::Expired {
+                            target: "7.3.0".into(),
+                            released: "7.4.0".into(),
+                        }));
+                    }
+                    if outcome == 1 {
+                        return Ok(DirectoryTaskReport::Preload(
+                            PreloadReport::NeedsElevation { directory },
+                        ));
+                    }
+                    downloaded.set(false);
+                    *stored.borrow_mut() = None;
+                    settings
+                        .set_default_directory(Some(&directory))
+                        .map_err(|error| format!("保存默认目录失败：{error}"))?;
+                    installed.replace(Some(directory));
+                    Ok(DirectoryTaskReport::Preload(PreloadReport::Applied {
+                        target: "7.3.0".into(),
+                    }))
+                })
+            }
+            DirectoryTaskRequest::PreloadClear { .. } => {
+                let downloaded = self.preload_downloaded.clone();
+                let stored = self.preload_stored.clone();
+                Box::pin(async move {
+                    downloaded.set(false);
+                    *stored.borrow_mut() = None;
+                    Ok(DirectoryTaskReport::Cleared)
+                })
+            }
+        }
     }
 
-    fn clear_preload(&self, _directory: PathBuf) -> ClearPreloadOperation {
-        let downloaded = self.preload_downloaded.clone();
-        let stored = self.preload_stored.clone();
-        Box::pin(async move {
-            downloaded.set(false);
-            *stored.borrow_mut() = None;
-            Ok(())
-        })
+    fn discard_pending(&self, kind: DirectoryTaskKind) -> Result<(), String> {
+        match kind {
+            DirectoryTaskKind::Install => Err("当前环境不支持取消安装任务".into()),
+            DirectoryTaskKind::Update => {
+                self.discarded_updates.update(|count| *count += 1);
+                self.update_target.replace(None);
+                Ok(())
+            }
+            DirectoryTaskKind::Repair => {
+                self.discarded_repairs.update(|count| *count += 1);
+                self.repair_target.replace(None);
+                self.repair_pending_files.set(0);
+                Ok(())
+            }
+            DirectoryTaskKind::Preload => {
+                self.discarded_preloads.update(|count| *count += 1);
+                self.preload_stored.replace(None);
+                self.preload_downloaded.set(false);
+                Ok(())
+            }
+        }
     }
 }
 
@@ -747,15 +843,22 @@ pub fn Fixture() -> impl IntoElement {
         install_outcome: Rc::default(),
         previous_install: RefCell::new(None),
         installed: Rc::default(),
+        update_target: Rc::default(),
+        update_outcome: signal(0),
         verify_outcome: signal(0),
         repair_outcome: signal(0),
+        repair_target: Rc::default(),
+        repair_pending_files: Rc::default(),
         elevated_restarts: signal(0),
         elevation_status: signal(ElevationStatus::Standard),
         admin_restart_outcome: signal(0),
         login_start: signal(false),
+        discarded_updates: signal(0),
         discarded_repairs: signal(0),
+        discarded_preloads: signal(0),
         preload_released: signal(false),
         preload_expired: signal(false),
+        preload_outcome: signal(0),
         preload_stored: Rc::default(),
         preload_downloaded: Rc::default(),
         preload_complete: Rc::default(),
@@ -851,6 +954,11 @@ pub fn Fixture() -> impl IntoElement {
     let repair_fails = environment.repair_outcome;
     let repair_denied = environment.repair_outcome;
     let repair_needs_elevation = environment.repair_outcome;
+    let update_succeeds = environment.update_outcome;
+    let update_fails = environment.update_outcome;
+    let update_needs_elevation = environment.update_outcome;
+    let preload_succeeds = environment.preload_outcome;
+    let preload_needs_elevation = environment.preload_outcome;
     let admin_elevation_status = environment.elevation_status;
     let admin_restart_outcome = environment.admin_restart_outcome;
     let admin_restarts = environment.elevated_restarts;
@@ -1144,12 +1252,19 @@ pub fn Fixture() -> impl IntoElement {
                 )
                 .child(
                     view()
-                        .on_press(move || repair_succeeds.set(0))
+                        .on_press(move || {
+                            repair_succeeds.set(0);
+                            update_succeeds.set(0);
+                            preload_succeeds.set(0);
+                        })
                         .child(text("模拟修复成功")),
                 )
                 .child(
                     view()
-                        .on_press(move || repair_fails.set(1))
+                        .on_press(move || {
+                            repair_fails.set(1);
+                            update_fails.set(1);
+                        })
                         .child(text("模拟修复失败回退")),
                 )
                 .child(
@@ -1159,7 +1274,11 @@ pub fn Fixture() -> impl IntoElement {
                 )
                 .child(
                     view()
-                        .on_press(move || repair_needs_elevation.set(2))
+                        .on_press(move || {
+                            repair_needs_elevation.set(2);
+                            update_needs_elevation.set(2);
+                            preload_needs_elevation.set(1);
+                        })
                         .child(text("模拟修复需要管理员权限")),
                 )
                 .child(

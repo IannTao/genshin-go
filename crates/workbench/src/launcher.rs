@@ -1,7 +1,16 @@
 //! Application boundary shared by the native root and the isolated test host.
 
+#[cfg(test)]
+#[path = "launcher/tests/fixtures.rs"]
+pub(crate) mod fixtures;
 mod home;
 mod launch;
+#[cfg(test)]
+#[path = "launcher/tests/page_harness.rs"]
+pub(crate) mod page_harness;
+#[cfg(test)]
+#[path = "launcher/presets/tests.rs"]
+mod presets;
 mod settings;
 mod sidebar;
 #[cfg(test)]
@@ -10,7 +19,10 @@ mod topbar;
 mod window_visibility;
 
 use crate::error_text::{Notice, danger};
-use crate::game_install::{InstallControl, InstallOperation, InstallSession};
+use crate::game_install::{
+    DirectoryTaskControl, DirectoryTaskKind, DirectoryTaskOperation, DirectoryTaskRequest,
+    InstallSession, PendingDirectoryTask,
+};
 use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
@@ -210,123 +222,28 @@ pub struct NoopMiyoushePort;
 
 impl MiyoushePort for NoopMiyoushePort {}
 
-/// Optional official game installation capability exposed by Windows [`DesktopHost`] adapters.
+/// Unified official game directory-task capability exposed by Windows [`DesktopHost`] adapters.
 pub trait GameInstaller {
-    /// Reads the destination of an unfinished installation, if present.
-    fn pending_install(&self) -> Result<Option<PathBuf>, String>;
-
-    /// Starts an installation under the given parent or resumes the saved task.
-    fn install_game(&self, parent: Option<PathBuf>, control: InstallControl) -> InstallOperation;
-
-    /// Reads the directory of an unfinished incremental update, if present.
-    fn pending_update(&self) -> Result<Option<PathBuf>, String> {
-        Err("当前环境不支持增量更新检查".into())
+    /// Reads the saved unfinished task for `kind`, if present.
+    fn pending(&self, _kind: DirectoryTaskKind) -> Result<Option<PendingDirectoryTask>, String> {
+        Ok(None)
     }
 
-    /// Checks, downloads, and applies an incremental update for `directory`.
-    ///
-    /// Downloading may run while the game is open; files are only rewritten
-    /// after the game exits.
-    fn update_game(
+    /// Runs one install, update, verify, repair, or preload operation.
+    fn run(
         &self,
-        _directory: PathBuf,
-        _control: crate::game_install::update::UpdateControl,
-    ) -> crate::game_install::update::UpdateOperation {
-        Box::pin(async { Err("当前环境不支持增量更新".into()) })
+        _request: DirectoryTaskRequest,
+        _control: DirectoryTaskControl,
+    ) -> DirectoryTaskOperation {
+        Box::pin(async { Err("当前环境不支持该目录任务".into()) })
     }
 
-    /// Reads the directory of an unfinished file repair, if present.
-    fn pending_repair(&self) -> Result<Option<PathBuf>, String> {
-        Err("当前环境不支持校验修复".into())
-    }
-
-    /// Scans `directory` read-only against the verified official manifest.
-    ///
-    /// Scanning may run while the game is open; it never writes game files.
-    fn verify_game(
-        &self,
-        _directory: PathBuf,
-        _control: crate::game_install::verify::VerifyControl,
-    ) -> crate::game_install::verify::VerifyOperation {
-        Box::pin(async { Err("当前环境不支持校验游戏文件".into()) })
-    }
-
-    /// Repairs exactly `files` in `directory` after the game exits.
-    ///
-    /// Only the selected problem files are rewritten, under the directory
-    /// lock, and the installation is fully rechecked afterwards.
-    fn repair_game(
-        &self,
-        _directory: PathBuf,
-        _files: Vec<crate::game_install::verify::ExpectedFile>,
-        _control: crate::game_install::verify::VerifyControl,
-    ) -> crate::game_install::verify::RepairOperation {
-        Box::pin(async { Err("当前环境不支持修复游戏文件".into()) })
-    }
-
-    /// Drops a repair task that waits only for administrator rights.
+    /// Drops a saved task that waits only for administrator rights.
     ///
     /// Only a task that never touched the game files may be dropped; an
-    /// already running repair is refused.
-    fn discard_pending_repair(&self) -> Result<(), String> {
-        Err("当前环境不支持取消修复任务".into())
-    }
-
-    /// Starts this launcher again with administrator rights and closes this
-    /// instance once the restart helper owns the hand-off.
-    fn restart_elevated(&self) -> Result<(), String> {
-        Err("当前运行方式不支持以管理员身份重启启动器".into())
-    }
-
-    /// Reads a saved preload task for `pending_preload` callers, if present.
-    fn pending_preload(
-        &self,
-    ) -> Result<Option<crate::game_install::preload::PendingPreload>, String> {
-        Err("当前环境不支持预下载".into())
-    }
-
-    /// Discovers whether an ahead-of-release preload target exists.
-    ///
-    /// Discovery only reads official manifests; it downloads and installs
-    /// nothing.
-    fn check_preload(
-        &self,
-        _directory: PathBuf,
-        _control: crate::game_install::preload::PreloadControl,
-    ) -> crate::game_install::preload::PreloadOperation {
-        Box::pin(async { Err("当前环境不支持预下载检查".into()) })
-    }
-
-    /// Downloads preload bundles into independent staging without applying.
-    ///
-    /// Downloading may run while the game is open; a finished download is
-    /// staged only and never installs itself.
-    fn download_preload(
-        &self,
-        _directory: PathBuf,
-        _control: crate::game_install::preload::PreloadControl,
-    ) -> crate::game_install::preload::PreloadOperation {
-        Box::pin(async { Err("当前环境不支持预下载".into()) })
-    }
-
-    /// Installs staged preload bundles once the target is released.
-    ///
-    /// Installing reuses the verified staged bundles and rewrites files only
-    /// after the game exits, under the same directory lock as an update.
-    fn install_preload(
-        &self,
-        _directory: PathBuf,
-        _control: crate::game_install::preload::PreloadControl,
-    ) -> crate::game_install::preload::PreloadOperation {
-        Box::pin(async { Err("当前环境不支持安装预下载".into()) })
-    }
-
-    /// Clears staged preload bundles and their saved task.
-    fn clear_preload(
-        &self,
-        _directory: PathBuf,
-    ) -> crate::game_install::preload::ClearPreloadOperation {
-        Box::pin(async { Err("当前环境不支持清理预下载".into()) })
+    /// already running task is refused.
+    fn discard_pending(&self, _kind: DirectoryTaskKind) -> Result<(), String> {
+        Err("当前环境不支持取消待处理任务".into())
     }
 }
 
@@ -1051,6 +968,8 @@ pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });
+    #[cfg(target_os = "windows")]
+    crate::instance::mark_current_main_window();
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {
