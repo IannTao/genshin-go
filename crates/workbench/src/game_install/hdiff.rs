@@ -8,10 +8,12 @@
 use super::format_bytes;
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom, Write},
+    io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
 };
 
 const MAX_HEADER: usize = 64;
+/// Chunk size for buffered patch input/output and batched RLE processing.
+const BUFFER_SIZE: usize = 256 * 1024;
 
 struct Cover {
     old_pos: u64,
@@ -30,7 +32,7 @@ pub(super) fn apply(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     bundle.seek(SeekFrom::Start(offset)).map_err(io)?;
-    let mut input = bundle.take(length);
+    let mut input = BufReader::with_capacity(BUFFER_SIZE, bundle.take(length));
 
     let magic = read_until(&mut input, b'&')?;
     if magic != b"HDIFF13" {
@@ -70,43 +72,84 @@ pub(super) fn apply(
     let cover = read_section(&mut input, cover_size, compressed_cover, compression)?;
     let ctrl = read_section(&mut input, ctrl_size, compressed_ctrl, compression)?;
     let code = read_section(&mut input, code_size, compressed_code, compression)?;
-    let mut new_data = stream_section(&mut input, new_data_size, compressed_new_data, compression)?;
+    let mut new_data = BufReader::with_capacity(
+        BUFFER_SIZE,
+        stream_section(&mut input, new_data_size, compressed_new_data, compression)?,
+    );
 
     let covers = parse_covers(&cover, cover_count, old_size, new_size)?;
-    let mut old = old;
     let mut ctrl = ctrl.as_slice();
     let mut code = code.as_slice();
+    write_output(
+        old,
+        &covers,
+        new_size,
+        &mut new_data,
+        &mut ctrl,
+        &mut code,
+        out,
+    )
+}
+
+fn write_output(
+    mut old: Option<&mut File>,
+    covers: &[Cover],
+    new_size: u64,
+    new_data: &mut impl Read,
+    ctrl: &mut &[u8],
+    code: &mut &[u8],
+    out: &mut dyn Write,
+) -> Result<(), String> {
     let mut rle = Rle::default();
     let mut written = 0_u64;
     let mut new_back = 0_u64;
-    for cover in &covers {
+    let mut scratch = vec![0_u8; BUFFER_SIZE];
+    let mut out = BufWriter::with_capacity(BUFFER_SIZE, out);
+    for cover in covers {
         if cover.new_pos < new_back {
             return Err("增量补丁的覆盖区间重叠".into());
         }
         let literal = cover.new_pos - new_back;
         if literal > 0 {
-            copy_and_rle(&mut new_data, literal, &mut rle, &mut ctrl, &mut code, out)?;
+            copy_and_rle(
+                new_data,
+                literal,
+                &mut rle,
+                ctrl,
+                code,
+                &mut out,
+                &mut scratch,
+            )?;
             written += literal;
         }
         let file = old
             .as_mut()
             .ok_or_else(|| "增量补丁要求已有原文件".to_owned())?;
         file.seek(SeekFrom::Start(cover.old_pos)).map_err(io)?;
-        let mut source = file.take(cover.length);
+        let mut source = BufReader::with_capacity(BUFFER_SIZE, file.take(cover.length));
         copy_and_rle(
             &mut source,
             cover.length,
             &mut rle,
-            &mut ctrl,
-            &mut code,
-            out,
+            ctrl,
+            code,
+            &mut out,
+            &mut scratch,
         )?;
         written += cover.length;
         new_back = cover.new_pos + cover.length;
     }
     if new_back < new_size {
         let literal = new_size - new_back;
-        copy_and_rle(&mut new_data, literal, &mut rle, &mut ctrl, &mut code, out)?;
+        copy_and_rle(
+            new_data,
+            literal,
+            &mut rle,
+            ctrl,
+            code,
+            &mut out,
+            &mut scratch,
+        )?;
         written += literal;
     }
     if written != new_size {
@@ -123,7 +166,7 @@ pub(super) fn apply(
     if new_data.read(&mut extra).map_err(io)? != 0 {
         return Err("增量补丁的新数据没有用尽".into());
     }
-    Ok(())
+    out.flush().map_err(io)
 }
 
 #[expect(
@@ -297,9 +340,10 @@ fn copy_and_rle(
     ctrl: &mut &[u8],
     code: &mut &[u8],
     out: &mut dyn Write,
+    scratch: &mut [u8],
 ) -> Result<(), String> {
     let mut remaining = length;
-    apply_pending(source, &mut remaining, rle, code, out)?;
+    apply_pending(source, &mut remaining, rle, code, out, scratch)?;
     while remaining > 0 {
         let sign = read_byte(ctrl)?;
         let kind = sign >> 6;
@@ -317,7 +361,7 @@ fn copy_and_rle(
                 rle.set_value = 0_u8.wrapping_sub(kind);
             }
         }
-        apply_pending(source, &mut remaining, rle, code, out)?;
+        apply_pending(source, &mut remaining, rle, code, out, scratch)?;
     }
     Ok(())
 }
@@ -328,25 +372,43 @@ fn apply_pending(
     rle: &mut Rle,
     code: &mut &[u8],
     out: &mut dyn Write,
+    scratch: &mut [u8],
 ) -> Result<(), String> {
     if rle.set_length > 0 {
-        let step = rle.set_length.min(*remaining);
-        for _ in 0..step {
-            let byte = read_byte(source)?.wrapping_add(rle.set_value);
-            out.write_all(&[byte]).map_err(io)?;
-        }
+        let mut step = rle.set_length.min(*remaining);
         rle.set_length -= step;
         *remaining -= step;
+        while step > 0 {
+            let n = usize::try_from(step.min(scratch.len() as u64)).unwrap_or(scratch.len());
+            let buffer = &mut scratch[..n];
+            source.read_exact(buffer).map_err(io)?;
+            for byte in buffer.iter_mut() {
+                *byte = byte.wrapping_add(rle.set_value);
+            }
+            out.write_all(buffer).map_err(io)?;
+            step -= n as u64;
+        }
     }
     while rle.copy_length > 0 && *remaining > 0 {
-        let step = rle.copy_length.min(*remaining);
-        for _ in 0..step {
-            let byte = read_byte(source)?;
-            let add = read_byte(code)?;
-            out.write_all(&[byte.wrapping_add(add)]).map_err(io)?;
-        }
+        let mut step = rle.copy_length.min(*remaining);
         rle.copy_length -= step;
         *remaining -= step;
+        while step > 0 {
+            let n = usize::try_from(step.min(scratch.len() as u64)).unwrap_or(scratch.len());
+            let buffer = &mut scratch[..n];
+            source.read_exact(buffer).map_err(io)?;
+            let codes = *code;
+            if codes.len() < n {
+                return Err("增量补丁的 RLE 码数据不足".into());
+            }
+            let (add, rest) = codes.split_at(n);
+            for (byte, add) in buffer.iter_mut().zip(add) {
+                *byte = byte.wrapping_add(*add);
+            }
+            out.write_all(buffer).map_err(io)?;
+            *code = rest;
+            step -= n as u64;
+        }
     }
     Ok(())
 }
@@ -354,26 +416,47 @@ fn apply_pending(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::{
+        path::PathBuf,
+        time::{Duration, Instant},
+    };
 
     fn packed(value: u64, out: &mut Vec<u8>) {
+        let mut groups = [0_u8; 10];
+        let mut count = 0;
         let mut value = value;
-        while value >= 0x80 {
-            out.push(u8::try_from(value & 0x7F).unwrap_or_default() | 0x80);
+        loop {
+            groups[count] = u8::try_from(value & 0x7F).unwrap_or_default();
+            count += 1;
             value >>= 7;
+            if value == 0 {
+                break;
+            }
         }
-        out.push(u8::try_from(value).unwrap_or_default());
+        for index in (0..count).rev() {
+            let byte = groups[index];
+            out.push(if index == 0 { byte } else { byte | 0x80 });
+        }
     }
 
     fn tagged(value: u64, tag_bits: u8, out: &mut Vec<u8>) {
         let first_bits = 7 - tag_bits;
-        let low = u8::try_from(value & ((1 << first_bits) - 1)).unwrap_or_default();
-        let rest = value >> first_bits;
-        if rest == 0 {
-            out.push(low);
-        } else {
-            out.push(low | (1 << first_bits));
-            packed(rest, out);
+        let first_mask = (1_u64 << first_bits) - 1;
+        let mut shift = 0_u32;
+        while value >> (u32::from(first_bits) + shift) != 0 {
+            shift += 7;
+        }
+        let first = u8::try_from((value >> shift) & first_mask).unwrap_or_default();
+        if shift == 0 {
+            out.push(first);
+            return;
+        }
+        out.push(first | (1 << first_bits));
+        let mut offset = shift;
+        while offset > 0 {
+            offset -= 7;
+            let group = u8::try_from((value >> offset) & 0x7F).unwrap_or_default();
+            out.push(if offset == 0 { group } else { group | 0x80 });
         }
     }
 
@@ -422,17 +505,28 @@ mod tests {
         }
     }
 
-    fn temp_file(name: &str, bytes: &[u8]) -> Result<(PathBuf, File), String> {
+    fn temp_path(name: &str) -> PathBuf {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
+        std::env::temp_dir().join(format!(
             "genshin-go-hdiff-{}-{unique}-{name}",
             std::process::id()
-        ));
+        ))
+    }
+
+    fn temp_file(name: &str, bytes: &[u8]) -> Result<(PathBuf, File), String> {
+        let path = temp_path(name);
         std::fs::write(&path, bytes).map_err(io)?;
         let file = File::open(&path).map_err(io)?;
         Ok((path, file))
+    }
+
+    fn rle_ctrl(kind: u8, run: u64, out: &mut Vec<u8>) {
+        let mut bytes = Vec::new();
+        tagged(run - 1, 2, &mut bytes);
+        bytes[0] |= kind << 6;
+        out.extend_from_slice(&bytes);
     }
 
     fn run(fixture: &Fixture, cover_count: u64, old: Option<&[u8]>) -> Result<Vec<u8>, String> {
@@ -528,6 +622,121 @@ mod tests {
             ..Fixture::default()
         };
         assert_eq!(run(&fixture, 0, None)?, b"zstd!!");
+        Ok(())
+    }
+
+    #[test]
+    fn applies_large_rle_runs_across_literal_and_cover_boundaries() -> Result<(), String> {
+        // 300,000 literal bytes + 300,000 cover bytes: both sides exceed the
+        // 256 KiB processing chunk, and the type 2 run crosses the boundary
+        // between the literal source stream and the old-file cover source.
+        let literal_len = BUFFER_SIZE + 37_856;
+        let cover_len = BUFFER_SIZE + 37_856;
+        let new_data: Vec<u8> = (0..literal_len)
+            .map(|index| u8::try_from((index * 17) % 251).unwrap_or_default())
+            .collect();
+        let old: Vec<u8> = (0..cover_len)
+            .map(|index| u8::try_from((index * 29) % 253).unwrap_or_default())
+            .collect();
+
+        let mut cover = Vec::new();
+        tagged(0, 1, &mut cover); // positive old offset delta from 0
+        packed(literal_len as u64, &mut cover); // literal bytes before cover
+        packed(cover_len as u64, &mut cover);
+
+        let crossing_run = (literal_len as u64 - 9) + 1_000;
+        let mut ctrl = Vec::new();
+        rle_ctrl(1, 5, &mut ctrl); // literal[0..5) -= 1
+        rle_ctrl(3, 4, &mut ctrl); // literal[5..9) += code bytes
+        rle_ctrl(2, crossing_run, &mut ctrl); // literal tail + cover[0..1000) += 9
+        rle_ctrl(0, cover_len as u64 - 1_000, &mut ctrl); // plain cover copy
+
+        let fixture = Fixture {
+            new_size: (literal_len + cover_len) as u64,
+            old_size: cover_len as u64,
+            cover,
+            ctrl,
+            code: vec![1, 2, 3, 4, 9],
+            new_data,
+            ..Fixture::default()
+        };
+        let output = run(&fixture, 1, Some(&old))?;
+
+        let mut expected = fixture.new_data.clone();
+        expected.extend_from_slice(&old);
+        for byte in &mut expected[..5] {
+            *byte = byte.wrapping_sub(1);
+        }
+        for (index, byte) in expected[5..9].iter_mut().enumerate() {
+            *byte = byte.wrapping_add(u8::try_from(index + 1).unwrap_or_default());
+        }
+        let cover_start = literal_len + 1_000;
+        for byte in &mut expected[9..cover_start] {
+            *byte = byte.wrapping_add(9);
+        }
+        assert_eq!(output, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn applies_multi_megabyte_patch_within_time_bound() -> Result<(), String> {
+        // 8 MiB output with a single huge type 2 RLE run over an old-file
+        // cover. The old single-byte implementation issued ~2 syscalls per
+        // output byte (~94 s at 0.085 MB/s); buffered/batched I/O finishes in
+        // well under a second even in an unoptimized test build.
+        const SIZE: usize = 8 * 1024 * 1024;
+        const ADD: u8 = 7;
+        let old_path = temp_path("perf-old");
+        std::fs::write(&old_path, vec![0xA5_u8; SIZE]).map_err(io)?;
+        let mut old_file = File::open(&old_path).map_err(io)?;
+
+        let mut cover = Vec::new();
+        tagged(0, 1, &mut cover); // positive old offset delta from 0
+        packed(0, &mut cover); // no literal bytes before the cover
+        packed(SIZE as u64, &mut cover);
+
+        let mut ctrl = Vec::new();
+        rle_ctrl(2, SIZE as u64, &mut ctrl);
+        let fixture = Fixture {
+            new_size: SIZE as u64,
+            old_size: SIZE as u64,
+            cover,
+            ctrl,
+            code: vec![ADD],
+            ..Fixture::default()
+        };
+        let diff = fixture.encode(1);
+        let (diff_path, mut diff_file) = temp_file("perf-diff", &diff)?;
+        let output_path = temp_path("perf-out");
+        let mut output = File::create(&output_path).map_err(io)?;
+
+        let started = Instant::now();
+        apply(
+            Some(&mut old_file),
+            &mut diff_file,
+            0,
+            diff.len() as u64,
+            &mut output,
+        )?;
+        output.sync_all().map_err(io)?;
+        let elapsed = started.elapsed();
+        drop(output);
+        drop(diff_file);
+        drop(old_file);
+
+        let written = std::fs::read(&output_path).map_err(io)?;
+        std::fs::remove_file(&output_path).map_err(io)?;
+        std::fs::remove_file(&diff_path).map_err(io)?;
+        std::fs::remove_file(&old_path).map_err(io)?;
+        assert_eq!(written.len(), SIZE);
+        let expected = 0xA5_u8.wrapping_add(ADD);
+        assert!(written.iter().all(|&byte| byte == expected));
+        let seconds = elapsed.as_secs_f64();
+        let mebibytes_per_second = 8.0 / seconds.max(f64::EPSILON);
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "8 MiB HDIFF13 应用耗时 {elapsed:?}（约 {mebibytes_per_second:.1} MiB/s），超过 10 秒上界"
+        );
         Ok(())
     }
 
