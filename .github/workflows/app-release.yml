@@ -127,6 +127,21 @@ jobs:
             Write-Host "$($check.Label) 通道现有版本 $existingVersion，可以发布 $version"
           }
 
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          # 与 windows.yml/nightly.yml 同一写法：默认键含 rustc/宿主三元组与
+          # Cargo.toml、Cargo.lock、.cargo/config.toml 哈希（工作区成员版本号与
+          # 路径依赖会归一化）；shared-key 单独给发布构建一份缓存，不与检查 job 的
+          # debug/clippy 产物争用 10 GB 额度。
+          shared-key: app-release
+          # build-agent.ps1（target/release）与 nsh package 在生成的 .nsh/rust 工作区
+          # （target/describe、target/runner）构建的产物都写入仓库根 target/。
+          workspaces: ". -> target"
+          # 该步放在 Set application version 之前，键基于仓库原始版本文件；缓存动作
+          # 默认不保存工作区成员 crate，且 Restore version files 在保存缓存前恢复文件，
+          # 所以发布版本号变化不会复用旧版本产物。
+
       - name: Set application version
         shell: pwsh
         run: |
