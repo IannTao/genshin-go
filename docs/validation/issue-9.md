@@ -82,7 +82,50 @@
 
 证据目录：`C:\Users\tyc\AppData\Local\Temp\opencode\gg-9\evidence-final\`（`game-after-check.png`、`ui-tree-game-after-check.txt`、`branches.json`、`patch-main.json`、`patch-predownload.json`、`official-api-summary.txt`、`preload-journal.txt`）。
 
+## 2026-12-16 7.3 正式发布后第三次验收：提示/复用/互斥通过，应用被 #216 阻塞
+
+### 环境与产物
+
+- 仓库：`C:\Users\tyc\orca\workspaces\Genshin-Go\9-2`，合并 `origin/main`（`b4334f9`，含 #197/#198/#201/#213/#214/#215 等）后的提交 `14f43e568c847a34501a80fef8360854c6d2e1d6`。
+- 打包：`nsh package --target windows -o C:\Users\tyc\AppData\Local\Temp\opencode\gg-9\out-5`（2026-12-16 19:50~19:54）。exe：`...\out-5\Genshin-Go\Genshin-Go.exe`，40,011,264 字节，SHA-256 `388386BC7A36208375BBE64C89D72B29EB011DA77E98883FD04035607FF93498`；未修改 `nsh/app.json`。
+- 隔离数据目录：`...\gg-9\data-5`（由 `data-2` 复制，保留原 `data-2`），用 `scripts/dev-launch.ps1 -Executable <out-5 exe> -DataDir <data-5> -NoBuild` 启动。
+- 官方状态：`getGameBranches` 的 `main` tag 已为 7.3.0（`diff_tags` 含 7.2.0）。暂存 `C:\Program Files\Genshin Impact\.genshin-go-preload-1797333940564360300` 保留 104 块 10,993,018,635 B。
+- 证据目录：`C:\Users\tyc\AppData\Local\Temp\opencode\gg-9\evidence-5\`。
+
+### 1. 恢复、发布提示与 NeedsElevation
+
+- 启动后恢复显示：`有已下载的预下载资源，尚未安装，等待手动继续`；版本行 `当前版本 7.2.0 → 预下载版本 7.3.0`（旧 journal 无 `download_bytes`，不再显示「约 0 B」）；徽标 `已下载`（`restored.png`、`restored-bottom.png`、`ui-tree-restored2.txt`）。
+- 点击「检查预下载」约 18.9 秒完成：显示 `7.3.0 已正式发布，预下载资源可直接安装（不会重复下载）`、`当前版本 7.2.0 → 预下载版本 7.3.0（约 10.2 GB）`、徽标 `可安装`，按钮 `检查预下载`/`安装更新`/`清理预下载`（`checked.png`、`checked-bottom.png`、`ui-tree-checked.txt`）。暂存仍为 104 块 10,993,018,635 B。
+- 非管理员点击「安装更新」立即触发 NeedsElevation：提示 `当前游戏目录需要管理员权限才能预下载：请以管理员身份重启启动器，重启后继续预下载即可；取消不会修改任何游戏文件`，按钮 `以管理员身份重启启动器` / `取消`；journal 记录 `needs_elevation:true`，游戏文件未改（`install-prompt.png`、`ui-tree-install-prompt.txt`、`state-log.txt`）。
+- 19:58:41 老板批准 UAC（`Genshin-Go.exe`，未签名/未知发布者）后提权实例 pid 23264 启动并读取同一 `data-5`。提权实例停在上面的恢复态，需要手动再点检查/安装；随后经老板批准的 PowerShell 7 UAC 启动提权 UIA 脚本接管，在提权窗口点击「检查预下载」→「安装更新」。`ui-tree-elevated-attached.txt`、`ui-tree-elevated-restored.txt`、`elevated-operator.log`。
+
+### 2. 复用暂存（不重下）证据
+
+- 提权实例点击「安装更新」后，`data-5\game-update.json` 创建，阶段依次为 `downloading`（seed 校验，UI `正在安装预下载… · 42%` → `100%`）→ `waiting_for_exit` → `applying`。
+- 更新暂存 `.genshin-go-update-1797422512289238600\bundles` 有 104 个文件共 10,993,018,635 B；`fsutil hardlink list` 抽样 `009fd693...` 同时列出 preload 暂存路径与 update 暂存路径，证明全部由预下载暂存硬链接复用，没有重新下载 10 GiB（`hardlink-reuse.txt`）。
+- 更新阶段另有 `.genshin-go-update-...\backups` 1214 个文件 + config 备份，用于回退。
+
+### 3. 运行与修改互斥
+
+- **游戏运行中不应用**：20:01:33 通过提权启动器「常规启动」启动 7.2.0 游戏 `YuanShen.exe`（pid 33828）；点击「安装更新」完成 seed 校验后进入 `game-update.json` `phase=waiting_for_exit`，界面徽标 `等待退出游戏后安装预下载`、侧栏 `等待退出游戏`，`config.ini` 仍为 7.2.0（`waiting-for-game-exit.png`、`ui-tree-waiting-for-game-exit.txt`、`state-log.txt` `waiting-for-game-exit-game-running`）。
+- **应用期间禁止启动**：游戏退出、更新进入 `phase=applying` 后点击首页「常规启动」，界面显示 `启动失败：游戏目录正在应用增量更新，请等待更新完成或回退后再启动`（`apply-blocked.png`、`ui-tree-apply-blocked.txt`，采集时 config 仍 7.2.0、record 1319）。
+
+### 4. 应用性能阻塞（#216）与安全回退
+
+- 应用 1,291 个目标文件（官方 7.2.0 差异目标未压缩总大小 53,585,775,581 B）。实测 4 个小/中文件 58,082,025 B 用约 2 分钟，36 MB 文件耗时约 7 分钟（约 0.086 MB/s）；`.tmp` 在 127 秒内仅从 5.65 MB 增至 16.27 MB（约 0.083 MB/s），单核 CPU 占满，WorkingSet 约 115 MB。按此 53.6 GB 约需 7 天。
+- 根因：`crates/workbench/src/game_install/hdiff.rs` 的 `copy_and_rle` / `apply_pending` 对无缓冲 `File` 逐字节 `read_byte` 与 `out.write_all(&[byte])`，产生数百亿次 1 字节 syscall；每个目标文件还 `sync_all`。已另开 **#216**（`fix(game-install): HDIFF13 应用逐字节无缓冲读写导致 53.6GB 增量更新预计耗时数天`），记录 `apply-performance.txt`。因此 7.3.0 应用未能在合理时间完成，也无法进入最终的版本/文件有效性与 7.3.0 启动验证。
+- 按老板批准 20:21:18 中止提权进程 23264 与抓包助手 27084。中止后：`game-update.json` 仍 `phase=applying` records=1319；更新暂存 bundles 104（10,993,018,635 B）、backups 1214（含 config 备份）；游戏目录已有 4 个目标文件被替换为 7.3 内容，另有 `YuanShen_Data\StreamingAssets\AssetBundles\blocks\00\00101087.blk.genshin-go.tmp`（27,974,552 B）；`config.ini` 仍 7.2.0。
+- 以提权实例（out-5，data-5）触发恢复：点更新卡「继续下载更新」先报 `更新失败：游戏目录有未完成的预下载任务，请先继续或清理预下载后再更新，未完成更新`；随后点预下载「检查预下载」→「安装更新」，update recovery 检测到中断的 `applying` 并回退，界面显示 `预下载失败：上次应用更新被中断。未标记完成，已回退到操作前状态`。
+- 回退结果（20:24:32）：`game-update.json` 删除、`.genshin-go-update-1797422512289238600`（bundles/backups）清理；4 个被替换目标文件大小/MD5 恢复为官方 7.2.0 原值（`12789002.blk` 36,227,981 B / `af8c7f5a...` 等，见 `rollback-evidence.txt`）；`config.ini` SHA-256 恢复 `4E520144...` 且 `game_version=7.2.0`；预下载暂存 104 块 10,993,018,635 B 与 `game-preload.json`（`phase=downloaded`）保留。**未手工删除任何游戏文件**；残留 `00101087.blk.genshin-go.tmp`（27,974,552 B，mtime 20:21:18）。内置「开始校验」因当前安装 7.2.0 与官方 7.3.0 不一致被拒（`无法校验：当前安装版本 7.2.0 与官方最新版本 7.3.0 不一致，请先更新后再校验`），已用 7.2.0 原文件 MD5/大小核对 4 个恢复文件。
+- 测试实例/提权脚本已全部退出，无 `Genshin-Go.exe`/`YuanShen.exe` 残留；真实安装版启动器与 data-2 未被操作。证据：`abort-rollback.log`、`rollback-evidence.txt`、`game-update-before-abort.json`、`after-rollback.png`、`ui-tree-after-rollback.txt`、`state-log.txt`。
+
+### 5. 本次结论与验收项
+
+- #9 第 3 项（更新可用时提示安装、复用已下载资源、遵守运行与文件修改互斥）已实测通过：发布提示、硬链接复用全部 104 块、运行中等待退出、应用期启动被明确拦截；但**应用完成/进入 7.3.0 仍被 #216 阻塞**。第 1、2 项保持通过并已勾选；第 3 项按已测得的提示/复用/互斥打勾；第 4、5 项（交互/自动化门禁完整重跑）未在本轮完成，保持未勾选，#9 保持打开。
+- #8 相关：版本差异识别与暂存复用、运行中等待退出、应用期启动禁止、中断回退不误报完成已实测；由于 #216 使应用无法在合理时间完成，**未得到 7.3.0 config/文件校验/启动结果**，#8 验收项均不勾选、评论记录阻塞。
+
 ## 后续
 
-- 7.3.0 正式发布后，需验证更新提示、复用本次已暂存的 10,993,018,635 B 资源安装、应用阶段的运行/修改互斥与安装后启动（第 3 项，未勾选）。
-- 本轮未改动产品代码；#197 的预下载写权限探测与双向互斥仍为独立票。非管理员点击「开始预下载」会直接报拒绝访问（Windows 错误 5）且无预下载提权按钮，实际验收通过老板批准的 UAC 启动提权测试副本完成。
+- 等待 **#216**（HDIFF13 逐字节 I/O 性能）修复并合并后，用新构建重验：应用更新 → `config.ini` 7.3.0 → 文件校验 → 启动 7.3.0；同时考虑清理回退遗留的 `.genshin-go.tmp`（待修复决定）。
+- 7.3 正式发布后的提示/复用/互斥已验证；#9 仍待 #216 后完成完整应用闭环与测试门禁勾选。
+- 本轮未改动产品代码；#197 的权限探测与双向互斥已在本轮真实复验。
