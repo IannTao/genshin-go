@@ -26,18 +26,12 @@ mod platform {
     };
     use windows::{
         Win32::{
-            Foundation::{
-                ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
-            },
+            Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM},
             System::Threading::{CreateMutexW, GetCurrentProcessId},
-            UI::{
-                Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-                WindowsAndMessaging::{
-                    AllowSetForegroundWindow, EnumWindows, GetPropW, GetWindowTextLengthW,
-                    GetWindowTextW, GetWindowThreadProcessId, IsIconic, RegisterWindowMessageW,
-                    SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOW, SendMessageTimeoutW,
-                    SetForegroundWindow, SetPropW, ShowWindow, WM_APP, WM_NCDESTROY,
-                },
+            UI::WindowsAndMessaging::{
+                AllowSetForegroundWindow, EnumWindows, GetPropW, GetWindowTextLengthW,
+                GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE,
+                SW_SHOW, SetForegroundWindow, SetPropW, ShowWindow,
             },
         },
         core::{BOOL, HSTRING, PCWSTR},
@@ -47,14 +41,13 @@ mod platform {
     const MUTEX_PREFIX: &str = r"Local\Genshin-Go-Instance-";
     /// Window property key prefix matching the mutex key.
     const PROPERTY_PREFIX: &str = "Genshin-Go-Instance-";
-    /// Title of the launcher's main window, matching `window_visibility`.
+    /// Title of the launcher's main window (NSH's `main` app window; the
+    /// hidden embedding host shares the process's title).
     const MAIN_WINDOW_TITLE: &str = "Genshin-Go";
     /// How long a later launch waits for the first instance's window to appear.
     const FOCUS_WAIT_STEPS: u32 = 50;
     /// Delay between attempts to find the first instance's window.
     const FOCUS_WAIT_STEP: Duration = Duration::from_millis(100);
-    /// Subclass id installed on the first instance's main window.
-    const SUBCLASS_ID: usize = 0x4747_4932;
 
     /// A process-lifetime named mutex for one resolved data directory.
     pub(crate) struct InstanceLock {
@@ -141,27 +134,11 @@ mod platform {
         }))
     }
 
-    /// Returns the message id used by later launches to ask the first instance
-    /// to show and focus its own window.
-    fn reopen_message() -> u32 {
-        static MESSAGE: OnceLock<u32> = OnceLock::new();
-        *MESSAGE.get_or_init(|| {
-            let name = wide(OsStr::new("Genshin-Go-Instance-Reopen"));
-            #[expect(
-                unsafe_code,
-                reason = "Registers the cross-process reopen message once for this process"
-            )]
-            let id = unsafe { RegisterWindowMessageW(PCWSTR(name.as_ptr())) };
-            if id == 0 { WM_APP + 0x2A } else { id }
-        })
-    }
-
-    /// Shows, restores and foregrounds the launcher window from inside the
-    /// owning process (where Windows allows it after `AllowSetForegroundWindow`).
+    /// Shows, restores and foregrounds the launcher window.
     fn show_and_focus_owned(hwnd: HWND) {
         #[expect(
             unsafe_code,
-            reason = "Queries whether this instance's main window is minimized"
+            reason = "Queries whether the launcher's main window is minimized"
         )]
         let show = if unsafe { IsIconic(hwnd).as_bool() } {
             SW_RESTORE
@@ -170,7 +147,7 @@ mod platform {
         };
         #[expect(
             unsafe_code,
-            reason = "Shows and foregrounds this process's live main window"
+            reason = "Shows and foregrounds the launcher's live main window"
         )]
         unsafe {
             let _ = ShowWindow(hwnd, show);
@@ -178,33 +155,11 @@ mod platform {
         }
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "Subclasses the first instance's main window through the Win32 callback ABI"
-    )]
-    unsafe extern "system" fn instance_window_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-        id: usize,
-        _refdata: usize,
-    ) -> LRESULT {
-        if msg == reopen_message() {
-            show_and_focus_owned(hwnd);
-            return LRESULT(1);
-        }
-        if msg == WM_NCDESTROY {
-            // SAFETY: removes the subclass this process installed on this window.
-            unsafe {
-                let _ = RemoveWindowSubclass(hwnd, Some(instance_window_proc), id);
-            }
-        }
-        // SAFETY: default handling of the subclassed window.
-        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
-    }
-
-    /// Marks `hwnd` with the property for `key` and listens for reopen requests.
+    /// Marks `hwnd` with the property for `key` so a later launch can find it.
+    ///
+    /// The app's UI renders on NSH's engine thread, not the window's thread:
+    /// `SetWindowSubclass` fails cross-thread, so the second launch shows the
+    /// marked window directly (Win32 allows `ShowWindow` across processes).
     fn mark_window(hwnd: HWND, key: &str) -> Result<(), String> {
         let property = wide(OsStr::new(&window_property(key)));
         #[expect(
@@ -218,17 +173,7 @@ mod platform {
                 Some(HANDLE(std::ptr::dangling_mut())),
             )
         };
-        marked.map_err(|error| format!("无法标记实例窗口：{error}"))?;
-        #[expect(
-            unsafe_code,
-            reason = "Subclasses the first instance's main window to handle reopen requests"
-        )]
-        let installed =
-            unsafe { SetWindowSubclass(hwnd, Some(instance_window_proc), SUBCLASS_ID, 0) };
-        if !installed.as_bool() {
-            return Err("无法安装实例窗口消息处理".into());
-        }
-        Ok(())
+        marked.map_err(|error| format!("无法标记实例窗口：{error}"))
     }
 
     struct WindowSearch {
@@ -270,8 +215,7 @@ mod platform {
         search.found
     }
 
-    /// Asks the owning process of a marked window to show and focus it,
-    /// falling back to direct window calls if the message cannot be delivered.
+    /// Shows, restores and foregrounds the marked first-instance window.
     fn focus_window(hwnd: HWND) -> bool {
         let mut process = 0_u32;
         #[expect(
@@ -288,25 +232,6 @@ mod platform {
             )]
             let _ = unsafe { AllowSetForegroundWindow(process) };
         }
-        #[expect(
-            unsafe_code,
-            reason = "Sends the registered reopen message to the first instance's main window"
-        )]
-        let sent = unsafe {
-            SendMessageTimeoutW(
-                hwnd,
-                reopen_message(),
-                WPARAM(0),
-                LPARAM(0),
-                SMTO_ABORTIFHUNG,
-                5_000,
-                None,
-            )
-        };
-        if sent.0 != 0 {
-            return true;
-        }
-        log::warn!("唤回实例窗口的消息未送达，改为直接显示并聚焦窗口");
         show_and_focus_owned(hwnd);
         true
     }
@@ -327,6 +252,10 @@ mod platform {
     struct MainWindowSearch {
         process: u32,
         title: Vec<u16>,
+        /// First matching top-level window, hidden host or app window.
+        fallback: Option<HWND>,
+        /// A matching window that is currently visible: the app's own main
+        /// window, never the hidden host.
         found: Option<HWND>,
     }
 
@@ -357,8 +286,14 @@ mod platform {
             _ => return BOOL(1),
         };
         if title[..written] == search.title[..] {
-            search.found = Some(hwnd);
-            return BOOL(0);
+            if search.fallback.is_none() {
+                search.fallback = Some(hwnd);
+            }
+            // SAFETY: plain visibility query on an enumerated top-level window.
+            if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                search.found = Some(hwnd);
+                return BOOL(0);
+            }
         }
         BOOL(1)
     }
@@ -368,6 +303,7 @@ mod platform {
             #[expect(unsafe_code, reason = "Returns this process's id without side effects")]
             process: unsafe { GetCurrentProcessId() },
             title: MAIN_WINDOW_TITLE.encode_utf16().collect(),
+            fallback: None,
             found: None,
         };
         #[expect(
@@ -380,7 +316,7 @@ mod platform {
                 LPARAM((&raw mut search) as isize),
             )
         };
-        search.found
+        search.found.or(search.fallback)
     }
 
     static ACTIVE: OnceLock<InstanceLock> = OnceLock::new();

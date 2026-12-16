@@ -2,7 +2,7 @@ pub(crate) mod harness;
 
 use super::fixtures::*;
 use super::page_harness::{
-    PageDataState, assert_horizontally_inside, assert_inside, assert_within_width,
+    PageDataState, TempDirGuard, assert_horizontally_inside, assert_inside, assert_within_width,
 };
 use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
 use genshin_go_ui::tokens::{
@@ -11,7 +11,101 @@ use genshin_go_ui::tokens::{
 };
 use harness::LayoutHarness;
 use nsh_core::{Bounds, Points, color::Rgba, prelude::*};
-use std::path::PathBuf;
+use std::{cell::RefCell, path::PathBuf};
+
+thread_local! {
+    static MAIN_WINDOW_PROBE: RefCell<Option<Box<dyn FnOnce() -> View>>> =
+        const { RefCell::new(None) };
+}
+
+#[derive(Clone, PartialEq, Props)]
+struct MainWindowProbeProps {
+    token: Prop<u64>,
+}
+
+#[component]
+fn MainWindowProbe(props: MainWindowProbeProps) -> impl IntoElement {
+    let _ = props.token.get_untracked();
+    MAIN_WINDOW_PROBE
+        .with(|slot| slot.borrow_mut().take())
+        .map_or_else(view, |build| build())
+}
+
+/// NSH 0.9's window model v2 leaves a plain app root rendering in a hidden
+/// host window; only the app's own `main` window is shown. Mounting the
+/// launcher as the Windows desktop app must emit that window's `OpenWindow`
+/// with `nsh.json` `"window"` inherited (a plain root emitted none and stayed
+/// invisible even though UIA/PrintWindow could still inspect it).
+#[test]
+fn launcher_declares_the_main_window_with_nsh_json_attributes() -> Result<(), String> {
+    use nsh_core::{
+        ApproxTextEngine, Command, Core, MountItem,
+        desktop::{DesktopCommand, MainWindowOptions, TitleBarStyle, WindowKind},
+        element::Environment,
+        platform::{Idiom, Os},
+    };
+
+    let root = TempDirGuard::new("main-window")?;
+    let app_data = crate::local_db::AppDataDir::new(&root.0).map_err(|error| error.clone())?;
+    let runtime = super::WorkbenchRuntime::headless(Ok(app_data)).with_in_memory_settings();
+    MAIN_WINDOW_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(move || view().child(super::launcher(runtime))));
+    });
+
+    let manifest = serde_json::from_str::<serde_json::Value>(include_str!("../../../../nsh.json"))
+        .map_err(|error| error.to_string())?;
+    let window = manifest
+        .get("window")
+        .ok_or_else(|| "nsh.json has no \"window\" object".to_owned())?;
+    let options = MainWindowOptions::from_json(window)?;
+
+    let mut core = Core::new(ApproxTextEngine, size(px(1040.0), px(720.0)));
+    core.set_content_culling(false);
+    core.set_environment(Environment {
+        os: Os::Windows,
+        idiom: Idiom::Desktop,
+        ..Default::default()
+    });
+    core.set_main_window(&options);
+    core.mount_root(&nsh_core::element::Root::new::<MainWindowProbe>(|| {
+        MainWindowProbeProps {
+            token: Prop::new(1_u64),
+        }
+    }));
+
+    let mut opened = None;
+    while let Some(batch) = core.commit() {
+        for item in batch.items {
+            if let MountItem::Command {
+                command: Command::Desktop(command),
+                ..
+            } = item
+                && let DesktopCommand::OpenWindow(window) = *command
+            {
+                opened = Some(window);
+            }
+        }
+    }
+    let opened = opened.ok_or_else(|| {
+        "launcher rendered without declaring a main window; NSH 0.9 keeps a plain root hidden"
+            .to_owned()
+    })?;
+    assert_eq!(opened.options.id, "main");
+    assert_eq!(opened.options.kind, WindowKind::Normal);
+    let attributes = &opened.options.attributes;
+    assert_eq!(attributes.title.as_deref(), Some("Genshin-Go"));
+    let title_bar = attributes
+        .title_bar
+        .ok_or_else(|| "main window inherited no title bar".to_owned())?;
+    assert_eq!(title_bar.style, TitleBarStyle::Hidden);
+    assert_eq!(title_bar.height, Some(px(48.0)));
+    assert_eq!(
+        opened.options.default_size,
+        Some(size(px(1040.0), px(720.0)))
+    );
+    assert_eq!(attributes.min_size, Some(Some(size(px(760.0), px(600.0)))));
+    Ok(())
+}
 
 const SIDEBAR_NAV_IDS: [&str; 9] = [
     "nav-home",
