@@ -366,7 +366,7 @@ impl PreferencesController {
     }
 
     pub(super) fn launch_as_admin_enabled(self) -> bool {
-        self.store.launch_as_admin()
+        self.store.settings().startup.launch_as_admin
     }
 
     pub(super) fn launch_as_admin_phase(self) -> LaunchAsAdminPhase {

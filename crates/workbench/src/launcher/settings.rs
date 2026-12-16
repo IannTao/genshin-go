@@ -398,11 +398,16 @@ fn administrator_settings_card(
         "以管理员身份重启",
         move || preferences.retry_launch_as_admin(restart_desktop.as_deref()),
         Some(Rc::new(move || {
-            restart_enabled.launch_as_admin_enabled()
-                && !restart_enabled.launch_as_admin_busy()
-                && restart_status
-                    .as_deref()
-                    .is_some_and(|host| host.elevation_status() == ElevationStatus::Standard)
+            // Read every input before combining: the preference and the request
+            // phase are separate signals, so short-circuiting while disabled
+            // would skip the phase subscription and leave the button stale
+            // after a declined request.
+            let enabled = restart_enabled.launch_as_admin_enabled();
+            let busy = restart_enabled.launch_as_admin_busy();
+            let standard = restart_status
+                .as_deref()
+                .is_some_and(|host| host.elevation_status() == ElevationStatus::Standard);
+            enabled && !busy && standard
         })),
     );
     let restart_button = restart_button

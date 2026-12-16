@@ -580,6 +580,36 @@ fn startup_admin_toggle_persists_requests_restart_and_declines_once() -> Result<
 }
 
 #[test]
+fn startup_admin_restart_enables_after_a_declined_request_without_remount() -> Result<(), String> {
+    seed_elevation(
+        ElevationStatus::Standard,
+        Err(ElevatedRestartError::Cancelled),
+        None,
+    );
+    let mut app = LayoutHarness::open_persisting(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.run_tasks();
+    assert_eq!(app.elevation_restarts(), 0);
+
+    app.press("startup-launch-as-admin");
+    app.run_tasks();
+    assert_eq!(app.elevation_restarts(), 1);
+    assert!(
+        app.text("startup-admin-status")
+            .contains("已取消管理员权限请求"),
+        "{}",
+        app.text("startup-admin-status")
+    );
+
+    // The button was built disabled while the switch was off: changing the
+    // preference and the request phase must re-enable it in place.
+    app.press("startup-admin-restart");
+    app.run_tasks();
+    assert_eq!(app.elevation_restarts(), 2);
+    Ok(())
+}
+
+#[test]
 fn startup_admin_already_elevated_never_prompts_and_failure_keeps_instance_usable()
 -> Result<(), String> {
     seed_elevation(ElevationStatus::Elevated, Ok(()), None);
