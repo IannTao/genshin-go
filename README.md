@@ -378,7 +378,15 @@ The script runs formatting, Clippy, the offline ticket synchronization tests,
 and the NSH checks and tests for both the root project and the interaction fixture.
 During development use `./scripts/check-windows.ps1 -Fast`, which runs only Clippy
 and `cargo test --locked --lib` and prints the stages it skipped; run the full script
-once locally before merging.
+once locally before merging. Optionally pass `-ParallelNsh` (for example
+`./scripts/check-windows.ps1 -OnlyNsh -ParallelNsh`) to run the root NSH
+`check`/`test` stage and the isolated fixture NSH `check`/`test` stage concurrently
+in separate child processes, each with its own working directory, environment,
+temporary `APPDATA` directory and log files; the script replays both logs, checks
+both exit codes, and removes child processes, temporary directories and the
+loopback HTTP fixture on both success and failure. The default remains serial;
+`-Fast` skips all NSH stages so `-ParallelNsh` does not apply, and `-Filter` only
+runs the root project's `nsh test` and never parallelizes with the fixture.
 Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR`
 that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline
@@ -397,8 +405,10 @@ disabled and fall back to inline SVG placeholders,
 source replays fixture frames instead of starting the elevated pktmon helper,
 and `GENSHIN_GO_APP_UPDATE_APPLY=noop` makes an install only stage a dry run.
 Production code has no environment-variable update fixtures. NSH keeps its
-normal cache location. Real `pktmon`, UAC prompts and game logins remain manual
-validation steps. When running `nsh test` or `nsh test nsh.json` directly
+normal CLI cache location; each NSH test stage (root and fixture) isolates
+`APPDATA` to its own temporary directory so NSH runner logs and host data never
+touch the real user profile, and removes that directory afterwards. Real
+`pktmon`, UAC prompts and game logins remain manual validation steps. When running `nsh test` or `nsh test nsh.json` directly
 against the Rust root, set `GENSHIN_GO_DATA_DIR` to an isolated absolute
 directory, `GENSHIN_GO_PLUGIN_CATALOG` to the fixture catalog above,
 `GENSHIN_GO_GAME_DATA` to the game data snapshot, `GENSHIN_GO_IMAGE_CACHE_ORIGIN`

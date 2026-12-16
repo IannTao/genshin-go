@@ -465,6 +465,9 @@ try {
     if ($checkWindowsRaw -notmatch '\$env:GENSHIN_GO_DATA_DIR\s*=') {
         $isolationViolations.Add('scripts/check-windows.ps1 必须用隔离 GENSHIN_GO_DATA_DIR 运行根测试')
     }
+    if ($checkWindowsRaw -notmatch '\$env:APPDATA\s*=' -or $checkWindowsRaw -notmatch 'APPDATA\s*=\s*\$parallelRootRoamingDir') {
+        $isolationViolations.Add('scripts/check-windows.ps1 必须为根项目与隔离夹具分别隔离 APPDATA（NSH 运行器日志目录）')
+    }
     $measureRaw = Get-Content -LiteralPath 'scripts/measure-memory.ps1' -Raw -Encoding UTF8
     $measureAssign = $measureRaw.IndexOf('$env:GENSHIN_GO_DATA_DIR =')
     if ($measureAssign -lt 0 -or $measureAssign -gt $measureRaw.IndexOf('Start-Process')) {
