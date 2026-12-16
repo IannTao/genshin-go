@@ -39,4 +39,15 @@
 
 ## 全量验收（合并前）
 
-（待填）
+2026-12-17 合并 `origin/main`（`16c3ce3`）到 `IannTao/218`（合并提交 `6f3e4c7`）后，在安静窗口运行默认路径 `./scripts/check-windows.ps1`（不带 `-ParallelNsh`，保持串行），退出码 0，总耗时 559.4 秒（约 9 分 19 秒；本工作区已有热缓存）：
+
+| 阶段 | 结果 |
+|---|---|
+| `check-static.ps1` | 格式、零宽字符、架构分层、UI 规范、数据目录隔离、NSH 版本与 MCP 配置、应用版本一致性、协作与技能文档链接全部通过 |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | 通过 |
+| `cargo test --locked --lib` | core 273 passed / 7 ignored，ui 14 passed，workbench 438 passed / 3 ignored，desktop 2 passed；均 0 failed |
+| 脚本离线测试 | Issue 同步、通用子任务发布、开发隔离启动脚本自测全部通过 |
+| NSH 根项目 `nsh check` / `nsh test` | 通过；`36 tests: 36 passed, 0 failed` |
+| NSH 隔离夹具 `nsh check` / `nsh test` | 通过；`86 tests: 86 passed, 0 failed` |
+
+全量结束后无 `genshin-go-check*` 临时目录与本次启动的 `cargo`/`nsh`/`rustc` 子进程残留。
