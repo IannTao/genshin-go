@@ -24,6 +24,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::OsStr,
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -31,6 +32,7 @@ use std::{
 };
 
 const CONFIG: &str = "config.ini";
+const TEMP_SUFFIX: &str = ".genshin-go.tmp";
 
 /// Persisted update task, enough to recover or resume after a restart.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -648,8 +650,66 @@ pub(super) async fn download_bundles(
 
 fn temp_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
-    name.push(".genshin-go.tmp");
+    name.push(TEMP_SUFFIX);
     PathBuf::from(name)
+}
+
+fn is_temp_name(name: &OsStr) -> bool {
+    name.to_string_lossy()
+        .to_ascii_lowercase()
+        .ends_with(TEMP_SUFFIX)
+}
+
+/// Deletes temporary files an interrupted apply left in the game tree.
+///
+/// Only regular files carrying our suffix are removed; directories and links
+/// are never followed or deleted, so reparse points cannot escape `directory`.
+fn remove_stale_temps(directory: &Path) -> Result<(), String> {
+    let mut pending = vec![directory.to_path_buf()];
+    let mut failures = Vec::new();
+    while let Some(current) = pending.pop() {
+        let entries = match fs::read_dir(&current) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                failures.push(format!("{}：{error}", current.display()));
+                continue;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    failures.push(format!("{}：{error}", current.display()));
+                    continue;
+                }
+            };
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(error) => {
+                    failures.push(format!("{}：{error}", entry.path().display()));
+                    continue;
+                }
+            };
+            if file_type.is_dir() {
+                pending.push(entry.path());
+            } else if file_type.is_file()
+                && is_temp_name(&entry.file_name())
+                && let Err(error) = fs::remove_file(entry.path())
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                failures.push(format!(
+                    "无法删除增量更新临时文件 {}：{error}",
+                    entry.path().display()
+                ));
+            }
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("；"))
+    }
 }
 
 /// Verifies target files the patch leaves untouched already match the target.
@@ -767,6 +827,10 @@ fn apply(directory: &Path, plan: &PatchPlan, bundles: &Path) -> Result<(), Strin
                     )?;
                 }
             }
+            // Flush the new file before its atomic rename so a later journal
+            // `Complete` entry cannot point at unflushed data after power loss.
+            // This runs once per file, not per byte, so buffered HDIFF13 output
+            // keeps its throughput while preserving crash durability.
             output.sync_all().map_err(io_error)
         })();
         if let Err(error) = outcome {
@@ -837,6 +901,9 @@ fn rollback(job: &UpdateJob, directory: &Path) -> Result<(), String> {
         && let Err(error) = fs::copy(backup, directory.join(CONFIG))
     {
         failures.push(format!("恢复 config.ini 失败：{error}"));
+    }
+    if let Err(error) = remove_stale_temps(directory) {
+        log::warn!("清理增量更新临时文件失败：{error}");
     }
     if failures.is_empty() {
         Ok(())
@@ -1373,6 +1440,16 @@ mod tests {
             update::set_game_version(CONFIG_OLD, "7.3.0"),
         )
         .map_err(io_error)?;
+        // An interrupted apply leaves its per-target temporary file behind.
+        let stale_top = fixture.game.join("00101087.blk.genshin-go.tmp");
+        fs::write(&stale_top, b"partial").map_err(io_error)?;
+        let stale_nested = fixture
+            .game
+            .join("YuanShen_Data")
+            .join("00101087.blk.genshin-go.tmp");
+        fs::write(&stale_nested, b"partial").map_err(io_error)?;
+        let preserved = fixture.game.join("00101087.blk.genshin-go.tmp.keep");
+        fs::write(&preserved, b"keep").map_err(io_error)?;
         let job = UpdateJob {
             id: "4242".into(),
             directory: fixture.game.clone(),
@@ -1419,6 +1496,44 @@ mod tests {
             fs::read(fixture.game.join("obsolete.bin")).map_err(io_error)?,
             OBSOLETE
         );
+        let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
+        assert!(config.contains("game_version=7.2.0"), "{config}");
+        assert_eq!(pending(&fixture.app_data)?, None);
+        assert!(!stale_top.exists());
+        assert!(!stale_nested.exists());
+        assert_eq!(fs::read(&preserved).map_err(io_error)?, b"keep");
+        fixture.clean()
+    }
+
+    #[test]
+    fn a_failed_apply_rolls_back_and_removes_stale_temp_files() -> Result<(), String> {
+        let fixture = update_fixture()?;
+        // A directory at the temp path makes the apply fail on `new.bin`.
+        let blocked = fixture.game.join("new.bin.genshin-go.tmp");
+        fs::create_dir(&blocked).map_err(io_error)?;
+        let stale = fixture.game.join("00101087.blk.genshin-go.tmp");
+        fs::write(&stale, b"partial").map_err(io_error)?;
+        let nested = fixture
+            .game
+            .join("YuanShen_Data")
+            .join("00101087.blk.genshin-go.tmp");
+        fs::write(&nested, b"partial").map_err(io_error)?;
+
+        let report = fixture.run(&UpdateControl::default(), &|| Ok(false))?;
+        let UpdateReport::Failed { error, rollback } = report else {
+            return Err(format!("expected a failed update, got {report:?}"));
+        };
+        assert!(error.contains("new.bin"), "{error}");
+        assert_eq!(rollback, RollbackReport::RolledBack);
+        assert!(blocked.is_dir());
+        assert!(!stale.exists());
+        assert!(!nested.exists());
+        assert_eq!(
+            fs::read(fixture.game.join("YuanShen.exe")).map_err(io_error)?,
+            OLD_EXE
+        );
+        assert!(fixture.game.join("obsolete.bin").exists());
+        assert!(!fixture.game.join("new.bin").exists());
         let config = fs::read_to_string(fixture.game.join(CONFIG)).map_err(io_error)?;
         assert!(config.contains("game_version=7.2.0"), "{config}");
         assert_eq!(pending(&fixture.app_data)?, None);
