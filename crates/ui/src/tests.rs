@@ -1,12 +1,14 @@
 use crate::{
     components::{
-        BadgeTone, ConfirmDialogProps, DotSize, IconSize, ProgressSize, ProgressTone, StatusTone,
-        StyledInputProps, StyledTooltipProps, TooltipOffset, alert_banner, button, card_button,
-        card_surface, confirm_dialog, danger_button, empty_state, field_row, hairline, icon_button,
-        icon_svg, pill_badge, primary_button, progress_bar, property_line, property_line_tabular,
-        quiet_badge, reactive_tone_badge, segment_button, segmented_control, selectable_button,
-        status_dot, status_strip, styled_input_with, styled_tooltip, toggle_switch,
-        toggle_switch_with, tone_badge,
+        BadgeTone, ConfirmDialogProps, DisclosureProps, DotSize, IconSize, InputWidth,
+        ProgressSize, ProgressTone, StatusTone, StyledInputProps, StyledTooltipProps,
+        TooltipOffset, alert_banner, button, card_button, card_surface, compact_input,
+        confirm_dialog, danger_button, disclosure_section, empty_state, field_row, hairline,
+        icon_button, icon_svg, path_input, pill_badge, primary_button, progress_bar, property_line,
+        property_line_tabular, quiet_badge, reactive_primary_button_with, reactive_tone_badge,
+        search_input, segment_button, segmented_control, selectable_button, status_dot,
+        status_strip, styled_input_with, styled_tooltip, toggle_switch, toggle_switch_with,
+        tone_badge, uid_input,
     },
     dialog::{DialogContent, ModalDialogProps, PanelDialogProps, modal_dialog, panel_dialog},
     keyboard::{
@@ -23,15 +25,16 @@ use crate::{
         HIGHLIGHT_BADGE_INK, INFO_BADGE_BG, INFO_BADGE_INK, INK, MUTED_INK, NAV_ACTIVE_BG,
         NAV_ACTIVE_INK, NAV_HOVER_BG, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, PAPER,
         POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG, PRIMARY_HOVER_BG, PRIMARY_INK,
-        PRIMARY_PRESS_BG, PROGRESS_TRACK, RARITY_FIVE_BG, RARITY_FIVE_INK, RARITY_FOUR_BG,
-        RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK, RARITY_THREE_INK, SOLID_BADGE_INK,
-        SUBTLE_BADGE_BG, SUBTLE_CELL_BG, SURFACE, SWITCH_OFF_THUMB, SWITCH_OFF_TRACK,
-        SWITCH_ON_THUMB, SWITCH_ON_TRACK, TABLE_HEADER, TOOLTIP_BG, TOOLTIP_INK, Tone,
-        WARNING_BADGE_BG, WARNING_BADGE_INK, WARNING_BG, WARNING_INK,
+        PRIMARY_PRESS_BG, PROGRESS_TRACK, RARITY_FIVE_BG, RARITY_FIVE_INK, RARITY_FIVE_SOLID,
+        RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_OTHER_BG, RARITY_OTHER_INK,
+        RARITY_THREE_INK, RARITY_THREE_SOLID, SOLID_BADGE_INK, SUBTLE_BADGE_BG, SUBTLE_CELL_BG,
+        SURFACE, SWITCH_OFF_THUMB, SWITCH_OFF_TRACK, SWITCH_ON_THUMB, SWITCH_ON_TRACK,
+        TABLE_HEADER, TOOLTIP_BG, TOOLTIP_INK, Tone, WARNING_BADGE_BG, WARNING_BADGE_INK,
+        WARNING_BG, WARNING_INK,
     },
 };
 use nsh_core::{
-    ApproxTextEngine, Bounds, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
+    ApproxTextEngine, Bounds, Color, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
     PayloadValue, Points, ROOT_ID,
     color::Rgba,
     element::Root,
@@ -54,6 +57,8 @@ struct UiHarness {
     attached: HashSet<NodeId>,
     hidden: HashSet<NodeId>,
     keymap: Option<Arc<Keymap>>,
+    text_colors: HashMap<NodeId, Color>,
+    accessibility_states: HashMap<NodeId, AccessibilityState>,
 }
 
 impl UiHarness {
@@ -69,6 +74,8 @@ impl UiHarness {
             attached: HashSet::new(),
             hidden: HashSet::new(),
             keymap: None,
+            text_colors: HashMap::new(),
+            accessibility_states: HashMap::new(),
         };
         harness.sync();
         harness
@@ -89,6 +96,8 @@ impl UiHarness {
                     } else {
                         self.node_test_ids.remove(&id);
                     }
+                    self.accessibility_states
+                        .insert(id, props.accessibility.state);
                 }
                 MountItem::Insert { parent, child, .. } => {
                     self.parents.insert(child, parent);
@@ -107,6 +116,11 @@ impl UiHarness {
                         self.hidden.remove(&id);
                     }
                 }
+                MountItem::Text { id, text, .. } => {
+                    if let Some(span) = text.spans.first() {
+                        self.text_colors.insert(id, span.style.color);
+                    }
+                }
                 MountItem::Keymap(keymap) => {
                     self.keymap = Some(keymap);
                 }
@@ -116,6 +130,8 @@ impl UiHarness {
                     self.attached.remove(&id);
                     self.hidden.remove(&id);
                     self.node_test_ids.remove(&id);
+                    self.text_colors.remove(&id);
+                    self.accessibility_states.remove(&id);
                 }
                 _ => {}
             }
@@ -449,6 +465,7 @@ fn ShowcaseProbe() -> impl IntoElement {
                         styled_input_with(StyledInputProps {
                             invalid: true,
                             disabled: false,
+                            width: InputWidth::Standard,
                         })
                         .test_id("probe-input")
                         .value(move || query.get())
@@ -461,6 +478,7 @@ fn ShowcaseProbe() -> impl IntoElement {
                     styled_input_with(StyledInputProps {
                         invalid: false,
                         disabled: true,
+                        width: InputWidth::Standard,
                     })
                     .test_id("probe-input-disabled")
                     .value("不可编辑"),
@@ -652,7 +670,7 @@ fn assert_min_contrast(
 
 #[test]
 fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
-    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 44] = [
+    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 47] = [
         ("正文/卡片", INK, CARD),
         ("正文/画布", INK, PAPER),
         ("正文/顶侧栏", INK, SURFACE),
@@ -688,6 +706,9 @@ fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
         ("危险文字/卡片", DANGER_INK, CARD),
         ("危险文字/画布", DANGER_INK, PAPER),
         ("三星稀有度文字", RARITY_THREE_INK, CARD),
+        ("五星实心徽标", SOLID_BADGE_INK, RARITY_FIVE_SOLID),
+        ("四星实心徽标", SOLID_BADGE_INK, RARITY_FOUR_SOLID),
+        ("三星实心徽标", SOLID_BADGE_INK, RARITY_THREE_SOLID),
         ("正向徽标", POSITIVE_BADGE_INK, POSITIVE_BADGE_BG),
         ("负向徽标", NEGATIVE_BADGE_INK, NEGATIVE_BADGE_BG),
         ("警告徽标", WARNING_BADGE_INK, WARNING_BADGE_BG),
@@ -710,6 +731,8 @@ fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
     ] {
         let (background, _, foreground) = tone.colors();
         assert_min_contrast(label, foreground, background, 4.5);
+        let (banner_surface, _, banner_ink) = tone.banner_colors();
+        assert_min_contrast(&format!("{label} banner"), banner_ink, banner_surface, 4.5);
     }
 
     for (label, tone) in [
@@ -1229,4 +1252,156 @@ fn PagerProbe() -> impl IntoElement {
             })
             .test_id("probe-filter"),
         )
+}
+
+#[component]
+fn PokaYokeProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    if DARK_SHOWCASE.with(Cell::get) {
+        set_color_scheme(Appearance::Dark);
+    } else {
+        set_color_scheme(Appearance::Light);
+    }
+    let selected = signal(0_u8);
+    let reactive = signal(false);
+    let (primary_btn, _) = reactive_primary_button_with(
+        move || {
+            if reactive.get() {
+                "启动中"
+            } else {
+                "启动游戏"
+            }
+        },
+        || {},
+        None,
+    );
+    card_surface()
+        .test_id("poka-card")
+        .child(primary_btn.test_id("poka-primary"))
+        .child(button("紧凑按钮", || {}).test_id("poka-button"))
+        .child(
+            segmented_control([
+                segment_button(
+                    "poka-seg-a",
+                    "A",
+                    move || selected.get() == 0,
+                    move || selected.set(0),
+                ),
+                segment_button(
+                    "poka-seg-b",
+                    "B",
+                    move || selected.get() == 1,
+                    move || selected.set(1),
+                ),
+            ])
+            .test_id("poka-seg"),
+        )
+        .child(search_input().test_id("poka-search"))
+        .child(uid_input().test_id("poka-uid"))
+        .child(path_input().test_id("poka-path"))
+        .child(compact_input().test_id("poka-compact"))
+        .child(alert_banner(Tone::Neutral, "状态提示横幅").test_id("poka-banner"))
+        .child(disclosure_section(
+            DisclosureProps {
+                toggle_test_id: "poka-disclosure-toggle",
+                content_test_id: "poka-disclosure-content",
+                title: "明细记录".into(),
+                summary: Some("共 5 条".into()),
+                default_open: false,
+            },
+            || button("内部操作", || {}).test_id("poka-disclosure-inner"),
+        ))
+}
+
+#[test]
+fn card_surface_prevents_button_and_input_stretching_across_wide_containers() -> Result<(), String>
+{
+    let app = UiHarness::open::<PokaYokeProbe>(1200.0, 800.0);
+    let card_w = app.absolute_frame("poka-card")?.size.width.0;
+    assert!(card_w > 1100.0);
+    assert!(app.absolute_frame("poka-button")?.size.width.0 < 200.0);
+    assert!(app.absolute_frame("poka-primary")?.size.width.0 < 200.0);
+    assert!(app.absolute_frame("poka-seg")?.size.width.0 < 200.0);
+    assert!(app.absolute_frame("poka-search")?.size.width.0 <= 320.5);
+    assert!(app.absolute_frame("poka-uid")?.size.width.0 <= 220.5);
+    assert!(app.absolute_frame("poka-path")?.size.width.0 <= 520.5);
+    assert!(app.absolute_frame("poka-compact")?.size.width.0 <= 120.5);
+    assert!(app.absolute_frame("poka-banner")?.size.width.0 > 1000.0);
+
+    let narrow = UiHarness::open::<PokaYokeProbe>(260.0, 600.0);
+    for id in ["poka-search", "poka-uid", "poka-path", "poka-compact"] {
+        narrow.assert_within_viewport(id, 260.0)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn reactive_primary_button_keeps_contrast_ink_in_both_themes() -> Result<(), String> {
+    for (dark, expected_ink) in [(false, PRIMARY_INK.light), (true, PRIMARY_INK.dark)] {
+        DARK_SHOWCASE.with(|flag| flag.set(dark));
+        let result = (|| {
+            let app = UiHarness::open::<PokaYokeProbe>(1040.0, 720.0);
+            let btn_id = *app.ids.get("poka-primary").ok_or("missing poka-primary")?;
+            let child_text_color = app
+                .parents
+                .iter()
+                .find_map(|(&child, &parent)| {
+                    (parent == btn_id)
+                        .then(|| app.text_colors.get(&child).copied())
+                        .flatten()
+                })
+                .ok_or("missing primary button text node")?;
+            assert_eq!(child_text_color, Color::from(expected_ink));
+            Ok::<_, String>(())
+        })();
+        DARK_SHOWCASE.with(|flag| flag.set(false));
+        result?;
+    }
+    Ok(())
+}
+
+#[test]
+fn disclosure_section_defaults_collapsed_and_toggles_by_pointer_and_keyboard() -> Result<(), String>
+{
+    let mut app = UiHarness::open::<PokaYokeProbe>(1040.0, 720.0);
+    assert!(!app.ids.contains_key("poka-disclosure-content"));
+    assert!(!app.ids.contains_key("poka-disclosure-inner"));
+    let toggle_id = *app
+        .ids
+        .get("poka-disclosure-toggle")
+        .ok_or("missing disclosure toggle")?;
+    assert_eq!(
+        app.accessibility_states
+            .get(&toggle_id)
+            .and_then(|state| state.expanded),
+        Some(false)
+    );
+
+    app.press("poka-disclosure-toggle")?;
+    assert!(app.ids.contains_key("poka-disclosure-content"));
+    assert!(app.ids.contains_key("poka-disclosure-inner"));
+    assert_eq!(
+        app.accessibility_states
+            .get(&toggle_id)
+            .and_then(|state| state.expanded),
+        Some(true)
+    );
+
+    app.press("poka-disclosure-toggle")?;
+    assert!(!app.ids.contains_key("poka-disclosure-content"));
+    assert!(!app.ids.contains_key("poka-disclosure-inner"));
+
+    // Keyboard Tab to disclosure toggle and activate with Enter.
+    for _ in 0..32 {
+        app.press_key("tab")?;
+        if let Ok(()) = app.press_key("enter")
+            && app.ids.contains_key("poka-disclosure-content")
+        {
+            break;
+        }
+    }
+    assert!(app.ids.contains_key("poka-disclosure-content"));
+    app.press_key("space")?;
+    assert!(!app.ids.contains_key("poka-disclosure-content"));
+    Ok(())
 }

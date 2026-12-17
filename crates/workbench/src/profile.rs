@@ -4,11 +4,10 @@ use crate::local_db::LocalDb;
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::components::{
-    action_button, focusable_button, primary_button, segment_button, segmented_control,
-    styled_input,
+    action_button, action_row, focusable_button, form_stack, primary_button, segment_button,
+    segmented_control, uid_input,
 };
 use genshin_go_ui::keyboard::{FocusHandle, restore_focus};
-use genshin_go_ui::tokens::{BORDER, CARD, INK};
 use genshin_go_ui::typography::control_text;
 use nsh_core::prelude::*;
 
@@ -105,10 +104,6 @@ pub(crate) fn spaces(
                                 }
                             })
                             .test_id(&switch_id)
-                            .bg(CARD)
-                            .text_color(INK)
-                            .border_1()
-                            .border_color(BORDER)
                             .into_element()
                         })
                         .collect::<Vec<_>>()
@@ -161,44 +156,45 @@ fn uid_creation(
     message: Signal<Option<Notice>>,
 ) -> impl IntoElement {
     let input = signal(String::new());
-    view()
-        .gap_2()
+    form_stack()
         .child(
-            styled_input()
+            uid_input()
                 .test_id("game-uid")
                 .label("游戏 UID")
                 .placeholder("输入要添加的游戏 UID")
                 .value(move || input.get())
                 .on_change(move |value: &str| input.set(value.to_owned())),
         )
-        .child(primary_button("创建 UID 数据空间", move || {
-            let value = input.get_untracked();
-            let uid = value.trim();
-            if uid.is_empty()
-                && let Some(account) = profile.get_untracked().account
-            {
-                message.set(Some(Notice::info(format!(
-                    "扫码验证的 UID {} 已有数据空间。添加其他角色时，请输入游戏 UID。",
-                    account.uid
-                ))));
-                return;
-            }
-            match validate_uid(uid).and_then(|()| {
-                db.as_ref()
-                    .map_err(Clone::clone)
-                    .and_then(|db| db.select_uid(uid, true))
-            }) {
-                Ok(state) => {
-                    profile.set(state);
-                    managing.set(false);
-                    input.set(String::new());
-                    message.set(Some(Notice::success(format!(
-                        "已打开 UID {uid} 的数据空间"
+        .child(
+            action_row().child(primary_button("创建 UID 数据空间", move || {
+                let value = input.get_untracked();
+                let uid = value.trim();
+                if uid.is_empty()
+                    && let Some(account) = profile.get_untracked().account
+                {
+                    message.set(Some(Notice::info(format!(
+                        "扫码验证的 UID {} 已有数据空间。添加其他角色时，请输入游戏 UID。",
+                        account.uid
                     ))));
+                    return;
                 }
-                Err(error) => message.set(Some(danger(error))),
-            }
-        }))
+                match validate_uid(uid).and_then(|()| {
+                    db.as_ref()
+                        .map_err(Clone::clone)
+                        .and_then(|db| db.select_uid(uid, true))
+                }) {
+                    Ok(state) => {
+                        profile.set(state);
+                        managing.set(false);
+                        input.set(String::new());
+                        message.set(Some(Notice::success(format!(
+                            "已打开 UID {uid} 的数据空间"
+                        ))));
+                    }
+                    Err(error) => message.set(Some(danger(error))),
+                }
+            })),
+        )
 }
 
 #[derive(Clone, Copy)]
@@ -246,8 +242,7 @@ fn history_controls(
             let delete_uid = uid.clone();
             let delete_db = db;
             let dialog_db = delete_db.clone();
-            view()
-                .gap_2()
+            action_row()
                 .child(manage_button)
                 .child(when(
                     move || controls.managing.get(),

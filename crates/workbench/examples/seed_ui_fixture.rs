@@ -1,0 +1,208 @@
+//! Seeds an isolated temporary `AppDataDir` with realistic game-launcher state
+//! for visual screenshot reviews (`./scripts/capture-ui.ps1 -Seeded`).
+
+use genshin_go_core::{
+    achievements,
+    inventory::{
+        self,
+        archive::{Artifact, Inventory, Substat, Weapon},
+    },
+    local_db::{AppDataDir, LocalDb},
+    roster::{self, Character, Talent},
+    settings::Settings,
+    wishes,
+};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const SEED_UID: &str = "123450541";
+
+fn main() -> Result<(), String> {
+    let target_dir = std::env::args()
+        .nth(1)
+        .ok_or_else(|| "usage: seed_ui_fixture <target_dir>".to_owned())?;
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let app_data = AppDataDir::new(target_dir)?;
+
+    let fake_game_dir = app_data.root().join("fake-game");
+    fs::create_dir_all(fake_game_dir.join("YuanShen_Data")).map_err(|error| error.to_string())?;
+    fs::write(fake_game_dir.join("YuanShen.exe"), b"fixture").map_err(|error| error.to_string())?;
+    fs::write(
+        fake_game_dir.join("config.ini"),
+        "[General]\r\nchannel=1\r\nsub_channel=1\r\ngame_version=5.2.0\r\ngame_biz=hk4e_cn\r\n",
+    )
+    .map_err(|error| error.to_string())?;
+
+    let settings = Settings::open(&app_data.settings_path());
+    settings.set_default_directory(Some(&fake_game_dir))?;
+
+    let db = LocalDb::open(app_data)?;
+    db.select_uid(SEED_UID, true)?;
+    seed_wishes(&db, &repo_root)?;
+    seed_achievements(&db, &repo_root)?;
+    roster::save_captured(
+        &db,
+        SEED_UID,
+        &sample_characters(),
+        1_760_000_000_000,
+        1_760_000_000_100,
+    )?;
+    inventory::save_captured_inventory(&db, SEED_UID, &sample_inventory(), 1_760_000_000_200)?;
+    seed_playtime(&db)?;
+
+    Ok(())
+}
+
+fn seed_wishes(db: &LocalDb, repo_root: &Path) -> Result<(), String> {
+    let uigf_path = repo_root.join("tests/data/uigf-v4.0-initial.json");
+    let wish_archive = wishes::archive::Archive::read(&uigf_path)?;
+    for group in &wish_archive.groups {
+        if group.uid.as_deref() == Some(SEED_UID) {
+            let plan = wishes::store::preview(db, SEED_UID, group)?;
+            if plan.has_changes() {
+                wishes::store::import(db, group, &plan)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn seed_achievements(db: &LocalDb, repo_root: &Path) -> Result<(), String> {
+    let uiaf_path = repo_root.join("tests/data/uiaf-v1.1.json");
+    let achievement_archive = achievements::archive::Archive::read(&uiaf_path)?;
+    let achievement_preview = achievements::store::preview(db, SEED_UID, &achievement_archive)?;
+    if achievement_preview.has_changes() {
+        achievements::store::import(db, &achievement_preview)?;
+    }
+    Ok(())
+}
+
+fn sample_characters() -> Vec<Character> {
+    vec![
+        Character {
+            guid: Some("seed-furina".to_owned()),
+            config_id: Some("10000089".to_owned()),
+            key: "Furina".to_owned(),
+            element: Some("Hydro".to_owned()),
+            level: 90,
+            ascension: 6,
+            constellation: 2,
+            talent: Talent {
+                auto: 9,
+                skill: 10,
+                burst: 10,
+            },
+        },
+        Character {
+            guid: Some("seed-ayaka".to_owned()),
+            config_id: Some("10000002".to_owned()),
+            key: "KamisatoAyaka".to_owned(),
+            element: Some("Cryo".to_owned()),
+            level: 90,
+            ascension: 6,
+            constellation: 2,
+            talent: Talent {
+                auto: 9,
+                skill: 10,
+                burst: 10,
+            },
+        },
+        Character {
+            guid: Some("seed-bennett".to_owned()),
+            config_id: Some("10000032".to_owned()),
+            key: "Bennett".to_owned(),
+            element: Some("Pyro".to_owned()),
+            level: 90,
+            ascension: 6,
+            constellation: 2,
+            talent: Talent {
+                auto: 9,
+                skill: 10,
+                burst: 10,
+            },
+        },
+    ]
+}
+
+fn sample_inventory() -> Inventory {
+    Inventory {
+        weapons: vec![
+            Weapon {
+                key: "MistsplitterReforged".to_owned(),
+                level: 90,
+                ascension: 6,
+                refinement: 1,
+                location: Some("KamisatoAyaka".to_owned()),
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Weapon {
+                key: "SplendorOfTranquilWaters".to_owned(),
+                level: 90,
+                ascension: 6,
+                refinement: 1,
+                location: Some("Furina".to_owned()),
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+        ],
+        artifacts: vec![
+            Artifact {
+                set_key: "BlizzardStrayer".to_owned(),
+                slot_key: "flower".to_owned(),
+                rarity: 5,
+                main_stat_key: "hp".to_owned(),
+                level: 20,
+                substats: vec![Substat {
+                    key: "critDMG_".to_owned(),
+                    value: 21.8,
+                    initial_value: None,
+                    rolls: Vec::new(),
+                    extra: BTreeMap::default(),
+                }],
+                unactivated_substats: Vec::new(),
+                location: Some("KamisatoAyaka".to_owned()),
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "GoldenTroupe".to_owned(),
+                slot_key: "plume".to_owned(),
+                rarity: 5,
+                main_stat_key: "atk".to_owned(),
+                level: 20,
+                substats: vec![Substat {
+                    key: "critRate_".to_owned(),
+                    value: 10.5,
+                    initial_value: None,
+                    rolls: Vec::new(),
+                    extra: BTreeMap::default(),
+                }],
+                unactivated_substats: Vec::new(),
+                location: Some("Furina".to_owned()),
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+        ],
+        materials: BTreeMap::from([("Mora".to_owned(), 1_250_000), ("HerosWit".to_owned(), 240)]),
+    }
+}
+
+fn seed_playtime(db: &LocalDb) -> Result<(), String> {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_secs();
+    for offset_days in 0..5_u64 {
+        let ended_at = now_secs.saturating_sub(offset_days * 86_400 + 3_600);
+        let duration = 1_800 + offset_days * 900;
+        let started_at = ended_at.saturating_sub(duration);
+        let id = db.playtime_begin(started_at, started_at)?;
+        db.playtime_finish(id, ended_at, duration, ended_at)?;
+    }
+    Ok(())
+}

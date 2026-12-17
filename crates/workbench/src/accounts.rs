@@ -3,8 +3,10 @@ use crate::error_text::{Notice, danger, local_db, notice_banner, status_notice};
 use crate::launcher::MiyoushePort;
 use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
-use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog, tone_badge};
-use genshin_go_ui::components::{button, card_surface, focusable_button, primary_button_style};
+use genshin_go_ui::components::{
+    ConfirmDialogProps, action_row, button, card_surface, confirm_dialog, focusable_button,
+    primary_focusable_button, tone_badge,
+};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::INK;
 use genshin_go_ui::tokens::Tone;
@@ -207,7 +209,7 @@ fn saved_account_view(
                 ))
                 .child(idle.then(|| {
                     let (add_button, handle) =
-                        focusable_button("扫码添加米哈游账号", move |_| {
+                        primary_focusable_button("扫码添加米哈游账号", move |_| {
                             entry.set(AuthorizationEntry::Account);
                             controls.start(start_db.clone(), start_miyoushe.clone());
                         });
@@ -215,7 +217,7 @@ fn saved_account_view(
                         focus_add_button.set(false);
                         genshin_go_ui::keyboard::restore_focus(handle);
                     }
-                    primary_button_style(add_button)
+                    action_row().child(add_button)
                 }))
                 .into_element();
         };
@@ -377,11 +379,16 @@ impl AccountControls {
         );
         self.removal_handle.set(remove_handle);
         view()
+            .w_full()
+            .min_w(px(0.0))
             .gap_2()
-            .child(button(format!("检查授权：{id}"), move || {
-                self.check(check_db.clone(), miyoushe.clone(), id.clone());
-            }))
-            .child(remove_button)
+            .child(
+                action_row()
+                    .child(button(format!("检查授权：{id}"), move || {
+                        self.check(check_db.clone(), miyoushe.clone(), id.clone());
+                    }))
+                    .child(remove_button),
+            )
             .child(when(
                 move || self.removal.get().is_some(),
                 move || self.removal_dialog(db.clone()),

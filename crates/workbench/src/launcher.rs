@@ -16,10 +16,9 @@ use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use crate::settings::Settings;
 use genshin_go_core::settings::OnCloseBehavior;
-use genshin_go_ui::components::{
-    action_button, hairline, secondary_button_style, vertical_hairline,
-};
+use genshin_go_ui::components::{action_button, hairline, vertical_hairline};
 use genshin_go_ui::icons;
+use genshin_go_ui::spacing::{CONTENT_MAX_WIDTH, CONTENT_NARROW_MAX_WIDTH, CONTENT_WIDE_MAX_WIDTH};
 use genshin_go_ui::tokens::{INK, PAPER};
 use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
@@ -610,10 +609,8 @@ fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> Install
             )));
         }
     }
-    if state.message.is_none() {
-        state.message = Some(if state.launch_directory().is_some() {
-            Notice::success("默认目录已载入")
-        } else if state.directories.is_empty() {
+    if state.message.is_none() && state.launch_directory().is_none() {
+        state.message = Some(if state.directories.is_empty() {
             if desktop.installer().is_some() {
                 Notice::warning("未找到游戏。可选择已有游戏目录，或下载国服官服。")
             } else {
@@ -766,23 +763,24 @@ impl Page {
         self.meta().label
     }
 
-    /// 页面级说明，作为页头副标题（DESIGN.md `caption` 13px）。
-    pub(crate) fn subtitle(self) -> &'static str {
+    /// Content shell max width tier for this page.
+    pub(super) const fn max_width(self) -> f32 {
         match self {
-            Self::Home => "国服官服工作台入口，集中启动、签到与本地数据。",
-            Self::Game => "游戏目录、下载安装与运行状态。",
-            Self::Community => "米哈游账号、社区签到与游戏福利。",
-            Self::Profile => "本机 UID 数据空间、已拥有角色与养成计划。",
+            Self::Settings => CONTENT_NARROW_MAX_WIDTH,
             #[cfg(target_os = "windows")]
-            Self::Wishes => "四池总览、保底水位与抽卡明细。",
-            #[cfg(target_os = "windows")]
-            Self::Inventory => "武器、圣遗物与材料快照。",
-            #[cfg(target_os = "windows")]
-            Self::Achievements => "成就进度、合辑筛选与 UIAF 导入导出。",
-            Self::Encyclopedia => "原神简体中文资料，离线也能随时查阅。",
-            Self::Plugins => "插件注入、游戏内代理与风险确认。",
-            Self::Settings => "常规、更新、资料库与关于。",
+            Self::Wishes | Self::Inventory | Self::Achievements | Self::Encyclopedia => {
+                CONTENT_WIDE_MAX_WIDTH
+            }
+            #[cfg(not(target_os = "windows"))]
+            Self::Encyclopedia => CONTENT_WIDE_MAX_WIDTH,
+            _ => CONTENT_MAX_WIDTH,
         }
+    }
+
+    /// 可选页面级副标题；仅在存在真实上下文补充（非复读导航项）时返回。
+    pub(crate) const fn subtitle(self) -> Option<&'static str> {
+        let _ = self;
+        None
     }
 }
 
@@ -1123,12 +1121,7 @@ fn desktop_pages(
             page,
             Page::Home,
             appearance,
-            || {
-                Some(secondary_button_style(action_button(
-                    "管理游戏",
-                    move || page.set(Page::Game),
-                )))
-            },
+            || Some(action_button("管理游戏", move || page.set(Page::Game))),
             || {
                 home(
                     page,
@@ -1435,7 +1428,7 @@ fn record_pages(
                 profile,
                 revision: revisions.wishes,
                 open_profile: Rc::new(move || page.set(Page::Profile)),
-                overview_columns: Rc::new(move || appearance.overview_columns()),
+                overview_columns: Rc::new(move || appearance.wish_overview_columns()),
                 encyclopedia: wishes_encyclopedia,
                 open_library: wishes_library_open,
             })

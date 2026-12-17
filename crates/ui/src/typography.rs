@@ -53,7 +53,20 @@ pub fn card_heading(label: impl IntoReactive<SharedString>) -> Text {
         .text_color(INK)
 }
 
-/// Builds a `14px` standard control label, button caption, or navigation text.
+/// Builds a `14px` semibold primary item title for list rows and detail entries.
+#[must_use]
+pub fn item_title(label: impl IntoReactive<SharedString>) -> Text {
+    text(label)
+        .text_size(px(CONTROL))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(INK)
+}
+
+/// Builds a `14px` standard control label or short UI caption.
+///
+/// Do not place this inside custom solid buttons (whose contrast foreground comes
+/// from the button surface) or use it as a substitute for [`body_text`] / [`muted_text`]
+/// in list descriptions.
 #[must_use]
 pub fn control_text(label: impl IntoReactive<SharedString>) -> Text {
     text(label).text_size(px(CONTROL)).text_color(INK)

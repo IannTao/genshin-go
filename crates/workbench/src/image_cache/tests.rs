@@ -131,12 +131,88 @@ fn placeholder_uses_element_rarity_and_category() {
     assert!(svg.starts_with("<svg xmlns="));
     assert!(svg.contains("火"));
     assert!(svg.contains("角"));
-    assert!(svg.contains("#E2604F"));
+    assert!(svg.contains("#B83424"));
     assert!(svg.contains("#C89B3C"));
     assert!(svg.contains("5 星"));
     let plain = Placeholder::new(ImageCategory::Achievement).svg();
     assert!(plain.contains("成"));
     assert!(!plain.contains("星"));
+}
+
+fn srgb_luminance(hex: &str) -> Result<f64, String> {
+    let hex = hex.strip_prefix('#').ok_or("expected hex color")?;
+    if hex.len() != 6 {
+        return Err(format!("expected 6-digit hex color: {hex}"));
+    }
+    let channel = |range: std::ops::Range<usize>| -> Result<f64, String> {
+        let value = u8::from_str_radix(&hex[range], 16).map_err(|error| error.to_string())?;
+        let scaled = f64::from(value) / 255.0;
+        Ok(if scaled <= 0.04045 {
+            scaled / 12.92
+        } else {
+            ((scaled + 0.055) / 1.055).powf(2.4)
+        })
+    };
+    let r = channel(0..2)?;
+    let g = channel(2..4)?;
+    let b = channel(4..6)?;
+    Ok(0.2126 * r + 0.7152 * g + 0.0722 * b)
+}
+
+fn contrast_ratio(foreground: &str, background: &str) -> Result<f64, String> {
+    let light = srgb_luminance(foreground)?;
+    let dark = srgb_luminance(background)?;
+    let (hi, lo) = if light >= dark {
+        (light, dark)
+    } else {
+        (dark, light)
+    };
+    Ok((hi + 0.05) / (lo + 0.05))
+}
+
+#[test]
+fn placeholder_svg_meets_wcag_aa_contrast_and_bounds() -> Result<(), String> {
+    for meta in CATEGORY_METADATA {
+        let ratio = contrast_ratio("#FFFFFF", meta.accent)?;
+        assert!(
+            ratio >= 4.5,
+            "category {} accent {} contrast {ratio:.2} < 4.5",
+            meta.label,
+            meta.accent
+        );
+    }
+    for meta in ELEMENT_METADATA {
+        let ratio = contrast_ratio("#FFFFFF", meta.color)?;
+        assert!(
+            ratio >= 4.5,
+            "element {} color {} contrast {ratio:.2} < 4.5",
+            meta.label,
+            meta.color
+        );
+    }
+    for rarity in [None, Some(1), Some(2), Some(3), Some(4), Some(5)] {
+        let (background, _frame) = rarity_palette(rarity);
+        for ink in ["#FFFFFF", "#F8FAFC"] {
+            let ratio = contrast_ratio(ink, background)?;
+            assert!(
+                ratio >= 4.5,
+                "rarity {rarity:?} ink {ink} on {background} contrast {ratio:.2} < 4.5"
+            );
+        }
+    }
+    let svg = placeholder().svg();
+    assert!(!svg.contains("rx=\"26\""));
+    assert!(svg.contains("rx=\"10\""));
+    assert!(svg.contains("font-size=\"52\""));
+    for tiny in [
+        "font-size=\"11\"",
+        "font-size=\"12\"",
+        "font-size=\"13\"",
+        "font-size=\"14\"",
+    ] {
+        assert!(!svg.contains(tiny), "unexpected micro-text {tiny} in {svg}");
+    }
+    Ok(())
 }
 
 #[tokio::test]

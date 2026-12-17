@@ -4,13 +4,12 @@ use crate::error_text::{Notice, danger, notice_banner};
 use crate::launcher::{DesktopHost, DirectoryPurpose};
 use crate::settings::Settings;
 use genshin_go_ui::components::{
-    ConfirmDialogProps, ProgressSize, ProgressTone, action_button, button, card_heading,
-    card_surface, confirm_dialog, focusable_button, primary_button, progress_bar,
-    secondary_button_style, tone_badge,
+    ConfirmDialogProps, DisclosureProps, ProgressSize, ProgressTone, action_button, button,
+    card_heading, card_surface, confirm_dialog, disclosure_section_with, focusable_button,
+    primary_button, progress_bar, tone_badge,
 };
 use genshin_go_ui::keyboard::{FocusHandle, register_button};
-use genshin_go_ui::tokens::Tone;
-use genshin_go_ui::tokens::{BORDER, CARD, INK};
+use genshin_go_ui::tokens::{INK, Tone};
 use genshin_go_ui::typography::{body_text, control_text, meta_text};
 use nsh_core::prelude::*;
 use std::{
@@ -67,7 +66,7 @@ fn weighted_button(
     let button = if primary {
         primary_button(label, action)
     } else {
-        secondary_button_style(action_button(label, action))
+        action_button(label, action)
     };
     button.test_id(&if primary {
         format!("{test_id}-primary")
@@ -462,15 +461,14 @@ impl InstallView {
         }
     }
 
-    fn update_notice(&self) -> Notice {
-        self.update_notice.clone().unwrap_or_else(|| {
-            Notice::info("将比较已安装版本与官方最新版本，游戏运行中仅下载，退出后才应用")
-        })
+    fn update_notice(&self) -> Option<Notice> {
+        self.update_notice.clone()
     }
 
     #[cfg(test)]
     fn update_notice_or_default(&self) -> String {
-        self.update_notice().message().to_owned()
+        self.update_notice()
+            .map_or_else(String::new, |notice| notice.message().to_owned())
     }
 
     fn update_progress_label(&self) -> String {
@@ -509,27 +507,26 @@ impl InstallView {
         }
     }
 
-    fn verify_notice(&self) -> Notice {
+    fn verify_notice(&self) -> Option<Notice> {
         if let Some(notice) = &self.verify_notice {
-            return notice.clone();
+            return Some(notice.clone());
         }
         match &self.verify_report {
             Some(report) if report.is_clean() => {
-                Notice::success("校验通过，全部文件完整，无需修复")
+                Some(Notice::success("校验通过，全部文件完整，无需修复"))
             }
-            Some(report) => Notice::warning(format!(
+            Some(report) => Some(Notice::warning(format!(
                 "发现 {} 个问题文件，可以修复",
                 report.issue_count()
-            )),
-            None => Notice::info(
-                "将按官方清单只读校验全部游戏文件；修复只重写问题文件，且必须在游戏退出后写入",
-            ),
+            ))),
+            None => None,
         }
     }
 
     #[cfg(test)]
     fn verify_notice_or_default(&self) -> String {
-        self.verify_notice().message().to_owned()
+        self.verify_notice()
+            .map_or_else(String::new, |notice| notice.message().to_owned())
     }
 
     fn can_start_verify(&self) -> bool {
@@ -801,15 +798,14 @@ impl InstallView {
         }
     }
 
-    fn preload_notice(&self) -> Notice {
-        self.preload_notice.clone().unwrap_or_else(|| {
-            Notice::info("将检查官方是否已发布可预下载的下一版本；下载只写入暂存区，不会立即安装")
-        })
+    fn preload_notice(&self) -> Option<Notice> {
+        self.preload_notice.clone()
     }
 
     #[cfg(test)]
     fn preload_notice_or_default(&self) -> String {
-        self.preload_notice().message().to_owned()
+        self.preload_notice()
+            .map_or_else(String::new, |notice| notice.message().to_owned())
     }
 
     fn preload_versions_label(&self) -> String {
@@ -1293,93 +1289,120 @@ impl InstallSession {
         when(enabled, move || session.game_controls())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "coordinates installed maintenance controls with optional fresh install disclosure"
+    )]
     fn game_controls(self: &Rc<Self>) -> View {
         let state = self.state;
-        let picker = self.clone();
-        let starter = self.clone();
-        let install_weight = self.clone();
-        let updater = self.clone();
-        let verifier = self.clone();
-        let preloader = self.clone();
-        let progress_state = state;
+        let fresh_open = signal(false);
+        let fresh_session = self.clone();
         let update_state = state;
         let verify_state = state;
         let preload_state = state;
+        let updater = self.clone();
+        let verifier = self.clone();
+        let preloader = self.clone();
+
+        let render_fresh_install = move || {
+            let picker = fresh_session.clone();
+            let starter = fresh_session.clone();
+            let install_weight = fresh_session.clone();
+            let progress_state = state;
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .gap_2()
+                .items_start()
+                .child(
+                    view()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(card_heading("下载国服官服"))
+                        .child(tone_badge(
+                            move || progress_state.with(InstallView::phase_label),
+                            Tone::Neutral,
+                        )),
+                )
+                .child(
+                    body_text(move || {
+                        let destination = state.with(InstallView::destination);
+                        if destination.is_empty() {
+                            "尚未选择安装位置".to_owned()
+                        } else {
+                            destination
+                        }
+                    })
+                    .tabular_nums()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .text_color(INK),
+                )
+                .child(progress_bar(
+                    move || progress_state.with(InstallView::progress_ratio),
+                    ProgressTone::Accent,
+                    ProgressSize::Regular,
+                ))
+                .child(meta_text("仅国服官服 · 退出游戏后才应用更新"))
+                .child(fresh_session.task_status(true))
+                .child(dynamic(move || {
+                    state
+                        .with(|view| view.notice.clone())
+                        .as_ref()
+                        .map(notice_banner)
+                }))
+                .child(
+                    view()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(when(
+                            move || state.with(InstallView::can_pick),
+                            move || {
+                                let picker = picker.clone();
+                                button("选择安装位置", move || picker.pick())
+                            },
+                        ))
+                        .child(when(
+                            move || {
+                                state.with(|view| {
+                                    view.parent.is_some()
+                                        && !view.phase.has_task()
+                                        && view.can_pick()
+                                })
+                            },
+                            move || {
+                                let starter = starter.clone();
+                                weighted_button(
+                                    "game-install-primary",
+                                    "开始下载",
+                                    move || starter.start(),
+                                    install_weight.is_primary(PrimaryAction::Install),
+                                )
+                            },
+                        )),
+                )
+        };
+
         card_surface()
             .test_id("game-install-task-card")
             .items_start()
-            .child(
-                view()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(card_heading("下载国服官服"))
-                    .child(tone_badge(
-                        move || progress_state.with(InstallView::phase_label),
-                        Tone::Neutral,
-                    )),
-            )
-            .child(
-                body_text(move || {
-                    let destination = state.with(InstallView::destination);
-                    if destination.is_empty() {
-                        "尚未选择安装位置".to_owned()
-                    } else {
-                        destination
-                    }
-                })
-                .tabular_nums()
-                .w_full()
-                .min_w(px(0.0))
-                .text_color(INK),
-            )
-            .child(progress_bar(
-                move || progress_state.with(InstallView::progress_ratio),
-                ProgressTone::Accent,
-                ProgressSize::Regular,
+            .child(when(
+                move || {
+                    state.with(|view| {
+                        view.update_directory.is_none()
+                            || view.phase.has_task()
+                            || view.phase == InstallPhase::Restored
+                    })
+                },
+                render_fresh_install.clone(),
             ))
-            .child(meta_text("仅国服官服 · 退出游戏后才应用更新"))
-            .child(self.task_status(true))
-            .child(dynamic(move || {
-                state
-                    .with(|view| view.notice.clone())
-                    .as_ref()
-                    .map(notice_banner)
-            }))
-            .child(
-                view()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(when(
-                        move || state.with(InstallView::can_pick),
-                        move || {
-                            let picker = picker.clone();
-                            button("选择安装位置", move || picker.pick())
-                        },
-                    ))
-                    .child(when(
-                        move || {
-                            state.with(|view| {
-                                view.parent.is_some() && !view.phase.has_task() && view.can_pick()
-                            })
-                        },
-                        move || {
-                            let starter = starter.clone();
-                            weighted_button(
-                                "game-install-primary",
-                                "开始下载",
-                                move || starter.start(),
-                                install_weight.is_primary(PrimaryAction::Install),
-                            )
-                        },
-                    )),
-            )
             .child(when(
                 move || update_state.with(|view| view.update_directory.is_some()),
                 move || updater.update_controls(),
@@ -1391,6 +1414,29 @@ impl InstallSession {
             .child(when(
                 move || verify_state.with(|view| view.verify_directory.is_some()),
                 move || verifier.verify_controls(),
+            ))
+            .child(when(
+                move || {
+                    state.with(|view| {
+                        view.update_directory.is_some()
+                            && !view.phase.has_task()
+                            && view.phase != InstallPhase::Restored
+                    })
+                },
+                move || {
+                    let render_fresh = render_fresh_install.clone();
+                    disclosure_section_with(
+                        DisclosureProps {
+                            toggle_test_id: "game-install-fresh-toggle",
+                            content_test_id: "game-install-fresh-content",
+                            title: "全新下载安装".into(),
+                            summary: Some("选择新目录下载国服官服".into()),
+                            default_open: false,
+                        },
+                        fresh_open,
+                        render_fresh,
+                    )
+                },
             ))
     }
 
@@ -1419,6 +1465,7 @@ impl InstallSession {
         let repair_progress_state = state;
         let report_state = state;
         let clean_state = state;
+        let issues_open = signal(false);
         view()
             .test_id("game-verify-task-card")
             .w_full()
@@ -1440,8 +1487,10 @@ impl InstallSession {
                     )),
             )
             .child(dynamic(move || {
-                let notice = notice_state.with(InstallView::verify_notice);
-                Some(notice_banner(&notice))
+                notice_state
+                    .with(InstallView::verify_notice)
+                    .as_ref()
+                    .map(notice_banner)
             }))
             .child(when(
                 move || {
@@ -1489,30 +1538,48 @@ impl InstallSession {
                     let report = report_state
                         .with_untracked(|view| view.verify_report.clone())
                         .unwrap_or_else(|| verify::ScanReport::build("", 0, Vec::new()));
-                    let list = report.issues.iter().take(50).fold(
-                        view().gap_1().items_start(),
-                        |list, issue| {
-                            list.child(
-                                meta_text(format!("{}：{}", issue.kind.label(), issue.file.path))
-                                    .tabular_nums(),
-                            )
+                    let summary: SharedString = report.summary().into();
+                    disclosure_section_with(
+                        DisclosureProps {
+                            toggle_test_id: "game-verify-issues-toggle",
+                            content_test_id: "game-verify-issues-content",
+                            title: summary,
+                            summary: Some("查看问题文件明细".into()),
+                            default_open: false,
                         },
-                    );
-                    let remainder = report.issue_count().saturating_sub(50);
-                    view()
-                        .gap_1()
-                        .items_start()
-                        .child(body_text(report.summary()).tabular_nums().text_color(INK))
-                        .child(list)
-                        .child(when(
-                            move || remainder > 0,
-                            move || {
-                                control_text(format!(
-                                    "其余 {remainder} 个问题文件未显示，可直接修复"
+                        issues_open,
+                        move || {
+                            let list = report.issues.iter().take(50).fold(
+                                view().w_full().min_w(px(0.0)).gap_1().items_start(),
+                                |list, issue| {
+                                    list.child(
+                                        meta_text(format!(
+                                            "{}：{}",
+                                            issue.kind.label(),
+                                            issue.file.path
+                                        ))
+                                        .tabular_nums(),
+                                    )
+                                },
+                            );
+                            let remainder = report.issue_count().saturating_sub(50);
+                            view()
+                                .w_full()
+                                .min_w(px(0.0))
+                                .gap_1()
+                                .items_start()
+                                .child(list)
+                                .child(when(
+                                    move || remainder > 0,
+                                    move || {
+                                        meta_text(format!(
+                                            "其余 {remainder} 个问题文件未显示，可直接修复"
+                                        ))
+                                        .tabular_nums()
+                                    },
                                 ))
-                                .tabular_nums()
-                            },
-                        ))
+                        },
+                    )
                 },
             ))
             .child(when(
@@ -1697,8 +1764,10 @@ impl InstallSession {
                     )),
             )
             .child(dynamic(move || {
-                let notice = notice_state.with(InstallView::update_notice);
-                Some(notice_banner(&notice))
+                notice_state
+                    .with(InstallView::update_notice)
+                    .as_ref()
+                    .map(notice_banner)
             }))
             .child(when(
                 move || {
@@ -1824,8 +1893,10 @@ impl InstallSession {
                 },
             ))
             .child(dynamic(move || {
-                let notice = notice_state.with(InstallView::preload_notice);
-                Some(notice_banner(&notice))
+                notice_state
+                    .with(InstallView::preload_notice)
+                    .as_ref()
+                    .map(notice_banner)
             }))
             .child(when(
                 move || {
@@ -1936,10 +2007,6 @@ impl InstallSession {
                             handle.set(button_handle);
                             clear_button
                                 .test_id("game-preload-clear")
-                                .bg(CARD)
-                                .text_color(INK)
-                                .border_1()
-                                .border_color(BORDER)
                                 .disabled(move || clearing.get())
                                 .disabled_style(|style| style.opacity(0.5))
                         },

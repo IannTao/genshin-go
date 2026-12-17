@@ -356,7 +356,7 @@ windowsTest(
     expect(app.texts()).toContain("材料 · 共 2 项 · 第 1/1 页 · 品质");
 
     await app.press("背包快照历史");
-    expect(app.texts()).toContain("旧快照：2026-12-04T00:00:00Z · Genshin-Go · 武器");
+    expect(app.texts()).toContain("旧快照：2026-12-04 00:00 · Genshin-Go · 武器");
   },
   60000,
 );

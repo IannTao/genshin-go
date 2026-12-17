@@ -15,9 +15,9 @@ use crate::{
     profile::{Profile, VerifiedAccount},
 };
 use genshin_go_ui::components::{
-    action_button, action_button_with, button, card_surface, empty_state, primary_button,
-    quiet_badge, secondary_button_style, segment_button, segmented_control, status_strip_with_id,
-    styled_input,
+    action_button, action_button_with, button, card_surface, empty_state, path_input,
+    primary_button, quiet_badge, search_input, segment_button, segmented_control,
+    status_strip_with_id, styled_input,
 };
 use genshin_go_ui::dialog::{DialogContent, PanelDialogProps, panel_dialog};
 use genshin_go_ui::pagination::{
@@ -99,15 +99,15 @@ fn warehouse(
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    secondary_button_style(action_button("导入背包快照", move || {
+                    action_button("导入背包快照", move || {
                         import_toggle.update(|open| *open = !*open);
-                    }))
+                    })
                     .test_id("inventory-import-toggle"),
                 )
                 .child(
-                    secondary_button_style(action_button("从米游社同步材料", move || {
+                    action_button("从米游社同步材料", move || {
                         sync_toggle.update(|open| *open = !*open);
-                    }))
+                    })
                     .test_id("inventory-sync-toggle"),
                 ),
         )
@@ -195,9 +195,9 @@ fn snapshot_browser(
     view()
         .gap_2()
         .child((history.len() > 1).then(|| {
-            secondary_button_style(action_button("背包快照历史", move || {
+            action_button("背包快照历史", move || {
                 history_open.update(|open| *open = !*open);
-            }))
+            })
             .test_id("inventory-history-toggle")
         }))
         .child(dynamic(move || {
@@ -209,23 +209,20 @@ fn snapshot_browser(
                         .children(window.slice(&options).iter().enumerate().map(
                             |(offset, header)| {
                                 let index = window.start + offset;
+                                let display_time = CaptureTime::format_display(&header.captured_at);
                                 let label = if index == 0 {
-                                    format!(
-                                        "最新背包快照 · {} · {}",
-                                        header.source, header.captured_at
-                                    )
+                                    format!("最新背包快照 · {} · {display_time}", header.source)
                                 } else {
                                     format!(
-                                        "旧快照：{} · {} · {}",
-                                        header.captured_at,
+                                        "旧快照：{display_time} · {} · {}",
                                         header.source,
                                         categories_label(header.coverage)
                                     )
                                 };
-                                secondary_button_style(action_button(label, move || {
+                                action_button(label, move || {
                                     selected.set(index);
                                     page.reset();
-                                }))
+                                })
                                 .test_id(&format!("inventory-history-{index}"))
                                 .into_element()
                             },
@@ -260,7 +257,7 @@ fn snapshot_browser(
             )
         })))
         .child(
-            styled_input()
+            search_input()
                 .test_id("inventory-search")
                 .label("查找背包物品")
                 .placeholder("按名称、类型或品质查找")
@@ -330,7 +327,10 @@ fn snapshot_browser(
                             "来源".into(),
                             format!("{} · 格式 v{}", header.source, header.version).into(),
                         ),
-                        ("采集时间".into(), header.captured_at.clone().into()),
+                        (
+                            "采集时间".into(),
+                            CaptureTime::format_display(&header.captured_at).into(),
+                        ),
                         ("时区".into(), timezone.into()),
                         (
                             "快照".into(),
@@ -612,7 +612,7 @@ fn weapon_row(weapon: &Weapon, index: usize, data: Option<&Data>) -> Row {
                     "未装备".to_owned()
                 }
             },
-            |owner| format!("装备于 {owner}"),
+            |owner| format!("装备于 {}", equipped_owner_name(data, owner)),
         );
     Row {
         index,
@@ -663,7 +663,7 @@ fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
         .filter(|owner| !owner.is_empty())
     {
         detail.push_str(" · 装备于 ");
-        detail.push_str(owner);
+        detail.push_str(&equipped_owner_name(data, owner));
     }
     if artifact.lock == Some(true) {
         detail.push_str(" · 已锁定");
@@ -814,9 +814,9 @@ fn item_card(
     if let (Some(entry), Some(data)) = (row.target, data) {
         let open_library = open_library.clone();
         card = card.child(
-            secondary_button_style(action_button("查看资料", move || {
+            action_button("查看资料", move || {
                 open_library(entry);
-            }))
+            })
             .test_id(&format!(
                 "inventory-{}-link-{}-{}",
                 row.kind,
@@ -845,6 +845,16 @@ fn resolved(data: Option<&Data>, key: &str, category: Category) -> (String, Opti
         || ("未识别的物品".to_owned(), None),
         |(name, entry)| (name, Some(entry)),
     )
+}
+
+fn equipped_owner_name(data: Option<&Data>, owner: &str) -> String {
+    let owner = owner.trim();
+    data.and_then(|data| {
+        data.by_good_key(owner)
+            .filter(|entry| entry.category() == EncyclopediaCategory::Characters)
+            .map(|entry| data.name(entry).to_owned())
+    })
+    .unwrap_or_else(|| "已装备角色".to_owned())
 }
 
 fn categories_label(coverage: u8) -> String {
@@ -938,7 +948,7 @@ impl ImportControls {
         view()
             .gap_2()
             .child(
-                styled_input()
+                path_input()
                     .test_id("inventory-file")
                     .label("背包快照文件路径")
                     .placeholder("背包快照文件路径")
@@ -961,9 +971,9 @@ impl ImportControls {
                         Err(error) => pick.message.set(Some(danger(error))),
                     }))
                     .child(
-                        secondary_button_style(action_button("读取文件", move || {
+                        action_button("读取文件", move || {
                             read.load();
-                        }))
+                        })
                         .test_id("inventory-import-read"),
                     ),
             )
@@ -1120,9 +1130,12 @@ impl ImportControls {
                         view()
                             .gap_1()
                             .child(
-                                body_text(format!("采集时间：{time}"))
-                                    .tabular_nums()
-                                    .test_id("inventory-import-captured-at"),
+                                body_text(format!(
+                                    "采集时间：{}",
+                                    CaptureTime::format_display(&time)
+                                ))
+                                .tabular_nums()
+                                .test_id("inventory-import-captured-at"),
                             )
                             .child(
                                 muted_text(format!(
@@ -1148,9 +1161,9 @@ impl ImportControls {
                                     let label = format!("预览背包导入至 UID {uid}");
                                     let test_id = format!("inventory-import-preview-{uid}");
                                     let target = uid;
-                                    secondary_button_style(action_button(label, move || {
+                                    action_button(label, move || {
                                         controls.preview_import(&target, archive.clone());
-                                    }))
+                                    })
                                     .test_id(&test_id)
                                     .into_element()
                                 }),
@@ -1159,12 +1172,9 @@ impl ImportControls {
                     .child(missing_target.then(|| {
                         let open_profile = controls.open_profile.clone();
                         view().child(
-                            secondary_button_style(action_button(
-                                "前往角色资料创建 UID 数据空间",
-                                move || {
-                                    open_profile();
-                                },
-                            ))
+                            action_button("前往角色资料创建 UID 数据空间", move || {
+                                open_profile();
+                            })
                             .test_id("inventory-import-open-profile"),
                         )
                     })),
@@ -1225,7 +1235,7 @@ impl ImportControls {
                 [] => None,
                 [single] => Some(format!(
                     "目标 UID 最新相关快照：{} · {}",
-                    single.captured_at,
+                    CaptureTime::format_display(&single.captured_at),
                     categories_label(single.coverage)
                 )),
                 multiple => Some(format!(
@@ -1235,7 +1245,7 @@ impl ImportControls {
                         .map(|header| {
                             format!(
                                 "{}（{}）",
-                                header.captured_at,
+                                CaptureTime::format_display(&header.captured_at),
                                 categories_label(header.coverage)
                             )
                         })
@@ -1252,9 +1262,12 @@ impl ImportControls {
                             .test_id("inventory-import-preview-summary"),
                     )
                     .child(
-                        body_text(format!("待导入采集时间：{}", pending.captured_at.original))
-                            .tabular_nums()
-                            .test_id("inventory-import-preview-time"),
+                        body_text(format!(
+                            "待导入采集时间：{}",
+                            CaptureTime::format_display(&pending.captured_at.original)
+                        ))
+                        .tabular_nums()
+                        .test_id("inventory-import-preview-time"),
                     )
                     .child(current_summary.map(|summary| control_text(summary).tabular_nums()))
                     .child(control_text(match effect {
@@ -1271,7 +1284,7 @@ impl ImportControls {
                                 "请确认文件提供的类别已经完整采集。"
                             }))
                             .child(
-                                secondary_button_style(action_button(
+                                action_button(
                                     if coverage == ALL {
                                         "备份并确认完整导入"
                                     } else {
@@ -1280,7 +1293,7 @@ impl ImportControls {
                                     move || {
                                         confirm.commit(&pending);
                                     },
-                                ))
+                                )
                                 .test_id("inventory-import-confirm"),
                             )
                     })),
@@ -1363,21 +1376,19 @@ impl SyncControls {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        secondary_button_style(
-                            action_button_with(
-                                "从米游社同步材料",
-                                move || {
-                                    if action.syncing.get_untracked() {
-                                        return;
-                                    }
-                                    if let Some(account) = action.matching_account() {
-                                        action.run(account);
-                                    }
-                                },
-                                Some(Rc::new(move || !syncing.get())),
-                            )
-                            .0,
+                        action_button_with(
+                            "从米游社同步材料",
+                            move || {
+                                if action.syncing.get_untracked() {
+                                    return;
+                                }
+                                if let Some(account) = action.matching_account() {
+                                    action.run(account);
+                                }
+                            },
+                            Some(Rc::new(move || !syncing.get())),
                         )
+                        .0
                         .test_id("inventory-sync-materials")
                         .disabled(move || syncing.get())
                         .disabled_style(|style| style.opacity(0.5)),
@@ -1386,9 +1397,9 @@ impl SyncControls {
                         move || syncing.get(),
                         move || {
                             let cancel = cancel.clone();
-                            secondary_button_style(action_button("取消同步", move || {
+                            action_button("取消同步", move || {
                                 cancel.cancel();
-                            }))
+                            })
                             .test_id("inventory-sync-cancel")
                         },
                     ))

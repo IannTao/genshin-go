@@ -6,7 +6,7 @@ use crate::error_text::{Notice, danger, notice_banner};
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
-use genshin_go_ui::components::{button, focusable_button, styled_input};
+use genshin_go_ui::components::{button, focusable_button, path_input};
 use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::MUTED_INK;
@@ -125,7 +125,7 @@ impl ImportControls {
             .items_center()
             .gap_2()
             .child(
-                styled_input()
+                path_input()
                     .test_id("uiaf-file")
                     .label("UIAF JSON 文件路径")
                     .placeholder("UIAF JSON 文件路径")

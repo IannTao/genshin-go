@@ -260,6 +260,8 @@ fn section_card(test_id: &str, title: &str) -> View {
 
 fn nested_card() -> View {
     view()
+        .w_full()
+        .min_w(px(0.0))
         .gap_1()
         .p_2()
         .rounded(px(6.0))
@@ -270,6 +272,8 @@ fn nested_card() -> View {
 
 fn stat_row(label: &str, value: String, test_id: &str) -> View {
     view()
+        .w_full()
+        .min_w(px(0.0))
         .flex_row()
         .justify_between()
         .gap_2()
@@ -615,6 +619,8 @@ fn talent_level_selector(context: &DetailContext, top: Detail) -> View {
 
 fn talent_row(row: &calc::TalentMultiplierRow) -> View {
     view()
+        .w_full()
+        .min_w(px(0.0))
         .flex_row()
         .justify_between()
         .gap_2()

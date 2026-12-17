@@ -7,16 +7,21 @@ use super::{
 };
 use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
 use genshin_go_ui::components::{
-    BadgeTone, action_button, card_surface, empty_state, pill_badge, quiet_badge,
-    secondary_button_style, selectable_button, styled_input,
+    BadgeTone, action_button, card_surface, empty_state, pill_badge, quiet_badge, search_input,
+    selectable_button,
 };
 use genshin_go_ui::keyboard::register_button;
 use genshin_go_ui::pagination::{
     PageState, PageWindow, PagerLayout, PagerProps, page_status_text, pager,
 };
-use genshin_go_ui::tokens::{BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
-use genshin_go_ui::typography::{card_heading, control_text, meta_text, muted_text};
-use nsh_core::element::image;
+use genshin_go_ui::tokens::{
+    BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, RARITY_FIVE_BG,
+    RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
+};
+use genshin_go_ui::typography::{
+    card_heading, control_text, detail_title, item_title, meta_text, muted_text,
+};
+use nsh_core::element::{ImageSrc, image};
 use nsh_core::prelude::*;
 use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
@@ -361,16 +366,16 @@ fn category_tabs(browse: Browse) -> View {
 }
 
 fn search_row(query: Signal<String>) -> View {
-    let field = styled_input()
+    let field = search_input()
         .test_id("encyclopedia-search")
         .label("搜索中文名称、称号、材料或效果关键词")
         .placeholder("搜索中文名称、称号、材料或效果关键词")
-        .flex_1()
-        .min_w(px(200.0))
         .value(move || query.get())
         .on_change(move |value: &str| query.set(value.to_owned()));
     view()
         .test_id("encyclopedia-search-row")
+        .w_full()
+        .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -383,12 +388,6 @@ fn search_row(query: Signal<String>) -> View {
                 action_button("清除搜索", move || query.set(String::new()))
                     .test_id("encyclopedia-search-clear")
                     .h(px(36.0))
-                    .px_3()
-                    .bg(CARD)
-                    .text_color(INK)
-                    .border_1()
-                    .border_color(BORDER)
-                    .rounded(px(6.0))
                     .into_element()
             }
         }))
@@ -446,10 +445,10 @@ fn empty(tab: Tab, browse: Browse, selected: &Filters) -> View {
         format!("暂无{}资料", tab.label())
     };
     let action = selected.is_active().then(|| {
-        secondary_button_style(action_button("清除筛选", move || {
+        action_button("清除筛选", move || {
             browse.filters.set(Filters::default());
             browse.page.reset();
-        }))
+        })
         .test_id("encyclopedia-clear-filters")
     });
     empty_state(message, "可以调整筛选条件，或换一个分类继续浏览。", action)
@@ -465,6 +464,8 @@ fn cards(
 ) -> View {
     view()
         .test_id("encyclopedia-list")
+        .w_full()
+        .min_w(px(0.0))
         .grid()
         .grid_cols(columns().max(1))
         .gap_3()
@@ -496,11 +497,14 @@ fn card(
             entry.category().key(),
             data.slug(entry)
         ))
+        .overflow_hidden()
         .gap_3()
         .p_3()
         .role(AccessibilityRole::Button)
         .child(
             view()
+                .w_full()
+                .min_w(px(0.0))
                 .flex_row()
                 .items_start()
                 .gap_3()
@@ -512,14 +516,12 @@ fn card(
                         .gap_1()
                         .child(
                             view()
+                                .w_full()
+                                .min_w(px(0.0))
                                 .flex_row()
                                 .items_center()
                                 .gap_2()
-                                .child(
-                                    control_text(name)
-                                        .font_weight(FontWeight::BOLD)
-                                        .min_w(px(0.0)),
-                                )
+                                .child(item_title(name).truncate().flex_1().min_w(px(0.0)))
                                 .child(rarity_badge(data, entry)),
                         )
                         .child(meta_text(fact).tabular_nums().min_w(px(0.0))),
@@ -614,13 +616,6 @@ fn search_group(
             action_button(label, move || expanded.update(|open| *open = !*open))
                 .test_id(&format!("encyclopedia-search-expand-{}", tab.key()))
                 .h(px(32.0))
-                .px_3()
-                .py_1()
-                .rounded(px(6.0))
-                .bg(CARD)
-                .text_color(INK)
-                .border_1()
-                .border_color(BORDER)
         }));
     }
     group.child(dynamic({
@@ -634,6 +629,8 @@ fn search_group(
                     .into_element()
             } else {
                 view()
+                    .w_full()
+                    .min_w(px(0.0))
                     .gap_1()
                     .children(entries[..shown].iter().map(|&entry| {
                         search_row_item(&data, images.as_ref(), entry, &open).into_element()
@@ -1254,21 +1251,54 @@ fn excerpt(text: &str, limit: usize) -> String {
 }
 
 fn image_slot(data: &Data, images: Option<&ImageCache>, entry: EntryRef, size: f32) -> View {
-    let placeholder = placeholder(data, entry);
-    let src = signal(placeholder.into_src());
+    let cached = signal(None::<ImageSrc>);
     if let (Some(cache), Some(url)) = (images, image_url(data, entry)) {
         let cache = cache.clone();
+        let placeholder = placeholder(data, entry);
         spawn(async move {
-            src.set(cache.load(&url, placeholder).await.into_src());
+            if let Some(path) = cache.load(&url, placeholder).await.cached_path() {
+                cached.set(Some(ImageSrc::from(path.to_string_lossy().into_owned())));
+            }
         });
     }
-    view().flex_shrink(0.0).child(
-        image(move || src.get())
-            .w(px(size))
-            .h(px(size))
-            .rounded(px(6.0))
-            .overflow_hidden(),
-    )
+    let (bg, ink) = match entry_rarities(data, entry).into_iter().max() {
+        Some(5) => (RARITY_FIVE_BG, RARITY_FIVE_INK),
+        Some(4) => (RARITY_FOUR_BG, RARITY_FOUR_INK),
+        Some(_) => (RARITY_OTHER_BG, RARITY_OTHER_INK),
+        None => (CONTROL, INK),
+    };
+    let symbol = display_name(data, entry)
+        .chars()
+        .next()
+        .unwrap_or('·')
+        .to_string();
+    view().flex_shrink(0.0).child(dynamic(move || {
+        if let Some(src) = cached.get() {
+            image(src)
+                .w(px(size))
+                .h(px(size))
+                .rounded(px(6.0))
+                .overflow_hidden()
+                .into_element()
+        } else {
+            let label = if size >= CARD_IMAGE_SIZE {
+                detail_title(symbol.clone())
+            } else {
+                item_title(symbol.clone())
+            };
+            view()
+                .w(px(size))
+                .h(px(size))
+                .items_center()
+                .justify_center()
+                .rounded(px(6.0))
+                .bg(bg)
+                .border_1()
+                .border_color(BORDER)
+                .child(label.text_color(ink))
+                .into_element()
+        }
+    }))
 }
 
 fn placeholder(data: &Data, entry: EntryRef) -> Placeholder {

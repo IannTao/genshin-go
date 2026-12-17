@@ -20,13 +20,12 @@ use genshin_go_core::settings::{
     AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference,
 };
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, action_button_with, card_surface, confirm_dialog,
-    focusable_button, hairline, pill_badge_with_text_id, segment_button, segmented_control,
+    BadgeTone, ConfirmDialogProps, action_button_with, action_row, alert_banner_with_id,
+    card_surface, confirm_dialog, focusable_button, hairline, pill_badge_with_text_id,
+    reactive_action_button, reactive_primary_button_with, segment_button, segmented_control,
     toggle_switch,
 };
-use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, CONTROL, INK, MUTED_INK, PRIMARY_BG, PRIMARY_INK,
-};
+use genshin_go_ui::tokens::{ACCENT, BORDER, CONTROL, INK, MUTED_INK, Tone};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::progress;
 use nsh_core::prelude::*;
@@ -218,11 +217,11 @@ impl SettingsRuntime {
         }
     }
 }
-fn settings_card(title: &'static str, description: &'static str, controls: View) -> View {
+fn settings_card(title: &'static str, description: Option<&'static str>, controls: View) -> View {
     card_surface()
         .gap_2()
         .child(card_heading(title))
-        .child(muted_text(description))
+        .child(description.map(muted_text))
         .child(controls)
 }
 
@@ -281,12 +280,7 @@ fn startup_settings_card(
         move || refresh_action.request_refresh(),
         Some(Rc::new(move || !refresh_enabled.is_busy())),
     );
-    let refresh_button = refresh_button
-        .test_id("startup-login-refresh")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER);
+    let refresh_button = refresh_button.test_id("startup-login-refresh");
 
     let toggle_state = login.clone();
     let toggle_action = login.clone();
@@ -301,17 +295,17 @@ fn startup_settings_card(
 
     settings_card(
         "启动与窗口",
-        "设置关闭主窗口后的去向与登录 Windows 后的启动行为。启动后仍显示首页，暂不提供直接启动游戏。",
+        None,
         view()
             .w_full()
             .min_w(px(0.0))
             .gap_3()
-            .child(detail_row("启动后行为", "startup-after-launch", || {
-                "显示首页".to_owned()
-            }))
-            .child(
-                muted_text("关闭窗口时"),
-            )
+            .child(detail_row(
+                "启动后行为",
+                "startup-after-launch",
+                || "显示首页".to_owned(),
+            ))
+            .child(muted_text("关闭窗口时"))
             .child(segmented_control([
                 segment_button(
                     "startup-close-quit",
@@ -330,15 +324,13 @@ fn startup_settings_card(
                     },
                 ),
             ]))
-            .child(
-                muted_text(move || match preferences.close_behavior() {
-                    OnCloseBehavior::Quit => "关闭主窗口即结束应用。".to_owned(),
-                    OnCloseBehavior::Tray => {
-                        "关闭主窗口会隐藏到托盘；托盘菜单的“显示主窗口”和“退出”可恢复或结束应用。"
-                            .to_owned()
-                    }
-                }),
-            )
+            .child(muted_text(move || match preferences.close_behavior() {
+                OnCloseBehavior::Quit => "关闭主窗口即结束应用。".to_owned(),
+                OnCloseBehavior::Tray => {
+                    "关闭主窗口会隐藏到托盘；托盘菜单的“显示主窗口”和“退出”可恢复或结束应用。"
+                        .to_owned()
+                }
+            }))
             .child(
                 view()
                     .w_full()
@@ -351,19 +343,19 @@ fn startup_settings_card(
                     .child(toggle),
             )
             .child(dynamic(move || match login_status.message() {
-                Some(notice) => Some(
-                    notice_banner_with_id("startup-login-status", &notice).into_element(),
-                ),
+                Some(notice) => {
+                    Some(notice_banner_with_id("startup-login-status", &notice).into_element())
+                }
                 None => Some(
                     muted_text(login_status.status_text().to_owned())
                         .test_id("startup-login-status")
                         .into_element(),
                 ),
             }))
-            .child(refresh_button)
-            .child(
-                muted_text("开机自启直接读取系统登录项，不写入启动器设置文件；切换回本窗口或点击“刷新状态”时会重新读取。"),
-            ),
+            .child(action_row().child(refresh_button))
+            .child(meta_text(
+                "开机自启直接读取系统登录项；切换回窗口或点击“刷新状态”时重新读取。",
+            )),
     )
 }
 
@@ -387,8 +379,8 @@ fn general_settings(
         }))
         .child(settings_card(
             "界面主题",
-            "跟随系统时会随 Windows 外观切换；选择浅色或深色后固定使用该主题。顶栏按钮与此处反映同一主题状态。",
-            view().flex_row().child(segmented_control([
+            None,
+            segmented_control([
                 segment_button(
                     "theme-option-system",
                     "跟随系统",
@@ -407,12 +399,12 @@ fn general_settings(
                     move || preferences.theme_preference() == ThemePreference::Dark,
                     move || preferences.set_theme(ThemePreference::Dark),
                 ),
-            ])),
+            ]),
         ))
         .child(settings_card(
             "左侧导航",
-            "收起后仅显示图标，悬停可查看模块名称。",
-            view().flex_row().child(segmented_control([
+            None,
+            segmented_control([
                 segment_button(
                     "sidebar-option-expanded",
                     "展开",
@@ -425,11 +417,11 @@ fn general_settings(
                     move || preferences.is_collapsed(),
                     move || preferences.set_sidebar_collapsed(true),
                 ),
-            ])),
+            ]),
         ))
         .child(settings_card(
             "语言",
-            "当前仅提供简体中文，暂不支持切换界面语言。",
+            None,
             view()
                 .w_full()
                 .min_w(px(0.0))
@@ -437,11 +429,7 @@ fn general_settings(
                 .flex_wrap()
                 .items_center()
                 .gap_3()
-                .child(
-                    muted_text("界面语言")
-                        .w(px(96.0))
-                        .flex_shrink_0(),
-                )
+                .child(muted_text("界面语言").w(px(96.0)).flex_shrink_0())
                 .child(
                     view()
                         .test_id("settings-language")
@@ -469,12 +457,7 @@ fn data_cache_card(
         move || preferences.open_data_directory(open_data_desktop.as_deref()),
         None,
     );
-    let open_button = open_button
-        .test_id("settings-open-data-directory")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER);
+    let open_button = open_button.test_id("settings-open-data-directory");
 
     let open_logs_desktop = desktop.cloned();
     let open_logs_button = log_directory_button("settings-open-log-directory", move || {
@@ -488,16 +471,11 @@ fn data_cache_card(
         move || preferences.export_diagnostics(encyclopedia_version.clone()),
         Some(Rc::new(move || !export_busy.is_export_busy())),
     );
-    let export_button = export_button
-        .test_id("settings-export-diagnostics")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER);
+    let export_button = export_button.test_id("settings-export-diagnostics");
 
     settings_card(
         "数据与缓存",
-        "数据目录包含数据库、缓存与日志，请勿删除正在使用的文件。日志与诊断包只保存在本机，不会上传。",
+        Some("数据目录包含数据库、缓存与日志，仅保存在本机。"),
         view()
             .gap_2()
             .child(
@@ -573,39 +551,25 @@ fn advanced_settings_card(
     preferences: PreferencesController,
     desktop: Option<Rc<dyn DesktopHost>>,
 ) -> View {
-    let toggle = {
-        let frame = view()
-            .test_id("settings-advanced-toggle")
-            .px(px(16.0))
-            .py(px(8.0))
-            .rounded(px(6.0))
-            .role(AccessibilityRole::Button)
-            .bg(CARD)
-            .text_color(INK)
-            .border_1()
-            .border_color(BORDER)
-            .accessibility_state(move || AccessibilityState {
-                expanded: Some(preferences.advanced_expanded()),
-                ..Default::default()
-            })
-            .child(control_text(move || {
-                if preferences.advanced_expanded() {
-                    "收起高级选项".to_owned()
-                } else {
-                    "展开高级选项".to_owned()
-                }
-            }));
-        genshin_go_ui::keyboard::register_button(
-            frame,
-            Rc::new(move || preferences.toggle_advanced()),
-            None,
-        )
-        .0
-    };
+    let toggle = reactive_action_button(
+        move || {
+            if preferences.advanced_expanded() {
+                "收起高级选项"
+            } else {
+                "展开高级选项"
+            }
+        },
+        move || preferences.toggle_advanced(),
+    )
+    .test_id("settings-advanced-toggle")
+    .accessibility_state(move || AccessibilityState {
+        expanded: Some(preferences.advanced_expanded()),
+        ..Default::default()
+    });
 
     settings_card(
         "高级选项",
-        "默认折叠，避免日常误操作。日志级别切换即时生效，无需重启。",
+        None,
         view()
             .gap_2()
             .child(toggle)
@@ -658,6 +622,12 @@ fn advanced_settings_card(
                         .child(
                             view()
                                 .test_id("settings-advanced-message")
+                                .w_full()
+                                .min_w(px(0.0))
+                                .style_when(
+                                    move || preferences.advanced_message().is_empty(),
+                                    Styled::hidden,
+                                )
                                 .child(muted_text(move || preferences.advanced_message())),
                         )
                         .child(
@@ -688,12 +658,7 @@ fn advanced_settings_card(
 
 fn log_directory_button(test_id: &'static str, open: impl Fn() + 'static) -> View {
     let (button, _) = action_button_with("打开日志文件夹", open, None);
-    button
-        .test_id(test_id)
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER)
+    button.test_id(test_id)
 }
 
 fn reset_update_button(preferences: PreferencesController) -> View {
@@ -701,12 +666,7 @@ fn reset_update_button(preferences: PreferencesController) -> View {
         preferences.request_reset_update();
     });
     preferences.set_advanced_reset_handle(button_handle);
-    button
-        .test_id("settings-reset-update-state")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER)
+    button.test_id("settings-reset-update-state")
 }
 
 fn reset_update_dialog(preferences: PreferencesController) -> impl IntoElement {
@@ -759,12 +719,7 @@ fn update_notes_toggle(update: &AppUpdateController) -> View {
     };
     let controller = update.clone();
     let (button, _) = action_button_with(label, move || controller.toggle_notes(), None);
-    button
-        .test_id("update-notes-toggle")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER)
+    button.test_id("update-notes-toggle")
 }
 
 #[cfg(target_os = "windows")]
@@ -788,12 +743,7 @@ fn update_action_button(
     action: impl Fn() + 'static,
 ) -> View {
     let (button, _) = action_button_with(label, action, None);
-    button
-        .test_id(test_id)
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER)
+    button.test_id(test_id)
 }
 
 #[cfg(target_os = "windows")]
@@ -984,19 +934,14 @@ fn rollback_card(update: &AppUpdateController) -> impl IntoElement {
         let confirming = update.clone();
         Some(settings_card(
             "版本回滚",
-            "安装新版本前会保留上一版本的安装包。仅在当前版本出现问题时使用。",
+            None,
             view().w_full().min_w(px(0.0)).gap_2().child({
                 let (rollback_button, rollback_handle) =
                     focusable_button(format!("回滚到 {previous}"), move |_| {
                         confirming.request_rollback();
                     });
                 update.set_rollback_handle(rollback_handle);
-                rollback_button
-                    .test_id("update-rollback")
-                    .bg(CARD)
-                    .text_color(INK)
-                    .border_1()
-                    .border_color(BORDER)
+                action_row().child(rollback_button.test_id("update-rollback"))
             }),
         ))
     })
@@ -1026,12 +971,7 @@ fn app_update_card(update: &AppUpdateController, desktop: Option<Rc<dyn DesktopH
         move || switch_update.check(),
         Some(check_enabled),
     );
-    let check_button = check_button
-        .test_id("update-check")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER);
+    let check_button = check_button.test_id("update-check");
     let stable_state = update.clone();
     let stable_action = update.clone();
     let beta_state = update.clone();
@@ -1043,7 +983,7 @@ fn app_update_card(update: &AppUpdateController, desktop: Option<Rc<dyn DesktopH
 
     settings_card(
         "应用更新",
-        "更新包从固定发布通道获取，下载完成后由你决定何时安装；更新前的版本会保留，可随时回滚。",
+        None,
         view()
             .w_full()
             .min_w(px(0.0))
@@ -1127,7 +1067,7 @@ fn app_update_card(update: &AppUpdateController, desktop: Option<Rc<dyn DesktopH
                     .test_id("update-message")
                     .child(message.as_ref().map(notice_banner))
             }))
-            .child(check_button)
+            .child(action_row().child(check_button))
             .child(beta_channel_dialog(update)),
     )
 }
@@ -1141,7 +1081,7 @@ fn updates_settings(
         Some(update) => app_update_card(update, desktop),
         None => settings_card(
             "应用更新",
-            "当前环境无法读取应用更新状态。",
+            Some("当前环境无法读取应用更新状态。"),
             view().child(
                 body_text(format!("当前版本 {}", crate::app_version::version()))
                     .tabular_nums()
@@ -1158,7 +1098,7 @@ fn updates_settings(
     }
     page.child(settings_card(
         "游戏资料包",
-        "资料包会自动检查更新；需要立即检查时，可在资料库手动检查。",
+        Some("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。"),
         view().w_full().min_w(px(0.0)).child(muted_text(
             "资料包自动检查开关位于「资料库」页，更新下载也只在资料库触发。",
         )),
@@ -1172,7 +1112,7 @@ fn updates_settings_without_service(preferences: PreferencesController) -> View 
         .gap_3()
         .child(settings_card(
             "应用更新",
-            "应用更新由 Windows 桌面版提供。",
+            Some("应用更新由 Windows 桌面版提供。"),
             view().child(
                 body_text(format!("当前版本 {}", crate::app_version::version()))
                     .tabular_nums()
@@ -1182,7 +1122,7 @@ fn updates_settings_without_service(preferences: PreferencesController) -> View 
         ))
         .child(settings_card(
             "游戏资料包",
-            "资料包会自动检查更新；需要立即检查时，可在资料库手动检查。",
+            Some("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。"),
             view(),
         ))
         .child(muted_text(move || {
@@ -1219,44 +1159,22 @@ fn encyclopedia_card(library: &LibraryController) -> View {
         move || auto_action.toggle_encyclopedia_auto_check(),
     )
     .0;
-    let refresh_bg = library.clone();
-    let refresh_color = library.clone();
     let refresh_label = library.clone();
-    let refresh_button = view()
-        .test_id("encyclopedia-refresh")
-        .px(px(16.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .role(AccessibilityRole::Button)
-        .bg(move || {
-            if refresh_bg.refreshing() {
-                CONTROL
-            } else {
-                PRIMARY_BG
-            }
-        })
-        .text_color(move || {
-            if refresh_color.refreshing() {
-                MUTED_INK
-            } else {
-                PRIMARY_INK
-            }
-        })
-        .child(control_text(move || {
+    let refresh_action = library.clone();
+    let refresh_enabled = library.clone();
+    let refresh_button = reactive_primary_button_with(
+        move || {
             if refresh_label.refreshing() {
                 "正在检查更新…".to_owned()
             } else {
                 "检查更新".to_owned()
             }
-        }));
-    let refresh_action = library.clone();
-    let refresh_enabled = library.clone();
-    let refresh_button = genshin_go_ui::keyboard::register_button(
-        refresh_button,
-        Rc::new(move || refresh_action.refresh()),
+        },
+        move || refresh_action.refresh(),
         Some(Rc::new(move || !refresh_enabled.refreshing())),
     )
-    .0;
+    .0
+    .test_id("encyclopedia-refresh");
     let reset_action = library.clone();
     let reset_enabled = library.clone();
     let (reset_button, reset_handle) = action_button_with(
@@ -1265,12 +1183,7 @@ fn encyclopedia_card(library: &LibraryController) -> View {
         Some(Rc::new(move || reset_enabled.reset_enabled())),
     );
     library.set_reset_handle(reset_handle);
-    let reset_button = reset_button
-        .test_id("encyclopedia-reset")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER);
+    let reset_button = reset_button.test_id("encyclopedia-reset");
     let version_state = library.clone();
     let source_state = library.clone();
     let checked_state = library.clone();
@@ -1278,8 +1191,10 @@ fn encyclopedia_card(library: &LibraryController) -> View {
 
     settings_card(
         "游戏资料包",
-        "离线优先的简体中文资料，联网时会在后台检查更新；更新失败仍继续使用已有资料。",
+        None,
         view()
+            .w_full()
+            .min_w(px(0.0))
             .gap_2()
             .child(detail_row(
                 "当前资料版本",
@@ -1315,13 +1230,7 @@ fn encyclopedia_card(library: &LibraryController) -> View {
                     .status()
                     .and_then(|status| status.warning)
                     .map(|warning| {
-                        view()
-                            .test_id("encyclopedia-warning")
-                            .w_full()
-                            .p_3()
-                            .rounded(px(6.0))
-                            .bg(CONTROL)
-                            .child(body_text(warning).text_color(INK))
+                        alert_banner_with_id("encyclopedia-warning", Tone::Warning, warning)
                     })
             }))
             .child(
@@ -1336,11 +1245,7 @@ fn encyclopedia_card(library: &LibraryController) -> View {
                     .child(body_text("资料包自动检查").text_color(INK))
                     .child(auto_check),
             )
-            .child(muted_text(
-                "关闭后启动时不再自动检查更新；手动检查仍可使用，已有缓存继续可用。",
-            ))
-            .child(refresh_button)
-            .child(reset_button)
+            .child(action_row().child(refresh_button).child(reset_button))
             .child(muted_text(
                 "重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
             ))
@@ -1390,12 +1295,7 @@ fn image_cache_card(library: &LibraryController) -> View {
         move || clear_action.clear_cache(),
         Some(Rc::new(move || clear_enabled.used_bytes() > 0)),
     );
-    let clear_button = clear_button
-        .test_id("image-cache-clear")
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER);
+    let clear_button = clear_button.test_id("image-cache-clear");
     let limit_row = view()
         .flex_row()
         .child(segmented_control(CACHE_LIMIT_OPTIONS.map(
@@ -1417,8 +1317,10 @@ fn image_cache_card(library: &LibraryController) -> View {
 
     settings_card(
         "图片缓存",
-        "头像与图标按需保存在本机，超过上限时会优先清理最久未使用的图片。",
+        None,
         view()
+            .w_full()
+            .min_w(px(0.0))
             .gap_2()
             .child(
                 control_text(move || {
@@ -1449,7 +1351,7 @@ fn image_cache_card(library: &LibraryController) -> View {
             )
             .child(muted_text("缓存空间上限"))
             .child(limit_row)
-            .child(clear_button)
+            .child(action_row().child(clear_button))
             .child(status_notice(library.cache_message_signal())),
     )
 }
@@ -1458,7 +1360,7 @@ fn image_cache_card(library: &LibraryController) -> View {
 fn library_settings() -> View {
     view().test_id("settings-library").child(settings_card(
         "游戏资料包",
-        "游戏资料包与图片缓存由 Windows 桌面版提供。",
+        Some("游戏资料包与图片缓存由 Windows 桌面版提供。"),
         view(),
     ))
 }
@@ -1486,7 +1388,7 @@ fn about_settings() -> View {
         .gap_3()
         .child(settings_card(
             "Genshin-Go",
-            "本地优先的原神记录与养成工作台：祈愿、成就、背包与养成数据保存在本机，无需登录即可使用。",
+            Some("本地优先的原神记录与养成工作台：祈愿、成就、背包与养成数据保存在本机，无需登录即可使用。"),
             view().child(
                 view()
                     .test_id("about-version")
@@ -1498,8 +1400,10 @@ fn about_settings() -> View {
         ))
         .child(settings_card(
             "开源许可与数据致谢",
-            "本应用的部分游戏资料与组件参考了以下社区项目，感谢原作者与贡献者；未标注许可的项目仅作数据来源致谢。",
+            Some("本应用的部分游戏资料与组件参考了以下社区项目，感谢原作者与贡献者；未标注许可的项目仅作数据来源致谢。"),
             view()
+                .w_full()
+                .min_w(px(0.0))
                 .gap_3()
                 .children(ABOUT_LICENSES.iter().map(license_entry)),
         ))

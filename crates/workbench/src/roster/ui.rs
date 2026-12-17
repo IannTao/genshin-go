@@ -3,7 +3,7 @@ use crate::encyclopedia::Category as EncyclopediaCategory;
 use crate::error_text::{danger, notice_banner};
 use chrono::DateTime;
 use genshin_go_ui::components::{
-    action_button, card_surface, empty_state, secondary_button_style, status_strip, tone_badge,
+    action_button, card_surface, empty_state, status_strip, tone_badge,
 };
 use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::{body_text, card_heading, meta_text};
@@ -112,18 +112,18 @@ pub(super) fn section(context: RosterContext) -> View {
                             |(entry, data)| data.name(entry).to_owned(),
                         );
                         let mut actions = view().flex_row().flex_wrap().gap_2().child(
-                            secondary_button_style(action_button("查看详情", {
+                            action_button("查看详情", {
                                 let character_identity = detail::identity(character);
                                 move || selected.set(Some(character_identity.clone()))
-                            }))
+                            })
                             .test_id(&open_id),
                         );
                         if let Some(target) = target {
                             let open_library = open_library.clone();
                             actions = actions.child(
-                                secondary_button_style(action_button("查看资料", move || {
+                                action_button("查看资料", move || {
                                     open_library(target);
-                                }))
+                                })
                                 .test_id(&link_id),
                             );
                         } else {
@@ -230,7 +230,7 @@ fn time(ms: i64) -> String {
         || "未知时间".to_owned(),
         |t| {
             t.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S")
+                .format("%Y-%m-%d %H:%M")
                 .to_string()
         },
     )
