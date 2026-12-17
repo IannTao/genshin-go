@@ -59,4 +59,4 @@ async-trait = "0.1"
 uigf-mihoyo = { git = "https://github.com/UIGF-org/mihoyo-api-sdk", rev = "7c3107f95b72e7324af966b2e8989eb8375e5fc7" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 url = "2"
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
