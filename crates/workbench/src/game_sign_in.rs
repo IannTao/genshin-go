@@ -15,8 +15,12 @@ use crate::{
         },
     },
 };
-use genshin_go_ui::components::{button, toggle_switch};
-use genshin_go_ui::typography::{body_text, card_heading, control_text};
+use genshin_go_ui::components::{
+    DisclosureProps, action_row, button, disclosure_section_with, property_line,
+    property_line_tabular, reactive_tone_badge, toggle_switch,
+};
+use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::typography::{card_heading, item_title, meta_text};
 use nsh_core::element::{AnyElement, Memo, timer};
 use nsh_core::prelude::*;
 use std::{
@@ -491,6 +495,7 @@ impl GameSignIn {
         let supported = self.supported;
         let toggle_db = self.db.clone();
         let visible = move || supported && account.get().is_some();
+        let history_open = signal(false);
         when(visible, move || {
             let toggle_board = board;
             let toggle_db = toggle_db.clone();
@@ -522,6 +527,7 @@ impl GameSignIn {
                 board,
                 manual,
                 switch,
+                history_open,
             }
             .render(renew_button.clone())
         })
@@ -533,6 +539,7 @@ struct GameSignInView {
     board: Signal<GameSignInBoard>,
     manual: Signal<Option<u64>>,
     switch: View,
+    history_open: Signal<bool>,
 }
 
 impl GameSignInView {
@@ -545,84 +552,151 @@ impl GameSignInView {
             board,
             manual,
             switch,
+            history_open,
         } = self;
         let action_renew = renew_button.clone();
         view()
-        .test_id("game-sign-in-section")
-        .gap_2()
-        .child(
-            card_heading(move || board.with(GameSignInBoard::title)).tabular_nums(),
-        )
-        .child(
-            card_heading(move || board.with(GameSignInBoard::status_label)).tabular_nums()
-                .test_id("game-sign-in-status"),
-        )
-        .child(control_text(move || board.with(GameSignInBoard::month_label)).tabular_nums())
-        .child(dynamic(move || {
-            board.with(|board| board.save_error.clone()).map(|error| {
-                notice_banner_with_id("game-sign-in-save-error", &error)
-            })
-        }))
-        .child(control_text(move || {
-            account.with(|account| {
-                account.as_ref().map_or_else(String::new, |account| {
-                    format!("游戏角色：UID {} · 天空岛（国服官服）", account.uid)
-                })
-            })
-        }).tabular_nums())
-        .child(control_text(move || board.with(GameSignInBoard::reward_label)).tabular_nums())
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(control_text("自动游戏签到"))
-                .child(switch)
-                .child(control_text(move || board.with(GameSignInBoard::auto_label)).tabular_nums()),
-        )
-        .child(dynamic(move || match board.with(GameSignInBoard::action) {
-            Action::Manual => Some(request_button("立即游戏签到", board, manual)),
-            Action::Retry => Some(request_button("重试游戏签到", board, manual)),
-            Action::Renew => account
-                .get()
-                .map(|saved| action_renew(&saved.account_id)),
-            Action::None => None,
-        }))
-        .child(dynamic(move || {
-            let blocked = board.with(|board| board.blocked.clone());
-            match blocked {
-                Some(Failure::Verification) => Some(control_text(VERIFICATION_HINT).into_element()),
-                Some(Failure::Authorization) => account
-                    .get()
-                    .map(|saved| control_text(authorization_hint(&saved.account_id)).into_element()),
-                _ if board.with(|board| !board.auto_enabled) => {
-                    Some(control_text(OFF_HINT).into_element())
-                }
-                _ => None,
-            }
-        }))
-        .child(control_text(
-            "与社区签到独立执行；签到记录保存在本机，重启后保留近 7 个北京日期记录。漏签日期无法事后领取，不加载远程奖励图标。",
-        ))
-        .child(
-            body_text("北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计")
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(
-            view()
-                .test_id("game-sign-in-history")
-                .gap_1()
-                .child(dynamic(move || {
-                    board.with(|board| {
-                        board
-                            .rows()
-                            .into_iter()
-                            .map(|row| control_text(row).tabular_nums().into_element())
-                            .collect::<Vec<_>>()
+            .test_id("game-sign-in-section")
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
+            .child(render_header(board))
+            .child(dynamic(move || {
+                board
+                    .with(|board| board.save_error.clone())
+                    .map(|error| notice_banner_with_id("game-sign-in-save-error", &error))
+            }))
+            .child(property_line_tabular("游戏角色", move || {
+                account.with(|account| {
+                    account.as_ref().map_or_else(String::new, |account| {
+                        format!("UID {} · 天空岛（国服官服）", account.uid)
                     })
+                })
+            }))
+            .child(property_line_tabular("本月累计", move || {
+                board
+                    .with(GameSignInBoard::month_label)
+                    .trim_start_matches("本月累计：")
+                    .to_owned()
+            }))
+            .child(property_line("今日奖励", move || {
+                board
+                    .with(GameSignInBoard::reward_label)
+                    .trim_start_matches("今日奖励：")
+                    .to_owned()
+            }))
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(item_title("自动游戏签到"))
+                    .child(switch)
+                    .child(
+                        meta_text(move || board.with(GameSignInBoard::auto_label)).tabular_nums(),
+                    ),
+            )
+            .child(
+                action_row().child(dynamic(move || match board.with(GameSignInBoard::action) {
+                    Action::Manual => Some(request_button("立即游戏签到", board, manual)),
+                    Action::Retry => Some(request_button("重试游戏签到", board, manual)),
+                    Action::Renew => account.get().map(|saved| action_renew(&saved.account_id)),
+                    Action::None => None,
                 })),
-        )
+            )
+            .child(dynamic(move || {
+                let blocked = board.with(|board| board.blocked.clone());
+                match blocked {
+                    Some(Failure::Verification) => {
+                        Some(meta_text(VERIFICATION_HINT).into_element())
+                    }
+                    Some(Failure::Authorization) => account.get().map(|saved| {
+                        meta_text(authorization_hint(&saved.account_id)).into_element()
+                    }),
+                    _ if board.with(|board| !board.auto_enabled) => {
+                        Some(meta_text(OFF_HINT).into_element())
+                    }
+                    _ => None,
+                }
+            }))
+            .child(meta_text(
+                "与社区签到独立执行；本机保留近 7 个北京日期记录，漏签日期无法事后领取。",
+            ))
+            .child(render_history_section(board, history_open))
     }
+}
+
+fn render_header(board: Signal<GameSignInBoard>) -> View {
+    let status_tone = computed(move || {
+        board.with(|board| {
+            if board.blocked_kind().is_some() {
+                Tone::Warning
+            } else if board
+                .today()
+                .is_some_and(|r| r.status == GameSignInStatus::Failed)
+            {
+                Tone::Danger
+            } else if board.complete() {
+                Tone::Accent
+            } else {
+                Tone::Neutral
+            }
+        })
+    });
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(card_heading(move || board.with(GameSignInBoard::title)).tabular_nums())
+        .child(reactive_tone_badge(
+            move || board.with(GameSignInBoard::status_label),
+            Some("game-sign-in-status"),
+            move || status_tone.get(),
+        ))
+}
+
+fn render_history_section(board: Signal<GameSignInBoard>, history_open: Signal<bool>) -> View {
+    disclosure_section_with(
+        DisclosureProps {
+            toggle_test_id: "game-sign-in-history-toggle",
+            content_test_id: "game-sign-in-history-content",
+            title: "近 7 日签到记录".into(),
+            summary: Some("北京时间 UTC+08:00".into()),
+            default_open: false,
+        },
+        history_open,
+        move || {
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .gap_1()
+                .child(meta_text(
+                    "北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计",
+                ))
+                .child(
+                    view()
+                        .test_id("game-sign-in-history")
+                        .w_full()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(dynamic(move || {
+                            board.with(|board| {
+                                board
+                                    .rows()
+                                    .into_iter()
+                                    .map(|row| meta_text(row).tabular_nums().into_element())
+                                    .collect::<Vec<_>>()
+                            })
+                        })),
+                )
+        },
+    )
 }
 
 struct GameSignInDriver {

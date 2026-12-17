@@ -6,6 +6,9 @@ param(
     [int]$WideHeight = 720,
     [int]$NarrowWidth = 760,
     [int]$NarrowHeight = 600,
+    [int]$MaxWidth = 1920,
+    [int]$MaxHeight = 1080,
+    [switch]$Seeded,
     [switch]$Foreground
 )
 
@@ -87,7 +90,7 @@ foreach ($key in $selectedKeys) {
         nav = "id:$($pageCatalog[$key])"
         dir = $relDir
     })
-    foreach ($variant in @('light-wide', 'dark-wide', 'dark-narrow', 'light-narrow')) {
+    foreach ($variant in @('light-wide', 'dark-wide', 'dark-narrow', 'light-narrow', 'light-max', 'dark-max')) {
         $generatedShots.Add(@{
             key     = $key
             variant = $variant
@@ -147,8 +150,17 @@ test("capture ui four-state screenshots", async () => {
     await app.setColorScheme("light");
     await app.wait(120);
     await app.screenshot(target.dir + "/" + target.key + "-light-narrow.png");
+
+    await app.setViewport($MaxWidth, $MaxHeight);
+    await app.setColorScheme("light");
+    await app.wait(120);
+    await app.screenshot(target.dir + "/" + target.key + "-light-max.png");
+
+    await app.setColorScheme("dark");
+    await app.wait(120);
+    await app.screenshot(target.dir + "/" + target.key + "-dark-max.png");
   }
-}, 180000);
+}, 300000);
 "@
 
 Push-Location $repoRoot
@@ -165,6 +177,13 @@ try {
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $captureFixture
+
+    if ($Seeded) {
+        & cargo run --locked -p genshin-go-workbench --example seed_ui_fixture -- $createdDirectory.FullName
+        if ($LASTEXITCODE -ne 0) {
+            throw "seed_ui_fixture 夹具初始化失败（退出码 $LASTEXITCODE）"
+        }
+    }
 
     $nshArgs = @('test', $tempTestName, '--target', 'windows')
     if ($Foreground) {
@@ -231,6 +250,11 @@ try {
         $darkLuma = $lumaByPage[$key]['dark-wide']
         if ($lightLuma -le $darkLuma) {
             throw ("页面 '$key' 浅色/深色主题亮度异常：light-wide={0:F1} <= dark-wide={1:F1}" -f $lightLuma, $darkLuma)
+        }
+        $lightMaxLuma = $lumaByPage[$key]['light-max']
+        $darkMaxLuma = $lumaByPage[$key]['dark-max']
+        if ($lightMaxLuma -le $darkMaxLuma) {
+            throw ("页面 '$key' 最大化视口亮度异常：light-max={0:F1} <= dark-max={1:F1}" -f $lightMaxLuma, $darkMaxLuma)
         }
     }
 } finally {

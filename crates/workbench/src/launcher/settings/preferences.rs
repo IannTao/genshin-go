@@ -206,7 +206,7 @@ impl AdvancedState {
     fn new() -> Self {
         Self {
             expanded: false,
-            message: Some(Notice::info("暂无操作结果。")),
+            message: None,
             confirming_reset: false,
         }
     }
@@ -324,6 +324,10 @@ impl PreferencesController {
         (window().width.0 - self.sidebar_width() - 1.0).max(0.0)
     }
 
+    pub(in crate::launcher) fn effective_content_width(self, max_width: f32) -> f32 {
+        self.content_width().min(max_width)
+    }
+
     pub(in crate::launcher) fn narrow_content(self) -> bool {
         self.content_width() < NARROW_CONTENT_WIDTH
     }
@@ -333,6 +337,14 @@ impl PreferencesController {
             width if width < OVERVIEW_ONE_COLUMN_WIDTH => 1,
             width if width < OVERVIEW_TWO_COLUMN_WIDTH => 2,
             _ => 4,
+        }
+    }
+
+    pub(in crate::launcher) fn wish_overview_columns(self) -> u16 {
+        if self.narrow_content() {
+            1
+        } else {
+            self.overview_columns()
         }
     }
 
@@ -1006,7 +1018,7 @@ mod tests {
     #[test]
     fn advanced_reset_confirmation_and_messages_follow_the_dialog_flow() {
         let mut state = AdvancedState::new();
-        assert_eq!(state.message, Some(Notice::info("暂无操作结果。")));
+        assert_eq!(state.message, None);
         state.toggle_expanded();
         assert!(state.expanded);
         state.toggle_expanded();

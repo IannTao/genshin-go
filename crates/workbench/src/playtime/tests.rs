@@ -68,6 +68,10 @@ fn game_management_renders_playtime_history_and_the_running_row() -> Result<(), 
     assert!(app.text("playtime-badge-text").starts_with("游戏中"));
     assert_eq!(app.text("playtime-metric-count-value"), "2 次");
     assert_eq!(app.text("playtime-metric-total-value"), "15 分钟");
+    assert!(app.has("playtime-details-toggle"));
+    assert!(!app.has("playtime-days"));
+    assert!(!app.has("playtime-sessions"));
+    app.press("playtime-details-toggle");
     assert_eq!(app.text("playtime-day-0-duration"), "15 分钟");
     assert!(app.has("playtime-session-0"));
     assert!(app.has("playtime-session-1"));

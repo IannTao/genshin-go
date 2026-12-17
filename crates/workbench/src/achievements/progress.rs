@@ -4,13 +4,11 @@ use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
     BadgeTone, ConfirmDialogProps, IconSize, StyledTooltipProps, TooltipOffset, button,
-    card_surface, confirm_dialog, empty_state, icon_svg, pill_badge, primary_button, progress_bar,
-    selectable_button, styled_input, styled_tooltip,
+    card_surface, confirm_dialog, empty_state, focusable_button, hairline, icon_svg, pill_badge,
+    primary_button, progress_bar, search_input, selectable_button, styled_tooltip, tone_badge,
 };
 use genshin_go_ui::icons;
-use genshin_go_ui::keyboard::{
-    FocusHandle, register_button, register_button_with_handle, restore_focus,
-};
+use genshin_go_ui::keyboard::{FocusHandle, register_button, restore_focus};
 use genshin_go_ui::pagination::{
     PageState, PageWindow, PagerLayout, PagerProps, page_status_text, page_status_text_compact,
     pager, pager_buttons, pager_status,
@@ -18,9 +16,11 @@ use genshin_go_ui::pagination::{
 use genshin_go_ui::spacing::RADIUS_INDICATOR;
 use genshin_go_ui::tokens::{
     ACCENT, BORDER, CARD, CATEGORY_PALETTE, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
-    SOLID_BADGE_INK,
+    SOLID_BADGE_INK, Tone,
 };
-use genshin_go_ui::typography::{body_text, card_heading, control_text, detail_title, meta_text};
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, detail_title, item_title, meta_text, muted_text,
+};
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
 use std::{
@@ -187,7 +187,7 @@ impl Browse {
         use nsh_core::element::Styled;
 
         let no_uid = computed(move || profile.get().active_uid.is_none());
-        styled_input()
+        search_input()
             .test_id("achievement-search")
             .label("搜索成就名称、描述或 ID")
             .placeholder("搜索成就名称、描述或 ID")
@@ -583,6 +583,7 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
         .test_id(test_id)
         .w_full()
         .min_w(px(0.0))
+        .overflow_hidden()
         .px_3()
         .py_2()
         .rounded(px(6.0))
@@ -607,6 +608,7 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
             body_text(collection_label(entries, category))
                 .tabular_nums()
                 .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK })
+                .flex_1()
                 .min_w(px(0.0)),
         );
     register_button(
@@ -622,7 +624,8 @@ fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
     let page_entries = entries.clone();
     card_surface()
         .test_id("achievement-collection-sidebar")
-        .w(px(252.0))
+        .w(px(268.0))
+        .overflow_hidden()
         .flex_shrink_0()
         .p_3()
         .gap_2()
@@ -638,7 +641,7 @@ fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
             let window = browse
                 .sidebar_page
                 .window(listed.len(), COLLECTION_PAGE_SIZE);
-            let mut column = view().w_full().gap_2();
+            let mut column = view().w_full().min_w(px(0.0)).gap_2();
             if window.pages > 1 {
                 column = column.child(collection_pager(
                     browse.sidebar_page,
@@ -647,11 +650,12 @@ fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
                 ));
             }
             column = column.child(
-                scroll().w_full().max_h(px(SIDEBAR_MAX_HEIGHT)).child(
-                    view()
-                        .w_full()
-                        .gap_1()
-                        .children(window.slice(&listed).iter().map(|&(category, id)| {
+                scroll()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .max_h(px(SIDEBAR_MAX_HEIGHT))
+                    .child(view().w_full().min_w(px(0.0)).gap_1().children(
+                        window.slice(&listed).iter().map(|&(category, id)| {
                             collection_button(
                                 &page_entries,
                                 category,
@@ -659,8 +663,8 @@ fn collection_sidebar(entries: &Rc<Entries>, browse: Browse) -> View {
                                 &format!("achievement-collection-{id}"),
                             )
                             .into_element()
-                        })),
-                ),
+                        }),
+                    )),
             );
             column
         }))
@@ -769,6 +773,8 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
         .gap_2()
         .child(
             view()
+                .w_full()
+                .min_w(px(0.0))
                 .flex_row()
                 .items_center()
                 .gap_3()
@@ -794,6 +800,8 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
         )
         .child(
             view()
+                .w_full()
+                .min_w(px(0.0))
                 .flex_row()
                 .flex_wrap()
                 .items_center()
@@ -912,26 +920,14 @@ fn filter_controls(
             "全选本合辑"
         };
         let batch_name = batch_name.clone();
-        let (toggle, handle) = register_button_with_handle(
-            view()
-                .test_id("achievement-batch-toggle")
-                .px_3()
-                .py_2()
-                .rounded(px(6.0))
-                .bg(CARD)
-                .border_1()
-                .border_color(BORDER)
-                .role(AccessibilityRole::Button)
-                .child(control_text(label).min_w(px(0.0))),
-            move |_| {
-                batch.set(Some(Rc::new(Batch {
-                    name: batch_name.clone(),
-                    completed: target_completed,
-                    targets: targets.clone(),
-                })));
-            },
-            None,
-        );
+        let (toggle, handle) = focusable_button(label, move |_| {
+            batch.set(Some(Rc::new(Batch {
+                name: batch_name.clone(),
+                completed: target_completed,
+                targets: targets.clone(),
+            })));
+        });
+        let toggle = toggle.test_id("achievement-batch-toggle");
         batch_handle.set(handle);
         if browse.batch_refocus.get_untracked() {
             browse.batch_refocus.set(false);
@@ -1066,18 +1062,60 @@ fn group_view(
         .and_then(|row| row.entry(entries))
         .filter(|entry| entry.stage.is_some())
     else {
-        return view().gap_2().children(
-            matching
-                .iter()
-                .copied()
-                .map(|row| row.render(entries, progress.clone())),
-        );
+        return flat_group_rows(entries, progress, matching);
     };
     let all_rows = rows.to_vec();
+    let heading = group_header(entries, progress, id, &entry.title, rows);
+    let mut stage_children = Vec::new();
+    for (index, &row) in matching.iter().enumerate() {
+        if index > 0 {
+            stage_children.push(hairline().into_element());
+        }
+        stage_children.push(
+            row.render_with_stages(entries, progress.clone(), all_rows.clone())
+                .into_element(),
+        );
+    }
+    view()
+        .test_id(&format!("achievement-group-{id}"))
+        .w_full()
+        .min_w(px(0.0))
+        .p_3()
+        .rounded(px(6.0))
+        .bg(CONTROL)
+        .gap_2()
+        .child(heading)
+        .child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .pl_3()
+                .gap_1()
+                .children(stage_children),
+        )
+}
+
+fn flat_group_rows(entries: &Entries, progress: &Rc<UidProgress>, matching: &[Row]) -> View {
+    let mut children = Vec::new();
+    for (index, &row) in matching.iter().enumerate() {
+        if index > 0 {
+            children.push(hairline().into_element());
+        }
+        children.push(row.render(entries, progress.clone()).into_element());
+    }
+    view().w_full().min_w(px(0.0)).gap_1().children(children)
+}
+
+fn group_header(
+    entries: &Entries,
+    progress: &Rc<UidProgress>,
+    id: u32,
+    title: &str,
+    rows: &[Row],
+) -> View {
     let completed = rows.iter().filter(|row| row.completed()).count();
     let all_completed = completed == rows.len();
     let some_completed = completed > 0;
-    let title = entry.title.clone();
     let total_reward: u32 = rows.iter().map(|row| row.reward(entries)).sum();
     let hidden = rows.iter().any(|row| row.hidden(entries));
     let toggle_label = if all_completed {
@@ -1085,7 +1123,7 @@ fn group_view(
     } else {
         format!("标记整组完成：{title}")
     };
-    let toggle_save = all_rows.clone();
+    let toggle_save = rows.to_vec();
     let toggle_progress = progress.clone();
     let toggle = checkbox_button(
         &format!("achievement-group-toggle-{id}"),
@@ -1113,40 +1151,25 @@ fn group_view(
         },
     );
     let mut heading = view()
+        .w_full()
+        .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
         .items_center()
         .gap_2()
         .child(
-            control_text(format!(
+            item_title(format!(
                 "{title} · 共 {total_reward} 原石 · 已完成 {completed}/{} 阶段",
                 rows.len()
             ))
             .tabular_nums()
-            .font_weight(FontWeight::BOLD)
             .min_w(px(0.0)),
         )
         .child(toggle);
     if hidden {
         heading = heading.child(hidden_badge());
     }
-    let child_progress = progress.clone();
-    view()
-        .test_id(&format!("achievement-group-{id}"))
-        .p_3()
-        .rounded(px(6.0))
-        .bg(CONTROL)
-        .gap_2()
-        .child(heading)
-        .child(
-            view()
-                .pl_3()
-                .gap_2()
-                .children(matching.iter().copied().map(move |row| {
-                    let toggle_progress = child_progress.clone();
-                    row.render_with_stages(entries, toggle_progress, all_rows.clone())
-                })),
-        )
+    heading
 }
 
 fn checkbox_button(
@@ -1220,11 +1243,6 @@ struct Row {
     record: Option<Record>,
 }
 
-struct Toggle {
-    label: String,
-    changes: Vec<(u32, bool)>,
-}
-
 impl Row {
     fn entry(self, entries: &Entries) -> Option<&CatalogEntry> {
         self.entry
@@ -1293,50 +1311,50 @@ impl Row {
         self.render_inner(entries, progress, Some(stages))
     }
 
-    fn render_inner(
-        self,
-        entries: &Entries,
-        progress: Rc<UidProgress>,
-        stages: Option<Vec<Row>>,
-    ) -> View {
-        let id = self.id;
-        let label = self
-            .record
-            .map_or_else(|| "未完成".to_owned(), Record::label);
-        let (label, name) = match self.entry(entries) {
+    fn row_display(self, entries: &Entries) -> (String, String, Option<String>) {
+        match self.entry(entries) {
             Some(entry) => {
-                let title = &entry.title;
-                let label = entry.stage.map_or_else(
-                    || format!("{title} · {label}"),
-                    |stage| {
-                        format!(
-                            "{title} · 第 {} 阶段 · 目标 {} · {label}",
-                            stage.number, stage.target
-                        )
-                    },
-                );
+                let title = entry.title.clone();
                 let name = entry.stage.map_or_else(
                     || title.clone(),
                     |stage| format!("{title} · 第 {} 阶段", stage.number),
                 );
-                (label, name)
+                let mut parts = Vec::new();
+                if let Some(stage) = entry.stage {
+                    parts.push(format!("第 {} 阶段 · 目标 {}", stage.number, stage.target));
+                }
+                parts.push(format!("v{}", entry.version));
+                if let Some(record) = self.record {
+                    parts.push(record.progress_label());
+                }
+                (title, name, Some(parts.join(" · ")))
             }
-            None => (format!("未识别的成就 · {label}"), "未识别的成就".to_owned()),
-        };
+            None => (
+                "未识别的成就".to_owned(),
+                "未识别的成就".to_owned(),
+                self.record.map(Record::progress_label),
+            ),
+        }
+    }
+
+    fn build_toggle(
+        self,
+        entries: &Entries,
+        progress: Rc<UidProgress>,
+        name: &str,
+        stages: Option<Vec<Row>>,
+    ) -> View {
+        let id = self.id;
         let completed = self.completed();
         let action = if completed {
             "取消完成"
         } else {
             "标记完成"
         };
-        let toggle = stages.map_or(
-            Toggle {
-                label: format!("{action}：{name}"),
-                changes: vec![(id, !completed)],
-            },
-            |stages| Toggle {
-                label: format!("{action}：{name}"),
-                changes: stages
+        let changes = stages.map_or_else(
+            || vec![(id, !completed)],
+            |stages| {
+                stages
                     .iter()
                     .filter(|row| {
                         if completed {
@@ -1346,13 +1364,12 @@ impl Row {
                         }
                     })
                     .map(|row| (row.id, !completed))
-                    .collect(),
+                    .collect()
             },
         );
-        let changes = toggle.changes;
-        let check = checkbox_button(
+        checkbox_button(
             &format!("achievement-row-toggle-{id}"),
-            toggle.label,
+            format!("{action}：{name}"),
             if completed {
                 Checked::True
             } else {
@@ -1366,35 +1383,73 @@ impl Row {
             move || {
                 progress.save(&changes);
             },
-        );
+        )
+    }
+
+    fn render_inner(
+        self,
+        entries: &Entries,
+        progress: Rc<UidProgress>,
+        stages: Option<Vec<Row>>,
+    ) -> View {
+        let id = self.id;
+        let completed = self.completed();
+        let status_label = self.record.map_or("未完成", Record::status_label);
+        let (title, name, meta_line) = self.row_display(entries);
+        let check = self.build_toggle(entries, progress, &name, stages);
         let entry = self.entry(entries);
-        let mut line = view()
-            .test_id(&format!("achievement-row-{id}"))
+        let mut left = view()
+            .flex_1()
+            .min_w(px(0.0))
             .flex_row()
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(control_text(label).min_w(px(0.0)))
-            .child(check);
+            .child(check)
+            .child(item_title(title).min_w(px(0.0)))
+            .child(tone_badge(
+                status_label,
+                if completed {
+                    Tone::Accent
+                } else {
+                    Tone::Neutral
+                },
+            ));
         if let Some(entry) = entry {
             if let Some(stage) = entry.stage {
-                line = line.child(stage_badge(stage.number));
+                left = left.child(stage_badge(stage.number));
             }
-            line = line.child(achievement_reward_badge(entry.reward));
             if entry.hidden {
-                line = line.child(hidden_badge());
+                left = left.child(hidden_badge());
             }
         }
+        let header = view()
+            .w_full()
+            .min_w(px(0.0))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(left)
+            .child(entry.map(|entry| achievement_reward_badge(entry.reward)));
         view()
+            .test_id(&format!("achievement-row-{id}"))
+            .w_full()
+            .min_w(px(0.0))
+            .py_2()
             .gap_1()
-            .child(line)
+            .child(header)
             .child(entry.map(|entry| {
-                control_text(format!("{} · v{}", entry.description, entry.version)).tabular_nums()
+                muted_text(entry.description.clone())
+                    .w_full()
+                    .min_w(px(0.0))
             }))
+            .child(meta_line.map(|line| meta_text(line).tabular_nums().w_full().min_w(px(0.0))))
             .child(
                 self.record
                     .and_then(Record::completion_details)
-                    .map(|details| control_text(details).tabular_nums()),
+                    .map(|details| meta_text(details).tabular_nums().w_full().min_w(px(0.0))),
             )
     }
 }

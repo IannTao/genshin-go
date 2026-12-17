@@ -54,7 +54,7 @@
 加载并执行 `to-tickets`，以阶段 4 的规格 Issue 为输入：
 
 - 按纵向曳光弹切片（大范围机械重构改用 expand–contract）起草可独立验证的任务列表、验收标准与前置阻塞边，向用户展示编号清单并迭代至获得明确批准后再发布。
-- 凡涉及 `crates/workbench/src/` 界面的子任务，在验收标准中附带 UI/UX 交付清单：遵守 `DESIGN.md`（优先复用 `genshin-go-ui` 令牌与原语、不引入新增豁免债）并通过 `./scripts/check-static.ps1`；覆盖对应五态与 `GLOSSARY.md` 玩家文案；在 `LayoutHarness` 中调用 `assert_page_ui_contract` 覆盖宽窄双窗与双主题断言（高危弹窗测 `Enter`/`Esc` 默认取消与焦点归还）；运行 `./scripts/capture-ui.ps1` 完成关键外观变体截图视觉核验。
+- 凡涉及 `crates/workbench/src/` 界面的子任务，在验收标准中附带 UI/UX 交付清单：遵守 `DESIGN.md`（优先复用 `genshin-go-ui` 防错令牌与原语、`max_w` 居中限宽、按钮 `action_row()` 与限宽输入框、次级明细走 `disclosure_section*` 默认折叠、三层列表排版与零空闲 `Notice::info` 占位，不引入新增豁免债）并通过 `./scripts/check-static.ps1`；覆盖对应五态与 `GLOSSARY.md` 玩家文案；在 `LayoutHarness` 中调用 `assert_page_ui_contract` 覆盖宽窄及 `1920×1080` 最大化三档视口、渲染对比度、防拉伸与双主题断言（高危弹窗测 `Enter`/`Esc` 默认取消与焦点归还）；运行 `./scripts/capture-ui.ps1 -Seeded` 完成有数据多视口截图视觉核验。
 - 按 `docs/agents/issue-tracker.md`（优先使用 `scripts/publish-subissues.ps1` 批量执行与回读）与 `docs/agents/triage-labels.md` 依依赖拓扑顺序（前置票优先）发布至 `IannTao/genshin-go`（保留模板英文小节标题，正文使用中文及规范术语），挂载父子关系（GitHub sub-issues 优先）与阻塞依赖（原生依赖优先），保持父规格 Issue 原状与打开状态。
 - 若发布中途中断，先检索并复用已创建的任务 Issue，再补齐剩余票据与依赖边。
 

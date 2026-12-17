@@ -13,8 +13,9 @@ use crate::launcher::{DesktopHost, PlaytimeSample};
 use crate::local_db::LocalDb;
 use chrono::Datelike;
 use genshin_go_ui::components::{
-    ConfirmDialogProps, DotSize, ProgressSize, ProgressTone, StatusTone, action_button_with,
-    card_surface, confirm_dialog, progress_bar, reactive_tone_badge, status_dot,
+    ConfirmDialogProps, DisclosureProps, DotSize, ProgressSize, ProgressTone, StatusTone,
+    action_button_with, card_surface, confirm_dialog, disclosure_section_with, progress_bar,
+    reactive_tone_badge, status_dot,
 };
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{
@@ -713,6 +714,7 @@ impl PlaytimeSession {
                     meta_text(move || board.with(PlaytimeBoard::summary_label))
                         .tabular_nums()
                         .test_id("home-playtime-text")
+                        .flex_1()
                         .min_w(px(0.0))
                         .text_color(move || if running() { ACCENT } else { MUTED_INK })
                         .style_when(running, |style| style.font_weight(FontWeight::BOLD)),
@@ -726,21 +728,20 @@ impl PlaytimeSession {
     /// Renders the complete game-management playtime card.
     pub(crate) fn section(&self) -> View {
         let board = self.board;
+        let details_open = signal(false);
         let dialog_controller = self.clone();
         let dialog_check = self.clone();
         card_surface()
             .test_id("playtime-section")
             .gap(px(12.0))
             .child(card_header(board, self.clear_button()))
-            .child(
-                muted_text(
-                    "启动器运行期间自动检测本机 YuanShen.exe（含外部启动），自动扣除系统休眠时长；独立于游戏 UID，不受移除账号或删除历史记录影响。",
-                ),
-            )
+            .child(meta_text(
+                "自动记录本机游戏运行时长（自动扣除系统休眠），独立于 UID 数据空间。",
+            ))
             .child(dynamic(move || {
-                board.with(|board| board.error.clone()).map(|error| {
-                    notice_banner_with_id("playtime-error", &error)
-                })
+                board
+                    .with(|board| board.error.clone())
+                    .map(|error| notice_banner_with_id("playtime-error", &error))
             }))
             .child(dynamic(move || {
                 if board.with(PlaytimeBoard::empty) {
@@ -753,21 +754,42 @@ impl PlaytimeSession {
                 if board.with(PlaytimeBoard::empty) {
                     Some(empty_state().into_element())
                 } else {
-                    let stacked = window().width.0 < 900.0;
-                    let days = days_panel(board).min_w(px(0.0));
-                    let sessions = sessions_panel(board).min_w(px(0.0));
-                    let days = if stacked { days.w_full() } else { days.flex_1() };
-                    let sessions = if stacked {
-                        sessions.w_full()
-                    } else {
-                        sessions.flex_1()
-                    };
-                    let history = if stacked {
-                        view().flex_col()
-                    } else {
-                        view().flex_row().flex_wrap()
-                    };
-                    Some(history.gap(px(12.0)).child(days).child(sessions).into_element())
+                    Some(
+                        disclosure_section_with(
+                            DisclosureProps {
+                                toggle_test_id: "playtime-details-toggle",
+                                content_test_id: "playtime-details-content",
+                                title: "近 7 日统计与游玩记录".into(),
+                                summary: None,
+                                default_open: false,
+                            },
+                            details_open,
+                            move || {
+                                dynamic(move || {
+                                    let stacked = window().width.0 < 900.0;
+                                    let days = days_panel(board).min_w(px(0.0));
+                                    let sessions = sessions_panel(board).min_w(px(0.0));
+                                    let days = if stacked {
+                                        days.w_full()
+                                    } else {
+                                        days.flex_1()
+                                    };
+                                    let sessions = if stacked {
+                                        sessions.w_full()
+                                    } else {
+                                        sessions.flex_1()
+                                    };
+                                    let history = if stacked {
+                                        view().w_full().min_w(px(0.0)).flex_col()
+                                    } else {
+                                        view().w_full().min_w(px(0.0)).flex_row().flex_wrap()
+                                    };
+                                    history.gap(px(12.0)).child(days).child(sessions)
+                                })
+                            },
+                        )
+                        .into_element(),
+                    )
                 }
             }))
             .child(when(
@@ -843,6 +865,8 @@ fn clear_confirm_dialog(session: &PlaytimeSession) -> nsh_core::element::Dialog 
 
 fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
     view()
+        .w_full()
+        .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -892,11 +916,17 @@ fn metrics_row(board: Signal<PlaytimeBoard>) -> View {
             false,
         ),
     ];
-    view().flex_row().flex_wrap().gap(px(8.0)).children(
-        metrics
-            .into_iter()
-            .map(|(id, label, value, accent)| metric(board, id, label, value, accent)),
-    )
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .gap(px(8.0))
+        .children(
+            metrics
+                .into_iter()
+                .map(|(id, label, value, accent)| metric(board, id, label, value, accent)),
+        )
 }
 
 fn badge(board: Signal<PlaytimeBoard>) -> View {
@@ -924,7 +954,7 @@ fn metric(
     view()
         .test_id(id)
         .flex_1()
-        .min_w(px(120.0))
+        .min_w(px(148.0))
         .p(px(12.0))
         .rounded(px(6.0))
         .bg(SURFACE)

@@ -153,11 +153,18 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     let path = app.root.0.join("good-materials.json");
     write_good_materials_fixture(&path, UID_A, "2026-10-09T08:00:00+08:00", 500)?;
 
-    assert!(
-        app.text("inventory-status-strip")
-            .contains(&crate::inventory::archive::CaptureTime::from_millis(CAPTURED_MS)?.original)
-    );
+    assert!(app.text("inventory-status-strip").contains(
+        &crate::inventory::archive::CaptureTime::format_display(
+            &crate::inventory::archive::CaptureTime::from_millis(CAPTURED_MS)?.original,
+        )
+    ));
     assert!(app.text("inventory-summary").contains("武器 · 共 3 项"));
+    assert!(app.text("inventory-weapon-title-0").contains("赦罪"));
+    assert!(
+        app.text("inventory-weapon-detail-0")
+            .contains("装备于 旅行者")
+    );
+    assert!(!app.text("inventory-weapon-detail-0").contains("Traveler"));
 
     app.type_text("inventory-search", "弓");
     assert!(app.text("inventory-summary").contains("共 1 项"));
@@ -170,6 +177,11 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
         app.text("inventory-artifact-title-0")
             .contains("角斗士的终幕礼")
     );
+    assert!(
+        app.text("inventory-artifact-detail-0")
+            .contains("装备于 旅行者")
+    );
+    assert!(!app.text("inventory-artifact-detail-0").contains("Traveler"));
     app.press("inventory-sort-name");
     assert!(app.text("inventory-summary").contains("名称"));
 
@@ -193,7 +205,7 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     assert!(app.text("inventory-import-uid").contains(UID_A));
     assert!(
         app.text("inventory-import-captured-at")
-            .contains("2026-10-09T08:00:00+08:00")
+            .contains("2026-10-09 08:00")
     );
     assert_eq!(app.text("inventory-import-timezone"), "时区：+08:00");
     assert_eq!(app.text("inventory-import-coverage"), "覆盖类别：材料");
@@ -242,7 +254,7 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     app.press("inventory-history-0");
     assert!(
         app.text("inventory-status-strip")
-            .contains("2026-10-09T08:00:00+08:00")
+            .contains("2026-10-09 08:00")
     );
 
     app.switch_uid(UID_B);

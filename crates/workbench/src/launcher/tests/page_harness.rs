@@ -22,7 +22,7 @@ use genshin_go_ui::components::{hairline, vertical_hairline};
 use genshin_go_ui::tokens::{INK, PAPER};
 use nsh_core::{
     ApproxTextEngine, Bounds, Color, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
-    Points, element::Root, prelude::*,
+    Points, ViewKind, element::Root, prelude::*,
 };
 use std::{
     cell::RefCell,
@@ -38,7 +38,7 @@ use std::{
 pub(crate) const SAMPLE_WALL: u64 = 1_800_000_000;
 pub(crate) const SAMPLE_DAY: u64 = SAMPLE_WALL / 86_400;
 
-const SHARED_TEST_IDS: &[&str] = &["launcher-page-title"];
+const SHARED_TEST_IDS: &[&str] = &["launcher-page-title", "launcher-page-shell"];
 
 thread_local! {
     static MOUNTED_PAGE: RefCell<Option<Box<dyn FnOnce() -> View>>> =
@@ -72,7 +72,15 @@ pub(crate) struct PageHarness {
     texts: HashMap<NodeId, String>,
     labels: HashMap<NodeId, String>,
     backgrounds: HashMap<NodeId, u32>,
+    kinds: HashMap<NodeId, ViewKind>,
+    roles: HashMap<NodeId, AccessibilityRole>,
+    disabled_nodes: HashSet<NodeId>,
+    opacities: HashMap<NodeId, f32>,
+    text_spans: HashMap<NodeId, Vec<TextSpanStyle>>,
 }
+
+type TextSpanStyle = (Color, f32, u16);
+type TextNodeSpans = (String, Vec<TextSpanStyle>);
 
 impl PageHarness {
     /// Mounts `build()` as the root view at `width x height` without any
@@ -98,6 +106,11 @@ impl PageHarness {
             texts: HashMap::new(),
             labels: HashMap::new(),
             backgrounds: HashMap::new(),
+            kinds: HashMap::new(),
+            roles: HashMap::new(),
+            disabled_nodes: HashSet::new(),
+            opacities: HashMap::new(),
+            text_spans: HashMap::new(),
         };
         harness.sync();
         harness
@@ -124,6 +137,9 @@ impl PageHarness {
     fn record(&mut self, batch: MountBatch) {
         for item in batch.items {
             match item {
+                MountItem::Create { id, kind } => {
+                    self.kinds.insert(id, kind);
+                }
                 MountItem::ViewProps { id, props } => {
                     if let Some(test_id) = props.test_id {
                         self.node_test_ids.insert(id, test_id.to_string());
@@ -132,6 +148,12 @@ impl PageHarness {
                     }
                     if let Some(label) = props.accessibility.label {
                         self.labels.insert(id, label.to_string());
+                    }
+                    self.roles.insert(id, props.accessibility.role);
+                    if props.accessibility.state.disabled {
+                        self.disabled_nodes.insert(id);
+                    } else {
+                        self.disabled_nodes.remove(&id);
                     }
                 }
                 MountItem::Insert { parent, child, .. } => {
@@ -151,6 +173,7 @@ impl PageHarness {
                         self.hidden.remove(&id);
                     }
                     self.backgrounds.insert(id, style.background_color.0);
+                    self.opacities.insert(id, style.opacity);
                 }
                 MountItem::ScrollConfig { id, horizontal, .. } => {
                     if horizontal {
@@ -161,6 +184,19 @@ impl PageHarness {
                 }
                 MountItem::Text { id, text, .. } => {
                     self.texts.insert(id, text.text.clone());
+                    self.text_spans.insert(
+                        id,
+                        text.spans
+                            .iter()
+                            .map(|span| {
+                                (
+                                    span.style.color,
+                                    span.style.font_size.0,
+                                    span.style.font_weight,
+                                )
+                            })
+                            .collect(),
+                    );
                 }
                 MountItem::Delete { id } => {
                     self.frames.remove(&id);
@@ -172,6 +208,11 @@ impl PageHarness {
                     self.texts.remove(&id);
                     self.labels.remove(&id);
                     self.backgrounds.remove(&id);
+                    self.kinds.remove(&id);
+                    self.roles.remove(&id);
+                    self.disabled_nodes.remove(&id);
+                    self.opacities.remove(&id);
+                    self.text_spans.remove(&id);
                 }
                 _ => {}
             }
@@ -435,6 +476,326 @@ impl PageHarness {
         );
     }
 
+    fn node_absolute_frame(&self, id: NodeId) -> Option<Bounds<Points>> {
+        let mut frame = *self.frames.get(&id)?;
+        let mut current = id;
+        while let Some(parent) = self.parents.get(&current).copied() {
+            if let Some(parent_frame) = self.frames.get(&parent) {
+                frame.origin.x += parent_frame.origin.x;
+                frame.origin.y += parent_frame.origin.y;
+            }
+            current = parent;
+        }
+        Some(frame)
+    }
+
+    fn is_disabled_subtree(&self, mut id: NodeId) -> bool {
+        loop {
+            if self.disabled_nodes.contains(&id) {
+                return true;
+            }
+            let Some(parent) = self.parents.get(&id).copied() else {
+                return false;
+            };
+            id = parent;
+        }
+    }
+
+    fn effective_opacity(&self, mut id: NodeId) -> f32 {
+        let mut opacity = 1.0_f32;
+        loop {
+            opacity *= self.opacities.get(&id).copied().unwrap_or(1.0);
+            let Some(parent) = self.parents.get(&id).copied() else {
+                return opacity;
+            };
+            id = parent;
+        }
+    }
+
+    fn inside_test_id(&self, mut id: NodeId, target_test_id: &str) -> bool {
+        loop {
+            if self
+                .node_test_ids
+                .get(&id)
+                .is_some_and(|test_id| test_id == target_test_id)
+            {
+                return true;
+            }
+            let Some(parent) = self.parents.get(&id).copied() else {
+                return false;
+            };
+            id = parent;
+        }
+    }
+
+    fn descendant_plain_text(&self, id: NodeId, text: &mut String) {
+        if let Some(value) = self.texts.get(&id) {
+            text.push_str(value);
+        }
+        self.descendant_text(id, text);
+    }
+
+    fn effective_bg(&self, id: NodeId, dark: bool, include_opacity: bool) -> (f32, f32, f32) {
+        fn color_to_rgba(color: Color) -> (f32, f32, f32, f32) {
+            let (r, g, b, a) = color.to_f64();
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "color channels map directly to f32 for WCAG luminance math"
+            )]
+            (r as f32, g as f32, b as f32, a as f32)
+        }
+        fn blend_over(dst: (f32, f32, f32), src: (f32, f32, f32, f32)) -> (f32, f32, f32) {
+            let a = src.3.clamp(0.0, 1.0);
+            (
+                dst.0 * (1.0 - a) + src.0 * a,
+                dst.1 * (1.0 - a) + src.1 * a,
+                dst.2 * (1.0 - a) + src.2 * a,
+            )
+        }
+        let mut chain = Vec::new();
+        let mut current = Some(id);
+        while let Some(node) = current {
+            chain.push(node);
+            current = self.parents.get(&node).copied();
+        }
+        chain.reverse();
+        let paper = color_to_rgba(Color::from(if dark { PAPER.dark } else { PAPER.light }));
+        let mut bg = (paper.0, paper.1, paper.2);
+        for ancestor in chain {
+            if let Some(&raw) = self.backgrounds.get(&ancestor) {
+                let (r, g, b, a) = color_to_rgba(Color(raw));
+                if a > 0.0 {
+                    let op = if include_opacity {
+                        self.opacities.get(&ancestor).copied().unwrap_or(1.0)
+                    } else {
+                        1.0
+                    };
+                    bg = blend_over(bg, (r, g, b, a * op));
+                }
+            }
+        }
+        bg
+    }
+
+    fn rgb_contrast_ratio(fg: (f32, f32, f32), bg: (f32, f32, f32)) -> f32 {
+        fn luminance(rgb: (f32, f32, f32)) -> f32 {
+            fn linear(c: f32) -> f32 {
+                if c <= 0.040_45 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            }
+            0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
+        }
+        let l1 = luminance(fg);
+        let l2 = luminance(bg);
+        let (lighter, darker) = if l1 > l2 { (l1, l2) } else { (l2, l1) };
+        (lighter + 0.05) / (darker + 0.05)
+    }
+
+    pub(crate) fn assert_rendered_text_contrast(&self, label: &str, dark: bool) {
+        for (&id, kind) in &self.kinds {
+            if *kind != ViewKind::Text || !self.attached.contains(&id) || !self.is_visible(id) {
+                continue;
+            }
+            let Some(frame) = self.node_absolute_frame(id) else {
+                continue;
+            };
+            if frame.size.width.0 <= 0.0 || frame.size.height.0 <= 0.0 {
+                continue;
+            }
+            let Some(text_value) = self.texts.get(&id) else {
+                continue;
+            };
+            if text_value.trim().is_empty() {
+                continue;
+            }
+            let opacity = self.effective_opacity(id);
+            if opacity <= 0.01 {
+                continue;
+            }
+            let disabled = self.is_disabled_subtree(id);
+            let bg = self.effective_bg(id, dark, !disabled);
+            let Some(spans) = self.text_spans.get(&id) else {
+                continue;
+            };
+            for &(fg_color, font_size, font_weight) in spans {
+                let (fg_r, fg_g, fg_b, fg_a) = fg_color.to_f64();
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "text color alpha maps cleanly to f32 for WCAG blending"
+                )]
+                let fg_a = (fg_a as f32).clamp(0.0, 1.0);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "text color channels map cleanly to f32 for WCAG blending"
+                )]
+                let fg = (
+                    bg.0 * (1.0 - fg_a) + (fg_r as f32) * fg_a,
+                    bg.1 * (1.0 - fg_a) + (fg_g as f32) * fg_a,
+                    bg.2 * (1.0 - fg_a) + (fg_b as f32) * fg_a,
+                );
+                let ratio = Self::rgb_contrast_ratio(fg, bg);
+                let large = font_size >= 18.0 || (font_size >= 14.0 && font_weight >= 700);
+                let min_ratio = if disabled || opacity < 0.99 {
+                    2.5
+                } else if large {
+                    3.0
+                } else {
+                    4.5
+                };
+                assert!(
+                    ratio >= min_ratio,
+                    "{label}: text contrast {ratio:.2}:1 < {min_ratio:.1}:1 for {:?} (test_id={:?}, bg={bg:?}, fg={fg:?}, disabled={disabled})",
+                    text_value,
+                    self.node_test_ids.get(&id)
+                );
+            }
+        }
+    }
+
+    fn is_non_compact_button_id(test_id: &str) -> bool {
+        test_id.starts_with("nav-")
+            || test_id.contains("-toggle")
+            || test_id.contains("-card")
+            || test_id.starts_with("achievement-collection-")
+            || test_id.starts_with("achievement-row-")
+            || test_id.starts_with("encyclopedia-card-")
+            || test_id.starts_with("encyclopedia-result-")
+            || test_id.starts_with("encyclopedia-search-expand-")
+            || test_id.starts_with("roster-card-")
+            || test_id.starts_with("plugin-card-")
+            || test_id.starts_with("home-preset-")
+            || test_id.starts_with("candidate-")
+            || test_id.starts_with("account-candidate-")
+            || test_id.starts_with("growth-plan-")
+    }
+
+    pub(crate) fn assert_no_stretched_buttons(&self, label: &str, viewport_width: f32) {
+        if viewport_width < 1000.0 {
+            return;
+        }
+        for (&id, &role) in &self.roles {
+            if role != AccessibilityRole::Button
+                || !self.attached.contains(&id)
+                || !self.is_visible(id)
+                || self.inside_test_id(id, "launcher-sidebar")
+            {
+                continue;
+            }
+            let test_id = self.node_test_ids.get(&id).map_or("", String::as_str);
+            if Self::is_non_compact_button_id(test_id) && test_id != "achievement-batch-toggle" {
+                continue;
+            }
+            let Some(frame) = self.node_absolute_frame(id) else {
+                continue;
+            };
+            let mut text = String::new();
+            self.descendant_plain_text(id, &mut text);
+            let trimmed = text.trim();
+            if trimmed.is_empty() || trimmed.chars().count() > 16 {
+                continue;
+            }
+            assert!(
+                frame.size.width.0 < 360.0,
+                "{label}: compact button stretched to {}px (test_id={test_id:?}, text={trimmed:?})",
+                frame.size.width.0
+            );
+        }
+    }
+
+    pub(crate) fn assert_bounded_inputs(&self, label: &str) {
+        for (&id, &kind) in &self.kinds {
+            if kind != ViewKind::Input || !self.attached.contains(&id) || !self.is_visible(id) {
+                continue;
+            }
+            let Some(frame) = self.node_absolute_frame(id) else {
+                continue;
+            };
+            let test_id = self.node_test_ids.get(&id).map_or("", String::as_str);
+            let max_allowed = if test_id.ends_with("-search") {
+                360.0
+            } else {
+                560.0
+            };
+            assert!(
+                frame.size.width.0 <= max_allowed + 1.0,
+                "{label}: input width {}px exceeds {max_allowed}px limit (test_id={test_id:?})",
+                frame.size.width.0
+            );
+        }
+    }
+
+    pub(crate) fn assert_no_long_eyebrow_copy(&self, label: &str) {
+        for (&id, &kind) in &self.kinds {
+            if kind != ViewKind::Text || !self.attached.contains(&id) || !self.is_visible(id) {
+                continue;
+            }
+            let Some(spans) = self.text_spans.get(&id) else {
+                continue;
+            };
+            let is_eyebrow = spans.iter().any(|&(_, size, _)| size <= 11.5);
+            if !is_eyebrow {
+                continue;
+            }
+            let Some(text) = self.texts.get(&id) else {
+                continue;
+            };
+            let len = text.trim().chars().count();
+            assert!(
+                len <= 32,
+                "{label}: eyebrow text ({len} chars > 32) used for paragraph copy (test_id={:?}, text={text:?})",
+                self.node_test_ids.get(&id)
+            );
+        }
+    }
+
+    fn expected_page_max_width(nav_test_id: &str) -> f32 {
+        match nav_test_id {
+            "nav-settings" => genshin_go_ui::spacing::CONTENT_NARROW_MAX_WIDTH,
+            "nav-wishes" | "nav-inventory" | "nav-achievements" | "nav-encyclopedia" => {
+                genshin_go_ui::spacing::CONTENT_WIDE_MAX_WIDTH
+            }
+            _ => genshin_go_ui::spacing::CONTENT_MAX_WIDTH,
+        }
+    }
+
+    pub(crate) fn visible_text_spans_matching_prefix(
+        &self,
+        prefix: &str,
+        exclude_subprefix: &str,
+    ) -> Result<(String, Vec<TextNodeSpans>), String> {
+        let (&row_id, row_test_id) = self
+            .node_test_ids
+            .iter()
+            .find(|&(&id, test_id)| {
+                test_id
+                    .strip_prefix(prefix)
+                    .is_some_and(|rest| !rest.starts_with(exclude_subprefix))
+                    && self.attached.contains(&id)
+                    && self.is_visible(id)
+            })
+            .ok_or_else(|| format!("missing mounted node matching {prefix}"))?;
+
+        let mut stack = vec![row_id];
+        let mut text_nodes = Vec::new();
+        while let Some(node) = stack.pop() {
+            for (&child, &parent) in &self.parents {
+                if parent == node && self.attached.contains(&child) && self.is_visible(child) {
+                    if self.kinds.get(&child) == Some(&ViewKind::Text)
+                        && let Some(spans) = self.text_spans.get(&child)
+                    {
+                        let label = self.texts.get(&child).cloned().unwrap_or_default();
+                        text_nodes.push((label, spans.clone()));
+                    }
+                    stack.push(child);
+                }
+            }
+        }
+        Ok((row_test_id.clone(), text_nodes))
+    }
+
     /// Puts the topbar in the requested theme and requires the toggle to
     /// report it, so a dropped press fails where it happened.
     pub(crate) fn set_dark(&mut self, dark: bool) {
@@ -539,7 +900,7 @@ impl PageHarness {
         self.set_dark(false);
         self.set_sidebar_collapsed(false);
 
-        for (width, height) in [(1040.0, 720.0), (760.0, 600.0)] {
+        for (width, height) in [(1920.0, 1080.0), (1040.0, 720.0), (760.0, 600.0)] {
             self.set_viewport(width, height);
             let mut expanded = None;
             for dark in [false, true] {
@@ -552,8 +913,31 @@ impl PageHarness {
                     self.assert_sidebar_contract(&label, width, collapsed, &mut expanded);
                     self.assert_prefix_within_viewport(content_prefix, width);
                     self.assert_prefix_within_viewport("launcher-", width);
+                    let max_width = Self::expected_page_max_width(nav_test_id);
+                    assert!(
+                        self.has("launcher-page-shell"),
+                        "{label}: missing launcher-page-shell"
+                    );
+                    let content = self.absolute_frame("launcher-content");
+                    let shell = self.absolute_frame("launcher-page-shell");
+                    assert!(
+                        shell.size.width.0 <= max_width + 1.0,
+                        "{label}: launcher-page-shell width {} > max_width {max_width}",
+                        shell.size.width.0
+                    );
+                    let left_margin = shell.origin.x.0 - content.origin.x.0;
+                    let right_margin = (content.origin.x.0 + content.size.width.0)
+                        - (shell.origin.x.0 + shell.size.width.0);
+                    assert!(
+                        (left_margin - right_margin).abs() <= 2.0,
+                        "{label}: launcher-page-shell not centered (left={left_margin}, right={right_margin})"
+                    );
                     self.assert_no_technical_jargon(&label);
                     self.assert_single_primary_action(&label);
+                    self.assert_rendered_text_contrast(&label, dark);
+                    self.assert_no_stretched_buttons(&label, width);
+                    self.assert_bounded_inputs(&label);
+                    self.assert_no_long_eyebrow_copy(&label);
                 }
             }
         }

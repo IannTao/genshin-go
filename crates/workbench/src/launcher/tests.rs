@@ -487,7 +487,7 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
         ]"#,
     )
     .map_err(|error| error.to_string())?;
-    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, move |db| {
+    let mut app = LayoutHarness::open_prepared(1280.0, 720.0, Vec::new(), None, move |db| {
         db.select_uid("100000001", true)?;
         let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
         db.write(|tx| crate::wishes::store::insert(tx, &plan))
@@ -508,7 +508,7 @@ fn wish_overview_displays_pools_side_by_side_and_reflows_when_narrow() -> Result
             && (character.origin.y.0 - standard.origin.y.0).abs() < 1.0
             && (weapon.origin.y.0 - standard.origin.y.0).abs() < 1.0
             && (chronicled.origin.y.0 - standard.origin.y.0).abs() < 1.0,
-        "expected ordered side-by-side pool cards at 1040x720: standard={standard:?}, character={character:?}, weapon={weapon:?}, chronicled={chronicled:?}"
+        "expected ordered side-by-side pool cards at 1280x720: standard={standard:?}, character={character:?}, weapon={weapon:?}, chronicled={chronicled:?}"
     );
     for test_id in [
         "wish-pool-standard-progress",
@@ -604,6 +604,8 @@ fn wish_detail_table_is_bounded_and_scrolls_horizontally_when_narrow() -> Result
         db.write(|tx| crate::wishes::store::insert(tx, &plan))
     })?;
     app.press("nav-wishes");
+    assert!(!app.has("wish-detail-scroll"));
+    app.press("wish-detail-toggle");
 
     let scroll = app.frame("wish-detail-scroll");
     let table = app.frame("wish-detail-table");
@@ -1018,6 +1020,11 @@ fn wish_overview_keeps_four_two_one_columns_across_breakpoints_and_themes() -> R
     app.set_viewport(900.0, 720.0);
     assert_wish_grid(&app, &cards, 2, "mid 900x720");
 
+    app.set_viewport(760.0, 600.0);
+    let compact = assert_wish_grid(&app, &cards, 1, "compact 760x600");
+    let content = app.frame("launcher-content");
+    assert_within_width(compact[0], content, "compact wish card");
+
     app.set_viewport(520.0, 640.0);
     let narrow = assert_wish_grid(&app, &cards, 1, "narrow 520x640");
     let content = app.frame("launcher-content");
@@ -1354,7 +1361,7 @@ fn inventory_import_feeds_growth_gap_and_stays_scoped_to_each_uid() -> Result<()
     app.press("growth-plan-weapon-growth-11515");
     assert!(
         app.text("growth-stock-captured-at")
-            .contains("2026-10-09T08:00:00+08:00")
+            .contains("2026-10-09 08:00")
     );
     let mora = app.text("growth-material-202");
     assert!(mora.contains("库存 1000000"), "{mora}");
@@ -1373,7 +1380,7 @@ fn inventory_import_feeds_growth_gap_and_stays_scoped_to_each_uid() -> Result<()
     app.press("growth-plan-weapon-growth-11515");
     assert!(
         app.text("growth-stock-captured-at")
-            .contains("2026-11-09T08:00:00+08:00")
+            .contains("2026-11-09 08:00")
     );
     let mora = app.text("growth-material-202");
     assert!(mora.contains("库存 42"), "{mora}");
@@ -1463,6 +1470,10 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one filled-state walk verifies every page contract plus community disclosure state"
+)]
 fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
     const UID: &str = "123450541";
 
@@ -1538,6 +1549,12 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
     }
 
     app.press("nav-community");
+    assert!(app.has("community-sign-in-calendar-toggle"));
+    assert!(app.has("game-sign-in-history-toggle"));
+    assert!(!app.has("community-sign-in-calendar"));
+    assert!(!app.has("game-sign-in-history"));
+    app.press("community-sign-in-calendar-toggle");
+    app.press("game-sign-in-history-toggle");
     app.set_viewport(760.0, 900.0);
     app.set_dark(true);
     let content = app.frame("launcher-content");
@@ -1545,6 +1562,7 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
         "community-sign-in-today",
         "community-sign-in-status",
         "community-sign-in-history",
+        "community-sign-in-calendar",
         "game-sign-in-section",
         "game-sign-in-status",
         "game-sign-in-history",
@@ -1560,6 +1578,34 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
         );
     }
     assert!(app.text("game-sign-in-status").starts_with("今日已签到"));
+    Ok(())
+}
+
+#[test]
+fn achievement_row_distinguishes_title_description_and_meta_styles() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["123450541".to_owned()])?;
+    app.press("nav-achievements");
+    let (row_test_id, text_nodes) =
+        app.visible_text_spans_matching_prefix("achievement-row-", "toggle-")?;
+    let (_, title_spans) = text_nodes
+        .iter()
+        .find(|(_, spans)| {
+            spans
+                .iter()
+                .any(|&(_, size, weight)| (size - 14.0).abs() < 0.1 && weight >= 600)
+        })
+        .ok_or_else(|| format!("{row_test_id} missing 14px SemiBold title span: {text_nodes:?}"))?;
+    let title_style = title_spans[0];
+    let has_distinct_secondary = text_nodes.iter().any(|(text, spans)| {
+        !text.trim().is_empty()
+            && spans
+                .iter()
+                .any(|&span| span != title_style && (span.1 <= 13.0 || span.2 < title_style.2))
+    });
+    assert!(
+        has_distinct_secondary,
+        "{row_test_id}: description/metadata must differ visually from achievement title {text_nodes:?}"
+    );
     Ok(())
 }
 

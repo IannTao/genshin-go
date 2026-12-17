@@ -23,10 +23,11 @@ use crate::{
     },
 };
 use genshin_go_ui::components::{
-    button, card_heading, card_surface, hairline, property_line, quiet_badge,
+    DisclosureProps, button, card_heading, card_surface, disclosure_section_with, hairline,
+    property_line, quiet_badge,
 };
 use genshin_go_ui::tokens::{BORDER, TABLE_HEADER};
-use genshin_go_ui::typography::{control_text, meta_text, muted_text, tabular_value};
+use genshin_go_ui::typography::{control_text, meta_text, tabular_value};
 use nsh_core::{
     element::{AnyElement, Memo, computed, effect, timer},
     prelude::*,
@@ -422,13 +423,20 @@ impl CommunitySignIn {
                     ),
             )
         });
+        let calendar_open = signal(false);
         let history = when(visible, move || {
-            view().test_id("community-sign-in-history").child(
-                card_surface()
-                    .gap_1()
-                    .child(card_heading("社区签到奖励日历"))
-                    .child(muted_text("近七个北京日期 · 北京时间（UTC+08:00）"))
-                    .child(
+            view()
+                .test_id("community-sign-in-history")
+                .child(card_surface().gap_2().child(disclosure_section_with(
+                    DisclosureProps {
+                        toggle_test_id: "community-sign-in-calendar-toggle",
+                        content_test_id: "community-sign-in-calendar-content",
+                        title: "本月签到日历与奖励".into(),
+                        summary: Some("近七个北京日期 · UTC+08:00".into()),
+                        default_open: false,
+                    },
+                    calendar_open,
+                    move || {
                         view()
                             .test_id("community-sign-in-calendar")
                             .w_full()
@@ -450,9 +458,9 @@ impl CommunitySignIn {
                                     children.push(calendar_row_view(&day).into_element());
                                 }
                                 view().w_full().min_w(px(0.0)).children(children)
-                            })),
-                    ),
-            )
+                            }))
+                    },
+                )))
         });
         (today, history)
     }

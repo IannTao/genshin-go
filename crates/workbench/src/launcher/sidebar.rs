@@ -104,7 +104,7 @@ pub(super) fn panel<E: IntoElement>(
     panel_with_actions(page, target, appearance, || None, content)
 }
 
-/// 页面骨架：唯一页头（标题 + 13px 副标题 + 可选右侧操作区）与内容区。
+/// 页面骨架：居中限宽容器、唯一页头与内容区，滚动条始终留在视口右侧边缘。
 pub(super) fn panel_with_actions<E: IntoElement>(
     page: Signal<Page>,
     target: Page,
@@ -117,43 +117,44 @@ pub(super) fn panel_with_actions<E: IntoElement>(
         .flex_1()
         .style_when(move || page.get() != target, Styled::hidden)
         .child(
-            view()
-                .w_full()
-                .min_w(px(0.0))
-                .p(move || {
-                    px(if appearance.narrow_content() {
-                        12.0
-                    } else {
-                        28.0
+            view().w_full().min_w(px(0.0)).items_center().child(
+                view()
+                    .test_id("launcher-page-shell")
+                    .w_full()
+                    .max_w(px(target.max_width()))
+                    .min_w(px(0.0))
+                    .p(move || {
+                        px(if appearance.narrow_content() {
+                            12.0
+                        } else {
+                            28.0
+                        })
                     })
-                })
-                .gap_3()
-                .child(
-                    view()
-                        .test_id("launcher-page-title")
-                        .w_full()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_start()
-                        .gap_3()
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .gap_1()
-                                .child(page_title(target.label()).tabular_nums())
-                                .child(
-                                    muted_text(target.subtitle())
-                                        .tabular_nums()
-                                        .w_full()
-                                        .min_w(px(0.0)),
-                                ),
-                        )
-                        .child(genshin_go_ui::keyboard::with_scope(
-                            move || page.get_untracked() == target,
-                            actions,
-                        )),
-                )
-                .child(body.into_element()),
+                    .gap_3()
+                    .child(
+                        view()
+                            .test_id("launcher-page-title")
+                            .w_full()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_start()
+                            .gap_3()
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap_1()
+                                    .child(page_title(target.label()).tabular_nums())
+                                    .child(target.subtitle().map(|subtitle| {
+                                        muted_text(subtitle).tabular_nums().w_full().min_w(px(0.0))
+                                    })),
+                            )
+                            .child(genshin_go_ui::keyboard::with_scope(
+                                move || page.get_untracked() == target,
+                                actions,
+                            )),
+                    )
+                    .child(body.into_element()),
+            ),
         )
 }

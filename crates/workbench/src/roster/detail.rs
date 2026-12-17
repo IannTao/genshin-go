@@ -7,7 +7,7 @@ use crate::{
     local_db::LocalDb,
     presets::{Slot, auto_wear::AutoWearSession},
 };
-use genshin_go_ui::components::{action_button, secondary_button_style};
+use genshin_go_ui::components::{action_button, action_row};
 use genshin_go_ui::typography::{body_text, control_text, muted_text};
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
@@ -177,10 +177,12 @@ pub(super) fn character(
         let name = identity.name.clone();
         let open_library = open_library.clone();
         page = page.child(
-            secondary_button_style(action_button(format!("查看{name}资料"), move || {
-                open_library(entry);
-            }))
-            .test_id("profile-character-detail-library-link"),
+            action_row().child(
+                action_button(format!("查看{name}资料"), move || {
+                    open_library(entry);
+                })
+                .test_id("profile-character-detail-library-link"),
+            ),
         );
     }
     page.child(artifacts(db, uid, character, identity.data, preset_signals))
@@ -245,7 +247,10 @@ fn artifacts(
     } else if let Some(captured_at) = captured_at {
         section = section.child(labeled(
             "profile-character-detail-artifact-time",
-            format!("采集时间：{captured_at}"),
+            format!(
+                "采集时间：{}",
+                crate::inventory::archive::CaptureTime::format_display(&captured_at)
+            ),
         ));
     } else {
         section = section.child(labeled(

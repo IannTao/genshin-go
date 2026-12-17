@@ -208,19 +208,25 @@ impl Record {
         Some(format!("{label} · 来源：{source}"))
     }
 
-    pub fn label(self) -> String {
-        let status = match self.fields.status {
+    pub fn status_label(self) -> &'static str {
+        match self.fields.status {
             Status::Invalid => "无效",
             Status::Unfinished => "未完成",
             Status::Finished => "已完成",
             Status::Claimed => "已领取",
-        };
-        let progress = if self.fields.current == 0 {
+        }
+    }
+
+    pub fn progress_label(self) -> String {
+        if self.fields.current == 0 {
             "进度未记录".into()
         } else {
             format!("进度 {}", self.fields.current)
-        };
-        format!("{status} · {progress}")
+        }
+    }
+
+    pub fn label(self) -> String {
+        format!("{} · {}", self.status_label(), self.progress_label())
     }
 
     pub fn merge(self, other: Self) -> Self {

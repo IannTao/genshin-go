@@ -89,47 +89,47 @@ const CATEGORY_METADATA: [CategoryMeta; 9] = [
     CategoryMeta {
         label: "角色",
         glyph: "角",
-        accent: "#5B7FC7",
+        accent: "#305396",
     },
     CategoryMeta {
         label: "武器",
         glyph: "武",
-        accent: "#B07A45",
+        accent: "#7C4F20",
     },
     CategoryMeta {
         label: "圣遗物",
         glyph: "圣",
-        accent: "#A368B8",
+        accent: "#6D3B82",
     },
     CategoryMeta {
         label: "材料",
         glyph: "材",
-        accent: "#4F9E8A",
+        accent: "#216856",
     },
     CategoryMeta {
         label: "秘境",
         glyph: "秘",
-        accent: "#4C89A8",
+        accent: "#255A75",
     },
     CategoryMeta {
         label: "敌人",
         glyph: "敌",
-        accent: "#A85A5A",
+        accent: "#823434",
     },
     CategoryMeta {
         label: "食物",
         glyph: "食",
-        accent: "#C28A4E",
+        accent: "#7E4F1E",
     },
     CategoryMeta {
         label: "合成",
         glyph: "合",
-        accent: "#6E8F55",
+        accent: "#416327",
     },
     CategoryMeta {
         label: "成就",
         glyph: "成",
-        accent: "#B59345",
+        accent: "#765819",
     },
 ];
 
@@ -174,35 +174,35 @@ struct ElementMeta {
 const ELEMENT_METADATA: [ElementMeta; 8] = [
     ElementMeta {
         label: "火",
-        color: "#E2604F",
+        color: "#B83424",
     },
     ElementMeta {
         label: "水",
-        color: "#4A90D9",
+        color: "#205FA8",
     },
     ElementMeta {
         label: "风",
-        color: "#5DBB9A",
+        color: "#1B6D54",
     },
     ElementMeta {
         label: "雷",
-        color: "#A66BD4",
+        color: "#69379B",
     },
     ElementMeta {
         label: "草",
-        color: "#7FB342",
+        color: "#3B6916",
     },
     ElementMeta {
         label: "冰",
-        color: "#7BC7D9",
+        color: "#1B6B82",
     },
     ElementMeta {
         label: "岩",
-        color: "#D9A441",
+        color: "#80570F",
     },
     ElementMeta {
         label: "物理",
-        color: "#8A93A3",
+        color: "#4B5463",
     },
 ];
 
@@ -280,28 +280,30 @@ impl Placeholder {
         let accent = self
             .element
             .map_or_else(|| self.category.accent(), ImageElement::color);
-        let background = self.rarity.map_or("#3C4351", rarity_color);
-        let element = self.element.map_or("", ImageElement::label);
-        let footer = self.rarity.map_or_else(String::new, |rarity| {
-            format!(
-                r##"<text x="64" y="110" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#F4F6FA">{rarity} 星</text>"##
-            )
-        });
+        let (background, frame) = rarity_palette(self.rarity);
+        let mut aria_parts = vec![self.category.label().to_owned()];
+        if let Some(rarity) = self.rarity {
+            aria_parts.push(format!("{rarity} 星"));
+        }
+        if let Some(element) = self.element {
+            aria_parts.push(element.label().to_owned());
+        }
+        let aria_label = aria_parts.join(" · ");
         format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="{category}"><rect width="128" height="128" rx="28" fill="{background}"/><circle cx="64" cy="56" r="30" fill="{accent}" fill-opacity="0.94"/><text x="64" y="68" text-anchor="middle" font-family="sans-serif" font-size="32" font-weight="700" fill="#FFFFFF">{glyph}</text>{footer}<text x="64" y="124" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#D5DBE4">{element}</text></svg>"##,
-            category = self.category.label(),
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="{aria_label}"><rect width="128" height="128" fill="{background}"/><rect x="3" y="3" width="122" height="122" rx="10" fill="none" stroke="{frame}" stroke-width="4"/><circle cx="64" cy="64" r="42" fill="{accent}"/><text x="64" y="82" text-anchor="middle" font-family="sans-serif" font-size="52" font-weight="700" fill="#FFFFFF">{glyph}</text></svg>"##,
             glyph = self.category.glyph(),
         )
     }
 }
 
-fn rarity_color(rarity: u8) -> &'static str {
+const fn rarity_palette(rarity: Option<u8>) -> (&'static str, &'static str) {
     match rarity {
-        1 => "#7C8798",
-        2 => "#4F9C6D",
-        3 => "#4C7FBF",
-        4 => "#9B6BC4",
-        _ => "#C89B3C",
+        Some(1) => ("#3F4856", "#7C8798"),
+        Some(2) => ("#215838", "#4F9C6D"),
+        Some(3) => ("#244B7E", "#4C7FBF"),
+        Some(4) => ("#53337A", "#9B6BC4"),
+        Some(_) => ("#6A4B0E", "#C89B3C"),
+        None => ("#2E3440", "#566070"),
     }
 }
 

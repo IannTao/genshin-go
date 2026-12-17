@@ -101,17 +101,17 @@ pub const RARITY_FIVE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00fe_f3c7, 0x004a
 /// Five-star rarity foreground text color.
 pub const RARITY_FIVE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00fb_bf24);
 /// Five-star rarity solid indicator fill color.
-pub const RARITY_FIVE_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00b4_5309);
+pub const RARITY_FIVE_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x00b4_5309, 0x00fb_bf24);
 /// Four-star rarity pill background color.
 pub const RARITY_FOUR_BG: AdaptiveColor = AdaptiveColor::rgb(0x00f3_e8ff, 0x0036_2548);
 /// Four-star rarity foreground text color.
 pub const RARITY_FOUR_INK: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00c4_b5fd);
 /// Four-star rarity solid indicator fill color.
-pub const RARITY_FOUR_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x007c_3aed);
+pub const RARITY_FOUR_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x007c_3aed, 0x00c4_b5fd);
 /// Three-star rarity foreground text color.
 pub const RARITY_THREE_INK: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
 /// Three-star rarity solid indicator fill color.
-pub const RARITY_THREE_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0025_63eb);
+pub const RARITY_THREE_SOLID: AdaptiveColor = AdaptiveColor::rgb(0x0025_63eb, 0x0060_a5fa);
 /// Low-tier rarity pill background color.
 pub const RARITY_OTHER_BG: AdaptiveColor = AdaptiveColor::rgb(0x00e8_eef5, 0x0028_3545);
 /// Low-tier rarity foreground text color.
@@ -132,13 +132,15 @@ pub const METER_MID_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00cc_d8e8, 0x0029
 pub const METER_HIGH_FILL: AdaptiveColor = AdaptiveColor::rgb(0x00f0_d3d3, 0x0055_2e34);
 /// Informational highlight pill background color.
 pub const INFO_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ea_f2ff, 0x001b_3342);
+/// Informational banner border color.
+pub const INFO_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00bf_d4f2, 0x002c_4e66);
 /// Informational highlight pill text color.
 pub const INFO_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x001d_4e89, 0x0094_c6f5);
 /// Warm highlight pill background color.
 pub const HIGHLIGHT_BADGE_BG: AdaptiveColor = AdaptiveColor::rgb(0x00ff_f4d6, 0x004b_3d1a);
 /// Warm highlight pill text color.
 pub const HIGHLIGHT_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x008b_6413, 0x00e8_c46a);
-/// High-contrast text color placed inside solid category badges.
+/// High-contrast text color placed inside solid category and rarity badges.
 pub const SOLID_BADGE_INK: AdaptiveColor = AdaptiveColor::rgb(0x00ff_ffff, 0x0011_1c18);
 
 /// Eight dual-theme category accent colors for structured item groups.
@@ -175,6 +177,18 @@ impl Tone {
             Self::Accent => (NAV_ACTIVE_BG, BORDER, NAV_ACTIVE_INK),
             Self::Warning => (WARNING_BG, WARNING_BORDER, WARNING_INK),
             Self::Danger => (DANGER_BG, DANGER_BORDER, DANGER_INK),
+        }
+    }
+
+    /// Returns `(background, border, foreground)` colors for inline alert banners.
+    ///
+    /// Neutral banners intentionally use the informational blue tint rather than `CONTROL`
+    /// so status notices cannot be confused with disabled inputs.
+    #[must_use]
+    pub const fn banner_colors(self) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor) {
+        match self {
+            Self::Neutral => (INFO_BADGE_BG, INFO_BORDER, INFO_BADGE_INK),
+            Self::Accent | Self::Warning | Self::Danger => self.colors(),
         }
     }
 }

@@ -18,17 +18,13 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::components::{
-    action_button, action_button_with, button, card_surface, reactive_tone_badge,
-    secondary_button_style, styled_input, toggle_switch_with,
+    action_button, action_button_with, action_row, button, card_surface, form_stack, path_input,
+    primary_button_with, reactive_primary_button_with, reactive_tone_badge, toggle_switch_with,
 };
-use genshin_go_ui::keyboard::{register_button, with_scope};
-use genshin_go_ui::tokens::{
-    BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK,
-    Tone,
-};
-use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
-};
+use genshin_go_ui::keyboard::with_scope;
+use genshin_go_ui::spacing::{CONTENT_MAX_WIDTH, HERO_MAX_HEIGHT};
+use genshin_go_ui::tokens::{BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, Tone};
+use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
 
@@ -75,6 +71,7 @@ pub(super) fn home(
     let hero = view()
         .test_id("launcher-home-hero")
         .w_full()
+        .max_h(px(HERO_MAX_HEIGHT))
         .min_w(px(0.0))
         .flex_row()
         .rounded(px(6.0))
@@ -85,15 +82,21 @@ pub(super) fn home(
         .child(
             view()
                 .test_id("launcher-home-copy")
-                .w(move || px((appearance.content_width() * 0.42).clamp(236.0, 332.0)))
+                .overflow_hidden()
+                .w(move || {
+                    px(
+                        (appearance.effective_content_width(CONTENT_MAX_WIDTH) * 0.42)
+                            .clamp(236.0, 360.0),
+                    )
+                })
                 .max_w(relative(1.0))
                 .min_w(px(0.0))
                 .flex_shrink(0.0)
                 .min_h(move || {
                     px(if appearance.narrow_content() {
-                        260.0
+                        220.0
                     } else {
-                        356.0
+                        280.0
                     })
                 })
                 .p(move || {
@@ -179,6 +182,8 @@ fn card_header(
     badge_text_id: Option<&'static str>,
 ) -> View {
     view()
+        .w_full()
+        .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -189,7 +194,7 @@ fn card_header(
 }
 
 fn home_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
-    secondary_button_style(action_button(label, action))
+    action_button(label, action)
 }
 
 fn property_row(
@@ -200,7 +205,9 @@ fn property_row(
 ) -> View {
     view()
         .test_id(test_id)
-        .gap(px(2.0))
+        .w_full()
+        .min_w(px(0.0))
+        .gap(px(4.0))
         .child(meta_text(label))
         .child(
             body_text(value)
@@ -258,9 +265,6 @@ fn sign_in_card(
             move || tone.get(),
             Some("home-signin-badge-text"),
         ))
-        .child(muted_text(
-            "同时追踪社区签到（米游币）与原神游戏签到（游戏福利）。",
-        ))
         .child(property_row(
             "home-signin-role",
             "绑定角色",
@@ -303,9 +307,6 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
             spaces,
             || Tone::Neutral,
             Some("home-current-space-badge-text"),
-        ))
-        .child(muted_text(
-            "不同游戏 UID 的数据独立隔离，切换后立即刷新当前页签。",
         ))
         .child(property_row(
             "home-current-uid",
@@ -356,9 +357,6 @@ fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> V
             "国服官服",
             || Tone::Neutral,
             Some("home-install-badge-text"),
-        ))
-        .child(muted_text(
-            "游戏目录、下载安装与插件注入统一在游戏管理和插件管理中维护。",
         ))
         .child(property_row(
             "home-install-directory",
@@ -439,11 +437,6 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
             },
             Some("home-preset-badge-text"),
         ))
-        .child(
-            muted_text("逐件挑选圣遗物保存预设；代理在线时可一键穿戴，并按场景或队伍自动穿戴。")
-                .w_full()
-                .min_w(px(0.0)),
-        )
         .child(property_row(
             "home-preset-proxy",
             "代理状态",
@@ -459,6 +452,8 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
         .child(
             view()
                 .test_id("home-preset-auto-wear-row")
+                .w_full()
+                .min_w(px(0.0))
                 .flex_row()
                 .flex_wrap()
                 .items_center()
@@ -504,18 +499,14 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
         .child(
             view()
                 .test_id("home-preset-auto-error")
+                .w_full()
+                .min_w(px(0.0))
                 .style_when(move || error_visibility.error().is_none(), Styled::hidden)
                 .child(
                     meta_text(move || error_session.error().unwrap_or_default())
                         .w_full()
                         .min_w(px(0.0)),
                 ),
-        )
-        .child(
-            eyebrow_text("自动穿戴会写入游戏内装备状态，可能移动其他角色正在使用的圣遗物，并可能仅部分成功；仅在启动器与游戏同时运行且代理可用时生效，首次开启需独立确认风险。")
-                .test_id("home-preset-risk")
-                .w_full()
-                .min_w(px(0.0)),
         )
         .child(
             view()
@@ -527,15 +518,13 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                     },
                     Styled::hidden,
                 )
-                .child(
-                    meta_text(move || {
-                        readonly_proxy
-                            .status()
-                            .read_only_hint()
-                            .unwrap_or_default()
-                            .to_owned()
-                    }),
-                ),
+                .child(meta_text(move || {
+                    readonly_proxy
+                        .status()
+                        .read_only_hint()
+                        .unwrap_or_default()
+                        .to_owned()
+                })),
         )
         .child(
             view()
@@ -682,23 +671,16 @@ impl DirectoryControls {
             .min_w(px(0.0))
             .items_start()
             .child(with_scope(ready_untracked, move || {
-                let launch_button = view()
-                    .test_id("launcher-ordinary-launch")
-                    .max_w(relative(1.0))
-                    .px(px(20.0))
-                    .py(px(8.0))
-                    .rounded(px(6.0))
-                    .role(AccessibilityRole::Button)
-                    .bg(PRIMARY_BG)
-                    .text_color(PRIMARY_INK)
-                    .child(control_text(move || label_launcher.label()).min_w(px(0.0)))
-                    .style_when(move || !ready(), Styled::hidden);
-                register_button(
-                    launch_button,
-                    Rc::new(move || controls.launcher.request()),
+                reactive_primary_button_with(
+                    move || label_launcher.label(),
+                    move || controls.launcher.request(),
                     Some(Rc::new(move || !launching.get())),
                 )
                 .0
+                .test_id("launcher-ordinary-launch")
+                .max_w(relative(1.0))
+                .px(px(20.0))
+                .style_when(move || !ready(), Styled::hidden)
             }))
             .child(self.launcher.status())
             .child(with_scope(
@@ -781,24 +763,23 @@ impl DirectoryControls {
                     .collect::<Vec<_>>()
             }))
             .child(
-                action_button_with(
-                    "确认保存目录",
-                    move || {
-                        if let Some(path) =
-                            state.with_untracked(|s| s.chosen_candidate().map(Path::to_path_buf))
-                        {
-                            select(desktop.as_ref(), &settings, state, &path);
-                        }
-                    },
-                    Some(Rc::new(move || {
-                        state.with_untracked(|s| s.chosen_candidate().is_some())
-                    })),
-                )
-                .0
-                .disabled(move || state.with(|s| s.chosen_candidate().is_none()))
-                .bg(PRIMARY_BG)
-                .text_color(PRIMARY_INK)
-                .disabled_style(|style| style.bg(CONTROL).text_color(MUTED_INK)),
+                action_row().child(
+                    primary_button_with(
+                        "确认保存目录",
+                        move || {
+                            if let Some(path) = state
+                                .with_untracked(|s| s.chosen_candidate().map(Path::to_path_buf))
+                            {
+                                select(desktop.as_ref(), &settings, state, &path);
+                            }
+                        },
+                        Some(Rc::new(move || {
+                            state.with_untracked(|s| s.chosen_candidate().is_some())
+                        })),
+                    )
+                    .0
+                    .disabled(move || state.with(|s| s.chosen_candidate().is_none())),
+                ),
             )
     }
 
@@ -834,39 +815,38 @@ impl DirectoryControls {
                     .as_ref()
                     .map(notice_banner)
             }))
-            .child(button("更换目录", move || {
+            .child(action_row().child(button("更换目录", move || {
                 state.update(|s| s.editing = !s.editing);
-            }))
+            })))
             .child(with_scope(
                 move || state.with_untracked(|s| s.editing),
                 || {
-                    view()
-                        .gap_2()
+                    form_stack()
                         .style_when(move || state.with(|s| !s.editing), Styled::hidden)
-                        .child(button("重新查找", move || {
+                        .child(action_row().child(button("重新查找", move || {
                             let mut refreshed =
                                 find_installations(refresh_desktop.as_ref(), &refresh_settings);
                             refreshed.editing = true;
                             state.set(refreshed);
-                        }))
+                        })))
                         .child(self.candidates(None))
-                        .child(self.directory_picker("选择游戏目录"))
+                        .child(action_row().child(self.directory_picker("选择游戏目录")))
                         .child(
-                            styled_input()
+                            path_input()
                                 .test_id("game-directory")
                                 .label("游戏目录")
                                 .placeholder("游戏目录（含 YuanShen.exe）")
                                 .value(move || manual.get())
                                 .on_change(move |value: &str| manual.set(value.to_owned())),
                         )
-                        .child(button("使用此目录", move || {
+                        .child(action_row().child(button("使用此目录", move || {
                             select(
                                 path_desktop.as_ref(),
                                 &path_settings,
                                 state,
                                 Path::new(manual.get().trim().trim_matches('"')),
                             );
-                        }))
+                        })))
                 },
             ))
     }
@@ -909,10 +889,6 @@ impl DirectoryControls {
             Some(Rc::new(move || !picking.get_untracked())),
         )
         .0
-        .bg(CARD)
-        .text_color(INK)
-        .border_1()
-        .border_color(BORDER)
         .disabled(move || picking.get())
     }
 }

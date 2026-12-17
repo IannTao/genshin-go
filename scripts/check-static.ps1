@@ -335,6 +335,18 @@ try {
                 if ($code -match '(?<![\w.])text\s*\(') {
                     $uiViolations.Add("${file}:${lineNo}: 业务页禁止裸 text(...)，请使用 crates/ui::typography 原语（page_title/detail_title/card_heading/control_text/body_text/muted_text/meta_text/eyebrow_text/tabular_value）")
                 }
+                # 13. 禁止手写 PRIMARY_BG / DANGER_SOLID_BG（必须走 primary_button* / danger_button* 防错原语）
+                if ($code -match '\.bg\s*\(\s*(PRIMARY_BG|DANGER_SOLID_BG)\s*\)') {
+                    $uiViolations.Add("${file}:${lineNo}: 业务页禁止手写 .bg(PRIMARY_BG/DANGER_SOLID_BG)，请使用 primary_button* / danger_button* 原语保证文字对比度")
+                }
+                # 14. 禁止对次按钮原语再套 secondary_button_style 覆写
+                if ($code -match '\bsecondary_button_style\s*\(\s*(action_button|button|reactive_action_button)\b') {
+                    $uiViolations.Add("${file}:${lineNo}: 次按钮原语已自带标准次按钮外观，禁止重复包裹 secondary_button_style(...)")
+                }
+                # 15. 禁止在空闲无操作时渲染「暂无…」Notice::info 占位横幅
+                if ($code -match 'Notice::info\s*\(\s*"暂无') {
+                    $uiViolations.Add("${file}:${lineNo}: 禁止渲染空闲态「暂无…」Notice::info 横幅，请直接返回 None")
+                }
             }
         }
     }

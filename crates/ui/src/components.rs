@@ -1,5 +1,6 @@
 //! Reusable workbench UI primitives and UX composite components.
 
+use crate::icons::{ALERT_CIRCLE, ALERT_TRIANGLE, CHECK_CIRCLE, CHEVRON_DOWN, CHEVRON_UP, INFO};
 use crate::keyboard::{
     FocusGroup, FocusHandle, create_focus_group, register_button, register_button_in_group,
     register_button_with_handle, register_input, restore_focus, with_modal_scope,
@@ -16,11 +17,11 @@ use crate::tokens::{
     NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG,
     PRIMARY_HOVER_BG, PRIMARY_INK, PRIMARY_PRESS_BG, PROGRESS_TRACK, RARITY_FIVE_BG,
     RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
-    SUBTLE_BADGE_BG, SWITCH_OFF_THUMB, SWITCH_OFF_TRACK, SWITCH_ON_THUMB, SWITCH_ON_TRACK,
+    SUBTLE_BADGE_BG, SURFACE, SWITCH_OFF_THUMB, SWITCH_OFF_TRACK, SWITCH_ON_THUMB, SWITCH_ON_TRACK,
     TOOLTIP_BG, TOOLTIP_INK, Tone, WARNING_BADGE_BG, WARNING_BADGE_INK,
 };
 use crate::typography::{BODY, CARD_HEADING, CONTROL as CONTROL_TEXT, META};
-use nsh_base::tooltip;
+use nsh_base::{collapsible, tooltip};
 use nsh_core::element::{Dialog, ImageSrc, Input, input, svg};
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, AccessibilityValue, Checked};
@@ -292,6 +293,37 @@ impl StyledTooltipProps {
     }
 }
 
+/// Maximum width preset for a text input so fields never stretch across maximized windows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputWidth {
+    /// `120px` for short numeric values (levels, refinements, talent tiers).
+    Compact,
+    /// `220px` for 9-10 digit UIDs.
+    Uid,
+    /// `320px` for inline search and filter boxes.
+    Search,
+    /// `360px` standard single-line text field.
+    #[default]
+    Standard,
+    /// `520px` for file/folder paths and URLs.
+    Path,
+    /// Unbounded width inside constrained containers such as modal dialogs.
+    Full,
+}
+
+impl InputWidth {
+    const fn max_points(self) -> Option<f32> {
+        match self {
+            Self::Compact => Some(120.0),
+            Self::Uid => Some(220.0),
+            Self::Search => Some(320.0),
+            Self::Standard => Some(360.0),
+            Self::Path => Some(520.0),
+            Self::Full => None,
+        }
+    }
+}
+
 /// Options for [`styled_input_with`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StyledInputProps {
@@ -299,6 +331,8 @@ pub struct StyledInputProps {
     pub invalid: bool,
     /// No edits are accepted.
     pub disabled: bool,
+    /// Maximum width preset applied to the input.
+    pub width: InputWidth,
 }
 
 /// Size tier for a [`styled_input_sized_with`] field.
@@ -368,17 +402,17 @@ pub fn styled_tooltip(
 }
 
 fn button_frame(label: impl Into<String>) -> View {
+    button_frame_reactive(label.into())
+}
+
+fn button_frame_reactive(label: impl IntoReactive<SharedString>) -> View {
     view()
         .px(px(SPACE_4))
         .py(px(SPACE_2))
         .rounded(px(RADIUS_CONTROL))
         .role(AccessibilityRole::Button)
         .cursor_pointer()
-        .child(
-            text(label.into())
-                .text_size(px(CONTROL_TEXT))
-                .min_w(px(0.0)),
-        )
+        .child(text(label).text_size(px(CONTROL_TEXT)).min_w(px(0.0)))
 }
 
 #[derive(Clone, Copy)]
@@ -426,14 +460,12 @@ pub fn reactive_action_button(
     label: impl IntoReactive<SharedString>,
     action: impl Fn() + 'static,
 ) -> View {
-    let base = view()
-        .px(px(SPACE_4))
-        .py(px(SPACE_2))
-        .rounded(px(RADIUS_CONTROL))
-        .role(AccessibilityRole::Button)
-        .cursor_pointer()
-        .child(text(label).text_size(px(CONTROL_TEXT)).min_w(px(0.0)));
-    register_button(secondary_button_style(base), Rc::new(action), None).0
+    register_button(
+        secondary_button_style(button_frame_reactive(label)),
+        Rc::new(action),
+        None,
+    )
+    .0
 }
 
 /// Builds an action button with an optional `enabled` guard and returns its [`FocusHandle`].
@@ -465,8 +497,36 @@ pub fn secondary_button_style(button: View) -> View {
 
 /// Builds the sole high-emphasis primary action button.
 pub fn primary_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
+    primary_button_with(label, action, None).0
+}
+
+/// Builds a primary solid button with an optional `enabled` guard and returns its [`FocusHandle`].
+pub fn primary_button_with(
+    label: impl Into<String>,
+    action: impl Fn() + 'static,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+) -> (View, Option<FocusHandle>) {
     let button = primary_button_style(button_frame(label));
-    register_button(button, Rc::new(action), None).0
+    register_button(button, Rc::new(action), enabled)
+}
+
+/// Builds a reactive-label primary solid button with an optional `enabled` guard and returns its [`FocusHandle`].
+pub fn reactive_primary_button_with(
+    label: impl IntoReactive<SharedString>,
+    action: impl Fn() + 'static,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+) -> (View, Option<FocusHandle>) {
+    let button = primary_button_style(button_frame_reactive(label));
+    register_button(button, Rc::new(action), enabled)
+}
+
+/// Builds a focus-registered primary solid button and returns its [`FocusHandle`].
+pub fn primary_focusable_button(
+    label: impl Into<String>,
+    action: impl Fn(Option<FocusHandle>) + 'static,
+) -> (View, Option<FocusHandle>) {
+    let base = primary_button_style(button_frame(label));
+    register_button_with_handle(base, action, None)
 }
 
 /// Applies primary solid button styling to `button`.
@@ -477,8 +537,17 @@ pub fn primary_button_style(button: View) -> View {
 
 /// Builds a solid destructive confirmation button.
 pub fn danger_button(label: impl Into<String>, action: impl Fn() + 'static) -> View {
+    danger_button_with(label, action, None).0
+}
+
+/// Builds a solid destructive button with an optional `enabled` guard and returns its [`FocusHandle`].
+pub fn danger_button_with(
+    label: impl Into<String>,
+    action: impl Fn() + 'static,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+) -> (View, Option<FocusHandle>) {
     let button = danger_button_style(button_frame(label));
-    register_button(button, Rc::new(action), None).0
+    register_button(button, Rc::new(action), enabled)
 }
 
 /// Applies solid destructive button styling to `button`.
@@ -543,16 +612,42 @@ pub fn icon_button(
 }
 
 /// Builds a standard `CARD` surface container with hairline border and `16px` padding.
+///
+/// Uses `.items_start()` so standalone buttons and segmented controls keep intrinsic
+/// width rather than stretching across the card; full-width blocks set `.w_full()`.
 #[must_use]
 pub fn card_surface() -> View {
     view()
         .w_full()
         .min_w(px(0.0))
+        .items_start()
         .p(px(SPACE_4))
         .rounded(px(RADIUS_CONTROL))
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
+        .gap(px(SPACE_2))
+}
+
+/// Builds a wrapping horizontal toolbar/action row whose buttons align vertically without stretching.
+#[must_use]
+pub fn action_row() -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(SPACE_2))
+}
+
+/// Builds a vertical form/control stack that aligns intrinsic controls cleanly to the start edge.
+#[must_use]
+pub fn form_stack() -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .items_start()
         .gap(px(SPACE_2))
 }
 
@@ -1074,6 +1169,7 @@ pub fn segmented_control(segments: impl IntoIterator<Item = SegmentButton>) -> V
         .collect::<Vec<_>>();
     view()
         .role(AccessibilityRole::Tablist)
+        .self_start()
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -1107,10 +1203,12 @@ fn alert_banner_inner(
     tone: Tone,
     message: impl IntoReactive<SharedString>,
 ) -> View {
-    let (bg, border, ink) = tone.colors();
-    let role = match tone {
-        Tone::Warning | Tone::Danger => AccessibilityRole::Alert,
-        Tone::Neutral | Tone::Accent => AccessibilityRole::None,
+    let (bg, border, ink) = tone.banner_colors();
+    let (role, icon) = match tone {
+        Tone::Neutral => (AccessibilityRole::None, INFO),
+        Tone::Accent => (AccessibilityRole::None, CHECK_CIRCLE),
+        Tone::Warning => (AccessibilityRole::Alert, ALERT_TRIANGLE),
+        Tone::Danger => (AccessibilityRole::Alert, ALERT_CIRCLE),
     };
     let mut banner = view()
         .w_full()
@@ -1120,17 +1218,139 @@ fn alert_banner_inner(
         .bg(bg)
         .border_1()
         .border_color(border)
+        .flex_row()
+        .items_start()
+        .gap(px(SPACE_2))
         .role(role);
     if let Some(test_id) = test_id {
         banner = banner.test_id(test_id);
     }
-    banner.child(
-        text(message)
-            .w_full()
-            .min_w(px(0.0))
-            .text_size(px(BODY))
-            .text_color(ink),
-    )
+    banner
+        .child(
+            icon_svg(icon, IconSize::Small)
+                .flex_shrink_0()
+                .text_color(ink),
+        )
+        .child(
+            text(message)
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(BODY))
+                .text_color(ink),
+        )
+}
+
+/// Options for [`disclosure_section`] and [`disclosure_section_with`].
+#[derive(Clone)]
+pub struct DisclosureProps {
+    /// Test identifier attached to the toggle trigger button.
+    pub toggle_test_id: &'static str,
+    /// Test identifier attached to the expanded content container.
+    pub content_test_id: &'static str,
+    /// Section heading shown on the trigger bar.
+    pub title: SharedString,
+    /// Optional concise summary shown beside the title.
+    pub summary: Option<SharedString>,
+    /// Whether the section starts expanded.
+    pub default_open: bool,
+}
+
+/// Builds a progressive-disclosure section backed by `nsh_base::collapsible`.
+pub fn disclosure_section<E: IntoElement + 'static>(
+    props: DisclosureProps,
+    content: impl Fn() -> E + 'static,
+) -> View {
+    let open = signal(props.default_open);
+    disclosure_section_with(props, open, content)
+}
+
+/// Builds a progressive-disclosure section controlled by an external `open` signal.
+pub fn disclosure_section_with<E: IntoElement + 'static>(
+    props: DisclosureProps,
+    open: Signal<bool>,
+    content: impl Fn() -> E + 'static,
+) -> View {
+    let DisclosureProps {
+        toggle_test_id,
+        content_test_id,
+        title,
+        summary,
+        ..
+    } = props;
+    let trigger_title = title.clone();
+    let trigger = view()
+        .test_id(toggle_test_id)
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(SPACE_3))
+        .py(px(SPACE_2))
+        .rounded(px(RADIUS_CONTROL))
+        .bg(SURFACE)
+        .border_1()
+        .border_color(BORDER)
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(SPACE_2))
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(move || {
+            if open.get() {
+                format!("{trigger_title}（点击收起）")
+            } else {
+                format!("{trigger_title}（点击展开）")
+            }
+        })
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(open.get()),
+            ..Default::default()
+        })
+        .hover(|style| style.bg(BUTTON_HOVER_BG))
+        .active(|style| style.bg(BUTTON_PRESS_BG))
+        .child(
+            text(title)
+                .text_size(px(CONTROL_TEXT))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(INK)
+                .min_w(px(0.0)),
+        )
+        .child(summary.map(|summary| {
+            text(summary)
+                .text_size(px(META))
+                .text_color(MUTED_INK)
+                .tabular_nums()
+                .min_w(px(0.0))
+        }))
+        .child(view().flex_1().min_w(px(0.0)))
+        .child(
+            text(move || if open.get() { "收起" } else { "展开" })
+                .text_size(px(META))
+                .text_color(MUTED_INK),
+        )
+        .child(
+            svg(move || ImageSrc::svg_markup(if open.get() { CHEVRON_UP } else { CHEVRON_DOWN }))
+                .w(px(IconSize::Small.points()))
+                .h(px(IconSize::Small.points()))
+                .flex_shrink_0()
+                .text_color(MUTED_INK),
+        );
+    let toggle = register_button(trigger, Rc::new(move || open.update(|v| *v = !*v)), None).0;
+    let body = collapsible()
+        .open(move || open.get())
+        .content(when(
+            move || open.get(),
+            move || {
+                view()
+                    .test_id(content_test_id)
+                    .w_full()
+                    .min_w(px(0.0))
+                    .pt(px(SPACE_2))
+                    .child(content())
+            },
+        ))
+        .w_full()
+        .min_w(px(0.0));
+    view().w_full().min_w(px(0.0)).child(toggle).child(body)
 }
 
 /// Builds a standard empty-state card with explanation and an optional single call-to-action.
@@ -1189,10 +1409,43 @@ pub fn field_row(
         }))
 }
 
-/// Builds a standard text input registered with keyboard focus and `DESIGN.md` surface tokens.
+/// Builds a standard text input (`360px` max width) registered with keyboard focus.
 #[must_use]
 pub fn styled_input() -> Input {
     styled_input_with(StyledInputProps::default())
+}
+
+/// Builds a bounded text input using an explicit [`InputWidth`] preset.
+#[must_use]
+pub fn styled_input_width(width: InputWidth) -> Input {
+    styled_input_with(StyledInputProps {
+        width,
+        ..Default::default()
+    })
+}
+
+/// Builds a `320px` max-width search input registered with keyboard focus.
+#[must_use]
+pub fn search_input() -> Input {
+    styled_input_width(InputWidth::Search)
+}
+
+/// Builds a `220px` max-width UID input registered with keyboard focus.
+#[must_use]
+pub fn uid_input() -> Input {
+    styled_input_width(InputWidth::Uid)
+}
+
+/// Builds a `520px` max-width file or folder path input registered with keyboard focus.
+#[must_use]
+pub fn path_input() -> Input {
+    styled_input_width(InputWidth::Path)
+}
+
+/// Builds a `120px` max-width compact numeric input registered with keyboard focus.
+#[must_use]
+pub fn compact_input() -> Input {
+    styled_input_width(InputWidth::Compact)
 }
 
 /// Builds a text input of the given [`InputSize`] with default validity and enabled state.
@@ -1201,48 +1454,51 @@ pub fn styled_input_sized(size: InputSize) -> Input {
     styled_input_sized_with(StyledInputProps::default(), size)
 }
 
-/// Builds a standard text input with explicit invalid and disabled states.
+/// Builds a standard text input with explicit invalid, disabled, and width options.
 #[must_use]
 pub fn styled_input_with(props: StyledInputProps) -> Input {
     styled_input_sized_with(props, InputSize::Regular)
 }
 
-/// Builds a text input of the given [`InputSize`] with explicit invalid and disabled states.
+/// Builds a text input of the given [`InputSize`] with explicit invalid, disabled, and width options.
 #[must_use]
 pub fn styled_input_sized_with(props: StyledInputProps, size: InputSize) -> Input {
     let (height, padding) = size.metrics();
     let (surface, border) = size.surface();
-    register_input(
-        input()
-            .h(px(height))
-            .min_w(px(0.0))
-            .px(px(padding))
-            .rounded(px(RADIUS_CONTROL))
-            .bg(surface)
-            .border_1()
-            .border_color(if props.invalid {
-                crate::tokens::DANGER_BORDER
-            } else {
-                border
-            })
-            .placeholder_color(adaptive_hsla(MUTED_INK))
-            .caret_color(adaptive_hsla(INK))
-            .text_size(px(CONTROL_TEXT))
-            .text_color(INK)
-            .disabled(props.disabled)
-            .accessibility_state(move || AccessibilityState {
-                invalid: props.invalid,
-                disabled: props.disabled,
-                ..Default::default()
-            })
-            .focus_visible(|style| {
-                style
-                    .ring(px(2.0))
-                    .ring_color(crate::tokens::FOCUS_RING)
-                    .ring_offset(px(1.0))
-            })
-            .disabled_style(|style| style.opacity(0.5)),
-    )
+    let mut field = input()
+        .w_full()
+        .h(px(height))
+        .min_w(px(0.0))
+        .px(px(padding))
+        .rounded(px(RADIUS_CONTROL))
+        .bg(surface)
+        .border_1()
+        .border_color(if props.invalid {
+            crate::tokens::DANGER_BORDER
+        } else {
+            border
+        })
+        .placeholder_color(adaptive_hsla(MUTED_INK))
+        .caret_color(adaptive_hsla(INK))
+        .text_size(px(CONTROL_TEXT))
+        .text_color(INK)
+        .disabled(props.disabled)
+        .accessibility_state(move || AccessibilityState {
+            invalid: props.invalid,
+            disabled: props.disabled,
+            ..Default::default()
+        })
+        .focus_visible(|style| {
+            style
+                .ring(px(2.0))
+                .ring_color(crate::tokens::FOCUS_RING)
+                .ring_offset(px(1.0))
+        })
+        .disabled_style(|style| style.opacity(0.5));
+    if let Some(max_width) = props.width.max_points() {
+        field = field.max_w(px(max_width));
+    }
+    register_input(field)
 }
 
 /// Returns a reactive single-theme text color for host controls that take `Hsla`.

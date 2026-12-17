@@ -194,6 +194,15 @@ impl CaptureTime {
         DateTime::parse_from_rfc3339(&self.original)
             .map_or_else(|_| "未知".into(), |time| time.format("%:z").to_string())
     }
+
+    /// Formats a stored RFC3339 capture time as `YYYY-MM-DD HH:mm` for player display.
+    #[must_use]
+    pub fn format_display(raw: &str) -> String {
+        DateTime::parse_from_rfc3339(raw.trim()).map_or_else(
+            |_| raw.trim().to_owned(),
+            |time| time.format("%Y-%m-%d %H:%M").to_string(),
+        )
+    }
 }
 
 impl Archive {
@@ -645,5 +654,18 @@ mod tests {
         let archive = Archive::read(&named).expect("valid GOOD");
         assert_eq!(archive.suggested_time(&named), "2026-10-09T08:00:00");
         std::fs::remove_file(named).expect("remove fixture");
+    }
+
+    #[test]
+    fn formats_display_capture_times_for_players() {
+        assert_eq!(
+            CaptureTime::format_display("2025-10-09T08:53:20.200Z"),
+            "2025-10-09 08:53"
+        );
+        assert_eq!(
+            CaptureTime::format_display("2026-10-09T08:00:00+08:00"),
+            "2026-10-09 08:00"
+        );
+        assert_eq!(CaptureTime::format_display("  raw-value "), "raw-value");
     }
 }

@@ -106,7 +106,7 @@
 | 微件与对话单元 | `SUBTLE_BADGE_BG` | `#eef3f1` | `#243440` | `BadgeTone::Subtle` 低存在感徽章底 |
 | 微件与对话单元 | `SUBTLE_CELL_BG` | `#f6faf7` | `#1f2b35` | 弹窗内选项细格底色 |
 | 微件与对话单元 | `SUBTLE_CELL_BORDER` | `#dee7e1` | `#344652` | 弹窗内选项细格边框 |
-| 微件与对话单元 | `SOLID_BADGE_INK` | `#ffffff` | `#111c18` | `CATEGORY_PALETTE` 实心徽标上的高对比文字色 |
+| 微件与对话单元 | `SOLID_BADGE_INK` | `#ffffff` | `#111c18` | `CATEGORY_PALETTE` 与 `RARITY_*_SOLID` 实心徽标上的高对比文字色 |
 | 风险警示 | `WARNING_BG` | `#fef7ec` | `#2a2216` | 警告横幅浅底 |
 | 风险警示 | `WARNING_BORDER` | `#e9c992` | `#5c4626` | 警告横幅边框 |
 | 风险警示 | `WARNING_BADGE_BG` | `#f5e2bf` | `#3d301c` | 警告徽章底色 |
@@ -116,9 +116,9 @@
 | 正负/信息徽标 | `NEGATIVE_BADGE_BG` / `NEGATIVE_BADGE_INK` | `#fee2e2` / `#b91c1c` | `#4a2626` / `#fca5a5` | 失败 / 异常 / 负向状态徽标与状态点 |
 | 正负/信息徽标 | `INFO_BADGE_BG` / `INFO_BADGE_INK` | `#eaf2ff` / `#1d4e89` | `#1b3342` / `#94c6f5` | 信息高亮徽标 |
 | 正负/信息徽标 | `HIGHLIGHT_BADGE_BG` / `HIGHLIGHT_BADGE_INK` | `#fff4d6` / `#8b6413` | `#4b3d1a` / `#e8c46a` | 暖色高亮徽标（非危险重点提示） |
-| 星级稀有度 | `RARITY_FIVE_BG` / `RARITY_FIVE_INK` | `#fef3c7` / `#b45309` | `#4a3b16` / `#fbbf24` | 5 星徽章底与文字（实心指示器 `RARITY_FIVE_SOLID`：`#b45309` / `#b45309`） |
-| 星级稀有度 | `RARITY_FOUR_BG` / `RARITY_FOUR_INK` | `#f3e8ff` / `#7c3aed` | `#362548` / `#c4b5fd` | 4 星徽章底与文字（实心指示器 `RARITY_FOUR_SOLID`：`#7c3aed` / `#7c3aed`） |
-| 星级稀有度 | `RARITY_THREE_INK` / `RARITY_THREE_SOLID` | `#2563eb` / `#2563eb` | `#60a5fa` / `#2563eb` | 3 星文本与实心指示器 |
+| 星级稀有度 | `RARITY_FIVE_BG` / `RARITY_FIVE_INK` | `#fef3c7` / `#b45309` | `#4a3b16` / `#fbbf24` | 5 星徽章底与文字（实心指示器 `RARITY_FIVE_SOLID`：`#b45309` / `#fbbf24`） |
+| 星级稀有度 | `RARITY_FOUR_BG` / `RARITY_FOUR_INK` | `#f3e8ff` / `#7c3aed` | `#362548` / `#c4b5fd` | 4 星徽章底与文字（实心指示器 `RARITY_FOUR_SOLID`：`#7c3aed` / `#c4b5fd`） |
+| 星级稀有度 | `RARITY_THREE_INK` / `RARITY_THREE_SOLID` | `#2563eb` / `#2563eb` | `#60a5fa` / `#60a5fa` | 3 星文本与实心指示器 |
 | 星级稀有度 | `RARITY_OTHER_BG` / `RARITY_OTHER_INK` | `#e8eef5` / `#485b73` | `#283545` / `#a9bdd6` | 低星级或无星级中性徽章 |
 | 抽数分段填充 | `METER_GOOD_FILL` / `METER_MID_FILL` / `METER_HIGH_FILL` | `#cfe8d9` / `#ccd8e8` / `#f0d3d3` | `#1f4a37` / `#29405c` / `#552e34` | 仅限祈愿抽数分段柱/进度指示（配显式数字标签） |
 | 合辑色板 | `CATEGORY_PALETTE[0..7]` | `#377d6a` `#466a9e` `#705a9b` `#855a2d` `#823b45` `#4b6b36` `#734b23` `#3d5e7d` | `#6bc4aa` `#7fb0d8` `#b19cd6` `#d4a46c` `#d88a92` `#97bd74` `#c99a66` `#8aa9c4` | 按合辑索引取色，前景固定配 `SOLID_BADGE_INK` |
@@ -153,16 +153,18 @@
 | `page-title` | `30px` | `PAGE_TITLE` | `Regular (400)` | `page_title` / `responsive_page_title` | 页面顶部唯一主标题（`panel_with_actions`） |
 | `detail-title` | `20px` | `DETAIL_TITLE` | `Bold / SemiBold` | `detail_title` | 详情主卡名称、子分类主标题 |
 | `card-heading` | `16px` | `CARD_HEADING` | `SemiBold (600)` | `card_heading` | 卡片与区块标题、确认弹窗标题（`confirm_dialog`） |
-| `control-body` | `14px` | `CONTROL` | `Regular / SemiBold` | `control_text` | 主/次/危险按钮、顶栏品牌词标、侧栏导航项、页签文字、常规短正文 |
-| `compact-body` | `13px` | `BODY` | `Regular (400)` | `body_text` / `muted_text` / `tabular_value` | 页头副标题、卡片描述、键值行（`property_line*`）、表单标签与次级说明 |
+| `control-body` | `14px` | `CONTROL` | `Regular / SemiBold` | `control_text` / `item_title` | 主/次/危险按钮、顶栏品牌词标、侧栏导航项、页签文字；列表条目主标题固定用 `item_title`（`SemiBold` + `INK`），**禁止**套进自定义实心按钮或用作长说明 |
+| `compact-body` | `13px` | `BODY` | `Regular (400)` | `body_text` / `muted_text` / `tabular_value` | 卡片描述、列表副标题/描述、键值行（`property_line*`）、表单标签与次级说明 |
 | `label-meta` | `12px` | `META` | `Regular / SemiBold` | `meta_text` | 状态条标签（`status_strip`）、徽章（`pill_badge`）、Tooltip、表格表头与元信息 |
-| `eyebrow` | `11px` | `EYEBROW` | `SemiBold (600)` | `eyebrow_text` | **仅限**非阅读性的紧凑眉标、角标与微标签；常规阅读文本须 ≥ `12px` |
+| `eyebrow` | `11px` | `EYEBROW` | `SemiBold (600)` | `eyebrow_text` | **仅限**非阅读性的紧凑眉标、角标与微标签；严禁用于多句小字提示段落，常规阅读文本须 ≥ `12px` |
 
 **排版刚性规则**：
 
 1. **中文禁止负字距**：中文标题与标签不得使用负 `letter-spacing`。
 2. **等宽数字对齐**：UID、版本号、祈愿抽数、时间、时长、文件大小与数量统计必须链式调用 `.tabular_nums()`（或直接用 `tabular_value` / `property_line_tabular`），避免数字变化导致列宽抖动。
 3. **文本颜色不染色**：除错误（`DANGER_INK`）、成功/强调（`ACCENT`）与限定业务语义外，正文只在 `INK` / `BODY_INK` / `MUTED_INK` 三档内选色。
+4. **列表条目三层视觉层级**：列表行、成就条目与结构化记录严禁标题/描述/元信息同字号同字重扁平堆砌，须明确区分：① `item_title`（`14px` `SemiBold` `INK`）+ 语义徽标 → ② `muted_text`（`13px` `MUTED_INK`）→ ③ `meta_text`（`12px` `MUTED_INK` `.tabular_nums()`）。
+5. **去复读与克制提示**：左侧导航已具名的页面不写复读标题的页头副标题；无动作或一切就绪的空闲态直接返回 `None`，禁止渲染「暂无操作结果」「默认目录已载入」等占位提示框。
 
 ### 字体族、行高与 Windows DPI 缩放
 
@@ -210,7 +212,7 @@
 |---|---|---|---|
 | 主 / 次 / 危险按钮（`primary_button` / `button` / `danger_button`） | 约 `36px`（内容自适应） | `px(SPACE_4)` `16px` / `py(SPACE_2)` `8px` | `14px`（`CONTROL`） |
 | 纯图标按钮（`icon_button`） | `36 × 36px` | 居中 | `IconSize::Medium`（`20px`） |
-| 文本输入框（`styled_input` / `styled_input_sized` / `styled_input_with` / `styled_input_sized_with`） | `Regular`: `h(36px)`；`Compact`: `h(26px)`（紧凑设置组） | `Regular`: `px(SPACE_3)` `12px`；`Compact`: `px(SPACE_2)` `8px` | `14px`（`CONTROL`） |
+| `TEXT_INPUT`（`search_input` / `uid_input` / `path_input` / `compact_input` / `styled_input`） | `Regular`: `h(36px)`；`Compact`: `h(26px)` | 按 `InputWidth` 封顶（`Compact` `120` / `Uid` `220` / `Search` `320` / `Standard` `360` / `Path` `520px`），禁止随宽窗铺满整行 | `14px`（`CONTROL`） |
 | 侧栏导航项（`sidebar` `page_button`） | `h(40px)` | 展开 `px(12px)` / 收起 `px(4px)` | `14px` + `20px` 图标 |
 | 分段控件项（`segmented_control` + `segment_button`） | 约 `32px` | 外轨 `p(2px)` + `gap(2px)`；项 `px(12px)` `py(4px)` | `13px`（`BODY`） |
 | 开关控件（`toggle_switch_sized`） | `Regular`: `48 × 24px`；`Compact`: `36 × 20px` | 滑块拇指 `16px`，内距 `4px` / `2px` | — |
@@ -230,8 +232,10 @@
 | 窗口最小尺寸 | `760 × 600` | [nsh.json](nsh.json) `window.minSize`（`nsh run`/打包）与 `apps/desktop/src/main.rs` `MainWindowOptions`（`cargo run`）；同时是全工作台无水平越界与信息可操作下限基线 |
 | 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮；窗口隐藏系统标题栏（`TitleBarStyle::Hidden`）后，应用顶栏按 `title_bar()` 报告的系统控制区宽度留出左右安全留白，整条可拖拽，最小化/最大化/关闭由平台绘制并响应 |
 | `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度；状态持久化至本地配置 `appearance.sidebar_collapsed`，由用户点击顶栏按钮或设置项手动切换（不做视口自动折起） |
+| `CONTENT_NARROW_MAX_WIDTH` / `CONTENT_MAX_WIDTH` / `CONTENT_WIDE_MAX_WIDTH` | `880px` / `1120px` / `1280px` | 三档内容区居中最大宽度上限（`launcher-page-shell`），滚动条贴窗右缘，避免 `1920×1080` 最大化后整行失控拉伸；窄单栏表单页用 `880`、标准页用 `1120`、高密度筛选/图鉴/记录页用 `1280` |
+| `HERO_MAX_HEIGHT` | `320px` | 首页启动 Hero 卡片高度上限，防止超宽/全屏下纵向膨胀 |
 | `NARROW_CONTENT_WIDTH` | `560px` | 内容区宽度低于 `560px` 触发窄窗布局（页边距降为 `12px`，多栏切换为单栏或堆叠） |
-| `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `800px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换 |
+| `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `960px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换（其中祈愿分析在 `< NARROW_CONTENT_WIDTH` 即 `< 560px` 时提前切换为 1 列，避免保底卡片内容在 `760×600` 窄窗拥挤或裁切） |
 | `TIGHT_CONTENT_WIDTH` | `280px` | 极窄内容区保护阈值 |
 
 **防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 窄窗与 `1040×720` 标准窗下均零水平越界。
@@ -285,14 +289,15 @@ crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零�
 | 语义角色 | 权威原语（除注明外均在 [crates/ui/src/components.rs](crates/ui/src/components.rs)） | 使用约束 |
 |---|---|---|
 | 一级页面容器 | `panel` / `panel_with_actions`（位于 [crates/workbench/src/launcher/sidebar.rs](crates/workbench/src/launcher/sidebar.rs)，`pub(super)`） | 唯一页头（`page_title` + `muted_text` 副标题 + 可选右侧操作）与自适应 `Scroll` 内容区；后续下沉 `crates/ui` |
-| 主操作按钮 | `primary_button` / `primary_button_style` | **同一视口/同一决策组最多 1 个**；必须有明确首选推进意义 |
-| 次操作按钮 | `button` / `action_button` / `reactive_action_button` / `action_button_with` / `focusable_button` / `secondary_button_style` | 辅助动作、取消、切换与跳转统一使用次按钮；需返回焦点句柄时用 `focusable_button` |
-| 危险确认按钮 | `danger_button` / `danger_button_style` | 不可逆删除/移除确认的主危险操作 |
+| 主操作按钮 | `primary_button` / `primary_button_with` / `reactive_primary_button_with` / `primary_focusable_button` | **同一视口/同一决策组最多 1 个**；必须走防错原语自动匹配 `PRIMARY_INK`（禁止业务页手写 `.bg(PRIMARY_BG)` 或嵌入 `control_text`） |
+| 次操作按钮 | `button` / `action_button` / `action_button_with` / `reactive_action_button` / `focusable_button` | 辅助动作、取消、切换与跳转直接使用次按钮原语（禁止外包冗余 `secondary_button_style(...)`）；需返回焦点句柄时用 `focusable_button` |
+| 危险确认按钮 | `danger_button` / `danger_button_with` / `danger_button_style` | 不可逆删除/移除确认的主危险操作（禁止业务页手写 `.bg(DANGER_SOLID_BG)`） |
 | 纯图标与内联图标 | `icon_button` / `icon_svg`（配合 `IconSize`） | 纯图标按钮 `36×36px`，自动注册焦点并绑定 `label` 与 `styled_tooltip` |
 | 高危确认弹窗 | `confirm_dialog` + `ConfirmDialogProps` | 自动挂载 `with_modal_scope`、`Enter`/`Esc` 默认取消、关闭后焦点归还 `restore_to` |
-| 分段单选切换 | `segmented_control` + `segment_button`（`SegmentButton`） | 互斥选项禁止并排放两个 `primary_button`；内置 `FocusGroup` 左右方向键巡航 |
-| 常规/可点击卡片与空态 | `card_surface` / `card_button` / `empty_state` + `card_heading` | 自动应用 `CARD` + `1px BORDER` + `6px` 圆角 + `16px` 内边距；空态带原因与单一 CTA |
-| 警示横幅、表单行与输入框 | `alert_banner(Tone, ...)` / `alert_banner_with_id` / `field_row` / `styled_input` / `styled_input_sized(InputSize)` / `styled_input_with(StyledInputProps)` / `styled_input_sized_with` | 统一承载警告/错误反馈与稳定焦点输入框（含常规 `Regular` / 紧凑 `Compact` 尺寸、无效边框与禁用态） |
+| 分段单选切换 | `segmented_control` + `segment_button`（`SegmentButton`） | 自带 `.self_start()` 内在宽度，互斥选项禁止并排放两个 `primary_button`；内置 `FocusGroup` 左右方向键巡航 |
+| 常规/可点击卡片与空态 | `card_surface` / `card_button` / `empty_state` + `card_heading` | `card_surface` 默认 `.items_start()` 保住子按钮与分段控件固有宽度；全宽区显式 `.w_full()`；独立按钮放 `action_row()` 或 `form_stack()` |
+| 渐进披露区块 | `disclosure_section` / `disclosure_section_with` + `DisclosureProps` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠（`default_open: false`），只在标题条给出摘要计数 |
+| 警示横幅与语义输入框 | `alert_banner(Tone, ...)` / `alert_banner_with_id` / `search_input` / `uid_input` / `path_input` / `compact_input` / `styled_input*` | 警示/降级反馈使用带语义图标的 `alert_banner*`（禁止用 `.bg(CONTROL)` 手拼）；按字段语义选择限宽输入框，避免铺满整行；闲置无事时不渲染「暂无…」`Notice::info` |
 | 悬浮提示与焦点工具 | `styled_tooltip(StyledTooltipProps, ...)`、`keyboard::{create_focus_group, register_button_in_group, with_scope, restore_focus, restore_focus_with, current_focus}`、`motion::*` | 禁止在业务页手写 `tooltip()` 样式或绕过 `keyboard`/`motion` |
 | 页内状态条与键值行 | `status_strip` / `status_strip_with_id` / `property_line` / `property_line_tabular` | 展示当前 UID、来源、采集时间与数量；`property_line*` 为固定 `96px` 标签列 + 自适应值列；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `pagination::{PageWindow, PageState, PagerProps, pager, pager_status, pager_buttons}`（[crates/ui/src/pagination.rs](crates/ui/src/pagination.rs)） | 统一总页数计算、越界夹紧、筛选归零、页码状态与焦点注册按钮；`id_prefix` 保持既有 `test_id` 契约 |
@@ -419,18 +424,19 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 字号与排版原语 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号；`crates/workbench` 禁止裸 `.text_size(px(...))` 与裸 `text(...)`；数字与统计列加 `.tabular_nums()`，中文不用负字距 | `scripts/check-static.ps1` 自动门禁（字面量字号、裸 `text(...)`、业务页 `.text_size(px(..))`）+ 代码评审（`.tabular_nums()` 与字距） |
 | 键盘与模态安全 | 所有按钮经 `genshin_go_ui::keyboard::register_button*` 注册，输入框经 `register_input` / `styled_input*` 注册；高危弹窗复用 `confirm_dialog`（或包在 `with_modal_scope` 内），`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1` 自动门禁（禁裸 `.on_press` / 裸 `input()` / `alert_dialog` / 无 `with_modal_scope` 的 `dialog()`）+ `genshin-go-ui` 单测 + [tests/.fixture/.windows](tests/.fixture/.windows) |
 | 对比度与非文本可见性 | 双主题文本/徽标 WCAG AA ≥ `4.5:1`，焦点环/开关/进度/状态点 WCAG 1.4.11 ≥ `3.0:1` | `crates/ui/src/tests.rs` 自动单测 + 截图审校 |
-| 视口、双主题与文案 | 弹性节点加 `.min_w(px(0.0))`；覆盖 `1040×720` 宽窗与 `760×600` 窄窗 × 展开/收起侧栏 × 浅深主题；玩家文案无内部技术词 | `LayoutHarness::assert_page_ui_contract` + [App.test.tsx](App.test.tsx)（`.min_w(px(0.0))` 本身靠评审） |
+| 视口、防拉伸与限宽 | 弹性节点加 `.min_w(px(0.0))`；一级内容走 3 档居中 `max_w`（`880/1120/1280`），覆盖 `760×600`、`1040×720` 与 `1920×1080` 最大化；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `LayoutHarness::assert_page_ui_contract`（含渲染期对比度、防按钮拉伸、限宽输入与 `1920×1080` 断言）+ [App.test.tsx](App.test.tsx) |
+| 防错原语与渐进披露 | 主/危险按钮禁止手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`；次按钮禁止重复包 `secondary_button_style`；明细/日历/历史列表默认折叠（`disclosure_section*`）；空闲态不显示「暂无…」`Notice::info`；列表条目遵守 3 级字号层级 | `scripts/check-static.ps1` 自动门禁 + `LayoutHarness` 列表层级契约 + 代码评审 |
 | 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduce_motion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 + `motion_tokens_stay_within_the_desktop_budget` 单测 |
-| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Page <page>` 导出真实渲染图并与 `docs/genshin-go.fig` 并排审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1` 视觉自检（脚本在空白临时数据目录 + 离线夹具下截图：依赖 UID 页面呈空态，离线夹具页呈初始态，有数据正常态与错误态需手动构造） |
+| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并与 `docs/genshin-go.fig` 并排审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后输出 `1040×720`、`760×600` 与 `1920×1080` 双主题六视图截图） |
 
 ### 四步组件与页面核验闭环
 
 每次涉及 `crates/ui` 或 `crates/workbench` 的界面改动，均须走完以下核验闭环（仅跑无头单测不能证明视觉排版正确；完整快检与合并前全量验收命令见 [AGENTS.md](AGENTS.md)）：
 
-1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 `theme()`、裸 `AdaptiveColor::rgb`、字面量字号/间距/圆角越界、业务页裸 `text()`/`input()`/`dialog()`、裸 `.on_press` 与文档断链）。
-2. **设计系统单测**：`cargo test --locked -p genshin-go-ui`（验证双主题 WCAG AA 文本/徽标与 1.4.11 非文本对比度、共享组件宽窄视口边界、roving focus 与安全弹窗焦点陷阱及归还）。
-3. **页面布局契约**：`cargo test --locked -p genshin-go-workbench --lib`（通过 `LayoutHarness::assert_page_ui_contract` 校验宽窄双窗、展开/收起侧栏、双主题、玩家文案及 `test_id` 唯一性）。
-4. **真机四视口截图与清单收口**：`./scripts/capture-ui.ps1 -Page <page>` 输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow` 四张截图（宽 `1040×720`、窄 `760×600`，均为展开侧栏；涉及侧栏或空/错态的改动须另行手动截图），对照 [docs/genshin-go.fig](docs/genshin-go.fig) 逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
+1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 `theme()`、裸 `AdaptiveColor::rgb`、字面量字号/间距/圆角越界、业务页裸 `text()`/`input()`/`dialog()`、手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`、冗余 `secondary_button_style`、空闲「暂无…」`Notice::info`、裸 `.on_press` 与文档断链）。
+2. **设计系统单测**：`cargo test --locked -p genshin-go-ui`（验证双主题 WCAG AA 文本/徽标与 1.4.11 非文本对比度、按钮与输入框防拉伸、折叠区默认收起、roving focus 与安全弹窗焦点陷阱及归还）。
+3. **页面布局契约**：`cargo test --locked -p genshin-go-workbench --lib`（通过 `LayoutHarness::assert_page_ui_contract` 在空态与真实填充态下校验 `760×600` 窄窗、`1040×720` 宽窗、`1920×1080` 最大化视口、渲染期对比度、防按钮拉伸、限宽输入框、列表三层排版、展开/收起侧栏、双主题、玩家文案及 `test_id` 唯一性）。
+4. **真机全视口有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow`、`light-max`、`dark-max` 六张截图（覆盖 `1040×720`、`760×600` 与 `1920×1080` 最大化视口；涉及侧栏或错误态时另行截图核验），对照 [docs/genshin-go.fig](docs/genshin-go.fig) 逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
 
 ---
 

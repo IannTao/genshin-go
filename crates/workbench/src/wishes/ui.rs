@@ -7,17 +7,18 @@ use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    action_button, action_button_with, button, card_surface, empty_state, focusable_button,
-    primary_button, segment_button, segmented_control, selectable_button, styled_input,
+    DisclosureProps, action_button, button, card_surface, disclosure_section, empty_state,
+    focusable_button, path_input, primary_button, primary_button_with, search_input,
+    segment_button, segmented_control, selectable_button,
 };
 use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
 use genshin_go_ui::keyboard::{FocusHandle, with_scope};
 use genshin_go_ui::pagination::{PageWindow, PagerProps, page_status_text_compact, pager_buttons};
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CONTROL, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK,
-    NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PRIMARY_BG,
-    PRIMARY_INK, PROGRESS_TRACK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK,
-    RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
+    ACCENT, BORDER, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK, NEGATIVE_BADGE_BG,
+    NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PROGRESS_TRACK, RARITY_FIVE_INK,
+    RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID,
+    SOLID_BADGE_INK, TABLE_HEADER,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
@@ -344,7 +345,7 @@ impl ImportControls {
                     .min_w(px(0.0)),
             )
             .child(
-                styled_input()
+                path_input()
                     .test_id("uigf-file")
                     .label("UIGF JSON 文件路径")
                     .placeholder("UIGF v4.0–v4.2 JSON 文件路径")
@@ -540,18 +541,17 @@ impl ImportControls {
                 let confirm_pending = content_pending.clone();
                 let check_controls = content_controls.clone();
                 let check_pending = content_pending.clone();
-                let can_confirm =
-                    move || check_controls.has_pending_changes(&check_pending, profile);
-                let (confirm_button, _) = action_button_with(
+                let can_confirm: Rc<dyn Fn() -> bool> =
+                    Rc::new(move || check_controls.has_pending_changes(&check_pending, profile));
+                let disabled_check = Rc::clone(&can_confirm);
+                let confirm_button = primary_button_with(
                     "备份并导入",
                     move || confirm_controls.confirm_pending(&confirm_pending, profile),
-                    Some(Rc::new(can_confirm)),
-                );
-                let confirm_button = confirm_button
-                    .test_id("wish-import-confirm")
-                    .bg(PRIMARY_BG)
-                    .text_color(PRIMARY_INK)
-                    .disabled_style(|style| style.bg(CONTROL).text_color(MUTED_INK));
+                    Some(can_confirm),
+                )
+                .0
+                .test_id("wish-import-confirm")
+                .disabled(move || !disabled_check());
 
                 let body_controls = content_controls.clone();
                 let body_pending = content_pending.clone();
@@ -750,6 +750,8 @@ fn context_bar(
     let link_controls = controls.clone();
     let (import_button, _) = focusable_button("导入 UIGF", move |_| controls.toggle_panel());
     view()
+        .w_full()
+        .min_w(px(0.0))
         .gap_2()
         .child(
             view()
@@ -879,6 +881,8 @@ fn overview_section(
             let columns = overview_columns();
             let grid = view()
                 .test_id("wish-overview-grid")
+                .w_full()
+                .min_w(px(0.0))
                 .grid()
                 .grid_cols(columns)
                 .gap_3();
@@ -916,7 +920,11 @@ fn pool_card(
     let five_bar = PityBarState::new(stats, pool, Rarity::Five);
     let four_bar = PityBarState::new(stats, pool, Rarity::Four);
 
-    let mut card = card_surface().test_id(meta.card_test_id);
+    let mut card = card_surface()
+        .test_id(meta.card_test_id)
+        .w_full()
+        .min_w(px(0.0))
+        .overflow_hidden();
 
     card = card
         .child(pool_card_summary(pool, stats, total))
@@ -928,6 +936,8 @@ fn pool_card(
                 (five_records.clone(), five_bar.clone())
             };
             view()
+                .w_full()
+                .min_w(px(0.0))
                 .gap_2()
                 .child(rarity_toggle(pool, selected))
                 .child(pity_bar(&bar))
@@ -972,11 +982,12 @@ fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
         .child(
             view()
                 .w_full()
+                .min_w(px(0.0))
                 .flex_row()
                 .items_start()
                 .justify_between()
                 .gap_2()
-                .child(card_heading(meta.label).min_w(px(0.0)))
+                .child(card_heading(meta.label).truncate().flex_1().min_w(px(0.0)))
                 .child(card_heading(format!("{total} 抽")).tabular_nums()),
         )
         .child(
@@ -1037,7 +1048,6 @@ fn rarity_toggle(pool: Pool, selected: Signal<Rarity>) -> View {
             move || selected.set(Rarity::Four),
         ),
     ])
-    .w_full()
 }
 
 #[derive(Clone)]
@@ -1130,7 +1140,7 @@ fn progress_list(
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> Scroll {
     let meta = pool.meta();
-    let mut content = view().w_full();
+    let mut content = view().w_full().min_w(px(0.0));
     if records.is_empty() {
         content = content.child(progress_empty(pool, rarity));
     } else {
@@ -1185,7 +1195,7 @@ fn progress_empty(pool: Pool, rarity: Rarity) -> View {
         .gap_1()
         .child(
             muted_text(format!(
-                "暂无 {} 星 记录",
+                "暂无 {} 星记录",
                 if rarity == Rarity::Four { 4 } else { 5 }
             ))
             .tabular_nums(),
@@ -1314,6 +1324,7 @@ fn progress_row(
     let content = view()
         .relative()
         .w_full()
+        .min_w(px(0.0))
         .h_full()
         .flex_row()
         .items_center()
@@ -1469,32 +1480,51 @@ fn records_section(
     // Rebuilt with the section, so switching UID (or importing new records)
     // starts from an unfiltered table instead of a stale empty result.
     let browser = RecordBrowserState::new();
+    let summary = format!("共 {} 条", records.len());
+    let detail_uid = uid.clone();
     card_surface()
         .test_id("wish-detail-card")
         .gap_2()
-        .child(
-            card_heading(format!("UID {uid} 的抽卡明细"))
-                .tabular_nums()
-                .w_full()
-                .min_w(px(0.0)),
-        )
-        .child(record_filter_bar(&records, browser))
-        .child(dynamic(move || {
-            record_table(
-                &uid,
-                &records,
-                &watermarks,
-                browser,
-                data.as_deref(),
-                &open_library,
-            )
-        }))
+        .child(disclosure_section(
+            DisclosureProps {
+                toggle_test_id: "wish-detail-toggle",
+                content_test_id: "wish-detail-content",
+                title: format!("UID {detail_uid} 的抽卡明细").into(),
+                summary: Some(summary.into()),
+                default_open: false,
+            },
+            move || {
+                let uid = uid.clone();
+                let records = records.clone();
+                let watermarks = watermarks.clone();
+                let open_library = open_library.clone();
+                let data = data.clone();
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .gap_2()
+                    .child(record_filter_bar(&records, browser))
+                    .child(dynamic(move || {
+                        record_table(
+                            &uid,
+                            &records,
+                            &watermarks,
+                            browser,
+                            data.as_deref(),
+                            &open_library,
+                        )
+                    }))
+            },
+        ))
 }
 
 fn record_filter_bar(records: &[Wish], browser: RecordBrowserState) -> View {
     let counts = statistics::pool_counts(records);
     view()
+        .w_full()
+        .min_w(px(0.0))
         .gap_1()
+        .items_start()
         .child(filter_label("卡池"))
         .child(pool_filter_chips(&counts, records.len(), browser))
         .child(filter_label("星级"))
@@ -1607,7 +1637,7 @@ fn kind_filter_chips(browser: RecordBrowserState) -> View {
 }
 
 fn filter_search_input(browser: RecordBrowserState) -> impl IntoElement {
-    styled_input()
+    search_input()
         .test_id("wish-search")
         .label("筛选抽卡明细")
         .placeholder("按名称、物品 ID 或记录 ID 搜索")
@@ -1666,6 +1696,8 @@ fn record_table(
         .id_prefix("wish-detail")
         .hide_unavailable();
     view()
+        .w_full()
+        .min_w(px(0.0))
         .gap_2()
         .child(
             control_text(format!(

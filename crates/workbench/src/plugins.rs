@@ -14,19 +14,20 @@ use crate::launcher::DesktopHost;
 use crate::local_db::LocalDb;
 use config::{EnumOption, PluginSettings, SettingKind, bool_text, bool_value};
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, IconSize, InputSize, SwitchSize, card_surface,
-    confirm_dialog as shared_confirm_dialog, empty_state, icon_svg, pill_badge,
-    pill_badge_with_text_id, styled_input, styled_input_sized, toggle_switch, toggle_switch_sized,
-    toggle_switch_with,
+    BadgeTone, ConfirmDialogProps, IconSize, InputSize, InputWidth, StyledInputProps, SwitchSize,
+    action_button_with, action_row, card_surface, confirm_dialog as shared_confirm_dialog,
+    danger_button_with, empty_state, focusable_button, icon_svg, path_input, pill_badge,
+    pill_badge_with_text_id, primary_focusable_button, styled_input_sized_with, toggle_switch,
+    toggle_switch_sized, toggle_switch_with,
 };
 use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{
     FocusHandle, register_button_with_handle, restore_focus, with_modal_scope,
 };
 use genshin_go_ui::tokens::{
-    BORDER, CARD, DANGER_BORDER, DANGER_INK, DANGER_SOLID_BG, DANGER_SOLID_INK, DIALOG_BACKDROP,
-    DIALOG_SURFACE, INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PRIMARY_BG, PRIMARY_INK, SUBTLE_BADGE_BG,
-    SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, WARNING_BG, WARNING_BORDER, WARNING_INK,
+    BORDER, CARD, DANGER_BORDER, DANGER_INK, DIALOG_BACKDROP, DIALOG_SURFACE, INK, NAV_ACTIVE_BG,
+    NAV_ACTIVE_INK, SUBTLE_BADGE_BG, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER, SURFACE, WARNING_BG,
+    WARNING_BORDER, WARNING_INK,
 };
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_base::collapsible;
@@ -1232,14 +1233,20 @@ fn text_setting_input(
     let change_section = entry.section.clone();
     let id = format!("plugin-setting-input-{dir}-{index}");
     view().w(px(96.0)).min_w(px(0.0)).flex_shrink_0().child(
-        styled_input_sized(InputSize::Compact)
-            .test_id(&id)
-            .label(setting_accessibility_label(entry))
-            .placeholder(placeholder)
-            .value(move || value.get())
-            .on_change(move |text: &str| {
-                change_controller.update_plugin_setting(&change_dir, &change_section, text);
-            }),
+        styled_input_sized_with(
+            StyledInputProps {
+                width: InputWidth::Compact,
+                ..Default::default()
+            },
+            InputSize::Compact,
+        )
+        .test_id(&id)
+        .label(setting_accessibility_label(entry))
+        .placeholder(placeholder)
+        .value(move || value.get())
+        .on_change(move |text: &str| {
+            change_controller.update_plugin_setting(&change_dir, &change_section, text);
+        }),
     )
 }
 
@@ -1256,27 +1263,33 @@ fn numeric_setting_input(
     let change_section = entry.section.clone();
     let id = format!("plugin-setting-input-{dir}-{index}");
     view().w(px(68.0)).min_w(px(0.0)).flex_shrink_0().child(
-        styled_input_sized(InputSize::Compact)
-            .test_id(&id)
-            .label(setting_accessibility_label(entry))
-            .placeholder(if integer { "整数" } else { "数值" })
-            .value(move || value.get())
-            .on_change(move |text: &str| {
-                let next = if integer {
-                    sanitize_integer(text)
-                } else {
-                    sanitize_number(text)
-                };
-                value.set(next.clone());
-                let valid = if integer {
-                    next.parse::<i64>().is_ok()
-                } else {
-                    next.parse::<f64>().is_ok()
-                };
-                if valid {
-                    change_controller.update_plugin_setting(&change_dir, &change_section, &next);
-                }
-            }),
+        styled_input_sized_with(
+            StyledInputProps {
+                width: InputWidth::Compact,
+                ..Default::default()
+            },
+            InputSize::Compact,
+        )
+        .test_id(&id)
+        .label(setting_accessibility_label(entry))
+        .placeholder(if integer { "整数" } else { "数值" })
+        .value(move || value.get())
+        .on_change(move |text: &str| {
+            let next = if integer {
+                sanitize_integer(text)
+            } else {
+                sanitize_number(text)
+            };
+            value.set(next.clone());
+            let valid = if integer {
+                next.parse::<i64>().is_ok()
+            } else {
+                next.parse::<f64>().is_ok()
+            };
+            if valid {
+                change_controller.update_plugin_setting(&change_dir, &change_section, &next);
+            }
+        }),
     )
 }
 
@@ -1775,14 +1788,14 @@ fn direct_link_area(controller: &PluginsSession) -> View {
         .gap(px(8.0))
         .child(control_text("直链导入").font_weight(FontWeight::BOLD))
         .child(
-            styled_input()
+            path_input()
                 .test_id("plugins-url-input")
                 .label("插件压缩包直链或本地路径")
                 .placeholder("https://…/plugin.zip 或本地 .zip 路径")
                 .value(move || url.get())
                 .on_change(move |value: &str| value_controller.acquire_url.set(value.to_owned())),
         )
-        .child(install_btn)
+        .child(action_row().child(install_btn))
 }
 
 fn local_import_area(controller: &PluginsSession) -> View {
@@ -1824,7 +1837,7 @@ fn local_import_area(controller: &PluginsSession) -> View {
                 .items_center()
                 .gap_2()
                 .child(
-                    styled_input()
+                    path_input()
                         .test_id("plugins-local-input")
                         .label("本地插件压缩包路径")
                         .placeholder("本地 .zip 压缩包路径")
@@ -1837,7 +1850,7 @@ fn local_import_area(controller: &PluginsSession) -> View {
                 )
                 .child(pick_btn),
         )
-        .child(install_btn)
+        .child(action_row().child(install_btn))
 }
 
 fn acquire_status(controller: &PluginsSession) -> View {
@@ -1942,31 +1955,18 @@ fn toolbar_button_with_handle(
     primary: bool,
     action: impl Fn(Option<FocusHandle>) + 'static,
 ) -> (View, Option<FocusHandle>) {
-    let mut frame = view()
-        .test_id(test_id)
-        .h(px(36.0))
-        .px(px(16.0))
-        .rounded(px(6.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .bg(if primary { PRIMARY_BG } else { CARD })
-        .role(AccessibilityRole::Button)
-        .label(accessibility_label.into())
-        .child(
-            control_text(visible_label.into())
-                .font_weight(if primary {
-                    FontWeight::BOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if primary { PRIMARY_INK } else { INK })
-                .min_w(px(0.0)),
-        );
-    if !primary {
-        frame = frame.border_1().border_color(BORDER);
-    }
-    register_button_with_handle(frame, action, None)
+    let (frame, handle) = if primary {
+        primary_focusable_button(visible_label, action)
+    } else {
+        focusable_button(visible_label, action)
+    };
+    (
+        frame
+            .test_id(test_id)
+            .label(accessibility_label.into())
+            .h(px(36.0)),
+        handle,
+    )
 }
 
 fn dialog_button(
@@ -1986,31 +1986,13 @@ fn dialog_button_with_enabled(
     action: impl Fn() + 'static,
 ) -> (View, Option<FocusHandle>) {
     let label = label.into();
-    let bg = if destructive {
-        DANGER_SOLID_BG
+    let accessible = label.clone();
+    let (frame, handle) = if destructive {
+        danger_button_with(label, action, Some(Rc::new(enabled)))
     } else {
-        DIALOG_SURFACE
+        action_button_with(label, action, Some(Rc::new(enabled)))
     };
-    let ink = if destructive { DANGER_SOLID_INK } else { INK };
-    let mut frame = view()
-        .test_id(test_id)
-        .px(px(16.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .bg(bg)
-        .role(AccessibilityRole::Button)
-        .label(label.clone())
-        .child(
-            control_text(label)
-                .font_weight(FontWeight::BOLD)
-                .text_color(ink)
-                .min_w(px(0.0)),
-        )
-        .disabled_style(|style| style.opacity(0.5));
-    if !destructive {
-        frame = frame.border_1().border_color(BORDER);
-    }
-    register_button_with_handle(frame, move |_| action(), Some(Rc::new(enabled)))
+    (frame.test_id(test_id).label(accessible), handle)
 }
 
 #[cfg(test)]
