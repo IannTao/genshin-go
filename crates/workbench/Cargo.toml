@@ -35,7 +35,7 @@ genshin-go-core = { path = "../core", features = ["test-support"] }
 tokio = { version = "1", features = ["test-util"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_System_Registry",
