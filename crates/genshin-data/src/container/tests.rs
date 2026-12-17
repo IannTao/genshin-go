@@ -101,6 +101,18 @@ fn seal(payload: &str) -> Vec<u8> {
 }
 
 #[test]
+fn checksum_hex_matches_standard_sha256_vectors() {
+    assert_eq!(
+        checksum_hex(b""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        checksum_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+}
+
+#[test]
 fn pack_round_trips_through_plain_json() {
     let pack = sample_pack();
     let bytes = pack.to_bytes().expect("encode pack");

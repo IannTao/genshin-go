@@ -158,6 +158,18 @@ fn service(root: &Path) -> Result<AppUpdateService, Box<dyn Error>> {
 }
 
 #[test]
+fn file_sha256_matches_the_standard_abc_vector() -> Result<(), Box<dyn Error>> {
+    let root = sandbox("sha256-vector")?;
+    let file = root.join("abc.txt");
+    fs::write(&file, b"abc")?;
+    assert_eq!(
+        file_sha256(&file)?,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    Ok(())
+}
+
+#[test]
 fn install_transitions_ready_installing_done_and_writes_the_backup() -> Result<(), Box<dyn Error>> {
     let _lock = env_lock();
     let _env = ApplyEnv::set("noop");

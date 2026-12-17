@@ -270,7 +270,7 @@ fn sign_document(mut value: serde_json::Value) -> Result<Vec<u8>, String> {
     let object = value.as_object_mut().ok_or("pack must be an object")?;
     object.remove("checksum");
     let payload = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
-    let checksum = format!("{:x}", Sha256::digest(&payload));
+    let checksum = crate::hex::encode_lower(&Sha256::digest(&payload));
     let mut signed = payload;
     signed.pop();
     signed.extend_from_slice(format!(",\"checksum\":\"{checksum}\"}}").as_bytes());

@@ -679,7 +679,7 @@ const fn megabyte() -> u64 {
 fn cache_key(url: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(url.as_bytes());
-    format!("{:x}", hasher.finalize())
+    crate::hex::encode_lower(&hasher.finalize())
 }
 
 fn image_extension(bytes: &[u8]) -> Option<&'static str> {

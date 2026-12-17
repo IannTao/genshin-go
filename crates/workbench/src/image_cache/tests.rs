@@ -88,6 +88,14 @@ async fn store_image(cache: &ImageCache, url: &str, bytes: &[u8], now: u64) -> I
 }
 
 #[test]
+fn cache_key_matches_the_standard_abc_vector() {
+    assert_eq!(
+        cache_key("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+}
+
+#[test]
 fn supported_limits_match_the_settings_choices() {
     assert_eq!(
         CacheLimit::ALL.map(CacheLimit::megabytes),

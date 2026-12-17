@@ -31,6 +31,7 @@ pub mod game_proxy;
 pub mod game_sign_in;
 #[cfg(target_os = "windows")]
 mod growth;
+mod hex;
 #[cfg(target_os = "windows")]
 mod image_cache;
 mod instance;

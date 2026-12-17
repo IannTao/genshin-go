@@ -387,7 +387,7 @@ fn file_sha256(path: &Path) -> Result<String, UpdateError> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(crate::hex::encode_lower(&hasher.finalize()))
 }
 
 /// Returns the only file name a rollback archive may use.

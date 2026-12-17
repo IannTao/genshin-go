@@ -13,7 +13,6 @@ mod platform {
     use sha2::{Digest as _, Sha256};
     use std::{
         ffi::OsStr,
-        fmt::Write as _,
         fs,
         os::windows::{
             ffi::OsStrExt,
@@ -89,11 +88,7 @@ mod platform {
     fn lock_key_for_data_dir(path: &Path) -> String {
         let normalized = normalized_data_dir(path);
         let digest = Sha256::digest(normalized.as_bytes());
-        let mut key = String::with_capacity(32);
-        for byte in &digest[..16] {
-            let _ = write!(key, "{byte:02x}");
-        }
-        key
+        crate::hex::encode_lower(&digest[..16])
     }
 
     /// Returns the window property name used for a lock key.
