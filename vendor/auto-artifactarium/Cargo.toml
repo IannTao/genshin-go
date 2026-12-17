@@ -8,7 +8,7 @@ publish = false
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23.1"
 etherparse = "0.16.0"
 kcp = { path = "../mhy-kcp" }
 prost = "0.14"
