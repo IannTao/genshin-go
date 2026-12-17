@@ -226,17 +226,56 @@ fn player_facts_do_not_expose_internal_lookup_fields() -> Result<(), String> {
 }
 
 #[test]
-fn typed_icon_url_is_read_without_widening_the_cache_whitelist() -> Result<(), String> {
-    // The published 7.2 pack carries no icon URLs, so every slot falls back to
-    // the inline SVG placeholder.
-    let bundled = data()?;
-    let character = bundled
-        .entries(Category::Characters)
-        .first()
-        .copied()
-        .ok_or("missing character")?;
-    assert!(image_url(&bundled, character).is_none());
+fn bundled_character_weapon_and_artifact_icons_resolve_to_official_cdn() -> Result<(), String> {
+    let data = data()?;
+    for (category, folder, icon_name) in [
+        (
+            Category::Characters,
+            "character_icon",
+            "UI_AvatarIcon_Ayaka",
+        ),
+        (Category::Weapons, "equip", "UI_EquipIcon_Sword_Blunt"),
+        (Category::ArtifactSets, "equip", "UI_RelicIcon_10001_4"),
+    ] {
+        let entry = data
+            .entries(category)
+            .first()
+            .copied()
+            .ok_or_else(|| format!("{category:?} has no entry"))?;
+        let expected = format!(
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/{folder}/{icon_name}.png"
+        );
+        assert_eq!(image_url(&data, entry).as_deref(), Some(expected.as_str()));
+    }
 
+    // Every bundled asset in these three categories has an asset name that maps
+    // to a concrete HTTPS PNG URL instead of silently keeping the placeholder.
+    for category in [
+        Category::Characters,
+        Category::Weapons,
+        Category::ArtifactSets,
+    ] {
+        for &entry in data.entries(category) {
+            let url = image_url(&data, entry)
+                .ok_or_else(|| format!("{category:?} bundle entry has no icon URL"))?;
+            assert!(
+                url.starts_with("https://upload-os-bbs.mihoyo.com/game_record/genshin/"),
+                "{url}"
+            );
+            assert!(
+                std::path::Path::new(&url)
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png")),
+                "{url}"
+            );
+            assert!(!url.contains(".."), "{url}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn typed_icon_url_takes_priority_and_insecure_url_is_rejected() -> Result<(), String> {
     // A pack that does carry an official URL hands that exact URL to the
     // existing trusted-origin disk cache instead of fetching it directly.
     let mut value: serde_json::Value = serde_json::from_slice(&super::super::bundled_bytes()?)
@@ -262,6 +301,51 @@ fn typed_icon_url_is_read_without_widening_the_cache_whitelist() -> Result<(), S
         "only https icon URLs may reach the cache"
     );
     Ok(())
+}
+
+#[test]
+fn official_icon_url_rejects_unsafe_names_and_unmapped_categories() {
+    assert_eq!(
+        official_icon_url(Category::Characters, "UI_AvatarIcon_Ayaka").as_deref(),
+        Some(
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png"
+        )
+    );
+    assert_eq!(
+        official_icon_url(Category::Weapons, "UI_EquipIcon_Sword_Blunt").as_deref(),
+        Some(
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_EquipIcon_Sword_Blunt.png"
+        )
+    );
+    for bad in [
+        "",
+        "   ",
+        "../evil",
+        "UI/Icon",
+        "UI Icon",
+        "UI-Icon",
+        "UI_Icon.PNG",
+        "UI_Icon?x=1",
+    ] {
+        assert!(
+            official_icon_url(Category::Characters, bad).is_none(),
+            "unsafe icon name should be rejected: {bad:?}"
+        );
+    }
+    for category in [
+        Category::Materials,
+        Category::Domains,
+        Category::Enemies,
+        Category::Foods,
+        Category::Crafts,
+        Category::Achievements,
+        Category::AchievementGroups,
+    ] {
+        assert!(
+            official_icon_url(category, "UI_ItemIcon_101").is_none(),
+            "{category:?} has no icon-name mapping"
+        );
+    }
 }
 
 fn sign_document(mut value: serde_json::Value) -> Result<Vec<u8>, String> {

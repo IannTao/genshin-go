@@ -30,6 +30,7 @@
 
 - 仅接受 `https` 且主机属于 `mihoyo.com`、`hoyoverse.com`、`hoyolab.com`、`yuanshen.com` 及其子域的地址；重定向直接视为失败。未设置 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` 时使用该生产白名单；设置为 `http(s)://127.0.0.1:端口`（或 `localhost` / `::1`）时改为只允许该回环源；设置为空、`off`、`none` 或无效值时完全禁用图片请求，供离线测试静默回退占位图标。
 - 成功响应需通过 PNG/JPEG/GIF/WebP 容器与尺寸校验，随后写入 `<应用数据目录>/image-cache/objects/`；`<应用数据目录>/image-cache/index.json` 记录来源 URL、字节数与最近访问时间，重复访问直接命中磁盘缓存。
+- 资料包中的 `iconUrl` 优先；缺失时，游戏资料库按强类型 `iconName` 推导官方 game-record CDN 地址——角色使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/<iconName>.png`，武器与圣遗物套装使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/<iconName>.png`。推导仅接受字母、数字与下划线组成的资源名，未映射分类或非法名称继续回退占位图标。
 - 容量上限支持 `128 MB / 256 MB（默认）/ 512 MB / 1 GB`，随索引持久化。写入或调低上限导致超限时按最近访问时间淘汰最久未访问的图片，直到总占用回到上限以内。
 - 非白名单、非 HTTPS、网络错误、超时、非图片或损坏响应、缓存写入失败时均静默返回按元素/稀有度/类别生成的内置 SVG 占位图标。
 

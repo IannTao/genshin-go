@@ -1321,11 +1321,38 @@ fn image_url(data: &Data, entry: EntryRef) -> Option<String> {
         Category::Foods => data.food(entry).map(|item| &item.icon),
         Category::Crafts => data.craft(entry).map(|item| &item.icon),
     }?;
-    icon.icon_url
+    if let Some(url) = icon
+        .icon_url
         .as_deref()
         .map(str::trim)
-        .filter(|url| url.starts_with("https://"))
-        .map(str::to_owned)
+        .filter(|url| !url.is_empty())
+    {
+        return url.starts_with("https://").then(|| url.to_owned());
+    }
+    official_icon_url(entry.category(), &icon.icon_name)
+}
+
+/// Builds the official game-record CDN URL for a typed icon asset name.
+///
+/// The published 7.2 pack carries `iconName` but leaves `iconUrl` empty, so
+/// character, weapon, and artifact-set slots derive their trusted HTTPS URL
+/// instead of falling back to the inline SVG placeholder for every entry.
+pub(crate) fn official_icon_url(category: Category, icon_name: &str) -> Option<String> {
+    const ORIGIN: &str = "https://upload-os-bbs.mihoyo.com/game_record/genshin";
+    let icon_name = icon_name.trim();
+    if icon_name.is_empty()
+        || !icon_name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return None;
+    }
+    let folder = match category {
+        Category::Characters => "character_icon",
+        Category::Weapons | Category::ArtifactSets => "equip",
+        _ => return None,
+    };
+    Some(format!("{ORIGIN}/{folder}/{icon_name}.png"))
 }
 
 fn rarity_badge(data: &Data, entry: EntryRef) -> View {

@@ -290,6 +290,54 @@ async fn successful_load_persists_and_reuses_the_disk_cache() -> Result<(), Stri
 }
 
 #[tokio::test]
+async fn official_game_record_icon_urls_are_cached_under_hashed_url_keys() -> Result<(), String> {
+    let temp = TempDir::new("official-icons")?;
+    let cache = cache_with(&temp, None);
+    let file = png()?;
+    let urls = [
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png",
+            "7f6462d2859a2429d749cae500b01e01b501c870ca4ec52c4e17b34cb59e7b1d",
+        ),
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_EquipIcon_Sword_Blunt.png",
+            "72ac1e7a7e71e86808bfd905db0d78bf9cc1977bdddb14bf06397892f7abc540",
+        ),
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_RelicIcon_10001_4.png",
+            "46a444ca39f666984e0b73043dd57b77830b884d0859ccc214dc75295e4610a6",
+        ),
+    ];
+    for (index, (url, expected_key)) in urls.iter().enumerate() {
+        assert_eq!(cache_key(url), *expected_key);
+        let outcome = store_image(&cache, url, &file, 1_000 + index as u64).await;
+        let path = outcome
+            .cached_path()
+            .ok_or_else(|| format!("{url} should be allowed and cached"))?;
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some(format!("{expected_key}.png").as_str())
+        );
+        assert_eq!(read_index(&temp)?.entries[*url].bytes, file.len() as u64);
+    }
+    assert_eq!(cache.used_bytes(), file.len() as u64 * urls.len() as u64);
+
+    let reopened = cache_with(&temp, None);
+    for (url, _) in urls {
+        let hit = reopened
+            .load_with(url, placeholder(), 2_000, |_url| async {
+                Err(HttpError::Response)
+            })
+            .await;
+        assert!(
+            hit.cached_path().is_some(),
+            "{url} should hit the disk cache after reopening"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn failed_or_invalid_downloads_show_the_placeholder() -> Result<(), String> {
     let temp = TempDir::new("fallback")?;
     let cache = cache_with(&temp, None);
