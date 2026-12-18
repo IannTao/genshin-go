@@ -107,10 +107,9 @@ fn launcher_declares_the_main_window_with_nsh_json_attributes() -> Result<(), St
     Ok(())
 }
 
-const SIDEBAR_NAV_IDS: [&str; 9] = [
+const SIDEBAR_NAV_IDS: [&str; 8] = [
     "nav-home",
     "nav-game",
-    "nav-community",
     "nav-profile",
     "nav-wishes",
     "nav-inventory",
@@ -694,6 +693,8 @@ fn assert_sidebar_geometry(app: &LayoutHarness, label: &str, width: f32) {
     let sidebar = app.absolute_frame("launcher-sidebar");
     let content = app.absolute_frame("launcher-content");
     let settings = app.absolute_frame("launcher-sidebar-bottom");
+    let account_card = app.absolute_frame("nav-account");
+    let settings_entry = app.absolute_frame("nav-settings");
     assert!(
         (sidebar.size.width.0 - width).abs() < 0.5,
         "{label}: sidebar width {sidebar:?} is not {width}"
@@ -703,23 +704,42 @@ fn assert_sidebar_geometry(app: &LayoutHarness, label: &str, width: f32) {
         "{label}: sidebar overlaps content: sidebar={sidebar:?}, content={content:?}"
     );
     assert_inside(settings, sidebar, &format!("{label} settings"));
+    assert_inside(account_card, settings, &format!("{label} nav-account"));
+    assert_inside(settings_entry, settings, &format!("{label} nav-settings"));
+    assert!(
+        account_card.origin.y.0 + account_card.size.height.0 <= settings_entry.origin.y.0 + 1.0,
+        "{label}: nav-account must sit above nav-settings: account={account_card:?}, settings={settings_entry:?}"
+    );
     assert!(
         settings.origin.y.0 >= sidebar.origin.y.0,
         "{label}: settings must stay inside the sidebar column"
     );
 
+    let nav_scroll = app.absolute_frame("launcher-sidebar-nav");
+    assert_inside(nav_scroll, sidebar, &format!("{label} sidebar nav"));
+    assert!(
+        nav_scroll.size.height.0 > 0.0
+            && nav_scroll.origin.y.0 + nav_scroll.size.height.0 <= settings.origin.y.0 + 1.0,
+        "{label}: sidebar nav scroll overlaps bottom section: nav={nav_scroll:?}, settings={settings:?}"
+    );
+    let enforce_unclipped =
+        sidebar.size.height.0 >= 600.0 || (width - SIDEBAR_COLLAPSED_WIDTH).abs() < 0.5;
+
     let mut previous_bottom = sidebar.origin.y.0;
     for test_id in SIDEBAR_NAV_IDS {
         let nav = app.absolute_frame(test_id);
-        assert_inside(nav, sidebar, &format!("{label} {test_id}"));
+        assert_horizontally_inside(nav, sidebar, &format!("{label} {test_id}"));
         assert!(
             nav.origin.y.0 + 0.5 >= previous_bottom,
             "{label}: {test_id} overlaps the previous navigation entry: {nav:?}"
         );
-        assert!(
-            nav.origin.y.0 + nav.size.height.0 <= settings.origin.y.0 + 1.0,
-            "{label}: {test_id} overlaps the fixed settings entry: nav={nav:?}, settings={settings:?}"
-        );
+        if enforce_unclipped {
+            assert_inside(nav, sidebar, &format!("{label} {test_id}"));
+            assert!(
+                nav.origin.y.0 + nav.size.height.0 <= settings.origin.y.0 + 1.0,
+                "{label}: {test_id} overlaps the fixed settings entry: nav={nav:?}, settings={settings:?}"
+            );
+        }
         previous_bottom = nav.origin.y.0 + nav.size.height.0;
     }
 }
@@ -1128,7 +1148,7 @@ fn mounted_pages_keep_unique_test_ids() -> Result<(), String> {
     )?;
     for nav_id in [
         "nav-game",
-        "nav-community",
+        "nav-account",
         "nav-profile",
         "nav-wishes",
         "nav-inventory",
@@ -1367,7 +1387,9 @@ fn inventory_import_feeds_growth_gap_and_stays_scoped_to_each_uid() -> Result<()
     assert!(mora.contains("库存 1000000"), "{mora}");
     assert!(mora.contains("缺口 0"), "{mora}");
 
-    app.press(&format!("profile-switch-uid-{UID_B}"));
+    app.press("nav-account");
+    app.press("account-uid-switcher-toggle");
+    app.press(&format!("account-switch-uid-{UID_B}"));
     app.press("nav-inventory");
     app.type_text("inventory-file", &path_b.to_string_lossy());
     app.press("inventory-import-read");
@@ -1428,7 +1450,7 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
     for (nav_id, title, prefix) in [
         ("nav-home", "首页", "home-"),
         ("nav-game", "游戏管理", "game-"),
-        ("nav-community", "米游社", "account-"),
+        ("nav-account", "账号管理", "account-"),
         ("nav-profile", "角色资料", "profile-"),
         ("nav-settings", "系统设置", "settings-"),
         ("nav-wishes", "祈愿分析", "wish-"),
@@ -1458,10 +1480,14 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
                 "祈愿空态不应渲染 0 抽/0% 的假零卡片"
             );
         }
-        if nav_id == "nav-community" {
+        if nav_id == "nav-account" {
             assert!(
                 !app.has("game-sign-in-card"),
                 "未授权空态不应挂载空壳 game-sign-in-card"
+            );
+            assert!(
+                app.has("account-overview-empty"),
+                "未选择 UID 或账号时应渲染空态"
             );
         }
     }
@@ -1491,7 +1517,7 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
     for (nav_id, title, prefix) in [
         ("nav-home", "首页", "home-"),
         ("nav-game", "游戏管理", "game-"),
-        ("nav-community", "米游社", "account-"),
+        ("nav-account", "账号管理", "account-"),
         ("nav-profile", "角色资料", "profile-"),
         ("nav-settings", "系统设置", "settings-"),
         ("nav-wishes", "祈愿分析", "wish-"),
@@ -1506,7 +1532,17 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
                 app.text("home-current-uid-value").contains(UID),
                 "填充态首页必须显示当前 UID"
             ),
-            "nav-community" => {
+            "nav-account" => {
+                assert!(
+                    app.has("account-overview-section"),
+                    "填充态账号管理页应显示总览区域"
+                );
+                assert_eq!(app.text("account-active-uid"), format!("UID {UID}"));
+                assert!(app.text("account-metric-mora-value").contains("700万"));
+                assert!(app.text("account-metric-mora-delta").contains("-169万"));
+                assert_eq!(app.text("account-metric-weapons-value"), "2");
+                assert!(app.text("account-metric-weapons-delta").contains("+1"));
+                assert_eq!(app.text("account-metric-low-artifacts-value"), "1 / 1");
                 assert!(
                     app.has("game-sign-in-card"),
                     "已授权填充态应渲染游戏签到卡片"
@@ -1548,7 +1584,22 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
         }
     }
 
-    app.press("nav-community");
+    app.press("nav-account");
+    app.press("account-uid-mask-toggle");
+    assert_eq!(app.text("account-active-uid"), "UID 12*****41");
+    app.press("account-uid-mask-toggle");
+    assert_eq!(app.text("account-active-uid"), format!("UID {UID}"));
+
+    app.press("account-metric-wishes-card");
+    assert!(app.has("wish-pool-standard"));
+    app.press("nav-account");
+    app.press("account-metric-characters-card");
+    assert!(app.has("roster-character-open-Traveler-Anemo"));
+    app.press("nav-account");
+    app.press("account-metric-artifacts-card");
+    assert!(app.has("inventory-summary"));
+    app.press("nav-account");
+
     assert!(app.has("community-sign-in-calendar-toggle"));
     assert!(app.has("game-sign-in-history-toggle"));
     assert!(!app.has("community-sign-in-calendar"));
@@ -1857,6 +1908,51 @@ fn perf_data_dense_pages_report_mounted_lists_and_filter_cost() -> Result<(), St
         "METRIC growth picker filter={} plans={}",
         perf_summary(&mut filter_ms),
         app.mounted("growth-plan-")
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn account_sidebar_card_and_uid_space_panel_render_honest_states() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    let sidebar_text = app.text("nav-account");
+    assert!(sidebar_text.contains("未登录账号"));
+    assert!(sidebar_text.contains("未授权"));
+
+    app.press("launcher-sidebar-toggle");
+    let collapsed = app.absolute_frame("nav-account");
+    assert_inside(
+        collapsed,
+        app.absolute_frame("launcher-sidebar"),
+        "collapsed nav-account",
+    );
+    app.press("launcher-sidebar-toggle");
+
+    app.press("nav-account");
+    app.press("account-uid-switcher-toggle");
+    app.type_text("game-uid", "123456789");
+    app.press("account-create-uid");
+    assert_eq!(app.text("account-active-uid"), "UID 123456789");
+    assert_eq!(app.text("account-stat-adventure-rank"), "—");
+    assert_eq!(app.text("account-stat-achievements"), "—");
+    assert_eq!(app.text("account-metric-mora-value"), "—");
+    assert_eq!(app.text("account-metric-mora-delta"), "导入背包快照后显示");
+
+    let mut one_snap = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+        db.select_uid("123456789", true)?;
+        let inv = crate::inventory::archive::Inventory {
+            weapons: Vec::new(),
+            artifacts: Vec::new(),
+            materials: std::collections::BTreeMap::from([("Mora".into(), 1_234_567)]),
+        };
+        crate::inventory::save_captured_inventory(db, "123456789", &inv, 1_760_000_000_000)?;
+        Ok(())
+    })?;
+    one_snap.press("nav-account");
+    assert_eq!(
+        one_snap.text("account-metric-mora-delta"),
+        "需 2 份快照对比"
     );
     Ok(())
 }

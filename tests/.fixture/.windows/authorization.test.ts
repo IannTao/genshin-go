@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 test("Windows keyboard reaches removal in reading order, traps Tab, cancels on Enter/Esc, and restores focus", async () => {
   const app = await open("../nsh.json", { width: 1000, height: 960 });
-  await app.press("米游社");
+  await app.press("id:nav-account");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
   await app.waitFor("米游社授权已保存");

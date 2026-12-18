@@ -142,9 +142,9 @@ fn browser(
         revision.get();
         let Some(uid) = profile.get().active_uid else {
             return empty_state(
-                "请在角色资料中选择游戏 UID",
+                "请在账号管理中选择游戏 UID",
                 "选择游戏 UID 后，才能查看该 UID 的背包仓库快照。",
-                Some(primary_button("前往角色资料", {
+                Some(primary_button("前往账号管理", {
                     let open_profile = open_profile.clone();
                     move || open_profile()
                 })),
@@ -1175,7 +1175,7 @@ impl ImportControls {
                     .child(missing_target.then(|| {
                         let open_profile = controls.open_profile.clone();
                         view().child(
-                            action_button("前往角色资料创建 UID 数据空间", move || {
+                            action_button("前往账号管理创建 UID 数据空间", move || {
                                 open_profile();
                             })
                             .test_id("inventory-import-open-profile"),

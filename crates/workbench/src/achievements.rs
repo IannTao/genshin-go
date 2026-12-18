@@ -192,7 +192,7 @@ impl ImportControls {
                         instructions.push(
                             view().child(
                                 control_text(format!(
-                                    "文件声明的 UID 为 {uid}，请先在角色资料中创建该数据空间"
+                                    "文件声明的 UID 为 {uid}，请先在账号管理中创建该数据空间"
                                 ))
                                 .tabular_nums()
                                 .text_color(MUTED_INK),
@@ -203,7 +203,7 @@ impl ImportControls {
                     None if uids.is_empty() => {
                         instructions.push(
                             view().child(
-                                control_text("文件未声明 UID，请先在角色资料中创建 UID 数据空间")
+                                control_text("文件未声明 UID，请先在账号管理中创建 UID 数据空间")
                                     .text_color(MUTED_INK),
                             ),
                         );
@@ -236,7 +236,7 @@ impl ImportControls {
 fn profile_guide_button(controls: &ImportControls) -> View {
     let controls = controls.clone();
     let open_profile = controls.open_profile.clone();
-    button("前往角色资料", move || {
+    button("前往账号管理", move || {
         controls.pending.set(None);
         open_profile();
     })

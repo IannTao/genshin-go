@@ -330,7 +330,8 @@ windowsTest(
   "shows known and unknown inventory chains with history and encyclopedia return",
   async () => {
     const app = await openCaptureApp();
-    await app.press("角色资料");
+    await app.press("id:nav-account");
+    await app.press("id:account-uid-switcher-toggle");
     await app.type("game-uid", "123456789");
     await app.press("创建 UID 数据空间");
     await app.press("id:fixture-seed-inventory");

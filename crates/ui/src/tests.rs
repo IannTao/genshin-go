@@ -1,14 +1,15 @@
 use crate::{
     components::{
         BadgeTone, ConfirmDialogProps, DisclosureProps, DotSize, IconSize, InputWidth,
-        ProgressSize, ProgressTone, StatusTone, StyledInputProps, StyledTooltipProps,
-        TooltipOffset, alert_banner, button, card_button, card_surface, compact_input,
-        confirm_dialog, danger_button, disclosure_section, empty_state, field_row, hairline,
-        icon_button, icon_svg, path_input, pill_badge, primary_button, progress_bar, property_line,
-        property_line_tabular, quiet_badge, reactive_primary_button_with, reactive_tone_badge,
-        search_input, segment_button, segmented_control, selectable_button, status_dot,
-        status_strip, styled_input_with, styled_tooltip, toggle_switch, toggle_switch_with,
-        tone_badge, uid_input,
+        MetricDeltaTone, ProgressSize, ProgressTone, StatusTone, StyledInputProps,
+        StyledTooltipProps, TooltipOffset, alert_banner, button, card_button, card_surface,
+        circular_avatar, compact_input, confirm_dialog, danger_button, disclosure_section,
+        empty_state, field_row, hairline, icon_button, icon_svg, metric_card, metric_card_button,
+        path_input, pill_badge, primary_button, profile_stat_row, progress_bar, property_line,
+        property_line_tabular, quiet_badge, reactive_primary_button_with, reactive_status_dot,
+        reactive_tone_badge, search_input, segment_button, segmented_control, selectable_button,
+        status_dot, status_strip, styled_input_with, styled_tooltip, toggle_switch,
+        toggle_switch_with, tone_badge, uid_input,
     },
     dialog::{DialogContent, ModalDialogProps, PanelDialogProps, modal_dialog, panel_dialog},
     keyboard::{
@@ -670,7 +671,7 @@ fn assert_min_contrast(
 
 #[test]
 fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
-    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 47] = [
+    let pairs: [(&str, AdaptiveColor, AdaptiveColor); 48] = [
         ("正文/卡片", INK, CARD),
         ("正文/画布", INK, PAPER),
         ("正文/顶侧栏", INK, SURFACE),
@@ -718,6 +719,7 @@ fn dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast() {
         ("四星徽标", RARITY_FOUR_INK, RARITY_FOUR_BG),
         ("其他稀有度徽标", RARITY_OTHER_INK, RARITY_OTHER_BG),
         ("弱化徽标", MUTED_INK, SUBTLE_BADGE_BG),
+        ("正向增量/卡片", POSITIVE_BADGE_INK, CARD),
     ];
     for (label, foreground, background) in pairs {
         assert_min_contrast(label, foreground, background, 4.5);
@@ -1357,6 +1359,85 @@ fn reactive_primary_button_keeps_contrast_ink_in_both_themes() -> Result<(), Str
         DARK_SHOWCASE.with(|flag| flag.set(false));
         result?;
     }
+    Ok(())
+}
+
+#[component]
+fn AccountOverviewProbe() -> impl IntoElement {
+    let _focus = KeyboardFocus::install();
+    let avatar = signal(None::<nsh_core::element::ImageSrc>);
+    let dot = signal(StatusTone::Neutral);
+    let clicks = signal(0_u32);
+    view()
+        .w_full()
+        .gap_3()
+        .child(circular_avatar(32.0, move || avatar.get(), "测试头像").test_id("probe-avatar"))
+        .child(reactive_status_dot(DotSize::Small, move || dot.get()).test_id("probe-dot"))
+        .child(profile_stat_row(
+            crate::icons::USER,
+            "冒险等阶",
+            || "60".into(),
+            "probe-stat-value",
+        ))
+        .child(metric_card(
+            "摩拉",
+            || "700万".into(),
+            "probe-mora-value",
+            || ("-169万 较上一份".into(), MetricDeltaTone::Negative),
+            "probe-mora-delta",
+            "probe-mora-card",
+        ))
+        .child(metric_card_button(
+            "祈愿记录",
+            move || format!("{}", clicks.get()),
+            "probe-wish-value",
+            || ("+12 较上一份".into(), MetricDeltaTone::Positive),
+            "probe-wish-delta",
+            "probe-wish-card",
+            move || clicks.update(|count| *count += 1),
+        ))
+        .child(
+            button("切换状态", move || {
+                dot.set(StatusTone::Positive);
+                avatar.set(Some(nsh_core::element::ImageSrc::svg_markup(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"></svg>"#,
+                )));
+            })
+            .test_id("probe-toggle-state"),
+        )
+        .child(when(
+            move || avatar.get().is_some(),
+            || view().test_id("probe-avatar-loaded"),
+        ))
+        .child(when(
+            move || clicks.get() == 1,
+            || view().test_id("probe-clicks-1"),
+        ))
+        .child(when(
+            move || clicks.get() == 2,
+            || view().test_id("probe-clicks-2"),
+        ))
+}
+
+#[test]
+fn overview_primitives_render_avatar_reactive_dot_and_clickable_metric_card() -> Result<(), String>
+{
+    let mut app = UiHarness::open::<AccountOverviewProbe>(1040.0, 720.0);
+    app.assert_within_viewport("probe-avatar", 1040.0)?;
+    app.assert_within_viewport("probe-mora-card", 1040.0)?;
+    app.assert_within_viewport("probe-wish-card", 1040.0)?;
+    assert!(!app.ids.contains_key("probe-avatar-loaded"));
+
+    // First Tab enters the focus ring on the first interactive node (`probe-wish-card`), Enter clicks #1.
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    assert!(app.ids.contains_key("probe-clicks-1"));
+
+    app.press("probe-toggle-state")?;
+    assert!(app.ids.contains_key("probe-avatar-loaded"));
+
+    app.press("probe-wish-card")?;
+    assert!(app.ids.contains_key("probe-clicks-2"));
     Ok(())
 }
 

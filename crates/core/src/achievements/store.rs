@@ -266,7 +266,7 @@ fn decode_record(json: &str) -> Result<Record, DbError> {
 
 pub fn load_records(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Record>, DbError> {
     if !tx.uid_exists(uid)? {
-        return Err("该 UID 数据空间不存在，请先在角色资料中创建".into());
+        return Err("该 UID 数据空间不存在，请先在账号管理中创建".into());
     }
     tx.query_try_collect(
         "SELECT record_json FROM achievement_records

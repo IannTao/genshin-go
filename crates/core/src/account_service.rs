@@ -6,7 +6,7 @@
 //! runtime or blocking worker bridge is involved.
 
 use crate::miyoushe::{self, APP_ID, Method, Request, Transport};
-use crate::model::{Authorization, QrSession, QrStatus};
+use crate::model::{Authorization, QrSession, QrStatus, VerifiedRoleInfo};
 use azure_core::http::{
     Context,
     policies::{Policy, PolicyResult},
@@ -402,15 +402,25 @@ fn authorization_from_exchange(
 
 /// Resolves the unique game UID associated with the scanned authorization.
 pub async fn verify_uid(authorization: &Authorization, device: &str) -> Result<String, String> {
-    let transport = shared_transport()?;
-    within(verify_uid_with(transport, authorization, device)).await
+    verify_role(authorization, device)
+        .await
+        .map(|role| role.uid)
 }
 
-async fn verify_uid_with(
+/// Resolves the unique official game role metadata associated with the scanned authorization.
+pub async fn verify_role(
+    authorization: &Authorization,
+    device: &str,
+) -> Result<VerifiedRoleInfo, String> {
+    let transport = shared_transport()?;
+    within(verify_role_with(transport, authorization, device)).await
+}
+
+async fn verify_role_with(
     transport: &dyn Transport,
     authorization: &Authorization,
     device: &str,
-) -> Result<String, String> {
+) -> Result<VerifiedRoleInfo, String> {
     authorization.validate()?;
     let timestamp = miyoushe::unix_seconds().ok_or("系统时间异常")?;
     // DS2 (client type 5 and 4X salt), as documented for the binding endpoint.
@@ -445,7 +455,7 @@ async fn verify_uid_with(
         })
         .await
         .map_err(|failure| uid_failure(&failure))?;
-    unique_official_uid(&value)
+    unique_official_role(&value)
 }
 
 fn uid_failure(failure: &miyoushe::Failure) -> String {
@@ -464,12 +474,12 @@ fn uid_failure(failure: &miyoushe::Failure) -> String {
     }
 }
 
-fn unique_official_uid(value: &Value) -> Result<String, String> {
+fn unique_official_role(value: &Value) -> Result<VerifiedRoleInfo, String> {
     success(value)?;
     let roles = value["data"]["list"]
         .as_array()
         .ok_or("游戏 UID 响应格式异常")?;
-    let mut uid = None;
+    let mut verified: Option<VerifiedRoleInfo> = None;
     for role in roles {
         if role["game_biz"].as_str() != Some("hk4e_cn") {
             return Err("游戏 UID 响应包含非预期游戏".into());
@@ -484,13 +494,39 @@ fn unique_official_uid(value: &Value) -> Result<String, String> {
             .as_str()
             .ok_or("米游社返回的游戏 UID 无效")?;
         crate::model::validate_uid(candidate).map_err(|_| "米游社返回的游戏 UID 无效")?;
-        if uid.is_some_and(|saved| saved != candidate) {
+        if verified
+            .as_ref()
+            .is_some_and(|saved| saved.uid != candidate)
+        {
             return Err("该米哈游账号对应多个官服游戏 UID，无法验证唯一归属".into());
         }
-        uid = Some(candidate);
+        let nickname = role["nickname"]
+            .as_str()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let region_name = role["region_name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let adventure_rank = role["level"]
+            .as_u64()
+            .and_then(|level| u32::try_from(level).ok())
+            .filter(|level| (1..=60).contains(level));
+        verified = Some(VerifiedRoleInfo {
+            uid: candidate.to_owned(),
+            nickname,
+            region_name,
+            adventure_rank,
+        });
     }
-    uid.map(str::to_owned)
-        .ok_or_else(|| "未查到该米哈游账号的游戏 UID".into())
+    verified.ok_or_else(|| "未查到该米哈游账号的游戏 UID".into())
+}
+
+#[cfg(test)]
+fn unique_official_uid(value: &Value) -> Result<String, String> {
+    unique_official_role(value).map(|role| role.uid)
 }
 
 /// Checks a saved account authorization with the remote `MiYouShe` service.
@@ -669,6 +705,25 @@ mod tests {
         another["game_uid"] = json!("987654321");
         assert!(super::unique_official_uid(&reply(vec![official, another])).is_err());
         assert!(super::unique_official_uid(&json!({"retcode":-100,"data":null})).is_err());
+
+        let detailed = json!({
+            "retcode": 0,
+            "data": {
+                "list": [{
+                    "game_biz": "hk4e_cn",
+                    "game_uid": "123456789",
+                    "is_official": true,
+                    "nickname": "望月旅人",
+                    "region_name": "天空岛",
+                    "level": 60
+                }]
+            }
+        });
+        let role = super::unique_official_role(&detailed)?;
+        assert_eq!(role.uid, "123456789");
+        assert_eq!(role.nickname.as_deref(), Some("望月旅人"));
+        assert_eq!(role.region_name.as_deref(), Some("天空岛"));
+        assert_eq!(role.adventure_rank, Some(60));
         Ok(())
     }
 

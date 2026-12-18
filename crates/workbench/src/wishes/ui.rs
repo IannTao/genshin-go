@@ -438,7 +438,7 @@ impl ImportControls {
                         .child(
                             control_text(format!("请先创建 UID {uid} 的数据空间")).tabular_nums(),
                         )
-                        .child(button("前往角色资料", move || {
+                        .child(button("前往账号管理", move || {
                             controls.open_profile_action();
                         }))
                 }
@@ -449,7 +449,7 @@ impl ImportControls {
                     view()
                         .gap_2()
                         .child(control_text("文件 UID 无法识别，请先创建一个 UID 数据空间"))
-                        .child(button("前往角色资料", move || {
+                        .child(button("前往账号管理", move || {
                             controls.open_profile_action();
                         }))
                 } else {
@@ -806,8 +806,8 @@ fn module_body(args: ModuleBodyArgs) -> View {
             let open_profile = args.open_profile.clone();
             return empty_state(
                 "尚未选择游戏 UID",
-                "下一步：前往「角色资料」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入 UIGF 祈愿记录。",
-                Some(primary_button("前往角色资料", move || open_profile())),
+                "下一步：前往「账号管理」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入 UIGF 祈愿记录。",
+                Some(primary_button("前往账号管理", move || open_profile())),
             )
             .test_id("wishes-empty-state");
         };

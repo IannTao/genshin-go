@@ -754,9 +754,8 @@ impl PageHarness {
     fn expected_page_max_width(nav_test_id: &str) -> f32 {
         match nav_test_id {
             "nav-settings" => genshin_go_ui::spacing::CONTENT_NARROW_MAX_WIDTH,
-            "nav-wishes" | "nav-inventory" | "nav-achievements" | "nav-encyclopedia" => {
-                genshin_go_ui::spacing::CONTENT_WIDE_MAX_WIDTH
-            }
+            "nav-account" | "nav-wishes" | "nav-inventory" | "nav-achievements"
+            | "nav-encyclopedia" => genshin_go_ui::spacing::CONTENT_WIDE_MAX_WIDTH,
             _ => genshin_go_ui::spacing::CONTENT_MAX_WIDTH,
         }
     }
@@ -993,7 +992,13 @@ pub(super) fn shell_layout(
                 .flex_1()
                 .min_h(px(0.0))
                 .flex_row()
-                .child(super::sidebar::sidebar(page, appearance, has_desktop, None))
+                .child(super::sidebar::sidebar(
+                    page,
+                    appearance,
+                    has_desktop,
+                    None,
+                    &super::sidebar::AccountSidebarState::unauthenticated(),
+                ))
                 .child(vertical_hairline())
                 .child(
                     view()
@@ -1275,6 +1280,43 @@ impl MiyoushePort for TestMiyoushe {
                 ("Mora".to_owned(), 500),
                 ("Wolfhook".to_owned(), 42),
             ]))
+        })
+    }
+
+    fn verify_role(
+        &self,
+        _authorization: crate::accounts::Authorization,
+        _device_id: String,
+    ) -> crate::accounts::AccountOperation<crate::accounts::VerifiedRoleInfo> {
+        Box::pin(async move {
+            Ok(crate::accounts::VerifiedRoleInfo {
+                uid: "123450541".into(),
+                nickname: Some("望月旅人".into()),
+                region_name: Some("天空岛".into()),
+                adventure_rank: Some(60),
+            })
+        })
+    }
+
+    fn fetch_account_profile(
+        &self,
+        request: genshin_go_core::miyoushe::game_record::GameRecordRequest,
+    ) -> genshin_go_core::miyoushe::game_record::GameRecordOperation {
+        Box::pin(async move {
+            Ok(genshin_go_core::model::AccountProfileCache {
+                uid: request.account.uid,
+                nickname: Some("望月旅人".into()),
+                region_name: Some("天空岛".into()),
+                avatar_url: None,
+                adventure_rank: Some(60),
+                active_days: Some(820),
+                achievement_number: Some(1280),
+                avatar_number: Some(68),
+                full_fetter_avatar_num: Some(26),
+                spiral_abyss: Some("12-3".into()),
+                role_combat_round: Some(10),
+                updated_at: 1_700_000_000,
+            })
         })
     }
 }

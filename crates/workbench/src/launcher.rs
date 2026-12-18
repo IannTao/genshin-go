@@ -12,7 +12,7 @@ pub(crate) mod page_harness;
 #[path = "launcher/presets/tests.rs"]
 mod presets;
 mod settings;
-mod sidebar;
+pub(crate) mod sidebar;
 #[cfg(test)]
 mod tests;
 mod topbar;
@@ -171,6 +171,25 @@ pub trait MiyoushePort {
         Box::pin(async { Err("当前仅支持 Windows 账号归属验证".into()) })
     }
 
+    /// Resolves the official game role metadata associated with the scanned authorization.
+    fn verify_role(
+        &self,
+        authorization: crate::accounts::Authorization,
+        device_id: String,
+    ) -> crate::accounts::AccountOperation<genshin_go_core::model::VerifiedRoleInfo> {
+        let operation = self.verify_uid(authorization, device_id);
+        Box::pin(async move {
+            operation
+                .await
+                .map(|uid| genshin_go_core::model::VerifiedRoleInfo {
+                    uid,
+                    nickname: None,
+                    region_name: None,
+                    adventure_rank: None,
+                })
+        })
+    }
+
     /// Checks a saved account authorization with the remote `MiYouShe` service.
     fn check_authorization(
         &self,
@@ -178,6 +197,20 @@ pub trait MiyoushePort {
         _device_id: String,
     ) -> crate::accounts::AccountOperation<bool> {
         Box::pin(async { Err("当前仅支持 Windows 授权验证".into()) })
+    }
+
+    /// Fetches the battle chronicle overview for the authorized account's UID.
+    fn fetch_account_profile(
+        &self,
+        _request: genshin_go_core::miyoushe::game_record::GameRecordRequest,
+    ) -> genshin_go_core::miyoushe::game_record::GameRecordOperation {
+        Box::pin(async {
+            Err(
+                genshin_go_core::miyoushe::game_record::GameRecordFailure::Other(
+                    "当前仅支持 Windows 米游社战绩同步".into(),
+                ),
+            )
+        })
     }
 
     /// Samples the shared sign-in clock (Beijing day and cumulative suspend time).
@@ -640,7 +673,7 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
 pub(crate) enum Page {
     Home,
     Game,
-    Community,
+    Account,
     Profile,
     #[cfg(target_os = "windows")]
     Wishes,
@@ -664,7 +697,6 @@ impl Page {
     const MAIN: &'static [Self] = &[
         Self::Home,
         Self::Game,
-        Self::Community,
         Self::Profile,
         #[cfg(target_os = "windows")]
         Self::Wishes,
@@ -688,10 +720,10 @@ impl Page {
                 icon: icons::GAMEPAD,
                 label: "游戏管理",
             },
-            Self::Community => PageMeta {
-                test_id: "nav-community",
-                icon: icons::CALENDAR,
-                label: "米游社",
+            Self::Account => PageMeta {
+                test_id: "nav-account",
+                icon: icons::USER,
+                label: "账号管理",
             },
             Self::Profile => PageMeta {
                 test_id: "nav-profile",
@@ -747,11 +779,13 @@ impl Page {
         match self {
             Self::Settings => CONTENT_NARROW_MAX_WIDTH,
             #[cfg(target_os = "windows")]
-            Self::Wishes | Self::Inventory | Self::Achievements | Self::Encyclopedia => {
-                CONTENT_WIDE_MAX_WIDTH
-            }
+            Self::Account
+            | Self::Wishes
+            | Self::Inventory
+            | Self::Achievements
+            | Self::Encyclopedia => CONTENT_WIDE_MAX_WIDTH,
             #[cfg(not(target_os = "windows"))]
-            Self::Encyclopedia => CONTENT_WIDE_MAX_WIDTH,
+            Self::Account | Self::Encyclopedia => CONTENT_WIDE_MAX_WIDTH,
             _ => CONTENT_MAX_WIDTH,
         }
     }
@@ -779,6 +813,10 @@ struct WorkbenchSession {
     profile: Signal<crate::profile::Profile>,
     profile_error: Option<String>,
     revisions: RoleDataRevisions,
+    community_sign_in: crate::community_sign_in::CommunitySignIn,
+    game_sign_in: crate::game_sign_in::GameSignIn,
+    account_controls: crate::accounts::AccountControls,
+    account_overview: crate::accounts::AccountOverviewSession,
     settings: SettingsRuntime,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
     image_cache: Option<crate::image_cache::ImageCache>,
@@ -1002,7 +1040,7 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
     let page = signal(if desktop.is_some() {
         Page::Home
     } else {
-        Page::Community
+        Page::Account
     });
     let appearance = settings.preferences();
     let library = library_links(page);
@@ -1074,6 +1112,17 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         game_proxy.clone(),
         encyclopedia.clone(),
     );
+    let (community_sign_in, game_sign_in) = sign_in_sessions(&local_db, &miyoushe, profile);
+    let account_controls = crate::accounts::AccountControls::new(profile);
+    let account_overview = crate::accounts::AccountOverviewSession::new(
+        local_db.clone(),
+        miyoushe.clone(),
+        profile,
+        revisions,
+        #[cfg(target_os = "windows")]
+        image_cache.clone(),
+    );
+    let account_sidebar = account_overview.sidebar_state(&community_sign_in, &game_sign_in);
     let session = WorkbenchSession {
         page,
         appearance,
@@ -1082,6 +1131,10 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         profile,
         profile_error,
         revisions,
+        community_sign_in,
+        game_sign_in,
+        account_controls,
+        account_overview,
         settings,
         encyclopedia,
         image_cache,
@@ -1105,7 +1158,13 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
                 .flex_1()
                 .min_h(px(0.0))
                 .flex_row()
-                .child(sidebar(page, appearance, has_desktop, download_status))
+                .child(sidebar(
+                    page,
+                    appearance,
+                    has_desktop,
+                    download_status,
+                    &account_sidebar,
+                ))
                 .child(vertical_hairline())
                 .child(content),
         )
@@ -1196,6 +1255,10 @@ fn workbench_content(
         profile,
         profile_error,
         revisions,
+        community_sign_in,
+        game_sign_in,
+        account_controls,
+        account_overview,
         settings: settings_runtime,
         encyclopedia,
         image_cache,
@@ -1206,12 +1269,15 @@ fn workbench_content(
         #[cfg(target_os = "windows")]
         auto_wear,
     } = session;
-    let community_db = local_db.clone();
-    let community_miyoushe = miyoushe.clone();
-    let community_error = profile_error.clone();
+    let account_db = local_db.clone();
+    let account_miyoushe = miyoushe.clone();
+    let account_error = profile_error.clone();
+    let header_db = local_db.clone();
+    let header_miyoushe = miyoushe.clone();
+    let header_overview = account_overview.clone();
+    let header_community = community_sign_in.clone();
+    let header_game = game_sign_in.clone();
     let profile_db = local_db.clone();
-    let (community_sign_in, game_sign_in) =
-        sign_in_sessions(&community_db, &community_miyoushe, profile);
     #[cfg(target_os = "windows")]
     let records = record_pages(
         page,
@@ -1220,7 +1286,7 @@ fn workbench_content(
         profile,
         revisions,
         encyclopedia.clone(),
-        community_miyoushe.clone(),
+        miyoushe.clone(),
         &library.open,
     );
     #[cfg(not(target_os = "windows"))]
@@ -1252,18 +1318,35 @@ fn workbench_content(
     #[cfg(target_os = "windows")]
     let has_desktop = desktop.is_some();
     root = root
-        .child(panel(page, Page::Community, appearance, || {
-            view()
-                .gap_4()
-                .child(community_error.map(control_text))
-                .child(crate::accounts::community_page(
-                    community_db,
-                    community_miyoushe,
-                    profile,
-                    &community_sign_in,
-                    &game_sign_in,
+        .child(panel_with_actions(
+            page,
+            Page::Account,
+            appearance,
+            move || {
+                Some(crate::accounts::account_header_actions(
+                    account_controls,
+                    header_db,
+                    header_miyoushe,
+                    header_overview,
+                    &header_community,
+                    &header_game,
                 ))
-        }))
+            },
+            || {
+                view().gap_4().child(account_error.map(control_text)).child(
+                    crate::accounts::account_page(
+                        account_controls,
+                        account_db,
+                        account_miyoushe,
+                        page,
+                        revisions,
+                        account_overview,
+                        &community_sign_in,
+                        &game_sign_in,
+                    ),
+                )
+            },
+        ))
         .child(profile_panel(
             page,
             appearance,
@@ -1339,11 +1422,12 @@ fn profile_panel(
     #[cfg(target_os = "windows")]
     let growth_db = profile_db.clone();
     #[cfg(not(target_os = "windows"))]
-    let _ = (&page, &game_proxy);
+    let _ = (&profile_db, &revisions, &game_proxy);
     #[cfg(target_os = "windows")]
     let roster_encyclopedia = encyclopedia.clone();
     let open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)> =
         Rc::new(move |entry| library_open(Page::Profile, entry));
+    let open_account: Rc<dyn Fn()> = Rc::new(move || page.set(Page::Account));
     panel(page, Page::Profile, appearance, || {
         #[cfg(target_os = "windows")]
         let panels = Some(crate::profile::ProfilePanels {
@@ -1378,7 +1462,7 @@ fn profile_panel(
         });
         #[cfg(not(target_os = "windows"))]
         let panels = None::<crate::profile::ProfilePanels>;
-        crate::profile::spaces(profile_db, profile, revisions, profile_error, panels)
+        crate::profile::spaces(profile, profile_error, panels, &open_account)
     })
 }
 
@@ -1442,7 +1526,7 @@ fn record_pages(
                 db: wishes_db,
                 profile,
                 revision: revisions.wishes,
-                open_profile: Rc::new(move || page.set(Page::Profile)),
+                open_profile: Rc::new(move || page.set(Page::Account)),
                 overview_columns: Rc::new(move || appearance.wish_overview_columns()),
                 encyclopedia: wishes_encyclopedia,
                 open_library: wishes_library_open,
@@ -1458,7 +1542,7 @@ fn record_pages(
                         revision: revisions.inventory,
                         encyclopedia: inventory_encyclopedia.clone(),
                         miyoushe: miyoushe.clone(),
-                        open_profile: Rc::new(move || page.set(Page::Profile)),
+                        open_profile: Rc::new(move || page.set(Page::Account)),
                         open_library: inventory_library_open.clone(),
                     })
                 },
@@ -1470,7 +1554,7 @@ fn record_pages(
                 profile,
                 revision: revisions.achievements,
                 is_narrow: Rc::new(move || appearance.narrow_content()),
-                open_profile: Rc::new(move || page.set(Page::Profile)),
+                open_profile: Rc::new(move || page.set(Page::Account)),
                 encyclopedia,
             })
         }),

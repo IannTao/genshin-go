@@ -26,8 +26,13 @@ use url::Url;
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const INDEX_FILE: &str = "index.json";
 const OBJECTS_DIR: &str = "objects";
-const TRUSTED_HOST_SUFFIXES: [&str; 4] =
-    ["mihoyo.com", "hoyoverse.com", "hoyolab.com", "yuanshen.com"];
+const TRUSTED_HOST_SUFFIXES: [&str; 5] = [
+    "mihoyo.com",
+    "miyoushe.com",
+    "hoyoverse.com",
+    "hoyolab.com",
+    "yuanshen.com",
+];
 const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "gif", "webp"];
 
 /// Selects one of the user-selectable image cache size limits.

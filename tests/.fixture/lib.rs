@@ -1,4 +1,7 @@
-use genshin_go_workbench::accounts::{AccountOperation, Authorization, QrSession, QrStatus};
+use genshin_go_workbench::accounts::{
+    AccountOperation, AccountProfileCache, Authorization, GameRecordOperation, GameRecordRequest,
+    QrSession, QrStatus, VerifiedRoleInfo,
+};
 use genshin_go_workbench::community_sign_in::{Operation, Reward, SignInRequest, SignInResult};
 use genshin_go_workbench::game_install::{
     DirectoryTaskControl, DirectoryTaskKind, DirectoryTaskOperation, DirectoryTaskReport,
@@ -192,6 +195,22 @@ impl MiyoushePort for Environment {
         })
     }
 
+    fn verify_role(
+        &self,
+        authorization: Authorization,
+        device_id: String,
+    ) -> AccountOperation<VerifiedRoleInfo> {
+        let operation = self.verify_uid(authorization, device_id);
+        Box::pin(async move {
+            operation.await.map(|uid| VerifiedRoleInfo {
+                uid,
+                nickname: Some("望月旅人".into()),
+                region_name: Some("天空岛".into()),
+                adventure_rank: Some(60),
+            })
+        })
+    }
+
     fn poll_qr(&self, _qr: QrSession) -> AccountOperation<QrStatus> {
         let status = self.qr_status.get_untracked();
         let account = self.next_account.get_untracked();
@@ -228,6 +247,25 @@ impl MiyoushePort for Environment {
                 url: "https://user.mihoyo.com/fixture".into(),
                 ticket: "fixture".into(),
                 device: "fixture".into(),
+            })
+        })
+    }
+
+    fn fetch_account_profile(&self, request: GameRecordRequest) -> GameRecordOperation {
+        Box::pin(async move {
+            Ok(AccountProfileCache {
+                uid: request.account.uid,
+                nickname: Some("望月旅人".into()),
+                region_name: Some("天空岛".into()),
+                avatar_url: None,
+                adventure_rank: Some(60),
+                active_days: Some(820),
+                achievement_number: Some(1280),
+                avatar_number: Some(68),
+                full_fetter_avatar_num: Some(26),
+                spiral_abyss: Some("12-3".into()),
+                role_combat_round: Some(10),
+                updated_at: 1_700_000_000,
             })
         })
     }

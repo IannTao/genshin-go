@@ -285,7 +285,7 @@ fn sign_in_card(
         ))
         .child(
             view().flex_row().flex_wrap().gap_2().child(
-                home_button("进入米游社", move || page.set(Page::Community))
+                home_button("进入账号管理", move || page.set(Page::Account))
                     .test_id("home-signin-open"),
             ),
         )
@@ -326,7 +326,7 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    home_button("打开角色资料", move || page.set(Page::Profile))
+                    home_button("管理游戏 UID", move || page.set(Page::Account))
                         .test_id("home-current-profile"),
                 )
                 .child(

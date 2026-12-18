@@ -1095,3 +1095,205 @@ fn atomic_write_uses_neutral_temp_names_and_cleans_up_on_sqlite_read_error()
     );
     Ok(())
 }
+
+#[test]
+fn account_profile_cache_merges_partial_updates_and_survives_history_delete()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::model::AccountProfileCache;
+
+    let temp = TempDb::open("genshin-go-profile-cache")?;
+    assert!(temp.load_account_profile_cache("invalid").is_err());
+    assert_eq!(temp.load_account_profile_cache("123456789")?, None);
+
+    let full = AccountProfileCache {
+        uid: "123456789".into(),
+        nickname: Some("望月旅人".into()),
+        region_name: Some("天空岛".into()),
+        avatar_url: Some("https://upload-os-bbs.mihoyo.com/avatar.png".into()),
+        adventure_rank: Some(60),
+        active_days: Some(900),
+        achievement_number: Some(1500),
+        avatar_number: Some(70),
+        full_fetter_avatar_num: Some(26),
+        spiral_abyss: Some("12-3".into()),
+        role_combat_round: Some(10),
+        updated_at: 1_700_000_100,
+    };
+    temp.save_account_profile_cache(&full)?;
+    assert_eq!(
+        temp.load_account_profile_cache("123456789")?,
+        Some(full.clone())
+    );
+
+    // A partial fallback keeps existing nickname, avatar, and chronicle stats.
+    let partial = AccountProfileCache {
+        uid: "123456789".into(),
+        nickname: Some("新昵称".into()),
+        region_name: None,
+        avatar_url: None,
+        adventure_rank: Some(60),
+        active_days: None,
+        achievement_number: None,
+        avatar_number: None,
+        full_fetter_avatar_num: None,
+        spiral_abyss: None,
+        role_combat_round: None,
+        updated_at: 1_700_000_200,
+    };
+    temp.save_account_profile_cache(&partial)?;
+    let merged = temp
+        .load_account_profile_cache("123456789")?
+        .ok_or("missing merged cache")?;
+    assert_eq!(merged.nickname.as_deref(), Some("新昵称"));
+    assert_eq!(merged.avatar_url, full.avatar_url);
+    assert_eq!(merged.spiral_abyss.as_deref(), Some("12-3"));
+    assert_eq!(merged.updated_at, 1_700_000_200);
+
+    // Deleting UID history keeps the UID space and cached profile metadata intact.
+    temp.delete_uid_history("123456789")?;
+    assert_eq!(temp.load_account_profile_cache("123456789")?, Some(merged));
+    Ok(())
+}
+
+fn test_weapon(key: &str) -> crate::inventory::archive::Weapon {
+    crate::inventory::archive::Weapon {
+        key: key.into(),
+        level: 90,
+        ascension: 6,
+        refinement: 1,
+        location: None,
+        lock: Some(false),
+        extra: std::collections::BTreeMap::new(),
+    }
+}
+
+fn test_artifact(set_key: &str, rarity: u8) -> crate::inventory::archive::Artifact {
+    crate::inventory::archive::Artifact {
+        set_key: set_key.into(),
+        slot_key: "flower".into(),
+        rarity,
+        main_stat_key: "hp".into(),
+        level: 0,
+        substats: Vec::new(),
+        unactivated_substats: Vec::new(),
+        location: None,
+        lock: Some(false),
+        extra: std::collections::BTreeMap::new(),
+    }
+}
+
+fn seed_overview_follow_up(temp: &TempDb, uid: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::inventory::archive::Inventory;
+    use std::collections::BTreeMap;
+
+    let second = Inventory {
+        weapons: vec![test_weapon("DullBlade"), test_weapon("AquilaFavonia")],
+        artifacts: vec![
+            test_artifact("GladiatorsFinale", 5),
+            test_artifact("Instructor", 4),
+            test_artifact("Adventurer", 3),
+        ],
+        materials: BTreeMap::from([("Mora".into(), 7_000_000)]),
+    };
+    crate::inventory::save_captured_inventory(temp, uid, &second, 1_760_000_100_000)?;
+    crate::roster::save_captured(
+        temp,
+        uid,
+        &[crate::roster::Character {
+            guid: None,
+            config_id: None,
+            key: "Traveler".into(),
+            element: Some("Anemo".into()),
+            level: 90,
+            ascension: 6,
+            constellation: 6,
+            talent: crate::roster::Talent {
+                auto: 9,
+                skill: 9,
+                burst: 9,
+            },
+        }],
+        1_760_000_000_000,
+        1_760_000_100_000,
+    )?;
+    crate::achievements::store::save_captured_completions(temp, uid, &[80_001, 80_002])?;
+    temp.write(|tx| {
+        tx.execute(
+            "INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
+             VALUES (?1, '1', '2026-10-01 08:00:00', '{}'),
+                    (?1, '2', '2026-10-01 08:01:00', '{}')",
+            [uid],
+        )?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn overview_metrics_track_counts_snapshot_deltas_and_history_reset()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::inventory::archive::Inventory;
+    use std::collections::BTreeMap;
+
+    const UID: &str = "123456789";
+    let temp = TempDb::with_uids("genshin-go-overview-metrics", &[UID])?;
+    assert!(temp.load_uid_overview_metrics("invalid").is_err());
+
+    let empty = temp.load_uid_overview_metrics(UID)?;
+    assert_eq!(empty.snapshot_count, 0);
+    assert_eq!(empty.mora, None);
+    assert_eq!(empty.mora_delta, None);
+    assert_eq!(empty.wish_count, 0);
+    assert_eq!(empty.local_character_count, None);
+    assert_eq!(empty.local_achievement_count, 0);
+
+    let first = Inventory {
+        weapons: vec![test_weapon("DullBlade")],
+        artifacts: vec![
+            test_artifact("GladiatorsFinale", 5),
+            test_artifact("Instructor", 4),
+            test_artifact("Instructor", 4),
+            test_artifact("Adventurer", 3),
+        ],
+        materials: BTreeMap::from([("Mora".into(), 8_690_000)]),
+    };
+    crate::inventory::save_captured_inventory(&temp, UID, &first, 1_760_000_000_000)?;
+
+    let single = temp.load_uid_overview_metrics(UID)?;
+    assert_eq!(single.snapshot_count, 1);
+    assert_eq!(single.mora, Some(8_690_000));
+    assert_eq!(single.mora_delta, None);
+    assert_eq!(single.weapon_count, Some(1));
+    assert_eq!(single.weapon_delta, None);
+    assert_eq!(single.artifact_total, Some(4));
+    assert_eq!(single.artifact_four_star, Some(2));
+    assert_eq!(single.artifact_three_star, Some(1));
+    assert_eq!(single.artifact_delta, None);
+
+    seed_overview_follow_up(&temp, UID)?;
+
+    let updated = temp.load_uid_overview_metrics(UID)?;
+    assert_eq!(updated.snapshot_count, 2);
+    assert_eq!(updated.mora, Some(7_000_000));
+    assert_eq!(updated.mora_delta, Some(-1_690_000));
+    assert_eq!(updated.weapon_count, Some(2));
+    assert_eq!(updated.weapon_delta, Some(1));
+    assert_eq!(updated.artifact_total, Some(3));
+    assert_eq!(updated.artifact_delta, Some(-1));
+    assert_eq!(updated.artifact_four_star, Some(1));
+    assert_eq!(updated.artifact_three_star, Some(1));
+    assert_eq!(updated.artifact_four_delta, Some(-1));
+    assert_eq!(updated.artifact_three_delta, Some(0));
+    assert_eq!(updated.local_character_count, Some(1));
+    assert_eq!(updated.wish_count, 2);
+    assert_eq!(updated.local_achievement_count, 2);
+
+    temp.delete_uid_history(UID)?;
+    let cleared = temp.load_uid_overview_metrics(UID)?;
+    assert_eq!(cleared.snapshot_count, 0);
+    assert_eq!(cleared.mora, None);
+    assert_eq!(cleared.wish_count, 0);
+    assert_eq!(cleared.local_character_count, None);
+    assert_eq!(cleared.local_achievement_count, 0);
+    Ok(())
+}

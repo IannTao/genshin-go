@@ -287,9 +287,9 @@ pub(super) fn section(context: Context) -> View {
         let Some(uid) = profile.get().active_uid else {
             let open_profile = open_profile.clone();
             return empty_state(
-                "请在角色资料中创建或选择游戏 UID",
+                "请在账号管理中创建或选择游戏 UID",
                 "选择游戏 UID 后，才能查看并记录该 UID 的成就进度。",
-                Some(primary_button("前往角色资料", move || open_profile())),
+                Some(primary_button("前往账号管理", move || open_profile())),
             )
             .test_id("achievements-empty-state");
         };

@@ -7,6 +7,8 @@
 #[doc(hidden)]
 pub mod community_sign_in;
 #[doc(hidden)]
+pub mod game_record;
+#[doc(hidden)]
 pub mod game_sign_in;
 #[doc(hidden)]
 pub mod materials;
