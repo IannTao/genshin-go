@@ -8,21 +8,26 @@
     gameVersion 与 sourceRevision（格式为
     animeGameData@<sha>;genshinDb@<sha>;snapMetadata@<sha>），再以 git ls-remote
     读取三个上游默认分支 HEAD。上游全部未变化时直接成功退出：不构建、不克隆、
-    不提交。
+    不提交，但仍会核对两个 GitHub Release（genshin-db / game-data）的版本化资产
+    与仓库 assets/ 是否一致，缺失或 SHA-256 不一致时自动补发。
 
     任一上游 HEAD 变化时，使用 blobless + sparse checkout 只检出 genshin-data-gen
     实际读取的目录与文件（避免检出上游仓库里与生成无关的大体积历史与资源），
     依次运行 build、verify --repository、pack、verify --dist --release-minimums。
     四个产物复制到 assets/ 后仅在内容实际变化时提交到 main，并在推送前
     fetch + rebase origin/main；rebase 冲突或任何一步失败都会非零退出。
+    推送成功后（或上游无更新但 Release 资产缺失/不一致时）复用
+    publish-encyclopedia-v3.ps1 与 publish-game-data.ps1 发布对应数据包：
+    仅对不一致的包调用 -Apply，发布后复核 Release 资产 SHA-256 与 assets/ 一致；
+    发布失败会明确报错并以非零退出码中止。
 
     观测枢快照不在每日自动更新范围内：数据产物保持与现有仓库构建一致的纯三源输入。
 
 .PARAMETER CheckOnly
-    只读取上游 HEAD 并与仓库记录比较，不克隆、不生成、不提交。
+    只读取上游 HEAD 并与仓库记录比较，不克隆、不生成、不提交，也不检查或发布 Release。
 
 .PARAMETER NoPush
-    创建本地提交但不 fetch/rebase/push；仅用于本地演练。
+    创建本地提交但不 fetch/rebase/push，并跳过 Release 资产核对与发布；仅用于本地演练。
 
 .PARAMETER GameVersion
     写入产物的 gameVersion；默认沿用 assets/game-data-v2.json 的当前值。
@@ -45,6 +50,19 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 $script:SourceKeys = @('animeGameData', 'genshinDb', 'snapMetadata')
+$script:ReleaseRepository = 'IannTao/genshin-go'
+$script:ReleasePacks = @(
+    [pscustomobject]@{
+        Tag = 'genshin-db'
+        Publisher = 'publish-encyclopedia-v3.ps1'
+        Assets = @('encyclopedia-v3.json', 'encyclopedia-v3.json.deflate')
+    }
+    [pscustomobject]@{
+        Tag = 'game-data'
+        Publisher = 'publish-game-data.ps1'
+        Assets = @('game-data-v2.json', 'game-data-v2.json.deflate')
+    }
+)
 
 $animeExcelFiles = @(
     'AvatarExcelConfigData.json',
@@ -349,6 +367,207 @@ function Initialize-UpstreamCheckout {
     return $head
 }
 
+function Get-Sha256Hex {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "缺少文件：$Path"
+    }
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Get-LocalAssetHashes {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$AssetsDirectory,
+        [Parameter(Mandatory)]
+        [string[]]$Names
+    )
+
+    $hashes = @{}
+    foreach ($name in $Names) {
+        $hashes[$name] = Get-Sha256Hex (Join-Path $AssetsDirectory $name)
+    }
+    return $hashes
+}
+
+function ConvertFrom-ReleaseAssetsJson {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()]
+        [string]$Json
+    )
+
+    $assets = @{}
+    if ([string]::IsNullOrWhiteSpace($Json)) {
+        return $assets
+    }
+    $document = $Json | ConvertFrom-Json
+    if ($null -eq $document -or $null -eq $document.assets) {
+        return $assets
+    }
+    foreach ($asset in @($document.assets)) {
+        if ($null -eq $asset) { continue }
+        $name = [string]$asset.name
+        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+        $digest = [string]$asset.digest
+        $value = ''
+        if ($digest -match '^sha256:([0-9a-fA-F]{64})$') {
+            $value = $Matches[1].ToLowerInvariant()
+        }
+        $assets[$name] = $value
+    }
+    return $assets
+}
+
+function Get-RemoteReleaseAssets {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Tag,
+        [Parameter(Mandatory)]
+        [string]$RepositorySlug
+    )
+
+    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+        throw '未找到 gh CLI，无法核对或发布 GitHub Release 资产'
+    }
+    $output = & gh release view $Tag --repo $RepositorySlug --json assets 2>&1
+    $code = $LASTEXITCODE
+    $text = (@($output | ForEach-Object { [string]$_ }) -join "`n").Trim()
+    if ($code -ne 0) {
+        Write-Warning "读取 $RepositorySlug 的 $Tag Release 资产失败（退出码 $code）：$text；按资产缺失处理并尝试发布补齐"
+        return @{ Exists = $false; Assets = @{}; Error = $text }
+    }
+    return @{
+        Exists = $true
+        Assets = (ConvertFrom-ReleaseAssetsJson -Json $text)
+        Error = ''
+    }
+}
+
+function Get-ReleasePackPlan {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [pscustomobject]$Pack,
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]$LocalHashes,
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]$RemoteAssets
+    )
+
+    $reasons = @()
+    foreach ($name in $Pack.Assets) {
+        if (-not $LocalHashes.Contains($name)) {
+            throw "本地缺少待发布资产哈希：$name"
+        }
+        $local = [string]$LocalHashes[$name]
+        if (-not $RemoteAssets.Contains($name)) {
+            $reasons += "$name 缺失"
+            continue
+        }
+        $remote = [string]$RemoteAssets[$name]
+        if ([string]::IsNullOrWhiteSpace($remote)) {
+            $reasons += "$name 缺少 Release SHA-256 摘要"
+        } elseif ($remote -ne $local) {
+            $reasons += "$name SHA-256 不一致（本地 $local，Release $remote）"
+        }
+    }
+    return [pscustomobject]@{
+        Tag = [string]$Pack.Tag
+        Publisher = [string]$Pack.Publisher
+        Assets = @($Pack.Assets)
+        NeedsPublish = ($reasons.Count -gt 0)
+        Reasons = @($reasons)
+    }
+}
+
+function Sync-ReleaseAssets {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Repository,
+        [string]$RepositorySlug = $script:ReleaseRepository,
+        [scriptblock]$ReadRemoteAssets = $null,
+        [scriptblock]$PublishPack = $null
+    )
+
+    $assetsSource = Join-Path $Repository 'assets'
+    $stageRoot = Join-Path ([IO.Path]::GetTempPath()) ('genshin-go-release-stage-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
+    try {
+        $assetNames = @($script:ReleasePacks | ForEach-Object { $_.Assets })
+        foreach ($name in $assetNames) {
+            $source = Join-Path $assetsSource $name
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+                throw "仓库 assets 缺少待发布资产：$source"
+            }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $stageRoot $name) -Force
+        }
+        $localHashes = Get-LocalAssetHashes -AssetsDirectory $stageRoot -Names $assetNames
+
+        Write-Host '核对 Release 版本化资产与仓库 assets/（SHA-256）...'
+        foreach ($pack in $script:ReleasePacks) {
+            if ($null -eq $ReadRemoteAssets) {
+                $remoteAssets = (Get-RemoteReleaseAssets -Tag $pack.Tag -RepositorySlug $RepositorySlug).Assets
+            } else {
+                $remoteAssets = & $ReadRemoteAssets $pack.Tag
+            }
+            if ($null -eq $remoteAssets) { $remoteAssets = @{} }
+            $plan = Get-ReleasePackPlan -Pack $pack -LocalHashes $localHashes -RemoteAssets $remoteAssets
+            if (-not $plan.NeedsPublish) {
+                Write-Host "  $($pack.Tag): 无需发布，Release 资产与 assets 一致。"
+                continue
+            }
+
+            Write-Host "  $($pack.Tag): 需要发布（$($plan.Reasons -join '；')）"
+            $publisherPath = Join-Path $PSScriptRoot $pack.Publisher
+            if (-not (Test-Path -LiteralPath $publisherPath -PathType Leaf)) {
+                throw "找不到发布脚本：$publisherPath"
+            }
+            try {
+                if ($null -eq $PublishPack) {
+                    $pwsh = Get-Command pwsh -ErrorAction SilentlyContinue
+                    if ($null -eq $pwsh) {
+                        throw '未找到 pwsh（PowerShell 7）'
+                    }
+                    & $pwsh.Source -NoProfile -File $publisherPath -Dist $stageRoot -Apply
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "发布脚本 $($pack.Publisher) 返回非零退出码 $LASTEXITCODE"
+                    }
+                } else {
+                    & $PublishPack $plan $stageRoot $publisherPath
+                }
+            } catch {
+                $detail = $_.Exception.Message
+                throw "自动发布 $($pack.Tag) 失败：$detail。修复后可在本地执行 pwsh -NoProfile -File ./scripts/$($pack.Publisher) -Dist <dist目录> -Apply 手动补发，并用 gh release view $($pack.Tag) --repo $RepositorySlug --json assets 核对。"
+            }
+
+            if ($null -eq $ReadRemoteAssets) {
+                $afterAssets = (Get-RemoteReleaseAssets -Tag $pack.Tag -RepositorySlug $RepositorySlug).Assets
+            } else {
+                $afterAssets = & $ReadRemoteAssets $pack.Tag
+            }
+            if ($null -eq $afterAssets) { $afterAssets = @{} }
+            $afterPlan = Get-ReleasePackPlan -Pack $pack -LocalHashes $localHashes -RemoteAssets $afterAssets
+            if ($afterPlan.NeedsPublish) {
+                throw "自动发布 $($pack.Tag) 后复核 Release 资产仍不一致：$($afterPlan.Reasons -join '；')。请人工执行 pwsh -NoProfile -File ./scripts/$($pack.Publisher) -Dist <dist目录> -Apply 补发并核对。"
+            }
+            Write-Host "  $($pack.Tag): 发布后复核通过，Release 资产与 assets SHA-256 一致。"
+        }
+    } finally {
+        if (Test-Path -LiteralPath $stageRoot) {
+            Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Assert-SelfTestRejects {
     param(
         [Parameter(Mandatory)]
@@ -438,12 +657,140 @@ function Invoke-SelfTest {
         if (@($sameRows | Where-Object { $_.Changed }).Count -ne 0) {
             throw '自测失败：相同修订不应报告更新'
         }
+
+        $sampleJson = '{"assets":[{"name":"a.json","digest":"sha256:' + ('A' * 64) +
+            '"},{"name":"b.json","digest":null}]}'
+        $parsedAssets = ConvertFrom-ReleaseAssetsJson -Json $sampleJson
+        if ($parsedAssets['a.json'] -ne ('a' * 64) -or
+            -not $parsedAssets.Contains('b.json') -or
+            -not [string]::IsNullOrEmpty([string]$parsedAssets['b.json'])) {
+            throw '自测失败：Release 资产 JSON 摘要解析不匹配'
+        }
+
+        $fakeAssetsDir = Join-Path $work 'assets'
+        New-Item -ItemType Directory -Path $fakeAssetsDir | Out-Null
+        foreach ($pack in $script:ReleasePacks) {
+            foreach ($name in $pack.Assets) {
+                [IO.File]::WriteAllText(
+                    (Join-Path $fakeAssetsDir $name),
+                    "fixture:$name",
+                    [Text.UTF8Encoding]::new($false)
+                )
+            }
+        }
+        $allAssetNames = @($script:ReleasePacks | ForEach-Object { $_.Assets })
+        $localHashes = Get-LocalAssetHashes -AssetsDirectory $fakeAssetsDir -Names $allAssetNames
+        $encyclopediaPack = $script:ReleasePacks | Where-Object { $_.Tag -eq 'genshin-db' }
+        $gameDataPack = $script:ReleasePacks | Where-Object { $_.Tag -eq 'game-data' }
+
+        $consistentRemote = @{}
+        foreach ($name in $allAssetNames) { $consistentRemote[$name] = $localHashes[$name] }
+        $plan = Get-ReleasePackPlan -Pack $encyclopediaPack -LocalHashes $localHashes -RemoteAssets $consistentRemote
+        if ($plan.NeedsPublish -or $plan.Reasons.Count -ne 0) {
+            throw '自测失败：Release 资产全部一致时不应计划发布'
+        }
+        $missingDeflateRemote = @{}
+        foreach ($name in $allAssetNames) { $missingDeflateRemote[$name] = $localHashes[$name] }
+        $missingDeflateRemote.Remove('game-data-v2.json.deflate')
+        $plan = Get-ReleasePackPlan -Pack $gameDataPack -LocalHashes $localHashes -RemoteAssets $missingDeflateRemote
+        if (-not $plan.NeedsPublish -or
+            ($plan.Reasons -join ';') -notmatch 'game-data-v2\.json\.deflate 缺失') {
+            throw '自测失败：Release 缺失 .deflate 应计划发布'
+        }
+        $mismatchRemote = @{}
+        foreach ($name in $allAssetNames) { $mismatchRemote[$name] = $localHashes[$name] }
+        $mismatchRemote['encyclopedia-v3.json'] = 'f' * 64
+        $plan = Get-ReleasePackPlan -Pack $encyclopediaPack -LocalHashes $localHashes -RemoteAssets $mismatchRemote
+        if (-not $plan.NeedsPublish -or
+            ($plan.Reasons -join ';') -notmatch 'encyclopedia-v3\.json SHA-256 不一致') {
+            throw '自测失败：Release 资产 SHA-256 不一致应计划发布'
+        }
+        $noDigestRemote = @{}
+        foreach ($name in $allAssetNames) { $noDigestRemote[$name] = $localHashes[$name] }
+        $noDigestRemote['game-data-v2.json'] = ''
+        $plan = Get-ReleasePackPlan -Pack $gameDataPack -LocalHashes $localHashes -RemoteAssets $noDigestRemote
+        if (-not $plan.NeedsPublish -or
+            ($plan.Reasons -join ';') -notmatch '缺少 Release SHA-256 摘要') {
+            throw '自测失败：Release 资产缺少摘要应计划发布'
+        }
+
+        $remoteByTag = @{
+            'genshin-db' = @{}
+            'game-data' = @{}
+        }
+        foreach ($pack in $script:ReleasePacks) {
+            foreach ($name in $pack.Assets) {
+                $remoteByTag[$pack.Tag][$name] = $localHashes[$name]
+            }
+        }
+        $publishedTags = [Collections.Generic.List[string]]::new()
+        $reader = { param($tag) $remoteByTag[$tag] }.GetNewClosure()
+        $publisher = {
+            param($pack, $stage, $publisherPath)
+            $publishedTags.Add([string]$pack.Tag)
+            foreach ($name in $pack.Assets) {
+                $stageHash = (Get-FileHash -LiteralPath (Join-Path $stage $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+                $remoteByTag[$pack.Tag][$name] = $stageHash
+            }
+        }.GetNewClosure()
+
+        Sync-ReleaseAssets -Repository $work -ReadRemoteAssets $reader -PublishPack $publisher
+        if ($publishedTags.Count -ne 0) {
+            throw '自测失败：Release 资产全部一致时不应调用发布脚本'
+        }
+
+        $remoteByTag['game-data'].Remove('game-data-v2.json.deflate')
+        $publishedTags.Clear()
+        Sync-ReleaseAssets -Repository $work -ReadRemoteAssets $reader -PublishPack $publisher
+        if ($publishedTags.Count -ne 1 -or $publishedTags[0] -ne 'game-data') {
+            throw "自测失败：仅 game-data 缺 .deflate 时只应发布 game-data，实际：$($publishedTags -join ',')"
+        }
+
+        $remoteByTag['genshin-db']['encyclopedia-v3.json'] = '0' * 64
+        $remoteByTag['game-data']['game-data-v2.json'] = '1' * 64
+        $publishedTags.Clear()
+        Sync-ReleaseAssets -Repository $work -ReadRemoteAssets $reader -PublishPack $publisher
+        if ($publishedTags.Count -ne 2 -or -not ($publishedTags -contains 'genshin-db') -or
+            -not ($publishedTags -contains 'game-data')) {
+            throw "自测失败：两个包不一致时都应发布，实际：$($publishedTags -join ',')"
+        }
+
+        $remoteByTag['game-data'].Remove('game-data-v2.json.deflate')
+        $publishedTags.Clear()
+        $failingPublisher = {
+            param($pack, $stage, $publisherPath)
+            throw '模拟上传失败'
+        }.GetNewClosure()
+        $failureMessage = ''
+        try {
+            Sync-ReleaseAssets -Repository $work -ReadRemoteAssets $reader -PublishPack $failingPublisher
+        } catch {
+            $failureMessage = $_.Exception.Message
+        }
+        if ($failureMessage -notmatch '自动发布 game-data 失败' -or
+            $failureMessage -notmatch '模拟上传失败' -or $failureMessage -notmatch '手动补发') {
+            throw "自测失败：发布失败应给出带恢复指引的明确错误，实际：$failureMessage"
+        }
+
+        $noopPublisher = {
+            param($pack, $stage, $publisherPath)
+        }.GetNewClosure()
+        $verifyMessage = ''
+        try {
+            Sync-ReleaseAssets -Repository $work -ReadRemoteAssets $reader -PublishPack $noopPublisher
+        } catch {
+            $verifyMessage = $_.Exception.Message
+        }
+        if ($verifyMessage -notmatch '复核 Release 资产仍不一致' -or
+            $verifyMessage -notmatch 'game-data-v2\.json\.deflate 缺失') {
+            throw "自测失败：发布后复核不一致应明确报错，实际：$verifyMessage"
+        }
     } finally {
         if (Test-Path -LiteralPath $work) {
             Remove-Item -LiteralPath $work -Recurse -Force
         }
     }
-    Write-Host '自测通过：sourceRevision 解析、资产头部读取与上游变更比较。'
+    Write-Host '自测通过：sourceRevision 解析、资产头部读取、上游变更比较、Release 资产核对与自动发布编排（离线 stub）。'
 }
 
 if ($SelfTest) {
@@ -489,10 +836,20 @@ foreach ($change in $changes) {
 $changedRows = @($changes | Where-Object { $_.Changed })
 if ($changedRows.Count -eq 0) {
     Write-Host '上游数据仓库无更新：跳过克隆、生成与提交。'
+    if ($CheckOnly) {
+        Write-Host 'CheckOnly：仅核对上游修订，跳过 Release 资产核对与发布。'
+        return
+    }
+    if ($NoPush) {
+        Write-Host '已指定 -NoPush：跳过 Release 资产核对与发布。'
+        return
+    }
+    Sync-ReleaseAssets -Repository $repository
     return
 }
 if ($CheckOnly) {
     Write-Host "CheckOnly：检测到 $($changedRows.Count) 个上游仓库有更新，跳过克隆、生成与提交。"
+    Write-Host 'CheckOnly：跳过 Release 资产核对与发布。'
     return
 }
 
@@ -638,6 +995,11 @@ try {
     $diffCode = $LASTEXITCODE
     if ($diffCode -eq 0) {
         Write-Host '上游已变化，但生成产物与仓库现有 assets 逐字节一致：不创建提交。'
+        if ($NoPush) {
+            Write-Host '已指定 -NoPush：跳过 Release 资产核对与发布。'
+        } else {
+            Sync-ReleaseAssets -Repository $repository
+        }
         return
     }
     if ($diffCode -ne 1) {
@@ -680,7 +1042,7 @@ try {
     Write-Host "已创建提交：$title"
 
     if ($NoPush) {
-        Write-Host '已指定 -NoPush：跳过 fetch/rebase/push。'
+        Write-Host '已指定 -NoPush：跳过 fetch/rebase/push 与 Release 资产核对与发布。'
         return
     }
 
@@ -709,6 +1071,8 @@ try {
     if (-not $pushed) {
         throw '推送数据提交到 origin/main 失败（已重试 3 次）'
     }
+
+    Sync-ReleaseAssets -Repository $repository
 } finally {
     if (Test-Path -LiteralPath $workRoot) {
         try {

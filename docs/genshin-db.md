@@ -62,7 +62,7 @@ cargo run --release -p genshin-data-gen -- verify `
 
 `dist/` 中的 `encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate` 复制到 `assets/` 后提交；`game-data-v2.json` 及其 deflate 同样提交。`pack` 生成的四个产物不再需要额外的 PowerShell 压缩步骤。
 
-上游 AnimeGameData、Snap.Metadata 与 genshin-db 的每日自动检查与提交由 `.github/workflows/update-game-data.yml`（每天 18:00 Asia/Shanghai，含手动触发）与 `scripts/update-game-data.ps1` 负责，规则与手动触发方式见 [genshin-data-repository.md](genshin-data-repository.md)。
+上游 AnimeGameData、Snap.Metadata 与 genshin-db 的每日自动检查、`assets/` 提交与版本化 Release 资产发布由 `.github/workflows/update-game-data.yml`（每天 18:00 Asia/Shanghai，含手动触发）与 `scripts/update-game-data.ps1` 负责，规则与手动触发方式见 [genshin-data-repository.md](genshin-data-repository.md)。
 
 ## 发布（当前 v3）
 
@@ -73,7 +73,7 @@ pwsh -NoProfile -File ./scripts/publish-encyclopedia-v3.ps1 -Dist dist          
 pwsh -NoProfile -File ./scripts/publish-encyclopedia-v3.ps1 -Dist dist -Apply   # 上传并回读 SHA-256
 ```
 
-脚本会运行 `genshin-data-gen verify --dist dist --release-minimums`，只覆盖 `encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate`，并断言发布前已有的资产在发布后仍全部存在（包括旧版 `encyclopedia.json`）。标签不存在时脚本会创建发布；下载地址在标签或资产缺失时稳定返回 404，因此每次改动基线后都必须执行发布步骤。
+脚本会运行 `genshin-data-gen verify --dist dist --release-minimums`，只覆盖 `encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate`，并断言发布前已有的资产在发布后仍全部存在（包括旧版 `encyclopedia.json`）。标签不存在时脚本会创建发布；下载地址在标签或资产缺失时稳定返回 404，因此每次改动基线后都必须执行发布步骤。每日更新工作流在推送 `assets/` 后或核对发现 Release 资产缺失/与 `assets/` SHA-256 不一致（含 `.deflate` 缺失）时，会自动以 `-Dist <暂存目录> -Apply` 调用本脚本补齐；已一致时日志输出“无需发布”且不重复上传。自动发布失败会非零中止并给出恢复指引，也可按上述手工命令补发（详见 [genshin-data-repository.md](genshin-data-repository.md)）。
 
 发布后依次核对：
 

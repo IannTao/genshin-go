@@ -28,6 +28,9 @@ jobs:
         with:
           # 独立于 windows-checks / app-release，避免日更生成构建占用检查缓存额度。
           shared-key: update-game-data
-      - name: Update game data from upstream
+      - name: Update game data from upstream and publish releases
         shell: pwsh
+        env:
+          # gh 使用仓库级 token 核对并发布 genshin-db / game-data 版本化资产；contents: write 足够。
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/update-game-data.ps1

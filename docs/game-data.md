@@ -37,7 +37,7 @@ cargo run -p genshin-data-gen -- pack `
     --overwrite
 ```
 
-`dist/` 会写出 `encyclopedia-v3.json`、`encyclopedia-v3.json.deflate`、`game-data-v2.json` 与 `game-data-v2.json.deflate`。四个文件提交到 `assets/` 后，`scripts/publish-encyclopedia-v3.ps1` 与 `scripts/publish-game-data.ps1` 会先用 `genshin-data-gen verify --dist dist --release-minimums` 复验，再分别发布到 `genshin-db` 与 `game-data` 发布通道。上游三源的每日自动检查与 `assets/` 更新（每天 18:00 Asia/Shanghai，可手动触发）由 `.github/workflows/update-game-data.yml` 与 `scripts/update-game-data.ps1` 完成，详见 [genshin-data-repository.md](genshin-data-repository.md)。
+`dist/` 会写出 `encyclopedia-v3.json`、`encyclopedia-v3.json.deflate`、`game-data-v2.json` 与 `game-data-v2.json.deflate`。四个文件提交到 `assets/` 后，`scripts/publish-encyclopedia-v3.ps1` 与 `scripts/publish-game-data.ps1` 会先用 `genshin-data-gen verify --dist dist --release-minimums` 复验，再分别发布到 `genshin-db` 与 `game-data` 发布通道。上游三源的每日自动检查、`assets/` 更新与版本化 Release 资产发布（每天 18:00 Asia/Shanghai，可手动触发）由 `.github/workflows/update-game-data.yml` 与 `scripts/update-game-data.ps1` 完成：推送 `assets/` 后或上游无更新但检测到 Release 资产缺失/与 `assets/` SHA-256 不一致（含 `.deflate` 缺失）时，脚本才调用对应发布脚本 `-Apply` 补齐，已一致的包不会重复上传，详见 [genshin-data-repository.md](genshin-data-repository.md)。
 
 仓库快照的来源版本记录在 `game-data-v2.json` 的 `sourceRevision` 与 `generatedAt` 字段中；当前快照来自 7.2 的真实上游全量构建。提交前运行 `cargo test --locked --lib capture::game_data`，其中：
 
@@ -62,7 +62,7 @@ cargo run -p genshin-data-gen -- pack `
 - 旧版 `assets/game-data.json` 与旧投影脚本已从仓库移除；`game-data.json` 发布资产与旧缓存路径 `<应用数据目录>/game-data.json` 继续保留，供旧客户端使用。当前构建不读取、不修改、也不删除它们。
 - 新构建使用独立的 v2 缓存文件，旧客户端缓存不会被误解析成 v2 文档；升级后首次运行若无法联网，直接使用内嵌 v2 基线。
 - `GENSHIN_GO_GAME_DATA` 现在指向 `assets/game-data-v2.json`；`scripts/check-windows.ps1`、`scripts/capture-ui.ps1` 与 `scripts/measure-memory.ps1` 已同步。
-- 发布：`scripts/publish-game-data.ps1` 先运行 `genshin-data-gen verify --dist dist --release-minimums`，再上传 `game-data-v2.json` 与 `game-data-v2.json.deflate`。脚本只覆盖这两个版本化资产，并断言发布前已有的资产（包括旧版 `game-data.json`）在发布后仍全部存在。
+- 发布：`scripts/publish-game-data.ps1` 先运行 `genshin-data-gen verify --dist dist --release-minimums`，再上传 `game-data-v2.json` 与 `game-data-v2.json.deflate`，上传后回读两个资产并比对 SHA-256。脚本只覆盖这两个版本化资产，并断言发布前已有的资产（包括旧版 `game-data.json`）在发布后仍全部存在。每日更新工作流在推送 `assets/` 后或检测到 Release 资产缺失/与 `assets/` 不一致时自动调用该脚本 `-Apply`（包括仅 `.deflate` 缺失的补发，详见 [genshin-data-repository.md](genshin-data-repository.md)）；手工发布仍可先默认预览确认后再加 `-Apply`。
 - 回滚数据：把上一份已验证的 `game-data-v2.json` 提交到 `assets/` 并重新发布即可；运行时会因新版本号/校验和变化刷新缓存。若需要立即回滚到本地副本，可删除 `<应用数据目录>/game-data-v2.json` 并设置 `GENSHIN_GO_GAME_DATA` 指向回滚文档，下一次启动即生效。
 - 回滚应用：旧版本安装包仍读取 `<应用数据目录>/game-data.json` 与 `game-data` 发布中的旧资产；保留这两个通道即可无损回退。
 
