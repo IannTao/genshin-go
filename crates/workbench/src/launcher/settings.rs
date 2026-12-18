@@ -19,13 +19,13 @@ use crate::settings::Settings;
 #[cfg(target_os = "windows")]
 use genshin_go_core::settings::UpdateChannel;
 use genshin_go_core::settings::{
-    AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference,
+    AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference, WindowSettings,
 };
 use genshin_go_ui::components::{
     BadgeTone, ConfirmDialogProps, action_button_with, action_row, alert_banner_with_id,
-    card_surface, confirm_dialog, focusable_button, hairline, pill_badge_with_text_id,
-    reactive_action_button, reactive_primary_button_with, segment_button, segmented_control,
-    toggle_switch,
+    card_surface, compact_input, confirm_dialog, focusable_button, hairline,
+    pill_badge_with_text_id, reactive_action_button, reactive_primary_button_with, segment_button,
+    segmented_control, toggle_switch,
 };
 use genshin_go_ui::tokens::{ACCENT, BORDER, CONTROL, INK, MUTED_INK, Tone};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
@@ -38,8 +38,13 @@ use self::app_update::{AppUpdateController, update_skip_version};
 #[cfg(target_os = "windows")]
 use self::library::LibraryController;
 pub(super) use self::preferences::PreferencesController;
-use self::preferences::log_level_label;
+use self::preferences::{log_level_label, parse_window_size_input};
 use self::startup::LoginItemController;
+
+const WINDOW_SIZE_PRESETS: [(&str, &str, u32, u32); 2] = [
+    ("window-size-1280x720", "1280 × 720", 1280, 720),
+    ("window-size-1920x1080", "1920 × 1080", 1920, 1080),
+];
 
 #[cfg(target_os = "windows")]
 const CACHE_LIMIT_OPTIONS: [(CacheLimit, &str, &str); 4] = [
@@ -274,6 +279,131 @@ fn settings_tab(
     genshin_go_ui::keyboard::register_button(button, Rc::new(action), None).0
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one settings group keeps presets, custom inputs, launch note, and saved message together"
+)]
+fn window_size_controls(preferences: PreferencesController) -> View {
+    let width_draft = preferences.window_width_draft();
+    let height_draft = preferences.window_height_draft();
+    let message = preferences.window_size_message();
+
+    let presets = WINDOW_SIZE_PRESETS.map(|(test_id, label, width, height)| {
+        let selected = preferences;
+        let action = preferences;
+        segment_button(
+            test_id,
+            label,
+            move || {
+                let current = selected.window_size();
+                current.width == width && current.height == height
+            },
+            move || {
+                let next = WindowSettings { width, height }.clamped();
+                if action.set_window_size(next) {
+                    width_draft.set(next.width.to_string());
+                    height_draft.set(next.height.to_string());
+                    message.set(Some(Notice::success(format!(
+                        "窗口大小已保存为 {} × {}，下次启动应用时生效。",
+                        next.width, next.height
+                    ))));
+                }
+            },
+        )
+    });
+
+    let width_input = compact_input()
+        .test_id("window-size-width-input")
+        .w(px(112.0))
+        .label("窗口宽度（像素）")
+        .placeholder("宽")
+        .value(move || width_draft.get())
+        .on_change(move |value: &str| {
+            width_draft.set(value.to_owned());
+            message.set(None);
+        });
+    let height_input = compact_input()
+        .test_id("window-size-height-input")
+        .w(px(112.0))
+        .label("窗口高度（像素）")
+        .placeholder("高")
+        .value(move || height_draft.get())
+        .on_change(move |value: &str| {
+            height_draft.set(value.to_owned());
+            message.set(None);
+        });
+
+    let save_action = preferences;
+    let (save_button, _) = action_button_with(
+        "保存窗口大小",
+        move || match parse_window_size_input(
+            &width_draft.get_untracked(),
+            &height_draft.get_untracked(),
+        ) {
+            Ok((next, clamped)) => {
+                if save_action.set_window_size(next) {
+                    width_draft.set(next.width.to_string());
+                    height_draft.set(next.height.to_string());
+                    let text = if clamped {
+                        format!(
+                            "窗口大小已按允许范围调整为 {} × {} 并保存，下次启动应用时生效。",
+                            next.width, next.height
+                        )
+                    } else {
+                        format!(
+                            "窗口大小已保存为 {} × {}，下次启动应用时生效。",
+                            next.width, next.height
+                        )
+                    };
+                    message.set(Some(Notice::success(text)));
+                }
+            }
+            Err(reason) => {
+                message.set(Some(Notice::danger(format!(
+                    "{reason}，请输入整数像素（例如 1920 × 1080）。"
+                ))));
+            }
+        },
+        None,
+    );
+    let save_button = save_button.test_id("window-size-save");
+
+    view()
+        .test_id("settings-window-size")
+        .w_full()
+        .min_w(px(0.0))
+        .gap_2()
+        .child(muted_text("窗口大小"))
+        .child(segmented_control(presets))
+        .child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(muted_text("自定义"))
+                .child(muted_text("宽"))
+                .child(width_input)
+                .child(muted_text("高"))
+                .child(height_input)
+                .child(save_button),
+        )
+        .child(
+            muted_text(
+                "默认 1920 × 1080，最小 760 × 600；保存后下次启动应用时生效，屏幕工作区较小时窗口会自动适配。",
+            )
+            .test_id("window-size-note"),
+        )
+        .child(dynamic(move || {
+            message
+                .get()
+                .as_ref()
+                .map(|notice| notice_banner_with_id("window-size-message", notice))
+        }))
+}
+
 fn startup_settings_card(
     preferences: PreferencesController,
     desktop: Option<Rc<dyn DesktopHost>>,
@@ -339,6 +469,7 @@ fn startup_settings_card(
                         .to_owned()
                 }
             }))
+            .child(window_size_controls(preferences))
             .child(
                 view()
                     .w_full()

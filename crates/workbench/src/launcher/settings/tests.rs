@@ -703,6 +703,130 @@ fn startup_admin_login_launch_stays_standard_until_manual_restart() -> Result<()
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one end-to-end flow covers default, presets, clamping, invalid input, and reopen persistence"
+)]
+fn window_size_controls_persist_defaults_clamp_and_explain_launch_effect() -> Result<(), String> {
+    let mut app = LayoutHarness::open_persisting(1040.0, 900.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+
+    assert!(app.has("settings-window-size"));
+    assert!(app.has("window-size-1920x1080"));
+    assert!(app.has("window-size-1280x720"));
+    let note = app.text("window-size-note");
+    assert!(note.contains("默认 1920 × 1080"), "{note}");
+    assert!(note.contains("最小 760 × 600"), "{note}");
+    assert!(note.contains("下次启动应用时生效"), "{note}");
+
+    app.press("window-size-save");
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/width")
+            .and_then(serde_json::Value::as_u64),
+        Some(1920)
+    );
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/height")
+            .and_then(serde_json::Value::as_u64),
+        Some(1080)
+    );
+    let message = app.text("window-size-message");
+    assert!(message.contains("1920 × 1080"), "{message}");
+    assert!(message.contains("下次启动应用时生效"), "{message}");
+
+    app.press("window-size-1280x720");
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/width")
+            .and_then(serde_json::Value::as_u64),
+        Some(1280)
+    );
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/height")
+            .and_then(serde_json::Value::as_u64),
+        Some(720)
+    );
+
+    app.type_text("window-size-width-input", "100");
+    app.type_text("window-size-height-input", "80");
+    app.press("window-size-save");
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/width")
+            .and_then(serde_json::Value::as_u64),
+        Some(760)
+    );
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/height")
+            .and_then(serde_json::Value::as_u64),
+        Some(600)
+    );
+    let clamped = app.text("window-size-message");
+    assert!(clamped.contains("760 × 600"), "{clamped}");
+    assert!(clamped.contains("下次启动应用时生效"), "{clamped}");
+
+    app.type_text("window-size-width-input", "abc");
+    app.type_text("window-size-height-input", "600");
+    app.press("window-size-save");
+    assert!(
+        app.text("window-size-message").contains("整数像素"),
+        "{}",
+        app.text("window-size-message")
+    );
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/width")
+            .and_then(serde_json::Value::as_u64),
+        Some(760)
+    );
+
+    app.type_text("window-size-width-input", "1360");
+    app.type_text("window-size-height-input", "768");
+    app.press("window-size-save");
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/width")
+            .and_then(serde_json::Value::as_u64),
+        Some(1360)
+    );
+    assert_eq!(
+        settings_document(&app.root.0)?
+            .pointer("/window/height")
+            .and_then(serde_json::Value::as_u64),
+        Some(768)
+    );
+    let saved = app.text("window-size-message");
+    assert!(saved.contains("1360 × 768"), "{saved}");
+
+    let mut reopened = app.reopen(1040.0, 900.0)?;
+    reopened.press("nav-settings");
+    assert!(!reopened.has("window-size-message"));
+    reopened.press("window-size-save");
+    assert_eq!(
+        settings_document(&reopened.root.0)?
+            .pointer("/window/width")
+            .and_then(serde_json::Value::as_u64),
+        Some(1360)
+    );
+    assert_eq!(
+        settings_document(&reopened.root.0)?
+            .pointer("/window/height")
+            .and_then(serde_json::Value::as_u64),
+        Some(768)
+    );
+    let reopened_message = reopened.text("window-size-message");
+    assert!(
+        reopened_message.contains("1360 × 768"),
+        "{reopened_message}"
+    );
+    Ok(())
+}
+
+#[test]
 fn settings_appearance_and_update_preferences_survive_reopen() -> Result<(), String> {
     let mut app = LayoutHarness::open_persisting(1040.0, 720.0, Vec::new(), None, &[])?;
     app.press("nav-settings");
