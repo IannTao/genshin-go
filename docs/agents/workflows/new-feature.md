@@ -31,7 +31,7 @@
 
 按阶段 2 确认的范围处理界面与交互：
 
-- **有界面/交互变更**：遵循根目录 `DESIGN.md` 与 `crates/ui`（`genshin-go-ui`）设计系统原语（视觉令牌、UX 五态矩阵、高危确认键盘安全默认与玩家文案合同），在权威载体上落地关键路径与本次涉及的全部状态——使用 `figcraft` MCP 修改权威设计稿 `docs/genshin-go.fig`、构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如通过 `./scripts/capture-ui.ps1` 或 `figcraft` 导出关键画板 PNG 截图）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
+- **有界面/交互变更**：遵循根目录 `DESIGN.md` 与 `crates/ui`（`genshin-go-ui`）设计系统原语（视觉令牌、UX 五态矩阵、高危确认键盘安全默认与玩家文案合同），在权威载体上落地关键路径与本次涉及的全部状态——使用 `figcraft` MCP 修改权威设计稿 `docs/genshin-go.fig`、构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如通过 `./scripts/capture-ui.ps1` 或 `figcraft` 导出关键画板 PNG 截图）；方向探索、并排对比与真实截图视觉审计按 [ui-design-workflow](../../../.agents/skills/ui-design-workflow/SKILL.md) 执行（规范仍以 `DESIGN.md` 与 `nsh-design-guides` 为准）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
   - 使用 `figcraft` MCP 编辑权威设计稿前，查阅 [docs/agents/figcraft-recipes.md](../figcraft-recipes.md) 遵循参数约束、全变体齐套与零残留自检流程。
 - **无界面影响**：逐一核对相关现有页面与用户路径，记录无需改动 UI/UE 的代码与设计依据供用户确认。
 

@@ -28,6 +28,8 @@ When rules appear to conflict, resolve in strict order from top to bottom:
 
 For Rust NSH APIs, reactive lifetimes, and crate setup, use [nsh](../nsh/SKILL.md) (or check `nsh` MCP `docs` / `https://nsh.dev/llms.txt`). Target platform here is **Windows Desktop** (`Operate` workbench mode); preserve surrounding screens on narrow changes.
 
+For design-direction exploration, optional side-by-side direction comparison, real-screenshot visual audit, and read-only review handoff, use the companion process skill [ui-design-workflow](../ui-design-workflow/SKILL.md). It defines no tokens, values, or acceptance rules and never overrides this skill or [DESIGN.md](../../../DESIGN.md); this skill remains the sole normative UI specification and acceptance checklist authority.
+
 ## Genshin-Go Overrides of the Upstream Guide
 
 [references/design-guides.md](references/design-guides.md) is copied from upstream NSH and targets every platform. Its examples are illustrations, never copy-paste templates. Where it conflicts with this repository, the rule below wins (the source of truth is [DESIGN.md](../../../DESIGN.md)):

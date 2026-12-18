@@ -23,7 +23,7 @@ Apply these project rules ahead of any generic defaults in the bundled upstream 
 2. **Design System & Token Single Source**: [crates/ui](../../../crates/ui/README.md) (`genshin-go-ui`, our equivalent of NSH's `src/ui/` layer) and [DESIGN.md](../../../DESIGN.md) own all semantic colors, 7-tier typography, `4px` spacing, `<= 6px` radii, keyboard registration, and shared controls.
    - Import semantic colors from `genshin_go_ui::tokens` and use `nsh_core::prelude::dark()` as the single theme signal.
    - Do **not** call NSH's default `theme()`, declare `AdaptiveColor::rgb(...)` outside `crates/ui/src/tokens.rs`, or write bare `.on_press(...)` in `crates/workbench` (`scripts/check-static.ps1` rejects all of them with zero allowlists).
-3. **Sole UI Spec & Review Authority**: Follow [nsh-design-guides](../nsh-design-guides/SKILL.md) for layout, component choice, Motion Inventory (with frequency gate), accessibility, Finishing checklist, and Design review checklist.
+3. **Sole UI Spec & Review Authority**: Follow [nsh-design-guides](../nsh-design-guides/SKILL.md) for layout, component choice, Motion Inventory (with frequency gate), accessibility, Finishing checklist, and Design review checklist. For design-direction exploration, optional side-by-side comparison, real-screenshot visual audit, and read-only review handoff, use [ui-design-workflow](../ui-design-workflow/SKILL.md); it adds no normative rules.
 4. **Windows Target & Project Gates**: Primary runtime is Windows Desktop (`apps/desktop`); keep `crates/ui` free of platform/OS/business dependencies. Use `./scripts/check-static.ps1`, `./scripts/check-windows.ps1 -Fast`, `./scripts/capture-ui.ps1`, and pre-merge `./scripts/check-windows.ps1`.
 
 ## Rust Reference Map
