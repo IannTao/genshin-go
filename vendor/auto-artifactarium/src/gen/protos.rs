@@ -171,7 +171,7 @@ pub mod item {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PacketWithItems {
-    #[prost(message, repeated, tag = "2")]
+    #[prost(message, repeated, tag = "14")]
     pub items: ::prost::alloc::vec::Vec<Item>,
 }
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -292,6 +292,6 @@ pub struct AvatarTeam {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AvatarDataNotify {
     /// map<uint32, AvatarTeam> avatar_team_map = 14;
-    #[prost(message, repeated, tag = "6")]
+    #[prost(message, repeated, tag = "3")]
     pub avatar_list: ::prost::alloc::vec::Vec<AvatarInfo>,
 }

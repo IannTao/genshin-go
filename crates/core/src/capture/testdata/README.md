@@ -29,6 +29,10 @@ cargo run -p genshin-go-workbench --example generate_capture_fixture
 
 生成器只写入帧序列；期望导出需按 GOOD 语义人工维护。
 
+## Oodle 压缩向量
+
+`oodle/tiny_messages.ontv.gz` 是 Oodle Network 1 TCP 模式已知答案向量，来源为 [tawan475/irminsul](https://github.com/tawan475/irminsul) 的 `crates/auto-artifactarium/tests/data/oodle/tiny_messages.ontv.gz`（MIT，固定修订 `41e34808fcb7b7345ee8cf9514783b39c7c0c5c9`），由 Oodle SDK 2.9.16 对合成消息编码，不含真实抓包或账号数据。`capture::oodle_tests` 用它核验逐消息解压与 `GameSniffer` 字段 8 压缩包体通路。
+
 ## 跨运行时 golden 向量
 
 `golden/` 保存从上述两份夹具解出的原始命令字节，作为 protobuf 运行时的跨实现参照：
