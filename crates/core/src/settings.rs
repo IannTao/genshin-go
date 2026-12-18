@@ -100,6 +100,54 @@ impl Default for StartupSettings {
     }
 }
 
+/// Default main-window content width in points, matching `nsh.json`
+/// `window.defaultSize.width`.
+pub const DEFAULT_WINDOW_WIDTH: u32 = 1920;
+/// Default main-window content height in points, matching `nsh.json`
+/// `window.defaultSize.height`.
+pub const DEFAULT_WINDOW_HEIGHT: u32 = 1080;
+/// Smallest main-window content width in points, matching `nsh.json`
+/// `window.minSize.width`.
+pub const MIN_WINDOW_WIDTH: u32 = 760;
+/// Smallest main-window content height in points, matching `nsh.json`
+/// `window.minSize.height`.
+pub const MIN_WINDOW_HEIGHT: u32 = 600;
+/// Largest main-window content width accepted in saved preferences.
+pub const MAX_WINDOW_WIDTH: u32 = 16_384;
+/// Largest main-window content height accepted in saved preferences.
+pub const MAX_WINDOW_HEIGHT: u32 = 16_384;
+
+/// Main-window size preferences, stored as content points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowSettings {
+    /// Main-window content width in points.
+    pub width: u32,
+    /// Main-window content height in points.
+    pub height: u32,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self {
+            width: DEFAULT_WINDOW_WIDTH,
+            height: DEFAULT_WINDOW_HEIGHT,
+        }
+    }
+}
+
+impl WindowSettings {
+    /// Clamps both dimensions to the supported range, keeping saved values
+    /// above the narrow-window floor and below the upper safety cap.
+    #[must_use]
+    pub fn clamped(self) -> Self {
+        Self {
+            width: self.width.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH),
+            height: self.height.clamp(MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT),
+        }
+    }
+}
+
 /// Appearance preferences shared by the top bar, sidebar, and Settings page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -172,6 +220,8 @@ pub struct LauncherSettings {
     pub default_directory: Option<String>,
     /// Appearance preferences.
     pub appearance: AppearanceSettings,
+    /// Main-window size preference.
+    pub window: WindowSettings,
     /// Startup and window-lifecycle preferences.
     pub startup: StartupSettings,
     /// Update preferences.
@@ -186,6 +236,7 @@ impl Default for LauncherSettings {
             version: SETTINGS_VERSION,
             default_directory: None,
             appearance: AppearanceSettings::default(),
+            window: WindowSettings::default(),
             startup: StartupSettings::default(),
             updates: UpdateSettings::default(),
             logging: LoggingSettings::default(),
@@ -208,6 +259,12 @@ impl LauncherSettings {
     pub fn set_default_directory(&mut self, directory: Option<&Path>) {
         self.default_directory =
             directory.map(|directory| directory.to_string_lossy().into_owned());
+    }
+
+    /// Returns the saved main-window size clamped to the supported range.
+    #[must_use]
+    pub fn window_size(&self) -> WindowSettings {
+        self.window.clamped()
     }
 }
 
@@ -387,6 +444,7 @@ impl Settings {
         }
         let mut next = state.value.clone();
         change(&mut next);
+        let next = normalize(next);
         if let Some(path) = self.inner.path.as_ref() {
             save_at(path, &next)?;
         }
@@ -540,6 +598,7 @@ fn existing_version(path: &Path) -> Option<u32> {
 
 fn normalize(mut settings: LauncherSettings) -> LauncherSettings {
     settings.version = SETTINGS_VERSION;
+    settings.window = settings.window.clamped();
     settings
 }
 
@@ -573,6 +632,15 @@ mod tests {
             Some(Path::new(r"D:\Genshin"))
         );
         assert_eq!(loaded.settings.appearance, AppearanceSettings::default());
+        assert_eq!(
+            loaded.settings.window,
+            WindowSettings {
+                width: DEFAULT_WINDOW_WIDTH,
+                height: DEFAULT_WINDOW_HEIGHT,
+            }
+        );
+        assert_eq!(loaded.settings.window_size().width, 1920);
+        assert_eq!(loaded.settings.window_size().height, 1080);
         assert_eq!(loaded.settings.startup, StartupSettings::default());
         assert_eq!(loaded.settings.startup.on_close, OnCloseBehavior::Quit);
         assert!(!loaded.settings.startup.launch_as_admin);
@@ -583,6 +651,74 @@ mod tests {
         assert!(!loaded.settings.appearance.sidebar_collapsed);
         assert!(loaded.notice.is_none());
         assert!(!loaded.read_only);
+        Ok(())
+    }
+
+    #[test]
+    fn window_size_round_trips_and_clamps_to_supported_bounds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("window-size")?;
+        let path = root.join("settings.json");
+        fs::write(&path, br#"{"version":1}"#)?;
+        assert_eq!(
+            load_at(&path).settings.window_size(),
+            WindowSettings {
+                width: 1920,
+                height: 1080,
+            }
+        );
+
+        let settings = LauncherSettings {
+            window: WindowSettings {
+                width: 1280,
+                height: 800,
+            },
+            ..LauncherSettings::default()
+        };
+        save_at(&path, &settings)?;
+        let stored: LauncherSettings = serde_json::from_slice(&read(&path)?)?;
+        assert_eq!(
+            stored.window,
+            WindowSettings {
+                width: 1280,
+                height: 800,
+            }
+        );
+        assert_eq!(
+            load_at(&path).settings.window,
+            WindowSettings {
+                width: 1280,
+                height: 800,
+            }
+        );
+
+        fs::write(
+            &path,
+            br#"{"version":1,"window":{"width":100,"height":99999}}"#,
+        )?;
+        assert_eq!(
+            load_at(&path).settings.window_size(),
+            WindowSettings {
+                width: MIN_WINDOW_WIDTH,
+                height: MAX_WINDOW_HEIGHT,
+            }
+        );
+
+        let too_small = LauncherSettings {
+            window: WindowSettings {
+                width: 1,
+                height: 1,
+            },
+            ..LauncherSettings::default()
+        };
+        save_at(&path, &too_small)?;
+        assert_eq!(
+            load_at(&path).settings.window,
+            WindowSettings {
+                width: MIN_WINDOW_WIDTH,
+                height: MIN_WINDOW_HEIGHT,
+            }
+        );
         Ok(())
     }
 
@@ -794,6 +930,17 @@ mod tests {
                 .get("sidebar_collapsed")
                 .and_then(serde_json::Value::as_bool),
             Some(false)
+        );
+        let window = value
+            .get("window")
+            .ok_or_else(|| std::io::Error::other("window"))?;
+        assert_eq!(
+            window.get("width").and_then(serde_json::Value::as_u64),
+            Some(1920)
+        );
+        assert_eq!(
+            window.get("height").and_then(serde_json::Value::as_u64),
+            Some(1080)
         );
         let startup = value
             .get("startup")

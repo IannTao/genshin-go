@@ -228,8 +228,8 @@
 
 | 常量 / 部位 | 阈值 / 尺寸 | 行为与归属 |
 |---|---|---|
-| 默认桌面启动尺寸 | `1040 × 720` | [apps/desktop/src/main.rs](apps/desktop/src/main.rs) `AppOptions.size` 与 [nsh.json](nsh.json) `window.defaultSize`（所有桌面平台，横屏比例） |
-| 窗口最小尺寸 | `760 × 600` | [nsh.json](nsh.json) `window.minSize`（`nsh run`/打包）与 `apps/desktop/src/main.rs` `MainWindowOptions`（`cargo run`）；同时是全工作台无水平越界与信息可操作下限基线 |
+| 默认桌面启动尺寸 | `1920 × 1080` | [apps/desktop/src/lib.rs](apps/desktop/src/lib.rs) `WINDOW_SIZE` / `AppOptions.size`、[nsh.json](nsh.json) `window.defaultSize` 与 [crates/core/src/settings.rs](crates/core/src/settings.rs) `WindowSettings::default()`（所有桌面平台，横屏比例）；可在设置「启动与窗口」调整并持久化到 `window.width/height`，保存后下次启动生效，屏幕工作区较小时由 NSH 自动适配 |
+| 窗口最小尺寸 | `760 × 600` | [nsh.json](nsh.json) `window.minSize`（`nsh run`/打包）、`apps/desktop/src/lib.rs` `MainWindowOptions`（`cargo run`）与设置项钳制下限（`MIN_WINDOW_WIDTH/HEIGHT`）；同时是全工作台无水平越界与信息可操作下限基线 |
 | 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮；窗口隐藏系统标题栏（`TitleBarStyle::Hidden`）后，应用顶栏按 `title_bar()` 报告的系统控制区宽度留出左右安全留白，整条可拖拽，最小化/最大化/关闭由平台绘制并响应 |
 | `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度；状态持久化至本地配置 `appearance.sidebar_collapsed`，由用户点击顶栏按钮或设置项手动切换（不做视口自动折起） |
 | `CONTENT_NARROW_MAX_WIDTH` / `CONTENT_MAX_WIDTH` / `CONTENT_WIDE_MAX_WIDTH` | `880px` / `1120px` / `1280px` | 三档内容区居中最大宽度上限（`launcher-page-shell`），滚动条贴窗右缘，避免 `1920×1080` 最大化后整行失控拉伸；窄单栏表单页用 `880`、标准页用 `1120`、高密度筛选/图鉴/记录页用 `1280` |
@@ -238,7 +238,7 @@
 | `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `960px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换（其中祈愿分析在 `< NARROW_CONTENT_WIDTH` 即 `< 560px` 时提前切换为 1 列，避免保底卡片内容在 `760×600` 窄窗拥挤或裁切） |
 | `TIGHT_CONTENT_WIDTH` | `280px` | 极窄内容区保护阈值 |
 
-**防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 窄窗与 `1040×720` 标准窗下均零水平越界。
+**防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 窄窗、`1040×720` 测试宽窗与默认 `1920×1080` 视口下均零水平越界。
 
 ---
 

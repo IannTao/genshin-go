@@ -4,6 +4,9 @@
 //! owns the native entry surface (`nsh.json` `"rust"`) and the desktop process
 //! bootstrap.
 
+use genshin_go_workbench::settings::{
+    DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+};
 use nsh_core::desktop::{MainWindowOptions, TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::prelude::*;
 
@@ -19,11 +22,19 @@ pub use genshin_go_workbench::prepare_desktop_instance;
 
 /// The launcher's first window: the design's standard wide window
 /// (`DESIGN.md` 「窗口外壳、响应式断点与防溢出」).
-pub const WINDOW_SIZE: (i32, i32) = (1040, 720);
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "窗口默认尺寸是 1920×1080 这样的正整数，远小于 i32 上限"
+)]
+pub const WINDOW_SIZE: (i32, i32) = (DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32);
 
 /// The design's narrow-window floor: the smallest content size the pages are
 /// laid out and tested for.
-pub const MIN_WINDOW_SIZE: (f32, f32) = (760.0, 600.0);
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "最小窗口尺寸是 760×600 这样的整数点，f32 精确表示"
+)]
+pub const MIN_WINDOW_SIZE: (f32, f32) = (MIN_WINDOW_WIDTH as f32, MIN_WINDOW_HEIGHT as f32);
 
 /// The app's own title bar is as tall as the top bar it draws
 /// (`crates/workbench/src/launcher/topbar.rs`), so the platform centers its
@@ -41,7 +52,7 @@ pub const TITLE_BAR_HEIGHT: f32 = 48.0;
 #[must_use]
 #[expect(
     clippy::cast_precision_loss,
-    reason = "窗口尺寸是 1040×720 这样的整数点，f32 精确表示"
+    reason = "窗口尺寸是 1920×1080 这样的整数点，f32 精确表示"
 )]
 pub fn main_window_options() -> MainWindowOptions {
     let mut title_bar = TitleBarOptions::default();
@@ -95,6 +106,33 @@ mod tests {
         let options = MainWindowOptions::from_json(window)
             .unwrap_or_else(|error| panic!("nsh.json \"window\": {error}"));
         assert_eq!(options, main_window_options());
+    }
+
+    /// Saved settings clamp against the same minimum and default the window
+    /// opens with, so the settings module and the entry constants stay in step.
+    #[test]
+    fn core_window_defaults_match_the_direct_entry() {
+        use genshin_go_workbench::settings::{
+            DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+        };
+        assert_eq!(
+            super::WINDOW_SIZE,
+            (
+                i32::try_from(DEFAULT_WINDOW_WIDTH).unwrap_or_else(|error| panic!("{error}")),
+                i32::try_from(DEFAULT_WINDOW_HEIGHT).unwrap_or_else(|error| panic!("{error}")),
+            )
+        );
+        assert_eq!(
+            super::MIN_WINDOW_SIZE,
+            (
+                f32::from(
+                    u16::try_from(MIN_WINDOW_WIDTH).unwrap_or_else(|error| panic!("{error}"))
+                ),
+                f32::from(
+                    u16::try_from(MIN_WINDOW_HEIGHT).unwrap_or_else(|error| panic!("{error}"))
+                ),
+            )
+        );
     }
 
     /// Single-instance ownership is scoped to the resolved data directory by
