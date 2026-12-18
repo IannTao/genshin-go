@@ -37,7 +37,7 @@ cargo run -p genshin-data-gen -- pack `
     --overwrite
 ```
 
-`dist/` 会写出 `encyclopedia-v3.json`、`encyclopedia-v3.json.deflate`、`game-data-v2.json` 与 `game-data-v2.json.deflate`。四个文件提交到 `assets/` 后，`scripts/publish-encyclopedia-v3.ps1` 与 `scripts/publish-game-data.ps1` 会先用 `genshin-data-gen verify --dist dist --release-minimums` 复验，再分别发布到 `genshin-db` 与 `game-data` 发布通道。
+`dist/` 会写出 `encyclopedia-v3.json`、`encyclopedia-v3.json.deflate`、`game-data-v2.json` 与 `game-data-v2.json.deflate`。四个文件提交到 `assets/` 后，`scripts/publish-encyclopedia-v3.ps1` 与 `scripts/publish-game-data.ps1` 会先用 `genshin-data-gen verify --dist dist --release-minimums` 复验，再分别发布到 `genshin-db` 与 `game-data` 发布通道。上游三源的每日自动检查与 `assets/` 更新（每天 18:00 Asia/Shanghai，可手动触发）由 `.github/workflows/update-game-data.yml` 与 `scripts/update-game-data.ps1` 完成，详见 [genshin-data-repository.md](genshin-data-repository.md)。
 
 仓库快照的来源版本记录在 `game-data-v2.json` 的 `sourceRevision` 与 `generatedAt` 字段中；当前快照来自 7.2 的真实上游全量构建。提交前运行 `cargo test --locked --lib capture::game_data`，其中：
 

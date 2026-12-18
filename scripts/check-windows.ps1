@@ -516,6 +516,8 @@ try {
             ./scripts/test-publish-subissues.ps1
             Write-Host '开发隔离启动脚本自测'
             ./scripts/test-dev-launch.ps1
+            Write-Host '每日游戏数据更新脚本离线自测'
+            ./scripts/update-game-data.ps1 -SelfTest
         }
     }
 

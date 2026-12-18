@@ -62,6 +62,8 @@ cargo run --release -p genshin-data-gen -- verify `
 
 `dist/` 中的 `encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate` 复制到 `assets/` 后提交；`game-data-v2.json` 及其 deflate 同样提交。`pack` 生成的四个产物不再需要额外的 PowerShell 压缩步骤。
 
+上游 AnimeGameData、Snap.Metadata 与 genshin-db 的每日自动检查与提交由 `.github/workflows/update-game-data.yml`（每天 18:00 Asia/Shanghai，含手动触发）与 `scripts/update-game-data.ps1` 负责，规则与手动触发方式见 [genshin-data-repository.md](genshin-data-repository.md)。
+
 ## 发布（当前 v3）
 
 `genshin-db` 是一个固定标签的 GitHub Release；当前运行时资料包按 `tag = genshin-db`、`asset = encyclopedia-v3.json`（及 `.deflate`）发布。旧 `encyclopedia.json` 保留。发布脚本先调用生成器复验整套打包产物，再上传版本化资产：

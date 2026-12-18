@@ -133,8 +133,12 @@ release at most once every 24 hours, keeps the last valid copy under
 catalogs leave the previous cache untouched; missing mappings are reported as
 category warnings while the rest of the captured data is still saved. The legacy
 `game-data.json` asset stays published for older clients but is not read by this
-build. See [game data distribution](docs/game-data.md) for the generation,
-publishing, compatibility, and rollback commands.
+build. The three upstream sources are checked daily at 18:00 Asia/Shanghai by
+the `Update game data` workflow, which regenerates and commits `assets/` only
+when an upstream changed; see [game data distribution](docs/game-data.md),
+[docs/genshin-db.md](docs/genshin-db.md) and
+[data repository generation](docs/genshin-data-repository.md) for the
+generation, publishing, manual trigger, compatibility, and rollback commands.
 
 ## Windows installation
 

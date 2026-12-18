@@ -1,0 +1,33 @@
+name: Update game data
+
+on:
+  schedule:
+    # 每天 18:00 Asia/Shanghai（UTC+8）即 10:00 UTC。
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-game-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          # 推送前需要 fetch + rebase origin/main，完整历史避免浅克隆的合并基缺失。
+          fetch-depth: 0
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          # 独立于 windows-checks / app-release，避免日更生成构建占用检查缓存额度。
+          shared-key: update-game-data
+      - name: Update game data from upstream
+        shell: pwsh
+        run: ./scripts/update-game-data.ps1
