@@ -857,3 +857,143 @@ fn exported_document_has_good_envelope() -> Result<(), Box<dyn std::error::Error
     assert!(value.get("metadata").is_none());
     Ok(())
 }
+
+fn stored_compressed_frame(sequence: u32, key: &[u8], command_id: u16, body: &[u8]) -> Vec<u8> {
+    let header = message([
+        varint_field(6, 1_700_000_000_000),
+        varint_field(8, u64::try_from(body.len()).unwrap_or_default()),
+    ]);
+    let Ok(header_len) = u16::try_from(header.len()) else {
+        panic!("header too long");
+    };
+    let Ok(data_len) = u32::try_from(body.len()) else {
+        panic!("body too long");
+    };
+    let mut command = vec![0x45, 0x67];
+    command.extend_from_slice(&command_id.to_be_bytes());
+    command.extend_from_slice(&header_len.to_be_bytes());
+    command.extend_from_slice(&data_len.to_be_bytes());
+    command.extend_from_slice(&header);
+    command.extend_from_slice(body);
+    command.extend_from_slice(&[0x89, 0xAB]);
+    for (index, byte) in command.iter_mut().enumerate() {
+        *byte ^= key[index % key.len()];
+    }
+
+    let Ok(content_len) = u32::try_from(command.len()) else {
+        panic!("command too long");
+    };
+    let mut segment = 0x51CE_4E5A_u32.to_le_bytes().to_vec();
+    segment.extend_from_slice(&[0; 4]);
+    segment.extend_from_slice(&[81, 0]);
+    segment.extend_from_slice(&1024_u16.to_le_bytes());
+    segment.extend_from_slice(&0_u32.to_le_bytes());
+    segment.extend_from_slice(&sequence.to_le_bytes());
+    segment.extend_from_slice(&0_u32.to_le_bytes());
+    segment.extend_from_slice(&content_len.to_le_bytes());
+    segment.extend_from_slice(&[0; 4]);
+    segment.extend_from_slice(&command);
+
+    let Ok(total_len) = u16::try_from(20 + 8 + segment.len()) else {
+        panic!("UDP frame too long");
+    };
+    let Ok(udp_len) = u16::try_from(8 + segment.len()) else {
+        panic!("UDP payload too long");
+    };
+    let mut frame = Vec::new();
+    frame.extend_from_slice(&[0; 6]);
+    frame.extend_from_slice(&[0; 6]);
+    frame.extend_from_slice(&[0x08, 0x00]);
+    frame.extend_from_slice(&[0x45, 0x00]);
+    frame.extend_from_slice(&total_len.to_be_bytes());
+    frame.extend_from_slice(&[0, 0, 0x40, 0x00, 64, 17, 0, 0]);
+    frame.extend_from_slice(&[127, 0, 0, 1]);
+    frame.extend_from_slice(&[127, 0, 0, 1]);
+    frame.extend_from_slice(&22_101_u16.to_be_bytes());
+    frame.extend_from_slice(&50_000_u16.to_be_bytes());
+    frame.extend_from_slice(&udp_len.to_be_bytes());
+    frame.extend_from_slice(&[0, 0]);
+    frame.extend_from_slice(&segment);
+    frame
+}
+
+#[test]
+fn compressed_7_3_login_and_moved_data_fields_sync() -> Result<(), Box<dyn std::error::Error>> {
+    use rsa::{PublicKey, pkcs1::DecodeRsaPrivateKey};
+
+    let keys = DispatchKeys::load(None)?;
+    let Some((_, key)) = keys.keys().iter().max_by_key(|(version, _)| **version) else {
+        panic!("内置密钥表为空");
+    };
+    let private = rsa::PrivateKey::from_pkcs1_pem(include_str!(
+        "../../../../../vendor/auto-artifactarium/keys/private_key_4.pem"
+    ))?;
+    let encrypted = PublicKey::from(&private).pkcs1v15_encrypt(&123_456_789_u64.to_be_bytes())?;
+    let token = message([
+        bytes_field(5, b"900000002"),
+        varint_field(9, 800_000_001),
+        varint_field(11, 0),
+        varint_field(14, 123_456_789),
+        bytes_field(253, BASE64_STANDARD.encode(encrypted).as_bytes()),
+        varint_field(551, 4),
+    ]);
+
+    let base = u64::from(800_000_001_u32) << 32;
+    let mut items = vec![
+        weapon(base + 1, 11101, 20, 1, 2),
+        weapon(base + 2, 11301, 40, 2, 0),
+        weapon(base + 3, 11302, 1, 0, 0),
+        weapon(base + 4, 11303, 50, 3, 1),
+        weapon(base + 5, 11501, 90, 6, 0),
+    ];
+    items.extend(materials(base + 100));
+    let characters = [
+        avatar(1001, 10_000_003, 1, 90, 6, 3, &[(10031, 9)]),
+        avatar(1002, 10_000_014, 1, 70, 5, 1, &[(10060, 6)]),
+        avatar(1003, 10_000_002, 2, 80, 5, 2, &[(10024, 6)]),
+        avatar(1004, 10_000_006, 1, 50, 4, 0, &[(10041, 2)]),
+    ];
+    let achievements = complete_achievement_packet(
+        47,
+        11,
+        29,
+        &[
+            (87_007, Some(1_725_000_000)),
+            (82_003, None),
+            (80_001, Some(1_600_000_000)),
+            (84_512, None),
+            (86_101, Some(1_700_000_000)),
+            (83_009, None),
+        ],
+    );
+
+    let mut pipeline = Pipeline::new(bundled_data()?, &keys);
+    for (sequence, (command_id, body)) in [
+        (105_u16, token),
+        (37, item_packet(14, &items)),
+        (23, avatar_packet(3, &characters)),
+        (8, achievements),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Ok(sequence) = u32::try_from(sequence) else {
+            panic!("too many frames");
+        };
+        pipeline.receive_frame(stored_compressed_frame(sequence, key, command_id, &body))?;
+    }
+
+    assert_eq!(pipeline.uid(), Some(800_000_001));
+    assert!(pipeline.decrypted() >= 4);
+    assert!(pipeline.received().items);
+    assert!(pipeline.received().characters);
+    assert!(pipeline.received().achievements);
+    let export = serde_json::to_value(pipeline.export())?;
+    assert_eq!(export["weapons"].as_array().map(Vec::len), Some(5));
+    assert_eq!(export["characters"].as_array().map(Vec::len), Some(3));
+    let Some(achievements) = export["achievements"].as_array() else {
+        panic!("missing achievements export");
+    };
+    assert_ne!(achievements.len(), 0);
+    Ok(())
+}

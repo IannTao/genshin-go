@@ -26,7 +26,7 @@ use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use crate::settings::Settings;
-use genshin_go_core::settings::OnCloseBehavior;
+use genshin_go_core::settings::{OnCloseBehavior, WindowSettings};
 use genshin_go_ui::components::{action_button, hairline, vertical_hairline};
 use genshin_go_ui::icons;
 use genshin_go_ui::spacing::{CONTENT_MAX_WIDTH, CONTENT_NARROW_MAX_WIDTH, CONTENT_WIDE_MAX_WIDTH};
@@ -982,11 +982,23 @@ fn start_app_update(
 /// content inline, so callers keep one tree.
 #[must_use]
 pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
+    let window_size = main_window_content_size(runtime.settings.snapshot().window_size());
     app_window()
         .id("main")
         .kind(WindowKind::Normal)
         .title("Genshin-Go")
+        .default_size(window_size)
         .content(move || launcher_content(runtime.clone()))
+}
+
+/// Converts the saved window preference into the main window's opening size.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "窗口尺寸被限制在 16384 点以内，f32 可精确表示"
+)]
+fn main_window_content_size(window: WindowSettings) -> Size<Points> {
+    let window = window.clamped();
+    size(px(window.width as f32), px(window.height as f32))
 }
 
 /// Renders the workbench content inside the declared main window.

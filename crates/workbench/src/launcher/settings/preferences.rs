@@ -5,7 +5,7 @@ use super::super::{DesktopHost, ElevatedRestartError, ElevationStatus, StartupEl
 use super::SettingsStore;
 use crate::diagnostics::{self, DiagnosticsRequest, ResetOutcome};
 use crate::error_text::{Notice, danger};
-use genshin_go_core::settings::{LogLevel, OnCloseBehavior, ThemePreference};
+use genshin_go_core::settings::{LogLevel, OnCloseBehavior, ThemePreference, WindowSettings};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::spacing::{
     NARROW_CONTENT_WIDTH, OVERVIEW_ONE_COLUMN_WIDTH, OVERVIEW_TWO_COLUMN_WIDTH,
@@ -241,6 +241,9 @@ impl AdvancedState {
 pub(in crate::launcher) struct PreferencesController {
     store: SettingsStore,
     data_message: Signal<Option<Notice>>,
+    window_width_draft: Signal<String>,
+    window_height_draft: Signal<String>,
+    window_message: Signal<Option<Notice>>,
     export_busy: Signal<bool>,
     advanced: Signal<AdvancedState>,
     reset_handle: Signal<Option<FocusHandle>>,
@@ -249,9 +252,13 @@ pub(in crate::launcher) struct PreferencesController {
 
 impl PreferencesController {
     pub(super) fn new(store: SettingsStore) -> Self {
+        let window = store.settings().window_size();
         let controller = Self {
             store,
             data_message: signal(None),
+            window_width_draft: signal(window.width.to_string()),
+            window_height_draft: signal(window.height.to_string()),
+            window_message: signal(None),
             export_busy: signal(false),
             advanced: signal(AdvancedState::new()),
             reset_handle: signal(None),
@@ -363,6 +370,27 @@ impl PreferencesController {
     pub(super) fn set_close_behavior(self, behavior: OnCloseBehavior) -> bool {
         self.store
             .update(|settings| settings.startup.on_close = behavior)
+    }
+
+    pub(super) fn window_size(self) -> WindowSettings {
+        self.store.settings().window_size()
+    }
+
+    pub(super) fn window_width_draft(self) -> Signal<String> {
+        self.window_width_draft
+    }
+
+    pub(super) fn window_height_draft(self) -> Signal<String> {
+        self.window_height_draft
+    }
+
+    pub(super) fn window_size_message(self) -> Signal<Option<Notice>> {
+        self.window_message
+    }
+
+    pub(super) fn set_window_size(self, window: WindowSettings) -> bool {
+        let window = window.clamped();
+        self.store.update(|settings| settings.window = window)
     }
 
     pub(super) fn log_level(self) -> LogLevel {
@@ -677,6 +705,26 @@ fn persist_log_level(
     saved
 }
 
+/// Parses the two custom width/height fields and clamps them to the supported
+/// range. `Ok((size, clamped))` keeps whether the input needed adjustment so
+/// the Settings notice can explain what was saved.
+pub(super) fn parse_window_size_input(
+    width: &str,
+    height: &str,
+) -> Result<(WindowSettings, bool), &'static str> {
+    let width = width
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| "窗口宽度需为正整数像素")?;
+    let height = height
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| "窗口高度需为正整数像素")?;
+    let requested = WindowSettings { width, height };
+    let clamped = requested.clamped();
+    Ok((clamped, clamped != requested))
+}
+
 fn open_data_directory_result<O: DirectoryOpener>(
     opener: Option<&O>,
     directory: Option<&Path>,
@@ -819,6 +867,44 @@ mod tests {
         );
         assert!(saved);
         assert_eq!(applied.get(), Some(LogLevel::Warn));
+    }
+
+    #[test]
+    fn window_size_input_parses_and_clamps_to_supported_bounds() {
+        assert_eq!(
+            parse_window_size_input(" 1280 ", " 800 "),
+            Ok((
+                WindowSettings {
+                    width: 1280,
+                    height: 800,
+                },
+                false,
+            ))
+        );
+        assert_eq!(
+            parse_window_size_input("100", "80"),
+            Ok((
+                WindowSettings {
+                    width: 760,
+                    height: 600,
+                },
+                true,
+            ))
+        );
+        assert_eq!(
+            parse_window_size_input("999999", "999999"),
+            Ok((
+                WindowSettings {
+                    width: 16384,
+                    height: 16384,
+                },
+                true,
+            ))
+        );
+        assert!(parse_window_size_input("", "600").is_err());
+        assert!(parse_window_size_input("1920", "abc").is_err());
+        assert!(parse_window_size_input("-1920", "1080").is_err());
+        assert!(parse_window_size_input("1920.5", "1080").is_err());
     }
 
     #[test]

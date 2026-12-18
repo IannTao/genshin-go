@@ -31,13 +31,10 @@ fn MainWindowProbe(props: MainWindowProbeProps) -> impl IntoElement {
         .map_or_else(view, |build| build())
 }
 
-/// NSH 0.9's window model v2 leaves a plain app root rendering in a hidden
-/// host window; only the app's own `main` window is shown. Mounting the
-/// launcher as the Windows desktop app must emit that window's `OpenWindow`
-/// with `nsh.json` `"window"` inherited (a plain root emitted none and stayed
-/// invisible even though UIA/PrintWindow could still inspect it).
-#[test]
-fn launcher_declares_the_main_window_with_nsh_json_attributes() -> Result<(), String> {
+/// Mounts the launcher with `nsh.json` inherited and returns the window it opens.
+fn open_main_window_probe(
+    runtime: super::WorkbenchRuntime,
+) -> Result<nsh_core::desktop::OpenWindow, String> {
     use nsh_core::{
         ApproxTextEngine, Command, Core, MountItem,
         desktop::{DesktopCommand, MainWindowOptions, TitleBarStyle, WindowKind},
@@ -45,9 +42,6 @@ fn launcher_declares_the_main_window_with_nsh_json_attributes() -> Result<(), St
         platform::{Idiom, Os},
     };
 
-    let root = TempDirGuard::new("main-window")?;
-    let app_data = crate::local_db::AppDataDir::new(&root.0).map_err(|error| error.clone())?;
-    let runtime = super::WorkbenchRuntime::headless(Ok(app_data)).with_in_memory_settings();
     MAIN_WINDOW_PROBE.with(|slot| {
         *slot.borrow_mut() = Some(Box::new(move || view().child(super::launcher(runtime))));
     });
@@ -82,7 +76,7 @@ fn launcher_declares_the_main_window_with_nsh_json_attributes() -> Result<(), St
             } = item
                 && let DesktopCommand::OpenWindow(window) = *command
             {
-                opened = Some(window);
+                opened = Some(*window);
             }
         }
     }
@@ -99,11 +93,71 @@ fn launcher_declares_the_main_window_with_nsh_json_attributes() -> Result<(), St
         .ok_or_else(|| "main window inherited no title bar".to_owned())?;
     assert_eq!(title_bar.style, TitleBarStyle::Hidden);
     assert_eq!(title_bar.height, Some(px(48.0)));
+    assert_eq!(attributes.min_size, Some(Some(size(px(760.0), px(600.0)))));
+    Ok(opened)
+}
+
+/// NSH 0.9's window model v2 leaves a plain app root rendering in a hidden
+/// host window; only the app's own `main` window is shown. Mounting the
+/// launcher as the Windows desktop app must emit that window's `OpenWindow`
+/// with `nsh.json` `"window"` inherited (a plain root emitted none and stayed
+/// invisible even though UIA/PrintWindow could still inspect it).
+#[test]
+fn launcher_declares_the_main_window_with_nsh_json_attributes() -> Result<(), String> {
+    let root = TempDirGuard::new("main-window")?;
+    let app_data = crate::local_db::AppDataDir::new(&root.0).map_err(|error| error.clone())?;
+    let runtime = super::WorkbenchRuntime::headless(Ok(app_data)).with_in_memory_settings();
+    let opened = open_main_window_probe(runtime)?;
     assert_eq!(
         opened.options.default_size,
-        Some(size(px(1040.0), px(720.0)))
+        Some(size(px(1920.0), px(1080.0)))
     );
-    assert_eq!(attributes.min_size, Some(Some(size(px(760.0), px(600.0)))));
+    Ok(())
+}
+
+/// A saved window preference overrides the default when the main window opens,
+/// and the saved values clamp to the same minimum as `nsh.json`.
+#[test]
+fn main_window_opens_at_the_saved_window_size() -> Result<(), String> {
+    use genshin_go_core::settings::WindowSettings;
+
+    let root = TempDirGuard::new("main-window-saved")?;
+    let runtime = super::WorkbenchRuntime::headless(Ok(
+        crate::local_db::AppDataDir::new(&root.0).map_err(|error| error.clone())?
+    ));
+    runtime.settings.update(|settings| {
+        settings.window = WindowSettings {
+            width: 1360,
+            height: 768,
+        };
+    })?;
+    let opened = open_main_window_probe(runtime)?;
+    assert_eq!(
+        opened.options.default_size,
+        Some(size(px(1360.0), px(768.0)))
+    );
+
+    let runtime = super::WorkbenchRuntime::headless(Ok(
+        crate::local_db::AppDataDir::new(&root.0).map_err(|error| error.clone())?
+    ));
+    runtime.settings.update(|settings| {
+        settings.window = WindowSettings {
+            width: 1,
+            height: 1,
+        }
+    })?;
+    let opened = open_main_window_probe(runtime)?;
+    assert_eq!(
+        opened.options.default_size,
+        Some(size(px(760.0), px(600.0)))
+    );
+    assert_eq!(
+        super::main_window_content_size(WindowSettings {
+            width: 99_999,
+            height: 99_999,
+        }),
+        size(px(16384.0), px(16384.0))
+    );
     Ok(())
 }
 

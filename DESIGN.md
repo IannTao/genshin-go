@@ -9,7 +9,7 @@
 1. **页面结构、信息层级与交互状态**：以权威设计稿 [docs/genshin-go.fig](docs/genshin-go.fig) 为准（通过 `figcraft` 查看与维护）。
 2. **跨页设计令牌、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 与纯 UI 设计系统 [crates/ui](crates/ui/README.md) 为准。
 3. **业务术语与玩家可见用语**：以 [GLOSSARY.md](GLOSSARY.md) 为准（严格使用规范名称，禁止其 `_Avoid_` 排除词）。
-4. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。
+4. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 规范与验收清单技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。设计方向探索、按需并排对比、真实截图视觉审计与只读评审交接按 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md) 执行；该 skill 不新增规范或数值，与之冲突时仍以本权威顺序与 `nsh-design-guides` 为准。
 
 ---
 
@@ -228,8 +228,8 @@
 
 | 常量 / 部位 | 阈值 / 尺寸 | 行为与归属 |
 |---|---|---|
-| 默认桌面启动尺寸 | `1040 × 720` | [apps/desktop/src/main.rs](apps/desktop/src/main.rs) `AppOptions.size` 与 [nsh.json](nsh.json) `window.defaultSize`（所有桌面平台，横屏比例） |
-| 窗口最小尺寸 | `760 × 600` | [nsh.json](nsh.json) `window.minSize`（`nsh run`/打包）与 `apps/desktop/src/main.rs` `MainWindowOptions`（`cargo run`）；同时是全工作台无水平越界与信息可操作下限基线 |
+| 默认桌面启动尺寸 | `1920 × 1080` | [apps/desktop/src/lib.rs](apps/desktop/src/lib.rs) `WINDOW_SIZE` / `AppOptions.size`、[nsh.json](nsh.json) `window.defaultSize` 与 [crates/core/src/settings.rs](crates/core/src/settings.rs) `WindowSettings::default()`（所有桌面平台，横屏比例）；可在设置「启动与窗口」调整并持久化到 `window.width/height`，保存后下次启动生效，屏幕工作区较小时由 NSH 自动适配 |
+| 窗口最小尺寸 | `760 × 600` | [nsh.json](nsh.json) `window.minSize`（`nsh run`/打包）、`apps/desktop/src/lib.rs` `MainWindowOptions`（`cargo run`）与设置项钳制下限（`MIN_WINDOW_WIDTH/HEIGHT`）；同时是全工作台无水平越界与信息可操作下限基线 |
 | 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮；窗口隐藏系统标题栏（`TitleBarStyle::Hidden`）后，应用顶栏按 `title_bar()` 报告的系统控制区宽度留出左右安全留白，整条可拖拽，最小化/最大化/关闭由平台绘制并响应 |
 | `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度；状态持久化至本地配置 `appearance.sidebar_collapsed`，由用户点击顶栏按钮或设置项手动切换（不做视口自动折起） |
 | `CONTENT_NARROW_MAX_WIDTH` / `CONTENT_MAX_WIDTH` / `CONTENT_WIDE_MAX_WIDTH` | `880px` / `1120px` / `1280px` | 三档内容区居中最大宽度上限（`launcher-page-shell`），滚动条贴窗右缘，避免 `1920×1080` 最大化后整行失控拉伸；窄单栏表单页用 `880`、标准页用 `1120`、高密度筛选/图鉴/记录页用 `1280` |
@@ -238,7 +238,7 @@
 | `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `960px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换（其中祈愿分析在 `< NARROW_CONTENT_WIDTH` 即 `< 560px` 时提前切换为 1 列，避免保底卡片内容在 `760×600` 窄窗拥挤或裁切） |
 | `TIGHT_CONTENT_WIDTH` | `280px` | 极窄内容区保护阈值 |
 
-**防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 窄窗与 `1040×720` 标准窗下均零水平越界。
+**防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 窄窗、`1040×720` 测试宽窗与默认 `1920×1080` 视口下均零水平越界。
 
 ---
 

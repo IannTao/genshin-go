@@ -10,6 +10,8 @@ mod golden;
 pub mod login;
 #[doc(hidden)]
 pub mod login_keys;
+#[cfg(test)]
+mod oodle_tests;
 #[doc(hidden)]
 pub mod pcap;
 #[doc(hidden)]
