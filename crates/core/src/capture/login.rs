@@ -1,7 +1,9 @@
 //! Decrypts captured login traffic and verifies the reported game UID.
 //!
-//! Field numbers follow the reviewed 7.2 `GetPlayerTokenRsp` layout:
-//! <https://github.com/MeChen618/AstaPS/blob/a49f51aa6f2787ffbc25cee46801b70dee860d23/src/main/proto/GetPlayerTokenRsp.proto>
+//! Field numbers follow the reviewed `GetPlayerTokenRsp` layouts: 7.2
+//! (<https://github.com/MeChen618/AstaPS/blob/a49f51aa6f2787ffbc25cee46801b70dee860d23/src/main/proto/GetPlayerTokenRsp.proto>)
+//! and 7.3 (uid 9, retcode 11, server_rand_key 253, key_id 551). Other builds
+//! fall back to structural discovery anchored on the RSA seed.
 
 use std::{collections::BTreeSet, fmt};
 
@@ -22,7 +24,32 @@ const GAME_UID_FIELD: u32 = 9;
 const RETCODE_FIELD: u32 = 14;
 const KEY_ID_FIELD: u32 = 440;
 const SERVER_SEED_FIELD: u32 = 477;
+const V7_3_RETCODE_FIELD: u32 = 11;
+const V7_3_KEY_ID_FIELD: u32 = 551;
+const V7_3_SERVER_SEED_FIELD: u32 = 253;
 const MIN_GAME_UID: u64 = 100_000_000;
+
+#[derive(Clone, Copy)]
+struct LoginLayout {
+    uid: u32,
+    retcode: u32,
+    key_id: u32,
+    server_seed: u32,
+}
+
+const REVIEWED_7_2: LoginLayout = LoginLayout {
+    uid: GAME_UID_FIELD,
+    retcode: RETCODE_FIELD,
+    key_id: KEY_ID_FIELD,
+    server_seed: SERVER_SEED_FIELD,
+};
+
+const REVIEWED_7_3: LoginLayout = LoginLayout {
+    uid: GAME_UID_FIELD,
+    retcode: V7_3_RETCODE_FIELD,
+    key_id: V7_3_KEY_ID_FIELD,
+    server_seed: V7_3_SERVER_SEED_FIELD,
+};
 /// CN game UIDs are nine digits; ten-digit accounts only appear in newer regions.
 const PREFERRED_UID_LIMIT: u64 = 1_000_000_000;
 /// RSA-2048 ciphertext size of the base64 `server_rand_key` field.
@@ -148,22 +175,30 @@ pub fn parse_login_response(
     let Ok(fields) = wire::fields(data) else {
         return Err(LoginError::NotLoginResponse);
     };
-    if has_reviewed_layout(&fields) {
-        parse_reviewed_layout(sniffer, &fields)
+    if let Some(layout) = reviewed_layout(&fields) {
+        parse_reviewed_layout(sniffer, &fields, layout)
     } else {
         parse_discovered_layout(sniffer, &fields)
     }
 }
 
-fn has_reviewed_layout(fields: &[Field<'_>]) -> bool {
+fn reviewed_layout(fields: &[Field<'_>]) -> Option<LoginLayout> {
+    [REVIEWED_7_2, REVIEWED_7_3]
+        .into_iter()
+        .find(|layout| has_reviewed_layout(fields, *layout))
+}
+
+fn has_reviewed_layout(fields: &[Field<'_>], layout: LoginLayout) -> bool {
     let mut present = [false; 4];
     for field in fields {
-        match field.number {
-            GAME_UID_FIELD => present[0] = true,
-            RETCODE_FIELD => present[1] = true,
-            KEY_ID_FIELD => present[2] = true,
-            SERVER_SEED_FIELD => present[3] = true,
-            _ => {}
+        if field.number == layout.uid {
+            present[0] = true;
+        } else if field.number == layout.retcode {
+            present[1] = true;
+        } else if field.number == layout.key_id {
+            present[2] = true;
+        } else if field.number == layout.server_seed {
+            present[3] = true;
         }
     }
     present.into_iter().all(|found| found)
@@ -172,18 +207,21 @@ fn has_reviewed_layout(fields: &[Field<'_>]) -> bool {
 fn parse_reviewed_layout(
     sniffer: &GameSniffer,
     fields: &[Field<'_>],
+    layout: LoginLayout,
 ) -> Result<LoginResponse, LoginError> {
     let mut uid = None;
     let mut retcode = None;
     let mut key_id = None;
     let mut server_seed = None;
     for field in fields {
-        match field.number {
-            GAME_UID_FIELD => set_varint(&mut uid, &field.value, "游戏 UID")?,
-            RETCODE_FIELD => set_varint(&mut retcode, &field.value, "结果码")?,
-            KEY_ID_FIELD => set_varint(&mut key_id, &field.value, "密钥编号")?,
-            SERVER_SEED_FIELD => set_bytes(&mut server_seed, &field.value)?,
-            _ => {}
+        if field.number == layout.uid {
+            set_varint(&mut uid, &field.value, "游戏 UID")?;
+        } else if field.number == layout.retcode {
+            set_varint(&mut retcode, &field.value, "结果码")?;
+        } else if field.number == layout.key_id {
+            set_varint(&mut key_id, &field.value, "密钥编号")?;
+        } else if field.number == layout.server_seed {
+            set_bytes(&mut server_seed, &field.value)?;
         }
     }
 
@@ -507,6 +545,44 @@ mod tests {
     fn malformed_frames_are_ignored() -> Result<(), Box<dyn std::error::Error>> {
         let mut decoder = decoder()?;
         assert_eq!(decoder.receive_frame(vec![0; 12])?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn reviewed_7_3_layout_verifies_seed_and_rejects_nonzero_retcode()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use rsa::{PublicKey, pkcs1::DecodeRsaPrivateKey};
+
+        let private = rsa::PrivateKey::from_pkcs1_pem(include_str!(
+            "../../../../vendor/auto-artifactarium/keys/private_key_4.pem"
+        ))?;
+        let encrypted =
+            PublicKey::from(&private).pkcs1v15_encrypt(&123_456_789u64.to_be_bytes())?;
+        let encoded = BASE64_STANDARD.encode(encrypted);
+        let body = message([
+            bytes_field(5, b"900000002"),
+            varint_field(GAME_UID_FIELD, 249_917_230),
+            varint_field(V7_3_RETCODE_FIELD, 0),
+            varint_field(14, 123_456_789),
+            bytes_field(V7_3_SERVER_SEED_FIELD, encoded.as_bytes()),
+            varint_field(V7_3_KEY_ID_FIELD, 4),
+        ]);
+        let sniffer = GameSniffer::new();
+        let response = parse_login_response(&sniffer, &body)?;
+        assert_eq!(response.uid(), 249_917_230);
+        assert_eq!(response.key_id(), 4);
+
+        let rejected = message([
+            bytes_field(5, b"900000002"),
+            varint_field(GAME_UID_FIELD, 249_917_230),
+            varint_field(V7_3_RETCODE_FIELD, 1),
+            bytes_field(V7_3_SERVER_SEED_FIELD, encoded.as_bytes()),
+            varint_field(V7_3_KEY_ID_FIELD, 4),
+        ]);
+        let Err(error) = parse_login_response(&sniffer, &rejected) else {
+            panic!("拒绝登录的 7.3 响应不应被接受");
+        };
+        assert!(matches!(error, LoginError::LoginRejected { retcode: 1 }));
         Ok(())
     }
 
