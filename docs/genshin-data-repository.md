@@ -80,6 +80,31 @@ cargo run -p genshin-data-gen -- fetch `
 
 `--overwrite` 允许替换非空输出目录；未指定时输出目录非空会失败。`--generated-at` 固定生成时间，发布构建建议显式传入。`fetch` 在上游目录已是 git 检出时执行 `git pull --ff-only`，否则 `git clone --depth 1`；观测枢下载使用系统 `curl`，失败按 `--retries` 重试，也可用 `--skip-observation` / `--skip-git` 跳过。
 
+## 每日上游更新（GitHub Actions）
+
+`.github/workflows/update-game-data.yml` 每天 **18:00 Asia/Shanghai**（cron `0 10 * * *`，GitHub 调度使用 UTC）自动检查上游，也支持手动 `workflow_dispatch`：
+
+1. **检测更新**：读取 `assets/game-data-v2.json` 与 `assets/encyclopedia-v3.json` 头部记录的 `gameVersion` 与 `sourceRevision`（`animeGameData@<sha>;genshinDb@<sha>;snapMetadata@<sha>`），再用 `git ls-remote <上游> HEAD` 对比三个上游默认分支 HEAD：`DimbreathBot/AnimeGameData`、`SnapHutaoRemasteringProject/Snap.Metadata` 与 `theBowja/genshin-db`。
+2. **无更新直接成功结束**：三个 SHA 全部与仓库记录一致时不构建、不克隆、不产生提交，退出码 0。
+3. **有更新时重新生成**：脚本 `scripts/update-game-data.ps1` 用 blobless + sparse checkout 只检出生成器需要的路径（AnimeGameData 的 `ExcelBinOutput` 必要文件与四个 CHS/EN TextMap，Snap.Metadata 的 `Genshin/CHS` 与所需 `Genshin/EN` 文件，genshin-db 的 12 类简中/英文资料及 `stats`、`version`），避免下载上游仓库中与生成无关的数 GB 资源。随后以 `cargo build --locked --release -p genshin-data-gen` 构建，并用当前 `assets` 的 `gameVersion` 与当前 UTC `generatedAt` 依次运行 `build` → `verify --repository` → `pack` → `verify --dist --release-minimums`（不读取观测枢快照）。
+4. **提交与推送**：将四个 `dist/` 产物复制到 `assets/`；只有 `git diff` 确认内容实际变化时才用 `github-actions[bot]` 身份提交到 `main`（提交信息包含上游旧/新 SHA、`gameVersion`、`generatedAt` 与四个产物的字节数/SHA-256）。推送前 `fetch` + `rebase origin/main`，推送失败最多重试 3 次；rebase 冲突、校验失败或推送失败都会中止并以非零退出码使工作流失败。同一时间只运行一个更新任务（`concurrency.group = update-game-data`）。工作流拥有 `contents: write` 权限，通过仓库默认 `GITHUB_TOKEN` 直接推送到 `main`。
+5. **日志摘要**：运行日志会打印每个上游的旧版本 → 新版本、`sourceRevision`、生成分类计数与四个产物的字节数和 SHA-256。
+
+日更工作流只更新并提交仓库内的 `assets/` 基线；GitHub Release 资产仍由 [genshin-db.md](genshin-db.md) 与 [game-data.md](game-data.md) 的发布脚本在复验后手动发布。脚本入口：
+
+```powershell
+# 只读检测上游是否有更新（不克隆、不生成、不提交）
+pwsh -NoProfile -File ./scripts/update-game-data.ps1 -CheckOnly
+
+# 离线自测（sourceRevision 解析、资产头读取、变更比较）
+pwsh -NoProfile -File ./scripts/update-game-data.ps1 -SelfTest
+
+# 本地完整演练：生成、校验并在本地提交，但不 push
+pwsh -NoProfile -File ./scripts/update-game-data.ps1 -NoPush
+```
+
+手动触发工作流：在 GitHub 仓库的 Actions → **Update game data** → **Run workflow**（分支选 `main`），或执行 `gh workflow run update-game-data.yml --repo IannTao/genshin-go --ref main`；用 `gh run list --workflow update-game-data.yml --repo IannTao/genshin-go` 与 `gh run view <run-id> --log` 查看结果。运行默认不修改其他分支或发布资产；若 `main` 分支保护阻止 Actions 直接推送，工作流会非零失败，需要允许 `GITHUB_TOKEN` 推送或调整分支保护。
+
 ## 输出结构
 
 ```text
