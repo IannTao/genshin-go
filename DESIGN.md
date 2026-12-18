@@ -9,7 +9,7 @@
 1. **页面结构、信息层级与交互状态**：以权威设计稿 [docs/genshin-go.fig](docs/genshin-go.fig) 为准（通过 `figcraft` 查看与维护）。
 2. **跨页设计令牌、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 与纯 UI 设计系统 [crates/ui](crates/ui/README.md) 为准。
 3. **业务术语与玩家可见用语**：以 [GLOSSARY.md](GLOSSARY.md) 为准（严格使用规范名称，禁止其 `_Avoid_` 排除词）。
-4. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。
+4. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 规范与验收清单技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。设计方向探索、按需并排对比、真实截图视觉审计与只读评审交接按 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md) 执行；该 skill 不新增规范或数值，与之冲突时仍以本权威顺序与 `nsh-design-guides` 为准。
 
 ---
 

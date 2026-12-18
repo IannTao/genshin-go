@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: u32 = 23;
+pub const SCHEMA_VERSION: u32 = 24;
 
 pub fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error {
@@ -224,6 +224,11 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                  ALTER TABLE artifact_preset_results_v23
                      RENAME TO artifact_preset_results;",
             )
+            .map_err(|error| database_error(&error))?;
+    }
+    if version < 24 {
+        migration
+            .execute_batch(crate::schema::ACCOUNT_PROFILE_CACHE)
             .map_err(|error| database_error(&error))?;
     }
     migration

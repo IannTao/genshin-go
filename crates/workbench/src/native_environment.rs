@@ -89,12 +89,36 @@ impl MiyoushePort for NativeMiyousheAdapter {
         )
     }
 
+    fn verify_role(
+        &self,
+        authorization: crate::accounts::Authorization,
+        device_id: String,
+    ) -> crate::accounts::AccountOperation<genshin_go_core::model::VerifiedRoleInfo> {
+        Box::pin(
+            async move { crate::account_service::verify_role(&authorization, &device_id).await },
+        )
+    }
+
     fn check_authorization(
         &self,
         authorization: crate::accounts::Authorization,
         device_id: String,
     ) -> crate::accounts::AccountOperation<bool> {
         Box::pin(async move { crate::account_service::check(&authorization, &device_id).await })
+    }
+
+    fn fetch_account_profile(
+        &self,
+        request: genshin_go_core::miyoushe::game_record::GameRecordRequest,
+    ) -> genshin_go_core::miyoushe::game_record::GameRecordOperation {
+        Box::pin(async move {
+            let transport = shared_transport().map_err(|_| {
+                genshin_go_core::miyoushe::game_record::GameRecordFailure::Other(
+                    "无法初始化米游社战绩客户端".into(),
+                )
+            })?;
+            genshin_go_core::miyoushe::game_record::fetch_overview(transport, request).await
+        })
     }
 
     fn sign_in_clock(&self) -> Option<crate::sign_in::Clock> {

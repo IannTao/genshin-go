@@ -8,6 +8,7 @@ use genshin_go_core::{
         archive::{Artifact, Inventory, Substat, Weapon},
     },
     local_db::{AppDataDir, LocalDb},
+    model::{AccountProfileCache, Authorization, GameSignInRecord, GameSignInStatus},
     roster::{self, Character, Talent},
     settings::Settings,
     wishes,
@@ -41,6 +42,43 @@ fn main() -> Result<(), String> {
     settings.set_default_directory(Some(&fake_game_dir))?;
 
     let db = LocalDb::open(app_data)?;
+    db.select_uid("100000002", true)?;
+    let profile = db.save_authorization(
+        Authorization {
+            account_id: "200000001".to_owned(),
+            cookie_header: "account_id_v2=seed; ltoken=seed".to_owned(),
+            community_cookie: Some("ltoken_v2=seed".to_owned()),
+        },
+        SEED_UID,
+        None,
+    )?;
+    if let Some(account) = &profile.account {
+        let _ = db.save_game_sign_in_record(
+            account,
+            &GameSignInRecord {
+                day: 20_500,
+                status: GameSignInStatus::AlreadySigned,
+                reward_name: Some("原石".into()),
+                reward_count: Some(20),
+                month_signed_days: Some(15),
+                updated_at: 1_760_000_000,
+            },
+        );
+    }
+    db.save_account_profile_cache(&AccountProfileCache {
+        uid: SEED_UID.to_owned(),
+        nickname: Some("望月旅人".to_owned()),
+        region_name: Some("天空岛".to_owned()),
+        avatar_url: None,
+        adventure_rank: Some(60),
+        active_days: Some(986),
+        achievement_number: Some(1380),
+        avatar_number: Some(70),
+        full_fetter_avatar_num: Some(26),
+        spiral_abyss: Some("12-3".to_owned()),
+        role_combat_round: Some(10),
+        updated_at: 1_760_000_000,
+    })?;
     db.select_uid(SEED_UID, true)?;
     seed_wishes(&db, &repo_root)?;
     seed_achievements(&db, &repo_root)?;
@@ -50,6 +88,12 @@ fn main() -> Result<(), String> {
         &sample_characters(),
         1_760_000_000_000,
         1_760_000_000_100,
+    )?;
+    inventory::save_captured_inventory(
+        &db,
+        SEED_UID,
+        &earlier_sample_inventory(),
+        1_759_999_000_000,
     )?;
     inventory::save_captured_inventory(&db, SEED_UID, &sample_inventory(), 1_760_000_000_200)?;
     seed_playtime(&db)?;
@@ -187,8 +231,97 @@ fn sample_inventory() -> Inventory {
                 lock: Some(true),
                 extra: BTreeMap::default(),
             },
+            Artifact {
+                set_key: "Instructor".to_owned(),
+                slot_key: "sands".to_owned(),
+                rarity: 4,
+                main_stat_key: "eleMas".to_owned(),
+                level: 16,
+                substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "Adventurer".to_owned(),
+                slot_key: "goblet".to_owned(),
+                rarity: 3,
+                main_stat_key: "hp".to_owned(),
+                level: 0,
+                substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
         ],
-        materials: BTreeMap::from([("Mora".to_owned(), 1_250_000), ("HerosWit".to_owned(), 240)]),
+        materials: BTreeMap::from([("Mora".to_owned(), 7_000_000), ("HerosWit".to_owned(), 240)]),
+    }
+}
+
+fn earlier_sample_inventory() -> Inventory {
+    Inventory {
+        weapons: vec![Weapon {
+            key: "MistsplitterReforged".to_owned(),
+            level: 90,
+            ascension: 6,
+            refinement: 1,
+            location: Some("KamisatoAyaka".to_owned()),
+            lock: Some(true),
+            extra: BTreeMap::default(),
+        }],
+        artifacts: vec![
+            Artifact {
+                set_key: "BlizzardStrayer".to_owned(),
+                slot_key: "flower".to_owned(),
+                rarity: 5,
+                main_stat_key: "hp".to_owned(),
+                level: 20,
+                substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: Some("KamisatoAyaka".to_owned()),
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "Instructor".to_owned(),
+                slot_key: "sands".to_owned(),
+                rarity: 4,
+                main_stat_key: "eleMas".to_owned(),
+                level: 16,
+                substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "Instructor".to_owned(),
+                slot_key: "circlet".to_owned(),
+                rarity: 4,
+                main_stat_key: "eleMas".to_owned(),
+                level: 16,
+                substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "Adventurer".to_owned(),
+                slot_key: "goblet".to_owned(),
+                rarity: 3,
+                main_stat_key: "hp".to_owned(),
+                level: 0,
+                substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+        ],
+        materials: BTreeMap::from([("Mora".to_owned(), 8_690_000), ("HerosWit".to_owned(), 210)]),
     }
 }
 

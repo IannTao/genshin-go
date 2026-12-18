@@ -23,7 +23,10 @@ pub use migrations::SCHEMA_VERSION;
 #[cfg(target_os = "windows")]
 pub use tx::{DbError, ReadTx, WriteTx};
 
-use crate::model::{Authorization, GameSignInRecord, GameSignInStatus, Profile, VerifiedAccount};
+use crate::model::{
+    AccountProfileCache, Authorization, GameSignInRecord, GameSignInStatus, Profile,
+    UidOverviewMetrics, VerifiedAccount,
+};
 use std::fmt;
 use std::sync::Arc;
 #[cfg(target_os = "windows")]
@@ -496,6 +499,93 @@ impl LocalDb {
             Err(crate::model::UNSUPPORTED.into())
         }
     }
+
+    /// Loads the cached `MiYouShe` player profile and battle chronicle for `uid`.
+    pub fn load_account_profile_cache(
+        &self,
+        uid: &str,
+    ) -> Result<Option<AccountProfileCache>, String> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::model::validate_uid(uid)?;
+            self.read(|tx| read_account_profile_cache(tx, uid))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = uid;
+            Ok(None)
+        }
+    }
+
+    /// Saves or merges the cached `MiYouShe` player profile for its UID space.
+    pub fn save_account_profile_cache(&self, cache: &AccountProfileCache) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::model::validate_uid(&cache.uid)?;
+            let updated_at = i64::try_from(cache.updated_at)
+                .map_err(|_| "账号资料缓存更新时间超出范围".to_owned())?;
+            self.write(|tx| {
+                tx.ensure_uid_space(&cache.uid)?;
+                tx.execute(
+                    "INSERT INTO account_profile_cache (
+                         uid, nickname, region_name, avatar_url, adventure_rank, active_days,
+                         achievement_number, avatar_number, full_fetter_avatar_num, spiral_abyss,
+                         role_combat_round, updated_at
+                     )
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                     ON CONFLICT(uid) DO UPDATE SET
+                         nickname = COALESCE(excluded.nickname, account_profile_cache.nickname),
+                         region_name = COALESCE(excluded.region_name, account_profile_cache.region_name),
+                         avatar_url = COALESCE(excluded.avatar_url, account_profile_cache.avatar_url),
+                         adventure_rank = COALESCE(excluded.adventure_rank, account_profile_cache.adventure_rank),
+                         active_days = COALESCE(excluded.active_days, account_profile_cache.active_days),
+                         achievement_number = COALESCE(excluded.achievement_number, account_profile_cache.achievement_number),
+                         avatar_number = COALESCE(excluded.avatar_number, account_profile_cache.avatar_number),
+                         full_fetter_avatar_num = COALESCE(excluded.full_fetter_avatar_num, account_profile_cache.full_fetter_avatar_num),
+                         spiral_abyss = COALESCE(excluded.spiral_abyss, account_profile_cache.spiral_abyss),
+                         role_combat_round = COALESCE(excluded.role_combat_round, account_profile_cache.role_combat_round),
+                         updated_at = CASE
+                             WHEN excluded.updated_at > 0 THEN excluded.updated_at
+                             ELSE account_profile_cache.updated_at
+                         END",
+                    rusqlite::params![
+                        cache.uid,
+                        cache.nickname,
+                        cache.region_name,
+                        cache.avatar_url,
+                        cache.adventure_rank.map(i64::from),
+                        cache.active_days.map(i64::from),
+                        cache.achievement_number.map(i64::from),
+                        cache.avatar_number.map(i64::from),
+                        cache.full_fetter_avatar_num.map(i64::from),
+                        cache.spiral_abyss,
+                        cache.role_combat_round.map(i64::from),
+                        updated_at,
+                    ],
+                )?;
+                Ok(())
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = cache;
+            Err("本期仅支持在 Windows 保存账号资料缓存".into())
+        }
+    }
+
+    /// Aggregates local inventory, roster, wish, and achievement counts for `uid`.
+    pub fn load_uid_overview_metrics(&self, uid: &str) -> Result<UidOverviewMetrics, String> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::model::validate_uid(uid)?;
+            self.read(|tx| read_uid_overview_metrics(tx, uid))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = uid;
+            Ok(UidOverviewMetrics::default())
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -885,6 +975,183 @@ fn playtime_session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlaytimeSes
         active_seconds: u64::try_from(active_seconds).unwrap_or(0),
         last_heartbeat_at: u64::try_from(last_heartbeat_at).unwrap_or(0),
     })
+}
+
+#[cfg(target_os = "windows")]
+fn read_account_profile_cache(
+    tx: &ReadTx<'_>,
+    uid: &str,
+) -> Result<Option<AccountProfileCache>, DbError> {
+    tx.query_optional(
+        "SELECT uid, nickname, region_name, avatar_url, adventure_rank, active_days,
+                achievement_number, avatar_number, full_fetter_avatar_num, spiral_abyss,
+                role_combat_round, updated_at
+         FROM account_profile_cache
+         WHERE uid = ?1",
+        [uid],
+        |row| {
+            let opt_u32 = |idx: usize| -> rusqlite::Result<Option<u32>> {
+                Ok(row
+                    .get::<_, Option<i64>>(idx)?
+                    .and_then(|value| u32::try_from(value).ok()))
+            };
+            let updated_at = u64::try_from(row.get::<_, i64>(11)?).unwrap_or(0);
+            Ok(AccountProfileCache {
+                uid: row.get(0)?,
+                nickname: row.get(1)?,
+                region_name: row.get(2)?,
+                avatar_url: row.get(3)?,
+                adventure_rank: opt_u32(4)?,
+                active_days: opt_u32(5)?,
+                achievement_number: opt_u32(6)?,
+                avatar_number: opt_u32(7)?,
+                full_fetter_avatar_num: opt_u32(8)?,
+                spiral_abyss: row.get(9)?,
+                role_combat_round: opt_u32(10)?,
+                updated_at,
+            })
+        },
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn read_uid_overview_metrics(tx: &ReadTx<'_>, uid: &str) -> Result<UidOverviewMetrics, DbError> {
+    if !tx.uid_exists(uid)? {
+        return Ok(UidOverviewMetrics::default());
+    }
+    let headers = crate::inventory::store::headers(tx, uid)?;
+    let snapshot_count = headers.len();
+    let latest_snapshot_source = headers.first().map(|header| header.source.clone());
+    let latest_snapshot_at = headers.first().map(|header| header.captured_at.clone());
+
+    let mut weapon_headers = headers
+        .iter()
+        .filter(|header| (header.coverage & crate::inventory::WEAPONS) != 0);
+    let latest_weapon_count = weapon_headers
+        .next()
+        .map(|header| snapshot_weapon_count(tx, uid, header.id))
+        .transpose()?;
+    let previous_weapon_count = weapon_headers
+        .next()
+        .map(|header| snapshot_weapon_count(tx, uid, header.id))
+        .transpose()?;
+
+    let mut artifact_headers = headers
+        .iter()
+        .filter(|header| (header.coverage & crate::inventory::ARTIFACTS) != 0);
+    let latest_artifacts = artifact_headers
+        .next()
+        .map(|header| snapshot_artifact_counts(tx, uid, header.id))
+        .transpose()?;
+    let previous_artifacts = artifact_headers
+        .next()
+        .map(|header| snapshot_artifact_counts(tx, uid, header.id))
+        .transpose()?;
+
+    let mut material_headers = headers
+        .iter()
+        .filter(|header| (header.coverage & crate::inventory::MATERIALS) != 0);
+    let latest_mora = material_headers
+        .next()
+        .and_then(|header| snapshot_mora(tx, header.id).transpose())
+        .transpose()?;
+    let previous_mora = material_headers
+        .next()
+        .and_then(|header| snapshot_mora(tx, header.id).transpose())
+        .transpose()?;
+
+    let local_character_count = tx
+        .query_optional(
+            "SELECT characters FROM owned_characters WHERE uid = ?1",
+            [uid],
+            |row| row.get::<_, String>(0),
+        )?
+        .map(|json| {
+            serde_json::from_str::<Vec<crate::roster::Character>>(&json)
+                .map(|characters| characters.len())
+                .map_err(|_| DbError::from("本机角色记录无效"))
+        })
+        .transpose()?;
+
+    let wish_count = tx
+        .query_row(
+            "SELECT COUNT(*) FROM wish_records WHERE uid = ?1",
+            [uid],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|count| usize::try_from(count).unwrap_or(0))?;
+
+    let local_achievement_count = crate::achievements::store::load_records(tx, uid)?
+        .into_iter()
+        .filter(|record| record.completed())
+        .count();
+
+    Ok(UidOverviewMetrics {
+        snapshot_count,
+        latest_snapshot_source,
+        latest_snapshot_at,
+        mora: latest_mora,
+        mora_delta: latest_mora
+            .zip(previous_mora)
+            .map(|(latest, previous)| i64::from(latest) - i64::from(previous)),
+        wish_count,
+        local_character_count,
+        weapon_count: latest_weapon_count,
+        weapon_delta: count_delta(latest_weapon_count, previous_weapon_count),
+        artifact_total: latest_artifacts.map(|counts| counts.0),
+        artifact_delta: count_delta(
+            latest_artifacts.map(|counts| counts.0),
+            previous_artifacts.map(|counts| counts.0),
+        ),
+        artifact_four_star: latest_artifacts.map(|counts| counts.1),
+        artifact_three_star: latest_artifacts.map(|counts| counts.2),
+        artifact_four_delta: count_delta(
+            latest_artifacts.map(|counts| counts.1),
+            previous_artifacts.map(|counts| counts.1),
+        ),
+        artifact_three_delta: count_delta(
+            latest_artifacts.map(|counts| counts.2),
+            previous_artifacts.map(|counts| counts.2),
+        ),
+        local_achievement_count,
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn snapshot_weapon_count(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<usize, DbError> {
+    Ok(crate::inventory::store::inventory(tx, uid, id)?
+        .weapons
+        .len())
+}
+
+#[cfg(target_os = "windows")]
+fn snapshot_artifact_counts(
+    tx: &ReadTx<'_>,
+    uid: &str,
+    id: i64,
+) -> Result<(usize, usize, usize), DbError> {
+    let artifacts = crate::inventory::store::inventory(tx, uid, id)?.artifacts;
+    let total = artifacts.len();
+    let four_star = artifacts.iter().filter(|item| item.rarity == 4).count();
+    let three_star = artifacts.iter().filter(|item| item.rarity == 3).count();
+    Ok((total, four_star, three_star))
+}
+
+#[cfg(target_os = "windows")]
+fn snapshot_mora(tx: &ReadTx<'_>, snapshot_id: i64) -> Result<Option<u32>, DbError> {
+    let value = tx.query_optional(
+        "SELECT quantity FROM inventory_materials WHERE snapshot_id = ?1 AND good_key = 'Mora'",
+        [snapshot_id],
+        |row| row.get::<_, i64>(0),
+    )?;
+    Ok(value.and_then(|qty| u32::try_from(qty).ok()))
+}
+
+#[cfg(target_os = "windows")]
+fn count_delta(latest: Option<usize>, previous: Option<usize>) -> Option<i64> {
+    let latest = i64::try_from(latest?).ok()?;
+    let previous = i64::try_from(previous?).ok()?;
+    Some(latest - previous)
 }
 
 /// Isolated temporary [`LocalDb`] handle for unit and layout tests.

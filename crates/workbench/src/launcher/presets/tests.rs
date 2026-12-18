@@ -218,7 +218,10 @@ fn character_detail_keeps_roster_tab_and_scopes_presets_to_the_browsed_uid() -> 
     assert!(app.has("roster-character-open-Traveler-Anemo"));
     assert!(!app.has("profile-character-detail-name"));
 
-    app.press(&format!("profile-switch-uid-{UID_B}"));
+    app.press("nav-account");
+    app.press("account-uid-switcher-toggle");
+    app.press(&format!("account-switch-uid-{UID_B}"));
+    app.press("nav-profile");
     assert_eq!(
         app.text("profile-active-uid"),
         format!("当前游戏 UID：{UID_B}")
@@ -380,12 +383,17 @@ fn preset_editor_creates_with_empty_slots_and_keeps_results_after_reopen() -> Re
             .contains("生之花：未识别的圣遗物 +20 生命值")
     );
 
-    app.press(&format!("profile-switch-uid-{UID_B}"));
+    app.press("nav-account");
+    app.press("account-uid-switcher-toggle");
+    app.press(&format!("account-switch-uid-{UID_B}"));
+    app.press("nav-profile");
     app.press("roster-character-open-Traveler-Geo");
     assert!(app.has("profile-character-detail-preset-empty"));
     assert!(!app.has("profile-character-detail-preset-0-name"));
 
-    app.press(&format!("profile-switch-uid-{UID_A}"));
+    app.press("nav-account");
+    app.press(&format!("account-switch-uid-{UID_A}"));
+    app.press("nav-profile");
     app.press("roster-character-open-Traveler-Anemo");
     assert_eq!(
         app.text("profile-character-detail-preset-0-name"),

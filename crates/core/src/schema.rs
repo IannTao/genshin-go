@@ -188,3 +188,20 @@ pub const PRESETS_GLOBAL_AUTO_WEAR: &str = "
     );
     INSERT INTO artifact_auto_wear_global (singleton, enabled, risk_confirmed, last_result_json)
     VALUES (1, 0, 0, '');";
+
+/// Cached `MiYouShe` player profile and battle chronicle overview per UID space.
+pub const ACCOUNT_PROFILE_CACHE: &str = "
+    CREATE TABLE IF NOT EXISTS account_profile_cache (
+        uid TEXT PRIMARY KEY NOT NULL REFERENCES uid_spaces(uid) ON DELETE CASCADE,
+        nickname TEXT,
+        region_name TEXT,
+        avatar_url TEXT,
+        adventure_rank INTEGER,
+        active_days INTEGER,
+        achievement_number INTEGER,
+        avatar_number INTEGER,
+        full_fetter_avatar_num INTEGER,
+        spiral_abyss TEXT,
+        role_combat_round INTEGER,
+        updated_at INTEGER NOT NULL DEFAULT 0
+    );";

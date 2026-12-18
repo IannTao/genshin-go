@@ -182,3 +182,82 @@ pub struct GameSignInRecord {
     /// Unix seconds of the last update.
     pub updated_at: u64,
 }
+
+/// Verified official game role metadata returned by the Passport binding endpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedRoleInfo {
+    /// Verified 9- or 10-digit official game UID.
+    pub uid: String,
+    /// In-game nickname, when returned by the binding service.
+    pub nickname: Option<String>,
+    /// Region display name, when returned by the binding service.
+    pub region_name: Option<String>,
+    /// Adventure rank (1–60), when returned by the binding service.
+    pub adventure_rank: Option<u32>,
+}
+
+/// Cached player profile and battle chronicle overview for one game UID.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AccountProfileCache {
+    /// Game UID owning this cached profile.
+    pub uid: String,
+    /// In-game nickname, when fetched.
+    pub nickname: Option<String>,
+    /// Server region display name (for example `天空岛`), when known.
+    pub region_name: Option<String>,
+    /// Remote character/head avatar URL, when fetched.
+    pub avatar_url: Option<String>,
+    /// Player adventure rank (1–60), when fetched.
+    pub adventure_rank: Option<u32>,
+    /// Active days recorded by the chronicle, when fetched.
+    pub active_days: Option<u32>,
+    /// Total achievements reported by the chronicle, when fetched.
+    pub achievement_number: Option<u32>,
+    /// Owned character count reported by the chronicle, when fetched.
+    pub avatar_number: Option<u32>,
+    /// Count of characters at max friendship level, when fetched.
+    pub full_fetter_avatar_num: Option<u32>,
+    /// Spiral Abyss summary (for example `12-3`), when fetched.
+    pub spiral_abyss: Option<String>,
+    /// Imaginarium Theater max completed round, when unlocked.
+    pub role_combat_round: Option<u32>,
+    /// Unix seconds when this cache entry was last updated.
+    pub updated_at: u64,
+}
+
+/// Aggregated local storage metrics and snapshot deltas for one game UID.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UidOverviewMetrics {
+    /// Total saved inventory snapshots for this UID.
+    pub snapshot_count: usize,
+    /// Source label of the newest inventory snapshot, if any.
+    pub latest_snapshot_source: Option<String>,
+    /// Capture timestamp string of the newest inventory snapshot, if any.
+    pub latest_snapshot_at: Option<String>,
+    /// Latest Mora quantity from the newest material-covering snapshot.
+    pub mora: Option<u32>,
+    /// Change in Mora compared with the previous material-covering snapshot.
+    pub mora_delta: Option<i64>,
+    /// Total saved wish records for this UID.
+    pub wish_count: usize,
+    /// Owned character count from the local captured roster, if saved.
+    pub local_character_count: Option<usize>,
+    /// Weapon count from the newest weapon-covering snapshot.
+    pub weapon_count: Option<usize>,
+    /// Change in weapon count compared with the previous weapon-covering snapshot.
+    pub weapon_delta: Option<i64>,
+    /// Artifact count from the newest artifact-covering snapshot.
+    pub artifact_total: Option<usize>,
+    /// Change in total artifact count compared with the previous artifact-covering snapshot.
+    pub artifact_delta: Option<i64>,
+    /// Four-star artifact count from the newest artifact-covering snapshot.
+    pub artifact_four_star: Option<usize>,
+    /// Three-star artifact count from the newest artifact-covering snapshot.
+    pub artifact_three_star: Option<usize>,
+    /// Change in four-star artifact count compared with the previous snapshot.
+    pub artifact_four_delta: Option<i64>,
+    /// Change in three-star artifact count compared with the previous snapshot.
+    pub artifact_three_delta: Option<i64>,
+    /// Completed local achievement count for this UID.
+    pub local_achievement_count: usize,
+}

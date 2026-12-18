@@ -2,7 +2,8 @@ import { expect, open, test } from "nsh/test";
 
 test("Windows keyboard reaches history deletion in reading order, traps Tab, cancels on Enter/Esc, and restores focus", async () => {
   const app = await open("../nsh.json", { width: 1000, height: 960 });
-  await app.press("角色资料");
+  await app.press("id:nav-account");
+  await app.press("id:account-uid-switcher-toggle");
   await app.type("game-uid", "1987654321");
 
   await app.keyboard.press("tab");

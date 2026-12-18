@@ -508,4 +508,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## 设计稿
 
-桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 [crates/ui/README.md](crates/ui/README.md)，可通过 `figcraft` 查看、编辑或导出关键画板截图评审，并通过 `./scripts/capture-ui.ps1 -Page <page>` 一键导出 Windows 真实四态截图对照。
+桌面工作台的页面与交互状态以 [docs/genshin-go.fig](docs/genshin-go.fig) 为权威设计稿，跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 [crates/ui/README.md](crates/ui/README.md)，可通过 `figcraft` 查看、编辑或导出关键画板截图评审，并通过 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 一键导出 Windows 真实多视口双主题截图对照。新页面/改版的设计方向探索、按需并排对比与真实截图视觉审计工作流见 [.agents/skills/ui-design-workflow/SKILL.md](.agents/skills/ui-design-workflow/SKILL.md)（规范与验收清单仍以 DESIGN.md 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 为准）。

@@ -210,11 +210,13 @@ windowsTest("tracks fallback single game handle when plugin injection fails afte
 windowsTest("keeps plugin injection state independent of MiYouShe authorization and UID switching", async () => {
   const app = await setupHomeWithPlugins();
 
-  await app.press("米游社");
+  await app.press("id:nav-account");
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
   await app.waitFor("米游社授权已保存");
-  await app.press("角色资料");
+  if (!app.shows("id:account-spaces-panel")) {
+    await app.press("id:account-uid-switcher-toggle");
+  }
   await app.type("game-uid", "123450639");
   await app.press("创建 UID 数据空间");
   await app.press("切换至 UID：123456789");
@@ -225,7 +227,7 @@ windowsTest("keeps plugin injection state independent of MiYouShe authorization 
   await app.waitFor("总游戏启动次数：1");
   expect(app.texts()).toContain("注入启动请求：1");
 
-  await app.press("米游社");
+  await app.press("id:nav-account");
   await app.press("管理授权");
   await app.press("移除账号：10001");
   await app.press("account-removal-confirm");

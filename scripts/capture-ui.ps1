@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $pageCatalog = [ordered]@{
     home         = 'nav-home'
     game         = 'nav-game'
-    community    = 'nav-community'
+    account      = 'nav-account'
     profile      = 'nav-profile'
     wishes       = 'nav-wishes'
     inventory    = 'nav-inventory'
@@ -28,7 +28,8 @@ $pageCatalog = [ordered]@{
     settings     = 'nav-settings'
 }
 $pageAliases = @{
-    playtime = 'game'
+    playtime  = 'game'
+    community = 'account'
 }
 
 $selectedKeys = [Collections.Generic.List[string]]::new()

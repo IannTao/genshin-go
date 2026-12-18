@@ -139,27 +139,21 @@ pub(crate) fn seed_filled_workbench(db: &LocalDb) -> Result<VerifiedAccount, Str
         1_760_000_000_000,
         1_760_000_000_100,
     )?;
-    let inventory = crate::inventory::archive::Inventory {
-        weapons: vec![crate::inventory::archive::Weapon {
-            key: "DullBlade".into(),
-            level: 20,
-            ascension: 1,
-            refinement: 1,
-            location: None,
-            lock: Some(false),
-            extra: BTreeMap::default(),
-        }],
-        artifacts: vec![preset_artifact(
-            "GladiatorsFinale",
-            "flower",
-            20,
-            "hp",
-            Some("Traveler"),
-            &[],
-        )],
-        materials: BTreeMap::default(),
-    };
-    crate::inventory::save_captured_inventory(db, UID, &inventory, 1_760_000_000_000)?;
+    seed_filled_inventory_snapshots(db, UID)?;
+    db.save_account_profile_cache(&genshin_go_core::model::AccountProfileCache {
+        uid: UID.into(),
+        nickname: Some("旅行者".into()),
+        region_name: Some("天空岛".into()),
+        avatar_url: None,
+        adventure_rank: Some(60),
+        active_days: Some(820),
+        achievement_number: Some(1280),
+        avatar_number: Some(68),
+        full_fetter_avatar_num: Some(26),
+        spiral_abyss: Some("12-3".into()),
+        role_combat_round: Some(10),
+        updated_at: SAMPLE_WALL,
+    })?;
     crate::achievements::store::save_captured_completions(db, UID, &[80_001, 83_009])?;
 
     let fixture =
@@ -174,6 +168,79 @@ pub(crate) fn seed_filled_workbench(db: &LocalDb) -> Result<VerifiedAccount, Str
 
     db.select_uid(UID, false)?;
     Ok(account)
+}
+
+fn seed_filled_inventory_snapshots(db: &LocalDb, uid: &str) -> Result<(), String> {
+    let earlier_inventory = crate::inventory::archive::Inventory {
+        weapons: vec![crate::inventory::archive::Weapon {
+            key: "DullBlade".into(),
+            level: 20,
+            ascension: 1,
+            refinement: 1,
+            location: None,
+            lock: Some(false),
+            extra: BTreeMap::default(),
+        }],
+        artifacts: vec![
+            crate::inventory::archive::Artifact {
+                rarity: 4,
+                ..preset_artifact("Instructor", "flower", 16, "hp", None, &[])
+            },
+            crate::inventory::archive::Artifact {
+                rarity: 4,
+                ..preset_artifact("Instructor", "plume", 16, "atk", None, &[])
+            },
+            crate::inventory::archive::Artifact {
+                rarity: 3,
+                ..preset_artifact("Adventurer", "sands", 12, "hp", None, &[])
+            },
+        ],
+        materials: BTreeMap::from([("Mora".into(), 8_690_000)]),
+    };
+    crate::inventory::save_captured_inventory(db, uid, &earlier_inventory, 1_759_999_000_000)?;
+    let inventory = crate::inventory::archive::Inventory {
+        weapons: vec![
+            crate::inventory::archive::Weapon {
+                key: "DullBlade".into(),
+                level: 20,
+                ascension: 1,
+                refinement: 1,
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+            crate::inventory::archive::Weapon {
+                key: "AquilaFavonia".into(),
+                level: 90,
+                ascension: 6,
+                refinement: 1,
+                location: Some("Traveler".into()),
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+        ],
+        artifacts: vec![
+            preset_artifact(
+                "GladiatorsFinale",
+                "flower",
+                20,
+                "hp",
+                Some("Traveler"),
+                &[],
+            ),
+            crate::inventory::archive::Artifact {
+                rarity: 4,
+                ..preset_artifact("Instructor", "flower", 16, "hp", None, &[])
+            },
+            crate::inventory::archive::Artifact {
+                rarity: 3,
+                ..preset_artifact("Adventurer", "sands", 12, "hp", None, &[])
+            },
+        ],
+        materials: BTreeMap::from([("Mora".into(), 7_000_000)]),
+    };
+    crate::inventory::save_captured_inventory(db, uid, &inventory, 1_760_000_000_000)?;
+    Ok(())
 }
 
 pub(crate) fn preset_artifact(

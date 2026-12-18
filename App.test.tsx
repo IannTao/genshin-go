@@ -6,9 +6,36 @@ import { platform } from "process";
 
 const windowsTest = platform === "windows" ? test : test.skip;
 
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+async function openAccountSpaces(app: TestApp) {
+  await app.press("id:nav-account");
+  if (!app.shows("id:account-spaces-panel")) {
+    await app.press("id:account-uid-switcher-toggle");
+  }
+}
+
+async function createUidSpace(app: TestApp, uid: string) {
+  await openAccountSpaces(app);
+  await app.type("game-uid", uid);
+  await app.press("创建 UID 数据空间");
+}
+
+async function switchUidSpace(app: TestApp, uid: string) {
+  await openAccountSpaces(app);
+  await app.press(`切换至 UID：${uid}`);
+}
+
+async function deleteUidHistoryOnAccount(app: TestApp) {
+  await openAccountSpaces(app);
+  await app.press("资料管理");
+  await app.press("删除历史记录");
+  await app.press("profile-history-delete-confirm");
+}
+
 windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  const pages = ["首页", "游戏管理", "米游社", "角色资料", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
+  const pages = ["首页", "游戏管理", "角色资料", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
   expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页"]);
   for (const page of pages) {
     await app.press(`id:launcher-sidebar >> text:${page}`);
@@ -18,11 +45,13 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
         .toBe(item === page ? 700 : 400);
     }
   }
+  await app.press("id:nav-account");
+  expect(app.shows("id:launcher-page-title >> text:账号管理")).toBe(true);
 
-  // Before any UID exists, the wishes page guides to the profile page without old tabs.
+  // Before any UID exists, the wishes page guides to the account page without old tabs.
   await app.press("id:nav-wishes");
   expect(app.texts()).toContain("尚未选择游戏 UID");
-  expect(app.texts()).toContain("前往角色资料");
+  expect(app.texts()).toContain("前往账号管理");
   expect(app.shows("id:wish-tabs")).toBe(false);
 });
 
@@ -527,17 +556,15 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
 
 windowsTest("keeps the active profile tab and refreshes data when switching between 9- and 10-digit UIDs", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("米游社");
+  await app.press("id:nav-account");
   expect(app.texts()).toContain("尚未保存米哈游账号");
 
-  await app.press("角色资料");
-  expect(app.texts()).toContain("尚未选择游戏 UID，暂无已拥有角色记录");
-  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("已拥有角色"))).toBe(true);
-  await app.press("id:profile-tab-growth");
-  expect(app.texts()).toContain("尚未选择游戏 UID，暂无角色养成计划");
-  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("角色养成计划"))).toBe(true);
-  await app.press("id:profile-tab-roster");
+  await app.press("id:nav-profile");
+  expect(app.shows("id:profile-empty-state")).toBe(true);
+  expect(app.texts()).toContain("请先在账号管理中选择游戏 UID");
+  expect(app.texts()).toContain("前往账号管理");
 
+  await openAccountSpaces(app);
   await app.type("game-uid", "12345678");
   await app.press("创建 UID 数据空间");
   expect(app.texts()).toContain("请输入 9 或 10 位有效游戏 UID");
@@ -548,6 +575,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.type("game-uid", "1234505320");
   await app.press("创建 UID 数据空间");
 
+  await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
@@ -556,19 +584,20 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.texts()).toContain("前往首页");
   expect(app.texts()).not.toContain("暂无角色养成计划");
 
-  await app.press("切换至 UID：123450531");
+  await switchUidSpace(app, "123450531");
+  await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 123450531 的已拥有角色");
   expect(app.texts().some(t => t.startsWith("UID 123450531 暂无已拥有角色记录。下一步："))).toBe(true);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
 
-  await app.press("切换至 UID：1234505320");
+  await switchUidSpace(app, "1234505320");
+  await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
 
-  await app.press("角色资料");
   await app.press("养成计划");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
@@ -577,7 +606,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.texts()).toContain("暂无角色养成计划");
   expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无角色养成计划。下一步："))).toBe(true);
 
-  await app.press("切换至 UID：123450531");
+  await switchUidSpace(app, "123450531");
+  await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 123450531 的角色养成计划");
@@ -615,28 +645,32 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.press("保存养成计划");
   await app.waitFor("已保存白缨枪的养成计划");
 
-  await app.press("切换至 UID：1234505320");
+  await switchUidSpace(app, "1234505320");
+  await app.press("id:nav-profile");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
   expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 1234505320 的武器养成计划");
   expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无武器养成计划。下一步："))).toBe(true);
   expect(app.texts()).not.toContain("查看白缨枪的计划（等级 1 → 21）");
 
-  await app.press("切换至 UID：123450531");
+  await switchUidSpace(app, "123450531");
+  await app.press("id:nav-profile");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
   expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(600);
   expect(app.texts()).toContain("查看白缨枪的计划（等级 1 → 21）");
   await app.press("角色养成计划");
   expect(app.texts()).toContain("查看安柏的计划（等级 40 → 41）");
 
-  await app.press("切换至 UID：1234505320");
+  await switchUidSpace(app, "1234505320");
 
   const reopened = await open(".", { width: 1024, height: 1000 });
-  await reopened.press("角色资料");
+  await reopened.press("id:nav-profile");
   expect(reopened.texts()).toContain("当前游戏 UID：1234505320");
+  await openAccountSpaces(reopened);
   expect(reopened.texts()).toContain("切换至 UID：123450531");
-  await reopened.press("养成计划");
   await reopened.press("切换至 UID：123450531");
+  await reopened.press("id:nav-profile");
+  await reopened.press("养成计划");
   await reopened.press("查看安柏的计划（等级 40 → 41）");
   expect(reopened.texts()).toContain("小灯草 · 需求 10 · 库存 0 · 缺口 10");
   await reopened.press("武器养成计划");
@@ -645,9 +679,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
 windowsTest("saves weapon growth without manual stock controls", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450224");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450224");
+  await app.press("id:nav-profile");
   await app.press("养成计划");
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "13301");
@@ -674,8 +707,9 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await app.type("growth-target-level", "2");
   expect(app.texts()).toContain("摩拉 · 需求 200 · 库存 0 · 缺口 200");
 
-  await app.type("game-uid", "123450225");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450225");
+  await app.press("id:nav-profile");
+  await app.press("养成计划");
   await app.press("武器养成计划");
   await app.waitFor("暂无武器养成计划");
   await app.press("规划白缨枪");
@@ -686,12 +720,13 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await app.waitFor("已保存白缨枪的养成计划");
 
   const reopened = await open(".", { width: 1024, height: 1000 });
-  await reopened.press("角色资料");
+  await reopened.press("id:nav-profile");
   await reopened.press("养成计划");
   await reopened.press("武器养成计划");
   await reopened.press("查看白缨枪的计划（等级 1 → 2）");
   expect(reopened.texts()).toContain("强化矿折算 · 需求 400 · 缺口 400");
-  await reopened.press("切换至 UID：123450224");
+  await switchUidSpace(reopened, "123450224");
+  await reopened.press("id:nav-profile");
   await reopened.press("查看白缨枪的计划（等级 1 → 21）");
   expect(reopened.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 60800");
   expect(reopened.texts()).toContain("孤云寒林的光砂 · 需求 2 · 库存 0 · 缺口 2");
@@ -701,9 +736,9 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await reopened.waitFor("查看白缨枪的计划（等级 20 → 21）");
   expect(reopened.texts()).toContain("摩拉 · 需求 5720 · 库存 0 · 缺口 5720");
 
-  await reopened.press("资料管理");
-  await reopened.press("删除历史记录");
-  await reopened.press("profile-history-delete-confirm");
+  await deleteUidHistoryOnAccount(reopened);
+  await reopened.waitFor("已清除 UID 123450224 的本机历史记录");
+  await reopened.press("id:nav-profile");
   await reopened.waitFor("暂无武器养成计划");
   await reopened.clear("weapon-growth-search");
   await reopened.type("weapon-growth-search", "13301");
@@ -711,15 +746,15 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await reopened.clear("weapon-growth-target-level");
   await reopened.type("weapon-growth-target-level", "2");
   expect(reopened.texts()).toContain("摩拉 · 需求 40 · 库存 0 · 缺口 40");
-  await reopened.press("切换至 UID：123450225");
+  await switchUidSpace(reopened, "123450225");
+  await reopened.press("id:nav-profile");
   await reopened.press("查看白缨枪的计划（等级 1 → 2）");
 }, 60000);
 
 windowsTest("applies the four ascension phases of a one-star weapon", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450226");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450226");
+  await app.press("id:nav-profile");
   await app.press("养成计划");
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "无锋剑");
@@ -744,9 +779,8 @@ windowsTest("applies the four ascension phases of a one-star weapon", async () =
 
 windowsTest("plans the Exaiphanes Blade's quest levels without enhancement materials", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450227");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450227");
+  await app.press("id:nav-profile");
   await app.press("养成计划");
   await app.press("武器养成计划");
   await app.type("weapon-growth-search", "星锋剑");
@@ -763,9 +797,8 @@ windowsTest("plans the Exaiphanes Blade's quest levels without enhancement mater
 
 windowsTest("counts experience-book rounding at ascension caps", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450223");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450223");
+  await app.press("id:nav-profile");
   await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
@@ -788,9 +821,8 @@ windowsTest("counts experience-book rounding at ascension caps", async () => {
 
 windowsTest("saves a character plan and reads captured stock for the selected UID", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450221");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450221");
+  await app.press("id:nav-profile");
   await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
@@ -806,8 +838,8 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await app.press("保存养成计划");
   await app.waitFor("已保存安柏的养成计划");
 
-  await app.type("game-uid", "123450222");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450222");
+  await app.press("id:nav-profile");
   await app.waitFor("暂无角色养成计划");
   await app.press("规划安柏");
   await app.clear("growth-target-level");
@@ -816,12 +848,13 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await app.press("保存养成计划");
 
   const reopened = await open(".", { width: 1024, height: 1000 });
-  await reopened.press("角色资料");
+  await reopened.press("id:nav-profile");
   await reopened.press("养成计划");
   await reopened.press("角色养成计划");
   await reopened.press("查看安柏的计划（等级 1 → 2）");
   expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 1000");
-  await reopened.press("切换至 UID：123450221");
+  await switchUidSpace(reopened, "123450221");
+  await reopened.press("id:nav-profile");
   await reopened.press("查看安柏的计划（等级 20 → 20）");
   expect(reopened.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
   await reopened.clear("growth-current-level");
@@ -840,9 +873,9 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await reopened.press("保存养成计划");
   await reopened.waitFor("查看安柏的计划（等级 40 → 41）");
 
-  await reopened.press("资料管理");
-  await reopened.press("删除历史记录");
-  await reopened.press("profile-history-delete-confirm");
+  await deleteUidHistoryOnAccount(reopened);
+  await reopened.waitFor("已清除 UID 123450221 的本机历史记录");
+  await reopened.press("id:nav-profile");
   await reopened.waitFor("暂无角色养成计划");
   await reopened.type("growth-search", "安柏");
   await reopened.press("规划安柏");
@@ -851,16 +884,16 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await reopened.clear("growth-target-phase");
   await reopened.type("growth-target-phase", "1");
   expect(reopened.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
-  await reopened.press("切换至 UID：123450222");
+  await switchUidSpace(reopened, "123450222");
+  await reopened.press("id:nav-profile");
   await reopened.press("查看安柏的计划（等级 1 → 2）");
   expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 1000");
 }, 60000);
 
 windowsTest("opens material details from a growth plan and returns with edits intact", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450234");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450234");
+  await app.press("id:nav-profile");
   await app.press("养成计划");
   await app.press("角色养成计划");
   await app.type("growth-search", "安柏");
@@ -884,9 +917,7 @@ windowsTest("opens material details from a growth plan and returns with edits in
 
 windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry points", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450120");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450120");
   await app.press("背包仓库");
   expect(app.texts()).toContain("导入背包快照");
   expect(app.texts()).toContain("从米游社同步材料");
@@ -919,9 +950,7 @@ windowsTest("opens a separate achievement tab from the launcher sidebar", async 
 
 windowsTest("saves and clears manual achievement progress by UID without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450017");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450017");
   await app.press("成就管理");
   expect(app.texts().some(line => line === "成就目录 · 原神 7.2" || line === "成就目录 · 原神 7.3")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
@@ -936,17 +965,14 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   expect(app.texts()).toContain("完成时间未知 · 来源：手动标记");
   expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 1/6 · 原石 5/30");
 
-  await app.press("角色资料");
-  await app.type("game-uid", "123450117");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450117");
   const reopened = await open(".");
   await reopened.press("成就管理");
   expect(reopened.texts()).toContain("UID 123450117 的成就合辑");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
   await reopened.press("标记完成：风与异乡人");
-  await reopened.press("角色资料");
-  await reopened.press("切换至 UID：123450017");
+  await switchUidSpace(reopened, "123450017");
   await reopened.press("成就管理");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:已完成")).toBe(true);
@@ -958,16 +984,12 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   expect(reopened.texts().some(line => line.includes("进度未记录"))).toBe(true);
   await reopened.press("标记完成：风与异乡人");
 
-  await reopened.press("角色资料");
-  await reopened.press("资料管理");
-  await reopened.press("删除历史记录");
-  await reopened.press("profile-history-delete-confirm");
+  await deleteUidHistoryOnAccount(reopened);
   await reopened.waitFor("已清除 UID 123450017 的本机历史记录");
   await reopened.press("成就管理");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
-  await reopened.press("角色资料");
-  await reopened.press("切换至 UID：123450117");
+  await switchUidSpace(reopened, "123450117");
   await reopened.press("成就管理");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:已完成")).toBe(true);
@@ -976,9 +998,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
 
 windowsTest("browses the achievement catalog by name, description, ID, version and completion", async () => {
   const app = await open(".");
-  await app.press("角色资料");
-  await app.type("game-uid", "123450217");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450217");
   await app.press("成就管理");
   await app.press("下一页");
   expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 1909 项 · 第 2/"))).toBe(true);
@@ -1012,9 +1032,7 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
 
 windowsTest("combines collection, status, hidden, search and version achievement filters", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450617");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450617");
   await app.press("成就管理");
 
   await app.press("id:achievement-collection-17");
@@ -1055,9 +1073,7 @@ windowsTest("combines collection, status, hidden, search and version achievement
 
 windowsTest("progressive achievement stages inline, cascade and persist across restarts", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450717");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450717");
   await app.press("成就管理");
   await app.type("achievement-search", "寒冬的冒险家·其二");
   // The sidebar mounts one page of collections; the owning collection is on the
@@ -1126,9 +1142,7 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
 
 windowsTest("confirms achievement collection batch toggles with keyboard, filters and restart", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450318");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450318");
   await app.press("成就管理");
   await app.press("id:achievement-collection-17");
   expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
@@ -1257,9 +1271,7 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
 
 windowsTest("switches achievement collections from the narrow selector bar", async () => {
   const app = await open(".", { width: 480, height: 640 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450418");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450418");
   await app.press("成就管理");
   expect(app.shows("id:achievement-collection-switch")).toBe(true);
   expect(app.shows("id:achievement-collection-sidebar")).toBe(false);
@@ -1274,19 +1286,15 @@ windowsTest("switches achievement collections from the narrow selector bar", asy
 
 windowsTest("guides a UIAF whose declared UID space is absent", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450519");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450519");
   await app.press("成就管理");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1-unknown-uid.json");
   await app.press("读取 UIAF 文件");
-  expect(app.texts()).toContain("文件声明的 UID 为 999999999，请先在角色资料中创建该数据空间");
-  expect(app.texts()).toContain("前往角色资料");
+  expect(app.texts()).toContain("文件声明的 UID 为 999999999，请先在账号管理中创建该数据空间");
+  expect(app.texts()).toContain("前往账号管理");
   await app.press("id:uiaf-import-cancel");
   expect(app.texts().join("\n")).not.toContain("导入前备份：");
-  await app.press("角色资料");
-  await app.type("game-uid", "999999999");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "999999999");
   await app.press("成就管理");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
@@ -1294,9 +1302,7 @@ windowsTest("guides a UIAF whose declared UID space is absent", async () => {
 
 windowsTest("backups then imports UIAF directly and selects a UID only when needed", async () => {
   const app = await open(".");
-  await app.press("角色资料");
-  await app.type("game-uid", "123450018");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450018");
   await app.type("game-uid", "123450019");
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
@@ -1315,8 +1321,7 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   expect(app.texts().some(line => line.startsWith("暂无成就进度"))).toBe(true);
   expect(app.texts().join("\n")).not.toContain("预览导入");
 
-  await app.press("角色资料");
-  await app.press("切换至 UID：123450018");
+  await switchUidSpace(app, "123450018");
   await app.press("成就管理");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:已领取")).toBe(true);
@@ -1492,15 +1497,11 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
 
 windowsTest("clears only the chosen UID history via keyboard while preserving other UIDs and export files", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
-  await app.press("角色资料");
-  await app.type("game-uid", "123450582");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450582");
   await app.press("成就管理");
   await app.press("标记完成：风与异乡人");
 
-  await app.press("角色资料");
-  await app.type("game-uid", "123450581");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450581");
   await app.press("成就管理");
   await app.press("标记完成：风与异乡人");
   await app.press("导出 UIAF v1.1");
@@ -1508,7 +1509,7 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   expect(exportLine).toBeDefined();
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
 
-  await app.press("角色资料");
+  await openAccountSpaces(app);
   await app.press("资料管理");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
@@ -1546,8 +1547,7 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   expect(app.texts().join("\n")).not.toContain("预览导入");
 
   // Other UID's records remain intact.
-  await app.press("角色资料");
-  await app.press("切换至 UID：123450582");
+  await switchUidSpace(app, "123450582");
   await app.press("成就管理");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:已完成")).toBe(true);
@@ -1557,9 +1557,7 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
 windowsTest("analyzes single-page wish overview, filters records, and imports UIGF directly", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
 
-  await app.press("角色资料");
-  await app.type("game-uid", "123450542");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450542");
   await app.type("game-uid", "123450541");
   await app.press("创建 UID 数据空间");
 
@@ -1770,8 +1768,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   // Leave a filter active; switching UID must start from the new UID's full table.
   await app.press("id:wish-filter-pool-character");
   expect(app.texts()).toContain("共 6 条 · 第 1/1 页 · 时间 UTC+8");
-  await app.press("角色资料");
-  await app.press("切换至 UID：123450542");
+  await switchUidSpace(app, "123450542");
   await app.press("祈愿分析");
   expect(app.texts()).toContain("UID 123450542 的祈愿统计 · 共 2 抽");
   await app.press("id:wish-detail-toggle");
@@ -1802,8 +1799,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(reopened.shows("id:wish-import-dialog")).toBe(false);
   await reopened.press("取消");
 
-  await reopened.press("角色资料");
-  await reopened.press("切换至 UID：123450541");
+  await switchUidSpace(reopened, "123450541");
   await reopened.press("祈愿分析");
   expect(reopened.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
 }, 60000);
@@ -1811,9 +1807,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
 windowsTest("keeps every wish pity record in the scrollable pool card", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
 
-  await app.press("角色资料");
-  await app.type("game-uid", "123450543");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450543");
   await app.press("祈愿分析");
   await app.press("导入 UIGF");
   await app.type("uigf-file", "tests/data/uigf-v4.2-pity-history.json");
@@ -1840,9 +1834,7 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
 windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
 
-  await app.press("角色资料");
-  await app.type("game-uid", "123450544");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450544");
   await app.press("祈愿分析");
   await app.press("导入 UIGF");
   await app.type("uigf-file", "tests/data/uigf-v4.2-detail-page.json");
@@ -1902,9 +1894,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
     await app.press("id:plugin-toggle-FufuUnlockerIsland");
   }
 
-  await app.press("id:nav-profile");
-  await app.type("game-uid", "123450631");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450631");
   await app.press("id:nav-achievements");
   await app.press("标记完成：风与异乡人");
 
@@ -1914,10 +1904,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-management-area")).toBe(false);
 
-  await app.press("id:nav-profile");
-  await app.press("资料管理");
-  await app.press("删除历史记录");
-  await app.press("profile-history-delete-confirm");
+  await deleteUidHistoryOnAccount(app);
   await app.waitFor("已清除 UID 123450631 的本机历史记录");
 
   await app.press("id:nav-achievements");

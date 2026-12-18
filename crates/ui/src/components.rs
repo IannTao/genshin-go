@@ -1,6 +1,8 @@
 //! Reusable workbench UI primitives and UX composite components.
 
-use crate::icons::{ALERT_CIRCLE, ALERT_TRIANGLE, CHECK_CIRCLE, CHEVRON_DOWN, CHEVRON_UP, INFO};
+use crate::icons::{
+    ALERT_CIRCLE, ALERT_TRIANGLE, CHECK_CIRCLE, CHEVRON_DOWN, CHEVRON_RIGHT, CHEVRON_UP, INFO, USER,
+};
 use crate::keyboard::{
     FocusGroup, FocusHandle, create_focus_group, register_button, register_button_in_group,
     register_button_with_handle, register_input, restore_focus, with_modal_scope,
@@ -20,9 +22,12 @@ use crate::tokens::{
     SUBTLE_BADGE_BG, SURFACE, SWITCH_OFF_THUMB, SWITCH_OFF_TRACK, SWITCH_ON_THUMB, SWITCH_ON_TRACK,
     TOOLTIP_BG, TOOLTIP_INK, Tone, WARNING_BADGE_BG, WARNING_BADGE_INK,
 };
-use crate::typography::{BODY, CARD_HEADING, CONTROL as CONTROL_TEXT, META};
+use crate::typography::{
+    BODY, CARD_HEADING, CONTROL as CONTROL_TEXT, META, control_text, detail_title, meta_text,
+    muted_text,
+};
 use nsh_base::{collapsible, tooltip};
-use nsh_core::element::{Dialog, ImageSrc, Input, input, svg};
+use nsh_core::element::{Dialog, ImageSrc, Input, image, input, svg};
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, AccessibilityValue, Checked};
 use std::rc::Rc;
@@ -850,6 +855,198 @@ pub fn status_dot(size: DotSize, tone: StatusTone) -> View {
         .flex_shrink(0.0)
         .rounded_full()
         .bg(tone.color())
+}
+
+/// Builds a reactive circular semantic status indicator dot.
+#[must_use]
+pub fn reactive_status_dot(size: DotSize, tone: impl Fn() -> StatusTone + 'static) -> View {
+    let size = size.points();
+    view()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink(0.0)
+        .rounded_full()
+        .bg(move || tone().color())
+}
+
+/// Builds a circular avatar container showing `src` when present or a neutral user icon.
+#[must_use]
+pub fn circular_avatar(
+    size: f32,
+    src: impl Fn() -> Option<ImageSrc> + 'static,
+    fallback_label: &str,
+) -> View {
+    let icon_size = if size >= 48.0 {
+        IconSize::Large
+    } else {
+        IconSize::Small
+    };
+    view()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink(0.0)
+        .rounded_full()
+        .overflow_hidden()
+        .bg(SURFACE)
+        .border_1()
+        .border_color(BORDER)
+        .items_center()
+        .justify_center()
+        .label(fallback_label.to_owned())
+        .child(dynamic(move || match src() {
+            Some(image_src) => image(image_src)
+                .w_full()
+                .h_full()
+                .object_fit(ResizeMode::Cover)
+                .rounded_full()
+                .into_element(),
+            None => icon_svg(USER, icon_size)
+                .text_color(MUTED_INK)
+                .into_element(),
+        }))
+}
+
+/// Builds a compact two-column stat row with an icon, muted label, and right-aligned value.
+#[must_use]
+pub fn profile_stat_row(
+    icon: &'static str,
+    label: &'static str,
+    value: impl Fn() -> String + 'static,
+    value_test_id: &'static str,
+) -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .py_1()
+        .child(
+            view()
+                .min_w(px(0.0))
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(icon_svg(icon, IconSize::Small).text_color(MUTED_INK))
+                .child(muted_text(label)),
+        )
+        .child(
+            control_text(move || SharedString::from(value()))
+                .tabular_nums()
+                .text_color(INK)
+                .test_id(value_test_id),
+        )
+}
+
+/// Selects the semantic ink color for a metric snapshot delta label.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MetricDeltaTone {
+    /// Positive delta relative to the previous snapshot.
+    Positive,
+    /// Negative delta relative to the previous snapshot.
+    Negative,
+    /// Neutral baseline, zero delta, or missing comparison.
+    #[default]
+    Neutral,
+}
+
+impl MetricDeltaTone {
+    const fn color(self) -> AdaptiveColor {
+        match self {
+            Self::Positive => POSITIVE_BADGE_INK,
+            Self::Negative => DANGER_INK,
+            Self::Neutral => MUTED_INK,
+        }
+    }
+}
+
+fn metric_card_surface(
+    title: &'static str,
+    value: impl Fn() -> String + 'static,
+    value_test_id: &'static str,
+    delta: impl Fn() -> (String, MetricDeltaTone) + 'static,
+    delta_test_id: &'static str,
+    interactive: bool,
+) -> View {
+    let delta = Rc::new(delta);
+    let delta_for_label = Rc::clone(&delta);
+    let delta_for_color = delta;
+
+    let mut header = view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(meta_text(title));
+    if interactive {
+        header = header.child(icon_svg(CHEVRON_RIGHT, IconSize::Small).text_color(MUTED_INK));
+    }
+
+    card_surface()
+        .flex_1()
+        .min_w(px(152.0))
+        .p_3()
+        .gap_1()
+        .child(header)
+        .child(
+            detail_title(move || SharedString::from(value()))
+                .tabular_nums()
+                .text_color(INK)
+                .test_id(value_test_id),
+        )
+        .child(
+            meta_text(move || SharedString::from(delta_for_label().0))
+                .tabular_nums()
+                .text_color(move || delta_for_color().1.color())
+                .test_id(delta_test_id),
+        )
+}
+
+/// Builds a non-interactive overview metric card.
+#[must_use]
+pub fn metric_card(
+    title: &'static str,
+    value: impl Fn() -> String + 'static,
+    value_test_id: &'static str,
+    delta: impl Fn() -> (String, MetricDeltaTone) + 'static,
+    delta_test_id: &'static str,
+    card_test_id: &'static str,
+) -> View {
+    metric_card_surface(title, value, value_test_id, delta, delta_test_id, false)
+        .test_id(card_test_id)
+}
+
+/// Builds an interactive overview metric card that navigates or triggers `action`.
+#[must_use]
+pub fn metric_card_button(
+    title: &'static str,
+    value: impl Fn() -> String + 'static,
+    value_test_id: &'static str,
+    delta: impl Fn() -> (String, MetricDeltaTone) + 'static,
+    delta_test_id: &'static str,
+    card_test_id: &'static str,
+    action: impl Fn() + 'static,
+) -> View {
+    let scale = motion::press_scale();
+    let card = metric_card_surface(title, value, value_test_id, delta, delta_test_id, true)
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(title.to_owned())
+        .test_id(card_test_id)
+        .transition()
+        .duration(motion::duration(motion::PRESS_MS))
+        .ease_out()
+        .hover(|style| style.bg(CARD_HOVER_BG))
+        .active(move |style| {
+            style
+                .bg(BUTTON_PRESS_BG)
+                .scale(scale)
+                .duration(motion::duration(motion::PRESS_MS))
+        });
+    register_button(card, Rc::new(action), None).0
 }
 
 /// Builds a rounded linear progress bar clamped cleanly to `[0.0, 1.0]` with a `Progressbar` role.
