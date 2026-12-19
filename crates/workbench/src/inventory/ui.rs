@@ -12,20 +12,24 @@ use crate::{
     },
     launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
-    profile::{Profile, VerifiedAccount},
+    profile::{Profile, VerifiedAccount, snapshot_time_from_raw},
 };
 use genshin_go_ui::components::{
-    action_button, action_button_with, button, card_surface, empty_state, path_input,
-    primary_button, quiet_badge, search_input, segment_button, segmented_control,
-    status_strip_with_id, styled_input,
+    DisclosureProps, IconSize, action_button, action_button_with, action_row, button, card_surface,
+    disclosure_section_with, empty_state, icon_svg, path_input, primary_button, quiet_badge,
+    search_input, segment_button, segmented_control, styled_input, tone_badge,
 };
 use genshin_go_ui::dialog::{DialogContent, PanelDialogProps, panel_dialog};
+use genshin_go_ui::icons;
 use genshin_go_ui::pagination::{
     PageState, PagerLayout, PagerProps, page_status_text, page_status_text_compact, pager,
     pager_buttons,
 };
-use genshin_go_ui::tokens::CONTROL;
-use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
+use genshin_go_ui::spacing::{RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3};
+use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, Tone};
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, meta_text, muted_text, tabular_value,
+};
 use nsh_core::element::Styled;
 use nsh_core::prelude::*;
 use std::{rc::Rc, sync::Arc};
@@ -37,6 +41,22 @@ const PAGE_SIZE: usize = 30;
 /// Snapshot history entries mounted at once; long histories keep their old
 /// snapshots reachable through paging instead of mounting every button.
 const HISTORY_PAGE_SIZE: usize = 20;
+const DISPLAY_TIMEZONE: &str = "UTC+8";
+
+/// Maps a stored snapshot source to the player-facing name.
+fn source_label(source: &str) -> &'static str {
+    match source {
+        "Genshin-Go" => "内置抓包",
+        "米游社养成计算器" => "米游社材料同步",
+        _ => "导入的背包快照文件",
+    }
+}
+
+/// Formats a stored capture timestamp in the page's unified display timezone.
+fn capture_display(raw: &str) -> String {
+    snapshot_time_from_raw(raw)
+        .map_or_else(|| CaptureTime::format_display(raw), |time| time.display)
+}
 
 pub(super) fn section(context: super::InventoryContext) -> View {
     let super::InventoryContext {
@@ -97,10 +117,7 @@ fn warehouse(
     view()
         .gap_3()
         .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
+            action_row()
                 .child(
                     action_button("导入背包快照", move || {
                         import_toggle.update(|open| *open = !*open);
@@ -127,6 +144,7 @@ fn warehouse(
             data.clone(),
             open_library,
             browser_open_profile,
+            import_open,
         ))
 }
 
@@ -137,6 +155,7 @@ fn browser(
     data: Option<Arc<Data>>,
     open_library: Rc<dyn Fn(EntryRef)>,
     open_profile: Rc<dyn Fn()>,
+    import_open: Signal<bool>,
 ) -> impl IntoElement {
     dynamic(move || {
         revision.get();
@@ -144,10 +163,13 @@ fn browser(
             return empty_state(
                 "请在账号管理中选择游戏 UID",
                 "选择游戏 UID 后，才能查看该 UID 的背包仓库快照。",
-                Some(primary_button("前往账号管理", {
-                    let open_profile = open_profile.clone();
-                    move || open_profile()
-                })),
+                Some(
+                    primary_button("前往账号管理", {
+                        let open_profile = open_profile.clone();
+                        move || open_profile()
+                    })
+                    .test_id("inventory-empty-cta"),
+                ),
             )
             .test_id("inventory-empty-state");
         };
@@ -158,17 +180,26 @@ fn browser(
                 "按类别读取最新可用快照；旧快照保留原采集时间与来源。",
             ));
         match store::list(&db, &uid) {
-            Ok(history) if history.is_empty() => heading.child(empty_state(
-                "暂无背包快照",
-                "下一步：在「首页」常规启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
-                None,
-            )),
+            Ok(history) if history.is_empty() => heading.child(
+                empty_state(
+                    "暂无背包快照",
+                    "下一步：点击「导入背包快照」读取背包快照文件，或在「首页」常规启动游戏交给内置抓包同步。",
+                    Some(
+                        primary_button("导入背包快照", move || {
+                            import_open.update(|open| *open = true);
+                        })
+                        .test_id("inventory-empty-import"),
+                    ),
+                )
+                .test_id("inventory-empty-snapshot"),
+            ),
             Ok(history) => heading.child(snapshot_browser(
                 db.clone(),
                 uid,
                 history,
                 data.clone(),
                 open_library.clone(),
+                import_open,
             )),
             Err(error) => heading.child(notice_banner(&danger(error))),
         }
@@ -185,6 +216,7 @@ fn snapshot_browser(
     history: Vec<Header>,
     data: Option<Arc<Data>>,
     open_library: Rc<dyn Fn(EntryRef)>,
+    import_open: Signal<bool>,
 ) -> View {
     let selected = signal(0);
     let category = signal(Category::Weapons);
@@ -193,57 +225,68 @@ fn snapshot_browser(
     let history_page = PageState::new();
     let query = signal(String::new());
     let order = signal(Order::Rarity);
+    let history_count = history.len();
     let history = Rc::new(history);
     let options = history.clone();
     view()
         .gap_2()
-        .child((history.len() > 1).then(|| {
-            action_button("背包快照历史", move || {
-                history_open.update(|open| *open = !*open);
-            })
-            .test_id("inventory-history-toggle")
-        }))
-        .child(dynamic(move || {
-            history_open.get().then(|| {
-                let window = history_page.window(options.len(), HISTORY_PAGE_SIZE);
-                let mut list =
-                    view()
-                        .gap_1()
-                        .children(window.slice(&options).iter().enumerate().map(
-                            |(offset, header)| {
-                                let index = window.start + offset;
-                                let display_time = CaptureTime::format_display(&header.captured_at);
-                                let label = if index == 0 {
-                                    format!("最新背包快照 · {} · {display_time}", header.source)
-                                } else {
-                                    format!(
-                                        "旧快照：{display_time} · {} · {}",
-                                        header.source,
-                                        categories_label(header.coverage)
-                                    )
-                                };
-                                action_button(label, move || {
-                                    selected.set(index);
-                                    page.reset();
-                                })
-                                .test_id(&format!("inventory-history-{index}"))
-                                .into_element()
-                            },
+        .child((history_count > 1).then(|| {
+            disclosure_section_with(
+                DisclosureProps {
+                    toggle_test_id: "inventory-history-toggle",
+                    content_test_id: "inventory-history",
+                    title: "背包快照历史".into(),
+                    summary: Some(format!("共 {history_count} 份快照").into()),
+                    default_open: false,
+                },
+                history_open,
+                move || {
+                    let window = history_page.window(options.len(), HISTORY_PAGE_SIZE);
+                    let mut list =
+                        view()
+                            .gap_1()
+                            .children(window.slice(&options).iter().enumerate().map(
+                                |(offset, header)| {
+                                    let index = window.start + offset;
+                                    let display_time = capture_display(&header.captured_at);
+                                    let source = source_label(&header.source);
+                                    let label = if index == 0 {
+                                        format!("最新背包快照 · {source} · {display_time}")
+                                    } else {
+                                        format!(
+                                            "旧快照：{display_time} · {source} · {}",
+                                            categories_label(header.coverage)
+                                        )
+                                    };
+                                    action_row()
+                                        .child(
+                                            action_button(label, move || {
+                                                selected.set(index);
+                                                page.reset();
+                                            })
+                                            .test_id(&format!("inventory-history-{index}")),
+                                        )
+                                        .into_element()
+                                },
+                            ));
+                    if window.pages > 1 {
+                        list = list.child(pager(
+                            &PagerProps::new(window)
+                                .id_prefix("inventory-history")
+                                .status_text(page_status_text(window))
+                                .status_test_id("inventory-history-status")
+                                .previous_label("上一页快照")
+                                .next_label("下一页快照")
+                                .layout(PagerLayout::Inline),
+                            move |target| history_page.set(target),
                         ));
-                if window.pages > 1 {
-                    list = list.child(pager(
-                        &PagerProps::new(window)
-                            .id_prefix("inventory-history")
-                            .status_text(page_status_text(window))
-                            .status_test_id("inventory-history-status")
-                            .previous_label("上一页快照")
-                            .next_label("下一页快照")
-                            .layout(PagerLayout::Inline),
-                        move |target| history_page.set(target),
-                    ));
-                }
-                list
-            })
+                    }
+                    card_surface()
+                        .test_id("inventory-history-panel")
+                        .gap_1()
+                        .child(list)
+                },
+            )
         }))
         .child(segmented_control(Category::ALL.into_iter().map(|target| {
             segment_button(
@@ -318,35 +361,88 @@ fn snapshot_browser(
                     )))),
                 }
             };
-            let timezone = CaptureTime::parse(&header.captured_at)
-                .map_or_else(|_| "未知".into(), |time| time.timezone());
             view()
                 .gap_3()
-                .child(status_strip_with_id(
-                    "inventory-status-strip",
-                    [
-                        ("UID".into(), uid.clone().into()),
-                        (
-                            "来源".into(),
-                            format!("{} · 格式 v{}", header.source, header.version).into(),
-                        ),
-                        (
-                            "采集时间".into(),
-                            CaptureTime::format_display(&header.captured_at).into(),
-                        ),
-                        ("时区".into(), timezone.into()),
-                        (
-                            "快照".into(),
-                            match (index, header.coverage) {
-                                (0, ALL) => "最新完整快照".into(),
-                                (0, _) => "最新分类快照".into(),
-                                _ => "历史快照".into(),
-                            },
-                        ),
-                    ],
-                ))
+                .child(snapshot_status(&uid, header, index, import_open))
                 .child(content)
         }))
+}
+
+fn snapshot_status(uid: &str, header: &Header, index: usize, import_open: Signal<bool>) -> View {
+    let time = snapshot_time_from_raw(&header.captured_at);
+    let stale = time.as_ref().is_some_and(|time| time.stale);
+    let source = source_label(&header.source);
+    let kind = match (index, header.coverage) {
+        (0, ALL) => "最新完整快照",
+        (0, _) => "最新分类快照",
+        _ => "历史快照",
+    };
+    let mut details = view()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(SPACE_3));
+    if stale {
+        details =
+            details.child(tone_badge("数据已过期", Tone::Warning).test_id("inventory-stale-badge"));
+    }
+    details = details
+        .child(status_field(
+            meta_text("UID"),
+            tabular_value(uid.to_owned()),
+        ))
+        .child(status_field(meta_text("来源"), body_text(source)))
+        .child(match &time {
+            Some(time) => status_field(
+                meta_text("上次采集"),
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(SPACE_1))
+                    .child(tabular_value(time.display.clone()))
+                    .child(meta_text(time.relative.clone()).tabular_nums()),
+            ),
+            None => status_field(meta_text("上次采集"), body_text("未知时间")),
+        })
+        .child(status_field(meta_text("快照"), body_text(kind)));
+    let mut strip = view()
+        .test_id("inventory-status-strip")
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(px(SPACE_3))
+        .px(px(SPACE_3))
+        .py(px(SPACE_2))
+        .rounded(px(RADIUS_CONTROL))
+        .bg(CARD)
+        .border_1()
+        .border_color(BORDER)
+        .child(details);
+    if stale {
+        strip = strip.child(
+            action_button("导入新快照", move || {
+                import_open.update(|open| *open = true);
+            })
+            .test_id("inventory-stale-import"),
+        );
+    }
+    strip
+}
+
+fn status_field(label: impl IntoElement, value: impl IntoElement) -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(SPACE_1))
+        .child(label.into_element())
+        .child(value.into_element())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -745,13 +841,20 @@ const fn weapon_type_label(weapon_type: crate::encyclopedia::entities::WeaponTyp
     }
 }
 
+fn kind_icon(kind: &str) -> &'static str {
+    match kind {
+        "weapon" => icons::SWORD,
+        "artifact" => icons::GEM,
+        _ => icons::PACKAGE,
+    }
+}
+
 fn item_card(
     row: &Row,
     position: usize,
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
-    let symbol = row.name.chars().next().unwrap_or('·').to_string();
     let mut card = card_surface()
         .test_id(&format!("inventory-{}-card-{position}", row.kind))
         .flex_1()
@@ -772,9 +875,9 @@ fn item_card(
                         .flex_shrink_0()
                         .items_center()
                         .justify_center()
-                        .rounded(px(6.0))
-                        .bg(CONTROL)
-                        .child(card_heading(symbol)),
+                        .child(
+                            icon_svg(kind_icon(row.kind), IconSize::Medium).text_color(MUTED_INK),
+                        ),
                 )
                 .child(
                     view()
@@ -1086,12 +1189,8 @@ impl ImportControls {
                 view()
                     .gap_2()
                     .child(
-                        muted_text(format!(
-                            "来源：{} · 格式 v{}",
-                            archive.source, archive.version
-                        ))
-                        .tabular_nums()
-                        .test_id("inventory-import-source"),
+                        muted_text(format!("来源：{}", source_label(&archive.source)))
+                            .test_id("inventory-import-source"),
                     )
                     .child(
                         body_text(label)
@@ -1115,7 +1214,7 @@ impl ImportControls {
                                 "文件未列出{}。请核对游戏内库存和扫描范围。",
                                 archive.omitted_categories.join("、")
                             )))
-                            .child(button(
+                            .child(action_row().child(button(
                                 if include_empty {
                                     "撤回空库存确认"
                                 } else {
@@ -1127,27 +1226,24 @@ impl ImportControls {
                                         preview.set(None);
                                     }
                                 },
-                            ))
+                            )))
                     }))
                     .child(captured_at.map(|time| {
+                        let formatted = snapshot_time_from_raw(&time);
+                        let content = formatted.as_ref().map_or_else(
+                            || format!("采集时间：{}", CaptureTime::format_display(&time)),
+                            |time| format!("采集时间：{} · {}", time.display, time.relative),
+                        );
                         view()
                             .gap_1()
                             .child(
-                                body_text(format!(
-                                    "采集时间：{}",
-                                    CaptureTime::format_display(&time)
-                                ))
-                                .tabular_nums()
-                                .test_id("inventory-import-captured-at"),
+                                body_text(content)
+                                    .tabular_nums()
+                                    .test_id("inventory-import-captured-at"),
                             )
                             .child(
-                                muted_text(format!(
-                                    "时区：{}",
-                                    CaptureTime::parse(&time)
-                                        .map_or_else(|_| "未知".into(), |time| time.timezone())
-                                ))
-                                .tabular_nums()
-                                .test_id("inventory-import-timezone"),
+                                muted_text(format!("时区：{DISPLAY_TIMEZONE}"))
+                                    .test_id("inventory-import-timezone"),
                             )
                             .into_element()
                     }))
@@ -1174,7 +1270,7 @@ impl ImportControls {
                     )
                     .child(missing_target.then(|| {
                         let open_profile = controls.open_profile.clone();
-                        view().child(
+                        action_row().child(
                             action_button("前往账号管理创建 UID 数据空间", move || {
                                 open_profile();
                             })
@@ -1238,7 +1334,7 @@ impl ImportControls {
                 [] => None,
                 [single] => Some(format!(
                     "目标 UID 最新相关快照：{} · {}",
-                    CaptureTime::format_display(&single.captured_at),
+                    capture_display(&single.captured_at),
                     categories_label(single.coverage)
                 )),
                 multiple => Some(format!(
@@ -1248,7 +1344,7 @@ impl ImportControls {
                         .map(|header| {
                             format!(
                                 "{}（{}）",
-                                CaptureTime::format_display(&header.captured_at),
+                                capture_display(&header.captured_at),
                                 categories_label(header.coverage)
                             )
                         })
@@ -1267,7 +1363,7 @@ impl ImportControls {
                     .child(
                         body_text(format!(
                             "待导入采集时间：{}",
-                            CaptureTime::format_display(&pending.captured_at.original)
+                            capture_display(&pending.captured_at.original)
                         ))
                         .tabular_nums()
                         .test_id("inventory-import-preview-time"),
@@ -1287,17 +1383,19 @@ impl ImportControls {
                                 "请确认文件提供的类别已经完整采集。"
                             }))
                             .child(
-                                action_button(
-                                    if coverage == ALL {
-                                        "备份并确认完整导入"
-                                    } else {
-                                        "备份并确认导入所含类别"
-                                    },
-                                    move || {
-                                        confirm.commit(&pending);
-                                    },
-                                )
-                                .test_id("inventory-import-confirm"),
+                                action_row().child(
+                                    action_button(
+                                        if coverage == ALL {
+                                            "备份并确认完整导入"
+                                        } else {
+                                            "备份并确认导入所含类别"
+                                        },
+                                        move || {
+                                            confirm.commit(&pending);
+                                        },
+                                    )
+                                    .test_id("inventory-import-confirm"),
+                                ),
                             )
                     })),
             )

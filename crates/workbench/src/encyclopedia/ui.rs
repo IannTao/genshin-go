@@ -7,20 +7,16 @@ use super::{
 };
 use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
 use genshin_go_ui::components::{
-    BadgeTone, action_button, card_surface, empty_state, pill_badge, quiet_badge, search_input,
-    selectable_button,
+    BadgeTone, IconSize, StyledTooltipProps, action_button, card_surface, empty_state, icon_svg,
+    pill_badge, quiet_badge, search_input, selectable_button, styled_tooltip,
 };
+use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::register_button;
 use genshin_go_ui::pagination::{
     PageState, PageWindow, PagerLayout, PagerProps, page_status_text, pager,
 };
-use genshin_go_ui::tokens::{
-    BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, RARITY_FIVE_BG,
-    RARITY_FIVE_INK, RARITY_FOUR_BG, RARITY_FOUR_INK, RARITY_OTHER_BG, RARITY_OTHER_INK,
-};
-use genshin_go_ui::typography::{
-    card_heading, control_text, detail_title, item_title, meta_text, muted_text,
-};
+use genshin_go_ui::tokens::{BORDER, CARD, CONTROL, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
+use genshin_go_ui::typography::{card_heading, item_title, meta_text, muted_text};
 use nsh_core::element::{ImageSrc, image};
 use nsh_core::prelude::*;
 use std::{collections::BTreeSet, rc::Rc, sync::Arc};
@@ -208,6 +204,7 @@ struct Browse {
     tab: Signal<Tab>,
     query: Signal<String>,
     filters: Signal<Filters>,
+    filter_open: Signal<bool>,
     page: PageState,
 }
 
@@ -248,6 +245,7 @@ pub(crate) fn section(
         tab: signal(Tab::Characters),
         query: signal(String::new()),
         filters: signal(Filters::default()),
+        filter_open: signal(false),
         page: PageState::new(),
     };
     let route: Signal<Vec<Detail>> = signal(Vec::new());
@@ -358,6 +356,7 @@ fn category_tabs(browse: Browse) -> View {
                     browse.tab.set(target);
                     browse.query.set(String::new());
                     browse.filters.set(Filters::default());
+                    browse.filter_open.set(false);
                     browse.page.reset();
                 },
             )
@@ -421,13 +420,41 @@ fn browse_body(
     let entries = filtered_entries(data, tab, &selected);
     let total = entries.len();
     let window = browse.page.window(total, PAGE_SIZE);
+    let has_filters = !filter_groups(data, tab).is_empty();
     let count = muted_text(format!("共 {} {}", total, tab.unit()))
         .tabular_nums()
         .test_id("encyclopedia-count");
-    let mut content = view()
-        .gap_3()
-        .child(filter_bar(data, tab, browse))
+    let mut toolbar = view()
+        .test_id("encyclopedia-browse-toolbar")
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
         .child(count);
+    if has_filters {
+        toolbar = toolbar
+            .child(view().flex_1().min_w(px(0.0)))
+            .child(filter_toggle(browse));
+    }
+    let mut content = view().gap_3().child(toolbar);
+    if has_filters {
+        let summary = selected_filter_summary(data, tab, &selected);
+        if !summary.is_empty() {
+            content = content.child(selected_filter_summary_row(summary, browse));
+        }
+        content = content.child(dynamic({
+            let data = Arc::clone(data);
+            move || {
+                if browse.filter_open.get() {
+                    filter_panel(&data, tab, browse).into_element()
+                } else {
+                    view().into_element()
+                }
+            }
+        }));
+    }
     if total == 0 {
         return content.child(empty(tab, browse, &selected));
     }
@@ -491,11 +518,24 @@ fn card(
     open: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let (name, fact) = entry_summary(data, entry);
+    let slug = data.slug(entry);
+    let title = item_title(name.clone())
+        .number_of_lines(2u32)
+        .text_overflow(nsh_core::EllipsizeMode::Tail)
+        .whitespace_normal()
+        .min_w(px(0.0))
+        .test_id(&format!(
+            "encyclopedia-title-{}-{slug}",
+            entry.category().key()
+        ))
+        .tooltip(styled_tooltip(
+            StyledTooltipProps::new(Placement::Top),
+            name.clone(),
+        ));
     let mut card = card_surface()
         .test_id(&format!(
-            "encyclopedia-card-{}-{}",
-            entry.category().key(),
-            data.slug(entry)
+            "encyclopedia-card-{}-{slug}",
+            entry.category().key()
         ))
         .overflow_hidden()
         .gap_3()
@@ -510,26 +550,39 @@ fn card(
                 .gap_3()
                 .child(image_slot(data, images, entry, CARD_IMAGE_SIZE))
                 .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap_1()
-                        .child(
-                            view()
-                                .w_full()
-                                .min_w(px(0.0))
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(item_title(name).truncate().flex_1().min_w(px(0.0)))
-                                .child(rarity_badge(data, entry)),
-                        )
-                        .child(meta_text(fact).tabular_nums().min_w(px(0.0))),
+                    view().flex_1().min_w(px(0.0)).gap_1().child(title).child(
+                        view()
+                            .test_id(&format!(
+                                "encyclopedia-meta-{}-{slug}",
+                                entry.category().key()
+                            ))
+                            .w_full()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(rarity_badge(data, entry))
+                            .child(meta_text(fact).tabular_nums().min_w(px(0.0))),
+                    ),
                 ),
         );
     let blurb = player_blurb(&blurb(data, entry));
     if !blurb.is_empty() {
-        card = card.child(meta_text(excerpt(&blurb, 52)).min_w(px(0.0)));
+        let blurb_view = meta_text(excerpt(&blurb, 52))
+            .min_w(px(0.0))
+            .test_id(&format!(
+                "encyclopedia-blurb-{}-{slug}",
+                entry.category().key()
+            ));
+        card = card.child(if blurb.chars().count() > 52 {
+            blurb_view.tooltip(styled_tooltip(
+                StyledTooltipProps::new(Placement::Top),
+                blurb.clone(),
+            ))
+        } else {
+            blurb_view
+        });
     }
     register_button(
         card,
@@ -554,10 +607,7 @@ fn search(
         return view()
             .test_id("encyclopedia-search-results")
             .gap_2()
-            .child(
-                control_text(format!("没有找到与「{query}」相关的资料"))
-                    .font_weight(FontWeight::BOLD),
-            )
+            .child(item_title(format!("没有找到与「{query}」相关的资料")))
             .child(muted_text(
                 "可以换个中文名称、称号、材料或效果关键词再试一次。",
             ));
@@ -696,9 +746,15 @@ fn search_row_item(
                 .min_w(px(0.0))
                 .gap_1()
                 .child(
-                    control_text(name)
-                        .font_weight(FontWeight::BOLD)
-                        .min_w(px(0.0)),
+                    item_title(name.clone())
+                        .number_of_lines(2u32)
+                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .whitespace_normal()
+                        .min_w(px(0.0))
+                        .tooltip(styled_tooltip(
+                            StyledTooltipProps::new(Placement::Top),
+                            name,
+                        )),
                 )
                 .child(
                     meta_text(format!("{} · {}", entry.category().label(), fact))
@@ -717,12 +773,83 @@ fn search_row_item(
     .0
 }
 
-fn filter_bar(data: &Data, tab: Tab, browse: Browse) -> View {
-    view().test_id("encyclopedia-filters").gap_2().children(
-        filter_groups(data, tab).into_iter().map(|group| {
+fn filter_toggle(browse: Browse) -> View {
+    let open = browse.filter_open;
+    action_button("筛选", move || open.update(|value| *value = !*value))
+        .test_id("encyclopedia-filter-toggle")
+        .h(px(36.0))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(open.get()),
+            ..Default::default()
+        })
+        .child(when(
+            move || open.get(),
+            || icon_svg(icons::CHEVRON_UP, IconSize::Small).text_color(MUTED_INK),
+        ))
+        .child(when(
+            move || !open.get(),
+            || icon_svg(icons::CHEVRON_DOWN, IconSize::Small).text_color(MUTED_INK),
+        ))
+}
+
+fn selected_filter_summary(data: &Data, tab: Tab, selected: &Filters) -> Vec<String> {
+    filter_groups(data, tab)
+        .into_iter()
+        .filter_map(|group| {
+            let value = selected.get(group.field)?;
+            let label = group
+                .options
+                .iter()
+                .find(|option| option.value == value)
+                .map_or(value, |option| option.label.as_str());
+            Some(format!("{} · {}", group.label, label))
+        })
+        .collect()
+}
+
+fn selected_filter_summary_row(summary: Vec<String>, browse: Browse) -> View {
+    view()
+        .test_id("encyclopedia-filter-summary")
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(meta_text("已选条件"))
+        .children(
+            summary
+                .into_iter()
+                .map(|text| quiet_badge(text).into_element()),
+        )
+        .child(
+            action_button("清除筛选", move || {
+                browse.filters.set(Filters::default());
+                browse.page.reset();
+            })
+            .test_id("encyclopedia-filter-clear")
+            .h(px(28.0))
+            .px_2()
+            .py_1(),
+        )
+}
+
+fn filter_panel(data: &Data, tab: Tab, browse: Browse) -> View {
+    card_surface()
+        .test_id("encyclopedia-filters")
+        .w_full()
+        .min_w(px(0.0))
+        .gap_2()
+        .p_3()
+        .children(filter_groups(data, tab).into_iter().map(|group| {
             let field = group.field;
             view()
                 .test_id(group.test_id)
+                .w_full()
+                .min_w(px(0.0))
                 .flex_row()
                 .flex_wrap()
                 .items_center()
@@ -736,8 +863,7 @@ fn filter_bar(data: &Data, tab: Tab, browse: Browse) -> View {
                         .map(|option| filter_chip(field, Some(option.value), option.label, browse)),
                 )
                 .into_element()
-        }),
-    )
+        }))
 }
 
 fn filter_chip(field: Field, value: Option<String>, label: String, browse: Browse) -> View {
@@ -1261,17 +1387,19 @@ fn image_slot(data: &Data, images: Option<&ImageCache>, entry: EntryRef, size: f
             }
         });
     }
-    let (bg, ink) = match entry_rarities(data, entry).into_iter().max() {
-        Some(5) => (RARITY_FIVE_BG, RARITY_FIVE_INK),
-        Some(4) => (RARITY_FOUR_BG, RARITY_FOUR_INK),
-        Some(_) => (RARITY_OTHER_BG, RARITY_OTHER_INK),
-        None => (CONTROL, INK),
+    let category = entry.category();
+    let placeholder_id = format!(
+        "encyclopedia-image-placeholder-{}-{}",
+        category.key(),
+        data.slug(entry)
+    );
+    let icon_size = if size >= CARD_IMAGE_SIZE {
+        IconSize::Large
+    } else if size >= 40.0 {
+        IconSize::Medium
+    } else {
+        IconSize::Small
     };
-    let symbol = display_name(data, entry)
-        .chars()
-        .next()
-        .unwrap_or('·')
-        .to_string();
     view().flex_shrink(0.0).child(dynamic(move || {
         if let Some(src) = cached.get() {
             image(src)
@@ -1281,24 +1409,39 @@ fn image_slot(data: &Data, images: Option<&ImageCache>, entry: EntryRef, size: f
                 .overflow_hidden()
                 .into_element()
         } else {
-            let label = if size >= CARD_IMAGE_SIZE {
-                detail_title(symbol.clone())
-            } else {
-                item_title(symbol.clone())
-            };
             view()
+                .test_id(&placeholder_id)
                 .w(px(size))
                 .h(px(size))
                 .items_center()
                 .justify_center()
                 .rounded(px(6.0))
-                .bg(bg)
+                .bg(CONTROL)
                 .border_1()
                 .border_color(BORDER)
-                .child(label.text_color(ink))
+                .child(
+                    icon_svg(placeholder_icon(category), icon_size)
+                        .flex_shrink_0()
+                        .text_color(MUTED_INK),
+                )
                 .into_element()
         }
     }))
+}
+
+/// Returns the neutral Lucide icon shown when an entry image is unavailable.
+const fn placeholder_icon(category: Category) -> &'static str {
+    match category {
+        Category::Characters => icons::USER,
+        Category::Weapons => icons::STAR,
+        Category::ArtifactSets => icons::LAYERS,
+        Category::Materials => icons::PACKAGE,
+        Category::Domains => icons::COMPASS,
+        Category::Enemies => icons::ALERT_TRIANGLE,
+        Category::Foods => icons::HEART,
+        Category::Crafts => icons::SPARKLES,
+        Category::Achievements | Category::AchievementGroups => icons::TROPHY,
+    }
 }
 
 fn placeholder(data: &Data, entry: EntryRef) -> Placeholder {
