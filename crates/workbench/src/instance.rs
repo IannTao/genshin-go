@@ -349,8 +349,8 @@ mod platform {
         })
     }
 
-    /// Marks this process's launcher window for later launches of the same data directory.
-    pub(crate) fn mark_current_main_window() {
+    /// Marks the production launcher's main window for later launches; runs on the owning UI thread.
+    pub(super) fn mark_current_main_window_now() {
         let Some(lock) = ACTIVE.get() else {
             return;
         };
@@ -400,6 +400,7 @@ mod platform {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use nsh_core::prelude::*;
         use std::{
             env, fs,
             path::PathBuf,
@@ -541,6 +542,46 @@ mod platform {
         fn debug_guard_blocks(debug: bool, isolated: bool) -> bool {
             debug && !isolated
         }
+
+        /// The launcher marks its main window from an engine-thread effect.
+        /// Window enumeration there sends messages to the UI thread; it must
+        /// be deferred to the UI thread so stopping the surface cannot deadlock
+        /// with it (issue #240).
+        #[derive(Clone, PartialEq, Props)]
+        struct MarkProbeProps {
+            token: Prop<u64>,
+        }
+
+        #[component]
+        fn MarkProbe(props: MarkProbeProps) -> impl IntoElement {
+            let _ = props.token.get_untracked();
+            effect(crate::instance::mark_current_main_window);
+            view()
+        }
+
+        #[test]
+        fn marking_the_main_window_is_deferred_to_the_ui_thread() {
+            use nsh_core::{ApproxTextEngine, Core};
+            let mut core = Core::new(ApproxTextEngine, size(px(120.0), px(80.0)));
+            core.mount_root(&nsh_core::element::Root::new::<MarkProbe>(|| {
+                MarkProbeProps {
+                    token: Prop::new(1_u64),
+                }
+            }));
+            while core.commit().is_some() {}
+            core.run_component_tasks();
+            while core.commit().is_some() {}
+            let mut tasks = core.take_main_thread_tasks();
+            assert_eq!(
+                tasks.len(),
+                1,
+                "mark_current_main_window must queue a UI-thread task instead of touching windows on the engine thread"
+            );
+            for task in tasks.drain(..) {
+                task.run();
+            }
+            assert!(core.take_main_thread_tasks().is_empty());
+        }
     }
 }
 
@@ -560,9 +601,17 @@ pub(crate) fn ensure_single_instance() -> bool {
 }
 
 /// Marks the launcher's main window for later launches of the same data directory.
+///
+/// Callers run in render effects on NSH's engine thread. Enumerating own
+/// windows and reading their titles there sends synchronous cross-thread
+/// messages to the UI thread; if the UI thread is stopping the surface and
+/// joining the engine (quitting during startup), both threads deadlock. Run
+/// the window calls on the UI thread that owns the windows instead.
 #[cfg(target_os = "windows")]
 pub(crate) fn mark_current_main_window() {
-    platform::mark_current_main_window();
+    drop(nsh_core::element::run_on_main_thread(
+        platform::mark_current_main_window_now,
+    ));
 }
 
 #[cfg(not(target_os = "windows"))]

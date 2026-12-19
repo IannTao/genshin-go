@@ -18,10 +18,18 @@ pub(crate) fn file_button_labeled(
     label: impl Into<String>,
     format: &'static str,
     on_pick: impl Fn(Result<PathBuf, String>) + 'static,
-) -> impl IntoElement {
+) -> View {
+    button(label.into(), json_file_action(format, on_pick))
+}
+
+/// Builds the JSON file-picker action shared by file buttons and guided CTAs.
+pub(crate) fn json_file_action(
+    format: &'static str,
+    on_pick: impl Fn(Result<PathBuf, String>) + 'static,
+) -> impl Fn() + 'static {
     let owner = Owner::current();
     let on_pick = Rc::new(on_pick);
-    button(label.into(), move || {
+    move || {
         let on_pick = on_pick.clone();
         owner.run(move || {
             let request = pick_paths(
@@ -41,5 +49,5 @@ pub(crate) fn file_button_labeled(
                 }
             });
         });
-    })
+    }
 }

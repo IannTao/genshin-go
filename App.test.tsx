@@ -79,17 +79,25 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   }
 
   await app.press("id:encyclopedia-tab-characters");
+  expect(app.shows("id:encyclopedia-filters")).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-toggle")).toBe(true);
+  await app.press("id:encyclopedia-filter-toggle");
   await app.press("id:encyclopedia-filter-element >> text:火");
   await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
   await app.press("id:encyclopedia-filter-rarity >> text:5 星");
   expect(app.shows("id:encyclopedia-card-characters-hutao")).toBe(true);
   expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-summary")).toBe(true);
+  expect(app.texts().some(text => text.includes("元素 · 火"))).toBe(true);
+  expect(app.texts().some(text => text.includes("武器 · 长柄武器"))).toBe(true);
+  expect(app.texts().some(text => text.includes("星级 · 5 星"))).toBe(true);
 
   await app.press("id:encyclopedia-filter-element >> text:水");
   expect(app.shows("id:encyclopedia-empty")).toBe(true);
   expect(app.texts()).toContain("没有符合当前筛选条件的角色");
   await app.press("id:encyclopedia-clear-filters");
   expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(true);
+  expect(app.shows("id:encyclopedia-filter-summary")).toBe(false);
 
   await app.type("encyclopedia-search", "秘境");
   expect(app.shows("id:encyclopedia-search-results")).toBe(true);
@@ -128,6 +136,7 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
 windowsTest("opens encyclopedia details with live calculations and a nested return stack", async () => {
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-encyclopedia");
+  await app.press("id:encyclopedia-filter-toggle");
   await app.press("id:encyclopedia-filter-element >> text:火");
   await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
   await app.press("id:encyclopedia-filter-rarity >> text:5 星");
@@ -948,7 +957,8 @@ test("opens the launcher home and reaches installation controls", async () => {
 windowsTest("opens a separate achievement tab from the launcher sidebar", async () => {
   const app = await open(".");
   await app.press("成就管理");
-  expect(app.texts()).toContain("读取 UIAF 文件");
+  expect(app.texts()).toContain("导入 UIAF");
+  expect(app.texts()).not.toContain("读取 UIAF 文件");
   expect(app.texts()).not.toContain("读取 UIGF 文件");
 });
 
@@ -958,7 +968,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   await app.press("成就管理");
   expect(app.texts().some(line => line === "成就目录 · 原神 7.2" || line === "成就目录 · 原神 7.3")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
-  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   await app.press("id:achievement-collection-1");
   expect(app.shows("id:achievement-row-80007")).toBe(false);
   expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 0/6 · 原石 0/30");
@@ -974,7 +984,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   await reopened.press("成就管理");
   expect(reopened.texts()).toContain("UID 123450117 的成就合辑");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
-  expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
+  expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   await reopened.press("标记完成：风与异乡人");
   await switchUidSpace(reopened, "123450017");
   await reopened.press("成就管理");
@@ -984,7 +994,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   expect(reopened.texts()).toContain("完成时间未知 · 来源：手动标记");
   await reopened.press("取消完成：风与异乡人");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
-  expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
+  expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   expect(reopened.texts().some(line => line.includes("进度未记录"))).toBe(true);
   await reopened.press("标记完成：风与异乡人");
 
@@ -992,7 +1002,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   await reopened.waitFor("已清除 UID 123450017 的本机历史记录");
   await reopened.press("成就管理");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
-  expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
+  expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   await switchUidSpace(reopened, "123450117");
   await reopened.press("成就管理");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
@@ -1008,7 +1018,7 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
   expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 1909 项 · 第 2/"))).toBe(true);
   await app.type("achievement-search", "寒冬的冒险家");
   expect(app.shows("id:achievement-row-86102 >> text:寒冬的冒险家·其二")).toBe(true);
-  expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(false);
   expect(app.shows("id:achievement-row-86103 >> text:寒冬的冒险家·其二")).toBe(true);
   expect(app.texts().some(line => line.includes("第 1 阶段 · 目标 3"))).toBe(true);
   expect(app.texts().some(line => line.includes("第 2 阶段 · 目标 7"))).toBe(true);
@@ -1054,7 +1064,7 @@ windowsTest("combines collection, status, hidden, search and version achievement
   expect(app.texts()).toContain("未完成 (1)");
   expect(app.texts()).toContain("已完成 (0)");
   expect(app.shows("id:achievement-row-84107 >> text:辣椒英雄")).toBe(true);
-  expect(app.shows("id:achievement-row-84107 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-84107 >> text:未完成")).toBe(false);
   expect(app.shows("id:achievement-row-84107 >> text:隐藏")).toBe(true);
   expect(app.texts().join("\n")).not.toContain("视频教程");
 
@@ -1087,9 +1097,9 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   await app.press("id:achievement-collection-next");
   expect(app.texts()).toContain("第 4 / 4 页");
 
-  expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(true);
-  expect(app.shows("id:achievement-row-86103 >> text:未完成")).toBe(true);
-  expect(app.shows("id:achievement-row-86104 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(false);
+  expect(app.shows("id:achievement-row-86103 >> text:未完成")).toBe(false);
+  expect(app.shows("id:achievement-row-86104 >> text:未完成")).toBe(false);
   expect(app.texts().some(line => line.includes("第 1 阶段 · 目标 3"))).toBe(true);
   expect(app.texts().some(line => line.includes("第 2 阶段 · 目标 7"))).toBe(true);
   expect(app.texts().some(line => line.includes("第 3 阶段 · 目标 14"))).toBe(true);
@@ -1107,7 +1117,7 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   await app.press("标记完成：寒冬的冒险家·其二 · 第 2 阶段");
   expect(app.shows("id:achievement-row-86102 >> text:已完成")).toBe(true);
   expect(app.shows("id:achievement-row-86103 >> text:已完成")).toBe(true);
-  expect(app.shows("id:achievement-row-86104 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-86104 >> text:未完成")).toBe(false);
   expect(app.texts().some(line => line.includes("第 2 阶段 · 目标 7") && line.includes("进度未记录"))).toBe(true);
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 2/3 阶段");
   expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
@@ -1121,9 +1131,9 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 3/16 · 原石 35/155");
 
   await app.press("取消完成：寒冬的冒险家·其二 · 第 1 阶段");
-  expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(true);
-  expect(app.shows("id:achievement-row-86103 >> text:未完成")).toBe(true);
-  expect(app.shows("id:achievement-row-86104 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(false);
+  expect(app.shows("id:achievement-row-86103 >> text:未完成")).toBe(false);
+  expect(app.shows("id:achievement-row-86104 >> text:未完成")).toBe(false);
   expect(app.texts().some(line => line.includes("第 3 阶段 · 目标 14") && line.includes("进度未记录"))).toBe(true);
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
   expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
@@ -1209,10 +1219,10 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   expect(app.shows("id:achievement-row-84107 >> text:已完成")).toBe(true);
   expect(app.texts().some(line => line.includes("进度未记录"))).toBe(true);
 
-  await app.press("导出 UIAF v1.1");
+  await app.press("导出 UIAF");
   const exportLine = app
     .texts()
-    .find(line => line.startsWith("UID 123450318 的 UIAF v1.1 已导出："));
+    .find(line => line.startsWith("UID 123450318 的 UIAF 已导出："));
   expect(exportLine).toBeDefined();
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
 
@@ -1233,7 +1243,7 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   expect(app.texts()).toContain("原石 0/570");
   expect(app.texts()).toContain("全选本合辑");
   expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 38 项"))).toBe(true);
-  expect(app.shows("id:achievement-row-84107 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-84107 >> text:未完成")).toBe(false);
   expect(app.texts().some(line => line.includes("进度未记录"))).toBe(true);
 
   // 重启后取消全选状态保持。
@@ -1245,7 +1255,7 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
 
   // 导入全选后导出的 UIAF，验证导出与完成状态一致。
   await cancelled.type("uiaf-file", exportPath);
-  await cancelled.press("读取 UIAF 文件");
+  await cancelled.press("id:achievement-uiaf-import");
   expect(cancelled.texts().join("\n")).toContain("已导入 UID 123450318 的成就进度");
   expect(cancelled.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
   expect(cancelled.texts()).toContain("取消全选本合辑");
@@ -1293,7 +1303,7 @@ windowsTest("guides a UIAF whose declared UID space is absent", async () => {
   await createUidSpace(app, "123450519");
   await app.press("成就管理");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1-unknown-uid.json");
-  await app.press("读取 UIAF 文件");
+  await app.press("id:achievement-uiaf-import");
   expect(app.texts()).toContain("文件声明的 UID 为 999999999，请先在账号管理中创建该数据空间");
   expect(app.texts()).toContain("前往账号管理");
   await app.press("id:uiaf-import-cancel");
@@ -1301,7 +1311,7 @@ windowsTest("guides a UIAF whose declared UID space is absent", async () => {
   await createUidSpace(app, "999999999");
   await app.press("成就管理");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
-  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 }, 60000);
 
 windowsTest("backups then imports UIAF directly and selects a UID only when needed", async () => {
@@ -1311,7 +1321,7 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   await app.press("创建 UID 数据空间");
   await app.press("成就管理");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
-  await app.press("读取 UIAF 文件");
+  await app.press("id:achievement-uiaf-import");
   expect(app.texts()).toContain("文件未声明 UID，请选择导入目标");
   expect(app.texts()).not.toContain("备份并确认导入");
   await app.press("id:uiaf-import-cancel");
@@ -1332,11 +1342,11 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   expect(app.texts().some(line => line.includes("进度 1"))).toBe(true);
   expect(app.texts()).toContain("完成时间：2020-09-25 00:00:00 (UTC+8) · 来源：UIAF 导入");
   expect(app.shows("id:achievement-row-80002 >> text:千嶂万仞")).toBe(true);
-  expect(app.shows("id:achievement-row-80002 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-80002 >> text:未完成")).toBe(false);
   expect(app.texts().some(line => line.includes("进度 30"))).toBe(true);
   await app.clear("uiaf-file");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
-  await app.press("读取 UIAF 文件");
+  await app.press("id:achievement-uiaf-import");
   await app.press("导入至 UID 123450018");
   expect(app.texts().join("\n")).toContain("导入至 UID 123450018：新增 0，更新 0，无变化 2");
   expect(app.texts().join("\n")).toContain("重复 2，冲突 0（冲突按状态、进度与完成时间自动合并）");
@@ -1344,7 +1354,7 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
 
   await app.clear("uiaf-file");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1-overlap.json");
-  await app.press("读取 UIAF 文件");
+  await app.press("id:achievement-uiaf-import");
   expect(app.texts().join("\n")).toContain("已导入 UID 123450018 的成就进度。导入前备份：");
   expect(app.texts().join("\n")).toContain("导入至 UID 123450018：新增 1，更新 1，无变化 1");
   expect(app.texts().join("\n")).toContain("重复 1，冲突 1（冲突按状态、进度与完成时间自动合并）");
@@ -1353,12 +1363,12 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   expect(app.texts().some(line => line.includes("进度 40"))).toBe(true);
   expect(app.texts()).toContain("完成时间：2020-09-24 00:00:00 (UTC+8) · 来源：UIAF 导入");
   expect(app.shows("id:achievement-row-80007 >> text:人铸赋形")).toBe(true);
-  expect(app.shows("id:achievement-row-80007 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-80007 >> text:未完成")).toBe(false);
   await app.press("标记完成：千嶂万仞");
   expect(app.shows("id:achievement-row-80002 >> text:已完成")).toBe(true);
   expect(app.texts().some(line => line.includes("进度 30"))).toBe(true);
   await app.press("取消完成：千嶂万仞");
-  expect(app.shows("id:achievement-row-80002 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-80002 >> text:未完成")).toBe(false);
   expect(app.texts().some(line => line.includes("进度 30"))).toBe(true);
 
   const reopened = await open(".", { width: 1040, height: 720 });
@@ -1369,12 +1379,12 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   expect(reopened.shows("id:achievement-row-999999 >> text:已完成")).toBe(true);
   expect(reopened.texts().some(line => line.includes("进度 2"))).toBe(true);
   expect(reopened.texts()).toContain("完成时间未知 · 来源：UIAF 导入");
-  await reopened.press("导出 UIAF v1.1");
-  const exportPrefix = "UID 123450018 的 UIAF v1.1 已导出：";
+  await reopened.press("导出 UIAF");
+  const exportPrefix = "UID 123450018 的 UIAF 已导出：";
   const exported = reopened.texts().find(line => line.startsWith(exportPrefix));
   expect(typeof exported).toBe("string");
   await reopened.type("uiaf-file", exported!.slice(exportPrefix.length));
-  await reopened.press("读取 UIAF 文件");
+  await reopened.press("id:achievement-uiaf-import");
   expect(reopened.texts().join("\n")).toContain("重复 3，冲突 0（冲突按状态、进度与完成时间自动合并）");
   expect(reopened.texts().join("\n")).not.toContain("预览导入");
 });
@@ -1508,8 +1518,8 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   await createUidSpace(app, "123450581");
   await app.press("成就管理");
   await app.press("标记完成：风与异乡人");
-  await app.press("导出 UIAF v1.1");
-  const exportLine = app.texts().find(line => line.startsWith("UID 123450581 的 UIAF v1.1 已导出："));
+  await app.press("导出 UIAF");
+  const exportLine = app.texts().find(line => line.startsWith("UID 123450581 的 UIAF 已导出："));
   expect(exportLine).toBeDefined();
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
 
@@ -1541,12 +1551,12 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   // Target UID records are cleared, while the exported UIAF file remains readable.
   await app.press("成就管理");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
-  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 
   // The exported UIAF file remains readable and imports directly without a preview.
   await app.press("成就管理");
   await app.type("uiaf-file", exportPath);
-  await app.press("读取 UIAF 文件");
+  await app.press("id:achievement-uiaf-import");
   expect(app.texts().join("\n")).toContain("已导入 UID 123450581 的成就进度。导入前备份：");
   expect(app.texts().join("\n")).not.toContain("预览导入");
 
@@ -1570,9 +1580,11 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain("当前游戏 UID：123450541");
   expect(app.texts()).toContain("UID 123450541 暂无祈愿记录");
   expect(app.texts()).toContain("UIGF 规范");
-  expect(app.texts()).toContain("导出 UIGF v4.2");
-  expect(app.texts()).toContain("导入 UIGF");
   expect(app.texts()).toContain("导入 UIGF 记录");
+  expect(app.shows("id:wish-import-open")).toBe(false);
+  expect(app.shows("id:wish-export-open")).toBe(false);
+  expect(app.shows("id:wish-export-menu")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
   for (const card of [
     "wish-pool-standard",
     "wish-pool-character",
@@ -1583,7 +1595,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   }
 
   // Single recognized group with an existing UID: skip preview, back up, and import directly.
-  await app.press("导入 UIGF");
+  await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.0-initial.json");
   await app.press("开始导入");
   await app.waitUntil(() =>
@@ -1599,6 +1611,12 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(backupPath).not.toBe("");
 
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 11 抽");
+  expect(app.shows("id:wish-import-open")).toBe(true);
+  expect(app.shows("id:wish-export-open")).toBe(true);
+  expect(app.shows("id:wish-estimate-toggle")).toBe(true);
+  expect(app.shows("id:wish-estimate-content")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
+  expect(app.texts().join("\n")).not.toContain("保底估算要求最近一次");
   expect(app.shows("id:wish-detail-toggle")).toBe(true);
   expect(app.shows("id:wish-detail-content")).toBe(false);
   await app.press("id:wish-detail-toggle");
@@ -1622,13 +1640,20 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-1004 >> text:2/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3001 >> text:≥1/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3002 >> text:?")).toBe(true);
+  await app.press("id:wish-estimate-toggle");
   expect(app.texts()).toContain(
-    "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
+    "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，无法确认是否漏抽或漏导入。",
   );
   expect(app.texts()).toContain(
-    "集录祈愿与溯光祈愿共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。",
+    "集录祈愿与溯光祈愿共享 90 抽保底，估算需要两个祈愿的完整近期记录。",
   );
+  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
+  expect(app.shows("id:wish-pool-chronicled >> text:集录与溯光祈愿")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-character-stats")).toBe(false);
+  expect(app.shows("id:wish-pool-character >> text:5 星 统计")).toBe(false);
+  await app.press("id:wish-pool-character-stats-toggle");
+  expect(app.shows("id:wish-pool-character-stats")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:起止日期：2025-10-01")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 星 平均 / UP")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
@@ -1649,20 +1674,23 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.count("id:wish-pool-character >> text:歪")).toBe(2);
   expect(app.shows("id:wish-pool-character >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-weapon >> text:2 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:暂无 5 星记录")).toBe(true);
+  await app.press("id:wish-pool-weapon-stats-toggle");
+  expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:3 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:5 星 统计")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:星级未知")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:迪卢克")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:≥1")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-chronicled >> text:歪")).toBe(false);
+  await app.press("id:wish-pool-chronicled-stats-toggle");
+  expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:5 星 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:星级未知")).toBe(true);
   expect(app.shows("id:wish-pool-standard >> text:1 抽")).toBe(true);
+  await app.press("id:wish-pool-standard-stats-toggle");
   expect(app.shows("id:wish-pool-standard >> text:起止日期：2025-10-04")).toBe(true);
 
   // The in-card 5 星 / 4 星 switch updates both the pity bar and the progress rows.
@@ -1706,6 +1734,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-import-dialog")).toBe(false);
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
   expect(app.shows("id:wish-pool-character >> text:6 抽")).toBe(true);
+  await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:温迪")).toBe(true);
   expect(app.count("id:wish-pool-character >> text:歪")).toBe(3);
@@ -1784,13 +1813,18 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-9002 >> text:2025-10-06 08:01:00")).toBe(true);
   expect(app.shows("id:wish-detail-row-9002 >> text:4 星")).toBe(true);
 
-  // Reopen, verify persisted records, and round-trip UIGF v4.2 export.
+  // Reopen, verify persisted records, and round-trip UIGF export.
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("祈愿分析");
   expect(reopened.texts()).toContain("当前游戏 UID：123450542");
   expect(reopened.texts()).toContain("UID 123450542 的祈愿统计 · 共 2 抽");
-  await reopened.press("导出 UIGF v4.2");
-  const exportLine = reopened.texts().find(t => t.startsWith("UID 123450542 的 UIGF v4.2 已导出："));
+  expect(reopened.shows("id:wish-export-menu")).toBe(false);
+  await reopened.press("导出 UIGF");
+  expect(reopened.shows("id:wish-export-menu")).toBe(true);
+  await reopened.press("id:wish-export-default");
+  expect(reopened.shows("id:wish-export-menu")).toBe(false);
+  const exportLine = reopened.texts().find(t => t.startsWith("UID 123450542 的祈愿记录已导出："));
+  expect(exportLine ?? "").not.toContain("v4.2");
   expect(exportLine).toBeDefined();
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
   await reopened.press("导入 UIGF");
@@ -1813,7 +1847,7 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
 
   await createUidSpace(app, "123450543");
   await app.press("祈愿分析");
-  await app.press("导入 UIGF");
+  await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.2-pity-history.json");
   await app.press("开始导入");
   await app.waitUntil(() =>
@@ -1828,6 +1862,7 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星八")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星九")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
+  await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:1.00 / - (0)")).toBe(true);
 
   await app.press("wish-pool-character-four-star");
@@ -1840,7 +1875,7 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
 
   await createUidSpace(app, "123450544");
   await app.press("祈愿分析");
-  await app.press("导入 UIGF");
+  await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.2-detail-page.json");
   await app.press("开始导入");
   await app.waitUntil(() =>
@@ -1913,7 +1948,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
 
   await app.press("id:nav-achievements");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
-  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(true);
+  expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 
   await app.press("id:nav-plugins");
   expect(app.shows("id:plugins-management-area")).toBe(false);

@@ -153,11 +153,22 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     let path = app.root.0.join("good-materials.json");
     write_good_materials_fixture(&path, UID_A, "2026-10-09T08:00:00+08:00", 500)?;
 
-    assert!(app.text("inventory-status-strip").contains(
-        &crate::inventory::archive::CaptureTime::format_display(
-            &crate::inventory::archive::CaptureTime::from_millis(CAPTURED_MS)?.original,
-        )
-    ));
+    let initial_raw = crate::inventory::archive::CaptureTime::from_millis(CAPTURED_MS)?.original;
+    let initial_time = crate::profile::snapshot_time_from_raw(&initial_raw)
+        .ok_or_else(|| format!("invalid capture time: {initial_raw}"))?;
+    let status = app.text("inventory-status-strip");
+    assert!(status.contains(&initial_time.display), "{status}");
+    assert!(status.contains(&initial_time.relative), "{status}");
+    assert!(status.contains("内置抓包"), "{status}");
+    assert!(!status.contains("格式"), "{status}");
+    assert!(!status.contains("+00:00"), "{status}");
+    assert!(!status.contains("时区"), "{status}");
+    assert!(app.has("inventory-stale-badge"));
+    assert!(app.has("inventory-stale-import"));
+    app.press("inventory-stale-import");
+    assert!(app.has("inventory-import-panel"));
+    app.press("inventory-import-toggle");
+    assert!(!app.has("inventory-import-panel"));
     assert!(app.text("inventory-summary").contains("武器 · 共 3 项"));
     assert!(app.text("inventory-weapon-title-0").contains("赦罪"));
     assert!(
@@ -198,16 +209,17 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
         "",
         "GOOD file should load without error"
     );
-    assert!(
-        app.text("inventory-import-source")
-            .contains("Test-Export · 格式 v3")
+    assert_eq!(
+        app.text("inventory-import-source"),
+        "来源：导入的背包快照文件"
     );
+    assert!(!app.text("inventory-import-source").contains("格式"));
     assert!(app.text("inventory-import-uid").contains(UID_A));
     assert!(
         app.text("inventory-import-captured-at")
-            .contains("2026-10-09 08:00")
+            .contains("2026-10-09 08:00（UTC+8）")
     );
-    assert_eq!(app.text("inventory-import-timezone"), "时区：+08:00");
+    assert_eq!(app.text("inventory-import-timezone"), "时区：UTC+8");
     assert_eq!(app.text("inventory-import-coverage"), "覆盖类别：材料");
 
     app.press(&format!("inventory-import-preview-{UID_A}"));
@@ -248,13 +260,16 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     app.press("inventory-category-materials");
     assert_eq!(app.text("inventory-material-subtitle-0"), "数量 500");
 
+    assert!(!app.has("inventory-history-panel"));
     app.press("inventory-history-toggle");
+    assert!(app.has("inventory-history-panel"));
     app.press("inventory-history-1");
     assert!(app.text("inventory-status-strip").contains("2025-"));
+    assert!(app.text("inventory-status-strip").contains("UTC+8"));
     app.press("inventory-history-0");
     assert!(
         app.text("inventory-status-strip")
-            .contains("2026-10-09 08:00")
+            .contains("2026-10-09 08:00（UTC+8）")
     );
 
     app.switch_uid(UID_B);
@@ -262,6 +277,44 @@ fn inventory_browses_searches_sorts_imports_and_keeps_per_uid_history() -> Resul
     assert!(app.text("launcher-content").contains("暂无背包快照"));
     app.switch_uid(UID_A);
     assert!(app.has("inventory-summary"));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn inventory_empty_states_offer_single_primary_cta() -> Result<(), String> {
+    const UID: &str = "123450921";
+
+    let no_uid = InventoryHarness::open_prepared(1200.0, 1100.0, |_| Ok(()))?;
+    assert!(no_uid.has("inventory-empty-state"));
+    assert!(no_uid.has("inventory-empty-cta"));
+    let primaries = no_uid.primary_action_nodes();
+    assert_eq!(
+        primaries.len(),
+        1,
+        "未选 UID 空态应只有一个主引导按钮：{primaries:?}"
+    );
+    assert!(no_uid.text("launcher-content").contains("前往账号管理"));
+
+    let mut empty_snapshot = InventoryHarness::open_prepared(1200.0, 1100.0, |db| {
+        db.select_uid(UID, true)?;
+        Ok(())
+    })?;
+    assert!(empty_snapshot.has("inventory-empty-snapshot"));
+    assert!(empty_snapshot.has("inventory-empty-import"));
+    assert!(
+        empty_snapshot
+            .text("launcher-content")
+            .contains("暂无背包快照")
+    );
+    let primaries = empty_snapshot.primary_action_nodes();
+    assert_eq!(
+        primaries.len(),
+        1,
+        "已选 UID 无快照空态应只有一个主引导按钮：{primaries:?}"
+    );
+    empty_snapshot.press("inventory-empty-import");
+    assert!(empty_snapshot.has("inventory-import-panel"));
     Ok(())
 }
 
