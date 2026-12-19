@@ -6,18 +6,17 @@
 
 use super::super::{calc, entities};
 use super::{
-    BORDER, CARD, Category, Data, EntryRef, INK, ImageCache, MUTED_INK, NAV_ACTIVE_BG,
-    NAV_ACTIVE_INK, Rc, action_button, blurb, display_name, domain_type_label, element_label,
-    enemy_type_label, entry_facts, image_slot, player_blurb, px, rarity_badge, readable,
-    stat_label, view,
+    BORDER, CARD, Category, Data, EntryRef, ImageCache, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
+    Rc, action_button, blurb, display_name, domain_type_label, element_label, enemy_type_label,
+    entry_facts, image_slot, player_blurb, px, rarity_badge, readable, stat_label, view,
 };
 use crate::error_text::{danger, notice_banner};
 use genshin_go_ui::components::{IconSize, card_surface, icon_svg};
 use genshin_go_ui::icons;
 use genshin_go_ui::pagination::{PageWindow, PagerLayout, PagerProps, page_status_text, pager};
-use genshin_go_ui::tokens::{CONTROL, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER};
+use genshin_go_ui::tokens::{CONTROL, INK, SUBTLE_CELL_BG, SUBTLE_CELL_BORDER};
 use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, detail_title, meta_text, muted_text,
+    body_text, card_heading, detail_title, item_title, meta_text, muted_text,
 };
 use nsh_core::prelude::*;
 
@@ -282,7 +281,7 @@ fn stat_row(label: &str, value: String, test_id: &str) -> View {
         .child(
             body_text(value)
                 .test_id(test_id)
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .tabular_nums(),
         )
 }
@@ -348,10 +347,9 @@ fn level_selector(
         .test_id("encyclopedia-level-controls")
         .gap_2()
         .child(
-            control_text(format!("等级 {} · 突破 {} 阶", top.level, top.phase))
+            item_title(format!("等级 {} · 突破 {} 阶", top.level, top.phase))
                 .tabular_nums()
-                .test_id("encyclopedia-stats-status")
-                .font_weight(FontWeight::BOLD),
+                .test_id("encyclopedia-stats-status"),
         )
         .child(
             view()
@@ -569,7 +567,7 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
     for talent in calc::CombatTalent::ALL {
         let skill = talent.skill(depot);
         let mut block = nested_card()
-            .child(control_text(skill.name.clone()).font_weight(FontWeight::BOLD))
+            .child(item_title(skill.name.clone()))
             .child(meta_text(player_blurb(&skill.description)));
         match context.data.talent_rows(depot, *talent, top.talent_level) {
             Ok(rows) => {
@@ -584,10 +582,7 @@ fn talents(context: &DetailContext, top: Detail, character: &entities::Character
     for passive in &depot.passives {
         card = card.child(
             nested_card()
-                .child(
-                    control_text(format!("固有天赋 · {}", passive.name))
-                        .font_weight(FontWeight::BOLD),
-                )
+                .child(item_title(format!("固有天赋 · {}", passive.name)))
                 .child(meta_text(player_blurb(&passive.description))),
         );
     }
@@ -637,12 +632,11 @@ fn constellations(character: &entities::Character) -> View {
             card = card.child(
                 nested_card()
                     .child(
-                        control_text(format!(
+                        item_title(format!(
                             "{} 命 · {}",
                             constellation.level, constellation.name
                         ))
-                        .tabular_nums()
-                        .font_weight(FontWeight::BOLD),
+                        .tabular_nums(),
                     )
                     .child(meta_text(player_blurb(&constellation.description))),
             );
@@ -810,7 +804,7 @@ fn material_domain(context: &DetailContext, item: &entities::Material) -> View {
             &format!("encyclopedia-link-domains-{}", context.slug(target)),
             target,
         ),
-        None => view().child(control_text(domain.name.clone()).font_weight(FontWeight::BOLD)),
+        None => view().child(item_title(domain.name.clone())),
     });
     if !item.days_of_week.is_empty() {
         card = card.child(
@@ -926,9 +920,7 @@ fn artifact(context: &DetailContext, top: Detail) -> View {
         }
         pieces = pieces.child(
             nested_card()
-                .child(
-                    control_text(format!("{label} · {}", piece.name)).font_weight(FontWeight::BOLD),
-                )
+                .child(item_title(format!("{label} · {}", piece.name)))
                 .child(meta_text(player_blurb(&piece.description))),
         );
     }
@@ -963,9 +955,8 @@ fn domain(context: &DetailContext, top: Detail) -> View {
         schedule = schedule.child(muted_text("该秘境全天开放。"));
     } else {
         schedule = schedule.child(
-            control_text(format!("开放日：{}", item.days_of_week.join(" · ")))
-                .test_id("encyclopedia-domain-days")
-                .font_weight(FontWeight::BOLD),
+            item_title(format!("开放日：{}", item.days_of_week.join(" · ")))
+                .test_id("encyclopedia-domain-days"),
         );
     }
     if !item.recommended_elements.is_empty() {
@@ -1033,7 +1024,7 @@ fn enemy(context: &DetailContext, top: Detail) -> View {
     let mut body = view().gap_3().child(archive_card(context, top.entry));
     body = body.child(
         section_card("encyclopedia-detail-enemy-type", "敌人类型")
-            .child(control_text(enemy_type_label(item.enemy_type)).font_weight(FontWeight::BOLD))
+            .child(item_title(enemy_type_label(item.enemy_type)))
             .child(meta_text(format!("分类：{}", item.category))),
     );
     if !item.special_names.is_empty() {
@@ -1075,7 +1066,7 @@ fn food(context: &DetailContext, top: Detail) -> View {
         ] {
             qualities = qualities.child(
                 nested_card()
-                    .child(control_text(format!("{label}品质")).font_weight(FontWeight::BOLD))
+                    .child(item_title(format!("{label}品质")))
                     .child(meta_text(variant.effect.clone()).text_color(INK))
                     .child(meta_text(player_blurb(&variant.description))),
             );

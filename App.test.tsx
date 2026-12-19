@@ -79,17 +79,25 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   }
 
   await app.press("id:encyclopedia-tab-characters");
+  expect(app.shows("id:encyclopedia-filters")).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-toggle")).toBe(true);
+  await app.press("id:encyclopedia-filter-toggle");
   await app.press("id:encyclopedia-filter-element >> text:火");
   await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
   await app.press("id:encyclopedia-filter-rarity >> text:5 星");
   expect(app.shows("id:encyclopedia-card-characters-hutao")).toBe(true);
   expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-summary")).toBe(true);
+  expect(app.texts().some(text => text.includes("元素 · 火"))).toBe(true);
+  expect(app.texts().some(text => text.includes("武器 · 长柄武器"))).toBe(true);
+  expect(app.texts().some(text => text.includes("星级 · 5 星"))).toBe(true);
 
   await app.press("id:encyclopedia-filter-element >> text:水");
   expect(app.shows("id:encyclopedia-empty")).toBe(true);
   expect(app.texts()).toContain("没有符合当前筛选条件的角色");
   await app.press("id:encyclopedia-clear-filters");
   expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(true);
+  expect(app.shows("id:encyclopedia-filter-summary")).toBe(false);
 
   await app.type("encyclopedia-search", "秘境");
   expect(app.shows("id:encyclopedia-search-results")).toBe(true);
@@ -128,6 +136,7 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
 windowsTest("opens encyclopedia details with live calculations and a nested return stack", async () => {
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-encyclopedia");
+  await app.press("id:encyclopedia-filter-toggle");
   await app.press("id:encyclopedia-filter-element >> text:火");
   await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
   await app.press("id:encyclopedia-filter-rarity >> text:5 星");

@@ -825,12 +825,116 @@ fn assert_encyclopedia_grid(app: &LayoutHarness, columns: usize, label: &str) {
                 .all(|pair| pair[0].1.origin.x.0 < pair[1].1.origin.x.0),
             "{label}: cards must remain ordered left to right: {chunk:?}"
         );
+        assert!(
+            chunk.windows(2).all(|pair| {
+                pair[0].1.origin.x.0 + pair[0].1.size.width.0 <= pair[1].1.origin.x.0 + 1.0
+            }),
+            "{label}: cards overlap horizontally: {chunk:?}"
+        );
     }
     assert!(
         cards[columns].1.origin.y.0 > cards[0].1.origin.y.0,
         "{label}: expected the grid to wrap after {columns} columns: {:?}",
         &cards[..=columns]
     );
+}
+
+fn assert_encyclopedia_card_content(
+    app: &LayoutHarness,
+    min_title_width: f32,
+    min_card_width: f32,
+    label: &str,
+) {
+    let cards = app.absolute_frames_with_prefix("encyclopedia-card-");
+    assert!(!cards.is_empty(), "{label}: no encyclopedia cards");
+    for (card_id, card) in cards {
+        let suffix = card_id
+            .strip_prefix("encyclopedia-card-")
+            .unwrap_or(card_id.as_str());
+        assert!(
+            card.size.width.0 >= min_card_width,
+            "{label}: card {card_id} is too narrow ({} < {min_card_width})",
+            card.size.width.0
+        );
+        let title_id = format!("encyclopedia-title-{suffix}");
+        let meta_id = format!("encyclopedia-meta-{suffix}");
+        let title = app.absolute_frame(&title_id);
+        let meta = app.absolute_frame(&meta_id);
+        assert_inside(title, card, &format!("{label} {title_id}"));
+        assert_inside(meta, card, &format!("{label} {meta_id}"));
+        assert!(
+            title.size.width.0 >= min_title_width,
+            "{label}: title {title_id} width {} < {min_title_width}",
+            title.size.width.0
+        );
+        assert!(
+            meta.origin.y.0 >= title.origin.y.0 + title.size.height.0 - 0.5,
+            "{label}: badges overlap title in {card_id}: title={title:?}, meta={meta:?}"
+        );
+        let placeholder_id = format!("encyclopedia-image-placeholder-{suffix}");
+        assert!(
+            app.has(&placeholder_id),
+            "{label}: missing neutral image placeholder {placeholder_id}"
+        );
+        let placeholder = app.absolute_frame(&placeholder_id);
+        assert_inside(placeholder, card, &format!("{label} {placeholder_id}"));
+        assert!(
+            (placeholder.size.width.0 - 56.0).abs() < 0.5
+                && (placeholder.size.height.0 - 56.0).abs() < 0.5,
+            "{label}: placeholder {placeholder_id} must keep the 56px avatar slot: {placeholder:?}"
+        );
+        assert!(
+            app.text(&placeholder_id).is_empty(),
+            "{label}: placeholder {placeholder_id} must not render a name character"
+        );
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn encyclopedia_cards_keep_wrapped_titles_and_neutral_placeholders_across_breakpoints()
+-> Result<(), String> {
+    let mut app = LayoutHarness::open(760.0, 600.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+    assert_encyclopedia_grid(&app, 2, "narrow 760x600");
+    app.assert_prefix_within_viewport("encyclopedia-", 760.0);
+    assert_encyclopedia_card_content(&app, 140.0, 220.0, "narrow 760x600");
+
+    app.set_viewport(1040.0, 720.0);
+    assert_encyclopedia_grid(&app, 2, "wide 1040x720");
+    app.assert_prefix_within_viewport("encyclopedia-", 1040.0);
+    assert_encyclopedia_card_content(&app, 240.0, 340.0, "wide 1040x720");
+
+    app.set_viewport(1920.0, 1080.0);
+    assert_encyclopedia_grid(&app, 4, "max 1920x1080");
+    app.assert_prefix_within_viewport("encyclopedia-", 1920.0);
+    assert_encyclopedia_card_content(&app, 180.0, 280.0, "max 1920x1080");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn encyclopedia_filters_start_collapsed_and_expand_without_overflow() -> Result<(), String> {
+    let mut app = LayoutHarness::open(760.0, 600.0, Vec::new(), None, &[])?;
+    app.press("nav-encyclopedia");
+    assert!(app.has("encyclopedia-count"));
+    assert!(app.has("encyclopedia-filter-toggle"));
+    assert!(!app.has("encyclopedia-filters"));
+    let count = app.absolute_frame("encyclopedia-count");
+    let list = app.absolute_frame("encyclopedia-list");
+    assert!(
+        count.origin.y.0 < list.origin.y.0,
+        "result count must sit above the cards"
+    );
+
+    app.press("encyclopedia-filter-toggle");
+    assert!(app.has("encyclopedia-filters"));
+    assert!(app.has("encyclopedia-filter-element"));
+    app.assert_prefix_within_viewport("encyclopedia-", 760.0);
+
+    app.press("encyclopedia-filter-toggle");
+    assert!(!app.has("encyclopedia-filters"));
+    Ok(())
 }
 
 fn assert_encyclopedia_search_row(app: &mut LayoutHarness, label: &str) {
