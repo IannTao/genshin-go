@@ -281,7 +281,7 @@ impl HistoryControls {
                 )
                 .into(),
                 cancel_label: "取消".into(),
-                accept_label: format!("确认删除 UID：{uid}").into(),
+                accept_label: "删除历史记录".into(),
                 destructive: true,
                 restore_to: self.delete_handle.get_untracked(),
             },
