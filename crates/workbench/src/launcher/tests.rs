@@ -694,7 +694,7 @@ fn wish_import_panel_and_dialog_fit_content_across_viewports() -> Result<(), Str
         Ok(())
     })?;
     app.press("nav-wishes");
-    app.press("wish-import-open");
+    app.press("wish-import-empty-open");
 
     let content = app.frame("launcher-content");
     let panel_ids = ["wish-import-panel", "wish-import-start"];
@@ -1110,6 +1110,87 @@ fn wish_overview_keeps_four_two_one_columns_across_breakpoints_and_themes() -> R
     let dark_content = app.frame("launcher-content");
     let dark_cards = assert_wish_grid(&app, &cards, 1, "dark narrow 520x640");
     assert_within_width(dark_cards[0], dark_content, "dark narrow wish card");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn wish_page_keeps_toolbar_headers_and_details_clean() -> Result<(), String> {
+    let mut empty = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    empty.press("nav-wishes");
+    assert!(empty.has("wishes-empty-state"));
+    assert!(
+        !empty.has("wish-import-open")
+            && !empty.has("wish-export-open")
+            && !empty.has("wish-export-menu"),
+        "未选 UID 空态必须隐藏依赖 UID 的导入/导出动作"
+    );
+    for text in empty.visible_texts() {
+        assert!(
+            !text.contains("UIGF 代码") && !text.contains("v4.2"),
+            "祈愿空态泄露内部格式/版本词：{text}"
+        );
+    }
+    drop(empty);
+
+    let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
+        db.select_uid("123450541", true)?;
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/data/uigf-v4.0-initial.json");
+        let archive = crate::wishes::archive::Archive::read(&fixture)?;
+        let group = archive
+            .groups
+            .first()
+            .ok_or_else(|| "wish fixture has no group".to_owned())?;
+        let plan = crate::wishes::store::preview(db, "123450541", group)?;
+        crate::wishes::store::import(db, group, &plan)?;
+        Ok(())
+    })?;
+    app.press("nav-wishes");
+    assert!(app.has("wish-import-open") && app.has("wish-export-open"));
+    assert_eq!(
+        app.primary_action_nodes().len(),
+        1,
+        "祈愿页有数据时应有且仅有一个主操作"
+    );
+    assert!(!app.has("wish-export-menu"));
+    app.press("wish-export-open");
+    assert!(app.has("wish-export-menu"));
+    assert!(app.has("wish-export-default") && app.has("wish-export-picker"));
+    app.press("wish-export-cancel");
+    assert!(!app.has("wish-export-menu"));
+
+    assert!(!app.has("wish-estimate-content"));
+    assert!(!app.has("wish-pool-character-stats"));
+    for text in app.visible_texts() {
+        assert!(
+            !text.contains("UIGF 代码") && !text.contains("v4.2"),
+            "祈愿常驻界面泄露内部格式/版本词：{text}"
+        );
+    }
+    app.press("wish-estimate-toggle");
+    assert!(app.has("wish-estimate-content"));
+    for text in app.visible_texts() {
+        assert!(
+            !text.contains("UIGF 代码") && !text.contains("v4.2"),
+            "祈愿估算说明泄露内部格式/版本词：{text}"
+        );
+    }
+    app.press("wish-pool-character-stats-toggle");
+    assert!(app.has("wish-pool-character-stats"));
+    assert!(app.has("wish-pool-character-title"));
+    assert!(app.has("wish-pool-chronicled-title"));
+
+    app.set_viewport(760.0, 600.0);
+    let card = app.frame("wish-pool-chronicled");
+    let title = app.frame("wish-pool-chronicled-title");
+    assert_within_width(title, card, "narrow chronicled title");
+    assert!(
+        app.visible_texts()
+            .iter()
+            .any(|text| text == "集录与溯光祈愿"),
+        "窄窗集录与溯光祈愿标题必须完整显示"
+    );
     Ok(())
 }
 
@@ -1632,6 +1713,12 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
                     && !app.has("wish-pool-chronicled"),
                 "祈愿空态不应渲染 0 抽/0% 的假零卡片"
             );
+            assert!(
+                !app.has("wish-import-open")
+                    && !app.has("wish-export-open")
+                    && !app.has("wish-export-menu"),
+                "未选 UID 祈愿空态不应显示依赖 UID 的导入/导出动作"
+            );
         }
         if nav_id == "nav-account" {
             assert!(
@@ -1728,6 +1815,10 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
                 assert!(
                     !app.has("wishes-empty-state") && app.has("wish-pool-character"),
                     "有记录祈愿页不应再显示空态"
+                );
+                assert!(
+                    app.has("wish-import-open") && app.has("wish-export-open"),
+                    "有记录祈愿页应提供唯一的导入主操作与合并后的导出入口"
                 );
             }
             "nav-inventory" => {
