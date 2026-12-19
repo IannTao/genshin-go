@@ -1851,6 +1851,7 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星八")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星九")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
+  await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:1.00 / - (0)")).toBe(true);
 
   await app.press("wish-pool-character-four-star");
