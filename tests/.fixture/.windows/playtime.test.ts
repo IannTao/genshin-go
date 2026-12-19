@@ -5,13 +5,14 @@ test("Windows playtime clearing focuses cancel by default, closes on Escape, and
   await app.press("fixture-playtime-controls");
   await app.press("fixture-playtime-start");
   await app.press("游戏管理");
-  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.waitFor("游戏中 · 本次已玩 0 分");
   await app.press("fixture-playtime-advance");
-  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.waitFor("游戏中 · 本次已玩 1 分");
   await app.press("fixture-playtime-stop");
   await app.waitFor("未运行");
-  await app.waitFor("1 分钟");
+  await app.waitFor("1 分");
 
+  await app.press("id:playtime-details-toggle");
   await app.press("id:playtime-clear");
   expect(app.shows("id:playtime-clear-dialog")).toBe(true);
   expect(app.texts()).toContain("确认清空全部游玩记录？");
@@ -28,7 +29,7 @@ test("Windows playtime clearing focuses cancel by default, closes on Escape, and
   expect(app.shows("id:playtime-clear-dialog")).toBe(false);
   expect(app.texts()).toContain("1 次");
 
-  // Tab moves to 确认清空; Enter clears all history.
+  // Tab moves to 清空; Enter clears all history.
   await app.press("id:playtime-clear");
   expect(app.shows("id:playtime-clear-dialog")).toBe(true);
   await app.keyboard.press("tab");
