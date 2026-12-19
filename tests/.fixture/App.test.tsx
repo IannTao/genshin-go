@@ -68,7 +68,7 @@ test("navigates launcher pages and launches from a reopened home without authori
   expect(app.texts()).not.toContain("常规启动");
   await app.press("确认保存目录");
   expect(app.texts()).toContain("常规启动");
-  await app.press("角色资料");
+  await app.press("id:nav-profile");
   expect(app.texts()).toContain("前往账号管理");
   expect(app.texts()).not.toContain("选择游戏目录");
   await app.press("id:nav-account");
@@ -149,7 +149,7 @@ test("checks community sign-in again after a new day and a same-day resume", asy
   await app.press("模拟休眠恢复");
   await app.waitFor("社区签到：成功");
   expect(app.texts()).toContain("米哈游账号：10001");
-  await app.press("角色资料");
+  await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：987654321");
   await app.press("id:nav-account");
   await app.press("模拟签到网络失败");
@@ -367,9 +367,15 @@ test("keeps the home sign-in card in step with the MiYouShe page and its game sw
   await openGameSignInHistory(app);
   await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
 
-  // The home card mirrors both rows from the MiYouShe page.
+  // The home card mirrors both rows from the MiYouShe page and keeps the
+  // MiYouShe account id and the game UID on separate labeled rows.
   await app.press("首页");
   expect(app.shows("id:home-signin-badge >> text:双项已签到")).toBe(true);
+  expect(app.shows("id:home-signin-account-value")).toBe(true);
+  expect(app.shows("id:home-signin-role-value")).toBe(true);
+  expect(app.texts()).toContain("10001");
+  expect(app.texts()).toContain("UID 123456789");
+  expect(app.texts()).not.toContain("UID 123456789（账号 10001）");
   expect(app.shows("text:已领取 · 30 米游币")).toBe(true);
   expect(app.shows("text:已签到 · 原石 × 20（本月 12 天）")).toBe(true);
 
@@ -725,7 +731,7 @@ test("links only the verified UID without changing the selected manual space", a
   await createUidSpace(app, "987654321");
   await app.press("id:nav-account");
   await app.press("扫码添加米哈游账号");
-  await app.press("角色资料");
+  await app.press("id:nav-profile");
   await app.press("模拟扫码确认");
   await app.waitFor("签到请求次数：1");
   expect(app.texts()).toContain("当前游戏 UID：987654321");
@@ -752,7 +758,7 @@ test("retries a failed first scan and restores only the verified account's contr
   await app.press("重新打开启动器");
   await app.press("id:nav-account");
   expect(app.texts()).toContain("尚未保存米哈游账号");
-  await app.press("角色资料");
+  await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123456789");
 
   await app.press("id:nav-account");
@@ -788,7 +794,7 @@ test("removes the old authorization and restores only the new account with both 
   expect(app.shows("id:account-removal-dialog")).toBe(true);
   expect(app.texts()).toContain("移除米哈游账号 10001？");
   expect(app.texts()).toContain(
-    "移除后，米哈游账号 10001 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地角色资料会保留。",
+    "移除后，米哈游账号 10001 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地已拥有角色记录会保留。",
   );
   expect(app.texts()).toContain("米哈游账号：10001");
   await app.press("account-removal-confirm");
@@ -1636,7 +1642,7 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   await app.type("game-uid", "123456789");
   await app.press("创建 UID 数据空间");
   await app.press("id:nav-profile");
-  expect(app.shows("id:launcher-page-title >> text:角色资料")).toBe(true);
+  expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
   expect(app.texts()).toContain("当前游戏 UID：123456789");
   expect(app.texts()).toContain("当前游戏 UID：123456789");
 

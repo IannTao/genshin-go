@@ -228,10 +228,12 @@ impl AccountOverviewSession {
                 )
             }),
             subtitle: Rc::new(move || {
-                target_profile_uid(&profile.get()).map_or_else(
-                    || "点击添加账号".into(),
-                    |uid| format!("UID {}", truncate_uid_label(&uid)),
-                )
+                target_profile_uid(&profile.get())
+                    .map_or_else(|| "点击添加账号".into(), |uid| format!("UID {uid}"))
+            }),
+            subtitle_tooltip: Rc::new(move || {
+                target_profile_uid(&profile.get())
+                    .map_or_else(|| "点击添加账号".into(), |uid| format!("UID {uid}"))
             }),
             avatar: Rc::new(move || avatar.get()),
             status_tone: Rc::new(move || {
@@ -749,7 +751,7 @@ fn characters_metric_card(
     page: Signal<Page>,
 ) -> View {
     metric_card_button(
-        "角色",
+        "已拥有角色",
         move || {
             let local = metrics.get().local_character_count;
             let remote = cached
@@ -767,11 +769,11 @@ fn characters_metric_card(
             let local = metrics.get().local_character_count;
             let remote = cached.get().and_then(|c| c.avatar_number);
             if local.is_some_and(|count| count > 0) {
-                ("点击查看角色资料".into(), MetricDeltaTone::Neutral)
+                ("点击查看已拥有角色".into(), MetricDeltaTone::Neutral)
             } else if remote.is_some() {
                 ("来自米游社战绩 · 查看详情".into(), MetricDeltaTone::Neutral)
             } else {
-                ("前往角色资料".into(), MetricDeltaTone::Neutral)
+                ("前往已拥有角色".into(), MetricDeltaTone::Neutral)
             }
         },
         "account-metric-characters-delta",
@@ -964,16 +966,6 @@ fn account_display_name(
         "本地游戏空间".into()
     } else {
         empty_fallback.to_owned()
-    }
-}
-
-fn truncate_uid_label(uid: &str) -> String {
-    let chars: Vec<char> = uid.chars().collect();
-    if chars.len() > 8 {
-        let head: String = chars[..6].iter().collect();
-        format!("{head}…")
-    } else {
-        uid.to_owned()
     }
 }
 

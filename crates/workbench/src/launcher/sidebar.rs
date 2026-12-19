@@ -5,8 +5,8 @@ use genshin_go_ui::components::{
 };
 use genshin_go_ui::icons::CHEVRON_RIGHT;
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, BUTTON_PRESS_BG, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
-    NAV_HOVER_BG, SURFACE,
+    BORDER, BUTTON_PRESS_BG, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, NAV_HOVER_BG,
+    SURFACE,
 };
 use genshin_go_ui::typography::{control_text, meta_text, muted_text, page_title};
 use nsh_core::AccessibilityCurrent;
@@ -19,6 +19,8 @@ use std::rc::Rc;
 pub(crate) struct AccountSidebarState {
     pub(crate) title: Rc<dyn Fn() -> String>,
     pub(crate) subtitle: Rc<dyn Fn() -> String>,
+    /// Full text shown by the account card tooltip (the complete UID when one exists).
+    pub(crate) subtitle_tooltip: Rc<dyn Fn() -> String>,
     pub(crate) avatar: Rc<dyn Fn() -> Option<ImageSrc>>,
     pub(crate) status_tone: Rc<dyn Fn() -> StatusTone>,
     pub(crate) status_title: Rc<dyn Fn() -> String>,
@@ -32,6 +34,7 @@ impl AccountSidebarState {
         Self {
             title: Rc::new(|| "未登录账号".into()),
             subtitle: Rc::new(|| "点击添加账号".into()),
+            subtitle_tooltip: Rc::new(|| "点击添加账号".into()),
             avatar: Rc::new(|| None),
             status_tone: Rc::new(|| StatusTone::Neutral),
             status_title: Rc::new(|| "未授权".into()),
@@ -140,6 +143,7 @@ fn account_card(
 ) -> View {
     let selected = move || page.get() == Page::Account;
     let avatar_collapsed = Rc::clone(&account.avatar);
+    let tooltip = Rc::clone(&account.subtitle_tooltip);
     let expanded_content = account_card_expanded(appearance, selected, account);
 
     let collapsed_content = view()
@@ -160,7 +164,7 @@ fn account_card(
         .rounded(px(6.0))
         .p_2()
         .border_1()
-        .border_color(move || if selected() { ACCENT } else { BORDER })
+        .border_color(BORDER)
         .bg(CARD)
         .hover(|style| style.bg(NAV_HOVER_BG))
         .active(|style| style.bg(BUTTON_PRESS_BG))
@@ -185,10 +189,8 @@ fn account_card(
             ..Default::default()
         })
         .tooltip(styled_tooltip(
-            StyledTooltipProps::new(Placement::Right)
-                .offset(TooltipOffset::Loose)
-                .disabled(move || !appearance.is_collapsed()),
-            "账号管理",
+            StyledTooltipProps::new(Placement::Right).offset(TooltipOffset::Loose),
+            move || SharedString::from((tooltip)()),
         ))
         .child(expanded_content)
         .child(collapsed_content);
@@ -228,6 +230,7 @@ fn account_card_expanded(
                         .child(
                             control_text(move || SharedString::from(title()))
                                 .font_weight(FontWeight::SEMIBOLD)
+                                .style_when(selected, |style| style.font_weight(FontWeight::BOLD))
                                 .text_color(move || if selected() { NAV_ACTIVE_INK } else { INK }),
                         )
                         .child(

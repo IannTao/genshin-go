@@ -40,7 +40,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("重新打开启动器");
-    await app.press("角色资料");
+    await app.press("已拥有角色");
     expect(app.texts()).toContain("当前游戏 UID：800000001");
     expect(app.texts()).toContain("条目");
     expect(app.texts()).toContain("3 条");
@@ -172,7 +172,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("重新打开启动器");
-    await app.press("角色资料");
+    await app.press("已拥有角色");
     expect(app.texts()).toContain("条目");
     expect(app.texts()).toContain("3 条");
     await app.press("背包仓库");
@@ -237,7 +237,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("重新打开启动器");
-    await app.press("角色资料");
+    await app.press("已拥有角色");
     expect(app.texts()).toContain("已拥有角色尚未同步");
     await app.press("背包仓库");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
@@ -258,7 +258,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：2");
 
     await app.press("重新打开启动器");
-    await app.press("角色资料");
+    await app.press("已拥有角色");
     expect(app.texts()).toContain("当前游戏 UID：800000001");
     expect(app.texts()).toContain("条目");
     expect(app.texts()).toContain("3 条");
@@ -291,7 +291,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("重新打开启动器");
-    await app.press("角色资料");
+    await app.press("已拥有角色");
     expect(app.texts()).toContain("已拥有角色尚未同步");
     await app.press("背包仓库");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
@@ -318,7 +318,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("重新打开启动器");
-    await app.press("角色资料");
+    await app.press("已拥有角色");
     expect(app.texts()).toContain("已拥有角色尚未同步");
     await app.press("背包仓库");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");

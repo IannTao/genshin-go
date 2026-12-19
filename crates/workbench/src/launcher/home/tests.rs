@@ -171,7 +171,12 @@ fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(
     assert!(app.has("home-playtime-summary"));
     assert_eq!(app.text("home-playtime-text"), "累计游玩 0 分钟");
     assert_eq!(app.text("home-signin-title"), "米游社每日签到");
-    assert!(app.text("home-signin-role-value").contains("UID 100000001"));
+    assert_eq!(app.text("home-signin-account-value"), "200000001");
+    assert_eq!(app.text("home-signin-role-value"), "UID 100000001");
+    assert!(
+        !app.text("home-signin-card").contains("（账号"),
+        "米哈游账号与游戏角色必须分行展示，不得混写"
+    );
     assert!(
         app.text("home-signin-community-value").contains("米游币")
             || app.text("home-signin-community-value").contains("待处理")

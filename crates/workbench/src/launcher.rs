@@ -728,7 +728,7 @@ impl Page {
             Self::Profile => PageMeta {
                 test_id: "nav-profile",
                 icon: icons::USERS,
-                label: "角色资料",
+                label: "已拥有角色",
             },
             #[cfg(target_os = "windows")]
             Self::Wishes => PageMeta {

@@ -596,7 +596,7 @@ impl AccountControls {
                     cancel_test_id: "account-removal-cancel",
                     accept_test_id: "account-removal-confirm",
                     title: "确认移除米哈游账号？".into(),
-                    body: "移除后，该账号的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地角色资料会保留。".into(),
+                    body: "移除后，该账号的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地已拥有角色记录会保留。".into(),
                     cancel_label: "取消".into(),
                     accept_label: "确认移除".into(),
                     destructive: true,
@@ -618,7 +618,7 @@ impl AccountControls {
                 accept_test_id: "account-removal-confirm",
                 title: format!("移除米哈游账号 {}？", account.account_id).into(),
                 body: format!(
-                    "移除后，米哈游账号 {} 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地角色资料会保留。",
+                    "移除后，米哈游账号 {} 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地已拥有角色记录会保留。",
                     account.account_id
                 )
                 .into(),
@@ -1272,12 +1272,24 @@ mod windows_tests {
                     profile,
                 );
                 let sidebar = overview.sidebar_state(&community, &game);
+                let sidebar_subtitle = Rc::clone(&sidebar.subtitle);
+                let sidebar_tooltip = Rc::clone(&sidebar.subtitle_tooltip);
                 let switch_db = db_for_view;
                 view()
                     .child(
                         view()
                             .test_id("probe-sidebar-title")
                             .child(control_text(move || SharedString::from((sidebar.title)()))),
+                    )
+                    .child(view().test_id("probe-sidebar-subtitle").child(control_text(
+                        move || SharedString::from((sidebar_subtitle)()),
+                    )))
+                    .child(
+                        view()
+                            .test_id("probe-sidebar-tooltip")
+                            .child(control_text(
+                                move || SharedString::from((sidebar_tooltip)()),
+                            )),
                     )
                     .child(overview.overview_section(signal(Page::Home)))
                     .child(
@@ -1294,6 +1306,8 @@ mod windows_tests {
         assert_eq!(verify_calls.get(), 1);
         assert_eq!(record_calls.get(), 1);
         assert_eq!(harness.text("probe-sidebar-title"), "望月旅人");
+        assert_eq!(harness.text("probe-sidebar-subtitle"), "UID 100000001");
+        assert_eq!(harness.text("probe-sidebar-tooltip"), "UID 100000001");
         let hero_text = harness.text("account-hero-card");
         assert!(hero_text.contains("望月旅人"));
         assert!(hero_text.contains("天空岛"));
@@ -1308,6 +1322,8 @@ mod windows_tests {
         harness.press("probe-switch-local");
         harness.run_tasks();
         assert_eq!(harness.text("probe-sidebar-title"), "本地游戏空间");
+        assert_eq!(harness.text("probe-sidebar-subtitle"), "UID 987654321");
+        assert_eq!(harness.text("probe-sidebar-tooltip"), "UID 987654321");
         let local_hero = harness.text("account-hero-card");
         assert!(local_hero.contains("本地游戏空间"));
         assert!(local_hero.contains("当前为本地游戏数据空间（未绑定当前米哈游账号）"));

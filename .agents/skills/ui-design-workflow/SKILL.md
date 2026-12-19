@@ -79,7 +79,7 @@ metadata:
 
 **本项目真实治理案例（改前先对照防复发）**：
 
-- `#187` 十页四态视觉验收（[docs/validation/issue-179.md](../../../docs/validation/issue-179.md)）当场发现 F1 成就未选 UID 空态缺唯一主 CTA、F2 米游社未授权主任务用了次按钮、F3 角色资料创建 UID 用了次按钮；这类“主任务不够重 / 空态没下一步”只能靠真实截图对 `.fig` 发现。
+- `#187` 十页四态视觉验收（[docs/validation/issue-179.md](../../../docs/validation/issue-179.md)）当场发现 F1 成就未选 UID 空态缺唯一主 CTA、F2 米游社未授权主任务用了次按钮、F3 已拥有角色创建 UID 用了次按钮；这类“主任务不够重 / 空态没下一步”只能靠真实截图对 `.fig` 发现。
 - `#176`（`e1964f9`）清零 P0 并加固门禁；`#178/#181–#186/#199` 收敛排版原语、等宽数字、伪图标、窄窗溢出、共享分页/弹窗；2026-12-17 UI/UX 治理（`c7d122f`）集中修复宽窗整行拉伸（新增 `max_w`、`HERO_MAX_HEIGHT` 与有限宽输入）、折叠区、三层列表、空闲 `Notice::info` 等共性缺陷。
 - `scripts/check-static.ps1` 现为零豁免门禁：除颜色/字号/间距/圆角/裸 `text()`/`input()`/`dialog()`/`.on_press` 外，还拦截手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`、冗余 `secondary_button_style`、空闲 `Notice::info("暂无…")` 与文档断链；`scripts/capture-ui.ps1 -Seeded` 已扩到 `light/dark × wide/narrow/max` 六视图（含 `1920×1080`）。不要为过门禁造新豁免。
 
@@ -132,7 +132,7 @@ cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib
 | --- | --- | --- |
 | 只跑单测或 `LayoutHarness` 就交付 | 布局契约不证明视觉层级、对比与对齐正确（DESIGN.md §08；`#187` 的三处主 CTA 问题就是截图发现的） | 必须跑 `capture-ui.ps1 -Seeded` 并打开图逐张看 |
 | 只看 `1040×720` | 新增窗口设置后默认 `1920×1080` 最大化会整行拉伸，窄窗 `760×600` 会溢出（`c7d122f` 治理项） | 六视图全覆盖：`max_w` + `action_row()` + 限宽输入 + `.min_w(px(0.0))` / `.flex_wrap()` |
-| 主任务/空态用次按钮或没有下一步 | `#187` F1–F3：成就空态无 CTA、社区未授权与角色资料创建 UID 主任务不突出 | 空态给唯一主引导 CTA，同一决策组只留一个 `primary_button*` |
+| 主任务/空态用次按钮或没有下一步 | `#187` F1–F3：成就空态无 CTA、社区未授权与已拥有角色创建 UID 主任务不突出 | 空态给唯一主引导 CTA，同一决策组只留一个 `primary_button*` |
 | 用装饰补“高级感”：胶囊眉标、彩色圆底图标、卡片套卡片、重复状态胶囊、正文粗体泛滥 | 模板感来源；纸白终端 + 纯平发丝边容不下装饰堆叠 | 减法与去重复；每屏一个焦点，语义色只给真实状态 |
 | 选中态用前缘竖条/单侧边框，或 ACCENT 实心+白字 | 破坏圆角轮廓且与主操作抢权重（DESIGN.md §04） | 只用 `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` 表面并声明 `selected` |
 | 调用 `theme()`、写裸 `AdaptiveColor::rgb`、手写 `.bg(PRIMARY_BG)`、重复包 `secondary_button_style` | 静态门禁零豁免直接失败，双主题与对比度易失控 | 只消费 `crates/ui` 令牌与防错原语；缺角色先扩 `crates/ui` 并补测试与 DESIGN.md |

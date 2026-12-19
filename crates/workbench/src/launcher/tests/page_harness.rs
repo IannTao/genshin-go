@@ -19,6 +19,7 @@ use crate::{
     sign_in::{Clock, Completion},
 };
 use genshin_go_ui::components::{hairline, vertical_hairline};
+use genshin_go_ui::spacing::{NARROW_CONTENT_WIDTH, SPACE_7};
 use genshin_go_ui::tokens::{INK, PAPER};
 use nsh_core::{
     ApproxTextEngine, Bounds, Color, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
@@ -930,6 +931,21 @@ impl PageHarness {
                     assert!(
                         (left_margin - right_margin).abs() <= 2.0,
                         "{label}: launcher-page-shell not centered (left={left_margin}, right={right_margin})"
+                    );
+                    // The logical content width decides the breakpoint: narrow
+                    // content keeps 12px page padding, wide content 28px. This
+                    // catches a stale window() width that leaves 760x600 wide.
+                    let title = self.absolute_frame("launcher-page-title");
+                    let padding = title.origin.x.0 - shell.origin.x.0;
+                    let expected_padding = if content.size.width.0 < NARROW_CONTENT_WIDTH {
+                        12.0
+                    } else {
+                        SPACE_7
+                    };
+                    assert!(
+                        (padding - expected_padding).abs() <= 1.0,
+                        "{label}: launcher-page-shell padding {padding} != {expected_padding} for content width {} (shell={shell:?}, title={title:?})",
+                        content.size.width.0
                     );
                     self.assert_no_technical_jargon(&label);
                     self.assert_single_primary_action(&label);

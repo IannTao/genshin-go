@@ -35,7 +35,7 @@ async function deleteUidHistoryOnAccount(app: TestApp) {
 
 windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  const pages = ["首页", "游戏管理", "角色资料", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
+  const pages = ["首页", "游戏管理", "已拥有角色", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
   expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页"]);
   for (const page of pages) {
     await app.press(`id:launcher-sidebar >> text:${page}`);
@@ -906,10 +906,10 @@ windowsTest("opens material details from a growth plan and returns with edits in
   await app.press("id:growth-material-link-100055");
   expect(app.shows("id:encyclopedia-detail-materials-smalllampgrass")).toBe(true);
   expect(app.texts().join("\n")).toContain("材料 小灯草");
-  expect(app.shows("id:encyclopedia-detail-trail >> text:角色资料")).toBe(true);
+  expect(app.shows("id:encyclopedia-detail-trail >> text:已拥有角色")).toBe(true);
   expect(app.shows("id:encyclopedia-detail-trail >> text:材料 小灯草")).toBe(true);
   await app.press("id:encyclopedia-detail-back");
-  expect(app.shows("id:launcher-page-title >> text:角色资料")).toBe(true);
+  expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
   expect(app.shows("id:profile-growth-panel")).toBe(true);
   expect(app.texts()).toContain("安柏的养成计划");
   expect(app.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");

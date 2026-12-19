@@ -4,7 +4,9 @@ use super::fixtures::*;
 use super::page_harness::{
     PageDataState, TempDirGuard, assert_horizontally_inside, assert_inside, assert_within_width,
 };
-use genshin_go_ui::spacing::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH};
+use genshin_go_ui::spacing::{
+    NARROW_CONTENT_WIDTH, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, SPACE_3,
+};
 use genshin_go_ui::tokens::{
     ACCENT, BODY_INK, BORDER, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, PAPER,
     PRIMARY_BG, PRIMARY_INK, SURFACE, TABLE_HEADER,
@@ -1191,6 +1193,103 @@ fn achievement_layout_keeps_columns_and_collapses_to_selector_on_narrow() -> Res
     Ok(())
 }
 
+/// Issue #229 X1 regression: the logical 760x600 viewport with the expanded
+/// sidebar is the shipping narrow floor, so every page must switch to its
+/// narrow forms instead of keeping the 1920-wide `window()` layout.
+#[cfg(target_os = "windows")]
+#[test]
+fn narrow_760x600_logical_viewport_triggers_all_page_breakpoints() -> Result<(), String> {
+    let mut app = LayoutHarness::open_prepared(
+        760.0,
+        600.0,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\Genshin")),
+        |db| {
+            seed_filled_workbench(db)?;
+            Ok(())
+        },
+    )?;
+    let sidebar = app.frame("launcher-sidebar");
+    let content = app.frame("launcher-content");
+    assert!(
+        (sidebar.size.width.0 - SIDEBAR_EXPANDED_WIDTH).abs() < 0.5,
+        "760x600 starts with the expanded sidebar: {sidebar:?}"
+    );
+    assert!(
+        content.size.width.0 < NARROW_CONTENT_WIDTH,
+        "760x600 expanded content must be below the narrow threshold: {content:?}"
+    );
+
+    app.press("nav-home");
+    let copy = app.frame("launcher-home-copy");
+    let landscape = app.frame("launcher-home-landscape");
+    assert!(
+        copy.size.width.0 <= 260.0 && landscape.size.width.0 >= 240.0,
+        "760x600 home hero must take its narrow layout: copy={copy:?}, landscape={landscape:?}"
+    );
+
+    app.press("nav-wishes");
+    let cards = [
+        "wish-pool-standard",
+        "wish-pool-character",
+        "wish-pool-weapon",
+        "wish-pool-chronicled",
+    ];
+    let frames = assert_wish_grid(&app, &cards, 1, "narrow 760x600");
+    let content = app.frame("launcher-content");
+    for frame in frames {
+        assert_within_width(frame, content, "narrow 760x600 wish card");
+    }
+
+    app.press("nav-encyclopedia");
+    assert_encyclopedia_grid(&app, 2, "narrow 760x600");
+
+    app.press("nav-achievements");
+    assert!(
+        app.has("achievement-collection-switch"),
+        "760x600 achievements must expose the single-column collection selector"
+    );
+    assert!(
+        !app.has("achievement-collection-sidebar"),
+        "760x600 achievements must hide the two-column collection sidebar"
+    );
+    let content = app.frame("launcher-content");
+    assert_within_width(
+        app.frame("achievement-collection-switch"),
+        content,
+        "narrow 760x600 achievement switch",
+    );
+    assert_within_width(
+        app.frame("achievement-overview"),
+        content,
+        "narrow 760x600 achievement overview",
+    );
+
+    for (nav, label) in [
+        ("nav-home", "首页"),
+        ("nav-game", "游戏管理"),
+        ("nav-account", "账号管理"),
+        ("nav-profile", "已拥有角色"),
+        ("nav-wishes", "祈愿分析"),
+        ("nav-inventory", "背包仓库"),
+        ("nav-achievements", "成就管理"),
+        ("nav-encyclopedia", "游戏资料库"),
+        ("nav-plugins", "插件管理"),
+        ("nav-settings", "系统设置"),
+    ] {
+        app.press(nav);
+        let shell = app.frame("launcher-page-shell");
+        let title = app.frame("launcher-page-title");
+        let padding = title.origin.x.0 - shell.origin.x.0;
+        let expected_padding = SPACE_3;
+        assert!(
+            (padding - expected_padding).abs() <= 1.0,
+            "{label}: 760x600 shell padding should be {expected_padding}px, got {padding} (shell={shell:?}, title={title:?})"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn mounted_pages_keep_unique_test_ids() -> Result<(), String> {
     let mut app = LayoutHarness::open(
@@ -1505,7 +1604,7 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
         ("nav-home", "首页", "home-"),
         ("nav-game", "游戏管理", "game-"),
         ("nav-account", "账号管理", "account-"),
-        ("nav-profile", "角色资料", "profile-"),
+        ("nav-profile", "已拥有角色", "profile-"),
         ("nav-settings", "系统设置", "settings-"),
         ("nav-wishes", "祈愿分析", "wish-"),
         ("nav-inventory", "背包仓库", "inventory-"),
@@ -1572,7 +1671,7 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
         ("nav-home", "首页", "home-"),
         ("nav-game", "游戏管理", "game-"),
         ("nav-account", "账号管理", "account-"),
-        ("nav-profile", "角色资料", "profile-"),
+        ("nav-profile", "已拥有角色", "profile-"),
         ("nav-settings", "系统设置", "settings-"),
         ("nav-wishes", "祈愿分析", "wish-"),
         ("nav-inventory", "背包仓库", "inventory-"),
@@ -1590,6 +1689,15 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
                 assert!(
                     app.has("account-overview-section"),
                     "填充态账号管理页应显示总览区域"
+                );
+                let sidebar_account = app.text("nav-account");
+                assert!(
+                    sidebar_account.contains(&format!("UID {UID}")),
+                    "侧栏账号卡必须显示完整 UID 以便区分同前缀账号：{sidebar_account:?}"
+                );
+                assert!(
+                    !sidebar_account.contains("123450…"),
+                    "侧栏账号卡不得截断掉 UID 尾号：{sidebar_account:?}"
                 );
                 assert_eq!(app.text("account-active-uid"), format!("UID {UID}"));
                 assert!(app.text("account-metric-mora-value").contains("700万"));
@@ -1613,7 +1721,7 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
                 );
                 assert!(
                     app.has("roster-character-open-Traveler-Anemo"),
-                    "填充态角色资料应挂载捕获到的角色"
+                    "填充态已拥有角色应挂载捕获到的角色"
                 );
             }
             "nav-wishes" => {

@@ -230,15 +230,21 @@ fn sign_in_card(
     let badge_game = game_sign_in.clone();
     let tone_community = community_sign_in.clone();
     let tone_game = game_sign_in.clone();
-    let role = move || {
+    let account_id = move || {
         profile.get().account.as_ref().map_or_else(
             || "未绑定米哈游账号".into(),
-            |account| format!("UID {}（账号 {}）", account.uid, account.account_id),
+            |account| account.account_id.clone(),
+        )
+    };
+    let role = move || {
+        profile.get().account.as_ref().map_or_else(
+            || "尚未验证游戏 UID".into(),
+            |account| format!("UID {}", account.uid),
         )
     };
     let badge = move || {
         if profile.get().account.is_none() {
-            return "未绑定账号".to_owned();
+            return "未绑定米哈游账号".to_owned();
         }
         match (badge_community.signed(), badge_game.signed()) {
             (true, true) => "双项已签到".to_owned(),
@@ -266,8 +272,14 @@ fn sign_in_card(
             Some("home-signin-badge-text"),
         ))
         .child(property_row(
+            "home-signin-account",
+            "米哈游账号",
+            "home-signin-account-value",
+            account_id,
+        ))
+        .child(property_row(
             "home-signin-role",
-            "绑定角色",
+            "游戏角色",
             "home-signin-role-value",
             role,
         ))
@@ -310,7 +322,7 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
         ))
         .child(property_row(
             "home-current-uid",
-            "当前 UID",
+            "当前游戏 UID",
             "home-current-uid-value",
             uid,
         ))
@@ -532,7 +544,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    home_button("打开角色资料", move || page.set(Page::Profile))
+                    home_button("打开已拥有角色", move || page.set(Page::Profile))
                         .test_id("home-preset-open"),
                 )
                 .child({
@@ -620,7 +632,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
         ))
         .child(
             view().flex_row().flex_wrap().gap_2().child(
-                home_button("打开角色资料", move || page.set(Page::Profile))
+                home_button("打开已拥有角色", move || page.set(Page::Profile))
                     .test_id("home-preset-open"),
             ),
         )

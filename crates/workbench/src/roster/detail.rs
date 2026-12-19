@@ -147,7 +147,7 @@ pub(super) fn character(
                             .font_weight(FontWeight::BOLD),
                     ),
                 )
-                .child(muted_text(format!("UID {uid} · 角色资料快照")).tabular_nums()),
+                .child(muted_text(format!("UID {uid} · 已拥有角色快照")).tabular_nums()),
         )
         .child(
             view()

@@ -65,7 +65,7 @@ pub(crate) fn spaces(
                 || {
                     empty_state(
                         "请先在账号管理中选择游戏 UID",
-                        "切换或创建游戏 UID 数据空间后，可在此查看角色列表与培养计算。",
+                        "切换或创建游戏 UID 数据空间后，可在此查看已拥有角色与养成计划。",
                         Some(primary_button("前往账号管理", move || open_switch())),
                     )
                     .test_id("profile-empty-state")

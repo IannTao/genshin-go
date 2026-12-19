@@ -32,7 +32,7 @@ pub(crate) fn spaces_panel(
                 .style_when(move || !open.get(), Styled::hidden)
                 .child(card_heading("游戏 UID 数据空间"))
                 .child(muted_text(
-                    "每个游戏 UID 拥有独立的角色资料、祈愿记录、背包快照、成就与养成计划。",
+                    "每个游戏 UID 拥有独立的已拥有角色记录、祈愿记录、背包快照、成就与养成计划。",
                 ))
                 .child(
                     view().test_id("account-active-uid-label").child(

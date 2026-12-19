@@ -114,25 +114,21 @@ $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 
 $runId = [guid]::NewGuid().ToString('N').Substring(0, 8)
-$tempEntryName = "_capture_ui_entry_$runId.tsx"
-$tempEntryPath = Join-Path $repoRoot $tempEntryName
 $tempTestName = "_capture_ui_$runId.test.tsx"
 $tempTestPath = Join-Path $repoRoot $tempTestName
 $targetsJson = ConvertTo-Json -InputObject @($targets) -Compress
-
-$entryTsx = @"
-import { mount } from "nsh";
-import { App } from "genshin-go/native";
-
-mount(() => <App style={{ flex: 1 }} />);
-"@
+$seededJs = if ($Seeded) { 'true' } else { 'false' }
 
 $tsx = @"
 import { open, test } from "nsh/test";
 
 test("capture ui four-state screenshots", async () => {
-  const app = await open("./$tempEntryName", { width: $WideWidth, height: $WideHeight, colorScheme: "light" });
+  // Open the app root directly (nsh.json "root"): mounting <App/> in a TSX entry
+  // on top of the Rust root opened two "main" windows, so setViewport resized
+  // the visible window while window() read the other one's 1920x1080 size.
+  const app = await open(".", { width: $WideWidth, height: $WideHeight, colorScheme: "light" });
   const targets: Array<{ key: string; nav: string; dir: string }> = $targetsJson;
+  const seeded = $seededJs;
   for (const target of targets) {
     await app.setViewport($WideWidth, $WideHeight);
     await app.setColorScheme("light");
@@ -146,6 +142,39 @@ test("capture ui four-state screenshots", async () => {
 
     await app.setViewport($NarrowWidth, $NarrowHeight);
     await app.wait(120);
+    const shell = app.layout("id:launcher-page-shell");
+    const title = app.layout("id:launcher-page-title");
+    if (!shell || !title) {
+      throw new Error(target.key + ": 760x600 shell or title layout missing");
+    }
+    const padding = title.x - shell.x;
+    if (Math.abs(padding - 12) > 1.5) {
+      throw new Error(target.key + ": 760x600 narrow padding should be 12px, got " + padding + " (shell=" + JSON.stringify(shell) + ", title=" + JSON.stringify(title) + ")");
+    }
+    if (seeded && target.key === "home") {
+      const copy = app.layout("id:launcher-home-copy");
+      if (!copy || copy.width > 260) {
+        throw new Error("home: 760x600 narrow hero copy width should stay near 236px, got " + JSON.stringify(copy));
+      }
+    }
+    if (seeded && target.key === "wishes") {
+      const standard = app.layout("id:wish-pool-standard");
+      const character = app.layout("id:wish-pool-character");
+      if (!standard || !character || character.y <= standard.y) {
+        throw new Error("wishes: 760x600 must stack pool cards in one column: standard=" + JSON.stringify(standard) + ", character=" + JSON.stringify(character));
+      }
+    }
+    if (seeded && target.key === "encyclopedia") {
+      const card = app.layout("id:encyclopedia-card-characters-aether");
+      if (!card || card.width < 180) {
+        throw new Error("encyclopedia: 760x600 must drop to two columns: card=" + JSON.stringify(card));
+      }
+    }
+    if (seeded && target.key === "achievements") {
+      if (!app.shows("id:achievement-collection-switch") || app.shows("id:achievement-collection-sidebar")) {
+        throw new Error("achievements: 760x600 must use the narrow single-column collection selector");
+      }
+    }
     await app.screenshot(target.dir + "/" + target.key + "-dark-narrow.png");
 
     await app.setColorScheme("light");
@@ -167,7 +196,6 @@ test("capture ui four-state screenshots", async () => {
 Push-Location $repoRoot
 try {
     $utf8NoBom = [Text.UTF8Encoding]::new($false)
-    [IO.File]::WriteAllText($tempEntryPath, $entryTsx, $utf8NoBom)
     [IO.File]::WriteAllText($tempTestPath, $tsx, $utf8NoBom)
 
     $env:GENSHIN_GO_DATA_DIR = $createdDirectory.FullName
@@ -260,9 +288,6 @@ try {
     }
 } finally {
     Pop-Location
-    if (Test-Path -LiteralPath $tempEntryPath) {
-        Remove-Item -LiteralPath $tempEntryPath -Force
-    }
     if (Test-Path -LiteralPath $tempTestPath) {
         Remove-Item -LiteralPath $tempTestPath -Force
     }

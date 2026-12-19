@@ -1,6 +1,6 @@
 # Genshin-Go
 
-On Windows, use **首页** to confirm an existing installation and launch the game. **管理游戏** opens **游戏管理** for directory changes and downloads. Open **米游社** for account authorization and community sign-in, or **角色资料** to manage local UID data spaces.
+On Windows, use **首页** to confirm an existing installation and launch the game. **管理游戏** opens **游戏管理** for directory changes and downloads. Open **米游社** for account authorization and community sign-in, or **已拥有角色** to manage local UID data spaces.
 
 Open **祈愿分析**, **背包仓库**, or **成就管理** from the sidebar to work with data for the
 selected UID. Open **系统设置 → 资料库** to check for encyclopedia updates, toggle
@@ -119,7 +119,7 @@ launch the game immediately, or let the 15-second preparation window time out to
 proceed with launch. Once started, each arrived category is archived per actual
 in-game UID without changing your currently selected UID tab, and **取消本次同步**
 stops waiting for remaining categories while preserving any categories already
-saved. Open **角色资料** and select the UID used in the game to view its saved
+saved. Open **已拥有角色** and select the UID used in the game to view its saved
 owned characters (`数据来源：内置抓包`), progression, constellation, talent
 levels, source time, and local receipt time.
 
@@ -176,7 +176,7 @@ in [docs/app-update.md](docs/app-update.md).
 
 ## Windows achievement progress
 
-Create or switch UID data spaces in **角色资料**, then open **成就管理** to browse the offline
+Create or switch UID data spaces in **已拥有角色**, then open **成就管理** to browse the offline
 Simplified Chinese achievement catalog. Search by name or ID and use **标记完成** or
 **取消完成** to update the selected UID's completion status. Multi-stage achievements
 show the stage and its target value. Changes are saved in
@@ -216,7 +216,7 @@ inventory category. Keys or items missing from the pack are shown unchanged with
 
 ## Windows character growth plans
 
-Open **角色资料 → 养成计划 → 角色养成计划**, choose a UID, and search for a character. Enter
+Open **已拥有角色 → 养成计划 → 角色养成计划**, choose a UID, and search for a character. Enter
 the current and target level, completed ascension phase (0–6), and base levels
 for normal attack, elemental skill and elemental burst. A character at 20/20
 has phase 0, and a character at 20/40 has phase 1. The panel shows the required
@@ -242,7 +242,7 @@ for levels above 90.
 
 ## Windows weapon growth plans
 
-Open **角色资料 → 养成计划 → 武器养成计划**, select a UID, and search by weapon name or ID.
+Open **已拥有角色 → 养成计划 → 武器养成计划**, select a UID, and search by weapon name or ID.
 Enter the current and target level and completed ascension phase. For example,
 20/20 is phase 0 and 20/40 is phase 1. One- and two-star weapons cap at level 70
 and phase 4. Standard three- to five-star weapons cap at level 90 and phase 6.
@@ -283,7 +283,7 @@ The launcher uses the [UIGF Rust SDK](https://github.com/UIGF-org/mihoyo-api-sdk
 
 Use **扫码添加米哈游账号** to create a new QR code and confirm it in 米游社. The UI shows scanning, confirmation, expiry, cancellation and network errors. Expired codes can be refreshed. The launcher stores one authorization in `%LOCALAPPDATA%/Genshin-Go/launcher.sqlite3`, with the Cookie encrypted using current-user Windows DPAPI. Reopening restores the account and its verified UID. In **管理授权**, choose **检查授权** to check the saved account. Choose **重新扫码** on the 米游社 page to renew it with the same account and UID. Sign in to the game in the official client after clicking **普通启动**. Authorization is not portable between Windows users or computers.
 
-Scan authorization sets up a data space for the game UID verified by 米游社 and keeps any existing space selection. To add another character in **角色资料**, enter its game UID and choose **创建 UID 数据空间**. You can create and switch spaces without signing in. The launcher restores the selected space on reopening. See the [T04 validation record](docs/validation/t04.md).
+Scan authorization sets up a data space for the game UID verified by 米游社 and keeps any existing space selection. To add another character in **已拥有角色**, enter its game UID and choose **创建 UID 数据空间**. You can create and switch spaces without signing in. The launcher restores the selected space on reopening. See the [T04 validation record](docs/validation/t04.md).
 
 The launcher assigns one device ID to the local database and reuses it for refreshed QR codes, new scans and authorization requests after reopening.
 
@@ -291,7 +291,7 @@ Upgrading from the multi-account version removes its saved authorizations. You c
 
 In **管理授权**, choose **移除账号** and confirm the displayed account to remove its 米游社 authorization. Automatic sign-in requires authorization again. The UID spaces and their records stay available. Scanning again verifies the account's game UID and links it to the existing space.
 
-To clear local records, select the UID in **角色资料**, open **资料管理**, and choose **删除历史记录**. Confirm the full UID displayed to clear every category of local history for that UID. The UID space, other UIDs' records, backup and export files, and 米游社 authorization stay available. Keyboard users can Tab through controls in reading order; in both Windows confirmation dialogs, Tab stays inside the dialog, Enter defaults to **取消**, Esc returns safely, and focus returns to the trigger button.
+To clear local records, select the UID in **已拥有角色**, open **资料管理**, and choose **删除历史记录**. Confirm the full UID displayed to clear every category of local history for that UID. The UID space, other UIDs' records, backup and export files, and 米游社 authorization stay available. Keyboard users can Tab through controls in reading order; in both Windows confirmation dialogs, Tab stays inside the dialog, Enter defaults to **取消**, Esc returns safely, and focus returns to the trigger button.
 
 ## Windows MiYouShe sign-in
 
