@@ -945,45 +945,56 @@ fn builtin_agent_entry_shows_disabled_guidance_and_keeps_state_after_restart() -
 
     app.press("nav-plugins");
     assert!(app.has("plugins-builtin-agent"));
-    assert!(app.text("plugins-builtin-agent-enabled").contains("未启用"));
+    assert_eq!(
+        app.text("plugins-builtin-agent-status"),
+        "注入总开关已关闭，代理未加载"
+    );
+    let card_copy = app.text("plugins-builtin-agent");
+    assert_eq!(
+        card_copy.matches("注入总开关已关闭，代理未加载").count(),
+        1,
+        "built-in agent card must state the disabled status once: {card_copy}"
+    );
+    assert!(
+        !card_copy.contains("代理状态：") && !card_copy.contains("请开启上方"),
+        "built-in agent card must not repeat proxy status or guidance: {card_copy}"
+    );
+    assert!(
+        !card_copy.contains("协议") && !card_copy.contains("随启动器更新"),
+        "built-in agent card must not expose protocol version or duplicate badge copy: {card_copy}"
+    );
     assert!(app.text("plugins-builtin-agent-guide").contains("启用注入"));
     assert!(app.has("plugin-toggle-GenshinGoAgent"));
     assert!(!app.has("plugin-delete-GenshinGoAgent"));
+    assert_eq!(app.text("plugins-builtin-agent-badge"), "内置");
     assert!(
         app.text("plugins-builtin-agent-version")
             .contains(crate::game_proxy::AGENT_VERSION)
     );
-    assert_eq!(app.text("plugins-builtin-agent-update"), "随启动器更新");
 
     app.press("plugins-injection-switch");
     app.press("plugins-confirm-accept");
-    assert_eq!(app.text("plugins-builtin-agent-enabled"), "已启用");
     assert_eq!(
-        app.text("plugins-builtin-agent-proxy-status"),
-        "代理状态：已连接"
+        app.text("plugins-builtin-agent-status"),
+        "已启用，游戏内代理已连接"
     );
     assert!(!app.has("plugins-builtin-agent-guide"));
 
     app.press("plugin-toggle-GenshinGoAgent");
-    assert!(
-        app.text("plugins-builtin-agent-enabled")
-            .contains("未启用 · 代理已停用")
-    );
     assert_eq!(
-        app.text("plugins-builtin-agent-proxy-status"),
-        "代理状态：代理已停用"
+        app.text("plugins-builtin-agent-status"),
+        "代理已停用，未随游戏加载"
     );
-    assert!(app.text("plugins-builtin-agent-guide").contains("重新开启"));
+    assert!(!app.has("plugins-builtin-agent-guide"));
     assert!(app.has("plugin-card-AlphaTool"));
     let version = app.text("plugins-builtin-agent-version");
 
     let mut reopened = app.reopen(1040.0, 720.0)?;
     reopened.press("nav-plugins");
     assert_eq!(reopened.text("plugins-builtin-agent-version"), version);
-    assert!(
-        reopened
-            .text("plugins-builtin-agent-enabled")
-            .contains("未启用 · 代理已停用")
+    assert_eq!(
+        reopened.text("plugins-builtin-agent-status"),
+        "代理已停用，未随游戏加载"
     );
     assert!(reopened.has("plugins-management-area"));
     assert!(reopened.has("plugin-card-AlphaTool"));
