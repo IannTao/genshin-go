@@ -13,13 +13,12 @@ use genshin_go_ui::pagination::{
     PageState, PageWindow, PagerLayout, PagerProps, page_status_text, page_status_text_compact,
     pager, pager_buttons, pager_status,
 };
-use genshin_go_ui::spacing::RADIUS_INDICATOR;
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CARD, CATEGORY_PALETTE, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
-    SOLID_BADGE_INK, Tone,
+    ACCENT, BORDER, BUTTON_HOVER_BG, CARD, CONTROL, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK,
+    Tone,
 };
 use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, detail_title, item_title, meta_text, muted_text,
+    body_text, card_heading, control_text, item_title, meta_text, muted_text,
 };
 use nsh_core::prelude::*;
 use nsh_core::{AccessibilityState, Checked};
@@ -248,6 +247,7 @@ pub(super) struct Context {
     pub(super) message: Signal<Option<(String, Notice)>>,
     pub(super) open_profile: Rc<dyn Fn()>,
     pub(super) encyclopedia: Option<Encyclopedia>,
+    pub(super) start_import: Rc<dyn Fn()>,
 }
 
 #[expect(
@@ -263,6 +263,7 @@ pub(super) fn section(context: Context) -> View {
         message,
         open_profile,
         encyclopedia,
+        start_import,
     } = context;
     let catalog = encyclopedia
         .as_ref()
@@ -339,17 +340,25 @@ pub(super) fn section(context: Context) -> View {
         view()
             .gap_3()
             .child(
-                control_text(format!("UID {uid} 的成就合辑"))
-                    .tabular_nums()
-                    .font_weight(FontWeight::BOLD),
+                view()
+                    .test_id("achievement-heading")
+                    .w_full()
+                    .min_w(px(0.0))
+                    .gap_1()
+                    .child(card_heading(format!("UID {uid} 的成就合辑")).tabular_nums())
+                    .child(muted_text(format!("成就目录 · 原神 {version}")).tabular_nums()),
             )
-            .child(control_text(format!("成就目录 · 原神 {version}")).tabular_nums())
             .child((!has_records).then(|| {
+                let start_import = start_import.clone();
                 empty_state(
                     "暂无成就进度",
-                    "下一步：点击成就右侧勾选框标记完成，或使用上方「导入 UIAF」导入已有进度。",
-                    None,
+                    "下一步：点击成就右侧勾选框标记完成，或选择一个已有的 UIAF 文件导入进度。",
+                    Some(
+                        primary_button("选择 UIAF 文件", move || start_import())
+                            .test_id("achievements-no-records-cta"),
+                    ),
                 )
+                .test_id("achievements-no-records-empty")
             }))
             .child(workspace(&workspace_state))
             .child(dynamic(move || {
@@ -508,40 +517,6 @@ fn workspace_right(state: &WorkspaceState) -> View {
         )
 }
 
-fn collection_badge(category: Category, name: &str, size: f32) -> View {
-    let label = match category {
-        Category::All => "全".to_owned(),
-        Category::Outside => "外".to_owned(),
-        Category::Catalog(_) => name
-            .chars()
-            .next()
-            .map_or_else(|| "辑".to_owned(), |character| character.to_string()),
-    };
-    let color = match category {
-        Category::All => CATEGORY_PALETTE[0],
-        Category::Outside => CATEGORY_PALETTE[4],
-        Category::Catalog(id) => CATEGORY_PALETTE[id as usize % CATEGORY_PALETTE.len()],
-    };
-    let badge_text = if size >= 40.0 {
-        detail_title(label)
-    } else {
-        meta_text(label)
-    };
-    view()
-        .w(px(size))
-        .h(px(size))
-        .rounded(px(RADIUS_INDICATOR))
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .bg(color)
-        .child(
-            badge_text
-                .font_weight(FontWeight::BOLD)
-                .text_color(SOLID_BADGE_INK),
-        )
-}
-
 fn category_name(entries: &Entries, category: Category) -> String {
     match category {
         Category::All => "全部成就".to_owned(),
@@ -578,7 +553,6 @@ fn collection_label(entries: &Entries, category: Category) -> String {
 
 fn collection_button(entries: &Entries, category: Category, browse: Browse, test_id: &str) -> View {
     let selected = move || browse.filters.get().category == category;
-    let favorite = category_name(entries, category);
     let item = view()
         .test_id(test_id)
         .w_full()
@@ -591,7 +565,6 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
         .label(collection_label(entries, category))
         .flex_row()
         .items_center()
-        .gap_2()
         .bg(move || {
             if selected() {
                 NAV_ACTIVE_BG
@@ -603,7 +576,6 @@ fn collection_button(entries: &Entries, category: Category, browse: Browse, test
             selected: selected(),
             ..Default::default()
         })
-        .child(collection_badge(category, &favorite, 28.0))
         .child(
             body_text(collection_label(entries, category))
                 .tabular_nums()
@@ -694,22 +666,38 @@ fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
     let page_entries = entries.clone();
     card_surface()
         .test_id("achievement-collection-switch")
+        .w_full()
+        .min_w(px(0.0))
         .p_3()
         .gap_2()
         .child(
             register_button(
                 view()
                     .test_id("achievement-collection-switch-toggle")
+                    .w_full()
+                    .min_w(px(0.0))
                     .px_3()
                     .py_2()
                     .rounded(px(6.0))
                     .bg(CARD)
                     .border_1()
                     .border_color(BORDER)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(BUTTON_HOVER_BG))
                     .role(AccessibilityRole::Button)
+                    .label("切换合集")
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
                     .child(
                         control_text(format!("当前合辑 · {}", category_name(entries, current)))
                             .min_w(px(0.0)),
+                    )
+                    .child(
+                        icon_svg(icons::CHEVRON_DOWN, IconSize::Small)
+                            .flex_shrink_0()
+                            .text_color(MUTED_INK),
                     ),
                 Rc::new(move || browse.selector_open.update(|open| *open = !*open)),
                 None,
@@ -722,7 +710,7 @@ fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
                 let window = browse
                     .selector_page
                     .window(listed.len(), COLLECTION_PAGE_SIZE);
-                let mut content = view().gap_2();
+                let mut content = view().w_full().min_w(px(0.0)).gap_2();
                 if window.pages > 1 {
                     content = content.child(collection_pager(
                         browse.selector_page,
@@ -732,6 +720,8 @@ fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
                 }
                 content = content.child(
                     view()
+                        .w_full()
+                        .min_w(px(0.0))
                         .flex_row()
                         .flex_wrap()
                         .gap_1()
@@ -759,7 +749,11 @@ fn narrow_selector(entries: &Rc<Entries>, browse: Browse) -> View {
                             )
                         })),
                 );
-                scroll().max_h(px(240.0)).child(content)
+                scroll()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .max_h(px(240.0))
+                    .child(content)
             })
         }))
 }
@@ -778,17 +772,17 @@ fn overview_card(entries: &Entries, browse: Browse) -> View {
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .child(collection_badge(
-                    category,
-                    &category_name(entries, category),
-                    52.0,
-                ))
+                .child(
+                    icon_svg(icons::TROPHY, IconSize::Large)
+                        .flex_shrink_0()
+                        .text_color(MUTED_INK),
+                )
                 .child(
                     view()
                         .flex_1()
                         .min_w(px(0.0))
                         .gap_1()
-                        .child(detail_title(category_name(entries, category)))
+                        .child(card_heading(category_name(entries, category)).min_w(px(0.0)))
                         .child(
                             control_text(format!(
                                 "已完成 {}/{} · {percent}%",
@@ -975,7 +969,7 @@ fn filter_controls(
     view()
         .w_full()
         .flex_row()
-        .items_center()
+        .items_start()
         .justify_between()
         .gap_2()
         .child(controls)
@@ -1038,6 +1032,7 @@ fn list_view(
         .layout(PagerLayout::Inline)
         .hide_unavailable();
     let page_uid = progress.uid.clone();
+    let show_version = browse.filters.get().version.is_some();
     view()
         .gap_2()
         .child(pager_status(&props))
@@ -1046,7 +1041,7 @@ fn list_view(
         }))
         .children(window.slice(groups).iter().map(|(id, matching)| {
             let rows = entries.groups.get(id).map_or(&[][..], Vec::as_slice);
-            group_view(entries, progress, *id, rows, matching)
+            group_view(entries, progress, *id, rows, matching, show_version)
         }))
 }
 
@@ -1056,13 +1051,14 @@ fn group_view(
     id: u32,
     rows: &[Row],
     matching: &[Row],
+    show_version: bool,
 ) -> View {
     let Some(entry) = rows
         .first()
         .and_then(|row| row.entry(entries))
         .filter(|entry| entry.stage.is_some())
     else {
-        return flat_group_rows(entries, progress, matching);
+        return flat_group_rows(entries, progress, matching, show_version);
     };
     let all_rows = rows.to_vec();
     let heading = group_header(entries, progress, id, &entry.title, rows);
@@ -1072,7 +1068,7 @@ fn group_view(
             stage_children.push(hairline().into_element());
         }
         stage_children.push(
-            row.render_with_stages(entries, progress.clone(), all_rows.clone())
+            row.render_with_stages(entries, progress.clone(), all_rows.clone(), show_version)
                 .into_element(),
         );
     }
@@ -1095,13 +1091,21 @@ fn group_view(
         )
 }
 
-fn flat_group_rows(entries: &Entries, progress: &Rc<UidProgress>, matching: &[Row]) -> View {
+fn flat_group_rows(
+    entries: &Entries,
+    progress: &Rc<UidProgress>,
+    matching: &[Row],
+    show_version: bool,
+) -> View {
     let mut children = Vec::new();
     for (index, &row) in matching.iter().enumerate() {
         if index > 0 {
             children.push(hairline().into_element());
         }
-        children.push(row.render(entries, progress.clone()).into_element());
+        children.push(
+            row.render(entries, progress.clone(), show_version)
+                .into_element(),
+        );
     }
     view().w_full().min_w(px(0.0)).gap_1().children(children)
 }
@@ -1228,10 +1232,6 @@ fn stage_badge(number: u32) -> View {
     pill_badge(label, BadgeTone::Neutral)
 }
 
-fn achievement_reward_badge(reward: u32) -> View {
-    pill_badge(format!("原石 {reward}"), BadgeTone::Info)
-}
-
 fn hidden_badge() -> View {
     pill_badge("隐藏", BadgeTone::Highlight)
 }
@@ -1298,8 +1298,8 @@ impl Row {
         self.matches_search(entries, search) && self.matches_filters(entries, filters)
     }
 
-    fn render(self, entries: &Entries, progress: Rc<UidProgress>) -> View {
-        self.render_inner(entries, progress, None)
+    fn render(self, entries: &Entries, progress: Rc<UidProgress>, show_version: bool) -> View {
+        self.render_inner(entries, progress, None, show_version)
     }
 
     fn render_with_stages(
@@ -1307,11 +1307,16 @@ impl Row {
         entries: &Entries,
         progress: Rc<UidProgress>,
         stages: Vec<Row>,
+        show_version: bool,
     ) -> View {
-        self.render_inner(entries, progress, Some(stages))
+        self.render_inner(entries, progress, Some(stages), show_version)
     }
 
-    fn row_display(self, entries: &Entries) -> (String, String, Option<String>) {
+    fn row_display(
+        self,
+        entries: &Entries,
+        show_version: bool,
+    ) -> (String, String, Option<String>) {
         match self.entry(entries) {
             Some(entry) => {
                 let title = entry.title.clone();
@@ -1323,11 +1328,14 @@ impl Row {
                 if let Some(stage) = entry.stage {
                     parts.push(format!("第 {} 阶段 · 目标 {}", stage.number, stage.target));
                 }
-                parts.push(format!("v{}", entry.version));
+                if show_version {
+                    parts.push(format!("v{}", entry.version));
+                }
                 if let Some(record) = self.record {
                     parts.push(record.progress_label());
                 }
-                (title, name, Some(parts.join(" · ")))
+                let meta_line = (!parts.is_empty()).then(|| parts.join(" · "));
+                (title, name, meta_line)
             }
             None => (
                 "未识别的成就".to_owned(),
@@ -1391,11 +1399,11 @@ impl Row {
         entries: &Entries,
         progress: Rc<UidProgress>,
         stages: Option<Vec<Row>>,
+        show_version: bool,
     ) -> View {
         let id = self.id;
         let completed = self.completed();
-        let status_label = self.record.map_or("未完成", Record::status_label);
-        let (title, name, meta_line) = self.row_display(entries);
+        let (title, name, meta_line) = self.row_display(entries, show_version);
         let check = self.build_toggle(entries, progress, &name, stages);
         let entry = self.entry(entries);
         let mut left = view()
@@ -1406,15 +1414,13 @@ impl Row {
             .items_center()
             .gap_2()
             .child(check)
-            .child(item_title(title).min_w(px(0.0)))
-            .child(tone_badge(
-                status_label,
-                if completed {
-                    Tone::Accent
-                } else {
-                    Tone::Neutral
-                },
+            .child(item_title(title).min_w(px(0.0)));
+        if completed {
+            left = left.child(tone_badge(
+                self.record.map_or("已领取", Record::status_label),
+                Tone::Accent,
             ));
+        }
         if let Some(entry) = entry {
             if let Some(stage) = entry.stage {
                 left = left.child(stage_badge(stage.number));
@@ -1432,8 +1438,12 @@ impl Row {
             .justify_between()
             .gap_2()
             .child(left)
-            .child(entry.map(|entry| achievement_reward_badge(entry.reward)));
-        view()
+            .child(entry.map(|entry| {
+                muted_text(format!("原石 {}", entry.reward))
+                    .tabular_nums()
+                    .flex_shrink_0()
+            }));
+        let mut row = view()
             .test_id(&format!("achievement-row-{id}"))
             .w_full()
             .min_w(px(0.0))
@@ -1450,7 +1460,14 @@ impl Row {
                 self.record
                     .and_then(Record::completion_details)
                     .map(|details| meta_text(details).tabular_nums().w_full().min_w(px(0.0))),
-            )
+            );
+        if let Some(entry) = entry {
+            row = row.tooltip(styled_tooltip(
+                StyledTooltipProps::new(Placement::Right).offset(TooltipOffset::Tight),
+                format!("成就版本 v{}", entry.version),
+            ));
+        }
+        row
     }
 }
 

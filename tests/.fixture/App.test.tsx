@@ -87,7 +87,7 @@ test("navigates launcher pages and launches from a reopened home without authori
   expect(app.texts()).toContain("请求启动：D:/原神");
 });
 
-test("shows the account, today's sign-in and the reward calendar before authorization controls", async () => {
+test("shows the account summary, today's sign-in and the reward calendar on the account page", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("id:nav-account");
   await app.press("模拟当天签到尚未完成");
@@ -97,10 +97,10 @@ test("shows the account, today's sign-in and the reward calendar before authoriz
   await app.waitFor("社区签到：待处理");
   await app.waitFor("社区签到：成功");
   const expected = [
-    "社区签到：成功",
-    "本月签到日历与奖励",
     "米哈游账号：10001",
     "管理授权",
+    "社区签到：成功",
+    "本月签到日历与奖励",
   ];
   expect(app.texts().filter(text => expected.includes(text))).toEqual(expected);
   expect(app.shows("id:community-sign-in-calendar")).toBe(false);
@@ -171,9 +171,9 @@ test("bounds community sign-in timeout retries and lets the user retry unfinishe
   expectCalendar(app, "1970-01-02", "待处理");
   await app.wait(7000);
   const recovery = [
+    "管理授权",
     "社区签到：失败，网络超时，请重试",
     "重试社区签到",
-    "管理授权",
   ];
   expect(app.texts().filter(text => recovery.includes(text))).toEqual(recovery);
   expectCalendar(app, "1970-01-02", "失败");
@@ -205,9 +205,9 @@ test("keeps the reward unconfirmed when only community sign-in is confirmed", as
   await app.press("id:nav-account");
   await openCommunityCalendar(app);
   const pending = [
-    "检查奖励领取",
     "米哈游账号：10001",
     "管理授权",
+    "检查奖励领取",
   ];
   expect(app.texts().filter(text => pending.includes(text))).toEqual(pending);
   expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
@@ -285,9 +285,9 @@ test("waits for the user when community sign-in requires verification or a new s
 
   await app.press("模拟签到授权失效");
   await app.press("重试社区签到");
-  const expired = "社区签到：失败，签到授权不可用，请重新扫码";
+  const expired = "社区签到：失败，签到授权不可用";
   await app.waitFor(expired);
-  const recovery = [expired, "重新扫码：10001", "已验证游戏 UID：123456789"];
+  const recovery = ["重新扫码续期", "已验证游戏 UID：123456789", expired];
   expect(app.texts().filter(text => recovery.includes(text))).toEqual(recovery);
   expect(app.texts()).not.toContain("重试社区签到");
   await app.press("模拟签到跨日");
@@ -295,9 +295,9 @@ test("waits for the user when community sign-in requires verification or a new s
   expect(app.texts()).toContain("签到请求次数：2");
 
   await app.press("模拟当天签到尚未完成");
-  await app.press("重新扫码：10001");
+  await app.press("重新扫码续期");
   await app.waitFor("id:authorization-qr");
-  const scan = ["重新扫码：10001", "等待扫描：请使用米游社扫码"];
+  const scan = ["等待扫描：请使用米游社扫码"];
   expect(app.texts().filter(text => scan.includes(text))).toEqual(scan);
   await openCommunityCalendar(app);
   expectCalendar(app, "1970-01-02", "失败");
@@ -333,7 +333,8 @@ test("automatically completes and persists today's game sign-in alongside commun
   await openGameSignInHistory(app);
   await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
 
-  expect(app.texts()).toContain("UID 123456789 · 天空岛（国服官服）");
+  expect(app.texts()).toContain("原神 · 天空岛（国服官服）");
+  expect(app.texts()).toContain("UID 123456789");
   expect(app.texts()).toContain("本月已签 12 天");
   expect(app.texts()).toContain("原石 × 20");
   expect(app.texts()).toContain("游戏签到请求次数：1");
@@ -423,7 +424,8 @@ test("keeps game sign-in history isolated when the authorized account changes", 
   await app.waitFor("今日已签到");
   await openGameSignInHistory(app);
   await app.waitFor("1970-01-02（今日） · 已签到 · 摩拉 × 5000 · 本月 3 天");
-  expect(app.texts()).toContain("UID 987654321 · 天空岛（国服官服）");
+  expect(app.texts()).toContain("原神 · 天空岛（国服官服）");
+  expect(app.texts()).toContain("UID 987654321");
   expect(app.texts()).not.toContain("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
@@ -573,11 +575,14 @@ test("pauses game sign-in when authorization expires and resumes after the share
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
   await app.waitFor("授权不可用");
-  expect(app.texts()).toContain("重新扫码：10001");
+  expect(app.texts()).toContain("重新扫码续期");
+  expect(app.texts()).not.toContain("重新扫码：10001");
+  expect(app.texts()).toContain("已暂停");
+  expect(app.texts()).not.toContain("已开启");
   expect(app.texts()).not.toContain("重试游戏签到");
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain(
-    "米游社授权已失效，已暂停社区签到与游戏签到自动执行。请点击「重新扫码：10001」续期共享授权。",
+    "米游社授权已失效，已暂停社区签到与游戏签到自动执行。请在页面上方点击「重新扫码续期」续期共享授权。",
   );
 
   await app.press("模拟休眠恢复");
@@ -585,7 +590,7 @@ test("pauses game sign-in when authorization expires and resumes after the share
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await setGameSignInMode(app, "模拟游戏签到已签到");
-  await app.press("重新扫码：10001");
+  await app.press("重新扫码续期");
   await app.waitFor("id:authorization-qr");
   await app.press("模拟扫码确认新凭据");
   await app.waitFor("米游社授权已续期");
@@ -1427,7 +1432,7 @@ test("shows all seven Beijing dates including unchecked days on the sign-in cale
   for (const [date, status, reward] of [
     ["1970-01-05", "已签到", "领取待确认"],
     ["1970-01-04", "未检查", "未知"],
-    ["1970-01-03", "失败", "不可用"],
+    ["1970-01-03", "失败", "未领取"],
     ["1970-01-02", "已领取", "30 米游币"],
     ["1970-01-01", "未检查", "未知"],
     ["1969-12-31", "未检查", "未知"],
