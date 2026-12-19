@@ -18,12 +18,15 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 #[cfg(target_os = "windows")]
 use genshin_go_ui::components::{ConfirmDialogProps, confirm_dialog};
 use genshin_go_ui::components::{
-    action_button, action_button_with, action_row, button, card_surface, form_stack, path_input,
-    primary_button_with, reactive_primary_button_with, reactive_tone_badge, toggle_switch_with,
+    StyledTooltipProps, action_button, action_button_with, action_row, button, card_surface,
+    form_stack, path_input, primary_button_with, reactive_primary_button_with, reactive_tone_badge,
+    styled_tooltip, toggle_switch_with,
 };
 use genshin_go_ui::keyboard::with_scope;
 use genshin_go_ui::spacing::{CONTENT_MAX_WIDTH, HERO_MAX_HEIGHT};
-use genshin_go_ui::tokens::{BORDER, CARD, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, Tone};
+use genshin_go_ui::tokens::{
+    BODY_INK, BORDER, CARD, DANGER_INK, INK, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK, Tone,
+};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
 use nsh_core::prelude::*;
 use std::{path::Path, rc::Rc, sync::LazyLock};
@@ -135,13 +138,8 @@ pub(super) fn home(
         .min_w(px(0.0))
         .gap_3()
         .child(hero)
-        .child(home_cards(
-            page,
-            profile,
-            community_sign_in,
-            game_sign_in,
-            directory,
-        ))
+        .child(home_cards(page, profile, community_sign_in, game_sign_in))
+        .child(home_boundary_row(page, directory))
         .child(preset_card(
             page,
             game_proxy,
@@ -155,7 +153,6 @@ fn home_cards(
     profile: Signal<Profile>,
     community_sign_in: &CommunitySignIn,
     game_sign_in: &GameSignIn,
-    directory: &DirectoryControls,
 ) -> View {
     view()
         .test_id("launcher-home-cards")
@@ -166,7 +163,43 @@ fn home_cards(
         .gap_3()
         .child(sign_in_card(page, profile, community_sign_in, game_sign_in))
         .child(current_space_card(page, profile))
-        .child(install_boundary_card(page, directory))
+}
+
+/// A single unframed key-value row keeps the default directory reachable without
+/// repeating the static install/system boundary as another dashboard card.
+fn home_boundary_row(page: Signal<Page>, directory: &DirectoryControls) -> View {
+    let state = directory.state;
+    let saved = move || {
+        state.with(|state| match &state.saved {
+            Some(SavedDirectory::Valid(path)) => format!("默认目录：{}", path.display()),
+            Some(SavedDirectory::Invalid(path)) => {
+                format!("已失效的默认目录：{}", path.display())
+            }
+            None => "尚未选择默认目录".into(),
+        })
+    };
+    view()
+        .test_id("home-install-row")
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(
+            meta_text(saved)
+                .tabular_nums()
+                .test_id("home-install-directory-value")
+                .flex_1()
+                .min_w(px(160.0)),
+        )
+        .child(
+            home_button("打开游戏管理", move || page.set(Page::Game)).test_id("home-install-game"),
+        )
+        .child(
+            home_button("打开插件管理", move || page.set(Page::Plugins))
+                .test_id("home-install-plugins"),
+        )
 }
 
 fn card(test_id: &'static str) -> View {
@@ -203,6 +236,16 @@ fn property_row(
     value_id: &'static str,
     value: impl IntoReactive<SharedString>,
 ) -> View {
+    property_row_with_color(test_id, label, value_id, value, || BODY_INK)
+}
+
+fn property_row_with_color(
+    test_id: &'static str,
+    label: &'static str,
+    value_id: &'static str,
+    value: impl IntoReactive<SharedString>,
+    color: impl Fn() -> AdaptiveColor + 'static,
+) -> View {
     view()
         .test_id(test_id)
         .w_full()
@@ -214,63 +257,83 @@ fn property_row(
                 .tabular_nums()
                 .test_id(value_id)
                 .w_full()
-                .min_w(px(0.0)),
+                .min_w(px(0.0))
+                .text_color(color),
         )
 }
 
-fn sign_in_card(
-    page: Signal<Page>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignInOutcome {
+    Signed,
+    Pending,
+    Failed,
+}
+
+impl SignInOutcome {
+    fn from_flags(signed: bool, failed: bool) -> Self {
+        if signed {
+            Self::Signed
+        } else if failed {
+            Self::Failed
+        } else {
+            Self::Pending
+        }
+    }
+}
+
+/// Resolves the home sign-in badge and semantic tone from real sign-in outcomes.
+fn sign_in_badge(
+    account_bound: bool,
+    community: SignInOutcome,
+    game: SignInOutcome,
+) -> (&'static str, Tone) {
+    if !account_bound {
+        return ("未绑定米哈游账号", Tone::Neutral);
+    }
+    if community == SignInOutcome::Signed && game == SignInOutcome::Signed {
+        return ("双项已签到", Tone::Accent);
+    }
+    if community == SignInOutcome::Failed || game == SignInOutcome::Failed {
+        return ("签到异常", Tone::Danger);
+    }
+    if community == SignInOutcome::Pending && game == SignInOutcome::Pending {
+        ("今日待签到", Tone::Neutral)
+    } else {
+        ("部分已签到", Tone::Warning)
+    }
+}
+
+fn sign_in_details(
     profile: Signal<Profile>,
     community_sign_in: &CommunitySignIn,
     game_sign_in: &GameSignIn,
 ) -> View {
     let community = community_sign_in.clone();
     let game = game_sign_in.clone();
-    let badge_community = community_sign_in.clone();
-    let badge_game = game_sign_in.clone();
-    let tone_community = community_sign_in.clone();
-    let tone_game = game_sign_in.clone();
+    let failed_community = community_sign_in.clone();
+    let failed_game = game_sign_in.clone();
     let account_id = move || {
-        profile.get().account.as_ref().map_or_else(
-            || "未绑定米哈游账号".into(),
-            |account| account.account_id.clone(),
-        )
+        profile
+            .get()
+            .account
+            .as_ref()
+            .map_or_default(|account| account.account_id.clone())
     };
     let role = move || {
-        profile.get().account.as_ref().map_or_else(
-            || "尚未验证游戏 UID".into(),
-            |account| format!("UID {}", account.uid),
-        )
+        profile
+            .get()
+            .account
+            .as_ref()
+            .map_or_else(String::new, |account| format!("UID {}", account.uid))
     };
-    let badge = move || {
-        if profile.get().account.is_none() {
-            return "未绑定米哈游账号".to_owned();
-        }
-        match (badge_community.signed(), badge_game.signed()) {
-            (true, true) => "双项已签到".to_owned(),
-            (false, false) => "今日待签到".to_owned(),
-            _ => "部分已签到".to_owned(),
-        }
-    };
-    let tone = computed(move || {
-        if profile.get().account.is_none() {
-            return Tone::Neutral;
-        }
-        match (tone_community.signed(), tone_game.signed()) {
-            (true, true) => Tone::Accent,
-            (false, false) => Tone::Neutral,
-            _ => Tone::Warning,
-        }
-    });
-    card("home-signin-card")
-        .child(card_header(
-            "home-signin-title",
-            "米游社每日签到",
-            "home-signin-badge",
-            badge,
-            move || tone.get(),
-            Some("home-signin-badge-text"),
-        ))
+    let community_failed = move || failed_community.failed();
+    let game_failed = move || failed_game.failed();
+    view()
+        .test_id("home-signin-bound-details")
+        .w_full()
+        .min_w(px(0.0))
+        .gap_2()
+        .style_when(move || profile.get().account.is_none(), Styled::hidden)
         .child(property_row(
             "home-signin-account",
             "米哈游账号",
@@ -283,17 +346,69 @@ fn sign_in_card(
             "home-signin-role-value",
             role,
         ))
-        .child(property_row(
+        .child(property_row_with_color(
             "home-signin-community",
             "社区签到",
             "home-signin-community-value",
             move || community.card_value(),
+            move || {
+                if community_failed() {
+                    DANGER_INK
+                } else {
+                    BODY_INK
+                }
+            },
         ))
-        .child(property_row(
+        .child(property_row_with_color(
             "home-signin-game",
             "游戏签到",
             "home-signin-game-value",
             move || game.card_value(),
+            move || {
+                if game_failed() { DANGER_INK } else { BODY_INK }
+            },
+        ))
+}
+
+fn sign_in_card(
+    page: Signal<Page>,
+    profile: Signal<Profile>,
+    community_sign_in: &CommunitySignIn,
+    game_sign_in: &GameSignIn,
+) -> View {
+    let badge_community = community_sign_in.clone();
+    let badge_game = game_sign_in.clone();
+    let tone_community = community_sign_in.clone();
+    let tone_game = game_sign_in.clone();
+    let badge = move || {
+        let community =
+            SignInOutcome::from_flags(badge_community.signed(), badge_community.failed());
+        let game = SignInOutcome::from_flags(badge_game.signed(), badge_game.failed());
+        sign_in_badge(profile.get().account.is_some(), community, game).0
+    };
+    let tone = computed(move || {
+        let community = SignInOutcome::from_flags(tone_community.signed(), tone_community.failed());
+        let game = SignInOutcome::from_flags(tone_game.signed(), tone_game.failed());
+        sign_in_badge(profile.get().account.is_some(), community, game).1
+    });
+    card("home-signin-card")
+        .child(card_header(
+            "home-signin-title",
+            "米游社每日签到",
+            "home-signin-badge",
+            badge,
+            move || tone.get(),
+            Some("home-signin-badge-text"),
+        ))
+        .child(sign_in_details(profile, community_sign_in, game_sign_in))
+        .child(when(
+            move || profile.get().account.is_none(),
+            || {
+                muted_text("绑定米哈游账号后可查看社区签到与游戏签到状态。")
+                    .test_id("home-signin-unbound-hint")
+                    .w_full()
+                    .min_w(px(0.0))
+            },
         ))
         .child(
             view().flex_row().flex_wrap().gap_2().child(
@@ -326,12 +441,6 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
             "home-current-uid-value",
             uid,
         ))
-        .child(property_row(
-            "home-current-spaces",
-            "本地数据空间",
-            "home-current-spaces-value",
-            move || format!("{} 个 UID 空间", profile.get().uids.len()),
-        ))
         .child(
             view()
                 .flex_row()
@@ -350,51 +459,37 @@ fn current_space_card(page: Signal<Page>, profile: Signal<Profile>) -> View {
         )
 }
 
-fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> View {
-    let state = directory.state;
-    let saved = move || {
-        state.with(|state| match &state.saved {
-            Some(SavedDirectory::Valid(path)) => path.display().to_string(),
-            Some(SavedDirectory::Invalid(path)) => {
-                format!("已失效的默认目录：{}", path.display())
-            }
-            None => "尚未选择默认目录".into(),
-        })
-    };
-    card("home-install-card")
-        .child(card_header(
-            "home-install-title",
-            "安装与系统边界",
-            "home-install-badge",
-            "国服官服",
-            || Tone::Neutral,
-            Some("home-install-badge-text"),
-        ))
-        .child(property_row(
-            "home-install-directory",
-            "默认目录",
-            "home-install-directory-value",
-            saved,
-        ))
-        .child(property_row(
-            "home-install-boundary",
-            "系统边界",
-            "home-install-boundary-value",
-            "仅国服官服 · 不修改游戏文件",
-        ))
+fn preset_header(proxy: &GameProxyAccess) -> View {
+    let badge_proxy = proxy.clone();
+    let detail_proxy = proxy.clone();
+    let tone_proxy = proxy.clone();
+    let tone = computed(move || {
+        if tone_proxy.status().writable() {
+            Tone::Accent
+        } else {
+            Tone::Neutral
+        }
+    });
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(card_heading("圣遗物预设与游戏内代理").test_id("home-preset-title"))
+        .child(view().flex_1().min_w(px(0.0)))
         .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(
-                    home_button("打开游戏管理", move || page.set(Page::Game))
-                        .test_id("home-install-game"),
-                )
-                .child(
-                    home_button("打开插件管理", move || page.set(Page::Plugins))
-                        .test_id("home-install-plugins"),
-                ),
+            reactive_tone_badge(
+                move || badge_proxy.status().label(),
+                Some("home-preset-badge-text"),
+                move || tone.get(),
+            )
+            .test_id("home-preset-badge")
+            .tooltip(styled_tooltip(
+                StyledTooltipProps::new(Placement::Top),
+                move || SharedString::from(detail_proxy.status().detail()),
+            )),
         )
 }
 
@@ -404,9 +499,6 @@ fn install_boundary_card(page: Signal<Page>, directory: &DirectoryControls) -> V
     reason = "one card keeps the proxy status, global auto-wear switch, risk confirmation, latest result, and entry points together"
 )]
 fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWearSession) -> View {
-    let badge_proxy = proxy.clone();
-    let status_proxy = proxy.clone();
-    let detail_proxy = proxy.clone();
     let readonly_proxy = proxy.clone();
     let auto_proxy = proxy.clone();
     let state_proxy = proxy.clone();
@@ -415,6 +507,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
     let auto_toggle = auto_wear.clone();
     let auto_gate = auto_wear.clone();
     let auto_state = auto_wear.clone();
+    let result_visibility = auto_wear.clone();
     let result_session = auto_wear.clone();
     let error_session = auto_wear.clone();
     let error_visibility = auto_wear.clone();
@@ -431,36 +524,7 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
     card_surface()
         .test_id("home-preset-card")
         .gap_2()
-        .child(card_header(
-            "home-preset-title",
-            "圣遗物预设与游戏内代理",
-            "home-preset-badge",
-            move || badge_proxy.status().label(),
-            {
-                let tone_proxy = proxy.clone();
-                let tone = computed(move || {
-                    if tone_proxy.status().writable() {
-                        Tone::Accent
-                    } else {
-                        Tone::Neutral
-                    }
-                });
-                move || tone.get()
-            },
-            Some("home-preset-badge-text"),
-        ))
-        .child(property_row(
-            "home-preset-proxy",
-            "代理状态",
-            "home-preset-proxy-status",
-            move || status_proxy.status().label(),
-        ))
-        .child(property_row(
-            "home-preset-proxy-detail",
-            "连接信息",
-            "home-preset-proxy-detail-value",
-            move || detail_proxy.status().detail(),
-        ))
+        .child(preset_header(proxy))
         .child(
             view()
                 .test_id("home-preset-auto-wear-row")
@@ -497,14 +561,19 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess, auto_wear: &AutoWear
                     .test_id("home-preset-auto-wear-state"),
                 ),
         )
-        .child(property_row(
-            "home-preset-auto-result",
-            "最近自动穿戴",
-            "home-preset-auto-result-value",
+        .child(when(
+            move || result_visibility.last_summary().is_some(),
             move || {
-                result_session.last_summary().map_or_else(
-                    || "暂无自动穿戴记录".to_owned(),
-                    |summary| summary.display_text(),
+                let result_session = result_session.clone();
+                property_row(
+                    "home-preset-auto-result",
+                    "最近自动穿戴",
+                    "home-preset-auto-result-value",
+                    move || {
+                        result_session
+                            .last_summary()
+                            .map_or_else(String::new, |summary| summary.display_text())
+                    },
                 )
             },
         ))
@@ -583,7 +652,7 @@ fn auto_wear_confirm_dialog(session: &AutoWearSession) -> nsh_core::element::Dia
             title: "开启全局自动穿戴？".into(),
             body: "开启全局自动穿戴后，启动器会在实际登录 UID 可读以及场景或队伍变化时自动写入游戏内装备状态。该操作可能移动其他角色正在使用的圣遗物，也可能因实例缺失或指纹不符仅部分成功；并且仅在启动器与游戏同时运行且游戏内代理可用时生效。此确认独立于插件注入，确认后将按本机数据目录保存。".into(),
             cancel_label: "取消".into(),
-            accept_label: "确认开启".into(),
+            accept_label: "开启".into(),
             destructive: false,
             restore_to: session.switch_handle(),
         },
@@ -594,42 +663,10 @@ fn auto_wear_confirm_dialog(session: &AutoWearSession) -> nsh_core::element::Dia
 
 #[cfg(not(target_os = "windows"))]
 fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
-    let badge_proxy = proxy.clone();
-    let status_proxy = proxy.clone();
-    let detail_proxy = proxy.clone();
     card_surface()
         .test_id("home-preset-card")
         .gap_2()
-        .child(card_header(
-            "home-preset-title",
-            "圣遗物预设与游戏内代理",
-            "home-preset-badge",
-            move || badge_proxy.status().label(),
-            {
-                let tone_proxy = proxy.clone();
-                let tone = computed(move || {
-                    if tone_proxy.status().writable() {
-                        Tone::Accent
-                    } else {
-                        Tone::Neutral
-                    }
-                });
-                move || tone.get()
-            },
-            Some("home-preset-badge-text"),
-        ))
-        .child(property_row(
-            "home-preset-proxy",
-            "代理状态",
-            "home-preset-proxy-status",
-            move || status_proxy.status().label(),
-        ))
-        .child(property_row(
-            "home-preset-proxy-detail",
-            "连接信息",
-            "home-preset-proxy-detail-value",
-            move || detail_proxy.status().detail(),
-        ))
+        .child(preset_header(proxy))
         .child(
             view().flex_row().flex_wrap().gap_2().child(
                 home_button("打开已拥有角色", move || page.set(Page::Profile))

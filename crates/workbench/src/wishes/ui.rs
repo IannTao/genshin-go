@@ -7,18 +7,19 @@ use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    DisclosureProps, action_button, button, card_surface, disclosure_section, empty_state,
-    focusable_button, path_input, primary_button, primary_button_with, search_input,
-    segment_button, segmented_control, selectable_button,
+    DisclosureProps, StyledTooltipProps, TooltipOffset, action_button, button, card_surface,
+    disclosure_section, empty_state, focusable_button, path_input, primary_button,
+    primary_button_with, search_input, segment_button, segmented_control, selectable_button,
+    styled_tooltip,
 };
 use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
-use genshin_go_ui::keyboard::{FocusHandle, with_scope};
+use genshin_go_ui::keyboard::{FocusHandle, register_button, with_scope};
 use genshin_go_ui::pagination::{PageWindow, PagerProps, page_status_text_compact, pager_buttons};
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK, NEGATIVE_BADGE_BG,
-    NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PROGRESS_TRACK, RARITY_FIVE_INK,
-    RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK, RARITY_THREE_SOLID,
-    SOLID_BADGE_INK, TABLE_HEADER,
+    BORDER, INK, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK, NAV_HOVER_BG,
+    NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PROGRESS_TRACK,
+    RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK,
+    RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
@@ -32,6 +33,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 const PAGE_SIZE: usize = 50;
+const EMPTY_PROGRESS_HEIGHT: f32 = 88.0;
+const PITY_ESTIMATE_NOTE: &str = "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，无法确认是否漏抽或漏导入。";
+const CHRONICLED_PITY_NOTE: &str =
+    "集录祈愿与溯光祈愿共享 90 抽保底，估算需要两个祈愿的完整近期记录。";
 const DETAIL_ITEM_WIDTH: f32 = 220.0;
 const DETAIL_KIND_WIDTH: f32 = 72.0;
 const DETAIL_RARITY_WIDTH: f32 = 72.0;
@@ -169,7 +174,7 @@ impl ImportControls {
         let path = raw.trim().trim_matches('"').to_owned();
         if path.is_empty() {
             self.message
-                .set(Some(Notice::warning("请先选择 UIGF JSON 文件")));
+                .set(Some(Notice::warning("请先选择 UIGF 文件")));
             return;
         }
         match Archive::read(Path::new(&path)) {
@@ -338,7 +343,7 @@ impl ImportControls {
             .gap_2()
             .style_when(move || !panel_open.get(), Styled::hidden)
             .child(
-                control_text("导入 UIGF v4.0–v4.2")
+                control_text("导入 UIGF")
                     .tabular_nums()
                     .font_weight(FontWeight::BOLD)
                     .w_full()
@@ -347,8 +352,8 @@ impl ImportControls {
             .child(
                 path_input()
                     .test_id("uigf-file")
-                    .label("UIGF JSON 文件路径")
-                    .placeholder("UIGF v4.0–v4.2 JSON 文件路径")
+                    .label("UIGF 文件路径")
+                    .placeholder("选择或输入 UIGF 文件路径")
                     .value(move || value.get())
                     .on_change(move |value: &str| edit.set_input(value.to_owned())),
             )
@@ -565,15 +570,6 @@ impl ImportControls {
                                 .w_full()
                                 .min_w(px(0.0)),
                         )
-                        .child(
-                            muted_text(format!(
-                                "来源格式：UIGF {}",
-                                content_pending.archive.version
-                            ))
-                            .tabular_nums()
-                            .w_full()
-                            .min_w(px(0.0)),
-                        )
                         .child((!content_pending.archive.skipped.is_empty()).then(|| {
                             muted_text(format!(
                                 "已跳过其他游戏数据：{}",
@@ -682,6 +678,7 @@ pub(super) fn section(context: WishesContext) -> View {
         chronicled: signal(Rarity::Five),
     };
     let export_message: Signal<Option<UidMessage>> = signal(None);
+    let export_menu_open: Signal<bool> = signal(false);
     let owner = Owner::current();
     let module_controls = controls.clone();
 
@@ -694,8 +691,10 @@ pub(super) fn section(context: WishesContext) -> View {
             owner,
             &db,
             profile,
+            revision,
             export_message,
-            bar_controls,
+            export_menu_open,
+            &bar_controls,
         ))
         .child(with_scope(
             move || panel_controls.panel_open.get_untracked(),
@@ -737,41 +736,55 @@ struct ModuleBodyArgs {
     open_import: Rc<dyn Fn()>,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the wishes toolbar keeps the UID actions, merged export menu, and status feedback together"
+)]
 fn context_bar(
     owner: Owner,
     db: &crate::local_db::LocalDb,
     profile: Signal<Profile>,
+    revision: Signal<u64>,
     export_message: Signal<Option<UidMessage>>,
-    controls: ImportControls,
+    export_menu_open: Signal<bool>,
+    controls: &ImportControls,
 ) -> View {
+    let controls = controls.clone();
     let export_db = db.clone();
-    let picker_db = db.clone();
+    let record_db = db.clone();
+    let menu_record_db = db.clone();
+    let menu_db = db.clone();
     let switch_controls = controls.clone();
     let link_controls = controls.clone();
-    let (import_button, _) = focusable_button("导入 UIGF", move |_| controls.toggle_panel());
+    let import_controls = controls.clone();
     view()
         .w_full()
         .min_w(px(0.0))
         .gap_2()
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    control_text(move || {
-                        profile.get().active_uid.map_or_else(
-                            || "尚未选择游戏 UID".into(),
-                            |uid| format!("当前游戏 UID：{uid}"),
-                        )
+        .child(dynamic(move || {
+            revision.get();
+            let active_uid = profile.get().active_uid;
+            let has_records = active_uid
+                .as_deref()
+                .is_some_and(|uid| uid_has_records(&record_db, uid));
+            let mut left = view().flex_row().flex_wrap().items_center().gap_2().child(
+                control_text(active_uid.as_ref().map_or_else(
+                    || "尚未选择游戏 UID".into(),
+                    |uid| format!("当前游戏 UID：{uid}"),
+                ))
+                .tabular_nums(),
+            );
+            if active_uid.is_some() {
+                let switch_controls = switch_controls.clone();
+                left = left.child(
+                    button("切换 UID", move || {
+                        (switch_controls.open_profile)();
                     })
-                    .tabular_nums(),
-                )
-                .child(button("切换 UID", move || {
-                    (switch_controls.open_profile)();
-                }))
-                .child(button("UIGF 规范", move || {
+                    .test_id("wish-switch-uid"),
+                );
+            }
+            let mut actions = view().flex_row().flex_wrap().items_center().gap_2().child(
+                inline_help_link("UIGF 规范", move || {
                     spawn(async move {
                         if !open_url("https://uigf.org/zh/standards/UIGF.html").await {
                             link_controls.message.set(Some(Notice::warning(
@@ -779,13 +792,79 @@ fn context_bar(
                             )));
                         }
                     });
-                }))
-                .child(button("导出 UIGF v4.2", move || {
-                    export_current(&export_db, profile, export_message);
-                }))
-                .child(export_picker(owner, picker_db, profile, export_message))
-                .child(import_button.test_id("wish-import-open")),
-        )
+                })
+                .test_id("wish-standard-link"),
+            );
+            if has_records {
+                let import_controls = import_controls.clone();
+                let export_menu_open = export_menu_open;
+                actions = actions
+                    .child(
+                        button("导出 UIGF", move || {
+                            export_menu_open.update(|open| *open = !*open);
+                        })
+                        .test_id("wish-export-open"),
+                    )
+                    .child(
+                        primary_button("导入 UIGF", move || import_controls.toggle_panel())
+                            .test_id("wish-import-open"),
+                    );
+            }
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(left)
+                .child(actions)
+        }))
+        .child(dynamic(move || {
+            let active_uid = profile.get().active_uid;
+            if !export_menu_open.get()
+                || !active_uid
+                    .as_deref()
+                    .is_some_and(|uid| uid_has_records(&menu_record_db, uid))
+            {
+                return view();
+            }
+            let default_db = export_db.clone();
+            let picker_db = menu_db.clone();
+            card_surface()
+                .test_id("wish-export-menu")
+                .w_full()
+                .max_w(px(520.0))
+                .p_3()
+                .gap_2()
+                .child(meta_text("选择导出位置"))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            button("导出到本机数据目录", move || {
+                                export_menu_open.set(false);
+                                export_current(&default_db, profile, export_message);
+                            })
+                            .test_id("wish-export-default"),
+                        )
+                        .child(
+                            button("选择其他目录…", move || {
+                                export_menu_open.set(false);
+                                export_picker(owner, picker_db.clone(), profile, export_message);
+                            })
+                            .test_id("wish-export-picker"),
+                        )
+                        .child(
+                            button("取消", move || export_menu_open.set(false))
+                                .test_id("wish-export-cancel"),
+                        ),
+                )
+        }))
         .child(dynamic(move || {
             let current_uid = profile.get().active_uid.unwrap_or_default();
             export_message
@@ -793,6 +872,25 @@ fn context_bar(
                 .filter(|message| message.uid == current_uid)
                 .map(|message| notice_banner(&message.notice))
         }))
+}
+
+fn uid_has_records(db: &crate::local_db::LocalDb, uid: &str) -> bool {
+    store::load_uid(db, uid).is_ok_and(|records| !records.is_empty())
+}
+
+fn inline_help_link(label: &'static str, action: impl Fn() + 'static) -> View {
+    let link = view()
+        .h(px(24.0))
+        .px_1()
+        .rounded(px(6.0))
+        .flex_row()
+        .items_center()
+        .cursor_pointer()
+        .role(AccessibilityRole::Link)
+        .label(label)
+        .hover(|style| style.bg(NAV_HOVER_BG))
+        .child(meta_text(label).font_weight(FontWeight::SEMIBOLD));
+    register_button(link, Rc::new(action), None).0
 }
 
 fn status_text(message: Signal<Option<Notice>>) -> impl IntoElement {
@@ -806,7 +904,7 @@ fn module_body(args: ModuleBodyArgs) -> View {
             let open_profile = args.open_profile.clone();
             return empty_state(
                 "尚未选择游戏 UID",
-                "下一步：前往「账号管理」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入 UIGF 祈愿记录。",
+                "下一步：前往「账号管理」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入祈愿记录。",
                 Some(primary_button("前往账号管理", move || open_profile())),
             )
             .test_id("wishes-empty-state");
@@ -822,7 +920,10 @@ fn module_body(args: ModuleBodyArgs) -> View {
             return empty_state(
                 format!("UID {uid} 暂无祈愿记录"),
                 "导入祈愿记录后，这里会显示卡池总览、当次水位与抽卡明细；导入前会自动备份该 UID 的现有记录。",
-                Some(primary_button("导入 UIGF 记录", move || open_import())),
+                Some(
+                    primary_button("导入 UIGF 记录", move || open_import())
+                        .test_id("wish-import-empty-open"),
+                ),
             )
             .test_id("wishes-empty-state");
         }
@@ -860,23 +961,12 @@ fn overview_section(
     view()
         .gap_3()
         .child(
-            control_text(format!("UID {uid} 的祈愿统计 · 共 {} 抽", records.len())).tabular_nums()
-                .font_weight(FontWeight::BOLD)
+            card_heading(format!("UID {uid} 的祈愿统计 · 共 {} 抽", records.len()))
+                .tabular_nums()
                 .w_full()
                 .min_w(px(0.0)),
         )
-        .child(
-            muted_text(
-                "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
-            )
-            .w_full()
-            .min_w(px(0.0)),
-        )
-        .child(
-            muted_text("集录祈愿与溯光祈愿共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。")
-                .w_full()
-                .min_w(px(0.0)),
-        )
+        .child(pity_estimate_disclosure())
         .child(dynamic(move || {
             let columns = overview_columns();
             let grid = view()
@@ -902,6 +992,48 @@ fn overview_section(
         }))
 }
 
+fn pity_estimate_disclosure() -> View {
+    disclosure_section(
+        DisclosureProps {
+            toggle_test_id: "wish-estimate-toggle",
+            content_test_id: "wish-estimate-content",
+            title: "保底估算说明".into(),
+            summary: None,
+            default_open: false,
+        },
+        || {
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .gap_2()
+                .child(muted_text(PITY_ESTIMATE_NOTE).w_full().min_w(px(0.0)))
+                .child(muted_text(CHRONICLED_PITY_NOTE).w_full().min_w(px(0.0)))
+        },
+    )
+}
+
+fn pool_stats_ids(pool: Pool) -> (&'static str, &'static str) {
+    match pool {
+        Pool::Standard => (
+            "wish-pool-standard-stats-toggle",
+            "wish-pool-standard-stats",
+        ),
+        Pool::Character => (
+            "wish-pool-character-stats-toggle",
+            "wish-pool-character-stats",
+        ),
+        Pool::Weapon => ("wish-pool-weapon-stats-toggle", "wish-pool-weapon-stats"),
+        Pool::ChronicledAndLightrace => (
+            "wish-pool-chronicled-stats-toggle",
+            "wish-pool-chronicled-stats",
+        ),
+        Pool::Beginner => (
+            "wish-pool-beginner-stats-toggle",
+            "wish-pool-beginner-stats",
+        ),
+    }
+}
+
 fn pool_card(
     pool: Pool,
     stats: Option<&PoolStatistics>,
@@ -920,14 +1052,12 @@ fn pool_card(
     let five_bar = PityBarState::new(stats, pool, Rarity::Five);
     let four_bar = PityBarState::new(stats, pool, Rarity::Four);
 
-    let mut card = card_surface()
+    card_surface()
         .test_id(meta.card_test_id)
         .w_full()
         .min_w(px(0.0))
-        .overflow_hidden();
-
-    card = card
-        .child(pool_card_summary(pool, stats, total))
+        .overflow_hidden()
+        .child(pool_card_summary(pool, total))
         .child(dynamic(move || {
             let rarity = selected.get();
             let (records, bar) = if rarity == Rarity::Four {
@@ -948,74 +1078,87 @@ fn pool_card(
                     data.as_ref(),
                     &open_library,
                 ))
-        }));
-
-    if pool == Pool::ChronicledAndLightrace {
-        card = card.child(
-            muted_text(
-                "集录与溯光共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。",
-            )
-            .w_full()
-            .min_w(px(0.0)),
-        );
-    }
-    card
+        }))
+        .child(view().flex_1())
+        .child(pool_stats_disclosure(pool, stats))
 }
 
-fn pool_card_summary(pool: Pool, stats: &PoolStatistics, total: usize) -> View {
+fn pool_card_summary(pool: Pool, total: usize) -> View {
     let meta = pool.meta();
-    let average_label = if pool == Pool::Character {
-        stats.up_summary_label()
-    } else {
-        stats.five_average_label()
-    };
+    let title_test_id = format!("{}-title", meta.card_test_id);
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .gap_1()
+        .child(
+            view()
+                .test_id(&title_test_id)
+                .w_full()
+                .min_w(px(0.0))
+                .tooltip(styled_tooltip(
+                    StyledTooltipProps::new(Placement::Top).offset(TooltipOffset::Tight),
+                    meta.label,
+                ))
+                .child(card_heading(meta.label).w_full().min_w(px(0.0))),
+        )
+        .child(
+            meta_text(format!("{total} 抽"))
+                .tabular_nums()
+                .w_full()
+                .min_w(px(0.0)),
+        )
+}
+
+fn pool_stats_disclosure(pool: Pool, stats: &PoolStatistics) -> View {
+    let (toggle_test_id, content_test_id) = pool_stats_ids(pool);
+    let date_label = format!("起止日期：{}", stats.date_range_label());
     let average_title = if pool == Pool::Character {
         "5 星 平均 / UP"
     } else {
         "5 星 平均"
     };
-    let unknown_stat =
+    let average_label = if pool == Pool::Character {
+        stats.up_summary_label()
+    } else {
+        stats.five_average_label()
+    };
+    let five_label = stats.stat_label(Rarity::Five);
+    let four_label = stats.stat_label(Rarity::Four);
+    let three_label = stats.stat_label(Rarity::Three);
+    let unknown_label =
         (stats.rarity_count(Rarity::Unknown) > 0).then(|| stats.stat_label(Rarity::Unknown));
-    view()
-        .w_full()
-        .gap_2()
-        .child(
-            view()
+    disclosure_section(
+        DisclosureProps {
+            toggle_test_id,
+            content_test_id,
+            title: "详细统计".into(),
+            summary: None,
+            default_open: false,
+        },
+        move || {
+            let mut content = view()
                 .w_full()
                 .min_w(px(0.0))
-                .flex_row()
-                .items_start()
-                .justify_between()
-                .gap_2()
-                .child(card_heading(meta.label).truncate().flex_1().min_w(px(0.0)))
-                .child(card_heading(format!("{total} 抽")).tabular_nums()),
-        )
-        .child(
-            muted_text(format!("起止日期：{}", stats.date_range_label()))
-                .tabular_nums()
-                .w_full()
-                .min_w(px(0.0)),
-        )
-        .child(metric_row(average_title, average_label, ACCENT))
-        .child(metric_row(
-            "5 星 统计",
-            stats.stat_label(Rarity::Five),
-            RARITY_FIVE_INK,
-        ))
-        .child(metric_row(
-            "4 星 统计",
-            stats.stat_label(Rarity::Four),
-            RARITY_FOUR_INK,
-        ))
-        .child(metric_row(
-            "3 星 统计",
-            stats.stat_label(Rarity::Three),
-            RARITY_THREE_INK,
-        ))
-        .child(unknown_stat.map(|value| metric_row("星级未知", value, MUTED_INK)))
+                .gap_1()
+                .child(
+                    muted_text(date_label.clone())
+                        .tabular_nums()
+                        .w_full()
+                        .min_w(px(0.0)),
+                )
+                .child(metric_row(average_title, average_label.clone()))
+                .child(metric_row("5 星 统计", five_label.clone()))
+                .child(metric_row("4 星 统计", four_label.clone()))
+                .child(metric_row("3 星 统计", three_label.clone()));
+            if let Some(unknown) = unknown_label.clone() {
+                content = content.child(metric_row("星级未知", unknown));
+            }
+            content
+        },
+    )
 }
 
-fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View {
+fn metric_row(label: &'static str, value: String) -> View {
     view()
         .w_full()
         .flex_row()
@@ -1025,10 +1168,10 @@ fn metric_row(label: &'static str, value: String, color: AdaptiveColor) -> View 
         .gap_1()
         .child(meta_text(label))
         .child(
-            meta_text(value)
+            body_text(value)
                 .tabular_nums()
-                .font_weight(FontWeight::BOLD)
-                .text_color(color),
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(INK),
         )
 }
 
@@ -1189,7 +1332,7 @@ fn progress_rows(
 fn progress_empty(pool: Pool, rarity: Rarity) -> View {
     let mut empty = view()
         .w_full()
-        .h(px(super::PROGRESS_MAX_HEIGHT))
+        .h(px(EMPTY_PROGRESS_HEIGHT))
         .items_center()
         .justify_center()
         .gap_1()
@@ -1888,7 +2031,7 @@ fn export_to(
     message: Signal<Option<UidMessage>>,
 ) {
     let notice = match store::export(database, uid, folder) {
-        Ok(path) => Notice::success(format!("UID {uid} 的 UIGF v4.2 已导出：{}", path.display())),
+        Ok(path) => Notice::success(format!("UID {uid} 的祈愿记录已导出：{}", path.display())),
         Err(error) => danger(format!("导出失败：{error}")),
     };
     message.set(Some(UidMessage {
@@ -1902,37 +2045,34 @@ fn export_picker(
     database: crate::local_db::LocalDb,
     profile: Signal<Profile>,
     message: Signal<Option<UidMessage>>,
-) -> impl IntoElement {
-    button("导出到其他目录", move || {
-        let Some(uid) = profile.get_untracked().active_uid else {
-            message.set(Some(UidMessage {
-                uid: String::new(),
-                notice: Notice::warning("请先选择游戏 UID"),
-            }));
-            return;
-        };
-        let database = database.clone();
-        owner.run(move || {
-            let request = pick_paths(OpenDialog::folders().title("选择 UIGF 导出目录"));
-            spawn(async move {
-                match request.await {
-                    Ok(Some(paths)) => {
-                        if let Some(folder) = paths.first() {
-                            export_to(&database, &uid, folder, message);
-                        }
-                    }
-                    Ok(None) => (),
-                    Err(error) => {
-                        log::warn!("选择 UIGF 导出目录失败：{error}");
-                        message.set(Some(UidMessage {
-                            uid,
-                            notice: Notice::danger("无法打开目录选择窗口，请稍后重试。"),
-                        }));
+) {
+    let Some(uid) = profile.get_untracked().active_uid else {
+        message.set(Some(UidMessage {
+            uid: String::new(),
+            notice: Notice::warning("请先选择游戏 UID"),
+        }));
+        return;
+    };
+    owner.run(move || {
+        let request = pick_paths(OpenDialog::folders().title("选择 UIGF 导出目录"));
+        spawn(async move {
+            match request.await {
+                Ok(Some(paths)) => {
+                    if let Some(folder) = paths.first() {
+                        export_to(&database, &uid, folder, message);
                     }
                 }
-            });
+                Ok(None) => (),
+                Err(error) => {
+                    log::warn!("选择 UIGF 导出目录失败：{error}");
+                    message.set(Some(UidMessage {
+                        uid,
+                        notice: Notice::danger("无法打开目录选择窗口，请稍后重试。"),
+                    }));
+                }
+            }
         });
-    })
+    });
 }
 
 #[cfg(test)]
