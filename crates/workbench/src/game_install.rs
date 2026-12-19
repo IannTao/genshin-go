@@ -6,11 +6,11 @@ use crate::settings::Settings;
 use genshin_go_ui::components::{
     ConfirmDialogProps, DisclosureProps, ProgressSize, ProgressTone, action_button, button,
     card_heading, card_surface, confirm_dialog, disclosure_section_with, focusable_button,
-    primary_button, progress_bar, tone_badge,
+    hairline, primary_button, progress_bar, tone_badge,
 };
 use genshin_go_ui::keyboard::{FocusHandle, register_button};
 use genshin_go_ui::tokens::{INK, Tone};
-use genshin_go_ui::typography::{body_text, control_text, meta_text};
+use genshin_go_ui::typography::{body_text, control_text, item_title, meta_text};
 use nsh_core::prelude::*;
 use std::{cell::RefCell, future::Future, path::PathBuf, pin::Pin, rc::Rc, time::Duration};
 
@@ -156,6 +156,7 @@ enum PreloadOpKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PrimaryAction {
     Install,
+    PickInstall,
     Update,
     Preload,
     Verify,
@@ -206,12 +207,20 @@ impl InstallView {
             Some(PrimaryAction::Preload)
         } else if self.parent.is_some() && !self.phase.has_task() && self.can_pick() {
             Some(PrimaryAction::Install)
+        } else if self.pending.is_none()
+            && self.phase == InstallPhase::Setup
+            && self.can_pick()
+            && self.update.directory.is_none()
+            && self.verify.directory.is_none()
+            && self.preload.directory.is_none()
+        {
+            Some(PrimaryAction::PickInstall)
+        } else if self.can_offer_update() {
+            Some(PrimaryAction::Update)
         } else if self.can_start_verify() {
             Some(PrimaryAction::Verify)
         } else if self.can_check_preload() {
             Some(PrimaryAction::Preload)
-        } else if self.can_offer_update() {
-            Some(PrimaryAction::Update)
         } else {
             None
         }
@@ -1343,6 +1352,7 @@ impl InstallSession {
         let render_fresh_install = move || {
             let picker = fresh_session.clone();
             let starter = fresh_session.clone();
+            let pick_weight = fresh_session.clone();
             let install_weight = fresh_session.clone();
             let progress_state = state;
             view()
@@ -1402,7 +1412,12 @@ impl InstallSession {
                             move || state.with(InstallView::can_pick),
                             move || {
                                 let picker = picker.clone();
-                                button("选择安装位置", move || picker.pick())
+                                weighted_button(
+                                    "game-install-pick",
+                                    "选择安装位置",
+                                    move || picker.pick(),
+                                    pick_weight.is_primary(PrimaryAction::PickInstall),
+                                )
                             },
                         ))
                         .child(when(
@@ -1444,12 +1459,43 @@ impl InstallSession {
                 move || updater.update_controls(),
             ))
             .child(when(
-                move || preload_state.with(|view| view.preload.directory.is_some()),
-                move || preloader.preload_controls(),
-            ))
-            .child(when(
-                move || verify_state.with(|view| view.verify.directory.is_some()),
-                move || verifier.verify_controls(),
+                move || {
+                    update_state.with(|view| {
+                        view.verify.directory.is_some() || view.preload.directory.is_some()
+                    })
+                },
+                move || {
+                    let verifier = verifier.clone();
+                    let preloader = preloader.clone();
+                    view()
+                        .test_id("game-maintenance-secondary")
+                        .w_full()
+                        .min_w(px(0.0))
+                        .gap_3()
+                        .items_start()
+                        .child(hairline())
+                        .child(
+                            view()
+                                .w_full()
+                                .min_w(px(0.0))
+                                .flex_row()
+                                .flex_wrap()
+                                .items_start()
+                                .gap_3()
+                                .child(view().flex_1().min_w(px(220.0)).child(when(
+                                    move || {
+                                        verify_state.with(|view| view.verify.directory.is_some())
+                                    },
+                                    move || verifier.verify_controls(),
+                                )))
+                                .child(view().flex_1().min_w(px(220.0)).child(when(
+                                    move || {
+                                        preload_state.with(|view| view.preload.directory.is_some())
+                                    },
+                                    move || preloader.preload_controls(),
+                                ))),
+                        )
+                },
             ))
             .child(when(
                 move || {
@@ -1514,10 +1560,18 @@ impl InstallSession {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(card_heading("校验并修复游戏文件"))
-                    .child(tone_badge(
-                        move || badge_state.with(InstallView::verify_phase_label),
-                        Tone::Neutral,
+                    .child(item_title("校验并修复游戏文件"))
+                    .child(when(
+                        move || {
+                            badge_state.with(|view| view.verify.phase != verify::VerifyPhase::Idle)
+                        },
+                        move || {
+                            tone_badge(
+                                move || badge_state.with(InstallView::verify_phase_label),
+                                Tone::Neutral,
+                            )
+                            .test_id("game-verify-badge")
+                        },
                     )),
             )
             .child(dynamic(move || {
@@ -1770,7 +1824,61 @@ impl InstallSession {
         let notice_state = state;
         let progress_state = state;
         let hint_state = state;
+        let actions = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(when(
+                move || state.with(InstallView::can_offer_update),
+                move || {
+                    let starter = starter.clone();
+                    weighted_button(
+                        "game-update-primary",
+                        "检查并更新",
+                        move || starter.start_update(),
+                        start_weight.is_primary(PrimaryAction::Update),
+                    )
+                },
+            ))
+            .child(when(
+                move || state.with(InstallView::can_continue_update),
+                move || {
+                    let continuer = continuer.clone();
+                    weighted_button(
+                        "game-update-primary",
+                        state.with(InstallView::update_continue_label),
+                        move || continuer.start_update(),
+                        continue_weight.is_primary(PrimaryAction::Update),
+                    )
+                },
+            ))
+            .child(when(
+                move || state.with(|view| view.update.phase == update::UpdatePhase::NeedsElevation),
+                move || {
+                    elevation.elevation_controls(
+                        "game-update-elevation",
+                        PrimaryAction::Update,
+                        DirectoryTaskKind::Update,
+                    )
+                },
+            ))
+            .child(when(
+                move || {
+                    state.with(|view| {
+                        matches!(
+                            view.update.phase,
+                            update::UpdatePhase::Checking | update::UpdatePhase::Downloading
+                        )
+                    })
+                },
+                move || {
+                    let pauser = pauser.clone();
+                    button("暂停更新", move || pauser.pause_update())
+                },
+            ));
         view()
+            .test_id("game-update-task-card")
             .w_full()
             .min_w(px(0.0))
             .gap_2()
@@ -1782,12 +1890,25 @@ impl InstallSession {
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap_2()
-                    .child(card_heading("增量更新"))
-                    .child(tone_badge(
-                        move || badge_state.with(InstallView::update_phase_label),
-                        Tone::Neutral,
-                    )),
+                    .gap(px(12.0))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(200.0))
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(card_heading("增量更新"))
+                            .child(
+                                tone_badge(
+                                    move || badge_state.with(InstallView::update_phase_label),
+                                    Tone::Neutral,
+                                )
+                                .test_id("game-update-badge"),
+                            ),
+                    )
+                    .child(actions),
             )
             .child(dynamic(move || {
                 notice_state
@@ -1820,67 +1941,6 @@ impl InstallSession {
                     )
                 },
             ))
-            .child(
-                view()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(when(
-                        move || state.with(InstallView::can_offer_update),
-                        move || {
-                            let starter = starter.clone();
-                            weighted_button(
-                                "game-update-primary",
-                                "检查并更新",
-                                move || starter.start_update(),
-                                start_weight.is_primary(PrimaryAction::Update),
-                            )
-                        },
-                    ))
-                    .child(when(
-                        move || state.with(InstallView::can_continue_update),
-                        move || {
-                            let continuer = continuer.clone();
-                            weighted_button(
-                                "game-update-primary",
-                                state.with(InstallView::update_continue_label),
-                                move || continuer.start_update(),
-                                continue_weight.is_primary(PrimaryAction::Update),
-                            )
-                        },
-                    ))
-                    .child(when(
-                        move || {
-                            state.with(|view| {
-                                view.update.phase == update::UpdatePhase::NeedsElevation
-                            })
-                        },
-                        move || {
-                            elevation.elevation_controls(
-                                "game-update-elevation",
-                                PrimaryAction::Update,
-                                DirectoryTaskKind::Update,
-                            )
-                        },
-                    ))
-                    .child(when(
-                        move || {
-                            state.with(|view| {
-                                matches!(
-                                    view.update.phase,
-                                    update::UpdatePhase::Checking
-                                        | update::UpdatePhase::Downloading
-                                )
-                            })
-                        },
-                        move || {
-                            let pauser = pauser.clone();
-                            button("暂停更新", move || pauser.pause_update())
-                        },
-                    )),
-            )
     }
 
     #[expect(
@@ -1919,10 +1979,19 @@ impl InstallSession {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(card_heading("预下载更新"))
-                    .child(tone_badge(
-                        move || badge_state.with(InstallView::preload_phase_label),
-                        Tone::Neutral,
+                    .child(item_title("预下载更新"))
+                    .child(when(
+                        move || {
+                            badge_state
+                                .with(|view| view.preload.phase != preload::PreloadPhase::Idle)
+                        },
+                        move || {
+                            tone_badge(
+                                move || badge_state.with(InstallView::preload_phase_label),
+                                Tone::Neutral,
+                            )
+                            .test_id("game-preload-badge")
+                        },
                     )),
             )
             .child(when(
@@ -3061,6 +3130,27 @@ mod tests {
         assert_eq!(view.primary_action(), Some(PrimaryAction::Update));
         assert_eq!(view.sidebar_label(), "更新需要管理员权限 · 查看原因");
         assert!(view.update_notice_or_default().contains("需要管理员权限"));
+    }
+
+    #[test]
+    fn idle_configured_directory_prefers_update_as_the_only_primary_action() {
+        let directory = PathBuf::from(r"D:\games\Genshin Impact Game");
+        let mut view = InstallView::default();
+        view.update.directory = Some(directory.clone());
+        view.verify.directory = Some(directory.clone());
+        view.preload.directory = Some(directory);
+        assert_eq!(view.primary_action(), Some(PrimaryAction::Update));
+    }
+
+    #[test]
+    fn unconfigured_install_offers_one_pick_primary_action() {
+        let view = InstallView::default();
+        assert_eq!(view.primary_action(), Some(PrimaryAction::PickInstall));
+        let chosen = InstallView {
+            parent: Some(PathBuf::from(r"D:\Games")),
+            ..InstallView::default()
+        };
+        assert_eq!(chosen.primary_action(), Some(PrimaryAction::Install));
     }
 
     #[test]

@@ -10,7 +10,7 @@
 //! - 任务状态响应不包含任务日期。日历日期取本机北京日（UTC+08:00）并冻结在单次
 //!   签到请求内，返回时若已跨日则丢弃结果；「今日」徽标与状态行使用同一个日号。
 //! - 社区签到不支持补签：漏签日期无法事后补领，因此未观测或未确认的日期一律显示
-//!   明确状态（`未知` / `不可用`），不以任务定义的数量回填，也不显示 0。
+//!   明确状态（`未知` / `未领取`），不以任务定义的数量回填，也不显示 0。
 //!
 //! [T13 验证记录]: ../../../docs/validation/t13.md
 use crate::{
@@ -29,7 +29,7 @@ use genshin_go_ui::components::{
 use genshin_go_ui::tokens::{BORDER, TABLE_HEADER};
 use genshin_go_ui::typography::{control_text, meta_text, tabular_value};
 use nsh_core::{
-    element::{AnyElement, Memo, computed, effect, timer},
+    element::{Memo, computed, effect, timer},
     prelude::*,
 };
 use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
@@ -55,7 +55,7 @@ impl Status {
                 Completion::AlreadySigned => "社区签到：已签到",
             },
             Self::Failed(Failure::Timeout) => "社区签到：失败，网络超时，请重试",
-            Self::Failed(Failure::Authorization) => "社区签到：失败，签到授权不可用，请重新扫码",
+            Self::Failed(Failure::Authorization) => "社区签到：失败，签到授权不可用",
             Self::Failed(Failure::Verification) => "社区签到：失败，请在米游社完成验证或签到后重试",
             Self::Failed(Failure::Other(message)) => return format!("社区签到：失败，{message}"),
         }
@@ -65,7 +65,7 @@ impl Status {
     fn reward_label(&self) -> String {
         match self {
             Self::Pending => "待处理".into(),
-            Self::Failed(_) => "失败".into(),
+            Self::Failed(_) => "未领取".into(),
             Self::Complete(result) if result.reward_claimed => match &result.reward {
                 Some(reward) => format!("已领取 · {}", reward.label()),
                 None => "已领取 · 奖励数量未知".into(),
@@ -88,7 +88,7 @@ impl Status {
     fn reward_text(&self) -> String {
         match self {
             Self::Pending => "未知".into(),
-            Self::Failed(_) => "不可用".into(),
+            Self::Failed(_) => "未领取".into(),
             Self::Complete(result) if !result.reward_claimed => "领取待确认".into(),
             Self::Complete(result) => result
                 .reward
@@ -347,6 +347,14 @@ impl CommunitySignIn {
         self.visible() && self.calendar.with(Calendar::complete)
     }
 
+    /// Reports whether today's community sign-in failed or is blocked by authorization/verification.
+    pub(crate) fn failed(&self) -> bool {
+        self.visible()
+            && self.calendar.with(|calendar| {
+                calendar.blocked.is_some() || matches!(calendar.today(), Status::Failed(_))
+            })
+    }
+
     /// Returns the home summary value for the community sign-in row.
     pub(crate) fn card_value(&self) -> String {
         if !self.supported {
@@ -363,11 +371,12 @@ impl CommunitySignIn {
         self.needs_renewal
     }
 
-    /// Renders the full community sign-in controls for the community page.
-    pub(crate) fn controls(
-        &self,
-        renew_button: impl Fn(&str) -> AnyElement + Clone + 'static,
-    ) -> (impl IntoElement, impl IntoElement) {
+    /// Renders the full community sign-in controls for the account page.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "renders the community sign-in card and disclosure calendar at one shared site"
+    )]
+    pub(crate) fn controls(&self) -> (impl IntoElement, impl IntoElement) {
         let account = self.account;
         let calendar = self.calendar;
         let retry = self.retry;
@@ -375,10 +384,19 @@ impl CommunitySignIn {
         let supported = self.supported;
         let visible = move || supported && account.get().is_some();
         let today = when(visible, move || {
-            let renew_button = renew_button.clone();
             view().test_id("community-sign-in-today").child(
                 card_surface()
-                    .child(card_heading("社区签到（米游币）"))
+                    .child(
+                        view()
+                            .w_full()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .flex_wrap()
+                            .items_baseline()
+                            .gap_2()
+                            .child(card_heading("社区签到"))
+                            .child(meta_text("米游社社区 · 米游币奖励")),
+                    )
                     .child(
                         control_text(move || calendar.with(Calendar::status_label))
                             .tabular_nums()
@@ -399,12 +417,14 @@ impl CommunitySignIn {
                             .min_w(px(0.0))
                             .flex_row()
                             .flex_wrap()
+                            .items_center()
                             .gap_2()
                             .child(dynamic(move || {
                                 if needs_renewal.get() {
-                                    return account
-                                        .get()
-                                        .map(|saved| renew_button(&saved.account_id));
+                                    return Some(
+                                        meta_text("请在页面上方点击「重新扫码续期」完成续期。")
+                                            .into_element(),
+                                    );
                                 }
                                 calendar
                                     .with(|calendar| {
@@ -427,7 +447,9 @@ impl CommunitySignIn {
         let history = when(visible, move || {
             view()
                 .test_id("community-sign-in-history")
-                .child(card_surface().gap_2().child(disclosure_section_with(
+                .w_full()
+                .min_w(px(0.0))
+                .child(disclosure_section_with(
                     DisclosureProps {
                         toggle_test_id: "community-sign-in-calendar-toggle",
                         content_test_id: "community-sign-in-calendar-content",
@@ -460,7 +482,7 @@ impl CommunitySignIn {
                                 view().w_full().min_w(px(0.0)).children(children)
                             }))
                     },
-                )))
+                ))
         });
         (today, history)
     }
@@ -787,7 +809,7 @@ mod tests {
                 (
                     "2026-11-20".to_owned(),
                     "失败".to_owned(),
-                    "不可用".to_owned()
+                    "未领取".to_owned()
                 ),
                 (
                     "2026-11-19".to_owned(),
@@ -825,7 +847,7 @@ mod tests {
             "领取待确认"
         );
         assert_eq!(Status::Pending.reward_text(), "未知");
-        assert_eq!(Status::Failed(Failure::Timeout).reward_text(), "不可用");
+        assert_eq!(Status::Failed(Failure::Timeout).reward_text(), "未领取");
     }
 
     #[test]
@@ -838,7 +860,8 @@ mod tests {
 
         let today = calendar.today();
         assert_eq!(today.status_text(), "失败");
-        assert_eq!(today.reward_text(), "不可用");
+        assert_eq!(today.reward_text(), "未领取");
+        assert_eq!(today.reward_label(), "未领取");
         assert!(!calendar.complete());
         assert_eq!(calendar.retry_label(), Some("重试社区签到"));
     }

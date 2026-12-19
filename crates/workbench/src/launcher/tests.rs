@@ -939,7 +939,7 @@ fn builtin_agent_entry_shows_disabled_guidance_and_keeps_state_after_restart() -
         |db| seed_layout_plugins(&db.app_data().plugins_root()),
     )?;
 
-    assert_eq!(app.text("home-preset-proxy-status"), "注入未开启");
+    assert_eq!(app.text("home-preset-badge-text"), "注入未开启");
     assert!(app.has("home-preset-open-plugins"));
     assert!(app.text("home-preset-readonly").contains("只读模式"));
 
@@ -988,7 +988,7 @@ fn builtin_agent_entry_shows_disabled_guidance_and_keeps_state_after_restart() -
     assert!(reopened.has("plugins-management-area"));
     assert!(reopened.has("plugin-card-AlphaTool"));
     reopened.press("nav-home");
-    assert_eq!(reopened.text("home-preset-proxy-status"), "代理已停用");
+    assert_eq!(reopened.text("home-preset-badge-text"), "代理已停用");
     assert!(reopened.has("home-preset-open-plugins"));
     Ok(())
 }
@@ -1657,6 +1657,7 @@ fn game_page_never_shows_more_than_one_primary_action() -> Result<(), String> {
     app.press("nav-game");
     let primary_ids = [
         "game-install-primary-primary",
+        "game-install-pick-primary",
         "game-update-primary-primary",
         "game-verify-primary-primary",
         "game-preload-primary-primary",
@@ -1729,6 +1730,20 @@ fn workbench_pages_satisfy_shared_ui_contract() -> Result<(), String> {
                 app.has("account-overview-empty"),
                 "未选择 UID 或账号时应渲染空态"
             );
+            assert_eq!(
+                app.primary_action_nodes(),
+                vec!["account-primary-cta".to_owned()],
+                "账号空态只能保留一个主引导 CTA"
+            );
+            assert!(
+                app.text("account-overview-empty")
+                    .contains("尚未保存米哈游账号"),
+                "账号空态需说明尚未保存米哈游账号"
+            );
+            assert!(
+                !app.has("account-authorization-card"),
+                "账号空态不应叠加第二张授权卡"
+            );
         }
     }
     Ok(())
@@ -1800,6 +1815,35 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
                     app.text("account-authorization-card").contains("有效"),
                     "已授权填充态应显示有效授权"
                 );
+                assert_eq!(
+                    app.primary_action_nodes(),
+                    vec!["account-primary-cta".to_owned()],
+                    "账号管理页应只保留页头一个主操作"
+                );
+                let switcher = app.text("account-uid-switcher-toggle");
+                assert!(
+                    switcher.contains(&format!("切换 UID · {UID}")),
+                    "页头 UID 切换按钮需带动词与当前 UID：{switcher:?}"
+                );
+                let community = app.text("community-sign-in-today");
+                assert!(community.contains("社区签到"), "{community}");
+                assert!(community.contains("米游币"), "{community}");
+                let game = app.text("game-sign-in-section");
+                assert!(game.contains("游戏签到"), "{game}");
+                assert!(game.contains("原神 · 天空岛（国服官服）"), "{game}");
+                assert!(game.contains("UID 123450541"), "{game}");
+                assert!(!game.contains("原神游戏签到"), "{game}");
+                let (_, metric_spans) =
+                    app.visible_text_spans_matching_prefix("account-metric-mora-card", "__none__")?;
+                assert!(!metric_spans.is_empty(), "指标条应渲染文本");
+                for (text, spans) in metric_spans {
+                    for (_, size, _) in spans {
+                        assert!(
+                            size < 20.0,
+                            "数据概览指标不应使用 20px 大字：{text} ({size}px)"
+                        );
+                    }
+                }
             }
             "nav-profile" => {
                 assert_eq!(
