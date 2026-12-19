@@ -273,28 +273,32 @@ fn home_playtime_summary_tracks_a_running_game() -> Result<(), String> {
 
 #[test]
 fn home_sign_in_badge_uses_real_failure_and_completion_semantics() {
+    use SignInOutcome::{Failed, Pending, Signed};
+    assert_eq!(SignInOutcome::from_flags(true, false), Signed);
+    assert_eq!(SignInOutcome::from_flags(false, true), Failed);
+    assert_eq!(SignInOutcome::from_flags(false, false), Pending);
     assert_eq!(
-        sign_in_badge(false, false, false, false, false),
+        sign_in_badge(false, Pending, Pending),
         ("未绑定米哈游账号", Tone::Neutral)
     );
     assert_eq!(
-        sign_in_badge(true, true, true, false, false),
+        sign_in_badge(true, Signed, Signed),
         ("双项已签到", Tone::Accent)
     );
     assert_eq!(
-        sign_in_badge(true, false, false, false, false),
+        sign_in_badge(true, Pending, Pending),
         ("今日待签到", Tone::Neutral)
     );
     assert_eq!(
-        sign_in_badge(true, true, false, false, false),
+        sign_in_badge(true, Signed, Pending),
         ("部分已签到", Tone::Warning)
     );
     assert_eq!(
-        sign_in_badge(true, false, false, true, false),
+        sign_in_badge(true, Failed, Pending),
         ("签到异常", Tone::Danger)
     );
     assert_eq!(
-        sign_in_badge(true, false, false, false, true),
+        sign_in_badge(true, Pending, Failed),
         ("签到异常", Tone::Danger)
     );
 }

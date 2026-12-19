@@ -262,28 +262,112 @@ fn property_row_with_color(
         )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignInOutcome {
+    Signed,
+    Pending,
+    Failed,
+}
+
+impl SignInOutcome {
+    fn from_flags(signed: bool, failed: bool) -> Self {
+        if signed {
+            Self::Signed
+        } else if failed {
+            Self::Failed
+        } else {
+            Self::Pending
+        }
+    }
+}
+
 /// Resolves the home sign-in badge and semantic tone from real sign-in outcomes.
 fn sign_in_badge(
     account_bound: bool,
-    community_signed: bool,
-    game_signed: bool,
-    community_failed: bool,
-    game_failed: bool,
+    community: SignInOutcome,
+    game: SignInOutcome,
 ) -> (&'static str, Tone) {
     if !account_bound {
         return ("未绑定米哈游账号", Tone::Neutral);
     }
-    if community_signed && game_signed {
+    if community == SignInOutcome::Signed && game == SignInOutcome::Signed {
         return ("双项已签到", Tone::Accent);
     }
-    if community_failed || game_failed {
+    if community == SignInOutcome::Failed || game == SignInOutcome::Failed {
         return ("签到异常", Tone::Danger);
     }
-    if !community_signed && !game_signed {
+    if community == SignInOutcome::Pending && game == SignInOutcome::Pending {
         ("今日待签到", Tone::Neutral)
     } else {
         ("部分已签到", Tone::Warning)
     }
+}
+
+fn sign_in_details(
+    profile: Signal<Profile>,
+    community_sign_in: &CommunitySignIn,
+    game_sign_in: &GameSignIn,
+) -> View {
+    let community = community_sign_in.clone();
+    let game = game_sign_in.clone();
+    let failed_community = community_sign_in.clone();
+    let failed_game = game_sign_in.clone();
+    let account_id = move || {
+        profile
+            .get()
+            .account
+            .as_ref()
+            .map_or_default(|account| account.account_id.clone())
+    };
+    let role = move || {
+        profile
+            .get()
+            .account
+            .as_ref()
+            .map_or_else(String::new, |account| format!("UID {}", account.uid))
+    };
+    let community_failed = move || failed_community.failed();
+    let game_failed = move || failed_game.failed();
+    view()
+        .test_id("home-signin-bound-details")
+        .w_full()
+        .min_w(px(0.0))
+        .gap_2()
+        .style_when(move || profile.get().account.is_none(), Styled::hidden)
+        .child(property_row(
+            "home-signin-account",
+            "米哈游账号",
+            "home-signin-account-value",
+            account_id,
+        ))
+        .child(property_row(
+            "home-signin-role",
+            "游戏角色",
+            "home-signin-role-value",
+            role,
+        ))
+        .child(property_row_with_color(
+            "home-signin-community",
+            "社区签到",
+            "home-signin-community-value",
+            move || community.card_value(),
+            move || {
+                if community_failed() {
+                    DANGER_INK
+                } else {
+                    BODY_INK
+                }
+            },
+        ))
+        .child(property_row_with_color(
+            "home-signin-game",
+            "游戏签到",
+            "home-signin-game-value",
+            move || game.card_value(),
+            move || {
+                if game_failed() { DANGER_INK } else { BODY_INK }
+            },
+        ))
 }
 
 fn sign_in_card(
@@ -292,48 +376,21 @@ fn sign_in_card(
     community_sign_in: &CommunitySignIn,
     game_sign_in: &GameSignIn,
 ) -> View {
-    let community = community_sign_in.clone();
-    let game = game_sign_in.clone();
     let badge_community = community_sign_in.clone();
     let badge_game = game_sign_in.clone();
     let tone_community = community_sign_in.clone();
     let tone_game = game_sign_in.clone();
-    let failed_community = community_sign_in.clone();
-    let failed_game = game_sign_in.clone();
-    let account_id = move || {
-        profile.get().account.as_ref().map_or_else(
-            || "未绑定米哈游账号".into(),
-            |account| account.account_id.clone(),
-        )
-    };
-    let role = move || {
-        profile.get().account.as_ref().map_or_else(
-            || "尚未验证游戏 UID".into(),
-            |account| format!("UID {}", account.uid),
-        )
-    };
     let badge = move || {
-        sign_in_badge(
-            profile.get().account.is_some(),
-            badge_community.signed(),
-            badge_game.signed(),
-            badge_community.failed(),
-            badge_game.failed(),
-        )
-        .0
+        let community =
+            SignInOutcome::from_flags(badge_community.signed(), badge_community.failed());
+        let game = SignInOutcome::from_flags(badge_game.signed(), badge_game.failed());
+        sign_in_badge(profile.get().account.is_some(), community, game).0
     };
     let tone = computed(move || {
-        sign_in_badge(
-            profile.get().account.is_some(),
-            tone_community.signed(),
-            tone_game.signed(),
-            tone_community.failed(),
-            tone_game.failed(),
-        )
-        .1
+        let community = SignInOutcome::from_flags(tone_community.signed(), tone_community.failed());
+        let game = SignInOutcome::from_flags(tone_game.signed(), tone_game.failed());
+        sign_in_badge(profile.get().account.is_some(), community, game).1
     });
-    let community_failed = move || failed_community.failed();
-    let game_failed = move || failed_game.failed();
     card("home-signin-card")
         .child(card_header(
             "home-signin-title",
@@ -343,48 +400,7 @@ fn sign_in_card(
             move || tone.get(),
             Some("home-signin-badge-text"),
         ))
-        .child(
-            view()
-                .test_id("home-signin-bound-details")
-                .w_full()
-                .min_w(px(0.0))
-                .gap_2()
-                .style_when(move || profile.get().account.is_none(), Styled::hidden)
-                .child(property_row(
-                    "home-signin-account",
-                    "米哈游账号",
-                    "home-signin-account-value",
-                    account_id,
-                ))
-                .child(property_row(
-                    "home-signin-role",
-                    "游戏角色",
-                    "home-signin-role-value",
-                    role,
-                ))
-                .child(property_row_with_color(
-                    "home-signin-community",
-                    "社区签到",
-                    "home-signin-community-value",
-                    move || community.card_value(),
-                    move || {
-                        if community_failed() {
-                            DANGER_INK
-                        } else {
-                            BODY_INK
-                        }
-                    },
-                ))
-                .child(property_row_with_color(
-                    "home-signin-game",
-                    "游戏签到",
-                    "home-signin-game-value",
-                    move || game.card_value(),
-                    move || {
-                        if game_failed() { DANGER_INK } else { BODY_INK }
-                    },
-                )),
-        )
+        .child(sign_in_details(profile, community_sign_in, game_sign_in))
         .child(when(
             move || profile.get().account.is_none(),
             || {
