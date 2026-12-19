@@ -1279,6 +1279,10 @@ fn achievement_layout_keeps_columns_and_collapses_to_selector_on_narrow() -> Res
 /// narrow forms instead of keeping the 1920-wide `window()` layout.
 #[cfg(target_os = "windows")]
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one viewport walk verifies every page's narrow breakpoint and achievement layout"
+)]
 fn narrow_760x600_logical_viewport_triggers_all_page_breakpoints() -> Result<(), String> {
     let mut app = LayoutHarness::open_prepared(
         760.0,

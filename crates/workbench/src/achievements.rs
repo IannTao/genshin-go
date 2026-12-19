@@ -307,7 +307,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
     };
     let bar_controls = controls.clone();
     let start_import_pick = controls.pick_action(profile);
-    let start_import: Rc<dyn Fn()> = Rc::new(move || start_import_pick());
+    let start_import: Rc<dyn Fn()> = Rc::new(start_import_pick);
     view()
         .gap_3()
         .child(operation_bar(
