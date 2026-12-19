@@ -1036,7 +1036,8 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
     });
     // The native window opens after this first render commits, so mark it once
     // the platform reports its state (it is shown by then), not before it has
-    // an HWND.
+    // an HWND. `mark_current_main_window` defers the window calls to the UI
+    // thread from this engine-thread effect.
     #[cfg(target_os = "windows")]
     {
         let window = current_window();
