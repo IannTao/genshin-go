@@ -579,8 +579,9 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
-  expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
-  expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
+  expect(app.texts()).toContain("已拥有角色尚未同步");
+  expect(app.texts().some(t => t.startsWith("当前游戏 UID 暂无已拥有角色记录。下一步："))).toBe(true);
   expect(app.texts()).toContain("前往首页");
   expect(app.texts()).not.toContain("暂无角色养成计划");
 
@@ -588,15 +589,17 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
-  expect(app.texts()).toContain("UID 123450531 的已拥有角色");
-  expect(app.texts().some(t => t.startsWith("UID 123450531 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).toContain("已拥有角色尚未同步");
+  expect(app.texts().some(t => t.startsWith("当前游戏 UID 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).not.toContain("UID 123450531 的已拥有角色");
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
 
   await switchUidSpace(app, "1234505320");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
-  expect(app.texts()).toContain("UID 1234505320 的已拥有角色");
+  expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
+  expect(app.texts()).toContain("已拥有角色尚未同步");
 
   await app.press("养成计划");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");

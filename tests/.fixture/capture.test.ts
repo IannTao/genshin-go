@@ -42,10 +42,11 @@ windowsTest(
     await app.press("重新打开启动器");
     await app.press("已拥有角色");
     expect(app.texts()).toContain("当前游戏 UID：800000001");
-    expect(app.texts()).toContain("条目");
-    expect(app.texts()).toContain("3 条");
-    expect(app.texts()).toContain("数据来源");
+    expect(app.texts()).not.toContain("条目");
+    expect(app.texts()).toContain("来源");
+    expect(app.texts()).toContain("上次采集");
     expect(app.texts()).toContain("内置抓包");
+    expect(app.texts()).toContain("查看详情");
     expect(app.texts()).toContain("琴");
     expect(app.texts()).toContain("等级 90 · 突破 6 · 命座 3");
     expect(app.texts()).toContain("天赋 9/8/7");
@@ -64,8 +65,8 @@ windowsTest(
     await app.press("id:profile-character-detail-back");
     expect(app.shows("id:profile-roster-panel")).toBe(true);
     expect(app.texts()).toContain("当前游戏 UID：800000001");
-    expect(app.texts()).toContain("条目");
-    expect(app.texts()).toContain("3 条");
+    expect(app.texts()).toContain("上次采集");
+    expect(app.texts()).not.toContain("条目");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
     expect(app.texts()).toContain("Genshin-Go · 格式 v3");
@@ -173,8 +174,8 @@ windowsTest(
 
     await app.press("重新打开启动器");
     await app.press("已拥有角色");
-    expect(app.texts()).toContain("条目");
-    expect(app.texts()).toContain("3 条");
+    expect(app.texts()).toContain("上次采集");
+    expect(app.texts()).not.toContain("条目");
     await app.press("背包仓库");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("成就管理");
@@ -260,8 +261,8 @@ windowsTest(
     await app.press("重新打开启动器");
     await app.press("已拥有角色");
     expect(app.texts()).toContain("当前游戏 UID：800000001");
-    expect(app.texts()).toContain("条目");
-    expect(app.texts()).toContain("3 条");
+    expect(app.texts()).toContain("上次采集");
+    expect(app.texts()).not.toContain("条目");
     await app.press("背包仓库");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("成就管理");
