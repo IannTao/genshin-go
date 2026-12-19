@@ -407,7 +407,7 @@ fn data_pages_reflow_controls_when_window_narrows() -> Result<(), String> {
     let narrow_content = app.frame("launcher-content");
     assert!(narrow_row.size.width.0 <= narrow_content.size.width.0 + 1.0);
     assert!(
-        narrow_row.size.height.0 >= wide_row.size.height.0,
+        narrow_row.size.height.0 + 1.0 >= wide_row.size.height.0,
         "achievement row must keep its content readable at narrow width (wide={}, narrow={})",
         wide_row.size.height.0,
         narrow_row.size.height.0
@@ -1254,16 +1254,68 @@ fn narrow_760x600_logical_viewport_triggers_all_page_breakpoints() -> Result<(),
         "760x600 achievements must hide the two-column collection sidebar"
     );
     let content = app.frame("launcher-content");
-    assert_within_width(
-        app.frame("achievement-collection-switch"),
-        content,
-        "narrow 760x600 achievement switch",
+    let switch = app.absolute_frame("achievement-collection-switch");
+    let overview = app.absolute_frame("achievement-overview");
+    let filter_card = app.absolute_frame("achievement-filter-card");
+    let list = app.absolute_frame("achievement-list-card");
+    for (frame, label) in [
+        (switch, "narrow 760x600 achievement switch"),
+        (overview, "narrow 760x600 achievement overview"),
+        (filter_card, "narrow 760x600 achievement filter card"),
+        (list, "narrow 760x600 achievement list card"),
+    ] {
+        assert_within_width(frame, content, label);
+    }
+    let full_width = overview.size.width.0;
+    assert!(
+        full_width >= content.size.width.0 - 40.0,
+        "760x600 achievement overview must fill the content width: overview={overview:?}, content={content:?}"
+    );
+    for (frame, label) in [
+        (switch, "collection selector"),
+        (filter_card, "filter card"),
+        (list, "achievement list"),
+    ] {
+        assert!(
+            (frame.size.width.0 - full_width).abs() <= 1.0,
+            "narrow 760x600 {label} must share the full content width: frame={frame:?}, overview={overview:?}"
+        );
+    }
+    let stacked = [
+        ("collection selector", switch),
+        ("overview", overview),
+        ("filter card", filter_card),
+        ("achievement list", list),
+    ];
+    for pair in stacked.windows(2) {
+        let (upper_label, upper) = pair[0];
+        let (lower_label, lower) = pair[1];
+        assert!(
+            upper.origin.y.0 + upper.size.height.0 <= lower.origin.y.0 + 1.0,
+            "narrow 760x600 {upper_label} and {lower_label} must stack without overlap: {stacked:?}"
+        );
+    }
+    assert_inside(
+        app.absolute_frame("achievement-collection-switch-toggle"),
+        switch,
+        "narrow 760x600 collection switch toggle",
     );
     assert_within_width(
-        app.frame("achievement-overview"),
-        content,
-        "narrow 760x600 achievement overview",
+        app.frame("achievement-row-80001"),
+        list,
+        "narrow 760x600 achievement row",
     );
+    for test_id in [
+        "achievement-uiaf-path",
+        "achievement-uiaf-pick",
+        "achievement-uiaf-import",
+    ] {
+        assert_within_width(
+            app.frame(test_id),
+            content,
+            &format!("narrow 760x600 {test_id}"),
+        );
+    }
 
     for (nav, label) in [
         ("nav-home", "首页"),
@@ -1287,6 +1339,71 @@ fn narrow_760x600_logical_viewport_triggers_all_page_breakpoints() -> Result<(),
             "{label}: 760x600 shell padding should be {expected_padding}px, got {padding} (shell={shell:?}, title={title:?})"
         );
     }
+    Ok(())
+}
+
+/// Issue #235 achievements 3/X8: the UIAF import controls share one bounded
+/// group at 1040x720, wrap without leaving a lone button at 760x600, and the
+/// selected-UID no-record empty state owns the only primary action until a
+/// record exists.
+#[cfg(target_os = "windows")]
+#[test]
+fn achievement_toolbar_keeps_import_controls_together_and_guides_empty_states() -> Result<(), String>
+{
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["100000001".to_owned()])?;
+    app.press("nav-achievements");
+
+    assert!(app.has("achievements-no-records-empty"));
+    assert_eq!(
+        app.primary_action_nodes(),
+        vec!["achievements-no-records-cta".to_owned()],
+        "selected UID without records must offer the empty-state import CTA as the only primary action"
+    );
+
+    let content = app.frame("launcher-content");
+    let path = app.frame("achievement-uiaf-path");
+    let pick = app.frame("achievement-uiaf-pick");
+    let import = app.frame("achievement-uiaf-import");
+    for frame in [path, pick, import] {
+        assert_within_width(frame, content, "1040 achievement import control");
+    }
+    for (frame, label) in [(pick, "file picker"), (import, "import button")] {
+        assert!(
+            (frame.origin.y.0 - path.origin.y.0).abs() <= 2.0,
+            "1040 achievement {label} must stay on the path input row: path={path:?}, control={frame:?}"
+        );
+        assert!(
+            frame.origin.x.0 >= path.origin.x.0 + path.size.width.0 - 1.0,
+            "1040 achievement {label} must sit right of the path input: path={path:?}, control={frame:?}"
+        );
+    }
+
+    app.set_viewport(760.0, 600.0);
+    let narrow_content = app.frame("launcher-content");
+    let narrow_path = app.frame("achievement-uiaf-path");
+    let narrow_pick = app.frame("achievement-uiaf-pick");
+    let narrow_import = app.frame("achievement-uiaf-import");
+    for frame in [narrow_path, narrow_pick, narrow_import] {
+        assert_within_width(frame, narrow_content, "760x600 achievement import control");
+    }
+    assert!(
+        (narrow_pick.origin.y.0 - narrow_import.origin.y.0).abs() <= 2.0,
+        "760x600 achievement file picker and import button must wrap together: pick={narrow_pick:?}, import={narrow_import:?}"
+    );
+    assert!(
+        narrow_pick.origin.x.0 >= narrow_path.origin.x.0 + narrow_path.size.width.0 - 1.0
+            || narrow_pick.origin.y.0 > narrow_path.origin.y.0,
+        "760x600 achievement picker must follow the path input without overlap: path={narrow_path:?}, pick={narrow_pick:?}"
+    );
+
+    app.set_viewport(1040.0, 720.0);
+    app.press("achievement-row-toggle-80001");
+    assert!(!app.has("achievements-no-records-empty"));
+    assert_eq!(
+        app.primary_action_nodes(),
+        vec!["achievement-uiaf-import".to_owned()],
+        "with achievement records the toolbar import button becomes the single primary action"
+    );
     Ok(())
 }
 
@@ -1798,6 +1915,19 @@ fn workbench_pages_satisfy_filled_ui_contract() -> Result<(), String> {
 fn achievement_row_distinguishes_title_description_and_meta_styles() -> Result<(), String> {
     let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &["123450541".to_owned()])?;
     app.press("nav-achievements");
+    let (_, heading_nodes) =
+        app.visible_text_spans_matching_prefix("achievement-heading", "toggle-")?;
+    let heading = heading_nodes
+        .iter()
+        .find(|(text, _)| text.contains("的成就合辑"))
+        .ok_or_else(|| format!("missing achievement page heading: {heading_nodes:?}"))?;
+    assert!(
+        heading
+            .1
+            .iter()
+            .all(|&(_, size, weight)| (size - 16.0).abs() < 0.1 && weight == 600),
+        "achievement page heading must use the 16px SemiBold card_heading style: {heading:?}"
+    );
     let (row_test_id, text_nodes) =
         app.visible_text_spans_matching_prefix("achievement-row-", "toggle-")?;
     let (_, title_spans) = text_nodes

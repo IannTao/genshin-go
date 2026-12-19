@@ -1,12 +1,14 @@
 mod progress;
 pub(crate) use genshin_go_core::achievements::*;
 
-use crate::archive_json::file_button_labeled;
+use crate::archive_json::{file_button_labeled, json_file_action};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use archive::Archive;
-use genshin_go_ui::components::{button, focusable_button, path_input};
+use genshin_go_ui::components::{
+    action_row, button, focusable_button, form_stack, path_input, primary_focusable_button,
+};
 use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::MUTED_INK;
@@ -14,7 +16,7 @@ use genshin_go_ui::typography::control_text;
 use nsh_core::element::open_url;
 use nsh_core::prelude::*;
 use std::cell::Cell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -47,6 +49,25 @@ impl ImportControls {
         self.message.set(None);
     }
 
+    fn handle_pick(&self, profile: Signal<Profile>, result: Result<PathBuf, String>) {
+        match result {
+            Ok(path) => {
+                self.set_path(path.to_string_lossy().into_owned());
+                self.load(profile);
+            }
+            Err(error) => {
+                log::warn!("选择 UIAF 文件失败：{error}");
+                self.message
+                    .set(Some(Notice::danger("无法打开文件选择窗口，请稍后重试。")));
+            }
+        }
+    }
+
+    fn pick_action(&self, profile: Signal<Profile>) -> impl Fn() + 'static {
+        let controls = self.clone();
+        json_file_action("UIAF", move |result| controls.handle_pick(profile, result))
+    }
+
     fn load(&self, profile: Signal<Profile>) {
         if self.pending.get_untracked().is_some() {
             self.pending.set(None);
@@ -55,7 +76,7 @@ impl ImportControls {
         let path = path.trim().trim_matches('"');
         if path.is_empty() {
             self.message
-                .set(Some(Notice::warning("请先选择 UIAF JSON 文件")));
+                .set(Some(Notice::warning("请先选择 UIAF 文件")));
             return;
         }
         match Archive::read(Path::new(path)) {
@@ -108,49 +129,42 @@ impl ImportControls {
         }
     }
 
-    fn file_input(&self, profile: Signal<Profile>) -> impl IntoElement {
+    fn file_input(&self, profile: Signal<Profile>, primary: bool) -> View {
         let path = self.path;
         let edit = self.clone();
-        let browse = self.clone();
+        let picker = self.clone();
         let load = self.clone();
         let read_handle = self.read_handle.clone();
-        let (read_button, handle) =
-            focusable_button("读取 UIAF 文件", move |_| load.load(profile));
+        let (import_button, handle) = if primary {
+            primary_focusable_button("导入 UIAF", move |_| load.load(profile))
+        } else {
+            focusable_button("导入 UIAF", move |_| load.load(profile))
+        };
         read_handle.set(handle);
-        view()
-            .flex_1()
-            .min_w(px(220.0))
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
+        action_row()
+            .test_id("achievement-import-group")
             .child(
-                path_input()
-                    .test_id("uiaf-file")
-                    .label("UIAF JSON 文件路径")
-                    .placeholder("UIAF JSON 文件路径")
-                    .value(move || path.get())
-                    .on_change(move |value: &str| edit.set_path(value.to_owned()))
+                view()
+                    .test_id("achievement-uiaf-path")
                     .flex_1()
-                    .min_w(px(160.0)),
+                    .min_w(px(180.0))
+                    .max_w(px(520.0))
+                    .child(
+                        path_input()
+                            .test_id("uiaf-file")
+                            .label("UIAF 文件路径")
+                            .placeholder("UIAF 文件路径")
+                            .value(move || path.get())
+                            .on_change(move |value: &str| edit.set_path(value.to_owned())),
+                    ),
             )
-            .child(file_button_labeled(
-                "导入 UIAF",
-                "UIAF",
-                move |result| match result {
-                    Ok(path) => {
-                        browse.set_path(path.to_string_lossy().into_owned());
-                        browse.load(profile);
-                    }
-                    Err(error) => {
-                        log::warn!("选择 UIAF 文件失败：{error}");
-                        browse
-                            .message
-                            .set(Some(Notice::danger("无法打开文件选择窗口，请稍后重试。")));
-                    }
-                },
-            ))
-            .child(read_button)
+            .child(
+                file_button_labeled("选择文件…", "UIAF", move |result| {
+                    picker.handle_pick(profile, result);
+                })
+                .test_id("achievement-uiaf-pick"),
+            )
+            .child(import_button.test_id("achievement-uiaf-import"))
     }
 
     fn import_dialog(
@@ -291,45 +305,18 @@ pub(crate) fn section(context: AchievementsContext) -> View {
         open_profile: open_profile.clone(),
         read_handle: Rc::new(Cell::new(None)),
     };
-    let export_db = db.clone();
-    let export_message = progress_message;
-    let current_profile = profile;
+    let bar_controls = controls.clone();
+    let start_import_pick = controls.pick_action(profile);
+    let start_import: Rc<dyn Fn()> = Rc::new(move || start_import_pick());
     view()
         .gap_3()
-        .child(
-            view()
-                .test_id("achievement-operation-bar")
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    control_text(move || {
-                        current_profile.get().active_uid.map_or_else(
-                            || "尚未选择游戏 UID".into(),
-                            |uid| format!("当前游戏 UID：{uid}"),
-                        )
-                    })
-                    .tabular_nums(),
-                )
-                .child(button("UIAF v1.1 格式规范", move || {
-                    spawn(async move {
-                        if !open_url("https://uigf.org/zh/standards/uiaf.html").await {
-                            import_message.set(Some(Notice::warning(
-                                "无法打开浏览器，请检查默认浏览器设置后重试。",
-                            )));
-                        }
-                    });
-                }))
-                .child(button("导出 UIAF v1.1", move || {
-                    let Some(uid) = current_profile.get_untracked().active_uid else {
-                        export_message.set(Some((String::new(), danger("请先选择游戏 UID"))));
-                        return;
-                    };
-                    export_uid(&export_db, &uid, export_message);
-                }))
-                .child(controls.file_input(profile)),
-        )
+        .child(operation_bar(
+            &bar_controls,
+            &db,
+            profile,
+            revision,
+            progress_message,
+        ))
         .child(dynamic({
             let controls = controls.clone();
             move || {
@@ -347,7 +334,7 @@ pub(crate) fn section(context: AchievementsContext) -> View {
             progress_message
                 .get()
                 .filter(|(uid, _)| {
-                    uid.is_empty() || current_profile.get().active_uid.as_deref() == Some(uid)
+                    uid.is_empty() || profile.get().active_uid.as_deref() == Some(uid)
                 })
                 .map(|(_, notice)| notice_banner(&notice))
         }))
@@ -359,6 +346,72 @@ pub(crate) fn section(context: AchievementsContext) -> View {
             message: progress_message,
             open_profile,
             encyclopedia,
+            start_import,
+        }))
+}
+
+fn operation_bar(
+    controls: &ImportControls,
+    db: &LocalDb,
+    profile: Signal<Profile>,
+    revision: Signal<u64>,
+    export_message: Signal<Option<(String, Notice)>>,
+) -> View {
+    let import_message = controls.message;
+    let import_controls = controls.clone();
+    let export_db = db.clone();
+    let records_db = db.clone();
+    form_stack()
+        .test_id("achievement-operation-bar")
+        .child(
+            action_row()
+                .child(
+                    control_text(move || {
+                        profile.get().active_uid.map_or_else(
+                            || "尚未选择游戏 UID".into(),
+                            |uid| format!("当前游戏 UID：{uid}"),
+                        )
+                    })
+                    .tabular_nums(),
+                )
+                .child(view().flex_1().min_w(px(0.0)))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            button("UIAF 规范", move || {
+                                spawn(async move {
+                                    if !open_url("https://uigf.org/zh/standards/uiaf.html").await {
+                                        import_message.set(Some(Notice::warning(
+                                            "无法打开浏览器，请检查默认浏览器设置后重试。",
+                                        )));
+                                    }
+                                });
+                            })
+                            .test_id("achievement-uiaf-spec"),
+                        )
+                        .child(
+                            button("导出 UIAF", move || {
+                                let Some(uid) = profile.get_untracked().active_uid else {
+                                    export_message
+                                        .set(Some((String::new(), danger("请先选择游戏 UID"))));
+                                    return;
+                                };
+                                export_uid(&export_db, &uid, export_message);
+                            })
+                            .test_id("achievement-uiaf-export"),
+                        ),
+                ),
+        )
+        .child(dynamic(move || {
+            let active_uid = profile.get().active_uid;
+            let _revision = revision.get();
+            let primary = active_uid.is_some_and(|uid| {
+                store::records(&records_db, &uid).is_ok_and(|records| !records.is_empty())
+            });
+            import_controls.file_input(profile, primary)
         }))
 }
 
@@ -367,7 +420,7 @@ fn export_uid(db: &LocalDb, uid: &str, message: Signal<Option<(String, Notice)>>
         .app_data()
         .bucket_dir(crate::local_db::ArchiveBucket::AchievementExports);
     let notice = match store::export(db, uid, &folder) {
-        Ok(path) => Notice::success(format!("UID {uid} 的 UIAF v1.1 已导出：{}", path.display())),
+        Ok(path) => Notice::success(format!("UID {uid} 的 UIAF 已导出：{}", path.display())),
         Err(error) => danger(format!("导出失败：{error}")),
     };
     message.set(Some((uid.to_owned(), notice)));
