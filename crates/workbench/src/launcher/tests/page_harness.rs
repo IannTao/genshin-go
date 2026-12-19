@@ -23,14 +23,17 @@ use genshin_go_ui::spacing::{NARROW_CONTENT_WIDTH, SPACE_7};
 use genshin_go_ui::tokens::{INK, PAPER};
 use nsh_core::{
     ApproxTextEngine, Bounds, Color, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
-    Points, ViewKind, element::Root, prelude::*,
+    PayloadValue, Points, ROOT_ID, ViewKind,
+    element::Root,
+    keymap::{KeyMatch, Keymap, Keystroke},
+    prelude::*,
 };
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU32, AtomicU64, Ordering},
     },
     time::{Duration, UNIX_EPOCH},
@@ -78,6 +81,7 @@ pub(crate) struct PageHarness {
     disabled_nodes: HashSet<NodeId>,
     opacities: HashMap<NodeId, f32>,
     text_spans: HashMap<NodeId, Vec<TextSpanStyle>>,
+    keymap: Option<Arc<Keymap>>,
 }
 
 type TextSpanStyle = (Color, f32, u16);
@@ -112,6 +116,7 @@ impl PageHarness {
             disabled_nodes: HashSet::new(),
             opacities: HashMap::new(),
             text_spans: HashMap::new(),
+            keymap: None,
         };
         harness.sync();
         harness
@@ -215,6 +220,9 @@ impl PageHarness {
                     self.opacities.remove(&id);
                     self.text_spans.remove(&id);
                 }
+                MountItem::Keymap(keymap) => {
+                    self.keymap = Some(keymap);
+                }
                 _ => {}
             }
         }
@@ -242,6 +250,28 @@ impl PageHarness {
             "node {test_id} did not handle press"
         );
         self.sync();
+    }
+
+    pub(crate) fn press_key(&mut self, key: &str) -> Result<(), String> {
+        let keystroke = Keystroke::parse_with(key, false)
+            .map_err(|error| format!("invalid keystroke {key}: {error}"))?;
+        let keymap = self
+            .keymap
+            .as_ref()
+            .ok_or_else(|| "missing keymap in mounted tree".to_owned())?;
+        let binding_id = match keymap.find(keystroke, false, false) {
+            KeyMatch::Fire(id) | KeyMatch::Notify(id) => id,
+            other => return Err(format!("keystroke {key} did not match binding: {other:?}")),
+        };
+        let payload = EventPayload::Value(PayloadValue::Number(f64::from(binding_id)));
+        if !self
+            .core
+            .component_event(ROOT_ID, EventKind::KeyCommand, &payload)
+        {
+            return Err(format!("keystroke {key} was not handled by root"));
+        }
+        self.sync();
+        Ok(())
     }
 
     pub(crate) fn type_text(&mut self, test_id: &str, text: &str) {

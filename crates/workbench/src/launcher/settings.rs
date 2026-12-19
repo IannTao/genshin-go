@@ -22,13 +22,16 @@ use genshin_go_core::settings::{
     AppUpdateSettings, LauncherSettings, LogLevel, OnCloseBehavior, ThemePreference, WindowSettings,
 };
 use genshin_go_ui::components::{
-    BadgeTone, ConfirmDialogProps, action_button_with, action_row, alert_banner_with_id,
-    card_surface, compact_input, confirm_dialog, focusable_button, hairline,
-    pill_badge_with_text_id, reactive_action_button, reactive_primary_button_with, segment_button,
-    segmented_control, toggle_switch,
+    BadgeTone, ConfirmDialogProps, DisclosureProps, action_button_with, action_row,
+    alert_banner_with_id, card_surface, compact_input, confirm_dialog, disclosure_section,
+    focusable_button, hairline, pill_badge_with_text_id, reactive_action_button,
+    reactive_primary_button_with, segment_button, segmented_control, toggle_switch,
 };
+use genshin_go_ui::keyboard::{FocusGroup, create_focus_group, register_button_in_group};
 use genshin_go_ui::tokens::{ACCENT, BORDER, CONTROL, INK, MUTED_INK, Tone};
-use genshin_go_ui::typography::{body_text, card_heading, control_text, meta_text, muted_text};
+use genshin_go_ui::typography::{
+    body_text, card_heading, control_text, item_title, meta_text, muted_text,
+};
 use nsh_base::progress;
 use nsh_core::prelude::*;
 use std::{path::PathBuf, rc::Rc};
@@ -238,12 +241,47 @@ fn settings_card(title: &'static str, description: Option<&'static str>, control
         .child(controls)
 }
 
+/// Stacks settings rows into one card with hairline separators between rows.
+fn settings_rows(rows: impl IntoIterator<Item = View>) -> View {
+    let mut rows = rows.into_iter();
+    let mut container = view().w_full().min_w(px(0.0)).gap_3();
+    if let Some(first) = rows.next() {
+        container = container.child(first);
+        for row in rows {
+            container = container.child(hairline()).child(row);
+        }
+    }
+    container
+}
+
+/// Builds one labeled settings form row aligned to the shared property-line spine.
+fn settings_row(label: &'static str, control: View) -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(muted_text(label).w(px(120.0)).flex_shrink_0())
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .child(control),
+        )
+}
+
 fn settings_tab(
     test_id: &'static str,
     indicator_id: &'static str,
     label: &'static str,
     selected: impl Fn() -> bool + Copy + 'static,
     action: impl Fn() + 'static,
+    group: Option<FocusGroup>,
 ) -> View {
     let button = view()
         .test_id(test_id)
@@ -251,6 +289,7 @@ fn settings_tab(
         .gap_2()
         .role(AccessibilityRole::Tab)
         .label(label)
+        .cursor_pointer()
         .accessibility_state(move || AccessibilityState {
             selected: selected(),
             ..Default::default()
@@ -276,7 +315,7 @@ fn settings_tab(
                     }
                 }),
         );
-    genshin_go_ui::keyboard::register_button(button, Rc::new(action), None).0
+    register_button_in_group(button, Rc::new(action), None, group).0
 }
 
 #[expect(
@@ -373,7 +412,6 @@ fn window_size_controls(preferences: PreferencesController) -> View {
         .w_full()
         .min_w(px(0.0))
         .gap_2()
-        .child(muted_text("窗口大小"))
         .child(segmented_control(presets))
         .child(
             view()
@@ -404,11 +442,15 @@ fn window_size_controls(preferences: PreferencesController) -> View {
         }))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one startup and permissions card keeps login item, window size, and administrator controls together"
+)]
 fn startup_settings_card(
     preferences: PreferencesController,
     desktop: Option<Rc<dyn DesktopHost>>,
 ) -> View {
-    let login = LoginItemController::new(desktop);
+    let login = LoginItemController::new(desktop.clone());
     login.mount();
 
     let refresh_action = login.clone();
@@ -422,7 +464,7 @@ fn startup_settings_card(
 
     let toggle_state = login.clone();
     let toggle_action = login.clone();
-    let toggle = toggle_switch(
+    let login_toggle = toggle_switch(
         "startup-launch-at-login",
         "开机自启",
         move || toggle_state.enabled(),
@@ -431,79 +473,8 @@ fn startup_settings_card(
     .0;
     let login_status = login.clone();
 
-    settings_card(
-        "启动与窗口",
-        None,
-        view()
-            .w_full()
-            .min_w(px(0.0))
-            .gap_3()
-            .child(detail_row(
-                "启动后行为",
-                "startup-after-launch",
-                || "显示首页".to_owned(),
-            ))
-            .child(muted_text("关闭窗口时"))
-            .child(segmented_control([
-                segment_button(
-                    "startup-close-quit",
-                    "退出应用",
-                    move || preferences.close_behavior() == OnCloseBehavior::Quit,
-                    move || {
-                        preferences.set_close_behavior(OnCloseBehavior::Quit);
-                    },
-                ),
-                segment_button(
-                    "startup-close-tray",
-                    "最小化到托盘",
-                    move || preferences.close_behavior() == OnCloseBehavior::Tray,
-                    move || {
-                        preferences.set_close_behavior(OnCloseBehavior::Tray);
-                    },
-                ),
-            ]))
-            .child(muted_text(move || match preferences.close_behavior() {
-                OnCloseBehavior::Quit => "关闭主窗口即结束应用。".to_owned(),
-                OnCloseBehavior::Tray => {
-                    "关闭主窗口会隐藏到托盘；托盘菜单的“显示主窗口”和“退出”可恢复或结束应用。"
-                        .to_owned()
-                }
-            }))
-            .child(window_size_controls(preferences))
-            .child(
-                view()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_3()
-                    .child(body_text("开机自启").text_color(INK))
-                    .child(toggle),
-            )
-            .child(dynamic(move || match login_status.message() {
-                Some(notice) => {
-                    Some(notice_banner_with_id("startup-login-status", &notice).into_element())
-                }
-                None => Some(
-                    muted_text(login_status.status_text().to_owned())
-                        .test_id("startup-login-status")
-                        .into_element(),
-                ),
-            }))
-            .child(action_row().child(refresh_button))
-            .child(meta_text(
-                "开机自启直接读取系统登录项；切换回窗口或点击“刷新状态”时重新读取。",
-            )),
-    )
-}
-
-fn administrator_settings_card(
-    preferences: PreferencesController,
-    desktop: Option<Rc<dyn DesktopHost>>,
-) -> View {
     let toggle_desktop = desktop.clone();
-    let toggle = toggle_switch(
+    let admin_toggle = toggle_switch(
         "startup-launch-as-admin",
         "以管理员身份启动",
         move || preferences.launch_as_admin_enabled(),
@@ -535,41 +506,127 @@ fn administrator_settings_card(
     );
     let restart_button = restart_button.test_id("startup-admin-restart");
 
+    let startup_rows = settings_rows([
+        settings_row(
+            "启动后行为",
+            view()
+                .test_id("startup-after-launch")
+                .child(body_text("显示首页").text_color(INK)),
+        ),
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
+            .child(settings_row(
+                "关闭窗口时",
+                segmented_control([
+                    segment_button(
+                        "startup-close-quit",
+                        "退出应用",
+                        move || preferences.close_behavior() == OnCloseBehavior::Quit,
+                        move || {
+                            preferences.set_close_behavior(OnCloseBehavior::Quit);
+                        },
+                    ),
+                    segment_button(
+                        "startup-close-tray",
+                        "最小化到托盘",
+                        move || preferences.close_behavior() == OnCloseBehavior::Tray,
+                        move || {
+                            preferences.set_close_behavior(OnCloseBehavior::Tray);
+                        },
+                    ),
+                ]),
+            ))
+            .child(muted_text(move || match preferences.close_behavior() {
+                OnCloseBehavior::Quit => "关闭主窗口即结束应用。".to_owned(),
+                OnCloseBehavior::Tray => {
+                    "关闭主窗口会隐藏到托盘，可在托盘菜单恢复或退出。".to_owned()
+                }
+            })),
+        settings_row("窗口大小", window_size_controls(preferences)),
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
+            .child(settings_row("开机自启", login_toggle))
+            .child(dynamic(move || match login_status.message() {
+                Some(notice) => {
+                    Some(notice_banner_with_id("startup-login-status", &notice).into_element())
+                }
+                None => Some(
+                    muted_text(login_status.status_text().to_owned())
+                        .test_id("startup-login-status")
+                        .into_element(),
+                ),
+            }))
+            .child(action_row().child(refresh_button))
+            .child(meta_text(
+                "切换回窗口或点击“刷新状态”时会重新读取系统登录项。",
+            )),
+    ]);
+
+    let admin_section = view()
+        .w_full()
+        .min_w(px(0.0))
+        .gap_3()
+        .child(item_title("管理员权限"))
+        .child(muted_text(
+            "手动启动时若当前不是管理员，会通过 Windows UAC 提权重启；适合写入 Program Files 下的游戏目录。",
+        ))
+        .child(settings_row("以管理员身份启动", admin_toggle))
+        .child(dynamic(move || match preferences.launch_as_admin_notice() {
+            Some(notice) => Some(
+                notice_banner_with_id("startup-admin-status", &notice).into_element(),
+            ),
+            None => Some(
+                muted_text(preferences.launch_as_admin_status_text(status_desktop.as_deref()))
+                    .test_id("startup-admin-status")
+                    .into_element(),
+            ),
+        }))
+        .child(action_row().child(restart_button));
+
+    let learn_more = disclosure_section(
+        DisclosureProps {
+            toggle_test_id: "settings-startup-learn-more-toggle",
+            content_test_id: "settings-startup-learn-more",
+            title: "了解更多".into(),
+            summary: None,
+            default_open: false,
+        },
+        || {
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .gap_2()
+                .child(item_title("开机自启"))
+                .child(muted_text(
+                    "隔离数据目录或开发宿主下不会注册系统登录项，需在真实数据目录的打包独立应用中使用。",
+                ))
+                .child(item_title("管理员权限"))
+                .child(muted_text(
+                    "手动启动会保留原命令行参数与工作目录；已是管理员时不会重复提示，UAC 被拒绝或失败时保留当前普通权限实例且不会自动反复弹窗。",
+                ))
+                .child(muted_text(
+                    "开机自启登录项本身不提权：登录启动时保持普通权限，不会在登录时弹出 UAC；手动启动或点击“以管理员身份重启”才会请求管理员权限。游戏修复失败时的“以管理员身份重启启动器”提示与此开关共用同一套提权逻辑。",
+                ))
+        },
+    );
+
     settings_card(
-        "管理员权限",
-        Some("开启后，手动启动启动器时若当前不是管理员，会通过 Windows UAC 提示以管理员身份重新打开（保留原命令行参数与工作目录）；适合写入 Program Files 下的游戏目录。已是管理员时不会重复提示，UAC 被拒绝或失败时保留当前普通权限实例且不会自动反复弹窗。"),
+        "启动与窗口",
+        None,
         view()
             .w_full()
             .min_w(px(0.0))
             .gap_3()
-            .child(
-                view()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_3()
-                    .child(body_text("以管理员身份启动").text_color(INK))
-                    .child(toggle),
-            )
-            .child(dynamic(move || match preferences.launch_as_admin_notice() {
-                Some(notice) => Some(
-                    notice_banner_with_id("startup-admin-status", &notice).into_element(),
-                ),
-                None => Some(
-                    muted_text(
-                        preferences.launch_as_admin_status_text(status_desktop.as_deref()),
-                    )
-                    .test_id("startup-admin-status")
-                    .into_element(),
-                ),
-            }))
-            .child(action_row().child(restart_button))
-            .child(muted_text(
-                "开机自启登录项本身不提权：登录启动时保持普通权限，不会在登录时弹出 UAC；手动启动或点击“以管理员身份重启”才会请求管理员权限。游戏修复失败时的“以管理员身份重启启动器”提示与此开关共用同一套提权逻辑。",
-            )),
+            .child(startup_rows)
+            .child(hairline())
+            .child(admin_section)
+            .child(learn_more),
     )
+    .test_id("settings-card-startup")
 }
 
 #[expect(
@@ -590,67 +647,62 @@ fn general_settings(
                 .as_ref()
                 .map(|notice| notice_banner_with_id("settings-notice", notice))
         }))
-        .child(settings_card(
-            "界面主题",
-            None,
-            segmented_control([
-                segment_button(
-                    "theme-option-system",
-                    "跟随系统",
-                    move || preferences.theme_preference() == ThemePreference::System,
-                    move || preferences.set_theme(ThemePreference::System),
-                ),
-                segment_button(
-                    "theme-option-light",
-                    "浅色",
-                    move || preferences.theme_preference() == ThemePreference::Light,
-                    move || preferences.set_theme(ThemePreference::Light),
-                ),
-                segment_button(
-                    "theme-option-dark",
-                    "深色",
-                    move || preferences.theme_preference() == ThemePreference::Dark,
-                    move || preferences.set_theme(ThemePreference::Dark),
-                ),
-            ]),
-        ))
-        .child(settings_card(
-            "左侧导航",
-            None,
-            segmented_control([
-                segment_button(
-                    "sidebar-option-expanded",
-                    "展开",
-                    move || !preferences.is_collapsed(),
-                    move || preferences.set_sidebar_collapsed(false),
-                ),
-                segment_button(
-                    "sidebar-option-collapsed",
-                    "仅图标",
-                    move || preferences.is_collapsed(),
-                    move || preferences.set_sidebar_collapsed(true),
-                ),
-            ]),
-        ))
-        .child(settings_card(
-            "语言",
-            None,
-            view()
-                .w_full()
-                .min_w(px(0.0))
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_3()
-                .child(muted_text("界面语言").w(px(96.0)).flex_shrink_0())
-                .child(
-                    view()
-                        .test_id("settings-language")
-                        .child(body_text("简体中文").text_color(INK)),
-                ),
-        ))
+        .child(
+            settings_card(
+                "外观与界面",
+                None,
+                settings_rows([
+                    settings_row(
+                        "界面主题",
+                        segmented_control([
+                            segment_button(
+                                "theme-option-system",
+                                "跟随系统",
+                                move || preferences.theme_preference() == ThemePreference::System,
+                                move || preferences.set_theme(ThemePreference::System),
+                            ),
+                            segment_button(
+                                "theme-option-light",
+                                "浅色",
+                                move || preferences.theme_preference() == ThemePreference::Light,
+                                move || preferences.set_theme(ThemePreference::Light),
+                            ),
+                            segment_button(
+                                "theme-option-dark",
+                                "深色",
+                                move || preferences.theme_preference() == ThemePreference::Dark,
+                                move || preferences.set_theme(ThemePreference::Dark),
+                            ),
+                        ]),
+                    ),
+                    settings_row(
+                        "左侧导航",
+                        segmented_control([
+                            segment_button(
+                                "sidebar-option-expanded",
+                                "展开",
+                                move || !preferences.is_collapsed(),
+                                move || preferences.set_sidebar_collapsed(false),
+                            ),
+                            segment_button(
+                                "sidebar-option-collapsed",
+                                "仅图标",
+                                move || preferences.is_collapsed(),
+                                move || preferences.set_sidebar_collapsed(true),
+                            ),
+                        ]),
+                    ),
+                    settings_row(
+                        "语言",
+                        view()
+                            .test_id("settings-language")
+                            .child(body_text("简体中文").text_color(INK)),
+                    ),
+                ]),
+            )
+            .test_id("settings-card-appearance"),
+        )
         .child(startup_settings_card(preferences, desktop.clone()))
-        .child(administrator_settings_card(preferences, desktop.clone()))
         .child(data_cache_card(
             preferences,
             desktop.as_ref(),
@@ -898,7 +950,7 @@ fn reset_update_dialog(preferences: PreferencesController) -> impl IntoElement {
                 title: "确认重置更新状态？".into(),
                 body: "会删除更新状态文件，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。".into(),
                 cancel_label: "取消".into(),
-                accept_label: "确认重置".into(),
+                accept_label: "重置更新状态".into(),
                 destructive: false,
                 restore_to: preferences.advanced_reset_restore_target(),
             },
@@ -1129,7 +1181,7 @@ fn rollback_dialog(update: &AppUpdateController) -> impl IntoElement {
                 title: format!("回滚到 {previous}？").into(),
                 body: "回滚会用上一版本替换当前程序并重启，不会改动游戏记录、设置或数据库。".into(),
                 cancel_label: "取消".into(),
-                accept_label: "确认回滚".into(),
+                accept_label: "回滚".into(),
                 destructive: false,
                 restore_to: update.rollback_restore_target(),
             },
@@ -1490,7 +1542,7 @@ fn reset_encyclopedia_dialog(library: &LibraryController) -> nsh_core::element::
             title: "确认重置资料包缓存？".into(),
             body: "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。".into(),
             cancel_label: "取消".into(),
-            accept_label: "确认重置".into(),
+            accept_label: "重置资料包缓存".into(),
             destructive: true,
             restore_to: library.reset_restore_target(),
         },
@@ -1697,12 +1749,7 @@ fn license_entry(entry: &AboutLicense) -> View {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(
-                    control_text(entry.name)
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .font_weight(FontWeight::BOLD),
-                )
+                .child(item_title(entry.name).flex_1().min_w(px(0.0)))
                 .child(pill_badge_with_text_id(
                     entry.badge_test_id,
                     entry.badge,
@@ -1718,6 +1765,7 @@ pub(super) fn settings_page(
     desktop: Option<Rc<dyn DesktopHost>>,
 ) -> View {
     let tab = signal(SettingsTab::General);
+    let tab_group = create_focus_group();
     let tabs = view()
         .test_id("settings-tabs")
         .child(
@@ -1733,6 +1781,7 @@ pub(super) fn settings_page(
                     "常规",
                     move || tab.get() == SettingsTab::General,
                     move || tab.set(SettingsTab::General),
+                    tab_group,
                 ))
                 .child(settings_tab(
                     "settings-tab-update",
@@ -1740,6 +1789,7 @@ pub(super) fn settings_page(
                     "更新",
                     move || tab.get() == SettingsTab::Updates,
                     move || tab.set(SettingsTab::Updates),
+                    tab_group,
                 ))
                 .child(settings_tab(
                     "settings-tab-library",
@@ -1747,6 +1797,7 @@ pub(super) fn settings_page(
                     "资料库",
                     move || tab.get() == SettingsTab::Library,
                     move || tab.set(SettingsTab::Library),
+                    tab_group,
                 ))
                 .child(settings_tab(
                     "settings-tab-about",
@@ -1754,6 +1805,7 @@ pub(super) fn settings_page(
                     "关于",
                     move || tab.get() == SettingsTab::About,
                     move || tab.set(SettingsTab::About),
+                    tab_group,
                 )),
         )
         .child(hairline());

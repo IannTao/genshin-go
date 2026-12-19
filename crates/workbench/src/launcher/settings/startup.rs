@@ -30,9 +30,7 @@ fn status_text(view: LoginItemView) -> &'static str {
         LoginItemView::Loading => "正在读取 Windows 登录项…",
         LoginItemView::Enabled => "已开启：登录 Windows 后会自动启动 Genshin-Go。",
         LoginItemView::Disabled => "未开启。",
-        LoginItemView::Unavailable => {
-            "不可用：当前运行方式为开发宿主或隔离数据目录，只有真实数据目录下的打包独立应用可以设置。"
-        }
+        LoginItemView::Unavailable => "不可用：开发宿主或隔离数据目录不支持设置开机自启。",
     }
 }
 

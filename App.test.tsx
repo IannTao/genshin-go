@@ -315,6 +315,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   for (const name of ["theBowja/genshin-db", "SnapHutaoRemasteringProject/Snap.Metadata", "frzyc/genshin-optimizer", "DimbreathBot/AnimeGameData", "auto-artifactarium"]) {
     expect(app.texts()).toContain(name);
   }
+  expect(app.spanStyle("id:about-license-genshin-db >> text:theBowja/genshin-db").fontWeight).toBe(600);
   expect(app.texts().filter(t => t === "MIT License")).toHaveLength(4);
   expect(app.texts().filter(t => t === "数据致谢")).toHaveLength(1);
   expect(app.shows("id:about-license-anime-game-data")).toBe(true);

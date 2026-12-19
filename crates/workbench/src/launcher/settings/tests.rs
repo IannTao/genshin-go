@@ -305,6 +305,11 @@ fn update_tab_cards_fit_wide_narrow_themes_and_sidebar_states() -> Result<(), St
     assert!(app.has("update-rollback"));
     app.press("update-rollback");
     assert!(app.has("update-rollback-dialog"));
+    assert_eq!(
+        app.label("update-rollback-accept"),
+        "回滚",
+        "confirmation buttons must name the action without a redundant 确认 prefix"
+    );
     app.press("update-rollback-cancel");
     assert!(!app.has("update-rollback-dialog"));
 
@@ -385,6 +390,67 @@ fn assert_settings_tabs(app: &LayoutHarness, label: &str) -> Vec<(Bounds<Points>
         "{label}: every underline tab must share one row: {frames:?}"
     );
     frames
+}
+
+#[test]
+fn settings_tabs_support_roving_focus_with_arrow_keys() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+    app.press("settings-tab-general");
+
+    app.press_key("right")?;
+    app.press_key("enter")?;
+    assert!(
+        app.has("settings-updates"),
+        "Right arrow then Enter must activate the next settings tab"
+    );
+
+    app.press_key("left")?;
+    app.press_key("enter")?;
+    assert!(
+        app.has("settings-general"),
+        "Left arrow then Enter must activate the previous settings tab"
+    );
+
+    app.press("settings-tab-general");
+    app.press_key("left")?;
+    app.press_key("enter")?;
+    assert!(
+        app.has("settings-about"),
+        "Left arrow from the first tab must wrap to the last settings tab"
+    );
+
+    app.press_key("right")?;
+    app.press_key("enter")?;
+    assert!(
+        app.has("settings-general"),
+        "Right arrow from the last tab must wrap to the first settings tab"
+    );
+    Ok(())
+}
+
+#[test]
+fn general_settings_groups_fields_and_keeps_long_notes_collapsed() -> Result<(), String> {
+    let mut app = LayoutHarness::open(1040.0, 720.0, Vec::new(), None, &[])?;
+    app.press("nav-settings");
+
+    assert!(app.has("settings-card-appearance"));
+    assert!(app.has("settings-card-startup"));
+    assert!(!app.has("settings-startup-learn-more"));
+    assert!(
+        app.text("settings-startup-learn-more-toggle")
+            .contains("了解更多"),
+        "long explanations must sit behind a 了解更多 disclosure"
+    );
+
+    app.press("settings-startup-learn-more-toggle");
+    assert!(app.has("settings-startup-learn-more"));
+    let details = app.text("settings-startup-learn-more");
+    assert!(details.contains("保留原命令行参数与工作目录"), "{details}");
+    assert!(details.contains("不会自动反复弹窗"), "{details}");
+    assert!(details.contains("登录启动时保持普通权限"), "{details}");
+    assert!(details.contains("隔离数据目录"), "{details}");
+    Ok(())
 }
 
 #[test]
@@ -1087,6 +1153,11 @@ fn general_log_controls_stay_local_and_advanced_options_are_collapsed() -> Resul
 
     app.press("settings-reset-update-state");
     assert!(app.has("update-state-reset-dialog"));
+    assert_eq!(
+        app.label("update-state-reset-confirm"),
+        "重置更新状态",
+        "confirmation buttons must name the action without a redundant 确认 prefix"
+    );
     app.press("update-state-reset-confirm");
     assert!(!app.root.0.join("updates/state.json").exists());
     assert!(app.root.0.join("updates/1.0.1.zip").is_file());
