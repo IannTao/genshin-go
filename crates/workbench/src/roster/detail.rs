@@ -7,8 +7,9 @@ use crate::{
     local_db::LocalDb,
     presets::{Slot, auto_wear::AutoWearSession},
 };
-use genshin_go_ui::components::{action_button, action_row};
-use genshin_go_ui::typography::{body_text, control_text, muted_text};
+use genshin_go_ui::components::{action_button, action_row, tone_badge};
+use genshin_go_ui::tokens::Tone;
+use genshin_go_ui::typography::{card_heading, control_text, detail_title, item_title, muted_text};
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -124,12 +125,14 @@ pub(super) fn character(
     uid: &str,
     character: &Character,
     roster: &[Character],
+    roster_source_ms: i64,
     data: Option<&Data>,
     open_library: &Rc<dyn Fn(EntryRef)>,
     game_proxy: &GameProxyAccess,
     auto_wear: &AutoWearSession,
     encyclopedia: Option<Encyclopedia>,
     preset_signals: &PresetSignals,
+    open_home: Option<Rc<dyn Fn()>>,
     back: impl Fn() + 'static,
 ) -> View {
     let identity = describe(character, data);
@@ -142,13 +145,19 @@ pub(super) fn character(
             view()
                 .gap_1()
                 .child(
-                    view().test_id("profile-character-detail-name").child(
-                        control_text(format!("角色详情：{}", identity.name))
-                            .font_weight(FontWeight::BOLD),
-                    ),
+                    view()
+                        .test_id("profile-character-detail-name")
+                        .child(detail_title(format!("角色详情：{}", identity.name))),
                 )
                 .child(muted_text(format!("UID {uid} · 已拥有角色快照")).tabular_nums()),
         )
+        .child(super::ui::snapshot_status(
+            "profile-character-detail-status-strip",
+            "profile-character-detail-resync",
+            "内置抓包",
+            roster_source_ms,
+            open_home,
+        ))
         .child(
             view()
                 .gap_1()
@@ -202,7 +211,7 @@ fn proxy_section(status: &crate::game_proxy::GameProxyStatus) -> View {
     let mut section = view()
         .test_id("profile-character-detail-proxy")
         .gap_1()
-        .child(body_text("游戏内代理").font_weight(FontWeight::BOLD))
+        .child(card_heading("游戏内代理"))
         .child(labeled(
             "profile-character-detail-proxy-status",
             format!("状态：{}", status.label()),
@@ -227,7 +236,7 @@ fn artifacts(
     let mut section = view()
         .test_id("profile-character-detail-artifacts")
         .gap_2()
-        .child(control_text("当前圣遗物（最近快照）").font_weight(FontWeight::BOLD));
+        .child(card_heading("当前圣遗物（最近快照）"));
     let (captured_at, artifacts, artifact_error) = match equipped_artifacts(db, uid, &character.key)
     {
         Ok(Some(snapshot)) => (Some(snapshot.captured_at), snapshot.artifacts, None),
@@ -245,13 +254,26 @@ fn artifacts(
             local_db(&error)
         ))));
     } else if let Some(captured_at) = captured_at {
-        section = section.child(labeled(
-            "profile-character-detail-artifact-time",
-            format!(
-                "采集时间：{}",
-                crate::inventory::archive::CaptureTime::format_display(&captured_at)
-            ),
-        ));
+        let time = crate::profile::snapshot_time_from_raw(&captured_at);
+        let content = time.as_ref().map_or_else(
+            || {
+                format!(
+                    "采集时间：{}",
+                    crate::inventory::archive::CaptureTime::format_display(&captured_at)
+                )
+            },
+            |time| format!("采集时间：{} · {}", time.display, time.relative),
+        );
+        let mut row = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(labeled("profile-character-detail-artifact-time", content));
+        if time.as_ref().is_some_and(|time| time.stale) {
+            row = row.child(tone_badge("数据已过期", Tone::Warning));
+        }
+        section = section.child(row);
     } else {
         section = section.child(labeled(
             "profile-character-detail-artifact-empty",
@@ -280,26 +302,24 @@ fn artifacts(
         .refreshed()
         .filter(|refreshed| refreshed.character_guid == identity(character))
     {
-        section = section
-            .child(control_text("穿戴后实时装备").font_weight(FontWeight::BOLD))
-            .children(
-                crate::game_proxy::protocol::ArtifactSlot::ALL
-                    .into_iter()
-                    .map(|slot| {
-                        let content = refreshed
-                            .slots
-                            .iter()
-                            .find(|equipped| equipped.slot == slot)
-                            .map_or_else(
-                                || format!("{} · 空位", slot.label()),
-                                |_| format!("{} · 已装备", slot.label()),
-                            );
-                        labeled(
-                            &format!("profile-character-detail-refreshed-{}", slot.key()),
-                            content,
-                        )
-                    }),
-            );
+        section = section.child(item_title("穿戴后实时装备")).children(
+            crate::game_proxy::protocol::ArtifactSlot::ALL
+                .into_iter()
+                .map(|slot| {
+                    let content = refreshed
+                        .slots
+                        .iter()
+                        .find(|equipped| equipped.slot == slot)
+                        .map_or_else(
+                            || format!("{} · 空位", slot.label()),
+                            |_| format!("{} · 已装备", slot.label()),
+                        );
+                    labeled(
+                        &format!("profile-character-detail-refreshed-{}", slot.key()),
+                        content,
+                    )
+                }),
+        );
     }
     section
 }

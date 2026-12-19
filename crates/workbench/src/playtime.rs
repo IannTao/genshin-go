@@ -14,16 +14,16 @@ use crate::local_db::LocalDb;
 use chrono::Datelike;
 use genshin_go_ui::components::{
     ConfirmDialogProps, DisclosureProps, DotSize, ProgressSize, ProgressTone, StatusTone,
-    action_button_with, card_surface, confirm_dialog, disclosure_section_with, progress_bar,
-    reactive_tone_badge, status_dot,
+    action_button_with, action_row, card_surface, confirm_dialog, disclosure_section_with,
+    hairline, progress_bar, reactive_tone_badge, status_dot,
 };
 use genshin_go_ui::keyboard::FocusHandle;
+use genshin_go_ui::motion;
 use genshin_go_ui::tokens::{
-    ACCENT, BORDER, CONTROL, DANGER_BG, DANGER_BORDER, DANGER_INK, INK, MUTED_INK, NAV_ACTIVE_BG,
-    SURFACE, Tone,
+    ACCENT, BORDER, BUTTON_PRESS_BG, CARD_HOVER_BG, INK, MUTED_INK, NAV_ACTIVE_BG, SURFACE, Tone,
 };
 use genshin_go_ui::typography::{
-    body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
+    body_text, card_heading, control_text, eyebrow_text, item_title, meta_text, muted_text,
 };
 use nsh_core::element::{desktop::on_app_quit, timer};
 use nsh_core::prelude::*;
@@ -105,18 +105,16 @@ impl PlaytimeBoard {
         )
     }
 
-    fn summary_label(&self) -> String {
+    fn summary_parts(&self) -> (String, Option<String>) {
         match self.live {
-            Some(live) => format!(
-                "游戏中 · 本次已玩 {}（累计 {}）",
-                format_duration(live.active.as_secs()),
-                self.total_label()
+            Some(live) => (
+                format!("本次已玩 {}", format_duration(live.active.as_secs())),
+                Some(format!("累计 {}", self.total_label())),
             ),
-            None if self.summary.total == 0 => "累计游玩 0 分钟".into(),
-            None => format!(
-                "累计游玩 {} · 今日 {}",
-                self.total_label(),
-                self.today_label()
+            None if self.summary.total == 0 => ("累计游玩 0 分".into(), None),
+            None => (
+                format!("累计游玩 {}", self.total_label()),
+                Some(format!("今日 {}", self.today_label())),
             ),
         }
     }
@@ -349,19 +347,21 @@ fn format_local(seconds: u64, offset: i32, pattern: &str) -> String {
 }
 
 /// Formats effective seconds for every playtime surface.
+///
+/// DESIGN.md §06.4 requires the compact `X 小时 Y 分` / `< 1 分` wording.
 pub(crate) fn format_duration(seconds: u64) -> String {
     if seconds == 0 {
-        return "0 分钟".into();
+        return "0 分".into();
     }
     if seconds < 60 {
-        return "< 1 分钟".into();
+        return "< 1 分".into();
     }
     let hours = seconds / 3_600;
     let minutes = seconds % 3_600 / 60;
     if hours == 0 {
-        format!("{minutes} 分钟")
+        format!("{minutes} 分")
     } else {
-        format!("{hours} 小时 {minutes} 分钟")
+        format!("{hours} 小时 {minutes} 分")
     }
 }
 
@@ -692,6 +692,7 @@ impl PlaytimeSession {
     pub(crate) fn summary(&self, open: impl Fn() + 'static) -> View {
         let board = self.board;
         let running = move || board.with(PlaytimeBoard::running);
+        let press_scale = motion::press_scale();
         let (summary, _) = genshin_go_ui::keyboard::register_button(
             view()
                 .test_id("home-playtime-summary")
@@ -704,21 +705,74 @@ impl PlaytimeSession {
                 .items_center()
                 .gap_2()
                 .role(AccessibilityRole::Button)
+                .cursor_pointer()
                 .bg(move || if running() { NAV_ACTIVE_BG } else { SURFACE })
                 .border_1()
                 .border_color(move || if running() { ACCENT } else { BORDER })
+                .transition()
+                .duration(motion::duration(motion::PRESS_MS))
+                .ease_out()
+                .hover(move |style| {
+                    style
+                        .bg(if running() {
+                            NAV_ACTIVE_BG
+                        } else {
+                            CARD_HOVER_BG
+                        })
+                        .duration(motion::duration(motion::MICRO_MS))
+                })
+                .active(move |style| {
+                    style
+                        .bg(BUTTON_PRESS_BG)
+                        .scale(press_scale)
+                        .duration(motion::duration(motion::PRESS_MS))
+                })
+                .disabled_style(|style| style.opacity(0.5))
                 .child(when(running, || {
                     status_dot(DotSize::Medium, StatusTone::Accent).test_id("home-playtime-dot")
                 }))
-                .child(
-                    meta_text(move || board.with(PlaytimeBoard::summary_label))
-                        .tabular_nums()
+                .child(dynamic(move || {
+                    let (first, second) = board.with(PlaytimeBoard::summary_parts);
+                    let mut text_row = view()
                         .test_id("home-playtime-text")
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_color(move || if running() { ACCENT } else { MUTED_INK })
-                        .style_when(running, |style| style.font_weight(FontWeight::BOLD)),
-                ),
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(4.0))
+                        .child(
+                            meta_text(first)
+                                .tabular_nums()
+                                .text_color(move || if running() { ACCENT } else { MUTED_INK })
+                                .style_when(running, |style| style.font_weight(FontWeight::BOLD)),
+                        );
+                    if let Some(second) = second {
+                        text_row =
+                            text_row.child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(meta_text("·").text_color(move || {
+                                        if running() { ACCENT } else { MUTED_INK }
+                                    }))
+                                    .child(
+                                        meta_text(second)
+                                            .tabular_nums()
+                                            .text_color(
+                                                move || {
+                                                    if running() { ACCENT } else { MUTED_INK }
+                                                },
+                                            )
+                                            .style_when(running, |style| {
+                                                style.font_weight(FontWeight::BOLD)
+                                            }),
+                                    ),
+                            );
+                    }
+                    text_row
+                })),
             Rc::new(open),
             None,
         );
@@ -731,10 +785,11 @@ impl PlaytimeSession {
         let details_open = signal(false);
         let dialog_controller = self.clone();
         let dialog_check = self.clone();
+        let clearer = self.clone();
         card_surface()
             .test_id("playtime-section")
             .gap(px(12.0))
-            .child(card_header(board, self.clear_button()))
+            .child(card_header(board))
             .child(meta_text(
                 "自动记录本机游戏运行时长（自动扣除系统休眠），独立于 UID 数据空间。",
             ))
@@ -754,6 +809,7 @@ impl PlaytimeSession {
                 if board.with(PlaytimeBoard::empty) {
                     Some(empty_state().into_element())
                 } else {
+                    let clearer = clearer.clone();
                     Some(
                         disclosure_section_with(
                             DisclosureProps {
@@ -765,27 +821,35 @@ impl PlaytimeSession {
                             },
                             details_open,
                             move || {
-                                dynamic(move || {
-                                    let stacked = window().width.0 < 900.0;
-                                    let days = days_panel(board).min_w(px(0.0));
-                                    let sessions = sessions_panel(board).min_w(px(0.0));
-                                    let days = if stacked {
-                                        days.w_full()
-                                    } else {
-                                        days.flex_1()
-                                    };
-                                    let sessions = if stacked {
-                                        sessions.w_full()
-                                    } else {
-                                        sessions.flex_1()
-                                    };
-                                    let history = if stacked {
-                                        view().w_full().min_w(px(0.0)).flex_col()
-                                    } else {
-                                        view().w_full().min_w(px(0.0)).flex_row().flex_wrap()
-                                    };
-                                    history.gap(px(12.0)).child(days).child(sessions)
-                                })
+                                let clear_session = clearer.clone();
+                                view()
+                                    .w_full()
+                                    .min_w(px(0.0))
+                                    .gap(px(12.0))
+                                    .items_start()
+                                    .child(dynamic(move || {
+                                        let stacked = window().width.0 < 900.0;
+                                        let days = days_panel(board).min_w(px(0.0));
+                                        let sessions = sessions_panel(board).min_w(px(0.0));
+                                        let days = if stacked {
+                                            days.w_full()
+                                        } else {
+                                            days.flex_1()
+                                        };
+                                        let sessions = if stacked {
+                                            sessions.w_full()
+                                        } else {
+                                            sessions.flex_1()
+                                        };
+                                        let history = if stacked {
+                                            view().w_full().min_w(px(0.0)).flex_col()
+                                        } else {
+                                            view().w_full().min_w(px(0.0)).flex_row().flex_wrap()
+                                        };
+                                        history.gap(px(12.0)).child(days).child(sessions)
+                                    }))
+                                    .child(hairline())
+                                    .child(action_row().child(clear_session.clear_button()))
                             },
                         )
                         .into_element(),
@@ -808,36 +872,10 @@ impl PlaytimeSession {
                     session.confirm_clear();
                 }
             },
-            Some(Rc::new(move || !board.with(PlaytimeBoard::empty))),
+            Some(Rc::new(move || !board.with_untracked(PlaytimeBoard::empty))),
         );
         self.clear_handle.set(handle);
-        button
-            .test_id("playtime-clear")
-            .px(px(12.0))
-            .py(px(8.0))
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(move || {
-                if board.with(PlaytimeBoard::empty) {
-                    BORDER
-                } else {
-                    DANGER_BORDER
-                }
-            })
-            .bg(move || {
-                if board.with(PlaytimeBoard::empty) {
-                    CONTROL
-                } else {
-                    DANGER_BG
-                }
-            })
-            .text_color(move || {
-                if board.with(PlaytimeBoard::empty) {
-                    MUTED_INK
-                } else {
-                    DANGER_INK
-                }
-            })
+        button.test_id("playtime-clear")
     }
 }
 
@@ -854,7 +892,7 @@ fn clear_confirm_dialog(session: &PlaytimeSession) -> nsh_core::element::Dialog 
             title: "确认清空全部游玩记录？".into(),
             body: "将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。".into(),
             cancel_label: "取消".into(),
-            accept_label: "确认清空".into(),
+            accept_label: "清空".into(),
             destructive: true,
             restore_to: session.clear_handle.get_untracked(),
         },
@@ -863,7 +901,7 @@ fn clear_confirm_dialog(session: &PlaytimeSession) -> nsh_core::element::Dialog 
     )
 }
 
-fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
+fn card_header(board: Signal<PlaytimeBoard>) -> View {
     view()
         .w_full()
         .min_w(px(0.0))
@@ -876,11 +914,9 @@ fn card_header(board: Signal<PlaytimeBoard>, clear: View) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(card_heading("游玩时间").font_weight(FontWeight::BOLD))
+                .child(card_heading("游玩时间"))
                 .child(badge(board)),
         )
-        .child(view().flex_1().min_w(px(0.0)))
-        .child(clear)
 }
 
 fn metrics_row(board: Signal<PlaytimeBoard>) -> View {
@@ -921,7 +957,8 @@ fn metrics_row(board: Signal<PlaytimeBoard>) -> View {
         .min_w(px(0.0))
         .flex_row()
         .flex_wrap()
-        .gap(px(8.0))
+        .items_start()
+        .gap(px(16.0))
         .children(
             metrics
                 .into_iter()
@@ -954,19 +991,14 @@ fn metric(
     view()
         .test_id(id)
         .flex_1()
-        .min_w(px(148.0))
-        .p(px(12.0))
-        .rounded(px(6.0))
-        .bg(SURFACE)
-        .border_1()
-        .border_color(BORDER)
-        .gap(px(4.0))
+        .min_w(px(112.0))
+        .gap(px(2.0))
         .child(meta_text(label))
         .child(
-            card_heading(move || board.with(value))
+            control_text(move || board.with(value))
                 .tabular_nums()
                 .test_id(&format!("{id}-value"))
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if accent { ACCENT } else { INK }),
         )
 }
@@ -975,13 +1007,8 @@ fn days_panel(board: Signal<PlaytimeBoard>) -> View {
     view()
         .test_id("playtime-days")
         .min_w(px(0.0))
-        .p(px(12.0))
-        .rounded(px(6.0))
-        .bg(SURFACE)
-        .border_1()
-        .border_color(BORDER)
         .gap(px(8.0))
-        .child(control_text("近 7 天每日时长（按本地自然日）").font_weight(FontWeight::BOLD))
+        .child(item_title("近 7 天每日时长（按本地自然日）"))
         .children((0..DAYS).map(move |index| day_row(board, index)))
 }
 
@@ -1053,11 +1080,6 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
     view()
         .test_id("playtime-sessions")
         .min_w(px(0.0))
-        .p(px(12.0))
-        .rounded(px(6.0))
-        .bg(SURFACE)
-        .border_1()
-        .border_color(BORDER)
         .gap(px(8.0))
         .child(
             view()
@@ -1066,7 +1088,7 @@ fn sessions_panel(board: Signal<PlaytimeBoard>) -> View {
                 .items_center()
                 .gap(px(8.0))
                 .w_full()
-                .child(control_text("近期游玩会话（最近 20 条）").font_weight(FontWeight::BOLD))
+                .child(item_title("近期游玩会话（最近 20 条）"))
                 .child(view().flex_1().min_w(px(0.0)))
                 .child(eyebrow_text("过滤 < 10 秒瞬时退出 · 每 60 秒自动保存")),
         )
@@ -1147,14 +1169,10 @@ fn empty_state() -> View {
     view()
         .test_id("playtime-empty")
         .w_full()
-        .py(px(28.0))
-        .rounded(px(6.0))
-        .bg(SURFACE)
-        .border_1()
-        .border_color(BORDER)
+        .py(px(20.0))
         .items_center()
         .gap(px(8.0))
-        .child(control_text("暂无游玩记录").font_weight(FontWeight::BOLD))
+        .child(item_title("暂无游玩记录"))
         .child(
             muted_text(
                 "启动《原神》（含外部直接启动）后将自动记录时长，不足 10 秒的瞬时退出不计入历史。",
@@ -1217,14 +1235,14 @@ mod tests {
 
     #[test]
     fn formats_playtime_durations() {
-        assert_eq!(format_duration(0), "0 分钟");
-        assert_eq!(format_duration(1), "< 1 分钟");
-        assert_eq!(format_duration(59), "< 1 分钟");
-        assert_eq!(format_duration(60), "1 分钟");
-        assert_eq!(format_duration(3_599), "59 分钟");
-        assert_eq!(format_duration(3_600), "1 小时 0 分钟");
-        assert_eq!(format_duration(4_020), "1 小时 7 分钟");
-        assert_eq!(format_duration(128 * 3_600 + 35 * 60), "128 小时 35 分钟");
+        assert_eq!(format_duration(0), "0 分");
+        assert_eq!(format_duration(1), "< 1 分");
+        assert_eq!(format_duration(59), "< 1 分");
+        assert_eq!(format_duration(60), "1 分");
+        assert_eq!(format_duration(3_599), "59 分");
+        assert_eq!(format_duration(3_600), "1 小时 0 分");
+        assert_eq!(format_duration(4_020), "1 小时 7 分");
+        assert_eq!(format_duration(128 * 3_600 + 35 * 60), "128 小时 35 分");
     }
 
     #[test]

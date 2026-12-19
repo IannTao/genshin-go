@@ -67,12 +67,14 @@ fn game_management_renders_playtime_history_and_the_running_row() -> Result<(), 
     assert!(app.has("playtime-badge"));
     assert!(app.text("playtime-badge-text").starts_with("游戏中"));
     assert_eq!(app.text("playtime-metric-count-value"), "2 次");
-    assert_eq!(app.text("playtime-metric-total-value"), "15 分钟");
+    assert_eq!(app.text("playtime-metric-total-value"), "15 分");
     assert!(app.has("playtime-details-toggle"));
+    assert!(!app.has("playtime-clear"));
     assert!(!app.has("playtime-days"));
     assert!(!app.has("playtime-sessions"));
     app.press("playtime-details-toggle");
-    assert_eq!(app.text("playtime-day-0-duration"), "15 分钟");
+    assert_eq!(app.text("playtime-day-0-duration"), "15 分");
+    assert!(app.has("playtime-clear"));
     assert!(app.has("playtime-session-0"));
     assert!(app.has("playtime-session-1"));
     assert!(
@@ -125,6 +127,7 @@ fn game_management_renders_playtime_history_and_the_running_row() -> Result<(), 
 
     app.press("playtime-clear");
     assert!(app.has("playtime-clear-dialog"));
+    assert_eq!(app.text("playtime-clear-confirm"), "清空");
     assert!(app.has("playtime-clear-cancel"));
     app.press("playtime-clear-cancel");
     assert!(!app.has("playtime-clear-dialog"));
@@ -139,7 +142,7 @@ fn game_management_renders_the_playtime_empty_state() -> Result<(), String> {
 
     assert!(app.has("playtime-section"));
     assert!(app.has("playtime-empty"));
-    assert!(app.has("playtime-clear"));
+    assert!(!app.has("playtime-clear"));
     assert_eq!(app.text("playtime-badge-text"), "未运行");
     assert!(!app.has("playtime-metric-total"));
     assert!(!app.has("playtime-metric-total-value"));

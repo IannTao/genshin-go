@@ -9,9 +9,10 @@ use crate::error_text::{
 use crate::local_db::LocalDb;
 use genshin_go_ui::components::{
     action_button, action_row, button, compact_input, empty_state, property_line_tabular,
-    search_input, selectable_button,
+    search_input, selectable_button, tone_badge,
 };
 use genshin_go_ui::pagination::{PageState, PagerLayout, PagerProps, page_status_text, pager};
+use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::{body_text, card_heading, item_title, meta_text, muted_text};
 use nsh_core::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
@@ -424,16 +425,24 @@ fn snapshot_source(
         .child(property_line_tabular("库存来源", "最新材料快照").test_id("growth-stock-source"));
     match captured {
         Ok(Some(stock)) => {
-            column = column.child(
-                property_line_tabular(
-                    "采集时间",
+            let time = crate::profile::snapshot_time_from_raw(&stock.captured_at);
+            let captured = time.as_ref().map_or_else(
+                || {
                     format!(
                         "材料快照采集时间：{}",
                         crate::inventory::archive::CaptureTime::format_display(&stock.captured_at)
-                    ),
-                )
-                .test_id("growth-stock-captured-at"),
+                    )
+                },
+                |time| format!("{} · {}", time.display, time.relative),
             );
+            let mut row = view().gap_1().child(
+                property_line_tabular("采集时间", captured).test_id("growth-stock-captured-at"),
+            );
+            if time.as_ref().is_some_and(|time| time.stale) {
+                row = row
+                    .child(tone_badge("数据已过期", Tone::Warning).test_id("growth-stock-stale"));
+            }
+            column = column.child(row);
         }
         Ok(None) => {
             let open_inventory = planner.open_inventory.clone();

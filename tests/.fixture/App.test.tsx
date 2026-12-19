@@ -1507,15 +1507,19 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   expect(app.shows("id:playtime-empty")).toBe(true);
   expect(app.shows("id:playtime-clear-dialog")).toBe(false);
   await app.press("fixture-playtime-start");
-  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.waitFor("游戏中 · 本次已玩 0 分");
   await app.press("fixture-playtime-advance");
-  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.waitFor("游戏中 · 本次已玩 1 分");
   await app.press("fixture-playtime-stop");
   await app.waitFor("未运行");
 
-  await app.waitFor("1 分钟");
+  await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
   expect(app.shows("id:playtime-empty")).toBe(false);
+
+  // Clearing lives inside the expanded history details.
+  expect(app.shows("id:playtime-clear")).toBe(false);
+  await app.press("id:playtime-details-toggle");
 
   // The first press only opens the confirmation; its default answer cancels it.
   await app.press("id:playtime-clear");
@@ -1531,31 +1535,32 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
 
   // Clearing while the game runs restarts the live session at the clear moment.
   await app.press("fixture-playtime-start");
-  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.waitFor("游戏中 · 本次已玩 0 分");
   await app.press("fixture-playtime-advance");
-  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.waitFor("游戏中 · 本次已玩 1 分");
 
   await app.press("id:playtime-clear");
   await app.press("id:playtime-clear-confirm");
-  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.waitFor("游戏中 · 本次已玩 0 分");
   expect(app.shows("id:playtime-metric-total-value")).toBe(true);
   expect(app.texts()).toContain("1 次");
   expect(app.shows("id:playtime-empty")).toBe(false);
 
   await app.press("fixture-playtime-advance");
-  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.waitFor("游戏中 · 本次已玩 1 分");
   await app.press("fixture-playtime-stop");
   await app.waitFor("未运行");
-  expect(app.texts()).toContain("1 分钟");
+  expect(app.texts()).toContain("1 分");
   expect(app.texts()).toContain("1 次");
 
   // The cleared-and-restarted history survives a launcher restart.
   await app.press("重新打开启动器");
   await app.press("游戏管理");
-  await app.waitFor("1 分钟");
+  await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
 
   // Clearing while idle leaves an empty state that also survives a restart.
+  await app.press("id:playtime-details-toggle");
   await app.press("id:playtime-clear");
   await app.press("id:playtime-clear-confirm");
   await app.waitFor("暂无游玩记录");
@@ -1576,12 +1581,12 @@ test("keeps playtime after removing the account and deleting a UID's history", a
 
   await app.press("fixture-playtime-start");
   await app.press("游戏管理");
-  await app.waitFor("游戏中 · 本次已玩 0 分钟");
+  await app.waitFor("游戏中 · 本次已玩 0 分");
   await app.press("fixture-playtime-advance");
-  await app.waitFor("游戏中 · 本次已玩 1 分钟");
+  await app.waitFor("游戏中 · 本次已玩 1 分");
   await app.press("fixture-playtime-stop");
   await app.waitFor("未运行");
-  await app.waitFor("1 分钟");
+  await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
 
   await app.press("id:nav-account");
@@ -1596,7 +1601,7 @@ test("keeps playtime after removing the account and deleting a UID's history", a
   await app.waitFor("尚未保存米哈游账号");
 
   await app.press("游戏管理");
-  await app.waitFor("1 分钟");
+  await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
 
   await openAccountSpaces(app);
@@ -1611,11 +1616,11 @@ test("keeps playtime after removing the account and deleting a UID's history", a
   await app.waitFor("已清除 UID 987654321 的本机历史记录");
 
   await app.press("游戏管理");
-  await app.waitFor("1 分钟");
+  await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
   await app.press("重新打开启动器");
   await app.press("游戏管理");
-  await app.waitFor("1 分钟");
+  await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
 });
 
