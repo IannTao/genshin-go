@@ -555,7 +555,7 @@ mod platform {
         #[component]
         fn MarkProbe(props: MarkProbeProps) -> impl IntoElement {
             let _ = props.token.get_untracked();
-            effect(|| crate::instance::mark_current_main_window());
+            effect(crate::instance::mark_current_main_window);
             view()
         }
 
