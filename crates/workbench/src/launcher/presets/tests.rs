@@ -56,12 +56,16 @@ fn game_proxy_status_matches_home_character_detail_and_plugin_entry() -> Result<
     }
 
     app.press("nav-plugins");
-    for (key, label) in states {
+    let plugin_states = [
+        ("injection-disabled", "注入总开关已关闭，代理未加载"),
+        ("game-not-running", "已启用，启动游戏后自动连接"),
+        ("disconnected", "已启用，等待游戏内代理连接"),
+        ("connected", "已启用，游戏内代理已连接"),
+        ("version-mismatch", "已启用，代理版本不匹配"),
+    ];
+    for (key, expected) in plugin_states {
         app.set_proxy_status(key);
-        assert_eq!(
-            app.text("plugins-builtin-agent-proxy-status"),
-            format!("代理状态：{label}")
-        );
+        assert_eq!(app.text("plugins-builtin-agent-status"), expected);
     }
     Ok(())
 }

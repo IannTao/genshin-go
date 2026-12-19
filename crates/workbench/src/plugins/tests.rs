@@ -270,6 +270,11 @@ fn plugins_page_layout_works_across_states_sidebars_and_themes() -> Result<(), S
     };
     assert_non_overlapping(&app, "expanded 1040x720");
     assert_plugin_controls_match_design(&app, "expanded 1040x720");
+    assert_eq!(
+        app.primary_action_nodes(),
+        vec!["plugins-get".to_owned()],
+        "populated plugin list should keep 获取插件 as the single primary action"
+    );
 
     app.set_viewport(1320.0, 870.0);
     assert_non_overlapping(&app, "expanded 1320x870");
@@ -307,6 +312,8 @@ fn plugin_delete_confirmation_and_get_dialog_scroll_at_760x600() -> Result<(), S
     })?;
     app.press("nav-plugins");
     app.press("plugins-injection-switch");
+    assert_eq!(app.text("plugins-confirm-accept"), "开启注入");
+    assert!(!app.text("plugins-confirm-body").contains("确认"));
     app.press("plugins-confirm-accept");
 
     app.press("plugin-delete-AlphaTool");
@@ -314,6 +321,8 @@ fn plugin_delete_confirmation_and_get_dialog_scroll_at_760x600() -> Result<(), S
         app.text("plugins-delete-body").contains("AlphaTool"),
         "删除插件确认必须写明目标插件名称"
     );
+    assert_eq!(app.text("plugins-delete-confirm"), "删除插件");
+    assert!(!app.text("plugins-delete-confirm").contains("确认"));
     app.press("plugins-delete-cancel");
     assert!(app.has("plugin-card-AlphaTool"));
 
@@ -368,5 +377,144 @@ fn plugin_delete_confirmation_and_get_dialog_scroll_at_760x600() -> Result<(), S
     app.press("plugin-delete-AlphaTool");
     app.press("plugins-delete-confirm");
     assert!(!app.has("plugin-card-AlphaTool"));
+    Ok(())
+}
+
+fn assert_builtin_header_layout(app: &PluginsHarness, label: &str) {
+    let card = app.absolute_frame("plugins-builtin-agent");
+    let header = app.absolute_frame("plugins-builtin-agent-header");
+    let title = app.absolute_frame("plugins-builtin-agent-name");
+    let switch = app.absolute_frame("plugin-toggle-GenshinGoAgent");
+    let meta = app.absolute_frame("plugins-builtin-agent-meta");
+    assert!(
+        title.size.width.0 > 0.0 && title.size.height.0 > 0.0 && switch.size.width.0 > 0.0,
+        "{label}: expected positive built-in title/switch bounds: title={title:?}, switch={switch:?}"
+    );
+    let title_center_y = title.origin.y.0 + title.size.height.0 / 2.0;
+    let switch_center_y = switch.origin.y.0 + switch.size.height.0 / 2.0;
+    assert!(
+        (title_center_y - switch_center_y).abs() <= 6.0,
+        "{label}: built-in title and switch must share the top row: title={title:?}, switch={switch:?}, header={header:?}"
+    );
+    assert!(
+        title.origin.x.0 + title.size.width.0 <= switch.origin.x.0 - 1.0,
+        "{label}: built-in title must not overlap the switch: title={title:?}, switch={switch:?}"
+    );
+    assert!(
+        switch.origin.x.0 + switch.size.width.0 <= card.origin.x.0 + card.size.width.0 + 1.0,
+        "{label}: built-in switch must stay right-aligned inside the card: switch={switch:?}, card={card:?}"
+    );
+    assert!(
+        meta.origin.y.0 >= header.origin.y.0 + header.size.height.0 - 1.0,
+        "{label}: built-in badge/version meta row must sit below the title row: meta={meta:?}, header={header:?}"
+    );
+}
+
+#[test]
+fn builtin_agent_card_uses_one_status_and_keeps_switch_beside_title_across_viewports()
+-> Result<(), String> {
+    let mut app = open_plugins(760.0, 600.0, false, |_| Ok(()))?;
+    app.press("nav-plugins");
+
+    assert_eq!(
+        app.text("plugins-builtin-agent-status"),
+        "注入总开关已关闭，代理未加载"
+    );
+    assert_eq!(app.text("plugins-builtin-agent-badge"), "内置");
+    assert_eq!(
+        app.text("plugins-builtin-agent-version"),
+        format!("v{}", crate::game_proxy::AGENT_VERSION)
+    );
+    assert!(
+        app.text("plugins-builtin-agent-guide").contains("启用注入"),
+        "master-off guidance must appear once"
+    );
+    let card_text = app.text("plugins-builtin-agent");
+    assert_eq!(
+        card_text.matches("注入总开关已关闭，代理未加载").count(),
+        1,
+        "built-in card must not repeat the disabled status: {card_text}"
+    );
+    for forbidden in ["协议", "随启动器更新", "代理状态：", "请开启上方"] {
+        assert!(
+            !card_text.contains(forbidden),
+            "built-in card must not contain '{forbidden}': {card_text}"
+        );
+    }
+    for width in [760.0_f32, 1040.0, 1920.0, 520.0] {
+        app.set_viewport(width, if width <= 600.0 { 600.0 } else { 800.0 });
+        assert_builtin_header_layout(&app, &format!("master off {width}px"));
+        assert_plugin_nodes_fit_content(
+            &app,
+            &[
+                "plugins-builtin-agent",
+                "plugins-builtin-agent-header",
+                "plugins-builtin-agent-meta",
+                "plugins-builtin-agent-status",
+            ],
+        );
+    }
+
+    app.set_viewport(760.0, 600.0);
+    app.press("plugins-injection-switch");
+    app.press("plugins-confirm-accept");
+    assert_eq!(
+        app.text("plugins-builtin-agent-status"),
+        "已启用，等待游戏内代理连接"
+    );
+    assert!(!app.has("plugins-builtin-agent-guide"));
+    assert_builtin_header_layout(&app, "enabled 760px");
+
+    app.press("plugin-toggle-GenshinGoAgent");
+    assert_eq!(
+        app.text("plugins-builtin-agent-status"),
+        "代理已停用，未随游戏加载"
+    );
+    assert!(!app.has("plugins-builtin-agent-guide"));
+    assert_builtin_header_layout(&app, "agent stopped 760px");
+    Ok(())
+}
+
+#[test]
+fn empty_plugin_list_exposes_single_primary_get_cta_and_opens_dialog() -> Result<(), String> {
+    let mut app = open_plugins(760.0, 600.0, true, |_| Ok(()))?;
+    app.press("nav-plugins");
+    app.press("plugins-injection-switch");
+    app.press("plugins-confirm-accept");
+
+    assert!(app.has("plugins-empty-state"));
+    assert!(app.has("plugins-empty-cta"));
+    assert_eq!(app.text("plugins-empty-cta"), "获取插件");
+    let toolbar_get = app.frame("plugins-get");
+    assert!(
+        (toolbar_get.size.height.0 - 36.0).abs() < 1.0,
+        "toolbar 获取插件 keeps the 36px button height when degraded to secondary: {toolbar_get:?}"
+    );
+    assert_eq!(
+        app.primary_action_nodes(),
+        vec!["plugins-empty-cta".to_owned()],
+        "empty plugin list must expose exactly one primary CTA"
+    );
+    let copy = app.visible_texts().join("\n");
+    assert!(
+        !copy.contains("协议") && !copy.contains("随启动器更新"),
+        "plugins page must not leak protocol/version jargon: {copy}"
+    );
+
+    app.press("plugins-empty-cta");
+    assert!(
+        app.has("plugins-get-dialog"),
+        "empty-state 获取插件 CTA must open the acquisition dialog"
+    );
+    app.press("plugins-get-close");
+    assert!(!app.has("plugins-get-dialog"));
+
+    app.press("plugins-get");
+    assert!(
+        app.has("plugins-get-dialog"),
+        "degraded toolbar 获取插件 button must still open the acquisition dialog"
+    );
+    app.press("plugins-get-close");
+    assert!(!app.has("plugins-get-dialog"));
     Ok(())
 }
