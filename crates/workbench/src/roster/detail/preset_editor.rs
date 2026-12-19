@@ -16,7 +16,7 @@ use genshin_go_ui::components::{
 };
 use genshin_go_ui::keyboard::FocusHandle;
 use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG};
-use genshin_go_ui::typography::{control_text, muted_text};
+use genshin_go_ui::typography::{card_heading, control_text, item_title, muted_text};
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -239,7 +239,7 @@ fn render(
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(control_text("圣遗物预设").font_weight(FontWeight::BOLD))
+            .child(card_heading("圣遗物预设"))
             .child(create_control(writable, editor.is_some(), signals)),
     );
     if let Some(error) = warehouse_error {
@@ -419,7 +419,7 @@ fn preset_card(
         .child(
             view()
                 .test_id(&format!("profile-character-detail-preset-{index}-name"))
-                .child(control_text(preset.name.clone()).font_weight(FontWeight::BOLD)),
+                .child(item_title(preset.name.clone())),
         )
         .child(labeled(
             &format!("profile-character-detail-preset-{index}-slots"),
@@ -659,7 +659,7 @@ fn wear_picker(
                 .test_id(&format!(
                     "profile-character-detail-preset-{index}-wear-picker-title"
                 ))
-                .child(control_text("选择穿戴游戏角色").font_weight(FontWeight::BOLD)),
+                .child(item_title("选择穿戴游戏角色")),
         );
     let preset_id = preset.id;
     for (target_index, target) in roster.iter().enumerate() {
@@ -792,7 +792,7 @@ fn editor_view(
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
-        .child(control_text(title).font_weight(FontWeight::BOLD))
+        .child(card_heading(title))
         .child(
             view().gap_1().child(control_text("预设名称")).child(
                 styled_input()
@@ -1139,9 +1139,11 @@ fn picker_view(
         .bg(CARD)
         .border_1()
         .border_color(BORDER)
-        .child(view().test_id("profile-preset-picker-title").child(
-            control_text(format!("从仓库选择：{}", slot.label())).font_weight(FontWeight::BOLD),
-        ))
+        .child(
+            view()
+                .test_id("profile-preset-picker-title")
+                .child(item_title(format!("从仓库选择：{}", slot.label()))),
+        )
         .child(filters)
         .child(
             view()
@@ -1546,7 +1548,7 @@ fn scene_condition_editor(
 ) -> View {
     let mut block = view()
         .gap_1()
-        .child(control_text("场景编号条件（留空表示不限制）").font_weight(FontWeight::BOLD));
+        .child(item_title("场景编号条件（留空表示不限制）"));
 
     if let Some(scene_id) = current_scene_id {
         let add_db = db.clone();
@@ -1700,7 +1702,7 @@ fn team_condition_editor(
     let owner_name = display_name(character, data);
     let mut block = view()
         .gap_1()
-        .child(control_text("队伍条件（完整集合匹配，顺序无关）").font_weight(FontWeight::BOLD))
+        .child(item_title("队伍条件（完整集合匹配，顺序无关）"))
         .child(muted_text(format!(
             "预设角色「{owner_name}」固定包含在队伍中；最多再选 {} 名队友，未选队友时不限制队伍。",
             auto_wear::MAX_TEAMMATES
