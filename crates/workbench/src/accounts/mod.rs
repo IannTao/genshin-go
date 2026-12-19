@@ -11,13 +11,16 @@ use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
 use crate::role_data::RoleDataRevisions;
 use genshin_go_ui::components::{
-    ConfirmDialogProps, action_row, button, card_surface, confirm_dialog, focusable_button,
-    primary_button, primary_focusable_button, reactive_action_button, reactive_primary_button_with,
-    tone_badge,
+    ConfirmDialogProps, IconSize, StyledTooltipProps, action_row, button, card_surface,
+    confirm_dialog, focusable_button, icon_svg, primary_button, primary_focusable_button,
+    reactive_primary_button_with, secondary_button_style, styled_tooltip, tone_badge,
 };
-use genshin_go_ui::keyboard::{FocusHandle, restore_focus};
-use genshin_go_ui::tokens::{INK, Tone};
+use genshin_go_ui::icons;
+use genshin_go_ui::keyboard::{FocusHandle, register_button, restore_focus};
+use genshin_go_ui::spacing::{RADIUS_CONTROL, SPACE_2, SPACE_4};
+use genshin_go_ui::tokens::{INK, MUTED_INK, Tone};
 use genshin_go_ui::typography::{body_text, card_heading, control_text, muted_text};
+use nsh_core::element::AnyElement;
 use nsh_core::prelude::*;
 use std::{future::Future, pin::Pin, rc::Rc};
 
@@ -69,12 +72,6 @@ fn qr_element(url: &str) -> impl IntoElement + use<> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AuthorizationEntry {
-    Account,
-    SignIn,
-}
-
 /// Shared UI control signals for the 「账号管理」 page header actions and body.
 #[derive(Clone, Copy)]
 pub(crate) struct AccountControls {
@@ -83,7 +80,6 @@ pub(crate) struct AccountControls {
     message: Signal<Option<Notice>>,
     scan: Signal<Scan>,
     target: Signal<Option<VerifiedAccount>>,
-    entry: Signal<AuthorizationEntry>,
     generation: Signal<u64>,
     checking: Signal<bool>,
     managing: Signal<bool>,
@@ -102,7 +98,6 @@ impl AccountControls {
             message: signal(None),
             scan: signal(Scan::Idle),
             target: signal(None),
-            entry: signal(AuthorizationEntry::Account),
             generation: signal(0),
             checking: signal(false),
             managing: signal(false),
@@ -114,7 +109,25 @@ impl AccountControls {
     }
 }
 
+fn uid_switcher_label(profile: Signal<Profile>) -> SharedString {
+    profile.get().active_uid.map_or_else(
+        || "切换 UID".into(),
+        |uid| format!("切换 UID · {uid}").into(),
+    )
+}
+
+fn uid_switcher_tooltip(profile: Signal<Profile>) -> SharedString {
+    profile.get().active_uid.map_or_else(
+        || "打开 UID 空间管理，切换或创建游戏 UID 数据空间".into(),
+        |uid| format!("打开 UID 空间管理，切换或创建游戏 UID 数据空间（当前 UID {uid}）").into(),
+    )
+}
+
 /// Renders the 「账号管理」 header-right UID switcher and single primary CTA.
+#[expect(
+    clippy::too_many_lines,
+    reason = "renders the header UID switcher and the single reactive primary action at one site"
+)]
 pub(crate) fn account_header_actions(
     controls: AccountControls,
     db: Result<LocalDb, String>,
@@ -127,17 +140,36 @@ pub(crate) fn account_header_actions(
     let community_needs_renewal = community_sign_in.needs_renewal();
     let game_needs_renewal = game_sign_in.needs_renewal();
     let switcher_overview = overview.clone();
+    let switcher_open = overview.uid_panel_open_signal();
 
-    let switcher_button = reactive_action_button(
-        move || -> SharedString {
-            profile
-                .get()
-                .active_uid
-                .map_or_else(|| "切换 UID".into(), |uid| format!("UID {uid}").into())
-        },
-        move || switcher_overview.toggle_uid_panel(),
+    let switcher_button = register_button(
+        secondary_button_style(
+            view()
+                .test_id("account-uid-switcher-toggle")
+                .px(px(SPACE_4))
+                .py(px(SPACE_2))
+                .rounded(px(RADIUS_CONTROL))
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .role(AccessibilityRole::Button)
+                .cursor_pointer()
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(switcher_open.get()),
+                    ..Default::default()
+                })
+                .label(move || uid_switcher_label(profile))
+                .tooltip(styled_tooltip(
+                    StyledTooltipProps::new(Placement::Bottom),
+                    move || uid_switcher_tooltip(profile),
+                ))
+                .child(control_text(move || uid_switcher_label(profile)).min_w(px(0.0)))
+                .child(icon_svg(icons::CHEVRON_DOWN, IconSize::Small).text_color(MUTED_INK)),
+        ),
+        Rc::new(move || switcher_overview.toggle_uid_panel()),
+        None,
     )
-    .test_id("account-uid-switcher-toggle");
+    .0;
 
     let primary_cta = dynamic(move || {
         let idle = controls.scan.get() == Scan::Idle;
@@ -146,12 +178,11 @@ pub(crate) fn account_header_actions(
         let miyoushe = miyoushe.clone();
         let scan_overview = overview.clone();
         if state.account.is_none() {
-            if !idle {
+            if state.active_uid.is_none() || !idle {
                 return None;
             }
             let (btn, handle) =
                 primary_focusable_button("扫码添加米哈游账号", move |_| {
-                    controls.entry.set(AuthorizationEntry::Account);
                     controls.start_with_overview(
                         db.clone(),
                         miyoushe.clone(),
@@ -169,7 +200,6 @@ pub(crate) fn account_header_actions(
             }
             Some(
                 primary_button("重新扫码续期", move || {
-                    controls.entry.set(AuthorizationEntry::Account);
                     controls.start_with_overview(
                         db.clone(),
                         miyoushe.clone(),
@@ -215,7 +245,9 @@ pub(crate) fn account_header_actions(
 /// Renders the 「账号管理」 page body: overview, UID drawer, sign-in, and authorization cards.
 #[expect(
     clippy::too_many_arguments,
-    reason = "wires shared workbench account, overview, UID spaces, and sign-in sessions at one root"
+    clippy::too_many_lines,
+    clippy::needless_pass_by_value,
+    reason = "wires shared workbench account handles into cloned closures at one page root"
 )]
 pub(crate) fn account_page(
     controls: AccountControls,
@@ -229,33 +261,10 @@ pub(crate) fn account_page(
 ) -> impl IntoElement {
     let profile = controls.profile;
     let scan = controls.scan;
-    let entry = controls.entry;
+    let message = controls.message;
     let managing = controls.managing;
-    let feedback_overview = overview.clone();
-    let renew_button = {
-        let renew_db = db.clone();
-        let renew_miyoushe = miyoushe.clone();
-        let renew_overview = overview.clone();
-        move |id: &str| {
-            let db = renew_db.clone();
-            let miyoushe = renew_miyoushe.clone();
-            let overview = renew_overview.clone();
-            button(format!("重新扫码：{id}"), move || {
-                if scan.get_untracked() == Scan::Idle {
-                    entry.set(AuthorizationEntry::SignIn);
-                    controls.start_with_overview(
-                        db.clone(),
-                        miyoushe.clone(),
-                        Some(overview.clone()),
-                    );
-                }
-            })
-            .into_element()
-        }
-    };
-    let (today, history) = community_sign_in.controls(renew_button.clone());
+    let (today, history) = community_sign_in.controls();
     let game_card_sign_in = game_sign_in.clone();
-    let game_renew_button = renew_button;
     let game_visible = {
         let game_sign_in = game_sign_in.clone();
         computed(move || game_sign_in.visible())
@@ -263,16 +272,72 @@ pub(crate) fn account_page(
     let community_needs_renewal = community_sign_in.needs_renewal();
     let game_needs_renewal = game_sign_in.needs_renewal();
     let needs_renewal = computed(move || community_needs_renewal.get() || game_needs_renewal.get());
-    let refresh_db = db.clone();
-    let refresh_miyoushe = miyoushe.clone();
     let spaces_panel = spaces::spaces_panel(
         db.clone(),
         profile,
         revisions,
         overview.uid_panel_open_signal(),
     );
-    let source_summary = overview.source_summary();
-    let overview_section = overview.clone().overview_section(page);
+    let overview_section = {
+        let empty_add: Rc<dyn Fn() -> Option<AnyElement>> = {
+            let db = db.clone();
+            let miyoushe = miyoushe.clone();
+            let overview = overview.clone();
+            Rc::new(move || {
+                if controls.scan.get() != Scan::Idle {
+                    return None;
+                }
+                let db = db.clone();
+                let miyoushe = miyoushe.clone();
+                let scan_overview = overview.clone();
+                let (btn, handle) =
+                    primary_focusable_button("扫码添加米哈游账号", move |_| {
+                        controls.start_with_overview(
+                            db.clone(),
+                            miyoushe.clone(),
+                            Some(scan_overview.clone()),
+                        );
+                    });
+                if controls.focus_add_button.get_untracked() {
+                    controls.focus_add_button.set(false);
+                    restore_focus(handle);
+                }
+                Some(btn.test_id("account-primary-cta").into_element())
+            })
+        };
+        let auth_section: Rc<dyn Fn() -> AnyElement> = {
+            let db = db.clone();
+            let miyoushe = miyoushe.clone();
+            let overview = overview.clone();
+            Rc::new(move || {
+                saved_account_view(
+                    controls,
+                    db.clone(),
+                    miyoushe.clone(),
+                    profile,
+                    scan,
+                    managing,
+                    needs_renewal,
+                    overview.clone(),
+                )
+                .into_element()
+            })
+        };
+        overview.clone().overview_section(empty_add, auth_section)
+    };
+    let data_overview = {
+        let overview = overview.clone();
+        dynamic(move || {
+            let state = profile.get();
+            if state.active_uid.is_none() && state.account.is_none() {
+                return None;
+            }
+            Some(overview.data_overview_section(page))
+        })
+    };
+    let refresh_db = db.clone();
+    let refresh_miyoushe = miyoushe.clone();
+    let feedback_overview = overview;
     let feedback = move || {
         controls.feedback(
             refresh_db.clone(),
@@ -280,13 +345,15 @@ pub(crate) fn account_page(
             feedback_overview.clone(),
         )
     };
-    let auth_overview = overview;
 
     view()
         .gap_3()
-        .child(source_summary)
-        .child(spaces_panel)
         .child(overview_section)
+        .child(when(
+            move || scan.get() != Scan::Idle || message.get().is_some(),
+            feedback,
+        ))
+        .child(spaces_panel)
         .child(today)
         .child(history)
         .child(when(
@@ -294,28 +361,10 @@ pub(crate) fn account_page(
             move || {
                 card_surface()
                     .test_id("game-sign-in-card")
-                    .child(game_card_sign_in.section(game_renew_button.clone()))
+                    .child(game_card_sign_in.section())
             },
         ))
-        .child(when(
-            move || entry.get() == AuthorizationEntry::SignIn,
-            feedback.clone(),
-        ))
-        .child(saved_account_view(
-            controls,
-            db,
-            miyoushe,
-            profile,
-            scan,
-            entry,
-            managing,
-            needs_renewal,
-            auth_overview,
-        ))
-        .child(when(
-            move || entry.get() == AuthorizationEntry::Account,
-            feedback,
-        ))
+        .child(data_overview)
 }
 
 #[expect(
@@ -328,7 +377,6 @@ fn saved_account_view(
     miyoushe: Rc<dyn MiyoushePort>,
     profile: Signal<Profile>,
     scan: Signal<Scan>,
-    entry: Signal<AuthorizationEntry>,
     managing: Signal<bool>,
     needs_renewal: Memo<bool>,
     overview: AccountOverviewSession,
@@ -338,13 +386,20 @@ fn saved_account_view(
         let start_db = db.clone();
         let start_miyoushe = miyoushe.clone();
         let Some(account) = profile.get().account else {
-            return card_surface()
+            return view()
                 .test_id("account-authorization-card")
+                .w_full()
+                .min_w(px(0.0))
+                .gap_2()
                 .child(card_heading("米游社授权"))
                 .child(control_text("尚未保存米哈游账号"))
-                .child(muted_text(
-                    "请点击右上角「扫码添加米哈游账号」；授权后将自动检查社区签到与游戏签到，并同步角色战绩总览。",
-                ))
+                .child(
+                    muted_text(
+                        "请点击上方「扫码添加米哈游账号」；授权后将自动检查社区签到与游戏签到，并同步米游社资料。",
+                    )
+                    .w_full()
+                    .min_w(px(0.0)),
+                )
                 .into_element();
         };
         let id = account.account_id.clone();
@@ -362,7 +417,6 @@ fn saved_account_view(
                 let miyoushe = start_miyoushe.clone();
                 let overview = overview.clone();
                 move || {
-                    entry.set(AuthorizationEntry::Account);
                     controls.start_with_overview(
                         db.clone(),
                         miyoushe.clone(),
@@ -378,52 +432,52 @@ fn saved_account_view(
         }
         view()
             .test_id("account-authorization-card")
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
             .child(
-                card_surface()
-                    .child(
-                        view()
-                            .w_full()
-                            .min_w(px(0.0))
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(card_heading(format!("米哈游账号：{id}")).tabular_nums())
-                            .child(tone_badge(
-                                if needs_renewal.get() {
-                                    "需续期"
-                                } else {
-                                    "有效"
-                                },
-                                if needs_renewal.get() {
-                                    Tone::Neutral
-                                } else {
-                                    Tone::Accent
-                                },
-                            )),
-                    )
-                    .child(
-                        body_text(format!("已验证游戏 UID：{}", account.uid))
-                            .tabular_nums()
-                            .text_color(INK),
-                    )
-                    .child(
-                        muted_text("自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。")
-                            .w_full()
-                            .min_w(px(0.0)),
-                    )
-                    .child(actions)
-                    .child(when(
-                        move || idle && managing.get(),
-                        move || {
-                            controls.management(
-                                manage_db.clone(),
-                                manage_miyoushe.clone(),
-                                account.clone(),
-                            )
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(card_heading(format!("米哈游账号：{id}")).tabular_nums())
+                    .child(tone_badge(
+                        if needs_renewal.get() {
+                            "需续期"
+                        } else {
+                            "有效"
+                        },
+                        if needs_renewal.get() {
+                            Tone::Neutral
+                        } else {
+                            Tone::Accent
                         },
                     )),
             )
+            .child(
+                body_text(format!("已验证游戏 UID：{}", account.uid))
+                    .tabular_nums()
+                    .text_color(INK),
+            )
+            .child(
+                muted_text("自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。")
+                    .w_full()
+                    .min_w(px(0.0)),
+            )
+            .child(actions)
+            .child(when(
+                move || idle && managing.get(),
+                move || {
+                    controls.management(
+                        manage_db.clone(),
+                        manage_miyoushe.clone(),
+                        account.clone(),
+                    )
+                },
+            ))
             .into_element()
     })
 }
@@ -548,7 +602,6 @@ impl AccountControls {
         if self.checking.get_untracked() {
             return;
         }
-        self.entry.set(AuthorizationEntry::Account);
         self.checking.set(true);
         let current = self.generation.get_untracked();
         self.message
@@ -598,7 +651,7 @@ impl AccountControls {
                     title: "确认移除米哈游账号？".into(),
                     body: "移除后，该账号的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地已拥有角色记录会保留。".into(),
                     cancel_label: "取消".into(),
-                    accept_label: "确认移除".into(),
+                    accept_label: "移除米哈游账号".into(),
                     destructive: true,
                     restore_to: self.removal_handle.get_untracked(),
                 },
@@ -623,7 +676,7 @@ impl AccountControls {
                 )
                 .into(),
                 cancel_label: "取消".into(),
-                accept_label: format!("确认移除账号：{}", account.account_id).into(),
+                accept_label: "移除米哈游账号".into(),
                 destructive: true,
                 restore_to: self.removal_handle.get_untracked(),
             },
@@ -638,7 +691,6 @@ impl AccountControls {
             return;
         }
         self.removing.set(true);
-        self.entry.set(AuthorizationEntry::Account);
         match db
             .as_ref()
             .map_err(Clone::clone)
@@ -1291,7 +1343,10 @@ mod windows_tests {
                                 move || SharedString::from((sidebar_tooltip)()),
                             )),
                     )
-                    .child(overview.overview_section(signal(Page::Home)))
+                    .child(
+                        overview
+                            .overview_section(Rc::new(|| None), Rc::new(|| view().into_element())),
+                    )
                     .child(
                         button("切换本地空间", move || {
                             if let Ok(next) = switch_db.select_uid("987654321", true) {
@@ -1311,7 +1366,7 @@ mod windows_tests {
         let hero_text = harness.text("account-hero-card");
         assert!(hero_text.contains("望月旅人"));
         assert!(hero_text.contains("天空岛"));
-        assert!(hero_text.contains("已关联米哈游账号 10001"));
+        assert!(hero_text.contains("已关联米哈游账号"));
         assert_eq!(harness.text("account-stat-adventure-rank"), "60");
         assert_eq!(
             db.load_account_profile_cache("100000001")?
@@ -1327,6 +1382,190 @@ mod windows_tests {
         let local_hero = harness.text("account-hero-card");
         assert!(local_hero.contains("本地游戏空间"));
         assert!(local_hero.contains("当前为本地游戏数据空间（未绑定当前米哈游账号）"));
+        Ok(())
+    }
+
+    struct BlockedSignInPort;
+
+    impl MiyoushePort for BlockedSignInPort {
+        fn sign_in_clock(&self) -> Option<crate::sign_in::Clock> {
+            Some(crate::sign_in::Clock {
+                day: 20_500,
+                suspended: std::time::Duration::ZERO,
+            })
+        }
+
+        fn community_sign_in(
+            &self,
+            _request: crate::community_sign_in::SignInRequest,
+        ) -> crate::community_sign_in::Operation {
+            Box::pin(async { Err(crate::sign_in::Failure::Authorization) })
+        }
+
+        fn game_sign_in(
+            &self,
+            _request: crate::game_sign_in::GameSignInRequest,
+        ) -> crate::game_sign_in::Operation {
+            Box::pin(async { Err(crate::sign_in::Failure::Authorization) })
+        }
+
+        fn verify_role(
+            &self,
+            _authorization: Authorization,
+            _device_id: String,
+        ) -> AccountOperation<VerifiedRoleInfo> {
+            Box::pin(async {
+                Ok(VerifiedRoleInfo {
+                    uid: "123450541".into(),
+                    nickname: Some("望月旅人".into()),
+                    region_name: Some("天空岛".into()),
+                    adventure_rank: Some(60),
+                })
+            })
+        }
+
+        fn check_authorization(
+            &self,
+            _authorization: Authorization,
+            _device_id: String,
+        ) -> AccountOperation<bool> {
+            Box::pin(async { Ok(false) })
+        }
+
+        fn fetch_account_profile(&self, request: GameRecordRequest) -> GameRecordOperation {
+            Box::pin(async move {
+                Ok(AccountProfileCache {
+                    uid: request.account.uid,
+                    nickname: Some("望月旅人".into()),
+                    region_name: Some("天空岛".into()),
+                    avatar_url: None,
+                    adventure_rank: Some(60),
+                    active_days: Some(986),
+                    achievement_number: Some(1380),
+                    avatar_number: Some(70),
+                    full_fetter_avatar_num: Some(26),
+                    spiral_abyss: Some("12-3".into()),
+                    role_combat_round: Some(10),
+                    updated_at: 1_700_000_000,
+                })
+            })
+        }
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "builds the fake port and renders the blocked account page in one isolation test"
+    )]
+    fn blocked_authorization_keeps_one_renewal_entry_and_pauses_game_switch() -> Result<(), String>
+    {
+        let dir = Rc::new(DirGuard::new("blocked-ui")?);
+        let db = LocalDb::open(AppDataDir::new(&dir.0)?)?;
+        let initial_profile = db.save_authorization(
+            Authorization {
+                account_id: "200000001".into(),
+                cookie_header: "account_id_v2=fixture; ltoken=fixture".into(),
+                community_cookie: Some("ltoken_v2=fixture".into()),
+            },
+            "123450541",
+            None,
+        )?;
+        let miyoushe: Rc<dyn MiyoushePort> = Rc::new(BlockedSignInPort);
+        let db_for_view = db.clone();
+        let dir_guard = Rc::clone(&dir);
+        let mut harness =
+            crate::launcher::page_harness::PageHarness::open(1040.0, 900.0, move || {
+                let _keep_dir = dir_guard;
+                let profile = signal(initial_profile);
+                let page = signal(Page::Account);
+                let revisions = RoleDataRevisions::new();
+                let controls = AccountControls::new(profile);
+                let overview = AccountOverviewSession::new(
+                    Ok(db_for_view.clone()),
+                    Rc::clone(&miyoushe),
+                    profile,
+                    revisions,
+                    None,
+                );
+                let community = crate::community_sign_in::CommunitySignIn::new(
+                    Ok(db_for_view.clone()),
+                    &miyoushe,
+                    profile,
+                );
+                let game = crate::game_sign_in::GameSignIn::new(
+                    Ok(db_for_view.clone()),
+                    &miyoushe,
+                    profile,
+                );
+                view()
+                    .gap_4()
+                    .child(account_header_actions(
+                        controls,
+                        Ok(db_for_view.clone()),
+                        Rc::clone(&miyoushe),
+                        overview.clone(),
+                        &community,
+                        &game,
+                    ))
+                    .child(account_page(
+                        controls,
+                        Ok(db_for_view.clone()),
+                        miyoushe,
+                        page,
+                        revisions,
+                        overview,
+                        &community,
+                        &game,
+                    ))
+            });
+        harness.run_tasks();
+
+        assert_eq!(
+            harness.primary_action_nodes(),
+            vec!["account-primary-cta".to_owned()]
+        );
+        let header = harness.text("account-header-actions");
+        assert!(header.contains("切换 UID · 123450541"), "{header}");
+        assert!(header.contains("重新扫码续期"), "{header}");
+        let renewal_actions = harness
+            .visible_texts()
+            .into_iter()
+            .filter(|text| text == "重新扫码续期")
+            .count();
+        assert_eq!(renewal_actions, 1, "续期主操作只能保留页头一处");
+        assert!(
+            !harness
+                .visible_texts()
+                .iter()
+                .any(|text| text.contains("重新扫码：")),
+            "授权失效时签到卡与授权卡不得重复续期按钮"
+        );
+
+        assert_eq!(
+            harness.text("community-sign-in-status"),
+            "社区签到：失败，签到授权不可用"
+        );
+        let community = harness.text("community-sign-in-today");
+        assert!(community.contains("米游社社区 · 米游币奖励"), "{community}");
+        assert!(community.contains("未领取"), "{community}");
+        assert!(community.contains("重新扫码续期"), "{community}");
+
+        assert_eq!(harness.text("game-sign-in-status"), "授权不可用");
+        let visible = harness.visible_texts();
+        assert!(visible.iter().any(|text| text == "已暂停"));
+        assert!(!visible.iter().any(|text| text == "已开启"));
+        let game = harness.text("game-sign-in-section");
+        assert!(game.contains("原神 · 天空岛（国服官服）"), "{game}");
+        assert!(game.contains("重新扫码续期"), "{game}");
+
+        let auth = harness.text("account-authorization-card");
+        assert!(auth.contains("米哈游账号：200000001"), "{auth}");
+        assert!(auth.contains("需续期"), "{auth}");
+        assert!(auth.contains("已验证游戏 UID：123450541"), "{auth}");
+        let overview = harness.text("account-data-overview");
+        assert!(overview.contains("数据概览"), "{overview}");
+        assert!(overview.contains("米游社资料 + 本地记录"), "{overview}");
+        assert!(!overview.contains("米游社战绩"), "{overview}");
         Ok(())
     }
 }

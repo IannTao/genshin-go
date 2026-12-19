@@ -8,14 +8,16 @@ use crate::role_data::RoleDataRevisions;
 use genshin_go_core::miyoushe::game_record::{GameRecordFailure, GameRecordRequest};
 use genshin_go_core::model::{AccountProfileCache, UidOverviewMetrics};
 use genshin_go_ui::components::{
-    MetricDeltaTone, StatusTone, action_button, card_surface, circular_avatar, empty_state,
-    icon_button, metric_card, metric_card_button, profile_stat_row, tone_badge,
+    IconSize, StatusTone, StyledTooltipProps, action_button, card_surface, circular_avatar,
+    empty_state, hairline, icon_button, icon_svg, styled_tooltip, tone_badge,
 };
 use genshin_go_ui::icons;
-use genshin_go_ui::tokens::{INK, Tone};
-use genshin_go_ui::typography::{card_heading, meta_text, muted_text};
+use genshin_go_ui::keyboard::register_button;
+use genshin_go_ui::spacing::{RADIUS_CONTROL, SPACE_1, SPACE_2};
+use genshin_go_ui::tokens::{BUTTON_PRESS_BG, INK, MUTED_INK, NAV_HOVER_BG, Tone};
+use genshin_go_ui::typography::{card_heading, control_text, meta_text, muted_text};
 use nsh_core::Checked;
-use nsh_core::element::ImageSrc;
+use nsh_core::element::{AnyElement, ImageSrc};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -437,42 +439,63 @@ impl AccountOverviewSession {
         false
     }
 
-    /// Renders the data source summary strip mounted directly under the page header.
+    /// Renders the data source summary strip mounted inside the lightweight overview area.
     pub(crate) fn source_summary(&self) -> View {
         let profile = self.profile;
         let cached = self.cached_profile;
         let metrics = self.metrics;
-        view().test_id("account-source-summary").child(
-            muted_text(move || {
-                let state = profile.get();
-                let snapshot_count = metrics.get().snapshot_count;
-                let has_chronicle = state.account.is_some()
-                    || cached.get().is_some_and(|cache| cache.updated_at > 0);
-                let source = match (has_chronicle, state.active_uid.is_some()) {
-                    (true, true) => "米游社战绩 + 本地记录",
-                    (true, false) => "米游社战绩",
-                    (false, true) => "本地记录",
-                    (false, false) => "尚未选择游戏 UID",
-                };
-                format!("来源：{source} · 已存 {snapshot_count} 份快照")
-            })
-            .tabular_nums(),
-        )
+        view()
+            .test_id("account-source-summary")
+            .tooltip(styled_tooltip(
+                StyledTooltipProps::new(Placement::Top),
+                "汇总米游社账号资料与本机保存的记录和背包快照。",
+            ))
+            .child(
+                muted_text(move || {
+                    let state = profile.get();
+                    let snapshot_count = metrics.get().snapshot_count;
+                    let has_chronicle = state.account.is_some()
+                        || cached.get().is_some_and(|cache| cache.updated_at > 0);
+                    let source = match (has_chronicle, state.active_uid.is_some()) {
+                        (true, true) => "米游社资料 + 本地记录",
+                        (true, false) => "米游社资料",
+                        (false, true) => "本地记录",
+                        (false, false) => "尚未选择游戏 UID",
+                    };
+                    format!("来源：{source} · 已存 {snapshot_count} 份快照")
+                })
+                .tabular_nums(),
+            )
     }
 
-    /// Renders the hero overview card and six metric summary cards (or an empty state).
-    pub(crate) fn overview_section(&self, page: Signal<Page>) -> impl IntoElement + use<> {
+    /// Renders the current account/UID summary card or the empty state.
+    pub(crate) fn overview_section(
+        &self,
+        empty_add: Rc<dyn Fn() -> Option<AnyElement>>,
+        auth_section: Rc<dyn Fn() -> AnyElement>,
+    ) -> impl IntoElement + use<> {
         let this = self.clone();
         dynamic(move || {
             let state = this.profile.get();
             if state.active_uid.is_none() && state.account.is_none() {
                 let open_spaces = this.clone();
+                let mut actions = view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2();
+                if let Some(add) = empty_add() {
+                    actions = actions.child(add);
+                }
+                actions = actions.child(action_button("打开 UID 管理", move || {
+                    open_spaces.uid_panel_open.set(true);
+                }));
                 return empty_state(
-                    "尚未选择游戏 UID 或米哈游账号",
-                    "请先扫码添加米哈游账号，或点击上方「切换 UID」创建游戏 UID 数据空间。",
-                    Some(action_button("打开 UID 管理", move || {
-                        open_spaces.uid_panel_open.set(true);
-                    })),
+                    "尚未保存米哈游账号",
+                    "扫码添加米哈游账号后，会自动创建绑定的游戏 UID 数据空间并同步资料；也可以打开 UID 管理先使用本地游戏数据空间。",
+                    Some(actions),
                 )
                 .test_id("account-overview-empty")
                 .into_element();
@@ -483,100 +506,90 @@ impl AccountOverviewSession {
                 .w_full()
                 .min_w(px(0.0))
                 .gap_3()
-                .child(this.hero_and_stats_row())
-                .child(this.metric_cards_row(page))
+                .child(this.summary_card(auth_section()))
                 .child(crate::error_text::status_notice(this.refresh_notice))
                 .into_element()
         })
     }
 
-    fn hero_and_stats_row(&self) -> View {
-        view()
-            .w_full()
-            .min_w(px(0.0))
-            .flex_row()
-            .flex_wrap()
+    fn summary_card(&self, auth: impl IntoElement) -> View {
+        card_surface()
+            .test_id("account-hero-card")
             .gap_3()
-            .child(self.hero_card())
-            .child(self.stats_left_card())
-            .child(self.stats_right_card())
+            .child(self.hero_content())
+            .child(hairline())
+            .child(self.stats_row())
+            .child(hairline())
+            .child(auth)
     }
 
-    fn hero_card(&self) -> View {
+    fn hero_content(&self) -> View {
         let profile = self.profile;
         let cached = self.cached_profile;
         let avatar = self.avatar_src;
         let refreshing = self.refreshing;
         let masked = self.uid_masked;
 
-        card_surface()
-            .test_id("account-hero-card")
-            .flex_1()
-            .min_w(px(240.0))
-            .justify_center()
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .child(circular_avatar(56.0, move || avatar.get(), "账号头像"))
             .child(
                 view()
-                    .w_full()
+                    .flex_1()
                     .min_w(px(0.0))
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .child(circular_avatar(56.0, move || avatar.get(), "账号头像"))
+                    .gap_1()
                     .child(
                         view()
-                            .flex_1()
+                            .w_full()
                             .min_w(px(0.0))
-                            .gap_1()
-                            .child(
-                                view()
-                                    .w_full()
-                                    .min_w(px(0.0))
-                                    .flex_row()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(card_heading(move || {
-                                        let state = profile.get();
-                                        account_display_name(
-                                            &state,
-                                            cached.get().as_ref(),
-                                            refreshing.get(),
-                                            "本地游戏空间",
-                                        )
-                                    }))
-                                    .child(dynamic(move || {
-                                        cached
-                                            .get()
-                                            .and_then(|cache| cache.region_name)
-                                            .map(|region| tone_badge(region, Tone::Neutral))
-                                    })),
-                            )
-                            .child(muted_text(move || {
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(card_heading(move || {
                                 let state = profile.get();
-                                match state.account.as_ref() {
-                                    Some(account) if is_bound_uid(&state) => {
-                                        format!("已关联米哈游账号 {}", account.account_id)
-                                    }
-                                    Some(_) => {
-                                        "当前为本地游戏数据空间（未绑定当前米哈游账号）".into()
-                                    }
-                                    None => "当前仅使用本地游戏数据空间".into(),
-                                }
+                                account_display_name(
+                                    &state,
+                                    cached.get().as_ref(),
+                                    refreshing.get(),
+                                    "本地游戏空间",
+                                )
                             }))
-                            .child(hero_uid_row(profile, masked)),
-                    ),
+                            .child(dynamic(move || {
+                                cached
+                                    .get()
+                                    .and_then(|cache| cache.region_name)
+                                    .map(|region| tone_badge(region, Tone::Neutral))
+                            })),
+                    )
+                    .child(muted_text(move || {
+                        let state = profile.get();
+                        match state.account.as_ref() {
+                            Some(_) if is_bound_uid(&state) => "已关联米哈游账号".to_owned(),
+                            Some(_) => "当前为本地游戏数据空间（未绑定当前米哈游账号）".into(),
+                            None => "当前仅使用本地游戏数据空间".into(),
+                        }
+                    }))
+                    .child(hero_uid_row(profile, masked)),
             )
     }
 
-    fn stats_left_card(&self) -> View {
+    fn stats_row(&self) -> View {
         let cached = self.cached_profile;
         let metrics = self.metrics;
-        card_surface()
-            .test_id("account-stats-left-card")
-            .flex_1()
-            .min_w(px(200.0))
-            .gap_1()
-            .child(profile_stat_row(
+        view()
+            .test_id("account-stats-row")
+            .w_full()
+            .min_w(px(0.0))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .child(compact_stat(
                 icons::COMPASS,
                 "冒险等阶",
                 move || {
@@ -587,7 +600,7 @@ impl AccountOverviewSession {
                 },
                 "account-stat-adventure-rank",
             ))
-            .child(profile_stat_row(
+            .child(compact_stat(
                 icons::CALENDAR,
                 "活跃天数",
                 move || {
@@ -598,7 +611,7 @@ impl AccountOverviewSession {
                 },
                 "account-stat-active-days",
             ))
-            .child(profile_stat_row(
+            .child(compact_stat(
                 icons::TROPHY,
                 "成就总数",
                 move || {
@@ -612,16 +625,7 @@ impl AccountOverviewSession {
                 },
                 "account-stat-achievements",
             ))
-    }
-
-    fn stats_right_card(&self) -> View {
-        let cached = self.cached_profile;
-        card_surface()
-            .test_id("account-stats-right-card")
-            .flex_1()
-            .min_w(px(200.0))
-            .gap_1()
-            .child(profile_stat_row(
+            .child(compact_stat(
                 icons::HEART,
                 "好感满级角色",
                 move || {
@@ -632,7 +636,7 @@ impl AccountOverviewSession {
                 },
                 "account-stat-friendship",
             ))
-            .child(profile_stat_row(
+            .child(compact_stat(
                 icons::LAYERS,
                 "深境螺旋",
                 move || {
@@ -643,7 +647,7 @@ impl AccountOverviewSession {
                 },
                 "account-stat-abyss",
             ))
-            .child(profile_stat_row(
+            .child(compact_stat(
                 icons::STAR,
                 "幻想真境剧诗",
                 move || {
@@ -656,20 +660,157 @@ impl AccountOverviewSession {
             ))
     }
 
-    fn metric_cards_row(&self, page: Signal<Page>) -> View {
+    /// Renders the lightweight data overview strip mounted below the sign-in cards.
+    pub(crate) fn data_overview_section(&self, page: Signal<Page>) -> View {
+        view()
+            .test_id("account-data-overview")
+            .w_full()
+            .min_w(px(0.0))
+            .gap_2()
+            .child(
+                view()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(card_heading("数据概览"))
+                    .child(view().flex_1().min_w(px(0.0)))
+                    .child(self.source_summary()),
+            )
+            .child(self.metric_items_row(page))
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "renders the six compact data overview items at one shared layout site"
+    )]
+    fn metric_items_row(&self, page: Signal<Page>) -> View {
         let metrics = self.metrics;
         let cached = self.cached_profile;
-        let (wishes, weapons, artifacts, low_artifacts) = snapshot_metric_cards(metrics, page);
-
+        let mora = metric_item(
+            "摩拉",
+            move || {
+                metrics
+                    .get()
+                    .mora
+                    .map(u64::from)
+                    .map_or_else(|| "—".into(), format_mora_value)
+            },
+            "account-metric-mora-value",
+            move || {
+                let m = metrics.get();
+                format_mora_delta(m.mora_delta, m.snapshot_count)
+            },
+            "account-metric-mora-delta",
+            "account-metric-mora-card",
+            None,
+        );
+        let wishes = metric_item(
+            "祈愿记录",
+            move || format_grouped_usize(metrics.get().wish_count),
+            "account-metric-wishes-value",
+            move || {
+                if metrics.get().wish_count > 0 {
+                    "本地已保存 · 查看详情".into()
+                } else {
+                    "点击导入 UIGF 记录".into()
+                }
+            },
+            "account-metric-wishes-delta",
+            "account-metric-wishes-card",
+            metric_action("查看祈愿记录", move || page.set(Page::Wishes)),
+        );
+        let characters = metric_item(
+            "已拥有角色",
+            move || {
+                let local = metrics.get().local_character_count;
+                let remote = cached
+                    .get()
+                    .and_then(|c| c.avatar_number)
+                    .map(|count| count as usize);
+                local
+                    .filter(|&count| count > 0)
+                    .or(remote)
+                    .or(local)
+                    .map_or_else(|| "—".into(), format_grouped_usize)
+            },
+            "account-metric-characters-value",
+            move || {
+                let local = metrics.get().local_character_count;
+                let remote = cached.get().and_then(|c| c.avatar_number);
+                if local.is_some_and(|count| count > 0) {
+                    "点击查看已拥有角色".into()
+                } else if remote.is_some() {
+                    "来自米游社资料 · 查看详情".into()
+                } else {
+                    "前往已拥有角色".into()
+                }
+            },
+            "account-metric-characters-delta",
+            "account-metric-characters-card",
+            metric_action("查看已拥有角色", move || page.set(Page::Profile)),
+        );
+        let weapons = metric_item(
+            "武器",
+            move || {
+                metrics
+                    .get()
+                    .weapon_count
+                    .map_or_else(|| "—".into(), format_grouped_usize)
+            },
+            "account-metric-weapons-value",
+            move || {
+                let m = metrics.get();
+                format_count_delta(m.weapon_delta, m.snapshot_count, "导入背包快照后显示")
+            },
+            "account-metric-weapons-delta",
+            "account-metric-weapons-card",
+            metric_action("查看背包仓库", move || page.set(Page::Inventory)),
+        );
+        let artifacts = metric_item(
+            "圣遗物",
+            move || {
+                metrics
+                    .get()
+                    .artifact_total
+                    .map_or_else(|| "—".into(), format_grouped_usize)
+            },
+            "account-metric-artifacts-value",
+            move || {
+                let m = metrics.get();
+                format_count_delta(m.artifact_delta, m.snapshot_count, "导入背包快照后显示")
+            },
+            "account-metric-artifacts-delta",
+            "account-metric-artifacts-card",
+            metric_action("查看背包仓库", move || page.set(Page::Inventory)),
+        );
+        let low_artifacts = metric_item(
+            "4 星 / 3 星圣遗物",
+            move || low_artifact_display(&metrics.get()),
+            "account-metric-low-artifacts-value",
+            move || {
+                let m = metrics.get();
+                format_pair_delta(
+                    m.artifact_four_delta,
+                    m.artifact_three_delta,
+                    m.snapshot_count,
+                )
+            },
+            "account-metric-low-artifacts-delta",
+            "account-metric-low-artifacts-card",
+            metric_action("查看圣遗物", move || page.set(Page::Inventory)),
+        );
         view()
             .w_full()
             .min_w(px(0.0))
             .flex_row()
             .flex_wrap()
             .gap_3()
-            .child(mora_metric_card(metrics))
+            .child(mora)
             .child(wishes)
-            .child(characters_metric_card(metrics, cached, page))
+            .child(characters)
             .child(weapons)
             .child(artifacts)
             .child(low_artifacts)
@@ -725,199 +866,108 @@ fn hero_uid_row(profile: Signal<Profile>, masked: Signal<bool>) -> View {
         ))
 }
 
-fn mora_metric_card(metrics: Signal<UidOverviewMetrics>) -> View {
-    metric_card(
-        "摩拉",
-        move || {
-            metrics
-                .get()
-                .mora
-                .map(u64::from)
-                .map_or_else(|| "—".into(), format_mora_value)
-        },
-        "account-metric-mora-value",
-        move || {
-            let m = metrics.get();
-            format_mora_delta(m.mora_delta, m.snapshot_count)
-        },
-        "account-metric-mora-delta",
-        "account-metric-mora-card",
-    )
+fn compact_stat(
+    icon: &'static str,
+    label: &'static str,
+    value: impl Fn() -> String + 'static,
+    value_test_id: &'static str,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(icon_svg(icon, IconSize::Small).text_color(MUTED_INK))
+        .child(muted_text(label))
+        .child(
+            control_text(move || SharedString::from(value()))
+                .tabular_nums()
+                .text_color(INK)
+                .test_id(value_test_id),
+        )
 }
 
-fn characters_metric_card(
-    metrics: Signal<UidOverviewMetrics>,
-    cached: Signal<Option<AccountProfileCache>>,
-    page: Signal<Page>,
-) -> View {
-    metric_card_button(
-        "已拥有角色",
-        move || {
-            let local = metrics.get().local_character_count;
-            let remote = cached
-                .get()
-                .and_then(|c| c.avatar_number)
-                .map(|count| count as usize);
-            local
-                .filter(|&count| count > 0)
-                .or(remote)
-                .or(local)
-                .map_or_else(|| "—".into(), format_grouped_usize)
-        },
-        "account-metric-characters-value",
-        move || {
-            let local = metrics.get().local_character_count;
-            let remote = cached.get().and_then(|c| c.avatar_number);
-            if local.is_some_and(|count| count > 0) {
-                ("点击查看已拥有角色".into(), MetricDeltaTone::Neutral)
-            } else if remote.is_some() {
-                ("来自米游社战绩 · 查看详情".into(), MetricDeltaTone::Neutral)
-            } else {
-                ("前往已拥有角色".into(), MetricDeltaTone::Neutral)
-            }
-        },
-        "account-metric-characters-delta",
-        "account-metric-characters-card",
-        move || page.set(Page::Profile),
-    )
-}
+type MetricAction = Option<(&'static str, Rc<dyn Fn()>)>;
 
 #[cfg(target_os = "windows")]
-fn snapshot_metric_cards(
-    metrics: Signal<UidOverviewMetrics>,
-    page: Signal<Page>,
-) -> (View, View, View, View) {
-    let wishes = metric_card_button(
-        "祈愿记录",
-        move || format_grouped_usize(metrics.get().wish_count),
-        "account-metric-wishes-value",
-        move || {
-            let count = metrics.get().wish_count;
-            let text = if count > 0 {
-                "本地已保存 · 查看详情"
-            } else {
-                "点击导入 UIGF 记录"
-            };
-            (text.into(), MetricDeltaTone::Neutral)
-        },
-        "account-metric-wishes-delta",
-        "account-metric-wishes-card",
-        move || page.set(Page::Wishes),
-    );
-    let weapons = metric_card_button(
-        "武器",
-        move || {
-            metrics
-                .get()
-                .weapon_count
-                .map_or_else(|| "—".into(), format_grouped_usize)
-        },
-        "account-metric-weapons-value",
-        move || {
-            let m = metrics.get();
-            format_count_delta(m.weapon_delta, m.snapshot_count, "导入背包快照后显示")
-        },
-        "account-metric-weapons-delta",
-        "account-metric-weapons-card",
-        move || page.set(Page::Inventory),
-    );
-    let artifacts = metric_card_button(
-        "圣遗物",
-        move || {
-            metrics
-                .get()
-                .artifact_total
-                .map_or_else(|| "—".into(), format_grouped_usize)
-        },
-        "account-metric-artifacts-value",
-        move || {
-            let m = metrics.get();
-            format_count_delta(m.artifact_delta, m.snapshot_count, "导入背包快照后显示")
-        },
-        "account-metric-artifacts-delta",
-        "account-metric-artifacts-card",
-        move || page.set(Page::Inventory),
-    );
-    let low_artifacts = metric_card_button(
-        "4 星 / 3 星圣遗物",
-        move || low_artifact_display(&metrics.get()),
-        "account-metric-low-artifacts-value",
-        move || {
-            let m = metrics.get();
-            format_pair_delta(
-                m.artifact_four_delta,
-                m.artifact_three_delta,
-                m.snapshot_count,
-            )
-        },
-        "account-metric-low-artifacts-delta",
-        "account-metric-low-artifacts-card",
-        move || page.set(Page::Inventory),
-    );
-    (wishes, weapons, artifacts, low_artifacts)
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the non-Windows build shares this signature and returns no navigation action"
+)]
+fn metric_action(label: &'static str, action: impl Fn() + 'static) -> MetricAction {
+    Some((label, Rc::new(action)))
 }
 
 #[cfg(not(target_os = "windows"))]
-fn snapshot_metric_cards(
-    metrics: Signal<UidOverviewMetrics>,
-    _page: Signal<Page>,
-) -> (View, View, View, View) {
-    let wishes = metric_card(
-        "祈愿记录",
-        move || format_grouped_usize(metrics.get().wish_count),
-        "account-metric-wishes-value",
-        || ("本地已保存".into(), MetricDeltaTone::Neutral),
-        "account-metric-wishes-delta",
-        "account-metric-wishes-card",
-    );
-    let weapons = metric_card(
-        "武器",
-        move || {
-            metrics
-                .get()
-                .weapon_count
-                .map_or_else(|| "—".into(), format_grouped_usize)
-        },
-        "account-metric-weapons-value",
-        move || {
-            let m = metrics.get();
-            format_count_delta(m.weapon_delta, m.snapshot_count, "导入背包快照后显示")
-        },
-        "account-metric-weapons-delta",
-        "account-metric-weapons-card",
-    );
-    let artifacts = metric_card(
-        "圣遗物",
-        move || {
-            metrics
-                .get()
-                .artifact_total
-                .map_or_else(|| "—".into(), format_grouped_usize)
-        },
-        "account-metric-artifacts-value",
-        move || {
-            let m = metrics.get();
-            format_count_delta(m.artifact_delta, m.snapshot_count, "导入背包快照后显示")
-        },
-        "account-metric-artifacts-delta",
-        "account-metric-artifacts-card",
-    );
-    let low_artifacts = metric_card(
-        "4 星 / 3 星圣遗物",
-        move || low_artifact_display(&metrics.get()),
-        "account-metric-low-artifacts-value",
-        move || {
-            let m = metrics.get();
-            format_pair_delta(
-                m.artifact_four_delta,
-                m.artifact_three_delta,
-                m.snapshot_count,
-            )
-        },
-        "account-metric-low-artifacts-delta",
-        "account-metric-low-artifacts-card",
-    );
-    (wishes, weapons, artifacts, low_artifacts)
+fn metric_action(_label: &'static str, _action: impl Fn() + 'static) -> MetricAction {
+    None
+}
+
+fn metric_item(
+    title: &'static str,
+    value: impl Fn() -> String + 'static,
+    value_test_id: &'static str,
+    delta: impl Fn() -> String + 'static,
+    delta_test_id: &'static str,
+    card_test_id: &'static str,
+    action: MetricAction,
+) -> View {
+    let content = view()
+        .w_full()
+        .min_w(px(0.0))
+        .flex_col()
+        .gap_1()
+        .child(meta_text(title))
+        .child(
+            view()
+                .w_full()
+                .min_w(px(0.0))
+                .flex_row()
+                .flex_wrap()
+                .items_baseline()
+                .gap_2()
+                .child(
+                    control_text(move || SharedString::from(value()))
+                        .tabular_nums()
+                        .text_color(INK)
+                        .test_id(value_test_id),
+                )
+                .child(
+                    meta_text(move || SharedString::from(delta()))
+                        .tabular_nums()
+                        .text_color(MUTED_INK)
+                        .test_id(delta_test_id),
+                ),
+        );
+    let base = view()
+        .test_id(card_test_id)
+        .flex_1()
+        .min_w(px(168.0))
+        .px(px(SPACE_2))
+        .py(px(SPACE_1))
+        .rounded(px(RADIUS_CONTROL))
+        .child(content);
+    match action {
+        Some((label, action)) => {
+            let button = base
+                .role(AccessibilityRole::Button)
+                .label(label)
+                .cursor_pointer()
+                .transition()
+                .duration(genshin_go_ui::motion::duration(
+                    genshin_go_ui::motion::MICRO_MS,
+                ))
+                .hover(|style| style.bg(NAV_HOVER_BG))
+                .active(|style| {
+                    style
+                        .bg(BUTTON_PRESS_BG)
+                        .duration(genshin_go_ui::motion::duration(
+                            genshin_go_ui::motion::PRESS_MS,
+                        ))
+                });
+            register_button(button, action, None).0
+        }
+        None => base,
+    }
 }
 
 fn low_artifact_display(metrics: &UidOverviewMetrics) -> String {
@@ -988,7 +1038,7 @@ fn sidebar_auth_status(
         return (StatusTone::Neutral, "未授权", "扫码开启自动签到");
     }
     if community_sign_in.needs_renewal().get() || game_sign_in.needs_renewal().get() {
-        return (StatusTone::Danger, "授权失效", "请重新扫码续期");
+        return (StatusTone::Danger, "授权失效", "打开账号页续期");
     }
     let community_signed = community_sign_in.signed();
     let game_visible = game_sign_in.visible();
@@ -1047,39 +1097,33 @@ pub(crate) fn format_mora_value(value: u64) -> String {
     }
 }
 
-fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> (String, MetricDeltaTone) {
+fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> String {
     match delta {
-        Some(0) => ("0 较上一份".into(), MetricDeltaTone::Neutral),
+        Some(0) => "0 较上一份".into(),
         Some(value) if value > 0 => {
             let formatted = format_mora_value(value.unsigned_abs());
-            (format!("+{formatted} 较上一份"), MetricDeltaTone::Positive)
+            format!("+{formatted} 较上一份")
         }
         Some(value) => {
             let formatted = format_mora_value(value.unsigned_abs());
-            (format!("-{formatted} 较上一份"), MetricDeltaTone::Negative)
+            format!("-{formatted} 较上一份")
         }
-        None if snapshot_count == 1 => ("需 2 份快照对比".into(), MetricDeltaTone::Neutral),
-        None => ("导入背包快照后显示".into(), MetricDeltaTone::Neutral),
+        None if snapshot_count == 1 => "需 2 份快照对比".into(),
+        None => "导入背包快照后显示".into(),
     }
 }
 
-fn format_count_delta(
-    delta: Option<i64>,
-    snapshot_count: usize,
-    empty_hint: &str,
-) -> (String, MetricDeltaTone) {
+fn format_count_delta(delta: Option<i64>, snapshot_count: usize, empty_hint: &str) -> String {
     match delta {
-        Some(0) => ("0 较上一份".into(), MetricDeltaTone::Neutral),
-        Some(value) if value > 0 => (
-            format!("+{} 较上一份", format_grouped_u64(value.unsigned_abs())),
-            MetricDeltaTone::Positive,
-        ),
-        Some(value) => (
-            format!("-{} 较上一份", format_grouped_u64(value.unsigned_abs())),
-            MetricDeltaTone::Negative,
-        ),
-        None if snapshot_count == 1 => ("需 2 份快照对比".into(), MetricDeltaTone::Neutral),
-        None => (empty_hint.into(), MetricDeltaTone::Neutral),
+        Some(0) => "0 较上一份".into(),
+        Some(value) if value > 0 => {
+            format!("+{} 较上一份", format_grouped_u64(value.unsigned_abs()))
+        }
+        Some(value) => {
+            format!("-{} 较上一份", format_grouped_u64(value.unsigned_abs()))
+        }
+        None if snapshot_count == 1 => "需 2 份快照对比".into(),
+        None => empty_hint.into(),
     }
 }
 
@@ -1087,7 +1131,7 @@ fn format_pair_delta(
     delta_four: Option<i64>,
     delta_three: Option<i64>,
     snapshot_count: usize,
-) -> (String, MetricDeltaTone) {
+) -> String {
     let signed = |value: i64| -> String {
         if value > 0 {
             format!("+{value}")
@@ -1097,17 +1141,9 @@ fn format_pair_delta(
     };
     match (delta_four, delta_three) {
         (Some(four), Some(three)) => {
-            let tone = match (four + three).cmp(&0) {
-                std::cmp::Ordering::Greater => MetricDeltaTone::Positive,
-                std::cmp::Ordering::Less => MetricDeltaTone::Negative,
-                std::cmp::Ordering::Equal => MetricDeltaTone::Neutral,
-            };
-            (
-                format!("{} / {} 较上一份", signed(four), signed(three)),
-                tone,
-            )
+            format!("{} / {} 较上一份", signed(four), signed(three))
         }
-        _ if snapshot_count == 1 => ("需 2 份快照对比".into(), MetricDeltaTone::Neutral),
-        _ => ("导入背包快照后显示".into(), MetricDeltaTone::Neutral),
+        _ if snapshot_count == 1 => "需 2 份快照对比".into(),
+        _ => "导入背包快照后显示".into(),
     }
 }

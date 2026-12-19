@@ -1569,9 +1569,11 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain("当前游戏 UID：123450541");
   expect(app.texts()).toContain("UID 123450541 暂无祈愿记录");
   expect(app.texts()).toContain("UIGF 规范");
-  expect(app.texts()).toContain("导出 UIGF v4.2");
-  expect(app.texts()).toContain("导入 UIGF");
   expect(app.texts()).toContain("导入 UIGF 记录");
+  expect(app.shows("id:wish-import-open")).toBe(false);
+  expect(app.shows("id:wish-export-open")).toBe(false);
+  expect(app.shows("id:wish-export-menu")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
   for (const card of [
     "wish-pool-standard",
     "wish-pool-character",
@@ -1582,7 +1584,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   }
 
   // Single recognized group with an existing UID: skip preview, back up, and import directly.
-  await app.press("导入 UIGF");
+  await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.0-initial.json");
   await app.press("开始导入");
   await app.waitUntil(() =>
@@ -1598,6 +1600,12 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(backupPath).not.toBe("");
 
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 11 抽");
+  expect(app.shows("id:wish-import-open")).toBe(true);
+  expect(app.shows("id:wish-export-open")).toBe(true);
+  expect(app.shows("id:wish-estimate-toggle")).toBe(true);
+  expect(app.shows("id:wish-estimate-content")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
+  expect(app.texts().join("\n")).not.toContain("保底估算要求最近一次");
   expect(app.shows("id:wish-detail-toggle")).toBe(true);
   expect(app.shows("id:wish-detail-content")).toBe(false);
   await app.press("id:wish-detail-toggle");
@@ -1621,13 +1629,20 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-1004 >> text:2/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3001 >> text:≥1/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3002 >> text:?")).toBe(true);
+  await app.press("id:wish-estimate-toggle");
   expect(app.texts()).toContain(
-    "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，UIGF 无法确认是否漏抽或漏导入。",
+    "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，无法确认是否漏抽或漏导入。",
   );
   expect(app.texts()).toContain(
-    "集录祈愿与溯光祈愿共享 90 抽保底（UIGF 代码 500），估算需要两个祈愿的完整近期记录。",
+    "集录祈愿与溯光祈愿共享 90 抽保底，估算需要两个祈愿的完整近期记录。",
   );
+  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
+  expect(app.shows("id:wish-pool-chronicled >> text:集录与溯光祈愿")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-character-stats")).toBe(false);
+  expect(app.shows("id:wish-pool-character >> text:5 星 统计")).toBe(false);
+  await app.press("id:wish-pool-character-stats-toggle");
+  expect(app.shows("id:wish-pool-character-stats")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:起止日期：2025-10-01")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 星 平均 / UP")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
@@ -1648,20 +1663,23 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.count("id:wish-pool-character >> text:歪")).toBe(2);
   expect(app.shows("id:wish-pool-character >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-weapon >> text:2 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:暂无 5 星记录")).toBe(true);
+  await app.press("id:wish-pool-weapon-stats-toggle");
+  expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:3 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:5 星 统计")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:星级未知")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:迪卢克")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:≥1")).toBe(true);
   expect(app.shows("id:wish-pool-chronicled >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-chronicled >> text:歪")).toBe(false);
+  await app.press("id:wish-pool-chronicled-stats-toggle");
+  expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:5 星 统计")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:星级未知")).toBe(true);
   expect(app.shows("id:wish-pool-standard >> text:1 抽")).toBe(true);
+  await app.press("id:wish-pool-standard-stats-toggle");
   expect(app.shows("id:wish-pool-standard >> text:起止日期：2025-10-04")).toBe(true);
 
   // The in-card 5 星 / 4 星 switch updates both the pity bar and the progress rows.
@@ -1705,6 +1723,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-import-dialog")).toBe(false);
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
   expect(app.shows("id:wish-pool-character >> text:6 抽")).toBe(true);
+  await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:温迪")).toBe(true);
   expect(app.count("id:wish-pool-character >> text:歪")).toBe(3);
@@ -1783,13 +1802,18 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-9002 >> text:2025-10-06 08:01:00")).toBe(true);
   expect(app.shows("id:wish-detail-row-9002 >> text:4 星")).toBe(true);
 
-  // Reopen, verify persisted records, and round-trip UIGF v4.2 export.
+  // Reopen, verify persisted records, and round-trip UIGF export.
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("祈愿分析");
   expect(reopened.texts()).toContain("当前游戏 UID：123450542");
   expect(reopened.texts()).toContain("UID 123450542 的祈愿统计 · 共 2 抽");
-  await reopened.press("导出 UIGF v4.2");
-  const exportLine = reopened.texts().find(t => t.startsWith("UID 123450542 的 UIGF v4.2 已导出："));
+  expect(reopened.shows("id:wish-export-menu")).toBe(false);
+  await reopened.press("导出 UIGF");
+  expect(reopened.shows("id:wish-export-menu")).toBe(true);
+  await reopened.press("id:wish-export-default");
+  expect(reopened.shows("id:wish-export-menu")).toBe(false);
+  const exportLine = reopened.texts().find(t => t.startsWith("UID 123450542 的祈愿记录已导出："));
+  expect(exportLine ?? "").not.toContain("v4.2");
   expect(exportLine).toBeDefined();
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
   await reopened.press("导入 UIGF");
@@ -1812,7 +1836,7 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
 
   await createUidSpace(app, "123450543");
   await app.press("祈愿分析");
-  await app.press("导入 UIGF");
+  await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.2-pity-history.json");
   await app.press("开始导入");
   await app.waitUntil(() =>
@@ -1827,6 +1851,7 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星八")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星九")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
+  await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:1.00 / - (0)")).toBe(true);
 
   await app.press("wish-pool-character-four-star");
@@ -1839,7 +1864,7 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
 
   await createUidSpace(app, "123450544");
   await app.press("祈愿分析");
-  await app.press("导入 UIGF");
+  await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.2-detail-page.json");
   await app.press("开始导入");
   await app.waitUntil(() =>

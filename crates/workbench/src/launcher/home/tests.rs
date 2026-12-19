@@ -122,11 +122,7 @@ fn open_home(
 
 fn assert_home_cards_layout(app: &PageHarness, label: &str) {
     let content = app.frame("launcher-content");
-    let card_ids = [
-        "home-signin-card",
-        "home-current-space-card",
-        "home-install-card",
-    ];
+    let card_ids = ["home-signin-card", "home-current-space-card"];
     let cards: Vec<_> = card_ids.iter().map(|id| app.frame(id)).collect();
     for (id, frame) in card_ids.iter().zip(&cards) {
         assert!(
@@ -147,6 +143,18 @@ fn assert_home_cards_layout(app: &PageHarness, label: &str) {
             );
         }
     }
+    let boundary = app.frame("home-install-row");
+    assert!(
+        boundary.size.width.0 > 0.0 && boundary.size.height.0 > 0.0,
+        "{label}: home boundary row has no positive bounds: {boundary:?}"
+    );
+    assert_within_width(boundary, content, &format!("{label} home-install-row"));
+    for (id, card) in card_ids.iter().zip(&cards) {
+        assert!(
+            card.origin.y.0 + card.size.height.0 <= boundary.origin.y.0 + 1.0,
+            "{label}: boundary row overlaps {id}: card={card:?}, row={boundary:?}"
+        );
+    }
     let preset = app.frame("home-preset-card");
     assert!(
         preset.size.width.0 > 0.0 && preset.size.height.0 > 0.0,
@@ -159,6 +167,10 @@ fn assert_home_cards_layout(app: &PageHarness, label: &str) {
             "{label}: preset card overlaps {id}: card={card:?}, preset={preset:?}"
         );
     }
+    assert!(
+        boundary.origin.y.0 + boundary.size.height.0 <= preset.origin.y.0 + 1.0,
+        "{label}: preset card overlaps boundary row: row={boundary:?}, preset={preset:?}"
+    );
 }
 
 #[test]
@@ -169,7 +181,7 @@ fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(
     })?;
 
     assert!(app.has("home-playtime-summary"));
-    assert_eq!(app.text("home-playtime-text"), "累计游玩 0 分钟");
+    assert_eq!(app.text("home-playtime-text"), "累计游玩 0 分");
     assert_eq!(app.text("home-signin-title"), "米游社每日签到");
     assert_eq!(app.text("home-signin-account-value"), "200000001");
     assert_eq!(app.text("home-signin-role-value"), "UID 100000001");
@@ -177,6 +189,27 @@ fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(
         !app.text("home-signin-card").contains("（账号"),
         "米哈游账号与游戏角色必须分行展示，不得混写"
     );
+    assert!(
+        !app.has("home-current-spaces"),
+        "当前数据空间卡只保留状态徽章，不再重复 UID 空间计数属性"
+    );
+    assert!(
+        !app.has("home-install-card"),
+        "静态安装与系统边界不再作为首页卡片墙的第三张摘要素卡"
+    );
+    assert!(
+        app.has("home-install-row") && app.text("home-install-row").contains("默认目录"),
+        "首页应以无框关键值行保留默认目录与游戏/插件管理入口"
+    );
+    assert!(
+        !app.has("home-preset-proxy-status") && !app.has("home-preset-proxy-detail"),
+        "预设卡不再重复代理状态与连接说明属性行"
+    );
+    assert!(
+        !app.has("home-preset-auto-result"),
+        "空闲预设卡不渲染暂无自动穿戴记录的占位行"
+    );
+    assert!(app.has("home-preset-readonly"));
     assert!(
         app.text("home-signin-community-value").contains("米游币")
             || app.text("home-signin-community-value").contains("待处理")
@@ -224,12 +257,65 @@ fn home_playtime_summary_tracks_a_running_game() -> Result<(), String> {
     assert!(app.has("home-playtime-dot"));
     let summary = app.text("home-playtime-text");
     assert!(
-        summary.starts_with("游戏中 · 本次已玩"),
+        summary.contains("本次已玩"),
         "unexpected running playtime summary: {summary:?}"
     );
     assert!(
         summary.contains("累计"),
         "unexpected running summary: {summary:?}"
+    );
+    assert!(
+        !summary.contains('（') && !summary.contains('）'),
+        "running summary must stay short and flat: {summary:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn home_sign_in_badge_uses_real_failure_and_completion_semantics() {
+    use SignInOutcome::{Failed, Pending, Signed};
+    assert_eq!(SignInOutcome::from_flags(true, false), Signed);
+    assert_eq!(SignInOutcome::from_flags(false, true), Failed);
+    assert_eq!(SignInOutcome::from_flags(false, false), Pending);
+    assert_eq!(
+        sign_in_badge(false, Pending, Pending),
+        ("未绑定米哈游账号", Tone::Neutral)
+    );
+    assert_eq!(
+        sign_in_badge(true, Signed, Signed),
+        ("双项已签到", Tone::Accent)
+    );
+    assert_eq!(
+        sign_in_badge(true, Pending, Pending),
+        ("今日待签到", Tone::Neutral)
+    );
+    assert_eq!(
+        sign_in_badge(true, Signed, Pending),
+        ("部分已签到", Tone::Warning)
+    );
+    assert_eq!(
+        sign_in_badge(true, Failed, Pending),
+        ("签到异常", Tone::Danger)
+    );
+    assert_eq!(
+        sign_in_badge(true, Pending, Failed),
+        ("签到异常", Tone::Danger)
+    );
+}
+
+#[test]
+fn home_playtime_summary_navigates_to_game_management() -> Result<(), String> {
+    let mut app = open_home(1320.0, 870.0, false, |_| Ok(()))?;
+    assert!(app.has("home-signin-unbound-hint"));
+    assert!(
+        !app.has("home-signin-account-value"),
+        "未绑定账号时签到卡不应重复渲染多行未绑定字段"
+    );
+    assert!(app.has("home-playtime-summary"));
+    app.press("home-playtime-summary");
+    assert!(
+        !app.has("home-playtime-summary"),
+        "pressing the home playtime summary must switch to game management"
     );
     Ok(())
 }
