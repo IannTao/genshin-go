@@ -347,6 +347,14 @@ impl CommunitySignIn {
         self.visible() && self.calendar.with(Calendar::complete)
     }
 
+    /// Reports whether today's community sign-in failed or is blocked by authorization/verification.
+    pub(crate) fn failed(&self) -> bool {
+        self.visible()
+            && self.calendar.with(|calendar| {
+                calendar.blocked.is_some() || matches!(calendar.today(), Status::Failed(_))
+            })
+    }
+
     /// Returns the home summary value for the community sign-in row.
     pub(crate) fn card_value(&self) -> String {
         if !self.supported {

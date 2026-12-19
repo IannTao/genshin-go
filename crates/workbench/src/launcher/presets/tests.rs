@@ -27,7 +27,6 @@ fn game_proxy_status_matches_home_character_detail_and_plugin_entry() -> Result<
     ];
     for (key, label) in states {
         app.set_proxy_status(key);
-        assert_eq!(app.text("home-preset-proxy-status"), label);
         assert_eq!(app.text("home-preset-badge-text"), label);
     }
 

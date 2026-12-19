@@ -939,7 +939,7 @@ fn builtin_agent_entry_shows_disabled_guidance_and_keeps_state_after_restart() -
         |db| seed_layout_plugins(&db.app_data().plugins_root()),
     )?;
 
-    assert_eq!(app.text("home-preset-proxy-status"), "注入未开启");
+    assert_eq!(app.text("home-preset-badge-text"), "注入未开启");
     assert!(app.has("home-preset-open-plugins"));
     assert!(app.text("home-preset-readonly").contains("只读模式"));
 
@@ -988,7 +988,7 @@ fn builtin_agent_entry_shows_disabled_guidance_and_keeps_state_after_restart() -
     assert!(reopened.has("plugins-management-area"));
     assert!(reopened.has("plugin-card-AlphaTool"));
     reopened.press("nav-home");
-    assert_eq!(reopened.text("home-preset-proxy-status"), "代理已停用");
+    assert_eq!(reopened.text("home-preset-badge-text"), "代理已停用");
     assert!(reopened.has("home-preset-open-plugins"));
     Ok(())
 }
@@ -1576,6 +1576,7 @@ fn game_page_never_shows_more_than_one_primary_action() -> Result<(), String> {
     app.press("nav-game");
     let primary_ids = [
         "game-install-primary-primary",
+        "game-install-pick-primary",
         "game-update-primary-primary",
         "game-verify-primary-primary",
         "game-preload-primary-primary",

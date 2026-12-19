@@ -468,6 +468,18 @@ impl GameSignIn {
         self.visible() && self.board.with(GameSignInBoard::complete)
     }
 
+    /// Reports whether today's game sign-in failed or is blocked by authorization/verification.
+    pub(crate) fn failed(&self) -> bool {
+        self.visible()
+            && self.board.with(|board| {
+                board.blocked.is_some()
+                    || board.error.is_some()
+                    || board
+                        .today()
+                        .is_some_and(|record| record.status == GameSignInStatus::Failed)
+            })
+    }
+
     /// Returns the home summary value for the game sign-in row.
     pub(crate) fn card_value(&self) -> String {
         if !self.supported {
