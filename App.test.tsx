@@ -1627,6 +1627,10 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-1002 >> text:角色")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:5 星")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:2025-10-01 08:01:00")).toBe(true);
+  expect(app.shows("id:wish-detail-icon-1002")).toBe(true);
+  for (const glyph of ["神", "刻", "迪"]) {
+    expect(app.texts()).not.toContain(glyph);
+  }
 
   await app.press("id:wish-detail-link-1002");
   expect(app.shows("id:encyclopedia-detail-characters-kamisatoayaka")).toBe(true);

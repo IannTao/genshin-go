@@ -687,6 +687,95 @@ fn wish_detail_table_is_bounded_and_scrolls_horizontally_when_narrow() -> Result
 
 #[cfg(target_os = "windows")]
 #[test]
+fn wish_rows_use_neutral_icons_without_truncating_or_overlapping() -> Result<(), String> {
+    let wishes: Vec<crate::wishes::archive::Wish> = serde_json::from_str(
+        r#"[
+            {"id":"1","time":"2025-10-09 08:00:00","item_id":"10000002","name":"神里绫华","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"角色"},
+            {"id":"2","time":"2025-10-09 08:01:00","item_id":"11509","name":"天空之翼","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"武器"},
+            {"id":"3","time":"2025-10-09 08:02:00","item_id":"11301","name":"西风剑","gacha_type":"301","uigf_gacha_type":"301","rank_type":"4","item_type":"武器"},
+            {"id":"4","time":"2025-10-09 08:03:00","item_id":"10000021","name":"安柏","gacha_type":"301","uigf_gacha_type":"301","rank_type":"4","item_type":"角色"},
+            {"id":"5","time":"2025-10-09 08:04:00","item_id":"11401","name":"冷刃","gacha_type":"301","uigf_gacha_type":"301","rank_type":"3","item_type":"武器"}
+        ]"#,
+    )
+    .map_err(|error| error.to_string())?;
+    let mut app = LayoutHarness::open_prepared(1280.0, 900.0, Vec::new(), None, move |db| {
+        db.select_uid("100000001", true)?;
+        let plan = crate::wishes::store::plan("100000001", &wishes, &[]);
+        db.write(|tx| crate::wishes::store::insert(tx, &plan))
+    })?;
+    app.press("nav-wishes");
+    app.press("wish-detail-toggle");
+
+    let times = [
+        ("1", "2025-10-09 16:00:00"),
+        ("2", "2025-10-09 16:01:00"),
+        ("3", "2025-10-09 16:02:00"),
+        ("4", "2025-10-09 16:03:00"),
+        ("5", "2025-10-09 16:04:00"),
+    ];
+    for (width, height) in [
+        (1920.0, 1080.0),
+        (1040.0, 720.0),
+        (760.0, 600.0),
+        (480.0, 640.0),
+    ] {
+        app.set_viewport(width, height);
+        let label = format!("wishes {width}x{height}");
+        let content_width = app.frame("launcher-content").size.width.0;
+        let card = app.frame("wish-pool-character");
+        assert!(
+            card.size.width.0 > 0.0 && card.size.width.0 <= content_width + 1.0,
+            "{label}: pool card must fit the content column: card={card:?}, content_width={content_width}"
+        );
+        let card_abs = app.absolute_frame("wish-pool-character");
+        let progress_icons = app.absolute_frames_with_prefix("wish-progress-icon-character-");
+        assert_eq!(
+            progress_icons.len(),
+            2,
+            "{label}: expected two neutral icons for the character pool's five-star rows: {progress_icons:?}"
+        );
+        for (icon_id, icon) in progress_icons {
+            assert!(
+                (icon.size.width.0 - 20.0).abs() < 0.5 && (icon.size.height.0 - 20.0).abs() < 0.5,
+                "{label}: {icon_id} must keep the 20px icon slot: {icon:?}"
+            );
+            assert_inside(icon, card_abs, &format!("{label} {icon_id}"));
+            assert!(
+                app.text(&icon_id).is_empty(),
+                "{label}: {icon_id} must render a Lucide icon, not a name glyph"
+            );
+        }
+        for (id, expected_time) in times {
+            let icon_id = format!("wish-detail-icon-{id}");
+            let row_id = format!("wish-detail-row-{id}");
+            assert!(app.has(&icon_id), "{label}: missing {icon_id}");
+            let icon = app.absolute_frame(&icon_id);
+            let row = app.absolute_frame(&row_id);
+            assert!(
+                (icon.size.width.0 - 20.0).abs() < 0.5 && (icon.size.height.0 - 20.0).abs() < 0.5,
+                "{label}: {icon_id} must keep the 20px icon slot: {icon:?}"
+            );
+            assert_inside(icon, row, &format!("{label} {icon_id}"));
+            assert!(
+                row.size.width.0 >= crate::wishes::DETAIL_TABLE_MIN_WIDTH - 1.0,
+                "{label}: {row_id} must keep the table minimum width: {row:?}"
+            );
+            assert!(
+                app.text(&icon_id).is_empty(),
+                "{label}: {icon_id} must render a Lucide icon, not a name glyph"
+            );
+            let row_text = app.text(&row_id);
+            assert!(
+                row_text.contains(expected_time),
+                "{label}: {row_id} must keep its record time '{expected_time}': {row_text:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
 fn wish_import_panel_and_dialog_fit_content_across_viewports() -> Result<(), String> {
     let mut app = LayoutHarness::open_prepared(1040.0, 720.0, Vec::new(), None, |db| {
         db.select_uid("123450541", true)?;
