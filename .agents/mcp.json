@@ -5,11 +5,6 @@
       "type": "http",
       "url": "https://mcp.nsh.dev"
     },
-    "figcraft": {
-      "type": "stdio",
-      "command": "C:\\softwares\\ArtCraft\\FigCraft\\FigCraft\\figcraft-cli.exe",
-      "args": ["mcp"]
-    },
     "context7": {
       "type": "http",
       "url": "https://mcp.context7.com/mcp"
