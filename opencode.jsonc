@@ -10,13 +10,6 @@
         "type": "remote",
         "url": "https://mcp.nsh.dev"
       },
-      "figcraft": {
-        "type": "local",
-        "command": [
-          "C:\\softwares\\ArtCraft\\FigCraft\\FigCraft\\figcraft-cli.exe",
-          "mcp"
-        ]
-      },
       "context7": {
         "type": "remote",
         "url": "https://mcp.context7.com/mcp"

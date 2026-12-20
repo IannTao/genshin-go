@@ -6,10 +6,9 @@
 
 发生冲突时按以下优先级裁决：
 
-1. **页面结构、信息层级与交互状态**：以权威设计稿 [docs/genshin-go.fig](docs/genshin-go.fig) 为准（通过 `figcraft` 查看与维护）。
-2. **跨页设计令牌、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 与纯 UI 设计系统 [crates/ui](crates/ui/README.md) 为准。
-3. **业务术语与玩家可见用语**：以 [GLOSSARY.md](GLOSSARY.md) 为准（严格使用规范名称，禁止其 `_Avoid_` 排除词）。
-4. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 规范与验收清单技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。设计方向探索、按需并排对比、真实截图视觉审计与只读评审交接按 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md) 执行；该 skill 不新增规范或数值，与之冲突时仍以本权威顺序与 `nsh-design-guides` 为准。
+1. **跨页设计令牌、页面结构、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 与纯 UI 设计系统 [crates/ui](crates/ui/README.md) 为准。
+2. **业务术语与玩家可见用语**：以 [GLOSSARY.md](GLOSSARY.md) 为准（严格使用规范名称，禁止其 `_Avoid_` 排除词）。
+3. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 规范与验收清单技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。设计方向探索、按需并排对比、真实截图视觉审计与只读评审交接按 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md) 执行；该 skill 不新增规范或数值，与之冲突时仍以本权威顺序与 `nsh-design-guides` 为准。
 
 ---
 
@@ -43,7 +42,7 @@
 | `TABLE_HEADER` | `#f7f8f7` | `#1b2733` | 表头与结构化列表头底色 |
 | `NAV_HOVER_BG` | `#f3f5f4` | `#1a2530` | 导航项与纯图标按钮悬停态底色 |
 | `BORDER` | `#eaedeb` | `#304452` | 全仓唯一 `1px` 发丝边框与分隔线色 |
-| `DIALOG_BACKDROP` | `#171717` | `#000000` | **仅限**全屏模态遮罩使用；运行期配合 `DIALOG_BACKDROP.opacity(0.45)`（对应设计稿 `#17171773` / `#00000073`），禁止用于文本或常规容器 |
+| `DIALOG_BACKDROP` | `#171717` | `#000000` | **仅限**全屏模态遮罩使用；运行期配合 `DIALOG_BACKDROP.opacity(0.45)`（对应 `#17171773` / `#00000073`），禁止用于文本或常规容器 |
 
 ### 文字与提示层级
 
@@ -428,7 +427,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 视口、防拉伸与限宽 | 弹性节点加 `.min_w(px(0.0))`；一级内容走 3 档居中 `max_w`（`880/1120/1280`），覆盖 `760×600`、`1040×720` 与 `1920×1080` 最大化；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `LayoutHarness::assert_page_ui_contract`（含渲染期对比度、防按钮拉伸、限宽输入与 `1920×1080` 断言）+ [App.test.tsx](App.test.tsx) |
 | 防错原语与渐进披露 | 主/危险按钮禁止手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`；次按钮禁止重复包 `secondary_button_style`；明细/日历/历史列表默认折叠（`disclosure_section*`）；空闲态不显示「暂无…」`Notice::info`；列表条目遵守 3 级字号层级 | `scripts/check-static.ps1` 自动门禁 + `LayoutHarness` 列表层级契约 + 代码评审 |
 | 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduce_motion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 + `motion_tokens_stay_within_the_desktop_budget` 单测 |
-| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并与 `docs/genshin-go.fig` 并排审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后输出 `1040×720`、`760×600` 与 `1920×1080` 双主题六视图截图） |
+| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并逐张审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后输出 `1040×720`、`760×600` 与 `1920×1080` 双主题六视图截图） |
 
 ### 四步组件与页面核验闭环
 
@@ -437,7 +436,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 `theme()`、裸 `AdaptiveColor::rgb`、字面量字号/间距/圆角越界、业务页裸 `text()`/`input()`/`dialog()`、手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`、冗余 `secondary_button_style`、空闲「暂无…」`Notice::info`、裸 `.on_press` 与文档断链）。
 2. **设计系统单测**：`cargo test --locked -p genshin-go-ui`（验证双主题 WCAG AA 文本/徽标与 1.4.11 非文本对比度、按钮与输入框防拉伸、折叠区默认收起、roving focus 与安全弹窗焦点陷阱及归还）。
 3. **页面布局契约**：`cargo test --locked -p genshin-go-workbench --lib`（通过 `LayoutHarness::assert_page_ui_contract` 在空态与真实填充态下校验 `760×600` 窄窗、`1040×720` 宽窗、`1920×1080` 最大化视口、渲染期对比度、防按钮拉伸、限宽输入框、列表三层排版、展开/收起侧栏、双主题、玩家文案及 `test_id` 唯一性）。
-4. **真机全视口有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow`、`light-max`、`dark-max` 六张截图（覆盖 `1040×720`、`760×600` 与 `1920×1080` 最大化视口；涉及侧栏或错误态时另行截图核验），对照 [docs/genshin-go.fig](docs/genshin-go.fig) 逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
+4. **真机全视口有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow`、`light-max`、`dark-max` 六张截图（覆盖 `1040×720`、`760×600` 与 `1920×1080` 最大化视口；涉及侧栏或错误态时另行截图核验），对照本文档逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
 
 ---
 

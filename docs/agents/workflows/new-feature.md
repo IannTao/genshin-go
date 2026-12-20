@@ -31,11 +31,10 @@
 
 按阶段 2 确认的范围处理界面与交互：
 
-- **有界面/交互变更**：遵循根目录 `DESIGN.md` 与 `crates/ui`（`genshin-go-ui`）设计系统原语（视觉令牌、UX 五态矩阵、高危确认键盘安全默认与玩家文案合同），在权威载体上落地关键路径与本次涉及的全部状态——使用 `figcraft` MCP 修改权威设计稿 `docs/genshin-go.fig`、构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如通过 `./scripts/capture-ui.ps1` 或 `figcraft` 导出关键画板 PNG 截图）；方向探索、并排对比与真实截图视觉审计按 [ui-design-workflow](../../../.agents/skills/ui-design-workflow/SKILL.md) 执行（规范仍以 `DESIGN.md` 与 `nsh-design-guides` 为准）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
-  - 使用 `figcraft` MCP 编辑权威设计稿前，查阅 [docs/agents/figcraft-recipes.md](../figcraft-recipes.md) 遵循参数约束、全变体齐套与零残留自检流程。
+- **有界面/交互变更**：遵循根目录 `DESIGN.md` 与 `crates/ui`（`genshin-go-ui`）设计系统原语（视觉令牌、UX 五态矩阵、高危确认键盘安全默认与玩家文案合同），在权威载体上落地关键路径与本次涉及的全部状态——构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如通过 `./scripts/capture-ui.ps1` 导出关键页面多视口双主题 PNG 截图）；方向探索、并排对比与真实截图视觉审计按 [ui-design-workflow](../../../.agents/skills/ui-design-workflow/SKILL.md) 执行（规范仍以 `DESIGN.md` 与 `nsh-design-guides` 为准）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
 - **无界面影响**：逐一核对相关现有页面与用户路径，记录无需改动 UI/UE 的代码与设计依据供用户确认。
 
-完成条件：阶段 2 约定的验收行为已在可查看产物中落实并通过相应检查（或无界面影响依据已核实）；改动页面已覆盖全部受影响的外观变体（浅色/深色 × 展开/仅图标），对本次移除的功能词与实现术语执行 `node.find` 零残留核验且界面文案面向普通玩家只陈述可感知的状态与操作；导出关键画板 PNG 截图并视觉核验后提交设计稿或界面代码产物（若暂不提交，交接消息须列出未提交文件与原因）。交接消息须附上可查看产物与验证结果（用户尚未验收 UI/UE 时可一并请求验收），并明确提示阶段 4 将向 GitHub 仓库 `IannTao/genshin-go` 发布规格 Issue。
+完成条件：阶段 2 约定的验收行为已在可查看产物中落实并通过相应检查（或无界面影响依据已核实）；改动页面已覆盖全部受影响的外观变体（浅色/深色 × 展开/仅图标），确认已移除的功能词与实现术语无残留且界面文案面向普通玩家只陈述可感知的状态与操作；通过 `./scripts/capture-ui.ps1` 导出关键页面 PNG 截图并视觉核验后提交界面代码或原型产物（若暂不提交，交接消息须列出未提交文件与原因）。交接消息须附上可查看产物与验证结果（用户尚未验收 UI/UE 时可一并请求验收），并明确提示阶段 4 将向 GitHub 仓库 `IannTao/genshin-go` 发布规格 Issue。
 
 ## 4. 生成并发布规格
 
@@ -45,7 +44,7 @@
 - 涉及 UI/UX 变更时，规格中显式列出受影响页面的五态行为（空态/加载/正常/降级/错误，不适用时说明理由）以及双主题、宽窄视口、键盘安全默认的可观察验收点。
 - 保留 `to-spec` 模板英文小节标题，Issue 标题与正文使用中文及 `GLOSSARY.md` 规范术语。
 - 按 `docs/agents/issue-tracker.md` 与 `docs/agents/triage-labels.md` 先查重再发布至 `IannTao/genshin-go`（默认标记 `ready-for-agent`）。
-- 发布前核对规格引用的术语、ADR 与设计稿已在当前分支中提交；未提交则先提交或改为可访问链接，避免子任务拿到悬空引用。
+- 发布前核对规格引用的术语与 ADR 已在当前分支中提交；未提交则先提交或改为可访问链接，避免子任务拿到悬空引用。
 
 完成条件：已按 `docs/agents/issue-tracker.md` 回读新创建的 GitHub Issue，核对标题、全部章节内容与标签一致，并记录 Issue 编号与链接。交接消息须说明阶段 5 将以该规格 Issue 为父项拆分并发布子任务。
 

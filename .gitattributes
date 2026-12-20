@@ -1,5 +1,4 @@
 * text=auto eol=lf
-*.fig binary
 *.jpg binary
 *.png binary
 *.dll binary
