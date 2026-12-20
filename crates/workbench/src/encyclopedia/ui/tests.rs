@@ -116,6 +116,45 @@ fn character_filters_combine_element_weapon_and_rarity() -> Result<(), String> {
 }
 
 #[test]
+fn selected_filter_summary_names_each_active_condition() -> Result<(), String> {
+    let data = data()?;
+    let active = filters(Some("火"), Some("长柄武器"), Some("5"), None);
+    assert_eq!(
+        selected_filter_summary(&data, Tab::Characters, &active),
+        vec!["元素 · 火", "武器 · 长柄武器", "星级 · 5 星"]
+    );
+    assert_eq!(
+        selected_filter_summary(&data, Tab::Characters, &Filters::default()).len(),
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn placeholders_use_neutral_stroked_icons_instead_of_name_characters() {
+    for category in [
+        Category::Characters,
+        Category::Weapons,
+        Category::ArtifactSets,
+        Category::Materials,
+        Category::Domains,
+        Category::Enemies,
+        Category::Foods,
+        Category::Crafts,
+        Category::Achievements,
+        Category::AchievementGroups,
+    ] {
+        let icon = placeholder_icon(category);
+        assert!(icon.contains("stroke=\"currentColor\""), "{category:?}");
+        assert!(
+            !icon.contains("<text"),
+            "{category:?} placeholder must not embed a glyph"
+        );
+    }
+    assert_eq!(placeholder_icon(Category::Weapons), icons::STAR);
+}
+
+#[test]
 fn impossible_character_combination_is_empty() -> Result<(), String> {
     let data = data()?;
     let filters = filters(Some("火"), Some("长柄武器"), Some("1"), None);

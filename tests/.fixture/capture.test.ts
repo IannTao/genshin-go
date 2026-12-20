@@ -69,7 +69,8 @@ windowsTest(
     expect(app.texts()).not.toContain("条目");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("Genshin-Go · 格式 v3");
+    expect(app.texts()).toContain("内置抓包");
+    expect(app.texts()).not.toContain("格式 v3");
     expect(app.texts()).toContain("导入背包快照");
     expect(app.texts()).toContain("同步养成材料");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
@@ -339,7 +340,8 @@ windowsTest(
     await app.press("重新打开启动器");
     await app.press("背包仓库");
     expect(app.texts()).toContain("来源");
-    expect(app.texts()).toContain("Genshin-Go · 格式 v3");
+    expect(app.texts()).toContain("内置抓包");
+    expect(app.texts()).not.toContain("格式 v3");
     expect(app.texts().join("\n")).toContain("未识别的物品");
     expect(app.texts().join("\n")).toContain("等级 1");
     expect(app.texts()).toContain("暂无对应资料");
@@ -358,7 +360,9 @@ windowsTest(
     expect(app.texts()).toContain("材料 · 共 2 项 · 第 1/1 页 · 品质");
 
     await app.press("背包快照历史");
-    expect(app.texts()).toContain("旧快照：2026-12-04 00:00 · Genshin-Go · 武器");
+    expect(app.texts()).toContain(
+      "旧快照：2026-12-04 08:00（UTC+8） · 内置抓包 · 武器",
+    );
   },
   60000,
 );
