@@ -18,7 +18,7 @@ async function setupHomeWithPlugins() {
   await app.press("注模");
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
-  expect(app.shows("id:launcher-ordinary-launch >> text:常规启动")).toBe(true);
+  expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏")).toBe(true);
 
   await enableFixturePlugins(app);
   await app.press("id:nav-home");
@@ -45,7 +45,7 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   // 开启注入且存在已启用合规插件时，单一主启动按钮展示已启用注入状态。
   expect(app.count("id:launcher-ordinary-launch")).toBe(1);
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏（已启用注入）")).toBe(true);
-  expect(app.texts()).not.toContain("常规启动");
+  expect(app.texts()).not.toContain("启动游戏");
 
   // 严格按子目录名字母序（AlphaTool < BetaSub < ZedPlugin）加载对应入口 .dll。
   await app.press("启动游戏（已启用注入）");
@@ -71,8 +71,8 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   await app.press("id:plugin-toggle-AlphaTool");
   await app.press("id:plugin-toggle-ZedPlugin");
   await app.press("id:nav-home");
-  expect(app.shows("id:launcher-ordinary-launch >> text:常规启动")).toBe(true);
-  await app.press("常规启动");
+  expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏")).toBe(true);
+  await app.press("启动游戏");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("注入启动请求：2");
   expect(app.texts()).toContain("常规启动次数：1");
@@ -83,8 +83,8 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   await app.press("id:plugin-toggle-AlphaTool");
   await app.press("id:plugins-injection-switch");
   await app.press("id:nav-home");
-  expect(app.shows("id:launcher-ordinary-launch >> text:常规启动")).toBe(true);
-  await app.press("常规启动");
+  expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏")).toBe(true);
+  await app.press("启动游戏");
   expect(app.texts()).toContain("注入启动请求：2");
   expect(app.texts()).toContain("常规启动次数：2");
   expect(app.texts()).toContain("总游戏启动次数：4");

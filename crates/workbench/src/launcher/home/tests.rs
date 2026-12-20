@@ -182,7 +182,7 @@ fn home_summarizes_daily_sign_in_and_playtime_without_card_overlap() -> Result<(
 
     assert!(app.has("home-playtime-summary"));
     assert_eq!(app.text("home-playtime-text"), "累计游玩 0 分");
-    assert_eq!(app.text("home-signin-title"), "米游社每日签到");
+    assert_eq!(app.text("home-signin-title"), "每日签到");
     assert_eq!(app.text("home-signin-account-value"), "200000001");
     assert_eq!(app.text("home-signin-role-value"), "UID 100000001");
     assert!(

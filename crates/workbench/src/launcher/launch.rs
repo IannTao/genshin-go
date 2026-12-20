@@ -49,7 +49,7 @@ impl GameLauncher {
         if self.plugins.is_ready() {
             "启动游戏（已启用注入）"
         } else {
-            "常规启动"
+            "启动游戏"
         }
     }
 

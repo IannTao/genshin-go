@@ -12,7 +12,7 @@ async function launchFrom(app: Awaited<ReturnType<typeof open>>, scenario: strin
   await app.press(scenario);
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
-  await app.press("常规启动");
+  await app.press("启动游戏");
 }
 
 function expectLaunchOnlyFallback(app: Awaited<ReturnType<typeof open>>) {
@@ -71,7 +71,7 @@ windowsTest(
     expect(app.texts()).toContain("来源");
     expect(app.texts()).toContain("Genshin-Go · 格式 v3");
     expect(app.texts()).toContain("导入背包快照");
-    expect(app.texts()).toContain("从米游社同步材料");
+    expect(app.texts()).toContain("同步养成材料");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     expect(app.texts().join("\n")).toContain("无锋剑");
     expect(app.texts().join("\n")).toContain("等级 20");
@@ -163,7 +163,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包关闭请求：1");
 
     await app.press("模拟内置抓包取消提权");
-    await app.press("常规启动");
+    await app.press("启动游戏");
     await app.waitUntil(() =>
       app
         .texts()
@@ -208,7 +208,7 @@ windowsTest(
     await app.press("模拟内置抓包等待提权");
     await app.press("选择：D:/原神");
     await app.press("确认保存目录");
-    await app.press("常规启动");
+    await app.press("启动游戏");
     await app.waitFor("正在准备内置抓包监听");
     await app.waitUntil(
       () =>
@@ -249,7 +249,7 @@ windowsTest(
 
     await app.press("首页");
     await app.press("模拟内置抓包完整登录");
-    await app.press("常规启动");
+    await app.press("启动游戏");
     await app.waitUntil(() =>
       app.texts().some(line => line.includes("四类已收齐，本次同步已结束")),
     );
@@ -371,7 +371,7 @@ windowsTest(
     await app.press("模拟内置抓包等待提权");
     await app.press("选择：D:/原神");
     await app.press("确认保存目录");
-    await app.press("常规启动");
+    await app.press("启动游戏");
     await app.waitFor("正在准备内置抓包监听");
     await app.press("直接启动游戏");
     await app.waitFor("已跳过本次同步");
@@ -381,7 +381,7 @@ windowsTest(
 
     await app.press("模拟内置抓包完整登录");
     await app.press("模拟系统启动失败");
-    await app.press("常规启动");
+    await app.press("启动游戏");
     await app.waitFor("启动失败：系统拒绝启动");
     await app.waitFor("游戏启动失败，已结束本次同步");
     expect(app.texts()).toContain("内置抓包关闭请求：1");

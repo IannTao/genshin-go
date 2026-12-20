@@ -61,13 +61,13 @@ async function switchUidSpace(
 test("navigates launcher pages and launches from a reopened home without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   expect(app.texts()).not.toContain("原神启动器");
-  expect(app.texts()).not.toContain("常规启动");
+  expect(app.texts()).not.toContain("启动游戏");
   expect(app.texts()).toContain("选择：C:/原神");
   expect(app.texts()).toContain("选择：D:/原神");
   await app.press("选择：D:/原神");
-  expect(app.texts()).not.toContain("常规启动");
+  expect(app.texts()).not.toContain("启动游戏");
   await app.press("确认保存目录");
-  expect(app.texts()).toContain("常规启动");
+  expect(app.texts()).toContain("启动游戏");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("前往账号管理");
   expect(app.texts()).not.toContain("选择游戏目录");
@@ -77,12 +77,12 @@ test("navigates launcher pages and launches from a reopened home without authori
   await app.press("id:account-uid-switcher-toggle");
   expect(app.texts()).toContain("创建 UID 数据空间");
   await app.press("首页");
-  expect(app.texts()).toContain("常规启动");
+  expect(app.texts()).toContain("启动游戏");
 
   await app.press("重新打开启动器");
   await app.setViewport(480, 640);
   expect(app.texts()).not.toContain("默认目录已载入");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
 });
@@ -644,7 +644,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.wait(5000);
   expect(app.texts()).toContain("继续下载");
   expect(app.texts()).not.toContain("暂停下载");
-  expect(app.texts()).not.toContain("常规启动");
+  expect(app.texts()).not.toContain("启动游戏");
   expect(texts()).not.toContain(`默认目录：${target}`);
 
   await app.press("下载安装");
@@ -655,7 +655,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.press("模拟下载完成");
   await app.press("首页");
   await app.waitFor("游戏下载并安装完成");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(texts()).toContain(`请求启动：${target}`);
   await app.press("重新打开启动器");
   await app.press("游戏管理");
@@ -1048,7 +1048,7 @@ test("chooses a discovered installation and keeps the default after reopening", 
   await app.press("id:nav-account");
   expect(app.texts()).toContain("尚未保存米哈游账号");
   await app.press("首页");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
 });
@@ -1067,7 +1067,7 @@ test("starts the game independently of saved MiYouShe authorization", async () =
   await app.press("检查授权：10001");
   expect(app.texts()).toContain("账号 10001 授权已失效，请重新扫码");
   await app.press("首页");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
   await app.press("id:nav-account");
@@ -1093,7 +1093,7 @@ test("rediscovers a moved installation and restores launch after reopening", asy
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
   await app.press("模拟移动安装");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("启动失败：目录已失效：不是国服官服游戏目录。请重新选择游戏目录。");
   expect(app.texts()).not.toContain("请求启动：D:/原神");
   await app.press("重新打开启动器");
@@ -1106,7 +1106,7 @@ test("rediscovers a moved installation and restores launch after reopening", asy
   await app.press("确认保存目录");
   expect(app.texts()).toContain("默认目录：F:/已移动/原神");
   await app.press("重新打开启动器");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("请求启动：F:/已移动/原神");
 });
 
@@ -1125,7 +1125,7 @@ test("does not claim to save a new default when settings cannot be written", asy
   await app.press("游戏管理");
   expect(app.texts()).toContain("默认目录：C:/原神");
   await app.press("首页");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("请求启动：C:/原神");
 });
 
@@ -1156,7 +1156,7 @@ test("reports a system launch failure without reporting success", async () => {
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
   await app.press("模拟系统启动失败");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("启动失败：系统拒绝启动");
   expect(app.texts()).not.toContain("已请求启动游戏");
 });
@@ -1166,10 +1166,10 @@ test("shows both options on an empty home and opens the existing directory picke
   await app.press("模拟未自动发现安装");
   await app.press("重新打开启动器");
   expect(app.texts()).toContain("未找到游戏。可选择已有游戏目录，或下载国服官服。");
-  expect(app.texts()).not.toContain("常规启动");
+  expect(app.texts()).not.toContain("启动游戏");
   expect(app.texts()).toContain("下载安装");
   await app.press("选择已有游戏");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("请求启动：E:/手动目录");
 });
 
@@ -1189,11 +1189,11 @@ test("shows the full path of a single installation before confirmation", async (
   await app.press("重新打开启动器");
   const path = String.raw`D:\Games\原神中文目录\GenshinImpactInstallationWithALongFolderName\Genshin Impact Game`;
   expect(app.texts()).toContain(path);
-  expect(app.texts()).not.toContain("常规启动");
+  expect(app.texts()).not.toContain("启动游戏");
   await app.press("确认保存目录");
-  expect(app.texts()).toContain("常规启动");
+  expect(app.texts()).toContain("启动游戏");
   await app.press("重新打开启动器");
-  await app.press("常规启动");
+  await app.press("启动游戏");
   expect(app.texts()).toContain(`请求启动：${path}`);
 });
 
@@ -1633,8 +1633,8 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   const longPath = String.raw`D:\Games\原神中文目录\GenshinImpactInstallationWithALongFolderName\Genshin Impact Game`;
   expect(app.texts()).toContain(longPath);
   await app.press("确认保存目录");
-  expect(app.texts()).toContain("常规启动");
-  await app.press("常规启动");
+  expect(app.texts()).toContain("启动游戏");
+  await app.press("启动游戏");
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain(`请求启动：${longPath}`);
   // 内置抓包在登录后异步落库；等本次同步收尾再切换页面，避免与重排竞争。

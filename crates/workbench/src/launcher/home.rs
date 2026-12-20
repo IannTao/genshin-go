@@ -394,7 +394,7 @@ fn sign_in_card(
     card("home-signin-card")
         .child(card_header(
             "home-signin-title",
-            "米游社每日签到",
+            "每日签到",
             "home-signin-badge",
             badge,
             move || tone.get(),
@@ -412,7 +412,7 @@ fn sign_in_card(
         ))
         .child(
             view().flex_row().flex_wrap().gap_2().child(
-                home_button("进入账号管理", move || page.set(Page::Account))
+                home_button("前往账号管理", move || page.set(Page::Account))
                     .test_id("home-signin-open"),
             ),
         )

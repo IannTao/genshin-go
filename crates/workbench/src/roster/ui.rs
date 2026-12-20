@@ -267,7 +267,7 @@ pub(super) fn snapshot_status(
 fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {
     empty_state(
         "尚未选择游戏 UID，暂无已拥有角色记录",
-        "下一步：前往「首页」点击「常规启动」并登录游戏，内置抓包会自动同步已拥有角色；如需创建或切换游戏 UID，请先在「账号管理」完成设置。",
+        "下一步：前往「首页」点击「启动游戏」并登录游戏，内置抓包会自动同步已拥有角色；如需创建或切换游戏 UID，请先在「账号管理」完成设置。",
         open_home.map(|open_home| {
             primary_button("前往首页", move || open_home()).test_id("roster-no-uid-cta")
         }),
@@ -278,7 +278,7 @@ fn no_uid_view(open_home: Option<Rc<dyn Fn()>>) -> View {
 fn empty_roster_view(_uid: &str, open_home: Option<Rc<dyn Fn()>>) -> View {
     let empty = empty_state(
         "已拥有角色尚未同步",
-        "当前游戏 UID 暂无已拥有角色记录。下一步：前往「首页」点击「常规启动」并登录游戏，内置抓包会自动同步已拥有角色。同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。",
+        "当前游戏 UID 暂无已拥有角色记录。下一步：前往「首页」点击「启动游戏」并登录游戏，内置抓包会自动同步已拥有角色。同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。",
         open_home.map(|open_home| {
             primary_button("前往首页", move || open_home()).test_id("roster-empty-cta")
         }),

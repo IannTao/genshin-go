@@ -271,7 +271,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.shows("id:startup-close-tray")).toBe(true);
   expect(app.shows("id:startup-launch-at-login")).toBe(true);
   expect(app.texts()).toContain("显示首页");
-  expect(app.texts()).not.toContain("常规启动");
+  expect(app.texts()).not.toContain("启动游戏");
   expect(app.shows("id:settings-open-data-directory")).toBe(true);
   expect(app.texts().some(t => t.startsWith("数据库体积"))).toBe(true);
 
@@ -923,7 +923,7 @@ windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry poin
   await createUidSpace(app, "123450120");
   await app.press("背包仓库");
   expect(app.texts()).toContain("导入背包快照");
-  expect(app.texts()).toContain("从米游社同步材料");
+  expect(app.texts()).toContain("同步养成材料");
   expect(app.texts()).toContain("暂无背包快照");
   expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("导入背包快照"))).toBe(true);
   await app.press("id:inventory-import-toggle");

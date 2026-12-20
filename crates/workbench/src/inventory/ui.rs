@@ -108,7 +108,7 @@ fn warehouse(
                     .test_id("inventory-import-toggle"),
                 )
                 .child(
-                    action_button("从米游社同步材料", move || {
+                    action_button("同步养成材料", move || {
                         sync_toggle.update(|open| *open = !*open);
                     })
                     .test_id("inventory-sync-toggle"),
@@ -160,7 +160,7 @@ fn browser(
         match store::list(&db, &uid) {
             Ok(history) if history.is_empty() => heading.child(empty_state(
                 "暂无背包快照",
-                "下一步：在「首页」常规启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
+                "下一步：在「首页」启动游戏交给内置抓包同步，或用上方「导入背包快照」读取背包快照文件。",
                 None,
             )),
             Ok(history) => heading.child(snapshot_browser(
@@ -1380,7 +1380,7 @@ impl SyncControls {
                     .gap_2()
                     .child(
                         action_button_with(
-                            "从米游社同步材料",
+                            "同步养成材料",
                             move || {
                                 if action.syncing.get_untracked() {
                                     return;
@@ -1447,9 +1447,9 @@ impl SyncControls {
                 ),
                 None => Some(
                     body_text(if syncing.get() {
-                        "正在从米游社同步材料…"
+                        "正在同步养成材料…"
                     } else {
-                        "尚未从米游社同步材料。"
+                        "尚未同步养成材料。"
                     })
                     .test_id("inventory-sync-status")
                     .into_element(),

@@ -189,8 +189,8 @@ impl Browse {
         let no_uid = computed(move || profile.get().active_uid.is_none());
         search_input()
             .test_id("achievement-search")
-            .label("搜索成就名称、描述或 ID")
-            .placeholder("搜索成就名称、描述或 ID")
+            .label("搜索成就名称或描述")
+            .placeholder("搜索成就名称或描述")
             .style_when(move || no_uid.get(), Styled::hidden)
             .value(move || self.query.get())
             .on_change(move |value: &str| {
