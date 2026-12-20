@@ -7,19 +7,20 @@ use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
 use crate::error_text::{Notice, danger, notice_banner};
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    DisclosureProps, StyledTooltipProps, TooltipOffset, action_button, button, card_surface,
-    disclosure_section, empty_state, focusable_button, path_input, primary_button,
-    primary_button_with, search_input, segment_button, segmented_control, selectable_button,
-    styled_tooltip,
+    DisclosureProps, IconSize, StyledTooltipProps, TooltipOffset, action_button, button,
+    card_surface, disclosure_section, empty_state, focusable_button, icon_svg, path_input,
+    primary_button, primary_button_with, search_input, segment_button, segmented_control,
+    selectable_button, styled_tooltip,
 };
 use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
+use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{FocusHandle, register_button, with_scope};
 use genshin_go_ui::pagination::{PageWindow, PagerProps, page_status_text_compact, pager_buttons};
 use genshin_go_ui::tokens::{
-    BORDER, INK, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK, NAV_HOVER_BG,
-    NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PROGRESS_TRACK,
-    RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK,
-    RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
+    BORDER, CONTROL, INK, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK,
+    NAV_HOVER_BG, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
+    PROGRESS_TRACK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID,
+    RARITY_THREE_INK, RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
@@ -1406,14 +1407,21 @@ fn progress_row(
             })
         }
     };
-    let badge = {
+    let item_icon = {
         move || {
-            name()
-                .chars()
-                .next()
-                .map_or_else(|| "?".to_owned(), |character| character.to_string())
+            record.with(|record| {
+                record
+                    .as_ref()
+                    .map_or(icons::PACKAGE, |record| wish_item_icon(record.item_kind()))
+            })
         }
     };
+    let icon_id = format!(
+        "wish-progress-icon-{}-{cell}",
+        pool.meta()
+            .filter_test_id
+            .trim_start_matches("wish-filter-pool-")
+    );
     let open_library = open_library.clone();
     let link = dynamic({
         move || {
@@ -1475,18 +1483,19 @@ fn progress_row(
         .px_2()
         .child(
             view()
+                .test_id(&icon_id)
                 .flex_shrink_0()
                 .w(px(20.0))
                 .h(px(20.0))
                 .rounded(px(6.0))
                 .items_center()
                 .justify_center()
-                .bg(rarity_meta(rarity).badge)
-                .child(
-                    meta_text(badge)
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(SOLID_BADGE_INK),
-                ),
+                .bg(CONTROL)
+                .border_1()
+                .border_color(BORDER)
+                .child(dynamic(move || {
+                    icon_svg(item_icon(), IconSize::Small).text_color(MUTED_INK)
+                })),
         )
         .child(body_text(name).truncate().flex_1().min_w(px(0.0)))
         .child(link)
@@ -1516,26 +1525,29 @@ fn progress_row(
         .child(content)
 }
 
-/// The icon slot draws the offline first-character badge; imported item icon
-/// data can replace the text here without changing the row layout.
-fn first_char_badge(name: &str, rarity: Rarity) -> View {
-    let first = name
-        .chars()
-        .next()
-        .map_or_else(|| "?".to_owned(), |character| character.to_string());
+/// Returns the neutral Lucide icon for an item kind in wish rows.
+const fn wish_item_icon(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Character => icons::USER,
+        ItemKind::Weapon => icons::SWORD,
+        ItemKind::Unknown => icons::PACKAGE,
+    }
+}
+
+/// The neutral icon slot shared by the pity progress and detail rows.
+fn item_icon_slot(test_id: &str, icon: &'static str) -> View {
     view()
+        .test_id(test_id)
         .flex_shrink_0()
         .w(px(20.0))
         .h(px(20.0))
         .rounded(px(6.0))
         .items_center()
         .justify_center()
-        .bg(rarity_meta(rarity).badge)
-        .child(
-            meta_text(first)
-                .font_weight(FontWeight::BOLD)
-                .text_color(SOLID_BADGE_INK),
-        )
+        .bg(CONTROL)
+        .border_1()
+        .border_color(BORDER)
+        .child(icon_svg(icon, IconSize::Small).text_color(MUTED_INK))
 }
 
 fn statistics_ratio(draws: usize, limit: usize) -> f32 {
@@ -1927,7 +1939,10 @@ fn detail_row(
         .flex_row()
         .items_center()
         .gap_2()
-        .child(first_char_badge(&name, rarity))
+        .child(item_icon_slot(
+            &format!("wish-detail-icon-{}", wish.id),
+            wish_item_icon(wish.item_kind()),
+        ))
         .child(
             body_text(name.clone())
                 .font_weight(FontWeight::BOLD)
@@ -2103,6 +2118,23 @@ mod tests {
             with_skipped_note(&without_other_games, "已导入".into()),
             "已导入"
         );
+    }
+
+    #[test]
+    fn wish_rows_use_neutral_stroked_icons_instead_of_name_characters() {
+        for (kind, expected) in [
+            (ItemKind::Character, icons::USER),
+            (ItemKind::Weapon, icons::SWORD),
+            (ItemKind::Unknown, icons::PACKAGE),
+        ] {
+            let icon = wish_item_icon(kind);
+            assert_eq!(icon, expected, "{kind:?}");
+            assert!(icon.contains("stroke=\"currentColor\""), "{kind:?}");
+            assert!(
+                !icon.contains("<text"),
+                "{kind:?} icon must not embed a text glyph"
+            );
+        }
     }
 
     #[test]
