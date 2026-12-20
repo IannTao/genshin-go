@@ -10,14 +10,16 @@ use crate::{
     error_text::{
         Notice, danger, local_db, notice_banner, notice_banner_with_id, status_notice_with_id,
     },
+    image_cache::{ImageCache, ImageCategory, Placeholder},
+    item_icon::IconSlot,
     launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount, snapshot_time_from_raw},
 };
 use genshin_go_ui::components::{
-    DisclosureProps, IconSize, action_button, action_button_with, action_row, button, card_surface,
-    disclosure_section_with, empty_state, icon_svg, path_input, primary_button, quiet_badge,
-    search_input, segment_button, segmented_control, styled_input, tone_badge,
+    DisclosureProps, action_button, action_button_with, action_row, button, card_surface,
+    disclosure_section_with, empty_state, path_input, primary_button, quiet_badge, search_input,
+    segment_button, segmented_control, styled_input, tone_badge,
 };
 use genshin_go_ui::dialog::{DialogContent, PanelDialogProps, panel_dialog};
 use genshin_go_ui::icons;
@@ -26,7 +28,7 @@ use genshin_go_ui::pagination::{
     pager_buttons,
 };
 use genshin_go_ui::spacing::{RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3};
-use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, Tone};
+use genshin_go_ui::tokens::{BORDER, CARD, Tone};
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, meta_text, muted_text, tabular_value,
 };
@@ -64,6 +66,7 @@ pub(super) fn section(context: super::InventoryContext) -> View {
         profile,
         revision,
         encyclopedia,
+        image_cache,
         miyoushe,
         open_profile,
         open_library,
@@ -74,6 +77,7 @@ pub(super) fn section(context: super::InventoryContext) -> View {
             profile,
             revision,
             encyclopedia.as_ref(),
+            image_cache,
             miyoushe,
             open_profile,
             open_library,
@@ -85,11 +89,16 @@ pub(super) fn section(context: super::InventoryContext) -> View {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the warehouse page shares its data services and navigation callbacks with the browser"
+)]
 fn warehouse(
     db: &LocalDb,
     profile: Signal<Profile>,
     revision: Signal<u64>,
     encyclopedia: Option<&crate::encyclopedia::Encyclopedia>,
+    image_cache: Option<ImageCache>,
     miyoushe: Rc<dyn MiyoushePort>,
     open_profile: Rc<dyn Fn()>,
     open_library: Rc<dyn Fn(EntryRef)>,
@@ -142,17 +151,23 @@ fn warehouse(
             profile,
             revision,
             data.clone(),
+            image_cache,
             open_library,
             browser_open_profile,
             import_open,
         ))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the browser view keeps the shared database, profile, cache, and navigation bindings together"
+)]
 fn browser(
     db: LocalDb,
     profile: Signal<Profile>,
     revision: Signal<u64>,
     data: Option<Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: Rc<dyn Fn(EntryRef)>,
     open_profile: Rc<dyn Fn()>,
     import_open: Signal<bool>,
@@ -198,6 +213,7 @@ fn browser(
                 uid,
                 history,
                 data.clone(),
+                image_cache.clone(),
                 open_library.clone(),
                 import_open,
             )),
@@ -215,6 +231,7 @@ fn snapshot_browser(
     uid: String,
     history: Vec<Header>,
     data: Option<Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: Rc<dyn Fn(EntryRef)>,
     import_open: Signal<bool>,
 ) -> View {
@@ -353,6 +370,7 @@ fn snapshot_browser(
                         query,
                         order,
                         data.clone(),
+                        image_cache.clone(),
                         open_library.clone(),
                     ),
                     Err(error) => view().child(notice_banner(&danger(format!(
@@ -528,8 +546,13 @@ struct Row {
     level: u8,
     quantity: u32,
     target: Option<EntryRef>,
+    icon_url: Option<String>,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one row renderer binds the snapshot, category, paging, filters, cache, and library link"
+)]
 fn inventory_rows(
     inventory: &Inventory,
     category: Category,
@@ -537,6 +560,7 @@ fn inventory_rows(
     query: Signal<String>,
     order: Signal<Order>,
     data: Option<Arc<Data>>,
+    images: Option<ImageCache>,
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let query_signal = query;
@@ -594,6 +618,7 @@ fn inventory_rows(
                     &rows[index],
                     window.start + offset,
                     data.as_deref(),
+                    images.as_ref(),
                     &open_library,
                 )
             })
@@ -692,6 +717,9 @@ fn sort_rows(indices: &mut [usize], rows: &[Row], order: Order) {
 fn weapon_row(weapon: &Weapon, index: usize, data: Option<&Data>) -> Row {
     let (name, target) = resolved(data, &weapon.key, Category::Weapons);
     let rarity = rarity_of(data, target);
+    let icon_url = target
+        .zip(data)
+        .and_then(|(entry, data)| crate::item_icon::entry_icon_url(data, entry));
     let type_label = entry_text(data, target, "weaponText")
         .unwrap_or("武器")
         .to_owned();
@@ -726,11 +754,15 @@ fn weapon_row(weapon: &Weapon, index: usize, data: Option<&Data>) -> Row {
         level: weapon.level,
         quantity: 0,
         target,
+        icon_url,
     }
 }
 
 fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
     let (name, target) = resolved(data, &artifact.set_key, Category::Artifacts);
+    let icon_url = target.zip(data).and_then(|(entry, data)| {
+        crate::item_icon::entry_icon_url_for_slot(data, entry, Some(&artifact.slot_key))
+    });
     let stats = artifact
         .substats
         .iter()
@@ -785,12 +817,16 @@ fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
         level: artifact.level,
         quantity: 0,
         target,
+        icon_url,
     }
 }
 
 fn material_row(key: &str, amount: u32, index: usize, data: Option<&Data>) -> Row {
     let (name, target) = resolved(data, key, Category::Materials);
     let rarity = rarity_of(data, target);
+    let icon_url = target
+        .zip(data)
+        .and_then(|(entry, data)| crate::item_icon::entry_icon_url(data, entry));
     let type_label = entry_text(data, target, "typeText")
         .unwrap_or("材料")
         .to_owned();
@@ -807,6 +843,7 @@ fn material_row(key: &str, amount: u32, index: usize, data: Option<&Data>) -> Ro
         level: 0,
         quantity: amount,
         target,
+        icon_url,
     }
 }
 
@@ -853,8 +890,15 @@ fn item_card(
     row: &Row,
     position: usize,
     data: Option<&Data>,
+    images: Option<&ImageCache>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
+    let placeholder = Placeholder::new(match row.kind {
+        "weapon" => ImageCategory::Weapon,
+        "artifact" => ImageCategory::Artifact,
+        _ => ImageCategory::Material,
+    })
+    .with_rarity(row.rarity);
     let mut card = card_surface()
         .test_id(&format!("inventory-{}-card-{position}", row.kind))
         .flex_1()
@@ -869,15 +913,17 @@ fn item_card(
                 .items_start()
                 .gap_2()
                 .child(
-                    view()
-                        .w(px(36.0))
-                        .h(px(36.0))
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            icon_svg(kind_icon(row.kind), IconSize::Medium).text_color(MUTED_INK),
-                        ),
+                    IconSlot {
+                        images,
+                        url: row.icon_url.clone(),
+                        placeholder,
+                        fallback_icon: kind_icon(row.kind),
+                        size: 36.0,
+                        test_id: format!("inventory-{}-icon-{position}", row.kind),
+                        image_test_id: None,
+                        placeholder_test_id: None,
+                    }
+                    .view(),
                 )
                 .child(
                     view()
@@ -941,9 +987,8 @@ fn item_card(
 
 fn resolve(data: Option<&Data>, key: &str, category: Category) -> Option<(String, EntryRef)> {
     let data = data?;
-    let entry = data.by_good_key(key)?;
-    (entry.category() == category.encyclopedia_category())
-        .then(|| (data.name(entry).to_owned(), entry))
+    let entry = crate::item_icon::resolve_item_entry(data, category.encyclopedia_category(), key)?;
+    Some((data.name(entry).to_owned(), entry))
 }
 
 fn resolved(data: Option<&Data>, key: &str, category: Category) -> (String, Option<EntryRef>) {
@@ -956,8 +1001,7 @@ fn resolved(data: Option<&Data>, key: &str, category: Category) -> (String, Opti
 fn equipped_owner_name(data: Option<&Data>, owner: &str) -> String {
     let owner = owner.trim();
     data.and_then(|data| {
-        data.by_good_key(owner)
-            .filter(|entry| entry.category() == EncyclopediaCategory::Characters)
+        crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, owner)
             .map(|entry| data.name(entry).to_owned())
     })
     .unwrap_or_else(|| "已装备角色".to_owned())

@@ -15,6 +15,7 @@ pub(crate) struct InventoryContext {
     pub(crate) profile: Signal<Profile>,
     pub(crate) revision: Signal<u64>,
     pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    pub(crate) image_cache: Option<crate::image_cache::ImageCache>,
     pub(crate) miyoushe: Rc<dyn MiyoushePort>,
     pub(crate) open_profile: Rc<dyn Fn()>,
     pub(crate) open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)>,

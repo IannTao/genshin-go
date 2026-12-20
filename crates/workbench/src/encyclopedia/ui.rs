@@ -5,7 +5,8 @@ use super::{
     entities::{Character, Craft},
     keys::StatKey,
 };
-use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
+use crate::image_cache::ImageCache;
+use crate::item_icon::IconSlot;
 use genshin_go_ui::components::{
     BadgeTone, IconSize, StyledTooltipProps, action_button, card_surface, empty_state, icon_svg,
     pill_badge, quiet_badge, search_input, selectable_button, styled_tooltip,
@@ -15,9 +16,8 @@ use genshin_go_ui::keyboard::register_button;
 use genshin_go_ui::pagination::{
     PageState, PageWindow, PagerLayout, PagerProps, page_status_text, pager,
 };
-use genshin_go_ui::tokens::{BORDER, CARD, CONTROL, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
+use genshin_go_ui::tokens::{BORDER, CARD, MUTED_INK, NAV_ACTIVE_BG, NAV_ACTIVE_INK};
 use genshin_go_ui::typography::{card_heading, item_title, meta_text, muted_text};
-use nsh_core::element::{ImageSrc, image};
 use nsh_core::prelude::*;
 use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
@@ -1377,56 +1377,27 @@ fn excerpt(text: &str, limit: usize) -> String {
 }
 
 fn image_slot(data: &Data, images: Option<&ImageCache>, entry: EntryRef, size: f32) -> View {
-    let cached = signal(None::<ImageSrc>);
-    if let (Some(cache), Some(url)) = (images, image_url(data, entry)) {
-        let cache = cache.clone();
-        let placeholder = placeholder(data, entry);
-        spawn(async move {
-            if let Some(path) = cache.load(&url, placeholder).await.cached_path() {
-                cached.set(Some(ImageSrc::from(path.to_string_lossy().into_owned())));
-            }
-        });
-    }
     let category = entry.category();
-    let placeholder_id = format!(
-        "encyclopedia-image-placeholder-{}-{}",
-        category.key(),
-        data.slug(entry)
-    );
-    let icon_size = if size >= CARD_IMAGE_SIZE {
-        IconSize::Large
-    } else if size >= 40.0 {
-        IconSize::Medium
-    } else {
-        IconSize::Small
-    };
-    view().flex_shrink(0.0).child(dynamic(move || {
-        if let Some(src) = cached.get() {
-            image(src)
-                .w(px(size))
-                .h(px(size))
-                .rounded(px(6.0))
-                .overflow_hidden()
-                .into_element()
-        } else {
-            view()
-                .test_id(&placeholder_id)
-                .w(px(size))
-                .h(px(size))
-                .items_center()
-                .justify_center()
-                .rounded(px(6.0))
-                .bg(CONTROL)
-                .border_1()
-                .border_color(BORDER)
-                .child(
-                    icon_svg(placeholder_icon(category), icon_size)
-                        .flex_shrink_0()
-                        .text_color(MUTED_INK),
-                )
-                .into_element()
-        }
-    }))
+    let slug = data.slug(entry);
+    IconSlot {
+        images,
+        url: image_url(data, entry),
+        placeholder: crate::item_icon::placeholder_for_entry(data, entry),
+        fallback_icon: placeholder_icon(category),
+        size,
+        test_id: format!("encyclopedia-image-{}-{}", category.key(), slug),
+        image_test_id: Some(format!(
+            "encyclopedia-image-loaded-{}-{}",
+            category.key(),
+            slug
+        )),
+        placeholder_test_id: Some(format!(
+            "encyclopedia-image-placeholder-{}-{}",
+            category.key(),
+            slug
+        )),
+    }
+    .view()
 }
 
 /// Returns the neutral Lucide icon shown when an entry image is unavailable.
@@ -1444,88 +1415,19 @@ const fn placeholder_icon(category: Category) -> &'static str {
     }
 }
 
-fn placeholder(data: &Data, entry: EntryRef) -> Placeholder {
-    let mut placeholder = Placeholder::new(image_category(entry.category()));
-    if let Some(rarity) = entry_rarities(data, entry).into_iter().max() {
-        placeholder = placeholder.with_rarity(rarity);
-    }
-    if let Some(element) = image_element(data, entry) {
-        placeholder = placeholder.with_element(element);
-    }
-    placeholder
-}
-
-const fn image_category(category: Category) -> ImageCategory {
-    match category {
-        Category::Characters => ImageCategory::Character,
-        Category::Weapons => ImageCategory::Weapon,
-        Category::ArtifactSets => ImageCategory::Artifact,
-        Category::Materials => ImageCategory::Material,
-        Category::Domains => ImageCategory::Domain,
-        Category::Enemies => ImageCategory::Enemy,
-        Category::Foods => ImageCategory::Food,
-        Category::Crafts => ImageCategory::Craft,
-        Category::Achievements | Category::AchievementGroups => ImageCategory::Achievement,
-    }
-}
-
-fn image_element(data: &Data, entry: EntryRef) -> Option<ImageElement> {
-    Some(match data.character(entry)?.element? {
-        super::entities::Element::Pyro => ImageElement::Pyro,
-        super::entities::Element::Hydro => ImageElement::Hydro,
-        super::entities::Element::Anemo => ImageElement::Anemo,
-        super::entities::Element::Electro => ImageElement::Electro,
-        super::entities::Element::Dendro => ImageElement::Dendro,
-        super::entities::Element::Cryo => ImageElement::Cryo,
-        super::entities::Element::Geo => ImageElement::Geo,
-    })
-}
-
 fn image_url(data: &Data, entry: EntryRef) -> Option<String> {
-    let icon = match entry.category() {
-        Category::Characters => data.character(entry).map(|item| &item.icon),
-        Category::Weapons => data.weapon(entry).map(|item| &item.icon),
-        Category::ArtifactSets => data.artifact_set(entry).map(|item| &item.icon),
-        Category::Materials => data.material(entry).map(|item| &item.icon),
-        Category::Domains => data.domain(entry).map(|item| &item.icon),
-        Category::Enemies => data.enemy(entry).map(|item| &item.icon),
-        Category::Achievements => data.achievement(entry).map(|item| &item.icon),
-        Category::AchievementGroups => data.achievement_group(entry).map(|item| &item.icon),
-        Category::Foods => data.food(entry).map(|item| &item.icon),
-        Category::Crafts => data.craft(entry).map(|item| &item.icon),
-    }?;
-    if let Some(url) = icon
-        .icon_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|url| !url.is_empty())
-    {
-        return url.starts_with("https://").then(|| url.to_owned());
-    }
-    official_icon_url(entry.category(), &icon.icon_name)
+    crate::item_icon::entry_icon_url(data, entry)
 }
 
 /// Builds the official game-record CDN URL for a typed icon asset name.
 ///
 /// The published 7.2 pack carries `iconName` but leaves `iconUrl` empty, so
-/// character, weapon, and artifact-set slots derive their trusted HTTPS URL
-/// instead of falling back to the inline SVG placeholder for every entry.
-pub(crate) fn official_icon_url(category: Category, icon_name: &str) -> Option<String> {
-    const ORIGIN: &str = "https://upload-os-bbs.mihoyo.com/game_record/genshin";
-    let icon_name = icon_name.trim();
-    if icon_name.is_empty()
-        || !icon_name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    {
-        return None;
-    }
-    let folder = match category {
-        Category::Characters => "character_icon",
-        Category::Weapons | Category::ArtifactSets => "equip",
-        _ => return None,
-    };
-    Some(format!("{ORIGIN}/{folder}/{icon_name}.png"))
+/// character, weapon, artifact-set, and material slots derive their trusted
+/// HTTPS URL instead of falling back to the inline SVG placeholder for every
+/// entry.
+#[cfg(test)]
+fn official_icon_url(category: Category, icon_name: &str) -> Option<String> {
+    crate::item_icon::official_icon_url(category, icon_name)
 }
 
 fn rarity_badge(data: &Data, entry: EntryRef) -> View {

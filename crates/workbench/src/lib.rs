@@ -37,6 +37,8 @@ mod image_cache;
 mod instance;
 #[cfg(target_os = "windows")]
 mod inventory;
+#[cfg(target_os = "windows")]
+mod item_icon;
 pub mod launcher;
 /// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
 pub mod local_db;

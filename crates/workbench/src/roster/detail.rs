@@ -3,11 +3,13 @@ use crate::error_text::{danger, local_db, notice_banner};
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef},
     game_proxy::GameProxyAccess,
+    image_cache::{ImageCache, ImageCategory, Placeholder},
     inventory::{EquippedArtifact, equipped_artifacts, stat_label},
     local_db::LocalDb,
     presets::{Slot, auto_wear::AutoWearSession},
 };
 use genshin_go_ui::components::{action_button, action_row, tone_badge};
+use genshin_go_ui::icons;
 use genshin_go_ui::tokens::Tone;
 use genshin_go_ui::typography::{card_heading, control_text, detail_title, item_title, muted_text};
 use nsh_core::prelude::*;
@@ -118,6 +120,7 @@ fn describe<'a>(character: &Character, data: Option<&'a Data>) -> Description<'a
 
 #[expect(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "one character detail assembles its snapshot, library link, proxy state, and preset editor"
 )]
 pub(super) fn character(
@@ -127,6 +130,7 @@ pub(super) fn character(
     roster: &[Character],
     roster_source_ms: i64,
     data: Option<&Data>,
+    images: Option<&ImageCache>,
     open_library: &Rc<dyn Fn(EntryRef)>,
     game_proxy: &GameProxyAccess,
     auto_wear: &AutoWearSession,
@@ -136,6 +140,13 @@ pub(super) fn character(
     back: impl Fn() + 'static,
 ) -> View {
     let identity = describe(character, data);
+    let avatar_url = identity.entry.zip(identity.data).and_then(|(entry, data)| {
+        crate::item_icon::character_icon_url(data, entry, character.config_id.as_deref())
+    });
+    let avatar_placeholder = identity.entry.zip(identity.data).map_or_else(
+        || Placeholder::new(ImageCategory::Character),
+        |(entry, data)| crate::item_icon::placeholder_for_entry(data, entry),
+    );
     let proxy_status = game_proxy.status();
     let mut page = view()
         .test_id("profile-character-detail")
@@ -143,13 +154,34 @@ pub(super) fn character(
         .child(action_button("返回已拥有角色", back).test_id("profile-character-detail-back"))
         .child(
             view()
-                .gap_1()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(
+                    crate::item_icon::IconSlot {
+                        images,
+                        url: avatar_url,
+                        placeholder: avatar_placeholder,
+                        fallback_icon: icons::USER,
+                        size: 72.0,
+                        test_id: "profile-character-detail-icon".to_owned(),
+                        image_test_id: None,
+                        placeholder_test_id: None,
+                    }
+                    .view(),
+                )
                 .child(
                     view()
-                        .test_id("profile-character-detail-name")
-                        .child(detail_title(format!("角色详情：{}", identity.name))),
-                )
-                .child(muted_text(format!("UID {uid} · 已拥有角色快照")).tabular_nums()),
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(
+                            view()
+                                .test_id("profile-character-detail-name")
+                                .child(detail_title(format!("角色详情：{}", identity.name))),
+                        )
+                        .child(muted_text(format!("UID {uid} · 已拥有角色快照")).tabular_nums()),
+                ),
         )
         .child(super::ui::snapshot_status(
             "profile-character-detail-status-strip",
@@ -194,17 +226,24 @@ pub(super) fn character(
             ),
         );
     }
-    page.child(artifacts(db, uid, character, identity.data, preset_signals))
-        .child(preset_editor::section(
-            db,
-            uid,
-            character,
-            roster,
-            encyclopedia,
-            game_proxy,
-            auto_wear,
-            preset_signals,
-        ))
+    page.child(artifacts(
+        db,
+        uid,
+        character,
+        identity.data,
+        images,
+        preset_signals,
+    ))
+    .child(preset_editor::section(
+        db,
+        uid,
+        character,
+        roster,
+        encyclopedia,
+        game_proxy,
+        auto_wear,
+        preset_signals,
+    ))
 }
 
 fn proxy_section(status: &crate::game_proxy::GameProxyStatus) -> View {
@@ -226,11 +265,16 @@ fn proxy_section(status: &crate::game_proxy::GameProxyStatus) -> View {
     section
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one artifact section keeps the snapshot status, five slot rows, and refreshed equipment together"
+)]
 fn artifacts(
     db: &LocalDb,
     uid: &str,
     character: &Character,
     data: Option<&Data>,
+    images: Option<&ImageCache>,
     signals: &PresetSignals,
 ) -> View {
     let mut section = view()
@@ -283,19 +327,55 @@ fn artifacts(
     if snapshot_available {
         for slot in Slot::ALL {
             let test_id = format!("profile-character-detail-artifact-{}", slot.key());
-            let content = by_slot.get(slot.key()).map_or_else(
-                || format!("{} · 空位", slot.label()),
-                |artifact| {
-                    format!(
-                        "{} · {} · +{} · {}",
-                        slot.label(),
-                        artifact_name(data, &artifact.set_key),
-                        artifact.level,
-                        stat_label(&artifact.main_stat_key)
-                    )
-                },
+            let Some(artifact) = by_slot.get(slot.key()) else {
+                section = section.child(labeled(&test_id, format!("{} · 空位", slot.label())));
+                continue;
+            };
+            let content = format!(
+                "{} · {} · +{} · {}",
+                slot.label(),
+                artifact_name(data, &artifact.set_key),
+                artifact.level,
+                stat_label(&artifact.main_stat_key)
             );
-            section = section.child(labeled(&test_id, content));
+            let entry = data.and_then(|data| {
+                crate::item_icon::resolve_item_entry(
+                    data,
+                    EncyclopediaCategory::ArtifactSets,
+                    &artifact.set_key,
+                )
+            });
+            let url = entry.zip(data).and_then(|(entry, data)| {
+                crate::item_icon::entry_icon_url_for_slot(data, entry, Some(slot.key()))
+            });
+            let placeholder = entry.zip(data).map_or_else(
+                || Placeholder::new(ImageCategory::Artifact).with_rarity(artifact.rarity),
+                |(entry, data)| crate::item_icon::placeholder_for_entry(data, entry),
+            );
+            section = section.child(
+                view()
+                    .test_id(&test_id)
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        crate::item_icon::IconSlot {
+                            images,
+                            url,
+                            placeholder,
+                            fallback_icon: icons::GEM,
+                            size: 28.0,
+                            test_id: format!(
+                                "profile-character-detail-artifact-icon-{}",
+                                slot.key()
+                            ),
+                            image_test_id: None,
+                            placeholder_test_id: None,
+                        }
+                        .view(),
+                    )
+                    .child(control_text(content).tabular_nums()),
+            );
         }
     }
     if let Some(refreshed) = signals
@@ -325,13 +405,14 @@ fn artifacts(
 }
 
 pub(super) fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
-    data.and_then(|data| data.by_good_key(set_key))
-        .filter(|entry| entry.category() == EncyclopediaCategory::ArtifactSets)
-        .zip(data)
-        .map_or_else(
-            || "未识别的圣遗物".to_owned(),
-            |(entry, data)| data.name(entry).to_owned(),
-        )
+    data.and_then(|data| {
+        crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::ArtifactSets, set_key)
+    })
+    .zip(data)
+    .map_or_else(
+        || "未识别的圣遗物".to_owned(),
+        |(entry, data)| data.name(entry).to_owned(),
+    )
 }
 
 pub(super) fn labeled(test_id: &str, content: impl Into<String>) -> View {

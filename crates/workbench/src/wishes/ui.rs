@@ -3,24 +3,26 @@ use super::archive::{Archive, Group, ItemKind, Pool, Rarity, Wish};
 use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use crate::archive_json::file_button;
-use crate::encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef};
+use crate::encyclopedia::{Data, EntryRef};
 use crate::error_text::{Notice, danger, notice_banner};
+use crate::image_cache::{ImageCache, ImageCategory, Placeholder};
+use crate::item_icon::IconSlot;
 use crate::profile::Profile;
 use genshin_go_ui::components::{
-    DisclosureProps, IconSize, StyledTooltipProps, TooltipOffset, action_button, button,
-    card_surface, disclosure_section, empty_state, focusable_button, icon_svg, path_input,
-    primary_button, primary_button_with, search_input, segment_button, segmented_control,
-    selectable_button, styled_tooltip,
+    DisclosureProps, StyledTooltipProps, TooltipOffset, action_button, button, card_surface,
+    disclosure_section, empty_state, focusable_button, path_input, primary_button,
+    primary_button_with, search_input, segment_button, segmented_control, selectable_button,
+    styled_tooltip,
 };
 use genshin_go_ui::dialog::{DialogContent, ModalDialogProps, modal_dialog};
 use genshin_go_ui::icons;
 use genshin_go_ui::keyboard::{FocusHandle, register_button, with_scope};
 use genshin_go_ui::pagination::{PageWindow, PagerProps, page_status_text_compact, pager_buttons};
 use genshin_go_ui::tokens::{
-    BORDER, CONTROL, INK, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK,
-    NAV_HOVER_BG, NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK,
-    PROGRESS_TRACK, RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID,
-    RARITY_THREE_INK, RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
+    BORDER, INK, METER_GOOD_FILL, METER_HIGH_FILL, METER_MID_FILL, MUTED_INK, NAV_HOVER_BG,
+    NEGATIVE_BADGE_BG, NEGATIVE_BADGE_INK, POSITIVE_BADGE_BG, POSITIVE_BADGE_INK, PROGRESS_TRACK,
+    RARITY_FIVE_INK, RARITY_FIVE_SOLID, RARITY_FOUR_INK, RARITY_FOUR_SOLID, RARITY_THREE_INK,
+    RARITY_THREE_SOLID, SOLID_BADGE_INK, TABLE_HEADER,
 };
 use genshin_go_ui::typography::{
     body_text, card_heading, control_text, eyebrow_text, meta_text, muted_text,
@@ -658,6 +660,7 @@ pub(super) fn section(context: WishesContext) -> View {
         .encyclopedia
         .as_ref()
         .and_then(|encyclopedia| encyclopedia.data().ok());
+    let image_cache = context.image_cache;
     let open_library = context.open_library;
 
     let controls = ImportControls {
@@ -719,6 +722,7 @@ pub(super) fn section(context: WishesContext) -> View {
             open_profile,
             overview_columns,
             data,
+            image_cache,
             open_library,
             open_import: Rc::new(move || module_controls.toggle_panel()),
         }))
@@ -733,6 +737,7 @@ struct ModuleBodyArgs {
     open_profile: Rc<dyn Fn()>,
     overview_columns: Rc<dyn Fn() -> u16>,
     data: Option<Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: Rc<dyn Fn(EntryRef)>,
     open_import: Rc<dyn Fn()>,
 }
@@ -934,12 +939,14 @@ fn module_body(args: ModuleBodyArgs) -> View {
             args.overview_columns.clone(),
             args.cards,
             args.data.clone(),
+            args.image_cache.clone(),
             args.open_library.clone(),
         );
         view().gap_3().child(overview).child(records_section(
             &uid,
             &records,
             args.data.clone(),
+            args.image_cache.clone(),
             args.open_library.clone(),
         ))
     }))
@@ -951,6 +958,7 @@ fn overview_section(
     overview_columns: Rc<dyn Fn() -> u16>,
     cards: OverviewCards,
     data: Option<Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let growth = data.as_deref().and_then(Data::growth);
@@ -985,6 +993,7 @@ fn overview_section(
                         grid_pools.get(&pool),
                         selected,
                         data.as_ref(),
+                        image_cache.clone(),
                         &open_library,
                     )
                     .into_element(),
@@ -1040,6 +1049,7 @@ fn pool_card(
     stats: Option<&PoolStatistics>,
     selected: Signal<Rarity>,
     data: Option<&Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let empty_stats = PoolStatistics::default();
@@ -1077,6 +1087,7 @@ fn pool_card(
                     rarity,
                     records,
                     data.as_ref(),
+                    image_cache.clone(),
                     &open_library,
                 ))
         }))
@@ -1281,6 +1292,7 @@ fn progress_list(
     rarity: Rarity,
     records: Rc<Vec<PityRecord>>,
     data: Option<&Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> Scroll {
     let meta = pool.meta();
@@ -1293,6 +1305,7 @@ fn progress_list(
             rarity,
             records,
             data.cloned(),
+            image_cache,
             open_library.clone(),
         ));
     }
@@ -1308,6 +1321,7 @@ fn progress_rows(
     rarity: Rarity,
     records: Rc<Vec<PityRecord>>,
     data: Option<Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> List {
     // A cell's content is made once and then reused for other rows, so a
@@ -1320,7 +1334,15 @@ fn progress_rows(
             let records = records.clone();
             move || records.get(at.index()).cloned()
         });
-        progress_row(record, cell, pool, rarity, data.as_ref(), &open_library)
+        progress_row(
+            record,
+            cell,
+            pool,
+            rarity,
+            data.as_ref(),
+            image_cache.as_ref(),
+            &open_library,
+        )
     })
     .estimated_item_size(px(32.0))
     .row_gap(px(4.0))
@@ -1360,6 +1382,7 @@ fn progress_row(
     pool: Pool,
     rarity: Rarity,
     data: Option<&Arc<Data>>,
+    image_cache: Option<&ImageCache>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let limit = if rarity == Rarity::Four {
@@ -1390,7 +1413,12 @@ fn progress_row(
         move || {
             record.with(|record| {
                 let record = record.as_ref()?;
-                resolve_item(data.as_deref()?, record.item_id(), record.item_kind())
+                resolve_item(
+                    data.as_deref()?,
+                    record.item_id(),
+                    Some(record.name()),
+                    record.item_kind(),
+                )
             })
         }
     });
@@ -1407,33 +1435,50 @@ fn progress_row(
             })
         }
     };
-    let item_icon = {
+    let icon_state = computed({
+        let data = data.cloned();
         move || {
             record.with(|record| {
-                record
-                    .as_ref()
-                    .map_or(icons::PACKAGE, |record| wish_item_icon(record.item_kind()))
+                let Some(record) = record.as_ref() else {
+                    return (
+                        ItemKind::Unknown,
+                        None,
+                        wish_placeholder(ItemKind::Unknown, rarity),
+                    );
+                };
+                let kind = record.item_kind();
+                let resolved = data.as_deref().and_then(|data| {
+                    let entry = crate::item_icon::resolve_wish_entry(
+                        data,
+                        record.item_id(),
+                        Some(record.name()),
+                        kind,
+                    )?;
+                    Some((
+                        crate::item_icon::entry_icon_url(data, entry),
+                        crate::item_icon::placeholder_for_entry(data, entry),
+                    ))
+                });
+                let (url, placeholder) =
+                    resolved.unwrap_or_else(|| (None, wish_placeholder(kind, rarity)));
+                (kind, url, placeholder)
             })
         }
-    };
-    let icon_id = format!(
-        "wish-progress-icon-{}-{cell}",
-        pool.meta()
-            .filter_test_id
-            .trim_start_matches("wish-filter-pool-")
-    );
+    });
+    let pool_key = pool
+        .meta()
+        .filter_test_id
+        .trim_start_matches("wish-filter-pool-");
+    let icon_id = format!("wish-progress-icon-{pool_key}-{cell}");
+    let image_id = format!("wish-progress-image-{pool_key}-{cell}");
+    let placeholder_id = format!("wish-progress-placeholder-{pool_key}-{cell}");
     let open_library = open_library.clone();
     let link = dynamic({
         move || {
             resolved.get().map(|(_, entry)| {
                 let open_library = open_library.clone();
                 action_button("资料", move || open_library(entry))
-                    .test_id(&format!(
-                        "wish-progress-link-{}-{cell}",
-                        pool.meta()
-                            .filter_test_id
-                            .trim_start_matches("wish-filter-pool-")
-                    ))
+                    .test_id(&format!("wish-progress-link-{pool_key}-{cell}"))
                     .h(px(24.0))
                     .px_1()
                     .py(px(0.0))
@@ -1481,22 +1526,23 @@ fn progress_row(
         .items_center()
         .gap_2()
         .px_2()
-        .child(
-            view()
-                .test_id(&icon_id)
-                .flex_shrink_0()
-                .w(px(20.0))
-                .h(px(20.0))
-                .rounded(px(6.0))
-                .items_center()
-                .justify_center()
-                .bg(CONTROL)
-                .border_1()
-                .border_color(BORDER)
-                .child(dynamic(move || {
-                    icon_svg(item_icon(), IconSize::Small).text_color(MUTED_INK)
-                })),
-        )
+        .child(dynamic({
+            let image_cache = image_cache.cloned();
+            move || {
+                let (kind, url, placeholder) = icon_state.get();
+                IconSlot {
+                    images: image_cache.as_ref(),
+                    url,
+                    placeholder,
+                    fallback_icon: wish_item_icon(kind),
+                    size: 20.0,
+                    test_id: icon_id.clone(),
+                    image_test_id: Some(image_id.clone()),
+                    placeholder_test_id: Some(placeholder_id.clone()),
+                }
+                .view()
+            }
+        }))
         .child(body_text(name).truncate().flex_1().min_w(px(0.0)))
         .child(link)
         .child(up_badge)
@@ -1525,7 +1571,7 @@ fn progress_row(
         .child(content)
 }
 
-/// Returns the neutral Lucide icon for an item kind in wish rows.
+/// Returns the neutral Lucide icon fallback for an item kind in wish rows.
 const fn wish_item_icon(kind: ItemKind) -> &'static str {
     match kind {
         ItemKind::Character => icons::USER,
@@ -1534,20 +1580,19 @@ const fn wish_item_icon(kind: ItemKind) -> &'static str {
     }
 }
 
-/// The neutral icon slot shared by the pity progress and detail rows.
-fn item_icon_slot(test_id: &str, icon: &'static str) -> View {
-    view()
-        .test_id(test_id)
-        .flex_shrink_0()
-        .w(px(20.0))
-        .h(px(20.0))
-        .rounded(px(6.0))
-        .items_center()
-        .justify_center()
-        .bg(CONTROL)
-        .border_1()
-        .border_color(BORDER)
-        .child(icon_svg(icon, IconSize::Small).text_color(MUTED_INK))
+fn wish_placeholder(kind: ItemKind, rarity: Rarity) -> Placeholder {
+    let category = match kind {
+        ItemKind::Character => ImageCategory::Character,
+        ItemKind::Weapon => ImageCategory::Weapon,
+        ItemKind::Unknown => ImageCategory::Material,
+    };
+    let rarity = match rarity {
+        Rarity::Five => 5,
+        Rarity::Four => 4,
+        Rarity::Three => 3,
+        Rarity::Unknown => 0,
+    };
+    Placeholder::new(category).with_rarity(rarity)
 }
 
 fn statistics_ratio(draws: usize, limit: usize) -> f32 {
@@ -1624,6 +1669,7 @@ fn records_section(
     uid: &str,
     records: &[Wish],
     data: Option<Arc<Data>>,
+    image_cache: Option<ImageCache>,
     open_library: Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let uid = uid.to_owned();
@@ -1654,6 +1700,7 @@ fn records_section(
                 let watermarks = watermarks.clone();
                 let open_library = open_library.clone();
                 let data = data.clone();
+                let image_cache = image_cache.clone();
                 view()
                     .w_full()
                     .min_w(px(0.0))
@@ -1666,6 +1713,7 @@ fn records_section(
                             &watermarks,
                             browser,
                             data.as_deref(),
+                            image_cache.as_ref(),
                             &open_library,
                         )
                     }))
@@ -1817,6 +1865,7 @@ fn record_table(
     watermarks: &BTreeMap<String, String>,
     browser: RecordBrowserState,
     data: Option<&Data>,
+    image_cache: Option<&ImageCache>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let position = browser.page_position.get();
@@ -1875,7 +1924,8 @@ fn record_table(
                         .child(detail_header())
                         .children(window.slice(&filtered).iter().map(|wish| {
                             let watermark = watermarks.get(&wish.id).map_or("?", String::as_str);
-                            detail_row(wish, watermark, data, open_library).into_element()
+                            detail_row(wish, watermark, data, image_cache, open_library)
+                                .into_element()
                         })),
                 ),
         )
@@ -1918,31 +1968,64 @@ fn detail_header_cell(label: &'static str, width: f32) -> impl IntoElement {
         .font_weight(FontWeight::BOLD)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one detail row keeps its item icon, library link, rarity badge, watermark, and time columns together"
+)]
 fn detail_row(
     wish: &Wish,
     watermark: &str,
     data: Option<&Data>,
+    image_cache: Option<&ImageCache>,
     open_library: &Rc<dyn Fn(EntryRef)>,
 ) -> View {
     let rarity = wish.rarity();
     let row_id = format!("wish-detail-row-{}", wish.id);
     let watermark_id = format!("wish-detail-watermark-{}", wish.id);
-    let (name, target) = data
-        .and_then(|data| resolve_item(data, wish.item_id(), wish.item_kind()))
-        .map_or_else(
-            || (wish.display_name(), None),
-            |(name, entry)| (name, Some(entry)),
-        );
+    let resolved = data.and_then(|data| {
+        let entry = crate::item_icon::resolve_wish_entry(
+            data,
+            wish.item_id(),
+            Some(&wish.display_name()),
+            wish.item_kind(),
+        )?;
+        Some((
+            data.name(entry).to_owned(),
+            entry,
+            crate::item_icon::entry_icon_url(data, entry),
+            crate::item_icon::placeholder_for_entry(data, entry),
+        ))
+    });
+    let (name, target, icon_url, icon_placeholder) = resolved.map_or_else(
+        || {
+            (
+                wish.display_name(),
+                None,
+                None,
+                wish_placeholder(wish.item_kind(), rarity),
+            )
+        },
+        |(name, entry, url, placeholder)| (name, Some(entry), url, placeholder),
+    );
     let mut item_cell = view()
         .flex_1()
         .min_w(px(DETAIL_ITEM_WIDTH))
         .flex_row()
         .items_center()
         .gap_2()
-        .child(item_icon_slot(
-            &format!("wish-detail-icon-{}", wish.id),
-            wish_item_icon(wish.item_kind()),
-        ))
+        .child(
+            IconSlot {
+                images: image_cache,
+                url: icon_url,
+                placeholder: icon_placeholder,
+                fallback_icon: wish_item_icon(wish.item_kind()),
+                size: 20.0,
+                test_id: format!("wish-detail-icon-{}", wish.id),
+                image_test_id: Some(format!("wish-detail-image-{}", wish.id)),
+                placeholder_test_id: Some(format!("wish-detail-placeholder-{}", wish.id)),
+            }
+            .view(),
+        )
         .child(
             body_text(name.clone())
                 .font_weight(FontWeight::BOLD)
@@ -2006,18 +2089,13 @@ fn detail_row(
         )
 }
 
-fn resolve_item(data: &Data, item_id: &str, kind: ItemKind) -> Option<(String, EntryRef)> {
-    let id = item_id.parse::<i64>().ok()?;
-    let category = match kind {
-        ItemKind::Character => EncyclopediaCategory::Characters,
-        ItemKind::Weapon => EncyclopediaCategory::Weapons,
-        ItemKind::Unknown => match id {
-            10_000_000..=19_999_999 => EncyclopediaCategory::Characters,
-            10_000..=19_999 => EncyclopediaCategory::Weapons,
-            _ => return None,
-        },
-    };
-    let entry = data.by_internal_id(category, id)?;
+fn resolve_item(
+    data: &Data,
+    item_id: &str,
+    name: Option<&str>,
+    kind: ItemKind,
+) -> Option<(String, EntryRef)> {
+    let entry = crate::item_icon::resolve_wish_entry(data, item_id, name, kind)?;
     Some((data.name(entry).to_owned(), entry))
 }
 
@@ -2179,5 +2257,88 @@ mod tests {
             effective_target(&unknown, 0, &profile, "123450541").as_deref(),
             Some("123450541")
         );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn wish_progress_and_detail_rows_render_cached_official_item_images() -> Result<(), String> {
+        use crate::launcher::page_harness::{PageHarness, TempDirGuard, test_png};
+        use crate::local_db::{AppDataDir, LocalDb};
+        use nsh_core::ViewKind;
+
+        const UID: &str = "123450949";
+        const ORIGIN: &str = "https://upload-os-bbs.mihoyo.com/game_record/genshin";
+        let root = TempDirGuard::new("wishes-page-icons")?;
+        let app_data = AppDataDir::new(&root.0)?;
+        let db = LocalDb::open(app_data.clone())?;
+        db.select_uid(UID, true)?;
+        let wishes: Vec<Wish> = serde_json::from_str(
+            r#"[
+                {"id":"1","time":"2025-10-09 08:00:00","item_id":"10000002","name":"神里绫华","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"角色"},
+                {"id":"2","time":"2025-10-09 08:01:00","item_id":"11509","name":"雾切之回光","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"武器"},
+                {"id":"3","time":"2025-10-09 08:02:00","item_id":"11301","name":"冷刃","gacha_type":"301","uigf_gacha_type":"301","rank_type":"4","item_type":"武器"},
+                {"id":"4","time":"2025-10-09 08:03:00","item_id":"10000021","name":"安柏","gacha_type":"301","uigf_gacha_type":"301","rank_type":"4","item_type":"角色"},
+                {"id":"5","time":"2025-10-09 08:04:00","item_id":"11401","name":"西风剑","gacha_type":"301","uigf_gacha_type":"301","rank_type":"3","item_type":"武器"}
+            ]"#,
+        )
+        .map_err(|error| error.to_string())?;
+        let plan = store::plan(UID, &wishes, &[]);
+        db.write(|tx| store::insert(tx, &plan))?;
+        let cache = crate::image_cache::ImageCache::open(&app_data);
+        let png = test_png()?;
+        for icon in [
+            "character_icon/UI_AvatarIcon_Ayaka.png",
+            "character_icon/UI_AvatarIcon_Ambor.png",
+            "equip/UI_EquipIcon_Sword_Narukami.png",
+            "equip/UI_EquipIcon_Sword_Steel.png",
+            "equip/UI_EquipIcon_Sword_Zephyrus.png",
+        ] {
+            let url = format!("{ORIGIN}/{icon}");
+            cache
+                .preload_for_test(&url, &png)
+                .ok_or_else(|| format!("failed to preload {url}"))?;
+        }
+        let initial_profile = db.load_profile()?;
+        let db_for_view = db;
+        let cache_for_view = cache;
+        let app_data_for_view = app_data;
+        let mut app = PageHarness::open(1200.0, 1000.0, move || {
+            let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+            let profile = signal(initial_profile);
+            let section = crate::wishes::section(crate::wishes::WishesContext {
+                db: Ok(db_for_view),
+                profile,
+                revision: signal(0_u64),
+                open_profile: Rc::new(|| {}),
+                overview_columns: Rc::new(|| 2),
+                encyclopedia: crate::encyclopedia::Encyclopedia::open(&app_data_for_view).ok(),
+                image_cache: Some(cache_for_view),
+                open_library: Rc::new(|_| {}),
+            });
+            view().w_full().h_full().p(px(16.0)).child(section)
+        });
+        app.run_tasks();
+
+        assert_eq!(
+            app.kind("wish-progress-image-character-0"),
+            Some(ViewKind::Image)
+        );
+        assert_eq!(
+            app.kind("wish-progress-image-character-1"),
+            Some(ViewKind::Image)
+        );
+        assert!(!app.has("wish-progress-placeholder-character-0"));
+
+        app.press("wish-detail-toggle");
+        app.run_tasks();
+        for id in ["1", "2", "3", "4", "5"] {
+            assert_eq!(
+                app.kind(&format!("wish-detail-image-{id}")),
+                Some(ViewKind::Image),
+                "wish detail row {id}"
+            );
+            assert!(!app.has(&format!("wish-detail-placeholder-{id}")));
+        }
+        Ok(())
     }
 }

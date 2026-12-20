@@ -41,6 +41,15 @@ use std::{
 
 pub(crate) const SAMPLE_WALL: u64 = 1_800_000_000;
 pub(crate) const SAMPLE_DAY: u64 = SAMPLE_WALL / 86_400;
+const TEST_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/// One valid 1×1 PNG for deterministic cached-image UI assertions.
+pub(crate) fn test_png() -> Result<Vec<u8>, String> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    STANDARD
+        .decode(TEST_PNG_BASE64)
+        .map_err(|error| error.to_string())
+}
 
 const SHARED_TEST_IDS: &[&str] = &["launcher-page-title", "launcher-page-shell"];
 
@@ -343,6 +352,12 @@ impl PageHarness {
 
     pub(crate) fn has(&self, test_id: &str) -> bool {
         self.ids.contains_key(test_id)
+    }
+
+    pub(crate) fn kind(&self, test_id: &str) -> Option<ViewKind> {
+        self.ids
+            .get(test_id)
+            .and_then(|id| self.kinds.get(id).copied())
     }
 
     /// Visible nodes whose test id starts with `prefix`.

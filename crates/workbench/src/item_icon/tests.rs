@@ -1,0 +1,486 @@
+use super::*;
+use crate::encyclopedia::{Category, Data, EntryRef, bundled_bytes};
+use crate::wishes::archive::ItemKind;
+
+fn data() -> Result<Data, String> {
+    Data::parse(&bundled_bytes()?)
+}
+
+fn data_from(mut value: serde_json::Value) -> Result<Data, String> {
+    use sha2::{Digest, Sha256};
+
+    let object = value.as_object_mut().ok_or("pack must be an object")?;
+    object.remove("checksum");
+    let payload = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
+    let checksum = crate::hex::encode_lower(&Sha256::digest(&payload));
+    let mut signed = payload;
+    signed.pop();
+    signed.extend_from_slice(format!(",\"checksum\":\"{checksum}\"}}").as_bytes());
+    Data::parse(&signed)
+}
+
+#[test]
+fn official_icon_url_maps_verified_categories_and_rejects_unsafe_or_unmapped() {
+    assert_eq!(
+        official_icon_url(Category::Characters, "UI_AvatarIcon_Ayaka").as_deref(),
+        Some(
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png"
+        )
+    );
+    for (category, icon_name) in [
+        (Category::Weapons, "UI_EquipIcon_Sword_Blunt"),
+        (Category::ArtifactSets, "UI_RelicIcon_10001_4"),
+        (Category::Materials, "UI_ItemIcon_101"),
+    ] {
+        assert_eq!(
+            official_icon_url(category, icon_name).as_deref(),
+            Some(
+                format!(
+                    "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/{icon_name}.png"
+                )
+                .as_str()
+            ),
+            "{category:?}"
+        );
+    }
+    for bad in [
+        "",
+        "   ",
+        "../evil",
+        "UI/Icon",
+        "UI Icon",
+        "UI-Icon",
+        "UI_Icon.PNG",
+        "UI_Icon?x=1",
+    ] {
+        assert!(
+            official_icon_url(Category::Characters, bad).is_none(),
+            "unsafe icon name should be rejected: {bad:?}"
+        );
+    }
+    for category in [
+        Category::Domains,
+        Category::Enemies,
+        Category::Foods,
+        Category::Crafts,
+        Category::Achievements,
+        Category::AchievementGroups,
+    ] {
+        assert!(
+            official_icon_url(category, "UI_ItemIcon_101").is_none(),
+            "{category:?} has no verified icon-name folder mapping"
+        );
+    }
+}
+
+#[test]
+fn bundled_icons_cover_characters_weapons_artifacts_slots_and_materials() -> Result<(), String> {
+    let data = data()?;
+    let overrides = icon_overrides();
+    for (category, folder) in [
+        (Category::Characters, "character_icon"),
+        (Category::Weapons, "equip"),
+        (Category::ArtifactSets, "equip"),
+    ] {
+        for &entry in data.entries(category) {
+            let url = entry_icon_url(&data, entry).ok_or_else(|| {
+                format!("{category:?} entry {} has no icon URL", data.slug(entry))
+            })?;
+            let expected = match category {
+                Category::Characters => data
+                    .character(entry)
+                    .and_then(|character| overrides.characters.get(character.key.as_str())),
+                Category::Weapons => data
+                    .weapon(entry)
+                    .and_then(|weapon| overrides.weapons.get(weapon.key.as_str())),
+                Category::ArtifactSets => data.artifact_set(entry).and_then(|set| {
+                    overrides
+                        .artifact_sets
+                        .get(&format!("{}:set", set.key.as_str()))
+                }),
+                _ => None,
+            };
+            if let Some(expected) = expected {
+                assert_eq!(&url, expected, "{category:?} {} => {url}", data.slug(entry));
+            } else {
+                assert!(
+                    url.starts_with(&format!("{ORIGIN}/{folder}/")),
+                    "{category:?} {} => {url}",
+                    data.slug(entry)
+                );
+            }
+            assert!(
+                ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|want| {
+                    std::path::Path::new(&url)
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case(want))
+                }),
+                "{category:?} {} => {url}",
+                data.slug(entry)
+            );
+        }
+    }
+    let mut material_without_icon = 0_usize;
+    for &entry in data.entries(Category::Materials) {
+        let material = data.material(entry).ok_or("material entry missing")?;
+        let url = entry_icon_url(&data, entry);
+        if material.icon.icon_name.trim().is_empty() {
+            assert!(url.is_none(), "missing iconName must not invent a URL");
+            material_without_icon += 1;
+            continue;
+        }
+        let expected = overrides
+            .materials
+            .get(material.key.as_str())
+            .cloned()
+            .unwrap_or_else(|| format!("{ORIGIN}/equip/{}.png", material.icon.icon_name));
+        assert_eq!(url.as_deref(), Some(expected.as_str()));
+    }
+    assert!(
+        material_without_icon <= 10,
+        "unexpected growth of material entries without iconName: {material_without_icon}"
+    );
+
+    let mut checked_slots = 0_usize;
+    for &entry in data.entries(Category::ArtifactSets) {
+        let set = data
+            .artifact_set(entry)
+            .ok_or("artifact set entry missing")?;
+        for &slot in &set.slots {
+            let slot_key = slot.as_key();
+            let expected_suffix = artifact_slot_suffix(slot_key)
+                .ok_or_else(|| format!("missing suffix mapping for slot {slot_key}"))?;
+            let expected = overrides
+                .artifact_sets
+                .get(&format!("{}:{slot_key}", set.key.as_str()))
+                .cloned()
+                .unwrap_or_else(|| {
+                    format!(
+                        "{ORIGIN}/equip/UI_RelicIcon_{}_{expected_suffix}.png",
+                        set.id.get()
+                    )
+                });
+            let url = entry_icon_url_for_slot(&data, entry, Some(slot_key))
+                .ok_or_else(|| format!("{} {slot_key} has no icon URL", data.slug(entry)))?;
+            assert_eq!(url, expected, "{} {slot_key}", data.slug(entry));
+            checked_slots += 1;
+        }
+    }
+    assert!(
+        checked_slots >= 300,
+        "checked too few artifact slots: {checked_slots}"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one regression test audits override keys, trusted HTTPS hosts, and representative page items together"
+)]
+fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_assets()
+-> Result<(), String> {
+    let data = data()?;
+    let overrides = icon_overrides();
+    assert!(overrides.characters.len() >= 50);
+    assert!(overrides.weapons.len() >= 90);
+    assert!(overrides.artifact_sets.len() >= 90);
+    assert!(overrides.materials.len() >= 3_400);
+
+    let character_keys: std::collections::BTreeSet<&str> = data
+        .entries(Category::Characters)
+        .iter()
+        .filter_map(|&entry| {
+            data.character(entry)
+                .map(|character| character.key.as_str())
+        })
+        .collect();
+    for key in overrides.characters.keys() {
+        assert!(
+            character_keys.contains(key.as_str()),
+            "stale character key {key}"
+        );
+    }
+    let weapon_keys: std::collections::BTreeSet<&str> = data
+        .entries(Category::Weapons)
+        .iter()
+        .filter_map(|&entry| data.weapon(entry).map(|weapon| weapon.key.as_str()))
+        .collect();
+    for key in overrides.weapons.keys() {
+        assert!(weapon_keys.contains(key.as_str()), "stale weapon key {key}");
+    }
+    let material_keys: std::collections::BTreeSet<&str> = data
+        .entries(Category::Materials)
+        .iter()
+        .filter_map(|&entry| data.material(entry).map(|material| material.key.as_str()))
+        .collect();
+    for key in overrides.materials.keys() {
+        assert!(
+            material_keys.contains(key.as_str()),
+            "stale material key {key}"
+        );
+    }
+    let artifact_keys: std::collections::BTreeSet<&str> = data
+        .entries(Category::ArtifactSets)
+        .iter()
+        .filter_map(|&entry| data.artifact_set(entry).map(|set| set.key.as_str()))
+        .collect();
+    let valid_slots = ["flower", "plume", "sands", "goblet", "circlet", "set"];
+    for key in overrides.artifact_sets.keys() {
+        let (set_key, slot) = key
+            .rsplit_once(':')
+            .ok_or_else(|| format!("bad key {key}"))?;
+        assert!(artifact_keys.contains(set_key), "stale set key {key}");
+        assert!(valid_slots.contains(&slot), "bad slot key {key}");
+    }
+
+    for (section, map) in [
+        ("characters", &overrides.characters),
+        ("weapons", &overrides.weapons),
+        ("artifactSets", &overrides.artifact_sets),
+        ("materials", &overrides.materials),
+    ] {
+        for (key, url) in map {
+            let parsed =
+                url::Url::parse(url).map_err(|error| format!("{section}/{key}: {error}"))?;
+            assert_eq!(parsed.scheme(), "https", "{section}/{key}");
+            let host = parsed
+                .host_str()
+                .ok_or_else(|| format!("{section}/{key}: no host"))?;
+            assert!(
+                crate::image_cache::is_trusted_host(host),
+                "{section}/{key} uses a non-whitelisted host: {url}"
+            );
+            assert!(
+                ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|want| {
+                    std::path::Path::new(parsed.path())
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case(want))
+                }),
+                "{section}/{key} is not a supported image: {url}"
+            );
+        }
+    }
+
+    let furina = data.by_good_key("Furina").ok_or("missing Furina")?;
+    let furina_url = character_icon_url(&data, furina, None).ok_or("Furina icon")?;
+    assert_eq!(
+        furina_url, overrides.characters["Furina"],
+        "Furina must use the official HoYoWiki fallback"
+    );
+    assert!(!furina_url.starts_with(ORIGIN));
+    let ayaka = data.by_good_key("KamisatoAyaka").ok_or("missing Ayaka")?;
+    assert_eq!(
+        character_icon_url(&data, ayaka, None).as_deref(),
+        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_Ayaka.png").as_str())
+    );
+    let splendor = data
+        .by_good_key("SplendorOfTranquilWaters")
+        .ok_or("missing Splendor")?;
+    assert_eq!(
+        entry_icon_url(&data, splendor),
+        overrides.weapons.get("SplendorOfTranquilWaters").cloned()
+    );
+    let golden = data
+        .by_good_key("GoldenTroupe")
+        .ok_or("missing GoldenTroupe")?;
+    let golden_plume = entry_icon_url_for_slot(&data, golden, Some("plume"));
+    assert_eq!(
+        golden_plume,
+        overrides.artifact_sets.get("GoldenTroupe:plume").cloned()
+    );
+    assert_ne!(
+        golden_plume,
+        entry_icon_url_for_slot(&data, golden, Some("flower"))
+    );
+    let eel = data.by_good_key("EelMeat").ok_or("missing EelMeat")?;
+    assert_eq!(
+        entry_icon_url(&data, eel),
+        overrides.materials.get("EelMeat").cloned()
+    );
+    let suspicious = data
+        .by_good_key("SuspiciousSunshineSprat")
+        .ok_or("missing suspicious dish")?;
+    let normal = data
+        .by_good_key("SunshineSprat")
+        .ok_or("missing normal dish")?;
+    let delicious = data
+        .by_good_key("DeliciousSunshineSprat")
+        .ok_or("missing delicious dish")?;
+    let dish_urls = [
+        entry_icon_url(&data, suspicious).ok_or("suspicious dish icon")?,
+        entry_icon_url(&data, normal).ok_or("normal dish icon")?,
+        entry_icon_url(&data, delicious).ok_or("delicious dish icon")?,
+    ];
+    assert_eq!(
+        std::collections::BTreeSet::from(dish_urls).len(),
+        3,
+        "dish qualities keep distinct official icons"
+    );
+    Ok(())
+}
+
+#[test]
+fn artifact_slot_naming_handles_circlet_only_sets_and_explicit_fields() -> Result<(), String> {
+    assert_eq!(
+        artifact_slot_icon_name("UI_RelicIcon_10001_4", "goblet").as_deref(),
+        Some("UI_RelicIcon_10001_1")
+    );
+    assert_eq!(
+        artifact_slot_icon_name("UI_RelicIcon_15009_3", "circlet").as_deref(),
+        Some("UI_RelicIcon_15009_3")
+    );
+    assert!(artifact_slot_icon_name("", "flower").is_none());
+    assert!(artifact_slot_icon_name("UI_RelicIcon_10001_4", "unknown").is_none());
+
+    let data = data()?;
+    let set_entry: EntryRef = data
+        .by_good_key("BlizzardStrayer")
+        .ok_or("missing BlizzardStrayer")?;
+    for (slot, suffix) in [
+        ("flower", "4"),
+        ("plume", "2"),
+        ("sands", "5"),
+        ("goblet", "1"),
+        ("circlet", "3"),
+    ] {
+        assert_eq!(
+            entry_icon_url_for_slot(&data, set_entry, Some(slot)).as_deref(),
+            Some(format!("{ORIGIN}/equip/UI_RelicIcon_14001_{suffix}.png").as_str()),
+            "{slot}"
+        );
+    }
+    let circlet_only = data
+        .by_good_key("PrayersForIllumination")
+        .ok_or("missing PrayersForIllumination")?;
+    assert_eq!(
+        entry_icon_url_for_slot(&data, circlet_only, Some("circlet")).as_deref(),
+        Some(format!("{ORIGIN}/equip/UI_RelicIcon_15009_3.png").as_str())
+    );
+
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&bundled_bytes()?).map_err(|error| error.to_string())?;
+    let explicit_slot_url = "https://upload-os-bbs.mihoyo.com/slot/flower.png";
+    let explicit_set_url = "https://upload-os-bbs.mihoyo.com/set/override.png";
+    let characters = value["characters"].as_array_mut().ok_or("characters")?;
+    characters[0]["iconUrl"] = serde_json::Value::String(explicit_set_url.to_owned());
+    let sets = value["artifactSets"].as_array_mut().ok_or("sets")?;
+    sets[0]["flowerIconUrl"] = serde_json::Value::String(explicit_slot_url.to_owned());
+    sets[0]["plumeIconUrl"] =
+        serde_json::Value::String("http://example.com/insecure.png".to_owned());
+    let modified = data_from(value)?;
+    let character = modified
+        .entries(Category::Characters)
+        .first()
+        .copied()
+        .ok_or("missing character")?;
+    assert_eq!(
+        entry_icon_url(&modified, character).as_deref(),
+        Some(explicit_set_url),
+        "explicit iconUrl must win"
+    );
+    let set = modified
+        .entries(Category::ArtifactSets)
+        .first()
+        .copied()
+        .ok_or("missing artifact set")?;
+    assert_eq!(
+        entry_icon_url_for_slot(&modified, set, Some("flower")).as_deref(),
+        Some(explicit_slot_url),
+        "explicit slot iconUrl must win"
+    );
+    assert!(
+        entry_icon_url_for_slot(&modified, set, Some("plume")).is_none(),
+        "insecure explicit slot URL must be rejected instead of falling back"
+    );
+    Ok(())
+}
+
+#[test]
+fn resolver_matches_good_keys_localized_names_ids_and_aliases() -> Result<(), String> {
+    let data = data()?;
+    let cases = [
+        (Category::Characters, "KamisatoAyaka", "神里绫华"),
+        (Category::Characters, "kamisato ayaka", "神里绫华"),
+        (Category::Characters, "神里绫华", "神里绫华"),
+        (Category::Characters, "TravelerAnemo", "旅行者"),
+        (Category::Characters, "Aether", "旅行者"),
+        (Category::Characters, "荧", "旅行者"),
+        (Category::Weapons, "MistsplitterReforged", "雾切之回光"),
+        (Category::Weapons, "Mistsplitter Reforged", "雾切之回光"),
+        (Category::Weapons, "雾切之回光", "雾切之回光"),
+        (Category::ArtifactSets, "BlizzardStrayer", "冰风迷途的勇士"),
+        (Category::ArtifactSets, "Blizzard Strayer", "冰风迷途的勇士"),
+        (Category::ArtifactSets, "冰风迷途的勇士", "冰风迷途的勇士"),
+        (Category::Materials, "Mora", "摩拉"),
+        (Category::Materials, "mora", "摩拉"),
+        (Category::Materials, "摩拉", "摩拉"),
+        (Category::Materials, "HerosWit", "大英雄的经验"),
+        (Category::Materials, "Hero's Wit", "大英雄的经验"),
+        (Category::Materials, "大英雄的经验", "大英雄的经验"),
+        (Category::Materials, "202", "摩拉"),
+    ];
+    for (category, query, expected_name) in cases {
+        let entry = resolve_item_entry(&data, category, query)
+            .ok_or_else(|| format!("failed to resolve {category:?} {query:?}"))?;
+        assert_eq!(data.name(entry), expected_name, "{category:?} {query:?}");
+    }
+    assert!(resolve_item_entry(&data, Category::Weapons, "神里绫华").is_none());
+    assert!(resolve_item_entry(&data, Category::Characters, "").is_none());
+    assert!(resolve_item_entry(&data, Category::Characters, "not-a-character").is_none());
+
+    let weapon = resolve_item_entry_any(
+        &data,
+        "Mistsplitter Reforged",
+        &[Category::Characters, Category::Weapons],
+    )
+    .ok_or("missing weapon")?;
+    assert_eq!(data.name(weapon), "雾切之回光");
+    Ok(())
+}
+
+#[test]
+fn traveler_avatars_follow_the_captured_body() -> Result<(), String> {
+    let data = data()?;
+    let traveler = data
+        .by_good_key("Traveler")
+        .ok_or("missing Traveler entry")?;
+    assert_eq!(
+        character_icon_url(&data, traveler, Some("10000005")).as_deref(),
+        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_PlayerBoy.png").as_str())
+    );
+    assert_eq!(
+        character_icon_url(&data, traveler, Some("10000007")).as_deref(),
+        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_PlayerGirl.png").as_str())
+    );
+    let ayaka = data
+        .by_good_key("KamisatoAyaka")
+        .ok_or("missing KamisatoAyaka")?;
+    assert_eq!(
+        character_icon_url(&data, ayaka, Some("10000002")).as_deref(),
+        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_Ayaka.png").as_str())
+    );
+    Ok(())
+}
+
+#[test]
+fn wish_resolution_prefers_ids_and_falls_back_to_names_and_good_keys() -> Result<(), String> {
+    let data = data()?;
+    let ayaka = resolve_wish_entry(&data, "10000002", Some("神里绫华"), ItemKind::Character)
+        .ok_or("missing Ayaka by id")?;
+    assert_eq!(data.name(ayaka), "神里绫华");
+    let by_name = resolve_wish_entry(&data, "99999999", Some("神里绫华"), ItemKind::Character)
+        .ok_or("missing Ayaka by name fallback")?;
+    assert_eq!(by_name, ayaka);
+    let by_good_key = resolve_wish_entry(&data, "MistsplitterReforged", None, ItemKind::Weapon)
+        .ok_or("missing weapon by GOOD key")?;
+    assert_eq!(data.name(by_good_key), "雾切之回光");
+    let unknown_mismatch =
+        resolve_wish_entry(&data, "10000002", Some("神里绫华"), ItemKind::Weapon);
+    assert!(
+        unknown_mismatch.is_none(),
+        "character ID must not resolve as a weapon"
+    );
+    assert!(resolve_wish_entry(&data, "99999999", Some("不存在"), ItemKind::Unknown).is_none());
+    Ok(())
+}

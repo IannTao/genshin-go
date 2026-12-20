@@ -25,6 +25,7 @@ pub(super) fn section(context: RosterContext) -> View {
         profile,
         revision,
         encyclopedia,
+        image_cache,
         open_home,
         open_library,
         game_proxy,
@@ -74,6 +75,7 @@ pub(super) fn section(context: RosterContext) -> View {
                         &roster.characters,
                         roster.source_ms,
                         data.as_deref(),
+                        image_cache.as_ref(),
                         &open_library,
                         &game_proxy,
                         &auto_wear,
@@ -99,13 +101,35 @@ pub(super) fn section(context: RosterContext) -> View {
                             character.element.as_deref().unwrap_or("none")
                         );
                         let target = data.as_ref().and_then(|data| {
-                            data.by_good_key(&character.key).filter(|entry| {
-                                entry.category() == EncyclopediaCategory::Characters
-                            })
+                            crate::item_icon::resolve_item_entry(
+                                data,
+                                EncyclopediaCategory::Characters,
+                                &character.key,
+                            )
                         });
                         let name = target.zip(data.as_ref()).map_or_else(
                             || character.key.clone(),
                             |(entry, data)| data.name(entry).to_owned(),
+                        );
+                        let icon_url = target.zip(data.as_deref()).and_then(|(entry, data)| {
+                            crate::item_icon::character_icon_url(
+                                data,
+                                entry,
+                                character.config_id.as_deref(),
+                            )
+                        });
+                        let icon_placeholder = target.zip(data.as_deref()).map_or_else(
+                            || {
+                                crate::image_cache::Placeholder::new(
+                                    crate::image_cache::ImageCategory::Character,
+                                )
+                            },
+                            |(entry, data)| crate::item_icon::placeholder_for_entry(data, entry),
+                        );
+                        let icon_id = format!(
+                            "roster-character-icon-{}-{}",
+                            character.key,
+                            character.element.as_deref().unwrap_or("none")
                         );
                         let label = format!("查看详情：{name}");
                         card_button({
@@ -125,6 +149,19 @@ pub(super) fn section(context: RosterContext) -> View {
                                 .flex_wrap()
                                 .items_center()
                                 .gap_2()
+                                .child(
+                                    crate::item_icon::IconSlot {
+                                        images: image_cache.as_ref(),
+                                        url: icon_url,
+                                        placeholder: icon_placeholder,
+                                        fallback_icon: icons::USER,
+                                        size: 44.0,
+                                        test_id: icon_id,
+                                        image_test_id: None,
+                                        placeholder_test_id: None,
+                                    }
+                                    .view(),
+                                )
                                 .child(card_heading(name).flex_1().min_w(px(0.0)).truncate())
                                 .child(if element.is_empty() {
                                     view().into_element()

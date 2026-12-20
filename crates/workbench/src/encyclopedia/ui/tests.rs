@@ -265,7 +265,8 @@ fn player_facts_do_not_expose_internal_lookup_fields() -> Result<(), String> {
 }
 
 #[test]
-fn bundled_character_weapon_and_artifact_icons_resolve_to_official_cdn() -> Result<(), String> {
+fn bundled_character_weapon_artifact_and_material_icons_resolve_to_official_cdn()
+-> Result<(), String> {
     let data = data()?;
     for (category, folder, icon_name) in [
         (
@@ -275,36 +276,57 @@ fn bundled_character_weapon_and_artifact_icons_resolve_to_official_cdn() -> Resu
         ),
         (Category::Weapons, "equip", "UI_EquipIcon_Sword_Blunt"),
         (Category::ArtifactSets, "equip", "UI_RelicIcon_10001_4"),
+        (Category::Materials, "equip", "UI_ItemIcon_101"),
     ] {
-        let entry = data
-            .entries(category)
-            .first()
-            .copied()
-            .ok_or_else(|| format!("{category:?} has no entry"))?;
+        let entry = match category {
+            Category::Materials => data
+                .by_good_key("CharacterEXP")
+                .ok_or("missing CharacterEXP material")?,
+            _ => data
+                .entries(category)
+                .first()
+                .copied()
+                .ok_or_else(|| format!("{category:?} has no entry"))?,
+        };
         let expected = format!(
             "https://upload-os-bbs.mihoyo.com/game_record/genshin/{folder}/{icon_name}.png"
         );
         assert_eq!(image_url(&data, entry).as_deref(), Some(expected.as_str()));
     }
 
-    // Every bundled asset in these three categories has an asset name that maps
-    // to a concrete HTTPS PNG URL instead of silently keeping the placeholder.
+    // Every bundled asset in these four categories with an icon name maps to a
+    // concrete HTTPS PNG URL; the few material rows whose upstream iconName is
+    // empty are the only ones allowed to fall back to the placeholder.
     for category in [
         Category::Characters,
         Category::Weapons,
         Category::ArtifactSets,
+        Category::Materials,
     ] {
         for &entry in data.entries(category) {
-            let url = image_url(&data, entry)
-                .ok_or_else(|| format!("{category:?} bundle entry has no icon URL"))?;
+            let url = image_url(&data, entry);
+            if category == Category::Materials
+                && data
+                    .material(entry)
+                    .is_some_and(|material| material.icon.icon_name.trim().is_empty())
+            {
+                assert!(url.is_none(), "missing iconName must stay unmapped");
+                continue;
+            }
+            let url = url.ok_or_else(|| format!("{category:?} bundle entry has no icon URL"))?;
+            let parsed = url::Url::parse(&url).map_err(|error| error.to_string())?;
+            assert_eq!(parsed.scheme(), "https", "{url}");
+            let host = parsed.host_str().ok_or("missing host")?;
             assert!(
-                url.starts_with("https://upload-os-bbs.mihoyo.com/game_record/genshin/"),
-                "{url}"
+                crate::image_cache::is_trusted_host(host),
+                "{url} must stay on an official trusted host"
             );
             assert!(
-                std::path::Path::new(&url)
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png")),
+                ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|want| {
+                    std::path::Path::new(parsed.path())
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case(want))
+                }),
                 "{url}"
             );
             assert!(!url.contains(".."), "{url}");
@@ -371,8 +393,11 @@ fn official_icon_url_rejects_unsafe_names_and_unmapped_categories() {
             "unsafe icon name should be rejected: {bad:?}"
         );
     }
+    assert_eq!(
+        official_icon_url(Category::Materials, "UI_ItemIcon_101").as_deref(),
+        Some("https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_ItemIcon_101.png")
+    );
     for category in [
-        Category::Materials,
         Category::Domains,
         Category::Enemies,
         Category::Foods,

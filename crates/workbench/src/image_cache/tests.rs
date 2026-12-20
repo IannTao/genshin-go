@@ -383,6 +383,18 @@ async fn official_game_record_icon_urls_are_cached_under_hashed_url_keys() -> Re
             "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_RelicIcon_10001_4.png",
             "46a444ca39f666984e0b73043dd57b77830b884d0859ccc214dc75295e4610a6",
         ),
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_ItemIcon_202.png",
+            "98aadead37ed0d282aec3667b0887c0afa764751b1360ac28b2546606346209e",
+        ),
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_RelicIcon_14001_4.png",
+            "9855d0f4d948e4727bf6c8cd095a608eb00b9356df9d4147bd581884fbbe4b55",
+        ),
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_PlayerGirl.png",
+            "5a2c1b6d9e0a47c1d60cc1949357a1f5fcfca096c59493488ca13a4188ebcc26",
+        ),
     ];
     for (index, (url, expected_key)) in urls.iter().enumerate() {
         assert_eq!(cache_key(url), *expected_key);
@@ -410,6 +422,38 @@ async fn official_game_record_icon_urls_are_cached_under_hashed_url_keys() -> Re
             "{url} should hit the disk cache after reopening"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_same_icon_loads_reuse_one_cached_object() -> Result<(), String> {
+    let temp = TempDir::new("concurrent")?;
+    let cache = cache_with(&temp, None);
+    let file = png()?;
+    let url =
+        "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_EquipIcon_Sword_Dawn.png";
+    let (first, second) = tokio::join!(
+        cache.load_with(url, placeholder(), 1_000, |_url| {
+            let file = file.clone();
+            async move { Ok(file) }
+        }),
+        cache.load_with(url, placeholder(), 1_000, |_url| {
+            let file = file.clone();
+            async move { Ok(file) }
+        })
+    );
+    let first_path = first
+        .cached_path()
+        .ok_or("first load should cache")?
+        .to_owned();
+    let second_path = second
+        .cached_path()
+        .ok_or("second load should cache")?
+        .to_owned();
+    assert_eq!(first_path, second_path);
+    assert!(first_path.is_file());
+    assert_eq!(cache.used_bytes(), file.len() as u64);
+    assert_eq!(object_files(&temp.objects_dir()).len(), 1);
     Ok(())
 }
 

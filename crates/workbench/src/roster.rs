@@ -22,6 +22,7 @@ pub(crate) struct RosterContext {
     pub(crate) profile: Signal<Profile>,
     pub(crate) revision: Signal<u64>,
     pub(crate) encyclopedia: Option<Encyclopedia>,
+    pub(crate) image_cache: Option<crate::image_cache::ImageCache>,
     pub(crate) open_home: Option<Rc<dyn Fn()>>,
     pub(crate) open_library: Rc<dyn Fn(EntryRef)>,
     pub(crate) game_proxy: GameProxyAccess,

@@ -53,6 +53,7 @@ impl InventoryHarness {
                 profile,
                 revision: signal(0_u64),
                 encyclopedia: crate::encyclopedia::Encyclopedia::open(&app_data).ok(),
+                image_cache: None,
                 miyoushe: Rc::new(TestMiyoushe::new(SAMPLE_DAY)),
                 open_profile: Rc::new(|| {}),
                 open_library: Rc::new(|_| {}),
@@ -380,5 +381,161 @@ fn inventory_miyoushe_sync_requires_the_browsed_uid_and_keeps_equipment_visible(
     assert!(!app.has("inventory-sync-materials"));
     assert!(app.has("inventory-sync-unavailable"));
     assert!(!app.has("inventory-summary"));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn open_inventory_with_images(
+    prepare: impl FnOnce(&LocalDb) -> Result<(), String>,
+    preload: impl FnOnce(&crate::image_cache::ImageCache) -> Result<(), String>,
+) -> Result<InventoryHarness, String> {
+    let root = TempDirGuard::new("inventory-page-icons")?;
+    let app_data = AppDataDir::new(&root.0)?;
+    let db = {
+        let db = LocalDb::open(app_data.clone())?;
+        prepare(&db)?;
+        db
+    };
+    let cache = crate::image_cache::ImageCache::open(&app_data);
+    preload(&cache)?;
+    let initial_profile = db.load_profile()?;
+    let app_data = AppDataDir::new(&root.0)?;
+    let db_for_view = db.clone();
+    let ui = PageHarness::open(1200.0, 1000.0, move || {
+        let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+        let profile = signal(initial_profile);
+        let section = crate::inventory::section(crate::inventory::InventoryContext {
+            db: Ok(db_for_view.clone()),
+            profile,
+            revision: signal(0_u64),
+            encyclopedia: crate::encyclopedia::Encyclopedia::open(&app_data).ok(),
+            image_cache: Some(cache.clone()),
+            miyoushe: Rc::new(TestMiyoushe::new(SAMPLE_DAY)),
+            open_profile: Rc::new(|| {}),
+            open_library: Rc::new(|_| {}),
+        });
+        view().w_full().h_full().flex_col().child(
+            view()
+                .test_id("launcher-content")
+                .w_full()
+                .min_w(px(0.0))
+                .p(px(16.0))
+                .child(section),
+        )
+    });
+    Ok(InventoryHarness { ui, root })
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one cached-image fixture covers weapons, artifacts, materials, and unknown placeholder fallback"
+)]
+fn inventory_cards_render_cached_official_weapon_artifact_and_material_images() -> Result<(), String>
+{
+    use crate::launcher::page_harness::test_png;
+    use nsh_core::ViewKind;
+
+    const UID: &str = "123450919";
+    const ORIGIN: &str = "https://upload-os-bbs.mihoyo.com/game_record/genshin";
+    let png = test_png()?;
+    let mut app = open_inventory_with_images(
+        |db| {
+            db.select_uid(UID, true)?;
+            let inventory = crate::inventory::archive::Inventory {
+                weapons: vec![crate::inventory::archive::Weapon {
+                    key: "MistsplitterReforged".into(),
+                    level: 90,
+                    ascension: 6,
+                    refinement: 1,
+                    location: None,
+                    lock: Some(true),
+                    extra: std::collections::BTreeMap::default(),
+                }],
+                artifacts: vec![
+                    crate::inventory::archive::Artifact {
+                        set_key: "BlizzardStrayer".into(),
+                        slot_key: "flower".into(),
+                        rarity: 5,
+                        main_stat_key: "hp".into(),
+                        level: 20,
+                        substats: Vec::new(),
+                        unactivated_substats: Vec::new(),
+                        location: None,
+                        lock: Some(true),
+                        extra: std::collections::BTreeMap::default(),
+                    },
+                    crate::inventory::archive::Artifact {
+                        set_key: "Instructor".into(),
+                        slot_key: "sands".into(),
+                        rarity: 4,
+                        main_stat_key: "atk".into(),
+                        level: 16,
+                        substats: Vec::new(),
+                        unactivated_substats: Vec::new(),
+                        location: None,
+                        lock: Some(true),
+                        extra: std::collections::BTreeMap::default(),
+                    },
+                ],
+                materials: std::collections::BTreeMap::from([
+                    ("Mora".into(), 7_000_000),
+                    ("HerosWit".into(), 240),
+                    ("FutureMaterial".into(), 3),
+                ]),
+            };
+            crate::inventory::save_captured_inventory(db, UID, &inventory, 1_760_000_000_000)?;
+            Ok(())
+        },
+        |cache| {
+            for url in [
+                format!("{ORIGIN}/equip/UI_EquipIcon_Sword_Narukami.png"),
+                format!("{ORIGIN}/equip/UI_RelicIcon_14001_4.png"),
+                format!("{ORIGIN}/equip/UI_RelicIcon_10007_5.png"),
+                format!("{ORIGIN}/equip/UI_ItemIcon_202.png"),
+                format!("{ORIGIN}/equip/UI_ItemIcon_104003.png"),
+            ] {
+                cache
+                    .preload_for_test(&url, &png)
+                    .ok_or_else(|| format!("failed to preload {url}"))?;
+            }
+            Ok(())
+        },
+    )?;
+    app.run_tasks();
+    assert_eq!(
+        app.kind("inventory-weapon-icon-0-image"),
+        Some(ViewKind::Image)
+    );
+    let frame = app.frame("inventory-weapon-icon-0");
+    assert!((frame.size.width.0 - 36.0).abs() < 0.5 && (frame.size.height.0 - 36.0).abs() < 0.5);
+
+    app.press("inventory-category-artifacts");
+    app.run_tasks();
+    assert_eq!(
+        app.kind("inventory-artifact-icon-0-image"),
+        Some(ViewKind::Image)
+    );
+    assert_eq!(
+        app.kind("inventory-artifact-icon-1-image"),
+        Some(ViewKind::Image)
+    );
+
+    app.press("inventory-category-materials");
+    app.run_tasks();
+    assert_eq!(
+        app.kind("inventory-material-icon-0-image"),
+        Some(ViewKind::Image)
+    );
+    assert_eq!(
+        app.kind("inventory-material-icon-1-image"),
+        Some(ViewKind::Image)
+    );
+    assert!(
+        app.has("inventory-material-icon-2-placeholder"),
+        "unknown GOOD materials must keep the neutral placeholder"
+    );
+    assert!(!app.has("inventory-material-icon-2-image"));
     Ok(())
 }

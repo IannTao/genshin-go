@@ -1299,6 +1299,7 @@ fn workbench_content(
         profile,
         revisions,
         encyclopedia.clone(),
+        image_cache.clone(),
         miyoushe.clone(),
         &library.open,
     );
@@ -1369,6 +1370,7 @@ fn workbench_content(
                 revisions,
                 error: profile_error,
                 encyclopedia: encyclopedia.clone(),
+                image_cache: image_cache.clone(),
                 library_open: library.open.clone(),
                 game_proxy: game_proxy.clone(),
                 #[cfg(target_os = "windows")]
@@ -1404,6 +1406,7 @@ struct ProfilePageContext {
     revisions: RoleDataRevisions,
     error: Option<String>,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    image_cache: Option<crate::image_cache::ImageCache>,
     library_open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
     game_proxy: GameProxyAccess,
     #[cfg(target_os = "windows")]
@@ -1423,6 +1426,7 @@ fn profile_panel(
         revisions,
         error: profile_error,
         encyclopedia,
+        image_cache,
         library_open,
         game_proxy,
         #[cfg(target_os = "windows")]
@@ -1438,6 +1442,8 @@ fn profile_panel(
     let _ = (&profile_db, &revisions, &game_proxy);
     #[cfg(target_os = "windows")]
     let roster_encyclopedia = encyclopedia.clone();
+    #[cfg(target_os = "windows")]
+    let roster_image_cache = image_cache;
     let open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)> =
         Rc::new(move |entry| library_open(Page::Profile, entry));
     let open_account: Rc<dyn Fn()> = Rc::new(move || page.set(Page::Account));
@@ -1454,6 +1460,7 @@ fn profile_panel(
                         profile,
                         revision: revisions.roster,
                         encyclopedia: roster_encyclopedia,
+                        image_cache: roster_image_cache,
                         open_home,
                         open_library,
                         game_proxy,
@@ -1509,6 +1516,7 @@ fn record_pages(
     profile: Signal<crate::profile::Profile>,
     revisions: RoleDataRevisions,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    image_cache: Option<crate::image_cache::ImageCache>,
     miyoushe: Rc<dyn MiyoushePort>,
     library_open: &Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
 ) -> [Scroll; 3] {
@@ -1522,6 +1530,8 @@ fn record_pages(
     let wishes_db = (*local_db).clone();
     let achievements_db = (*local_db).clone();
     let wishes_encyclopedia = encyclopedia.clone();
+    let wishes_image_cache = image_cache.clone();
+    let inventory_image_cache = image_cache;
     let wishes_library_open = {
         let library_open = library_open.clone();
         Rc::new(move |entry| library_open(Page::Wishes, entry))
@@ -1542,6 +1552,7 @@ fn record_pages(
                 open_profile: Rc::new(move || page.set(Page::Account)),
                 overview_columns: Rc::new(move || appearance.wish_overview_columns()),
                 encyclopedia: wishes_encyclopedia,
+                image_cache: wishes_image_cache,
                 open_library: wishes_library_open,
             })
         }),
@@ -1554,6 +1565,7 @@ fn record_pages(
                         profile,
                         revision: revisions.inventory,
                         encyclopedia: inventory_encyclopedia.clone(),
+                        image_cache: inventory_image_cache.clone(),
                         miyoushe: miyoushe.clone(),
                         open_profile: Rc::new(move || page.set(Page::Account)),
                         open_library: inventory_library_open.clone(),

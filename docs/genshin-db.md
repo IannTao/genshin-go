@@ -26,13 +26,15 @@
 
 ## 图片缓存
 
-`crates/workbench/src/image_cache.rs` 为游戏资料库与业务模块的头像/图标提供按需加载与独立磁盘缓存（已接入游戏资料库列表与搜索结果，「系统设置 → 资料库」提供已用空间、上限与清理控制）：
+`crates/workbench/src/image_cache.rs` 为游戏资料库与业务模块的头像/图标提供按需加载与独立磁盘缓存（已接入游戏资料库列表与搜索结果、已拥有角色列表与详情、祈愿分析进度/明细行与背包仓库卡片，「系统设置 → 资料库」提供已用空间、上限与清理控制）：
 
 - 仅接受 `https` 且主机属于 `mihoyo.com`、`hoyoverse.com`、`hoyolab.com`、`yuanshen.com` 及其子域的地址；重定向直接视为失败。未设置 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` 时使用该生产白名单；设置为 `http(s)://127.0.0.1:端口`（或 `localhost` / `::1`）时改为只允许该回环源；设置为空、`off`、`none` 或无效值时完全禁用图片请求，供离线测试静默回退占位图标。
 - 成功响应需通过 PNG/JPEG/GIF/WebP 容器与尺寸校验，随后写入 `<应用数据目录>/image-cache/objects/`；`<应用数据目录>/image-cache/index.json` 记录来源 URL、字节数与最近访问时间，重复访问直接命中磁盘缓存。
-- 资料包中的 `iconUrl` 优先；缺失时，游戏资料库按强类型 `iconName` 推导官方 game-record CDN 地址——角色使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/<iconName>.png`，武器与圣遗物套装使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/<iconName>.png`。推导仅接受字母、数字与下划线组成的资源名，未映射分类或非法名称继续回退占位图标。
+- 资料包中的 `iconUrl` 优先；缺失时，共享图标解析 `crates/workbench/src/item_icon.rs` 按强类型 `iconName` 推导官方 game-record CDN 地址——角色使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/<iconName>.png`，武器、圣遗物与材料使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/<iconName>.png`。圣遗物单件图标按 `UI_RelicIcon_<setId>_<slot>` 推导（花 `4`、羽 `2`、沙 `5`、杯 `1`、冠 `3`；若数据包提供 `flowerIconUrl` 等单件字段则优先使用）。推导仅接受字母、数字与下划线组成的资源名，未映射分类或非法名称继续回退占位图标。
+- game-record CDN 的素材大约停留在 3.7 版本（4.0 起角色、武器、圣遗物与部分材料返回 404）。对这些缺失资产，`assets/official-icon-overrides.json` 按 GOOD 键提供官方 HoYoWiki（`wiki.hoyolab.com` 的 `sg-wiki-api.hoyolab.com` 人物志/装备图鉴/物产志/生物志条目）图标地址；这些地址只落在既有白名单内的 `hoyoverse.com`（`upload-static` / `act-webstatic` / `act-upload`）与 `hoyolab.com`（`bbs`）子域，没有放宽白名单。覆盖表只保存缺失项；较旧资产仍优先使用 game-record CDN。`scripts/refresh-official-icon-overrides.mjs` 可重新生成并核对映射，回归测试验证键均存在、地址均为白名单 HTTPS 图片、旧 CDN 可用项不改变，以及 4.0+ 角色/武器/圣遗物单件/材料（含不同品质料理）解析正确。
+- 已记录但官方两处 CDN 均未收录的条目：3 个剧情武器「一心传」名刀（`UI_EquipIcon_Sword_Youtou*`）；祭火/祭水/祭雷/祭冰/祭风系列仅冠部的 4 件缺失槽位与 2 套未上线套装（`GlacierAndSnowfield`、`PrayersToTheFirmament`）；以及非背包类材料条目（名片、七圣召唤卡面、头像框、摆设图纸、合成测试/任务/活动代币等 4800 个键）保持占位并记录日志，不影响可持有物品。材料中 10 条上游 `iconName` 为空的条目同样保持占位。
 - 容量上限支持 `128 MB / 256 MB（默认）/ 512 MB / 1 GB`，随索引持久化。写入或调低上限导致超限时按最近访问时间淘汰最久未访问的图片，直到总占用回到上限以内。
-- 非白名单、非 HTTPS、网络错误、超时、非图片或损坏响应、缓存写入失败时均静默返回按元素/稀有度/类别生成的内置 SVG 占位图标。
+- 非白名单、非 HTTPS、网络错误、超时、非图片或损坏响应、缓存写入失败时回退固定尺寸的中性 Lucide/内置 SVG 占位图标，并在应用日志记录图片地址与失败原因；加载中与离线缓存命中分别显示占位与磁盘缓存图片，不阻塞界面或改变卡片/行高。
 
 ## 生成
 
@@ -93,5 +95,6 @@ cargo test --locked --lib published_release_asset -- --ignored  # 真实网络�
 - `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH`：启动自动检查的环境变量覆盖，优先级高于「系统设置 → 资料库」的「资料包自动检查」；设置为 `off`（或 `0` / `false`）时跳过启动时的后台检查更新。
 - `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
 - 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；「重置资料包缓存」先重命名缓存再删除，失败回滚原缓存，成功则回退内置资料包，不触碰数据库、图片缓存与其他设置。
+- `scripts/refresh-official-icon-overrides.mjs` 从官方 HoYoWiki 列表/页面与 game-record CDN HEAD 检查重新生成 `assets/official-icon-overrides.json`（仅人工维护映射时运行，不参与构建与测试）；产物键为 GOOD 键，圣遗物单件键为 `<setKey>:<slot>`。
 - 生成器侧 `cargo test -p genshin-data-gen` 覆盖 `build → pack → verify` 离线夹具端到端、二次构建零 diff、哈希篡改、最低条目数与 deflate 逐字节往返。
 - `crates/core/src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则。

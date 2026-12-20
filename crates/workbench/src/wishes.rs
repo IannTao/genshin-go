@@ -20,6 +20,7 @@ pub(crate) struct WishesContext {
     pub(crate) open_profile: Rc<dyn Fn()>,
     pub(crate) overview_columns: Rc<dyn Fn() -> u16>,
     pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    pub(crate) image_cache: Option<crate::image_cache::ImageCache>,
     pub(crate) open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)>,
 }
 

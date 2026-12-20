@@ -501,28 +501,48 @@ impl ImageCache {
         Fut: Future<Output = Result<Vec<u8>, HttpError>>,
     {
         let Ok(parsed) = Url::parse(url) else {
+            log::warn!("图片地址无效，改用占位图：{url}");
             return placeholder_outcome(placeholder);
         };
         if !self.inner.allows(&parsed) {
+            log::warn!("图片地址不在官方白名单内，已跳过：{url}");
             return placeholder_outcome(placeholder);
         }
         if let Some(path) = self.cache_hit(url, now) {
             return ImageOutcome::Cached(path);
         }
         let limit_bytes = self.limit_bytes();
-        let Ok(bytes) = fetch(url.to_owned()).await else {
-            return placeholder_outcome(placeholder);
+        let bytes = match fetch(url.to_owned()).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                log::warn!("图片加载失败（{error}），改用占位图：{url}");
+                return placeholder_outcome(placeholder);
+            }
         };
         let Some(extension) = image_extension(&bytes) else {
+            log::warn!("图片内容无法识别，改用占位图：{url}");
             return placeholder_outcome(placeholder);
         };
         if bytes.len() as u64 > limit_bytes {
+            log::warn!("图片超过缓存容量上限，改用占位图：{url}");
             return placeholder_outcome(placeholder);
         }
-        match self.store(url, &bytes, extension, now) {
-            Some(path) => ImageOutcome::Cached(path),
-            None => placeholder_outcome(placeholder),
+        if let Some(path) = self.cache_hit(url, now) {
+            return ImageOutcome::Cached(path);
         }
+        if let Some(path) = self.store(url, &bytes, extension, now) {
+            ImageOutcome::Cached(path)
+        } else {
+            log::warn!("图片无法写入缓存，改用占位图：{url}");
+            placeholder_outcome(placeholder)
+        }
+    }
+
+    /// Seeds one cached image for deterministic UI tests without any network.
+    #[cfg(test)]
+    pub(crate) fn preload_for_test(&self, url: &str, bytes: &[u8]) -> Option<PathBuf> {
+        let extension = image_extension(bytes)?;
+        self.store(url, bytes, extension, unix_now())
     }
 
     /// Returns the bytes used by cached images.
@@ -605,6 +625,20 @@ impl ImageCache {
     }
 
     fn store(&self, url: &str, bytes: &[u8], extension: &str, now: u64) -> Option<PathBuf> {
+        // Serialize object writes with index updates: two rows often request
+        // the same icon concurrently, and replacing the same file while the
+        // image decoder reads it can fail on Windows. If a concurrent load
+        // already stored this URL, reuse that object instead of rewriting it.
+        let mut state = self.inner.state.lock().ok()?;
+        if let Some(existing) = state.entries.get(url) {
+            let existing_path = self.inner.objects.join(existing.file_name());
+            if existing.bytes == bytes.len() as u64
+                && fs::metadata(&existing_path)
+                    .is_ok_and(|metadata| metadata.is_file() && metadata.len() == existing.bytes)
+            {
+                return Some(existing_path);
+            }
+        }
         let key = cache_key(url);
         let entry = CacheEntry {
             key,
@@ -616,7 +650,6 @@ impl ImageCache {
         if atomic_write(&path, bytes).is_err() {
             return None;
         }
-        let mut state = self.inner.state.lock().ok()?;
         let mut candidate = state.clone();
         let previous = candidate.entries.insert(url.to_owned(), entry);
         let limit = candidate.limit_bytes;
@@ -655,7 +688,7 @@ fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "::1" | "[::1]" | "localhost")
 }
 
-fn is_trusted_host(host: &str) -> bool {
+pub(crate) fn is_trusted_host(host: &str) -> bool {
     let host = host.to_ascii_lowercase();
     TRUSTED_HOST_SUFFIXES
         .iter()
