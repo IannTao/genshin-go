@@ -1037,6 +1037,7 @@ export function ConfirmDialog(props: {
   destructive?: boolean;
   testID?: string;
   cardTestID?: string;
+  bodyTestID?: string;
   cancelTestID?: string;
   confirmTestID?: string;
   confirmDisabled?: boolean;
@@ -1086,7 +1087,9 @@ export function ConfirmDialog(props: {
           {props.title}
         </Text>
         {props.description ? (
-          <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+          <View testID={props.bodyTestID}>
+            <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+          </View>
         ) : null}
         {props.children}
       </View>

@@ -88,6 +88,8 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         #[cfg(target_os = "windows")]
         wishes_bridge,
         plugins_bridge,
+        #[cfg(target_os = "windows")]
+        profile_bridge,
         ..
     } = build_workbench(
         runtime,
@@ -99,6 +101,7 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
             include_wishes_page: false,
             include_plugins_page: false,
             embed_data_pages: false,
+            include_profile_page: false,
         },
     );
     if let Some(bridge) = settings_bridge {
@@ -114,14 +117,21 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         super::home_game_bridge::mount_notifications();
     }
     #[cfg(target_os = "windows")]
-    if let Some(bridge) = wishes_bridge {
-        bridge.install();
-        crate::wishes::bridge::mount_notifications();
+    {
+        if let Some(bridge) = wishes_bridge {
+            bridge.install();
+            crate::wishes::bridge::mount_notifications();
+        }
+        if let Some(bridge) = plugins_bridge {
+            bridge.install();
+        }
+        crate::plugins::mount_notifications();
+        if let Some(bridge) = profile_bridge {
+            bridge.install();
+            bridge.prime_cache();
+            crate::profile_bridge::mount_notifications();
+        }
     }
-    if let Some(bridge) = plugins_bridge {
-        bridge.install();
-    }
-    crate::plugins::mount_notifications();
 
     // Keep the Rust keyboard manager's global keys out of TSX-owned pages:
     // while the embedded workbench is hidden, Tab/Enter/Space/arrows must
@@ -137,7 +147,8 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
                 && requested != "wishes"
                 && requested != "plugins"
                 && requested != "inventory"
-                && requested != "achievements",
+                && requested != "achievements"
+                && requested != "profile",
         );
     });
 

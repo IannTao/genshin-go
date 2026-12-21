@@ -1,0 +1,198 @@
+//! Thin typed wrapper around the Rust `NativeProfile` service module.
+
+import { NativeProfile } from "genshin-go/native";
+import type {
+  GrowthEditorResponse,
+  GrowthKind,
+  GrowthPlansResponse,
+  GrowthPreviewResponse,
+  GrowthSaveResponse,
+  GrowthSearchResponse,
+  IconRef,
+  ProfileSnapshot,
+  ProfileSubscription,
+} from "./types";
+
+function asSnapshotPromise(value: unknown): Promise<ProfileSnapshot> {
+  return value as Promise<ProfileSnapshot>;
+}
+
+export function subscribeProfile(
+  listener: (snapshot: ProfileSnapshot) => void,
+): ProfileSubscription {
+  return NativeProfile.subscribe((value: unknown) => {
+    listener(value as ProfileSnapshot);
+  }) as ProfileSubscription;
+}
+
+export function unsubscribeProfile(token: number): void {
+  NativeProfile.unsubscribe(token);
+}
+
+export function loadProfileIcon(ref: IconRef): Promise<string | null> {
+  return NativeProfile.icon(ref) as Promise<string | null>;
+}
+
+export function selectProfileCharacter(identity: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.selectCharacter(identity));
+}
+
+export function backToRoster(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.backToRoster());
+}
+
+export function presetCreate(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetCreate());
+}
+
+export function presetEdit(presetId: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetEdit({ presetId }));
+}
+
+export function presetCloseEditor(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetCloseEditor());
+}
+
+export function presetSetName(name: string): void {
+  NativeProfile.presetSetName({ name });
+}
+
+export function presetSlotWarehouse(slot: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetSlotWarehouse({ slot }));
+}
+
+export function presetSlotCurrent(slot: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetSlotCurrent({ slot }));
+}
+
+export function presetSlotClear(slot: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetSlotClear({ slot }));
+}
+
+export function presetPickerFilter(setKey: string | null): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetPickerFilter({ setKey }));
+}
+
+export function presetPickerSort(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetPickerSort());
+}
+
+export function presetPickerSelect(index: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetPickerSelect({ index }));
+}
+
+export function presetPickerClose(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetPickerClose());
+}
+
+export function presetSave(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetSave());
+}
+
+export function presetDeleteRequest(presetId: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetDeleteRequest({ presetId }));
+}
+
+export function presetDeleteCancel(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetDeleteCancel());
+}
+
+export function presetDeleteConfirm(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetDeleteConfirm());
+}
+
+export function presetWearOpen(presetId: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetWearOpen({ presetId }));
+}
+
+export function presetWearTarget(
+  presetId: number,
+  targetGuid: string,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetWearTarget({ presetId, targetGuid }));
+}
+
+export function presetWearCancel(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetWearCancel());
+}
+
+export function presetWearConfirm(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetWearConfirm());
+}
+
+export function presetAutoToggle(presetId: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetAutoToggle({ presetId }));
+}
+
+export function presetAutoConfig(presetId: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetAutoConfig({ presetId }));
+}
+
+export function presetSceneAddCurrent(presetId: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetSceneAddCurrent({ presetId }));
+}
+
+export function presetSceneAdd(
+  presetId: number,
+  raw: string,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetSceneAdd({ presetId, raw }));
+}
+
+export function presetSceneRemove(
+  presetId: number,
+  sceneId: string,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetSceneRemove({ presetId, sceneId }));
+}
+
+export function presetTeamToggle(
+  presetId: number,
+  memberGuid: string,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetTeamToggle({ presetId, memberGuid }));
+}
+
+export function presetTeamClear(presetId: number): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.presetTeamClear({ presetId }));
+}
+
+export function growthPlans(kind: GrowthKind, uid: string): GrowthPlansResponse {
+  return NativeProfile.growthPlans(kind, uid) as GrowthPlansResponse;
+}
+
+export function growthSearch(
+  kind: GrowthKind,
+  query: string,
+  page: number,
+): GrowthSearchResponse {
+  return NativeProfile.growthSearch(kind, query, page) as GrowthSearchResponse;
+}
+
+export function growthEditor(
+  kind: GrowthKind,
+  key: string,
+  uid: string,
+): GrowthEditorResponse {
+  return NativeProfile.growthEditor(kind, key, uid) as GrowthEditorResponse;
+}
+
+export function growthPreview(request: {
+  uid: string;
+  kind: GrowthKind;
+  itemKey: string;
+  current: string[];
+  target: string[];
+}): GrowthPreviewResponse {
+  return NativeProfile.growthPreview(request) as GrowthPreviewResponse;
+}
+
+export function growthSave(request: {
+  uid: string;
+  kind: GrowthKind;
+  itemKey: string;
+  current: string[];
+  target: string[];
+}): GrowthSaveResponse {
+  return NativeProfile.growthSave(request) as GrowthSaveResponse;
+}

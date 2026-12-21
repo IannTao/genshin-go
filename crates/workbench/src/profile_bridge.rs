@@ -1,0 +1,2314 @@
+//! Strongly typed native service bridge for the TSX owned-character page.
+//!
+//! Roster loading, encyclopedia item resolution, artifact warehouse queries,
+//! preset validation and in-game agent wear commands all stay in Rust. The
+//! bridge projects lightweight display rows to TSX and keeps the transient
+//! preset editor and wear state so navigating to another page preserves it.
+
+use crate::encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef};
+use crate::error_text::{Notice, danger, local_db, tone_key};
+use crate::game_proxy::{EquippedSlot, GameProxyAccess, GameProxyStatus, protocol::ArtifactSlot};
+use crate::image_cache::{ImageCache, ImageCategory, Placeholder};
+use crate::inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label};
+use crate::local_db::LocalDb;
+use crate::presets::{
+    self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome,
+    auto_wear::{self, AutoWearSession},
+};
+use crate::profile::Profile;
+use crate::role_data::RoleDataRevisions;
+use crate::roster::{self, Character};
+use nsh_core::prelude::*;
+use serde_json::{Value, json};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
+
+#[derive(Clone, Default, PartialEq)]
+struct EditorState {
+    preset_id: Option<i64>,
+    slots: BTreeMap<Slot, PresetSlotBinding>,
+    picker: Option<PickerState>,
+}
+
+#[derive(Clone, PartialEq)]
+struct PickerState {
+    slot: Slot,
+    set_key: Option<String>,
+    descending: bool,
+}
+
+#[derive(Clone, PartialEq)]
+struct WearState {
+    preset_id: i64,
+    target_guid: String,
+}
+
+#[derive(Clone, PartialEq)]
+struct RefreshedEquipment {
+    character_guid: String,
+    slots: Vec<EquippedSlot>,
+}
+
+struct Shared {
+    db: Result<LocalDb, String>,
+    profile: Signal<Profile>,
+    load_error: Option<String>,
+    revisions: RoleDataRevisions,
+    encyclopedia: Option<Encyclopedia>,
+    image_cache: Option<ImageCache>,
+    game_proxy: GameProxyAccess,
+    auto_wear: AutoWearSession,
+    cached_snapshot: RefCell<Option<Value>>,
+    uid_initialized: RefCell<bool>,
+    uid_seen: RefCell<Option<String>>,
+    selected: RefCell<Option<String>>,
+    editor: RefCell<Option<EditorState>>,
+    name: RefCell<String>,
+    confirm_delete: RefCell<Option<i64>>,
+    error: RefCell<Option<Notice>>,
+    notice: RefCell<Option<Notice>>,
+    wear: RefCell<Option<WearState>>,
+    refreshed: RefCell<Option<RefreshedEquipment>>,
+    auto_config: RefCell<Option<i64>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ProfileBridge(Rc<Shared>);
+
+#[derive(Clone, Default)]
+struct ListenerSlot {
+    token: u32,
+    listener: Option<Callback<Value>>,
+}
+
+thread_local! {
+    static BRIDGE: RefCell<Option<ProfileBridge>> = const { RefCell::new(None) };
+    static LISTENER: RefCell<ListenerSlot> = RefCell::new(ListenerSlot::default());
+    static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
+}
+
+struct Target {
+    db: LocalDb,
+    uid: String,
+    identity: String,
+    character: Character,
+    roster: Vec<Character>,
+}
+
+struct DetailView<'a> {
+    db: &'a LocalDb,
+    uid: &'a str,
+    character: &'a Character,
+    roster: &'a [Character],
+    source_ms: i64,
+    data: Option<&'a Data>,
+}
+
+struct PresetCtx<'a> {
+    view: &'a DetailView<'a>,
+    warehouse: &'a [ArtifactEntry],
+    status: &'a GameProxyStatus,
+    current_scene_id: Option<u32>,
+}
+
+struct Description {
+    name: String,
+    element: String,
+    rarity: String,
+    entry: Option<EntryRef>,
+}
+
+impl ProfileBridge {
+    /// Creates the per-shell profile bridge over the shared workbench services.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one constructor wires the shared workbench profile services at the shell boundary"
+    )]
+    pub(crate) fn new(
+        db: Result<LocalDb, String>,
+        profile: Signal<Profile>,
+        load_error: Option<String>,
+        revisions: RoleDataRevisions,
+        encyclopedia: Option<Encyclopedia>,
+        image_cache: Option<ImageCache>,
+        game_proxy: GameProxyAccess,
+        auto_wear: AutoWearSession,
+    ) -> Self {
+        Self(Rc::new(Shared {
+            db,
+            profile,
+            load_error,
+            revisions,
+            encyclopedia,
+            image_cache,
+            game_proxy,
+            auto_wear,
+            cached_snapshot: RefCell::new(None),
+            uid_initialized: RefCell::new(false),
+            uid_seen: RefCell::new(None),
+            selected: RefCell::new(None),
+            editor: RefCell::new(None),
+            name: RefCell::new(String::new()),
+            confirm_delete: RefCell::new(None),
+            error: RefCell::new(None),
+            notice: RefCell::new(None),
+            wear: RefCell::new(None),
+            refreshed: RefCell::new(None),
+            auto_config: RefCell::new(None),
+        }))
+    }
+
+    /// Installs this bridge into the ambient native module slot.
+    pub(crate) fn install(&self) {
+        BRIDGE.with(|slot| {
+            *slot.borrow_mut() = Some(self.clone());
+        });
+    }
+
+    /// Recomputes and caches the first snapshot while the native reactive context is active.
+    pub(crate) fn prime_cache(&self) {
+        *self.0.cached_snapshot.borrow_mut() = Some(self.compute_snapshot());
+    }
+
+    fn cached_snapshot(&self) -> Option<Value> {
+        self.0.cached_snapshot.borrow().clone()
+    }
+
+    fn sync_uid(&self, uid: Option<String>) {
+        let initialized = *self.0.uid_initialized.borrow();
+        let changed = !initialized || *self.0.uid_seen.borrow() != uid;
+        if changed {
+            *self.0.uid_initialized.borrow_mut() = true;
+            *self.0.uid_seen.borrow_mut() = uid;
+            self.reset_transient();
+        }
+    }
+
+    fn reset_transient(&self) {
+        *self.0.selected.borrow_mut() = None;
+        *self.0.editor.borrow_mut() = None;
+        self.0.name.borrow_mut().clear();
+        *self.0.confirm_delete.borrow_mut() = None;
+        *self.0.error.borrow_mut() = None;
+        *self.0.notice.borrow_mut() = None;
+        *self.0.wear.borrow_mut() = None;
+        *self.0.refreshed.borrow_mut() = None;
+        *self.0.auto_config.borrow_mut() = None;
+    }
+
+    fn current_target(&self) -> Option<Target> {
+        let uid = self.0.profile.get_untracked().active_uid?;
+        let db = self.0.db.as_ref().ok()?.clone();
+        let selected = self.0.selected.borrow().clone()?;
+        let roster = roster::load(&db, &uid).ok()??;
+        let character = roster
+            .characters
+            .iter()
+            .find(|character| identity(character) == selected)?
+            .clone();
+        Some(Target {
+            db,
+            uid,
+            identity: selected,
+            character,
+            roster: roster.characters,
+        })
+    }
+
+    fn snapshot(&self) -> Value {
+        let snapshot = self.compute_snapshot();
+        *self.0.cached_snapshot.borrow_mut() = Some(snapshot.clone());
+        snapshot
+    }
+
+    fn compute_snapshot(&self) -> Value {
+        let profile = self.0.profile.get();
+        let proxy_status = self.0.game_proxy.status();
+        let _ = self.0.game_proxy.event_revision();
+        let _ = self.0.auto_wear.presets_revision().get();
+        let role_data = json!({
+            "roster": self.0.revisions.roster.get(),
+            "growth": self.0.revisions.growth.get(),
+            "inventory": self.0.revisions.inventory.get(),
+        });
+        let uid = profile.active_uid.clone();
+        self.sync_uid(uid.clone());
+        let load_error = self.0.load_error.clone();
+        let data_arc = self
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok());
+        let data = data_arc.as_deref();
+        let roster = self.roster_json(uid.as_deref(), data);
+        let mut detail = Value::Null;
+        if let Some(uid) = uid.as_deref()
+            && let Some(selected) = self.0.selected.borrow().clone()
+            && let Ok(db) = self.0.db.as_ref()
+            && let Ok(Some(roster)) = roster::load(db, uid)
+            && let Some(character) = roster
+                .characters
+                .iter()
+                .find(|character| identity(character) == selected)
+        {
+            detail = self.detail_json(
+                &DetailView {
+                    db,
+                    uid,
+                    character,
+                    roster: &roster.characters,
+                    source_ms: roster.source_ms,
+                    data,
+                },
+                &proxy_status,
+            );
+        }
+        json!({
+            "loadError": load_error,
+            "activeUid": uid,
+            "roleData": role_data,
+            "roster": roster,
+            "detail": detail,
+        })
+    }
+
+    fn roster_json(&self, uid: Option<&str>, data: Option<&Data>) -> Value {
+        let Some(uid) = uid else {
+            return json!({ "state": "noUid", "cards": [] });
+        };
+        let db = match self.0.db.as_ref() {
+            Ok(db) => db,
+            Err(error) => {
+                return json!({
+                    "state": "error",
+                    "error": danger(error).message().to_owned(),
+                    "cards": [],
+                });
+            }
+        };
+        match roster::load(db, uid) {
+            Ok(Some(roster)) if !roster.characters.is_empty() => {
+                let cards = roster
+                    .characters
+                    .iter()
+                    .map(|character| roster_card_json(character, data))
+                    .collect::<Vec<_>>();
+                json!({
+                    "state": "list",
+                    "status": status_json(roster.source_ms),
+                    "cards": cards,
+                })
+            }
+            Ok(_) => json!({ "state": "empty", "cards": [] }),
+            Err(error) => json!({
+                "state": "error",
+                "error": danger(error).message().to_owned(),
+                "cards": [],
+            }),
+        }
+    }
+
+    fn detail_json(&self, view: &DetailView<'_>, status: &GameProxyStatus) -> Value {
+        let description = describe(view.character, view.data);
+        let identity = identity(view.character);
+        let library_link = description
+            .entry
+            .filter(|_| view.data.is_some())
+            .map(|entry| {
+                let name = description.name.clone();
+                json!({
+                    "category": entry.category().key(),
+                    "slug": view.data.map_or_else(String::new, |data| data.slug(entry)),
+                    "name": name,
+                    "label": format!("查看{name}资料"),
+                    "testId": "profile-character-detail-library-link",
+                })
+            });
+        let artifacts = {
+            let refreshed = self.0.refreshed.borrow();
+            artifacts_json(view, refreshed.as_ref())
+        };
+        json!({
+            "identity": identity,
+            "uid": view.uid,
+            "name": description.name,
+            "title": format!("角色详情：{}", description.name),
+            "muted": format!("UID {} · 已拥有角色快照", view.uid),
+            "elementLine": format!("元素：{} · 稀有度：{}", description.element, description.rarity),
+            "levelLine": format!("等级 {} · 突破 {}", view.character.level, view.character.ascension),
+            "constellationLine": format!("命座 {}", view.character.constellation),
+            "talentsLine": format!(
+                "天赋 {}/{}/{}",
+                view.character.talent.auto, view.character.talent.skill, view.character.talent.burst
+            ),
+            "status": status_json(view.source_ms),
+            "icon": {
+                "kind": "character",
+                "key": view.character.key,
+                "configId": view.character.config_id,
+            },
+            "libraryLink": library_link,
+            "proxy": {
+                "statusLine": format!("状态：{}", status.label()),
+                "detailLine": status.detail(),
+                "readOnlyHint": status.read_only_hint(),
+            },
+            "artifacts": artifacts,
+            "presets": self.presets_json(view, status, &identity),
+        })
+    }
+
+    fn presets_json(
+        &self,
+        view: &DetailView<'_>,
+        status: &GameProxyStatus,
+        identity: &str,
+    ) -> Value {
+        let writable = status.writable();
+        let current_scene_id = self.0.game_proxy.scene_id();
+        let (warehouse, warehouse_error) = match artifact_warehouse(view.db, view.uid) {
+            Ok(warehouse) => (warehouse, None),
+            Err(error) => {
+                log::warn!("读取圣遗物仓库失败：{error}");
+                (
+                    Vec::new(),
+                    Some(danger(format!("无法读取圣遗物仓库：{}", local_db(&error)))),
+                )
+            }
+        };
+        let mut presets = json!({
+            "writable": writable,
+            "warehouseError": warehouse_error.as_ref().map(notice_json),
+            "readonlyText": if writable { Value::Null } else { json!("代理离线或版本不匹配：已有预设仅可浏览，新建、编辑与删除已禁用。") },
+            "createLabel": "新建圣遗物预设",
+            "disabledLabel": "新建圣遗物预设（代理未连接，只读）",
+            "error": self.0.error.borrow().as_ref().map(notice_json),
+            "notice": self.0.notice.borrow().as_ref().map(notice_json),
+            "emptyTitle": "暂无圣遗物预设",
+            "emptyDescription": "预设会按五件圣遗物保存部位绑定；空位在穿戴时保留该部位当前装备。",
+            "cards": [],
+            "editor": null,
+            "confirmDelete": null,
+            "listError": null,
+        });
+        let Some(object) = presets.as_object_mut() else {
+            return presets;
+        };
+        let editor_state = self.0.editor.borrow().clone();
+        let wear_state = self.0.wear.borrow().clone();
+        let auto_config = *self.0.auto_config.borrow();
+        match presets::list_character_presets(view.db, view.uid, identity) {
+            Ok(stored) => {
+                let ctx = PresetCtx {
+                    view,
+                    warehouse: &warehouse,
+                    status,
+                    current_scene_id,
+                };
+                let cards = stored
+                    .iter()
+                    .enumerate()
+                    .map(|(index, preset)| {
+                        preset_card_json(
+                            index,
+                            preset,
+                            &ctx,
+                            &self.0,
+                            writable,
+                            auto_config == Some(preset.id),
+                            wear_state
+                                .as_ref()
+                                .filter(|wear| wear.preset_id == preset.id),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let empty = stored.is_empty() && editor_state.is_none();
+                object.insert("cards".into(), json!(cards));
+                object.insert("empty".into(), json!(empty));
+                if let Some(id) = *self.0.confirm_delete.borrow()
+                    && let Some(preset) = stored.iter().find(|preset| preset.id == id)
+                {
+                    object.insert("confirmDelete".into(), delete_dialog_json(view, preset));
+                }
+            }
+            Err(error) => {
+                object.insert(
+                    "listError".into(),
+                    json!(danger(format!("无法读取圣遗物预设：{}", local_db(&error))).message()),
+                );
+            }
+        }
+        if let Some(state) = editor_state.as_ref() {
+            let name = self.0.name.borrow();
+            object.insert("editor".into(), editor_json(view, &warehouse, state, &name));
+        }
+        presets
+    }
+
+    fn save_automation(
+        &self,
+        db: &LocalDb,
+        uid: &str,
+        preset_id: i64,
+        automation: &Automation,
+    ) -> bool {
+        match presets::save_automation(db, uid, preset_id, automation) {
+            Ok(()) => {
+                *self.0.error.borrow_mut() = None;
+                self.0.auto_wear.notify_preset_automation_changed();
+                true
+            }
+            Err(error) => {
+                *self.0.error.borrow_mut() = Some(danger(format!(
+                    "无法保存自动穿戴配置：{}",
+                    local_db(&error)
+                )));
+                false
+            }
+        }
+    }
+}
+
+fn identity(character: &Character) -> String {
+    character
+        .guid
+        .as_deref()
+        .map(str::trim)
+        .filter(|guid| !guid.is_empty())
+        .map_or_else(
+            || {
+                format!(
+                    "{}:{}",
+                    character.key,
+                    character.element.as_deref().unwrap_or_default()
+                )
+            },
+            str::to_owned,
+        )
+}
+
+fn element_label(value: &str) -> &str {
+    match value {
+        "Anemo" => "风",
+        "Geo" => "岩",
+        "Electro" => "雷",
+        "Dendro" => "草",
+        "Hydro" => "水",
+        "Pyro" => "火",
+        "Cryo" => "冰",
+        other => other,
+    }
+}
+
+fn traveler_name(config_id: Option<&str>) -> &'static str {
+    match config_id {
+        Some("10000005") => "空",
+        Some("10000007") => "荧",
+        _ => "旅行者",
+    }
+}
+
+fn describe(character: &Character, data: Option<&Data>) -> Description {
+    let entry = data
+        .and_then(|data| data.by_good_key(&character.key))
+        .filter(|entry| entry.category() == EncyclopediaCategory::Characters);
+    let name = entry.zip(data).map_or_else(
+        || "未识别的角色".to_owned(),
+        |(entry, data)| {
+            if data
+                .character(entry)
+                .is_some_and(genshin_go_core::encyclopedia::entities::Character::is_traveler)
+            {
+                traveler_name(character.config_id.as_deref()).to_owned()
+            } else {
+                data.name(entry).to_owned()
+            }
+        },
+    );
+    let element = character
+        .element
+        .as_deref()
+        .map(element_label)
+        .map(str::to_owned)
+        .or_else(|| {
+            entry
+                .zip(data)
+                .and_then(|(entry, data)| data.character(entry))
+                .and_then(|character| character.element)
+                .map(crate::encyclopedia::ui::element_label)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "未知".into());
+    let rarity = entry
+        .zip(data)
+        .and_then(|(entry, data)| data.rarity(entry))
+        .map_or_else(|| "未知".into(), |rarity| format!("{} 星", rarity.value()));
+    Description {
+        name,
+        element,
+        rarity,
+        entry,
+    }
+}
+
+fn display_name(character: &Character, data: Option<&Data>) -> String {
+    data.and_then(|data| data.by_good_key(&character.key))
+        .filter(|entry| entry.category() == EncyclopediaCategory::Characters)
+        .zip(data)
+        .map_or_else(
+            || "未识别的角色".to_owned(),
+            |(entry, data)| data.name(entry).to_owned(),
+        )
+}
+
+fn artifact_name(data: Option<&Data>, set_key: &str) -> String {
+    data.and_then(|data| {
+        crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::ArtifactSets, set_key)
+    })
+    .zip(data)
+    .map_or_else(
+        || "未识别的圣遗物".to_owned(),
+        |(entry, data)| data.name(entry).to_owned(),
+    )
+}
+
+fn status_json(source_ms: i64) -> Value {
+    let time = crate::profile::snapshot_time(source_ms);
+    match time {
+        Some(time) => json!({
+            "known": true,
+            "source": "内置抓包",
+            "display": time.display,
+            "relative": time.relative,
+            "stale": time.stale,
+            "staleLabel": if time.stale { Some("数据已过期") } else { None },
+        }),
+        None => json!({
+            "known": false,
+            "source": "内置抓包",
+            "display": null,
+            "relative": null,
+            "stale": false,
+            "staleLabel": null,
+        }),
+    }
+}
+
+fn roster_card_json(character: &Character, data: Option<&Data>) -> Value {
+    let element = character
+        .element
+        .as_deref()
+        .map_or_else(String::new, |value| element_label(value).to_owned());
+    let element_key = character.element.as_deref().unwrap_or("none");
+    let target = data.and_then(|data| {
+        crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, &character.key)
+    });
+    let name = target.zip(data).map_or_else(
+        || character.key.clone(),
+        |(entry, data)| data.name(entry).to_owned(),
+    );
+    json!({
+        "identity": identity(character),
+        "key": character.key,
+        "elementKey": element_key,
+        "testIdOpen": format!("roster-character-open-{}-{element_key}", character.key),
+        "testIdIcon": format!("roster-character-icon-{}-{element_key}", character.key),
+        "name": name,
+        "elementBadge": if element.is_empty() { None } else { Some(format!("{element}元素")) },
+        "levelLine": format!(
+            "等级 {} · 突破 {} · 命座 {}",
+            character.level, character.ascension, character.constellation
+        ),
+        "talentLine": format!(
+            "天赋 {}/{}/{}",
+            character.talent.auto, character.talent.skill, character.talent.burst
+        ),
+        "icon": {
+            "kind": "character",
+            "key": character.key,
+            "configId": character.config_id,
+        },
+    })
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one artifact projection keeps the snapshot status, five slot rows and refreshed equipment together"
+)]
+fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>) -> Value {
+    let (captured_at, artifacts, artifact_error) =
+        match equipped_artifacts(view.db, view.uid, &view.character.key) {
+            Ok(Some(snapshot)) => (Some(snapshot.captured_at), snapshot.artifacts, None),
+            Ok(None) => (None, Vec::new(), None),
+            Err(error) => (None, Vec::new(), Some(error)),
+        };
+    let by_slot: BTreeMap<&str, &crate::inventory::EquippedArtifact> = artifacts
+        .iter()
+        .map(|artifact| (artifact.slot_key.as_str(), artifact))
+        .collect();
+    let snapshot_available = captured_at.is_some();
+    let mut slots = Vec::new();
+    if snapshot_available && artifact_error.is_none() {
+        for slot in Slot::ALL {
+            let test_id = format!("profile-character-detail-artifact-{}", slot.key());
+            if let Some(artifact) = by_slot.get(slot.key()) {
+                let content = format!(
+                    "{} · {} · +{} · {}",
+                    slot.label(),
+                    artifact_name(view.data, &artifact.set_key),
+                    artifact.level,
+                    stat_label(&artifact.main_stat_key)
+                );
+                slots.push(json!({
+                    "slotKey": slot.key(),
+                    "testId": test_id,
+                    "content": content,
+                    "hasArtifact": true,
+                    "icon": {
+                        "kind": "artifact",
+                        "setKey": artifact.set_key,
+                        "slot": slot.key(),
+                        "rarity": artifact.rarity,
+                    },
+                    "iconTestId": format!(
+                        "profile-character-detail-artifact-icon-{}",
+                        slot.key()
+                    ),
+                }));
+            } else {
+                slots.push(json!({
+                    "slotKey": slot.key(),
+                    "testId": test_id,
+                    "content": format!("{} · 空位", slot.label()),
+                    "hasArtifact": false,
+                    "icon": null,
+                    "iconTestId": null,
+                }));
+            }
+        }
+    }
+    let refreshed_json = refreshed
+        .filter(|refreshed| refreshed.character_guid == identity(view.character))
+        .map(|refreshed| {
+            let rows = ArtifactSlot::ALL
+                .into_iter()
+                .map(|slot| {
+                    let content = if refreshed.slots.iter().any(|equipped| equipped.slot == slot) {
+                        format!("{} · 已装备", slot.label())
+                    } else {
+                        format!("{} · 空位", slot.label())
+                    };
+                    json!({
+                        "slotKey": slot.key(),
+                        "testId": format!("profile-character-detail-refreshed-{}", slot.key()),
+                        "content": content,
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({
+                "title": "穿戴后实时装备",
+                "slots": rows,
+            })
+        });
+    let (captured_text, stale) = match captured_at.as_deref() {
+        Some(raw) => {
+            let time = crate::profile::snapshot_time_from_raw(raw);
+            let text = time.as_ref().map_or_else(
+                || {
+                    format!(
+                        "采集时间：{}",
+                        crate::inventory::archive::CaptureTime::format_display(raw)
+                    )
+                },
+                |time| format!("采集时间：{} · {}", time.display, time.relative),
+            );
+            (Some(text), time.as_ref().is_some_and(|time| time.stale))
+        }
+        None => (None, false),
+    };
+    json!({
+        "error": artifact_error.as_ref().map(|error| {
+            danger(format!(
+                "无法读取圣遗物快照：{}",
+                local_db(error)
+            ))
+            .message()
+            .to_owned()
+        }),
+        "hasSnapshot": snapshot_available,
+        "capturedText": captured_text,
+        "stale": stale,
+        "staleLabel": if stale { Some("数据已过期") } else { None },
+        "emptyText": "暂无包含圣遗物的背包快照",
+        "slots": slots,
+        "refreshed": refreshed_json,
+    })
+}
+
+fn notice_json(notice: &Notice) -> Value {
+    json!({
+        "tone": tone_key(notice.tone()),
+        "message": notice.message(),
+    })
+}
+
+fn wear_guid(character: &Character) -> Option<u64> {
+    character
+        .guid
+        .as_deref()
+        .map(str::trim)
+        .filter(|guid| !guid.is_empty())
+        .and_then(|guid| guid.parse().ok())
+}
+
+fn wear_gate(status: &GameProxyStatus, proxy: &GameProxyAccess, uid: &str) -> (bool, String) {
+    if !status.writable() {
+        return (
+            false,
+            status
+                .read_only_hint()
+                .unwrap_or("游戏内代理不可用，已禁用穿戴。")
+                .to_owned(),
+        );
+    }
+    match proxy.active_uid() {
+        None => (false, "代理未上报已验证的实际登录 UID，已禁用穿戴。".into()),
+        Some(active) if active != uid => (
+            false,
+            format!("实际登录 UID {active} 与当前浏览 UID {uid} 不一致，已禁用穿戴。"),
+        ),
+        Some(_) => (true, String::new()),
+    }
+}
+
+fn binding_text(
+    data: Option<&Data>,
+    binding: &PresetSlotBinding,
+    warehouse: &[ArtifactEntry],
+) -> String {
+    let mut text = format!(
+        "{} +{} {}",
+        artifact_name(data, &binding.set_key),
+        binding.level,
+        stat_label(&binding.main_stat_key)
+    );
+    if is_missing(binding, warehouse) {
+        text.push_str("（缺失）");
+    }
+    text
+}
+
+fn is_missing(binding: &PresetSlotBinding, warehouse: &[ArtifactEntry]) -> bool {
+    !warehouse.is_empty()
+        && !warehouse
+            .iter()
+            .any(|artifact| artifact.instance_guid == binding.instance_guid)
+}
+
+fn slot_summary(preset: &Preset, data: Option<&Data>, warehouse: &[ArtifactEntry]) -> String {
+    Slot::ALL
+        .into_iter()
+        .map(|slot| match preset.slot(slot) {
+            Some(binding) => format!(
+                "{}：{}",
+                slot.label(),
+                binding_text(data, binding, warehouse)
+            ),
+            None => format!("{}：空位（穿戴时保留当前装备）", slot.label()),
+        })
+        .collect::<Vec<_>>()
+        .join(" ｜ ")
+}
+
+fn automation_status_text(
+    enabled: bool,
+    writable: bool,
+    global_auto_enabled: bool,
+) -> &'static str {
+    match (enabled, writable, global_auto_enabled) {
+        (true, true, true) => "自动穿戴：已开启",
+        (true, true, false) => "自动穿戴：已开启（等待首页开启全局总开关）",
+        (true, false, _) => "自动穿戴：已开启（代理离线，仅可关闭）",
+        (false, true, _) => "自动穿戴：未开启",
+        (false, false, _) => "自动穿戴：未开启（代理离线不可开启）",
+    }
+}
+
+fn scene_summary(automation: &Automation) -> String {
+    if automation.scene_ids.is_empty() {
+        "场景条件：不限制".into()
+    } else {
+        format!("场景条件：{}", automation.scene_ids.join("、"))
+    }
+}
+
+fn team_summary(
+    preset: &Preset,
+    character: &Character,
+    roster: &[Character],
+    data: Option<&Data>,
+) -> String {
+    let teammates: Vec<String> = preset
+        .automation
+        .team_members
+        .iter()
+        .map(|member| member.trim())
+        .filter(|member| !member.is_empty() && *member != preset.character_guid.trim())
+        .map(|guid| {
+            roster
+                .iter()
+                .find(|member| identity(member) == guid)
+                .map_or_else(
+                    || "未识别的角色".to_owned(),
+                    |member| display_name(member, data),
+                )
+        })
+        .collect();
+    if teammates.is_empty() {
+        "队伍条件：不限制".into()
+    } else {
+        format!(
+            "队伍条件：{} + {}（完整集合，顺序无关）",
+            display_name(character, data),
+            teammates.join("、")
+        )
+    }
+}
+
+fn result_json(index: usize, preset: &Preset) -> Value {
+    let Some(result) = preset.result.as_ref() else {
+        return Value::Null;
+    };
+    let slot_rows = Slot::ALL
+        .into_iter()
+        .map(|slot| {
+            let detail = result
+                .slots
+                .iter()
+                .find(|result| result.slot == slot)
+                .map_or_else(
+                    || "无结果".to_owned(),
+                    |result| {
+                        if result.detail.trim().is_empty() {
+                            result.status.label().to_owned()
+                        } else {
+                            result.detail.clone()
+                        }
+                    },
+                );
+            json!({
+                "slotKey": slot.key(),
+                "testId": format!(
+                    "profile-character-detail-preset-{index}-result-slot-{}",
+                    slot.key()
+                ),
+                "text": format!("{}：{detail}", slot.label()),
+            })
+        })
+        .collect::<Vec<_>>();
+    let affected = if result.affected_characters.is_empty() {
+        Value::Null
+    } else {
+        json!({
+            "testId": format!("profile-character-detail-preset-{index}-result-affected"),
+            "text": format!(
+                "受影响角色：{}",
+                result.affected_characters.join("、")
+            ),
+        })
+    };
+    let conflicts = if !result.conflicts.is_empty() {
+        Some(format!(
+            "冲突：{}",
+            result
+                .conflicts
+                .iter()
+                .map(presets::PresetConflict::description)
+                .collect::<Vec<_>>()
+                .join("；")
+        ))
+    } else if result.outcome == WearOutcome::Conflict {
+        Some("冲突：同组其他预设冲突，整组放弃，未写入游戏".to_owned())
+    } else {
+        None
+    };
+    json!({
+        "line": format!("上次穿戴：{}", result.outcome.label()),
+        "testId": format!("profile-character-detail-preset-{index}-result"),
+        "slots": slot_rows,
+        "affected": affected,
+        "conflicts": conflicts.map(|text| json!({
+            "testId": format!("profile-character-detail-preset-{index}-result-conflicts"),
+            "text": text,
+        })),
+    })
+}
+
+fn wear_picker_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>, wear: &WearState) -> Value {
+    let targets = ctx
+        .view
+        .roster
+        .iter()
+        .enumerate()
+        .map(|(target_index, target)| {
+            let target_guid = identity(target);
+            let name = display_name(target, ctx.view.data);
+            let label = if target_guid == preset.character_guid {
+                format!("{name}（当前角色）")
+            } else {
+                name
+            };
+            json!({
+                "identity": target_guid,
+                "testId": format!(
+                    "profile-character-detail-preset-{index}-wear-target-{target_index}"
+                ),
+                "label": label,
+                "selected": target_guid == wear.target_guid,
+            })
+        })
+        .collect::<Vec<_>>();
+    let valid = ctx
+        .view
+        .roster
+        .iter()
+        .find(|target| identity(target) == wear.target_guid)
+        .is_some_and(|target| wear_guid(target).is_some());
+    json!({
+        "testId": format!("profile-character-detail-preset-{index}-wear-picker"),
+        "titleTestId": format!(
+            "profile-character-detail-preset-{index}-wear-picker-title"
+        ),
+        "title": "选择穿戴游戏角色",
+        "targets": targets,
+        "valid": valid,
+        "invalidTestId": format!(
+            "profile-character-detail-preset-{index}-wear-target-invalid"
+        ),
+        "invalidText": "游戏角色不属于当前 UID 或缺少游戏内实例编号，无法穿戴。",
+        "confirmTestId": format!(
+            "profile-character-detail-preset-{index}-wear-confirm"
+        ),
+        "confirmLabel": "确认穿戴",
+        "cancelTestId": format!(
+            "profile-character-detail-preset-{index}-wear-cancel"
+        ),
+        "cancelLabel": "取消穿戴",
+    })
+}
+
+fn automation_team_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> Value {
+    let owner_name = display_name(ctx.view.character, ctx.view.data);
+    let candidates = ctx
+        .view
+        .roster
+        .iter()
+        .filter(|member| identity(member) != preset.character_guid)
+        .enumerate()
+        .map(|(member_index, member)| {
+            let member_guid = identity(member);
+            let selected = preset
+                .automation
+                .team_members
+                .iter()
+                .any(|saved| saved.trim() == member_guid);
+            let member_name = display_name(member, ctx.view.data);
+            json!({
+                "identity": member_guid,
+                "selected": selected,
+                "label": if selected {
+                    format!("已选：{member_name}")
+                } else {
+                    member_name
+                },
+                "testId": format!(
+                    "profile-character-detail-preset-{index}-team-member-{member_index}"
+                ),
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "title": "队伍条件（完整集合匹配，顺序无关）",
+        "description": format!(
+            "预设角色「{owner_name}」固定包含在队伍中；最多再选 {} 名队友，未选队友时不限制队伍。",
+            auto_wear::MAX_TEAMMATES
+        ),
+        "candidates": candidates,
+        "emptyText": "暂无其他已拥有角色可选为队友",
+        "hasMembers": !preset.automation.team_members.is_empty(),
+        "clearLabel": "清空队友（不限制）",
+        "clearTestId": format!(
+            "profile-character-detail-preset-{index}-team-clear"
+        ),
+    })
+}
+
+fn automation_panel_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> Value {
+    let scene = json!({
+        "title": "场景编号条件（留空表示不限制）",
+        "currentSceneId": ctx.current_scene_id,
+        "addCurrentLabel": format!(
+            "加入当前场景（{}）",
+            ctx.current_scene_id.unwrap_or_default()
+        ),
+        "addCurrentTestId": format!(
+            "profile-character-detail-preset-{index}-scene-add-current"
+        ),
+        "currentEmptyText": "当前代理尚未上报场景编号",
+        "currentEmptyTestId": format!(
+            "profile-character-detail-preset-{index}-scene-current-empty"
+        ),
+        "inputTestId": format!(
+            "profile-character-detail-preset-{index}-scene-input"
+        ),
+        "inputLabel": "手动输入场景编号",
+        "inputPlaceholder": "输入场景编号，如 1001",
+        "addLabel": "添加场景",
+        "addTestId": format!(
+            "profile-character-detail-preset-{index}-scene-add"
+        ),
+        "chips": preset.automation.scene_ids.iter().map(|scene_id| json!({
+            "sceneId": scene_id,
+            "label": format!("移除 {scene_id}"),
+            "testId": format!(
+                "profile-character-detail-preset-{index}-scene-remove-{scene_id}"
+            ),
+        })).collect::<Vec<_>>(),
+    });
+    json!({
+        "testId": format!("profile-character-detail-preset-{index}-auto-panel"),
+        "scene": scene,
+        "team": automation_team_json(index, preset, ctx),
+    })
+}
+
+fn preset_card_json(
+    index: usize,
+    preset: &Preset,
+    ctx: &PresetCtx<'_>,
+    shared: &Shared,
+    writable: bool,
+    configuring_auto: bool,
+    wear: Option<&WearState>,
+) -> Value {
+    let enabled = preset.automation.enabled;
+    let status_text = automation_status_text(enabled, writable, shared.auto_wear.is_enabled());
+    let (gate_enabled, gate_reason) = wear_gate(ctx.status, &shared.game_proxy, ctx.view.uid);
+    json!({
+        "index": index,
+        "id": preset.id,
+        "testId": format!("profile-character-detail-preset-{index}"),
+        "name": preset.name,
+        "nameTestId": format!("profile-character-detail-preset-{index}-name"),
+        "slots": slot_summary(preset, ctx.view.data, ctx.warehouse),
+        "slotsTestId": format!("profile-character-detail-preset-{index}-slots"),
+        "automation": {
+            "statusText": status_text,
+            "statusTestId": format!("profile-character-detail-preset-{index}-automation"),
+            "enabled": enabled,
+            "toggleTestId": format!("profile-character-detail-preset-{index}-auto-toggle"),
+            "toggleDisabled": !(enabled || writable),
+            "scenesText": scene_summary(&preset.automation),
+            "scenesTestId": format!("profile-character-detail-preset-{index}-auto-scenes"),
+            "teamText": team_summary(preset, ctx.view.character, ctx.view.roster, ctx.view.data),
+            "teamTestId": format!("profile-character-detail-preset-{index}-auto-team"),
+            "configLabel": if configuring_auto { "收起自动条件" } else { "配置自动条件" },
+            "configTestId": format!("profile-character-detail-preset-{index}-auto-config"),
+            "configOpen": configuring_auto && writable,
+            "panel": if configuring_auto && writable {
+                automation_panel_json(index, preset, ctx)
+            } else {
+                Value::Null
+            },
+        },
+        "result": result_json(index, preset),
+        "gateEnabled": gate_enabled,
+        "wearTestId": format!("profile-character-detail-preset-{index}-wear"),
+        "wearLabel": "穿戴",
+        "wearDisabledTestId": format!(
+            "profile-character-detail-preset-{index}-wear-disabled"
+        ),
+        "wearDisabledText": format!("穿戴不可用：{gate_reason}"),
+        "wearPicker": wear.map(|wear| wear_picker_json(index, preset, ctx, wear)),
+        "canEdit": writable,
+        "editTestId": format!("profile-character-detail-preset-{index}-edit"),
+        "editLabel": "编辑预设",
+        "deleteTestId": format!("profile-character-detail-preset-{index}-delete"),
+        "deleteLabel": "删除预设",
+    })
+}
+
+fn delete_dialog_json(view: &DetailView<'_>, preset: &Preset) -> Value {
+    let character_name = display_name(view.character, view.data);
+    let preset_name = preset.name.clone();
+    json!({
+        "presetId": preset.id,
+        "title": format!("删除预设「{preset_name}」？"),
+        "description": format!(
+            "UID {} · 角色 {character_name} · 预设「{preset_name}」。删除后无法恢复，该角色的其他预设与圣遗物仓库记录会保留。",
+            view.uid
+        ),
+        "cancelLabel": "取消",
+        "confirmLabel": "确认删除",
+        "dialogTestId": "profile-preset-delete-dialog",
+        "cancelTestId": "profile-preset-delete-cancel",
+        "confirmTestId": "profile-preset-delete-confirm",
+    })
+}
+
+fn substat_summary(artifact: &ArtifactEntry) -> String {
+    if artifact.substats.is_empty() {
+        return "无".to_owned();
+    }
+    artifact
+        .substats
+        .iter()
+        .map(|stat| format!("{} +{}", stat_label(&stat.key), stat.value))
+        .collect::<Vec<_>>()
+        .join("、")
+}
+
+fn filtered_artifacts<'a>(
+    warehouse: &'a [ArtifactEntry],
+    picker: &PickerState,
+) -> Vec<&'a ArtifactEntry> {
+    let mut artifacts: Vec<&ArtifactEntry> = warehouse
+        .iter()
+        .filter(|artifact| artifact.slot_key == picker.slot.key())
+        .filter(|artifact| {
+            picker
+                .set_key
+                .as_deref()
+                .is_none_or(|set_key| artifact.set_key == set_key)
+        })
+        .collect();
+    artifacts.sort_by(|first, second| {
+        let by_level = if picker.descending {
+            second.level.cmp(&first.level)
+        } else {
+            first.level.cmp(&second.level)
+        };
+        by_level
+            .then_with(|| second.rarity.cmp(&first.rarity))
+            .then_with(|| first.set_key.cmp(&second.set_key))
+            .then_with(|| first.instance_guid.cmp(&second.instance_guid))
+    });
+    artifacts
+}
+
+fn picker_json(
+    view: &DetailView<'_>,
+    warehouse: &[ArtifactEntry],
+    state: &EditorState,
+    picker: &PickerState,
+) -> Value {
+    let slot = picker.slot;
+    let set_keys: BTreeSet<&str> = warehouse
+        .iter()
+        .filter(|artifact| artifact.slot_key == slot.key())
+        .map(|artifact| artifact.set_key.as_str())
+        .collect();
+    let artifacts = filtered_artifacts(warehouse, picker);
+    let current_guid = state
+        .slots
+        .get(&slot)
+        .map(|binding| binding.instance_guid.as_str());
+    let mut filters = vec![json!({
+        "setKey": Value::Null,
+        "label": "全部套装",
+        "active": picker.set_key.is_none(),
+        "testId": "profile-preset-picker-filter-all",
+    })];
+    for (index, set_key) in set_keys.iter().enumerate() {
+        filters.push(json!({
+            "setKey": set_key,
+            "label": artifact_name(view.data, set_key),
+            "active": picker.set_key.as_deref() == Some(*set_key),
+            "testId": format!("profile-preset-picker-filter-{index}"),
+        }));
+    }
+    let rows = artifacts
+        .iter()
+        .enumerate()
+        .map(|(index, artifact)| {
+            let summary = format!(
+                "{} · +{} · 主词条：{} · 副词条：{}",
+                artifact_name(view.data, &artifact.set_key),
+                artifact.level,
+                stat_label(&artifact.main_stat_key),
+                substat_summary(artifact)
+            );
+            let selected = current_guid == Some(artifact.instance_guid.as_str());
+            json!({
+                "index": index,
+                "containerTestId": format!("profile-preset-picker-artifact-{index}"),
+                "summaryTestId": format!("profile-preset-picker-artifact-{index}-summary"),
+                "summary": summary,
+                "selectTestId": format!("profile-preset-picker-artifact-{index}-select"),
+                "selectLabel": if selected { "已选择" } else { "选择" },
+                "selected": selected,
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "testId": "profile-preset-picker",
+        "titleTestId": "profile-preset-picker-title",
+        "title": format!("从仓库选择：{}", slot.label()),
+        "filters": filters,
+        "sortTestId": "profile-preset-picker-sort",
+        "sortLabel": if picker.descending {
+            "等级：从高到低"
+        } else {
+            "等级：从低到高"
+        },
+        "closeTestId": "profile-preset-picker-close",
+        "closeLabel": "关闭仓库选择",
+        "listTestId": "profile-preset-picker-list",
+        "listText": if rows.is_empty() {
+            "该部位暂无可用圣遗物".to_owned()
+        } else {
+            format!("共 {} 件可用圣遗物", rows.len())
+        },
+        "artifacts": rows,
+    })
+}
+
+fn editor_json(
+    view: &DetailView<'_>,
+    warehouse: &[ArtifactEntry],
+    state: &EditorState,
+    name: &str,
+) -> Value {
+    let title = if state.preset_id.is_some() {
+        "编辑圣遗物预设"
+    } else {
+        "新建圣遗物预设"
+    };
+    let slots = Slot::ALL
+        .into_iter()
+        .map(|slot| {
+            let test_id = format!("profile-preset-editor-slot-{}", slot.key());
+            let binding = state.slots.get(&slot);
+            let summary = binding.map_or_else(
+                || format!("{}：空位（穿戴时保留当前装备）", slot.label()),
+                |binding| {
+                    format!(
+                        "{}：{}",
+                        slot.label(),
+                        binding_text(view.data, binding, warehouse)
+                    )
+                },
+            );
+            let selected = binding.map_or_else(
+                || "尚未选择圣遗物".to_owned(),
+                |binding| format!("已选：{}", binding_text(view.data, binding, warehouse)),
+            );
+            json!({
+                "slotKey": slot.key(),
+                "label": slot.label(),
+                "testId": test_id,
+                "summaryTestId": format!("{test_id}-summary"),
+                "summary": summary,
+                "selectedTestId": format!("{test_id}-selected"),
+                "selected": selected,
+                "warehouseTestId": format!("profile-preset-editor-warehouse-{}", slot.key()),
+                "warehouseLabel": "从圣遗物仓库选择",
+                "currentTestId": format!("profile-preset-editor-current-{}", slot.key()),
+                "currentLabel": "把当前装备填入",
+                "clearTestId": format!("profile-preset-editor-clear-{}", slot.key()),
+                "clearLabel": "清空为空位",
+            })
+        })
+        .collect::<Vec<_>>();
+    let picker = state
+        .picker
+        .as_ref()
+        .map(|picker| picker_json(view, warehouse, state, picker));
+    json!({
+        "title": title,
+        "nameLabel": "预设名称",
+        "namePlaceholder": "例如：深渊输出",
+        "nameTestId": "profile-preset-editor-name",
+        "name": name,
+        "slots": slots,
+        "saveTestId": "profile-preset-editor-save",
+        "saveLabel": "保存预设",
+        "cancelTestId": "profile-preset-editor-cancel",
+        "cancelLabel": "取消编辑",
+        "picker": picker,
+    })
+}
+
+impl ProfileBridge {
+    fn open_create(&self) {
+        self.0.name.borrow_mut().clear();
+        *self.0.error.borrow_mut() = None;
+        *self.0.confirm_delete.borrow_mut() = None;
+        *self.0.editor.borrow_mut() = Some(EditorState::default());
+    }
+
+    fn open_edit(&self, preset: &Preset) {
+        self.0.name.borrow_mut().clone_from(&preset.name);
+        *self.0.error.borrow_mut() = None;
+        *self.0.confirm_delete.borrow_mut() = None;
+        *self.0.editor.borrow_mut() = Some(EditorState {
+            preset_id: Some(preset.id),
+            slots: preset
+                .slots
+                .iter()
+                .map(|binding| (binding.slot, binding.clone()))
+                .collect(),
+            picker: None,
+        });
+    }
+
+    fn close_editor(&self) {
+        *self.0.editor.borrow_mut() = None;
+        self.0.name.borrow_mut().clear();
+        *self.0.error.borrow_mut() = None;
+        *self.0.confirm_delete.borrow_mut() = None;
+        *self.0.wear.borrow_mut() = None;
+    }
+
+    fn update_editor(&self, change: impl FnOnce(&mut EditorState)) {
+        let mut editor = self.0.editor.borrow_mut();
+        if let Some(state) = editor.as_mut() {
+            change(state);
+        }
+    }
+
+    fn editor_clone(&self) -> Option<EditorState> {
+        self.0.editor.borrow().clone()
+    }
+
+    fn execute_wear(
+        &self,
+        target: &Target,
+        preset_id: i64,
+        target_guid: &str,
+    ) -> Result<(), String> {
+        let preset = presets::read_preset(&target.db, &target.uid, preset_id)?
+            .ok_or_else(|| "圣遗物预设不存在".to_owned())?;
+        let target_character = target
+            .roster
+            .iter()
+            .find(|character| identity(character) == target_guid)
+            .ok_or_else(|| "游戏角色不属于当前 UID".to_owned())?;
+        let target_numeric =
+            wear_guid(target_character).ok_or_else(|| "游戏角色缺少游戏内实例编号".to_owned())?;
+        let status = self.0.game_proxy.status();
+        if !status.writable() {
+            return Err(status
+                .read_only_hint()
+                .unwrap_or("游戏内代理不可用")
+                .to_owned());
+        }
+        let active_uid = self
+            .0
+            .game_proxy
+            .active_uid()
+            .ok_or_else(|| "代理未上报已验证的实际登录 UID".to_owned())?;
+        if active_uid != target.uid {
+            return Err(format!(
+                "实际登录 UID {active_uid} 与当前浏览 UID {} 不一致",
+                target.uid
+            ));
+        }
+        let artifacts = self.0.game_proxy.artifacts().map_err(|error| {
+            log::warn!("读取代理圣遗物仓库失败：{error}");
+            "无法读取代理圣遗物仓库，请稍后重试。".to_owned()
+        })?;
+        let resolution = presets::resolve_wear(target_numeric, &preset.slots, &artifacts);
+        let report = match resolution.command() {
+            Some(command) => self.0.game_proxy.wear(command),
+            None => Ok(crate::game_proxy::WearReport { slots: Vec::new() }),
+        };
+        let (outcome, slots) = presets::finish_wear(&resolution, &report);
+        let data_arc = self
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok());
+        let data = data_arc.as_deref();
+        let names = target
+            .roster
+            .iter()
+            .filter_map(|character| {
+                wear_guid(character).map(|guid| (guid, display_name(character, data)))
+            })
+            .collect::<Vec<_>>();
+        let affected_characters = resolution
+            .affected_guids
+            .iter()
+            .map(|guid| {
+                names
+                    .iter()
+                    .find(|(candidate, _)| candidate == guid)
+                    .map_or_else(|| "未识别的角色".to_owned(), |(_, name)| name.clone())
+            })
+            .collect();
+        presets::save_result(
+            &target.db,
+            &target.uid,
+            preset_id,
+            &presets::WearResult {
+                outcome,
+                slots,
+                affected_characters,
+                conflicts: Vec::new(),
+                recorded_at: chrono::Utc::now().timestamp(),
+            },
+        )?;
+        match self.0.game_proxy.equipment(target_numeric) {
+            Ok(refreshed) => {
+                *self.0.refreshed.borrow_mut() = Some(RefreshedEquipment {
+                    character_guid: target_guid.to_owned(),
+                    slots: refreshed,
+                });
+                *self.0.notice.borrow_mut() = None;
+            }
+            Err(error) => {
+                log::warn!("穿戴成功后刷新代理圣遗物失败：{error}");
+                *self.0.notice.borrow_mut() = Some(Notice::warning(
+                    "穿戴已完成，但未能刷新代理圣遗物数据；可稍后重新检查。",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn preset_preset_id(request: &Value) -> Option<i64> {
+        request.get("presetId").and_then(Value::as_i64)
+    }
+}
+
+fn preset_action_slot(request: &Value) -> Option<Slot> {
+    request
+        .get("slot")
+        .and_then(Value::as_str)
+        .and_then(Slot::from_key)
+}
+
+fn read_current_preset(target: &Target, preset_id: i64) -> Option<Preset> {
+    presets::read_preset(&target.db, &target.uid, preset_id)
+        .ok()
+        .flatten()
+}
+
+fn current_bridge() -> Option<ProfileBridge> {
+    BRIDGE.with(|slot| slot.borrow().clone())
+}
+
+fn current_snapshot() -> Value {
+    current_bridge().map_or_else(empty_snapshot, |bridge| bridge.snapshot())
+}
+
+fn cached_current_snapshot() -> Value {
+    current_bridge().map_or_else(empty_snapshot, |bridge| {
+        bridge.cached_snapshot().unwrap_or_else(empty_snapshot)
+    })
+}
+
+fn empty_snapshot() -> Value {
+    json!({
+        "loadError": null,
+        "activeUid": null,
+        "roleData": { "roster": 0, "growth": 0, "inventory": 0 },
+        "roster": { "state": "noUid", "cards": [] },
+        "detail": null,
+    })
+}
+
+fn with_bridge(change: impl FnOnce(&ProfileBridge)) -> Value {
+    let Some(bridge) = current_bridge() else {
+        return empty_snapshot();
+    };
+    change(&bridge);
+    bridge.snapshot()
+}
+
+/// Installs the effect that forwards external profile changes to the TSX listener.
+pub(crate) fn mount_notifications() {
+    let last = stored(Option::<Value>::None);
+    effect(move || {
+        let listener = LISTENER.with(|slot| slot.borrow().listener.clone());
+        let Some(bridge) = current_bridge() else {
+            return;
+        };
+        let snapshot = bridge.snapshot();
+        let changed = last.with(|previous| {
+            if previous.as_ref() == Some(&snapshot) {
+                false
+            } else {
+                *previous = Some(snapshot.clone());
+                true
+            }
+        });
+        if changed && let Some(listener) = listener {
+            listener.post(snapshot);
+        }
+    });
+}
+
+/// Native owned-character roster and growth-plan service.
+#[module]
+pub struct NativeProfile;
+
+#[module]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "native module actions receive request arguments by value from TSX"
+)]
+impl NativeProfile {
+    /// Subscribes to profile changes and returns the subscription token with the cached snapshot.
+    pub(crate) fn subscribe(listener: Callback<Value>) -> Value {
+        let token = NEXT_TOKEN.with(|next| {
+            let token = next.get();
+            next.set(token.wrapping_add(1).max(1));
+            token
+        });
+        LISTENER.with(|slot| {
+            *slot.borrow_mut() = ListenerSlot {
+                token,
+                listener: Some(listener),
+            };
+        });
+        json!({
+            "token": token,
+            "snapshot": cached_current_snapshot(),
+        })
+    }
+
+    /// Releases the listener registered under `token`.
+    pub(crate) fn unsubscribe(token: u32) {
+        LISTENER.with(|slot| {
+            let mut current = slot.borrow_mut();
+            if current.token == token {
+                *current = ListenerSlot::default();
+            }
+        });
+    }
+
+    /// Loads and caches one official character or artifact icon.
+    pub(crate) async fn icon(request: Value) -> Option<String> {
+        let bridge = current_bridge()?;
+        let encyclopedia = bridge.0.encyclopedia.as_ref()?.clone();
+        let data = encyclopedia.data().ok()?;
+        let cache = bridge.0.image_cache.as_ref()?.clone();
+        let kind = request
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let (url, placeholder) = match kind {
+            "character" => {
+                let key = request.get("key").and_then(Value::as_str)?;
+                let entry = data
+                    .by_good_key(key)
+                    .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
+                let config_id = request.get("configId").and_then(Value::as_str);
+                let url = crate::item_icon::character_icon_url(&data, entry, config_id)?;
+                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
+                (url, placeholder)
+            }
+            "artifact" => {
+                let set_key = request.get("setKey").and_then(Value::as_str)?;
+                let slot = request.get("slot").and_then(Value::as_str)?;
+                let rarity = request
+                    .get("rarity")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u8::try_from(value).ok())
+                    .unwrap_or(5);
+                let entry = crate::item_icon::resolve_item_entry(
+                    &data,
+                    EncyclopediaCategory::ArtifactSets,
+                    set_key,
+                );
+                let placeholder = entry.map_or_else(
+                    || Placeholder::new(ImageCategory::Artifact).with_rarity(rarity),
+                    |entry| crate::item_icon::placeholder_for_entry(&data, entry),
+                );
+                let url = entry.and_then(|entry| {
+                    crate::item_icon::entry_icon_url_for_slot(&data, entry, Some(slot))
+                })?;
+                (url, placeholder)
+            }
+            _ => return None,
+        };
+        cache
+            .load(&url, placeholder)
+            .await
+            .cached_path()
+            .map(|path| path.to_string_lossy().into_owned())
+    }
+
+    /// Selects one roster character and opens its detail view.
+    pub(crate) fn select_character(identity: String, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            *bridge.0.selected.borrow_mut() = Some(identity);
+        })
+    }
+
+    /// Returns from character detail to the roster list.
+    pub(crate) fn back_to_roster(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            *bridge.0.selected.borrow_mut() = None;
+        })
+    }
+
+    /// Opens a blank preset editor for the selected character.
+    pub(crate) fn preset_create(_cx: &mut ModuleCx) -> Value {
+        with_bridge(ProfileBridge::open_create)
+    }
+
+    /// Opens the preset editor for one saved preset id.
+    pub(crate) fn preset_edit(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            if let Some(preset) = read_current_preset(&target, id) {
+                bridge.open_edit(&preset);
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Closes the preset editor and clears transient preset messages.
+    pub(crate) fn preset_close_editor(_cx: &mut ModuleCx) -> Value {
+        with_bridge(ProfileBridge::close_editor);
+        current_snapshot()
+    }
+
+    /// Updates the preset editor name draft.
+    pub(crate) fn preset_set_name(request: Value) {
+        if let Some(bridge) = current_bridge()
+            && let Some(name) = request.get("name").and_then(Value::as_str)
+        {
+            name.clone_into(&mut bridge.0.name.borrow_mut());
+        }
+    }
+
+    /// Opens a warehouse picker for one editor slot.
+    pub(crate) fn preset_slot_warehouse(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(slot) = preset_action_slot(&request) else {
+                return;
+            };
+            *bridge.0.error.borrow_mut() = None;
+            bridge.update_editor(|state| {
+                state.picker = Some(PickerState {
+                    slot,
+                    set_key: None,
+                    descending: true,
+                });
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Fills one editor slot from the latest equipped artifact snapshot.
+    pub(crate) fn preset_slot_current(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(slot) = preset_action_slot(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            *bridge.0.error.borrow_mut() = None;
+            match equipped_artifacts(&target.db, &target.uid, &target.character.key) {
+                Ok(Some(snapshot)) => {
+                    if let Some(artifact) = snapshot
+                        .artifacts
+                        .iter()
+                        .find(|artifact| artifact.slot_key == slot.key())
+                    {
+                        let binding = PresetSlotBinding {
+                            slot,
+                            instance_guid: artifact.instance_guid.clone(),
+                            fingerprint: artifact.instance_guid.clone(),
+                            set_key: artifact.set_key.clone(),
+                            rarity: artifact.rarity,
+                            level: artifact.level,
+                            main_stat_key: artifact.main_stat_key.clone(),
+                        };
+                        bridge.update_editor(|state| {
+                            state.slots.insert(slot, binding);
+                            state.picker = None;
+                        });
+                    } else {
+                        *bridge.0.error.borrow_mut() = Some(Notice::danger(format!(
+                            "当前装备没有{}，请从圣遗物仓库选择",
+                            slot.label()
+                        )));
+                    }
+                }
+                Ok(None) => {
+                    *bridge.0.error.borrow_mut() = Some(Notice::danger("暂无可填入的当前装备快照"));
+                }
+                Err(error) => {
+                    *bridge.0.error.borrow_mut() =
+                        Some(danger(format!("无法读取当前装备：{}", local_db(&error))));
+                }
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Clears one editor slot to an empty binding.
+    pub(crate) fn preset_slot_clear(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(slot) = preset_action_slot(&request) else {
+                return;
+            };
+            bridge.update_editor(|state| {
+                state.slots.remove(&slot);
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Changes the active set filter of the open warehouse picker.
+    pub(crate) fn preset_picker_filter(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let set_key = request
+                .get("setKey")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            bridge.update_editor(|state| {
+                if let Some(picker) = state.picker.as_mut() {
+                    picker.set_key = set_key;
+                }
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Toggles warehouse picker level ordering.
+    pub(crate) fn preset_picker_sort(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            bridge.update_editor(|state| {
+                if let Some(picker) = state.picker.as_mut() {
+                    picker.descending = !picker.descending;
+                }
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Selects one warehouse artifact row for the picker's slot.
+    pub(crate) fn preset_picker_select(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(index) = request
+                .get("index")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+            else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Ok(warehouse) = artifact_warehouse(&target.db, &target.uid) else {
+                return;
+            };
+            let Some(state) = bridge.editor_clone() else {
+                return;
+            };
+            let Some(picker) = state.picker.as_ref() else {
+                return;
+            };
+            let artifacts = filtered_artifacts(&warehouse, picker);
+            let Some(artifact) = artifacts.get(index) else {
+                return;
+            };
+            let slot = picker.slot;
+            let binding = PresetSlotBinding {
+                slot,
+                instance_guid: artifact.instance_guid.clone(),
+                fingerprint: artifact.instance_guid.clone(),
+                set_key: artifact.set_key.clone(),
+                rarity: artifact.rarity,
+                level: artifact.level,
+                main_stat_key: artifact.main_stat_key.clone(),
+            };
+            bridge.update_editor(|state| {
+                state.slots.insert(slot, binding);
+                state.picker = None;
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Closes the warehouse picker.
+    pub(crate) fn preset_picker_close(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            bridge.update_editor(|state| {
+                state.picker = None;
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Validates and saves the open preset editor draft.
+    pub(crate) fn preset_save(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(state) = bridge.editor_clone() else {
+                return;
+            };
+            let name = bridge.0.name.borrow().clone();
+            let slots: Vec<PresetSlotBinding> = state.slots.values().cloned().collect();
+            let result = if let Some(preset_id) = state.preset_id {
+                presets::update_preset(&target.db, &target.uid, preset_id, &name, &slots)
+            } else {
+                presets::save_preset(
+                    &target.db,
+                    &PresetDraft {
+                        uid: target.uid.clone(),
+                        character_guid: target.identity.clone(),
+                        config_id: target
+                            .character
+                            .config_id
+                            .clone()
+                            .unwrap_or_else(|| target.character.key.clone()),
+                        character_name: target.character.key.clone(),
+                        name,
+                        slots,
+                    },
+                )
+                .map(|_| ())
+            };
+            match result {
+                Ok(()) => {
+                    *bridge.0.editor.borrow_mut() = None;
+                    bridge.0.name.borrow_mut().clear();
+                    *bridge.0.error.borrow_mut() = None;
+                }
+                Err(error) => {
+                    *bridge.0.error.borrow_mut() = Some(danger(error));
+                }
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Requests deletion confirmation for one preset.
+    pub(crate) fn preset_delete_request(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            if let Some(id) = ProfileBridge::preset_preset_id(&request) {
+                *bridge.0.confirm_delete.borrow_mut() = Some(id);
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Cancels preset deletion confirmation.
+    pub(crate) fn preset_delete_cancel(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            *bridge.0.confirm_delete.borrow_mut() = None;
+        });
+        current_snapshot()
+    }
+
+    /// Confirms deletion of the preset awaiting confirmation.
+    pub(crate) fn preset_delete_confirm(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(id) = bridge.0.confirm_delete.borrow_mut().take() else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            match presets::delete_preset(&target.db, &target.uid, id) {
+                Ok(()) => {
+                    if bridge
+                        .0
+                        .editor
+                        .borrow()
+                        .as_ref()
+                        .and_then(|state| state.preset_id)
+                        == Some(id)
+                    {
+                        *bridge.0.editor.borrow_mut() = None;
+                        bridge.0.name.borrow_mut().clear();
+                    }
+                    if *bridge.0.auto_config.borrow() == Some(id) {
+                        *bridge.0.auto_config.borrow_mut() = None;
+                    }
+                    *bridge.0.error.borrow_mut() = None;
+                }
+                Err(error) => {
+                    *bridge.0.error.borrow_mut() =
+                        Some(danger(format!("无法删除圣遗物预设：{}", local_db(&error))));
+                }
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Opens the wear target picker for one preset and the selected character.
+    pub(crate) fn preset_wear_open(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            *bridge.0.error.borrow_mut() = None;
+            *bridge.0.wear.borrow_mut() = Some(WearState {
+                preset_id,
+                target_guid: target.identity,
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Changes the wear target character.
+    pub(crate) fn preset_wear_target(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target_guid) = request.get("targetGuid").and_then(Value::as_str) else {
+                return;
+            };
+            *bridge.0.wear.borrow_mut() = Some(WearState {
+                preset_id,
+                target_guid: target_guid.to_owned(),
+            });
+        });
+        current_snapshot()
+    }
+
+    /// Closes the wear target picker without executing.
+    pub(crate) fn preset_wear_cancel(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            *bridge.0.wear.borrow_mut() = None;
+        });
+        current_snapshot()
+    }
+
+    /// Executes wear for the open target picker.
+    pub(crate) fn preset_wear_confirm(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(wear) = bridge.0.wear.borrow().clone() else {
+                return;
+            };
+            match bridge.execute_wear(&target, wear.preset_id, &wear.target_guid) {
+                Ok(()) => {
+                    *bridge.0.error.borrow_mut() = None;
+                    *bridge.0.wear.borrow_mut() = None;
+                }
+                Err(error) => {
+                    *bridge.0.error.borrow_mut() =
+                        Some(danger(format!("无法穿戴圣遗物预设：{}", local_db(&error))));
+                }
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Toggles one preset's automatic wear switch.
+    pub(crate) fn preset_auto_toggle(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(preset) = read_current_preset(&target, preset_id) else {
+                return;
+            };
+            let enabled = preset.automation.enabled;
+            let writable = bridge.0.game_proxy.status().writable();
+            if !enabled && !writable {
+                *bridge.0.error.borrow_mut() = Some(Notice::danger(
+                    "游戏内代理离线或版本不匹配，无法开启预设自动穿戴。",
+                ));
+                return;
+            }
+            let mut next = preset.automation;
+            next.enabled = !enabled;
+            let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
+        });
+        current_snapshot()
+    }
+
+    /// Opens or closes the scene/team auto-wear condition editor.
+    pub(crate) fn preset_auto_config(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let mut current = bridge.0.auto_config.borrow_mut();
+            if *current == Some(preset_id) {
+                *current = None;
+            } else {
+                *bridge.0.error.borrow_mut() = None;
+                *current = Some(preset_id);
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Adds the current proxy scene ID to one preset's automation conditions.
+    pub(crate) fn preset_scene_add_current(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(scene_id) = bridge.0.game_proxy.scene_id() else {
+                return;
+            };
+            let Some(preset) = read_current_preset(&target, preset_id) else {
+                return;
+            };
+            match auto_wear::add_scene_id(&preset.automation.scene_ids, &scene_id.to_string()) {
+                Ok(scene_ids) => {
+                    let mut next = preset.automation;
+                    next.scene_ids = scene_ids;
+                    let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
+                }
+                Err(error) => {
+                    *bridge.0.error.borrow_mut() = Some(danger(error));
+                }
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Adds a manually entered scene ID to one preset's automation conditions.
+    pub(crate) fn preset_scene_add(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(preset) = read_current_preset(&target, preset_id) else {
+                return;
+            };
+            let raw = request
+                .get("raw")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            match auto_wear::add_scene_id(&preset.automation.scene_ids, raw) {
+                Ok(scene_ids) => {
+                    let mut next = preset.automation;
+                    next.scene_ids = scene_ids;
+                    let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
+                }
+                Err(error) => {
+                    *bridge.0.error.borrow_mut() = Some(danger(error));
+                }
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Removes one scene ID from one preset's automation conditions.
+    pub(crate) fn preset_scene_remove(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(preset) = read_current_preset(&target, preset_id) else {
+                return;
+            };
+            let scene_id = request
+                .get("sceneId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let mut next = preset.automation;
+            next.scene_ids = auto_wear::remove_scene_id(&next.scene_ids, scene_id);
+            let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
+        });
+        current_snapshot()
+    }
+
+    /// Toggles one teammate in a preset's team condition.
+    pub(crate) fn preset_team_toggle(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(preset) = read_current_preset(&target, preset_id) else {
+                return;
+            };
+            let member_guid = request
+                .get("memberGuid")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            match auto_wear::toggle_team_member(
+                &preset.character_guid,
+                &preset.automation.team_members,
+                member_guid,
+            ) {
+                Ok(team_members) => {
+                    let mut next = preset.automation;
+                    next.team_members = team_members;
+                    let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
+                }
+                Err(error) => {
+                    *bridge.0.error.borrow_mut() = Some(danger(error));
+                }
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Clears all teammate conditions for one preset.
+    pub(crate) fn preset_team_clear(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+                return;
+            };
+            let Some(target) = bridge.current_target() else {
+                return;
+            };
+            let Some(preset) = read_current_preset(&target, preset_id) else {
+                return;
+            };
+            let mut next = preset.automation;
+            next.team_members.clear();
+            let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
+        });
+        current_snapshot()
+    }
+
+    /// Lists saved growth plans for one explicit UID and plan kind.
+    pub(crate) fn growth_plans(kind: String, uid: String) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        if uid.trim().is_empty() {
+            return json!({ "ok": true, "uid": null, "items": [], "total": 0, "pageSize": 8 });
+        }
+        let Some(db) = bridge.0.db.as_ref().ok() else {
+            return json!({ "ok": false, "error": "本机数据暂不可用" });
+        };
+        let Some(data) = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok())
+        else {
+            return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取成长规划" });
+        };
+        crate::growth::bridge::saved_plans(db, &data, &uid, &kind)
+    }
+
+    /// Filters one growth catalog picker page by name or ID.
+    pub(crate) fn growth_search(kind: String, query: String, page: u32) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        let Some(data) = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok())
+        else {
+            return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取养成规则" });
+        };
+        crate::growth::bridge::search(&data, &kind, &query, page as usize)
+    }
+
+    /// Returns metadata and initial input values for one growth editor item.
+    pub(crate) fn growth_editor(kind: String, key: String, uid: String) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        if uid.trim().is_empty() {
+            return json!({ "ok": false, "error": "尚未选择游戏 UID" });
+        }
+        let Some(db) = bridge.0.db.as_ref().ok() else {
+            return json!({ "ok": false, "error": "本机数据暂不可用" });
+        };
+        let Some(data) = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok())
+        else {
+            return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取成长规划" });
+        };
+        crate::growth::bridge::editor(db, &data, &uid, &kind, &key)
+    }
+
+    /// Calculates requirements, stock gaps and material links for one draft.
+    pub(crate) fn growth_preview(request: Value) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        let uid = request
+            .get("uid")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if uid.trim().is_empty() {
+            return json!({ "ok": false, "error": "尚未选择游戏 UID" });
+        }
+        let Some(db) = bridge.0.db.as_ref().ok() else {
+            return json!({ "ok": false, "error": "本机数据暂不可用" });
+        };
+        let Some(data) = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok())
+        else {
+            return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取成长规划" });
+        };
+        crate::growth::bridge::preview(db, &data, uid, &request)
+    }
+
+    /// Validates and saves one growth plan draft.
+    pub(crate) fn growth_save(request: Value) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "notice": { "tone": "danger", "message": "unavailable" } });
+        };
+        let uid = request
+            .get("uid")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if uid.trim().is_empty() {
+            return json!({ "ok": false, "notice": { "tone": "danger", "message": "尚未选择游戏 UID" } });
+        }
+        let Some(db) = bridge.0.db.as_ref().ok() else {
+            return json!({ "ok": false, "notice": { "tone": "danger", "message": "本机数据暂不可用" } });
+        };
+        let Some(data) = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok())
+        else {
+            return json!({ "ok": false, "notice": { "tone": "danger", "message": "游戏资料包暂不可用，无法读取成长规划" } });
+        };
+        crate::growth::bridge::save(db, &data, uid, &request)
+    }
+}

@@ -951,6 +951,9 @@ struct BuildOptions {
     /// Whether the legacy Rust inventory and achievements panels stay in the
     /// workbench; the TSX shell renders both pages and uses their bridges instead.
     embed_data_pages: bool,
+    /// Whether the legacy Rust Owned Character panel stays in the workbench;
+    /// the TSX shell renders it itself and consumes `profile_bridge` instead.
+    include_profile_page: bool,
 }
 
 struct LibraryLinks {
@@ -1115,6 +1118,8 @@ struct BuiltWorkbench {
     #[cfg(target_os = "windows")]
     wishes_bridge: Option<crate::wishes::bridge::WishesBridge>,
     plugins_bridge: Option<crate::plugins::PluginsBridge>,
+    #[cfg(target_os = "windows")]
+    profile_bridge: Option<crate::profile_bridge::ProfileBridge>,
 }
 
 /// Renders the workbench content inside the declared main window.
@@ -1134,6 +1139,8 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         #[cfg(target_os = "windows")]
             wishes_bridge: _,
         plugins_bridge: _,
+        #[cfg(target_os = "windows")]
+            profile_bridge: _,
     } = build_workbench(
         runtime,
         BuildOptions {
@@ -1143,6 +1150,7 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
             include_wishes_page: true,
             include_plugins_page: true,
             embed_data_pages: true,
+            include_profile_page: true,
             ..BuildOptions::default()
         },
     );
@@ -1193,6 +1201,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     let include_wishes_page = options.include_wishes_page;
     let include_plugins_page = options.include_plugins_page;
     let embed_data_pages = options.embed_data_pages;
+    let include_profile_page = options.include_profile_page;
     let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
@@ -1388,6 +1397,21 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         );
         Some(bridge)
     };
+    #[cfg(target_os = "windows")]
+    let profile_bridge = if include_profile_page {
+        None
+    } else {
+        Some(crate::profile_bridge::ProfileBridge::new(
+            local_db.clone(),
+            profile,
+            profile_error.clone(),
+            revisions,
+            encyclopedia.clone(),
+            image_cache.clone(),
+            game_proxy.clone(),
+            auto_wear.clone(),
+        ))
+    };
     let session = WorkbenchSession {
         page,
         appearance,
@@ -1422,6 +1446,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
             include_wishes_page,
             include_plugins_page,
             embed_data_pages,
+            include_profile_page,
         },
     );
     BuiltWorkbench {
@@ -1437,6 +1462,8 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         #[cfg(target_os = "windows")]
         wishes_bridge,
         plugins_bridge,
+        #[cfg(target_os = "windows")]
+        profile_bridge,
     }
 }
 
@@ -1521,6 +1548,7 @@ struct WorkbenchContentOptions {
     include_wishes_page: bool,
     include_plugins_page: bool,
     embed_data_pages: bool,
+    include_profile_page: bool,
 }
 
 #[expect(
@@ -1541,6 +1569,7 @@ fn workbench_content(
         include_wishes_page,
         include_plugins_page,
         embed_data_pages,
+        include_profile_page,
     } = options;
     let WorkbenchSession {
         page,
@@ -1663,24 +1692,40 @@ fn workbench_content(
             account_overview,
         );
     }
-    root = root.child(profile_panel(
-        page,
-        appearance,
-        ProfilePageContext {
-            db: profile_db,
+    if include_profile_page {
+        root = root.child(profile_panel(
+            page,
+            appearance,
+            ProfilePageContext {
+                db: profile_db,
+                profile,
+                revisions,
+                error: profile_error,
+                encyclopedia: encyclopedia.clone(),
+                image_cache: image_cache.clone(),
+                library_open: library.open.clone(),
+                game_proxy: game_proxy.clone(),
+                #[cfg(target_os = "windows")]
+                auto_wear,
+                #[cfg(target_os = "windows")]
+                has_desktop,
+            },
+        ));
+    } else {
+        #[cfg(target_os = "windows")]
+        let _ = auto_wear;
+        let _ = (
+            profile_db,
             profile,
             revisions,
-            error: profile_error,
-            encyclopedia: encyclopedia.clone(),
-            image_cache: image_cache.clone(),
-            library_open: library.open.clone(),
-            game_proxy: game_proxy.clone(),
-            #[cfg(target_os = "windows")]
-            auto_wear,
+            profile_error,
+            encyclopedia.clone(),
+            image_cache.clone(),
+            game_proxy.clone(),
             #[cfg(target_os = "windows")]
             has_desktop,
-        },
-    ));
+        );
+    }
     if include_plugins_page && let Some(ui) = desktop {
         let plugin_proxy = game_proxy;
         root = root.child(panel(page, Page::Plugins, appearance, move || {

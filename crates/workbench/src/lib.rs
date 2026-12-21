@@ -60,6 +60,12 @@ pub mod plugins;
 #[cfg(target_os = "windows")]
 mod presets;
 pub mod profile;
+#[cfg(target_os = "windows")]
+mod profile_bridge;
+#[cfg(all(feature = "fixture", target_os = "windows"))]
+pub mod profile_fixture_seed;
+#[cfg(target_os = "windows")]
+pub use profile_bridge::NativeProfile;
 mod role_data;
 #[cfg(target_os = "windows")]
 mod roster;

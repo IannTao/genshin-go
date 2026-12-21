@@ -29,7 +29,9 @@ use std::{
 };
 
 mod account_fixture;
+mod profile_fixture;
 pub use account_fixture::{FixtureHost, FixtureHostProps};
+pub use profile_fixture::{ProfileHost, ProfileHostProps};
 
 const CONFIRMED_WITH_NEW_COOKIE: u32 = 7;
 const RENEWED_COOKIE: &str = "fixture-renewed-cookie";
@@ -807,6 +809,7 @@ fn native(registry: &mut Registry) {
     let registry = registry
         .register::<Fixture>()
         .register::<FixtureHost>()
+        .register::<ProfileHost>()
         .register::<genshin_go_workbench::Workbench>()
         .module::<genshin_go_workbench::NativeSettings>()
         .module::<genshin_go_workbench::NativeAccount>()
@@ -818,6 +821,7 @@ fn native(registry: &mut Registry) {
         registry.module::<genshin_go_workbench::InventoryBridge>();
         registry.module::<genshin_go_workbench::AchievementsBridge>();
         registry.module::<genshin_go_workbench::NativeWishes>();
+        registry.module::<genshin_go_workbench::NativeProfile>();
     }
 }
 

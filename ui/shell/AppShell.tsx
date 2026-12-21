@@ -57,6 +57,7 @@ import {
 } from "../encyclopedia/types";
 import { HomePage } from "../home/HomePage";
 import { GamePage } from "../game/GamePage";
+import { ProfilePage } from "../profile/ProfilePage";
 
 type ThemeKey = "system" | "light" | "dark";
 
@@ -561,6 +562,7 @@ export function AppShell() {
                   visibility:
                     page() === "home" ||
                     page() === "game" ||
+                    page() === "profile" ||
                     page() === "settings" ||
                     page() === "encyclopedia" ||
                     page() === "account" ||
@@ -573,6 +575,7 @@ export function AppShell() {
                   pointerEvents:
                     page() === "home" ||
                     page() === "game" ||
+                    page() === "profile" ||
                     page() === "settings" ||
                     page() === "encyclopedia" ||
                     page() === "account" ||
@@ -741,6 +744,20 @@ export function AppShell() {
                     runtimeReady() && (page() === "plugins" || page() === "home")
                   }
                   collapsed={collapsed()}
+                />
+              </View>
+              <View
+                testID="launcher-profile-host"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "profile" ? "flex" : "none",
+                }}
+              >
+                <ProfilePage
+                  collapsed={collapsed()}
+                  onNavigate={navigate}
                 />
               </View>
             </View>

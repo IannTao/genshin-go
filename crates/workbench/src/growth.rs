@@ -1,3 +1,4 @@
+pub(crate) mod bridge;
 mod store;
 mod ui;
 mod weapon;

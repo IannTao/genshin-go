@@ -85,6 +85,7 @@ fn native(registry: &mut Registry) {
         registry.module::<genshin_go_workbench::InventoryBridge>();
         registry.module::<genshin_go_workbench::AchievementsBridge>();
         registry.module::<genshin_go_workbench::NativeWishes>();
+        registry.module::<genshin_go_workbench::NativeProfile>();
     }
     registry
         .register::<App>()
