@@ -83,7 +83,7 @@ fn open_main_window_probe(
         }
     }
     let opened = opened.ok_or_else(|| {
-        "launcher rendered without declaring a main window; NSH 0.9 keeps a plain root hidden"
+        "launcher rendered without declaring a main window; NSH 0.10 keeps a plain root hidden"
             .to_owned()
     })?;
     assert_eq!(opened.options.id, "main");
@@ -99,7 +99,7 @@ fn open_main_window_probe(
     Ok(opened)
 }
 
-/// NSH 0.9's window model v2 leaves a plain app root rendering in a hidden
+/// NSH 0.10.1's window model v2 leaves a plain app root rendering in a hidden
 /// host window; only the app's own `main` window is shown. Mounting the
 /// launcher as the Windows desktop app must emit that window's `OpenWindow`
 /// with `nsh.json` `"window"` inherited (a plain root emitted none and stayed

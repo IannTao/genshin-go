@@ -14,3 +14,5 @@
 协议保持不变：localhost TCP、首行握手令牌；插件注入随后传 JSON 请求并读 JSON 响应，GGScanner 随后读单字节确认并保持连接以请求正常关闭。用户可见的取消、超时、握手失败与静默回退文案保持不变。真实 UAC 与进程注入仍由 `docs/validation/` 的实机记录覆盖；自动化测试聚焦握手错误映射、令牌与监听构造，以及现有 NSH 夹具的取消提权与静默回退场景。
 
 > 2026-12-05 后续修订：外部 GGScanner 提权助手已随其退役一并删除，`Handshake::accept` 收紧为统一必选超时，仅服务插件注入与内置抓包。
+
+> 2026-12-21 后续修订（[#255](https://github.com/IannTao/genshin-go/issues/255)）：`prepare_desktop_host()` 仍负责解析原生入口与 `#[native_module]` 注册入口传入的隐藏助手参数，但“允许自我提权”的 `SUPPORTS_SELF_ELEVATION` 标记改由真实桌面入口在挂载 UI 前启用：直接入口 `apps/desktop/src/main.rs` 调用 `enable_desktop_self_elevation()`，NSH 生成的 Windows 宿主/打包运行器通过 `#[native_components(windows)]` 的 `prepare_desktop_startup()` 启用。`nsh test` 无头运行器只调用 `#[native_module]` 注册入口、不触发 `native_components`，因此 `restart_elevated`、插件注入与内置抓包提权在测试进程中一律返回不支持，不会调用 `ShellExecute runas` 触发 UAC；根组件 `App` 在未设置 `GENSHIN_GO_DATA_DIR` 的调试构建中也会拒绝挂载，防止裸跑 `nsh test` 触碰真实数据目录。

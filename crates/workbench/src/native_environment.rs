@@ -43,7 +43,18 @@ pub(crate) fn prepare_desktop_instance() -> Option<i32> {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn prepare_desktop_startup() -> Option<i32> {
-    prepare_desktop_guard().or_else(prepare_desktop_instance)
+    let code = prepare_desktop_guard().or_else(prepare_desktop_instance);
+    if code.is_none() {
+        process::enable_self_elevation();
+    }
+    code
+}
+
+/// Marks this process as started by a real desktop entry that may request
+/// Windows elevation. The headless test runner never calls this.
+#[cfg(target_os = "windows")]
+pub(crate) fn enable_desktop_self_elevation() {
+    process::enable_self_elevation();
 }
 
 /// Reports whether this launcher process already holds administrator rights.
@@ -460,8 +471,10 @@ impl DesktopHost for NativeDesktopHost {
         {
             if is_process_elevated() {
                 ElevationStatus::Elevated
-            } else {
+            } else if process::self_elevation_supported() {
                 ElevationStatus::Standard
+            } else {
+                ElevationStatus::Unsupported
             }
         }
         #[cfg(not(target_os = "windows"))]
@@ -1114,6 +1127,18 @@ mod tests {
         let desktop = NativeDesktopHost::new(AppDataDir::new(&root), Settings::memory());
         fs::remove_file(game.join("YuanShen.exe"))?;
         assert!(desktop.validate(&game).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn native_desktop_never_requests_elevation_without_a_desktop_entry()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox()?;
+        let desktop = NativeDesktopHost::new(AppDataDir::new(&root), Settings::memory());
+        assert_eq!(
+            desktop.restart_elevated(),
+            Err(crate::launcher::ElevatedRestartError::Unsupported)
+        );
         Ok(())
     }
 }

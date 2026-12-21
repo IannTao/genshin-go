@@ -543,6 +543,7 @@ try {
         $parallelRootDataDir = $null
         $parallelRootRoamingDir = $null
         $parallelFixtureRoamingDir = $null
+        $parallelFixtureDataDir = $null
         $parallelFixtureServer = $null
         $rootWorker = $null
         $fixtureWorker = $null
@@ -552,6 +553,7 @@ try {
             $parallelRootDataDir = New-CheckTempDirectory 'genshin-go-check-'
             $parallelRootRoamingDir = New-CheckTempDirectory 'genshin-go-check-appdata-root-'
             $parallelFixtureRoamingDir = New-CheckTempDirectory 'genshin-go-check-appdata-fixture-'
+            $parallelFixtureDataDir = New-CheckTempDirectory 'genshin-go-check-fixture-data-'
             $parallelLogDir = New-CheckTempDirectory 'genshin-go-check-logs-'
             $parallelFixtureServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset)
             $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -570,6 +572,7 @@ try {
             }
             $fixtureEnvironment = [ordered]@{
                 APPDATA = $parallelFixtureRoamingDir
+                GENSHIN_GO_DATA_DIR = $parallelFixtureDataDir
                 GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
                 GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
                 GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
@@ -651,7 +654,7 @@ try {
                 Write-IsolatedNshWorkerLogs 'NSH 隔离夹具（并行）' $fixtureWorker
             }
             $cleanupErrors = [Collections.Generic.List[string]]::new()
-            foreach ($directory in @($parallelLogDir, $parallelFixtureRoamingDir, $parallelRootRoamingDir, $parallelRootDataDir)) {
+            foreach ($directory in @($parallelLogDir, $parallelFixtureDataDir, $parallelFixtureRoamingDir, $parallelRootRoamingDir, $parallelRootDataDir)) {
                 if ([string]::IsNullOrWhiteSpace($directory)) { continue }
                 try { Remove-CheckTempDirectory $directory } catch { $cleanupErrors.Add($_.Exception.Message) }
             }
@@ -750,12 +753,16 @@ try {
             $previousFixtureImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
             $previousFixtureAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
             $previousFixtureAppData = $env:APPDATA
+            $previousFixtureDataDir = $env:GENSHIN_GO_DATA_DIR
             $fixtureRoamingDir = $null
+            $fixtureDataDir = $null
             Push-Location tests/.fixture
             try {
                 Write-Host 'NSH 隔离夹具检查及测试'
                 $fixtureRoamingDir = New-CheckTempDirectory 'genshin-go-check-appdata-fixture-'
                 $env:APPDATA = $fixtureRoamingDir
+                $fixtureDataDir = New-CheckTempDirectory 'genshin-go-check-fixture-data-'
+                $env:GENSHIN_GO_DATA_DIR = $fixtureDataDir
                 # 隔离夹具同样走内置抓包解码，指向仓库数据表快照以免联网。
                 $env:GENSHIN_GO_GAME_DATA = [IO.Path]::GetFullPath($gameData)
                 $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
@@ -771,8 +778,10 @@ try {
                 $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousFixtureImageCacheOrigin
                 $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousFixtureAppUpdateAutoCheck
                 $env:APPDATA = $previousFixtureAppData
+                $env:GENSHIN_GO_DATA_DIR = $previousFixtureDataDir
                 Pop-Location
                 Remove-CheckTempDirectory $fixtureRoamingDir
+                Remove-CheckTempDirectory $fixtureDataDir
             }
         }
     }

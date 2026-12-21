@@ -94,8 +94,8 @@ NSH 的 `singleInstance` 互斥量按应用 id 命名，无法区分不同数据
 - **游戏安装目录**：隔离只覆盖应用数据目录，不复制也不隔离游戏本身。`dev-launch.ps1` 启动的隔离实例若在界面里选择/启动真实游戏目录，仍会读写该目录并启动真实游戏；worker 只能使用临时伪造或测试夹具目录，或只查看界面而不点击启动。
 - **游戏目录旁的暂存目录**：游戏安装、增量更新、校验修复、预下载会在所选游戏目录的同级目录创建 `.genshin-go-install-*`、`.genshin-go-update-*`、`.genshin-go-verify-*`、`.genshin-go-preload-*` 暂存并在应用阶段写入游戏文件；若游戏安装在 `C:\Program Files\...`，这些暂存也会落在 `Program Files`。这些路径不受数据目录隔离保护，worker 不要在真实游戏目录上触发这些操作。
 - **真实安装版目录与注册表**：`%LOCALAPPDATA%\Programs\Genshin-Go`、Inno 卸载项、开始菜单/桌面快捷方式与真实用户的 `HKCU\...\Run` 登录项默认保持不动；worker 不要运行真实安装器/卸载器。隔离模式下本应用不会写登录项或替换应用安装目录。
-- **管理员/提权辅助路径**：内置抓包/插件注入需要的 UAC 与 `pktmon` 等系统能力不是数据目录隔离的一部分；测试使用 `GENSHIN_GO_CAPTURE_FIXTURE` 等夹具，真实 UAC/游戏登录仍属人工验证。
-- **NSH `nsh test` / `cargo test` 直接运行**：仍需按 `README.md` 设置隔离 `GENSHIN_GO_DATA_DIR` 与离线夹具环境变量；`dev-launch.ps1` 只负责启动桌面应用。
+- **管理员/提权辅助路径**：内置抓包/插件注入需要的 UAC 与 `pktmon` 等系统能力不是数据目录隔离的一部分；测试使用 `GENSHIN_GO_CAPTURE_FIXTURE` 等夹具，真实 UAC/游戏登录仍属人工验证。自我提权（`restart_elevated` 与插件/抓包 helper）只在真实桌面入口（`main.rs` 或 `#[native_components(windows)]`）启用；`nsh test` 无头运行器只调用 `#[native_module]` 注册入口，`SUPPORTS_SELF_ELEVATION` 保持关闭，因此不会调用 `ShellExecute runas`。根组件 `App` 在未隔离的调试构建中也会拒绝挂载并退出，防止裸跑 `nsh test` 读写真实数据目录。
+- **NSH `nsh test` / `cargo test` 直接运行**：仍需按 `README.md` 设置隔离 `GENSHIN_GO_DATA_DIR` 与离线夹具环境变量；`dev-launch.ps1` 只负责启动桌面应用。无头测试运行器不启用自我提权，不会弹 UAC；根组件在调试构建缺少 `GENSHIN_GO_DATA_DIR` 时会直接拒绝启动。
 - **临时目录清理**：`dev-launch.ps1` 默认创建的 `%TEMP%\genshin-go-dev-*` 不会自动删除，确认应用退出后可手动清理；不要删除真实数据目录。
 
 ## 对应测试

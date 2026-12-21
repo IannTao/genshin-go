@@ -4,12 +4,12 @@ description: Install the pinned NSH CLI used by Windows workflows
 runs:
   using: composite
   steps:
-    - name: Install NSH 0.9.0
+    - name: Install NSH 0.10.1
       shell: pwsh
       run: |
         $archive = Join-Path $env:RUNNER_TEMP 'nsh-windows.zip'
-        Invoke-WebRequest https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-windows-x86_64.zip -OutFile $archive
-        if ((Get-FileHash $archive).Hash -ne '2fded0e8d9634a81e4d9cabba297a7e1a17786664f318eb19851c873e856a8c4') { throw 'NSH checksum mismatch' }
+        Invoke-WebRequest https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-windows-x86_64.zip -OutFile $archive
+        if ((Get-FileHash $archive).Hash -ne '85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896') { throw 'NSH checksum mismatch' }
         Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
         $bin = Join-Path $env:RUNNER_TEMP 'nsh/bin'
         & (Join-Path $bin 'nsh.exe') --version

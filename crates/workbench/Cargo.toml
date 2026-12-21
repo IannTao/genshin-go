@@ -14,8 +14,8 @@ workspace = true
 [dependencies]
 genshin-go-core = { path = "../core" }
 genshin-go-ui = { path = "../ui" }
-nsh-core = { version = "=0.9.0", features = ["svg"] }
-nsh-base = "=0.9.0"
+nsh-core = { version = "=0.10.1", features = ["svg"] }
+nsh-base = "=0.10.1"
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
 base64 = "0.23.1"
 log = "0.4"
@@ -55,7 +55,7 @@ windows = { version = "0.101.0", features = [
 ] }
 sha2 = "0.11.3"
 semver = "1"
-nsh-updater = "=0.9.0"
+nsh-updater = "=0.10.1"
 futures-util = "0.3"
 prost = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }

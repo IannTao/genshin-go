@@ -1,6 +1,6 @@
 # Motion Frequency Gate & Duration Standards (Genshin-Go NSH)
 
-> **Provenance & License**: Distilled from `emilkowalski/skills` (`8191efe18fc813cc77854c0b7dc10960d18130fa`, `skills/review-animations/STANDARDS.md`, `skills/remove-animations/SKILL.md`, `skills/review-animations/SKILL.md`, MIT License, Copyright (c) 2026 Emil Kowalski) and adapted for Genshin-Go's Native Shell (`nsh` `=0.9.0`) Windows desktop workbench (`Operate` mode).
+> **Provenance & License**: Distilled from `emilkowalski/skills` (`8191efe18fc813cc77854c0b7dc10960d18130fa`, `skills/review-animations/STANDARDS.md`, `skills/remove-animations/SKILL.md`, `skills/review-animations/SKILL.md`, MIT License, Copyright (c) 2026 Emil Kowalski) and adapted for Genshin-Go's Native Shell (`nsh` `=0.10.1`) Windows desktop workbench (`Operate` mode).
 
 Motion exists to explain state transitions, establish spatial origin, or soften jarring layout jumps—never as ambient decoration. In a daily desktop utility opened repeatedly, **restraint beats flair**: unnecessary latency across 100+ interactions a day makes the tool feel sluggish.
 

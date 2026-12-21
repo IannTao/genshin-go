@@ -45,6 +45,8 @@ fn main() -> impl std::process::Termination {
         std::process::exit(code);
     }
     #[cfg(target_os = "windows")]
+    nsh_app_genshin_go::enable_desktop_self_elevation();
+    #[cfg(target_os = "windows")]
     if let Some(code) = nsh_app_genshin_go::prepare_desktop_instance() {
         std::process::exit(code);
     }

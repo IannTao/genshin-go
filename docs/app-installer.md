@@ -7,7 +7,7 @@
 
 ## 形式取舍：NSH 内置 Inno Setup（采用）
 
-#188 首版是手写 NSIS（`installer/Genshin-Go.nsi`）。实测 NSH 0.9.0 的 `nsh package --target windows` 会写出 `Genshin-Go.iss`，并在装有 Inno Setup 6 时编译出 `Genshin-Go-setup.exe`，因此本票改用内置安装器：
+#188 首版是手写 NSIS（`installer/Genshin-Go.nsi`）。实测 NSH 0.9.0 起，`nsh package --target windows` 会写出 `Genshin-Go.iss`，并在装有 Inno Setup 6 时编译出 `Genshin-Go-setup.exe`，因此 #188 改用内置安装器；升级到 NSH 0.10.1 后继续沿用并在 #255 复验：
 
 | | **Inno Setup（采用）** | NSIS（#188 旧版，已移除） |
 | --- | --- | --- |
@@ -61,7 +61,7 @@
 
 ### 依赖
 
-1. NSH 0.9.0（`nsh package --target windows`）。
+1. NSH 0.10.1（`nsh package --target windows`）。
 2. 游戏内代理：`scripts/build-agent.ps1 -Release`。
 3. **Inno Setup 6.7.3**，二选一，固定版本：
    - winget：`winget install --id JRSoftware.InnoSetup --version 6.7.3 --scope user`（安装到 `%LOCALAPPDATA%\Programs\Inno Setup 6`）。
@@ -156,7 +156,7 @@ Genshin-Go-Setup-1.0.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `
 - 更新器（`crates/workbench/src/app_update/install.rs`）用 `nsh/app.json` 与 `nsh/assets/nsh-updater.json` 识别当前安装，`Installation::current` 只看运行 exe 所在的目录及其 `nsh/`，安装版与便携版结构相同。
 - `can_install()` 在应用目录的父目录（`%LOCALAPPDATA%\Programs`）创建探针目录；按用户安装的目录可写，探针成功，不需要提权，也不会弹 UAC。
 - 退出后 helper 的 `stage/finish` 在应用目录旁解压并按条目替换 `%LOCALAPPDATA%\Programs\Genshin-Go` 里的内容，与替换便携目录完全一致。
-- 替换会清理不属于新包的条目，但 `nsh-updater` 0.9.0 会保留“安装器自有文件”：文件名为 `unins` + 三位数字 + `.exe/.dat/.msg` 的条目在新包中不存在时留在原地。Inno Setup 的卸载器正好是 `unins000.exe` / `unins000.dat`，因此一次应用内更新不会删掉卸载器或卸载项。
+- 替换会清理不属于新包的条目，但 `nsh-updater` 0.10.1（0.9.0 起行为一致）会保留“安装器自有文件”：文件名为 `unins` + 三位数字 + `.exe/.dat/.msg` 的条目在新包中不存在时留在原地。Inno Setup 的卸载器正好是 `unins000.exe` / `unins000.dat`，因此一次应用内更新不会删掉卸载器或卸载项。
 - 安装器卸载时额外删除整个 `{app}` 目录，因此应用内更新新增的文件不会在卸载后残留。
 - 安装目录名必须是 `Genshin-Go`，否则更新包的单根目录审计会拒绝安装；应用目录里也不要放个人文件，更新会删除不属于新包的内容（安装器自有文件除外）。
 

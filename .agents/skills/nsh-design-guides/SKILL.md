@@ -8,7 +8,7 @@ description: >-
   checklists.
 metadata:
   source: longbridge/nsh
-  commit: 797cd0d7357ad9918272e27c3ed4444a9c38f3c9
+  commit: b799cb02bf7b01ffec81b2d2df6b42fee56f9b74
   motion_gate_source: "emilkowalski/skills@8191efe18fc813cc77854c0b7dc10960d18130fa (MIT)"
 ---
 

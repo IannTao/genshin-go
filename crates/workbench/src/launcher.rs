@@ -974,7 +974,7 @@ fn start_app_update(
 
 /// Renders the workbench shell as the app's main window.
 ///
-/// NSH 0.9's window model v2 leaves the app root as an invisible host: a plain
+/// NSH 0.10.1's window model v2 leaves the app root as an invisible host: a plain
 /// root renders there but never shows a window. The app declares its real
 /// `main` window with [`app_window`] (TS `<Window id="main">`), which inherits
 /// `nsh.json` `"window"` through `Root::main_window` and shows once its first

@@ -78,12 +78,18 @@ pub fn prepare_desktop_guard() -> Option<i32> {
     native_environment::prepare_desktop_guard()
 }
 
-/// Handles the hidden elevated-helper arguments before desktop GUI startup and
-/// marks the process as supporting self-elevated helpers.
+/// Handles the hidden elevated-helper arguments before desktop GUI startup.
 #[cfg(target_os = "windows")]
 #[must_use]
 pub fn prepare_desktop_host() -> Option<i32> {
     native_environment::prepare_desktop_host()
+}
+
+/// Mark this process as started by a real desktop entry that may request
+/// Windows elevation. The headless test runner never calls this.
+#[cfg(target_os = "windows")]
+pub fn enable_desktop_self_elevation() {
+    native_environment::enable_desktop_self_elevation();
 }
 
 /// Takes the per-data-directory instance lock before the UI opens; the caller
@@ -105,5 +111,16 @@ pub fn prepare_desktop_startup() -> Option<i32> {
 #[component]
 /// Windows launcher for the official mainland-China game.
 pub fn App() -> impl IntoElement {
+    // `nsh test` mounts the root component in a headless runner that never
+    // passes through the desktop entries' startup guard. Refuse to construct
+    // the native runtime without an isolated data directory there too, so a
+    // bare test invocation can never read or write the real user data.
+    #[cfg(target_os = "windows")]
+    if crate::instance::refuse_unusable_development_launch() {
+        eprintln!(
+            "开发构建必须通过 ./scripts/dev-launch.ps1 启动，或显式设置绝对路径的 GENSHIN_GO_DATA_DIR；拒绝使用默认用户数据目录。"
+        );
+        std::process::exit(2);
+    }
     launcher::launcher(launcher::WorkbenchRuntime::native())
 }

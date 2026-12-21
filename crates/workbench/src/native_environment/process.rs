@@ -125,7 +125,6 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         };
         LAUNCHED_VIA_HANDOFF.store(true, Ordering::Release);
         wait_for_process_exit(pid);
-        SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
         return None;
     }
     if mode.as_deref() == Some(OsStr::new("--internal-capture-launch")) {
@@ -142,8 +141,25 @@ pub(super) fn prepare_desktop_host() -> Option<i32> {
         };
         return Some(code);
     }
-    SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
     None
+}
+
+/// Enables self-elevation for this process.
+///
+/// Only the real desktop entries (the direct `main.rs` and the NSH-generated
+/// Windows runners through `#[native_components(windows)]`) call this before
+/// the UI mounts. The NSH headless test runner links the app crate and calls
+/// `#[native_module]` (which handles hidden helper arguments above) but never
+/// the desktop startup hook, so `restart_elevated` and helper elevation stay
+/// unsupported there and can never raise a Windows UAC prompt.
+pub(super) fn enable_self_elevation() {
+    SUPPORTS_SELF_ELEVATION.store(true, Ordering::Release);
+}
+
+/// Reports whether this process was started by a real desktop entry that may
+/// request Windows elevation.
+pub(super) fn self_elevation_supported() -> bool {
+    SUPPORTS_SELF_ELEVATION.load(Ordering::Acquire)
 }
 
 /// Takes the per-data-directory instance lock before the UI opens; a second

@@ -12,6 +12,8 @@ use nsh_core::prelude::*;
 
 pub use genshin_go_workbench::App;
 #[cfg(target_os = "windows")]
+pub use genshin_go_workbench::enable_desktop_self_elevation;
+#[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_environment;
 #[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_guard;

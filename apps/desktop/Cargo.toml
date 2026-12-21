@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 genshin-go-workbench = { path = "../../crates/workbench" }
-nsh-core = { version = "=0.9.0", features = ["svg"] }
+nsh-core = { version = "=0.10.1", features = ["svg"] }
 
 [dev-dependencies]
 # The launch options test reads nsh.json `"window"` and compares it with
@@ -20,14 +20,14 @@ nsh-core = { version = "=0.9.0", features = ["svg"] }
 serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# NSH 0.9 gates WebP behind a feature in custom builds; the encyclopedia and
+# NSH 0.10.1 gates WebP behind a feature in custom builds; the encyclopedia and
 # launcher image cache decode CDN WebP files, so keep it on.
-nsh-platform-linux = { version = "=0.9.0", default-features = false, features = ["webp"] }
+nsh-platform-linux = { version = "=0.10.1", default-features = false, features = ["webp"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "=0.9.0", default-features = false }
+nsh-platform-macos = { version = "=0.10.1", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-# NSH 0.9 gates WebP behind a feature in custom builds; the encyclopedia and
+# NSH 0.10.1 gates WebP behind a feature in custom builds; the encyclopedia and
 # launcher image cache decode CDN WebP files, so keep it on.
-nsh-platform-windows = { version = "=0.9.0", default-features = false, features = ["webp"] }
+nsh-platform-windows = { version = "=0.10.1", default-features = false, features = ["webp"] }

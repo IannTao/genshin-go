@@ -1070,6 +1070,7 @@ pub fn progress_bar(
                 max: Some(1.0),
                 now: Some(value_accessibility()),
                 text: None,
+                ..Default::default()
             })
         })
         .bg(PROGRESS_TRACK)

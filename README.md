@@ -425,7 +425,12 @@ also set `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH=off`,
 The isolated fixture suite also runs the built-in capture decoder, so the
 script points `GENSHIN_GO_GAME_DATA` and `GENSHIN_GO_ENCYCLOPEDIA` at the same
 snapshots there; set them too when running `nsh test` from `tests/.fixture`
-directly. The fixture replays
+directly. The script now also gives the fixture its own temporary
+`GENSHIN_GO_DATA_DIR`. NSH's headless test runner never enables desktop
+self-elevation, so headless `nsh test` can never raise a Windows UAC prompt,
+and the root `App` refuses to mount a debug build without an isolated data
+directory.
+The fixture replays
 `crates/core/src/capture/testdata/recorded_inventory.json` instead of starting the elevated
 helper. Its capture scenarios cover denied elevation, a listener that is never
 ready or times out, a skipped or cancelled sync, a recorded session that ends

@@ -242,7 +242,7 @@
 
 ---
 
-## 05 页面骨架、`crates/ui` 组件边界与 NSH 0.9.0 适配
+## 05 页面骨架、`crates/ui` 组件边界与 NSH 0.10.1 适配
 
 ### 分层契约（借鉴 `nsh-shadcn` 行为与表现分离边界）
 
@@ -271,7 +271,7 @@ crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零�
 - **扩展而非页内重塑**：遇到新变体或新徽章/进度样式时，先在 `crates/ui` 增加语义令牌与原语并补充 `crates/ui/src/tests.rs` 单测，再供 `crates/workbench` 调用，禁止在业务页临时拼装样式覆盖。
 - **字号原语**：统一使用 [crates/ui/src/typography.rs](crates/ui/src/typography.rs) 导出的 `page_title`、`responsive_page_title`、`detail_title`、`card_heading`、`control_text`、`body_text`、`muted_text`、`meta_text`、`eyebrow_text`、`tabular_value`。
 
-### NSH 0.9.0 已知框架边界与适配规则
+### NSH 0.10.1 已知框架边界与适配规则
 
 | 框架行为 | 本仓强制适配规则 |
 |---|---|
