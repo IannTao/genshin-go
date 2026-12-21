@@ -810,7 +810,8 @@ fn native(registry: &mut Registry) {
         .register::<genshin_go_workbench::Workbench>()
         .module::<genshin_go_workbench::NativeSettings>()
         .module::<genshin_go_workbench::NativeAccount>()
-        .module::<genshin_go_workbench::NativeHomeGame>();
+        .module::<genshin_go_workbench::NativeHomeGame>()
+        .module::<genshin_go_workbench::NativePlugins>();
     #[cfg(target_os = "windows")]
     registry.module::<genshin_go_workbench::EncyclopediaBridge>();
     #[cfg(target_os = "windows")]

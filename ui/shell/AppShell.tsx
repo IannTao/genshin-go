@@ -35,6 +35,7 @@ import { BODY, CONTROL, META } from "../design/typography";
 import { AccountPage } from "../account/AccountPage";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
 import { GlobalNotificationBar } from "./notifications";
+import { PluginsPage } from "../plugins/PluginsPage";
 import { SettingsPage } from "./SettingsPage";
 import { UidContext } from "./uid";
 import { EncyclopediaPage } from "../encyclopedia/EncyclopediaPage";
@@ -561,7 +562,8 @@ export function AppShell() {
                     page() === "settings" ||
                     page() === "encyclopedia" ||
                     page() === "account" ||
-                    page() === "wishes"
+                    page() === "wishes" ||
+                    page() === "plugins"
                       ? "hidden"
                       : "visible",
                   pointerEvents:
@@ -570,7 +572,8 @@ export function AppShell() {
                     page() === "settings" ||
                     page() === "encyclopedia" ||
                     page() === "account" ||
-                    page() === "wishes"
+                    page() === "wishes" ||
+                    page() === "plugins"
                       ? "none"
                       : "auto",
                 }}
@@ -688,6 +691,22 @@ export function AppShell() {
                   collapsed={collapsed()}
                   active={() => page() === "wishes"}
                   onNavigate={navigate}
+                />
+              </View>
+              <View
+                testID="launcher-plugins-host"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "plugins" ? "flex" : "none",
+                }}
+              >
+                <PluginsPage
+                  active={() =>
+                    runtimeReady() && (page() === "plugins" || page() === "home")
+                  }
+                  collapsed={collapsed()}
                 />
               </View>
             </View>

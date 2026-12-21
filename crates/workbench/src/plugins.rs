@@ -6,6 +6,10 @@ pub(crate) use genshin_go_core::plugins::*;
 #[path = "plugins/tests.rs"]
 mod ui_tests;
 
+mod bridge;
+pub use bridge::NativePlugins;
+pub(crate) use bridge::{PluginsBridge, mount_notifications};
+
 use crate::error_text::{Notice, danger, notice_banner_with_id, status_notice_with_id};
 use crate::game_proxy::{
     AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, DisabledReason, GameProxyAccess,
@@ -201,8 +205,32 @@ impl PluginsSession {
         )
     }
 
-    fn is_plugin_enabled(&self, dir_name: &str) -> bool {
+    pub(crate) fn is_plugin_enabled(&self, dir_name: &str) -> bool {
         self.plugin_state.get().is_plugin_enabled(dir_name)
+    }
+
+    /// Enables or disables the master injection switch for the native bridge.
+    pub(crate) fn set_injection_enabled(&self, enabled: bool) {
+        if enabled {
+            if self.persist_state(|state| state.injection_enabled = true) {
+                self.refresh();
+            }
+        } else if self.persist_state(|state| state.injection_enabled = false) {
+            if !self.plugins.get_untracked().is_empty() {
+                self.plugins.set(Vec::new());
+            }
+            self.clear_plugin_settings();
+        }
+    }
+
+    /// Mirrors the direct-link archive draft for the native bridge.
+    pub(crate) fn set_acquire_url(&self, value: String) {
+        self.acquire_url.set(value);
+    }
+
+    /// Mirrors the local archive path draft for the native bridge.
+    pub(crate) fn set_acquire_local(&self, value: String) {
+        self.acquire_local.set(value);
     }
 
     fn persist_state(&self, update: impl FnOnce(&mut PluginState)) -> bool {

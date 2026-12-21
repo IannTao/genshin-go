@@ -1559,35 +1559,29 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
   expect(app.texts()).toContain("开启插件注入？");
 
-  await app.keyboard.press("enter");
+  await app.press("id:plugins-confirm-cancel");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(false);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
+  await app.wait(300);
 
-  await app.keyboard.press("enter");
+  // Keyboard focus, Enter/Escape and Tab trapping are verified in the real
+  // Windows window test; here the mouse path confirms the same destructive
+  // action only runs after explicit confirmation.
+  await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
-  await app.keyboard.press("escape");
-  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
-  expect(app.shows("id:plugins-management-area")).toBe(false);
-
-  await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
-  await app.keyboard.press("tab");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
-  expect(app.shows("id:plugins-management-area")).toBe(true);
+  await app.press("id:plugins-confirm-accept");
+  await app.waitUntil(() => app.shows("id:plugins-management-area"));
   expect(app.shows("id:plugins-open-folder")).toBe(true);
   expect(app.texts()).toContain("暂未发现游戏插件");
 
   const reopenedOn = await open(".", { width: 1040, height: 800 });
   await reopenedOn.press("id:nav-plugins");
-  expect(reopenedOn.shows("id:plugins-management-area")).toBe(true);
+  await reopenedOn.waitUntil(() => reopenedOn.shows("id:plugins-management-area"));
 
   await reopenedOn.press("id:plugins-injection-switch");
+  await reopenedOn.waitUntil(() => !reopenedOn.shows("id:plugins-management-area"));
   expect(reopenedOn.shows("id:plugins-confirm-dialog")).toBe(false);
-  expect(reopenedOn.shows("id:plugins-management-area")).toBe(false);
 
   const reopenedOff = await open(".", { width: 1040, height: 800 });
   await reopenedOff.press("id:nav-plugins");
@@ -1599,7 +1593,8 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   await app.press("id:nav-plugins");
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
-  expect(app.shows("id:plugins-management-area")).toBe(true);
+  await app.waitUntil(() => app.shows("id:plugins-management-area"));
+  await app.wait(300);
 
   // 预置仓库：夹具目录列出 .zip 资产，一键下载安装，独立开关默认开启。
   await app.press("id:plugins-get");
@@ -1610,6 +1605,7 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   await app.press("id:plugins-asset-install-0");
   await app.waitUntil(() => app.texts().some(t => t.startsWith("已安装「UnlockerIsland」")));
   await app.press("id:plugins-get-close");
+  await app.wait(300);
   expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
   expect(app.texts()).toContain("1.0.0");
   expect(app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor)
@@ -1625,6 +1621,7 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
 
   // 升级由单元测试覆盖配置值、追加节与淘汰节；此处仅验证端到端版本替换。
   await app.press("id:plugins-get-close");
+  await app.wait(300);
 
   // 本地导入：单层外置目录压缩包安装为独立插件。
   await app.press("id:plugins-get");
@@ -1657,6 +1654,86 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   expect(reopened.shows("id:plugin-card-FufuWrappedPlugin")).toBe(true);
   expect(reopened.viewStyle("id:plugin-toggle-FufuWrappedPlugin")?.backgroundColor)
     .toBe(reopened.viewStyle("id:plugins-injection-switch")?.backgroundColor);
+}, 60000);
+
+windowsTest("edits and persists dynamic plugin configuration values", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await app.press("id:nav-plugins");
+  if (!app.shows("id:plugins-management-area")) {
+    await app.press("id:plugins-injection-switch");
+    await app.press("id:plugins-confirm-accept");
+    await app.waitUntil(() => app.shows("id:plugins-management-area"));
+    await app.wait(300);
+  }
+  await app.press("id:plugins-get");
+  await app.waitUntil(() => app.shows("id:plugins-asset-0"), { timeout: 15000 });
+  await app.type("plugins-local-input", "tests/data/plugin-config-probe.zip");
+  await app.press("id:plugins-local-install");
+  await app.waitUntil(
+    () =>
+      app
+        .texts()
+        .some(
+          (text) =>
+            text.startsWith("已安装「ConfigProbe」") ||
+            text.startsWith("已更新「ConfigProbe」"),
+        ),
+    { timeout: 15000 },
+  );
+  await app.press("id:plugins-get-close");
+  await app.wait(300);
+  expect(app.shows("id:plugin-card-ConfigProbe")).toBe(true);
+
+  await app.press("id:plugin-settings-toggle-ConfigProbe");
+  expect(app.shows("id:plugin-settings-panel-ConfigProbe")).toBe(true);
+  expect(app.shows("id:plugin-settings-grid-ConfigProbe")).toBe(true);
+  expect(app.value("plugin-setting-input-ConfigProbe-0")).toBe("1.5");
+  expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("60");
+  expect(app.value("plugin-setting-input-ConfigProbe-4")).toBe("F1");
+  expect(app.value("plugin-setting-input-ConfigProbe-5")).toBe("默认文本");
+  const boolOnColor = app.viewStyle("id:plugin-setting-switch-ConfigProbe-1")?.backgroundColor;
+
+  // Numeric inputs sanitize characters and persist valid values in place.
+  await app.clear("plugin-setting-input-ConfigProbe-0");
+  await app.type("plugin-setting-input-ConfigProbe-0", "2.5x");
+  expect(app.value("plugin-setting-input-ConfigProbe-0")).toBe("2.5");
+  await app.press("id:plugin-setting-switch-ConfigProbe-1");
+  const boolOffColor = app.viewStyle("id:plugin-setting-switch-ConfigProbe-1")?.backgroundColor;
+  expect(boolOffColor).not.toBe(boolOnColor);
+  await app.clear("plugin-setting-input-ConfigProbe-2");
+  await app.type("plugin-setting-input-ConfigProbe-2", "120");
+  expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("120");
+
+  // Enum options open from the trigger and persist the chosen label/value.
+  await app.press("id:plugin-setting-select-ConfigProbe-3");
+  expect(app.shows("id:plugin-setting-popup-ConfigProbe-3")).toBe(true);
+  await app.press("id:plugin-setting-option-ConfigProbe-3-1");
+  expect(app.shows("id:plugin-setting-popup-ConfigProbe-3")).toBe(false);
+  expect(app.texts()).toContain("稳定");
+
+  await app.clear("plugin-setting-input-ConfigProbe-4");
+  await app.type("plugin-setting-input-ConfigProbe-4", "F2");
+  await app.clear("plugin-setting-input-ConfigProbe-5");
+  await app.type("plugin-setting-input-ConfigProbe-5", "自定义");
+
+  // Closing and reopening reloads the persisted configuration from disk.
+  await app.press("id:plugin-settings-toggle-ConfigProbe");
+  expect(app.shows("id:plugin-settings-panel-ConfigProbe")).toBe(false);
+  await app.press("id:plugin-settings-toggle-ConfigProbe");
+  expect(app.value("plugin-setting-input-ConfigProbe-0")).toBe("2.5");
+  expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("120");
+  expect(app.value("plugin-setting-input-ConfigProbe-4")).toBe("F2");
+  expect(app.value("plugin-setting-input-ConfigProbe-5")).toBe("自定义");
+  expect(app.texts()).toContain("稳定");
+  expect(app.viewStyle("id:plugin-setting-switch-ConfigProbe-1")?.backgroundColor)
+    .toBe(boolOffColor);
+
+  // An invalid numeric draft is never written and reverts on reload.
+  await app.clear("plugin-setting-input-ConfigProbe-2");
+  await app.type("plugin-setting-input-ConfigProbe-2", "-");
+  await app.press("id:plugin-settings-toggle-ConfigProbe");
+  await app.press("id:plugin-settings-toggle-ConfigProbe");
+  expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("120");
 }, 60000);
 
 windowsTest("clears only the chosen UID history through the confirmation dialog while preserving other UIDs and export files", async () => {
@@ -2093,12 +2170,15 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   if (!app.shows("id:plugins-management-area")) {
     await app.press("id:plugins-injection-switch");
     await app.press("id:plugins-confirm-accept");
+    await app.waitUntil(() => app.shows("id:plugins-management-area"));
+    await app.wait(300);
   }
   await app.press("id:plugins-get");
-  await app.waitUntil(() => app.shows("id:plugins-asset-0"));
+  await app.waitUntil(() => app.shows("id:plugins-asset-0"), { timeout: 15000 });
   await app.press("id:plugins-asset-install-0");
   await app.waitUntil(() => app.texts().some(t => t.includes("「UnlockerIsland」")));
   await app.press("id:plugins-get-close");
+  await app.wait(300);
   expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
   const onColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   if (app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor !== onColor) {
@@ -2113,7 +2193,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.press("id:nav-plugins");
   await app.press("id:plugin-toggle-FufuUnlockerIsland");
   await app.press("id:plugins-injection-switch");
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  await app.waitUntil(() => !app.shows("id:plugins-management-area"));
 
   await deleteUidHistoryOnAccount(app);
   await app.waitFor("已清除 UID 123450631 的本机历史记录");
@@ -2123,10 +2203,10 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 
   await app.press("id:nav-plugins");
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  await app.waitUntil(() => !app.shows("id:plugins-management-area"));
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
-  expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
+  await app.waitUntil(() => app.shows("id:plugin-card-FufuUnlockerIsland"));
   const offColor = app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor;
   expect(offColor).not.toBe(app.viewStyle("id:plugins-injection-switch")?.backgroundColor);
 }, 60000);

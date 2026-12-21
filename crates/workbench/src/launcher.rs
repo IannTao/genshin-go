@@ -945,6 +945,9 @@ struct BuildOptions {
     /// Whether the legacy Rust wishes panel stays in the workbench; the TSX
     /// shell renders wishes itself and consumes `wishes_bridge` instead.
     include_wishes_page: bool,
+    /// Whether the legacy Rust Plugins panel stays in the workbench; the TSX
+    /// shell renders Plugins itself and consumes `plugins_bridge` instead.
+    include_plugins_page: bool,
 }
 
 struct LibraryLinks {
@@ -1108,6 +1111,7 @@ struct BuiltWorkbench {
     home_game_bridge: Option<home_game_bridge::HomeGameBridge>,
     #[cfg(target_os = "windows")]
     wishes_bridge: Option<crate::wishes::bridge::WishesBridge>,
+    plugins_bridge: Option<crate::plugins::PluginsBridge>,
 }
 
 /// Renders the workbench content inside the declared main window.
@@ -1126,6 +1130,7 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         home_game_bridge: _,
         #[cfg(target_os = "windows")]
             wishes_bridge: _,
+        plugins_bridge: _,
     } = build_workbench(
         runtime,
         BuildOptions {
@@ -1133,6 +1138,7 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
             include_account_page: true,
             include_home_game_pages: true,
             include_wishes_page: true,
+            include_plugins_page: true,
             ..BuildOptions::default()
         },
     );
@@ -1181,6 +1187,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     let include_account_page = options.include_account_page;
     let include_home_game_pages = options.include_home_game_pages;
     let include_wishes_page = options.include_wishes_page;
+    let include_plugins_page = options.include_plugins_page;
     let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
@@ -1300,6 +1307,13 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
                 .is_none_or(crate::plugins::PluginsSession::is_builtin_agent_enabled)
         }),
     );
+    let plugins_bridge = if include_plugins_page {
+        None
+    } else {
+        desktop_ui
+            .as_ref()
+            .map(|ui| crate::plugins::PluginsBridge::new(ui.plugins.clone(), game_proxy.clone()))
+    };
     #[cfg(target_os = "windows")]
     let auto_wear = crate::presets::auto_wear::AutoWearSession::new(
         local_db.as_ref().ok().cloned(),
@@ -1386,6 +1400,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
             include_account_page,
             include_home_game_pages,
             include_wishes_page,
+            include_plugins_page,
         },
     );
     BuiltWorkbench {
@@ -1400,6 +1415,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         home_game_bridge,
         #[cfg(target_os = "windows")]
         wishes_bridge,
+        plugins_bridge,
     }
 }
 
@@ -1474,7 +1490,7 @@ fn sign_in_sessions(
 #[derive(Clone, Copy)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "the content root toggles five independent legacy page panels from one option set"
+    reason = "the content root toggles six independent legacy page panels from one option set"
 )]
 struct WorkbenchContentOptions {
     embed_encyclopedia: bool,
@@ -1482,6 +1498,7 @@ struct WorkbenchContentOptions {
     include_account_page: bool,
     include_home_game_pages: bool,
     include_wishes_page: bool,
+    include_plugins_page: bool,
 }
 
 #[expect(
@@ -1500,6 +1517,7 @@ fn workbench_content(
         include_account_page,
         include_home_game_pages,
         include_wishes_page,
+        include_plugins_page,
     } = options;
     let WorkbenchSession {
         page,
@@ -1639,7 +1657,7 @@ fn workbench_content(
             has_desktop,
         },
     ));
-    if let Some(ui) = desktop {
+    if include_plugins_page && let Some(ui) = desktop {
         let plugin_proxy = game_proxy;
         root = root.child(panel(page, Page::Plugins, appearance, move || {
             crate::plugins::section(&ui.plugins, &plugin_proxy, move || {

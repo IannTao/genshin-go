@@ -87,6 +87,7 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         home_game_bridge,
         #[cfg(target_os = "windows")]
         wishes_bridge,
+        plugins_bridge,
         ..
     } = build_workbench(
         runtime,
@@ -96,6 +97,7 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
             include_account_page: false,
             include_home_game_pages: false,
             include_wishes_page: false,
+            include_plugins_page: false,
         },
     );
     if let Some(bridge) = settings_bridge {
@@ -115,6 +117,10 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         bridge.install();
         crate::wishes::bridge::mount_notifications();
     }
+    if let Some(bridge) = plugins_bridge {
+        bridge.install();
+    }
+    crate::plugins::mount_notifications();
 
     // Keep the Rust keyboard manager's global keys out of TSX-owned pages:
     // while the embedded workbench is hidden, Tab/Enter/Space/arrows must
@@ -127,7 +133,8 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
                 && requested != "account"
                 && requested != "home"
                 && requested != "game"
-                && requested != "wishes",
+                && requested != "wishes"
+                && requested != "plugins",
         );
     });
 

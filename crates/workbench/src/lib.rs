@@ -44,6 +44,7 @@ mod inventory;
 mod item_icon;
 pub mod launcher;
 pub use launcher::{NativeHomeGame, NativeSettings, Workbench, WorkbenchEvent, WorkbenchProps};
+pub use plugins::NativePlugins;
 /// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
 pub mod local_db;
 /// Local, redacted file logging for the desktop launcher.
