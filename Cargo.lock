@@ -121,7 +121,7 @@ name = "auto-artifactarium"
 version = "1.4.0"
 dependencies = [
  "base64 0.23.1",
- "etherparse",
+ "etherparse 0.16.1",
  "kcp",
  "prost",
  "rand_mt",
@@ -813,6 +813,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "etherparse"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c78ea1640fbca18d7d2c7459be6db63705ca8cce8a18be4045f4ad7a1e7c4311"
+dependencies = [
+ "arrayvec",
+]
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1180,7 +1189,7 @@ dependencies = [
  "azure_core",
  "base64 0.23.1",
  "chrono",
- "etherparse",
+ "etherparse 0.21.1",
  "flate2",
  "futures-util",
  "genshin-data",
@@ -1216,7 +1225,7 @@ dependencies = [
  "auto-artifactarium",
  "base64 0.23.1",
  "chrono",
- "etherparse",
+ "etherparse 0.21.1",
  "futures-util",
  "genshin-go-core",
  "log",
