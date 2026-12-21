@@ -2,7 +2,7 @@
 
 use crate::tokens::FOCUS_RING;
 use nsh_core::{
-    element::{Input, KeyBindingHandle, OrderWatch, create_root, on_key_with_handle, watch_order},
+    element::{Input, OrderWatch, Owner, create_root, on_key_with, watch_order},
     keymap::When,
     prelude::*,
 };
@@ -79,7 +79,7 @@ struct FocusInner {
     next_modal: Cell<u64>,
     next_group: Cell<u64>,
     active: Cell<bool>,
-    key_bindings: RefCell<Vec<KeyBindingHandle>>,
+    bindings_owner: RefCell<Option<Owner>>,
 }
 
 /// Shared keyboard focus manager installed at the application root.
@@ -87,12 +87,8 @@ struct FocusInner {
 pub struct KeyboardFocus(Rc<FocusInner>);
 
 impl KeyboardFocus {
-    /// Installs the global `Tab`, `Shift+Tab`, `Enter`, and `Space` focus handlers in context.
+    /// Installs the global `Tab`, `Shift+Tab`, `Enter`, `Space`, and arrow focus handlers in context.
     #[must_use]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one place registers the six traversal and activation keys with shared state"
-    )]
     pub fn install() -> Self {
         let stops = Rc::new(RefCell::new(Vec::<FocusStop>::new()));
         let focused = signal(None::<u64>);
@@ -124,110 +120,132 @@ impl KeyboardFocus {
             next_modal: Cell::new(1),
             next_group: Cell::new(1),
             active: Cell::new(true),
-            key_bindings: RefCell::new(Vec::new()),
+            bindings_owner: RefCell::new(None),
         }));
         provide_context(manager.clone());
-        let forward = manager.clone();
-        let handle = on_key_with_handle(
-            "tab",
-            KeyOptions {
-                when: When::Always,
-                repeat: true,
-                ..KeyOptions::default()
-            },
-            move |_| {
-                if forward.0.active.get() {
-                    forward.step(false);
-                }
-            },
-        );
-        manager.0.key_bindings.borrow_mut().push(handle);
-        let backward = manager.clone();
-        let handle = on_key_with_handle(
-            "shift+tab",
-            KeyOptions {
-                when: When::Always,
-                repeat: true,
-                ..KeyOptions::default()
-            },
-            move |_| {
-                if backward.0.active.get() {
-                    backward.step(true);
-                }
-            },
-        );
-        manager.0.key_bindings.borrow_mut().push(handle);
-        let enter = manager.clone();
-        let handle = on_key_with_handle(
-            "enter",
-            KeyOptions {
-                when: When::NotEditing,
-                for_focus: true,
-                ..KeyOptions::default()
-            },
-            move |_| {
-                if enter.0.active.get() {
-                    enter.activate();
-                }
-            },
-        );
-        manager.0.key_bindings.borrow_mut().push(handle);
-        let space = manager.clone();
-        let handle = on_key_with_handle(
-            "space",
-            KeyOptions {
-                when: When::NotEditing,
-                for_focus: true,
-                ..KeyOptions::default()
-            },
-            move |_| {
-                if space.0.active.get() {
-                    space.activate();
-                }
-            },
-        );
-        manager.0.key_bindings.borrow_mut().push(handle);
-        let left = manager.clone();
-        let handle = on_key_with_handle(
-            "left",
-            KeyOptions {
-                when: When::NotEditing,
-                for_focus: true,
-                repeat: true,
-                ..KeyOptions::default()
-            },
-            move |_| {
-                if left.0.active.get() {
-                    left.step_group(true);
-                }
-            },
-        );
-        manager.0.key_bindings.borrow_mut().push(handle);
-        let right = manager.clone();
-        let handle = on_key_with_handle(
-            "right",
-            KeyOptions {
-                when: When::NotEditing,
-                for_focus: true,
-                repeat: true,
-                ..KeyOptions::default()
-            },
-            move |_| {
-                if right.0.active.get() {
-                    right.step_group(false);
-                }
-            },
-        );
-        manager.0.key_bindings.borrow_mut().push(handle);
+        manager.install_bindings();
+        let weak = Rc::downgrade(&manager.0);
+        cleanup(move || {
+            if let Some(inner) = weak.upgrade()
+                && let Some(owner) = inner.bindings_owner.borrow_mut().take()
+            {
+                owner.dispose();
+            }
+        });
         manager
+    }
+
+    /// Installs the global traversal and activation bindings in their own
+    /// owner, so [`Self::set_active`] can remove them entirely from TSX pages.
+    fn install_bindings(&self) {
+        if self.0.bindings_owner.borrow().is_some() {
+            return;
+        }
+        let forward = self.clone();
+        let backward = self.clone();
+        let enter = self.clone();
+        let space = self.clone();
+        let left = self.clone();
+        let right = self.clone();
+        let (owner, ()) = create_root(move || {
+            on_key_with(
+                "tab",
+                KeyOptions {
+                    when: When::Always,
+                    repeat: true,
+                    ..KeyOptions::default()
+                },
+                move |_| {
+                    if forward.0.active.get() {
+                        forward.step(false);
+                    }
+                },
+            );
+            on_key_with(
+                "shift+tab",
+                KeyOptions {
+                    when: When::Always,
+                    repeat: true,
+                    ..KeyOptions::default()
+                },
+                move |_| {
+                    if backward.0.active.get() {
+                        backward.step(true);
+                    }
+                },
+            );
+            on_key_with(
+                "enter",
+                KeyOptions {
+                    when: When::NotEditing,
+                    for_focus: true,
+                    ..KeyOptions::default()
+                },
+                move |_| {
+                    if enter.0.active.get() {
+                        enter.activate();
+                    }
+                },
+            );
+            on_key_with(
+                "space",
+                KeyOptions {
+                    when: When::NotEditing,
+                    for_focus: true,
+                    ..KeyOptions::default()
+                },
+                move |_| {
+                    if space.0.active.get() {
+                        space.activate();
+                    }
+                },
+            );
+            on_key_with(
+                "left",
+                KeyOptions {
+                    when: When::NotEditing,
+                    for_focus: true,
+                    repeat: true,
+                    ..KeyOptions::default()
+                },
+                move |_| {
+                    if left.0.active.get() {
+                        left.step_group(true);
+                    }
+                },
+            );
+            on_key_with(
+                "right",
+                KeyOptions {
+                    when: When::NotEditing,
+                    for_focus: true,
+                    repeat: true,
+                    ..KeyOptions::default()
+                },
+                move |_| {
+                    if right.0.active.get() {
+                        right.step_group(false);
+                    }
+                },
+            );
+        });
+        *self.0.bindings_owner.borrow_mut() = Some(owner);
+    }
+
+    fn remove_bindings(&self) {
+        if let Some(owner) = self.0.bindings_owner.borrow_mut().take() {
+            owner.dispose();
+        }
     }
 
     /// Lets the keys go through to the surface in front while this manager's
     /// Rust views are hidden, and takes them again when they show.
     pub fn set_active(&self, active: bool) {
         self.0.active.set(active);
-        for handle in self.0.key_bindings.borrow().iter() {
-            handle.set_pass_through(!active);
+        if active {
+            self.install_bindings();
+        } else {
+            self.remove_bindings();
         }
     }
 

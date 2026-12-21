@@ -22,6 +22,18 @@ pub(crate) fn file_button_labeled(
     button(label.into(), json_file_action(format, on_pick))
 }
 
+/// Opens the system JSON file picker and awaits the first chosen path.
+pub(crate) async fn pick_json_path(format: &'static str) -> Result<Option<PathBuf>, String> {
+    let request = pick_paths(
+        OpenDialog::files()
+            .title(format!("选择 {format} JSON 文件"))
+            .filter(FileFilter::new(format!("{format} JSON"), ["json"])),
+    );
+    request
+        .await
+        .map(|paths| paths.and_then(|paths| paths.into_iter().next()))
+}
+
 /// Builds the JSON file-picker action shared by file buttons and guided CTAs.
 pub(crate) fn json_file_action(
     format: &'static str,

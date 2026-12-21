@@ -4,7 +4,7 @@
 //! accessibility) with the single semantic palette in `./tokens`.
 
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { Image, Text, View, colorScheme, reduceMotion } from "nsh";
+import { Image, Scroll, Text, View, colorScheme, effect, keymap, reduceMotion } from "nsh";
 import { Button as BaseButton, Dialog, Switch as BaseSwitch, Tooltip } from "nsh/base";
 import {
   ICON_ALERT_CIRCLE,
@@ -104,12 +104,14 @@ export function Button(props: {
   testID?: string;
   accessibilityLabel?: string;
   tooltip?: string;
+  controlRef?: (node: ViewRef | null) => void;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
   children?: JSX.Element;
 }) {
   return (
     <BaseButton
+      ref={props.controlRef}
       testID={props.testID}
       disabled={props.disabled}
       selected={props.selected}
@@ -525,6 +527,7 @@ export function AlertBanner(props: {
 export function ProgressBar(props: {
   value: number;
   tone?: "accent" | "warning";
+  label?: string;
   testID?: string;
 }) {
   const clamped = Math.min(1, Math.max(0, Number.isFinite(props.value) ? props.value : 0));
@@ -532,7 +535,7 @@ export function ProgressBar(props: {
     <View
       testID={props.testID}
       role="progressbar"
-      accessibilityLabel="进度"
+      accessibilityLabel={props.label ?? "进度"}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}
       style={{
         width: "100%",
@@ -878,6 +881,153 @@ export function FormRow(props: {
  * focuses the safe Cancel button first, cancels on Escape/Enter by default,
  * and restores focus to the trigger when it closes.
  */
+/** Shared modal shell for content dialogs outside the high-risk confirm flow. */
+export function ModalDialog(props: {
+  open: boolean;
+  title: string;
+  testID?: string;
+  cardTestID?: string;
+  cancelLabel?: string;
+  cancelTestID?: string;
+  maxWidth?: number;
+  restoreFocus?: () => void;
+  onCancel: () => void;
+  children?: JSX.Element;
+  footer?: JSX.Element;
+}) {
+  const cancelLabel = props.cancelLabel ?? "取消";
+  const refs: Array<ViewRef | null> = [];
+  effect(() => {
+    if (!props.open) return;
+    const cancel = refs[0];
+    if (cancel) cancel.focus();
+    return () => {
+      props.restoreFocus?.();
+    };
+  });
+  return (
+    <Dialog
+      testID={props.testID}
+      open={props.open}
+      role="dialog"
+      accessibilityLabel={props.title}
+      closeOnEscape
+      closeOnBackdropPress={false}
+      autoFocus
+      animation={reduceMotion() ? "none" : "fade"}
+      backdropStyle={{ backgroundColor: p().dialogBackdrop, opacity: 0.45 }}
+      style={{
+        margin: "auto",
+        width: props.maxWidth ?? 560,
+        maxWidth: "100%",
+        maxHeight: "92%",
+        gap: SPACE_4,
+        padding: SPACE_6,
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: p().border,
+        backgroundColor: p().dialogSurface,
+      }}
+      onOpenChange={({ open }) => {
+        if (!open) props.onCancel();
+      }}
+    >
+      <View
+        testID={props.cardTestID}
+        style={{
+          width: "100%",
+          minWidth: 0,
+          minHeight: 0,
+          flexShrink: 1,
+          gap: SPACE_3,
+        }}
+      >
+        <Text
+          role="header"
+          style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}
+        >
+          {props.title}
+        </Text>
+        <Scroll
+          testID={props.cardTestID ? `${props.cardTestID}-scroll` : undefined}
+          style={{ width: "100%", minWidth: 0, minHeight: 0, flexShrink: 1 }}
+        >
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>{props.children}</View>
+        </Scroll>
+        <View
+          style={{
+            width: "100%",
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: SPACE_2,
+          }}
+        >
+          <Button
+            label={cancelLabel}
+            variant="secondary"
+            testID={props.cancelTestID}
+            controlRef={(node) => {
+              refs[0] = node;
+            }}
+            onPress={props.onCancel}
+          />
+          {props.footer}
+        </View>
+      </View>
+    </Dialog>
+  );
+}
+
+/** Empty or unavailable state card with a title, explanation and optional action. */
+export function EmptyState(props: {
+  testID?: string;
+  title: string;
+  message: string;
+  action?: JSX.Element;
+}) {
+  return (
+    <Card
+      testID={props.testID}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        padding: SPACE_4,
+        gap: SPACE_3,
+        alignItems: "flex-start",
+      }}
+    >
+      <Text
+        style={{
+          width: "100%",
+          minWidth: 0,
+          fontSize: CARD_HEADING,
+          fontWeight: "600",
+          color: p().ink,
+        }}
+      >
+        {props.title}
+      </Text>
+      <Text
+        style={{
+          width: "100%",
+          minWidth: 0,
+          fontSize: BODY,
+          color: p().mutedInk,
+        }}
+      >
+        {props.message}
+      </Text>
+      {props.action ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
+          {props.action}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 export function ConfirmDialog(props: {
   open: boolean;
   title: string;
@@ -892,10 +1042,40 @@ export function ConfirmDialog(props: {
   confirmDisabled?: boolean;
   width?: number;
   children?: JSX.Element;
+  restoreFocus?: () => void;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const cancelLabel = props.cancelLabel ?? "取消";
+  const refs: Array<ViewRef | null> = [];
+  effect(() => {
+    if (!props.open) return;
+    let active = 0;
+    const focusActive = () => {
+      const target = refs[active];
+      if (target) target.focus();
+    };
+    focusActive();
+    const cycle = () => {
+      active = props.confirmDisabled ? 0 : active === 0 ? 1 : 0;
+      focusActive();
+    };
+    const removeTab = keymap.bind("tab", cycle, {
+      when: "notEditing",
+      repeat: true,
+      scope: "app",
+    });
+    const removeShiftTab = keymap.bind("shift+tab", cycle, {
+      when: "notEditing",
+      repeat: true,
+      scope: "app",
+    });
+    return () => {
+      removeTab();
+      removeShiftTab();
+      props.restoreFocus?.();
+    };
+  });
   const body = (
     <>
       <View style={{ gap: SPACE_2, minWidth: 0 }}>
@@ -924,6 +1104,9 @@ export function ConfirmDialog(props: {
           testID={
             props.cancelTestID ?? (props.testID ? `${props.testID}-cancel` : undefined)
           }
+          controlRef={(node) => {
+            refs[0] = node;
+          }}
           onPress={props.onCancel}
         />
         <Button
@@ -933,6 +1116,9 @@ export function ConfirmDialog(props: {
           testID={
             props.confirmTestID ?? (props.testID ? `${props.testID}-confirm` : undefined)
           }
+          controlRef={(node) => {
+            refs[1] = node;
+          }}
           onPress={props.onConfirm}
         />
       </View>

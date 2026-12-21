@@ -1,0 +1,66 @@
+//! Thin typed wrapper around the Rust `InventoryBridge` native module.
+
+import { InventoryBridge } from "genshin-go/native";
+import type {
+  InventoryBrowseResponse,
+  InventoryIconRequest,
+  InventoryImportCommitResponse,
+  InventoryImportPreviewResponse,
+  InventoryImportReadResponse,
+  InventoryNotice,
+  InventoryPickResponse,
+} from "./types";
+
+export interface InventoryBrowseRequest {
+  category: string;
+  order: string;
+  query: string;
+  page: number;
+  pageSize?: number;
+  selectedIndex: number;
+  historyPage: number;
+}
+
+export function browseInventory(request: InventoryBrowseRequest): InventoryBrowseResponse {
+  return InventoryBridge.browse(request) as InventoryBrowseResponse;
+}
+
+export function loadInventoryIcon(request: InventoryIconRequest): Promise<string | null> {
+  return InventoryBridge.icon(request) as Promise<string | null>;
+}
+
+export function pickInventoryFile(kind: "inventory" | "uiaf"): Promise<InventoryPickResponse> {
+  return InventoryBridge.pickFile(kind) as Promise<InventoryPickResponse>;
+}
+
+export function readInventoryImport(path: string): InventoryImportReadResponse {
+  return InventoryBridge.readImport({ path }) as InventoryImportReadResponse;
+}
+
+export function previewInventoryImport(request: {
+  token: number;
+  uid: string;
+  timestamp: string;
+  omittedConfirmed: boolean;
+}): InventoryImportPreviewResponse {
+  return InventoryBridge.previewImport(request) as InventoryImportPreviewResponse;
+}
+
+export function commitInventoryImport(request: {
+  token: number;
+  previewToken: number;
+}): Promise<InventoryImportCommitResponse> {
+  return InventoryBridge.commitImport(request) as Promise<InventoryImportCommitResponse>;
+}
+
+export function cancelInventoryImport(): { message?: InventoryNotice | null } {
+  return InventoryBridge.cancelImport() as { message?: InventoryNotice | null };
+}
+
+export function syncInventoryMaterials(): Promise<InventoryImportCommitResponse> {
+  return InventoryBridge.syncMaterials() as Promise<InventoryImportCommitResponse>;
+}
+
+export function cancelInventorySync(): { message?: InventoryNotice | null } {
+  return InventoryBridge.cancelSync() as { message?: InventoryNotice | null };
+}

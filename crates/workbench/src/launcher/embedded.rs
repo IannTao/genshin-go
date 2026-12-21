@@ -98,6 +98,7 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
             include_home_game_pages: false,
             include_wishes_page: false,
             include_plugins_page: false,
+            embed_data_pages: false,
         },
     );
     if let Some(bridge) = settings_bridge {
@@ -134,7 +135,9 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
                 && requested != "home"
                 && requested != "game"
                 && requested != "wishes"
-                && requested != "plugins",
+                && requested != "plugins"
+                && requested != "inventory"
+                && requested != "achievements",
         );
     });
 

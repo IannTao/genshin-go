@@ -1,0 +1,12 @@
+{
+  "format": "GOOD",
+  "version": 3,
+  "source": "Test-Export",
+  "metadata": {
+    "uid": "123450901",
+    "capturedAt": "2026-10-10T08:00:00+08:00"
+  },
+  "materials": {
+    "Mora": 500
+  }
+}

@@ -80,9 +80,12 @@ fn native(registry: &mut Registry) {
         std::process::exit(code);
     }
     #[cfg(target_os = "windows")]
-    registry.module::<genshin_go_workbench::EncyclopediaBridge>();
-    #[cfg(target_os = "windows")]
-    registry.module::<genshin_go_workbench::NativeWishes>();
+    {
+        registry.module::<genshin_go_workbench::EncyclopediaBridge>();
+        registry.module::<genshin_go_workbench::InventoryBridge>();
+        registry.module::<genshin_go_workbench::AchievementsBridge>();
+        registry.module::<genshin_go_workbench::NativeWishes>();
+    }
     registry
         .register::<App>()
         .register::<Workbench>()

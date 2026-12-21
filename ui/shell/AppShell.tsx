@@ -38,8 +38,10 @@ import { GlobalNotificationBar } from "./notifications";
 import { PluginsPage } from "../plugins/PluginsPage";
 import { SettingsPage } from "./SettingsPage";
 import { UidContext } from "./uid";
+import { AchievementsPage } from "../achievements/AchievementsPage";
 import { EncyclopediaPage } from "../encyclopedia/EncyclopediaPage";
 import { WishesPage } from "../wishes/WishesPage";
+import { InventoryPage } from "../inventory/InventoryPage";
 import {
   EncyclopediaNavigationContext,
   registerEncyclopediaNavigation,
@@ -563,7 +565,9 @@ export function AppShell() {
                     page() === "encyclopedia" ||
                     page() === "account" ||
                     page() === "wishes" ||
-                    page() === "plugins"
+                    page() === "plugins" ||
+                    page() === "inventory" ||
+                    page() === "achievements"
                       ? "hidden"
                       : "visible",
                   pointerEvents:
@@ -573,7 +577,9 @@ export function AppShell() {
                     page() === "encyclopedia" ||
                     page() === "account" ||
                     page() === "wishes" ||
-                    page() === "plugins"
+                    page() === "plugins" ||
+                    page() === "inventory" ||
+                    page() === "achievements"
                       ? "none"
                       : "auto",
                 }}
@@ -623,6 +629,34 @@ export function AppShell() {
                       { trailName: name },
                     );
                   }}
+                />
+              </View>
+              <View
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "inventory" ? "flex" : "none",
+                }}
+              >
+                <InventoryPage
+                  active={() => page() === "inventory"}
+                  uid={() => uid()}
+                  onOpenAccount={() => navigate("account")}
+                />
+              </View>
+              <View
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "achievements" ? "flex" : "none",
+                }}
+              >
+                <AchievementsPage
+                  active={() => page() === "achievements"}
+                  uid={() => uid()}
+                  onOpenAccount={() => navigate("account")}
                 />
               </View>
               <If when={page() === "encyclopedia"}>

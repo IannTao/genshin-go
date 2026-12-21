@@ -2,6 +2,7 @@
 
 pub(crate) use genshin_go_core::inventory::*;
 
+pub(crate) mod bridge;
 mod ui;
 
 use crate::{launcher::MiyoushePort, local_db::LocalDb, profile::Profile};

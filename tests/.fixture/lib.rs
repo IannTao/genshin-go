@@ -813,9 +813,12 @@ fn native(registry: &mut Registry) {
         .module::<genshin_go_workbench::NativeHomeGame>()
         .module::<genshin_go_workbench::NativePlugins>();
     #[cfg(target_os = "windows")]
-    registry.module::<genshin_go_workbench::EncyclopediaBridge>();
-    #[cfg(target_os = "windows")]
-    registry.module::<genshin_go_workbench::NativeWishes>();
+    {
+        registry.module::<genshin_go_workbench::EncyclopediaBridge>();
+        registry.module::<genshin_go_workbench::InventoryBridge>();
+        registry.module::<genshin_go_workbench::AchievementsBridge>();
+        registry.module::<genshin_go_workbench::NativeWishes>();
+    }
 }
 
 /// The isolated application environment for launcher interaction tests.

@@ -1,0 +1,69 @@
+{
+  "format": "GOOD",
+  "version": 3,
+  "source": "Test-Export",
+  "metadata": {
+    "uid": "123450901",
+    "capturedAt": "2026-10-09T08:00:00+08:00"
+  },
+  "weapons": [
+    {
+      "key": "DullBlade",
+      "level": 20,
+      "ascension": 1,
+      "refinement": 1,
+      "location": null,
+      "lock": false
+    },
+    {
+      "key": "Absolution",
+      "level": 60,
+      "ascension": 3,
+      "refinement": 1,
+      "location": "Traveler",
+      "lock": true
+    },
+    {
+      "key": "AmosBow",
+      "level": 70,
+      "ascension": 4,
+      "refinement": 1,
+      "location": null,
+      "lock": false
+    },
+    {
+      "key": "UnknownFutureWeapon",
+      "level": 1,
+      "ascension": 0,
+      "refinement": 1,
+      "location": null,
+      "lock": false
+    }
+  ],
+  "artifacts": [
+    {
+      "setKey": "GladiatorsFinale",
+      "slotKey": "flower",
+      "rarity": 5,
+      "mainStatKey": "hp",
+      "level": 20,
+      "substats": [
+        { "key": "critRate_", "value": 6.6 }
+      ],
+      "location": "Traveler",
+      "lock": true
+    },
+    {
+      "setKey": "UnknownFutureSet",
+      "slotKey": "plume",
+      "rarity": 4,
+      "mainStatKey": "atk",
+      "level": 8,
+      "substats": []
+    }
+  ],
+  "materials": {
+    "Mora": 100,
+    "UnknownMaterial": 7
+  }
+}

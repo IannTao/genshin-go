@@ -1,3 +1,4 @@
+pub(crate) mod bridge;
 mod progress;
 pub(crate) use genshin_go_core::achievements::*;
 

@@ -8,6 +8,8 @@ pub use accounts::NativeAccount;
 #[cfg(target_os = "windows")]
 mod achievements;
 #[cfg(target_os = "windows")]
+pub use achievements::bridge::AchievementsBridge;
+#[cfg(target_os = "windows")]
 mod app_update;
 mod app_version;
 #[cfg(target_os = "windows")]
@@ -40,6 +42,8 @@ mod image_cache;
 mod instance;
 #[cfg(target_os = "windows")]
 mod inventory;
+#[cfg(target_os = "windows")]
+pub use inventory::bridge::InventoryBridge;
 #[cfg(target_os = "windows")]
 mod item_icon;
 pub mod launcher;

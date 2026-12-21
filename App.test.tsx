@@ -1064,6 +1064,77 @@ windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry poin
   expect(app.texts()).toContain("只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。");
 }, 60000);
 
+windowsTest("browses imported inventory snapshots, links details and returns to the same category", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await createUidSpace(app, "123450901");
+  await app.press("背包仓库");
+  expect(app.texts()).toContain("暂无背包快照");
+  await app.press("id:inventory-import-toggle");
+  await app.type("inventory-file", "tests/data/good-v3-inventory.json");
+  await app.press("id:inventory-import-read");
+  expect(app.texts()).toContain("来源：导入的背包快照文件");
+  expect(app.texts().some(t => t.includes("文件声明游戏 UID：123450901"))).toBe(true);
+  expect(app.texts().some(t => t.includes("采集时间：2026-10-09 08:00（UTC+8）"))).toBe(true);
+  expect(app.texts()).toContain("时区：UTC+8");
+  expect(app.texts()).toContain("覆盖类别：武器、圣遗物、材料");
+  await app.press("id:inventory-import-preview-123450901");
+  expect(
+    app.texts().some(t => t.includes("UID 123450901 · 武器 4 件 · 圣遗物 2 件 · 材料 2 种")),
+  ).toBe(true);
+  expect(app.texts()).toContain("待导入采集时间：2026-10-09 08:00（UTC+8）");
+  await app.press("id:inventory-import-confirm");
+  expect(
+    app.texts().some(t => t.startsWith("已导入 UID 123450901 的背包快照。导入前备份：")),
+  ).toBe(true);
+  expect(app.shows("id:inventory-status-strip >> text:导入的背包快照文件")).toBe(true);
+  expect(app.shows("id:inventory-stale-badge")).toBe(true);
+  expect(app.texts()).toContain("武器 · 共 4 项 · 第 1/1 页 · 品质");
+  expect(app.texts()).toContain("赦罪");
+  expect(app.shows("id:inventory-list >> text:未识别的物品")).toBe(true);
+  expect(app.shows("id:inventory-list >> text:暂无对应资料")).toBe(true);
+
+  await app.type("inventory-search", "弓");
+  expect(app.texts()).toContain("武器 · 共 1 项 · 第 1/1 页 · 品质");
+  expect(app.shows("id:inventory-list >> text:阿莫斯之弓")).toBe(true);
+  await app.clear("inventory-search");
+  await app.press("id:inventory-sort-name");
+  expect(app.texts().some(t => t.includes("名称"))).toBe(true);
+
+  await app.press("id:inventory-category-artifacts");
+  expect(app.texts()).toContain("圣遗物 · 共 2 项 · 第 1/1 页 · 名称");
+  expect(app.shows("id:inventory-list >> text:角斗士的终幕礼")).toBe(true);
+  expect(app.texts().some(t => t.includes("装备于 旅行者"))).toBe(true);
+  expect(app.texts().some(t => t.includes("Traveler"))).toBe(false);
+  await app.press("id:inventory-artifact-link-gladiatorsfinale-0");
+  expect(app.shows("id:encyclopedia-detail-artifact-sets-gladiatorsfinale")).toBe(true);
+  expect(app.shows("id:encyclopedia-detail-trail >> text:背包仓库")).toBe(true);
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
+  expect(app.texts()).toContain("圣遗物 · 共 2 项 · 第 1/1 页 · 名称");
+  expect(app.shows("id:inventory-list >> text:角斗士的终幕礼")).toBe(true);
+
+  await app.press("id:inventory-category-materials");
+  expect(app.texts()).toContain("材料 · 共 2 项 · 第 1/1 页 · 名称");
+  expect(app.texts()).toContain("摩拉");
+  expect(app.texts()).toContain("数量 100");
+  await app.clear("inventory-file");
+  await app.type("inventory-file", "tests/data/good-v3-inventory-later.json");
+  await app.press("id:inventory-import-read");
+  expect(app.texts()).toContain("覆盖类别：材料");
+  await app.press("id:inventory-import-preview-123450901");
+  await app.press("id:inventory-import-confirm");
+  expect(app.texts()).toContain("材料 · 共 1 项 · 第 1/1 页 · 名称");
+  expect(app.texts()).toContain("数量 500");
+  expect(app.shows("id:inventory-history-toggle")).toBe(true);
+  await app.press("id:inventory-history-toggle");
+  expect(app.shows("id:inventory-history-panel")).toBe(true);
+  await app.press("id:inventory-history-1");
+  expect(app.texts()).toContain("数量 100");
+  expect(app.texts()).toContain("2026-10-09 08:00（UTC+8）");
+  await app.press("id:inventory-history-0");
+  expect(app.texts()).toContain("数量 500");
+}, 60000);
+
 test("opens the launcher home and reaches installation controls", async () => {
   const app = await open(".");
   expect(app.texts()).toContain("Windows · 国服官服");
@@ -1111,6 +1182,22 @@ windowsTest("opens a separate achievement tab from the launcher sidebar", async 
   expect(app.texts()).not.toContain("读取 UIAF 文件");
   expect(app.texts()).not.toContain("读取 UIGF 文件");
 });
+
+windowsTest("opens achievement details from the achievement page and returns to its search state", async () => {
+  const app = await open(".", { width: 1040, height: 720 });
+  await createUidSpace(app, "123450921");
+  await app.press("成就管理");
+  await app.type("achievement-search", "寒冬的冒险家·其二");
+  expect(app.shows("id:achievement-row-86102")).toBe(true);
+  await app.press("id:achievement-row-link-86102");
+  expect(app.shows("id:encyclopedia-detail-achievements-86102")).toBe(true);
+  expect(app.shows("id:encyclopedia-detail-trail >> text:成就管理")).toBe(true);
+  expect(app.texts().join("\n")).toContain("成就");
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:launcher-page-title >> text:成就管理")).toBe(true);
+  expect(app.shows("id:achievement-row-86102")).toBe(true);
+  expect(app.shows("id:achievement-row-80001")).toBe(false);
+}, 60000);
 
 windowsTest("saves and clears manual achievement progress by UID without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
