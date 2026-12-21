@@ -38,6 +38,7 @@ import { GlobalNotificationBar } from "./notifications";
 import { SettingsPage } from "./SettingsPage";
 import { UidContext } from "./uid";
 import { EncyclopediaPage } from "../encyclopedia/EncyclopediaPage";
+import { WishesPage } from "../wishes/WishesPage";
 import {
   EncyclopediaNavigationContext,
   registerEncyclopediaNavigation,
@@ -559,7 +560,8 @@ export function AppShell() {
                     page() === "game" ||
                     page() === "settings" ||
                     page() === "encyclopedia" ||
-                    page() === "account"
+                    page() === "account" ||
+                    page() === "wishes"
                       ? "hidden"
                       : "visible",
                   pointerEvents:
@@ -567,7 +569,8 @@ export function AppShell() {
                     page() === "game" ||
                     page() === "settings" ||
                     page() === "encyclopedia" ||
-                    page() === "account"
+                    page() === "account" ||
+                    page() === "wishes"
                       ? "none"
                       : "auto",
                 }}
@@ -670,6 +673,21 @@ export function AppShell() {
                 <GamePage
                   active={() => runtimeReady() && page() === "game"}
                   collapsed={collapsed()}
+                />
+              </View>
+              <View
+                testID="launcher-wishes-host"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "wishes" ? "flex" : "none",
+                }}
+              >
+                <WishesPage
+                  collapsed={collapsed()}
+                  active={() => page() === "wishes"}
+                  onNavigate={navigate}
                 />
               </View>
             </View>

@@ -924,6 +924,10 @@ fn open_library(app_data: &Result<AppDataDir, String>) -> Option<LibraryServices
 }
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field names one independent legacy page panel kept for the Rust root"
+)]
 struct BuildOptions {
     /// When set, the legacy Rust encyclopedia panel is omitted and cross-page
     /// library links route to the TSX page through this callback instead.
@@ -938,6 +942,9 @@ struct BuildOptions {
     /// workbench; the TSX shell renders them itself and consumes
     /// `home_game_bridge` instead.
     include_home_game_pages: bool,
+    /// Whether the legacy Rust wishes panel stays in the workbench; the TSX
+    /// shell renders wishes itself and consumes `wishes_bridge` instead.
+    include_wishes_page: bool,
 }
 
 struct LibraryLinks {
@@ -1099,6 +1106,8 @@ struct BuiltWorkbench {
     settings_bridge: Option<SettingsBridge>,
     account_bridge: Option<crate::accounts::AccountBridge>,
     home_game_bridge: Option<home_game_bridge::HomeGameBridge>,
+    #[cfg(target_os = "windows")]
+    wishes_bridge: Option<crate::wishes::bridge::WishesBridge>,
 }
 
 /// Renders the workbench content inside the declared main window.
@@ -1115,12 +1124,15 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         settings_bridge: _,
         account_bridge: _,
         home_game_bridge: _,
+        #[cfg(target_os = "windows")]
+            wishes_bridge: _,
     } = build_workbench(
         runtime,
         BuildOptions {
             include_settings_page: true,
             include_account_page: true,
             include_home_game_pages: true,
+            include_wishes_page: true,
             ..BuildOptions::default()
         },
     );
@@ -1168,6 +1180,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     let include_settings_page = options.include_settings_page;
     let include_account_page = options.include_account_page;
     let include_home_game_pages = options.include_home_game_pages;
+    let include_wishes_page = options.include_wishes_page;
     let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
@@ -1222,6 +1235,18 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         None
     } else {
         Some(SettingsBridge::new(settings.clone(), desktop_host.clone()))
+    };
+    #[cfg(target_os = "windows")]
+    let wishes_bridge = if include_wishes_page {
+        None
+    } else {
+        Some(crate::wishes::bridge::WishesBridge::new(
+            local_db.clone(),
+            profile,
+            revisions.wishes,
+            encyclopedia.clone(),
+            image_cache.clone(),
+        ))
     };
     settings
         .preferences()
@@ -1360,6 +1385,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
             include_settings_page,
             include_account_page,
             include_home_game_pages,
+            include_wishes_page,
         },
     );
     BuiltWorkbench {
@@ -1372,6 +1398,8 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         settings_bridge,
         account_bridge,
         home_game_bridge,
+        #[cfg(target_os = "windows")]
+        wishes_bridge,
     }
 }
 
@@ -1446,13 +1474,14 @@ fn sign_in_sessions(
 #[derive(Clone, Copy)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "the content root toggles four independent legacy page panels from one option set"
+    reason = "the content root toggles five independent legacy page panels from one option set"
 )]
 struct WorkbenchContentOptions {
     embed_encyclopedia: bool,
     include_settings_page: bool,
     include_account_page: bool,
     include_home_game_pages: bool,
+    include_wishes_page: bool,
 }
 
 #[expect(
@@ -1470,6 +1499,7 @@ fn workbench_content(
         include_settings_page,
         include_account_page,
         include_home_game_pages,
+        include_wishes_page,
     } = options;
     let WorkbenchSession {
         page,
@@ -1513,10 +1543,11 @@ fn workbench_content(
         image_cache.clone(),
         miyoushe.clone(),
         &library.open,
+        include_wishes_page,
     );
     #[cfg(not(target_os = "windows"))]
     let records: [Scroll; 0] = {
-        let _ = (local_db, miyoushe);
+        let _ = (local_db, miyoushe, include_wishes_page);
         []
     };
     let settings = include_settings_page.then(|| {
@@ -1753,7 +1784,8 @@ fn record_pages(
     image_cache: Option<crate::image_cache::ImageCache>,
     miyoushe: Rc<dyn MiyoushePort>,
     library_open: &Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
-) -> [Scroll; 3] {
+    include_wishes_page: bool,
+) -> Vec<Scroll> {
     let inventory_db = (*local_db).clone();
     let inventory_opened = signal(false);
     effect(move || {
@@ -1777,8 +1809,9 @@ fn record_pages(
         Rc::new(move |entry| library_open(Page::Inventory, entry))
             as Rc<dyn Fn(crate::encyclopedia::EntryRef)>
     };
-    [
-        panel(page, Page::Wishes, appearance, move || {
+    let mut pages = Vec::with_capacity(3);
+    if include_wishes_page {
+        pages.push(panel(page, Page::Wishes, appearance, move || {
             crate::wishes::section(crate::wishes::WishesContext {
                 db: wishes_db,
                 profile,
@@ -1789,33 +1822,34 @@ fn record_pages(
                 image_cache: wishes_image_cache,
                 open_library: wishes_library_open,
             })
-        }),
-        panel(page, Page::Inventory, appearance, move || {
-            when(
-                move || inventory_opened.get(),
-                move || {
-                    crate::inventory::section(crate::inventory::InventoryContext {
-                        db: inventory_db.clone(),
-                        profile,
-                        revision: revisions.inventory,
-                        encyclopedia: inventory_encyclopedia.clone(),
-                        image_cache: inventory_image_cache.clone(),
-                        miyoushe: miyoushe.clone(),
-                        open_profile: Rc::new(move || page.set(Page::Account)),
-                        open_library: inventory_library_open.clone(),
-                    })
-                },
-            )
-        }),
-        panel(page, Page::Achievements, appearance, move || {
-            crate::achievements::section(crate::achievements::AchievementsContext {
-                db: achievements_db,
-                profile,
-                revision: revisions.achievements,
-                is_narrow: Rc::new(move || appearance.narrow_content()),
-                open_profile: Rc::new(move || page.set(Page::Account)),
-                encyclopedia,
-            })
-        }),
-    ]
+        }));
+    }
+    pages.push(panel(page, Page::Inventory, appearance, move || {
+        when(
+            move || inventory_opened.get(),
+            move || {
+                crate::inventory::section(crate::inventory::InventoryContext {
+                    db: inventory_db.clone(),
+                    profile,
+                    revision: revisions.inventory,
+                    encyclopedia: inventory_encyclopedia.clone(),
+                    image_cache: inventory_image_cache.clone(),
+                    miyoushe: miyoushe.clone(),
+                    open_profile: Rc::new(move || page.set(Page::Account)),
+                    open_library: inventory_library_open.clone(),
+                })
+            },
+        )
+    }));
+    pages.push(panel(page, Page::Achievements, appearance, move || {
+        crate::achievements::section(crate::achievements::AchievementsContext {
+            db: achievements_db,
+            profile,
+            revision: revisions.achievements,
+            is_narrow: Rc::new(move || appearance.narrow_content()),
+            open_profile: Rc::new(move || page.set(Page::Account)),
+            encyclopedia,
+        })
+    }));
+    pages
 }

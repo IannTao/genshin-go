@@ -53,6 +53,8 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   expect(app.texts()).toContain("尚未选择游戏 UID");
   expect(app.texts()).toContain("前往账号管理");
   expect(app.shows("id:wish-tabs")).toBe(false);
+  await app.press("id:wish-open-account");
+  expect(app.shows("id:launcher-page-title >> text:账号管理")).toBe(true);
 });
 
 windowsTest("browses all encyclopedia categories and searches Chinese keywords without a UID", async () => {
@@ -1777,6 +1779,8 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-1002 >> text:5 星")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:2025-10-01 08:01:00")).toBe(true);
   expect(app.shows("id:wish-detail-icon-1002")).toBe(true);
+  expect(app.shows("id:wish-detail-placeholder-1002")).toBe(true);
+  expect(app.shows("id:wish-detail-image-1002")).toBe(false);
   for (const glyph of ["神", "刻", "迪"]) {
     expect(app.texts()).not.toContain(glyph);
   }
@@ -1793,6 +1797,18 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-1004 >> text:2/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3001 >> text:≥1/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3002 >> text:?")).toBe(true);
+
+  // Filters survive a round trip into the game library and back.
+  await app.press("id:wish-filter-pool-character");
+  expect(app.texts()).toContain("共 5 条 · 第 1/1 页 · 时间 UTC+8");
+  await app.press("id:wish-detail-link-1002");
+  expect(app.shows("id:encyclopedia-detail-characters-kamisatoayaka")).toBe(true);
+  await app.press("id:encyclopedia-detail-back");
+  expect(app.shows("id:launcher-page-title >> text:祈愿分析")).toBe(true);
+  expect(app.texts()).toContain("共 5 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
+  await app.press("id:wish-filter-pool-all");
+  expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
   await app.press("id:wish-estimate-toggle");
   expect(app.texts()).toContain(
     "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，无法确认是否漏抽或漏导入。",
@@ -2007,14 +2023,14 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
     app.texts().some(t => t.startsWith("已导入 UID 123450543 的祈愿记录：新增 22，重复 0，冲突 0")),
   );
 
+  expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
+  await app.scroll("id:wish-pool-character-progress", 800);
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(true);
   await app.press("id:wish-detail-toggle");
+  await app.scroll("id:wish-detail-list", 1600);
   expect(app.shows("id:wish-detail-row-5001 >> text:测试五星一")).toBe(true);
   expect(app.shows("id:wish-detail-row-5001 >> text:暂无对应资料")).toBe(true);
   expect(app.shows("id:wish-detail-link-5001")).toBe(false);
-  expect(app.shows("id:wish-pool-character-progress >> text:测试五星八")).toBe(true);
-  expect(app.shows("id:wish-pool-character-progress >> text:测试五星九")).toBe(true);
-  expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
   await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:1.00 / - (0)")).toBe(true);
 
@@ -2038,11 +2054,14 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
   await app.press("id:wish-detail-toggle");
   expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-55 >> text:诺艾尔")).toBe(true);
-  expect(app.shows("id:wish-detail-row-6 >> text:冷刃")).toBe(true);
-  expect(app.shows("id:wish-detail-row-5 >> text:诺艾尔")).toBe(false);
   expect(app.shows("id:wish-detail-row-50 >> text:10/90")).toBe(true);
-  expect(app.shows("id:wish-detail-row-10 >> text:≥10/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-55 >> text:2025-11-01 08:54:00")).toBe(true);
+  // The 50-row page is virtualized: off-screen rows are not mounted.
+  expect(app.shows("id:wish-detail-row-6")).toBe(false);
+  expect(app.shows("id:wish-detail-row-5")).toBe(false);
+  await app.scroll("id:wish-detail-list", 1600);
+  expect(app.shows("id:wish-detail-row-6 >> text:冷刃")).toBe(true);
+  expect(app.shows("id:wish-detail-row-10 >> text:≥10/90")).toBe(true);
 
   await app.press("id:wish-filter-kind-character");
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");

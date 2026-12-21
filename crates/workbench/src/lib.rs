@@ -66,6 +66,8 @@ pub mod sign_in;
 
 #[cfg(target_os = "windows")]
 mod wishes;
+#[cfg(target_os = "windows")]
+pub use wishes::NativeWishes;
 
 /// Applies the isolated data-directory argument carried by an elevated hand-off
 /// before logging or settings resolve their data directory.

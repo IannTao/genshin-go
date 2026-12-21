@@ -1,0 +1,179 @@
+//! Typed projections crossed between the Rust wishes bridge and TSX.
+
+export type PoolKey = "standard" | "character" | "weapon" | "chronicled" | "beginner";
+export type RarityKey = "five" | "four" | "three" | "unknown";
+export type TierKey = "good" | "mid" | "high";
+export type NoticeTone = "neutral" | "accent" | "warning" | "danger";
+
+export interface BridgeNotice {
+  tone: NoticeTone;
+  message: string;
+}
+
+export interface LinkProjection {
+  category: string;
+  slug: string;
+  name: string;
+  trailName?: string;
+}
+
+export interface ProgressRecord {
+  itemId: string;
+  kind: "character" | "weapon" | "unknown";
+  kindLabel: string;
+  name: string;
+  draws: number;
+  drawsLabel: string;
+  ratio: number;
+  tier: TierKey;
+  upLabel: string | null;
+  target: LinkProjection | null;
+}
+
+export interface PoolStatisticsProjection {
+  dateRange: string;
+  averageTitle: string;
+  averageLabel: string;
+  fiveLabel: string;
+  fourLabel: string;
+  threeLabel: string;
+  unknownLabel: string | null;
+}
+
+export interface PityProjection {
+  label: string;
+  short: string;
+  ratio: number;
+  tier: TierKey;
+}
+
+export interface PoolCard {
+  key: PoolKey;
+  label: string;
+  cardTestId: string;
+  filterLabel: string;
+  filterTestId: string;
+  fiveToggleTestId: string;
+  fourToggleTestId: string;
+  progressTestId: string;
+  total: number;
+  stats: PoolStatisticsProjection;
+  pity: {
+    five: PityProjection;
+    four: PityProjection;
+  };
+  fiveRecords: ProgressRecord[];
+  fourRecords: ProgressRecord[];
+}
+
+export interface WishesOverview {
+  uid: string;
+  total: number;
+  pools: PoolCard[];
+}
+
+export interface PoolCount {
+  key: PoolKey;
+  label: string;
+  testId: string;
+  count: number;
+}
+
+export interface WishesSnapshot {
+  revision: number;
+  dataRevision: number;
+  activeUid: string | null;
+  error: string | null;
+  hasRecords: boolean;
+  totalRecords: number;
+  overviewError: string | null;
+  overview: WishesOverview | null;
+  poolCounts: PoolCount[];
+}
+
+export interface DetailRow {
+  id: string;
+  itemId: string;
+  name: string;
+  kind: "character" | "weapon" | "unknown";
+  kindLabel: string;
+  rarityKey: RarityKey;
+  rarityLabel: string;
+  rarity: number;
+  watermark: string;
+  timeUtc8: string;
+  target: LinkProjection | null;
+}
+
+export interface DetailRequest {
+  pool?: string | null;
+  rarity?: string | null;
+  kind?: string | null;
+  query?: string;
+  page?: number;
+}
+
+export interface DetailResponse {
+  ok: boolean;
+  error: string | null;
+  total: number;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  rows: DetailRow[];
+}
+
+export interface PendingGroup {
+  index: number;
+  label: string;
+  selected: boolean;
+  timezoneLabel: string;
+}
+
+export interface PendingTargetOption {
+  uid: string;
+  selected: boolean;
+}
+
+export interface PendingPlan {
+  hasTarget: boolean;
+  summary: string | null;
+  conflicts: boolean;
+  hasChanges: boolean;
+  error: string | null;
+  note: string | null;
+}
+
+export interface PendingImport {
+  sourcePath: string;
+  skipped: string[];
+  groups: PendingGroup[];
+  timezoneLabel: string;
+  targetMode: "fixed" | "needs-space" | "no-spaces" | "choose" | "missing";
+  targetUid: string | null;
+  targetText: string;
+  targetOptions: PendingTargetOption[];
+  plan: PendingPlan;
+}
+
+export interface PendingSelection {
+  ok: boolean;
+  pending: PendingImport | null;
+}
+
+export interface ImportOutcome {
+  status: "message" | "imported" | "closed" | "cancelled" | "pending" | "none";
+  notice: BridgeNotice | null;
+  pending?: PendingImport | null;
+  snapshot?: WishesSnapshot;
+}
+
+export interface PickFileResponse {
+  path: string | null;
+  error: string | null;
+}
+
+export interface ExportOutcome {
+  cancelled?: boolean;
+  notice: BridgeNotice | null;
+}

@@ -2,6 +2,9 @@
 
 pub(crate) use genshin_go_core::wishes::*;
 
+pub(crate) mod bridge;
+pub use bridge::NativeWishes;
+
 mod ui;
 
 use crate::{local_db::LocalDb, profile::Profile};

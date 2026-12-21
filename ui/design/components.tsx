@@ -615,7 +615,7 @@ export function DisclosureSection(props: {
 /** Segmented single-choice control with roving arrow focus from `nsh/base`. */
 export function SegmentedControl(props: {
   label: string;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: string; testID?: string }[];
   value: string;
   onChange: (value: string) => void;
   testID?: string;
@@ -663,7 +663,10 @@ export function SegmentedControl(props: {
             ref={(node) => {
               refs[index] = node;
             }}
-            testID={props.testID ? `${props.testID}-${option.value}` : undefined}
+            testID={
+              option.testID ??
+              (props.testID ? `${props.testID}-${option.value}` : undefined)
+            }
             role="tab"
             selected={props.value === option.value}
             accessibilityState={{ selected: props.value === option.value }}
@@ -878,44 +881,23 @@ export function FormRow(props: {
 export function ConfirmDialog(props: {
   open: boolean;
   title: string;
-  description: string;
+  description?: string;
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
   testID?: string;
+  cardTestID?: string;
   cancelTestID?: string;
   confirmTestID?: string;
+  confirmDisabled?: boolean;
+  width?: number;
+  children?: JSX.Element;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const cancelLabel = props.cancelLabel ?? "取消";
-  return (
-    <Dialog
-      testID={props.testID}
-      open={props.open}
-      role="alertdialog"
-      accessibilityLabel={props.title}
-      accessibilityDescription={props.description}
-      closeOnEscape
-      closeOnBackdropPress={false}
-      autoFocus
-      animation={reduceMotion() ? "none" : "fade"}
-      backdropStyle={{ backgroundColor: p().dialogBackdrop, opacity: 0.45 }}
-      style={{
-        margin: "auto",
-        width: 420,
-        maxWidth: "100%",
-        gap: SPACE_4,
-        padding: SPACE_6,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().dialogSurface,
-      }}
-      onOpenChange={({ open }) => {
-        if (!open) props.onCancel();
-      }}
-    >
+  const body = (
+    <>
       <View style={{ gap: SPACE_2, minWidth: 0 }}>
         <Text
           role="header"
@@ -923,7 +905,10 @@ export function ConfirmDialog(props: {
         >
           {props.title}
         </Text>
-        <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+        {props.description ? (
+          <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+        ) : null}
+        {props.children}
       </View>
       <View
         style={{
@@ -944,12 +929,55 @@ export function ConfirmDialog(props: {
         <Button
           label={props.confirmLabel}
           variant={props.destructive === false ? "primary" : "danger"}
+          disabled={props.confirmDisabled}
           testID={
             props.confirmTestID ?? (props.testID ? `${props.testID}-confirm` : undefined)
           }
           onPress={props.onConfirm}
         />
       </View>
+    </>
+  );
+  return (
+    <Dialog
+      testID={props.testID}
+      open={props.open}
+      role="alertdialog"
+      accessibilityLabel={props.title}
+      accessibilityDescription={props.description}
+      closeOnEscape
+      closeOnBackdropPress={false}
+      autoFocus
+      animation={reduceMotion() ? "none" : "fade"}
+      backdropStyle={{ backgroundColor: p().dialogBackdrop, opacity: 0.45 }}
+      style={{
+        margin: "auto",
+        width: props.width ?? 420,
+        maxWidth: "100%",
+        gap: SPACE_4,
+        padding: SPACE_6,
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: p().border,
+        backgroundColor: p().dialogSurface,
+      }}
+      onOpenChange={({ open }) => {
+        if (!open) props.onCancel();
+      }}
+    >
+      <If
+        when={props.cardTestID}
+        else={body}
+      >
+        {(cardTestID) => (
+          <View
+            testID={cardTestID()}
+            style={{ width: "100%", minWidth: 0, gap: SPACE_4 }}
+          >
+            {body}
+          </View>
+        )}
+      </If>
     </Dialog>
   );
 }

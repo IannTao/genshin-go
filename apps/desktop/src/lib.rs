@@ -79,6 +79,8 @@ fn native(registry: &mut Registry) {
     }
     #[cfg(target_os = "windows")]
     registry.module::<genshin_go_workbench::EncyclopediaBridge>();
+    #[cfg(target_os = "windows")]
+    registry.module::<genshin_go_workbench::NativeWishes>();
     registry
         .register::<App>()
         .register::<Workbench>()

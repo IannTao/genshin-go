@@ -1,0 +1,73 @@
+//! Thin typed wrapper around the Rust `NativeWishes` module.
+
+import { NativeWishes } from "genshin-go/native";
+import type {
+  BridgeNotice,
+  DetailRequest,
+  DetailResponse,
+  ExportOutcome,
+  ImportOutcome,
+  PendingSelection,
+  PickFileResponse,
+  WishesSnapshot,
+} from "./types";
+
+export function subscribeWishes(
+  listener: (snapshot: WishesSnapshot) => void,
+): Promise<WishesSnapshot> {
+  return NativeWishes.subscribe((value: unknown) => {
+    listener(value as WishesSnapshot);
+  }) as Promise<WishesSnapshot>;
+}
+
+export function getWishesSnapshot(): Promise<WishesSnapshot> {
+  return NativeWishes.getSnapshot() as Promise<WishesSnapshot>;
+}
+
+export function detailWishes(request: DetailRequest): DetailResponse {
+  return NativeWishes.detail(request) as DetailResponse;
+}
+
+export function loadWishIcon(category: string, slug: string): Promise<string | null> {
+  return NativeWishes.icon(category, slug) as Promise<string | null>;
+}
+
+export function pickImportFile(): Promise<PickFileResponse> {
+  return NativeWishes.pickImportFile() as Promise<PickFileResponse>;
+}
+
+export function startImport(path: string): Promise<ImportOutcome> {
+  return NativeWishes.startImport(path) as Promise<ImportOutcome>;
+}
+
+export function selectImportGroup(index: number): Promise<PendingSelection> {
+  return NativeWishes.selectImportGroup(index) as Promise<PendingSelection>;
+}
+
+export function selectImportTarget(uid: string): Promise<PendingSelection> {
+  return NativeWishes.selectImportTarget(uid) as Promise<PendingSelection>;
+}
+
+export function confirmImport(): Promise<ImportOutcome> {
+  return NativeWishes.confirmImport() as Promise<ImportOutcome>;
+}
+
+export function cancelImport(): Promise<ImportOutcome> {
+  return NativeWishes.cancelImport() as Promise<ImportOutcome>;
+}
+
+export function clearImport(): void {
+  NativeWishes.clearImport();
+}
+
+export function exportDefault(): Promise<{ notice: BridgeNotice | null }> {
+  return NativeWishes.exportDefault() as Promise<{ notice: BridgeNotice | null }>;
+}
+
+export function exportWithPicker(): Promise<ExportOutcome> {
+  return NativeWishes.exportWithPicker() as Promise<ExportOutcome>;
+}
+
+export function openUigfStandard(): Promise<boolean> {
+  return NativeWishes.openStandard() as Promise<boolean>;
+}
