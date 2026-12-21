@@ -263,14 +263,14 @@ fn property_row_with_color(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SignInOutcome {
+pub(super) enum SignInOutcome {
     Signed,
     Pending,
     Failed,
 }
 
 impl SignInOutcome {
-    fn from_flags(signed: bool, failed: bool) -> Self {
+    pub(super) fn from_flags(signed: bool, failed: bool) -> Self {
         if signed {
             Self::Signed
         } else if failed {
@@ -282,7 +282,7 @@ impl SignInOutcome {
 }
 
 /// Resolves the home sign-in badge and semantic tone from real sign-in outcomes.
-fn sign_in_badge(
+pub(super) fn sign_in_badge(
     account_bound: bool,
     community: SignInOutcome,
     game: SignInOutcome,
@@ -677,11 +677,11 @@ fn preset_card(page: Signal<Page>, proxy: &GameProxyAccess) -> View {
 
 #[derive(Clone)]
 pub(super) struct DirectoryControls {
-    desktop: Rc<dyn DesktopHost>,
-    settings: Settings,
-    state: Signal<InstallationState>,
-    picking: Signal<bool>,
-    launcher: GameLauncher,
+    pub(super) desktop: Rc<dyn DesktopHost>,
+    pub(super) settings: Settings,
+    pub(super) state: Signal<InstallationState>,
+    pub(super) picking: Signal<bool>,
+    pub(super) launcher: GameLauncher,
 }
 
 impl DirectoryControls {

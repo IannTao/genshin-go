@@ -1,6 +1,6 @@
 //! Connects the launcher UI to resumable installation operations.
 
-use crate::error_text::{Notice, danger, notice_banner};
+use crate::error_text::{Notice, NoticeSnapshot, danger, notice_banner};
 use crate::launcher::{DesktopHost, DirectoryPurpose};
 use crate::settings::Settings;
 use genshin_go_ui::components::{
@@ -61,6 +61,221 @@ pub type VerifyControl = DirectoryTaskControl;
 pub type UpdateProgress = DirectoryTaskProgress;
 /// Alias kept for callers that name the shared repair progress snapshot.
 pub type RepairProgress = DirectoryTaskProgress;
+
+/// Full-install section shown on Home and inside Game Management.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX card consumes independent install visibility and action flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct FreshInstallSnapshot {
+    /// Player-facing destination line (`安装目录：...`), or empty before picking.
+    pub destination: String,
+    /// Install phase badge label.
+    pub phase_label: String,
+    /// Progress ratio from 0 to 1.
+    pub progress_ratio: f32,
+    /// Progress detail line, or the restored-task hint.
+    pub progress_label: String,
+    /// Whether the progress detail line is shown.
+    pub show_progress: bool,
+    /// Phase message with failure reasons (Game Management).
+    pub phase_message_game: String,
+    /// Phase message without the detailed failure reason (Home).
+    pub phase_message_home: String,
+    /// Whether the install failed or was interrupted.
+    pub phase_interrupted: bool,
+    /// Whether a Pause button is shown.
+    pub show_pause: bool,
+    /// Whether a Continue button is shown.
+    pub show_continue: bool,
+    /// Fresh install or resume notice.
+    pub notice: Option<NoticeSnapshot>,
+    /// Whether choosing an install location is allowed now.
+    pub can_pick: bool,
+    /// Whether the Start Download button is shown.
+    pub show_start: bool,
+    /// Whether Home shows the install task status block.
+    pub home_visible: bool,
+}
+
+/// Incremental update section of the Game Management task card.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX card consumes independent update visibility and action flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct UpdateTaskSnapshot {
+    /// Whether the update section is shown.
+    pub show: bool,
+    /// Update phase badge label.
+    pub phase_label: String,
+    /// Update notice banner.
+    pub notice: Option<NoticeSnapshot>,
+    /// Whether Check and Update is offered.
+    pub show_check: bool,
+    /// Whether continuing or reapplying the update is offered.
+    pub show_continue: bool,
+    /// Continue button label.
+    pub continue_label: String,
+    /// Whether administrator elevation is required.
+    pub needs_elevation: bool,
+    /// Whether the Pause Update button is shown.
+    pub show_pause: bool,
+    /// Whether the progress detail line is shown.
+    pub show_progress: bool,
+    /// Progress detail line.
+    pub progress_label: String,
+    /// Whether the full-download fallback hint is shown.
+    pub offer_full: bool,
+}
+
+/// One issue row in the verification report.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct VerifyIssueSnapshot {
+    /// Player-facing `kind：path` line.
+    pub text: String,
+}
+
+/// Completed verification scan report projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct VerifyReportSnapshot {
+    /// One-line totals and per-kind counts.
+    pub summary: String,
+    /// First 50 issue lines.
+    pub issues: Vec<VerifyIssueSnapshot>,
+    /// Remaining issue count beyond the shown lines.
+    pub remainder: u32,
+    /// Total issue count.
+    pub count: u32,
+    /// Whether no issue was found.
+    pub clean: bool,
+}
+
+/// Verification and repair section of the Game Management task card.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX card consumes independent verify visibility and action flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct VerifyTaskSnapshot {
+    /// Whether the verification section is shown.
+    pub show: bool,
+    /// Verify phase badge label.
+    pub phase_label: String,
+    /// Whether the phase badge is shown.
+    pub badge_visible: bool,
+    /// Verification notice banner.
+    pub notice: Option<NoticeSnapshot>,
+    /// Whether scan progress is shown.
+    pub scan_progress_visible: bool,
+    /// Scan progress line.
+    pub scan_progress_label: String,
+    /// Whether repair progress is shown.
+    pub repair_progress_visible: bool,
+    /// Repair progress line.
+    pub repair_progress_label: String,
+    /// Report of the last completed scan.
+    pub report: Option<VerifyReportSnapshot>,
+    /// Whether the clean summary line is shown.
+    pub clean_visible: bool,
+    /// Clean summary line.
+    pub clean_text: String,
+    /// Whether administrator elevation is required.
+    pub needs_elevation: bool,
+    /// Whether Start Verify is offered.
+    pub show_start: bool,
+    /// Whether Pause Verify and Cancel Verify are shown.
+    pub show_scanning_controls: bool,
+    /// Whether repairing the found issues is offered.
+    pub show_repair: bool,
+    /// Repair action label (`修复 N 个问题文件`).
+    pub repair_label: String,
+    /// Whether resuming a paused or failed repair is offered.
+    pub show_resume: bool,
+    /// Repair resume label.
+    pub resume_label: String,
+    /// Whether repair download/wait controls are shown.
+    pub show_repair_controls: bool,
+    /// Whether Pause Repair is shown.
+    pub show_pause_repair: bool,
+}
+
+/// Preload section of the Game Management task card.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX card consumes independent preload visibility and action flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct PreloadTaskSnapshot {
+    /// Whether the preload section is shown.
+    pub show: bool,
+    /// Preload phase badge label.
+    pub phase_label: String,
+    /// Whether the phase badge is shown.
+    pub badge_visible: bool,
+    /// Current and preload version line.
+    pub versions_label: String,
+    /// Preload notice banner.
+    pub notice: Option<NoticeSnapshot>,
+    /// Whether preload progress is shown.
+    pub show_progress: bool,
+    /// Preload progress line.
+    pub progress_label: String,
+    /// Whether Check Preload is offered.
+    pub can_check: bool,
+    /// Whether Start Preload is offered.
+    pub can_start_download: bool,
+    /// Whether Install Update is offered.
+    pub can_install: bool,
+    /// Whether continuing preload is offered.
+    pub can_continue: bool,
+    /// Continue button label.
+    pub continue_label: String,
+    /// Whether administrator elevation is required.
+    pub needs_elevation: bool,
+    /// Whether Pause Preload is shown.
+    pub show_pause: bool,
+    /// Whether Clear Preload is offered.
+    pub can_clear: bool,
+}
+
+/// Directory-task card projection shared by Home and Game Management.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX card consumes independent section visibility and clearing flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct GameInstallSnapshot {
+    /// Whether this desktop host supports installation and maintenance tasks.
+    pub available: bool,
+    /// The page-level primary action key, or empty when none is primary.
+    pub primary_action: String,
+    /// Fresh install controls and status.
+    pub fresh: FreshInstallSnapshot,
+    /// Whether the fresh install section renders inline at the top.
+    pub fresh_inline: bool,
+    /// Whether the fresh install section is in the collapsed disclosure.
+    pub fresh_disclosure: bool,
+    /// Incremental update section.
+    pub update: UpdateTaskSnapshot,
+    /// Verification and repair section.
+    pub verify: VerifyTaskSnapshot,
+    /// Preload section.
+    pub preload: PreloadTaskSnapshot,
+    /// Whether preload staging is being cleared.
+    pub preload_clearing: bool,
+}
+
+const fn primary_action_key(action: PrimaryAction) -> &'static str {
+    match action {
+        PrimaryAction::Install => "install",
+        PrimaryAction::PickInstall => "pickInstall",
+        PrimaryAction::Update => "update",
+        PrimaryAction::Preload => "preload",
+        PrimaryAction::Verify => "verify",
+    }
+}
 
 fn weighted_button(
     test_id: &'static str,
@@ -1327,6 +1542,171 @@ impl InstallSession {
                 .with(|view| view.can_pick() && !view.phase.has_task())
     }
 
+    /// Projects the install, update, verify and preload state for TSX rendering.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one projection maps the shared install session state to its typed TSX snapshot"
+    )]
+    pub(crate) fn bridge_snapshot(&self) -> GameInstallSnapshot {
+        let view = self.state.get();
+        if self.desktop.installer().is_none() {
+            return GameInstallSnapshot::default();
+        }
+        let action = view.primary_action();
+        let primary_action = action.map_or("", primary_action_key).to_owned();
+        let fresh = FreshInstallSnapshot {
+            destination: view.destination(),
+            phase_label: view.phase_label().to_owned(),
+            progress_ratio: view.progress_ratio(),
+            progress_label: view.progress_label(),
+            show_progress: view.progress.is_some() || view.phase == InstallPhase::Restored,
+            phase_message_game: view.phase.message(true).to_owned(),
+            phase_message_home: view.phase.message(false).to_owned(),
+            phase_interrupted: matches!(view.phase, InstallPhase::Interrupted(_)),
+            show_pause: view.phase == InstallPhase::Downloading,
+            show_continue: view.can_continue(),
+            notice: view.notice.as_ref().map(Notice::snapshot),
+            can_pick: view.can_pick(),
+            show_start: view.parent.is_some() && !view.phase.has_task() && view.can_pick(),
+            home_visible: view.phase.has_task() || view.phase == InstallPhase::Complete,
+        };
+        let fresh_inline = view.update.directory.is_none()
+            || view.phase.has_task()
+            || view.phase == InstallPhase::Restored;
+        let fresh_disclosure = view.update.directory.is_some()
+            && !view.phase.has_task()
+            && view.phase != InstallPhase::Restored;
+        let update = UpdateTaskSnapshot {
+            show: view.update.directory.is_some(),
+            phase_label: view.update_phase_label().to_owned(),
+            notice: view.update_notice().as_ref().map(Notice::snapshot),
+            show_check: view.can_offer_update(),
+            show_continue: view.can_continue_update(),
+            continue_label: view.update_continue_label().to_owned(),
+            needs_elevation: view.update.phase == update::UpdatePhase::NeedsElevation,
+            show_pause: matches!(
+                view.update.phase,
+                update::UpdatePhase::Checking | update::UpdatePhase::Downloading
+            ),
+            show_progress: view.update.progress.is_some()
+                && matches!(
+                    view.update.phase,
+                    update::UpdatePhase::Downloading
+                        | update::UpdatePhase::Paused
+                        | update::UpdatePhase::WaitingForExit
+                ),
+            progress_label: view.update_progress_label(),
+            offer_full: view.update.offer_full,
+        };
+        let report = view.verify.report.as_ref().map(|report| {
+            let issues = report
+                .issues
+                .iter()
+                .take(50)
+                .map(|issue| VerifyIssueSnapshot {
+                    text: format!("{}：{}", issue.kind.label(), issue.file.path),
+                })
+                .collect();
+            VerifyReportSnapshot {
+                summary: report.summary(),
+                issues,
+                remainder: u32::try_from(report.issue_count().saturating_sub(50))
+                    .unwrap_or(u32::MAX),
+                count: u32::try_from(report.issue_count()).unwrap_or(u32::MAX),
+                clean: report.is_clean(),
+            }
+        });
+        let clean_text = view
+            .verify
+            .report
+            .as_ref()
+            .map_or_else(String::new, |report| {
+                if report.is_clean() {
+                    format!("{}，全部完整，无需修复", report.summary())
+                } else {
+                    String::new()
+                }
+            });
+        let verify = VerifyTaskSnapshot {
+            show: view.verify.directory.is_some(),
+            phase_label: view.verify_phase_label().to_owned(),
+            badge_visible: view.verify.phase != verify::VerifyPhase::Idle,
+            notice: view.verify_notice().as_ref().map(Notice::snapshot),
+            scan_progress_visible: view.verify.progress.is_some()
+                && matches!(
+                    view.verify.phase,
+                    verify::VerifyPhase::Scanning | verify::VerifyPhase::Pausing
+                ),
+            scan_progress_label: view.scan_progress_label(),
+            repair_progress_visible: view.verify.repair_progress.is_some()
+                && matches!(
+                    view.verify.phase,
+                    verify::VerifyPhase::Downloading
+                        | verify::VerifyPhase::Applying
+                        | verify::VerifyPhase::Verifying
+                ),
+            repair_progress_label: view.repair_progress_label(),
+            report,
+            clean_visible: view
+                .verify
+                .report
+                .as_ref()
+                .is_some_and(verify::ScanReport::is_clean),
+            clean_text,
+            needs_elevation: view.verify.phase == verify::VerifyPhase::NeedsElevation,
+            show_start: view.can_start_verify(),
+            show_scanning_controls: view.verify.phase == verify::VerifyPhase::Scanning,
+            show_repair: view.can_offer_repair(),
+            repair_label: format!("修复 {} 个问题文件", view.repair_issue_count()),
+            show_resume: view.can_resume_repair(),
+            resume_label: view.repair_continue_label().to_owned(),
+            show_repair_controls: matches!(
+                view.verify.phase,
+                verify::VerifyPhase::Downloading | verify::VerifyPhase::WaitingForExit
+            ),
+            show_pause_repair: view.verify.phase == verify::VerifyPhase::Downloading,
+        };
+        let preload = PreloadTaskSnapshot {
+            show: view.preload.directory.is_some(),
+            phase_label: view.preload_phase_label().to_owned(),
+            badge_visible: view.preload.phase != preload::PreloadPhase::Idle,
+            versions_label: view.preload_versions_label(),
+            notice: view.preload_notice().as_ref().map(Notice::snapshot),
+            show_progress: view.preload.progress.is_some()
+                && matches!(
+                    view.preload.phase,
+                    preload::PreloadPhase::Downloading
+                        | preload::PreloadPhase::Paused
+                        | preload::PreloadPhase::Installing
+                        | preload::PreloadPhase::Downloaded
+                        | preload::PreloadPhase::ReadyToInstall
+                ),
+            progress_label: view.preload_progress_label(),
+            can_check: view.can_check_preload(),
+            can_start_download: view.can_start_preload_download(),
+            can_install: view.can_install_preload(),
+            can_continue: view.can_continue_preload(),
+            continue_label: view.preload_continue_label().to_owned(),
+            needs_elevation: view.preload.phase == preload::PreloadPhase::NeedsElevation,
+            show_pause: matches!(
+                view.preload.phase,
+                preload::PreloadPhase::Checking | preload::PreloadPhase::Downloading
+            ),
+            can_clear: view.can_clear_preload(),
+        };
+        GameInstallSnapshot {
+            available: true,
+            primary_action,
+            fresh,
+            fresh_inline,
+            fresh_disclosure,
+            update,
+            verify,
+            preload,
+            preload_clearing: self.clearing_preload.get(),
+        }
+    }
+
     /// Renders the install task card with progress, destination, and actions.
     pub(crate) fn task_card(self: &Rc<Self>) -> If {
         let enabled = self.desktop.installer().is_some();
@@ -2483,13 +2863,13 @@ impl InstallSession {
         }
     }
 
-    fn pause(&self) {
+    pub(crate) fn pause(&self) {
         self.pause_kind(ActiveTaskKind::Install, |view| {
             view.phase = InstallPhase::Pausing;
         });
     }
 
-    fn start(self: &Rc<Self>) {
+    pub(crate) fn start(self: &Rc<Self>) {
         let Some(installer) = self.desktop.installer() else {
             return;
         };
@@ -2516,13 +2896,13 @@ impl InstallSession {
         self.spawn_task(ActiveTaskKind::Install, control, operation);
     }
 
-    fn pause_update(&self) {
+    pub(crate) fn pause_update(&self) {
         self.pause_kind(ActiveTaskKind::Update, |view| {
             view.update.phase = update::UpdatePhase::Pausing;
         });
     }
 
-    fn start_update(self: &Rc<Self>) {
+    pub(crate) fn start_update(self: &Rc<Self>) {
         let Some(installer) = self.desktop.installer() else {
             return;
         };
@@ -2544,17 +2924,17 @@ impl InstallSession {
         self.spawn_task(ActiveTaskKind::Update, control, operation);
     }
 
-    fn pause_verify(&self) {
+    pub(crate) fn pause_verify(&self) {
         self.pause_kind(ActiveTaskKind::Verify, |view| {
             view.verify.phase = verify::VerifyPhase::Pausing;
         });
     }
 
-    fn cancel_verify(&self) {
+    pub(crate) fn cancel_verify(&self) {
         self.cancel_kind(ActiveTaskKind::Verify);
     }
 
-    fn start_verify(self: &Rc<Self>) {
+    pub(crate) fn start_verify(self: &Rc<Self>) {
         let Some(installer) = self.desktop.installer() else {
             return;
         };
@@ -2576,13 +2956,13 @@ impl InstallSession {
         self.spawn_task(ActiveTaskKind::Verify, control, operation);
     }
 
-    fn pause_repair(&self) {
+    pub(crate) fn pause_repair(&self) {
         self.pause_kind(ActiveTaskKind::Repair, |view| {
             view.verify.phase = verify::VerifyPhase::Pausing;
         });
     }
 
-    fn cancel_repair(&self) {
+    pub(crate) fn cancel_repair(&self) {
         self.cancel_kind(ActiveTaskKind::Repair);
     }
 
@@ -2612,7 +2992,7 @@ impl InstallSession {
     }
 
     /// Restarts this launcher with administrator rights after saving the task.
-    fn restart_elevated(self: &Rc<Self>) {
+    pub(crate) fn restart_elevated(self: &Rc<Self>) {
         let state = self.state;
         match self.desktop.restart_elevated() {
             Ok(()) => state.update(|view| {
@@ -2631,7 +3011,7 @@ impl InstallSession {
     ///
     /// The task never touched the game files, so clearing it returns the card
     /// to a plain resume state instead of a dead end.
-    fn cancel_pending_elevation(self: &Rc<Self>, kind: DirectoryTaskKind) {
+    pub(crate) fn cancel_pending_elevation(self: &Rc<Self>, kind: DirectoryTaskKind) {
         let Some(installer) = self.desktop.installer() else {
             return;
         };
@@ -2675,7 +3055,7 @@ impl InstallSession {
         }
     }
 
-    fn start_repair(self: &Rc<Self>) {
+    pub(crate) fn start_repair(self: &Rc<Self>) {
         let Some(installer) = self.desktop.installer() else {
             return;
         };
@@ -2714,7 +3094,7 @@ impl InstallSession {
         self.spawn_task(ActiveTaskKind::Repair, control, operation);
     }
 
-    fn pause_preload(&self) {
+    pub(crate) fn pause_preload(&self) {
         let active = self.active.borrow();
         let Some(task) = active.as_ref() else {
             return;
@@ -2727,19 +3107,19 @@ impl InstallSession {
             .update(|view| view.preload.phase = preload::PreloadPhase::Pausing);
     }
 
-    fn start_preload_check(self: &Rc<Self>) {
+    pub(crate) fn start_preload_check(self: &Rc<Self>) {
         self.run_preload(PreloadOpKind::Check, preload::PreloadPhase::Checking);
     }
 
-    fn start_preload_download(self: &Rc<Self>) {
+    pub(crate) fn start_preload_download(self: &Rc<Self>) {
         self.run_preload(PreloadOpKind::Download, preload::PreloadPhase::Downloading);
     }
 
-    fn start_preload_install(self: &Rc<Self>) {
+    pub(crate) fn start_preload_install(self: &Rc<Self>) {
         self.run_preload(PreloadOpKind::Install, preload::PreloadPhase::Installing);
     }
 
-    fn start_preload_continue(self: &Rc<Self>) {
+    pub(crate) fn start_preload_continue(self: &Rc<Self>) {
         let current = self.state.get_untracked();
         if current.preload.phase == preload::PreloadPhase::Paused
             || (current.preload.phase == preload::PreloadPhase::Failed
@@ -2790,7 +3170,7 @@ impl InstallSession {
         }
     }
 
-    fn perform_clear_preload(self: &Rc<Self>) {
+    pub(crate) fn perform_clear_preload(self: &Rc<Self>) {
         self.confirming_clear_preload.set(false);
         self.clear_preload();
     }

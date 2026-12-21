@@ -5,6 +5,7 @@ pub mod embedded;
 #[path = "launcher/tests/fixtures.rs"]
 pub(crate) mod fixtures;
 mod home;
+pub(crate) mod home_game_bridge;
 mod launch;
 #[cfg(test)]
 #[path = "launcher/tests/page_harness.rs"]
@@ -35,6 +36,7 @@ use genshin_go_ui::spacing::{CONTENT_MAX_WIDTH, CONTENT_NARROW_MAX_WIDTH, CONTEN
 use genshin_go_ui::tokens::{INK, PAPER};
 use genshin_go_ui::typography::control_text;
 use home::{DirectoryControls, game_management, home};
+pub use home_game_bridge::NativeHomeGame;
 use launch::GameLauncher;
 use nsh_core::desktop::{QuitMode, WindowAttributes, WindowKind};
 use nsh_core::element::desktop::{
@@ -932,6 +934,10 @@ struct BuildOptions {
     /// Whether the legacy Rust Account panel stays in the workbench; the TSX
     /// shell renders Account itself and consumes `account_bridge` instead.
     include_account_page: bool,
+    /// Whether the legacy Rust Home and Game Management panels stay in the
+    /// workbench; the TSX shell renders them itself and consumes
+    /// `home_game_bridge` instead.
+    include_home_game_pages: bool,
 }
 
 struct LibraryLinks {
@@ -1092,6 +1098,7 @@ struct BuiltWorkbench {
     content: View,
     settings_bridge: Option<SettingsBridge>,
     account_bridge: Option<crate::accounts::AccountBridge>,
+    home_game_bridge: Option<home_game_bridge::HomeGameBridge>,
 }
 
 /// Renders the workbench content inside the declared main window.
@@ -1107,11 +1114,13 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         content,
         settings_bridge: _,
         account_bridge: _,
+        home_game_bridge: _,
     } = build_workbench(
         runtime,
         BuildOptions {
             include_settings_page: true,
             include_account_page: true,
+            include_home_game_pages: true,
             ..BuildOptions::default()
         },
     );
@@ -1158,6 +1167,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     let embed_encyclopedia = options.external_encyclopedia_open.is_none();
     let include_settings_page = options.include_settings_page;
     let include_account_page = options.include_account_page;
+    let include_home_game_pages = options.include_home_game_pages;
     let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
@@ -1296,6 +1306,29 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
             game_sign_in.clone(),
         ))
     };
+    let home_game_bridge = if include_home_game_pages {
+        None
+    } else {
+        #[cfg(target_os = "windows")]
+        let bridge = home_game_bridge::HomeGameBridge::new(
+            desktop_ui.as_ref().map(|ui| ui.directory.clone()),
+            desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
+            profile,
+            community_sign_in.clone(),
+            game_sign_in.clone(),
+            game_proxy.clone(),
+            desktop_ui.as_ref().map(|ui| ui.playtime.clone()),
+            Some(auto_wear.clone()),
+        );
+        #[cfg(not(target_os = "windows"))]
+        let bridge = home_game_bridge::HomeGameBridge::new(
+            desktop_ui.as_ref().map(|ui| ui.directory.clone()),
+            desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
+            profile,
+            game_proxy.clone(),
+        );
+        Some(bridge)
+    };
     let session = WorkbenchSession {
         page,
         appearance,
@@ -1322,9 +1355,12 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         session,
         game_panel,
         open_install,
-        embed_encyclopedia,
-        include_settings_page,
-        include_account_page,
+        WorkbenchContentOptions {
+            embed_encyclopedia,
+            include_settings_page,
+            include_account_page,
+            include_home_game_pages,
+        },
     );
     BuiltWorkbench {
         page,
@@ -1335,6 +1371,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         content,
         settings_bridge,
         account_bridge,
+        home_game_bridge,
     }
 }
 
@@ -1406,6 +1443,18 @@ fn sign_in_sessions(
     )
 }
 
+#[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the content root toggles four independent legacy page panels from one option set"
+)]
+struct WorkbenchContentOptions {
+    embed_encyclopedia: bool,
+    include_settings_page: bool,
+    include_account_page: bool,
+    include_home_game_pages: bool,
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the content root mounts every page panel from one shared workbench session"
@@ -1414,10 +1463,14 @@ fn workbench_content(
     session: WorkbenchSession,
     game_panel: ElementRef,
     open_install: impl Fn() + Copy + 'static,
-    embed_encyclopedia: bool,
-    include_settings_page: bool,
-    include_account_page: bool,
+    options: WorkbenchContentOptions,
 ) -> View {
+    let WorkbenchContentOptions {
+        embed_encyclopedia,
+        include_settings_page,
+        include_account_page,
+        include_home_game_pages,
+    } = options;
     let WorkbenchSession {
         page,
         appearance,
@@ -1473,19 +1526,21 @@ fn workbench_content(
     });
     let mut root = view().test_id("launcher-content").flex_1().min_w(px(0.0));
     if let Some(ui) = &desktop {
-        root = root.children(desktop_pages(
-            ui,
-            page,
-            appearance,
-            game_panel,
-            open_install,
-            profile,
-            &community_sign_in,
-            &game_sign_in,
-            &game_proxy,
-            #[cfg(target_os = "windows")]
-            &auto_wear,
-        ));
+        if include_home_game_pages {
+            root = root.children(desktop_pages(
+                ui,
+                page,
+                appearance,
+                game_panel,
+                open_install,
+                profile,
+                &community_sign_in,
+                &game_sign_in,
+                &game_proxy,
+                #[cfg(target_os = "windows")]
+                &auto_wear,
+            ));
+        }
     } else {
         let _ = (game_panel, open_install);
     }

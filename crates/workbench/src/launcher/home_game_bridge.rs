@@ -1,0 +1,959 @@
+//! Strongly typed native bridge for the TSX Home and Game Management pages.
+//!
+//! The workbench keeps ownership of every directory, install, launch, capture,
+//! playtime and preset state machine. This module projects their current state
+//! into one typed snapshot and exposes fire-and-forget actions over
+//! `genshin-go/native`. A single mounted effect posts changed snapshots to the
+//! active page listener; page switches or component teardown unsubscribe with
+//! a matching token so stale callbacks never leak or overwrite newer state.
+
+use super::home::{DirectoryControls, SignInOutcome, sign_in_badge};
+use super::{DirectoryPurpose, SavedDirectory, find_installations, select};
+use crate::error_text::{Notice, NoticeSnapshot, danger, tone_key};
+#[cfg(not(target_os = "windows"))]
+use crate::game_install::GameInstallSnapshot;
+#[cfg(target_os = "windows")]
+use crate::game_install::{DirectoryTaskKind, GameInstallSnapshot};
+use crate::game_proxy::GameProxyAccess;
+#[cfg(target_os = "windows")]
+use crate::playtime::PlaytimeSession;
+#[cfg(target_os = "windows")]
+use crate::presets::auto_wear::AutoWearSession;
+use crate::profile::Profile;
+#[cfg(target_os = "windows")]
+use crate::{community_sign_in::CommunitySignIn, game_sign_in::GameSignIn};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use nsh_core::prelude::*;
+use std::{cell::Cell, path::Path, rc::Rc, sync::LazyLock};
+
+static HOME_LANDSCAPE: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "data:image/jpeg;base64,{}",
+        STANDARD.encode(include_bytes!("../../../../assets/home-landscape.jpg"))
+    )
+});
+
+/// Current directory discovery and default-installation projection.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX page consumes independent capability and state flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct InstallationSnapshot {
+    /// Every discovered official installation path.
+    pub directories: Vec<String>,
+    /// The explicitly chosen candidate among multiple discoveries.
+    pub candidate: Option<String>,
+    /// The candidate the confirm action would save right now.
+    pub selected_candidate: Option<String>,
+    /// Whether confirming the selected candidate is currently allowed.
+    pub can_confirm_candidate: bool,
+    /// Player-facing default directory text shared by Home and Game Management.
+    pub saved_text: String,
+    /// Whether a valid default directory is ready for launch.
+    pub ready: bool,
+    /// Whether the Game Management directory form is open.
+    pub editing: bool,
+    /// Whether a native directory picker is open.
+    pub picking: bool,
+    /// Current directory notice banner.
+    pub message: Option<NoticeSnapshot>,
+    /// Whether Home should offer the empty-state picker and download actions.
+    pub empty_home: bool,
+    /// Whether the desktop host can install the game.
+    pub supports_install: bool,
+    /// Whether the install session may start a fresh download picker now.
+    pub can_offer_install: bool,
+}
+
+/// Ordinary game launch button state.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct LaunchSnapshot {
+    /// Whether a valid default directory makes the launch button visible.
+    pub ready: bool,
+    /// Launch label reflecting whether plugin injection is ready.
+    pub label: String,
+    /// Whether one launch request is already running.
+    pub launching: bool,
+}
+
+/// Built-in capture preparation and synchronization status.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct CaptureSnapshot {
+    /// Current capture notice, kept after a sync ends.
+    pub message: Option<NoticeSnapshot>,
+    /// Phase key: `idle`, `preparing`, `launching` or `synchronizing`.
+    pub phase: String,
+}
+
+/// Home daily sign-in card projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct HomeSignInSnapshot {
+    /// Whether a `MiYouShe` account is authorized.
+    pub account_bound: bool,
+    /// Badge text derived from both sign-in outcomes.
+    pub badge_label: String,
+    /// Badge tone key.
+    pub badge_tone: String,
+    /// Authorized `MiYouShe` account identifier.
+    pub account_id: String,
+    /// Verified game role line (`UID ...`).
+    pub role_label: String,
+    /// Community sign-in row value.
+    pub community_value: String,
+    /// Whether community sign-in is failed or blocked.
+    pub community_failed: bool,
+    /// Game sign-in row value.
+    pub game_value: String,
+    /// Whether game sign-in is failed or blocked.
+    pub game_failed: bool,
+}
+
+/// Home current data space card projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct CurrentSpaceSnapshot {
+    /// Number of local UID spaces as a label.
+    pub spaces_label: String,
+    /// Active UID or the not-selected fallback label.
+    pub uid_label: String,
+}
+
+/// Home artifact preset and in-game agent card projection.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX preset card consumes independent capability and state flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct PresetSnapshot {
+    /// Proxy connection status label.
+    pub label: String,
+    /// Proxy connection status detail.
+    pub detail: String,
+    /// Whether preset editing and wearing are writable now.
+    pub writable: bool,
+    /// Badge tone key.
+    pub tone: String,
+    /// Read-only explanation while writes are unavailable.
+    pub read_only_hint: Option<String>,
+    /// Whether global automatic wear is supported on this platform.
+    pub auto_wear_supported: bool,
+    /// Whether the global automatic wear switch is enabled.
+    pub auto_wear_enabled: bool,
+    /// Whether the game proxy can apply automatic wear right now.
+    pub auto_wear_available: bool,
+    /// Whether the switch may be toggled now.
+    pub auto_wear_switch_enabled: bool,
+    /// Player-facing automatic wear state label.
+    pub auto_wear_state: String,
+    /// Latest automatic wear summary, when recorded.
+    pub auto_wear_result: Option<String>,
+    /// Latest automatic wear error or offline hint.
+    pub auto_wear_error: Option<String>,
+    /// Whether the first-time risk confirmation dialog is open.
+    pub auto_wear_confirming: bool,
+}
+
+/// One day row of the playtime history chart.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct PlaytimeDaySnapshot {
+    /// Local date label, with `（今天）` for today.
+    pub label: String,
+    /// Formatted duration.
+    pub duration: String,
+    /// Fraction of the largest day, from 0 to 1.
+    pub fraction: f32,
+    /// Whether this row is today.
+    pub today: bool,
+    /// Whether any time was recorded this day.
+    pub has_time: bool,
+}
+
+/// One recent playtime session row.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct PlaytimeSessionSnapshot {
+    /// Stable key for the row.
+    pub key: String,
+    /// Local start timestamp.
+    pub start_label: String,
+    /// Local end timestamp or live-state label.
+    pub end_label: String,
+    /// Formatted effective duration.
+    pub duration_label: String,
+    /// Whether this session is still running.
+    pub running: bool,
+}
+
+/// Playtime summary, metrics, seven-day history and recent sessions.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct PlaytimeSnapshot {
+    /// Whether playtime tracking is available on this platform.
+    pub supported: bool,
+    /// Optional playtime error notice.
+    pub error: Option<NoticeSnapshot>,
+    /// Whether there are no live or stored sessions.
+    pub empty: bool,
+    /// Whether the game process is currently running.
+    pub running: bool,
+    /// Status badge text.
+    pub badge_label: String,
+    /// First home summary fragment.
+    pub summary_first: String,
+    /// Optional second home summary fragment.
+    pub summary_second: Option<String>,
+    /// Total effective duration.
+    pub total_label: String,
+    /// Today's effective duration.
+    pub today_label: String,
+    /// Last seven days' effective duration.
+    pub week_label: String,
+    /// Current month's effective duration.
+    pub month_label: String,
+    /// Total effective session count.
+    pub count_label: String,
+    /// Seven daily rows, today first.
+    pub days: Vec<PlaytimeDaySnapshot>,
+    /// Recent sessions, newest first.
+    pub sessions: Vec<PlaytimeSessionSnapshot>,
+}
+
+/// Complete Home and Game Management page projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct HomeGameSnapshot {
+    /// Directory discovery and default directory state.
+    pub installation: InstallationSnapshot,
+    /// Ordinary game launch state.
+    pub launch: LaunchSnapshot,
+    /// Built-in capture status.
+    pub capture: CaptureSnapshot,
+    /// Home daily sign-in card.
+    pub sign_in: HomeSignInSnapshot,
+    /// Home current data space card.
+    pub current_space: CurrentSpaceSnapshot,
+    /// Home preset and in-game agent card.
+    pub preset: PresetSnapshot,
+    /// Game Management install, update, verify and preload task card.
+    pub install: GameInstallSnapshot,
+    /// Machine-wide playtime state.
+    pub playtime: PlaytimeSnapshot,
+}
+
+/// Result of subscribing a page listener; the token releases only this listener.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct HomeGameSubscription {
+    /// Subscription token required by `unsubscribe`.
+    pub token: u32,
+    /// Snapshot at subscription time.
+    pub snapshot: HomeGameSnapshot,
+}
+
+#[derive(Clone)]
+pub(crate) struct HomeGameBridge {
+    owner: Owner,
+    directory: Option<DirectoryControls>,
+    profile: Signal<Profile>,
+    #[cfg(target_os = "windows")]
+    community_sign_in: CommunitySignIn,
+    #[cfg(target_os = "windows")]
+    game_sign_in: GameSignIn,
+    game_proxy: GameProxyAccess,
+    install: Option<Rc<crate::game_install::InstallSession>>,
+    #[cfg(target_os = "windows")]
+    playtime: Option<PlaytimeSession>,
+    #[cfg(target_os = "windows")]
+    auto_wear: Option<AutoWearSession>,
+}
+
+#[derive(Clone, Default)]
+struct BridgeSlot(Option<HomeGameBridge>);
+
+#[derive(Clone, Default)]
+struct ListenerSlot {
+    token: u32,
+    listener: Option<Callback<HomeGameSnapshot>>,
+}
+
+thread_local! {
+    static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
+}
+
+impl HomeGameBridge {
+    /// Creates a bridge over the shared workbench services.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the bridge connects the shared workbench services once at shell mount"
+    )]
+    pub(super) fn new(
+        directory: Option<DirectoryControls>,
+        install: Option<Rc<crate::game_install::InstallSession>>,
+        profile: Signal<Profile>,
+        #[cfg(target_os = "windows")] community_sign_in: CommunitySignIn,
+        #[cfg(target_os = "windows")] game_sign_in: GameSignIn,
+        game_proxy: GameProxyAccess,
+        #[cfg(target_os = "windows")] playtime: Option<PlaytimeSession>,
+        #[cfg(target_os = "windows")] auto_wear: Option<AutoWearSession>,
+    ) -> Self {
+        Self {
+            owner: Owner::current(),
+            directory,
+            profile,
+            #[cfg(target_os = "windows")]
+            community_sign_in,
+            #[cfg(target_os = "windows")]
+            game_sign_in,
+            game_proxy,
+            install,
+            #[cfg(target_os = "windows")]
+            playtime,
+            #[cfg(target_os = "windows")]
+            auto_wear,
+        }
+    }
+
+    /// Installs this bridge into the ambient native module slot.
+    pub(crate) fn install(&self) {
+        global::<BridgeSlot>().set(BridgeSlot(Some(self.clone())));
+    }
+
+    fn snapshot(&self) -> HomeGameSnapshot {
+        let (installation, launch, capture) = self.directory_snapshot();
+        let sign_in = self.sign_in_snapshot();
+        let current_space = self.current_space_snapshot();
+        let preset = self.preset_snapshot();
+        let install = self
+            .install
+            .as_ref()
+            .map_or_else(GameInstallSnapshot::default, |session| {
+                session.bridge_snapshot()
+            });
+        #[cfg(target_os = "windows")]
+        let playtime = self.playtime.as_ref().map_or_else(
+            || PlaytimeSnapshot {
+                supported: true,
+                ..PlaytimeSnapshot::default()
+            },
+            PlaytimeSession::bridge_snapshot,
+        );
+        #[cfg(not(target_os = "windows"))]
+        let playtime = PlaytimeSnapshot::default();
+        HomeGameSnapshot {
+            installation,
+            launch,
+            capture,
+            sign_in,
+            current_space,
+            preset,
+            install,
+            playtime,
+        }
+    }
+
+    fn directory_snapshot(&self) -> (InstallationSnapshot, LaunchSnapshot, CaptureSnapshot) {
+        let Some(directory) = self.directory.as_ref() else {
+            return (
+                InstallationSnapshot::default(),
+                LaunchSnapshot {
+                    label: "启动游戏".into(),
+                    ..LaunchSnapshot::default()
+                },
+                CaptureSnapshot::default(),
+            );
+        };
+        let state = directory.state.get();
+        let ready = state.launch_directory().is_some();
+        let saved_text = match &state.saved {
+            Some(SavedDirectory::Valid(path)) => format!("默认目录：{}", path.display()),
+            Some(SavedDirectory::Invalid(path)) => {
+                format!("已失效的默认目录：{}", path.display())
+            }
+            None => "尚未选择默认目录".into(),
+        };
+        let selected_candidate = state
+            .chosen_candidate()
+            .map(|path| path.display().to_string());
+        let candidate = state
+            .candidate
+            .as_ref()
+            .map(|path| path.display().to_string());
+        let supports_install = directory.desktop.installer().is_some();
+        let can_offer_install = self
+            .install
+            .as_ref()
+            .is_some_and(|install| install.can_offer_install());
+        let picking = directory.picking.get();
+        let installation = InstallationSnapshot {
+            directories: state
+                .directories
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect(),
+            candidate,
+            selected_candidate,
+            can_confirm_candidate: state.chosen_candidate().is_some(),
+            saved_text,
+            ready,
+            editing: state.editing,
+            picking,
+            message: state.message.as_ref().map(Notice::snapshot),
+            empty_home: !ready && state.directories.is_empty(),
+            supports_install,
+            can_offer_install,
+        };
+        let launch = LaunchSnapshot {
+            ready,
+            label: directory.launcher.label().to_owned(),
+            launching: directory.launcher.launching().get(),
+        };
+        let (capture_message, capture_phase) = directory.launcher.capture_snapshot();
+        let capture = CaptureSnapshot {
+            message: capture_message.as_ref().map(Notice::snapshot),
+            phase: capture_phase.to_owned(),
+        };
+        (installation, launch, capture)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn sign_in_snapshot(&self) -> HomeSignInSnapshot {
+        let profile = self.profile.get();
+        let account_bound = profile.account.is_some();
+        let community = SignInOutcome::from_flags(
+            self.community_sign_in.signed(),
+            self.community_sign_in.failed(),
+        );
+        let game =
+            SignInOutcome::from_flags(self.game_sign_in.signed(), self.game_sign_in.failed());
+        let (badge_label, tone) = sign_in_badge(account_bound, community, game);
+        let community_failed = self.community_sign_in.failed();
+        let game_failed = self.game_sign_in.failed();
+        HomeSignInSnapshot {
+            account_bound,
+            badge_label: badge_label.to_owned(),
+            badge_tone: tone_key(tone).to_owned(),
+            account_id: profile
+                .account
+                .as_ref()
+                .map_or_else(String::new, |account| account.account_id.clone()),
+            role_label: profile
+                .account
+                .as_ref()
+                .map_or_else(String::new, |account| format!("UID {}", account.uid)),
+            community_value: self.community_sign_in.card_value(),
+            community_failed,
+            game_value: self.game_sign_in.card_value(),
+            game_failed,
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn sign_in_snapshot(&self) -> HomeSignInSnapshot {
+        let profile = self.profile.get();
+        HomeSignInSnapshot {
+            account_bound: profile.account.is_some(),
+            ..HomeSignInSnapshot::default()
+        }
+    }
+
+    fn current_space_snapshot(&self) -> CurrentSpaceSnapshot {
+        let profile = self.profile.get();
+        CurrentSpaceSnapshot {
+            spaces_label: format!("{} 个本地空间", profile.uids.len()),
+            uid_label: profile
+                .active_uid
+                .as_ref()
+                .map_or_else(|| "尚未选择游戏 UID".into(), |uid| format!("UID {uid}")),
+        }
+    }
+
+    fn preset_snapshot(&self) -> PresetSnapshot {
+        let status = self.game_proxy.status();
+        let _ = self.game_proxy.event_revision();
+        let writable = status.writable();
+        let mut snapshot = PresetSnapshot {
+            label: status.label().to_owned(),
+            detail: status.detail(),
+            writable,
+            tone: if writable { "accent" } else { "neutral" }.into(),
+            read_only_hint: status.read_only_hint().map(str::to_owned),
+            ..PresetSnapshot::default()
+        };
+        #[cfg(target_os = "windows")]
+        if let Some(auto_wear) = self.auto_wear.as_ref() {
+            let enabled = auto_wear.is_enabled();
+            let available = auto_wear.is_available();
+            snapshot.auto_wear_supported = true;
+            snapshot.auto_wear_enabled = enabled;
+            snapshot.auto_wear_available = available;
+            snapshot.auto_wear_switch_enabled = enabled || available;
+            snapshot.auto_wear_state = match (enabled, writable) {
+                (true, true) => "已开启".into(),
+                (true, false) => "已开启（等待代理连接，可关闭）".into(),
+                (false, true) => "已关闭".into(),
+                (false, false) => "已关闭（代理离线不可开启）".into(),
+            };
+            snapshot.auto_wear_result = auto_wear
+                .last_summary()
+                .map(|summary| summary.display_text());
+            snapshot.auto_wear_error = auto_wear.error();
+            snapshot.auto_wear_confirming = auto_wear.is_confirming();
+        }
+        snapshot
+    }
+}
+
+/// Forwards changed snapshots to the active page listener.
+///
+/// Called once from the embedded workbench component so the effect is owned by
+/// the mounted workbench and disposed with it.
+pub(crate) fn mount_notifications() {
+    let last = stored(Option::<HomeGameSnapshot>::None);
+    effect(move || {
+        let Some(listener) = global::<ListenerSlot>().get().listener else {
+            return;
+        };
+        let Some(bridge) = global::<BridgeSlot>().get().0 else {
+            return;
+        };
+        let snapshot = bridge.snapshot();
+        let changed = last.with(|previous| {
+            if previous.as_ref() == Some(&snapshot) {
+                false
+            } else {
+                *previous = Some(snapshot.clone());
+                true
+            }
+        });
+        if changed {
+            listener.post(snapshot);
+        }
+    });
+}
+
+fn current_snapshot() -> HomeGameSnapshot {
+    global::<BridgeSlot>()
+        .get_untracked()
+        .0
+        .map_or_else(HomeGameSnapshot::default, |bridge| bridge.snapshot())
+}
+
+fn with_bridge(change: impl FnOnce(&HomeGameBridge)) -> HomeGameSnapshot {
+    let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
+        return HomeGameSnapshot::default();
+    };
+    change(&bridge);
+    bridge.snapshot()
+}
+
+fn pick_directory_flow(directory: &DirectoryControls, owner: Owner) {
+    if directory.picking.get_untracked() {
+        return;
+    }
+    directory.picking.set(true);
+    let DirectoryControls {
+        desktop,
+        settings,
+        state,
+        picking,
+        ..
+    } = directory.clone();
+    owner.run(move || {
+        spawn(async move {
+            match desktop
+                .pick_directory(DirectoryPurpose::GameInstallation)
+                .await
+            {
+                Ok(Some(path)) => select(desktop.as_ref(), &settings, state, &path),
+                Ok(None) => {}
+                Err(error) => {
+                    log::warn!("选择游戏目录失败：{error}");
+                    state.update(|state| {
+                        state.message = Some(danger("目录选择失败。可在游戏管理页手动输入路径。"));
+                    });
+                }
+            }
+            picking.set(false);
+        });
+    });
+}
+
+/// Native Home and Game Management page service.
+#[module]
+pub struct NativeHomeGame;
+
+#[module]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "native module actions receive string arguments by value from TSX"
+)]
+impl NativeHomeGame {
+    /// Returns an empty snapshot for first render before subscription lands.
+    #[must_use]
+    pub(crate) fn empty_snapshot() -> HomeGameSnapshot {
+        HomeGameSnapshot::default()
+    }
+
+    /// Subscribes the active page listener and returns its initial snapshot.
+    pub(crate) fn subscribe(
+        listener: Callback<HomeGameSnapshot>,
+        _cx: &mut ModuleCx,
+    ) -> HomeGameSubscription {
+        let token = NEXT_TOKEN.with(|next| {
+            let token = next.get();
+            next.set(token.wrapping_add(1).max(1));
+            token
+        });
+        global::<ListenerSlot>().set(ListenerSlot {
+            token,
+            listener: Some(listener),
+        });
+        HomeGameSubscription {
+            token,
+            snapshot: current_snapshot(),
+        }
+    }
+
+    /// Releases the listener registered under `token`.
+    pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
+        let slot = global::<ListenerSlot>();
+        if slot.get_untracked().token == token {
+            slot.set(ListenerSlot::default());
+        }
+    }
+
+    /// Returns the embedded Home hero landscape image data URI.
+    #[must_use]
+    pub(crate) fn landscape() -> String {
+        HOME_LANDSCAPE.clone()
+    }
+
+    /// Selects one discovered directory candidate.
+    pub(crate) fn select_candidate(path: String, _cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            let Some(directory) = bridge.directory.as_ref() else {
+                return;
+            };
+            let candidate = std::path::PathBuf::from(path);
+            directory.state.update(|state| {
+                if state.directories.contains(&candidate) {
+                    state.candidate = Some(candidate);
+                }
+            });
+        })
+    }
+
+    /// Saves the currently chosen discovered directory candidate as default.
+    pub(crate) fn confirm_candidate(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            let Some(directory) = bridge.directory.as_ref() else {
+                return;
+            };
+            if let Some(path) = directory
+                .state
+                .with_untracked(|state| state.chosen_candidate().map(Path::to_path_buf))
+            {
+                select(
+                    directory.desktop.as_ref(),
+                    &directory.settings,
+                    directory.state,
+                    &path,
+                );
+            }
+        })
+    }
+
+    /// Opens or closes the Game Management directory form.
+    pub(crate) fn toggle_directory_editing(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(directory) = bridge.directory.as_ref() {
+                directory
+                    .state
+                    .update(|state| state.editing = !state.editing);
+            }
+        })
+    }
+
+    /// Rediscovers local game installations and keeps the directory form open.
+    pub(crate) fn rediscover_directories(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            let Some(directory) = bridge.directory.as_ref() else {
+                return;
+            };
+            let mut refreshed = find_installations(directory.desktop.as_ref(), &directory.settings);
+            refreshed.editing = true;
+            directory.state.set(refreshed);
+        })
+    }
+
+    /// Opens the native folder picker to select an existing game directory.
+    pub(crate) fn pick_game_directory(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(directory) = bridge.directory.as_ref() {
+                pick_directory_flow(directory, bridge.owner);
+            }
+        })
+    }
+
+    /// Validates and saves a manually entered game directory.
+    pub(crate) fn use_directory(path: String, _cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            let Some(directory) = bridge.directory.as_ref() else {
+                return;
+            };
+            select(
+                directory.desktop.as_ref(),
+                &directory.settings,
+                directory.state,
+                Path::new(path.trim().trim_matches('"')),
+            );
+        })
+    }
+
+    /// Requests an ordinary game launch from the saved default directory.
+    pub(crate) fn request_launch(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(directory) = bridge.directory.as_ref() {
+                directory.launcher.request();
+            }
+        })
+    }
+
+    /// Skips built-in capture preparation during the preparation window.
+    pub(crate) fn skip_capture(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(directory) = bridge.directory.as_ref() {
+                directory.launcher.skip_capture();
+            }
+        })
+    }
+
+    /// Cancels the active capture synchronization while preserving saved data.
+    pub(crate) fn cancel_sync(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(directory) = bridge.directory.as_ref() {
+                directory.launcher.cancel_sync();
+            }
+        })
+    }
+
+    /// Opens the install parent directory picker.
+    pub(crate) fn pick_install(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.pick();
+            }
+        })
+    }
+
+    /// Starts or resumes a full game download and installation.
+    pub(crate) fn start_install(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start();
+            }
+        })
+    }
+
+    /// Pauses the active full download and installation.
+    pub(crate) fn pause_install(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.pause();
+            }
+        })
+    }
+
+    /// Checks for and applies (or resumes) an incremental update.
+    pub(crate) fn start_update(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start_update();
+            }
+        })
+    }
+
+    /// Pauses the active incremental update.
+    pub(crate) fn pause_update(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.pause_update();
+            }
+        })
+    }
+
+    /// Starts a read-only game file verification scan.
+    pub(crate) fn start_verify(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start_verify();
+            }
+        })
+    }
+
+    /// Pauses the active verification scan at the next file boundary.
+    pub(crate) fn pause_verify(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.pause_verify();
+            }
+        })
+    }
+
+    /// Cancels the active verification scan without touching game files.
+    pub(crate) fn cancel_verify(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.cancel_verify();
+            }
+        })
+    }
+
+    /// Starts or resumes repairing the problem files from the last scan.
+    pub(crate) fn start_repair(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start_repair();
+            }
+        })
+    }
+
+    /// Pauses the active repair download at the next boundary.
+    pub(crate) fn pause_repair(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.pause_repair();
+            }
+        })
+    }
+
+    /// Cancels the active repair before it writes game files.
+    pub(crate) fn cancel_repair(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.cancel_repair();
+            }
+        })
+    }
+
+    /// Checks whether an ahead-of-release preload target is available.
+    pub(crate) fn start_preload_check(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start_preload_check();
+            }
+        })
+    }
+
+    /// Starts downloading preload bundles into staging.
+    pub(crate) fn start_preload_download(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start_preload_download();
+            }
+        })
+    }
+
+    /// Installs staged preload bundles after the target version is released.
+    pub(crate) fn start_preload_install(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start_preload_install();
+            }
+        })
+    }
+
+    /// Resumes a paused, failed or waiting preload operation.
+    pub(crate) fn start_preload_continue(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.start_preload_continue();
+            }
+        })
+    }
+
+    /// Pauses the active preload check or download.
+    pub(crate) fn pause_preload(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.pause_preload();
+            }
+        })
+    }
+
+    /// Confirms clearing staged preload resources after the dialog.
+    pub(crate) fn confirm_clear_preload(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.perform_clear_preload();
+            }
+        })
+    }
+
+    /// Requests an administrator restart for the pending directory task.
+    pub(crate) fn restart_elevated(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            if let Some(install) = bridge.install.as_ref() {
+                install.restart_elevated();
+            }
+        })
+    }
+
+    /// Cancels a pending elevation prompt and discards its saved waiting task.
+    pub(crate) fn cancel_pending_elevation(kind: String, _cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            let Some(install) = bridge.install.as_ref() else {
+                return;
+            };
+            #[cfg(target_os = "windows")]
+            let task_kind = match kind.as_str() {
+                "update" => DirectoryTaskKind::Update,
+                "repair" => DirectoryTaskKind::Repair,
+                "preload" => DirectoryTaskKind::Preload,
+                _ => return,
+            };
+            #[cfg(not(target_os = "windows"))]
+            let task_kind = {
+                let _ = kind;
+                return;
+            };
+            install.cancel_pending_elevation(task_kind);
+        })
+    }
+
+    /// Toggles the global automatic wear switch or opens its risk dialog.
+    pub(crate) fn toggle_auto_wear(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            #[cfg(target_os = "windows")]
+            if let Some(auto_wear) = bridge.auto_wear.as_ref() {
+                auto_wear.toggle_global();
+            }
+        })
+    }
+
+    /// Confirms the global automatic wear risk dialog.
+    pub(crate) fn confirm_auto_wear(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            #[cfg(target_os = "windows")]
+            if let Some(auto_wear) = bridge.auto_wear.as_ref() {
+                auto_wear.confirm_risk();
+            }
+        })
+    }
+
+    /// Cancels the global automatic wear risk dialog.
+    pub(crate) fn cancel_auto_wear(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            #[cfg(target_os = "windows")]
+            if let Some(auto_wear) = bridge.auto_wear.as_ref() {
+                auto_wear.cancel_risk();
+            }
+        })
+    }
+
+    /// Clears all stored playtime history after confirmation.
+    pub(crate) fn clear_playtime(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            #[cfg(target_os = "windows")]
+            if let Some(playtime) = bridge.playtime.as_ref() {
+                playtime.bridge_clear();
+            }
+        })
+    }
+}

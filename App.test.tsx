@@ -1073,6 +1073,35 @@ test("opens the launcher home and reaches installation controls", async () => {
   expect(app.texts()).not.toContain("普通启动");
 });
 
+windowsTest("renders Home and Game Management with the TSX design system and validates a manual directory", async () => {
+  const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
+  expect(app.shows("id:launcher-home-hero")).toBe(true);
+  expect(app.shows("id:launcher-home-copy")).toBe(true);
+  expect(app.shows("id:home-signin-card")).toBe(true);
+  expect(app.shows("id:home-current-space-card")).toBe(true);
+  expect(app.shows("id:home-preset-card")).toBe(true);
+  expect(app.shows("id:home-playtime-summary")).toBe(true);
+  await app.waitFor("id:home-preset-auto-wear");
+  expect(app.texts()).toContain("Windows · 国服官服");
+
+  await app.press("管理游戏");
+  await app.waitFor("id:playtime-section");
+  expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
+  expect(app.shows("id:launcher-game")).toBe(true);
+  expect(app.shows("id:playtime-empty")).toBe(true);
+  expect(app.shows("id:game-directory-card")).toBe(true);
+  await app.press("更换目录");
+  expect(app.texts()).toContain("选择游戏目录");
+  await app.type("game-directory", "Z:/not-a-game");
+  await app.press("使用此目录");
+  await app.waitUntil(() => app.texts().some(text => text.includes("无法选择目录")));
+
+  await app.press("id:nav-home");
+  expect(app.shows("id:launcher-page-title >> text:首页")).toBe(true);
+  await app.press("id:home-playtime-summary");
+  expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
+});
+
 windowsTest("opens a separate achievement tab from the launcher sidebar", async () => {
   const app = await open(".");
   await app.press("成就管理");

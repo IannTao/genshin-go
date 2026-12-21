@@ -142,6 +142,31 @@ impl Sync {
         }
     }
 
+    /// Returns the current capture phase key for the TSX bridge.
+    pub(crate) fn phase_key(&self) -> &'static str {
+        match self.phase.get() {
+            Phase::Idle => "idle",
+            Phase::Preparing => "preparing",
+            Phase::Launching => "launching",
+            Phase::Synchronizing => "synchronizing",
+        }
+    }
+
+    /// Returns the current capture notice for the TSX bridge.
+    pub(crate) fn message_snapshot(&self) -> Option<Notice> {
+        self.message.get()
+    }
+
+    /// Skips the preparation window and launches the game immediately.
+    pub(crate) fn interrupt_preparing(&self) {
+        self.interrupt(Phase::Preparing);
+    }
+
+    /// Cancels the active synchronization while keeping saved categories.
+    pub(crate) fn interrupt_synchronizing(&self) {
+        self.interrupt(Phase::Synchronizing);
+    }
+
     fn begin(&self, phase: Phase) -> oneshot::Receiver<()> {
         let (sender, receiver) = oneshot::channel();
         self.interrupt.replace(Some(sender));

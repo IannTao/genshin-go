@@ -6,7 +6,15 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Image, Text, View, colorScheme, reduceMotion } from "nsh";
 import { Button as BaseButton, Dialog, Switch as BaseSwitch, Tooltip } from "nsh/base";
-import { ICON_ALERT_CIRCLE, ICON_CHECK_CIRCLE, ICON_INFO, ICON_USER, iconUri } from "./icons";
+import {
+  ICON_ALERT_CIRCLE,
+  ICON_CHECK_CIRCLE,
+  ICON_CHEVRON_DOWN,
+  ICON_CHEVRON_RIGHT,
+  ICON_INFO,
+  ICON_USER,
+  iconUri,
+} from "./icons";
 import {
   CONTROL_HEIGHT,
   RADIUS_CAPSULE,
@@ -299,9 +307,9 @@ export function Avatar(props: { size?: number; src?: string | null; testID?: str
 }
 
 /** 16px semibold card or section heading. */
-export function CardHeading(props: { children: string }) {
+export function CardHeading(props: { children: string; testID?: string }) {
   return (
-    <Text style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}>
+    <Text testID={props.testID} style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}>
       {props.children}
     </Text>
   );
@@ -322,9 +330,10 @@ export function BodyText(props: { children: string; muted?: boolean }) {
 }
 
 /** Compact semantic status dot (never the only signal of state). */
-export function StatusDot(props: { tone?: Tone; size?: number }) {
+export function StatusDot(props: { tone?: Tone; size?: number; testID?: string }) {
   return (
     <View
+      testID={props.testID}
       style={{
         width: props.size ?? 8,
         height: props.size ?? 8,
@@ -403,7 +412,12 @@ function badgeColors(tone: BadgeTone) {
 }
 
 /** Capsule status badge; the shared primitive owns the 999px capsule radius. */
-export function PillBadge(props: { label: string; tone?: BadgeTone; testID?: string }) {
+export function PillBadge(props: {
+  label: string;
+  tone?: BadgeTone;
+  testID?: string;
+  textTestID?: string;
+}) {
   const colors = badgeColors(props.tone ?? "neutral");
   return (
     <View
@@ -415,7 +429,10 @@ export function PillBadge(props: { label: string; tone?: BadgeTone; testID?: str
         backgroundColor: colors.background,
       }}
     >
-      <Text style={{ fontSize: META, fontWeight: "600", color: colors.foreground }}>
+      <Text
+        testID={props.textTestID}
+        style={{ fontSize: META, fontWeight: "600", color: colors.foreground }}
+      >
         {props.label}
       </Text>
     </View>
@@ -504,7 +521,98 @@ export function AlertBanner(props: {
   );
 }
 
-/** Segmented single-choice control with roving arrow focus. */
+/** Linear progress bar using the shared semantic track and fill colors. */
+export function ProgressBar(props: {
+  value: number;
+  tone?: "accent" | "warning";
+  testID?: string;
+}) {
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(props.value) ? props.value : 0));
+  return (
+    <View
+      testID={props.testID}
+      role="progressbar"
+      accessibilityLabel="进度"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}
+      style={{
+        width: "100%",
+        height: 8,
+        borderRadius: RADIUS_CAPSULE,
+        backgroundColor: p().progressTrack,
+        overflow: "hidden",
+      }}
+    >
+      <View
+        style={{
+          width: `${clamped * 100}%`,
+          height: "100%",
+          borderRadius: RADIUS_CAPSULE,
+          backgroundColor:
+            props.tone === "warning" ? p().warningBadgeInk : p().accent,
+        }}
+      />
+    </View>
+  );
+}
+
+/** Controlled disclosure section with a chevron header and collapsible content. */
+export function DisclosureSection(props: {
+  title: string;
+  summary?: string;
+  open: boolean;
+  onToggle: () => void;
+  toggleTestID?: string;
+  contentTestID?: string;
+  children?: JSX.Element;
+}) {
+  return (
+    <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+      <BaseButton
+        testID={props.toggleTestID}
+        expanded={props.open}
+        accessibilityLabel={props.title}
+        onPress={props.onToggle}
+        style={{
+          width: "100%",
+          minWidth: 0,
+          minHeight: CONTROL_HEIGHT,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE_2,
+          paddingHorizontal: SPACE_3,
+          paddingVertical: SPACE_2,
+          borderRadius: RADIUS_CONTROL,
+          borderWidth: 1,
+          borderColor: p().border,
+          backgroundColor: p().card,
+        }}
+        hoverStyle={{ backgroundColor: p().buttonHoverBg }}
+        activeStyle={{ backgroundColor: p().buttonPressBg }}
+        focusVisibleStyle={focusRing()}
+        disabledStyle={{ opacity: 0.5 }}
+      >
+        <Icon
+          markup={props.open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT}
+          color={p().mutedInk}
+          size={ICON_SMALL}
+        />
+        <Text style={{ fontSize: BODY, fontWeight: "600", color: p().ink }}>
+          {props.title}
+        </Text>
+        {props.summary ? (
+          <Text style={{ fontSize: META, color: p().mutedInk }}>{props.summary}</Text>
+        ) : null}
+      </BaseButton>
+      {props.open ? (
+        <View testID={props.contentTestID} style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+          {props.children}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Segmented single-choice control with roving arrow focus from `nsh/base`. */
 export function SegmentedControl(props: {
   label: string;
   options: readonly { value: string; label: string }[];

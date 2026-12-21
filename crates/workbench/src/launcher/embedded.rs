@@ -84,6 +84,7 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         content,
         settings_bridge,
         account_bridge,
+        home_game_bridge,
         ..
     } = build_workbench(
         runtime,
@@ -91,6 +92,7 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
             external_encyclopedia_open: Some(external_library_open),
             include_settings_page: false,
             include_account_page: false,
+            include_home_game_pages: false,
         },
     );
     if let Some(bridge) = settings_bridge {
@@ -101,6 +103,10 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         bridge.install();
         crate::accounts::mount_notifications();
     }
+    if let Some(bridge) = home_game_bridge {
+        bridge.install();
+        super::home_game_bridge::mount_notifications();
+    }
 
     // Keep the Rust keyboard manager's global keys out of TSX-owned pages:
     // while the embedded workbench is hidden, Tab/Enter/Space/arrows must
@@ -108,7 +114,11 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
     effect(move || {
         let requested = props.page.get();
         keyboard.set_active(
-            requested != "settings" && requested != "encyclopedia" && requested != "account",
+            requested != "settings"
+                && requested != "encyclopedia"
+                && requested != "account"
+                && requested != "home"
+                && requested != "game",
         );
     });
 

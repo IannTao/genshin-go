@@ -9,6 +9,9 @@
 mod ui_tests;
 
 use crate::error_text::{Notice, danger, notice_banner_with_id};
+use crate::launcher::home_game_bridge::{
+    PlaytimeDaySnapshot, PlaytimeSessionSnapshot, PlaytimeSnapshot,
+};
 use crate::launcher::{DesktopHost, PlaytimeSample};
 use crate::local_db::LocalDb;
 use chrono::Datelike;
@@ -686,6 +689,60 @@ impl PlaytimeSession {
     fn perform_clear(&self) {
         self.confirming_clear.set(false);
         self.clear();
+    }
+
+    /// Projects the current playtime board to the typed TSX bridge shape.
+    pub(crate) fn bridge_snapshot(&self) -> PlaytimeSnapshot {
+        let board = self.board.get();
+        let (summary_first, summary_second) = board.summary_parts();
+        let days = board
+            .days()
+            .into_iter()
+            .map(|day| PlaytimeDaySnapshot {
+                label: day.label(),
+                duration: day.duration(),
+                fraction: day.fraction,
+                today: day.today,
+                has_time: day.seconds > 0,
+            })
+            .collect();
+        let sessions = board
+            .sessions()
+            .into_iter()
+            .map(|row| PlaytimeSessionSnapshot {
+                key: format!(
+                    "{}-{}-{}",
+                    row.started_at,
+                    row.ended_at.unwrap_or(row.started_at),
+                    row.running
+                ),
+                start_label: row.start_label(),
+                end_label: row.end_label(),
+                duration_label: row.duration_label(),
+                running: row.running,
+            })
+            .collect();
+        PlaytimeSnapshot {
+            supported: true,
+            error: board.error.as_ref().map(Notice::snapshot),
+            empty: board.empty(),
+            running: board.running(),
+            badge_label: board.badge_label(),
+            summary_first,
+            summary_second,
+            total_label: board.total_label(),
+            today_label: board.today_label(),
+            week_label: board.week_label(),
+            month_label: board.month_label(),
+            count_label: board.count_label(),
+            days,
+            sessions,
+        }
+    }
+
+    /// Clears all playtime history and restarts a running session.
+    pub(crate) fn bridge_clear(&self) {
+        self.perform_clear();
     }
 
     /// Renders the lightweight home playtime summary shared with the management card.

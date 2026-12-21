@@ -51,6 +51,8 @@ import {
   type LinkRef,
   type LinkTarget,
 } from "../encyclopedia/types";
+import { HomePage } from "../home/HomePage";
+import { GamePage } from "../game/GamePage";
 
 type ThemeKey = "system" | "light" | "dark";
 
@@ -407,6 +409,7 @@ export function AppShell() {
   const encyclopediaBrowse = createEncyclopediaBrowseState();
   const encyclopediaStack = signal<EncyclopediaRouteEntry[]>([]);
   const encyclopediaOrigin = signal<PageKey | null>(null);
+  const runtimeReady = signal(false);
 
   const navigate = (next: PageKey) => {
     if (page() !== next) {
@@ -539,19 +542,34 @@ export function AppShell() {
             }}
           >
             <GlobalNotificationBar />
-            <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+            <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative" }}>
               <View
                 testID="launcher-workbench-host"
                 style={{
-                  flex: 1,
+                  position: "absolute",
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
                   minHeight: 0,
                   minWidth: 0,
-                  display:
+                  display: "flex",
+                  visibility:
+                    page() === "home" ||
+                    page() === "game" ||
+                    page() === "settings" ||
+                    page() === "encyclopedia" ||
+                    page() === "account"
+                      ? "hidden"
+                      : "visible",
+                  pointerEvents:
+                    page() === "home" ||
+                    page() === "game" ||
                     page() === "settings" ||
                     page() === "encyclopedia" ||
                     page() === "account"
                       ? "none"
-                      : "flex",
+                      : "auto",
                 }}
               >
                 <Workbench
@@ -564,12 +582,16 @@ export function AppShell() {
                     if (next !== page() && next in PAGES) navigate(next as PageKey);
                   }}
                   onTheme={({ theme: next }) => {
+                    runtimeReady.set(true);
                     if (next === "system" || next === "light" || next === "dark") {
                       theme.set(next);
                       setColorScheme(next);
                     }
                   }}
-                  onSidebar={({ collapsed: next }) => collapsed.set(next)}
+                  onSidebar={({ collapsed: next }) => {
+                    runtimeReady.set(true);
+                    collapsed.set(next);
+                  }}
                   onAccount={({
                     title,
                     subtitle,
@@ -577,6 +599,7 @@ export function AppShell() {
                     statusTitle,
                     statusSubtitle,
                   }) => {
+                    runtimeReady.set(true);
                     applyAccount({
                       title,
                       subtitle,
@@ -620,6 +643,35 @@ export function AppShell() {
               <If when={page() === "account"}>
                 <AccountPage collapsed={collapsed()} onNavigate={navigate} />
               </If>
+              <View
+                testID="launcher-home-host"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "home" ? "flex" : "none",
+                }}
+              >
+                <HomePage
+                  active={() => runtimeReady() && page() === "home"}
+                  collapsed={collapsed()}
+                  onNavigate={navigate}
+                />
+              </View>
+              <View
+                testID="launcher-game-host"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "game" ? "flex" : "none",
+                }}
+              >
+                <GamePage
+                  active={() => runtimeReady() && page() === "game"}
+                  collapsed={collapsed()}
+                />
+              </View>
             </View>
           </View>
         </View>

@@ -65,6 +65,30 @@ impl GameLauncher {
         }
     }
 
+    /// Returns the built-in capture phase key and notice for the TSX bridge.
+    pub(super) fn capture_snapshot(&self) -> (Option<Notice>, &'static str) {
+        #[cfg(target_os = "windows")]
+        {
+            (self.capture.message_snapshot(), self.capture.phase_key())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            (None, "idle")
+        }
+    }
+
+    /// Skips built-in capture preparation from the Home page.
+    pub(super) fn skip_capture(&self) {
+        #[cfg(target_os = "windows")]
+        self.capture.interrupt_preparing();
+    }
+
+    /// Cancels the active built-in capture synchronization from the Home page.
+    pub(super) fn cancel_sync(&self) {
+        #[cfg(target_os = "windows")]
+        self.capture.interrupt_synchronizing();
+    }
+
     /// Requests one game launch; repeated clicks are ignored until the whole flow finishes.
     pub(super) fn request(&self) {
         if self.launching.get() {

@@ -50,6 +50,33 @@ impl Notice {
     pub(crate) const fn tone(&self) -> Tone {
         self.tone
     }
+
+    /// Projects this notice to the typed TSX bridge shape.
+    pub(crate) fn snapshot(&self) -> NoticeSnapshot {
+        NoticeSnapshot {
+            tone: tone_key(self.tone).to_owned(),
+            message: self.text.clone(),
+        }
+    }
+}
+
+/// Player-facing notice crossing to the TSX workbench pages.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct NoticeSnapshot {
+    /// Semantic tone: `neutral`, `accent`, `warning` or `danger`.
+    pub tone: String,
+    /// Player-facing message shown in an alert banner.
+    pub message: String,
+}
+
+/// Maps a semantic notice tone to its TSX tone key.
+pub(crate) const fn tone_key(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Neutral => "neutral",
+        Tone::Accent => "accent",
+        Tone::Warning => "warning",
+        Tone::Danger => "danger",
+    }
 }
 
 /// Renders a [`Notice`] through the shared alert banner primitive.
