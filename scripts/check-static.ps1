@@ -406,6 +406,113 @@ try {
         throw "检测到 $($uiViolations.Count) 处工作台 UI 规范违规"
     }
 
+    Write-Host 'TSX 设计与组件规范门禁检查（颜色单源/7 档字号/4px 间距/<=6px 圆角/伪图标/高危确认弹窗）'
+    $tsxViolations = [Collections.Generic.List[string]]::new()
+    $tsxSources = @(
+        git ls-files '*.ts' '*.tsx'
+        git ls-files --others --exclude-standard '*.ts' '*.tsx'
+    ) | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+    $allowedTsxFontSizes = @(11.0, 12.0, 13.0, 14.0, 16.0, 20.0, 30.0)
+
+    foreach ($file in $tsxSources) {
+        $lines = Get-Content -LiteralPath $file -Encoding UTF8
+        $isTokenSource = $file -eq 'src/ui/tokens.ts'
+        $isSharedComponent = $file -eq 'src/ui/components.tsx'
+        $isIconSet = $file -eq 'src/ui/icons.ts'
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $code = $lines[$idx]
+            $lineNo = $idx + 1
+
+            # 1. 颜色单源：只有 src/ui/tokens.ts 可以声明字面色值。
+            if (-not $isTokenSource) {
+                if ($code -match '#[0-9a-fA-F]{3,8}\b') {
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 硬编码十六进制颜色，请消费 src/ui/tokens.ts 的语义令牌")
+                }
+                if ($code -match '\b(?:rgba?|hsla?)\s*\(') {
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 使用 rgb()/rgba()/hsl()/hsla() 颜色逃逸，请消费 src/ui/tokens.ts")
+                }
+                if ($code -match '\b(?:bg|text|border|ring|fill|stroke)-\[[^\]]*(?:#|rgb|hsl)') {
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX Tailwind 任意颜色值逃逸，请消费 src/ui/tokens.ts")
+                }
+            }
+
+            # 2. 7 档桌面字号白名单（11/12/13/14/16/20/30px）。
+            foreach ($fm in [regex]::Matches($code, 'fontSize\s*:\s*([0-9]+(?:\.[0-9]+)?)')) {
+                $size = [double]$fm.Groups[1].Value
+                if ($size -notin $allowedTsxFontSizes) {
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 字号 ${size}px 不在桌面端 7 档白名单（11/12/13/14/16/20/30px）内")
+                }
+            }
+            foreach ($fm in [regex]::Matches($code, 'text-\[([0-9]+(?:\.[0-9]+)?)px\]')) {
+                $size = [double]$fm.Groups[1].Value
+                if ($size -notin $allowedTsxFontSizes) {
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 任意字号 ${size}px 不在桌面端 7 档白名单内")
+                }
+            }
+
+            # 3. 4px 间距网格：内边距/外边距/间隙仅允许 0/1/2px 细件或 4 的倍数。
+            foreach ($sm in [regex]::Matches($code, '\b(?:padding|paddingTop|paddingRight|paddingBottom|paddingLeft|paddingHorizontal|paddingVertical|margin|marginTop|marginRight|marginBottom|marginLeft|marginHorizontal|marginVertical|gap|rowGap|columnGap)\s*:\s*(-?[0-9]+(?:\.[0-9]+)?)')) {
+                $val = [Math]::Abs([double]$sm.Groups[1].Value)
+                if ($val -gt 2 -and ($val % 4) -ne 0) {
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 间距 ${val}px 不在 4px 网格内")
+                }
+            }
+            foreach ($sm in [regex]::Matches($code, '\b(?:p|px|py|pt|pr|pb|pl|m|mx|my|mt|mr|mb|ml|gap|gap-x|gap-y)-\[(-?[0-9]+(?:\.[0-9]+)?)px\]')) {
+                $val = [Math]::Abs([double]$sm.Groups[1].Value)
+                if ($val -gt 2 -and ($val % 4) -ne 0) {
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 间距类 ${val}px 不在 4px 网格内")
+                }
+            }
+
+            # 4. 圆角 <= 6px；胶囊 999px 仅共享设计系统原语（src/ui/components.tsx）可声明。
+            foreach ($rm in [regex]::Matches($code, '\b(?:borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius)\s*:\s*([0-9]+(?:\.[0-9]+)?)')) {
+                $radius = [double]$rm.Groups[1].Value
+                if ($radius -gt 6 -and -not ($isSharedComponent -and $radius -eq 999)) {
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 圆角 ${radius}px 超过 6px 上限（胶囊仅限 src/ui/components.tsx 共享原语）")
+                }
+            }
+            if ($code -match '\brounded-(?:lg|xl|2xl|3xl)\b') {
+                $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 使用大于 6px 的圆角类（rounded-lg/xl/2xl/3xl）")
+            }
+            foreach ($rm in [regex]::Matches($code, '\brounded-\[([0-9]+(?:\.[0-9]+)?)px\]')) {
+                $radius = [double]$rm.Groups[1].Value
+                if ($radius -gt 6) {
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 任意圆角 ${radius}px 超过 6px 上限")
+                }
+            }
+
+            # 5. 禁止 Unicode 字符伪图标，统一使用 src/ui/icons.ts 的 stroke-width=2 SVG 图标集。
+            if ($code -match $pseudoIcons) {
+                $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 使用 Unicode 伪图标，请使用 src/ui/icons.ts 的 SVG 图标集")
+            }
+
+            # 6. 高危确认弹窗必须复用 ConfirmDialog，禁止业务 TSX 绕过。
+            if (-not $isSharedComponent) {
+                if ($code -match '\bAlertDialog\b') {
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止业务 TSX 直接调用 AlertDialog，请复用 src/ui/components.tsx 的 ConfirmDialog")
+                }
+                if ($code -match '<\s*Dialog\b') {
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止业务 TSX 直接挂载 Dialog，请复用 src/ui/components.tsx 的 ConfirmDialog")
+                }
+            }
+        }
+
+        # 7. TSX 共享图标集的每个 SVG 必须统一 stroke-width="2"。
+        if ($isIconSet) {
+            for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+                if ($lines[$idx] -notmatch '<svg') { continue }
+                if ($lines[$idx] -notmatch 'stroke-width="2"') {
+                    $tsxViolations.Add("${file}:$($idx + 1): TSX SVG 图标必须使用 stroke-width=""2""")
+                }
+            }
+        }
+    }
+
+    if ($tsxViolations.Count) {
+        $tsxViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($tsxViolations.Count) 处 TSX 设计与组件规范违规"
+    }
+
     Write-Host '测试与脚本真实数据目录隔离检查'
     $isolationViolations = [Collections.Generic.List[string]]::new()
 
@@ -615,6 +722,15 @@ try {
     if ($brokenLinks.Count) {
         $brokenLinks | ForEach-Object { Write-Host $_ }
         throw "检测到 $($brokenLinks.Count) 处失效文档链接"
+    }
+
+    Write-Host 'TSX 类型检查（nsh check）'
+    if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {
+        throw '未找到 nsh（TSX 类型检查依赖 nsh check）'
+    }
+    nsh check
+    if ($LASTEXITCODE -ne 0) {
+        throw "nsh check 失败（退出码 $LASTEXITCODE）"
     }
 } finally {
     Pop-Location

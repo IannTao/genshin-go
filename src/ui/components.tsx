@@ -1,0 +1,707 @@
+//! Shared desktop design-system primitives aligned with DESIGN.md.
+//!
+//! Components compose unstyled `nsh/base` behavior (focus, keyboard and
+//! accessibility) with the single semantic palette in `./tokens`.
+
+import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { Image, Text, View, colorScheme, reduceMotion } from "nsh";
+import { Button as BaseButton, Dialog, Switch as BaseSwitch, Tab, Tabs, Tooltip } from "nsh/base";
+import { ICON_ALERT_CIRCLE, ICON_CHECK_CIRCLE, ICON_INFO, ICON_USER, iconUri } from "./icons";
+import {
+  CONTROL_HEIGHT,
+  RADIUS_CAPSULE,
+  RADIUS_CONTROL,
+  SPACE_1,
+  SPACE_2,
+  SPACE_3,
+  SPACE_4,
+  SPACE_6,
+} from "./spacing";
+import { alertColors, p, toneColors, type Tone } from "./tokens";
+import { BODY, CARD_HEADING, CONTROL, META } from "./typography";
+
+export const ICON_SMALL = 16;
+export const ICON_MEDIUM = 20;
+export const ICON_LARGE = 24;
+
+/** Tinted stroked SVG icon rendered from the shared 24x24 set. */
+export function Icon(props: { markup: string; color: string; size?: number }) {
+  return (
+    <Image
+      src={iconUri(props.markup)}
+      style={{
+        width: props.size ?? ICON_MEDIUM,
+        height: props.size ?? ICON_MEDIUM,
+        tintColor: props.color,
+      }}
+    />
+  );
+}
+
+function focusRing() {
+  return {
+    outlineWidth: 2,
+    outlineColor: p().focusRing,
+    outlineStyle: "solid" as const,
+    outlineOffset: 1,
+  };
+}
+
+function buttonColors(variant: "primary" | "secondary" | "danger" | "ghost") {
+  const c = p();
+  switch (variant) {
+    case "primary":
+      return {
+        background: c.primaryBg,
+        border: c.primaryBg,
+        text: c.primaryInk,
+        hover: c.primaryHoverBg,
+        active: c.primaryPressBg,
+      };
+    case "danger":
+      return {
+        background: c.dangerSolidBg,
+        border: c.dangerSolidBg,
+        text: c.dangerSolidInk,
+        hover: c.dangerHoverBg,
+        active: c.dangerPressBg,
+      };
+    case "ghost":
+      return {
+        background: "transparent",
+        border: "transparent",
+        text: c.ink,
+        hover: c.navHoverBg,
+        active: c.buttonPressBg,
+      };
+    default:
+      return {
+        background: c.card,
+        border: c.border,
+        text: c.ink,
+        hover: c.buttonHoverBg,
+        active: c.buttonPressBg,
+      };
+  }
+}
+
+/** Standard 36px desktop button (`primary`, `secondary`, `danger` or `ghost`). */
+export function Button(props: {
+  label?: string;
+  icon?: string;
+  variant?: "primary" | "secondary" | "danger" | "ghost";
+  disabled?: boolean;
+  selected?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+  onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
+  children?: JSX.Element;
+}) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      disabled={props.disabled}
+      selected={props.selected}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={props.onPress}
+      style={[
+        {
+          minHeight: CONTROL_HEIGHT,
+          paddingHorizontal: SPACE_4,
+          paddingVertical: SPACE_2,
+          borderRadius: RADIUS_CONTROL,
+          borderWidth: 1,
+          borderColor: buttonColors(props.variant ?? "secondary").border,
+          backgroundColor: buttonColors(props.variant ?? "secondary").background,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: SPACE_2,
+          transitionProperty: "background-color, border-color",
+          transitionDuration: reduceMotion() ? 0 : 120,
+        },
+        props.style,
+      ]}
+      hoverStyle={{
+        backgroundColor: buttonColors(props.variant ?? "secondary").hover,
+        borderColor: buttonColors(props.variant ?? "secondary").border,
+      }}
+      activeStyle={{
+        backgroundColor: buttonColors(props.variant ?? "secondary").active,
+        transform: reduceMotion() ? undefined : "scale(0.97)",
+      }}
+      focusVisibleStyle={focusRing()}
+      disabledStyle={{ opacity: 0.5 }}
+    >
+      {props.icon ? (
+        <Icon
+          markup={props.icon}
+          color={buttonColors(props.variant ?? "secondary").text}
+          size={ICON_MEDIUM}
+        />
+      ) : null}
+      {props.label ? (
+        <Text
+          style={{
+            fontSize: CONTROL,
+            fontWeight: "600",
+            color: buttonColors(props.variant ?? "secondary").text,
+          }}
+        >
+          {props.label}
+        </Text>
+      ) : (
+        props.children
+      )}
+    </BaseButton>
+  );
+}
+
+/** 36x36 icon-only button with a required accessible label and tooltip. */
+export function IconButton(props: {
+  icon: string;
+  label: string;
+  tooltip?: string;
+  testID?: string;
+  pressed?: boolean;
+  expanded?: boolean;
+  disabled?: boolean;
+  onPress?: () => void;
+}) {
+  const hint = props.tooltip ?? props.label;
+  return (
+    <BaseButton
+      testID={props.testID}
+      disabled={props.disabled}
+      expanded={props.expanded}
+      accessibilityLabel={props.label}
+      accessibilityHint={hint}
+      onPress={props.onPress}
+      tooltip={
+        <Tooltip
+          delay={150}
+          placement="bottom"
+          style={{
+            backgroundColor: p().tooltipBg,
+            borderRadius: RADIUS_CONTROL,
+            paddingHorizontal: SPACE_2,
+            paddingVertical: SPACE_1,
+            borderWidth: 1,
+            borderColor: p().border,
+          }}
+        >
+          <Text style={{ fontSize: META, color: p().tooltipInk }}>{hint}</Text>
+        </Tooltip>
+      }
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: RADIUS_CONTROL,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "transparent",
+        transitionProperty: "background-color, transform",
+        transitionDuration: reduceMotion() ? 0 : 120,
+      }}
+      hoverStyle={{ backgroundColor: p().navHoverBg }}
+      activeStyle={{
+        backgroundColor: p().buttonPressBg,
+        transform: reduceMotion() ? undefined : "scale(0.95)",
+      }}
+      focusVisibleStyle={focusRing()}
+      disabledStyle={{ opacity: 0.5 }}
+    >
+      <Icon markup={props.icon} color={p().ink} size={ICON_MEDIUM} />
+    </BaseButton>
+  );
+}
+
+/** Flat card with a 1px hairline border and <= 6px radius. */
+export function Card(props: { testID?: string; children?: JSX.Element; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View
+      testID={props.testID}
+      style={[
+        {
+          backgroundColor: p().card,
+          borderWidth: 1,
+          borderColor: p().border,
+          borderRadius: RADIUS_CONTROL,
+          padding: SPACE_4,
+          gap: SPACE_2,
+          alignItems: "flex-start",
+          minWidth: 0,
+        },
+        props.style,
+      ]}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/** Circular shared avatar primitive (the only place besides pills a capsule radius is allowed). */
+export function Avatar(props: { size?: number; testID?: string }) {
+  const size = props.size ?? 32;
+  return (
+    <View
+      testID={props.testID}
+      accessibilityLabel="账号头像"
+      style={{
+        width: size,
+        height: size,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: RADIUS_CAPSULE,
+        backgroundColor: p().control,
+        borderWidth: 1,
+        borderColor: p().border,
+      }}
+    >
+      <Icon markup={ICON_USER} color={p().mutedInk} size={size >= 32 ? ICON_MEDIUM : ICON_SMALL} />
+    </View>
+  );
+}
+
+/** 16px semibold card or section heading. */
+export function CardHeading(props: { children: string }) {
+  return (
+    <Text style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}>
+      {props.children}
+    </Text>
+  );
+}
+
+/** 12px/13px body helper text. */
+export function BodyText(props: { children: string; muted?: boolean }) {
+  return (
+    <Text
+      style={{
+        fontSize: BODY,
+        color: props.muted ? p().mutedInk : p().bodyInk,
+      }}
+    >
+      {props.children}
+    </Text>
+  );
+}
+
+/** Compact semantic status dot (never the only signal of state). */
+export function StatusDot(props: { tone?: Tone; size?: number }) {
+  return (
+    <View
+      style={{
+        width: props.size ?? 8,
+        height: props.size ?? 8,
+        flexShrink: 0,
+        borderRadius: RADIUS_CAPSULE,
+        backgroundColor: toneColors(p(), props.tone ?? "neutral").foreground,
+      }}
+    />
+  );
+}
+
+/** Inline status strip with a label and value, using tabular numerals for values. */
+export function StatusStrip(props: { label: string; value: string; tone?: Tone; testID?: string }) {
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: SPACE_2,
+        paddingHorizontal: SPACE_3,
+        paddingVertical: SPACE_2,
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: p().border,
+        backgroundColor: p().control,
+      }}
+    >
+      <StatusDot tone={props.tone ?? "neutral"} />
+      <Text style={{ fontSize: META, color: p().mutedInk }}>{props.label}</Text>
+      <Text
+        style={{
+          fontSize: BODY,
+          fontWeight: "600",
+          color: p().ink,
+          fontVariant: ["tabular-nums"],
+        }}
+      >
+        {props.value}
+      </Text>
+    </View>
+  );
+}
+
+export type BadgeTone =
+  | "neutral"
+  | "accent"
+  | "positive"
+  | "negative"
+  | "info"
+  | "warning"
+  | "highlight"
+  | "danger";
+
+function badgeColors(tone: BadgeTone) {
+  const c = p();
+  switch (tone) {
+    case "accent":
+      return { background: c.navActiveBg, foreground: c.navActiveInk };
+    case "positive":
+      return { background: c.positiveBadgeBg, foreground: c.positiveBadgeInk };
+    case "negative":
+      return { background: c.negativeBadgeBg, foreground: c.negativeBadgeInk };
+    case "info":
+      return { background: c.infoBadgeBg, foreground: c.infoBadgeInk };
+    case "warning":
+      return { background: c.warningBadgeBg, foreground: c.warningBadgeInk };
+    case "highlight":
+      return { background: c.highlightBadgeBg, foreground: c.highlightBadgeInk };
+    case "danger":
+      return { background: c.dangerBg, foreground: c.dangerInk };
+    default:
+      return { background: c.subtleBadgeBg, foreground: c.mutedInk };
+  }
+}
+
+/** Capsule status badge; the shared primitive owns the 999px capsule radius. */
+export function PillBadge(props: { label: string; tone?: BadgeTone; testID?: string }) {
+  const colors = badgeColors(props.tone ?? "neutral");
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        borderRadius: RADIUS_CAPSULE,
+        paddingHorizontal: SPACE_2,
+        paddingVertical: 2,
+        backgroundColor: colors.background,
+      }}
+    >
+      <Text style={{ fontSize: META, fontWeight: "600", color: colors.foreground }}>
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+/** Inline alert banner for failures, warnings and contextual feedback. */
+export function AlertBanner(props: {
+  tone: Tone;
+  title?: string;
+  message: string;
+  testID?: string;
+}) {
+  const colors = alertColors(p(), props.tone);
+  return (
+    <View
+      testID={props.testID}
+      role="alert"
+      style={{
+        flexDirection: "row",
+        alignItems: "flex-start",
+        gap: SPACE_2,
+        paddingHorizontal: SPACE_3,
+        paddingVertical: SPACE_2,
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.background,
+        minWidth: 0,
+      }}
+    >
+      <Icon
+        markup={
+          props.tone === "danger" || props.tone === "warning"
+            ? ICON_ALERT_CIRCLE
+            : props.tone === "accent"
+              ? ICON_CHECK_CIRCLE
+              : ICON_INFO
+        }
+        color={colors.foreground}
+        size={ICON_MEDIUM}
+      />
+      <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+        {props.title ? (
+          <Text style={{ fontSize: BODY, fontWeight: "600", color: colors.foreground }}>
+            {props.title}
+          </Text>
+        ) : null}
+        <Text style={{ fontSize: BODY, color: colors.foreground }}>{props.message}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Segmented single-choice control with roving arrow focus from `nsh/base`. */
+export function SegmentedControl(props: {
+  label: string;
+  options: readonly { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+  testID?: string;
+}) {
+  return (
+    <Tabs
+      accessibilityLabel={props.label}
+      style={{
+        alignSelf: "flex-start",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 2,
+        padding: 2,
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: p().border,
+        backgroundColor: p().control,
+      }}
+    >
+      {props.options.map((option) => (
+        <Tab
+          testID={props.testID ? `${props.testID}-${option.value}` : undefined}
+          selected={props.value === option.value}
+          onPress={() => props.onChange(option.value)}
+          style={{
+            minHeight: 28,
+            paddingHorizontal: SPACE_3,
+            paddingVertical: SPACE_1,
+            borderRadius: 4,
+          }}
+          selectedStyle={{ backgroundColor: p().navActiveBg }}
+          hoverStyle={{ backgroundColor: p().controlHoverBg }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Text
+            style={{
+              fontSize: BODY,
+              fontWeight: props.value === option.value ? "600" : "400",
+              color: props.value === option.value ? p().navActiveInk : p().bodyInk,
+            }}
+          >
+            {option.label}
+          </Text>
+        </Tab>
+      ))}
+    </Tabs>
+  );
+}
+
+/** Switch row with compact 36x20 or regular 48x24 track and themed thumb. */
+export function SwitchRow(props: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  compact?: boolean;
+  testID?: string;
+}) {
+  return (
+    <View style={{ gap: SPACE_1, minWidth: 0 }}>
+      <BaseSwitch
+        testID={props.testID}
+        checked={props.checked}
+        disabled={props.disabled}
+        accessibilityLabel={props.label}
+        onChange={({ checked }) => props.onChange(checked)}
+        style={{ flexDirection: "row", alignItems: "center", gap: SPACE_2 }}
+        trackStyle={{
+          width: props.compact ? 36 : 48,
+          height: props.compact ? 20 : 24,
+          padding: props.compact ? 2 : 4,
+          borderRadius: RADIUS_CAPSULE,
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: props.checked ? p().switchOnTrack : p().switchOffTrack,
+          transitionProperty: "background-color",
+          transitionDuration: reduceMotion() ? 0 : 120,
+        }}
+        thumbStyle={{
+          width: 16,
+          height: 16,
+          borderRadius: RADIUS_CAPSULE,
+          backgroundColor: props.checked ? p().switchOnThumb : p().switchOffThumb,
+          transform: props.checked
+            ? props.compact
+              ? "translateX(16px)"
+              : "translateX(24px)"
+            : "translateX(0px)",
+          transitionProperty: "transform",
+          transitionDuration: reduceMotion() ? 0 : 150,
+        }}
+      >
+        <Text style={{ fontSize: CONTROL, color: p().ink }}>{props.label}</Text>
+      </BaseSwitch>
+      {props.description ? (
+        <Text style={{ fontSize: META, color: p().mutedInk }}>{props.description}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** Shared pagination math: clamps the current page and exposes the visible page window. */
+export function pageWindow(page: number, pageCount: number, radius = 2): number[] {
+  const count = Math.max(1, pageCount);
+  const current = Math.min(Math.max(page, 0), count - 1);
+  const start = Math.max(0, Math.min(current - radius, count - (radius * 2 + 1)));
+  const end = Math.min(count, start + radius * 2 + 1);
+  const pages: number[] = [];
+  for (let i = start; i < end; i += 1) pages.push(i);
+  return pages;
+}
+
+/** Pager with previous/next buttons and a tabular current-page readout. */
+export function Pagination(props: {
+  page: number;
+  pageCount: number;
+  onChange: (page: number) => void;
+  testID?: string;
+}) {
+  const count = Math.max(1, props.pageCount);
+  const current = Math.min(Math.max(props.page, 0), count - 1);
+  return (
+    <View
+      testID={props.testID}
+      role="navigation"
+      accessibilityLabel="分页"
+      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE_2 }}
+    >
+      <Button
+        label="上一页"
+        variant="secondary"
+        disabled={current <= 0}
+        testID={props.testID ? `${props.testID}-prev` : undefined}
+        onPress={() => props.onChange(Math.max(0, current - 1))}
+      />
+      <Text
+        style={{
+          fontSize: META,
+          color: p().mutedInk,
+          fontVariant: ["tabular-nums"],
+        }}
+      >
+        {`第 ${current + 1}/${count} 页`}
+      </Text>
+      <Button
+        label="下一页"
+        variant="secondary"
+        disabled={current >= count - 1}
+        testID={props.testID ? `${props.testID}-next` : undefined}
+        onPress={() => props.onChange(Math.min(count - 1, current + 1))}
+      />
+    </View>
+  );
+}
+
+/** Labeled form row with a fixed 96px label spine and bounded control area. */
+export function FormRow(props: {
+  label: string;
+  hint?: string;
+  error?: string;
+  children?: JSX.Element;
+}) {
+  return (
+    <View style={{ gap: SPACE_1, minWidth: 0 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: SPACE_2,
+          minWidth: 0,
+        }}
+      >
+        <Text style={{ width: 96, fontSize: BODY, color: p().mutedInk }}>{props.label}</Text>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center" }}>
+          {props.children}
+        </View>
+      </View>
+      {props.error ? (
+        <Text style={{ fontSize: META, color: p().dangerInk }}>{props.error}</Text>
+      ) : props.hint ? (
+        <Text style={{ fontSize: META, color: p().mutedInk }}>{props.hint}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * High-risk confirmation dialog. It traps focus with the native dialog scope,
+ * focuses the safe Cancel button first, cancels on Escape/Enter by default,
+ * and restores focus to the trigger when it closes.
+ */
+export function ConfirmDialog(props: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  testID?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const cancelLabel = props.cancelLabel ?? "取消";
+  return (
+    <Dialog
+      testID={props.testID}
+      open={props.open}
+      role="alertdialog"
+      accessibilityLabel={props.title}
+      accessibilityDescription={props.description}
+      closeOnEscape
+      closeOnBackdropPress={false}
+      autoFocus
+      animation={reduceMotion() ? "none" : "fade"}
+      backdropStyle={{ backgroundColor: p().dialogBackdrop, opacity: 0.45 }}
+      style={{
+        margin: "auto",
+        width: 420,
+        maxWidth: "100%",
+        gap: SPACE_4,
+        padding: SPACE_6,
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: p().border,
+        backgroundColor: p().dialogSurface,
+      }}
+      onOpenChange={({ open }) => {
+        if (!open) props.onCancel();
+      }}
+    >
+      <View style={{ gap: SPACE_2, minWidth: 0 }}>
+        <Text
+          role="header"
+          style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}
+        >
+          {props.title}
+        </Text>
+        <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          justifyContent: "flex-end",
+          gap: SPACE_2,
+        }}
+      >
+        <Button
+          label={cancelLabel}
+          variant="secondary"
+          testID={props.testID ? `${props.testID}-cancel` : undefined}
+          onPress={props.onCancel}
+        />
+        <Button
+          label={props.confirmLabel}
+          variant="danger"
+          testID={props.testID ? `${props.testID}-confirm` : undefined}
+          onPress={props.onConfirm}
+        />
+      </View>
+    </Dialog>
+  );
+}

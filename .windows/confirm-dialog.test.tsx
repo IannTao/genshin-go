@@ -1,0 +1,41 @@
+// Real Windows window keyboard contract for the shared TSX ConfirmDialog.
+import { expect, open, test } from "nsh/test";
+
+test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts", async () => {
+  const app = await open("../src/dev/ConfirmDialogProbe.tsx", { width: 760, height: 600 });
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(true);
+  expect(app.texts()).toContain("确认删除历史记录？");
+
+  // Default focus is 取消: Enter safely cancels and restores focus to the trigger.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  expect(app.texts()).toContain("已取消");
+
+  // Enter reopens from the restored trigger focus.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(true);
+
+  // Two Tabs stay trapped between 取消 and 删除 and wrap back to 取消.
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  expect(app.texts()).toContain("已取消");
+
+  // Escape cancels and restores focus to the trigger.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  expect(app.texts()).toContain("已取消");
+
+  // Tab moves from 取消 to 删除, and Enter confirms the destructive action.
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  expect(app.texts()).toContain("已删除");
+});

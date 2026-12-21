@@ -60,12 +60,12 @@ NSH 的 `singleInstance` 互斥量按应用 id 命名，无法区分不同数据
 
 脚本行为：
 
-- 默认目标为当前 worktree 的 `target\debug\nsh-app-genshin-go.exe`；不存在时（或带 `-Build`）先在仓库根执行 `cargo build --locked -p nsh-app-genshin-go`；
+- 默认目标为当前 worktree 的 TSX 应用入口 `App.tsx`，通过 `nsh run App.tsx` 启动（自动构建 Rust 扩展）；指定 `-Executable` 时启动对应 worktree 打包副本或开发可执行文件；
 - 默认在 `%TEMP%` 下新建 `genshin-go-dev-<guid>` 并保留到调用者自行清理，启动后打印进程 PID 与数据目录；
 - 为子进程设置 `GENSHIN_GO_DATA_DIR=<DataDir>` 与 `APPDATA=<DataDir>\roaming`（后者用于隔离 NSH 运行器自身的支持目录/日志，如 `%APPDATA%\com.example.genshingo\logs`），启动后恢复调用方环境变量；
 - 拒绝 `-DataDir` 等于或位于真实用户数据目录 `%LOCALAPPDATA%\Genshin-Go` 之下，也拒绝启动 `%LOCALAPPDATA%\Programs\Genshin-Go` 下的已安装正式版；
-- `-Executable` 用于启动 worktree 打包副本等其它构建；仍受上述真实数据目录/安装目录拒绝规则约束；`-Build` 只适用于默认 worktree 构建；
-- `-NoBuild` 要求可执行文件已存在；`-Wait` 等待应用退出；两者可配合 CI/脚本测试。
+- `-Executable` 用于启动 worktree 打包副本等其它构建；仍受上述真实数据目录/安装目录拒绝规则约束；`-Build` 只适用于默认 TSX 入口（执行 `nsh build App.tsx`）；
+- `-NoBuild` 仅配合 `-Executable` 使用，要求可执行文件已存在；`-Wait` 等待应用退出；两者可配合 CI/脚本测试。
 
 **禁止事项（worker 约定）**：
 

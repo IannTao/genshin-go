@@ -1,5 +1,6 @@
 //! Application boundary shared by the native root and the isolated test host.
 
+pub mod embedded;
 #[cfg(test)]
 #[path = "launcher/tests/fixtures.rs"]
 pub(crate) mod fixtures;
@@ -26,6 +27,7 @@ use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use crate::settings::Settings;
+pub use embedded::{Workbench, WorkbenchEvent, WorkbenchProps};
 use genshin_go_core::settings::{OnCloseBehavior, WindowSettings};
 use genshin_go_ui::components::{action_button, hairline, vertical_hairline};
 use genshin_go_ui::icons;
@@ -41,7 +43,7 @@ use nsh_core::element::desktop::{
 };
 use nsh_core::prelude::*;
 use settings::{PreferencesController, SettingsRuntime, SettingsStore, settings_page};
-use sidebar::{panel, panel_with_actions, sidebar};
+use sidebar::{AccountSidebarState, panel, panel_with_actions, sidebar};
 use std::{
     future::Future,
     path::{Path, PathBuf},
@@ -795,6 +797,45 @@ impl Page {
         let _ = self;
         None
     }
+
+    /// Stable page key shared with the TSX shell navigation.
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Game => "game",
+            Self::Account => "account",
+            Self::Profile => "profile",
+            #[cfg(target_os = "windows")]
+            Self::Wishes => "wishes",
+            #[cfg(target_os = "windows")]
+            Self::Inventory => "inventory",
+            #[cfg(target_os = "windows")]
+            Self::Achievements => "achievements",
+            Self::Encyclopedia => "encyclopedia",
+            Self::Plugins => "plugins",
+            Self::Settings => "settings",
+        }
+    }
+
+    /// Parses a page key from the TSX shell navigation.
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "home" => Some(Self::Home),
+            "game" => Some(Self::Game),
+            "account" => Some(Self::Account),
+            "profile" => Some(Self::Profile),
+            #[cfg(target_os = "windows")]
+            "wishes" => Some(Self::Wishes),
+            #[cfg(target_os = "windows")]
+            "inventory" => Some(Self::Inventory),
+            #[cfg(target_os = "windows")]
+            "achievements" => Some(Self::Achievements),
+            "encyclopedia" => Some(Self::Encyclopedia),
+            "plugins" => Some(Self::Plugins),
+            "settings" => Some(Self::Settings),
+            _ => None,
+        }
+    }
 }
 
 struct DesktopUi {
@@ -1001,14 +1042,59 @@ fn main_window_content_size(window: WindowSettings) -> Size<Points> {
     size(px(window.width as f32), px(window.height as f32))
 }
 
+/// Session services and page content shared by the Rust root and the TSX shell.
+struct BuiltWorkbench {
+    page: Signal<Page>,
+    appearance: PreferencesController,
+    account_sidebar: AccountSidebarState,
+    has_desktop: bool,
+    download_status: Option<View>,
+    content: View,
+}
+
 /// Renders the workbench content inside the declared main window.
+#[must_use]
+fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
+    let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+    let BuiltWorkbench {
+        page,
+        appearance,
+        account_sidebar,
+        has_desktop,
+        download_status,
+        content,
+    } = build_workbench(runtime);
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .bg(PAPER)
+        .text_color(INK)
+        .child(topbar(appearance))
+        .child(hairline())
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex_row()
+                .child(sidebar(
+                    page,
+                    appearance,
+                    has_desktop,
+                    download_status,
+                    &account_sidebar,
+                ))
+                .child(vertical_hairline())
+                .child(content),
+        )
+}
+
+/// Builds the shared workbench session, page signal, appearance and content.
 #[must_use]
 #[expect(
     clippy::too_many_lines,
     reason = "one shell assembles the page signal, runtime adapters, and shared services"
 )]
-fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
-    let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+fn build_workbench(runtime: WorkbenchRuntime) -> BuiltWorkbench {
     let WorkbenchRuntime {
         app_data,
         local_db,
@@ -1159,28 +1245,14 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         auto_wear,
     };
     let content = workbench_content(session, game_panel, open_install);
-    view()
-        .flex_1()
-        .min_h(px(0.0))
-        .bg(PAPER)
-        .text_color(INK)
-        .child(topbar(appearance))
-        .child(hairline())
-        .child(
-            view()
-                .flex_1()
-                .min_h(px(0.0))
-                .flex_row()
-                .child(sidebar(
-                    page,
-                    appearance,
-                    has_desktop,
-                    download_status,
-                    &account_sidebar,
-                ))
-                .child(vertical_hairline())
-                .child(content),
-        )
+    BuiltWorkbench {
+        page,
+        appearance,
+        account_sidebar,
+        has_desktop,
+        download_status,
+        content,
+    }
 }
 
 #[expect(

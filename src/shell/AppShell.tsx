@@ -1,0 +1,489 @@
+//! The TSX desktop workbench shell: hidden title bar, navigation rail,
+//! account card, global notification bar and the embedded Rust page host.
+
+import { Scroll, Text, View, colorScheme, setColorScheme, signal } from "nsh";
+import { TitleBar, Tooltip, Button as BaseButton } from "nsh/base";
+import { Workbench } from "genshin-go/native";
+import {
+  Avatar,
+  Icon,
+  IconButton,
+  StatusDot,
+} from "../ui/components";
+import {
+  ICON_CHEVRON_DOWN,
+  ICON_CHEVRON_RIGHT,
+  ICON_COMPASS,
+  ICON_MOON,
+  ICON_PANEL_LEFT_CLOSE,
+  ICON_PANEL_LEFT_OPEN,
+  ICON_SUN,
+} from "../ui/icons";
+import {
+  CONTROL_HEIGHT,
+  NAV_ITEM_HEIGHT,
+  RADIUS_CONTROL,
+  SIDEBAR_COLLAPSED_WIDTH,
+  SIDEBAR_EXPANDED_WIDTH,
+  SPACE_1,
+  SPACE_2,
+  SPACE_3,
+  TOPBAR_HEIGHT,
+} from "../ui/spacing";
+import { p, type Tone } from "../ui/tokens";
+import { BODY, CONTROL, META } from "../ui/typography";
+import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
+import { GlobalNotificationBar } from "./notifications";
+import { UidContext } from "./uid";
+
+type ThemeKey = "system" | "light" | "dark";
+
+interface AccountSummary {
+  title: string;
+  subtitle: string;
+  tone: Tone;
+  statusTitle: string;
+  statusSubtitle: string;
+}
+
+function asTone(tone: string): Tone {
+  switch (tone) {
+    case "accent":
+    case "positive":
+      return "accent";
+    case "warning":
+      return "warning";
+    case "danger":
+    case "negative":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+function focusRing() {
+  return {
+    outlineWidth: 2,
+    outlineColor: p().focusRing,
+    outlineStyle: "solid" as const,
+    outlineOffset: 1,
+  };
+}
+
+function TopBar(props: {
+  collapsed: boolean;
+  onToggleSidebar: () => void;
+  onToggleTheme: () => void;
+}) {
+  return (
+    <TitleBar
+      testID="launcher-topbar"
+      style={{
+        height: TOPBAR_HEIGHT,
+        minHeight: TOPBAR_HEIGHT,
+        flexShrink: 0,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE_3,
+        paddingLeft: SPACE_3,
+        paddingRight: SPACE_3,
+        backgroundColor: p().surface,
+      }}
+    >
+      <IconButton
+        testID="launcher-sidebar-toggle"
+        icon={props.collapsed ? ICON_PANEL_LEFT_OPEN : ICON_PANEL_LEFT_CLOSE}
+        label={props.collapsed ? "展开侧栏" : "收起侧栏"}
+        tooltip={props.collapsed ? "展开侧栏" : "收起侧栏"}
+        expanded={!props.collapsed}
+        onPress={props.onToggleSidebar}
+      />
+      <View
+        testID="launcher-brand"
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE_2,
+          minWidth: 0,
+        }}
+      >
+        <Icon markup={ICON_COMPASS} color={p().ink} size={20} />
+        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+          Genshin-Go
+        </Text>
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }} />
+      <IconButton
+        testID="launcher-theme-toggle"
+        icon={colorScheme() === "dark" ? ICON_SUN : ICON_MOON}
+        label={colorScheme() === "dark" ? "切换浅色模式" : "切换深色模式"}
+        tooltip={colorScheme() === "dark" ? "切换浅色模式" : "切换深色模式"}
+        onPress={props.onToggleTheme}
+      />
+    </TitleBar>
+  );
+}
+
+function NavItem(props: {
+  meta: (typeof MAIN_PAGES)[number];
+  page: PageKey;
+  collapsed: boolean;
+  onNavigate: (page: PageKey) => void;
+}) {
+  return (
+    <BaseButton
+      testID={props.meta.testID}
+      role="link"
+      selected={props.page === props.meta.key}
+      accessibilityLabel={props.meta.label}
+      accessibilityState={{
+        selected: props.page === props.meta.key,
+        current: props.page === props.meta.key ? "page" : undefined,
+      }}
+      tooltip={
+        <Tooltip
+          delay={120}
+          placement="right"
+          disabled={!props.collapsed}
+          style={{
+            paddingHorizontal: SPACE_2,
+            paddingVertical: SPACE_1,
+            borderRadius: RADIUS_CONTROL,
+            backgroundColor: p().tooltipBg,
+          }}
+        >
+          <Text style={{ fontSize: META, color: p().tooltipInk }}>{props.meta.label}</Text>
+        </Tooltip>
+      }
+      onPress={() => props.onNavigate(props.meta.key)}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        height: NAV_ITEM_HEIGHT,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: props.collapsed ? "center" : "flex-start",
+        gap: SPACE_3,
+        paddingHorizontal: props.collapsed ? SPACE_1 : SPACE_3,
+        borderRadius: RADIUS_CONTROL,
+        backgroundColor: props.page === props.meta.key ? p().navActiveBg : p().surface,
+        transitionProperty: "background-color",
+        transitionDuration: 120,
+      }}
+      hoverStyle={{
+        backgroundColor: p().navHoverBg,
+      }}
+      activeStyle={{ backgroundColor: p().buttonPressBg }}
+      focusVisibleStyle={focusRing()}
+    >
+      <Icon
+        markup={props.meta.icon}
+        color={props.page === props.meta.key ? p().navActiveInk : p().mutedInk}
+        size={20}
+      />
+      {!props.collapsed ? (
+        <Text
+          style={{
+            fontSize: CONTROL,
+            fontWeight: props.page === props.meta.key ? 700 : 400,
+            color: props.page === props.meta.key ? p().navActiveInk : p().ink,
+          }}
+        >
+          {props.meta.label}
+        </Text>
+      ) : null}
+    </BaseButton>
+  );
+}
+
+function AccountCard(props: {
+  page: PageKey;
+  collapsed: boolean;
+  account: AccountSummary;
+  onNavigate: (page: PageKey) => void;
+}) {
+  return (
+    <BaseButton
+      testID="nav-account"
+      role="link"
+      selected={props.page === "account"}
+      accessibilityLabel="账号管理"
+      accessibilityState={{
+        selected: props.page === "account",
+        current: props.page === "account" ? "page" : undefined,
+      }}
+      tooltip={
+        <Tooltip
+          delay={150}
+          placement="right"
+          style={{
+            paddingHorizontal: SPACE_2,
+            paddingVertical: SPACE_1,
+            borderRadius: RADIUS_CONTROL,
+            backgroundColor: p().tooltipBg,
+          }}
+        >
+          <Text style={{ fontSize: META, color: p().tooltipInk }}>{props.account.subtitle}</Text>
+        </Tooltip>
+      }
+      onPress={() => props.onNavigate("account")}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        gap: SPACE_2,
+        padding: props.collapsed ? SPACE_1 : SPACE_2,
+        alignItems: props.collapsed ? "center" : "stretch",
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: props.collapsed ? p().surface : p().border,
+        backgroundColor:
+          props.page === "account"
+            ? p().navActiveBg
+            : props.collapsed
+              ? p().surface
+              : p().card,
+        height: props.collapsed ? NAV_ITEM_HEIGHT : undefined,
+        justifyContent: props.collapsed ? "center" : "flex-start",
+        transitionProperty: "background-color",
+        transitionDuration: 120,
+      }}
+      hoverStyle={{ backgroundColor: p().navHoverBg }}
+      activeStyle={{ backgroundColor: p().buttonPressBg }}
+      focusVisibleStyle={focusRing()}
+    >
+      {props.collapsed ? (
+        <Avatar size={32} />
+      ) : (
+        <View style={{ gap: SPACE_2, minWidth: 0 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE_2,
+              minWidth: 0,
+            }}
+          >
+            <Avatar size={32} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                style={{
+                  fontSize: CONTROL,
+                  fontWeight: 600,
+                  color: props.page === "account" ? p().navActiveInk : p().ink,
+                }}
+              >
+                {props.account.title}
+              </Text>
+              <Text
+                style={{
+                  fontSize: META,
+                  color: props.page === "account" ? p().navActiveInk : p().mutedInk,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {props.account.subtitle}
+              </Text>
+            </View>
+            <Icon
+              markup={ICON_CHEVRON_RIGHT}
+              color={props.page === "account" ? p().navActiveInk : p().mutedInk}
+              size={16}
+            />
+          </View>
+          <View style={{ height: 1, backgroundColor: p().border }} />
+          <View style={{ gap: SPACE_1, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_2 }}>
+              <StatusDot tone={props.account.tone} size={6} />
+              <Text
+                style={{
+                  fontSize: CONTROL,
+                  fontWeight: 600,
+                  color: props.page === "account" ? p().navActiveInk : p().ink,
+                }}
+              >
+                {props.account.statusTitle}
+              </Text>
+            </View>
+            <Text
+              style={{
+                fontSize: META,
+                color: props.page === "account" ? p().navActiveInk : p().mutedInk,
+              }}
+            >
+              {props.account.statusSubtitle}
+            </Text>
+          </View>
+        </View>
+      )}
+    </BaseButton>
+  );
+}
+
+function Sidebar(props: {
+  page: PageKey;
+  collapsed: boolean;
+  account: AccountSummary;
+  onNavigate: (page: PageKey) => void;
+}) {
+  const settings = PAGES.settings;
+  return (
+    <View
+      testID="launcher-sidebar"
+      role="navigation"
+      accessibilityLabel="主导航"
+      style={{
+        width: props.collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_EXPANDED_WIDTH,
+        flexShrink: 0,
+        minHeight: 0,
+        padding: SPACE_2,
+        gap: SPACE_1,
+        backgroundColor: p().surface,
+      }}
+    >
+      <Scroll
+        testID="launcher-sidebar-nav"
+        style={{ flex: 1, minHeight: 0 }}
+        contentStyle={{ gap: SPACE_1 }}
+      >
+        {MAIN_PAGES.map((meta) => (
+          <NavItem
+            meta={meta}
+            page={props.page}
+            collapsed={props.collapsed}
+            onNavigate={props.onNavigate}
+          />
+        ))}
+      </Scroll>
+      <View testID="launcher-sidebar-bottom" style={{ gap: SPACE_1, flexShrink: 0 }}>
+        <View style={{ height: 1, backgroundColor: p().border }} />
+        <AccountCard
+          page={props.page}
+          collapsed={props.collapsed}
+          account={props.account}
+          onNavigate={props.onNavigate}
+        />
+        <NavItem
+          meta={settings}
+          page={props.page}
+          collapsed={props.collapsed}
+          onNavigate={props.onNavigate}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** Root TSX workbench shell. */
+export function AppShell() {
+  const page = signal<PageKey>("home");
+  const collapsed = signal(false);
+  const theme = signal<ThemeKey>("system");
+  const themeRequest = signal(0);
+  const sidebarRequest = signal(0);
+  const account = signal<AccountSummary>({
+    title: "未登录账号",
+    subtitle: "点击添加账号",
+    tone: "neutral",
+    statusTitle: "未授权",
+    statusSubtitle: "扫码开启自动签到",
+  });
+  const uid = signal<string | null>(null);
+
+  const navigate = (next: PageKey) => {
+    if (page() !== next) page.set(next);
+  };
+
+  const toggleSidebar = () => {
+    const next = !collapsed();
+    collapsed.set(next);
+    sidebarRequest.update((value) => value + 1);
+  };
+
+  const toggleTheme = () => {
+    const next: ThemeKey = colorScheme() === "dark" ? "light" : "dark";
+    theme.set(next);
+    setColorScheme(next);
+    themeRequest.update((value) => value + 1);
+  };
+
+  const applyAccount = (next: AccountSummary) => {
+    account.set(next);
+    const match = /^UID\s+(\d+)$/.exec(next.subtitle);
+    uid.set(match ? match[1] : null);
+  };
+
+  return (
+    <UidContext.Provider value={uid}>
+      <View
+        testID="launcher-root"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+          backgroundColor: p().paper,
+        }}
+      >
+        <TopBar
+          collapsed={collapsed()}
+          onToggleSidebar={toggleSidebar}
+          onToggleTheme={toggleTheme}
+        />
+        <View style={{ height: 1, flexShrink: 0, backgroundColor: p().border }} />
+        <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+          <Sidebar
+            page={page()}
+            collapsed={collapsed()}
+            account={account()}
+            onNavigate={navigate}
+          />
+          <View style={{ width: 1, flexShrink: 0, backgroundColor: p().border }} />
+          <View
+            testID="launcher-content-area"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              minWidth: 0,
+              backgroundColor: p().paper,
+            }}
+          >
+            <GlobalNotificationBar />
+            <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+              <Workbench
+                page={page()}
+                theme={theme()}
+                themeRequest={themeRequest()}
+                sidebarCollapsed={collapsed()}
+                sidebarRequest={sidebarRequest()}
+                onPage={({ page: next }) => {
+                  if (next !== page() && next in PAGES) navigate(next as PageKey);
+                }}
+                onTheme={({ theme: next }) => {
+                  if (next === "system" || next === "light" || next === "dark") {
+                    theme.set(next);
+                    setColorScheme(next);
+                  }
+                }}
+                onSidebar={({ collapsed: next }) => collapsed.set(next)}
+                onAccount={({
+                  title,
+                  subtitle,
+                  tone,
+                  statusTitle,
+                  statusSubtitle,
+                }) => {
+                  applyAccount({
+                    title,
+                    subtitle,
+                    tone: asTone(tone),
+                    statusTitle,
+                    statusSubtitle,
+                  });
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </View>
+    </UidContext.Provider>
+  );
+}

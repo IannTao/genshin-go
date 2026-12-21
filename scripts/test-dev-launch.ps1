@@ -43,7 +43,8 @@ try {
     $default = Read-DryRun @{}
     Assert-True ($default.DataDir.StartsWith($tempRoot + '\', [StringComparison]::OrdinalIgnoreCase)) "默认数据目录应位于临时目录：$($default.DataDir)"
     Assert-True ($default.DataDir -ne (Join-Path $tempRoot 'Genshin-Go')) "默认数据目录不应命中真实数据目录"
-    Assert-True ($default.Executable.EndsWith('\target\debug\nsh-app-genshin-go.exe', [StringComparison]::OrdinalIgnoreCase)) "默认应启动 worktree debug 构建：$($default.Executable)"
+    Assert-True ($default.Entry -eq 'App.tsx') "默认应启动 TSX 应用入口 App.tsx：$($default.Entry)"
+    Assert-True ((Split-Path -Leaf $default.Executable) -match '^nsh(\.exe)?$') "默认应通过 PATH 中的 nsh 启动 TSX 入口：$($default.Executable)"
     Assert-True ($default.'GENSHIN_GO_DATA_DIR' -eq $default.DataDir) 'DryRun 应输出隔离 GENSHIN_GO_DATA_DIR'
     Assert-True ($default.APPDATA -eq (Join-Path $default.DataDir 'roaming')) 'DryRun 应输出隔离 APPDATA'
     Assert-True (-not (Test-Path -LiteralPath $default.DataDir)) 'DryRun 不应创建数据目录'
@@ -51,6 +52,7 @@ try {
     $customDir = Join-Path $work 'custom-data'
     $custom = Read-DryRun @{ DataDir = $customDir }
     Assert-True ($custom.DataDir -eq [IO.Path]::GetFullPath($customDir)) "自定义 -DataDir 应解析为绝对路径：$($custom.DataDir)"
+    Assert-True ($custom.Entry -eq 'App.tsx') "自定义 -DataDir 仍应启动 TSX 入口：$($custom.Entry)"
 
     $liveDataDir = Join-Path $env:LOCALAPPDATA 'Genshin-Go' # live-ok: 仅用于验证脚本拒绝真实数据目录
     Assert-Rejected @{ DataDir = $liveDataDir } '真实数据目录'

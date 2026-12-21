@@ -123,9 +123,9 @@ $tsx = @"
 import { open, test } from "nsh/test";
 
 test("capture ui four-state screenshots", async () => {
-  // Open the app root directly (nsh.json "root"): mounting <App/> in a TSX entry
-  // on top of the Rust root opened two "main" windows, so setViewport resized
-  // the visible window while window() read the other one's 1920x1080 size.
+  // Open the TSX application entry (nsh.json has no Rust root, so "." is
+  // App.tsx): the shell and its embedded Rust pages mount once, and the
+  // viewport resizes the same visible window the screenshots capture.
   const app = await open(".", { width: $WideWidth, height: $WideHeight, colorScheme: "light" });
   const targets: Array<{ key: string; nav: string; dir: string }> = $targetsJson;
   const seeded = $seededJs;

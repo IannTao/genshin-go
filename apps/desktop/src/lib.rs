@@ -10,7 +10,6 @@ use genshin_go_workbench::settings::{
 use nsh_core::desktop::{MainWindowOptions, TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::prelude::*;
 
-pub use genshin_go_workbench::App;
 #[cfg(target_os = "windows")]
 pub use genshin_go_workbench::enable_desktop_self_elevation;
 #[cfg(target_os = "windows")]
@@ -21,6 +20,7 @@ pub use genshin_go_workbench::prepare_desktop_guard;
 pub use genshin_go_workbench::prepare_desktop_host;
 #[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_instance;
+pub use genshin_go_workbench::{App, Workbench};
 
 /// The launcher's first window: the design's standard wide window
 /// (`DESIGN.md` 「窗口外壳、响应式断点与防溢出」).
@@ -77,7 +77,7 @@ fn native(registry: &mut Registry) {
     if let Some(code) = prepare_desktop_host() {
         std::process::exit(code);
     }
-    registry.register::<App>();
+    registry.register::<App>().register::<Workbench>();
 }
 
 /// Runs the runtime guard and per-data-directory single-instance lock inside

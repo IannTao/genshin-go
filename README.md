@@ -442,6 +442,12 @@ Run `nsh test .windows/history.test.ts --target windows` to verify that Enter
 cancels history deletion.
 Run `nsh test .windows/playtime.test.ts --target windows` to verify that Enter
 or Escape cancels clearing playtime and Tab then Enter confirms it.
+From the repository root (with an isolated `GENSHIN_GO_DATA_DIR` and `APPDATA`),
+run `nsh test .windows/confirm-dialog.test.tsx --target windows` to verify the
+shared TSX `ConfirmDialog` satisfies the five Windows keyboard focus contracts:
+Escape and default-Enter cancel, the default focus lands on 「取消」, Tab reaches
+the confirm button, two Tabs stay trapped back on 「取消」, and closing restores
+focus to the trigger.
 Run the [live account validation](docs/validation/t02.md#重跑验证) separately.
 
 Windows storage tests create their own temporary databases and use DPAPI under
@@ -459,18 +465,17 @@ and `target/` remain generated directories. Windows launch validation steps are
 recorded separately in `docs/validation/t01-windows-launch.js`; running them
 requests a real game launch and changes the launcher's default directory.
 
-The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/ui` (`genshin-go-ui`) holds the design tokens, typography, keyboard focus manager, and reusable UI/UX primitives; `crates/workbench` holds the shared NSH workbench UI; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. An app written in Rust: the shared UI lives in `crates/workbench/src/lib.rs`, `apps/desktop/src/lib.rs` re-exports it as the root, and `nsh.json` names that root component (`"root": "App"`).
+The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/ui` (`genshin-go-ui`) holds the design tokens, typography, keyboard focus manager, and reusable UI/UX primitives; `crates/workbench` holds the embedded NSH workbench pages; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. The formal UI entry is the TSX shell `App.tsx` (with `src/ui` and `src/shell`), which embeds the Rust `Workbench` component exported by `apps/desktop/src/lib.rs` through `#[native_module("genshin-go/native")]`.
 
 ```sh
 nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
-nsh check                    # cargo check of the crate, then type checks App.test.tsx
-nsh test                     # headless root tests; configure GENSHIN_GO_DATA_DIR first
-nsh test nsh.json --trace    # root mount trace; configure GENSHIN_GO_DATA_DIR first
+nsh check                    # cargo check of the crate, then type checks TSX sources/tests
+nsh test                     # headless root TSX tests; configure GENSHIN_GO_DATA_DIR first
+nsh test nsh.json --trace    # mount trace; configure GENSHIN_GO_DATA_DIR first
 nsh package --target web     # or ios, android, macos, linux, windows
 ```
 
-`nsh run` and `nsh package` mount the root on every platform, the browser included, without QuickJS: the app is Rust
-and native code from start to end (in the browser, with NSH's page script). Rust edits rebuild and restart the app.
+`nsh run` runs the TSX entry (`App.tsx`) on QuickJS with the Rust crate's native exports on every platform; `nsh package` packages the same entry and its Rust host.
 
 ```sh
 cargo run -p nsh-app-genshin-go
@@ -491,22 +496,11 @@ paths (the real game directory and game staging beside it).
 The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
 the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.
 
-## Adding a TSX entry
+## TSX 应用入口与渐进嵌入
 
-TSX screens can use the Rust components and modules, with hot reloading for the TSX. The crate's set,
-`#[native_module("genshin-go/native")]` in `apps/desktop/src/lib.rs` already exports `App` from the shared workbench crate. Add an `App.tsx`:
+正式应用入口是 `App.tsx`（`nsh.json` 不再声明 Rust `"root"`）：TSX 外壳负责 48px 隐藏标题栏、主题/侧栏控制、账号卡片槽位、全局通知栏与按页导航；`src/ui/` 是按 [DESIGN.md](DESIGN.md) 收敛的 TSX 共享设计系统（双主题语义色板、7 档字号、4px 网格、`<= 6px` 圆角、`stroke-width="2"` SVG 图标集与按钮/卡片/状态条/分段控件/开关/分页/表单行/`ConfirmDialog` 原语），由 `scripts/check-static.ps1` 零豁免门禁校验。尚未迁移的 10 个 Rust 工作台页面通过 `genshin-go/native` 的 `Workbench` 组件嵌入 TSX 外壳（`crates/workbench/src/launcher/embedded.rs`），共享 Rust 会话状态、设置持久化与页面视图。
 
-```tsx
-import { mount } from "nsh";
-import { App } from "genshin-go/native";
-
-mount(App);
-```
-
-then run it with `nsh run App.tsx` (`tsconfig.json` is there for it and the test): a named TSX entry
-runs on QuickJS, while `nsh run` alone keeps running the Rust root. The first `nsh build App.tsx` writes the TypeScript
-declarations of `genshin-go/native` into `.nsh/types`. Register more with `registry.register::<…>()` (components),
-`registry.module::<…>()` and `registry.class::<…>()`.
+`App.test.tsx` 与 `nsh test` 现在针对 TSX 入口运行；`nsh check` 同时检查 Rust crate 与 TSX 类型。实时开发通过 `nsh run App.tsx`（隔离环境见下方 `dev-launch.ps1`）。
 
 NSH-generated files stay in `.nsh/`: runner sources in `.nsh/rust/` and default packages in `.nsh/out/`.
 Cargo keeps its normal `target/` directory and respects your existing `CARGO_TARGET_DIR`.
