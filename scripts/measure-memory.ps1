@@ -4,7 +4,9 @@ param(
     [int]$Seconds = 15,
     [int]$IntervalMs = 250,
     [string]$Label = 'app',
-    [string]$DataDir
+    [string]$DataDir,
+    [string]$ArchivePath,
+    [string]$ReportPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,14 +19,24 @@ $ErrorActionPreference = 'Stop'
 #
 # Environment pinned by this script (same knobs scripts/check-windows.ps1 uses):
 #   GENSHIN_GO_DATA_DIR                     fresh temp directory per run
+#   APPDATA                                 <DataDir>/roaming (isolated NSH logs/data)
 #   GENSHIN_GO_ENCYCLOPEDIA_URL             loopback dead port: never downloads
 #   GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH    off: no background refresh
 #   GENSHIN_GO_IMAGE_CACHE_ORIGIN           empty: built-in placeholder icons only
 #   GENSHIN_GO_GAME_DATA                    repository snapshot (no GitHub fetch)
 #   GENSHIN_GO_PLUGIN_CATALOG               repository fixture (no GitHub fetch)
+#   GENSHIN_GO_APP_UPDATE_AUTO_CHECK        off: no background update check
 $repository = Split-Path -Parent $PSScriptRoot
 $app = [IO.Path]::GetFullPath($AppPath)
 if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw "未找到应用：$app" }
+$archive = $null
+if (-not [string]::IsNullOrWhiteSpace($ArchivePath)) {
+    $archiveFile = [IO.Path]::GetFullPath($ArchivePath)
+    if (-not (Test-Path -LiteralPath $archiveFile -PathType Leaf)) {
+        throw "未找到打包压缩包：$archiveFile"
+    }
+    $archive = Get-Item -LiteralPath $archiveFile
+}
 
 $createdDataDir = $null
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
@@ -36,21 +48,26 @@ if ([string]::IsNullOrWhiteSpace($DataDir)) {
 }
 if ($env:LOCALAPPDATA) {
     $liveDataDir = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Genshin-Go')) # live-ok: 仅用于拒绝真实目录
-    if ($DataDir.Equals($liveDataDir, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "拒绝把用户真实数据目录用作采样数据目录：$DataDir。请改用 -DataDir 指定隔离目录，或省略参数由脚本新建临时目录"
+    if ($DataDir.Equals($liveDataDir, [StringComparison]::OrdinalIgnoreCase) -or
+        $DataDir.StartsWith($liveDataDir + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝把用户真实数据目录或其子目录用作采样数据目录：$DataDir。请改用 -DataDir 指定隔离目录，或省略参数由脚本新建临时目录"
     }
 }
+$isolatedAppData = Join-Path $DataDir 'roaming'
+New-Item -ItemType Directory -Path $isolatedAppData -Force | Out-Null
 
 $previousEnv = @{}
-foreach ($name in @('GENSHIN_GO_DATA_DIR', 'GENSHIN_GO_ENCYCLOPEDIA_URL', 'GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH', 'GENSHIN_GO_IMAGE_CACHE_ORIGIN', 'GENSHIN_GO_GAME_DATA', 'GENSHIN_GO_PLUGIN_CATALOG')) {
+foreach ($name in @('GENSHIN_GO_DATA_DIR', 'APPDATA', 'GENSHIN_GO_ENCYCLOPEDIA_URL', 'GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH', 'GENSHIN_GO_IMAGE_CACHE_ORIGIN', 'GENSHIN_GO_GAME_DATA', 'GENSHIN_GO_PLUGIN_CATALOG', 'GENSHIN_GO_APP_UPDATE_AUTO_CHECK')) {
     $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 $env:GENSHIN_GO_DATA_DIR = $DataDir
+$env:APPDATA = $isolatedAppData
 $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia-v3.json'
 $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
 $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
 $env:GENSHIN_GO_GAME_DATA = Join-Path $repository 'assets' 'game-data-v2.json'
 $env:GENSHIN_GO_PLUGIN_CATALOG = Join-Path $repository 'tests' 'data' 'plugin-catalog.json'
+$env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
 
 $started = [DateTime]::UtcNow
 $process = Start-Process -FilePath $app -PassThru
@@ -66,6 +83,7 @@ try {
         }
         Start-Sleep -Milliseconds 25
     }
+    if ($firstWindowMs -lt 0) { throw "应用未在 10 秒内打开首个窗口" }
 
     $samples = [Collections.Generic.List[object]]::new()
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -82,6 +100,7 @@ try {
     }
     # Steady state: the last third of the run, after first frame and first loads.
     $steady = $samples | Select-Object -Last ([Math]::Max(4, [int]($samples.Count / 3)))
+    $steadyPrivate = @($steady | ForEach-Object { [double]$_.PrivateMB })
     $summary = [pscustomobject]@{
         Label            = $Label
         Samples          = $samples.Count
@@ -90,11 +109,25 @@ try {
         PeakPrivateMB    = ($samples | Measure-Object PrivateMB -Maximum).Maximum
         SteadyWorkingSetMB = [Math]::Round(($steady | Measure-Object WorkingSetMB -Average).Average, 1)
         SteadyPrivateMB  = [Math]::Round(($steady | Measure-Object PrivateMB -Average).Average, 1)
+        SteadyPrivateMinMB = ($steadyPrivate | Measure-Object -Minimum).Minimum
+        SteadyPrivateMaxMB = ($steadyPrivate | Measure-Object -Maximum).Maximum
         MaxPrivateCommitMB = ($samples | Measure-Object PrivateCommitMB -Maximum).Maximum
+        ArchiveSizeMiB   = if ($null -ne $archive) { [Math]::Round($archive.Length / 1MB, 2) } else { $null }
+        ArchiveSizeBytes = if ($null -ne $archive) { [long]$archive.Length } else { $null }
+        ArchivePath      = if ($null -ne $archive) { $archive.FullName } else { $null }
         DataDir          = $DataDir
     }
     $summary | Format-List
     $samples | Format-Table -AutoSize | Out-String -Width 120 | Write-Host
+    if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
+        $reportFile = [IO.Path]::GetFullPath($ReportPath)
+        $reportDirectory = Split-Path -Parent $reportFile
+        if (-not (Test-Path -LiteralPath $reportDirectory -PathType Container)) {
+            New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
+        }
+        [IO.File]::WriteAllText($reportFile, ($summary | ConvertTo-Json -Depth 4) + "`n", [Text.UTF8Encoding]::new($false))
+        Write-Host "采样报告：$reportFile"
+    }
 } finally {
     if (-not $process.HasExited) { $process.Kill() ; $process.WaitForExit(5000) | Out-Null }
     foreach ($name in $previousEnv.Keys) {

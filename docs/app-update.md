@@ -46,10 +46,10 @@
 1. 校验 semver；稳定通道拒绝预发布版本；发布说明文件必须存在且非空。
 2. 下载同通道现有 `latest.json`（404 视为首次发布）并比较版本：新版本必须严格更高。体验版还必须高于稳定通道当前版本，避免体验通道落后于稳定版。
 3. `scripts/set-version.ps1 -Version <version> -Build <run_number>` 临时同步四处版本。
-4. `nsh package --target windows` → `scripts/build-agent.ps1 -Release` → `Compress-Archive` 生成 `Genshin-Go-<version>-windows-x86_64.zip`。
-5. `scripts/assert-app-package.ps1` 断言：zip 只有单一根目录 `Genshin-Go/`，没有 `..`、绝对路径、符号链接或重解析点，条目数与解压体积有上限，且包内存在
-   `Genshin-Go/Genshin-Go.exe`、`Genshin-Go/nsh/app.json`、`Genshin-Go/nsh/assets/nsh-updater.json`、`GenshinGoAgent/GenshinGoAgent.dll`；`app.json` 与 `nsh-updater.json` 的 id/version 必须与本次发布一致。
-6. `scripts/build-installer.ps1` 用同一份 `Genshin-Go/` 目录与 `nsh package` 生成的 Inno Setup 脚本（Inno Setup 6.7.3）生成 `Genshin-Go-Setup-<version>.exe` 和 sha256sum 格式的 `.sha256`；安装器版本必须等于 `nsh.json` 与包内 `app.json` 的版本。
+4. 以正式 TSX 入口 `nsh package App.tsx --target windows`（启用与 nightly 相同的 release 体积优化：`opt-level=s`、`fat` LTO、单 codegen unit、strip symbols）→ `scripts/build-agent.ps1 -Release` → `Compress-Archive` 生成 `Genshin-Go-<version>-windows-x86_64.zip`。
+5. `scripts/assert-app-package.ps1` 断言：zip 只有单一根目录 `Genshin-Go/`，没有 `..`、绝对路径、重复条目、符号链接或重解析点，条目数与解压体积有上限，且包内存在
+   `Genshin-Go/Genshin-Go.exe`、`Genshin-Go/nsh/bundle.nshc`、`Genshin-Go/nsh/app.json`、`Genshin-Go/nsh/assets/nsh-updater.json`、`Genshin-Go/nsh/icon.ico`、`GenshinGoAgent/GenshinGoAgent.dll`，主程序/字节码/代理/图标均非空；`app.json` 与 `nsh-updater.json` 的 id/version 必须与本次发布一致。
+6. `scripts/build-installer.ps1` 用同一份 `Genshin-Go/` 目录与 `nsh package` 生成的 Inno Setup 脚本（Inno Setup 6.7.3）生成 `Genshin-Go-Setup-<version>.exe` 和 sha256sum 格式的 `.sha256`；安装器版本必须等于 `nsh.json` 与包内 `app.json` / `nsh-updater.json` 的版本。
 7. `scripts/write-app-manifest.ps1` 计算 zip 的 SHA-256 与字节数，写出 `latest.json`。清单只描述便携 zip，不随安装器改变。
 8. 创建或更新固定标签 Release（`--latest=false`），上传 `latest.json`、zip、`Genshin-Go-Setup-<version>.exe` 与其 `.sha256`（`--clobber`）。
 9. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；再下载安装器与 `.sha256`，比对哈希、体积与 ProductVersion；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
@@ -141,10 +141,10 @@ gh release list -R IannTao/genshin-go
 
 下载完成（状态 `ready`）后，启动器不会在运行中替换自己：
 
-1. 直接在下载目录校验更新包的 SHA-256 与大小，再检查应用目录可写（`can_install()`）。
-2. 把当前应用目录打包为回滚包（见下），并把 `previous_version`、回滚包路径与 SHA-256 写入 `%LOCALAPPDATA%\Genshin-Go\updates\state.json`。
+1. 直接在下载目录校验更新包的 SHA-256 与大小，再检查应用目录可写（`can_install()`）；安装前审计会拒绝缺少主程序、字节码包 `nsh/bundle.nshc`、图标清单 `nsh/icon.ico`、游戏内代理或元数据缺失/重复/越界/链接/版本与目标版本不一致的归档，且审计失败不写回滚包。
+2. 把当前应用目录打包为回滚包（见下），并把 `previous_version`、回滚包路径与 SHA-256 写入 `%LOCALAPPDATA%\Genshin-Go\updates\state.json`；回滚包同时包含主程序、`nsh/bundle.nshc`、元数据、图标与代理。
 3. 启动隐藏 helper：`Genshin-Go.exe --internal-update-apply <父进程 PID> <更新包路径>`，界面随后关闭启动器。
-4. helper 等父进程退出，`stage` 解压到应用目录旁的 `.nsh-updater-staged-<pid>.<seq>-Genshin-Go`，校验单一根目录与可执行文件后 `finish` 逐项替换；失败时库会回滚已完成的改名，旧版本保持可用。成功后启动新 `Genshin-Go.exe`。
+4. helper 等父进程退出，`stage` 解压到应用目录旁的 `.nsh-updater-staged-<pid>.<seq>-Genshin-Go`，校验单一根目录与可执行文件后 `finish` 将主程序、字节码包、元数据、图标与代理作为同一批次替换；任一次改名失败都会按相反顺序恢复所有已改名条目，旧版本的主程序与字节码包保持原样。成功后启动新 `Genshin-Go.exe`。
 5. Windows 不能在运行时删除旧 exe，所以替换时先改名为 `.nsh-updater-old-*`；下次启动清理这些文件，以及已退出进程遗留的 staged 目录。
 
 失败只写 `%LOCALAPPDATA%\Genshin-Go\updates\helper.log`，不弹窗；旧版本继续可用。
@@ -152,7 +152,7 @@ gh release list -R IannTao/genshin-go
 ### 回滚包与清理
 
 - 路径：`%LOCALAPPDATA%\Genshin-Go\updates\rollback\Genshin-Go-<旧版本>.zip`。
-- 内容：应用目录里的程序文件（exe、`nsh/`、`GenshinGoAgent/` 等）。用户数据不在应用目录，因而不会进入回滚包，回滚也不会改动 SQLite 或 `settings.json`。
+- 内容：应用目录里的程序文件（exe、`nsh/`（含 `bundle.nshc`、`app.json`、`icon.ico`）、`GenshinGoAgent/` 等）。用户数据不在应用目录，因而不会进入回滚包，回滚也不会改动 SQLite 或 `settings.json`。TSX 回滚包同样包含主程序与字节码包并按同一批次替换；由升级前纯 Rust 版本生成的旧回滚包没有字节码包，仍可完整恢复为旧版。
 - 只保留最近 1 份；启动时删除超过 90 天的回滚包；写新回滚包前若空间不足，先清理旧的，仍不足则拒绝安装并保留当前版本。
 - 文件名只允许 `Genshin-Go-<semver>.zip`；手动回滚前重新校验文件名、版本与 SHA-256，走同一套 stage / finish / restart。
 
@@ -165,9 +165,9 @@ gh release list -R IannTao/genshin-go
 
 ### 本地验证
 
-测试绝不真正安装：用临时目录，并设置 `GENSHIN_GO_APP_UPDATE_APPLY=noop`，此时只 `stage` 校验并丢弃，不执行 `finish`。
+测试绝不真正安装：用临时目录，并设置 `GENSHIN_GO_APP_UPDATE_APPLY=noop`，此时只 `stage` 校验并丢弃，不执行 `finish`；`cargo test -p genshin-go-workbench --lib app_update` 还覆盖在临时目录内真实同批次替换主程序与字节码包、回滚恢复二者、改名半途失败完整恢复旧状态，以及损坏/缺字节码/版本或 id 错配/重复条目的归档拒绝。
 
-回环夹具覆盖成功下载（含中文说明）、Range 续传、资产被改、清单超时、版本不高于当前、清单损坏/字段缺失/通道不符、404/500，以及 zip 穿越路径在 stage 前拒绝；生产包不再携带全局 env 序列夹具，`scripts/check-windows.ps1` 启动的临时 `127.0.0.1` HTTP 夹具按「有效包 → 坏包 → 504 超时 → 已是最新」驱动端到端测试，失败文案由类型化错误映射生成。实机替换与回滚记录见 [validation/issue-158.md](validation/issue-158.md)。
+回环夹具覆盖成功下载（含中文说明）、Range 续传、资产被改、清单超时、版本不高于当前、清单损坏/字段缺失/通道不符、404/500，以及 zip 穿越路径在 stage 前拒绝；生产包不再携带全局 env 序列夹具，`scripts/check-windows.ps1` 启动的临时 `127.0.0.1` HTTP 夹具按「有效包 → 坏包 → 504 超时 → 已是最新」驱动端到端测试，失败文案由类型化错误映射生成。实机替换与回滚记录见 [validation/issue-158.md](validation/issue-158.md)，TSX 打包与自更新验证见 [validation/issue-245.md](validation/issue-245.md)。
 
 ## 本地自检
 
@@ -175,4 +175,6 @@ gh release list -R IannTao/genshin-go
 ./scripts/check-static.ps1
 ./scripts/assert-app-package.ps1 -ZipPath <zip> -Version <version>
 ./scripts/write-app-manifest.ps1 -ZipPath <zip> -Version <version> -Channel beta -Notes (Get-Content docs/release-notes/app-beta.md -Raw) -OutputPath latest.json
+./scripts/test-packaged-app.ps1 -AppDir <临时目录>/Genshin-Go
+./scripts/measure-memory.ps1 -AppPath <临时目录>/Genshin-Go/Genshin-Go.exe -ArchivePath <zip> -Label packaged-tsx
 ```

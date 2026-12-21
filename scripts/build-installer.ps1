@@ -82,6 +82,13 @@ if ([string]$appInfo.id -ne [string]$manifest.id) {
 if ([string]$appInfo.version -ne $Version) {
     throw "包内 app.json 的版本（$($appInfo.version)）与要构建的安装器版本（$Version）不一致；先运行 scripts/set-version.ps1"
 }
+$updaterInfo = Get-Content -LiteralPath (Join-Path $appSource 'nsh\assets\nsh-updater.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ([string]$updaterInfo.id -ne [string]$manifest.id) {
+    throw "包内 nsh-updater.json 的 id（$($updaterInfo.id)）与 nsh.json（$($manifest.id)）不一致"
+}
+if ([string]$updaterInfo.version -ne $Version) {
+    throw "包内 nsh-updater.json 的版本（$($updaterInfo.version)）与要构建的安装器版本（$Version）不一致；先运行 scripts/set-version.ps1"
+}
 
 if ([string]::IsNullOrWhiteSpace($IssPath)) {
     $name = [string]$manifest.name

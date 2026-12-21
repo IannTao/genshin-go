@@ -105,6 +105,29 @@ pub(super) fn app_updates_dir() -> Option<PathBuf> {
         .map(|directory| directory.root().join("updates"))
 }
 
+/// Largest metadata document read out of an update archive.
+const MAX_METADATA_BYTES: u64 = 1024 * 1024;
+/// Relative path of the `QuickJS` bytecode bundle in the app directory.
+const BYTECODE_PATH: &str = "nsh/bundle.nshc";
+/// Relative path of the generated app manifest.
+const APP_MANIFEST_PATH: &str = "nsh/app.json";
+/// Relative path of the installer's update config asset.
+const UPDATER_MANIFEST_PATH: &str = "nsh/assets/nsh-updater.json";
+/// Relative path of the app icon shipped next to the manifests.
+const ICON_PATH: &str = "nsh/icon.ico";
+/// Relative path of the first-party in-game agent.
+const AGENT_PATH: &str = "GenshinGoAgent/GenshinGoAgent.dll";
+
+/// Which kind of archive [`audit_archive`] is checking.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ArchiveMode {
+    /// A downloaded release archive; must hold the full TSX layout.
+    Update,
+    /// A local rollback archive recorded before an update. Archives written
+    /// by a pre-TSX installation have no bytecode bundle and stay restorable.
+    Rollback,
+}
+
 /// Checks an archive against everything [`Installation::stage`] will trust.
 ///
 /// The release pipeline writes the same limits into
@@ -113,13 +136,28 @@ pub(super) fn app_updates_dir() -> Option<PathBuf> {
 pub(super) fn audit_archive(
     resolved: &ResolvedInstallation,
     archive: &Path,
+    expected_version: &Version,
+    mode: ArchiveMode,
 ) -> Result<(), UpdateError> {
-    audit_archive_with_limits(resolved, archive, MAX_ENTRIES, MAX_UNPACKED)
+    audit_archive_with_limits(
+        resolved,
+        archive,
+        expected_version,
+        mode,
+        MAX_ENTRIES,
+        MAX_UNPACKED,
+    )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass validates archive limits, required entries and metadata consistency"
+)]
 fn audit_archive_with_limits(
     resolved: &ResolvedInstallation,
     archive: &Path,
+    expected_version: &Version,
+    mode: ArchiveMode,
     max_entries: usize,
     max_unpacked: u64,
 ) -> Result<(), UpdateError> {
@@ -137,6 +175,21 @@ fn audit_archive_with_limits(
         "{root_name}/{}",
         executable.to_string_lossy().replace('\\', "/")
     );
+    let expected_app_manifest = format!("{root_name}/{APP_MANIFEST_PATH}");
+    let expected_updater_manifest = format!("{root_name}/{UPDATER_MANIFEST_PATH}");
+    let expected_bytecode = format!("{root_name}/{BYTECODE_PATH}");
+    let expected_icon = format!("{root_name}/{ICON_PATH}");
+    let expected_agent = format!("{root_name}/{AGENT_PATH}");
+    let installed_config = fs::read(
+        resolved
+            .root
+            .join("nsh")
+            .join("assets")
+            .join(nsh_updater::CONFIG_ASSET),
+    )
+    .map_err(|error| invalid_archive(format!("读取当前应用元数据失败：{error}")))?;
+    let installed_id =
+        config_id(&installed_config).ok_or_else(|| invalid_archive("当前应用元数据缺少 id"))?;
     let file =
         File::open(archive).map_err(|error| storage_error(format!("打开更新包失败：{error}")))?;
     let mut zip = zip::ZipArchive::new(file)
@@ -151,9 +204,15 @@ fn audit_archive_with_limits(
         )));
     }
     let mut total = 0_u64;
+    let mut names = std::collections::HashSet::new();
     let mut executable_found = false;
+    let mut bytecode_found = false;
+    let mut icon_found = false;
+    let mut agent_found = false;
+    let mut app_metadata_text: Option<String> = None;
+    let mut updater_metadata_text: Option<String> = None;
     for index in 0..entries {
-        let entry = zip
+        let mut entry = zip
             .by_index(index)
             .map_err(|error| invalid_archive(format!("读取更新包条目失败：{error}")))?;
         let name = entry
@@ -170,12 +229,34 @@ fn audit_archive_with_limits(
         }
         let normalized = name.replace('\\', "/");
         validate_entry(&normalized, root_name)?;
+        if !names.insert(normalized.clone()) {
+            return Err(invalid_archive(format!("更新包包含重复条目：{normalized}")));
+        }
         total = total.saturating_add(entry.size());
         if total > max_unpacked {
             return Err(invalid_archive("更新包解压体积超过 2 GiB，已拒绝安装"));
         }
         if normalized == expected_executable && !entry.is_dir() {
             executable_found = true;
+        } else if normalized == expected_bytecode && !entry.is_dir() {
+            if entry.size() == 0 {
+                return Err(invalid_archive("更新包的字节码包为空"));
+            }
+            bytecode_found = true;
+        } else if normalized == expected_agent && !entry.is_dir() {
+            agent_found = true;
+        } else if normalized == expected_icon && !entry.is_dir() {
+            if entry.size() == 0 {
+                return Err(invalid_archive("更新包的图标清单为空"));
+            }
+            icon_found = true;
+        } else if normalized == expected_app_manifest && !entry.is_dir() {
+            let size = entry.size();
+            app_metadata_text = Some(read_archive_text(&mut entry, size, APP_MANIFEST_PATH)?);
+        } else if normalized == expected_updater_manifest && !entry.is_dir() {
+            let size = entry.size();
+            updater_metadata_text =
+                Some(read_archive_text(&mut entry, size, UPDATER_MANIFEST_PATH)?);
         }
     }
     if !executable_found {
@@ -183,7 +264,83 @@ fn audit_archive_with_limits(
             "更新包缺少可执行文件 {expected_executable}"
         )));
     }
+    if !bytecode_found && mode == ArchiveMode::Update {
+        return Err(invalid_archive(format!(
+            "更新包缺少字节码包 {expected_bytecode}"
+        )));
+    }
+    if !icon_found {
+        return Err(invalid_archive(format!(
+            "更新包缺少应用图标清单 {expected_icon}"
+        )));
+    }
+    if !agent_found {
+        return Err(invalid_archive(format!(
+            "更新包缺少游戏内代理 {expected_agent}"
+        )));
+    }
+    let app_metadata = parse_archive_identity(
+        app_metadata_text
+            .as_deref()
+            .ok_or_else(|| invalid_archive(format!("更新包缺少 {expected_app_manifest}")))?,
+        APP_MANIFEST_PATH,
+    )?;
+    let updater_metadata = parse_archive_identity(
+        updater_metadata_text
+            .as_deref()
+            .ok_or_else(|| invalid_archive(format!("更新包缺少 {expected_updater_manifest}")))?,
+        UPDATER_MANIFEST_PATH,
+    )?;
+    if app_metadata.0 != installed_id || updater_metadata.0 != installed_id {
+        return Err(invalid_archive(format!(
+            "更新包应用 id 与当前应用不一致：{} / {} != {installed_id}",
+            app_metadata.0, updater_metadata.0
+        )));
+    }
+    if app_metadata.1 != updater_metadata.1 {
+        return Err(invalid_archive(format!(
+            "更新包元数据版本不一致：{} != {}",
+            app_metadata.1, updater_metadata.1
+        )));
+    }
+    let archive_version = Version::parse(&app_metadata.1)
+        .map_err(|_| invalid_archive(format!("更新包版本号无效：{}", app_metadata.1)))?;
+    if archive_version != *expected_version {
+        return Err(invalid_archive(format!(
+            "更新包版本 {archive_version} 与目标版本 {expected_version} 不一致"
+        )));
+    }
     Ok(())
+}
+
+fn read_archive_text(
+    entry: &mut impl std::io::Read,
+    size: u64,
+    name: &str,
+) -> Result<String, UpdateError> {
+    if size > MAX_METADATA_BYTES {
+        return Err(invalid_archive(format!("更新包元数据过大：{name}")));
+    }
+    let mut text = String::new();
+    entry
+        .read_to_string(&mut text)
+        .map_err(|error| invalid_archive(format!("读取更新包元数据失败：{name}：{error}")))?;
+    Ok(text)
+}
+
+fn parse_archive_identity(text: &str, name: &str) -> Result<(String, String), UpdateError> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|error| invalid_archive(format!("更新包元数据不是有效 JSON：{name}：{error}")))?;
+    let field = |key: &str| -> Result<String, UpdateError> {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| invalid_archive(format!("更新包元数据缺少 {key}：{name}")))
+    };
+    Ok((field("id")?, field("version")?))
 }
 
 fn validate_entry(name: &str, root_name: &str) -> Result<(), UpdateError> {

@@ -39,7 +39,7 @@
 
 - **安装目录**：`%LOCALAPPDATA%\Programs\Genshin-Go`，固定且不显示目录选择页。
 - **不要求管理员**：`PrivilegesRequired=lowest`，安装器只写 `HKCU`，不弹 UAC。
-- **目录结构与便携 zip 相同**：`Genshin-Go.exe`、`nsh/`（含 `app.json` 与 `assets/nsh-updater.json`）、`GenshinGoAgent/GenshinGoAgent.dll`，外加卸载器 `unins000.exe` / `unins000.dat`。
+- **目录结构与便携 zip 相同**：`Genshin-Go.exe`、`nsh/`（含 QuickJS 字节码包 `bundle.nshc`、`app.json`、`assets/nsh-updater.json` 与 `icon.ico`）、`GenshinGoAgent/GenshinGoAgent.dll`，外加卸载器 `unins000.exe` / `unins000.dat`。
 - **快捷方式**：始终创建开始菜单项 `Genshin-Go.lnk`；桌面快捷方式默认不勾选，安装选项中可显式勾选。
 - **不写开机自启**：启动项仍由应用内设置管理。
 - **用户数据目录**：`%LOCALAPPDATA%\Genshin-Go`（应用也接受绝对路径 `GENSHIN_GO_DATA_DIR`）。安装、覆盖升级、默认卸载都不改动它。
@@ -54,7 +54,7 @@
 `nsh.json` 的 `version` / `build` 仍是单一事实源（见 [app-update.md](app-update.md#版本号单一事实源)）：
 
 - `nsh package` 把 `version` 写进生成的 `.iss`（`AppVersion` / `AppVerName`）与 `nsh/app.json`；安装器的 `ProductVersion` 与关于页版本相同。
-- `scripts/build-installer.ps1` 默认从 `nsh.json` 读取版本，并断言 `.iss` 的 `AppId` / `AppVersion`、包内 `nsh/app.json` 的 id/version 与之一致。
+- `scripts/build-installer.ps1` 默认从 `nsh.json` 读取版本，并断言 `.iss` 的 `AppId` / `AppVersion`、包内 `nsh/app.json` 与 `nsh/assets/nsh-updater.json` 的 id/version 与之一致。
 - Inno 生成的 setup 的 `ProductVersion` 会按固定宽度补空格，读取时先 `Trim()`；它没有 `FileVersion` 资源（NSIS 版本才有），发布回读只校验 `ProductVersion`。
 
 ## 构建
@@ -75,8 +75,9 @@
 ### 命令
 
 ```powershell
-# 1. 生成程序目录、便携 zip 与 nsh 的 .iss
-nsh package --target windows -o <临时目录>/out
+# 1. 生成程序目录、便携 zip 与 nsh 的 .iss（正式 TSX 入口；发布需与 nightly 相同
+#    的 opt-level=s / fat LTO / codegen-units=1 / strip=symbols 环境变量）
+nsh package App.tsx --target windows -o <临时目录>/out
 
 # 2. 把游戏内代理放进程序目录（nsh 自带的 setup 在这之前生成，不含代理）
 ./scripts/build-agent.ps1 -Release -Destination <临时目录>/out/Genshin-Go
@@ -91,8 +92,8 @@ nsh package --target windows -o <临时目录>/out
 
 `-AppDir` 既接受 `Genshin-Go/` 本身，也接受包含它的 `nsh package` 输出根目录。脚本会：
 
-1. 校验程序目录含 `Genshin-Go.exe`、`nsh/app.json`、`nsh/assets/nsh-updater.json`、`GenshinGoAgent/GenshinGoAgent.dll`。
-2. 校验 `nsh.json`、`app.json`、`.iss` 的 id/version 一致，并拒绝缺少补丁锚点的旧脚本。
+1. 校验程序目录含主程序 `Genshin-Go.exe`、字节码包 `nsh/bundle.nshc`、元数据 `nsh/app.json` / `nsh/assets/nsh-updater.json`、图标 `nsh/icon.ico` 与游戏内代理 `GenshinGoAgent/GenshinGoAgent.dll`（条目清单与 `scripts/package-layout.ps1` 共用）。
+2. 校验 `nsh.json`、`app.json`、`nsh-updater.json`、`.iss` 的 id/version 一致，并拒绝缺少补丁锚点的旧脚本。
 3. 生成带兼容补丁的临时 `.iss`（与中文语言文件同目录），调用 `ISCC.exe` 编译，完成后删除临时文件。
 4. 回读产物 `ProductVersion`，断言体积大于 1 MiB，输出 SHA-256 与 sha256sum 格式的校验和文件。
 
@@ -108,7 +109,7 @@ nsh package --target windows -o <临时目录>/out
 
 1. 下载并校验固定版本的 `innosetup-6.7.3.exe`，静默安装，断言 `ISCC.exe` 存在且版本为 6.7.3。
 2. 用同一份 `app-package/Genshin-Go`（已含代理）和 `Genshin-Go.iss` 运行 `scripts/build-installer.ps1`，生成 `Genshin-Go-Setup-<version>.exe` 与 `.sha256`。
-3. 冒烟：静默安装到临时目录，断言 `Genshin-Go.exe`、`nsh/`、`GenshinGoAgent/` 与卸载器存在，再静默卸载并断言目录消失。
+3. 冒烟：静默安装到临时目录，断言主程序、`nsh/bundle.nshc`、`nsh/app.json`、`nsh/assets/nsh-updater.json`、`nsh/icon.ico`、`GenshinGoAgent/GenshinGoAgent.dll` 与卸载器存在，再静默卸载并断言目录消失。
 4. 与 `latest.json`、便携 zip 一起上传到 `app`（稳定）或 `app-beta`（体验）固定标签，`--clobber` 覆盖同名资产。
 5. 回读安装器与 `.sha256`，比对哈希、体积与 `ProductVersion`；`latest.json` 仍只指向便携 zip，其 schema、URL 与校验规则不变，应用内更新继续下载 zip。
 
@@ -164,12 +165,12 @@ Genshin-Go-Setup-1.0.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `
 
 ## 体积
 
-| 产物 | 体积（1.0.0 实测） |
+| 产物 | 体积（1.0.0 TSX 实测） |
 | --- | --- |
-| 便携 zip `Genshin-Go-1.0.0-windows-x86_64.zip` | 24,085,727 B（22.97 MiB） |
-| 安装器 `Genshin-Go-Setup-1.0.0.exe` | 18,796,023 B（17.93 MiB），约为 zip 的 78.0% |
+| 便携 zip `Genshin-Go-1.0.0-windows-x86_64.zip` | 30,046,385 B（28.65 MiB） |
+| 安装器 `Genshin-Go-Setup-1.0.0.exe` | 22,730,728 B（21.68 MiB），约为 zip 的 75.7% |
 
-两者装的是同一份程序目录（解压后约 52,972,295 B），Inno Setup 用 LZMA2 固实压缩，压缩率高于 zip；安装器自身 stub 与卸载器合计约 4.6 MB。验收时逐文件比对了安装后的 `Genshin-Go.exe`、`nsh/app.json`、`nsh/assets/nsh-updater.json`、`GenshinGoAgent/GenshinGoAgent.dll` 与 `dxcompiler.dll`，SHA-256 全部与打包目录一致；用户数据不计入安装器体积。详见 [validation/issue-189.md](validation/issue-189.md)。
+两者装的是同一份程序目录（解压后约 66,557,682 B，含 `dxcompiler.dll` 与 `nsh/bundle.nshc` 等 TSX 文件），Inno Setup 用 LZMA2 固实压缩，压缩率高于 zip；安装器自身 stub 与卸载器合计约 4.6 MB。验收时逐文件比对了安装后的 `Genshin-Go.exe`、`nsh/bundle.nshc`、`nsh/app.json`、`nsh/assets/nsh-updater.json`、`nsh/icon.ico`、`GenshinGoAgent/GenshinGoAgent.dll` 与 `dxcompiler.dll`，主程序/字节码/代理的 SHA-256 与打包目录一致；用户数据不计入安装器体积。详见 [validation/issue-245.md](validation/issue-245.md)。#189 中纯 Rust 版本的旧体积记录保留在 [validation/issue-189.md](validation/issue-189.md) 供对比。
 
 ## `nsh.json` 的 id 占位符（风险记录，本票不改）
 

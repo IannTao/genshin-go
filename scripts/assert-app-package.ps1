@@ -1,8 +1,10 @@
 #requires -Version 7.2
 # Refuse an app update archive the updater or NSH installer could not accept:
-# one root directory, no absolute or traversal paths, no links, and the three
-# files a runnable Windows package needs. Also checks the packaged version so a
-# stale `nsh package` output fails the release before it is uploaded.
+# one root directory, no absolute or traversal paths, no links, and the files
+# a runnable Windows TSX package needs (launcher, QuickJS bytecode bundle,
+# app metadata manifests, icon and in-game agent). Also checks the packaged
+# version so a stale `nsh package` output fails the release before it is
+# uploaded.
 
 param(
     [Parameter(Mandatory = $true)]
@@ -63,6 +65,7 @@ try {
 
     $roots = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $entryLengths = @{}
     [long]$totalLength = 0
 
     foreach ($entry in $archive.Entries) {
@@ -85,7 +88,8 @@ try {
             throw "更新包必须只有单一根目录 $rootName/，发现 $firstSegment/"
         }
         [void]$roots.Add($firstSegment)
-        [void]$names.Add($name)
+        if (-not $names.Add($name)) { throw "更新包包含重复条目：$name" }
+        $entryLengths[$name] = [long]$entry.Length
         $totalLength += $entry.Length
     }
 
@@ -96,6 +100,10 @@ try {
 
     foreach ($requiredEntry in $required) {
         if (-not $names.Contains($requiredEntry)) { throw "更新包缺少 $requiredEntry" }
+    }
+    foreach ($key in @('Launcher', 'Bytecode', 'Icon', 'Agent')) {
+        $path = Get-PackageEntryPath $PackageLayoutRequiredFiles[$key]
+        if ($entryLengths[$path] -le 0) { throw "更新包条目为空：$path" }
     }
 
     $appInfo = (Read-ZipText $archive "$rootName/nsh/app.json") | ConvertFrom-Json

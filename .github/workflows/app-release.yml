@@ -153,11 +153,21 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # `nsh package` builds its generated runner in `.nsh/rust`, a workspace
+          # of its own, so this repository's `[profile.release]` does not reach
+          # it: the release settings go to that cargo run through Cargo's profile
+          # overrides instead. `panic = "abort"` stays off there because NSH
+          # draws its component error boundaries with `catch_unwind`.
+          $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = 's'
+          $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
+          $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
+          $env:CARGO_PROFILE_RELEASE_STRIP = 'symbols'
+
           $outputRoot = Join-Path $env:RUNNER_TEMP 'app-package'
           if (Test-Path -LiteralPath $outputRoot) { Remove-Item -LiteralPath $outputRoot -Recurse -Force }
           New-Item -ItemType Directory -Path $outputRoot | Out-Null
 
-          nsh package --target windows -o $outputRoot
+          nsh package App.tsx --target windows -o $outputRoot
           if ($LASTEXITCODE -ne 0) { throw "nsh package 失败（退出码 $LASTEXITCODE）" }
 
           $appDir = Join-Path $outputRoot 'Genshin-Go'
@@ -204,20 +214,17 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Install into an isolated directory, prove the agent made it into the
-          # setup, then uninstall and require the directory to disappear.
+          . ./scripts/package-layout.ps1
+          # Install into an isolated directory, prove the TSX payload made it
+          # into the setup, then uninstall and require the directory to disappear.
           $install = Join-Path $env:RUNNER_TEMP 'installer-smoke\Genshin-Go'
           New-Item -ItemType Directory -Path (Split-Path -Parent $install) -Force | Out-Null
           $process = Start-Process -FilePath '${{ steps.installer.outputs.setup }}' `
             -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$install`"" `
             -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw "安装器静默安装失败（退出码 $($process.ExitCode)）" }
-          foreach ($relative in @(
-              'Genshin-Go.exe',
-              'GenshinGoAgent\GenshinGoAgent.dll',
-              'nsh\app.json',
-              'nsh\assets\nsh-updater.json',
-              'unins000.exe')) {
+          $required = @($PackageLayoutRequiredFiles.Values | ForEach-Object { $_.Replace('/', '\') })
+          foreach ($relative in $required + 'unins000.exe') {
             if (-not (Test-Path -LiteralPath (Join-Path $install $relative) -PathType Leaf)) {
               throw "安装后缺少 $relative"
             }
@@ -230,7 +237,7 @@ jobs:
             Start-Sleep -Milliseconds 500
           }
           if (Test-Path -LiteralPath $install) { throw "卸载后程序目录仍然存在：$install" }
-          Write-Host '安装器冒烟通过：按用户安装、包含代理、静默卸载清理程序目录'
+          Write-Host '安装器冒烟通过：按用户安装、包含 TSX 字节码与代理、静默卸载清理程序目录'
 
       - name: Write latest.json
         id: manifest

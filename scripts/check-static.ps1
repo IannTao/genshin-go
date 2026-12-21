@@ -686,6 +686,24 @@ try {
         throw "检测到 $($versionViolations.Count) 处应用版本不一致"
     }
 
+    Write-Host 'TSX 打包布局检查'
+    . ./scripts/package-layout.ps1
+    $expectedLayout = @(
+        'Genshin-Go.exe',
+        'nsh/bundle.nshc',
+        'nsh/app.json',
+        'nsh/assets/nsh-updater.json',
+        'nsh/icon.ico',
+        'GenshinGoAgent/GenshinGoAgent.dll')
+    if ($PackageLayoutAppRoot -ne 'Genshin-Go') {
+        throw "package-layout.ps1 根目录应为 Genshin-Go，实际为 $PackageLayoutAppRoot"
+    }
+    foreach ($relative in $expectedLayout) {
+        if ($PackageLayoutRequiredFiles.Values -notcontains $relative) {
+            throw "package-layout.ps1 缺少 TSX 发布产物必需文件：$relative"
+        }
+    }
+
     Write-Host '协作与技能文档链接检查'
     $docCandidates = [Collections.Generic.List[string]]::new()
     foreach ($single in @('AGENTS.md', 'CODING_STANDARDS.md', 'DESIGN.md', 'GLOSSARY.md', 'README.md')) {

@@ -77,6 +77,8 @@ fn app_tree(root: &Path, version: &str) -> Result<PathBuf, Box<dyn Error>> {
         app_root.join("nsh/assets/nsh-updater.json"),
         format!(r#"{{"id":"com.example.genshingo","version":"{version}"}}"#),
     )?;
+    fs::write(app_root.join("nsh/bundle.nshc"), b"old bytecode")?;
+    fs::write(app_root.join("nsh/icon.ico"), b"old icon")?;
     fs::write(
         app_root.join("GenshinGoAgent/GenshinGoAgent.dll"),
         b"old agent",
@@ -109,6 +111,11 @@ fn archive_entries(version: &str) -> ZipEntries {
             "Genshin-Go/nsh/assets/nsh-updater.json".to_owned(),
             format!(r#"{{"id":"com.example.genshingo","version":"{version}"}}"#).into_bytes(),
         ),
+        (
+            "Genshin-Go/nsh/bundle.nshc".to_owned(),
+            b"new bytecode".to_vec(),
+        ),
+        ("Genshin-Go/nsh/icon.ico".to_owned(), b"new icon".to_vec()),
         (
             "Genshin-Go/GenshinGoAgent/GenshinGoAgent.dll".to_owned(),
             b"new agent".to_vec(),
@@ -442,11 +449,12 @@ fn audit_rejects_traversal_absolute_and_link_entries() -> Result<(), Box<dyn Err
             ],
         ),
     ];
+    let expected = Version::parse("1.0.1")?;
     for (name, entries) in cases {
         let archive = root.join("audit/rejected.zip");
         write_zip(&archive, &entries)?;
         assert!(
-            audit_archive(&resolved, &archive).is_err(),
+            audit_archive(&resolved, &archive, &expected, ArchiveMode::Update).is_err(),
             "{name} 应被拒绝"
         );
     }
@@ -468,8 +476,9 @@ fn audit_rejects_symlinks_and_oversized_entries() -> Result<(), Box<dyn Error>> 
         writer.add_symlink("Genshin-Go/Genshin-Go.exe", "target", options)?;
         writer.finish()?;
     }
+    let expected = Version::parse("1.0.1")?;
     assert!(
-        audit_archive(&resolved, &symlink).is_err(),
+        audit_archive(&resolved, &symlink, &expected, ArchiveMode::Update).is_err(),
         "符号链接条目应被拒绝"
     );
 
@@ -485,11 +494,27 @@ fn audit_rejects_symlinks_and_oversized_entries() -> Result<(), Box<dyn Error>> 
     assert_eq!(MAX_ENTRIES, 5000);
     assert_eq!(MAX_UNPACKED, 2 * 1024 * 1024 * 1024);
     assert!(
-        audit_archive_with_limits(&resolved, &many, 2, MAX_UNPACKED).is_err(),
+        audit_archive_with_limits(
+            &resolved,
+            &many,
+            &expected,
+            ArchiveMode::Update,
+            2,
+            MAX_UNPACKED
+        )
+        .is_err(),
         "条目上限应被强制执行"
     );
     assert!(
-        audit_archive_with_limits(&resolved, &many, MAX_ENTRIES, 3).is_err(),
+        audit_archive_with_limits(
+            &resolved,
+            &many,
+            &expected,
+            ArchiveMode::Update,
+            MAX_ENTRIES,
+            3
+        )
+        .is_err(),
         "解压体积上限应被强制执行"
     );
     Ok(())
@@ -518,6 +543,7 @@ fn backup_round_trip_keeps_one_archive_and_verifies_its_hash() -> Result<(), Box
     }
     assert!(names.contains(&"Genshin-Go/Genshin-Go.exe".to_owned()));
     assert!(names.contains(&"Genshin-Go/nsh/app.json".to_owned()));
+    assert!(names.contains(&"Genshin-Go/nsh/bundle.nshc".to_owned()));
     assert!(names.contains(&"Genshin-Go/GenshinGoAgent/GenshinGoAgent.dll".to_owned()));
     assert!(
         names.iter().all(|name| !name.contains(".nsh-updater-")),
@@ -729,4 +755,291 @@ fn waiting_for_a_parent_handles_dead_and_live_pids() {
     assert!(wait_for_parent_exit(0, Duration::from_millis(200)).is_ok());
     let live = wait_for_parent_exit(std::process::id(), Duration::from_millis(80));
     assert!(live.is_err(), "不能把自己当成已退出的父进程");
+}
+
+#[test]
+fn update_swaps_executable_and_bytecode_as_one_batch() -> Result<(), Box<dyn Error>> {
+    let _lock = env_lock();
+    let _env = ApplyEnv::set("real");
+    let root = sandbox("swap-batch")?;
+    let app_root = app_tree(&root, "1.0.0")?;
+    let archive = root.join("updates/1.0.1.zip");
+    write_archive(&archive, "1.0.1")?;
+
+    apply_installation(&resolved(&app_root), &archive)?;
+
+    assert_eq!(
+        fs::read(app_root.join("Genshin-Go.exe"))?,
+        b"new executable"
+    );
+    assert_eq!(fs::read(app_root.join("nsh/bundle.nshc"))?, b"new bytecode");
+    assert_eq!(fs::read(app_root.join("nsh/icon.ico"))?, b"new icon");
+    assert_eq!(
+        fs::read(app_root.join("GenshinGoAgent/GenshinGoAgent.dll"))?,
+        b"new agent"
+    );
+    assert_eq!(
+        fs::read_to_string(app_root.join("nsh/app.json"))?,
+        r#"{"id":"com.example.genshingo","version":"1.0.1"}"#
+    );
+    assert_eq!(
+        fs::read_to_string(app_root.join("nsh/assets/nsh-updater.json"))?,
+        r#"{"id":"com.example.genshingo","version":"1.0.1"}"#
+    );
+    let leftovers = fs::read_dir(&root)?
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".nsh-updater-")
+        })
+        .count();
+    assert_eq!(leftovers, 0, "成功替换后不应遗留暂存目录");
+    Ok(())
+}
+
+#[test]
+fn rollback_restores_executable_and_bytecode_together() -> Result<(), Box<dyn Error>> {
+    let _lock = env_lock();
+    let _env = ApplyEnv::set("real");
+    let root = sandbox("rollback-batch")?;
+    let app_root = app_tree(&root, "1.0.1")?;
+    let rollback = root.join("updates/rollback/Genshin-Go-1.0.0.zip");
+    write_archive(&rollback, "1.0.0")?;
+
+    apply_installation(&resolved(&app_root), &rollback)?;
+
+    assert_eq!(
+        fs::read(app_root.join("Genshin-Go.exe"))?,
+        b"new executable"
+    );
+    assert_eq!(fs::read(app_root.join("nsh/bundle.nshc"))?, b"new bytecode");
+    assert_eq!(
+        fs::read_to_string(app_root.join("nsh/app.json"))?,
+        r#"{"id":"com.example.genshingo","version":"1.0.0"}"#
+    );
+    assert_eq!(
+        fs::read_to_string(app_root.join("nsh/assets/nsh-updater.json"))?,
+        r#"{"id":"com.example.genshingo","version":"1.0.0"}"#
+    );
+    Ok(())
+}
+
+#[test]
+fn midway_swap_failure_restores_executable_and_bytecode() -> Result<(), Box<dyn Error>> {
+    let root = sandbox("swap-failure")?;
+    let app_root = app_tree(&root, "1.0.0")?;
+    let archive = root.join("updates/1.0.1.zip");
+    write_archive(&archive, "1.0.1")?;
+    let resolved = resolved(&app_root);
+    let staged = resolved.installation.stage(&archive)?;
+
+    let scratch = fs::read_dir(&root)?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(".nsh-updater-staged-"))
+        })
+        .ok_or("未找到暂存目录")?;
+    let staged_new = scratch.join("Genshin-Go");
+    fs::write(staged_new.join(".nsh-updater-old-conflict"), b"new blocker")?;
+    let blocker = app_root.join(".nsh-updater-old-conflict");
+    fs::create_dir(&blocker)?;
+    fs::write(blocker.join("kept.txt"), b"old blocker")?;
+
+    let Err(error) = staged.finish() else {
+        return Err("冲突条目应让批量替换失败".into());
+    };
+    assert_ne!(error.to_string(), "");
+
+    assert_eq!(
+        fs::read(app_root.join("Genshin-Go.exe"))?,
+        b"old executable",
+        "半途失败必须恢复主程序"
+    );
+    assert_eq!(
+        fs::read(app_root.join("nsh/bundle.nshc"))?,
+        b"old bytecode",
+        "半途失败必须恢复字节码包"
+    );
+    assert_eq!(
+        fs::read_to_string(app_root.join("nsh/app.json"))?,
+        r#"{"id":"com.example.genshingo","version":"1.0.0"}"#
+    );
+    assert_eq!(
+        fs::read_to_string(app_root.join("nsh/assets/nsh-updater.json"))?,
+        r#"{"id":"com.example.genshingo","version":"1.0.0"}"#
+    );
+    assert_eq!(
+        fs::read(app_root.join("GenshinGoAgent/GenshinGoAgent.dll"))?,
+        b"old agent"
+    );
+    assert!(
+        !scratch.exists(),
+        "替换失败后暂存目录必须被清理：{}",
+        scratch.display()
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the table lists every rejected archive shape in one place"
+)]
+fn corrupt_or_mismatched_archives_are_rejected_before_backup() -> Result<(), Box<dyn Error>> {
+    let _lock = env_lock();
+    let _env = ApplyEnv::set("noop");
+    let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("not a zip", b"not a zip".to_vec(), "有效 zip"),
+        (
+            "missing bytecode",
+            {
+                let mut entries = archive_entries("1.0.1");
+                entries.retain(|(name, _)| !name.ends_with("bundle.nshc"));
+                zip_bytes(&entries)?
+            },
+            "字节码包",
+        ),
+        (
+            "empty bytecode",
+            {
+                let mut entries = archive_entries("1.0.1");
+                for (name, bytes) in &mut entries {
+                    if name.ends_with("bundle.nshc") {
+                        bytes.clear();
+                    }
+                }
+                zip_bytes(&entries)?
+            },
+            "字节码包为空",
+        ),
+        (
+            "missing agent",
+            {
+                let mut entries = archive_entries("1.0.1");
+                entries.retain(|(name, _)| !name.ends_with("GenshinGoAgent.dll"));
+                zip_bytes(&entries)?
+            },
+            "游戏内代理",
+        ),
+        (
+            "metadata version mismatch",
+            {
+                let mut entries = archive_entries("1.0.1");
+                for (name, bytes) in &mut entries {
+                    if name.ends_with("nsh/app.json") {
+                        *bytes = br#"{"id":"com.example.genshingo","version":"1.0.2"}"#.to_vec();
+                    }
+                }
+                zip_bytes(&entries)?
+            },
+            "元数据版本不一致",
+        ),
+        (
+            "target version mismatch",
+            zip_bytes(&archive_entries("1.0.2"))?,
+            "与目标版本",
+        ),
+        (
+            "wrong app id",
+            {
+                let mut entries = archive_entries("1.0.1");
+                for (name, bytes) in &mut entries {
+                    if name.ends_with("nsh/assets/nsh-updater.json") {
+                        *bytes = br#"{"id":"com.example.other","version":"1.0.1"}"#.to_vec();
+                    }
+                }
+                zip_bytes(&entries)?
+            },
+            "应用 id",
+        ),
+    ];
+    for (index, (name, bytes, expected_detail)) in cases.into_iter().enumerate() {
+        let root = sandbox(&format!("corrupt-{index}"))?;
+        let app_root = app_tree(&root, "1.0.0")?;
+        let archive = root.join("updates/1.0.1.zip");
+        fs::create_dir_all(root.join("updates"))?;
+        fs::write(&archive, &bytes)?;
+        let service = service(&root)?;
+        service.set_state(ready_state(&archive, "1.0.1"));
+
+        let Err(error) = service.start_install(
+            &resolved(&app_root),
+            &archive,
+            &InstallIntent::Update {
+                version: Version::parse("1.0.1")?,
+            },
+        ) else {
+            return Err(format!("{name} 应被拒绝").into());
+        };
+        assert!(
+            error.kind() == UpdateFailureKind::InvalidArchive || name == "not a zip",
+            "{name}: {error:?}"
+        );
+        assert!(
+            error.detail().contains(expected_detail),
+            "{name}: 缺少诊断 {expected_detail}：{}",
+            error.detail()
+        );
+        assert_eq!(
+            fs::read(app_root.join("Genshin-Go.exe"))?,
+            b"old executable",
+            "{name}: 主程序不得改变"
+        );
+        assert_eq!(
+            fs::read(app_root.join("nsh/bundle.nshc"))?,
+            b"old bytecode",
+            "{name}: 字节码包不得改变"
+        );
+        assert_eq!(
+            fs::read_to_string(app_root.join("nsh/app.json"))?,
+            r#"{"id":"com.example.genshingo","version":"1.0.0"}"#
+        );
+        assert_eq!(service.state().phase, UpdatePhase::Failed);
+        assert_eq!(
+            service.state().failure,
+            Some(UpdateFailureKind::InvalidArchive)
+        );
+        assert!(
+            !root.join("updates/rollback").exists(),
+            "{name}: 拒绝前不得写入回滚包"
+        );
+    }
+    Ok(())
+}
+
+fn zip_bytes(entries: &[ZipEntry]) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut cursor);
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in entries {
+            writer.start_file(name.as_str(), options)?;
+            writer.write_all(bytes)?;
+        }
+        writer.finish()?;
+    }
+    Ok(cursor.into_inner())
+}
+
+#[test]
+fn rollback_may_restore_a_pre_tsx_archive_without_bytecode() -> Result<(), Box<dyn Error>> {
+    let root = sandbox("legacy-rollback")?;
+    let app_root = app_tree(&root, "1.0.1")?;
+    let resolved = resolved(&app_root);
+    let archive = root.join("updates/rollback/Genshin-Go-1.0.0.zip");
+    let mut entries = archive_entries("1.0.0");
+    entries.retain(|(name, _)| !name.ends_with("bundle.nshc"));
+    write_zip(&archive, &entries)?;
+    let version = Version::parse("1.0.0")?;
+
+    audit_archive(&resolved, &archive, &version, ArchiveMode::Rollback)?;
+    let error = audit_archive(&resolved, &archive, &version, ArchiveMode::Update)
+        .err()
+        .ok_or("下载更新缺少字节码包时必须拒绝")?;
+    assert_eq!(error.kind(), UpdateFailureKind::InvalidArchive);
+    Ok(())
 }

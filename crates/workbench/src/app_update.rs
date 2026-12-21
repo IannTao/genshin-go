@@ -727,7 +727,12 @@ impl AppUpdateService {
             .install_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(lock);
-        install::audit_archive(resolved, archive).map_err(|error| self.install_failed(&error))?;
+        let (expected_version, archive_mode) = match intent {
+            InstallIntent::Update { version } => (version, install::ArchiveMode::Update),
+            InstallIntent::Rollback { version } => (version, install::ArchiveMode::Rollback),
+        };
+        install::audit_archive(resolved, archive, expected_version, archive_mode)
+            .map_err(|error| self.install_failed(&error))?;
         let old_version = self.inner.config.current_version.clone();
         let backup = match intent {
             InstallIntent::Update { .. } => {

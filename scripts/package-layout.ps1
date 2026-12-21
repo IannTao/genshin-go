@@ -7,8 +7,10 @@ $PackageLayoutAppRoot = 'Genshin-Go'
 
 $PackageLayoutRequiredFiles = [ordered]@{
     Launcher        = 'Genshin-Go.exe'
+    Bytecode        = 'nsh/bundle.nshc'
     AppManifest     = 'nsh/app.json'
     UpdaterManifest = 'nsh/assets/nsh-updater.json'
+    Icon            = 'nsh/icon.ico'
     Agent           = 'GenshinGoAgent/GenshinGoAgent.dll'
 }
 

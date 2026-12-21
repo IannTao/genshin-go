@@ -40,7 +40,7 @@ try {
     $appDir = Join-Path $outputRoot $appName
 
     Write-Host '构建 NSH 应用（release，含启动器）'
-    nsh package --target windows -o $outputRoot
+    nsh package App.tsx --target windows -o $outputRoot
     if ($LASTEXITCODE -ne 0) { throw "nsh package 失败（退出码 $LASTEXITCODE）" }
     $launcher = Join-Path $appDir "$appName.exe"
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
@@ -63,9 +63,7 @@ try {
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
-        $requiredEntries = @(
-            (Get-PackageEntryPath $PackageLayoutRequiredFiles.Launcher),
-            (Get-PackageEntryPath $PackageLayoutRequiredFiles.Agent))
+        $requiredEntries = @($PackageLayoutRequiredFiles.Values | ForEach-Object { Get-PackageEntryPath $_ })
         foreach ($required in $requiredEntries) {
             if ($entries -notcontains $required) { throw "nightly zip 缺少 $required" }
         }

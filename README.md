@@ -146,7 +146,10 @@ Genshin-Go ships in two forms, both from the fixed `app` (stable) and `app-beta`
 (beta) release tags:
 
 - **Portable zip** (`Genshin-Go-<version>-windows-x86_64.zip`): unpack anywhere
-  and run `Genshin-Go.exe`. This stays the payload for in-app updates.
+  and run `Genshin-Go.exe`. This stays the payload for in-app updates. Both the
+  portable package and the setup carry the TSX launcher, `nsh/bundle.nshc`
+  QuickJS bytecode bundle, `nsh/app.json` / `nsh/assets/nsh-updater.json`,
+  `nsh/icon.ico` and `GenshinGoAgent/GenshinGoAgent.dll`.
 - **Setup** (`Genshin-Go-Setup-<version>.exe`): per-user installer built from
   the Inno Setup script `nsh package` generates, installed to
   `%LOCALAPPDATA%\Programs\Genshin-Go` without administrator rights. It adds a
