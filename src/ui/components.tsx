@@ -3,9 +3,9 @@
 //! Components compose unstyled `nsh/base` behavior (focus, keyboard and
 //! accessibility) with the single semantic palette in `./tokens`.
 
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Image, Text, View, colorScheme, reduceMotion } from "nsh";
-import { Button as BaseButton, Dialog, Switch as BaseSwitch, Tab, Tabs, Tooltip } from "nsh/base";
+import { Button as BaseButton, Dialog, Switch as BaseSwitch, Tooltip } from "nsh/base";
 import { ICON_ALERT_CIRCLE, ICON_CHECK_CIRCLE, ICON_INFO, ICON_USER, iconUri } from "./icons";
 import {
   CONTROL_HEIGHT,
@@ -473,7 +473,7 @@ export function AlertBanner(props: {
   );
 }
 
-/** Segmented single-choice control with roving arrow focus from `nsh/base`. */
+/** Segmented single-choice control with roving arrow focus. */
 export function SegmentedControl(props: {
   label: string;
   options: readonly { value: string; label: string }[];
@@ -481,8 +481,21 @@ export function SegmentedControl(props: {
   onChange: (value: string) => void;
   testID?: string;
 }) {
+  const refs: Array<ViewRef | null> = [];
+  const step = (from: number, delta: number) => {
+    const count = props.options.length;
+    for (let offset = 1; offset <= count; offset += 1) {
+      const index = (((from + delta * offset) % count) + count) % count;
+      const target = refs[index];
+      if (target) {
+        target.focus();
+        return;
+      }
+    }
+  };
   return (
-    <Tabs
+    <View
+      role="tablist"
       accessibilityLabel={props.label}
       style={{
         alignSelf: "flex-start",
@@ -496,37 +509,105 @@ export function SegmentedControl(props: {
         backgroundColor: p().control,
       }}
     >
-      {props.options.map((option) => (
-        <Tab
-          testID={props.testID ? `${props.testID}-${option.value}` : undefined}
-          selected={props.value === option.value}
-          onPress={() => props.onChange(option.value)}
-          style={{
-            minHeight: 28,
-            paddingHorizontal: SPACE_3,
-            paddingVertical: SPACE_1,
-            borderRadius: 4,
+      {props.options.map((option, index) => (
+        <View
+          style={{ flexDirection: "row" }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+              step(index, -1);
+            } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+              step(index, 1);
+            }
           }}
-          selectedStyle={{ backgroundColor: p().navActiveBg }}
-          hoverStyle={{ backgroundColor: p().controlHoverBg }}
-          focusVisibleStyle={focusRing()}
         >
-          <Text
-            style={{
-              fontSize: BODY,
-              fontWeight: props.value === option.value ? "600" : "400",
-              color: props.value === option.value ? p().navActiveInk : p().bodyInk,
+          <BaseButton
+            ref={(node) => {
+              refs[index] = node;
             }}
+            testID={props.testID ? `${props.testID}-${option.value}` : undefined}
+            role="tab"
+            selected={props.value === option.value}
+            accessibilityState={{ selected: props.value === option.value }}
+            onPress={() => props.onChange(option.value)}
+            style={{
+              minHeight: 28,
+              paddingHorizontal: SPACE_3,
+              paddingVertical: SPACE_1,
+              borderRadius: 4,
+            }}
+            selectedStyle={{ backgroundColor: p().navActiveBg }}
+            hoverStyle={{ backgroundColor: p().controlHoverBg }}
+            focusVisibleStyle={focusRing()}
           >
-            {option.label}
-          </Text>
-        </Tab>
+            <Text
+              style={{
+                fontSize: BODY,
+                fontWeight: props.value === option.value ? "600" : "400",
+                color: props.value === option.value ? p().navActiveInk : p().bodyInk,
+              }}
+            >
+              {option.label}
+            </Text>
+          </BaseButton>
+        </View>
       ))}
-    </Tabs>
+    </View>
   );
 }
 
-/** Switch row with compact 36x20 or regular 48x24 track and themed thumb. */
+/** Accessible on/off switch whose test id stays on the coloured track. */
+export function ToggleSwitch(props: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  compact?: boolean;
+  testID?: string;
+}) {
+  const width = props.compact ? 36 : 48;
+  const height = props.compact ? 20 : 24;
+  const padding = props.compact ? 2 : 4;
+  const travel = props.compact ? 16 : 24;
+  return (
+    <BaseSwitch
+      testID={props.testID}
+      checked={props.checked}
+      disabled={props.disabled}
+      accessibilityLabel={props.label}
+      onChange={({ checked }) => props.onChange(checked)}
+      style={{
+        width,
+        height,
+        padding,
+        flexShrink: 0,
+        borderRadius: RADIUS_CAPSULE,
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: props.checked ? p().switchOnTrack : p().switchOffTrack,
+        transitionProperty: "background-color",
+        transitionDuration: reduceMotion() ? 0 : 120,
+      }}
+      trackStyle={{
+        width: "100%",
+        height: "100%",
+        flexDirection: "row",
+        alignItems: "center",
+      }}
+      thumbStyle={{
+        width: 16,
+        height: 16,
+        borderRadius: RADIUS_CAPSULE,
+        backgroundColor: props.checked ? p().switchOnThumb : p().switchOffThumb,
+        transform: `translateX(${props.checked ? travel : 0}px)`,
+        transitionProperty: "transform",
+        transitionDuration: reduceMotion() ? 0 : 150,
+      }}
+      disabledStyle={{ opacity: 0.55 }}
+    />
+  );
+}
+
+/** Switch row with a visible label, compact 36x20 or regular 48x24 track and themed thumb. */
 export function SwitchRow(props: {
   label: string;
   description?: string;
@@ -538,40 +619,25 @@ export function SwitchRow(props: {
 }) {
   return (
     <View style={{ gap: SPACE_1, minWidth: 0 }}>
-      <BaseSwitch
-        testID={props.testID}
-        checked={props.checked}
-        disabled={props.disabled}
-        accessibilityLabel={props.label}
-        onChange={({ checked }) => props.onChange(checked)}
-        style={{ flexDirection: "row", alignItems: "center", gap: SPACE_2 }}
-        trackStyle={{
-          width: props.compact ? 36 : 48,
-          height: props.compact ? 20 : 24,
-          padding: props.compact ? 2 : 4,
-          borderRadius: RADIUS_CAPSULE,
+      <View
+        style={{
           flexDirection: "row",
+          flexWrap: "wrap",
           alignItems: "center",
-          backgroundColor: props.checked ? p().switchOnTrack : p().switchOffTrack,
-          transitionProperty: "background-color",
-          transitionDuration: reduceMotion() ? 0 : 120,
-        }}
-        thumbStyle={{
-          width: 16,
-          height: 16,
-          borderRadius: RADIUS_CAPSULE,
-          backgroundColor: props.checked ? p().switchOnThumb : p().switchOffThumb,
-          transform: props.checked
-            ? props.compact
-              ? "translateX(16px)"
-              : "translateX(24px)"
-            : "translateX(0px)",
-          transitionProperty: "transform",
-          transitionDuration: reduceMotion() ? 0 : 150,
+          gap: SPACE_3,
+          minWidth: 0,
         }}
       >
         <Text style={{ fontSize: CONTROL, color: p().ink }}>{props.label}</Text>
-      </BaseSwitch>
+        <ToggleSwitch
+          testID={props.testID}
+          label={props.label}
+          checked={props.checked}
+          onChange={props.onChange}
+          disabled={props.disabled}
+          compact={props.compact}
+        />
+      </View>
       {props.description ? (
         <Text style={{ fontSize: META, color: p().mutedInk }}>{props.description}</Text>
       ) : null}
@@ -676,7 +742,10 @@ export function ConfirmDialog(props: {
   description: string;
   confirmLabel: string;
   cancelLabel?: string;
+  destructive?: boolean;
   testID?: string;
+  cancelTestID?: string;
+  confirmTestID?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -728,13 +797,17 @@ export function ConfirmDialog(props: {
         <Button
           label={cancelLabel}
           variant="secondary"
-          testID={props.testID ? `${props.testID}-cancel` : undefined}
+          testID={
+            props.cancelTestID ?? (props.testID ? `${props.testID}-cancel` : undefined)
+          }
           onPress={props.onCancel}
         />
         <Button
           label={props.confirmLabel}
-          variant="danger"
-          testID={props.testID ? `${props.testID}-confirm` : undefined}
+          variant={props.destructive === false ? "primary" : "danger"}
+          testID={
+            props.confirmTestID ?? (props.testID ? `${props.testID}-confirm` : undefined)
+          }
           onPress={props.onConfirm}
         />
       </View>

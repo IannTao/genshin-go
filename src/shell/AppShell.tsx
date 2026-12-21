@@ -34,6 +34,7 @@ import { p, type Tone } from "../ui/tokens";
 import { BODY, CONTROL, META } from "../ui/typography";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
 import { GlobalNotificationBar } from "./notifications";
+import { SettingsPage } from "./SettingsPage";
 import { UidContext } from "./uid";
 import { EncyclopediaPage } from "../encyclopedia/EncyclopediaPage";
 import {
@@ -544,7 +545,7 @@ export function AppShell() {
                   flex: 1,
                   minHeight: 0,
                   minWidth: 0,
-                  display: page() === "encyclopedia" ? "none" : "flex",
+                  display: page() === "settings" || page() === "encyclopedia" ? "none" : "flex",
                 }}
               >
                 <Workbench
@@ -600,6 +601,16 @@ export function AppShell() {
                   onUpdateState={updateEncyclopediaState}
                 />
               </If>
+              <View
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "settings" ? "flex" : "none",
+                }}
+              >
+                <SettingsPage collapsed={collapsed()} />
+              </View>
             </View>
           </View>
         </View>

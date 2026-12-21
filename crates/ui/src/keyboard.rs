@@ -2,7 +2,7 @@
 
 use crate::tokens::FOCUS_RING;
 use nsh_core::{
-    element::{Input, OrderWatch, create_root, watch_order},
+    element::{Input, KeyBindingHandle, OrderWatch, create_root, on_key_with_handle, watch_order},
     keymap::When,
     prelude::*,
 };
@@ -78,6 +78,8 @@ struct FocusInner {
     modal_stack: RefCell<Vec<u64>>,
     next_modal: Cell<u64>,
     next_group: Cell<u64>,
+    active: Cell<bool>,
+    key_bindings: RefCell<Vec<KeyBindingHandle>>,
 }
 
 /// Shared keyboard focus manager installed at the application root.
@@ -87,6 +89,10 @@ pub struct KeyboardFocus(Rc<FocusInner>);
 impl KeyboardFocus {
     /// Installs the global `Tab`, `Shift+Tab`, `Enter`, and `Space` focus handlers in context.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one place registers the six traversal and activation keys with shared state"
+    )]
     pub fn install() -> Self {
         let stops = Rc::new(RefCell::new(Vec::<FocusStop>::new()));
         let focused = signal(None::<u64>);
@@ -117,50 +123,72 @@ impl KeyboardFocus {
             modal_stack: RefCell::new(Vec::new()),
             next_modal: Cell::new(1),
             next_group: Cell::new(1),
+            active: Cell::new(true),
+            key_bindings: RefCell::new(Vec::new()),
         }));
         provide_context(manager.clone());
         let forward = manager.clone();
-        on_key_with(
+        let handle = on_key_with_handle(
             "tab",
             KeyOptions {
                 when: When::Always,
                 repeat: true,
                 ..KeyOptions::default()
             },
-            move |_| forward.step(false),
+            move |_| {
+                if forward.0.active.get() {
+                    forward.step(false);
+                }
+            },
         );
+        manager.0.key_bindings.borrow_mut().push(handle);
         let backward = manager.clone();
-        on_key_with(
+        let handle = on_key_with_handle(
             "shift+tab",
             KeyOptions {
                 when: When::Always,
                 repeat: true,
                 ..KeyOptions::default()
             },
-            move |_| backward.step(true),
+            move |_| {
+                if backward.0.active.get() {
+                    backward.step(true);
+                }
+            },
         );
+        manager.0.key_bindings.borrow_mut().push(handle);
         let enter = manager.clone();
-        on_key_with(
+        let handle = on_key_with_handle(
             "enter",
             KeyOptions {
                 when: When::NotEditing,
                 for_focus: true,
                 ..KeyOptions::default()
             },
-            move |_| enter.activate(),
+            move |_| {
+                if enter.0.active.get() {
+                    enter.activate();
+                }
+            },
         );
+        manager.0.key_bindings.borrow_mut().push(handle);
         let space = manager.clone();
-        on_key_with(
+        let handle = on_key_with_handle(
             "space",
             KeyOptions {
                 when: When::NotEditing,
                 for_focus: true,
                 ..KeyOptions::default()
             },
-            move |_| space.activate(),
+            move |_| {
+                if space.0.active.get() {
+                    space.activate();
+                }
+            },
         );
+        manager.0.key_bindings.borrow_mut().push(handle);
         let left = manager.clone();
-        on_key_with(
+        let handle = on_key_with_handle(
             "left",
             KeyOptions {
                 when: When::NotEditing,
@@ -168,10 +196,15 @@ impl KeyboardFocus {
                 repeat: true,
                 ..KeyOptions::default()
             },
-            move |_| left.step_group(true),
+            move |_| {
+                if left.0.active.get() {
+                    left.step_group(true);
+                }
+            },
         );
+        manager.0.key_bindings.borrow_mut().push(handle);
         let right = manager.clone();
-        on_key_with(
+        let handle = on_key_with_handle(
             "right",
             KeyOptions {
                 when: When::NotEditing,
@@ -179,9 +212,23 @@ impl KeyboardFocus {
                 repeat: true,
                 ..KeyOptions::default()
             },
-            move |_| right.step_group(false),
+            move |_| {
+                if right.0.active.get() {
+                    right.step_group(false);
+                }
+            },
         );
+        manager.0.key_bindings.borrow_mut().push(handle);
         manager
+    }
+
+    /// Lets the keys go through to the surface in front while this manager's
+    /// Rust views are hidden, and takes them again when they show.
+    pub fn set_active(&self, active: bool) {
+        self.0.active.set(active);
+        for handle in self.0.key_bindings.borrow().iter() {
+            handle.set_pass_through(!active);
+        }
     }
 
     fn register(

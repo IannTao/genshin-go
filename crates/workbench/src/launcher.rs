@@ -42,6 +42,8 @@ use nsh_core::element::desktop::{
     window as app_window,
 };
 use nsh_core::prelude::*;
+pub use settings::NativeSettings;
+use settings::SettingsBridge;
 use settings::{PreferencesController, SettingsRuntime, SettingsStore, settings_page};
 use sidebar::{AccountSidebarState, panel, panel_with_actions, sidebar};
 use std::{
@@ -905,6 +907,9 @@ struct BuildOptions {
     /// When set, the legacy Rust encyclopedia panel is omitted and cross-page
     /// library links route to the TSX page through this callback instead.
     external_encyclopedia_open: Option<Rc<dyn Fn(crate::encyclopedia::EntryRef)>>,
+    /// Whether the legacy Rust Settings panel stays in the workbench; the TSX
+    /// shell renders Settings itself and consumes `settings_bridge` instead.
+    include_settings_page: bool,
 }
 
 struct LibraryLinks {
@@ -1063,6 +1068,7 @@ struct BuiltWorkbench {
     has_desktop: bool,
     download_status: Option<View>,
     content: View,
+    settings_bridge: Option<SettingsBridge>,
 }
 
 /// Renders the workbench content inside the declared main window.
@@ -1076,7 +1082,14 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         has_desktop,
         download_status,
         content,
-    } = build_workbench(runtime, BuildOptions::default());
+        settings_bridge: _,
+    } = build_workbench(
+        runtime,
+        BuildOptions {
+            include_settings_page: true,
+            ..BuildOptions::default()
+        },
+    );
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -1118,6 +1131,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     } = runtime;
     let library = open_library(&app_data);
     let embed_encyclopedia = options.external_encyclopedia_open.is_none();
+    let include_settings_page = options.include_settings_page;
     let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
@@ -1168,6 +1182,11 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     #[cfg(target_os = "windows")]
     let playtime_db = local_db.clone();
     let desktop_host = desktop.clone();
+    let settings_bridge = if include_settings_page {
+        None
+    } else {
+        Some(SettingsBridge::new(settings.clone(), desktop_host.clone()))
+    };
     settings
         .preferences()
         .mount_startup_launch(desktop_host.clone());
@@ -1259,7 +1278,13 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         #[cfg(target_os = "windows")]
         auto_wear,
     };
-    let content = workbench_content(session, game_panel, open_install, embed_encyclopedia);
+    let content = workbench_content(
+        session,
+        game_panel,
+        open_install,
+        embed_encyclopedia,
+        include_settings_page,
+    );
     BuiltWorkbench {
         page,
         appearance,
@@ -1267,6 +1292,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         has_desktop,
         download_status,
         content,
+        settings_bridge,
     }
 }
 
@@ -1347,6 +1373,7 @@ fn workbench_content(
     game_panel: ElementRef,
     open_install: impl Fn() + Copy + 'static,
     embed_encyclopedia: bool,
+    include_settings_page: bool,
 ) -> View {
     let WorkbenchSession {
         page,
@@ -1396,8 +1423,10 @@ fn workbench_content(
         let _ = (local_db, miyoushe);
         []
     };
-    let settings = panel(page, Page::Settings, appearance, move || {
-        settings_page(appearance, settings_runtime, desktop_host)
+    let settings = include_settings_page.then(|| {
+        panel(page, Page::Settings, appearance, move || {
+            settings_page(appearance, settings_runtime, desktop_host)
+        })
     });
     let mut root = view().test_id("launcher-content").flex_1().min_w(px(0.0));
     if let Some(ui) = &desktop {
@@ -1487,7 +1516,10 @@ fn workbench_content(
             )
         }));
     }
-    root.child(settings)
+    match settings {
+        Some(settings) => root.child(settings),
+        None => root,
+    }
 }
 
 struct ProfilePageContext {

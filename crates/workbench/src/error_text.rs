@@ -45,6 +45,11 @@ impl Notice {
     pub(crate) fn message(&self) -> &str {
         &self.text
     }
+
+    /// Returns the semantic tone of this notice.
+    pub(crate) const fn tone(&self) -> Tone {
+        self.tone
+    }
 }
 
 /// Renders a [`Notice`] through the shared alert banner primitive.

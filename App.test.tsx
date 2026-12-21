@@ -421,15 +421,26 @@ windowsTest("drives the Updates tab through ready, skipped, failed and up-to-dat
 
   await app.press("id:update-channel-beta");
   await app.press("id:update-beta-accept");
-  expect(app.spanStyle("id:update-channel-beta >> text:体验版").fontWeight).toBe(600);
+  await app.waitUntil(
+    () => app.spanStyle("id:update-channel-beta >> text:体验版").fontWeight === 600,
+  );
+  // Let the confirmation modal finish its fade-out before clicking the page beneath it.
+  await app.wait(300);
   await app.press("id:update-channel-stable");
-  expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(600);
+  await app.waitUntil(
+    () => app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight === 600,
+  );
+  await app.wait(300);
 
   const enabledColor = app.viewStyle("id:update-auto-check")?.backgroundColor;
   await app.press("id:update-auto-check");
-  expect(app.viewStyle("id:update-auto-check")?.backgroundColor).not.toBe(enabledColor);
+  await app.waitUntil(
+    () => app.viewStyle("id:update-auto-check")?.backgroundColor !== enabledColor,
+  );
   await app.press("id:update-auto-check");
-  expect(app.viewStyle("id:update-auto-check")?.backgroundColor).toBe(enabledColor);
+  await app.waitUntil(
+    () => app.viewStyle("id:update-auto-check")?.backgroundColor === enabledColor,
+  );
 });
 
 windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts", async () => {
@@ -505,6 +516,114 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
   expect(app.texts()).toContain("内置资料包");
   expect(app.texts()).toContain("7.2");
   expect(app.texts()).not.toContain("7.3");
+});
+
+windowsTest("persists custom window size, clamps and explains launch effect through TSX settings", async () => {
+  const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
+  await app.press("id:nav-settings");
+  expect(app.shows("id:settings-window-size")).toBe(true);
+  expect(app.shows("id:window-size-1920x1080")).toBe(true);
+  expect(app.shows("id:window-size-1280x720")).toBe(true);
+  expect(app.texts().join("\n")).toContain("默认 1920 × 1080");
+  expect(app.texts().join("\n")).toContain("最小 760 × 600");
+  expect(app.texts().join("\n")).toContain("下次启动应用时生效");
+
+  await app.press("id:window-size-1280x720");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("窗口大小已保存为 1280 × 720")),
+  );
+  expect(app.spanStyle("id:window-size-1280x720 >> text:1280 × 720").fontWeight).toBe(600);
+
+  await app.clear("window-size-width-input");
+  await app.type("window-size-width-input", "100");
+  await app.clear("window-size-height-input");
+  await app.type("window-size-height-input", "80");
+  await app.press("id:window-size-save");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("按允许范围调整为 760 × 600")),
+  );
+
+  await app.clear("window-size-width-input");
+  await app.type("window-size-width-input", "abc");
+  await app.clear("window-size-height-input");
+  await app.type("window-size-height-input", "600");
+  await app.press("id:window-size-save");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("整数像素")));
+
+  await app.clear("window-size-width-input");
+  await app.type("window-size-width-input", "1360");
+  await app.clear("window-size-height-input");
+  await app.type("window-size-height-input", "768");
+  await app.press("id:window-size-save");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("窗口大小已保存为 1360 × 768")),
+  );
+
+  const reopened = await open(".", { width: 1040, height: 900, colorScheme: "light" });
+  await reopened.press("id:nav-settings");
+  expect(reopened.shows("id:window-size-message")).toBe(false);
+  await reopened.press("id:window-size-save");
+  await reopened.waitUntil(() =>
+    reopened.texts().some((text) => text.includes("窗口大小已保存为 1360 × 768")),
+  );
+  await reopened.press("id:window-size-1920x1080");
+  await reopened.waitUntil(() =>
+    reopened.texts().some((text) => text.includes("窗口大小已保存为 1920 × 1080")),
+  );
+});
+
+windowsTest("expands advanced options, updates log level and resets update state through TSX settings", async () => {
+  const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
+  await app.press("id:nav-settings");
+  expect(app.shows("id:settings-data-directory")).toBe(true);
+  expect(app.shows("id:settings-log-directory")).toBe(true);
+  expect(app.shows("id:settings-export-diagnostics")).toBe(true);
+  expect(app.shows("id:startup-login-status")).toBe(true);
+  await app.press("id:startup-login-refresh");
+
+  await app.press("id:settings-startup-learn-more-toggle");
+  expect(app.shows("id:settings-startup-learn-more")).toBe(true);
+  expect(app.texts().join("\n")).toContain("保留原命令行参数与工作目录");
+  expect(app.texts().join("\n")).toContain("不会自动反复弹窗");
+  expect(app.texts().join("\n")).toContain("登录启动时保持普通权限");
+  expect(app.texts().join("\n")).toContain("隔离数据目录");
+  await app.press("id:settings-startup-learn-more-toggle");
+  expect(app.shows("id:settings-startup-learn-more")).toBe(false);
+
+  expect(app.shows("id:settings-log-level-note")).toBe(false);
+  await app.press("id:settings-advanced-toggle");
+  expect(app.shows("id:settings-log-level-note")).toBe(true);
+  await app.press("id:log-level-debug");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("当前：调试。开发调试时可用环境变量覆盖此设置。")),
+  );
+
+  await app.press("id:settings-reset-update-state");
+  expect(app.shows("id:update-state-reset-dialog")).toBe(true);
+  expect(app.texts()).toContain("确认重置更新状态？");
+  expect(app.texts()).toContain(
+    "会删除更新状态文件，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。",
+  );
+  await app.press("id:update-state-reset-cancel");
+  expect(app.shows("id:update-state-reset-dialog")).toBe(false);
+
+  await app.press("id:settings-reset-update-state");
+  await app.press("id:update-state-reset-confirm");
+  await app.waitUntil(() =>
+    app.texts().some(
+      (text) =>
+        (text.includes("已重置更新状态") || text.includes("没有可重置的更新状态")) &&
+        text.includes("个已下载安装包"),
+    ),
+  );
+  expect(app.shows("id:update-state-reset-dialog")).toBe(false);
+
+  await app.press("id:log-level-info");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("当前：信息。开发调试时可用环境变量覆盖此设置。")),
+  );
+  await app.press("id:settings-advanced-toggle");
+  expect(app.shows("id:settings-log-level-note")).toBe(false);
 });
 
 windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Settings, and theme across pages", async () => {

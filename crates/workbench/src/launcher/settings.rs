@@ -1,9 +1,13 @@
 mod app_update;
+mod bridge;
 mod library;
 mod preferences;
 mod startup;
 #[cfg(test)]
 mod tests;
+
+pub use bridge::NativeSettings;
+pub(super) use bridge::{SettingsBridge, mount_notifications};
 
 use super::{DesktopHost, ElevationStatus, LibraryServices};
 #[cfg(target_os = "windows")]

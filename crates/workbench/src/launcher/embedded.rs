@@ -1,6 +1,6 @@
 //! Rust workbench pages embedded in the TSX application shell.
 
-use super::{BuiltWorkbench, Page, WorkbenchRuntime, build_workbench};
+use super::{BuiltWorkbench, Page, WorkbenchRuntime, build_workbench, settings};
 use genshin_go_core::settings::ThemePreference;
 use genshin_go_ui::components::StatusTone;
 use nsh_core::prelude::*;
@@ -63,7 +63,7 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         );
         std::process::exit(2);
     }
-    let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+    let keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
     let external_library_open: Rc<dyn Fn(crate::encyclopedia::EntryRef)> = Rc::new(move |entry| {
         if let Some((category, slug, name)) = crate::encyclopedia::bridge::entry_identity(entry) {
             cx.emit(WorkbenchEvent::EncyclopediaOpen(
@@ -78,13 +78,27 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         appearance,
         account_sidebar,
         content,
+        settings_bridge,
         ..
     } = build_workbench(
         WorkbenchRuntime::native(),
         super::BuildOptions {
             external_encyclopedia_open: Some(external_library_open),
+            include_settings_page: false,
         },
     );
+    if let Some(bridge) = settings_bridge {
+        bridge.install();
+        settings::mount_notifications();
+    }
+
+    // Keep the Rust keyboard manager's global keys out of TSX-owned pages:
+    // while the embedded workbench is hidden, Tab/Enter/Space/arrows must
+    // reach the TSX surface and its dialogs.
+    effect(move || {
+        let requested = props.page.get();
+        keyboard.set_active(requested != "settings" && requested != "encyclopedia");
+    });
 
     // TSX page selection drives the embedded page signal.
     effect(move || {

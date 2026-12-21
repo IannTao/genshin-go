@@ -655,6 +655,10 @@ impl PreferencesController {
             .map_or_else(String::new, |notice| notice.message().to_owned())
     }
 
+    pub(super) fn advanced_notice(self) -> Option<Notice> {
+        self.advanced.get().message.clone()
+    }
+
     pub(super) fn confirming_reset_update(self) -> bool {
         self.advanced.get().confirming_reset
     }
