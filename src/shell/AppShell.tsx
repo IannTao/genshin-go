@@ -35,6 +35,20 @@ import { BODY, CONTROL, META } from "../ui/typography";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
 import { GlobalNotificationBar } from "./notifications";
 import { UidContext } from "./uid";
+import { EncyclopediaPage } from "../encyclopedia/EncyclopediaPage";
+import {
+  EncyclopediaNavigationContext,
+  registerEncyclopediaNavigation,
+  type EncyclopediaNavigation,
+} from "../encyclopedia/navigation";
+import { createEncyclopediaBrowseState } from "../encyclopedia/state";
+import {
+  createDetailState,
+  type DetailState,
+  type EncyclopediaRouteEntry,
+  type LinkRef,
+  type LinkTarget,
+} from "../encyclopedia/types";
 
 type ThemeKey = "system" | "light" | "dark";
 
@@ -388,10 +402,85 @@ export function AppShell() {
     statusSubtitle: "扫码开启自动签到",
   });
   const uid = signal<string | null>(null);
+  const encyclopediaBrowse = createEncyclopediaBrowseState();
+  const encyclopediaStack = signal<EncyclopediaRouteEntry[]>([]);
+  const encyclopediaOrigin = signal<PageKey | null>(null);
 
   const navigate = (next: PageKey) => {
-    if (page() !== next) page.set(next);
+    if (page() !== next) {
+      if (page() === "encyclopedia" || next === "encyclopedia") {
+        encyclopediaOrigin.set(null);
+      }
+      page.set(next);
+    }
   };
+
+  const openEncyclopediaTarget = (
+    target: LinkTarget,
+    options?: { origin?: PageKey; trailName?: string },
+  ) => {
+    const current = page();
+    const entry = {
+      target: { category: target.category, slug: target.slug },
+      trailName: options?.trailName,
+      state: createDetailState(),
+    };
+    if (current !== "encyclopedia") {
+      encyclopediaOrigin.set(options?.origin ?? current);
+      encyclopediaStack.set([entry]);
+      page.set("encyclopedia");
+      return;
+    }
+    encyclopediaStack.update((stack) => {
+      const top = stack[stack.length - 1];
+      if (
+        top &&
+        top.target.category === target.category &&
+        top.target.slug === target.slug
+      ) {
+        return stack;
+      }
+      return [...stack, entry];
+    });
+  };
+
+  const openEncyclopediaLink = (link: LinkRef) => {
+    openEncyclopediaTarget(link, {
+      trailName: link.trailName ?? link.name,
+    });
+  };
+
+  const backEncyclopedia = () => {
+    const stack = encyclopediaStack();
+    if (stack.length > 1) {
+      encyclopediaStack.set(stack.slice(0, -1));
+      return;
+    }
+    if (stack.length === 1) {
+      const origin = encyclopediaOrigin();
+      encyclopediaStack.set([]);
+      if (origin) {
+        encyclopediaOrigin.set(null);
+        page.set(origin);
+      }
+    }
+  };
+
+  const updateEncyclopediaState = (patch: Partial<DetailState>) => {
+    encyclopediaStack.update((stack) => {
+      if (stack.length === 0) return stack;
+      const top = stack[stack.length - 1];
+      return [
+        ...stack.slice(0, -1),
+        { ...top, state: { ...top.state, ...patch } },
+      ];
+    });
+  };
+
+  const encyclopediaNavigation: EncyclopediaNavigation = {
+    openDetail: openEncyclopediaTarget,
+  };
+  registerEncyclopediaNavigation(encyclopediaNavigation);
 
   const toggleSidebar = () => {
     const next = !collapsed();
@@ -414,6 +503,7 @@ export function AppShell() {
 
   return (
     <UidContext.Provider value={uid}>
+      <EncyclopediaNavigationContext.Provider value={encyclopediaNavigation}>
       <View
         testID="launcher-root"
         style={{
@@ -448,42 +538,73 @@ export function AppShell() {
           >
             <GlobalNotificationBar />
             <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
-              <Workbench
-                page={page()}
-                theme={theme()}
-                themeRequest={themeRequest()}
-                sidebarCollapsed={collapsed()}
-                sidebarRequest={sidebarRequest()}
-                onPage={({ page: next }) => {
-                  if (next !== page() && next in PAGES) navigate(next as PageKey);
+              <View
+                testID="launcher-workbench-host"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: page() === "encyclopedia" ? "none" : "flex",
                 }}
-                onTheme={({ theme: next }) => {
-                  if (next === "system" || next === "light" || next === "dark") {
-                    theme.set(next);
-                    setColorScheme(next);
-                  }
-                }}
-                onSidebar={({ collapsed: next }) => collapsed.set(next)}
-                onAccount={({
-                  title,
-                  subtitle,
-                  tone,
-                  statusTitle,
-                  statusSubtitle,
-                }) => {
-                  applyAccount({
+              >
+                <Workbench
+                  page={page()}
+                  theme={theme()}
+                  themeRequest={themeRequest()}
+                  sidebarCollapsed={collapsed()}
+                  sidebarRequest={sidebarRequest()}
+                  onPage={({ page: next }) => {
+                    if (next !== page() && next in PAGES) navigate(next as PageKey);
+                  }}
+                  onTheme={({ theme: next }) => {
+                    if (next === "system" || next === "light" || next === "dark") {
+                      theme.set(next);
+                      setColorScheme(next);
+                    }
+                  }}
+                  onSidebar={({ collapsed: next }) => collapsed.set(next)}
+                  onAccount={({
                     title,
                     subtitle,
-                    tone: asTone(tone),
+                    tone,
                     statusTitle,
                     statusSubtitle,
-                  });
-                }}
-              />
+                  }) => {
+                    applyAccount({
+                      title,
+                      subtitle,
+                      tone: asTone(tone),
+                      statusTitle,
+                      statusSubtitle,
+                    });
+                  }}
+                  onEncyclopediaOpen={({ category, slug, name }) => {
+                    openEncyclopediaTarget(
+                      {
+                        category: category as LinkTarget["category"],
+                        slug,
+                      },
+                      { trailName: name },
+                    );
+                  }}
+                />
+              </View>
+              <If when={page() === "encyclopedia"}>
+                <EncyclopediaPage
+                  active={() => page() === "encyclopedia"}
+                  browse={encyclopediaBrowse}
+                  stack={() => encyclopediaStack()}
+                  origin={() => encyclopediaOrigin()}
+                  onBack={backEncyclopedia}
+                  onOpenDetail={openEncyclopediaLink}
+                  onUpdateState={updateEncyclopediaState}
+                />
+              </If>
             </View>
           </View>
         </View>
       </View>
+      </EncyclopediaNavigationContext.Provider>
     </UidContext.Provider>
   );
 }

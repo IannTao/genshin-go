@@ -43,6 +43,9 @@ pub enum WorkbenchEvent {
         SharedString,
         SharedString,
     ),
+    /// A Rust page asked to open one entity detail in the TSX encyclopedia.
+    #[args(category, slug, name)]
+    EncyclopediaOpen(SharedString, SharedString, SharedString),
 }
 
 /// Embedded Rust workbench pages rendered inside the TSX application shell.
@@ -61,13 +64,27 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
         std::process::exit(2);
     }
     let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
+    let external_library_open: Rc<dyn Fn(crate::encyclopedia::EntryRef)> = Rc::new(move |entry| {
+        if let Some((category, slug, name)) = crate::encyclopedia::bridge::entry_identity(entry) {
+            cx.emit(WorkbenchEvent::EncyclopediaOpen(
+                category.into(),
+                slug.into(),
+                name.into(),
+            ));
+        }
+    });
     let BuiltWorkbench {
         page,
         appearance,
         account_sidebar,
         content,
         ..
-    } = build_workbench(WorkbenchRuntime::native());
+    } = build_workbench(
+        WorkbenchRuntime::native(),
+        super::BuildOptions {
+            external_encyclopedia_open: Some(external_library_open),
+        },
+    );
 
     // TSX page selection drives the embedded page signal.
     effect(move || {

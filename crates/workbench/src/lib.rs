@@ -24,6 +24,8 @@ pub mod community_sign_in;
 mod diagnostics;
 #[cfg(target_os = "windows")]
 mod encyclopedia;
+#[cfg(target_os = "windows")]
+pub use encyclopedia::bridge::EncyclopediaBridge;
 mod error_text;
 pub mod game_install;
 /// First-party in-game agent status model and runtime port.

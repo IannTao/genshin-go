@@ -77,6 +77,8 @@ fn native(registry: &mut Registry) {
     if let Some(code) = prepare_desktop_host() {
         std::process::exit(code);
     }
+    #[cfg(target_os = "windows")]
+    registry.module::<genshin_go_workbench::EncyclopediaBridge>();
     registry.register::<App>().register::<Workbench>();
 }
 

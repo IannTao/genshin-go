@@ -900,6 +900,13 @@ fn open_library(app_data: &Result<AppDataDir, String>) -> Option<LibraryServices
     })
 }
 
+#[derive(Default)]
+struct BuildOptions {
+    /// When set, the legacy Rust encyclopedia panel is omitted and cross-page
+    /// library links route to the TSX page through this callback instead.
+    external_encyclopedia_open: Option<Rc<dyn Fn(crate::encyclopedia::EntryRef)>>,
+}
+
 struct LibraryLinks {
     navigation: crate::encyclopedia::ui::Navigation,
     open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
@@ -907,16 +914,22 @@ struct LibraryLinks {
 }
 
 /// Creates the shared cross-page encyclopedia jump and return state.
-fn library_links(page: Signal<Page>) -> LibraryLinks {
+fn library_links(
+    page: Signal<Page>,
+    external: Option<Rc<dyn Fn(crate::encyclopedia::EntryRef)>>,
+) -> LibraryLinks {
     let navigation = crate::encyclopedia::ui::Navigation {
         pending: signal(None),
         origin: signal(None),
     };
-    let open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)> = Rc::new(move |origin, entry| {
-        navigation.origin.set(Some(origin));
-        navigation.pending.set(Some(entry));
-        page.set(Page::Encyclopedia);
-    });
+    let open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)> = match external {
+        Some(external) => Rc::new(move |_origin, entry| external(entry)),
+        None => Rc::new(move |origin, entry| {
+            navigation.origin.set(Some(origin));
+            navigation.pending.set(Some(entry));
+            page.set(Page::Encyclopedia);
+        }),
+    };
     let return_to: Rc<dyn Fn()> = Rc::new(move || {
         if let Some(origin) = navigation.origin.get_untracked() {
             page.set(origin);
@@ -1063,7 +1076,7 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         has_desktop,
         download_status,
         content,
-    } = build_workbench(runtime);
+    } = build_workbench(runtime, BuildOptions::default());
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -1094,7 +1107,7 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
     clippy::too_many_lines,
     reason = "one shell assembles the page signal, runtime adapters, and shared services"
 )]
-fn build_workbench(runtime: WorkbenchRuntime) -> BuiltWorkbench {
+fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWorkbench {
     let WorkbenchRuntime {
         app_data,
         local_db,
@@ -1104,6 +1117,7 @@ fn build_workbench(runtime: WorkbenchRuntime) -> BuiltWorkbench {
         settings: settings_module,
     } = runtime;
     let library = open_library(&app_data);
+    let embed_encyclopedia = options.external_encyclopedia_open.is_none();
     let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
@@ -1120,6 +1134,7 @@ fn build_workbench(runtime: WorkbenchRuntime) -> BuiltWorkbench {
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });
+    crate::encyclopedia::bridge::install(encyclopedia.clone(), image_cache.clone());
     // The native window opens after this first render commits, so mark it once
     // the platform reports its state (it is shown by then), not before it has
     // an HWND. `mark_current_main_window` defers the window calls to the UI
@@ -1142,7 +1157,7 @@ fn build_workbench(runtime: WorkbenchRuntime) -> BuiltWorkbench {
         Page::Account
     });
     let appearance = settings.preferences();
-    let library = library_links(page);
+    let library = library_links(page, options.external_encyclopedia_open);
     let game_panel = element_ref();
     let open_install = move || {
         page.set(Page::Game);
@@ -1244,7 +1259,7 @@ fn build_workbench(runtime: WorkbenchRuntime) -> BuiltWorkbench {
         #[cfg(target_os = "windows")]
         auto_wear,
     };
-    let content = workbench_content(session, game_panel, open_install);
+    let content = workbench_content(session, game_panel, open_install, embed_encyclopedia);
     BuiltWorkbench {
         page,
         appearance,
@@ -1331,6 +1346,7 @@ fn workbench_content(
     session: WorkbenchSession,
     game_panel: ElementRef,
     open_install: impl Fn() + Copy + 'static,
+    embed_encyclopedia: bool,
 ) -> View {
     let WorkbenchSession {
         page,
@@ -1459,8 +1475,9 @@ fn workbench_content(
             })
         }));
     }
-    root.children(records.into_iter().map(IntoElement::into_element))
-        .child(panel(page, Page::Encyclopedia, appearance, move || {
+    root = root.children(records.into_iter().map(IntoElement::into_element));
+    if embed_encyclopedia {
+        root = root.child(panel(page, Page::Encyclopedia, appearance, move || {
             crate::encyclopedia::ui::section(
                 encyclopedia,
                 image_cache,
@@ -1468,8 +1485,9 @@ fn workbench_content(
                 library.navigation,
                 library.return_to,
             )
-        }))
-        .child(settings)
+        }));
+    }
+    root.child(settings)
 }
 
 struct ProfilePageContext {
