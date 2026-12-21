@@ -10,6 +10,7 @@ use super::{
     slot_label, stat_label,
     store::{self, Header, ImportEffect},
 };
+use crate::tone::Tone;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
     error_text::{Notice, danger, local_db},
@@ -19,7 +20,6 @@ use crate::{
     local_db::{GrantScope, LocalDb},
     profile::{Profile, snapshot_time_from_raw},
 };
-use genshin_go_ui::tokens::Tone;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use std::{

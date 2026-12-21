@@ -252,5 +252,5 @@ cargo run --release -p genshin-data-gen --example pack_memory -- dist/encycloped
 
 `genshin-data-gen` 只依赖 `genshin-data`、`serde`、`serde_json`、`sha2` 与 `thiserror`，不依赖 UI、网络或平台 crate。`scripts/check-static.ps1` 会：
 
-- 扫描 `apps/desktop`、`crates/workbench`、`crates/core`、`crates/ui` 与隔离夹具清单，禁止出现 `genshin-data-gen`；
+- 扫描 `apps/desktop`、`crates/workbench`、`crates/core` 与隔离夹具清单，禁止出现 `genshin-data-gen`；
 - 对 `nsh-app-genshin-go` 与 `genshin-go-workbench` 执行 `cargo tree -e normal`，断言依赖图不含 `genshin-data-gen`。

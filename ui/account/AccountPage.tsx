@@ -792,7 +792,7 @@ function FeedbackSection(props: { snap: SnapshotAccessor; actions: AccountAction
                 fontVariant: ["tabular-nums"],
               }}
             >
-              {`正在续期米游社账号：${accountId()}`}
+              {`正在续期米哈游账号：${accountId()}`}
             </Text>
           )}
         </If>
@@ -1375,15 +1375,28 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
   };
   effect(() => {
     let active = true;
+    let token: number | null = null;
+    let delivered = false;
     NativeAccount.subscribe((next) => {
+      delivered = true;
       if (active) snapshot.set(next);
     })
-      .then((initial) => {
-        if (active) snapshot.set(initial);
+      .then((subscription) => {
+        if (!active) {
+          NativeAccount.unsubscribe(subscription.token);
+          return;
+        }
+        token = subscription.token;
+        if (!delivered) snapshot.set(subscription.snapshot);
       })
       .catch(() => {});
     return () => {
       active = false;
+      if (token !== null) {
+        const current = token;
+        token = null;
+        NativeAccount.unsubscribe(current);
+      }
     };
   });
   return (

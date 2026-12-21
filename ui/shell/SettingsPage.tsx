@@ -1267,15 +1267,28 @@ export function SettingsPage(props: { collapsed: boolean }) {
 
   effect(() => {
     let active = true;
+    let token: number | null = null;
+    let delivered = false;
     NativeSettings.subscribe((next) => {
+      delivered = true;
       if (active) apply(next);
     })
-      .then((initial) => {
-        if (active) apply(initial);
+      .then((subscription) => {
+        if (!active) {
+          NativeSettings.unsubscribe(subscription.token);
+          return;
+        }
+        token = subscription.token;
+        if (!delivered) apply(subscription.snapshot);
       })
       .catch(() => {});
     return () => {
       active = false;
+      if (token !== null) {
+        const current = token;
+        token = null;
+        NativeSettings.unsubscribe(current);
+      }
     };
   });
 

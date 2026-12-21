@@ -22,9 +22,7 @@ use std::{
 use nsh_core::{element::timer, prelude::*};
 use tokio::sync::oneshot;
 
-use genshin_go_ui::components::button;
-
-use crate::error_text::{Notice, danger, status_notice};
+use crate::error_text::{Notice, danger};
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
     launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess},
@@ -100,38 +98,6 @@ impl Sync {
 
     fn db(&self) -> Result<&LocalDb, String> {
         self.db.as_ref().map_err(Clone::clone)
-    }
-
-    /// Renders the current sync status with its skip and cancel controls.
-    pub(crate) fn status(self: &Rc<Self>) -> View {
-        let message = self.message;
-        let phase = self.phase;
-        let skip = self.clone();
-        let cancel = self.clone();
-        view()
-            .gap_2()
-            .style_when(move || message.get().is_none(), Styled::hidden)
-            .child(status_notice(message))
-            .child(genshin_go_ui::keyboard::with_scope(
-                move || phase.get() == Phase::Preparing,
-                move || {
-                    view()
-                        .style_when(move || phase.get() != Phase::Preparing, Styled::hidden)
-                        .child(button("直接启动游戏", move || {
-                            skip.interrupt(Phase::Preparing);
-                        }))
-                },
-            ))
-            .child(genshin_go_ui::keyboard::with_scope(
-                move || phase.get() == Phase::Synchronizing,
-                move || {
-                    view()
-                        .style_when(move || phase.get() != Phase::Synchronizing, Styled::hidden)
-                        .child(button("取消本次同步", move || {
-                            cancel.interrupt(Phase::Synchronizing);
-                        }))
-                },
-            ))
     }
 
     fn interrupt(&self, phase: Phase) {

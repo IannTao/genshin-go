@@ -14,7 +14,7 @@
 //!
 //! [T13 验证记录]: ../../../docs/validation/t13.md
 use crate::{
-    error_text::{Notice, notice_banner_with_id},
+    error_text::Notice,
     launcher::MiyoushePort,
     local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
@@ -22,12 +22,6 @@ use crate::{
         CheckPlan, DriverFuture, SchedulerTrigger, SignInDriver, TickTransition, run_sign_in,
     },
 };
-use genshin_go_ui::components::{
-    DisclosureProps, button, card_heading, card_surface, disclosure_section_with, hairline,
-    property_line, quiet_badge,
-};
-use genshin_go_ui::tokens::{BORDER, TABLE_HEADER};
-use genshin_go_ui::typography::{control_text, meta_text, tabular_value};
 use nsh_core::{
     element::{Memo, computed, effect, timer},
     prelude::*,
@@ -236,71 +230,6 @@ pub(crate) struct CommunityDayState {
     pub(crate) today: bool,
 }
 
-const CALENDAR_DATE_WIDTH: f32 = 144.0;
-const CALENDAR_STATUS_WIDTH: f32 = 88.0;
-
-fn calendar_header() -> View {
-    view()
-        .w_full()
-        .min_w(px(0.0))
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px(px(12.0))
-        .py(px(8.0))
-        .bg(TABLE_HEADER)
-        .child(calendar_header_cell("北京日期", CALENDAR_DATE_WIDTH))
-        .child(calendar_header_cell("签到状态", CALENDAR_STATUS_WIDTH))
-        .child(
-            meta_text("当日奖励")
-                .flex_1()
-                .min_w(px(0.0))
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-}
-
-fn calendar_header_cell(label: &'static str, width: f32) -> impl IntoElement {
-    meta_text(label)
-        .w(px(width))
-        .min_w(px(0.0))
-        .flex_shrink(1.0)
-        .font_weight(FontWeight::SEMIBOLD)
-}
-
-fn calendar_row_view(day: &CalendarDay) -> View {
-    let row_id = format!("community-sign-in-day-{}", day.date);
-    let date = view()
-        .w(px(CALENDAR_DATE_WIDTH))
-        .min_w(px(0.0))
-        .flex_shrink(1.0)
-        .flex_row()
-        .items_center()
-        .gap_1()
-        .child(tabular_value(day.date.clone()));
-    let date = if day.today {
-        date.child(quiet_badge("今日"))
-    } else {
-        date
-    };
-    view()
-        .test_id(&row_id)
-        .w_full()
-        .min_w(px(0.0))
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px(px(12.0))
-        .py(px(8.0))
-        .child(date)
-        .child(
-            tabular_value(day.status.clone())
-                .w(px(CALENDAR_STATUS_WIDTH))
-                .min_w(px(0.0))
-                .flex_shrink(1.0),
-        )
-        .child(tabular_value(day.reward.clone()).flex_1().min_w(px(0.0)))
-}
-
 /// Owns the live community sign-in state shared by the community page and home summary.
 #[derive(Clone)]
 pub(crate) struct CommunitySignIn {
@@ -430,122 +359,6 @@ impl CommunitySignIn {
             calendar.retrying = true;
         });
         self.retry.set(Some(day));
-    }
-
-    /// Renders the full community sign-in controls for the account page.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "renders the community sign-in card and disclosure calendar at one shared site"
-    )]
-    pub(crate) fn controls(&self) -> (impl IntoElement, impl IntoElement) {
-        let account = self.account;
-        let calendar = self.calendar;
-        let retry = self.retry;
-        let needs_renewal = self.needs_renewal;
-        let supported = self.supported;
-        let visible = move || supported && account.get().is_some();
-        let today = when(visible, move || {
-            view().test_id("community-sign-in-today").child(
-                card_surface()
-                    .child(
-                        view()
-                            .w_full()
-                            .min_w(px(0.0))
-                            .flex_row()
-                            .flex_wrap()
-                            .items_baseline()
-                            .gap_2()
-                            .child(card_heading("社区签到"))
-                            .child(meta_text("米游社社区 · 米游币奖励")),
-                    )
-                    .child(
-                        control_text(move || calendar.with(Calendar::status_label))
-                            .tabular_nums()
-                            .test_id("community-sign-in-status"),
-                    )
-                    .child(dynamic(move || {
-                        calendar.with(Calendar::notice).map(|notice| {
-                            notice_banner_with_id("community-sign-in-notice", &notice)
-                        })
-                    }))
-                    .child(property_line("今日奖励", move || {
-                        calendar.with(Calendar::reward_label)
-                    }))
-                    .child(property_line("时区", "北京时间（UTC+08:00）"))
-                    .child(
-                        view()
-                            .w_full()
-                            .min_w(px(0.0))
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(dynamic(move || {
-                                if needs_renewal.get() {
-                                    return Some(
-                                        meta_text("请在页面上方点击「重新扫码续期」完成续期。")
-                                            .into_element(),
-                                    );
-                                }
-                                calendar
-                                    .with(|calendar| {
-                                        calendar.retry_label().map(|label| (calendar.day, label))
-                                    })
-                                    .map(|(day, label)| {
-                                        button(label, move || {
-                                            calendar.update(|calendar| {
-                                                calendar.retrying = true;
-                                            });
-                                            retry.set(Some(day));
-                                        })
-                                        .into_element()
-                                    })
-                            })),
-                    ),
-            )
-        });
-        let calendar_open = signal(false);
-        let history = when(visible, move || {
-            view()
-                .test_id("community-sign-in-history")
-                .w_full()
-                .min_w(px(0.0))
-                .child(disclosure_section_with(
-                    DisclosureProps {
-                        toggle_test_id: "community-sign-in-calendar-toggle",
-                        content_test_id: "community-sign-in-calendar-content",
-                        title: "本月签到日历与奖励".into(),
-                        summary: Some("近七个北京日期 · UTC+08:00".into()),
-                        default_open: false,
-                    },
-                    calendar_open,
-                    move || {
-                        view()
-                            .test_id("community-sign-in-calendar")
-                            .w_full()
-                            .min_w(px(0.0))
-                            .flex_col()
-                            .rounded(px(6.0))
-                            .border_1()
-                            .border_color(BORDER)
-                            .overflow_hidden()
-                            .child(calendar_header())
-                            .child(hairline())
-                            .child(dynamic(move || {
-                                let days = calendar.with(Calendar::calendar_days);
-                                let mut children = Vec::new();
-                                for (index, day) in days.into_iter().enumerate() {
-                                    if index > 0 {
-                                        children.push(hairline().into_element());
-                                    }
-                                    children.push(calendar_row_view(&day).into_element());
-                                }
-                                view().w_full().min_w(px(0.0)).children(children)
-                            }))
-                    },
-                ))
-        });
-        (today, history)
     }
 }
 

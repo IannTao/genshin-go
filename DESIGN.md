@@ -1,12 +1,12 @@
 # Genshin-Go 桌面工作台 UI/UX 规范（DESIGN.md）
 
-本文件是 Genshin-Go 桌面工作台唯一权威的跨页 UI/UX 规范，直接对齐设计系统 crate [genshin-go-ui](crates/ui/README.md) 与静态门禁（[scripts/check-static.ps1](scripts/check-static.ps1)）。
+本文件是 Genshin-Go 桌面工作台唯一权威的跨页 UI/UX 规范，直接对齐 TSX 设计系统 [ui/design/tokens.ts](ui/design/tokens.ts) 与静态门禁（[scripts/check-static.ps1](scripts/check-static.ps1)）。
 
 ## 权威来源与冲突仲裁
 
 发生冲突时按以下优先级裁决：
 
-1. **跨页设计令牌、页面结构、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 与纯 UI 设计系统 [crates/ui](crates/ui/README.md) 为准。
+1. **跨页设计令牌、页面结构、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 与 TSX 设计系统 [ui/design/](ui/design/tokens.ts) 为准。
 2. **业务术语与玩家可见用语**：以 [GLOSSARY.md](GLOSSARY.md) 为准（严格使用规范名称，禁止其 `_Avoid_` 排除词）。
 3. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 规范与验收清单技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。设计方向探索、按需并排对比、真实截图视觉审计与只读评审交接按 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md) 执行；该 skill 不新增规范或数值，与之冲突时仍以本权威顺序与 `nsh-design-guides` 为准。
 
@@ -18,7 +18,7 @@
 
 | 参数 | 目标值 | 说明 |
 |---|---|---|
-| `THEME` | `light` + `dark` | 双主题均必须完整可用，以 `nsh_core::prelude::dark()` 为单源状态 |
+| `THEME` | `light` + `dark` | 双主题均必须完整可用，通过 `ui/design/tokens.ts` 的 `p()` 语义色板读取 |
 | `DENSITY` | `compact` | 紧凑信息密度，服务多模块数据浏览与管理 |
 | `GRID` | `4px` | 所有容器间距与内边距按 `4px` 网格步进（`0 / 1 / 2px` 仅用于边线与细件微调） |
 | `ELEVATION` | 纯平 + `1px` 发丝边 | 不使用 `drop-shadow` 表达高度，靠 `PAPER` / `SURFACE` / `CARD` 明度差与 `1px BORDER` 区分层级 |
@@ -28,7 +28,7 @@
 
 ## 02 双主题语义令牌
 
-所有工作台页面必须消费 [crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 导出的语义令牌（可通过 `genshin_go_ui::tokens` 或 `crate::launcher` 过渡重导出访问）。**严禁在业务组件内新增局部 `AdaptiveColor::rgb(...)`、严禁调用 NSH 默认 `theme()`、严禁在正文或主按钮使用纯黑 `#000000` / `black()`。**
+所有工作台页面必须消费 [ui/design/tokens.ts](ui/design/tokens.ts) 的 `p()` 语义令牌。**严禁在 `ui/design/tokens.ts` 之外新增字面色值、`rgb()`/`hsl()` 颜色、纯黑正文背景或在业务组件中绕过语义令牌。**
 
 ### 核心中性色与表面色板
 
@@ -37,7 +37,7 @@
 | `PAPER` | `#fafbfa` | `#101720` | 主工作区默认画布底色 |
 | `SURFACE` | `#fafbfa` | `#151f29` | 顶栏与左侧导航栏底色（比深色页底亮一档） |
 | `CARD` | `#ffffff` | `#17232d` | 卡片、输入框、次按钮与浮层面板底色 |
-| `DIALOG_SURFACE` | `#ffffff` | `#1b2733` | 确认弹窗卡片面板底色（`confirm_dialog` 使用） |
+| `DIALOG_SURFACE` | `#ffffff` | `#1b2733` | 确认弹窗卡片面板底色（`ConfirmDialog` 使用） |
 | `CONTROL` | `#f1f3f2` | `#1b2733` | 轻控件底、分段控件轨道、中性徽章底 |
 | `TABLE_HEADER` | `#f7f8f7` | `#1b2733` | 表头与结构化列表头底色 |
 | `NAV_HOVER_BG` | `#f3f5f4` | `#1a2530` | 导航项与纯图标按钮悬停态底色 |
@@ -70,7 +70,7 @@
 | `DANGER_SOLID_BG` | `#b83c36` | `#a3453f` | 二次确认弹窗中的不可逆删除主按钮底色 |
 | `DANGER_SOLID_INK` | `#fff0ee` | `#fff0ee` | 实心危险按钮文字色 |
 
-- **键盘焦点环**：[crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 定义的 `FOCUS_RING`（`#297a3a` / `#83dfc3`）由 [crates/ui/src/keyboard.rs](crates/ui/src/keyboard.rs) 焦点注册器统一绘制 `2px` 环与 `1px` 偏移，业务页不另起焦点环颜色。
+- **键盘焦点环**：[ui/design/tokens.ts](ui/design/tokens.ts) 定义的 `focusRing`（`#297a3a` / `#83dfc3`）由 `ui/design/components.tsx` 的共享原语统一绘制 `2px` 环与 `1px` 偏移，业务页不另起焦点环颜色。
 
 ### 交互状态与禁用态令牌
 
@@ -86,14 +86,14 @@
 | `CARD_HOVER_BG` | `#f7f9f8` | `#1c2a35` | 可点击卡片悬停底色 |
 
 - **禁用态规则**：
-  - 按钮与 `styled_input`：通过 `.disabled_style(|style| style.opacity(0.5))` 表现，并同步退出 `KeyboardFocus` 焦点环与点击响应；
+  - 按钮与输入框：禁用态统一以透明度 `0.5` 表现并同步退出焦点环与点击响应；
   - 开关控件（`toggle_switch*`）：使用 `.disabled_style` 设置 `opacity(0.55)` + `DISABLED_INK`，并保留无障碍 `disabled: true`；
   - 禁止只改文字颜色而不禁用点击/焦点，或把不可交互原因留白（必要时在按钮旁或下方给出简短原因说明）。
-- **表格行与列表行交互态**：悬停统一用 `NAV_HOVER_BG`（或卡片列表用 `CARD_HOVER_BG`）；选中态仅用 `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` 表面底色并声明 `AccessibilityState.selected`（禁止前缘竖条）；聚焦由 `register_button*` 统一绘制 `FOCUS_RING`。
+- **表格行与列表行交互态**：悬停统一用 `navHoverBg`（卡片列表用 `cardHoverBg`）；选中态仅用 `navActiveBg` + `navActiveInk` 表面底色并声明 `selected` 无障碍状态（禁止前缘竖条）；聚焦由共享组件 `focusRing` 统一绘制。
 
 ### 控件组件与限定业务语义色完整表
 
-以下领域与控件色已**全量收拢**到 [crates/ui/src/tokens.rs](crates/ui/src/tokens.rs)，不得在业务模块另行声明 `AdaptiveColor::rgb(...)` 或挪作一般装饰色：
+以下领域与控件色已**全量收拢**到 [ui/design/tokens.ts](ui/design/tokens.ts)，不得在业务模块另行声明字面色值或挪作一般装饰色：
 
 | 分类 | 令牌名 | 浅色 Hex | 深色 Hex | 用途与约束 |
 |---|---|---|---|---|
@@ -136,7 +136,7 @@
 1. **双主题 WCAG 对比度基线**：
    - 所有文本与徽标前景/背景组合满足 **WCAG 2.1 AA ≥ `4.5:1`**（包括正文、`NAV_ACTIVE_INK`/`NAV_ACTIVE_BG`、交互按钮三态、全部 `Tone` 与 `BadgeTone`、`CATEGORY_PALETTE` 搭配 `SOLID_BADGE_INK`）；
    - 所有非文本功能控件边界与图形满足 **WCAG 1.4.11 ≥ `3.0:1`**（`FOCUS_RING` 焦点环、`SWITCH_ON_TRACK`/`SWITCH_OFF_TRACK` 开关轨道与滑块、`progress_bar` 填充与 `PROGRESS_TRACK`、`status_dot` 状态点）；
-   - 上述两类比例均由 [crates/ui/src/tests.rs](crates/ui/src/tests.rs)（`dual_theme_text_and_badge_tokens_meet_wcag_aa_contrast` 与 `dual_theme_non_text_ui_controls_meet_wcag_contrast`）在浅色/深色双主题下自动计算校验。
+   - 上述两类比例由 `ui/design/tokens.ts` 的 `LIGHT`/`DARK` 调色板与双主题真实截图审校共同保证。
 2. **发丝边 `BORDER` 的界定**：`BORDER`（`1px` 分隔线/卡片描边）属于低存在感结构辅助线，不独立承载 ≥ 3:1 交互控件辨识任务；可交互控件（按钮、输入框、开关）必须叠加底色明度差、悬停态及高对比 `FOCUS_RING` 确保可见边界。
 3. **不仅靠颜色传达状态**：`status_dot`、星级稀有度（`RARITY_*`）、抽数分段（`METER_*_FILL`）与警示横幅必须同步搭配中文文本、星级数字或语义图标，兼顾红绿/蓝黄色觉障碍用户。
 4. **Windows 高对比度与强制颜色原则**：严禁把纯背景色作为唯一区分状态或选中态的手段；所有交互组件必须声明完整 `AccessibilityRole` / `AccessibilityState` 与显式 `border_1()` 结构边线，避免在系统高对比模式下丢失边界或状态。
@@ -145,13 +145,13 @@
 
 ## 03 字体、行高、DPI 缩放与 7 档桌面字号阶梯
 
-工作台字号全仓严格收口为以下 **7 档白名单**，业务页（`crates/workbench`）禁止裸写 `.text_size(px(...))` 与裸 `text(...)`，必须调用 [crates/ui/src/typography.rs](crates/ui/src/typography.rs) 排版原语：
+工作台字号全仓严格收口为以下 **7 档白名单**，TSX 页面禁止白名单外字号字面量，统一从 [ui/design/typography.ts](ui/design/typography.ts) 导入常量：
 
 | 档位 | 字号 | 代码常量 | 推荐字重 | 推荐原语函数 | 典型用途 |
 |---|---|---|---|---|---|
 | `page-title` | `30px` | `PAGE_TITLE` | `Regular (400)` | `page_title` / `responsive_page_title` | 页面顶部唯一主标题（`panel_with_actions`） |
 | `detail-title` | `20px` | `DETAIL_TITLE` | `Bold / SemiBold` | `detail_title` | 详情主卡名称、子分类主标题 |
-| `card-heading` | `16px` | `CARD_HEADING` | `SemiBold (600)` | `card_heading` | 卡片与区块标题、确认弹窗标题（`confirm_dialog`） |
+| `card-heading` | `16px` | `CARD_HEADING` | `SemiBold (600)` | `CardHeading` | 卡片与区块标题、确认弹窗标题（`ConfirmDialog`） |
 | `control-body` | `14px` | `CONTROL` | `Regular / SemiBold` | `control_text` / `item_title` | 主/次/危险按钮、顶栏品牌词标、侧栏导航项、页签文字；列表条目主标题固定用 `item_title`（`SemiBold` + `INK`），**禁止**套进自定义实心按钮或用作长说明 |
 | `compact-body` | `13px` | `BODY` | `Regular (400)` | `body_text` / `muted_text` / `tabular_value` | 卡片描述、列表副标题/描述、键值行（`property_line*`）、表单标签与次级说明 |
 | `label-meta` | `12px` | `META` | `Regular / SemiBold` | `meta_text` | 状态条标签（`status_strip`）、徽章（`pill_badge`）、Tooltip、表格表头与元信息 |
@@ -182,7 +182,7 @@
 | 细件指示条 | `2px` | `RADIUS_INDICATOR` | 页签底部分割指示条、极小进度微件（**不用于**侧栏或列表的选中竖条，见下文「选中态表达」） |
 | 同心内圆角 | `4px` | `RADIUS_INNER` | 嵌套在 `RADIUS_CONTROL (6px)` 外框内且缩进 `MICRO (2px)` 的子按钮（如 `segment_button`） |
 | 标准容器 | `6px` | `RADIUS_CONTROL` | 卡片、主/次/危险/图标按钮、输入框、弹窗面板、警示条（**严禁 > 6px**） |
-| 胶囊 | `rounded_full()` | — | **仅限**开关控件（`toggle_switch*`）、轻量状态徽章（`pill_badge` / `reactive_tone_badge` / `quiet_badge` / `tone_badge`）、线性进度条轨道（`progress_bar`）与状态点（`status_dot`）/ 圆点头像（由共享原语统一封装，业务页禁止调用） |
+| 胶囊 | `999px` | — | **仅限**共享原语 `ui/design/components.tsx` 内的开关、徽章、进度条与状态点/头像；业务页面禁止自造胶囊形状 |
 
 ### 选中态表达
 
@@ -193,8 +193,8 @@
 
 ### 图标系统
 
-- **图标库与 SVG 规范**：工作台图标统一采用 Lucide 风格内联 SVG（集中定义于 [crates/ui/src/icons.rs](crates/ui/src/icons.rs)），规范为 `viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-linecap="round"`、`stroke-linejoin="round"`，全量统一 `stroke-width="2"`。
-- **尺寸档位**：统一消费 `genshin_go_ui::components::IconSize` 并通过 `icon_svg(markup, size)` 渲染：
+- **图标库与 SVG 规范**：工作台图标统一采用 Lucide 风格内联 SVG（集中定义于 [ui/design/icons.ts](ui/design/icons.ts)），规范为 `viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-linecap="round"`、`stroke-linejoin="round"`，全量统一 `stroke-width="2"`。
+- **尺寸档位**：统一消费 [ui/design/components.tsx](ui/design/components.tsx) 的 `ICON_SMALL`（16）/ `ICON_MEDIUM`（20）/ `ICON_LARGE`（24）并通过 `Icon` 渲染：
   - `IconSize::Small` (`16px`)：行内装饰或紧凑条目图标；
   - `IconSize::Medium` (`20px`)：顶栏、侧栏导航与纯图标按钮标准图标；
   - `IconSize::Large` (`24px`)：独立空态/详情显著图标。
@@ -203,7 +203,7 @@
 
 ### 4px 间距网格与控件尺寸刻度
 
-以 [crates/ui/src/spacing.rs](crates/ui/src/spacing.rs) 为唯一常量源：
+以 [ui/design/spacing.ts](ui/design/spacing.ts) 为唯一常量源：
 - 间距常量：`HAIRLINE = 1.0`（发丝边/分隔线）、`MICRO = 2.0`（分段控件等微内距）、`SPACE_1 = 4.0`、`SPACE_2 = 8.0`、`SPACE_3 = 12.0`、`SPACE_4 = 16.0`、`SPACE_5 = 20.0`、`SPACE_6 = 24.0`、`SPACE_7 = 28.0`。
 - 所有 `.p()`、`.px()`、`.py()`、`.gap()` 必须使用 `4` 的倍数（`0 / 1 / 2px` 仅限边线与微内距）。
 - 常用标准节奏：页面内边距宽窗 `28px`（`SPACE_7`）/ 窄窗 `12px`（`SPACE_3`），区块间距 `12–16px`（`gap_3` / `gap_4`），卡片内边距 `16px`（`SPACE_4`），弹窗内边距 `24px`（`SPACE_6`）。
@@ -212,7 +212,7 @@
 |---|---|---|---|
 | 主 / 次 / 危险按钮（`primary_button` / `button` / `danger_button`） | 约 `36px`（内容自适应） | `px(SPACE_4)` `16px` / `py(SPACE_2)` `8px` | `14px`（`CONTROL`） |
 | 纯图标按钮（`icon_button`） | `36 × 36px` | 居中 | `IconSize::Medium`（`20px`） |
-| `TEXT_INPUT`（`search_input` / `uid_input` / `path_input` / `compact_input` / `styled_input`） | `Regular`: `h(36px)`；`Compact`: `h(26px)` | 按 `InputWidth` 封顶（`Compact` `120` / `Uid` `220` / `Search` `320` / `Standard` `360` / `Path` `520px`），禁止随宽窗铺满整行 | `14px`（`CONTROL`） |
+| 文本输入框（`Input` + 页面限宽容器） | 标准 `36px`；紧凑 `26px` | 搜索输入建议 `<= 320px`、UID 输入 `<= 220px`、路径输入 `<= 520px`，禁止随宽窗铺满整行 | `14px`（`CONTROL`） |
 | 侧栏导航项（`sidebar` `page_button`） | `h(40px)` | 展开 `px(12px)` / 收起 `px(4px)` | `14px` + `20px` 图标 |
 | 分段控件项（`segmented_control` + `segment_button`） | 约 `32px` | 外轨 `p(2px)` + `gap(2px)`；项 `px(12px)` `py(4px)` | `13px`（`BODY`） |
 | 开关控件（`toggle_switch_sized`） | `Regular`: `48 × 24px`；`Compact`: `36 × 20px` | 滑块拇指 `16px`，内距 `4px` / `2px` | — |
@@ -220,11 +220,11 @@
 | 进度条（`progress_bar`） | `Thin`: `4px`；`Regular`: `8px` | 满宽圆角胶囊 | — |
 | 表格 / 数据列表行（规划规范） | 建议紧凑 `36–40px` | `px(SPACE_3)` `12px` / `py(SPACE_2)` `8px` | `12px` 表头 / `13px` 行内容 |
 
-- **同行对齐约束**：同一水平工具栏或表单操作行内的按钮与 `styled_input` 保持 `36px` 视觉高度对齐与垂直居中（`items_center()`）。
+- **同行对齐约束**：同一水平工具栏或表单操作行内的按钮与输入框保持 `36px` 视觉高度对齐与垂直居中（`alignItems: "center"`）。
 
 ### 窗口外壳、响应式断点与防溢出
 
-以 [crates/ui/src/spacing.rs](crates/ui/src/spacing.rs) 为断点常量源、[crates/workbench/src/launcher.rs](crates/workbench/src/launcher.rs) 的 `WorkbenchAppearance` 为调度器：
+以 [ui/design/spacing.ts](ui/design/spacing.ts) 为断点常量源、[ui/shell/AppShell.tsx](ui/shell/AppShell.tsx) 及页面窗口宽度信号为调度器：
 
 | 常量 / 部位 | 阈值 / 尺寸 | 行为与归属 |
 |---|---|---|
@@ -242,76 +242,77 @@
 
 ---
 
-## 05 页面骨架、`crates/ui` 组件边界与 NSH 0.10.1 适配
+## 05 页面骨架、`ui/design/` 组件边界与 NSH 0.10.1 适配
 
-### 分层契约（借鉴 `nsh-shadcn` 行为与表现分离边界）
+### 分层契约（TSX 表现层与纯 Rust 原生服务分离）
 
 ```text
-nsh-core / nsh-base (行为、焦点、键盘、弹窗生命周期、无障碍原语)
+nsh-core / nsh-base (桥接运行时、原生窗口、键盘焦点、Dialog 生命周期、无障碍原语)
+ui/ (全部 TSX/TS 界面源码)
+  ├── App.tsx / shell/AppShell.tsx  隐藏标题栏、导航栏、设置页与页面编排；BridgeHost Ready 握手后才挂载
+  ├── design/tokens.ts              唯一双主题语义调色板 p() 与 Tone 映射
+  ├── design/spacing.ts             4px 网格步进、<= 6px 圆角、侧栏/顶栏与响应式断点常量
+  ├── design/typography.ts          7 档桌面字号白名单（11/12/13/14/16/20/30px）
+  ├── design/icons.ts               Lucide 风格 SVG 图标集（stroke-width="2"）
+  ├── design/components.tsx         共享 Button / IconButton / Card / StatusStrip / SegmentedControl /
+  │                                 ToggleSwitch / Pagination / FormRow / AlertBanner / ProgressBar /
+  │                                 DisclosureSection / ConfirmDialog / ContentDialog 等原语
+  ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory / dev
+  └── shell/notifications.tsx       全局通知栏
         │
-        ▼  仅在下方封装视觉表现，禁止业务/系统/存储依赖
-crates/ui (`genshin-go-ui`，对应 TSX 设计系统层 `ui/design/`)
-  ├── tokens.rs      唯一双主题 AdaptiveColor 语义色板与 Tone 映射
-  ├── spacing.rs     4px 网格步进、≤ 6px 圆角上限与响应式断点常量
-  ├── typography.rs  7 档桌面字号白名单与排版原语（含 .tabular_nums()）
-  ├── keyboard.rs    全局焦点管理器、FocusGroup、register_button* / register_input 与 with_modal_scope
-  ├── dialog.rs      共享模态/内联导入弹窗壳层（焦点隔离与安全 Esc 取消）
-  ├── pagination.rs  共享分页数学、页码状态与已注册焦点的翻页条
-  ├── motion.rs      桌面动效时长、缓动与按压缩放令牌，统一守卫 reduce_motion()
-  ├── components.rs  工作台共享按钮、卡片、状态条、分段控件、开关、confirm_dialog、徽章等
-  └── tests.rs       双主题 WCAG AA 文本/徽标与 1.4.11 非文本对比度、宽窄视口、弹窗焦点陷阱与 roving focus 单测
-        │
-        ▼  业务页只组合语义原语与页面状态，缺失变体先扩 crates/ui
-crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零裸 .on_press/零 rounded_full/零裸 text()/input()/dialog())
+        ▼  业务页只组合 ui/design 语义原语与桥接快照
+crates/core (领域、存储、抓包、资料计算；不依赖任何 nsh-* crate)
+crates/workbench (纯 Rust 服务、Native* 桥接投影、BridgeHost / fixture feature 离线夹具宿主)
+apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视图)
 ```
 
-### `crates/ui` API 约定
+### `ui/design/` API 约定
 
-- **构造器与强类型 Props**：共享组件通过构造器与配置 struct（如 `confirm_dialog` + `ConfirmDialogProps`、`alert_banner(Tone, ...)`、`styled_input_with(StyledInputProps)`、`styled_tooltip(StyledTooltipProps, ...)`、`toggle_switch_sized`）暴露语义变体与状态，不向业务层透传裸 `AdaptiveColor` 或裸圆角数值。
-- **扩展而非页内重塑**：遇到新变体或新徽章/进度样式时，先在 `crates/ui` 增加语义令牌与原语并补充 `crates/ui/src/tests.rs` 单测，再供 `crates/workbench` 调用，禁止在业务页临时拼装样式覆盖。
-- **字号原语**：统一使用 [crates/ui/src/typography.rs](crates/ui/src/typography.rs) 导出的 `page_title`、`responsive_page_title`、`detail_title`、`card_heading`、`control_text`、`body_text`、`muted_text`、`meta_text`、`eyebrow_text`、`tabular_value`。
+- **强类型与语义 Props**：共享组件通过显式 Props 暴露语义变体与状态（如 `Button variant/icon/tooltip`、`IconButton icon/label/tooltip`、`ConfirmDialog open/title/description/confirmLabel/destructive/restoreFocus`、`ContentDialog`、`ToggleSwitch checked/label`、`SegmentedControl value/options`），不向页面透传裸色值或裸圆角数值。
+- **扩展而非页内重塑**：遇到新变体或新徽章/进度/弹窗样式时，先在 `ui/design/` 增加语义令牌与原语并补相应 TSX 测试与截图证据，再供 `ui/` 页面调用，禁止在业务页临时拼装样式覆盖。
+- **常量单源**：字号只从 [ui/design/typography.ts](ui/design/typography.ts) 导入 `PAGE_TITLE`（30）、`DETAIL_TITLE`（20）、`CARD_HEADING`（16）、`CONTROL`（14）、`BODY`（13）、`META`（12）、`EYEBROW`（11）；间距/圆角/断点只从 [ui/design/spacing.ts](ui/design/spacing.ts) 导入；颜色只从 [ui/design/tokens.ts](ui/design/tokens.ts) 的 `p()` 读取。
 
 ### NSH 0.10.1 已知框架边界与适配规则
 
 | 框架行为 | 本仓强制适配规则 |
 |---|---|
-| NSH 默认正文为 `14pt`，且无全局 `* { border-color }` 样式继承 | 所有文本显式走 `typography.rs` 7 档原语；所有边线显式传入 `BORDER` |
-| Flex 子项默认 `flex-shrink: 0`（Yoga 语义），横向行内长文本易撑破 | `flex_1` / `flex_row` 内文本或弹性容器必须显式加 `.min_w(px(0.0))` 或 `.flex_wrap()` |
-| 无 `[&_svg]`、`peer-*`、`has-*` 等 CSS 后代/兄弟选择器 | 子元素图标、选中/禁用态通过组件构造器参数、Props 或共享状态驱动 |
-| `nsh-base` 触发槽位自带按压与焦点状态 | 勿在弹出触发槽内部再嵌按钮组件，避免吞掉按压或态样式不触发 |
-| `input()` 放入订阅 `SignalEquals::Never` 的 `dynamic` 会在输入时重建丢字 | `input()` 必须稳定挂载，显隐切换用 `computed` + `Styled::hidden` |
-| NSH 默认 `theme()` 与本项目白纸/冷石板双主题色板不同 | 全仓零豁免禁止 `theme()`，统一消费 `genshin_go_ui::tokens` + `nsh_core::prelude::dark()` |
+| NSH 默认正文与缺省颜色不匹配纸白/冷石板双主题 | 所有文本显式使用 `typography.ts` 字号常量与 `p()` 语义色；所有边线显式传 `p().border` |
+| TSX 弹性行内长文本/长路径可能挤出窄窗 | `flex: 1, minWidth: 0` 或 `flexWrap: "wrap"`；一级页面内容限制在 `CONTENT_*_MAX_WIDTH` 内居中 |
+| 业务 TSX 直接挂载原生 `AlertDialog` / `Dialog` 会绕过共享焦点与默认取消合同 | 高危确认复用 `ConfirmDialog`，内容表单复用 `ContentDialog` / `ModalDialog`；`scripts/check-static.ps1` 零豁免拦截 |
+| 组件函数只运行一次，信号值需在 JSX/响应式属性或回调中读取 | 页面状态放在信号中，通过表达式或 `<If when={...}>` / `<Each of={...}>` 渲染动态内容 |
+| 原生运行时安装前页面若提前订阅会得到默认快照 | 根 TSX 通过 `BridgeHost` / `FixtureHost` / `ProfileHost` 的 `Ready` 事件握手；订阅用 token 释放并防止陈旧 Promise 快照覆盖回调 |
+| TSX 运行时无法直接承载业务/数据/平台服务 | 页面只消费 `genshin-go/native` 强类型读取模型与动作；Rust 侧保留领域服务、分页、归档与平台访问 |
 
 ### 权威复用原语目录
 
-所有一级页面共享同一外壳与原语，禁止另起炉灶拼接顶栏/页头或重复造轮子：
+所有 10 个工作台页面共享同一 TSX 外壳与 `ui/design/components.tsx` 原语，禁止另起炉灶拼接顶栏/页头或重复造轮子：
 
-| 语义角色 | 权威原语（除注明外均在 [crates/ui/src/components.rs](crates/ui/src/components.rs)） | 使用约束 |
+| 语义角色 | 权威原语（`ui/design/components.tsx` 与 `ui/design/icons.ts`） | 使用约束 |
 |---|---|---|
-| 一级页面容器 | `panel` / `panel_with_actions`（位于 [crates/workbench/src/launcher/sidebar.rs](crates/workbench/src/launcher/sidebar.rs)，`pub(super)`） | 唯一页头（`page_title` + `muted_text` 副标题 + 可选右侧操作）与自适应 `Scroll` 内容区；后续下沉 `crates/ui` |
-| 主操作按钮 | `primary_button` / `primary_button_with` / `reactive_primary_button_with` / `primary_focusable_button` | **同一视口/同一决策组最多 1 个**；必须走防错原语自动匹配 `PRIMARY_INK`（禁止业务页手写 `.bg(PRIMARY_BG)` 或嵌入 `control_text`） |
-| 次操作按钮 | `button` / `action_button` / `action_button_with` / `reactive_action_button` / `focusable_button` | 辅助动作、取消、切换与跳转直接使用次按钮原语（禁止外包冗余 `secondary_button_style(...)`）；需返回焦点句柄时用 `focusable_button` |
-| 危险确认按钮 | `danger_button` / `danger_button_with` / `danger_button_style` | 不可逆删除/移除确认的主危险操作（禁止业务页手写 `.bg(DANGER_SOLID_BG)`） |
-| 纯图标与内联图标 | `icon_button` / `icon_svg`（配合 `IconSize`） | 纯图标按钮 `36×36px`，自动注册焦点并绑定 `label` 与 `styled_tooltip` |
-| 高危确认弹窗 | `confirm_dialog` + `ConfirmDialogProps` | 自动挂载 `with_modal_scope`、`Enter`/`Esc` 默认取消、关闭后焦点归还 `restore_to` |
-| 分段单选切换 | `segmented_control` + `segment_button`（`SegmentButton`） | 自带 `.self_start()` 内在宽度，互斥选项禁止并排放两个 `primary_button`；内置 `FocusGroup` 左右方向键巡航 |
-| 常规/可点击卡片与空态 | `card_surface` / `card_button` / `empty_state` + `card_heading` | `card_surface` 默认 `.items_start()` 保住子按钮与分段控件固有宽度；全宽区显式 `.w_full()`；独立按钮放 `action_row()` 或 `form_stack()` |
-| 渐进披露区块 | `disclosure_section` / `disclosure_section_with` + `DisclosureProps` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠（`default_open: false`），只在标题条给出摘要计数 |
-| 警示横幅与语义输入框 | `alert_banner(Tone, ...)` / `alert_banner_with_id` / `search_input` / `uid_input` / `path_input` / `compact_input` / `styled_input*` | 警示/降级反馈使用带语义图标的 `alert_banner*`（禁止用 `.bg(CONTROL)` 手拼）；按字段语义选择限宽输入框，避免铺满整行；闲置无事时不渲染「暂无…」`Notice::info` |
-| 悬浮提示与焦点工具 | `styled_tooltip(StyledTooltipProps, ...)`、`keyboard::{create_focus_group, register_button_in_group, with_scope, restore_focus, restore_focus_with, current_focus}`、`motion::*` | 禁止在业务页手写 `tooltip()` 样式或绕过 `keyboard`/`motion` |
-| 页内状态条与键值行 | `status_strip` / `status_strip_with_id` / `property_line` / `property_line_tabular` | 展示当前 UID、来源、采集时间与数量；`property_line*` 为固定 `96px` 标签列 + 自适应值列；**同一信息不在页面正文重复堆叠第二条状态行** |
-| 分页与翻页条 | `pagination::{PageWindow, PageState, PagerProps, pager, pager_status, pager_buttons}`（[crates/ui/src/pagination.rs](crates/ui/src/pagination.rs)） | 统一总页数计算、越界夹紧、筛选归零、页码状态与焦点注册按钮；`id_prefix` 保持既有 `test_id` 契约 |
-| 归档导入弹窗 | `dialog::{modal_dialog, panel_dialog}` + `ModalDialogProps` / `PanelDialogProps`（[crates/ui/src/dialog.rs](crates/ui/src/dialog.rs)） | 自动封装模态焦点隔离、安全 `Esc` 取消与标题/正文/动作布局；业务页不再手写重复弹窗骨架 |
-| 轻量状态徽章与进度原语 | `quiet_badge` / `tone_badge` / `reactive_tone_badge` / `pill_badge` / `pill_badge_with_text_id` / `status_dot` / `progress_bar` | 胶囊圆角与线性进度条统一封装于 `crates/ui`，业务页禁止直接调用 `.rounded_full()` |
-| 分隔线与开关选中态 | `hairline` / `vertical_hairline` / `toggle_switch` / `toggle_switch_with` / `toggle_switch_sized` / `toggle_switch_sized_with` / `selectable_button` | `1px` 水平/垂直发丝分隔线、内置焦点注册、开关尺码与无障碍状态 |
+| 页面容器与页头 | `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` + `PAGE_TITLE` | 唯一页头（标题 + 可选右侧操作）与自适应 `Scroll` 内容区；窄窗保留 4px 网格内边距 |
+| 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景） |
+| 次操作按钮 | `Button variant="secondary"` / `ghost` | 辅助动作、取消、切换与跳转直接使用；图标按钮用 `IconButton` 并带 `label` + `tooltip` |
+| 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
+| 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
+| 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |
+| 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
+| 分段单选切换 | `SegmentedControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮 |
+| 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | `Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
+| 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠，只在标题条给出摘要计数 |
+| 警示横幅与语义输入框 | `AlertBanner` / `nsh/base` `Input` | 警示/降级反馈使用带语义图标的 `AlertBanner`；输入框按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
+| 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理 |
+| 页内状态条与键值行 | `StatusStrip` / `PropertyLine` / `DetailRow` | 展示当前 UID、来源、采集时间与数量；**同一信息不在页面正文重复堆叠第二条状态行** |
+| 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；保持既有 `testId` 契约 |
+| 轻量状态徽章与进度原语 | `PillBadge` / `RarityBadge` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性进度条统一封装于共享原语，业务页禁止自造胶囊形状 |
+| 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `1px` 水平/垂直发丝分隔线、统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
 
 ### 高频复合模式规范与待收敛原语
 
-1. **页签（Tabs）**：内容区顶层分页签采用横向排布（`Tablist` + `Tab` + `selected`），当前激活项以加粗文字 + `2px–3px` `ACCENT` 底部指示条（或互斥选项组改用 `segmented_control`）标识，并支持组内左右方向键切换；各业务页现存自建页签（如设置/图鉴/已拥有角色）后续统一抽入 `crates/ui` 共享原语。
-2. **数据表格（Table）**：表头使用 `TABLE_HEADER` + `12px` 半粗文字，数值/时间/抽数列右对齐并链式 `.tabular_nums()`，行高保持 `36–40px`；排序与筛选状态必须显式可见且可一键重置；筛选/翻页后按领域主键保留当前选中项；超长表格（祈愿记录、背包、成就）优先在 `Scroll` 下虚拟化或分页，宽表窄窗下允许内部横向滚动。
-3. **非阻塞通知（Toast）与 `alert_banner` 分工**：需要留存页面上下文的错误、权限受限、离线降级与前置引导使用内联 `alert_banner`；短暂操作回执后续如需 Toast 原语，须遵守右下角/底居中非阻塞出现、不遮挡主按钮、可手动关闭、且**绝不**用自动消失 Toast 替代失败错误态。
-4. **加载态选型**：< `300ms` 瞬时更新直接静默完成不闪占位；可量化进度任务（下载、校验、同步进度）使用 `progress_bar` + 中文阶段/百分比；不可量化局部异步刷新使用内联状态文案并禁用重复触发按钮，禁止伪造零值或遮罩锁死整页。
-5. **滚动归属**：一级页面垂直主滚动归属 `panel` 外层 `Scroll`（避免内外双垂直滚动条互相抢滚轮）；内部表格仅在窄窗下启用横向滚动（或限高大列表独立虚拟滚动）；同页筛选切换回顶部，一级页面切换默认保持页面已挂载状态。
+1. **页签（Tabs）**：内容区顶层分页签采用横向排布，当前激活项以加粗文字 + `2px–3px` `accent` 底部指示条（或互斥选项组改用 `SegmentedControl`）标识；页签状态保存在页面信号中，不引入新的 Rust 视图原语。
+2. **数据表格（Table）**：表头使用 `12px` 半粗文字，数值/时间/抽数列右对齐并设置 `fontVariant: ["tabular-nums"]`，行高保持 `36–40px`；排序与筛选状态必须显式可见且可一键重置；筛选/翻页后按领域主键保留当前选中项；超长表格（祈愿记录、背包、成就）优先由 Rust 侧分页投影，窄窗下允许内部横向滚动。
+3. **非阻塞通知（Toast）与 `AlertBanner` 分工**：需要留存页面上下文的错误、权限受限、离线降级与前置引导使用内联 `AlertBanner` 或 `GlobalNotificationBar`；短暂操作回执若使用 Toast，须非阻塞、不遮挡主按钮、可手动关闭、且**绝不**用自动消失 Toast 替代失败错误态。
+4. **加载态选型**：< `300ms` 瞬时更新直接静默完成不闪占位；可量化进度任务（下载、校验、同步进度）使用 `ProgressBar` + 中文阶段/百分比；不可量化局部异步刷新使用内联状态文案并禁用重复触发按钮，禁止伪造零值或遮罩锁死整页。
+5. **滚动归属**：一级页面垂直主滚动归属外层 `Scroll`（避免内外双垂直滚动条互相抢滚轮）；内部表格仅在窄窗下启用横向滚动（或限高大列表独立滚动）；同页筛选切换回顶部，一级页面切换默认保持页面已挂载状态以保留筛选/搜索体验。
 
 ---
 
@@ -342,23 +343,23 @@ crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零�
 
 删除本地历史记录、移除账号授权、清空游玩时间、批量变更成就状态、启用插件注入等高危或不可逆操作必须遵守：
 
-1. **二次确认**：必须弹出独立确认浮层（优先复用 `genshin_go_ui::components::confirm_dialog`，涉及不可逆数据清理时要求展示确认对象如完整 UID 或明确范围）。
-2. **模态焦点隔离**：必须包裹在 `genshin_go_ui::keyboard::with_modal_scope` 中，使 `Tab` / `Shift+Tab` 仅在弹窗内循环。
-3. **安全键盘默认**：弹窗打开后默认焦点与 `Enter` 行为指向**安全项（「取消」）**，不可误触确认；`Esc` 必须安全关闭弹窗；关闭后通过保存并传入 `confirm_dialog` 的 `restore_to: Option<FocusHandle>` 归还焦点到触发按钮。
-4. **语义着色**：不可逆确认按钮使用 `DANGER_SOLID_BG` / `DANGER_SOLID_INK`（或警告区使用 `DANGER_*`），不得伪装成常规主操作或终端绿。
+1. **二次确认**：必须弹出独立确认浮层（复用 `ui/design/components.tsx` 的 `ConfirmDialog`，涉及不可逆数据清理时要求展示确认对象如完整 UID 或明确范围）。
+2. **模态焦点隔离**：由 `ConfirmDialog` / `ContentDialog` / `ModalDialog` 封装原生模态作用域，使 `Tab` / `Shift+Tab` 仅在弹窗内循环。
+3. **安全键盘默认**：弹窗打开后默认焦点与 `Enter` 行为指向**安全项（「取消」）**，不可误触确认；`Esc` 必须安全关闭弹窗；关闭后通过保存并传入 `ConfirmDialog` 的 `restoreFocus` 归还焦点到触发按钮。
+4. **语义着色**：不可逆确认按钮使用 `ConfirmDialog destructive` 与危险语义色，不得伪装成常规主操作或终端绿。
 
 ### 3. 键盘与无障碍合同
 
-- **禁止裸点击**：业务组件中所有可点击元素**必须**通过 `genshin_go_ui::keyboard::register_button` / `register_button_with_handle`（或调用已封装注册的 `genshin_go_ui::components` 按钮原语）挂载事件，禁止在业务代码中直接写 `.on_press(...)` 绕过键盘焦点系统。
-- **组内方向键（Roving Focus）**：分段控件（已由 `create_focus_group` + `segmented_control` 落地并有单测）、横向页签栏与可选列表应支持 `Left` / `Right`（或 `Up` / `Down`）在同组内巡航焦点，`Tab` 跳出该控件组。
-- **全局快捷键约定**：如为页面接入全局快捷键（如 `Ctrl+F` 搜索、`Ctrl+,` 设置、`F5` 刷新），必须遵循 `0ms` 动效频率闸门，并在对应触发控件的 `styled_tooltip` 文案内显式标注快捷键组合。
-- **输入框稳定挂载**：遵循 [CODING_STANDARDS.md](CODING_STANDARDS.md) 规定，通过 `genshin_go_ui::keyboard::register_input`（或 `styled_input()`）注册并将 `input()` 挂载在稳定节点上（显隐切换用 `computed` + `Styled::hidden`，不放进订阅 `SignalEquals::Never` 的 `dynamic`）。
-- **语义标签与读屏验收**：声明正确的 `AccessibilityRole`（`Button` / `Switch` / `Tab` / `Tablist` / `Navigation` / `Progressbar` / `Alert` / `AlertDialog`）与 `AccessibilityState`（`selected` / `checked` / `expanded` / `disabled` / `invalid`）；**所有纯图标按钮必须同时提供可读 `.label(...)` 与 `.tooltip(...)`**；新页面或重大交互改版须使用 Windows **讲述人（Narrator）**走通主流程。
+- **禁止裸点击**：业务 TSX 中所有可点击元素**必须**复用 `Button` / `IconButton` / `ToggleSwitch` / `SegmentedControl` 等共享原语（底层挂载 `nsh/base` 语义控件并处理焦点环），不在业务代码中绕过键盘焦点系统。
+- **组内方向键（Roving Focus）**：分段控件、横向页签栏与可选列表应支持 `Left` / `Right`（或 `Up` / `Down`）在同组内巡航焦点，`Tab` 跳出该控件组。
+- **全局快捷键约定**：如为页面接入全局快捷键（如 `Ctrl+F` 搜索、`Ctrl+,` 设置、`F5` 刷新），必须遵循 `0ms` 动效频率闸门，并在对应触发控件的 `tooltip` 文案内显式标注快捷键组合。
+- **输入框稳定挂载**：遵循 [CODING_STANDARDS.md](CODING_STANDARDS.md) 规定，输入框保持稳定节点与受控值，避免在输入时重建导致丢字或光标跳动。
+- **语义标签与读屏验收**：声明正确的 `role` / `accessibilityLabel` / `accessibilityState`（`selected` / `checked` / `expanded` / `disabled`）并保留 `accessibilityRole` 语义；**所有纯图标按钮必须同时提供 `label` 与 `tooltip`**；新页面或重大交互改版须使用 Windows **讲述人（Narrator）**走通主流程。
 
 ### 4. 玩家文案与格式合同
 
 - **术语一致**：严格遵守 [GLOSSARY.md](GLOSSARY.md) 规范名称（如区分「米哈游账号」与「游戏角色」、「社区签到」与「游戏签到」、「内置抓包」与「游戏内代理」、「背包快照文件」），严禁出现其 `_Avoid_` 排除词；导航项、页面标题与空态统一使用「已拥有角色」，涉及账号与角色时分行展示「米哈游账号」与「游戏角色 / 游戏 UID」，不混写。
-- **技术词零泄露**：界面面向普通玩家，只陈述可感知的状态与动作；严禁出现 `GOOD`（含「GOOD 文件」「GOOD v3」等组合）、`GUID`、`goodKey`、`内部 ID`、`SQLite`、`DPAPI`、`按需懒加载`、`已缓存图片`、`离线占位`、`普通启动`、`补签`、`保底上限` 等开发/内部实现或已废除词汇。上述禁词以 [crates/workbench/src/launcher/tests.rs](crates/workbench/src/launcher/tests.rs) 的 `FORBIDDEN_PLAYER_JARGON`（12 项子串匹配）及 [App.test.tsx](App.test.tsx) 为自动校验源。
+- **技术词零泄露**：界面面向普通玩家，只陈述可感知的状态与动作；严禁出现 `GOOD`（含「GOOD 文件」「GOOD v3」等组合）、`GUID`、`goodKey`、`内部 ID`、`SQLite`、`DPAPI`、`按需懒加载`、`已缓存图片`、`离线占位`、`普通启动`、`补签`、`保底上限` 等开发/内部实现或已废除词汇。上述禁词由 [App.test.tsx](App.test.tsx) 与 `scripts/check-static.ps1` 在 TSX 文案与测试中自动校验。
 - **按钮动词化与确认弹窗结构**：
   - 按钮直接陈述动作对象（如「删除」「导入背包快照」「检查更新」），不写冗余「确认删除」；需要文件选择或二次输入时可配 `…`，弹窗内取消按钮统一写「取消」；
   - 确认弹窗标题以问句具名操作对象（如「确认删除 UID 123456789 的历史记录？」），正文只交代影响范围、不可逆后果与是否自动备份，不重复标题。
@@ -369,7 +370,7 @@ crates/workbench (页面装配、视图模型与业务状态；零裸颜色/零�
 
 ### 5. 图片/头像、数据可视化与系统通知
 
-- **图片与头像**：角色/物品头像保持固定宽高比容器避免加载抖动；圆形头像或徽标仅在 `crates/ui` 内通过 `rounded_full()` 封装；图片未下载或离线加载失败时显示中性底色/通用 SVG 占位，严禁向玩家展示「离线占位」「按需懒加载」等内部说明。
+- **图片与头像**：角色/物品头像保持固定宽高比容器避免加载抖动；圆形头像或徽标仅在 `ui/design/components.tsx` 的共享原语中封装；图片未下载或离线加载失败时显示中性底色/通用 SVG 占位，严禁向玩家展示「离线占位」「按需懒加载」等内部说明。
 - **数据可视化边界**：祈愿分布条按有利/中段/高水位固定消费 `METER_GOOD_FILL` / `METER_MID_FILL` / `METER_HIGH_FILL`；合辑/分组配色按索引顺序消费 `CATEGORY_PALETTE` 并配 `SOLID_BADGE_INK`，不得与星级稀有度色（`RARITY_*`）混用。
 - **Windows 系统通知（[ADR 0008](docs/adr/0008-role-data-notifications.md)）**：仅在用户开启角色实时便笺提醒时触发，文案直陈角色与当前阈值/状态（如洞天宝钱/树脂/探索派遣提醒），同事件周期内去重防刷屏，禁止发送广告、引导评分或非必要重复提示。
 
@@ -387,14 +388,14 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | **高频（100+ 次/天）** | 左侧主导航切换、设置页签切换、页面路由切换、列表筛选 | **0ms（即时切换）** |
 | **功能性数据** | 祈愿记录表、成就完成数、游玩时长条刷新与滚入复用行 | **0ms（不播放入场/刷新重播）** |
 | **中频（数十次/天）** | 按钮与列表行悬停浅底（≤ `120ms`）、按压微缩（`150ms`）、开关切换 | **≤ 150ms** 克制微反馈（只动色彩洗白或 `scale(0.97)`） |
-| **偶发浮层与布局变化** | 高危 `confirm_dialog`、触发源 Popover/Tooltip、Toast、用户主动收起侧栏 | **150–250ms**（弹窗/抽屉/Toast 例外上限 `350ms`，绝不超过 `400ms`，退场快于进场） |
+| **偶发浮层与布局变化** | 高危 `ConfirmDialog`、触发源 Popover/Tooltip、Toast、用户主动收起侧栏 | **150–250ms**（弹窗/抽屉/Toast 例外上限 `350ms`，绝不超过 `400ms`，退场快于进场） |
 | **罕见 / 首次时刻** | 首次初始化引导、关键完成里程碑反馈 | 可克制点缀，仍遵守时长上限与 `reduce_motion()` |
 
 ### 2. 时长、缓动与物理硬约束
 
 - **常规 UI `< 300ms`**：悬停着色 ≤ `120ms`（`MICRO_MS`），按压反馈 `100–160ms`（`PRESS_MS = 150ms`），Tooltip/小 Popover `125–200ms`（同组连续悬浮后续项跳过延迟与动画），下拉菜单 `150–220ms`，确认弹窗/抽屉常规 `200ms` 进 / `150ms` 出（例外上限 `350ms`，绝不超过 `400ms`），退场必须快于进场。
 - **禁用 `ease-in`**：进场与退场统一使用 `ease-out`（推荐强曲线 `cubic-bezier(0.23, 1, 0.32, 1)` 或软着陆 `cubic-bezier(0.22, 1, 0.36, 1)`）；同屏位移用 `ease-in-out`（`cubic-bezier(0.77, 0, 0.175, 1)`）；悬停着色用 `ease`；持续进度条用 `linear`。
-- **物理真实与 GPU 通道**：禁用 `scale(0)`——浮层统一从 `scale(0.95) + opacity: 0` 起步；Popover 锚定触发源角落，居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起等明确用户操作除外，可单次调用 `LayoutAnimation`）；动效状态必须在组件体创建一次，全局响应 `reduce_motion()`（全部退化为 `0ms` 即时切换）。标准时长与守卫集中在 [crates/ui/src/motion.rs](crates/ui/src/motion.rs)。
+- **物理真实与 GPU 通道**：禁用 `scale(0)`——浮层统一从 `scale(0.95) + opacity: 0` 起步；Popover 锚定触发源角落，居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起等明确用户操作除外）；全局响应 `reduceMotion()`（全部退化为 `0ms` 即时切换），时长与守卫见 `ui/design/components.tsx` 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)。
 
 ### 3. 工作台基线 Motion Inventory
 
@@ -408,7 +409,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 按钮 / 导航项 / 列表行悬停 | 数十次/天 | `<= 120ms` 微反馈 | 背景过渡到 `*_HOVER_BG`（`MICRO_MS = 120ms`），不放大卡片 | 即时切换 | 已实现（`button_surface` / `card_button` / `selectable_button` / `icon_button` 已接 `MICRO_MS`；侧栏与分段项保持 `0ms`） |
 | 主/次/危险/图标按钮按压反馈 | 数十次/天 | `120–160ms` | 整按钮 `scale(0.97)`（图标按钮 `0.95`），`PRESS_MS = 150ms` `ease_out` | `scale(1.0)` 即时响应 | 已实现（`button_surface` / `card_button` / `icon_button` / `selectable_button` 已接并守卫 `reduce_motion()`） |
 | 侧栏展开 ↔ 仅图标收起（`212 ↔ 72px`） | 偶发 | 仅用户手动触发时过渡 | 手动按钮触发单次 `LayoutAnimation`（`LAYOUT_MS = 200ms` `EaseInEaseOut`）；无视口自动折起 | `0ms` 即时跳变 | 已实现（`toggle_sidebar` 调用 `motion::animate_layout_once()`，守卫 `reduce_motion()`） |
-| 高危确认弹窗（`confirm_dialog`） | 偶发 | `200ms` 进 / `150ms` 出 | 遮罩 `DIALOG_BACKDROP.opacity(0.45)` 淡入 + 弹窗居中 `scale(0.95) -> 1.0` + `opacity`，`DIALOG_ENTER_MS = 200ms` `ease_out` | `0ms` / `ModalAnimation::None` | 已实现进场与 `reduce_motion()` 守卫；退场走平台关闭路径 |
+| 高危确认弹窗（`ConfirmDialog`） | 偶发 | `200ms` 进 / `150ms` 出 | 遮罩 `dialogBackdrop` 透明度 `0.45` 淡入 + 弹窗居中 `scale(0.95) -> 1.0` + `opacity`，`200ms` `ease-out` | `0ms` / `animation="none"` | 已实现进场与 `reduceMotion()` 守卫；退场走平台关闭路径 |
 | Tooltip / Popover / 菜单浮层 | 偶发 | `150ms` 进 / `120ms` 出 | Tooltip 首次延迟 `TOOLTIP_FIRST_DELAY_MS = 150ms`；Popover/菜单从触发源锚点 `scale(0.95)` + `4–8pt` 位移展开 | `0ms` 显隐 | 部分实现（`styled_tooltip` 已接 150ms 延迟与 `reduce_motion()`；Popover/菜单浮层动画待按需实现） |
 | 长任务 / 抓取 / 下载进度反馈 | 持续状态 | 明确进度语义 | `progress_bar` 宽度按真实进度更新（`linear`）或简洁状态文案内联更新，不使用全屏闪烁动效 | 静态文本与确定条直显 | 静态宽度直显，无过渡动画 |
 
@@ -418,24 +419,24 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 
 | 规则 | 要求（✓ DO / × DON'T） | 把关层级 |
 |---|---|---|
-| 颜色单源 | 只使用 [crates/ui/src/tokens.rs](crates/ui/src/tokens.rs) 语义令牌；禁止在业务文件中新建 `AdaptiveColor::rgb(...)`、禁止调用 `theme()`、禁止用纯黑 `#000000` / `black()`（仅 `DIALOG_BACKDROP` 定义豁免） | `scripts/check-static.ps1` 自动门禁 |
-| 间距与圆角 | 间距/内边距严格走 `4px` 网格（`0/1/2` 仅边线/微调）；容器圆角 ≤ `6px`（仅 `2/4/6` 常量与 `2/6` 字面量）；`rounded_full()` 仅限 `crates/ui` 共享原语 | `scripts/check-static.ps1` **部分自动**（自动拦截字面量 `.p/.px/.py/.gap(px(N))`、`.rounded(px(...))`、`.rounded_lg/xl/2xl` 与业务页 `.rounded_full()`；闭包/常量间距、`.m*`/`.w`/`.h`/`gap_N()` 靠代码评审） |
-| 选中态 | 选中只用 `NAV_ACTIVE_BG` / `NAV_ACTIVE_INK` 表面表达；禁止前缘竖条/单侧边框；声明 `selected` 无障碍状态 | 代码评审 + 截图审校 |
-| 字号与排版原语 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号；`crates/workbench` 禁止裸 `.text_size(px(...))` 与裸 `text(...)`；数字与统计列加 `.tabular_nums()`，中文不用负字距 | `scripts/check-static.ps1` 自动门禁（字面量字号、裸 `text(...)`、业务页 `.text_size(px(..))`）+ 代码评审（`.tabular_nums()` 与字距） |
-| 键盘与模态安全 | 所有按钮经 `genshin_go_ui::keyboard::register_button*` 注册，输入框经 `register_input` / `styled_input*` 注册；高危弹窗复用 `confirm_dialog`（或包在 `with_modal_scope` 内），`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1` 自动门禁（禁裸 `.on_press` / 裸 `input()` / `alert_dialog` / 无 `with_modal_scope` 的 `dialog()`）+ `genshin-go-ui` 单测 + [tests/.fixture/.windows](tests/.fixture/.windows) |
-| 对比度与非文本可见性 | 双主题文本/徽标 WCAG AA ≥ `4.5:1`，焦点环/开关/进度/状态点 WCAG 1.4.11 ≥ `3.0:1` | `crates/ui/src/tests.rs` 自动单测 + 截图审校 |
-| 视口、防拉伸与限宽 | 弹性节点加 `.min_w(px(0.0))`；一级内容走 3 档居中 `max_w`（`880/1120/1280`），覆盖 `760×600`、`1040×720` 与 `1920×1080` 最大化；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `LayoutHarness::assert_page_ui_contract`（含渲染期对比度、防按钮拉伸、限宽输入与 `1920×1080` 断言）+ [App.test.tsx](App.test.tsx) |
-| 防错原语与渐进披露 | 主/危险按钮禁止手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`；次按钮禁止重复包 `secondary_button_style`；明细/日历/历史列表默认折叠（`disclosure_section*`）；空闲态不显示「暂无…」`Notice::info`；列表条目遵守 3 级字号层级 | `scripts/check-static.ps1` 自动门禁 + `LayoutHarness` 列表层级契约 + 代码评审 |
-| 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduce_motion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 + `motion_tokens_stay_within_the_desktop_budget` 单测 |
+| 颜色单源 | 只使用 [ui/design/tokens.ts](ui/design/tokens.ts) 的 `p()` 语义令牌；禁止在业务 TSX 硬编码十六进制/`rgb()`/`hsl()` 颜色（`ui/design/tokens.ts` 的调色板定义除外） | `scripts/check-static.ps1` 自动门禁 |
+| 间距与圆角 | 间距/内边距严格走 `4px` 网格（`0/1/2` 仅边线/微调）；容器圆角 ≤ `6px`（仅 `2/4/6` 常量与 `2/6` 字面量）；胶囊 `999` 仅限 `ui/design/components.tsx` 共享原语 | `scripts/check-static.ps1` 自动门禁（拦截非 4px 间距、超 6px 圆角与共享原语外胶囊）+ 截图审校 |
+| 选中态 | 选中只用 `navActiveBg` / `navActiveInk` 表面表达；禁止前缘竖条/单侧边框；声明 `selected` 无障碍状态 | 代码评审 + 截图审校 |
+| 字号与排版原语 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号常量；数字与统计列使用 `fontVariant: ["tabular-nums"]`，中文不用负字距 | `scripts/check-static.ps1` 自动门禁（TSX 字号白名单与伪图标）+ 代码评审（等宽数字与字距） |
+| 键盘与模态安全 | 所有按钮复用 `Button` / `IconButton` 等共享原语；高危弹窗复用 `ConfirmDialog`，内容弹窗复用 `ContentDialog` / `ModalDialog`；`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1` 自动门禁（禁业务 TSX 直接 `AlertDialog` / `Dialog`）+ [.windows/*.test.tsx](.windows) Windows 键盘合同测试 |
+| 对比度与非文本可见性 | 双主题文本/徽标 WCAG AA ≥ `4.5:1`，焦点环/开关/进度/状态点 WCAG 1.4.11 ≥ `3.0:1` | `ui/design/tokens.ts` 调色板审校 + 双主题真实截图 |
+| 视口、防拉伸与限宽 | 弹性节点加 `flex: 1, minWidth: 0` / `flexWrap: "wrap"`；一级内容走 3 档居中 `CONTENT_*_MAX_WIDTH`（`880/1120/1280`），覆盖 `760×600`、`1040×720` 与 `1920×1080` 最大化；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `App.test.tsx` 多宽窄/双主题断言 + `.windows/*.test.tsx` + 真实截图 |
+| 防错原语与渐进披露 | 主/危险按钮使用 `Button variant` / `ConfirmDialog destructive`；明细/日历/历史列表默认折叠（`DisclosureSection`）；空闲态不渲染占位横幅；列表条目遵守 3 级字号层级 | `scripts/check-static.ps1` 自动门禁 + 代码评审 + 截图审校 |
+| 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduceMotion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 + 真实截图/交互验证 |
 | UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并逐张审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后输出 `1040×720`、`760×600` 与 `1920×1080` 双主题六视图截图） |
 
 ### 四步组件与页面核验闭环
 
-每次涉及 `crates/ui` 或 `crates/workbench` 的界面改动，均须走完以下核验闭环（仅跑无头单测不能证明视觉排版正确；完整快检与合并前全量验收命令见 [AGENTS.md](AGENTS.md)）：
+每次涉及 `ui/` 或 `ui/design/` 联动 `crates/workbench/src/` 原生桥接的界面改动，均须走完以下核验闭环（仅跑无头单测不能证明视觉排版正确；完整快检与合并前全量验收命令见 [AGENTS.md](AGENTS.md)）：
 
-1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 `theme()`、裸 `AdaptiveColor::rgb`、字面量字号/间距/圆角越界、业务页裸 `text()`/`input()`/`dialog()`、手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`、冗余 `secondary_button_style`、空闲「暂无…」`Notice::info`、裸 `.on_press` 与文档断链）。
-2. **设计系统单测**：`cargo test --locked -p genshin-go-ui`（验证双主题 WCAG AA 文本/徽标与 1.4.11 非文本对比度、按钮与输入框防拉伸、折叠区默认收起、roving focus 与安全弹窗焦点陷阱及归还）。
-3. **页面布局契约**：`cargo test --locked -p genshin-go-workbench --lib`（通过 `LayoutHarness::assert_page_ui_contract` 在空态与真实填充态下校验 `760×600` 窄窗、`1040×720` 宽窗、`1920×1080` 最大化视口、渲染期对比度、防按钮拉伸、限宽输入框、列表三层排版、展开/收起侧栏、双主题、玩家文案及 `test_id` 唯一性）。
+1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 TSX 颜色/字号/间距/圆角/伪图标逃逸、业务 TSX 直接 `AlertDialog`/`Dialog`、架构分层与文档断链）。
+2. **类型与桥接单测**：`nsh check` 与 `cargo test --locked --workspace --lib`（Rust/TSX 类型检查、`genshin-go/native` 桥接投影、核心领域与夹具契约）。
+3. **TSX 交互契约**：`nsh test` 与 `.windows/*.test.tsx`（覆盖 `1040×720` 宽窗、`760×600` 窄窗、`1920×1080` 最大化、双主题、键盘默认取消/焦点归还、玩家文案与 `testId` 稳定性；所有测试使用隔离 `GENSHIN_GO_DATA_DIR` / `APPDATA`）。
 4. **真机全视口有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow`、`light-max`、`dark-max` 六张截图（覆盖 `1040×720`、`760×600` 与 `1920×1080` 最大化视口；涉及侧栏或错误态时另行截图核验），对照本文档逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
 
 ---
@@ -445,5 +446,5 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 - **使用版本**：`agy-final-1`，老板于 2026-12-10 选定（agy 生成）。设计为紫蓝渐变圆角底 + 金色星环 + 白发蓝眼吉祥物，不重绘、不裁剪星环。
 - **权威源**：`docs/design/icons/app-icon-source.png` 是唯一权威设计源图（1024×1024 原图归档）；`docs/design/icons/app-icon-master.png`（683×683）是处理后母版；`docs/design/icons/app-icon.ico` 与 `app-icon-16.png`、`app-icon-24.png`、`app-icon-32.png`、`app-icon-48.png`、`app-icon-64.png`、`app-icon-128.png`、`app-icon-256.png` 是导出物，禁止手工编辑，改设计替换源图后重新导出。文件构成、处理方式与导出命令见 [docs/design/icons/README.md](docs/design/icons/README.md)。
 - **导出规则**：紧裁紫色圆角底至方框（不裁星环）；圆角外必须透明，不得带深色展示底或白底（避免黑角/白角）；边缘去混色并外延透明区前景色，缩放后不得有深色描边；ico 至少含 16 / 24 / 32 / 48 / 64 / 128 / 256。全部由 `docs/design/icons/export-icons.ps1` 从源图自动生成。
-- **接入位置**：打包 exe 图标走 `nsh.json` 的 `"icon"`（指向 `app-icon-master.png`）；`cargo run` 开发构建的窗口/任务栏图标走 `apps/desktop/src/main.rs` 的 `AppOptions.icon`（指向 `app-icon.ico`）。
-- **换图标同步清单**：替换 `app-icon-source.png` → 运行 `export-icons.ps1` → 确认 `nsh.json` 的 `"icon"` 仍指向母版（路径变化时同步修改；`main.rs` 按工作区布局查找 ico，仅当 ico 路径变化时同步）→ 重新打包并确认产物 exe 带图标（PowerShell `[System.Drawing.Icon]::ExtractAssociatedIcon`）→ 更新本节与 `docs/design/icons/README.md` 的版本与日期。
+- **接入位置**：开发运行与打包 exe 图标均由 `nsh.json` 的 `"icon"`（指向 `app-icon-master.png`）驱动；仓库不再保留独立 Rust `main.rs` 入口。
+- **换图标同步清单**：替换 `app-icon-source.png` → 运行 `export-icons.ps1` → 确认 `nsh.json` 的 `"icon"` 仍指向母版 → 重新打包并确认产物 exe 带图标（PowerShell `[System.Drawing.Icon]::ExtractAssociatedIcon`）→ 更新本节与 `docs/design/icons/README.md` 的版本与日期。

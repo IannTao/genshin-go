@@ -12,7 +12,7 @@ use crate::error_text::Notice;
 use crate::game_proxy::{
     AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess, GameProxyStatus,
 };
-use genshin_go_ui::tokens::Tone;
+use crate::tone::Tone;
 use nsh_core::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -365,7 +365,7 @@ const fn tone_key(tone: Tone) -> &'static str {
 }
 
 /// Installs the effect that forwards asynchronous plugin changes to the TSX
-/// listener. Call once while the embedded workbench component mounts.
+/// listener. Call once while the native bridge host mounts.
 pub(crate) fn mount_notifications() {
     let last = stored(Option::<PluginsSnapshot>::None);
     effect(move || {

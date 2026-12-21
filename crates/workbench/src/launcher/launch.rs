@@ -53,18 +53,6 @@ impl GameLauncher {
         }
     }
 
-    /// Renders the built-in packet capture sync status; hides itself while idle.
-    pub(super) fn status(&self) -> View {
-        #[cfg(target_os = "windows")]
-        {
-            self.capture.status()
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            view()
-        }
-    }
-
     /// Returns the built-in capture phase key and notice for the TSX bridge.
     pub(super) fn capture_snapshot(&self) -> (Option<Notice>, &'static str) {
         #[cfg(target_os = "windows")]

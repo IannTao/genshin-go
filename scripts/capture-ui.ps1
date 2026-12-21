@@ -123,9 +123,9 @@ $tsx = @"
 import { open, test } from "nsh/test";
 
 test("capture ui four-state screenshots", async () => {
-  // Open the TSX application entry (nsh.json has no Rust root, so "." is
-  // App.tsx): the shell and its embedded Rust pages mount once, and the
-  // viewport resizes the same visible window the screenshots capture.
+  // Open the production TSX application entry (nsh.json has no Rust root, so
+  // "." is App.tsx): the native BridgeHost performs the Ready handshake before
+  // AppShell mounts, and the viewport resizes that visible window for screenshots.
   const app = await open(".", { width: $WideWidth, height: $WideHeight, colorScheme: "light" });
   const targets: Array<{ key: string; nav: string; dir: string }> = $targetsJson;
   const seeded = $seededJs;

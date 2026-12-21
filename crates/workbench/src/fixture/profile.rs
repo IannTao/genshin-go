@@ -1,26 +1,19 @@
-//! TSX shell host for isolated owned-character profile interaction tests.
+//! Fixture host for isolated owned-character profile interaction tests.
 //!
 //! Seeds one UID with a roster, artifact warehouse and wear preset, and
 //! supplies a connected in-process proxy so preset editing, wear receipts and
 //! confirmation dialogs run end-to-end against the TSX profile page.
 
-use genshin_go_workbench::game_proxy::{
+use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
     WearCommand, WearReport, WearSlotReport, WearSlotStatus,
     protocol::{Artifact, ArtifactSlot},
 };
-use genshin_go_workbench::launcher::{
-    DesktopHost, NoopMiyoushePort, WorkbenchRuntime, install_fixture_runtime,
-};
-use genshin_go_workbench::local_db::{AppDataDir, LocalDb};
-use genshin_go_workbench::settings::Settings;
+use crate::launcher::{DesktopHost, NoopMiyoushePort, WorkbenchRuntime};
+use crate::local_db::{AppDataDir, LocalDb};
+use crate::settings::Settings;
 use nsh_core::prelude::*;
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    path::PathBuf,
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
 const SEED_UID: &str = "123450991";
 
@@ -152,16 +145,16 @@ fn fixture_root() -> PathBuf {
     std::env::temp_dir().join(name)
 }
 
-/// Props of the isolated TSX profile fixture host.
-#[derive(Clone, PartialEq, Props)]
-pub struct ProfileHostProps {
-    /// The TSX application shell rendered over the fixture runtime.
-    pub children: Prop<Children>,
+/// Events emitted by the isolated profile fixture host.
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum ProfileHostEvent {
+    /// The fixture runtime and bridges are installed.
+    Ready,
 }
 
-/// Isolated fixture host rendering the TSX shell with a seeded profile and proxy.
+/// Isolated fixture host installing a seeded profile and proxy runtime.
 #[component]
-pub fn ProfileHost(props: ProfileHostProps) -> impl IntoElement {
+pub fn ProfileHost(cx: Scope<ProfileHostEvent>) -> impl IntoElement {
     let app_data = match AppDataDir::new(fixture_root()) {
         Ok(app_data) => app_data,
         Err(error) => return view().child(text(format!("无法初始化测试数据目录：{error}"))),
@@ -176,8 +169,7 @@ pub fn ProfileHost(props: ProfileHostProps) -> impl IntoElement {
     }
     let db = LocalDb::open(app_data.clone());
     if let Ok(local_db) = &db
-        && let Err(error) =
-            genshin_go_workbench::profile_fixture_seed::seed_ui_profile(local_db, SEED_UID)
+        && let Err(error) = crate::profile_fixture_seed::seed_ui_profile(local_db, SEED_UID)
     {
         return view().child(text(format!("无法写入角色夹具：{error}")));
     }
@@ -190,10 +182,7 @@ pub fn ProfileHost(props: ProfileHostProps) -> impl IntoElement {
         game_proxy: Rc::new(ProfileProxy::new(SEED_UID)),
         settings,
     };
-    install_fixture_runtime(runtime);
+    crate::launcher::install_bridge_runtime(runtime);
+    effect(move || cx.emit(ProfileHostEvent::Ready));
     view()
-        .flex_1()
-        .min_h(px(0.0))
-        .min_w(px(0.0))
-        .child(props.children)
 }

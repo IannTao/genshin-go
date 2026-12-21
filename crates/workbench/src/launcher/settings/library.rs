@@ -7,7 +7,6 @@ use super::SettingsStore;
 use crate::encyclopedia::{Encyclopedia, RefreshOutcome, Source, Status};
 use crate::error_text::{Notice, danger, local_db};
 use crate::image_cache::{CacheLimit, ImageCache};
-use genshin_go_ui::keyboard::FocusHandle;
 use nsh_core::prelude::*;
 
 #[cfg(not(test))]
@@ -66,6 +65,7 @@ impl LibrarySnapshot {
         self.status = Some(next);
     }
 
+    #[cfg(test)]
     fn begin_confirm_reset(&mut self) -> bool {
         if self.confirming_reset {
             return false;
@@ -74,6 +74,7 @@ impl LibrarySnapshot {
         true
     }
 
+    #[cfg(test)]
     fn cancel_reset(&mut self) -> bool {
         if !self.confirming_reset {
             return false;
@@ -140,7 +141,6 @@ pub(super) struct LibraryController {
     limit: Signal<CacheLimit>,
     cache_message: Signal<Option<Notice>>,
     confirming_reset: Signal<bool>,
-    reset_handle: Signal<Option<FocusHandle>>,
 }
 
 impl LibraryController {
@@ -161,7 +161,6 @@ impl LibraryController {
             limit: signal(initial.limit),
             cache_message: signal(initial.cache_message),
             confirming_reset: signal(initial.confirming_reset),
-            reset_handle: signal(None),
         }
     }
 
@@ -211,20 +210,8 @@ impl LibraryController {
         self.cache_message
     }
 
-    pub(super) fn confirming_reset(&self) -> bool {
-        self.confirming_reset.get()
-    }
-
     pub(super) fn reset_enabled(&self) -> bool {
         reset_enabled_for(self.status.get().as_ref())
-    }
-
-    pub(super) fn set_reset_handle(&self, handle: Option<FocusHandle>) {
-        let _ = self.reset_handle.try_set(handle);
-    }
-
-    pub(super) fn reset_restore_target(&self) -> Option<FocusHandle> {
-        self.reset_handle.get_untracked()
     }
 
     pub(super) fn encyclopedia_version(&self) -> Option<String> {
@@ -276,20 +263,6 @@ impl LibraryController {
                 .is_ok_and(Encyclopedia::needs_refresh)
         {
             self.refresh();
-        }
-    }
-
-    pub(super) fn confirm_reset_encyclopedia(&self) {
-        let mut snapshot = self.snapshot();
-        if snapshot.begin_confirm_reset() {
-            self.apply_snapshot(snapshot);
-        }
-    }
-
-    pub(super) fn cancel_reset_encyclopedia(&self) {
-        let mut snapshot = self.snapshot();
-        if snapshot.cancel_reset() {
-            self.apply_snapshot(snapshot);
         }
     }
 

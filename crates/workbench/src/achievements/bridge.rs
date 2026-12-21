@@ -8,12 +8,12 @@ use super::{
     archive::{Archive, Record},
     store,
 };
+use crate::tone::Tone;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data},
     error_text::{Notice, danger},
     local_db::{ArchiveBucket, LocalDb},
 };
-use genshin_go_ui::tokens::Tone;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use std::{

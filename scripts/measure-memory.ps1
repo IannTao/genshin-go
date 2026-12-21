@@ -1,6 +1,6 @@
 #requires -Version 7.2
 param(
-    [string]$AppPath = (Join-Path $PSScriptRoot '..' 'target' 'release' 'nsh-app-genshin-go.exe'),
+    [string]$AppPath = '',
     [int]$Seconds = 15,
     [int]$IntervalMs = 250,
     [string]$Label = 'app',
@@ -27,6 +27,9 @@ $ErrorActionPreference = 'Stop'
 #   GENSHIN_GO_PLUGIN_CATALOG               repository fixture (no GitHub fetch)
 #   GENSHIN_GO_APP_UPDATE_AUTO_CHECK        off: no background update check
 $repository = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($AppPath)) {
+    throw '请用 -AppPath 指定 nsh package 生成的 Genshin-Go.exe（例如 <输出目录>\Genshin-Go\Genshin-Go.exe）'
+}
 $app = [IO.Path]::GetFullPath($AppPath)
 if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw "未找到应用：$app" }
 $archive = $null

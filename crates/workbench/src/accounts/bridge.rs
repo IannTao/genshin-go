@@ -16,8 +16,9 @@ use crate::launcher::MiyoushePort;
 use crate::local_db::LocalDb;
 use crate::profile::{Profile, validate_uid};
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
-use genshin_go_ui::tokens::Tone;
+use crate::tone::Tone;
 use nsh_core::prelude::*;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// Player-facing notice crossed to the TSX account page.
@@ -260,9 +261,26 @@ pub(crate) struct GameSignInSnapshot {
     pub rows: Vec<String>,
 }
 
+/// Sidebar account card state derived from the shared account session.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct SidebarSnapshot {
+    /// Display name for the saved account or active local space.
+    pub title: String,
+    /// Verified UID or account prompt line.
+    pub subtitle: String,
+    /// Semantic status tone key.
+    pub tone: String,
+    /// Short authorization and sign-in status title.
+    pub status_title: String,
+    /// Explanatory status subtitle.
+    pub status_subtitle: String,
+}
+
 /// Complete read model for the TSX account page.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub(crate) struct AccountSnapshot {
+    /// Sidebar account card projection.
+    pub sidebar: SidebarSnapshot,
     /// Header UID switcher and primary action state.
     pub header: HeaderSnapshot,
     /// QR authorization scan state.
@@ -299,7 +317,20 @@ pub(crate) struct AccountBridge {
 struct BridgeSlot(Option<AccountBridge>);
 
 #[derive(Clone, Default)]
-struct ListenerSlot(Option<Callback<AccountSnapshot>>);
+struct ListenerSlot(Vec<(u32, Callback<AccountSnapshot>)>);
+
+thread_local! {
+    static NEXT_LISTENER_TOKEN: Cell<u32> = const { Cell::new(1) };
+}
+
+/// Result of subscribing a listener; the token releases only this listener.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct AccountSubscription {
+    /// Subscription token required by `unsubscribe`.
+    pub token: u32,
+    /// Snapshot at subscription time.
+    pub snapshot: AccountSnapshot,
+}
 
 /// Native account service exposed to the TSX account page.
 #[module]
@@ -366,7 +397,24 @@ impl AccountBridge {
         let spaces = self.spaces_snapshot(&state);
         let community = self.community.card_state();
         let game = self.game.card_state();
+        let (tone, status_title, status_subtitle) =
+            overview::sidebar_auth_status(&state, &self.community, &self.game);
+        let cached_profile = self.overview.cached_profile_value();
+        let sidebar = SidebarSnapshot {
+            title: overview::account_display_name(
+                &state,
+                cached_profile.as_ref(),
+                self.overview.is_refreshing(),
+                "未登录账号",
+            ),
+            subtitle: overview::target_profile_uid(&state)
+                .map_or_else(|| "点击添加账号".to_owned(), |uid| format!("UID {uid}")),
+            tone: tone.to_owned(),
+            status_title: status_title.to_owned(),
+            status_subtitle: status_subtitle.to_owned(),
+        };
         AccountSnapshot {
+            sidebar,
             header,
             scan: scan_snapshot,
             message: self.controls.message.get().as_ref().map(notice_snapshot),
@@ -730,11 +778,11 @@ const fn tone_key(tone: Tone) -> &'static str {
 }
 
 /// Installs the effect that forwards asynchronous account changes to the TSX
-/// listener. Call once while the embedded workbench component mounts.
+/// listener. Call once while the native bridge host mounts.
 pub(crate) fn mount_notifications() {
     let last = stored(Option::<AccountSnapshot>::None);
     effect(move || {
-        let listener = global::<ListenerSlot>().get().0;
+        let listeners = global::<ListenerSlot>().get().0;
         let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
             return;
         };
@@ -747,8 +795,10 @@ pub(crate) fn mount_notifications() {
                 true
             }
         });
-        if changed && let Some(listener) = listener {
-            listener.post(snapshot);
+        if changed {
+            for (_, listener) in &listeners {
+                listener.post(snapshot.clone());
+            }
         }
     });
 }
@@ -778,9 +828,26 @@ impl NativeAccount {
     pub(crate) fn subscribe(
         listener: Callback<AccountSnapshot>,
         _cx: &mut ModuleCx,
-    ) -> AccountSnapshot {
-        global::<ListenerSlot>().set(ListenerSlot(Some(listener)));
-        current_snapshot()
+    ) -> AccountSubscription {
+        let token = NEXT_LISTENER_TOKEN.with(|next| {
+            let token = next.get();
+            next.set(token.wrapping_add(1).max(1));
+            token
+        });
+        let mut slot = global::<ListenerSlot>().get_untracked();
+        slot.0.push((token, listener));
+        global::<ListenerSlot>().set(slot);
+        AccountSubscription {
+            token,
+            snapshot: current_snapshot(),
+        }
+    }
+
+    /// Releases the listener registered under `token`.
+    pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
+        let mut slot = global::<ListenerSlot>().get_untracked();
+        slot.0.retain(|(id, _)| *id != token);
+        global::<ListenerSlot>().set(slot);
     }
 
     /// Toggles the inline UID management drawer.

@@ -1,5 +1,4 @@
 {
   "name": "Launcher fixture",
-  "rust": ".",
-  "root": "Fixture"
+  "rust": "."
 }

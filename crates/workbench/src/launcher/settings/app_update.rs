@@ -9,10 +9,9 @@ use crate::app_update::{
 };
 use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::UpdateChannel;
-use genshin_go_ui::keyboard::FocusHandle;
 use nsh_core::element::desktop::quit;
 use nsh_core::prelude::*;
-use std::{cell::Cell, future::Future, pin::Pin, rc::Rc, time::Duration};
+use std::{future::Future, pin::Pin, rc::Rc, time::Duration};
 
 /// Public release page offered when the app cannot install its own update.
 const APP_RELEASE_URL: &str = "https://github.com/IannTao/genshin-go/releases";
@@ -104,6 +103,7 @@ impl AppUpdateViewState {
         self.confirming_beta = false;
     }
 
+    #[cfg(test)]
     fn request_rollback(&mut self) {
         self.confirming_rollback = true;
     }
@@ -167,8 +167,6 @@ pub(super) struct AppUpdateController {
     store: SettingsStore,
     driver: Rc<dyn AppUpdateDriver>,
     state: Signal<AppUpdateViewState>,
-    beta_handle: Rc<Cell<Option<FocusHandle>>>,
-    rollback_handle: Rc<Cell<Option<FocusHandle>>>,
 }
 
 impl AppUpdateController {
@@ -193,8 +191,6 @@ impl AppUpdateController {
             store,
             driver,
             state,
-            beta_handle: Rc::new(Cell::new(None)),
-            rollback_handle: Rc::new(Cell::new(None)),
         }
     }
 
@@ -269,14 +265,6 @@ impl AppUpdateController {
         }
     }
 
-    pub(super) fn confirming_beta(&self) -> bool {
-        self.state.get().confirming_beta
-    }
-
-    pub(super) fn cancel_beta_switch(&self) {
-        self.modify(AppUpdateViewState::cancel_beta_switch);
-    }
-
     pub(super) fn confirm_beta_switch(&self) {
         self.modify(AppUpdateViewState::cancel_beta_switch);
         if self.store.update(|settings| {
@@ -284,14 +272,6 @@ impl AppUpdateController {
         }) {
             self.run_check(UpdateChannel::Beta, true);
         }
-    }
-
-    pub(super) fn beta_handle(&self) -> Rc<Cell<Option<FocusHandle>>> {
-        Rc::clone(&self.beta_handle)
-    }
-
-    pub(super) fn beta_restore_target(&self) -> Option<FocusHandle> {
-        self.beta_handle.get()
     }
 
     pub(super) fn check(&self) {
@@ -343,18 +323,6 @@ impl AppUpdateController {
         }
     }
 
-    pub(super) fn confirming_rollback(&self) -> bool {
-        self.state.get().confirming_rollback
-    }
-
-    pub(super) fn request_rollback(&self) {
-        self.modify(AppUpdateViewState::request_rollback);
-    }
-
-    pub(super) fn cancel_rollback(&self) {
-        self.modify(AppUpdateViewState::cancel_rollback);
-    }
-
     pub(super) fn confirm_rollback(&self) {
         self.modify(AppUpdateViewState::cancel_rollback);
         self.rollback();
@@ -377,14 +345,6 @@ impl AppUpdateController {
         let previous = state.update.previous_version.clone()?;
         state.update.rollback_path.as_ref()?;
         Some(previous)
-    }
-
-    pub(super) fn set_rollback_handle(&self, handle: Option<FocusHandle>) {
-        self.rollback_handle.set(handle);
-    }
-
-    pub(super) fn rollback_restore_target(&self) -> Option<FocusHandle> {
-        self.rollback_handle.get()
     }
 
     pub(super) fn open_release(&self, desktop: Option<&dyn DesktopHost>) {

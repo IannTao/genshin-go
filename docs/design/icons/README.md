@@ -42,4 +42,4 @@ Genshin-Go 桌面应用图标的源图与导出物。设计规范见 [DESIGN.md]
 ## 接入点
 
 - **打包 exe 图标**：`nsh.json` 的 `"icon"` 指向 `app-icon-master.png`；`nsh package --target windows` 据此生成包内 `nsh\icon.ico` 并把图标嵌入启动器 exe。
-- **开发构建窗口/任务栏图标**：`apps/desktop/src/main.rs` 的 `AppOptions.icon` 指向本目录的 `app-icon.ico`（按可执行文件与工作目录向上查找工作区根目录），覆盖 `cargo run` 直接编译运行的场景；打包后的 runner 走上一项，不依赖此路径。
+- **窗口/任务栏图标**：开发与打包均由 `nsh.json` 的 `"icon"` 驱动（`nsh run` / `nsh package`）；仓库不再保留独立 Rust `main.rs` 入口，`cargo run` 也不再是支持的启动方式。

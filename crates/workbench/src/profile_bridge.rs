@@ -503,6 +503,21 @@ fn element_label(value: &str) -> &str {
     }
 }
 
+const fn encyclopedia_element_label(
+    element: crate::encyclopedia::entities::Element,
+) -> &'static str {
+    use crate::encyclopedia::entities::Element;
+    match element {
+        Element::Pyro => "火",
+        Element::Hydro => "水",
+        Element::Anemo => "风",
+        Element::Electro => "雷",
+        Element::Dendro => "草",
+        Element::Cryo => "冰",
+        Element::Geo => "岩",
+    }
+}
+
 fn traveler_name(config_id: Option<&str>) -> &'static str {
     match config_id {
         Some("10000005") => "空",
@@ -538,7 +553,7 @@ fn describe(character: &Character, data: Option<&Data>) -> Description {
                 .zip(data)
                 .and_then(|(entry, data)| data.character(entry))
                 .and_then(|character| character.element)
-                .map(crate::encyclopedia::ui::element_label)
+                .map(encyclopedia_element_label)
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "未知".into());

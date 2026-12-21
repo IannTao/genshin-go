@@ -120,13 +120,13 @@ if ($usingDefaultEntry) {
         Pop-Location
     }
 } elseif (-not $NoBuild -and -not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
-    throw "未找到 worktree 构建产物：$Executable。请先运行 cargo build --locked -p nsh-app-genshin-go 或去掉 -NoBuild。"
+    throw "未找到 worktree 可执行文件：$Executable。请先构建目标可执行文件，或改用默认 TSX 入口（nsh run App.tsx）。"
 }
 if ($usingDefaultEntry -and $NoBuild) {
     Write-Host 'TSX 入口由 nsh run 按需构建；-NoBuild 仅用于 -Executable 覆盖'
 }
 if (-not $usingDefaultEntry -and -not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
-    throw "未找到 worktree 构建产物：$Executable。请先运行 cargo build --locked -p nsh-app-genshin-go 或去掉 -NoBuild。"
+    throw "未找到 worktree 可执行文件：$Executable。请先构建目标可执行文件，或改用默认 TSX 入口（nsh run App.tsx）。"
 }
 
 New-Item -ItemType Directory -Path $DataDir -Force | Out-Null

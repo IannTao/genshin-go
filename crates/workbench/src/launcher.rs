@@ -1,23 +1,11 @@
-//! Application boundary shared by the native root and the isolated test host.
+//! Shared desktop extensions, native service host, and application boundary.
 
-pub mod embedded;
-#[cfg(test)]
-#[path = "launcher/tests/fixtures.rs"]
-pub(crate) mod fixtures;
-mod home;
 pub(crate) mod home_game_bridge;
 mod launch;
-#[cfg(test)]
-#[path = "launcher/tests/page_harness.rs"]
-pub(crate) mod page_harness;
-#[cfg(test)]
-#[path = "launcher/presets/tests.rs"]
-mod presets;
 mod settings;
-pub(crate) mod sidebar;
-#[cfg(test)]
-mod tests;
-mod topbar;
+
+pub use home_game_bridge::NativeHomeGame;
+pub use settings::NativeSettings;
 
 use crate::error_text::{Notice, danger};
 use crate::game_install::{
@@ -28,26 +16,15 @@ use crate::game_proxy::{GameProxyAccess, GameProxyPort};
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use crate::settings::Settings;
-pub use embedded::{Workbench, WorkbenchEvent, WorkbenchProps};
-use genshin_go_core::settings::{OnCloseBehavior, WindowSettings};
-use genshin_go_ui::components::{action_button, hairline, vertical_hairline};
-use genshin_go_ui::icons;
-use genshin_go_ui::spacing::{CONTENT_MAX_WIDTH, CONTENT_NARROW_MAX_WIDTH, CONTENT_WIDE_MAX_WIDTH};
-use genshin_go_ui::tokens::{INK, PAPER};
-use genshin_go_ui::typography::control_text;
-use home::{DirectoryControls, game_management, home};
-pub use home_game_bridge::NativeHomeGame;
+use genshin_go_core::settings::OnCloseBehavior;
 use launch::GameLauncher;
-use nsh_core::desktop::{QuitMode, WindowAttributes, WindowKind};
+use nsh_core::desktop::{QuitMode, WindowAttributes};
 use nsh_core::element::desktop::{
     MenuItem, WindowRef, current_window, on_reopen, quit, set_quit_mode, set_tray, tray,
-    window as app_window,
 };
 use nsh_core::prelude::*;
-pub use settings::NativeSettings;
 use settings::SettingsBridge;
-use settings::{PreferencesController, SettingsRuntime, SettingsStore, settings_page};
-use sidebar::{AccountSidebarState, panel, panel_with_actions, sidebar};
+use settings::{SettingsRuntime, SettingsStore};
 use std::{
     future::Future,
     path::{Path, PathBuf},
@@ -55,25 +32,105 @@ use std::{
     rc::Rc,
     time::{Duration, SystemTime},
 };
-use topbar::topbar;
 
-#[cfg(feature = "fixture")]
-thread_local! {
-    static FIXTURE_RUNTIME: std::cell::RefCell<Option<WorkbenchRuntime>> =
-        const { std::cell::RefCell::new(None) };
+#[derive(Clone, PartialEq)]
+enum SavedDirectory {
+    Valid(PathBuf),
+    Invalid(PathBuf),
 }
 
-/// Installs the isolated fixture runtime used by embedded TSX workbench tests.
-#[cfg(feature = "fixture")]
-pub fn install_fixture_runtime(runtime: WorkbenchRuntime) {
-    FIXTURE_RUNTIME.with(|slot| *slot.borrow_mut() = Some(runtime));
+#[derive(Clone, PartialEq)]
+struct InstallationState {
+    directories: Vec<PathBuf>,
+    candidate: Option<PathBuf>,
+    saved: Option<SavedDirectory>,
+    message: Option<Notice>,
+    editing: bool,
 }
 
-#[cfg(feature = "fixture")]
-fn embedded_runtime() -> WorkbenchRuntime {
-    FIXTURE_RUNTIME
-        .with(|slot| slot.borrow().clone())
-        .unwrap_or_else(WorkbenchRuntime::native)
+impl InstallationState {
+    fn launch_directory(&self) -> Option<&Path> {
+        match &self.saved {
+            Some(SavedDirectory::Valid(path)) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn chosen_candidate(&self) -> Option<&Path> {
+        if let [only] = self.directories.as_slice() {
+            Some(only)
+        } else {
+            self.candidate.as_deref()
+        }
+    }
+}
+
+#[derive(Clone)]
+struct DirectoryControls {
+    desktop: Rc<dyn DesktopHost>,
+    settings: Settings,
+    state: Signal<InstallationState>,
+    picking: Signal<bool>,
+    launcher: GameLauncher,
+}
+
+impl DirectoryControls {
+    fn new(
+        desktop: Rc<dyn DesktopHost>,
+        settings: Settings,
+        state: Signal<InstallationState>,
+        launcher: GameLauncher,
+    ) -> Self {
+        Self {
+            desktop,
+            settings,
+            state,
+            picking: signal(false),
+            launcher,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignInOutcome {
+    Signed,
+    Pending,
+    Failed,
+}
+
+impl SignInOutcome {
+    fn from_flags(signed: bool, failed: bool) -> Self {
+        if signed {
+            Self::Signed
+        } else if failed {
+            Self::Failed
+        } else {
+            Self::Pending
+        }
+    }
+}
+
+/// Resolves the home sign-in badge and semantic tone from real sign-in outcomes.
+fn sign_in_badge(
+    account_bound: bool,
+    community: SignInOutcome,
+    game: SignInOutcome,
+) -> (&'static str, crate::tone::Tone) {
+    use crate::tone::Tone;
+    if !account_bound {
+        return ("未绑定米哈游账号", Tone::Neutral);
+    }
+    if community == SignInOutcome::Signed && game == SignInOutcome::Signed {
+        return ("双项已签到", Tone::Accent);
+    }
+    if community == SignInOutcome::Failed || game == SignInOutcome::Failed {
+        return ("签到异常", Tone::Danger);
+    }
+    if community == SignInOutcome::Pending && game == SignInOutcome::Pending {
+        ("今日待签到", Tone::Neutral)
+    } else {
+        ("部分已签到", Tone::Warning)
+    }
 }
 
 /// Represents an asynchronous directory selection result.
@@ -446,7 +503,7 @@ pub enum LoginItemState {
     Enabled,
     /// No login item starts this copy of the app.
     Disabled,
-    /// This run has no login item (development host, embedded view, or an unsupported platform).
+    /// This run has no login item (development host, native bridge host, or an unsupported platform).
     Unavailable,
 }
 
@@ -579,39 +636,6 @@ impl WorkbenchRuntime {
         self
     }
 }
-
-#[derive(Clone, PartialEq)]
-enum SavedDirectory {
-    Valid(PathBuf),
-    Invalid(PathBuf),
-}
-
-#[derive(Clone, PartialEq)]
-struct InstallationState {
-    directories: Vec<PathBuf>,
-    candidate: Option<PathBuf>,
-    saved: Option<SavedDirectory>,
-    message: Option<Notice>,
-    editing: bool,
-}
-
-impl InstallationState {
-    fn launch_directory(&self) -> Option<&Path> {
-        match &self.saved {
-            Some(SavedDirectory::Valid(path)) => Some(path),
-            _ => None,
-        }
-    }
-
-    fn chosen_candidate(&self) -> Option<&Path> {
-        if let [only] = self.directories.as_slice() {
-            Some(only)
-        } else {
-            self.candidate.as_deref()
-        }
-    }
-}
-
 fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> InstallationState {
     let mut state = InstallationState {
         directories: Vec::new(),
@@ -693,205 +717,6 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
     next.editing = false;
     let _ = state.try_set(next);
 }
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Page {
-    Home,
-    Game,
-    Account,
-    Profile,
-    #[cfg(target_os = "windows")]
-    Wishes,
-    #[cfg(target_os = "windows")]
-    Inventory,
-    #[cfg(target_os = "windows")]
-    Achievements,
-    Encyclopedia,
-    Plugins,
-    Settings,
-}
-
-#[derive(Clone, Copy)]
-struct PageMeta {
-    test_id: &'static str,
-    icon: &'static str,
-    label: &'static str,
-}
-
-impl Page {
-    const MAIN: &'static [Self] = &[
-        Self::Home,
-        Self::Game,
-        Self::Profile,
-        #[cfg(target_os = "windows")]
-        Self::Wishes,
-        #[cfg(target_os = "windows")]
-        Self::Inventory,
-        #[cfg(target_os = "windows")]
-        Self::Achievements,
-        Self::Encyclopedia,
-        Self::Plugins,
-    ];
-
-    fn meta(self) -> PageMeta {
-        match self {
-            Self::Home => PageMeta {
-                test_id: "nav-home",
-                icon: icons::HOME,
-                label: "首页",
-            },
-            Self::Game => PageMeta {
-                test_id: "nav-game",
-                icon: icons::GAMEPAD,
-                label: "游戏管理",
-            },
-            Self::Account => PageMeta {
-                test_id: "nav-account",
-                icon: icons::USER,
-                label: "账号管理",
-            },
-            Self::Profile => PageMeta {
-                test_id: "nav-profile",
-                icon: icons::USERS,
-                label: "已拥有角色",
-            },
-            #[cfg(target_os = "windows")]
-            Self::Wishes => PageMeta {
-                test_id: "nav-wishes",
-                icon: icons::SPARKLES,
-                label: "祈愿分析",
-            },
-            #[cfg(target_os = "windows")]
-            Self::Inventory => PageMeta {
-                test_id: "nav-inventory",
-                icon: icons::PACKAGE,
-                label: "背包仓库",
-            },
-            #[cfg(target_os = "windows")]
-            Self::Achievements => PageMeta {
-                test_id: "nav-achievements",
-                icon: icons::TROPHY,
-                label: "成就管理",
-            },
-            Self::Encyclopedia => PageMeta {
-                test_id: "nav-encyclopedia",
-                icon: icons::DATABASE,
-                label: "游戏资料库",
-            },
-            Self::Plugins => PageMeta {
-                test_id: "nav-plugins",
-                icon: icons::PUZZLE,
-                label: "插件管理",
-            },
-            Self::Settings => PageMeta {
-                test_id: "nav-settings",
-                icon: icons::SETTINGS,
-                label: "系统设置",
-            },
-        }
-    }
-
-    fn requires_desktop(self) -> bool {
-        matches!(self, Self::Home | Self::Game | Self::Plugins)
-    }
-
-    pub(crate) fn label(self) -> &'static str {
-        self.meta().label
-    }
-
-    /// Content shell max width tier for this page.
-    pub(super) const fn max_width(self) -> f32 {
-        match self {
-            Self::Settings => CONTENT_NARROW_MAX_WIDTH,
-            #[cfg(target_os = "windows")]
-            Self::Account
-            | Self::Wishes
-            | Self::Inventory
-            | Self::Achievements
-            | Self::Encyclopedia => CONTENT_WIDE_MAX_WIDTH,
-            #[cfg(not(target_os = "windows"))]
-            Self::Account | Self::Encyclopedia => CONTENT_WIDE_MAX_WIDTH,
-            _ => CONTENT_MAX_WIDTH,
-        }
-    }
-
-    /// 可选页面级副标题；仅在存在真实上下文补充（非复读导航项）时返回。
-    pub(crate) const fn subtitle(self) -> Option<&'static str> {
-        let _ = self;
-        None
-    }
-
-    /// Stable page key shared with the TSX shell navigation.
-    pub(crate) const fn key(self) -> &'static str {
-        match self {
-            Self::Home => "home",
-            Self::Game => "game",
-            Self::Account => "account",
-            Self::Profile => "profile",
-            #[cfg(target_os = "windows")]
-            Self::Wishes => "wishes",
-            #[cfg(target_os = "windows")]
-            Self::Inventory => "inventory",
-            #[cfg(target_os = "windows")]
-            Self::Achievements => "achievements",
-            Self::Encyclopedia => "encyclopedia",
-            Self::Plugins => "plugins",
-            Self::Settings => "settings",
-        }
-    }
-
-    /// Parses a page key from the TSX shell navigation.
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "home" => Some(Self::Home),
-            "game" => Some(Self::Game),
-            "account" => Some(Self::Account),
-            "profile" => Some(Self::Profile),
-            #[cfg(target_os = "windows")]
-            "wishes" => Some(Self::Wishes),
-            #[cfg(target_os = "windows")]
-            "inventory" => Some(Self::Inventory),
-            #[cfg(target_os = "windows")]
-            "achievements" => Some(Self::Achievements),
-            "encyclopedia" => Some(Self::Encyclopedia),
-            "plugins" => Some(Self::Plugins),
-            "settings" => Some(Self::Settings),
-            _ => None,
-        }
-    }
-}
-
-struct DesktopUi {
-    plugins: crate::plugins::PluginsSession,
-    directory: DirectoryControls,
-    install: Rc<InstallSession>,
-    #[cfg(target_os = "windows")]
-    playtime: crate::playtime::PlaytimeSession,
-}
-
-struct WorkbenchSession {
-    page: Signal<Page>,
-    appearance: PreferencesController,
-    local_db: Result<LocalDb, String>,
-    miyoushe: Rc<dyn MiyoushePort>,
-    profile: Signal<crate::profile::Profile>,
-    profile_error: Option<String>,
-    revisions: RoleDataRevisions,
-    community_sign_in: crate::community_sign_in::CommunitySignIn,
-    game_sign_in: crate::game_sign_in::GameSignIn,
-    account_controls: crate::accounts::AccountControls,
-    account_overview: crate::accounts::AccountOverviewSession,
-    settings: SettingsRuntime,
-    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    image_cache: Option<crate::image_cache::ImageCache>,
-    library: LibraryLinks,
-    desktop: Option<DesktopUi>,
-    desktop_host: Option<Rc<dyn DesktopHost>>,
-    game_proxy: GameProxyAccess,
-    #[cfg(target_os = "windows")]
-    auto_wear: crate::presets::auto_wear::AutoWearSession,
-}
-
 /// Runtime services shared by the encyclopedia page and the Settings library tab.
 #[derive(Clone)]
 struct LibraryServices {
@@ -921,75 +746,6 @@ fn open_library(app_data: &Result<AppDataDir, String>) -> Option<LibraryServices
         encyclopedia,
         image_cache: crate::image_cache::ImageCache::open(directory),
     })
-}
-
-#[derive(Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each field names one independent legacy page panel kept for the Rust root"
-)]
-struct BuildOptions {
-    /// When set, the legacy Rust encyclopedia panel is omitted and cross-page
-    /// library links route to the TSX page through this callback instead.
-    external_encyclopedia_open: Option<Rc<dyn Fn(crate::encyclopedia::EntryRef)>>,
-    /// Whether the legacy Rust Settings panel stays in the workbench; the TSX
-    /// shell renders Settings itself and consumes `settings_bridge` instead.
-    include_settings_page: bool,
-    /// Whether the legacy Rust Account panel stays in the workbench; the TSX
-    /// shell renders Account itself and consumes `account_bridge` instead.
-    include_account_page: bool,
-    /// Whether the legacy Rust Home and Game Management panels stay in the
-    /// workbench; the TSX shell renders them itself and consumes
-    /// `home_game_bridge` instead.
-    include_home_game_pages: bool,
-    /// Whether the legacy Rust wishes panel stays in the workbench; the TSX
-    /// shell renders wishes itself and consumes `wishes_bridge` instead.
-    include_wishes_page: bool,
-    /// Whether the legacy Rust Plugins panel stays in the workbench; the TSX
-    /// shell renders Plugins itself and consumes `plugins_bridge` instead.
-    include_plugins_page: bool,
-    /// Whether the legacy Rust inventory and achievements panels stay in the
-    /// workbench; the TSX shell renders both pages and uses their bridges instead.
-    embed_data_pages: bool,
-    /// Whether the legacy Rust Owned Character panel stays in the workbench;
-    /// the TSX shell renders it itself and consumes `profile_bridge` instead.
-    include_profile_page: bool,
-}
-
-struct LibraryLinks {
-    navigation: crate::encyclopedia::ui::Navigation,
-    open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
-    return_to: Rc<dyn Fn()>,
-}
-
-/// Creates the shared cross-page encyclopedia jump and return state.
-fn library_links(
-    page: Signal<Page>,
-    external: Option<Rc<dyn Fn(crate::encyclopedia::EntryRef)>>,
-) -> LibraryLinks {
-    let navigation = crate::encyclopedia::ui::Navigation {
-        pending: signal(None),
-        origin: signal(None),
-    };
-    let open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)> = match external {
-        Some(external) => Rc::new(move |_origin, entry| external(entry)),
-        None => Rc::new(move |origin, entry| {
-            navigation.origin.set(Some(origin));
-            navigation.pending.set(Some(entry));
-            page.set(Page::Encyclopedia);
-        }),
-    };
-    let return_to: Rc<dyn Fn()> = Rc::new(move || {
-        if let Some(origin) = navigation.origin.get_untracked() {
-            page.set(origin);
-        }
-        navigation.origin.set(None);
-    });
-    LibraryLinks {
-        navigation,
-        open,
-        return_to,
-    }
 }
 
 /// Whether this process is a run whose window lifecycle is the app's:
@@ -1074,117 +830,23 @@ fn start_app_update(
         crate::app_update::AppUpdateService::open(directory).ok()
     }
 }
+struct DesktopUi {
+    plugins: crate::plugins::PluginsSession,
+    directory: DirectoryControls,
+    install: Rc<InstallSession>,
+    #[cfg(target_os = "windows")]
+    playtime: crate::playtime::PlaytimeSession,
+}
 
-/// Renders the workbench shell as the app's main window.
+/// Installs the shared workbench services and native bridge projections.
 ///
-/// NSH 0.10.1's window model v2 leaves the app root as an invisible host: a plain
-/// root renders there but never shows a window. The app declares its real
-/// `main` window with [`app_window`] (TS `<Window id="main">`), which inherits
-/// `nsh.json` `"window"` through `Root::main_window` and shows once its first
-/// frame is drawn. Off desktops (headless tests) the same element renders its
-/// content inline, so callers keep one tree.
-#[must_use]
-pub fn launcher(runtime: WorkbenchRuntime) -> impl IntoElement {
-    let window_size = main_window_content_size(runtime.settings.snapshot().window_size());
-    app_window()
-        .id("main")
-        .kind(WindowKind::Normal)
-        .title("Genshin-Go")
-        .default_size(window_size)
-        .content(move || launcher_content(runtime.clone()))
-}
-
-/// Converts the saved window preference into the main window's opening size.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "窗口尺寸被限制在 16384 点以内，f32 可精确表示"
-)]
-fn main_window_content_size(window: WindowSettings) -> Size<Points> {
-    let window = window.clamped();
-    size(px(window.width as f32), px(window.height as f32))
-}
-
-/// Session services and page content shared by the Rust root and the TSX shell.
-struct BuiltWorkbench {
-    page: Signal<Page>,
-    appearance: PreferencesController,
-    account_sidebar: AccountSidebarState,
-    has_desktop: bool,
-    download_status: Option<View>,
-    content: View,
-    settings_bridge: Option<SettingsBridge>,
-    account_bridge: Option<crate::accounts::AccountBridge>,
-    home_game_bridge: Option<home_game_bridge::HomeGameBridge>,
-    #[cfg(target_os = "windows")]
-    wishes_bridge: Option<crate::wishes::bridge::WishesBridge>,
-    plugins_bridge: Option<crate::plugins::PluginsBridge>,
-    #[cfg(target_os = "windows")]
-    profile_bridge: Option<crate::profile_bridge::ProfileBridge>,
-}
-
-/// Renders the workbench content inside the declared main window.
-#[must_use]
-fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
-    let _keyboard = genshin_go_ui::keyboard::KeyboardFocus::install();
-    let BuiltWorkbench {
-        page,
-        appearance,
-        account_sidebar,
-        has_desktop,
-        download_status,
-        content,
-        settings_bridge: _,
-        account_bridge: _,
-        home_game_bridge: _,
-        #[cfg(target_os = "windows")]
-            wishes_bridge: _,
-        plugins_bridge: _,
-        #[cfg(target_os = "windows")]
-            profile_bridge: _,
-    } = build_workbench(
-        runtime,
-        BuildOptions {
-            include_settings_page: true,
-            include_account_page: true,
-            include_home_game_pages: true,
-            include_wishes_page: true,
-            include_plugins_page: true,
-            embed_data_pages: true,
-            include_profile_page: true,
-            ..BuildOptions::default()
-        },
-    );
-    view()
-        .flex_1()
-        .min_h(px(0.0))
-        .bg(PAPER)
-        .text_color(INK)
-        .child(topbar(appearance))
-        .child(hairline())
-        .child(
-            view()
-                .flex_1()
-                .min_h(px(0.0))
-                .flex_row()
-                .child(sidebar(
-                    page,
-                    appearance,
-                    has_desktop,
-                    download_status,
-                    &account_sidebar,
-                ))
-                .child(vertical_hairline())
-                .child(content),
-        )
-}
-
-/// Builds the shared workbench session, page signal, appearance and content.
-#[must_use]
+/// The bridge host calls this inside its component body so every bridge and
+/// notification effect is owned by the mounted TSX application.
 #[expect(
     clippy::too_many_lines,
-    reason = "one shell assembles the page signal, runtime adapters, and shared services"
+    reason = "one shell assembles the shared services, native bridges and notification effects"
 )]
-fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWorkbench {
+pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
     let WorkbenchRuntime {
         app_data,
         local_db,
@@ -1194,22 +856,12 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         settings: settings_module,
     } = runtime;
     let library = open_library(&app_data);
-    let embed_encyclopedia = options.external_encyclopedia_open.is_none();
-    let include_settings_page = options.include_settings_page;
-    let include_account_page = options.include_account_page;
-    let include_home_game_pages = options.include_home_game_pages;
-    let include_wishes_page = options.include_wishes_page;
-    let include_plugins_page = options.include_plugins_page;
-    let embed_data_pages = options.embed_data_pages;
-    let include_profile_page = options.include_profile_page;
-    let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
+    let mut settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
-    let settings = {
-        let mut settings = settings;
+    {
         let app_update = start_app_update(&app_data, &settings);
         settings.set_app_update(app_update);
-        settings
-    };
+    }
     if startup_behaviour_supported() {
         install_startup_behaviour(settings.store(), current_window());
     }
@@ -1219,10 +871,6 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         (services.encyclopedia.ok(), Some(services.image_cache))
     });
     crate::encyclopedia::bridge::install(encyclopedia.clone(), image_cache.clone());
-    // The native window opens after this first render commits, so mark it once
-    // the platform reports its state (it is shown by then), not before it has
-    // an HWND. `mark_current_main_window` defers the window calls to the UI
-    // thread from this engine-thread effect.
     #[cfg(target_os = "windows")]
     {
         let window = current_window();
@@ -1235,18 +883,6 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
             marked.set(true);
         });
     }
-    let page = signal(if desktop.is_some() {
-        Page::Home
-    } else {
-        Page::Account
-    });
-    let appearance = settings.preferences();
-    let library = library_links(page, options.external_encyclopedia_open);
-    let game_panel = element_ref();
-    let open_install = move || {
-        page.set(Page::Game);
-        game_panel.scroll_to_offset(px(0.0), false);
-    };
     let (profile, profile_error) = load_profile(local_db.as_ref());
     let revisions = RoleDataRevisions::new();
     #[cfg(target_os = "windows")]
@@ -1267,23 +903,15 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     #[cfg(target_os = "windows")]
     let playtime_db = local_db.clone();
     let desktop_host = desktop.clone();
-    let settings_bridge = if include_settings_page {
-        None
-    } else {
-        Some(SettingsBridge::new(settings.clone(), desktop_host.clone()))
-    };
+    let settings_bridge = SettingsBridge::new(settings.clone(), desktop_host.clone());
     #[cfg(target_os = "windows")]
-    let wishes_bridge = if include_wishes_page {
-        None
-    } else {
-        Some(crate::wishes::bridge::WishesBridge::new(
-            local_db.clone(),
-            profile,
-            revisions.wishes,
-            encyclopedia.clone(),
-            image_cache.clone(),
-        ))
-    };
+    let wishes_bridge = crate::wishes::bridge::WishesBridge::new(
+        local_db.clone(),
+        profile,
+        revisions.wishes,
+        encyclopedia.clone(),
+        image_cache.clone(),
+    );
     settings
         .preferences()
         .mount_startup_launch(desktop_host.clone());
@@ -1317,10 +945,6 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
             playtime,
         }
     });
-    let has_desktop = desktop_ui.is_some();
-    let download_status = desktop_ui
-        .as_ref()
-        .map(|ui| ui.install.sidebar_status(open_install));
     let injection_plugins = desktop_ui.as_ref().map(|ui| ui.plugins.clone());
     let agent_plugins = injection_plugins.clone();
     let game_proxy = GameProxyAccess::new(
@@ -1336,13 +960,9 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
                 .is_none_or(crate::plugins::PluginsSession::is_builtin_agent_enabled)
         }),
     );
-    let plugins_bridge = if include_plugins_page {
-        None
-    } else {
-        desktop_ui
-            .as_ref()
-            .map(|ui| crate::plugins::PluginsBridge::new(ui.plugins.clone(), game_proxy.clone()))
-    };
+    let plugins_bridge = desktop_ui
+        .as_ref()
+        .map(|ui| crate::plugins::PluginsBridge::new(ui.plugins.clone(), game_proxy.clone()));
     #[cfg(target_os = "windows")]
     let auto_wear = crate::presets::auto_wear::AutoWearSession::new(
         local_db.as_ref().ok().cloned(),
@@ -1359,166 +979,63 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         #[cfg(target_os = "windows")]
         image_cache.clone(),
     );
-    let account_sidebar = account_overview.sidebar_state(&community_sign_in, &game_sign_in);
-    let account_bridge = if include_account_page {
-        None
-    } else {
-        Some(crate::accounts::AccountBridge::new(
-            account_controls,
-            local_db.clone(),
-            Rc::clone(&miyoushe),
-            profile,
-            revisions,
-            account_overview.clone(),
-            community_sign_in.clone(),
-            game_sign_in.clone(),
-        ))
-    };
-    let home_game_bridge = if include_home_game_pages {
-        None
-    } else {
-        #[cfg(target_os = "windows")]
-        let bridge = home_game_bridge::HomeGameBridge::new(
-            desktop_ui.as_ref().map(|ui| ui.directory.clone()),
-            desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
-            profile,
-            community_sign_in.clone(),
-            game_sign_in.clone(),
-            game_proxy.clone(),
-            desktop_ui.as_ref().map(|ui| ui.playtime.clone()),
-            Some(auto_wear.clone()),
-        );
-        #[cfg(not(target_os = "windows"))]
-        let bridge = home_game_bridge::HomeGameBridge::new(
-            desktop_ui.as_ref().map(|ui| ui.directory.clone()),
-            desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
-            profile,
-            game_proxy.clone(),
-        );
-        Some(bridge)
-    };
+    let account_bridge = crate::accounts::AccountBridge::new(
+        account_controls,
+        local_db.clone(),
+        Rc::clone(&miyoushe),
+        profile,
+        revisions,
+        account_overview,
+        community_sign_in.clone(),
+        game_sign_in.clone(),
+    );
     #[cfg(target_os = "windows")]
-    let profile_bridge = if include_profile_page {
-        None
-    } else {
-        Some(crate::profile_bridge::ProfileBridge::new(
-            local_db.clone(),
-            profile,
-            profile_error.clone(),
-            revisions,
-            encyclopedia.clone(),
-            image_cache.clone(),
-            game_proxy.clone(),
-            auto_wear.clone(),
-        ))
-    };
-    let session = WorkbenchSession {
-        page,
-        appearance,
-        local_db,
-        miyoushe,
+    let home_game_bridge = home_game_bridge::HomeGameBridge::new(
+        desktop_ui.as_ref().map(|ui| ui.directory.clone()),
+        desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
+        profile,
+        community_sign_in.clone(),
+        game_sign_in.clone(),
+        game_proxy.clone(),
+        desktop_ui.as_ref().map(|ui| ui.playtime.clone()),
+        Some(auto_wear.clone()),
+    );
+    #[cfg(not(target_os = "windows"))]
+    let home_game_bridge = home_game_bridge::HomeGameBridge::new(
+        desktop_ui.as_ref().map(|ui| ui.directory.clone()),
+        desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
+        profile,
+        game_proxy.clone(),
+    );
+    #[cfg(target_os = "windows")]
+    let profile_bridge = crate::profile_bridge::ProfileBridge::new(
+        local_db.clone(),
         profile,
         profile_error,
         revisions,
-        community_sign_in,
-        game_sign_in,
-        account_controls,
-        account_overview,
-        settings,
-        encyclopedia,
-        image_cache,
-        library,
-        desktop: desktop_ui,
-        desktop_host,
-        game_proxy,
-        #[cfg(target_os = "windows")]
+        encyclopedia.clone(),
+        image_cache.clone(),
+        game_proxy.clone(),
         auto_wear,
-    };
-    let content = workbench_content(
-        session,
-        game_panel,
-        open_install,
-        WorkbenchContentOptions {
-            embed_encyclopedia,
-            include_settings_page,
-            include_account_page,
-            include_home_game_pages,
-            include_wishes_page,
-            include_plugins_page,
-            embed_data_pages,
-            include_profile_page,
-        },
     );
-    BuiltWorkbench {
-        page,
-        appearance,
-        account_sidebar,
-        has_desktop,
-        download_status,
-        content,
-        settings_bridge,
-        account_bridge,
-        home_game_bridge,
-        #[cfg(target_os = "windows")]
-        wishes_bridge,
-        plugins_bridge,
-        #[cfg(target_os = "windows")]
-        profile_bridge,
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the desktop pages render from the shared workbench services in one place"
-)]
-fn desktop_pages(
-    ui: &DesktopUi,
-    page: Signal<Page>,
-    appearance: PreferencesController,
-    game_panel: ElementRef,
-    open_install: impl Fn() + Copy + 'static,
-    profile: Signal<crate::profile::Profile>,
-    community_sign_in: &crate::community_sign_in::CommunitySignIn,
-    game_sign_in: &crate::game_sign_in::GameSignIn,
-    game_proxy: &GameProxyAccess,
-    #[cfg(target_os = "windows")] auto_wear: &crate::presets::auto_wear::AutoWearSession,
-) -> Vec<Scroll> {
+    settings_bridge.install();
+    settings::mount_notifications();
+    account_bridge.install();
+    crate::accounts::mount_notifications();
+    home_game_bridge.install();
+    home_game_bridge::mount_notifications();
     #[cfg(target_os = "windows")]
-    let playtime_summary = Some(ui.playtime.summary(move || page.set(Page::Game)));
-    #[cfg(not(target_os = "windows"))]
-    let playtime_summary = None::<View>;
-    vec![
-        panel_with_actions(
-            page,
-            Page::Home,
-            appearance,
-            || Some(action_button("管理游戏", move || page.set(Page::Game))),
-            || {
-                home(
-                    page,
-                    appearance,
-                    &ui.directory,
-                    &ui.install,
-                    profile,
-                    community_sign_in,
-                    game_sign_in,
-                    playtime_summary,
-                    open_install,
-                    game_proxy,
-                    #[cfg(target_os = "windows")]
-                    auto_wear,
-                )
-            },
-        ),
-        panel(page, Page::Game, appearance, || {
-            #[cfg(target_os = "windows")]
-            let playtime = Some(ui.playtime.section());
-            #[cfg(not(target_os = "windows"))]
-            let playtime = None::<View>;
-            game_management(&ui.directory, &ui.install, playtime)
-        })
-        .element_ref(&game_panel),
-    ]
+    {
+        wishes_bridge.install();
+        crate::wishes::bridge::mount_notifications();
+        profile_bridge.install();
+        profile_bridge.prime_cache();
+        crate::profile_bridge::mount_notifications();
+    }
+    if let Some(bridge) = plugins_bridge {
+        bridge.install();
+    }
+    crate::plugins::mount_notifications();
 }
 
 fn sign_in_sessions(
@@ -1533,309 +1050,6 @@ fn sign_in_sessions(
         crate::community_sign_in::CommunitySignIn::new(db.clone(), miyoushe, profile),
         crate::game_sign_in::GameSignIn::new(db.clone(), miyoushe, profile),
     )
-}
-
-#[derive(Clone, Copy)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "the content root toggles independent legacy page panels from one option set"
-)]
-struct WorkbenchContentOptions {
-    embed_encyclopedia: bool,
-    include_settings_page: bool,
-    include_account_page: bool,
-    include_home_game_pages: bool,
-    include_wishes_page: bool,
-    include_plugins_page: bool,
-    embed_data_pages: bool,
-    include_profile_page: bool,
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "the content root mounts every page panel from one shared workbench session"
-)]
-fn workbench_content(
-    session: WorkbenchSession,
-    game_panel: ElementRef,
-    open_install: impl Fn() + Copy + 'static,
-    options: WorkbenchContentOptions,
-) -> View {
-    let WorkbenchContentOptions {
-        embed_encyclopedia,
-        include_settings_page,
-        include_account_page,
-        include_home_game_pages,
-        include_wishes_page,
-        include_plugins_page,
-        embed_data_pages,
-        include_profile_page,
-    } = options;
-    let WorkbenchSession {
-        page,
-        appearance,
-        local_db,
-        miyoushe,
-        profile,
-        profile_error,
-        revisions,
-        community_sign_in,
-        game_sign_in,
-        account_controls,
-        account_overview,
-        settings: settings_runtime,
-        encyclopedia,
-        image_cache,
-        library,
-        desktop,
-        desktop_host,
-        game_proxy,
-        #[cfg(target_os = "windows")]
-        auto_wear,
-    } = session;
-    let account_db = local_db.clone();
-    let account_miyoushe = miyoushe.clone();
-    let account_error = profile_error.clone();
-    let header_db = local_db.clone();
-    let header_miyoushe = miyoushe.clone();
-    let header_overview = account_overview.clone();
-    let header_community = community_sign_in.clone();
-    let header_game = game_sign_in.clone();
-    let profile_db = local_db.clone();
-    #[cfg(target_os = "windows")]
-    let records = record_pages(
-        page,
-        appearance,
-        &local_db,
-        profile,
-        revisions,
-        encyclopedia.clone(),
-        image_cache.clone(),
-        miyoushe.clone(),
-        &library.open,
-        include_wishes_page,
-        embed_data_pages,
-    );
-    #[cfg(not(target_os = "windows"))]
-    let records: [Scroll; 0] = {
-        let _ = (local_db, miyoushe, include_wishes_page, embed_data_pages);
-        []
-    };
-    let settings = include_settings_page.then(|| {
-        panel(page, Page::Settings, appearance, move || {
-            settings_page(appearance, settings_runtime, desktop_host)
-        })
-    });
-    let mut root = view().test_id("launcher-content").flex_1().min_w(px(0.0));
-    if let Some(ui) = &desktop {
-        if include_home_game_pages {
-            root = root.children(desktop_pages(
-                ui,
-                page,
-                appearance,
-                game_panel,
-                open_install,
-                profile,
-                &community_sign_in,
-                &game_sign_in,
-                &game_proxy,
-                #[cfg(target_os = "windows")]
-                &auto_wear,
-            ));
-        }
-    } else {
-        let _ = (game_panel, open_install);
-    }
-    #[cfg(target_os = "windows")]
-    let has_desktop = desktop.is_some();
-    if include_account_page {
-        root = root.child(panel_with_actions(
-            page,
-            Page::Account,
-            appearance,
-            move || {
-                Some(crate::accounts::account_header_actions(
-                    account_controls,
-                    header_db,
-                    header_miyoushe,
-                    header_overview,
-                    &header_community,
-                    &header_game,
-                ))
-            },
-            || {
-                view().gap_4().child(account_error.map(control_text)).child(
-                    crate::accounts::account_page(
-                        account_controls,
-                        account_db,
-                        account_miyoushe,
-                        page,
-                        revisions,
-                        account_overview,
-                        &community_sign_in,
-                        &game_sign_in,
-                    ),
-                )
-            },
-        ));
-    } else {
-        let _ = (
-            account_controls,
-            header_db,
-            header_miyoushe,
-            header_overview,
-            header_community,
-            header_game,
-            account_db,
-            account_miyoushe,
-            account_error,
-            account_overview,
-        );
-    }
-    if include_profile_page {
-        root = root.child(profile_panel(
-            page,
-            appearance,
-            ProfilePageContext {
-                db: profile_db,
-                profile,
-                revisions,
-                error: profile_error,
-                encyclopedia: encyclopedia.clone(),
-                image_cache: image_cache.clone(),
-                library_open: library.open.clone(),
-                game_proxy: game_proxy.clone(),
-                #[cfg(target_os = "windows")]
-                auto_wear,
-                #[cfg(target_os = "windows")]
-                has_desktop,
-            },
-        ));
-    } else {
-        #[cfg(target_os = "windows")]
-        let _ = auto_wear;
-        let _ = (
-            profile_db,
-            profile,
-            revisions,
-            profile_error,
-            encyclopedia.clone(),
-            image_cache.clone(),
-            game_proxy.clone(),
-            #[cfg(target_os = "windows")]
-            has_desktop,
-        );
-    }
-    if include_plugins_page && let Some(ui) = desktop {
-        let plugin_proxy = game_proxy;
-        root = root.child(panel(page, Page::Plugins, appearance, move || {
-            crate::plugins::section(&ui.plugins, &plugin_proxy, move || {
-                matches!(page.get(), Page::Plugins | Page::Home)
-            })
-        }));
-    }
-    root = root.children(records.into_iter().map(IntoElement::into_element));
-    if embed_encyclopedia {
-        root = root.child(panel(page, Page::Encyclopedia, appearance, move || {
-            crate::encyclopedia::ui::section(
-                encyclopedia,
-                image_cache,
-                Rc::new(move || appearance.overview_columns()),
-                library.navigation,
-                library.return_to,
-            )
-        }));
-    }
-    match settings {
-        Some(settings) => root.child(settings),
-        None => root,
-    }
-}
-
-struct ProfilePageContext {
-    db: Result<LocalDb, String>,
-    profile: Signal<crate::profile::Profile>,
-    revisions: RoleDataRevisions,
-    error: Option<String>,
-    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    image_cache: Option<crate::image_cache::ImageCache>,
-    library_open: Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
-    game_proxy: GameProxyAccess,
-    #[cfg(target_os = "windows")]
-    auto_wear: crate::presets::auto_wear::AutoWearSession,
-    #[cfg(target_os = "windows")]
-    has_desktop: bool,
-}
-
-fn profile_panel(
-    page: Signal<Page>,
-    appearance: PreferencesController,
-    context: ProfilePageContext,
-) -> impl IntoElement {
-    let ProfilePageContext {
-        db: profile_db,
-        profile,
-        revisions,
-        error: profile_error,
-        encyclopedia,
-        image_cache,
-        library_open,
-        game_proxy,
-        #[cfg(target_os = "windows")]
-        auto_wear,
-        #[cfg(target_os = "windows")]
-        has_desktop,
-    } = context;
-    #[cfg(target_os = "windows")]
-    let roster_db = profile_db.clone();
-    #[cfg(target_os = "windows")]
-    let growth_db = profile_db.clone();
-    #[cfg(not(target_os = "windows"))]
-    let _ = (&profile_db, &revisions, &game_proxy);
-    #[cfg(target_os = "windows")]
-    let roster_encyclopedia = encyclopedia.clone();
-    #[cfg(target_os = "windows")]
-    let roster_image_cache = image_cache;
-    let open_library: Rc<dyn Fn(crate::encyclopedia::EntryRef)> =
-        Rc::new(move |entry| library_open(Page::Profile, entry));
-    let open_account: Rc<dyn Fn()> = Rc::new(move || page.set(Page::Account));
-    panel(page, Page::Profile, appearance, || {
-        #[cfg(target_os = "windows")]
-        let panels = Some(crate::profile::ProfilePanels {
-            roster: {
-                let open_home =
-                    has_desktop.then(|| Rc::new(move || page.set(Page::Home)) as Rc<dyn Fn()>);
-                let open_library = open_library.clone();
-                Box::new(move || {
-                    crate::roster::section(crate::roster::RosterContext {
-                        db: roster_db,
-                        profile,
-                        revision: revisions.roster,
-                        encyclopedia: roster_encyclopedia,
-                        image_cache: roster_image_cache,
-                        open_home,
-                        open_library,
-                        game_proxy,
-                        auto_wear,
-                    })
-                })
-            },
-            growth: Box::new(move || {
-                crate::growth::section(crate::growth::GrowthContext {
-                    db: growth_db,
-                    profile,
-                    plan_revision: revisions.growth,
-                    inventory_revision: revisions.inventory,
-                    encyclopedia,
-                    open_inventory: Rc::new(move || page.set(Page::Inventory)),
-                    open_library,
-                })
-            }),
-        });
-        #[cfg(not(target_os = "windows"))]
-        let panels = None::<crate::profile::ProfilePanels>;
-        crate::profile::spaces(profile, profile_error, panels, &open_account)
-    })
 }
 
 fn load_profile(
@@ -1854,92 +1068,4 @@ fn load_profile(
             )),
         ),
     }
-}
-
-#[cfg(target_os = "windows")]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one table lists the record pages sharing the workbench session"
-)]
-fn record_pages(
-    page: Signal<Page>,
-    appearance: PreferencesController,
-    local_db: &Result<LocalDb, String>,
-    profile: Signal<crate::profile::Profile>,
-    revisions: RoleDataRevisions,
-    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    image_cache: Option<crate::image_cache::ImageCache>,
-    miyoushe: Rc<dyn MiyoushePort>,
-    library_open: &Rc<dyn Fn(Page, crate::encyclopedia::EntryRef)>,
-    include_wishes_page: bool,
-    embed_data_pages: bool,
-) -> Vec<Scroll> {
-    let wishes_db = (*local_db).clone();
-    let wishes_encyclopedia = encyclopedia.clone();
-    let wishes_image_cache = image_cache.clone();
-    let wishes_library_open = {
-        let library_open = library_open.clone();
-        Rc::new(move |entry| library_open(Page::Wishes, entry))
-            as Rc<dyn Fn(crate::encyclopedia::EntryRef)>
-    };
-    let mut pages = Vec::with_capacity(3);
-    if include_wishes_page {
-        pages.push(panel(page, Page::Wishes, appearance, move || {
-            crate::wishes::section(crate::wishes::WishesContext {
-                db: wishes_db,
-                profile,
-                revision: revisions.wishes,
-                open_profile: Rc::new(move || page.set(Page::Account)),
-                overview_columns: Rc::new(move || appearance.wish_overview_columns()),
-                encyclopedia: wishes_encyclopedia,
-                image_cache: wishes_image_cache,
-                open_library: wishes_library_open,
-            })
-        }));
-    }
-    if embed_data_pages {
-        let inventory_db = (*local_db).clone();
-        let inventory_opened = signal(false);
-        effect(move || {
-            if page.get() == Page::Inventory {
-                inventory_opened.set(true);
-            }
-        });
-        let achievements_db = (*local_db).clone();
-        let inventory_image_cache = image_cache;
-        let inventory_encyclopedia = encyclopedia.clone();
-        let inventory_library_open = {
-            let library_open = library_open.clone();
-            Rc::new(move |entry| library_open(Page::Inventory, entry))
-                as Rc<dyn Fn(crate::encyclopedia::EntryRef)>
-        };
-        pages.push(panel(page, Page::Inventory, appearance, move || {
-            when(
-                move || inventory_opened.get(),
-                move || {
-                    crate::inventory::section(crate::inventory::InventoryContext {
-                        db: inventory_db.clone(),
-                        profile,
-                        revision: revisions.inventory,
-                        encyclopedia: inventory_encyclopedia.clone(),
-                        image_cache: inventory_image_cache.clone(),
-                        miyoushe: miyoushe.clone(),
-                        open_profile: Rc::new(move || page.set(Page::Account)),
-                        open_library: inventory_library_open.clone(),
-                    })
-                },
-            )
-        }));
-        pages.push(panel(page, Page::Achievements, appearance, move || {
-            crate::achievements::section(crate::achievements::AchievementsContext {
-                db: achievements_db,
-                profile,
-                revision: revisions.achievements,
-                is_narrow: Rc::new(move || appearance.narrow_content()),
-                open_profile: Rc::new(move || page.set(Page::Account)),
-                encyclopedia,
-            })
-        }));
-    }
-    pages
 }

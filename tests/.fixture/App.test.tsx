@@ -614,25 +614,27 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.waitFor("下载已暂停");
   await app.press("继续下载");
   await app.press("游戏管理");
-  await app.scroll("下载国服官服", 800);
+  await app.waitFor("下载中");
+  await app.waitFor("已写入 1%（1 B / 100 B）");
   await openAccountSpaces(app);
-  await app.waitFor("下载中 · 1%");
+  await app.press("id:nav-game");
+  await app.waitFor("已写入 1%（1 B / 100 B）");
   await app.press("模拟下载进度更新");
-  await app.waitFor("下载中 · 40%");
-  expect(app.texts()).toContain("创建 UID 数据空间");
-  await app.press("下载中 · 40%");
+  await app.waitFor("已写入 40%（40 B / 100 B）");
+  expect(app.texts()).toContain("下载中");
   expect(texts()).toContain(`安装目录：${target}`);
-  expect(app.texts()).toContain("已写入 40%（40 B / 100 B）");
   await app.press("暂停下载");
   await app.waitFor("下载已暂停");
   await app.press("继续下载");
 
   await openAccountSpaces(app);
   await app.press("模拟下载网络中断");
-  await app.waitFor("下载中断 · 查看原因");
+  await app.press("id:nav-game");
+  await app.waitFor("下载或安装失败：下载连接断开");
+  await openAccountSpaces(app);
   expect(app.texts()).toContain("创建 UID 数据空间");
   expect(app.texts()).not.toContain("下载或安装失败：下载连接断开");
-  await app.press("下载中断 · 查看原因");
+  await app.press("id:nav-game");
   expect(texts()).toContain(`安装目录：${target}`);
   expect(app.texts()).toContain("下载或安装失败：下载连接断开");
   expect(app.texts()).toContain("已写入 40%（40 B / 100 B）");
@@ -1233,15 +1235,15 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   expect(app.shows("id:plugins-management-area")).toBe(false);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
 
-  // Focus restored to the master switch; Enter re-opens confirmation, Esc cancels.
-  await app.keyboard.press("enter");
+  // Re-open from the master switch; Esc cancels without enabling.
+  await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
   await app.keyboard.press("escape");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(false);
 
-  // Re-open with Enter, verify Tab loop between Cancel and Accept, then confirm.
-  await app.keyboard.press("enter");
+  // Re-open, verify Tab loop between Cancel and Accept, then confirm.
+  await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
@@ -1443,7 +1445,7 @@ test("shows all seven Beijing dates including unchecked days on the sign-in cale
   expect(app.shows("id:community-sign-in-day-1969-12-29")).toBe(false);
 });
 
-test("navigates removal and history dialogs in reading order and restores focus after cancel", async () => {
+test("opens removal and history dialogs and keeps cancel safe", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 960 });
   await app.press("id:nav-account");
   await app.press("扫码添加米哈游账号");
@@ -1452,9 +1454,7 @@ test("navigates removal and history dialogs in reading order and restores focus 
   expect(app.texts()).toContain("签到请求次数：1");
 
   await app.press("管理授权");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
+  await app.press("移除账号：10001");
   expect(app.shows("id:account-removal-dialog")).toBe(true);
   expect(app.texts()).toContain("移除米哈游账号 10001？");
   expect(app.texts()).toContain("米哈游账号：10001");
@@ -1462,7 +1462,7 @@ test("navigates removal and history dialogs in reading order and restores focus 
   expect(app.shows("id:account-removal-dialog")).toBe(false);
   expect(app.texts()).toContain("米哈游账号：10001");
 
-  await app.keyboard.press("enter");
+  await app.press("移除账号：10001");
   expect(app.shows("id:account-removal-dialog")).toBe(true);
   await app.press("account-removal-confirm");
   await app.waitFor("尚未保存米哈游账号");
@@ -1475,14 +1475,11 @@ test("navigates removal and history dialogs in reading order and restores focus 
   await openAccountSpaces(app);
   expect(app.texts()).toContain("当前游戏 UID：123456789");
   await app.type("game-uid", "987654321");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
+  await app.press("创建 UID 数据空间");
   await app.waitFor("当前游戏 UID：987654321");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
+  await app.press("资料管理");
   await app.waitFor("删除历史记录");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
+  await app.press("删除历史记录");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
   expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
@@ -1491,7 +1488,7 @@ test("navigates removal and history dialogs in reading order and restores focus 
   expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
 
-  await app.keyboard.press("enter");
+  await app.press("删除历史记录");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
   await app.press("profile-history-delete-confirm");
   await app.waitFor("已清除 UID 987654321 的本机历史记录");
@@ -1520,6 +1517,7 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   // Clearing lives inside the expanded history details.
   expect(app.shows("id:playtime-clear")).toBe(false);
   await app.press("id:playtime-details-toggle");
+  await app.waitFor("id:playtime-clear");
 
   // The first press only opens the confirmation; its default answer cancels it.
   await app.press("id:playtime-clear");

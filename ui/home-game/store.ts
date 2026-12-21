@@ -34,7 +34,9 @@ export function createHomeGameController(active: () => boolean): HomeGameControl
     }
     let cancelled = false;
     let token: number | null = null;
+    let delivered = false;
     NativeHomeGame.subscribe((next: HomeGameSnapshot) => {
+      delivered = true;
       if (!cancelled && alive) {
         snapshot.set(next);
       }
@@ -45,7 +47,7 @@ export function createHomeGameController(active: () => boolean): HomeGameControl
           return;
         }
         token = subscription.token;
-        if (alive) {
+        if (!delivered && alive) {
           snapshot.set(subscription.snapshot);
         }
       })

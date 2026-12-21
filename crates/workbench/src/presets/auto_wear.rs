@@ -10,7 +10,6 @@ use crate::{
     game_proxy::{GameProxyAccess, WearReport, protocol::AgentEvent},
     local_db::LocalDb,
 };
-use genshin_go_ui::keyboard::FocusHandle;
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::prelude::*;
 use std::{
@@ -646,7 +645,6 @@ pub(crate) struct AutoWearSession {
     encyclopedia: Option<Encyclopedia>,
     state: Signal<GlobalAutoWear>,
     confirming: Signal<bool>,
-    switch_handle: Signal<Option<FocusHandle>>,
     error: Signal<Option<String>>,
     presets_revision: Signal<u64>,
     stopped: Rc<Cell<bool>>,
@@ -673,7 +671,6 @@ impl AutoWearSession {
             encyclopedia,
             state: signal(initial),
             confirming: signal(false),
-            switch_handle: signal(None),
             error: signal(initial_error),
             presets_revision: signal(0_u64),
             stopped: Rc::new(Cell::new(false)),
@@ -728,16 +725,6 @@ impl AutoWearSession {
     /// Returns the shared revision signal bumped after preset automation or auto wear updates.
     pub(crate) fn presets_revision(&self) -> Signal<u64> {
         self.presets_revision
-    }
-
-    /// Records the focus handle of the global switch so closing the modal restores focus.
-    pub(crate) fn set_switch_handle(&self, handle: Option<FocusHandle>) {
-        self.switch_handle.set(handle);
-    }
-
-    /// Returns the focus handle of the global switch.
-    pub(crate) fn switch_handle(&self) -> Option<FocusHandle> {
-        self.switch_handle.get_untracked()
     }
 
     /// Handles one click on the home global automatic wear switch.

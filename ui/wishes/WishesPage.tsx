@@ -957,11 +957,13 @@ export function WishesPage(props: WishesPageProps) {
 
   effect(() => {
     let active = true;
+    let delivered = false;
     subscribeWishes((next) => {
+      delivered = true;
       if (active) applySnapshot(next);
     })
       .then((initial) => {
-        if (active) applySnapshot(initial);
+        if (active && !delivered) applySnapshot(initial);
       })
       .catch(() => {});
     return () => {

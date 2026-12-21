@@ -2,30 +2,30 @@
 name: nsh
 description: >-
   Build, run, test, and package Native Shell (NSH 0.10.1) Rust desktop apps in Genshin-Go.
-  Use when editing nsh.json, apps/desktop, crates/ui, or crates/workbench, working with
-  nsh-core/nsh-base reactivity, native Rust views, styling, NSH tests, or NSH CLI tooling.
+  Use when editing nsh.json, ui/ TSX screens, apps/desktop, or crates/workbench native
+  extensions, working with native modules, fixture hosts, NSH tests, or NSH CLI tooling.
 metadata:
   source: longbridge/nsh
   commit: b799cb02bf7b01ffec81b2d2df6b42fee56f9b74
   nsh_version: "0.10.1"
-  tailored: pure-rust-cropped-tsx
+  tailored: tsx-ui-pure-rust-native
 ---
 
 # Native Shell (Rust Workspace — Genshin-Go)
 
-Genshin-Go is a pure Rust Native Shell (`nsh` `=0.10.1`) Windows desktop workbench built on `nsh-core` and `nsh-base`, rendered natively through platform views with no JavaScript UI layer.
+Genshin-Go is a Windows desktop workbench built on Native Shell (`nsh` `=0.10.1`). All screens live in TSX under `ui/`; Rust stays in domain/bridge crates (`crates/core`, `crates/workbench`, `apps/desktop`) and exposes strongly typed `genshin-go/native` modules and host components.
 
 ## Genshin-Go Project Overrides
 
 Apply these project rules ahead of any generic defaults in the bundled upstream references:
 
-1. **Pure Rust mode (`nsh.json` has `"rust": "apps/desktop", "root": "App"`)**: TSX application authoring docs (`tsx.md`, `tsx-recipe.md`, `mixed.md`) are intentionally removed. Keep all product UI and state in Rust; root [App.test.tsx](../../../App.test.tsx) and `tests/.fixture/` exist solely as `nsh test` integration harnesses.
-2. **Design System & Token Single Source**: [crates/ui](../../../crates/ui/README.md) (`genshin-go-ui`, our equivalent of NSH's `ui` design layer, with TSX sources under `ui/design/`) and [DESIGN.md](../../../DESIGN.md) own all semantic colors, 7-tier typography, `4px` spacing, `<= 6px` radii, keyboard registration, and shared controls.
-   - Import semantic colors from `genshin_go_ui::tokens` and use `nsh_core::prelude::dark()` as the single theme signal.
-   - Do **not** call NSH's default `theme()`, declare `AdaptiveColor::rgb(...)` outside `crates/ui/src/tokens.rs`, or write bare `.on_press(...)` in `crates/workbench` (`scripts/check-static.ps1` rejects all of them with zero allowlists).
+1. **TSX UI + pure Rust native extensions**: Root `App.tsx` forwards to `ui/App.tsx`; the repository root `nsh.json` declares `"rust": "apps/desktop"` with no Rust `"root"`. All TSX/TS sources live under `ui/` (tests under `tests/.fixture/` backing the root and fixture entries). Do not re-add `src/`, Rust view pages, or an embedded `Workbench` component.
+2. **Design System & Token Single Source**: [ui/design/tokens.ts](../../../ui/design/tokens.ts), [ui/design/typography.ts](../../../ui/design/typography.ts), [ui/design/spacing.ts](../../../ui/design/spacing.ts), [ui/design/components.tsx](../../../ui/design/components.tsx), [ui/design/icons.ts](../../../ui/design/icons.ts) and [DESIGN.md](../../../DESIGN.md) own all semantic colors, 7-tier typography, `4px` spacing, `<= 6px` radii, SVG icons, and shared controls.
+   - Read colors through `p()` from `ui/design/tokens.ts`; TSX color literals are allowed only in `ui/design/tokens.ts`.
+   - Do **not** hardcode colors, off-scale font sizes, non-4px spacing, oversized radii, Unicode pseudo-icons, or bypass `ConfirmDialog` / `ContentDialog` in business TSX (`scripts/check-static.ps1` rejects all with zero allowlists).
 3. **Sole UI Spec & Review Authority**: Follow [nsh-design-guides](../nsh-design-guides/SKILL.md) for layout, component choice, Motion Inventory (with frequency gate), accessibility, Finishing checklist, and Design review checklist. For design-direction exploration, optional side-by-side comparison, real-screenshot visual audit, and read-only review handoff, use [ui-design-workflow](../ui-design-workflow/SKILL.md); it adds no normative rules.
-4. **Windows Target & Project Gates**: Primary runtime is Windows Desktop (`apps/desktop`); keep `crates/ui` free of platform/OS/business dependencies. Use `./scripts/check-static.ps1`, `./scripts/check-windows.ps1 -Fast`, `./scripts/capture-ui.ps1`, and pre-merge `./scripts/check-windows.ps1`.
-5. **Tests Never Elevate**: Self-elevation (`runas` UAC helpers) is enabled only by real desktop entries (`main.rs` / `#[native_components(windows)]`), never by the `nsh test` headless runner; the root `App` also refuses debug builds without `GENSHIN_GO_DATA_DIR`. Keep `nsh test` and fixture runs under isolated temp data directories (`scripts/check-windows.ps1`) and never add a test path that enables real elevation or seeds `startup.launch_as_admin` in a real-host (`--target windows`) test.
+4. **Windows Target & Project Gates**: Primary runtime is Windows Desktop. `crates/core` must not depend on any `nsh-*` crate; `crates/workbench` owns pure Rust services, native bridge projections and `feature = "fixture"` offline hosts; `apps/desktop` only registers the native module and window startup options. Use `./scripts/check-static.ps1`, `./scripts/check-windows.ps1 -Fast`, `./scripts/capture-ui.ps1`, and pre-merge `./scripts/check-windows.ps1`.
+5. **Runtime Handshake, Isolation & Tests Never Elevate**: `ui/App.tsx` renders `BridgeHost` and mounts `AppShell` only after its `Ready` event; fixtures use the same `FixtureHost` / `ProfileHost` `Ready` handshake and a child owner disposed/recreated on reopen. Self-elevation (`runas` UAC helpers) is enabled only by real desktop entries (`#[native_components(windows)]` in `apps/desktop/src/lib.rs`), never by the `nsh test` headless runner; the root `App` also refuses debug builds without `GENSHIN_GO_DATA_DIR`. Keep `nsh test` and fixture runs under isolated temp data directories (`scripts/check-windows.ps1`) and never add a test path that enables real elevation or seeds `startup.launch_as_admin` in a real-host (`--target windows`) test.
 
 ## Rust Reference Map
 
@@ -46,7 +46,7 @@ For new modules or structural changes, scan `references/coding-guides.md`; for n
 
 | Section | Read when |
 | --- | --- |
-| Build the app's UI foundations before pages | Establishing or extending tokens, typography, and `crates/ui` controls |
+| Build the app's UI foundations before pages | Establishing or extending tokens, typography, and `ui/design/` TSX controls |
 | Make the common path inexpensive | Avoiding per-frame or per-keystroke allocations and rebuilds |
 | Architecture at a glance | Structuring stores, view models, and presentation layers |
 | Bootstrap and root ownership | App root, window bootstrap (`mount` / `AppOptions`) |
@@ -55,16 +55,16 @@ For new modules or structural changes, scan `references/coding-guides.md`; for n
 | State ownership | Draft signals, shared stores, controlled values, feedback loops |
 | Stable identity | Node identity, keys, `test_id` stability |
 | Rendering and composition | Dynamic visibility (`computed` + `hidden`) vs structural swaps |
-| Behavior and presentation boundary | What `nsh_base` owns vs what `crates/ui` styles |
-| Theme and styling | State styles, tokens, text sizes, borders (override `theme()` with `genshin_go_ui::tokens`) |
+| Behavior and presentation boundary | What `nsh/base` / `nsh` owns vs what `ui/design/` styles and what Rust bridges project |
+| Theme and styling | TSX state styles, `p()` tokens, 7 font tiers, 4px grid, <=6px radii |
 | Events, commands, and focus | Focus handles, modal focus scopes, shortcuts, overlay dismissal |
 | Async work and side effects | Async tasks, signals, cancellation, avoiding stale writes |
 | Layout, measurement, and scrolling | Flex shrink (`min_w(px(0.0))`), `Scroll` owners, viewport bounds |
 | Lists, tables, and large data | `list` virtualization, stateless cells, preserving scroll position |
 | Public API design | Props, builders, `#[non_exhaustive]` enums on shared UI controls |
-| Platform and capability boundaries | Keeping `crates/ui` pure while `apps/desktop` handles Windows options |
+| Platform and capability boundaries | Keeping `crates/core` nsh-free, `crates/workbench` pure services/bridges, and `apps/desktop` for native-module/Windows entry options |
 | File and naming conventions | Consistent naming for components, props, events, and states |
-| Testing strategy | `LayoutHarness`, `nsh_testing::Headless`, `App.test.tsx`, `nsh test --trace` |
+| Testing strategy | `nsh check`, root `App.test.tsx` / `.windows/*.test.tsx`, fixture `FixtureHost` / `ProfileHost`, `nsh test --trace` |
 | Performance rules | Measuring with trace before caching |
 | Common failure modes | Self-check before finishing |
 | Rules for coding agents | Always when editing NSH Rust UI |
@@ -74,13 +74,13 @@ For new modules or structural changes, scan `references/coding-guides.md`; for n
 ## Rust Non-Negotiables
 
 - **Never invent an NSH API**: Inspect the resolved `nsh-core` / `nsh-base` `0.10.1` crate source (`cargo metadata --format-version 1`) or call the `nsh` MCP `docs` tool before writing an element or style call. Fallback doc URLs: `https://nsh.dev/elements/{name}.md`, `https://nsh.dev/modules/{name}.md`, `https://nsh.dev/docs/{name}.md`.
-- **Components run once**: Pass closures or signals where a value updates (`text(move || format!("{}", count.get()))`). Snapshot values read once in a component body never refresh.
-- **One owner per state**: Keep transient UI state in the owning page/session and persistent domain state in core/store signals. Never duplicate `dark()` state.
-- **Compose from `crates/ui`**: Add missing variants, tokens, and controls to `crates/ui` first and compose workbench pages from them; never restyle primitives ad hoc in `crates/workbench`.
-- **Parts draw nothing until styled**: `nsh_base` provides unstyled behavior (switches, popovers, dialogs, inputs); style every visible part in `crates/ui` and inspect screenshots.
-- **Use semantic controls & stable mounts**: Wrap `nsh_base` controls instead of rebuilding popups or buttons from bare `view()`. Keep `input()` stably mounted (`computed` + `Styled::hidden`, never inside `dynamic` subscribed to `SignalEquals::Never`) so typing cannot drop characters.
-- **Keyboard & accessibility are mandatory**: Wire clickable controls with `genshin_go_ui::keyboard::register_button*`, wrap high-risk overlays with `confirm_dialog` / `with_modal_scope` (`Enter`/`Esc` default cancel + focus restoration), keep icon buttons labeled (`.label(...)` + `.tooltip(...)`), and use SVG icons rather than text characters.
-- **Virtualized lists for unbounded data**: Use virtualized lists for growable feeds/logs/tables; keep per-row state keyed by domain ID rather than local row signals.
+- **Components run once**: In TSX read signals inside JSX/reactive props or closures where a value updates; in Rust bridge/components pass closures or signals where a value updates. Snapshot values read once in a component body never refresh.
+- **One owner per state**: Keep transient UI state in the owning TSX page/session and persistent domain state in pure Rust services/signals; bridge snapshots are typed read models, not a second source of truth. Use one native subscription token per listener and release it in effect cleanup.
+- **Compose from `ui/design/`**: Add missing variants, tokens, and controls to `ui/design/` first and compose TSX pages from them; never restyle primitives ad hoc in a page.
+- **Use semantic TSX controls**: Prefer `Button`, `IconButton`, `ToggleSwitch`, `SegmentedControl`, `ModalDialog`, `ConfirmDialog`, `ContentDialog`, `Input` and `Scroll` from `nsh/base` / `ui/design/components.tsx` rather than raw views.
+- **Use semantic controls & stable mounts**: Keep TSX inputs mounted at a stable position and key reactive lists by domain identity; do not rebuild visible controls per keystroke.
+- **Keyboard & accessibility are mandatory**: Use `ConfirmDialog` for destructive actions (default focus on cancel, Tab trap, Escape/Enter default cancel, restore focus), keep icon buttons labeled with tooltip, expose roles/accessibility labels, and use SVG icons from `ui/design/icons.ts` rather than text characters.
+- **Virtualized lists for unbounded data**: Keep filters, pagination and row projections in Rust bridges (`PageWindow`, paged snapshots) and key TSX rows by domain IDs; never pass entire raw datasets into QuickJS.
 - **Decisions as props & motion discipline**: Pass behavioral flags (`disabled`, `close_on_escape`) upfront as props; honor `reduce_motion()` and [nsh-design-guides](../nsh-design-guides/SKILL.md) Motion Inventory + frequency gate.
 
 ## Verification Loop & Version Discipline
@@ -91,11 +91,12 @@ Keep `nsh-*` dependencies pinned at `=0.10.1` across workspace manifests (`scrip
 # During active Rust/UI iteration
 ./scripts/check-static.ps1
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib
+nsh check
+cargo test --locked --workspace --lib
 ./scripts/check-windows.ps1 -Fast
 
 # Real Windows 4-state UI screenshot inspection (when visual surface changes)
-./scripts/capture-ui.ps1 -Page <page>
+./scripts/capture-ui.ps1 -Seeded -Page <page>
 
 # Full pre-merge gate (includes static checks, tests, fixture, nsh check & nsh test)
 ./scripts/check-windows.ps1

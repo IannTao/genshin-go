@@ -1,9 +1,14 @@
 //! The TSX desktop workbench shell: hidden title bar, navigation rail,
-//! account card, global notification bar and the embedded Rust page host.
+//! account card, global notification bar and the routed TSX pages.
 
-import { Scroll, Text, View, colorScheme, setColorScheme, signal } from "nsh";
+import { Scroll, Text, View, colorScheme, effect, setColorScheme, signal } from "nsh";
 import { TitleBar, Tooltip, Button as BaseButton } from "nsh/base";
-import { Workbench } from "genshin-go/native";
+import {
+  NativeAccount,
+  NativeSettings,
+  type AccountSnapshot,
+  type SettingsSnapshot,
+} from "genshin-go/native";
 import {
   Avatar,
   Icon,
@@ -95,9 +100,12 @@ function focusRing() {
 
 function TopBar(props: {
   collapsed: boolean;
+  theme: ThemeKey;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
 }) {
+  const dark = () =>
+    props.theme === "dark" || (props.theme === "system" && colorScheme() === "dark");
   return (
     <TitleBar
       testID="launcher-topbar"
@@ -138,9 +146,9 @@ function TopBar(props: {
       <View style={{ flex: 1, minWidth: 0 }} />
       <IconButton
         testID="launcher-theme-toggle"
-        icon={colorScheme() === "dark" ? ICON_SUN : ICON_MOON}
-        label={colorScheme() === "dark" ? "切换浅色模式" : "切换深色模式"}
-        tooltip={colorScheme() === "dark" ? "切换浅色模式" : "切换深色模式"}
+        icon={dark() ? ICON_SUN : ICON_MOON}
+        label={dark() ? "切换浅色模式" : "切换深色模式"}
+        tooltip={dark() ? "切换浅色模式" : "切换深色模式"}
         onPress={props.onToggleTheme}
       />
     </TitleBar>
@@ -401,8 +409,6 @@ export function AppShell() {
   const page = signal<PageKey>("home");
   const collapsed = signal(false);
   const theme = signal<ThemeKey>("system");
-  const themeRequest = signal(0);
-  const sidebarRequest = signal(0);
   const account = signal<AccountSummary>({
     title: "未登录账号",
     subtitle: "点击添加账号",
@@ -414,7 +420,7 @@ export function AppShell() {
   const encyclopediaBrowse = createEncyclopediaBrowseState();
   const encyclopediaStack = signal<EncyclopediaRouteEntry[]>([]);
   const encyclopediaOrigin = signal<PageKey | null>(null);
-  const runtimeReady = signal(false);
+  const runtimeReady = signal(true);
 
   const navigate = (next: PageKey) => {
     if (page() !== next) {
@@ -492,23 +498,98 @@ export function AppShell() {
   };
   registerEncyclopediaNavigation(encyclopediaNavigation);
 
+  const applyAccount = (next: AccountSummary) => {
+    account.set(next);
+    const match = /^UID\s+(\d+)$/.exec(next.subtitle);
+    uid.set(match ? match[1] : null);
+  };
+
+  const applySettings = (next: SettingsSnapshot) => {
+    const nextTheme: ThemeKey =
+      next.general.theme === "light" || next.general.theme === "dark"
+        ? next.general.theme
+        : "system";
+    if (theme() !== nextTheme) {
+      theme.set(nextTheme);
+      setColorScheme(nextTheme);
+    }
+    if (collapsed() !== next.general.sidebarCollapsed) {
+      collapsed.set(next.general.sidebarCollapsed);
+    }
+  };
+
+  effect(() => {
+    let active = true;
+    let settingsToken: number | null = null;
+    let accountToken: number | null = null;
+    let settingsDelivered = false;
+    let accountDelivered = false;
+    const applyAccountSnapshot = (next: AccountSnapshot) => {
+      const sidebar = next.sidebar;
+      applyAccount({
+        title: sidebar.title,
+        subtitle: sidebar.subtitle,
+        tone: asTone(sidebar.tone),
+        statusTitle: sidebar.statusTitle,
+        statusSubtitle: sidebar.statusSubtitle,
+      });
+    };
+    NativeSettings.subscribe((next: SettingsSnapshot) => {
+      settingsDelivered = true;
+      if (active) applySettings(next);
+    })
+      .then((subscription) => {
+        if (!active) {
+          NativeSettings.unsubscribe(subscription.token);
+          return;
+        }
+        settingsToken = subscription.token;
+        if (!settingsDelivered) applySettings(subscription.snapshot);
+      })
+      .catch(() => {});
+    NativeAccount.subscribe((next: AccountSnapshot) => {
+      accountDelivered = true;
+      if (active) applyAccountSnapshot(next);
+    })
+      .then((subscription) => {
+        if (!active) {
+          NativeAccount.unsubscribe(subscription.token);
+          return;
+        }
+        accountToken = subscription.token;
+        if (!accountDelivered) applyAccountSnapshot(subscription.snapshot);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (settingsToken !== null) {
+        const token = settingsToken;
+        settingsToken = null;
+        NativeSettings.unsubscribe(token);
+      }
+      if (accountToken !== null) {
+        const token = accountToken;
+        accountToken = null;
+        NativeAccount.unsubscribe(token);
+      }
+    };
+  });
+
   const toggleSidebar = () => {
     const next = !collapsed();
     collapsed.set(next);
-    sidebarRequest.update((value) => value + 1);
+    NativeSettings.setSidebarCollapsed(next)
+      .then((snapshot: SettingsSnapshot) => applySettings(snapshot))
+      .catch(() => {});
   };
 
   const toggleTheme = () => {
     const next: ThemeKey = colorScheme() === "dark" ? "light" : "dark";
     theme.set(next);
     setColorScheme(next);
-    themeRequest.update((value) => value + 1);
-  };
-
-  const applyAccount = (next: AccountSummary) => {
-    account.set(next);
-    const match = /^UID\s+(\d+)$/.exec(next.subtitle);
-    uid.set(match ? match[1] : null);
+    NativeSettings.setTheme(next)
+      .then((snapshot: SettingsSnapshot) => applySettings(snapshot))
+      .catch(() => {});
   };
 
   return (
@@ -525,6 +606,7 @@ export function AppShell() {
       >
         <TopBar
           collapsed={collapsed()}
+          theme={theme()}
           onToggleSidebar={toggleSidebar}
           onToggleTheme={toggleTheme}
         />
@@ -548,92 +630,6 @@ export function AppShell() {
           >
             <GlobalNotificationBar />
             <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative" }}>
-              <View
-                testID="launcher-workbench-host"
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  left: 0,
-                  minHeight: 0,
-                  minWidth: 0,
-                  display: "flex",
-                  visibility:
-                    page() === "home" ||
-                    page() === "game" ||
-                    page() === "profile" ||
-                    page() === "settings" ||
-                    page() === "encyclopedia" ||
-                    page() === "account" ||
-                    page() === "wishes" ||
-                    page() === "plugins" ||
-                    page() === "inventory" ||
-                    page() === "achievements"
-                      ? "hidden"
-                      : "visible",
-                  pointerEvents:
-                    page() === "home" ||
-                    page() === "game" ||
-                    page() === "profile" ||
-                    page() === "settings" ||
-                    page() === "encyclopedia" ||
-                    page() === "account" ||
-                    page() === "wishes" ||
-                    page() === "plugins" ||
-                    page() === "inventory" ||
-                    page() === "achievements"
-                      ? "none"
-                      : "auto",
-                }}
-              >
-                <Workbench
-                  page={page()}
-                  theme={theme()}
-                  themeRequest={themeRequest()}
-                  sidebarCollapsed={collapsed()}
-                  sidebarRequest={sidebarRequest()}
-                  onPage={({ page: next }) => {
-                    if (next !== page() && next in PAGES) navigate(next as PageKey);
-                  }}
-                  onTheme={({ theme: next }) => {
-                    runtimeReady.set(true);
-                    if (next === "system" || next === "light" || next === "dark") {
-                      theme.set(next);
-                      setColorScheme(next);
-                    }
-                  }}
-                  onSidebar={({ collapsed: next }) => {
-                    runtimeReady.set(true);
-                    collapsed.set(next);
-                  }}
-                  onAccount={({
-                    title,
-                    subtitle,
-                    tone,
-                    statusTitle,
-                    statusSubtitle,
-                  }) => {
-                    runtimeReady.set(true);
-                    applyAccount({
-                      title,
-                      subtitle,
-                      tone: asTone(tone),
-                      statusTitle,
-                      statusSubtitle,
-                    });
-                  }}
-                  onEncyclopediaOpen={({ category, slug, name }) => {
-                    openEncyclopediaTarget(
-                      {
-                        category: category as LinkTarget["category"],
-                        slug,
-                      },
-                      { trailName: name },
-                    );
-                  }}
-                />
-              </View>
               <View
                 style={{
                   flex: 1,

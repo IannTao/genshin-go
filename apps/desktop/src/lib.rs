@@ -1,8 +1,8 @@
-//! Windows desktop entry point for Genshin-Go.
+//! Windows desktop extension crate for Genshin-Go.
 //!
-//! The shared UI and domain code lives in `genshin-go-workbench`; this crate
-//! owns the native entry surface (`nsh.json` `"rust"`) and the desktop process
-//! bootstrap.
+//! The shared services and native bridge entry points live in
+//! `genshin-go-workbench`; this crate owns the NSH native module surface
+//! (`nsh.json` `"rust"`) and the desktop process bootstrap.
 
 use genshin_go_workbench::settings::{
     DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
@@ -21,7 +21,7 @@ pub use genshin_go_workbench::prepare_desktop_host;
 #[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_instance;
 pub use genshin_go_workbench::{
-    App, NativeAccount, NativeHomeGame, NativePlugins, NativeSettings, Workbench,
+    BridgeHost, NativeAccount, NativeHomeGame, NativePlugins, NativeSettings,
 };
 
 /// The launcher's first window: the design's standard wide window
@@ -88,8 +88,7 @@ fn native(registry: &mut Registry) {
         registry.module::<genshin_go_workbench::NativeProfile>();
     }
     registry
-        .register::<App>()
-        .register::<Workbench>()
+        .register::<BridgeHost>()
         .module::<NativeSettings>()
         .module::<NativeAccount>()
         .module::<NativeHomeGame>()

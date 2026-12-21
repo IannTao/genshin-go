@@ -1041,11 +1041,13 @@ export function PluginsPage(props: {
 
   effect(() => {
     let active = true;
+    let delivered = false;
     NativePlugins.subscribe((next) => {
+      delivered = true;
       if (active) apply(next);
     })
       .then((initial) => {
-        if (active) apply(initial);
+        if (active && !delivered) apply(initial);
       })
       .catch(() => {});
     return () => {

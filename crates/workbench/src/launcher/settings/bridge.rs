@@ -18,10 +18,10 @@ use crate::app_update::UpdatePhase;
 use crate::error_text::Notice;
 #[cfg(target_os = "windows")]
 use crate::image_cache::CacheLimit;
+use crate::tone::Tone;
 use genshin_go_core::settings::{
     LogLevel, OnCloseBehavior, ThemePreference, UpdateChannel, WindowSettings,
 };
-use genshin_go_ui::tokens::Tone;
 use nsh_core::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -229,7 +229,20 @@ pub(crate) struct SettingsBridge {
 struct BridgeSlot(Option<SettingsBridge>);
 
 #[derive(Clone, Default)]
-struct ListenerSlot(Option<Callback<SettingsSnapshot>>);
+struct ListenerSlot(Vec<(u32, Callback<SettingsSnapshot>)>);
+
+thread_local! {
+    static NEXT_LISTENER_TOKEN: Cell<u32> = const { Cell::new(1) };
+}
+
+/// Result of subscribing a listener; the token releases only this listener.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct SettingsSubscription {
+    /// Subscription token required by `unsubscribe`.
+    pub token: u32,
+    /// Snapshot at subscription time.
+    pub snapshot: SettingsSnapshot,
+}
 
 /// Native settings service exposed to the TSX settings page.
 #[module]
@@ -321,11 +334,11 @@ impl SettingsBridge {
 }
 
 /// Installs the effect that forwards asynchronous settings changes to the TSX
-/// listener. Call once while the embedded workbench component mounts.
+/// listener. Call once while the native bridge host mounts.
 pub(crate) fn mount_notifications() {
     let last = stored(Option::<SettingsSnapshot>::None);
     effect(move || {
-        let listener = global::<ListenerSlot>().get().0;
+        let listeners = global::<ListenerSlot>().get().0;
         let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
             return;
         };
@@ -338,8 +351,10 @@ pub(crate) fn mount_notifications() {
                 true
             }
         });
-        if changed && let Some(listener) = listener {
-            listener.post(snapshot);
+        if changed {
+            for (_, listener) in &listeners {
+                listener.post(snapshot.clone());
+            }
         }
     });
 }
@@ -558,9 +573,26 @@ impl NativeSettings {
     pub(crate) fn subscribe(
         listener: Callback<SettingsSnapshot>,
         _cx: &mut ModuleCx,
-    ) -> SettingsSnapshot {
-        global::<ListenerSlot>().set(ListenerSlot(Some(listener)));
-        current_snapshot()
+    ) -> SettingsSubscription {
+        let token = NEXT_LISTENER_TOKEN.with(|next| {
+            let token = next.get();
+            next.set(token.wrapping_add(1).max(1));
+            token
+        });
+        let mut slot = global::<ListenerSlot>().get_untracked();
+        slot.0.push((token, listener));
+        global::<ListenerSlot>().set(slot);
+        SettingsSubscription {
+            token,
+            snapshot: current_snapshot(),
+        }
+    }
+
+    /// Releases the listener registered under `token`.
+    pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
+        let mut slot = global::<ListenerSlot>().get_untracked();
+        slot.0.retain(|(id, _)| *id != token);
+        global::<ListenerSlot>().set(slot);
     }
 
     /// Native settings service action returning the resulting snapshot.

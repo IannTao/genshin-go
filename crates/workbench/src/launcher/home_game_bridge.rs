@@ -7,7 +7,7 @@
 //! active page listener; page switches or component teardown unsubscribe with
 //! a matching token so stale callbacks never leak or overwrite newer state.
 
-use super::home::{DirectoryControls, SignInOutcome, sign_in_badge};
+use super::{DirectoryControls, SignInOutcome, sign_in_badge};
 use super::{DirectoryPurpose, SavedDirectory, find_installations, select};
 use crate::error_text::{Notice, NoticeSnapshot, danger, tone_key};
 #[cfg(not(target_os = "windows"))]
@@ -501,7 +501,7 @@ impl HomeGameBridge {
 
 /// Forwards changed snapshots to the active page listener.
 ///
-/// Called once from the embedded workbench component so the effect is owned by
+/// Called once from the native bridge host so the effect is owned by
 /// the mounted workbench and disposed with it.
 pub(crate) fn mount_notifications() {
     let last = stored(Option::<HomeGameSnapshot>::None);

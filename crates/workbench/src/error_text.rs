@@ -1,9 +1,9 @@
-//! Player-facing notice and error helpers shared by workbench pages.
+//! Player-facing notice and error helpers shared by native bridges.
 
-use genshin_go_ui::components::{alert_banner, alert_banner_with_id};
-use genshin_go_ui::tokens::Tone;
+use crate::tone::Tone;
 use nsh_core::prelude::*;
 
+pub(crate) use crate::tone::tone_key;
 pub(crate) use genshin_go_core::player_error::{io, json, local_db};
 
 /// One page-level status message paired with its semantic tone.
@@ -54,7 +54,7 @@ impl Notice {
     /// Projects this notice to the typed TSX bridge shape.
     pub(crate) fn snapshot(&self) -> NoticeSnapshot {
         NoticeSnapshot {
-            tone: tone_key(self.tone).to_owned(),
+            tone: crate::tone::tone_key(self.tone).to_owned(),
             message: self.text.clone(),
         }
     }
@@ -67,42 +67,6 @@ pub(crate) struct NoticeSnapshot {
     pub tone: String,
     /// Player-facing message shown in an alert banner.
     pub message: String,
-}
-
-/// Maps a semantic notice tone to its TSX tone key.
-pub(crate) const fn tone_key(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Neutral => "neutral",
-        Tone::Accent => "accent",
-        Tone::Warning => "warning",
-        Tone::Danger => "danger",
-    }
-}
-
-/// Renders a [`Notice`] through the shared alert banner primitive.
-pub(crate) fn notice_banner(notice: &Notice) -> View {
-    alert_banner(notice.tone, notice.text.clone())
-}
-
-/// Renders a [`Notice`] with an explicit test identifier.
-pub(crate) fn notice_banner_with_id(test_id: &'static str, notice: &Notice) -> View {
-    alert_banner_with_id(test_id, notice.tone, notice.text.clone())
-}
-
-/// Renders an optional structured notice through the shared alert banner.
-pub(crate) fn status_notice(message: Signal<Option<Notice>>) -> impl IntoElement {
-    dynamic(move || message.get().as_ref().map(notice_banner))
-}
-
-/// Renders an optional structured notice inside a stable test identifier wrapper.
-pub(crate) fn status_notice_with_id(
-    test_id: &'static str,
-    message: Signal<Option<Notice>>,
-) -> impl IntoElement {
-    dynamic(move || {
-        let banner = message.get().as_ref().map(notice_banner);
-        view().test_id(test_id).child(banner)
-    })
 }
 
 /// Wraps a message with the danger tone and redacts local-storage internals.
@@ -139,7 +103,7 @@ pub(crate) fn sanitize(message: &str) -> String {
             .any(|marker| detail.contains(marker))
     {
         log::warn!("已隐藏技术错误细节：{detail}");
-        return format!("{prefix}。");
+        return format!("{prefix}：");
     }
     message.to_owned()
 }
@@ -150,18 +114,18 @@ mod tests {
 
     #[test]
     fn danger_hides_technical_tails_and_storage_internals() {
-        let notice = danger("导入失败：os error 5");
-        assert_eq!(notice.text, "导入失败。");
+        let notice = danger("保存失败：os error 5");
+        assert_eq!(notice.text, "保存失败：");
         assert_eq!(notice.tone, Tone::Danger);
 
-        let locked = danger("本机 SQLite 操作失败：database is locked");
+        let locked = danger("读取 SQLite 数据失败：database is locked");
         assert!(locked.text.contains("本机数据读写失败"));
     }
 
     #[test]
     fn sanitize_keeps_player_copy_and_hides_technical_tails() {
-        assert_eq!(sanitize("加载失败：connection reset"), "加载失败。");
-        assert_eq!(sanitize("导出失败：HTTP 500"), "导出失败。");
+        assert_eq!(sanitize("保存失败：connection reset"), "保存失败：");
+        assert_eq!(sanitize("保存失败：HTTP 500"), "保存失败：");
         assert_eq!(sanitize("祈愿记录格式无效"), "祈愿记录格式无效");
     }
 

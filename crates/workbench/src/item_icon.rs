@@ -12,11 +12,7 @@ use crate::encyclopedia::{
     Category, Data, EntryRef,
     entities::{ArtifactSet, Character},
 };
-use crate::image_cache::{ImageCache, ImageCategory, ImageElement, Placeholder};
-use genshin_go_ui::components::{IconSize, icon_svg};
-use genshin_go_ui::tokens::{BORDER, CONTROL, MUTED_INK};
-use nsh_core::element::{ImageSrc, image};
-use nsh_core::prelude::*;
+use crate::image_cache::{ImageCategory, ImageElement, Placeholder};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -470,92 +466,6 @@ fn normalize_lookup(value: &str) -> String {
         .filter(|character| character.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
-}
-
-/// One asynchronous image slot that renders a cached official image once
-/// loaded and a fixed-size neutral Lucide placeholder while loading or on
-/// failure, so card and row heights never change.
-pub(crate) struct IconSlot<'a> {
-    pub(crate) images: Option<&'a ImageCache>,
-    pub(crate) url: Option<String>,
-    pub(crate) placeholder: Placeholder,
-    pub(crate) fallback_icon: &'static str,
-    pub(crate) size: f32,
-    pub(crate) test_id: String,
-    pub(crate) image_test_id: Option<String>,
-    pub(crate) placeholder_test_id: Option<String>,
-}
-
-impl IconSlot<'_> {
-    /// Builds the reactive slot view.
-    pub(crate) fn view(self) -> View {
-        let Self {
-            images,
-            url,
-            placeholder,
-            fallback_icon,
-            size,
-            test_id,
-            image_test_id,
-            placeholder_test_id,
-        } = self;
-        let cached = signal(None::<ImageSrc>);
-        match (images, url) {
-            (Some(cache), Some(url)) => {
-                let cache = cache.clone();
-                spawn(async move {
-                    if let Some(path) = cache.load(&url, placeholder).await.cached_path() {
-                        cached.set(Some(ImageSrc::from(path.to_string_lossy().into_owned())));
-                    }
-                });
-            }
-            (None, Some(_)) => log::debug!("图片缓存不可用，显示中性占位图：{test_id}"),
-            (_, None) => log::warn!("条目缺少官方图标映射，显示中性占位图：{test_id}"),
-        }
-        let image_id = image_test_id.unwrap_or_else(|| format!("{test_id}-image"));
-        let placeholder_id =
-            placeholder_test_id.unwrap_or_else(|| format!("{test_id}-placeholder"));
-        let icon_size = if size >= 48.0 {
-            IconSize::Large
-        } else if size >= 32.0 {
-            IconSize::Medium
-        } else {
-            IconSize::Small
-        };
-        view()
-            .test_id(&test_id)
-            .flex_shrink(0.0)
-            .w(px(size))
-            .h(px(size))
-            .child(dynamic(move || {
-                if let Some(src) = cached.get() {
-                    image(src)
-                        .test_id(&image_id)
-                        .w(px(size))
-                        .h(px(size))
-                        .rounded(px(6.0))
-                        .overflow_hidden()
-                        .into_element()
-                } else {
-                    view()
-                        .test_id(&placeholder_id)
-                        .w(px(size))
-                        .h(px(size))
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(6.0))
-                        .bg(CONTROL)
-                        .border_1()
-                        .border_color(BORDER)
-                        .child(
-                            icon_svg(fallback_icon, icon_size)
-                                .flex_shrink_0()
-                                .text_color(MUTED_INK),
-                        )
-                        .into_element()
-                }
-            }))
-    }
 }
 
 #[cfg(test)]

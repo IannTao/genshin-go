@@ -7,7 +7,7 @@ description: >-
   规范与验收清单仍以 DESIGN.md 和 nsh-design-guides 为准；不用于纯业务逻辑、无界面变化的整理或已点名改法的日常小修。
 metadata:
   research_source: oil-oil/oil-ui @ 456e6cf29db8a19c5d709aaedd8f11e5b03448c0 (MIT, research only; rules rewritten for Genshin-Go/NSH, no third-party files copied)
-  companions: DESIGN.md, nsh-design-guides, nsh, crates/ui
+  companions: DESIGN.md, nsh-design-guides, nsh, ui/design
 ---
 
 # UI Design Workflow（方向 → 对比 → 实现 → 真实截图审计）
@@ -18,10 +18,10 @@ metadata:
 
 | 来源 | 负责什么 | 本 skill 如何服从 |
 | --- | --- | --- |
-| [DESIGN.md](../../../DESIGN.md) + [crates/ui/README.md](../../../crates/ui/README.md) | 双主题语义令牌、7 档桌面字号、`4px` 网格、`<= 6px` 圆角、纯平 `1px` 发丝边、UX 五态与组件边界 | 只从 `genshin_go_ui::{tokens, spacing, typography, keyboard, components}` 组合，不发明新数值 |
+| [DESIGN.md](../../../DESIGN.md) + [ui/design/tokens.ts](../../../ui/design/tokens.ts) + [ui/design/components.tsx](../../../ui/design/components.tsx) | 双主题语义令牌、7 档桌面字号、`4px` 网格、`<= 6px` 圆角、纯平 `1px` 发丝边、UX 五态与组件边界 | 只从 `ui/design/{tokens.ts, spacing.ts, typography.ts, components.tsx, icons.ts}` 组合，不发明新数值 |
 | [GLOSSARY.md](../../../GLOSSARY.md) | 规范中文玩家用语与排除词 | 方向卡文案、空态/错误与评审发现都引用规范名称 |
 | [nsh-design-guides](../nsh-design-guides/SKILL.md) | 唯一 UI 规范、[motion-gate.md](../nsh-design-guides/references/motion-gate.md) 动效频率闸门、Accessibility / Finishing / Design review 清单 | 清单逐组收口；动效只按频率闸门裁剪，不按本 skill 加戏 |
-| [nsh](../nsh/SKILL.md) | 纯 Rust NSH API、组件与测试写法 | 实现与测试查它 |
+| [nsh](../nsh/SKILL.md) | TSX 界面、原生桥接与 NSH CLI 写法 | 实现与测试查它 |
 | 本 skill | 设计方向探索、按需并排对比、真实截图视觉审计、独立评审交接与防 AI 模板感检查 | 冲突时不得覆盖以上任何来源；发现规范文档与实现不一致时按优先级执行并显式上报 |
 
 ## 何时使用（任务分流）
@@ -32,7 +32,7 @@ metadata:
 | 只说过“不好看 / 太挤 / 再精致点 / 像模板”，没点名改哪里 | 不走小修路径：先按“六行方向卡”写明症状对应的可见决定，再进入对应流程 |
 | 新页面、整页改版、明显重构主任务路径 | 写方向卡 → 默认自主选 1 个方向（或按用户已确认方向）→ 实现 → 真实截图审计 → 有隔离子 Agent 时派一轮独立评审 |
 | 用户明确要求比较方向或版式 | 在方向卡基础上叠加“并排方向对比”；用户从文字选定则不做对比画面 |
-| 存量页加功能或局部优化 | 不重新决定品牌与色板；先读相邻页面与共享原语，保留既有骨架，从 `crates/ui` 源头修偏差，留基线截图对比 |
+| 存量页加功能或局部优化 | 不重新决定品牌与色板；先读相邻页面与共享原语，保留既有骨架，从 `ui/design/` 源头修偏差，留基线截图对比 |
 | 只读评审现有界面 | 只交付证据、诊断与建议，不改代码、不生成新方向、不进入修正循环 |
 | 发现几份设计文档打架或文档与代码对不上 | 列出冲突交给用户裁决，不擅自合并改写；本仓库按 DESIGN.md 的权威顺序先落地并说明 |
 | 纯业务逻辑、无界面变化的整理、营销官网/移动端/Web 前端 | 不使用本 skill；转对应工程流程或 `nsh-design-guides` 的既有范围 |
@@ -53,7 +53,7 @@ metadata:
    | 简洁 | 密度档位 + 删掉哪些解释、重复状态或卡片层，保留哪些任务必需信息 |
    | 克制 | 强调色/语义色占比上限，动效幅度与频率闸门结论 |
 
-5. **字体、色彩、主视觉**：不选新字族或新色板——固定使用 [crates/ui/src/typography.rs](../../../crates/ui/src/typography.rs) 的 7 档字号与系统无衬线回退、[crates/ui/src/tokens.rs](../../../crates/ui/src/tokens.rs) 的双主题语义令牌、[crates/ui/src/icons.rs](../../../crates/ui/src/icons.rs) 的 Lucide `stroke-width=2` 图标；主视觉来自真实产品内容或数据卡片，不用生图插画、emoji、字符或彩色装饰图标壳。需要新语义角色时先在 `crates/ui` 加令牌/原语并补 `crates/ui/src/tests.rs`，同步 DESIGN.md，再回页面用。
+5. **字体、色彩、主视觉**：不选新字族或新色板——固定使用 [ui/design/typography.ts](../../../ui/design/typography.ts) 的 7 档字号与系统无衬线回退、[ui/design/tokens.ts](../../../ui/design/tokens.ts) 的双主题语义令牌、[ui/design/icons.ts](../../../ui/design/icons.ts) 的 Lucide `stroke-width=2` 图标；主视觉来自真实产品内容或数据卡片，不用生图插画、emoji、字符或彩色装饰图标壳。需要新语义角色时先在 `ui/design/` 加令牌/原语并补对应 TSX 测试或视觉证据，同步 DESIGN.md，再回页面用。
 6. **动效与状态**：在 DESIGN.md §07 / [motion-gate.md](../nsh-design-guides/references/motion-gate.md) 的 Motion Inventory 登记本次交互并通过频率闸门（键盘、100+/天、功能数据 `0ms`；中频微反馈 `<= 160ms`；偶发浮层 `150–250ms`、退场快于进场、`ease-out`、`reduce_motion()`）；同时列清五态（空 / 加载 / 正常 / 部分成功降级 / 错误）与适用的桌面专项态（首次未配置、需管理员、只读、数据过期）。
 
 **方向对比不是换品牌主题**：工作台的方向只在**页面骨架、信息分组与层级、密度、主操作路径、渐进披露与文案结构**上拉开；色板、字号、图标库、双主题和平面发丝边对所有候选固定不变。落地页那套“每个方向换字体/色相家族/材质引擎/生图主视觉”的做法不适用于本项目。
@@ -67,28 +67,29 @@ metadata:
 
 ## 3. 实现：用共享原语，靠结构而不是装饰
 
-动手前读最近页面的实现与 `crates/ui` 原语；缺变体先扩 `crates/ui` 并补单测，不在业务页拼样式。以下为高频检查点（完整规则见 [DESIGN.md](../../../DESIGN.md) §05/§06/§08 与 [nsh-design-guides](../nsh-design-guides/SKILL.md)）：
+动手前读最近页面的实现与 `ui/design/` 原语；缺变体先扩 `ui/design/` 并补测试，不在业务页拼样式。以下为高频检查点（完整规则见 [DESIGN.md](../../../DESIGN.md) §05/§06/§08 与 [nsh-design-guides](../nsh-design-guides/SKILL.md)）：
 
-- **页面骨架**：一级页用 `panel` / `panel_with_actions` 与三档 `max_w`（`CONTENT_NARROW_MAX_WIDTH = 880` / `CONTENT_MAX_WIDTH = 1120` / `CONTENT_WIDE_MAX_WIDTH = 1280`，`1920×1080` 最大化不整行拉伸）；独立动作放 `action_row()` / `form_stack()`，绝不让按钮或输入框铺满整行；输入按语义用 `search_input` / `uid_input` / `path_input` / `compact_input` 限宽。
-- **主次与选择**：`primary_button*` / `danger_button*` 不要手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`；次按钮不重复包 `secondary_button_style`；选中只用 `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` 表面并声明 `selected`，禁止前缘竖条或单侧边框。
-- **信息密度**：历史明细、近 7 日/月历记录、大量校验项默认收进 `disclosure_section*`（`default_open: false`）；列表行遵守 `item_title` → `muted_text` → `meta_text` 三层；数字/时间/UID/统计加 `.tabular_nums()`；空闲无事直接返回 `None`，不渲染 `Notice::info("暂无…")`，不写复读副标题或第二条状态行。
-- **弹性与 DPI**：`flex_1` / `flex_row` 内文本或容器补 `.min_w(px(0.0))` 或 `.flex_wrap()`；长路径/长名称给完整内容入口；兼容 Windows `100% / 125% / 150%` 文本缩放，不写死截断中文的窄宽度。
-- **令牌与对比度**：只用 `crates/ui/src/tokens.rs` 语义令牌，不调用 `theme()`、不写裸 `AdaptiveColor::rgb(...)`、不用 `#000000` / `black()` 或以颜色作唯一状态提示；纯平 `1px BORDER` 分层、无 `drop-shadow`、容器圆角 `<= 6px`；纯图标按钮走 `icon_button` 并带 `.label(...)` + `.tooltip(...)`，所有可点击元素经 `keyboard::register_button*` 或共享原语。
+- **页面骨架**：TSX 一级页用带 `launcher-page-shell` 的居中滚动容器与三档 `CONTENT_*_MAX_WIDTH`（`CONTENT_NARROW_MAX_WIDTH = 880` / `CONTENT_MAX_WIDTH = 1120` / `CONTENT_WIDE_MAX_WIDTH = 1280`，`1920×1080` 最大化不整行拉伸）；独立动作放 `ActionRow`，绝不让按钮或输入框铺满整行；输入按语义限宽。
+- **主次与选择**：主操作复用 `ui/design/components.tsx` 的 `Button variant="primary"`，危险确认复用 `ConfirmDialog` 的 `destructive` 与 `variant="danger"`；次按钮不手写颜色覆盖；选中只用 `navActiveBg` + `navActiveInk` 表面并声明 `selected`，禁止前缘竖条或单侧边框。
+- **信息密度**：历史明细、近 7 日/月历记录、大量校验项默认收进 `DisclosureSection`（默认收起）；列表行遵守标题 → 正文 → 元信息三层；数字/时间/UID/统计使用 `fontVariant: ["tabular-nums"]`；空闲无事不渲染「暂无…」横幅，不写复读副标题或第二条状态行。
+- **弹性与 DPI**：TSX 弹性容器内文本或子容器补 `flex: 1, minWidth: 0` 或 `flexWrap: "wrap"`；长路径/长名称给完整内容入口；兼容 Windows `100% / 125% / 150%` 文本缩放，不写死截断中文的窄宽度。
+- **令牌与对比度**：只用 `ui/design/tokens.ts` 的 `p()` 语义令牌，不硬编码十六进制/`rgb()`/`hsl()` 颜色，不用颜色作为唯一状态提示；纯平 `1px` 发丝边分层、不用投影、容器圆角 `<= 6px`；纯图标按钮复用 `IconButton` 并带 `label` + `tooltip`，所有可点击元素使用 `Button` / `IconButton` / `nsh/base` 语义控件。
 - **动效**：先过频率闸门再写；按压微反馈 `scale(0.97)`（图标 `0.95`）`100–160ms`，浮层从 `scale(0.95) + opacity: 0` 起步、禁 `scale(0)`、禁 `ease-in`，退场快于进场，全部守卫 `reduce_motion()`；高频导航/页签/筛选/键盘路径保持 `0ms`。
 
 **本项目真实治理案例（改前先对照防复发）**：
 
 - `#187` 十页四态视觉验收（[docs/validation/issue-179.md](../../../docs/validation/issue-179.md)）当场发现 F1 成就未选 UID 空态缺唯一主 CTA、F2 米游社未授权主任务用了次按钮、F3 已拥有角色创建 UID 用了次按钮；这类“主任务不够重 / 空态没下一步”只能靠真实截图审计发现。
 - `#176`（`e1964f9`）清零 P0 并加固门禁；`#178/#181–#186/#199` 收敛排版原语、等宽数字、伪图标、窄窗溢出、共享分页/弹窗；2026-12-17 UI/UX 治理（`c7d122f`）集中修复宽窗整行拉伸（新增 `max_w`、`HERO_MAX_HEIGHT` 与有限宽输入）、折叠区、三层列表、空闲 `Notice::info` 等共性缺陷。
-- `scripts/check-static.ps1` 现为零豁免门禁：除颜色/字号/间距/圆角/裸 `text()`/`input()`/`dialog()`/`.on_press` 外，还拦截手写 `.bg(PRIMARY_BG/DANGER_SOLID_BG)`、冗余 `secondary_button_style`、空闲 `Notice::info("暂无…")` 与文档断链；`scripts/capture-ui.ps1 -Seeded` 已扩到 `light/dark × wide/narrow/max` 六视图（含 `1920×1080`）。不要为过门禁造新豁免。
+- `scripts/check-static.ps1` 现为零豁免门禁：TSX 颜色/字号/间距/圆角/伪图标/高危 `Dialog` 绕过与文档断链均直接失败；`scripts/capture-ui.ps1 -Seeded` 覆盖 `light/dark × wide/narrow/max` 六视图（含 `1920×1080`）。不要为过门禁造新豁免。
 
 ## 4. 真实截图与视觉审计
 
-仅跑无头单测、`LayoutHarness` 或 `App.test.tsx` 不能证明视觉排版正确（[DESIGN.md](../../../DESIGN.md) §08 明示）；必须实际渲染并**打开图片逐张看**。截图脚本自带隔离临时数据目录与离线夹具，输出默认在已忽略的 `.scratch/ui-review/<page>/`，证据不提交。
+仅跑无头单测或 `App.test.tsx` 不能证明视觉排版正确（[DESIGN.md](../../../DESIGN.md) §08 明示）；必须实际渲染并**打开图片逐张看**。截图脚本自带隔离临时数据目录与离线夹具，输出默认在已忽略的 `.scratch/ui-review/<page>/`，证据不提交。
 
 ```powershell
 ./scripts/check-static.ps1
-cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib
+nsh check
+nsh test
 ./scripts/capture-ui.ps1 -Seeded -Page <page>   # 有数据六视图；-Page all 跑全部页面；检查空态时去掉 -Seeded
 ```
 
@@ -118,7 +119,7 @@ cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib
 每次界面改动的收口顺序（命令语义见 [AGENTS.md](../../../AGENTS.md)）：
 
 1. `./scripts/check-static.ps1` —— 零豁免 UI 门禁与文档断链检查。
-2. `cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib` —— WCAG 对比度单测与 `LayoutHarness::assert_page_ui_contract`（宽窄/最大化三视口、渲染对比度、防拉伸、限宽输入、列表三层、双主题、侧栏、玩家文案、`test_id` 唯一性）。
+2. `nsh check` 与 `cargo test --locked --lib` —— Rust 与 TSX 类型检查、桥接契约和领域单测（宽窄/最大化视口、双主题、键盘安全默认、玩家文案与 `testId` 稳定性）。
 3. `./scripts/capture-ui.ps1 -Seeded -Page <page>` 并实际看完全部六视图（必要时补空态/错误/侧栏收起证据）。
 4. 开发中快检 `./scripts/check-windows.ps1 -Fast`；合并前本地跑一次全量 `./scripts/check-windows.ps1`（全量串行：不要与其他 worker 并发跑完整全量，先看 `./scripts/target-usage.ps1` 并确认窗口；CI 同样运行该脚本）。
 5. 按 [nsh-design-guides](../nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 逐组汇报“通过 / 已修 / 未验证”，不只写“测试过了”。
@@ -134,7 +135,7 @@ cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib
 | 主任务/空态用次按钮或没有下一步 | `#187` F1–F3：成就空态无 CTA、社区未授权与已拥有角色创建 UID 主任务不突出 | 空态给唯一主引导 CTA，同一决策组只留一个 `primary_button*` |
 | 用装饰补“高级感”：胶囊眉标、彩色圆底图标、卡片套卡片、重复状态胶囊、正文粗体泛滥 | 模板感来源；纸白终端 + 纯平发丝边容不下装饰堆叠 | 减法与去重复；每屏一个焦点，语义色只给真实状态 |
 | 选中态用前缘竖条/单侧边框，或 ACCENT 实心+白字 | 破坏圆角轮廓且与主操作抢权重（DESIGN.md §04） | 只用 `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` 表面并声明 `selected` |
-| 调用 `theme()`、写裸 `AdaptiveColor::rgb`、手写 `.bg(PRIMARY_BG)`、重复包 `secondary_button_style` | 静态门禁零豁免直接失败，双主题与对比度易失控 | 只消费 `crates/ui` 令牌与防错原语；缺角色先扩 `crates/ui` 并补测试与 DESIGN.md |
+| 硬编码颜色、`rgb()`/`hsl()`、7 档外字号、4px 外间距、超过 6px 圆角 | 静态门禁零豁免直接失败，双主题与对比度易失控 | 只消费 `ui/design/` 令牌与共享原语；缺角色先扩 `ui/design/` 并补测试与 DESIGN.md |
 | 空闲时渲染 `Notice::info("暂无…")`、复读副标题、同页第二条状态行 | 占位噪音，`check-static.ps1` 已拦截“暂无…”横幅 | 空闲返回 `None`；信息只出现一次，状态条唯一 |
 | 把 oil-ui 的 Web 工具/风格私货搬进来：HTML 对比页、生图主视觉、多字族多色板、滚动叙事、弹簧/布局过渡、`shoot.mjs`/`motion_check.mjs` 脚本 | 本项目是 Rust + NSH 自绘 Windows 桌面工具，不是营销落地页，且不引入外部 skill 脚本 | 只借流程理念：方向卡、对比、三秒测试、减法、只读评审；工具用 `capture-ui.ps1` + 既有门禁；不整包复制第三方内容 |
 | 文案出现内部技术词、客套话、emoji 字符图标、中文负字距、数字缺 `.tabular_nums()` | `FORBIDDEN_PLAYER_JARGON`、GLOSSARY 与排版规则会判失败；玩家看不懂 | 用规范玩家名称与动作化按钮；图标只用 `icon_svg`；数字链式 `.tabular_nums()` |
@@ -144,5 +145,5 @@ cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib
 ## 参考资料
 
 - [references/oil-ui-adoption.md](references/oil-ui-adoption.md) —— 参考项目 `oil-oil/oil-ui` 的逐条采纳 / 改写 / 舍弃结论、来源 commit 与 MIT 许可说明（仅研究借鉴，未复制其文件或脚本）。
-- [DESIGN.md](../../../DESIGN.md)、[crates/ui/README.md](../../../crates/ui/README.md)、[nsh-design-guides](../nsh-design-guides/SKILL.md)、[nsh](../nsh/SKILL.md)。
+- [DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[ui/design/components.tsx](../../../ui/design/components.tsx)、[nsh-design-guides](../nsh-design-guides/SKILL.md)、[nsh](../nsh/SKILL.md)。
 - [docs/validation/issue-179.md](../../../docs/validation/issue-179.md) 与 `#176` / `c7d122f` 提交记录 —— 本次 UI/UX 治理真实案例来源。

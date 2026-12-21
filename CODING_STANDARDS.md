@@ -30,9 +30,10 @@
 
 根 `clippy.toml` 的 `max-fn-params-bools` 暂不启用；启用前需按 Issue [#133](https://github.com/IannTao/genshin-go/issues/133) 评估全量 clippy 受影响的 bool 形参处数与改造量。
 
-## NSH UI 与测试
+## TSX 界面、原生桥接与测试
 
-- **UI 规范与原语复用**：遵循 [DESIGN.md](DESIGN.md) 并优先复用 [crates/ui](crates/ui/README.md)（`genshin-go-ui`）导出的语义令牌、字号原语与共享组件；所有可点击控件必须通过 `genshin_go_ui::keyboard::register_button` / `register_button_with_handle` 注册焦点，禁止在业务代码中裸写 `.on_press(...)`；高危或不可逆确认弹窗必须复用 `genshin_go_ui::components::confirm_dialog`（或使用 `with_modal_scope` 隔离焦点且 `Enter` / `Esc` 默认安全取消）。
-- **深浅主题单源状态**：直接读取 `nsh_core::prelude::dark()`，通过 `set_color_scheme(...)` 切换，不额外缓存独立的主题 `Signal<bool>`。
-- **`input` 与 `SignalEquals::Never` 隔离**：将 `input()` 挂载在稳定节点上（切换显隐使用 `computed` + `Styled::hidden`，不放进订阅 `SignalEquals::Never` 信号的 `dynamic`）；对 `SignalEquals::Never` 信号置空前先检查 `get_untracked().is_some()`，避免输入回调重建输入框导致丢字。
-- **`test_id` 唯一性与视口断言**：新增或改版页面同步覆盖 `LayoutHarness`，调用 `assert_page_ui_contract` / `assert_prefix_within_viewport` 校验宽窄双窗绝对坐标系边界、玩家文案无技术词泄露与 `test_id` 唯一性，并在原地使用顶栏切换验证深浅主题实时响应。
+- **UI 规范与原语复用**：遵循 [DESIGN.md](DESIGN.md) 并复用 [ui/design/tokens.ts](ui/design/tokens.ts)、[ui/design/typography.ts](ui/design/typography.ts)、[ui/design/spacing.ts](ui/design/spacing.ts)、[ui/design/components.tsx](ui/design/components.tsx) 与 [ui/design/icons.ts](ui/design/icons.ts) 的语义令牌、7 档字号、4px 网格与共享组件；禁止硬编码十六进制/`rgb()`/`hsl()` 颜色、白名单外字号、4px 外间距、大于 6px 的容器圆角与 Unicode 伪图标；所有按钮、输入与弹窗组合共享原语，高危确认复用 `ConfirmDialog`，内容弹窗复用 `ContentDialog`，禁止业务 TSX 直接挂载 `AlertDialog` / `Dialog`。
+- **TSX 与 Rust 分层**：所有 TSX/TS 源码统一放在 `ui/` 与测试入口 `tests/.fixture/`，禁止恢复根 `src/`；业务、存储、抓包与平台服务留在 `crates/core`、`crates/workbench` 的纯 Rust 模块，由 `#[native_module("genshin-go/native")]` 暴露强类型 `JsObject` 读取模型；`crates/core` 不依赖任何 `nsh-*` crate，`crates/workbench` 不承载 Rust 页面视图，`apps/desktop` 只保留原生模块注册与窗口启动选项。
+- **运行时握手与订阅生命周期**：TSX 根通过 `BridgeHost` / `FixtureHost` / `ProfileHost` 的 `Ready` 事件，在原生运行时与桥接安装完成后再挂载 `AppShell`；原生订阅使用 token 释放（`unsubscribe`），Promise 初始快照与回调竞争时以 `delivered` 守卫避免旧快照覆盖新状态；夹具离线模拟只通过 `genshin-go-workbench` 的 `feature = "fixture"` 注入，不得在生产默认运行时暗中启用。
+- **主题与持久化单源**：TSX 只消费 `p()` 的浅/深色语义令牌；Rust 桥接层不缓存独立 UI 外观状态，由 `crates/core` 设置与 `crates/workbench` 服务单源持久化；禁止在 `ui/design/tokens.ts` 之外新增字面色值。
+- **测试隔离与视口断言**：TSX 交互测试通过 `App.test.tsx`、`.windows/*.test.tsx` 与 `tests/.fixture/` 覆盖宽窄多视口、双主题、键盘默认取消与焦点归还；所有 `nsh test` / `cargo test` 必须使用隔离的临时 `GENSHIN_GO_DATA_DIR` 与 `APPDATA`，测试源码禁止指向真实用户数据目录或调用 `WorkbenchRuntime::native()`；新增 UI 改动按 `AGENTS.md` 运行 `./scripts/capture-ui.ps1 -Seeded` 做真实截图核验。

@@ -550,6 +550,7 @@ impl UpdatePhase {
         matches!(self, Self::Paused | Self::WaitingForExit | Self::Failed)
     }
 
+    #[cfg(test)]
     pub(crate) fn has_task(&self) -> bool {
         self.in_progress() || self.can_continue() || matches!(self, Self::NeedsElevation)
     }

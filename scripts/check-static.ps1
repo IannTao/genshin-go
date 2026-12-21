@@ -107,7 +107,7 @@ try {
     # 2c. genshin-data-gen 保持独立：桌面启动器与工作台不得依赖生成器
     $generatorManifest = 'crates/genshin-data-gen/Cargo.toml'
     if (Test-Path -LiteralPath $generatorManifest -PathType Leaf) {
-        foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml', 'crates/core/Cargo.toml', 'crates/ui/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
+        foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml', 'crates/core/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
             if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
             $candidate = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8
             if ($candidate -match '(?m)^\s*genshin-data-gen\s*=') {
@@ -122,19 +122,6 @@ try {
             elseif ($tree -match '(?m)^genshin-data-gen\s') {
                 $archViolations.Add("$package 的运行时依赖图包含 genshin-data-gen")
             }
-        }
-    }
-
-    # 2b. crates/ui 保持纯 UI 设计系统层：不得依赖业务、数据、网络、数据库或平台特定 crate
-    $uiManifest = 'crates/ui/Cargo.toml'
-    if (Test-Path -LiteralPath $uiManifest -PathType Leaf) {
-        $uiRaw = Get-Content -LiteralPath $uiManifest -Raw -Encoding UTF8
-        $forbiddenUiDeps = '(?m)^\s*(genshin-go-core|genshin-go-workbench|genshin-data|genshin-go-proxy-protocol|reqwest|hyper|tokio|rusqlite|winit|windows|winapi|objc2|cocoa|gtk4?|glib|webkit2gtk|zbus)\s*='
-        if ($uiRaw -match $forbiddenUiDeps) {
-            $archViolations.Add('crates/ui 不得依赖业务、数据、网络、数据库或平台特定 crate（见 crates/ui/README.md）')
-        }
-        if ($uiRaw -match '(?m)^\s*\[target\.') {
-            $archViolations.Add('crates/ui 不得声明平台特定的 [target.*] 依赖')
         }
     }
 
@@ -154,12 +141,11 @@ try {
 
     foreach ($file in $rustSources) {
         $lines = Get-Content -LiteralPath $file -Encoding UTF8
-        $isCoreOrWorkbench = $file.StartsWith('crates/core/src/') -or $file.StartsWith('crates/workbench/src/') -or $file.StartsWith('crates/ui/src/')
+        $isCoreOrWorkbench = $file.StartsWith('crates/core/src/') -or $file.StartsWith('crates/workbench/src/')
         $isPluginInjector = $file -eq 'crates/workbench/src/native_environment/inject.rs'
         $isLocalDb = $file -eq 'crates/core/src/local_db.rs' -or $file.StartsWith('crates/core/src/local_db/')
         $isGameInstall = $file -eq 'crates/workbench/src/game_install.rs' -or $file.StartsWith('crates/workbench/src/game_install/')
         $isGenshinData = $file.StartsWith('crates/genshin-data/')
-        $isUiCrate = $file.StartsWith('crates/ui/')
 
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
             $code = Strip-RustLineComment $lines[$idx]
@@ -175,9 +161,6 @@ try {
             }
             if ($isGenshinData -and $code -match '\bstd::(fs|net|process)\b') {
                 $archViolations.Add("${file}:${lineNo}: genshin-data 是纯数据层，不得使用 std::fs / std::net / std::process（见 crates/genshin-data/README.md）")
-            }
-            if ($isUiCrate -and $code -match '\bstd::(fs|net|process)\b') {
-                $archViolations.Add("${file}:${lineNo}: crates/ui 是纯 UI 设计系统层，不得使用 std::fs / std::net / std::process（见 crates/ui/README.md）")
             }
         }
     }
@@ -220,191 +203,7 @@ try {
         throw "检测到 $($archViolations.Count) 处架构边界违规"
     }
 
-    Write-Host '工作台 UI 规范门禁检查'
-    $uiViolations = [Collections.Generic.List[string]]::new()
-    $workbenchSources = $rustSources | Where-Object { $_.StartsWith('crates/ui/src/') -or $_.StartsWith('crates/workbench/src/') }
-    $allowedTextSizes = @(11.0, 12.0, 13.0, 14.0, 16.0, 20.0, 30.0)
     $pseudoIcons = '[▴▾▸▹►▲▼☑☐☒★☆✓✔✕✖●○■□◆◇]'
-
-    foreach ($file in $workbenchSources) {
-        $isWorkbenchTest = $file -match '(^|/)tests\.rs$|(^|/)tests/'
-        $isTokenSource = $file -eq 'crates/ui/src/tokens.rs'
-        $isSharedUiPrimitive = $file.StartsWith('crates/ui/src/')
-        $lines = Get-Content -LiteralPath $file -Encoding UTF8
-        $inConstBlock = $false
-        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
-            $raw = $lines[$idx]
-            $code = Strip-RustLineComment $raw
-            $lineNo = $idx + 1
-
-            # 1. 禁止 NSH 默认 theme() 调用回流
-            if ($code -match '\btheme\(\)') {
-                $uiViolations.Add("${file}:${lineNo}: 禁止调用 NSH 默认 theme()，请使用共享语义令牌")
-            }
-
-            # 2. 禁止纯黑文本/背景（豁免 DIALOG_BACKDROP 常量定义）
-            if ($code -match '\bblack\(\)' -or ($code -match '0x0000_0000|#000000' -and $code -notmatch '\bDIALOG_BACKDROP\b')) {
-                $uiViolations.Add("${file}:${lineNo}: 禁止使用纯黑 black() / 0x0000_0000 / #000000（正文/主操作用 INK/PRIMARY_BG）")
-            }
-
-            # 3. 禁止矩形圆角逃逸：只允许 RADIUS_INDICATOR(2px)、RADIUS_CONTROL(6px) 或字面量 2/6px
-            if ($code -match '\.rounded_(lg|xl|2xl)\s*\(') {
-                $uiViolations.Add("${file}:${lineNo}: 禁止使用大于 6px 的圆角辅助方法（.rounded_lg/xl/2xl）")
-            }
-            foreach ($rm in [regex]::Matches($code, '\.rounded\s*\(\s*px\(\s*([^)]*?)\s*\)\s*\)')) {
-                $radius = $rm.Groups[1].Value.Trim()
-                if ($radius -notin @('2', '2.0', '6', '6.0', 'RADIUS_INDICATOR', 'RADIUS_CONTROL', 'RADIUS_INNER')) {
-                    $uiViolations.Add("${file}:${lineNo}: 矩形圆角必须以 2px/6px 或 RADIUS_INDICATOR/RADIUS_CONTROL 表达，禁止 4px/5px 与动态圆角：$radius")
-                }
-            }
-
-            # 4. 禁止在函数体内内联 AdaptiveColor::rgb(...)（仅允许顶层 const 语义令牌声明）
-            if ($code -match '^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+[A-Z0-9_]+.*\[') {
-                $inConstBlock = $true
-            }
-            if ($code -match '\bAdaptiveColor::rgb\s*\(') {
-                $isTopLevelConst = $code -match '^(?:pub(?:\([^)]*\))?\s+)?const\s+[A-Z0-9_]+:'
-                if (-not $isTopLevelConst -and -not $inConstBlock) {
-                    $uiViolations.Add("${file}:${lineNo}: 禁止在函数体或组件装配代码中内联 AdaptiveColor::rgb(...)，请抽为语义 const 令牌")
-                }
-                # 4b. 颜色单源全仓强制：仅 crates/ui/src/tokens.rs（及测试夹具）可声明 AdaptiveColor::rgb(...)
-                if (-not $isWorkbenchTest -and -not $isTokenSource) {
-                    $uiViolations.Add("${file}:${lineNo}: 禁止在 crates/ui/src/tokens.rs 之外定义 AdaptiveColor::rgb(...)，请复用共享语义令牌")
-                }
-            }
-            if ($inConstBlock -and $code -match '^\s*\];') {
-                $inConstBlock = $false
-            }
-
-            # 5. 禁止自建独立深浅主题 Signal<bool>（必须使用 nsh_core::prelude::dark() 单源状态）
-            if ($code -match '\b(is_dark|dark_mode|theme_dark)\s*:\s*Signal<\s*bool\s*>') {
-                $uiViolations.Add("${file}:${lineNo}: 禁止缓存独立深浅主题 Signal<bool>，请直接读取 dark() 并通过 set_color_scheme 切换")
-            }
-
-            if (-not $isWorkbenchTest) {
-                # 6. 全仓 4px 间距/内边距网格全仓强制（豁免 0/1/2 细件）
-                foreach ($sm in [regex]::Matches($code, '\.(p|px|py|gap)\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
-                    $val = [double]$sm.Groups[2].Value
-                    if ($val -gt 2.0 -and ($val % 4.0) -ne 0.0) {
-                        $uiViolations.Add("${file}:${lineNo}: .$($sm.Groups[1].Value)(px(${val})) 不在 4px 间距网格内")
-                    }
-                }
-
-                # 7. 字号白名单全仓强制（仅允许 11/12/13/14/16/20/30px）
-                foreach ($tm in [regex]::Matches($code, '\.text_size\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
-                    $size = [double]$tm.Groups[1].Value
-                    if ($size -notin $allowedTextSizes) {
-                        $uiViolations.Add("${file}:${lineNo}: 字号 ${size}px 不在桌面端白名单（11/12/13/14/16/20/30px）内")
-                    }
-                }
-
-                # 7b. Unicode 伪图标全仓强制（统一改用 genshin_go_ui::icons + icon_svg）
-                if ($code -match $pseudoIcons) {
-                    $uiViolations.Add("${file}:${lineNo}: 禁止使用 Unicode 伪图标，请改用 genshin_go_ui::icons 的 SVG 图标")
-                }
-
-                # 7c. 4px 尺寸网格全仓强制（宽高/最小最大尺寸仅允许 0/1/2 细件或 4 的倍数）
-                foreach ($dm in [regex]::Matches($code, '\.(w|h|min_w|max_w|min_h|max_h|size)\s*\(\s*px\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*\)')) {
-                    $dim = [double]$dm.Groups[2].Value
-                    if ($dim -gt 2.0 -and ($dim % 4.0) -ne 0.0) {
-                        $uiViolations.Add("${file}:${lineNo}: .$($dm.Groups[1].Value)(px($dim)) 不在 4px 尺寸网格内")
-                    }
-                }
-
-                # 7d. 品牌名统一使用 Genshin-Go
-                if ($code -match 'Genshin Go') {
-                    $uiViolations.Add("${file}:${lineNo}: 品牌名必须写 Genshin-Go")
-                }
-
-                # 8. rounded_full() 胶囊圆角全仓收口（仅 crates/ui/src/ 共享原语可调用）
-                if (-not $isSharedUiPrimitive -and $code -match '\.rounded_full\s*\(') {
-                    $uiViolations.Add("${file}:${lineNo}: 禁止在共享原语之外直接调用 .rounded_full()，请复用 pill_badge / toggle_switch / status_dot / progress_bar")
-                }
-
-                # 9. 键盘焦点注册全仓强制（仅 crates/ui/src/keyboard.rs 可调用 .on_press）
-                if ($file -ne 'crates/ui/src/keyboard.rs' -and $code -match '\.on_press\s*\(') {
-                    $uiViolations.Add("${file}:${lineNo}: 禁止业务代码裸写 .on_press(...)，请通过 genshin_go_ui::keyboard::register_button* 注册交互焦点")
-                }
-            }
-
-            # 12. 业务页排版原语：crates/workbench 禁止裸字号与未设字号/颜色的裸 text(...)
-            if ($file.StartsWith('crates/workbench/src/') -and -not $isWorkbenchTest) {
-                if ($code -match '\.text_size\s*\(\s*px\(\s*[0-9]') {
-                    $uiViolations.Add("${file}:${lineNo}: 业务页禁止裸字号 .text_size(px(...))，请使用 crates/ui::typography 原语")
-                }
-                if ($code -match '(?<![\w.])text\s*\(') {
-                    $uiViolations.Add("${file}:${lineNo}: 业务页禁止裸 text(...)，请使用 crates/ui::typography 原语（page_title/detail_title/card_heading/control_text/body_text/muted_text/meta_text/eyebrow_text/tabular_value）")
-                }
-                # 13. 禁止手写 PRIMARY_BG / DANGER_SOLID_BG（必须走 primary_button* / danger_button* 防错原语）
-                if ($code -match '\.bg\s*\(\s*(PRIMARY_BG|DANGER_SOLID_BG)\s*\)') {
-                    $uiViolations.Add("${file}:${lineNo}: 业务页禁止手写 .bg(PRIMARY_BG/DANGER_SOLID_BG)，请使用 primary_button* / danger_button* 原语保证文字对比度")
-                }
-                # 14. 禁止对次按钮原语再套 secondary_button_style 覆写
-                if ($code -match '\bsecondary_button_style\s*\(\s*(action_button|button|reactive_action_button)\b') {
-                    $uiViolations.Add("${file}:${lineNo}: 次按钮原语已自带标准次按钮外观，禁止重复包裹 secondary_button_style(...)")
-                }
-                # 15. 禁止在空闲无操作时渲染「暂无…」Notice::info 占位横幅
-                if ($code -match 'Notice::info\s*\(\s*"暂无') {
-                    $uiViolations.Add("${file}:${lineNo}: 禁止渲染空闲态「暂无…」Notice::info 横幅，请直接返回 None")
-                }
-            }
-        }
-    }
-
-    # 9b. 共享图标集描边统一为 stroke-width="2"。
-    $iconSetPath = 'crates/ui/src/icons.rs'
-    if (Test-Path -LiteralPath $iconSetPath) {
-        $iconLines = Get-Content -LiteralPath $iconSetPath -Encoding UTF8
-        for ($idx = 0; $idx -lt $iconLines.Count; $idx++) {
-            $line = $iconLines[$idx]
-            if ($line -notmatch '<svg') { continue }
-            if ($line -notmatch 'stroke-width="2"') {
-                $uiViolations.Add("${iconSetPath}:$($idx + 1): SVG 图标必须使用 stroke-width=""2""")
-            }
-        }
-    }
-
-    # 10. crates/workbench 禁止裸 input()：必须经 register_input / styled_input 挂载焦点。
-    foreach ($file in ($workbenchSources | Where-Object { $_.StartsWith('crates/workbench/src/') })) {
-        if ($file -match '(^|/)tests\.rs$|(^|/)tests/') { continue }
-        $codeLines = @(Get-Content -LiteralPath $file -Encoding UTF8 | ForEach-Object { Strip-RustLineComment $_ })
-        $joined = $codeLines -join "`n"
-        foreach ($match in [regex]::Matches($joined, '(?<![\w.])input\s*\(\s*\)')) {
-            $prefix = $joined.Substring(0, $match.Index)
-            $statementStart = $prefix.LastIndexOf(';')
-            $window = if ($statementStart -ge 0) { $prefix.Substring($statementStart + 1) } else { $prefix }
-            if ($window -notmatch '\b(register_input|styled_input)\s*\(') {
-                $lineNo = ($prefix -split "`n").Count
-                $uiViolations.Add("${file}:${lineNo}: 禁止直接使用裸 input()，请通过 register_input / styled_input() 挂载焦点")
-            }
-        }
-    }
-
-    # 11. 业务代码禁止绕过共享 confirm_dialog 调用原生 alert_dialog / dialog()。
-    foreach ($file in ($workbenchSources | Where-Object { $_.StartsWith('crates/workbench/src/') })) {
-        if ($file -match '(^|/)tests\.rs$|(^|/)tests/') { continue }
-        $lines = @(Get-Content -LiteralPath $file -Encoding UTF8)
-        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
-            $code = Strip-RustLineComment $lines[$idx]
-            $lineNo = $idx + 1
-            if ($code -match '\balert_dialog\b') {
-                $uiViolations.Add("${file}:${lineNo}: 禁止使用 nsh_base::alert_dialog，请迁移到 genshin_go_ui::components::confirm_dialog")
-            }
-            if ($code -match '\bnsh_base::dialog\s*\(') {
-                # 内容型弹窗必须位于 with_modal_scope 内（焦点陷阱与归还），否则视为绕过 confirm_dialog。
-                $windowStart = [Math]::Max(0, $idx - 120)
-                $window = ($lines[$windowStart..$idx] -join "`n")
-                if ($window -notmatch '\bwith_modal_scope\s*\(') {
-                    $uiViolations.Add("${file}:${lineNo}: 禁止在业务代码直接调用 nsh_base::dialog() 绕过 confirm_dialog；内容型弹窗必须包在 with_modal_scope 中")
-                }
-            }
-        }
-    }
-
-    if ($uiViolations.Count) {
-        $uiViolations | ForEach-Object { Write-Host $_ }
-        throw "检测到 $($uiViolations.Count) 处工作台 UI 规范违规"
-    }
 
     Write-Host 'TSX 设计与组件规范门禁检查（颜色单源/7 档字号/4px 间距/<=6px 圆角/伪图标/高危确认弹窗）'
     $tsxViolations = [Collections.Generic.List[string]]::new()
@@ -619,7 +418,7 @@ try {
     $syncViolations = [Collections.Generic.List[string]]::new()
 
     $nshVersions = [Collections.Generic.HashSet[string]]::new()
-    foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/ui/Cargo.toml', 'crates/workbench/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
+    foreach ($manifest in @('apps/desktop/Cargo.toml', 'crates/workbench/Cargo.toml', 'tests/.fixture/Cargo.toml')) {
         if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
         $content = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8
         foreach ($m in [regex]::Matches($content, '(?m)^\s*nsh-[a-z0-9-]+\s*=\s*\{[^}]*version\s*=\s*"=?([0-9]+\.[0-9]+\.[0-9]+)"|^\s*nsh-[a-z0-9-]+\s*=\s*"=?([0-9]+\.[0-9]+\.[0-9]+)"')) {

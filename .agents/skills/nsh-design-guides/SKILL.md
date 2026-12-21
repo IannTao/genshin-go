@@ -3,7 +3,7 @@ name: nsh-design-guides
 description: >-
   Sole UI/UX specification, Motion Inventory (with frequency gate), and acceptance checklist
   skill for Genshin-Go NSH desktop screens. Use when designing, implementing, refining, or
-  reviewing crates/ui or crates/workbench views, choosing components, typography, spacing,
+  reviewing ui/ TSX screens or crates/workbench/src native bridges, choosing components, typography, spacing,
   interaction states, overlays, motion, accessibility, or running Finishing and Design Review
   checklists.
 metadata:
@@ -20,8 +20,8 @@ This skill is the **sole UI/UX guidance and acceptance checklist skill** for Gen
 
 When rules appear to conflict, resolve in strict order from top to bottom:
 
-1. **[DESIGN.md](../../../DESIGN.md) & [crates/ui](../../../crates/ui/README.md)** — Authoritative screen structure, paper-terminal dual themes (`genshin_go_ui::tokens` + `nsh_core::prelude::dark()`), 7 desktop font tiers (`11/12/13/14/16/20/30px`), `4px` spacing grid, `<= 6px` container radii, 5-state UX matrix, safe modal defaults (`confirm_dialog` / `with_modal_scope`), keyboard focus registration (`register_button*`), and workbench Motion Inventory. Static zero-allowlist gates forbid `theme()`, inline `AdaptiveColor::rgb(...)`, and bare `.on_press(...)` in `crates/workbench`.
-2. **[GLOSSARY.md](../../../GLOSSARY.md)** — Canonical Chinese player copy and zero leaked internal terms (for example `GOOD` is banned; say 「背包快照文件」). Typography rules such as no negative letter-spacing and `.tabular_nums()` live in DESIGN.md §03.
+1. **[DESIGN.md](../../../DESIGN.md) & [ui/design/tokens.ts](../../../ui/design/tokens.ts)** — Authoritative screen structure, paper-terminal dual themes (`p()` semantic palette), 7 desktop font tiers (`11/12/13/14/16/20/30px`), `4px` spacing grid, `<= 6px` container radii, 5-state UX matrix, safe modal defaults (`ConfirmDialog` / `ContentDialog`), keyboard focus restoration, and workbench Motion Inventory. Static zero-allowlist gates forbid hardcoded colors, off-scale font sizes, non-grid spacing, oversized radii, Unicode pseudo-icons, and bare `AlertDialog`/`Dialog` in business TSX.
+2. **[GLOSSARY.md](../../../GLOSSARY.md)** — Canonical Chinese player copy and zero leaked internal terms (for example `GOOD` is banned; say 「背包快照文件」). Typography rules such as no negative letter-spacing and `fontVariant: ["tabular-nums"]` live in DESIGN.md §03.
 3. **[references/motion-gate.md](references/motion-gate.md)** — Motion frequency gate (`0ms` for keyboard & 100+/day surfaces), `< 300ms` UI ceiling, `ease-out` priority (`ease-in` banned), and `scale(0.95)` physicality.
 4. **[references/design-guides.md](references/design-guides.md)** — Normative NSH patterns, component composition, accessibility rules, Accessibility checklist, Finishing checklist, and Design review checklist.
 
@@ -35,28 +35,28 @@ For design-direction exploration, optional side-by-side direction comparison, re
 
 | Upstream guide says / shows | Genshin-Go rule |
 | --- | --- |
-| Read colors with `theme()`; examples use `theme()`, `black()`, palette roles (`muted`, `primary`, `popover`) | `theme()` and `black()` are banned. Use `genshin_go_ui::tokens` (`PAPER`, `CARD`, `INK`, `NAV_ACTIVE_BG`, ...) and `nsh_core::prelude::dark()` |
-| Examples call `.on_press(...)` on `button()` / `tab()` directly | Register through `genshin_go_ui::keyboard::register_button*` or the `components` button primitives |
+| Read colors with `theme()`; examples use `theme()`, `black()`, palette roles (`muted`, `primary`, `popover`) | `theme()` and `black()` are banned in TSX. Use `p()` from `ui/design/tokens.ts` (`paper`, `card`, `ink`, `navActiveBg`, ...) and `colorScheme()` |
+| Examples call `.on_press(...)` on raw Rust `button()` / `tab()` | Compose TSX controls from `ui/design/components.tsx` (`Button`, `IconButton`, `ToggleSwitch`, `SegmentedControl`, dialogs) or `nsh/base` semantic controls |
 | Selection via the item's own surface; no leading-edge bar | **Same, and binding here**: no leading-edge vertical bar or one-sided border to mark selection. Use `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` and expose `selected` |
 | Popups and floating surfaces may use progressively stronger shadows | Flat: no `drop-shadow`. Separate layers with `CARD` / `SURFACE` / `PAPER` contrast, a `1px BORDER`, and `DIALOG_BACKDROP` for modals |
-| Two radius tokens: `radius` 6pt for controls, `radius-lg` 8pt for containers | One cap: every container and control is `<= 6px`; `2px` for slim indicators; `rounded_full()` only inside `crates/ui` |
+| Two radius tokens: `radius` 6pt for controls, `radius-lg` 8pt for containers | One cap: every container and control is `<= 6px`; `2px` for slim indicators; capsule `999` only inside `ui/design/components.tsx` |
 | Motion tokens `instant 120 / fast 180 / base 240 / slow 360 / slower 500`; `ease-in` when leaving; staggered list waves; sliding tab selection | [motion-gate.md](references/motion-gate.md) wins: `0ms` for keyboard, 100+/day, and functional-data paths; regular UI `< 300ms`; overlays exit faster than they enter; `ease-in` is banned; no list waves or sliding selections |
 | "A screen whose every change is an instant swap is unfinished" | Instant swaps are valid and preferred on gated paths. Record `None — instant swap` in the Motion Inventory |
 | Nothing below 12pt for reading | `11px` (`eyebrow`) only for non-reading badges and corner labels; reading text is `>= 12px` |
 | Spacing and type scales follow Tailwind steps (`text-sm`, `p-4`, 16pt base body) | DESIGN.md §03/§04: the 7-tier font whitelist and the `4px` grid; body text is `13px`/`14px` |
 | Draw your own title bar; full macOS application menu; touch targets 44pt; TUI; Liquid Glass; host-app theming | Not applicable to this Windows-only desktop workbench unless DESIGN.md adopts it |
-| Text characters such as `✓ ▾ ⋯` appear in examples | Never use text characters or emoji as icons; draw them with `icon_svg` and SVG assets |
+| Text characters such as `✓ ▾ ⋯` appear in examples | Never use text characters or emoji as icons; use SVG constants from `ui/design/icons.ts` |
 
 ## Workflow for UI Changes
 
 Follow this closed loop for every screen or shared primitive change:
 
 1. **Read authoritative references before editing**: Consult [DESIGN.md](../../../DESIGN.md), [GLOSSARY.md](../../../GLOSSARY.md), the relevant sections of [references/design-guides.md](references/design-guides.md), and [references/motion-gate.md](references/motion-gate.md).
-2. **Design & Motion Inventory first**: Define or extend missing tokens/primitives in `crates/ui` (`genshin-go-ui`) before composing pages in `crates/workbench`. Draft or update the screen's Motion Inventory entries through the frequency gate before coding transitions.
-3. **Implement with shared primitives & safe defaults**: Compose from `genshin_go_ui::{tokens, spacing, typography, keyboard, components}`; keep first-level pages inside their `max_w` container (`CONTENT_NARROW_MAX_WIDTH` / `CONTENT_MAX_WIDTH` / `CONTENT_WIDE_MAX_WIDTH`), place standalone actions in `action_row()` / `form_stack()` (never let buttons or inputs stretch across a maximized row), use bounded input presets (`search_input` / `uid_input` / `path_input` / `compact_input`), use `primary_button*` / `danger_button*` instead of hand-writing `.bg(PRIMARY_BG/DANGER_SOLID_BG)`, collapse secondary tables/calendars/histories behind `disclosure_section*` (`default_open: false`), omit idle `Notice::info` placeholders and menu-echoing subtitles, enforce 3-tier list-row hierarchy (`item_title` -> `muted_text` -> `meta_text`), bind `.min_w(px(0.0))` / `.flex_wrap()` on flex items, and enforce keyboard navigation, roles, `.label()` + `.tooltip()` on icon buttons, and `reduce_motion()`.
+2. **Design & Motion Inventory first**: Define or extend missing tokens/primitives in `ui/design/` and pure Rust bridge projections in `crates/workbench` before composing pages in `ui/`. Draft or update the screen's Motion Inventory entries through the frequency gate before coding transitions.
+3. **Implement with shared primitives & safe defaults**: Compose from `ui/design/{tokens.ts, spacing.ts, typography.ts, components.tsx, icons.ts}`; keep first-level pages inside their `CONTENT_*_MAX_WIDTH` container, place standalone actions in `ActionRow` (never let buttons or inputs stretch across a maximized row), use bounded inputs, use `Button variant="primary"` / `ConfirmDialog destructive` instead of ad-hoc colors, collapse secondary tables/calendars/histories behind `DisclosureSection`, omit idle placeholder banners and menu-echoing subtitles, enforce 3-tier list-row hierarchy, bind `flex: 1, minWidth: 0` / `flexWrap: "wrap"` on flex items, and enforce keyboard navigation, roles, `label` + `tooltip` on icon buttons, and `reduceMotion()`.
 4. **Static, contract & visual verification**:
    - Run `./scripts/check-static.ps1` (zero-allowlist UI, anti-regression & link checks).
-   - Run `cargo test --locked -p genshin-go-ui -p genshin-go-workbench --lib` (verify `LayoutHarness::assert_page_ui_contract` across `1040x720` wide, `760x600` narrow, and `1920x1080` maximized viewports, rendered WCAG contrast, bounded inputs/buttons, expanded / collapsed sidebar, and light / dark themes).
+   - Run `nsh check` and `cargo test --locked --workspace --lib` (Rust + TSX typed bridge contract, domain unit tests, and fixture coverage).
    - Run `./scripts/capture-ui.ps1 -Seeded -Page <page>` to capture seeded screenshots across all 6 viewport/theme variants (`light-wide`, `dark-wide`, `dark-narrow`, `light-narrow`, `light-max`, `dark-max` including `1920x1080`) and inspect them against `DESIGN.md` and adjacent workbench screens. Behavior tests alone never prove visual alignment or contrast.
 5. **Run & report closing checklists**: Check every group in [references/design-guides.md](references/design-guides.md) (`Accessibility checklist`, `Finishing checklist`, `Design review checklist`) plus [references/motion-gate.md](references/motion-gate.md) review criteria, and report pass/fix findings per group.
 
@@ -67,8 +67,8 @@ Resolve paths relative to this skill directory (`.agents/skills/nsh-design-guide
 | Section / Reference | Read when |
 | --- | --- |
 | `references/design-guides.md` → Design thesis | Always |
-| `references/design-guides.md` → Establish the app's design system first | Always; token-only theme roles, `crates/ui` ownership above `nsh_base`, icons, desktop targets |
-| `references/design-guides.md` → Learning from Shadcn | Borrowing composable component patterns into `crates/ui` |
+| `references/design-guides.md` → Establish the app's design system first | Always; token-only theme roles, `ui/design/` ownership above `nsh/base`, icons, desktop targets |
+| `references/design-guides.md` → Learning from Shadcn | Borrowing composable component patterns into `ui/design/components.tsx` |
 | `references/design-guides.md` → Start from the task | Always; task hierarchy and removing clutter |
 | `references/design-guides.md` → Visual language | Hierarchy, contrast, density, spacing, radius, borders (override concrete values with `DESIGN.md`) |
 | `references/design-guides.md` → Layout patterns | Window structure, sidebars, toolbars, panels, forms |

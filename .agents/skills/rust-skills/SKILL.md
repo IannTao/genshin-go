@@ -30,7 +30,7 @@ Root [Cargo.toml](../../../Cargo.toml) (`[workspace.lints]`) and [CODING_STANDAR
 
 1. **Workspace-wide `unwrap_used = "deny"` / `expect_used = "warn"`**: enforced across **both production and test code** under `-D warnings`. Use `?`, `.ok_or_else(...)`, or explicit assertions in tests instead of `.unwrap()` / `.expect()`.
 2. **`unsafe_code = "deny"` & `allow_attributes_without_reason = "warn"`**: required Windows/FFI `unsafe` blocks (limited to `crates/agent` and `crates/workbench/src/native_environment/inject.rs`) must pair `#[expect(unsafe_code, reason = "...")]` with explicit safety invariants.
-3. **Module & boundary conventions**: keep non-`mod.rs` flat module layout (`foo.rs` + `foo/`, overriding `proj-mod-rs-dir`), keep `crates/ui` free of OS/network/business deps, and follow `CODING_STANDARDS.md` judgment rules.
+3. **Module & boundary conventions**: keep non-`mod.rs` flat module layout (`foo.rs` + `foo/`, overriding `proj-mod-rs-dir`), keep `crates/core` free of `nsh-*` dependencies, keep `crates/workbench` as pure Rust services/bridge projections (TSX UI lives under `ui/`), and follow `CODING_STANDARDS.md` judgment rules.
 4. **Verification commands**: run `./scripts/check-static.ps1` and `./scripts/check-windows.ps1 -Fast` while iterating, and `./scripts/check-windows.ps1` before local merge.
 
 ## How to use

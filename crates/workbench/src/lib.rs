@@ -1,6 +1,4 @@
-//! Provides the native Genshin-Go launcher UI.
-use nsh_core::prelude::*;
-
+//! Genshin-Go native Rust extension services and TSX bridge modules.
 #[cfg(target_os = "windows")]
 mod account_service;
 pub mod accounts;
@@ -14,6 +12,7 @@ mod app_update;
 mod app_version;
 #[cfg(target_os = "windows")]
 mod archive_json;
+pub mod bridge_host;
 /// Built-in packet capture support.
 #[cfg_attr(
     not(target_os = "windows"),
@@ -30,6 +29,9 @@ mod encyclopedia;
 #[cfg(target_os = "windows")]
 pub use encyclopedia::bridge::EncyclopediaBridge;
 mod error_text;
+/// Isolated offline runtime simulation and fixture hosts for native bridge tests.
+#[cfg(all(feature = "fixture", target_os = "windows"))]
+pub mod fixture;
 pub mod game_install;
 /// First-party in-game agent status model and runtime port.
 pub mod game_proxy;
@@ -47,13 +49,15 @@ pub use inventory::bridge::InventoryBridge;
 #[cfg(target_os = "windows")]
 mod item_icon;
 pub mod launcher;
-pub use launcher::{NativeHomeGame, NativeSettings, Workbench, WorkbenchEvent, WorkbenchProps};
+pub use bridge_host::{BridgeHost, BridgeHostEvent};
+pub use launcher::{NativeHomeGame, NativeSettings};
 pub use plugins::NativePlugins;
 /// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
 pub mod local_db;
 /// Local, redacted file logging for the desktop launcher.
 pub mod logging;
 mod native_environment;
+mod page_window;
 #[cfg(target_os = "windows")]
 mod playtime;
 pub mod plugins;
@@ -68,12 +72,13 @@ pub mod profile_fixture_seed;
 pub use profile_bridge::NativeProfile;
 mod role_data;
 #[cfg(target_os = "windows")]
-mod roster;
+pub mod roster;
 /// Re-exports the shared `settings.json` single-writer deep module.
 pub mod settings {
     pub use genshin_go_core::settings::*;
 }
 pub mod sign_in;
+mod tone;
 
 #[cfg(target_os = "windows")]
 mod wishes;
@@ -123,21 +128,4 @@ pub fn prepare_desktop_instance() -> Option<i32> {
 #[must_use]
 pub fn prepare_desktop_startup() -> Option<i32> {
     native_environment::prepare_desktop_startup()
-}
-
-#[component]
-/// Windows launcher for the official mainland-China game.
-pub fn App() -> impl IntoElement {
-    // `nsh test` mounts the root component in a headless runner that never
-    // passes through the desktop entries' startup guard. Refuse to construct
-    // the native runtime without an isolated data directory there too, so a
-    // bare test invocation can never read or write the real user data.
-    #[cfg(target_os = "windows")]
-    if crate::instance::refuse_unusable_development_launch() {
-        eprintln!(
-            "开发构建必须通过 ./scripts/dev-launch.ps1 启动，或显式设置绝对路径的 GENSHIN_GO_DATA_DIR；拒绝使用默认用户数据目录。"
-        );
-        std::process::exit(2);
-    }
-    launcher::launcher(launcher::WorkbenchRuntime::native())
 }

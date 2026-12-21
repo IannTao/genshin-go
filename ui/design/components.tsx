@@ -606,11 +606,11 @@ export function DisclosureSection(props: {
           <Text style={{ fontSize: META, color: p().mutedInk }}>{props.summary}</Text>
         ) : null}
       </BaseButton>
-      {props.open ? (
+      <If when={props.open}>
         <View testID={props.contentTestID} style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
           {props.children}
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }

@@ -6,11 +6,6 @@ use super::SettingsStore;
 use crate::diagnostics::{self, DiagnosticsRequest, ResetOutcome};
 use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::{LogLevel, OnCloseBehavior, ThemePreference, WindowSettings};
-use genshin_go_ui::keyboard::FocusHandle;
-use genshin_go_ui::spacing::{
-    NARROW_CONTENT_WIDTH, OVERVIEW_ONE_COLUMN_WIDTH, OVERVIEW_TWO_COLUMN_WIDTH,
-    SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, TIGHT_CONTENT_WIDTH,
-};
 use nsh_core::element::pick_save_path;
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
@@ -219,16 +214,14 @@ impl AdvancedState {
         self.message = Some(message);
     }
 
+    #[cfg(test)]
     fn begin_reset_confirmation(&mut self) {
-        if !self.confirming_reset {
-            self.confirming_reset = true;
-        }
+        self.confirming_reset = true;
     }
 
+    #[cfg(test)]
     fn cancel_reset_confirmation(&mut self) {
-        if self.confirming_reset {
-            self.confirming_reset = false;
-        }
+        self.confirming_reset = false;
     }
 
     fn close_reset_confirmation(&mut self) {
@@ -246,7 +239,6 @@ pub(in crate::launcher) struct PreferencesController {
     window_message: Signal<Option<Notice>>,
     export_busy: Signal<bool>,
     advanced: Signal<AdvancedState>,
-    reset_handle: Signal<Option<FocusHandle>>,
     launch_as_admin: Signal<LaunchAsAdminState>,
 }
 
@@ -261,7 +253,6 @@ impl PreferencesController {
             window_message: signal(None),
             export_busy: signal(false),
             advanced: signal(AdvancedState::new()),
-            reset_handle: signal(None),
             launch_as_admin: signal(LaunchAsAdminState::new()),
         };
         Self::apply_scheme(controller.store.theme_preference());
@@ -293,18 +284,6 @@ impl PreferencesController {
         }
     }
 
-    pub(in crate::launcher) fn is_dark() -> bool {
-        dark()
-    }
-
-    pub(in crate::launcher) fn toggle_dark(self) {
-        self.set_theme(if Self::is_dark() {
-            ThemePreference::Light
-        } else {
-            ThemePreference::Dark
-        });
-    }
-
     pub(in crate::launcher) fn is_collapsed(self) -> bool {
         self.store.sidebar_collapsed()
     }
@@ -312,51 +291,6 @@ impl PreferencesController {
     pub(in crate::launcher) fn set_sidebar_collapsed(self, collapsed: bool) {
         self.store
             .update(|settings| settings.appearance.sidebar_collapsed = collapsed);
-    }
-
-    pub(in crate::launcher) fn toggle_sidebar(self) {
-        genshin_go_ui::motion::animate_layout_once();
-        self.set_sidebar_collapsed(!self.is_collapsed());
-    }
-
-    pub(in crate::launcher) fn sidebar_width(self) -> f32 {
-        if self.is_collapsed() {
-            SIDEBAR_COLLAPSED_WIDTH
-        } else {
-            SIDEBAR_EXPANDED_WIDTH
-        }
-    }
-
-    pub(in crate::launcher) fn content_width(self) -> f32 {
-        (window().width.0 - self.sidebar_width() - 1.0).max(0.0)
-    }
-
-    pub(in crate::launcher) fn effective_content_width(self, max_width: f32) -> f32 {
-        self.content_width().min(max_width)
-    }
-
-    pub(in crate::launcher) fn narrow_content(self) -> bool {
-        self.content_width() < NARROW_CONTENT_WIDTH
-    }
-
-    pub(in crate::launcher) fn overview_columns(self) -> u16 {
-        match self.content_width() {
-            width if width < OVERVIEW_ONE_COLUMN_WIDTH => 1,
-            width if width < OVERVIEW_TWO_COLUMN_WIDTH => 2,
-            _ => 4,
-        }
-    }
-
-    pub(in crate::launcher) fn wish_overview_columns(self) -> u16 {
-        if self.narrow_content() {
-            1
-        } else {
-            self.overview_columns()
-        }
-    }
-
-    pub(in crate::launcher) fn tight_content(self) -> bool {
-        self.content_width() < TIGHT_CONTENT_WIDTH
     }
 
     pub(super) fn notice(self) -> Option<Notice> {
@@ -391,10 +325,6 @@ impl PreferencesController {
     pub(super) fn set_window_size(self, window: WindowSettings) -> bool {
         let window = window.clamped();
         self.store.update(|settings| settings.window = window)
-    }
-
-    pub(super) fn log_level(self) -> LogLevel {
-        self.store.settings().logging.level
     }
 
     pub(super) fn set_log_level(self, level: LogLevel) -> bool {
@@ -647,28 +577,8 @@ impl PreferencesController {
         self.modify_advanced(AdvancedState::toggle_expanded);
     }
 
-    pub(super) fn advanced_message(self) -> String {
-        self.advanced
-            .get()
-            .message
-            .as_ref()
-            .map_or_else(String::new, |notice| notice.message().to_owned())
-    }
-
     pub(super) fn advanced_notice(self) -> Option<Notice> {
         self.advanced.get().message.clone()
-    }
-
-    pub(super) fn confirming_reset_update(self) -> bool {
-        self.advanced.get().confirming_reset
-    }
-
-    pub(super) fn request_reset_update(self) {
-        self.modify_advanced(AdvancedState::begin_reset_confirmation);
-    }
-
-    pub(super) fn cancel_reset_update(self) {
-        self.modify_advanced(AdvancedState::cancel_reset_confirmation);
     }
 
     pub(super) fn confirm_reset_update(self) {
@@ -678,14 +588,6 @@ impl PreferencesController {
             state.close_reset_confirmation();
             state.set_message(message);
         });
-    }
-
-    pub(super) fn set_advanced_reset_handle(self, handle: Option<FocusHandle>) {
-        let _ = self.reset_handle.try_set(handle);
-    }
-
-    pub(super) fn advanced_reset_restore_target(self) -> Option<FocusHandle> {
-        self.reset_handle.get_untracked()
     }
 
     fn modify_advanced(self, change: impl FnOnce(&mut AdvancedState)) {
@@ -816,6 +718,7 @@ fn format_database_size(bytes: u64) -> String {
     }
 }
 
+#[cfg(test)]
 pub(super) fn log_level_label(level: LogLevel) -> &'static str {
     match level {
         LogLevel::Error => "错误",

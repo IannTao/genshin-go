@@ -13,9 +13,7 @@ workspace = true
 
 [dependencies]
 genshin-go-core = { path = "../core" }
-genshin-go-ui = { path = "../ui" }
 nsh-core = { version = "=0.10.1", features = ["svg"] }
-nsh-base = "=0.10.1"
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
 base64 = "0.23.1"
 log = "0.4"

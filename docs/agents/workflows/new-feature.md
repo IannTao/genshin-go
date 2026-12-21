@@ -31,7 +31,7 @@
 
 按阶段 2 确认的范围处理界面与交互：
 
-- **有界面/交互变更**：遵循根目录 `DESIGN.md` 与 `crates/ui`（`genshin-go-ui`）设计系统原语（视觉令牌、UX 五态矩阵、高危确认键盘安全默认与玩家文案合同），在权威载体上落地关键路径与本次涉及的全部状态——构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如通过 `./scripts/capture-ui.ps1` 导出关键页面多视口双主题 PNG 截图）；方向探索、并排对比与真实截图视觉审计按 [ui-design-workflow](../../../.agents/skills/ui-design-workflow/SKILL.md) 执行（规范仍以 `DESIGN.md` 与 `nsh-design-guides` 为准）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
+- **有界面/交互变更**：遵循根目录 `DESIGN.md` 与 `ui/design/` TSX 设计系统原语（语义令牌、7 档字号、4px 网格、UX 五态矩阵、`ConfirmDialog` 键盘安全默认与玩家文案合同），在权威载体上落地关键路径与本次涉及的全部状态——构建独立一次性原型（加载 `prototype`）或修改实际界面代码——并提供可查看产物（如通过 `./scripts/capture-ui.ps1` 导出关键页面多视口双主题 PNG 截图）；方向探索、并排对比与真实截图视觉审计按 [ui-design-workflow](../../../.agents/skills/ui-design-workflow/SKILL.md) 执行（规范仍以 `DESIGN.md` 与 `nsh-design-guides` 为准）；若触及产品源码或测试，按 `AGENTS.md` 运行对应检查。
 - **无界面影响**：逐一核对相关现有页面与用户路径，记录无需改动 UI/UE 的代码与设计依据供用户确认。
 
 完成条件：阶段 2 约定的验收行为已在可查看产物中落实并通过相应检查（或无界面影响依据已核实）；改动页面已覆盖全部受影响的外观变体（浅色/深色 × 展开/仅图标），确认已移除的功能词与实现术语无残留且界面文案面向普通玩家只陈述可感知的状态与操作；通过 `./scripts/capture-ui.ps1` 导出关键页面 PNG 截图并视觉核验后提交界面代码或原型产物（若暂不提交，交接消息须列出未提交文件与原因）。交接消息须附上可查看产物与验证结果（用户尚未验收 UI/UE 时可一并请求验收），并明确提示阶段 4 将向 GitHub 仓库 `IannTao/genshin-go` 发布规格 Issue。
@@ -53,7 +53,7 @@
 加载并执行 `to-tickets`，以阶段 4 的规格 Issue 为输入：
 
 - 按纵向曳光弹切片（大范围机械重构改用 expand–contract）起草可独立验证的任务列表、验收标准与前置阻塞边，向用户展示编号清单并迭代至获得明确批准后再发布。
-- 凡涉及 `crates/workbench/src/` 界面的子任务，在验收标准中附带 UI/UX 交付清单：遵守 `DESIGN.md`（优先复用 `genshin-go-ui` 防错令牌与原语、`max_w` 居中限宽、按钮 `action_row()` 与限宽输入框、次级明细走 `disclosure_section*` 默认折叠、三层列表排版与零空闲 `Notice::info` 占位，不引入新增豁免债）并通过 `./scripts/check-static.ps1`；覆盖对应五态与 `GLOSSARY.md` 玩家文案；在 `LayoutHarness` 中调用 `assert_page_ui_contract` 覆盖宽窄及 `1920×1080` 最大化三档视口、渲染对比度、防拉伸与双主题断言（高危弹窗测 `Enter`/`Esc` 默认取消与焦点归还）；运行 `./scripts/capture-ui.ps1 -Seeded` 完成有数据多视口截图视觉核验。
+- 凡涉及 `ui/` TSX 界面或 `crates/workbench/src/` 原生桥接层的子任务，在验收标准中附带 UI/UX 交付清单：遵守 `DESIGN.md`（优先复用 `ui/design/` 语义令牌与原语、`CONTENT_*_MAX_WIDTH` 居中限宽、`Card` / `FormRow` 与限宽输入、次级明细默认折叠、三层列表排版与零空闲 `Notice` 占位，不引入新增豁免债）并通过 `./scripts/check-static.ps1`；覆盖对应五态与 `GLOSSARY.md` 玩家文案；在 `App.test.tsx` / `.windows/*.test.tsx` 覆盖宽窄及 `1920×1080` 最大化三档视口、双主题断言与高危弹窗 `Enter`/`Esc` 默认取消及焦点归还；运行 `./scripts/capture-ui.ps1 -Seeded` 完成有数据多视口截图视觉核验。
 - 按 `docs/agents/issue-tracker.md`（优先使用 `scripts/publish-subissues.ps1` 批量执行与回读）与 `docs/agents/triage-labels.md` 依依赖拓扑顺序（前置票优先）发布至 `IannTao/genshin-go`（保留模板英文小节标题，正文使用中文及规范术语），挂载父子关系（GitHub sub-issues 优先）与阻塞依赖（原生依赖优先），保持父规格 Issue 原状与打开状态。
 - 若发布中途中断，先检索并复用已创建的任务 Issue，再补齐剩余票据与依赖边。
 

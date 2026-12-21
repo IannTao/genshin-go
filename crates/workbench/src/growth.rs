@@ -1,36 +1,18 @@
 pub(crate) mod bridge;
 mod store;
-mod ui;
 mod weapon;
 
 use crate::{
     encyclopedia::{
-        Data, Encyclopedia, EntryRef,
+        Data,
         entities::{CharacterDepots, Element, TalentCost},
         growth::{GrowthRule, PARITY_FEMALE_ID, PARITY_MALE_ID},
     },
     inventory,
     local_db::LocalDb,
-    profile::Profile,
 };
-use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ops::RangeInclusive, rc::Rc};
-
-#[derive(Clone)]
-pub(crate) struct GrowthContext {
-    pub(crate) db: Result<LocalDb, String>,
-    pub(crate) profile: Signal<Profile>,
-    pub(crate) plan_revision: Signal<u64>,
-    pub(crate) inventory_revision: Signal<u64>,
-    pub(crate) encyclopedia: Option<Encyclopedia>,
-    pub(crate) open_inventory: Rc<dyn Fn()>,
-    pub(crate) open_library: Rc<dyn Fn(EntryRef)>,
-}
-
-pub(crate) fn section(context: GrowthContext) -> View {
-    ui::section(context)
-}
+use std::{collections::BTreeMap, ops::RangeInclusive};
 
 const LEVEL_CAPS: [u8; 7] = [20, 40, 50, 60, 70, 80, 90];
 const TALENT_CAPS: [u8; 7] = [1, 1, 2, 4, 6, 8, 10];
@@ -585,178 +567,4 @@ fn character_requirements(
         }
     }
     Ok(needed)
-}
-
-/// Seeds one weapon growth plan for launcher integration tests.
-#[cfg(test)]
-pub(crate) fn seed_weapon_plan_for_test(
-    db: &LocalDb,
-    uid: &str,
-    key: &str,
-    current: (u8, u8),
-    target: (u8, u8),
-) -> Result<(), String> {
-    store::save(
-        db,
-        uid,
-        Kind::Weapon,
-        key,
-        Plan {
-            current: Progress {
-                level: current.0,
-                phase: current.1,
-                talents: None,
-            },
-            target: Progress {
-                level: target.0,
-                phase: target.1,
-                talents: None,
-            },
-        },
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn seed_character_plan_for_test(
-    db: &LocalDb,
-    uid: &str,
-    key: &str,
-    current: (u8, u8, u8),
-    target: (u8, u8, u8),
-) -> Result<(), String> {
-    store::save(
-        db,
-        uid,
-        Kind::Character,
-        key,
-        Plan {
-            current: Progress {
-                level: current.0,
-                phase: current.1,
-                talents: Some([current.2; 3]),
-            },
-            target: Progress {
-                level: target.0,
-                phase: target.1,
-                talents: Some([target.2; 3]),
-            },
-        },
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::weapon::ORES;
-    use super::*;
-
-    fn runtime_pack() -> Result<Data, String> {
-        Data::parse(include_bytes!("../../../assets/encyclopedia-v3.json"))
-    }
-
-    #[test]
-    fn traveler_catalog_keeps_seven_element_depots_and_legacy_growth_keys() -> Result<(), String> {
-        let catalog = Catalog::from_data(&runtime_pack()?, Kind::Character);
-        let mut keys = catalog
-            .items
-            .iter()
-            .filter(|item| item.name.starts_with("旅行者（"))
-            .map(|item| item.key.as_str())
-            .collect::<Vec<_>>();
-        keys.sort_unstable();
-        assert_eq!(
-            keys,
-            [
-                "traveler-702",
-                "traveler-703",
-                "traveler-704",
-                "traveler-705",
-                "traveler-706",
-                "traveler-707",
-                "traveler-708",
-            ]
-        );
-        let pyro = catalog
-            .items
-            .iter()
-            .find(|item| item.key == "traveler-702")
-            .ok_or("missing Pyro Traveler")?;
-        assert_eq!(pyro.name, "旅行者（火元素）");
-        let Growth::Character { wonderland, .. } = &pyro.growth else {
-            panic!("Traveler must be a character plan");
-        };
-        assert!(!wonderland);
-        assert_ne!(pyro.ascension.len(), 0);
-        assert!(
-            catalog
-                .items
-                .iter()
-                .any(|item| item.key == "10000021" && item.name == "安柏")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn parity_and_quest_milestone_rules_come_from_the_typed_growth_table() -> Result<(), String> {
-        let data = runtime_pack()?;
-        let characters = Catalog::from_data(&data, Kind::Character);
-        for (key, name) in [(10_000_117_i32, "奇偶·男性"), (10_000_118, "奇偶·女性")] {
-            let item = characters
-                .items
-                .iter()
-                .find(|item| item.key == key.to_string())
-                .ok_or_else(|| format!("missing {name}"))?;
-            assert_eq!(item.name, name);
-            assert!(matches!(
-                item.growth,
-                Growth::Character {
-                    wonderland: true,
-                    ..
-                }
-            ));
-        }
-
-        let weapons = Catalog::from_data(&data, Kind::Weapon);
-        let starfang = weapons
-            .items
-            .iter()
-            .find(|item| item.key == "11521")
-            .ok_or("missing Starfang Sword")?;
-        assert!(matches!(
-            &starfang.growth,
-            Growth::Weapon {
-                quest_levels,
-                ..
-            } if quest_levels == &[1, 20, 40, 60, 80, 90]
-        ));
-        let standard = weapons
-            .items
-            .iter()
-            .find(|item| item.key == "11515")
-            .ok_or("missing Absolution")?;
-        assert!(matches!(
-            &standard.growth,
-            Growth::Weapon { quest_levels, .. } if quest_levels.is_empty()
-        ));
-        Ok(())
-    }
-
-    #[test]
-    fn experience_shortfall_subtracts_imported_stock_and_keeps_the_remaining_gap()
-    -> Result<(), String> {
-        let requirement = Experience {
-            needed: 5_000,
-            rounded: 6_000,
-        };
-        let stock = BTreeMap::from([(ORES[1].0, 2)]);
-        let shortfall =
-            requirement.shortfall(&ORES, |id| Ok(stock.get(&id).copied().unwrap_or_default()))?;
-        assert_eq!(shortfall, 2_000);
-
-        let full = BTreeMap::from([(ORES[0].0, 1)]);
-        assert_eq!(
-            requirement.shortfall(&ORES, |id| Ok(full.get(&id).copied().unwrap_or_default()))?,
-            0
-        );
-        Ok(())
-    }
 }

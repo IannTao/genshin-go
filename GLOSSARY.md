@@ -81,3 +81,14 @@ _Avoid_: 内置抓包、ApiServer、服务器代理
 
 **插件注入**：用户在知悉风险并手动开启总开关后，启动器于拉起游戏时加载已启用游戏插件的行为。
 _Avoid_: 普通启动、默认静默加载
+
+## 界面与运行时术语
+
+**TSX 工作台**：位于 `ui/`（含 `ui/design/` 共享设计系统与按页分目录的界面）的全部桌面界面源码；旧 Rust 页面面板、嵌入式 `Workbench` 与独立 `apps/desktop/src/main.rs` 入口已移除。
+_Avoid_: Rust 工作台页面、嵌入式视图、QuickJS 临时页面
+
+**原生桥接**：`crates/core` 与 `crates/workbench` 通过 `#[native_module("genshin-go/native")]` 向 TSX 暴露的强类型读取模型（`JsObject` snapshot）与动作；页面只消费桥接投影，不直接访问数据库、文件系统或网络。
+_Avoid_: JS 后端、Rust 视图组件
+
+**隔离夹具**：`genshin-go-workbench` 的 `feature = "fixture"` 离线运行时模拟与 `FixtureHost` / `ProfileHost` 宿主，仅在测试与 `-Seeded` 截图流程中注入临时 `GENSHIN_GO_DATA_DIR`，不进入生产默认运行时。
+_Avoid_: 测试后门、真实数据夹具

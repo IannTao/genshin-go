@@ -75,16 +75,6 @@ fn active_data() -> Result<Arc<Data>, String> {
     encyclopedia.data()
 }
 
-/// Resolves one opaque entry reference to its stable navigation identity.
-pub(crate) fn entry_identity(entry: EntryRef) -> Option<(String, String, String)> {
-    let data = active_data().ok()?;
-    Some((
-        entry.category().key().to_owned(),
-        data.slug(entry),
-        data.name(entry).to_owned(),
-    ))
-}
-
 /// TSX-facing read-only game library bridge.
 #[module]
 pub struct EncyclopediaBridge;

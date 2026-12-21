@@ -439,12 +439,12 @@ helper. Its capture scenarios cover denied elevation, a listener that is never
 ready or times out, a skipped or cancelled sync, a recorded session that ends
 before all four categories arrive, partial categories, and launch coordination
 with plugin injection.
-From `tests/.fixture`, run `nsh test .windows/authorization.test.ts --target windows`
-to verify that Enter cancels account removal in the Windows window.
-Run `nsh test .windows/history.test.ts --target windows` to verify that Enter
-cancels history deletion.
-Run `nsh test .windows/playtime.test.ts --target windows` to verify that Enter
-or Escape cancels clearing playtime and Tab then Enter confirms it.
+From `tests/.fixture` (with isolated `GENSHIN_GO_DATA_DIR` and `APPDATA`), run
+`nsh test .windows/tsx-account-dialogs.test.tsx --target windows` to verify the TSX
+account removal and history deletion dialogs keep reading order, Tab trapping,
+Enter/Escape default cancel and focus restoration in a real Windows window.
+Run `nsh test .windows/tsx-profile-dialog.test.tsx --target windows` to verify the
+TSX preset deletion dialog keeps the same keyboard focus contracts.
 From the repository root (with an isolated `GENSHIN_GO_DATA_DIR` and `APPDATA`),
 run `nsh test .windows/confirm-dialog.test.tsx --target windows` to verify the
 shared TSX `ConfirmDialog` satisfies the five Windows keyboard focus contracts:
@@ -458,8 +458,7 @@ dialogs keep the same keyboard focus and safe Escape contracts. Seed the
 isolated data directory with
 `cargo run --locked -p genshin-go-workbench --example seed_ui_fixture -- <dir>`
 before running `nsh test .windows/playtime-dialog.test.tsx --target windows` to
-verify the same contracts on the TSX Game Management playtime clear dialog
-while the embedded Rust workbench is hidden.
+verify the same contracts on the TSX Game Management playtime clear dialog.
 Run the [live account validation](docs/validation/t02.md#重跑验证) separately.
 
 Windows storage tests create their own temporary databases and use DPAPI under
@@ -477,7 +476,7 @@ and `target/` remain generated directories. Windows launch validation steps are
 recorded separately in `docs/validation/t01-windows-launch.js`; running them
 requests a real game launch and changes the launcher's default directory.
 
-The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/ui` (`genshin-go-ui`) holds the design tokens, typography, keyboard focus manager, and reusable UI/UX primitives; `crates/workbench` holds the embedded NSH workbench pages; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. The formal UI entry is the root TSX shell `App.tsx`, a thin mount that forwards to `ui/App.tsx` (sources under `ui/design`, `ui/shell`, `ui/encyclopedia`, `ui/account`, `ui/home`, `ui/game`, `ui/home-game`, `ui/plugins`, `ui/wishes` and `ui/dev`), which embeds the Rust `Workbench` component exported by `apps/desktop/src/lib.rs` through `#[native_module("genshin-go/native")]`.
+The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/workbench` holds pure Rust services and the `genshin-go/native` bridge modules (plus the `feature = "fixture"` offline simulation); `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop native-module entry. The formal UI entry is the root TSX shell `App.tsx`, a thin mount that forwards to `ui/App.tsx` (TSX sources under `ui/design`, `ui/shell`, `ui/encyclopedia`, `ui/account`, `ui/home`, `ui/game`, `ui/home-game`, `ui/plugins`, `ui/profile`, `ui/achievements`, `ui/inventory`, `ui/wishes`, `ui/profile` and `ui/dev`), gated on the `Ready` event from the native `BridgeHost` exported by `apps/desktop/src/lib.rs` through `#[native_module("genshin-go/native")]`.
 
 ```sh
 nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
@@ -487,20 +486,7 @@ nsh test nsh.json --trace    # mount trace; configure GENSHIN_GO_DATA_DIR first
 nsh package --target web     # or ios, android, macos, linux, windows
 ```
 
-`nsh run` runs the TSX entry (`App.tsx`) on QuickJS with the Rust crate's native exports on every platform; `nsh package` packages the same entry and its Rust host.
-
-```sh
-cargo run -p nsh-app-genshin-go
-```
-
-This starts the desktop entry directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS,
-Win32 on Windows. Install the backend's development libraries before building. `nsh run` and `cargo run` launch the
-application; a development build requires an explicit isolated `GENSHIN_GO_DATA_DIR` and refuses to start against the
-default `%LOCALAPPDATA%\Genshin-Go` directory. Use `./scripts/dev-launch.ps1` to build when needed and launch the
-current worktree build with a temporary isolated data directory (see [docs/dev-isolation.md](docs/dev-isolation.md));
-the packaged app keeps the default user directory and per-data-directory single-instance behavior, while test commands
-(`nsh test`, `cargo test`) must first point `GENSHIN_GO_DATA_DIR` at an isolated directory as described above, so they
-never touch live data.
+`nsh run` launches the TSX entry (`App.tsx`) on QuickJS with the Rust crate's native exports on every platform; `nsh package` packages the same entry and its Rust host. A development build requires an explicit isolated `GENSHIN_GO_DATA_DIR` and refuses to start against the default `%LOCALAPPDATA%\Genshin-Go` directory. Use `./scripts/dev-launch.ps1` to build when needed and launch the current worktree build with a temporary isolated data directory (see [docs/dev-isolation.md](docs/dev-isolation.md)); the packaged app keeps the default user directory and per-data-directory single-instance behavior, while test commands (`nsh test`, `cargo test`) must first point `GENSHIN_GO_DATA_DIR` at an isolated directory as described above, so they never touch live data.
 
 See [docs/dev-isolation.md](docs/dev-isolation.md) for the isolation design, worker launch rules, checklist, and shared
 paths (the real game directory and game staging beside it).
@@ -508,9 +494,9 @@ paths (the real game directory and game staging beside it).
 The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
 the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.
 
-## TSX 应用入口与渐进嵌入
+## TSX 应用入口与原生桥接
 
-正式应用入口是根目录的 `App.tsx`（`nsh.json` 不再声明 Rust `"root"`），仅作为极薄转发挂载 `ui/App.tsx` 的 TSX 外壳：外壳负责 48px 隐藏标题栏、主题/侧栏控制、账号卡片槽位、全局通知栏与按页导航。TSX 源码统一收拢在 `ui/` 下：`ui/design/` 是按 [DESIGN.md](DESIGN.md) 收敛的共享设计系统（双主题语义色板、7 档字号、4px 网格、`<= 6px` 圆角、`stroke-width="2"` SVG 图标集与按钮/卡片/状态条/分段控件/开关/分页/表单行/`ConfirmDialog`/`ContentDialog` 原语），`ui/shell/` 是应用外壳与设置页，`ui/wishes/` 是祈愿分析页（卡池总览、已垫与当次水位、虚拟化记录明细、UIGF 导入导出及资料跳转返回），`ui/dev/` 是测试探针入口，由 `scripts/check-static.ps1` 零豁免门禁校验。**游戏资料库**页已迁移至 `ui/encyclopedia/`（分类浏览、折叠筛选、跨类搜索、详情试算与返回栈），数据遍历与计算由 Rust 侧强类型 `EncyclopediaBridge`（`crates/workbench/src/encyclopedia/bridge.rs`，经 `genshin-go/native` 暴露）完成；其他页面可通过 `ui/encyclopedia/navigation.ts` 的 `openEncyclopediaDetail` / `EncyclopediaNavigationContext` 直达指定实体详情并返回来源页面。**账号管理**页已迁移至 `ui/account/AccountPage.tsx`（米游社扫码授权、账号检查与移除、UID 数据空间、社区签到与游戏签到日历），通过 `genshin-go/native` 的 `NativeAccount` 桥接共享 Rust 账号、UID 数据空间与签到服务。**首页**与**游戏管理**页已迁移至 `ui/home/` 与 `ui/game/`，通过强类型 `NativeHomeGame`（`crates/workbench/src/launcher/home_game_bridge.rs`，经 `genshin-go/native` 暴露）订阅游戏目录发现与确认、普通启动与内置抓包状态、下载安装/增量更新/预下载/校验修复任务、游玩时间统计与清空确认、每日签到摘要和圣遗物预设状态；页面切换或销毁时释放事件订阅。**祈愿分析**页已迁移至 `ui/wishes/`，统计、保底水位、筛选分页、记录投影与归档导入导出由 Rust 侧 `NativeWishes`（`crates/workbench/src/wishes/bridge.rs`）完成，不向 QuickJS 传递整包原始祈愿记录。**插件管理**页已迁移至 `ui/plugins/`（注入总开关与确认弹窗、内置游戏内代理独立开关、插件启停/删除、获取插件弹窗、动态配置表单），扫描、安装校验与配置读写由 Rust 侧 `NativePlugins` 桥接（`crates/workbench/src/plugins/bridge.rs`，经 `genshin-go/native` 暴露）承接并与 Rust 首页共享会话状态。**已拥有角色**页已迁移至 `ui/profile/`（持有名单、养成计划角色/武器子页签、圣遗物预设编辑与游戏内代理穿戴），通过 `NativeProfile`（`crates/workbench/src/profile_bridge.rs` 与 `crates/workbench/src/growth/bridge.rs`，经 `genshin-go/native` 暴露）完成角色/圣遗物名称与头像解析、养成材料筛选与库存缺口试算、预设绑定指纹校验和逐件穿戴回执，并复用 `ui/encyclopedia/navigation.ts` 的材料详情跳转与返回栈保留养成计划编辑态。全部 10 个工作台页面均已迁移至 TSX（`ui/` 下按页面分目录），旧 Rust 页面面板仅保留给直接挂载 Rust 根视图与隔离夹具的回归测试，TSX 外壳仍通过 `genshin-go/native` 的 `Workbench` 组件（`crates/workbench/src/launcher/embedded.rs`）共享 Rust 会话状态、设置持久化与页面视图。
+正式应用入口是根目录的 `App.tsx`（`nsh.json` 不再声明 Rust `"root"`），仅作为极薄转发挂载 `ui/App.tsx` 的 TSX 外壳：`BridgeHost` 先安装纯 Rust 服务与 `genshin-go/native` 桥接，通过 `Ready` 事件握手后再挂载 `AppShell`（48px 隐藏标题栏、主题/侧栏控制、账号卡片槽位、全局通知栏与按页导航）。TSX 源码统一收拢在 `ui/` 下：`ui/design/` 是按 [DESIGN.md](DESIGN.md) 收敛的共享设计系统（双主题语义色板、7 档字号、4px 网格、`<= 6px` 圆角、`stroke-width="2"` SVG 图标集与按钮/卡片/状态条/分段控件/开关/分页/表单行/`ConfirmDialog`/`ContentDialog` 原语），`ui/shell/` 是应用外壳与设置页，`ui/wishes/` 是祈愿分析页（卡池总览、已垫与当次水位、虚拟化记录明细、UIGF 导入导出及资料跳转返回），`ui/dev/` 是测试探针入口，由 `scripts/check-static.ps1` 零豁免门禁校验。**游戏资料库**页在 `ui/encyclopedia/`（分类浏览、折叠筛选、跨类搜索、详情试算与返回栈），数据遍历与计算由 Rust 侧强类型 `EncyclopediaBridge`（`crates/workbench/src/encyclopedia/bridge.rs`，经 `genshin-go/native` 暴露）完成；其他页面可通过 `ui/encyclopedia/navigation.ts` 的 `openEncyclopediaDetail` / `EncyclopediaNavigationContext` 直达指定实体详情并返回来源页面。**账号管理**页在 `ui/account/AccountPage.tsx`（米游社扫码授权、账号检查与移除、UID 数据空间、社区签到与游戏签到日历），通过 `genshin-go/native` 的 `NativeAccount` 桥接共享 Rust 账号、UID 数据空间与签到服务。**首页**与**游戏管理**页在 `ui/home/` 与 `ui/game/`，通过强类型 `NativeHomeGame`（`crates/workbench/src/launcher/home_game_bridge.rs`，经 `genshin-go/native` 暴露）订阅游戏目录发现与确认、普通启动与内置抓包状态、下载安装/增量更新/预下载/校验修复任务、游玩时间统计与清空确认、每日签到摘要和圣遗物预设状态；页面切换或销毁时释放事件订阅。**祈愿分析**页在 `ui/wishes/`，统计、保底水位、筛选分页、记录投影与归档导入导出由 Rust 侧 `NativeWishes`（`crates/workbench/src/wishes/bridge.rs`）完成，不向 QuickJS 传递整包原始祈愿记录。**插件管理**页在 `ui/plugins/`（注入总开关与确认弹窗、内置游戏内代理独立开关、插件启停/删除、获取插件弹窗、动态配置表单），扫描、安装校验与配置读写由 Rust 侧 `NativePlugins` 桥接（`crates/workbench/src/plugins/bridge.rs`，经 `genshin-go/native` 暴露）承接并与 Rust 首页共享会话状态。**已拥有角色**页在 `ui/profile/`（持有名单、养成计划角色/武器子页签、圣遗物预设编辑与游戏内代理穿戴），通过 `NativeProfile`（`crates/workbench/src/profile_bridge.rs` 与 `crates/workbench/src/growth/bridge.rs`，经 `genshin-go/native` 暴露）完成角色/圣遗物名称与头像解析、养成材料筛选与库存缺口试算、预设绑定指纹校验和逐件穿戴回执，并复用 `ui/encyclopedia/navigation.ts` 的材料详情跳转与返回栈保留养成计划编辑态。全部 10 个工作台页面均已迁移至 TSX（`ui/` 下按页面分目录），`crates/workbench` 只承载纯 Rust 领域服务、桥接投影与 `feature = "fixture"` 的离线夹具注入；旧 Rust 页面面板、嵌入式 `Workbench` 与独立 `apps/desktop/src/main.rs` 入口均已移除。
 
 `App.test.tsx` 与 `nsh test` 现在针对 TSX 入口运行；`nsh check` 同时检查 Rust crate 与 TSX 类型。实时开发通过 `nsh run App.tsx`（隔离环境见下方 `dev-launch.ps1`）。
 
@@ -519,4 +505,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## UI/UX 规范与视觉评审
 
-桌面工作台的跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 [crates/ui/README.md](crates/ui/README.md)，可通过 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 一键导出 Windows 真实多视口双主题截图对照。新页面/改版的设计方向探索、按需并排对比与真实截图视觉审计工作流见 [.agents/skills/ui-design-workflow/SKILL.md](.agents/skills/ui-design-workflow/SKILL.md)（规范与验收清单仍以 [DESIGN.md](DESIGN.md) 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 为准）。
+桌面工作台的跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 `ui/design/`（[tokens.ts](ui/design/tokens.ts)、[components.tsx](ui/design/components.tsx)），可通过 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 一键导出 Windows 真实多视口双主题截图对照。新页面/改版的设计方向探索、按需并排对比与真实截图视觉审计工作流见 [.agents/skills/ui-design-workflow/SKILL.md](.agents/skills/ui-design-workflow/SKILL.md)（规范与验收清单仍以 [DESIGN.md](DESIGN.md) 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 为准）。
