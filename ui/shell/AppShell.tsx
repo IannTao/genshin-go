@@ -32,6 +32,7 @@ import {
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
+import { AccountPage } from "../account/AccountPage";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
 import { GlobalNotificationBar } from "./notifications";
 import { SettingsPage } from "./SettingsPage";
@@ -545,7 +546,12 @@ export function AppShell() {
                   flex: 1,
                   minHeight: 0,
                   minWidth: 0,
-                  display: page() === "settings" || page() === "encyclopedia" ? "none" : "flex",
+                  display:
+                    page() === "settings" ||
+                    page() === "encyclopedia" ||
+                    page() === "account"
+                      ? "none"
+                      : "flex",
                 }}
               >
                 <Workbench
@@ -611,6 +617,9 @@ export function AppShell() {
               >
                 <SettingsPage collapsed={collapsed()} />
               </View>
+              <If when={page() === "account"}>
+                <AccountPage collapsed={collapsed()} onNavigate={navigate} />
+              </If>
             </View>
           </View>
         </View>

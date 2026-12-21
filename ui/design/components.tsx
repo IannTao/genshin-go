@@ -95,6 +95,7 @@ export function Button(props: {
   expanded?: boolean;
   testID?: string;
   accessibilityLabel?: string;
+  tooltip?: string;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
   children?: JSX.Element;
@@ -106,6 +107,24 @@ export function Button(props: {
       selected={props.selected}
       expanded={props.expanded}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
+      tooltip={
+        props.tooltip ? (
+          <Tooltip
+            delay={150}
+            placement="bottom"
+            style={{
+              backgroundColor: p().tooltipBg,
+              borderRadius: RADIUS_CONTROL,
+              paddingHorizontal: SPACE_2,
+              paddingVertical: SPACE_1,
+              borderWidth: 1,
+              borderColor: p().border,
+            }}
+          >
+            <Text style={{ fontSize: META, color: p().tooltipInk }}>{props.tooltip}</Text>
+          </Tooltip>
+        ) : undefined
+      }
       onPress={props.onPress}
       style={[
         {
@@ -244,7 +263,7 @@ export function Card(props: { testID?: string; children?: JSX.Element; style?: S
 }
 
 /** Circular shared avatar primitive (the only place besides pills a capsule radius is allowed). */
-export function Avatar(props: { size?: number; testID?: string }) {
+export function Avatar(props: { size?: number; src?: string | null; testID?: string }) {
   const size = props.size ?? 32;
   return (
     <View
@@ -256,13 +275,25 @@ export function Avatar(props: { size?: number; testID?: string }) {
         flexShrink: 0,
         alignItems: "center",
         justifyContent: "center",
+        overflow: "hidden",
         borderRadius: RADIUS_CAPSULE,
         backgroundColor: p().control,
         borderWidth: 1,
         borderColor: p().border,
       }}
     >
-      <Icon markup={ICON_USER} color={p().mutedInk} size={size >= 32 ? ICON_MEDIUM : ICON_SMALL} />
+      {props.src ? (
+        <Image
+          src={props.src}
+          style={{ width: size, height: size, objectFit: "cover" }}
+        />
+      ) : (
+        <Icon
+          markup={ICON_USER}
+          color={p().mutedInk}
+          size={size >= 32 ? ICON_MEDIUM : ICON_SMALL}
+        />
+      )}
     </View>
   );
 }

@@ -55,6 +55,25 @@ use std::{
 };
 use topbar::topbar;
 
+#[cfg(feature = "fixture")]
+thread_local! {
+    static FIXTURE_RUNTIME: std::cell::RefCell<Option<WorkbenchRuntime>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Installs the isolated fixture runtime used by embedded TSX workbench tests.
+#[cfg(feature = "fixture")]
+pub fn install_fixture_runtime(runtime: WorkbenchRuntime) {
+    FIXTURE_RUNTIME.with(|slot| *slot.borrow_mut() = Some(runtime));
+}
+
+#[cfg(feature = "fixture")]
+fn embedded_runtime() -> WorkbenchRuntime {
+    FIXTURE_RUNTIME
+        .with(|slot| slot.borrow().clone())
+        .unwrap_or_else(WorkbenchRuntime::native)
+}
+
 /// Represents an asynchronous directory selection result.
 pub type DirectoryChoice = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
 
@@ -910,6 +929,9 @@ struct BuildOptions {
     /// Whether the legacy Rust Settings panel stays in the workbench; the TSX
     /// shell renders Settings itself and consumes `settings_bridge` instead.
     include_settings_page: bool,
+    /// Whether the legacy Rust Account panel stays in the workbench; the TSX
+    /// shell renders Account itself and consumes `account_bridge` instead.
+    include_account_page: bool,
 }
 
 struct LibraryLinks {
@@ -1069,6 +1091,7 @@ struct BuiltWorkbench {
     download_status: Option<View>,
     content: View,
     settings_bridge: Option<SettingsBridge>,
+    account_bridge: Option<crate::accounts::AccountBridge>,
 }
 
 /// Renders the workbench content inside the declared main window.
@@ -1083,10 +1106,12 @@ fn launcher_content(runtime: WorkbenchRuntime) -> impl IntoElement {
         download_status,
         content,
         settings_bridge: _,
+        account_bridge: _,
     } = build_workbench(
         runtime,
         BuildOptions {
             include_settings_page: true,
+            include_account_page: true,
             ..BuildOptions::default()
         },
     );
@@ -1132,6 +1157,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
     let library = open_library(&app_data);
     let embed_encyclopedia = options.external_encyclopedia_open.is_none();
     let include_settings_page = options.include_settings_page;
+    let include_account_page = options.include_account_page;
     let settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     let settings = {
@@ -1256,6 +1282,20 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         image_cache.clone(),
     );
     let account_sidebar = account_overview.sidebar_state(&community_sign_in, &game_sign_in);
+    let account_bridge = if include_account_page {
+        None
+    } else {
+        Some(crate::accounts::AccountBridge::new(
+            account_controls,
+            local_db.clone(),
+            Rc::clone(&miyoushe),
+            profile,
+            revisions,
+            account_overview.clone(),
+            community_sign_in.clone(),
+            game_sign_in.clone(),
+        ))
+    };
     let session = WorkbenchSession {
         page,
         appearance,
@@ -1284,6 +1324,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         open_install,
         embed_encyclopedia,
         include_settings_page,
+        include_account_page,
     );
     BuiltWorkbench {
         page,
@@ -1293,6 +1334,7 @@ fn build_workbench(runtime: WorkbenchRuntime, options: BuildOptions) -> BuiltWor
         download_status,
         content,
         settings_bridge,
+        account_bridge,
     }
 }
 
@@ -1374,6 +1416,7 @@ fn workbench_content(
     open_install: impl Fn() + Copy + 'static,
     embed_encyclopedia: bool,
     include_settings_page: bool,
+    include_account_page: bool,
 ) -> View {
     let WorkbenchSession {
         page,
@@ -1448,8 +1491,8 @@ fn workbench_content(
     }
     #[cfg(target_os = "windows")]
     let has_desktop = desktop.is_some();
-    root = root
-        .child(panel_with_actions(
+    if include_account_page {
+        root = root.child(panel_with_actions(
             page,
             Page::Account,
             appearance,
@@ -1477,25 +1520,39 @@ fn workbench_content(
                     ),
                 )
             },
-        ))
-        .child(profile_panel(
-            page,
-            appearance,
-            ProfilePageContext {
-                db: profile_db,
-                profile,
-                revisions,
-                error: profile_error,
-                encyclopedia: encyclopedia.clone(),
-                image_cache: image_cache.clone(),
-                library_open: library.open.clone(),
-                game_proxy: game_proxy.clone(),
-                #[cfg(target_os = "windows")]
-                auto_wear,
-                #[cfg(target_os = "windows")]
-                has_desktop,
-            },
         ));
+    } else {
+        let _ = (
+            account_controls,
+            header_db,
+            header_miyoushe,
+            header_overview,
+            header_community,
+            header_game,
+            account_db,
+            account_miyoushe,
+            account_error,
+            account_overview,
+        );
+    }
+    root = root.child(profile_panel(
+        page,
+        appearance,
+        ProfilePageContext {
+            db: profile_db,
+            profile,
+            revisions,
+            error: profile_error,
+            encyclopedia: encyclopedia.clone(),
+            image_cache: image_cache.clone(),
+            library_open: library.open.clone(),
+            game_proxy: game_proxy.clone(),
+            #[cfg(target_os = "windows")]
+            auto_wear,
+            #[cfg(target_os = "windows")]
+            has_desktop,
+        },
+    ));
     if let Some(ui) = desktop {
         let plugin_proxy = game_proxy;
         root = root.child(panel(page, Page::Plugins, appearance, move || {

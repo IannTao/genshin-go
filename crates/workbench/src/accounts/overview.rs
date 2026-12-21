@@ -33,6 +33,7 @@ pub(crate) struct AccountOverviewSession {
     image_cache: Option<crate::image_cache::ImageCache>,
     cached_profile: Signal<Option<AccountProfileCache>>,
     avatar_src: Signal<Option<ImageSrc>>,
+    avatar_uri: Signal<Option<String>>,
     avatar_url: Signal<Option<String>>,
     metrics: Signal<UidOverviewMetrics>,
     refreshing: Signal<bool>,
@@ -63,6 +64,7 @@ impl AccountOverviewSession {
             image_cache,
             cached_profile: signal(None),
             avatar_src: signal(None),
+            avatar_uri: signal(None),
             avatar_url: signal(None),
             metrics: signal(UidOverviewMetrics::default()),
             refreshing: signal(false),
@@ -158,13 +160,15 @@ impl AccountOverviewSession {
         self.avatar_url.set(next_url.clone());
         let Some(url) = next_url else {
             self.avatar_src.set(None);
+            self.avatar_uri.set(None);
             return;
         };
         let Some(cache) = self.image_cache.clone() else {
             return;
         };
-        let avatar_src = self.avatar_src;
-        let avatar_url = self.avatar_url;
+        let avatar_src_signal = self.avatar_src;
+        let avatar_path_signal = self.avatar_uri;
+        let avatar_url_signal = self.avatar_url;
         self.page_owner.run(|| {
             spawn(async move {
                 let outcome = cache
@@ -175,16 +179,42 @@ impl AccountOverviewSession {
                         ),
                     )
                     .await;
-                if avatar_url.get_untracked().as_deref() != Some(url.as_str()) {
+                if avatar_url_signal.get_untracked().as_deref() != Some(url.as_str()) {
                     return;
                 }
                 if outcome.is_placeholder() {
-                    avatar_src.set(None);
+                    avatar_src_signal.set(None);
+                    avatar_path_signal.set(None);
                 } else {
-                    avatar_src.set(Some(outcome.into_src()));
+                    avatar_path_signal.set(
+                        outcome
+                            .cached_path()
+                            .map(|path| path.to_string_lossy().into_owned()),
+                    );
+                    avatar_src_signal.set(Some(outcome.into_src()));
                 }
             });
         });
+    }
+
+    /// Returns the cached account profile for the current target UID (tracked).
+    pub(crate) fn cached_profile_value(&self) -> Option<AccountProfileCache> {
+        self.cached_profile.get()
+    }
+
+    /// Returns the local overview metrics for the active UID (tracked).
+    pub(crate) fn metrics_value(&self) -> UidOverviewMetrics {
+        self.metrics.get()
+    }
+
+    /// Returns the current overview refresh notice (tracked).
+    pub(crate) fn refresh_notice_value(&self) -> Option<Notice> {
+        self.refresh_notice.get()
+    }
+
+    /// Returns the renderable local avatar path, when an avatar is cached.
+    pub(crate) fn avatar_uri_value(&self) -> Option<String> {
+        self.avatar_uri.get()
     }
 
     /// Returns whether a battle chronicle profile refresh is currently in flight.
@@ -970,7 +1000,7 @@ fn metric_item(
     }
 }
 
-fn low_artifact_display(metrics: &UidOverviewMetrics) -> String {
+pub(crate) fn low_artifact_display(metrics: &UidOverviewMetrics) -> String {
     match (metrics.artifact_four_star, metrics.artifact_three_star) {
         (Some(four), Some(three)) => {
             format!(
@@ -983,21 +1013,21 @@ fn low_artifact_display(metrics: &UidOverviewMetrics) -> String {
     }
 }
 
-fn target_profile_uid(state: &Profile) -> Option<String> {
+pub(crate) fn target_profile_uid(state: &Profile) -> Option<String> {
     state
         .active_uid
         .clone()
         .or_else(|| state.account.as_ref().map(|account| account.uid.clone()))
 }
 
-fn is_bound_uid(state: &Profile) -> bool {
+pub(crate) fn is_bound_uid(state: &Profile) -> bool {
     state
         .account
         .as_ref()
         .is_some_and(|account| target_profile_uid(state).as_deref() == Some(account.uid.as_str()))
 }
 
-fn account_display_name(
+pub(crate) fn account_display_name(
     state: &Profile,
     cached: Option<&AccountProfileCache>,
     refreshing: bool,
@@ -1054,15 +1084,15 @@ fn sidebar_auth_status(
     }
 }
 
-fn format_grouped_u32(value: u32) -> String {
+pub(crate) fn format_grouped_u32(value: u32) -> String {
     format_grouped_u64(u64::from(value))
 }
 
-fn format_grouped_usize(value: usize) -> String {
+pub(crate) fn format_grouped_usize(value: usize) -> String {
     format_grouped_u64(value as u64)
 }
 
-fn format_grouped_u64(value: u64) -> String {
+pub(crate) fn format_grouped_u64(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (idx, ch) in digits.chars().rev().enumerate() {
@@ -1097,7 +1127,7 @@ pub(crate) fn format_mora_value(value: u64) -> String {
     }
 }
 
-fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> String {
+pub(crate) fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> String {
     match delta {
         Some(0) => "0 较上一份".into(),
         Some(value) if value > 0 => {
@@ -1113,7 +1143,11 @@ fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> String {
     }
 }
 
-fn format_count_delta(delta: Option<i64>, snapshot_count: usize, empty_hint: &str) -> String {
+pub(crate) fn format_count_delta(
+    delta: Option<i64>,
+    snapshot_count: usize,
+    empty_hint: &str,
+) -> String {
     match delta {
         Some(0) => "0 较上一份".into(),
         Some(value) if value > 0 => {
@@ -1127,7 +1161,7 @@ fn format_count_delta(delta: Option<i64>, snapshot_count: usize, empty_hint: &st
     }
 }
 
-fn format_pair_delta(
+pub(crate) fn format_pair_delta(
     delta_four: Option<i64>,
     delta_three: Option<i64>,
     snapshot_count: usize,

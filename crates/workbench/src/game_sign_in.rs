@@ -368,6 +368,24 @@ fn request_button(
     .into_element()
 }
 
+/// Plain read model for the game sign-in card and seven-day record list.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct GameCardState {
+    pub(crate) visible: bool,
+    pub(crate) status_label: String,
+    pub(crate) status_tone: &'static str,
+    pub(crate) save_error: Option<Notice>,
+    pub(crate) character_uid: String,
+    pub(crate) month_value: String,
+    pub(crate) reward_value: String,
+    pub(crate) auto_switch_on: bool,
+    pub(crate) auto_switch_enabled: bool,
+    pub(crate) auto_label: String,
+    pub(crate) action_label: Option<String>,
+    pub(crate) hint: Option<String>,
+    pub(crate) rows: Vec<String>,
+}
+
 /// Owns the live game sign-in state shared by the community page and home summary.
 #[derive(Clone)]
 pub(crate) struct GameSignIn {
@@ -483,6 +501,98 @@ impl GameSignIn {
     /// Exposes the authorization-renewal flag for the community page header.
     pub(crate) fn needs_renewal(&self) -> Memo<bool> {
         self.needs_renewal
+    }
+
+    /// Captures the current game sign-in card and history state for TSX.
+    pub(crate) fn card_state(&self) -> GameCardState {
+        let Some(account) = self.account.get() else {
+            return GameCardState::default();
+        };
+        if !self.supported {
+            return GameCardState::default();
+        }
+        let board = self.board.get();
+        let status_tone = if board.blocked_kind().is_some() {
+            "warning"
+        } else if board
+            .today()
+            .is_some_and(|record| record.status == GameSignInStatus::Failed)
+        {
+            "danger"
+        } else if board.complete() {
+            "accent"
+        } else {
+            "neutral"
+        };
+        let action_label = match board.action() {
+            Action::Manual => Some("立即游戏签到".to_owned()),
+            Action::Retry => Some("重试游戏签到".to_owned()),
+            Action::Renew | Action::None => None,
+        };
+        let hint = match board.blocked.clone() {
+            Some(Failure::Verification) => Some(VERIFICATION_HINT.to_owned()),
+            Some(Failure::Authorization) => Some(AUTHORIZATION_HINT.to_owned()),
+            _ if !board.auto_enabled => Some(OFF_HINT.to_owned()),
+            _ => None,
+        };
+        GameCardState {
+            visible: true,
+            status_label: board.status_label(),
+            status_tone,
+            save_error: board.save_error.clone(),
+            character_uid: account.uid,
+            month_value: board
+                .month_label()
+                .trim_start_matches("本月累计：")
+                .to_owned(),
+            reward_value: board
+                .reward_label()
+                .trim_start_matches("今日奖励：")
+                .to_owned(),
+            auto_switch_on: board.auto_switch_on(),
+            auto_switch_enabled: board.auto_switch_enabled(),
+            auto_label: board.auto_label().to_owned(),
+            action_label,
+            hint,
+            rows: board.rows(),
+        }
+    }
+
+    /// Toggles the persisted automatic game sign-in switch.
+    pub(crate) fn toggle_auto_enabled(&self) {
+        if !self
+            .board
+            .with_untracked(GameSignInBoard::auto_switch_enabled)
+        {
+            return;
+        }
+        let previous = self.board.with_untracked(|board| board.auto_enabled);
+        let enabled = !previous;
+        self.board.update(|board| board.auto_enabled = enabled);
+        let saved = self
+            .db
+            .as_ref()
+            .is_ok_and(|db| db.set_game_sign_in_enabled(enabled).is_ok());
+        if saved {
+            self.board.update(|board| board.save_error = None);
+        } else {
+            self.board.update(|board| {
+                board.auto_enabled = previous;
+                board.save_error = Some(Notice::danger(
+                    "自动游戏签到开关未能保存到本机，请稍后重试。",
+                ));
+            });
+        }
+    }
+
+    /// Starts one manual game sign-in or retry request for the current day.
+    pub(crate) fn request_manual(&self) {
+        let day = self.board.with_untracked(|board| board.day);
+        self.board.update(|board| {
+            board.running = true;
+            board.error = None;
+        });
+        self.manual.set(Some(day));
     }
 
     /// Renders the full game sign-in section for the account page.

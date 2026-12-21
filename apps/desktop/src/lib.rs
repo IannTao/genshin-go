@@ -20,7 +20,7 @@ pub use genshin_go_workbench::prepare_desktop_guard;
 pub use genshin_go_workbench::prepare_desktop_host;
 #[cfg(target_os = "windows")]
 pub use genshin_go_workbench::prepare_desktop_instance;
-pub use genshin_go_workbench::{App, NativeSettings, Workbench};
+pub use genshin_go_workbench::{App, NativeAccount, NativeSettings, Workbench};
 
 /// The launcher's first window: the design's standard wide window
 /// (`DESIGN.md` 「窗口外壳、响应式断点与防溢出」).
@@ -82,7 +82,8 @@ fn native(registry: &mut Registry) {
     registry
         .register::<App>()
         .register::<Workbench>()
-        .module::<NativeSettings>();
+        .module::<NativeSettings>()
+        .module::<NativeAccount>();
 }
 
 /// Runs the runtime guard and per-data-directory single-instance lock inside

@@ -4,6 +4,7 @@ use nsh_core::prelude::*;
 #[cfg(target_os = "windows")]
 mod account_service;
 pub mod accounts;
+pub use accounts::NativeAccount;
 #[cfg(target_os = "windows")]
 mod achievements;
 #[cfg(target_os = "windows")]

@@ -1,8 +1,11 @@
 //! Account authorization, overview, and UID space management UI; external effects use the application's environment.
 
+mod bridge;
 mod overview;
 mod spaces;
 
+pub use bridge::NativeAccount;
+pub(crate) use bridge::{AccountBridge, mount_notifications};
 pub(crate) use overview::AccountOverviewSession;
 
 use crate::error_text::{Notice, danger, local_db, notice_banner, status_notice};

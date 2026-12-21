@@ -28,6 +28,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+mod account_fixture;
+pub use account_fixture::{FixtureHost, FixtureHostProps};
+
 const CONFIRMED_WITH_NEW_COOKIE: u32 = 7;
 const RENEWED_COOKIE: &str = "fixture-renewed-cookie";
 
@@ -799,9 +802,16 @@ fn verify_issues_report() -> ScanReport {
     }
 }
 
-#[native_module("genshin-go/fixture")]
+#[native_module("genshin-go/native")]
 fn native(registry: &mut Registry) {
-    registry.register::<Fixture>();
+    let registry = registry
+        .register::<Fixture>()
+        .register::<FixtureHost>()
+        .register::<genshin_go_workbench::Workbench>()
+        .module::<genshin_go_workbench::NativeSettings>()
+        .module::<genshin_go_workbench::NativeAccount>();
+    #[cfg(target_os = "windows")]
+    registry.module::<genshin_go_workbench::EncyclopediaBridge>();
 }
 
 /// The isolated application environment for launcher interaction tests.

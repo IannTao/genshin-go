@@ -1628,7 +1628,7 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
     .toBe(reopened.viewStyle("id:plugins-injection-switch")?.backgroundColor);
 }, 60000);
 
-windowsTest("clears only the chosen UID history via keyboard while preserving other UIDs and export files", async () => {
+windowsTest("clears only the chosen UID history through the confirmation dialog while preserving other UIDs and export files", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await createUidSpace(app, "123450582");
   await app.press("成就管理");
@@ -1644,8 +1644,9 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
 
   await openAccountSpaces(app);
   await app.press("资料管理");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
+  await app.waitFor("删除历史记录");
+  await app.press("删除历史记录");
+  await app.waitFor("删除 UID 123450581 的历史记录？");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
   expect(app.texts()).toContain("删除 UID 123450581 的历史记录？");
   expect(app.texts()).toContain(
@@ -1655,13 +1656,13 @@ windowsTest("clears only the chosen UID history via keyboard while preserving ot
   expect(app.texts().join("\n")).not.toContain("备份文件");
   expect(app.texts()).not.toContain("已清除 UID 123450581 的本机历史记录");
 
-  // 默认聚焦「取消」：Enter 只关闭弹窗并归还焦点，不写入。
-  await app.keyboard.press("enter");
+  // 取消只关闭弹窗，不写入；确认后才清除该 UID 的历史记录。
+  // （真实 Windows 窗口下的默认焦点、Tab 陷阱与焦点归还见 .windows/account-history-dialog.test.tsx）
+  await app.press("profile-history-delete-cancel");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   expect(app.texts()).not.toContain("已清除 UID 123450581 的本机历史记录");
 
-  // 焦点归还到删除历史记录；Enter 再次打开并确认。
-  await app.keyboard.press("enter");
+  await app.press("删除历史记录");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
   await app.press("profile-history-delete-confirm");
   await app.waitFor("已清除 UID 123450581 的本机历史记录");

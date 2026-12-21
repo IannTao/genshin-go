@@ -1,6 +1,6 @@
 //! Rust workbench pages embedded in the TSX application shell.
 
-use super::{BuiltWorkbench, Page, WorkbenchRuntime, build_workbench, settings};
+use super::{BuiltWorkbench, Page, build_workbench, settings};
 use genshin_go_core::settings::ThemePreference;
 use genshin_go_ui::components::StatusTone;
 use nsh_core::prelude::*;
@@ -73,23 +73,33 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
             ));
         }
     });
+    #[cfg(feature = "fixture")]
+    let runtime = super::embedded_runtime();
+    #[cfg(not(feature = "fixture"))]
+    let runtime = super::WorkbenchRuntime::native();
     let BuiltWorkbench {
         page,
         appearance,
         account_sidebar,
         content,
         settings_bridge,
+        account_bridge,
         ..
     } = build_workbench(
-        WorkbenchRuntime::native(),
+        runtime,
         super::BuildOptions {
             external_encyclopedia_open: Some(external_library_open),
             include_settings_page: false,
+            include_account_page: false,
         },
     );
     if let Some(bridge) = settings_bridge {
         bridge.install();
         settings::mount_notifications();
+    }
+    if let Some(bridge) = account_bridge {
+        bridge.install();
+        crate::accounts::mount_notifications();
     }
 
     // Keep the Rust keyboard manager's global keys out of TSX-owned pages:
@@ -97,7 +107,9 @@ pub fn Workbench(props: WorkbenchProps, cx: Scope<WorkbenchEvent>) -> impl IntoE
     // reach the TSX surface and its dialogs.
     effect(move || {
         let requested = props.page.get();
-        keyboard.set_active(requested != "settings" && requested != "encyclopedia");
+        keyboard.set_active(
+            requested != "settings" && requested != "encyclopedia" && requested != "account",
+        );
     });
 
     // TSX page selection drives the embedded page signal.

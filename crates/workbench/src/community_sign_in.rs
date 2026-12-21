@@ -215,6 +215,27 @@ struct CalendarDay {
     today: bool,
 }
 
+/// Plain read model for the community sign-in card and seven-day calendar.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct CommunityCardState {
+    pub(crate) visible: bool,
+    pub(crate) status_label: String,
+    pub(crate) reward_label: String,
+    pub(crate) notice: Option<Notice>,
+    pub(crate) needs_renewal: bool,
+    pub(crate) retry_label: Option<String>,
+    pub(crate) days: Vec<CommunityDayState>,
+}
+
+/// One calendar row in the community sign-in read model.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct CommunityDayState {
+    pub(crate) date: String,
+    pub(crate) status: String,
+    pub(crate) reward: String,
+    pub(crate) today: bool,
+}
+
 const CALENDAR_DATE_WIDTH: f32 = 144.0;
 const CALENDAR_STATUS_WIDTH: f32 = 88.0;
 
@@ -369,6 +390,46 @@ impl CommunitySignIn {
     /// Exposes the authorization-renewal flag for the community page header.
     pub(crate) fn needs_renewal(&self) -> Memo<bool> {
         self.needs_renewal
+    }
+
+    /// Captures the current community sign-in card and calendar state for TSX.
+    pub(crate) fn card_state(&self) -> CommunityCardState {
+        if !self.visible() {
+            return CommunityCardState::default();
+        }
+        let calendar = self.calendar;
+        CommunityCardState {
+            visible: true,
+            status_label: calendar.with(Calendar::status_label),
+            reward_label: calendar.with(Calendar::reward_label),
+            notice: calendar.with(Calendar::notice),
+            needs_renewal: self.needs_renewal.get(),
+            retry_label: calendar.with(|calendar| calendar.retry_label().map(str::to_owned)),
+            days: calendar
+                .with(Calendar::calendar_days)
+                .into_iter()
+                .map(|day| CommunityDayState {
+                    date: day.date,
+                    status: day.status,
+                    reward: day.reward,
+                    today: day.today,
+                })
+                .collect(),
+        }
+    }
+
+    /// Requests one manual retry or reward-delivery check for today.
+    pub(crate) fn retry(&self) {
+        let Some(day) = self
+            .calendar
+            .with_untracked(|calendar| calendar.retry_label().map(|_| calendar.day))
+        else {
+            return;
+        };
+        self.calendar.update(|calendar| {
+            calendar.retrying = true;
+        });
+        self.retry.set(Some(day));
     }
 
     /// Renders the full community sign-in controls for the account page.

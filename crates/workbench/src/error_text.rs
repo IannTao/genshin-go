@@ -46,7 +46,7 @@ impl Notice {
         &self.text
     }
 
-    /// Returns the semantic tone of this notice.
+    /// Returns the semantic tone carried by this notice.
     pub(crate) const fn tone(&self) -> Tone {
         self.tone
     }
