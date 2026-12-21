@@ -14,7 +14,7 @@ import {
   PillBadge,
   SegmentedControl,
   ToggleSwitch,
-} from "../ui/components";
+} from "../design/components";
 import {
   CONTENT_NARROW_MAX_WIDTH,
   NARROW_CONTENT_WIDTH,
@@ -28,9 +28,9 @@ import {
   SPACE_4,
   SPACE_6,
   SPACE_7,
-} from "../ui/spacing";
-import { p, type Tone } from "../ui/tokens";
-import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../ui/typography";
+} from "../design/spacing";
+import { p, type Tone } from "../design/tokens";
+import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
 
 type TabKey = "general" | "update" | "library" | "about";
 type NoticeValue = { tone: string; message: string } | null | undefined;

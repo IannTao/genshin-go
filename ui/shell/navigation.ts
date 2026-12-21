@@ -11,7 +11,7 @@ import {
   ICON_TROPHY,
   ICON_USER,
   ICON_USERS,
-} from "../ui/icons";
+} from "../design/icons";
 
 export type PageKey =
   | "home"

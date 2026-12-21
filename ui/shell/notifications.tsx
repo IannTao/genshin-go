@@ -1,11 +1,11 @@
 //! Global non-blocking notification bar owned by the workbench shell.
 
 import { Text, View, signal } from "nsh";
-import { AlertBanner, IconButton } from "../ui/components";
-import { ICON_DISMISS } from "../ui/icons";
-import { SPACE_2, SPACE_3 } from "../ui/spacing";
-import { META } from "../ui/typography";
-import { p, type Tone } from "../ui/tokens";
+import { AlertBanner, IconButton } from "../design/components";
+import { ICON_DISMISS } from "../design/icons";
+import { SPACE_2, SPACE_3 } from "../design/spacing";
+import { META } from "../design/typography";
+import { p, type Tone } from "../design/tokens";
 
 export interface ShellNotice {
   id: number;

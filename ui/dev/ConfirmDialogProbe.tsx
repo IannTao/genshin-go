@@ -2,10 +2,10 @@
 
 import { Text, View, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
-import { Button, ConfirmDialog } from "../ui/components";
-import { SPACE_4 } from "../ui/spacing";
-import { p } from "../ui/tokens";
-import { BODY } from "../ui/typography";
+import { Button, ConfirmDialog } from "../design/components";
+import { SPACE_4 } from "../design/spacing";
+import { p } from "../design/tokens";
+import { BODY } from "../design/typography";
 
 function Probe() {
   const open = signal(false);

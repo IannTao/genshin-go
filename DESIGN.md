@@ -250,7 +250,7 @@
 nsh-core / nsh-base (行为、焦点、键盘、弹窗生命周期、无障碍原语)
         │
         ▼  仅在下方封装视觉表现，禁止业务/系统/存储依赖
-crates/ui (`genshin-go-ui`，对应 NSH `src/ui/` 层)
+crates/ui (`genshin-go-ui`，对应 TSX 设计系统层 `ui/design/`)
   ├── tokens.rs      唯一双主题 AdaptiveColor 语义色板与 Tone 映射
   ├── spacing.rs     4px 网格步进、≤ 6px 圆角上限与响应式断点常量
   ├── typography.rs  7 档桌面字号白名单与排版原语（含 .tabular_nums()）

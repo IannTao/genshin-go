@@ -9,7 +9,7 @@ import {
   Icon,
   IconButton,
   StatusDot,
-} from "../ui/components";
+} from "../design/components";
 import {
   ICON_CHEVRON_DOWN,
   ICON_CHEVRON_RIGHT,
@@ -18,7 +18,7 @@ import {
   ICON_PANEL_LEFT_CLOSE,
   ICON_PANEL_LEFT_OPEN,
   ICON_SUN,
-} from "../ui/icons";
+} from "../design/icons";
 import {
   CONTROL_HEIGHT,
   NAV_ITEM_HEIGHT,
@@ -29,9 +29,9 @@ import {
   SPACE_2,
   SPACE_3,
   TOPBAR_HEIGHT,
-} from "../ui/spacing";
-import { p, type Tone } from "../ui/tokens";
-import { BODY, CONTROL, META } from "../ui/typography";
+} from "../design/spacing";
+import { p, type Tone } from "../design/tokens";
+import { BODY, CONTROL, META } from "../design/typography";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
 import { GlobalNotificationBar } from "./notifications";
 import { SettingsPage } from "./SettingsPage";

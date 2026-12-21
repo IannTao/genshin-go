@@ -7,7 +7,7 @@ import {
   Card,
   CardHeading,
   Icon,
-} from "../ui/components";
+} from "../design/components";
 import {
   ICON_ALERT_TRIANGLE,
   ICON_COMPASS,
@@ -18,7 +18,7 @@ import {
   ICON_STAR,
   ICON_TROPHY,
   ICON_USER,
-} from "../ui/icons";
+} from "../design/icons";
 import {
   CONTROL_HEIGHT,
   RADIUS_CONTROL,
@@ -26,9 +26,9 @@ import {
   SPACE_2,
   SPACE_3,
   SPACE_4,
-} from "../ui/spacing";
-import { p } from "../ui/tokens";
-import { BODY, CARD_HEADING, CONTROL, META } from "../ui/typography";
+} from "../design/spacing";
+import { p } from "../design/tokens";
+import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { loadEncyclopediaIcon } from "./bridge";
 import type { ChipRef, EncyclopediaCategoryKey, LinkRef } from "./types";
 

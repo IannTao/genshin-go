@@ -468,7 +468,7 @@ and `target/` remain generated directories. Windows launch validation steps are
 recorded separately in `docs/validation/t01-windows-launch.js`; running them
 requests a real game launch and changes the launcher's default directory.
 
-The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/ui` (`genshin-go-ui`) holds the design tokens, typography, keyboard focus manager, and reusable UI/UX primitives; `crates/workbench` holds the embedded NSH workbench pages; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. The formal UI entry is the TSX shell `App.tsx` (with `src/ui` and `src/shell`), which embeds the Rust `Workbench` component exported by `apps/desktop/src/lib.rs` through `#[native_module("genshin-go/native")]`.
+The workspace is split into reusable layers: `crates/core` holds domain, storage, capture, and service code without NSH UI; `crates/ui` (`genshin-go-ui`) holds the design tokens, typography, keyboard focus manager, and reusable UI/UX primitives; `crates/workbench` holds the embedded NSH workbench pages; `crates/agent` and `crates/proxy-protocol` are independent components; `apps/desktop` is the Windows desktop entry. The formal UI entry is the root TSX shell `App.tsx`, a thin mount that forwards to `ui/App.tsx` (sources under `ui/design`, `ui/shell`, `ui/encyclopedia` and `ui/dev`), which embeds the Rust `Workbench` component exported by `apps/desktop/src/lib.rs` through `#[native_module("genshin-go/native")]`.
 
 ```sh
 nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
@@ -501,7 +501,7 @@ the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrad
 
 ## TSX 应用入口与渐进嵌入
 
-正式应用入口是 `App.tsx`（`nsh.json` 不再声明 Rust `"root"`）：TSX 外壳负责 48px 隐藏标题栏、主题/侧栏控制、账号卡片槽位、全局通知栏与按页导航；`src/ui/` 是按 [DESIGN.md](DESIGN.md) 收敛的 TSX 共享设计系统（双主题语义色板、7 档字号、4px 网格、`<= 6px` 圆角、`stroke-width="2"` SVG 图标集与按钮/卡片/状态条/分段控件/开关/分页/表单行/`ConfirmDialog` 原语），由 `scripts/check-static.ps1` 零豁免门禁校验。**游戏资料库**页已迁移至 `src/encyclopedia/`（分类浏览、折叠筛选、跨类搜索、详情试算与返回栈），数据遍历与计算由 Rust 侧强类型 `EncyclopediaBridge`（`crates/workbench/src/encyclopedia/bridge.rs`，经 `genshin-go/native` 暴露）完成；其他页面可通过 `src/encyclopedia/navigation.ts` 的 `openEncyclopediaDetail` / `EncyclopediaNavigationContext` 直达指定实体详情并返回来源页面。尚未迁移的 9 个 Rust 工作台页面继续通过 `genshin-go/native` 的 `Workbench` 组件嵌入 TSX 外壳（`crates/workbench/src/launcher/embedded.rs`），共享 Rust 会话状态、设置持久化与页面视图。
+正式应用入口是根目录的 `App.tsx`（`nsh.json` 不再声明 Rust `"root"`），仅作为极薄转发挂载 `ui/App.tsx` 的 TSX 外壳：外壳负责 48px 隐藏标题栏、主题/侧栏控制、账号卡片槽位、全局通知栏与按页导航。TSX 源码统一收拢在 `ui/` 下：`ui/design/` 是按 [DESIGN.md](DESIGN.md) 收敛的共享设计系统（双主题语义色板、7 档字号、4px 网格、`<= 6px` 圆角、`stroke-width="2"` SVG 图标集与按钮/卡片/状态条/分段控件/开关/分页/表单行/`ConfirmDialog` 原语），`ui/shell/` 是应用外壳与设置页，`ui/dev/` 是测试探针入口，由 `scripts/check-static.ps1` 零豁免门禁校验。**游戏资料库**页已迁移至 `ui/encyclopedia/`（分类浏览、折叠筛选、跨类搜索、详情试算与返回栈），数据遍历与计算由 Rust 侧强类型 `EncyclopediaBridge`（`crates/workbench/src/encyclopedia/bridge.rs`，经 `genshin-go/native` 暴露）完成；其他页面可通过 `ui/encyclopedia/navigation.ts` 的 `openEncyclopediaDetail` / `EncyclopediaNavigationContext` 直达指定实体详情并返回来源页面。尚未迁移的 9 个 Rust 工作台页面继续通过 `genshin-go/native` 的 `Workbench` 组件嵌入 TSX 外壳（`crates/workbench/src/launcher/embedded.rs`），共享 Rust 会话状态、设置持久化与页面视图。
 
 `App.test.tsx` 与 `nsh test` 现在针对 TSX 入口运行；`nsh check` 同时检查 Rust crate 与 TSX 类型。实时开发通过 `nsh run App.tsx`（隔离环境见下方 `dev-launch.ps1`）。
 

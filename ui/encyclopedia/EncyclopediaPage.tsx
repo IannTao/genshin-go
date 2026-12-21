@@ -9,11 +9,11 @@ import {
   Icon,
   PillBadge,
   RarityBadge,
-} from "../ui/components";
+} from "../design/components";
 import {
   ICON_CHEVRON_DOWN,
   ICON_CHEVRON_UP,
-} from "../ui/icons";
+} from "../design/icons";
 import {
   CONTENT_WIDE_MAX_WIDTH,
   NARROW_CONTENT_WIDTH,
@@ -25,15 +25,15 @@ import {
   SPACE_3,
   SPACE_4,
   SPACE_7,
-} from "../ui/spacing";
-import { p } from "../ui/tokens";
+} from "../design/spacing";
+import { p } from "../design/tokens";
 import {
   BODY,
   CARD_HEADING,
   CONTROL,
   META,
   PAGE_TITLE,
-} from "../ui/typography";
+} from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import {
   browseEncyclopedia,

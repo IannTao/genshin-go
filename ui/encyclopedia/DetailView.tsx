@@ -7,11 +7,11 @@ import {
   Button,
   Icon,
   RarityBadge,
-} from "../ui/components";
-import { ICON_CHEVRON_RIGHT } from "../ui/icons";
-import { SPACE_1, SPACE_2, SPACE_3 } from "../ui/spacing";
-import { p } from "../ui/tokens";
-import { BODY, CONTROL, DETAIL_TITLE, META } from "../ui/typography";
+} from "../design/components";
+import { ICON_CHEVRON_RIGHT } from "../design/icons";
+import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
+import { p } from "../design/tokens";
+import { BODY, CONTROL, DETAIL_TITLE, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { PAGES } from "../shell/navigation";
 import {

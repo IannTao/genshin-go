@@ -414,25 +414,31 @@ try {
     ) | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
     $allowedTsxFontSizes = @(11.0, 12.0, 13.0, 14.0, 16.0, 20.0, 30.0)
 
+    # TSX/TS 源码统一收拢在 ui/；禁止在仓库根 src/ 下新增或保留 TS/TSX 文件。
+    $legacyRootSrcSources = @($tsxSources | Where-Object { $_ -match '^src/' })
+    if ($legacyRootSrcSources.Count -gt 0) {
+        $tsxViolations.Add("根 src/ 已迁移至 ui/，禁止在 src/ 下新增或保留 TS/TSX 源码：$($legacyRootSrcSources -join ', ')")
+    }
+
     foreach ($file in $tsxSources) {
         $lines = Get-Content -LiteralPath $file -Encoding UTF8
-        $isTokenSource = $file -eq 'src/ui/tokens.ts'
-        $isSharedComponent = $file -eq 'src/ui/components.tsx'
-        $isIconSet = $file -eq 'src/ui/icons.ts'
+        $isTokenSource = $file -eq 'ui/design/tokens.ts'
+        $isSharedComponent = $file -eq 'ui/design/components.tsx'
+        $isIconSet = $file -eq 'ui/design/icons.ts'
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
             $code = $lines[$idx]
             $lineNo = $idx + 1
 
-            # 1. 颜色单源：只有 src/ui/tokens.ts 可以声明字面色值。
+            # 1. 颜色单源：只有 ui/design/tokens.ts 可以声明字面色值。
             if (-not $isTokenSource) {
                 if ($code -match '#[0-9a-fA-F]{3,8}\b') {
-                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 硬编码十六进制颜色，请消费 src/ui/tokens.ts 的语义令牌")
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 硬编码十六进制颜色，请消费 ui/design/tokens.ts 的语义令牌")
                 }
                 if ($code -match '\b(?:rgba?|hsla?)\s*\(') {
-                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 使用 rgb()/rgba()/hsl()/hsla() 颜色逃逸，请消费 src/ui/tokens.ts")
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 使用 rgb()/rgba()/hsl()/hsla() 颜色逃逸，请消费 ui/design/tokens.ts")
                 }
                 if ($code -match '\b(?:bg|text|border|ring|fill|stroke)-\[[^\]]*(?:#|rgb|hsl)') {
-                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX Tailwind 任意颜色值逃逸，请消费 src/ui/tokens.ts")
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX Tailwind 任意颜色值逃逸，请消费 ui/design/tokens.ts")
                 }
             }
 
@@ -464,11 +470,11 @@ try {
                 }
             }
 
-            # 4. 圆角 <= 6px；胶囊 999px 仅共享设计系统原语（src/ui/components.tsx）可声明。
+            # 4. 圆角 <= 6px；胶囊 999px 仅共享设计系统原语（ui/design/components.tsx）可声明。
             foreach ($rm in [regex]::Matches($code, '\b(?:borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius)\s*:\s*([0-9]+(?:\.[0-9]+)?)')) {
                 $radius = [double]$rm.Groups[1].Value
                 if ($radius -gt 6 -and -not ($isSharedComponent -and $radius -eq 999)) {
-                    $tsxViolations.Add("${file}:${lineNo}: TSX 圆角 ${radius}px 超过 6px 上限（胶囊仅限 src/ui/components.tsx 共享原语）")
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 圆角 ${radius}px 超过 6px 上限（胶囊仅限 ui/design/components.tsx 共享原语）")
                 }
             }
             if ($code -match '\brounded-(?:lg|xl|2xl|3xl)\b') {
@@ -481,18 +487,18 @@ try {
                 }
             }
 
-            # 5. 禁止 Unicode 字符伪图标，统一使用 src/ui/icons.ts 的 stroke-width=2 SVG 图标集。
+            # 5. 禁止 Unicode 字符伪图标，统一使用 ui/design/icons.ts 的 stroke-width=2 SVG 图标集。
             if ($code -match $pseudoIcons) {
-                $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 使用 Unicode 伪图标，请使用 src/ui/icons.ts 的 SVG 图标集")
+                $tsxViolations.Add("${file}:${lineNo}: 禁止 TSX 使用 Unicode 伪图标，请使用 ui/design/icons.ts 的 SVG 图标集")
             }
 
             # 6. 高危确认弹窗必须复用 ConfirmDialog，禁止业务 TSX 绕过。
             if (-not $isSharedComponent) {
                 if ($code -match '\bAlertDialog\b') {
-                    $tsxViolations.Add("${file}:${lineNo}: 禁止业务 TSX 直接调用 AlertDialog，请复用 src/ui/components.tsx 的 ConfirmDialog")
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止业务 TSX 直接调用 AlertDialog，请复用 ui/design/components.tsx 的 ConfirmDialog")
                 }
                 if ($code -match '<\s*Dialog\b') {
-                    $tsxViolations.Add("${file}:${lineNo}: 禁止业务 TSX 直接挂载 Dialog，请复用 src/ui/components.tsx 的 ConfirmDialog")
+                    $tsxViolations.Add("${file}:${lineNo}: 禁止业务 TSX 直接挂载 Dialog，请复用 ui/design/components.tsx 的 ConfirmDialog")
                 }
             }
         }
