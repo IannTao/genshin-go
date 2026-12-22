@@ -344,7 +344,7 @@ function BuiltinAgentCard(props: {
           style={{ width: "100%", minWidth: 0 }}
         >
           <Text style={{ fontSize: BODY, color: p().warningInk }}>
-            开启上方「启用注入」并重启游戏后，代理才会加载。
+            开启注入并重启游戏后生效。
           </Text>
         </View>
       </If>
@@ -918,9 +918,6 @@ function ManagementArea(props: {
             <Icon markup={ICON_PUZZLE} color={p().mutedInk} size={24} />
             <Text style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}>
               暂未发现游戏插件
-            </Text>
-            <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-              下载或导入压缩包，或把插件放入 Plugins 目录即可自动识别。
             </Text>
             <Button
               testID="plugins-empty-cta"

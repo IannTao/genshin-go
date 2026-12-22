@@ -173,7 +173,7 @@ test(
     await app.press("管理授权");
     await app.press("移除账号：10001");
     await app.press("account-removal-confirm");
-    await app.waitFor("已移除米游社授权，已保留 UID 数据");
+    await app.waitFor("已移除米游社授权，游戏记录已保留。");
     expect(app.shows("id:game-sign-in-card")).toBe(false);
     expect(app.texts()).toContain("尚未保存米哈游账号");
     await app.waitUntil(() => app.shows("id:nav-account >> text:未授权"));
@@ -274,7 +274,7 @@ test(
     await app.press("管理授权");
     await app.press("移除账号：10001");
     await app.press("account-removal-confirm");
-    await app.waitFor("已移除米游社授权，已保留 UID 数据");
+    await app.waitFor("已移除米游社授权，游戏记录已保留。");
     expect(app.texts()).toContain("尚未保存米哈游账号");
     await openSpaces(app);
     expect(app.texts()).toContain("当前游戏 UID：9876543210");

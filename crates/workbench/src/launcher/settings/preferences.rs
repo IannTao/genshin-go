@@ -124,14 +124,12 @@ impl LaunchAsAdminState {
         match status {
             ElevationStatus::Elevated => {
                 self.phase = LaunchAsAdminPhase::Elevated;
-                self.notice = Some(Notice::info("当前已以管理员身份运行，无需重复提权。"));
+                self.notice = Some(Notice::info("当前已以管理员身份运行。"));
                 false
             }
             ElevationStatus::Unsupported => {
                 self.phase = LaunchAsAdminPhase::Failed;
-                self.notice = Some(Notice::warning(
-                    "当前运行方式不支持以管理员身份启动，设置已保存但不会生效。",
-                ));
+                self.notice = Some(Notice::warning("当前运行方式不支持以管理员身份启动。"));
                 false
             }
             ElevationStatus::Standard => {
@@ -139,14 +137,13 @@ impl LaunchAsAdminState {
                     match block {
                         StartupElevationBlock::LaunchedAtLogin => {
                             self.phase = LaunchAsAdminPhase::SuppressedAtLogin;
-                            self.notice = Some(Notice::info(
-                                "检测到开机自启启动：登录项以普通权限启动，不会在登录时弹出 UAC；手动启动启动器或点击“以管理员身份重启”可提权。",
-                            ));
+                            self.notice =
+                                Some(Notice::info("开机自启时保持普通权限，可手动重启提权。"));
                         }
                         StartupElevationBlock::HandoffLoopGuard => {
                             self.phase = LaunchAsAdminPhase::Failed;
                             self.notice = Some(Notice::warning(
-                                "本次已通过管理员交接启动但仍未获得管理员权限，已停止自动重试；请手动重试或检查 Windows UAC 设置。",
+                                "未获得管理员权限，请手动重试或检查 Windows UAC 设置。",
                             ));
                         }
                     }
@@ -168,15 +165,11 @@ impl LaunchAsAdminState {
             }
             Err(ElevatedRestartError::Cancelled) => {
                 self.phase = LaunchAsAdminPhase::Declined;
-                self.notice = Some(Notice::warning(
-                    "已取消管理员权限请求：本次仍以普通权限运行，不会自动重试；重新启动启动器或点击“以管理员身份重启”可重试。",
-                ));
+                self.notice = Some(Notice::warning("已取消提权，当前以普通权限运行。"));
             }
             Err(ElevatedRestartError::Unsupported) => {
                 self.phase = LaunchAsAdminPhase::Failed;
-                self.notice = Some(Notice::warning(
-                    "当前运行方式不支持以管理员身份启动，设置已保存但不会生效。",
-                ));
+                self.notice = Some(Notice::warning("当前运行方式不支持以管理员身份启动。"));
             }
             Err(ElevatedRestartError::Failed(error)) => {
                 log::warn!("以管理员身份重启启动器失败：{error}");
@@ -354,23 +347,18 @@ impl PreferencesController {
     pub(super) fn launch_as_admin_status_text(self, host: Option<&dyn DesktopHost>) -> String {
         let status = host.map_or(ElevationStatus::Unsupported, DesktopHost::elevation_status);
         match (status, self.launch_as_admin_phase()) {
-            (ElevationStatus::Unsupported, _) => {
-                "当前运行方式不支持以管理员身份启动（仅 Windows 桌面版可用）。".to_owned()
-            }
-            (ElevationStatus::Elevated, _) => "当前已以管理员身份运行，无需再次提权。".to_owned(),
+            (ElevationStatus::Unsupported, _) => "当前运行方式不支持以管理员身份启动。".to_owned(),
+            (ElevationStatus::Elevated, _) => "当前已以管理员身份运行。".to_owned(),
             (ElevationStatus::Standard, LaunchAsAdminPhase::SuppressedAtLogin) => {
-                "本次由开机自启启动，保持普通权限；手动启动或点击“以管理员身份重启”可提权。"
-                    .to_owned()
+                "开机自启时保持普通权限，可手动重启提权。".to_owned()
             }
             (ElevationStatus::Standard, LaunchAsAdminPhase::Requesting) => {
                 "正在请求管理员身份…".to_owned()
             }
             (ElevationStatus::Standard, LaunchAsAdminPhase::Declined) => {
-                "当前为普通权限运行（本次管理员请求已取消）。".to_owned()
+                "当前以普通权限运行（已取消提权）。".to_owned()
             }
-            (ElevationStatus::Standard, _) => {
-                "当前为普通权限运行；开启后启动器会通过 Windows UAC 提权重启自身。".to_owned()
-            }
+            (ElevationStatus::Standard, _) => "当前以普通权限运行。".to_owned(),
         }
     }
 
@@ -386,9 +374,7 @@ impl PreferencesController {
         } else {
             self.modify_launch_as_admin(|state| {
                 state.phase = LaunchAsAdminPhase::Idle;
-                state.notice = Some(Notice::info(
-                    "已关闭以管理员身份启动，下次启动不会自动请求管理员权限。",
-                ));
+                state.notice = Some(Notice::info("已关闭以管理员身份启动。"));
             });
         }
         true
@@ -820,7 +806,7 @@ mod tests {
         assert!(!state.plan_launch(ElevationStatus::Elevated, None, false));
         assert_eq!(state.phase, LaunchAsAdminPhase::Elevated);
         assert!(
-            notice_text(state.notice.as_ref()).contains("无需重复提权"),
+            notice_text(state.notice.as_ref()).contains("当前已以管理员身份运行"),
             "{:?}",
             state.notice
         );
@@ -840,8 +826,7 @@ mod tests {
             true,
         ));
         assert_eq!(login.phase, LaunchAsAdminPhase::SuppressedAtLogin);
-        assert!(notice_text(login.notice.as_ref()).contains("开机自启启动"));
-        assert!(notice_text(login.notice.as_ref()).contains("不会在登录时弹出 UAC"));
+        assert!(notice_text(login.notice.as_ref()).contains("开机自启时保持普通权限"));
 
         let mut handoff = LaunchAsAdminState::new();
         assert!(!handoff.plan_launch(
@@ -850,7 +835,7 @@ mod tests {
             true,
         ));
         assert_eq!(handoff.phase, LaunchAsAdminPhase::Failed);
-        assert!(notice_text(handoff.notice.as_ref()).contains("已停止自动重试"));
+        assert!(notice_text(handoff.notice.as_ref()).contains("未获得管理员权限"));
     }
 
     #[test]
@@ -867,10 +852,8 @@ mod tests {
         state.apply_launch_result(&Err(ElevatedRestartError::Cancelled));
         assert_eq!(state.phase, LaunchAsAdminPhase::Declined);
         let declined = notice_text(state.notice.as_ref()).to_owned();
-        assert!(declined.contains("已取消管理员权限请求"), "{declined}");
+        assert!(declined.contains("已取消提权"), "{declined}");
         assert!(declined.contains("普通权限运行"), "{declined}");
-        assert!(declined.contains("不会自动重试"), "{declined}");
-        assert!(declined.contains("以管理员身份重启"), "{declined}");
 
         // Only an explicit action may retry after a decline.
         assert!(state.plan_launch(ElevationStatus::Standard, None, false));

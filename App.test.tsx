@@ -339,14 +339,14 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.shows("id:update-status")).toBe(true);
   expect(app.shows("id:update-message")).toBe(false);
   expect(app.shows("id:encyclopedia-auto-check")).toBe(false);
-  expect(app.texts()).toContain("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。");
+  expect(app.texts().join("\n")).not.toContain("资料包会自动检查更新");
   await app.press("id:settings-tab-general");
 
   await app.press("id:settings-tab-library");
   expect(app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor).toBeTruthy();
   expect(app.shows("id:encyclopedia-auto-check")).toBe(true);
   expect(app.shows("id:encyclopedia-reset")).toBe(true);
-  expect(app.texts()).toContain("重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。");
+  expect(app.texts().join("\n")).not.toContain("重置会删除已下载的资料包");
   expect(app.texts()).toContain("当前资料版本");
   expect(app.texts().some(t => t.startsWith("已用 "))).toBe(true);
   expect(app.texts()).toContain("缓存空间上限");
@@ -370,7 +370,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.shows("id:about-license-anime-game-data")).toBe(true);
   expect(app.shows("id:about-license-anime-game-data-badge")).toBe(true);
   expect(app.texts().some(t => t.startsWith("版本 "))).toBe(true);
-  expect(app.texts()).toContain("本地优先的原神记录与养成工作台：祈愿、成就、背包与养成数据保存在本机，无需登录即可使用。");
+  expect(app.texts().join("\n")).not.toContain("本地优先的原神记录与养成工作台");
 
   for (const colorScheme of ["light", "dark"] as const) {
     await app.setColorScheme(colorScheme);
@@ -386,7 +386,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
       expect(app.shows("id:settings-tab-about")).toBe(true);
       await app.press("id:settings-tab-update");
       expect(app.shows("id:update-auto-check")).toBe(true);
-      expect(app.texts()).toContain("资料包会自动检查更新；需要立即检查时，可在资料库手动检查。");
+      expect(app.texts().join("\n")).not.toContain("资料包会自动检查更新");
       await app.press("id:settings-tab-about");
       expect(app.shows("id:about-license-genshin-db")).toBe(true);
       expect(app.shows("id:about-license-snap-metadata")).toBe(true);
@@ -566,7 +566,7 @@ windowsTest("persists custom window size, clamps and explains launch effect thro
   expect(app.shows("id:window-size-1280x720")).toBe(true);
   expect(app.texts().join("\n")).toContain("默认 1920 × 1080");
   expect(app.texts().join("\n")).toContain("最小 760 × 600");
-  expect(app.texts().join("\n")).toContain("下次启动应用时生效");
+  expect(app.texts().join("\n")).toContain("下次启动生效");
 
   await app.press("id:window-size-1280x720");
   await app.waitUntil(() =>
@@ -621,21 +621,14 @@ windowsTest("expands advanced options, updates log level and resets update state
   expect(app.shows("id:startup-login-status")).toBe(true);
   await app.press("id:startup-login-refresh");
 
-  await app.press("id:settings-startup-learn-more-toggle");
-  expect(app.shows("id:settings-startup-learn-more")).toBe(true);
-  expect(app.texts().join("\n")).toContain("保留原命令行参数与工作目录");
-  expect(app.texts().join("\n")).toContain("不会自动反复弹窗");
-  expect(app.texts().join("\n")).toContain("登录启动时保持普通权限");
-  expect(app.texts().join("\n")).toContain("隔离数据目录");
-  await app.press("id:settings-startup-learn-more-toggle");
-  expect(app.shows("id:settings-startup-learn-more")).toBe(false);
+  expect(app.shows("id:settings-startup-learn-more-toggle")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("隔离数据目录");
+  expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
 
-  expect(app.shows("id:settings-log-level-note")).toBe(false);
   await app.press("id:settings-advanced-toggle");
-  expect(app.shows("id:settings-log-level-note")).toBe(true);
   await app.press("id:log-level-debug");
   await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("当前：调试。开发调试时可用环境变量覆盖此设置。")),
+    app.spanStyle("id:log-level-debug >> text:调试").fontWeight === 600,
   );
 
   await app.press("id:settings-reset-update-state");
@@ -660,10 +653,10 @@ windowsTest("expands advanced options, updates log level and resets update state
 
   await app.press("id:log-level-info");
   await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("当前：信息。开发调试时可用环境变量覆盖此设置。")),
+    app.spanStyle("id:log-level-info >> text:信息").fontWeight === 600,
   );
+  expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
   await app.press("id:settings-advanced-toggle");
-  expect(app.shows("id:settings-log-level-note")).toBe(false);
 });
 
 windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Settings, and theme across pages", async () => {
@@ -750,7 +743,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
-  expect(app.texts().some(t => t.startsWith("当前游戏 UID 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).toContain("当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。");
+  expect(app.texts().join("\n")).not.toContain("下一步：");
   expect(app.texts()).toContain("前往首页");
   expect(app.texts()).not.toContain("暂无角色养成计划");
 
@@ -759,7 +753,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.texts()).toContain("当前游戏 UID：123450531");
   expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
   expect(app.texts()).toContain("已拥有角色尚未同步");
-  expect(app.texts().some(t => t.startsWith("当前游戏 UID 暂无已拥有角色记录。下一步："))).toBe(true);
+  expect(app.texts()).toContain("当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。");
   expect(app.texts()).not.toContain("UID 123450531 的已拥有角色");
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
 
@@ -776,7 +770,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.texts()).not.toContain("已拥有角色尚未同步");
   expect(app.texts()).toContain("UID 1234505320 的角色养成计划");
   expect(app.texts()).toContain("暂无角色养成计划");
-  expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无角色养成计划。下一步："))).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("下一步：");
 
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
@@ -822,7 +816,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
   expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(600);
   expect(app.texts()).toContain("UID 1234505320 的武器养成计划");
-  expect(app.texts().some(t => t.startsWith("UID 1234505320 暂无武器养成计划。下一步："))).toBe(true);
+  expect(app.texts()).toContain("暂无武器养成计划");
+  expect(app.texts().join("\n")).not.toContain("下一步：");
   expect(app.texts()).not.toContain("查看白缨枪的计划（等级 1 → 21）");
 
   await switchUidSpace(app, "123450531");
@@ -1094,12 +1089,12 @@ windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry poin
   expect(app.texts()).toContain("导入背包快照");
   expect(app.texts()).toContain("同步养成材料");
   expect(app.texts()).toContain("暂无背包快照");
-  expect(app.texts().some(t => t.startsWith("下一步：") && t.includes("导入背包快照"))).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("下一步：");
   await app.press("id:inventory-import-toggle");
-  expect(app.texts()).toContain("读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。");
   expect(app.texts()).toContain("读取文件");
+  expect(app.texts().join("\n")).not.toContain("核对 UID");
   await app.press("id:inventory-sync-toggle");
-  expect(app.texts()).toContain("只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。");
+  expect(app.texts()).toContain("当前游戏 UID 与授权账号不一致，无法同步材料。");
 }, 60000);
 
 windowsTest("browses imported inventory snapshots, links details and returns to the same category", async () => {
@@ -1966,8 +1961,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 11 抽");
   expect(app.shows("id:wish-import-open")).toBe(true);
   expect(app.shows("id:wish-export-open")).toBe(true);
-  expect(app.shows("id:wish-estimate-toggle")).toBe(true);
-  expect(app.shows("id:wish-estimate-content")).toBe(false);
+  expect(app.shows("id:wish-estimate-toggle")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("UIGF 代码");
   expect(app.texts().join("\n")).not.toContain("保底估算要求最近一次");
   expect(app.shows("id:wish-detail-toggle")).toBe(true);
@@ -2011,13 +2005,8 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
   await app.press("id:wish-filter-pool-all");
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
-  await app.press("id:wish-estimate-toggle");
-  expect(app.texts()).toContain(
-    "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，无法确认是否漏抽或漏导入。",
-  );
-  expect(app.texts()).toContain(
-    "集录祈愿与溯光祈愿共享 90 抽保底，估算需要两个祈愿的完整近期记录。",
-  );
+  expect(app.shows("id:wish-estimate-toggle")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("保底估算要求最近一次");
   expect(app.texts().join("\n")).not.toContain("UIGF 代码");
   expect(app.shows("id:wish-pool-chronicled >> text:集录与溯光祈愿")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 抽")).toBe(true);
@@ -2095,7 +2084,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-import-dialog")).toBe(true);
   expect(app.texts()).toContain("选择 UIGF 导入归属");
   expect(app.texts()).toContain("已跳过其他游戏数据：崩坏：星穹铁道、绝区零");
-  expect(app.texts()).toContain("目标 UID：123450541（仅写入该 UID，不影响其他 UID）");
+  expect(app.texts()).toContain("目标 UID：123450541");
   expect(app.texts()).toContain("导入至 UID 123450541：新增 2，重复 1，冲突 1");
   expect(app.texts()).toContain("冲突记录将跳过，已保存记录会保留");
   await app.press("备份并导入");

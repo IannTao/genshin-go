@@ -1,10 +1,87 @@
 ﻿#requires -Version 7.2
+param(
+    [switch]$SelfTest
+)
 $ErrorActionPreference = 'Stop'
 
 # Keep Chinese check output readable in Windows terminals.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 . (Join-Path $PSScriptRoot 'semver.ps1')
+
+# Zero-allowlist player-copy rules shared by ui/ TSX and crates/workbench bridge projections.
+$commentaryCopyRules = @(
+    @{ Pattern = '下一步[：:]'; Message = '禁止教程式“下一步：”引导文案；空态只保留简洁原因与唯一主 CTA' },
+    @{ Pattern = '点击(?:上方|下方|左侧|右侧|后可|即可|该|此)'; Message = '禁止替明显控件写点击式说明书' },
+    @{ Pattern = '点击(?:查看|导入|添加)'; Message = '禁止在文案中写“点击查看/导入/添加”式操作说明' },
+    @{ Pattern = '点击「'; Message = '禁止指示玩家点击某个控件的屏幕位置说明' },
+    @{ Pattern = '保存位置由你选择|保存后立即生效|开启后将'; Message = '禁止解释显而易见控件用法或保存位置选择' },
+    @{ Pattern = '会自动显示|会显示为一张卡片|才能查看|才能同步|才能记录'; Message = '禁止注释式结果预告或前置教程' },
+    @{ Pattern = '自动扣除|自动扣除系统休眠|每\s*60\s*秒自动保存'; Message = '禁止在界面暴露计时/保存实现细节' },
+    @{ Pattern = '默认关闭|默认折叠'; Message = '禁止在标签中追加默认状态或折叠实现说明；状态由控件自身表达' },
+    @{ Pattern = '按需懒加载|离线占位|已缓存图片|懒加载'; Message = '禁止在玩家文案中暴露图片缓存/懒加载/占位实现细节' },
+    @{ Pattern = '独立于\s*UID|不随\s*UID|数据空间隔离|UID\s*隔离'; Message = '禁止在玩家文案中解释 UID 隔离/存储实现细节' },
+    @{ Pattern = '开发宿主|隔离数据目录|开发调试|环境变量覆盖'; Message = '禁止向玩家暴露开发宿主、隔离数据目录或环境变量等开发实现细节' },
+    @{ Pattern = '仅显示前\s*\d+\s*行|仅保存\s*\d+\s*天'; Message = '禁止在界面暴露截断/保留策略等内部实现细节' }
+)
+$technicalCopyRules = @(
+    @{ Pattern = '\bGOOD\b|\bGUID\b|goodKey|内部\s*ID|SQLite|DPAPI|普通启动|补签|保底上限'; Message = '禁止向玩家暴露 GOOD/GUID/SQLite/DPAPI 等技术词或已废除词汇' }
+)
+
+function Get-CopyLintViolations([string]$line, [switch]$IncludeTechnicalTerms) {
+    $violations = [Collections.Generic.List[string]]::new()
+    $trimmed = $line.Trim()
+    if ($trimmed.Length -eq 0) { return $violations }
+    if ($trimmed.StartsWith('//') -or $trimmed.StartsWith('/*') -or $trimmed.StartsWith('*') -or $trimmed.StartsWith('#')) {
+        return $violations
+    }
+    if ($line -match '(?m)\breason\s*=') { return $violations }
+    if ($line -notmatch '[\u4e00-\u9fff]') { return $violations }
+    $rules = if ($IncludeTechnicalTerms) { $commentaryCopyRules + $technicalCopyRules } else { $commentaryCopyRules }
+    foreach ($rule in $rules) {
+        if ($line -match $rule.Pattern) {
+            $violations.Add($rule.Message)
+        }
+    }
+    return $violations
+}
+
+if ($SelfTest) {
+    $selftestCases = @(
+        @{ Line = '"下一步：前往账号管理创建 UID。"'; Hit = $true; Name = '教程式下一步' },
+        @{ Line = '"请点击上方「启动游戏」并登录。"'; Hit = $true; Name = '点击位置说明' },
+        @{ Line = '"保存位置由你选择。"'; Hit = $true; Name = '保存位置说明' },
+        @{ Line = '"按需懒加载图片，离线占位。"'; Hit = $true; Name = '实现细节泄露' },
+        @{ Line = '"独立于 UID 数据空间，每 60 秒自动保存。"'; Hit = $true; Name = 'UID/保存实现泄露' },
+        @{ Line = '"开发调试时可用环境变量覆盖此设置。"'; Hit = $true; Name = '开发术语泄露' },
+        @{ Line = '"更新说明仅显示前 6 行。"'; Hit = $true; Name = '截断实现泄露' },
+        @{ Line = '"全局自动穿戴（默认关闭）"'; Hit = $true; Name = '默认状态赘述' },
+        @{ Line = '"确认删除 UID 123456789 的历史记录？"'; Hit = $false; Name = '高危确认标题保留' },
+        @{ Line = '"删除后无法恢复，本机保存的抽卡记录将被清空。"'; Hit = $false; Name = '高危确认后果保留' },
+        @{ Line = '"请输入 9–10 位数字 UID"'; Hit = $false; Name = '必要输入格式占位保留' },
+        @{ Line = '"当前资料版本"'; Hit = $false; Name = '真实元信息保留' },
+        @{ Line = '"无法读取成就数据"'; Hit = $false; Name = '错误原因保留' },
+        @{ Line = '// 注释里的下一步：和保存位置由你选择不参与检查'; Hit = $false; Name = '注释行放行' }
+    )
+    $failed = $false
+    foreach ($case in $selftestCases) {
+        $hits = @(Get-CopyLintViolations $case.Line -IncludeTechnicalTerms)
+        $matched = $hits.Count -gt 0
+        if ($matched -ne $case.Hit) {
+            Write-Host "自测失败（$($case.Name)）：期望 $($case.Hit)，实际 $matched"
+            $failed = $true
+        }
+    }
+    $technicalHit = @(Get-CopyLintViolations '"导入 GOOD 文件"' -IncludeTechnicalTerms)
+    $technicalPass = @(Get-CopyLintViolations '"导入背包快照文件"' -IncludeTechnicalTerms)
+    if ($technicalHit.Count -eq 0 -or $technicalPass.Count -ne 0) {
+        Write-Host '自测失败（技术词规则）：应命中 GOOD 并放行规范术语'
+        $failed = $true
+    }
+    if ($failed) { throw 'UI 文案反注释性规则自测失败' }
+    Write-Host 'UI 文案反注释性/反实现泄露规则自测通过'
+    exit 0
+}
 
 function Strip-RustLineComment([string]$line) {
     $inStr = $false
@@ -316,6 +393,49 @@ try {
     if ($tsxViolations.Count) {
         $tsxViolations | ForEach-Object { Write-Host $_ }
         throw "检测到 $($tsxViolations.Count) 处 TSX 设计与组件规范违规"
+    }
+
+    Write-Host 'UI 玩家文案反注释性/反实现泄露检查'
+    $copyViolations = [Collections.Generic.List[string]]::new()
+    foreach ($file in $tsxSources) {
+        if (-not $file.StartsWith('ui/')) { continue }
+        $lines = Get-Content -LiteralPath $file -Encoding UTF8
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $hits = @(Get-CopyLintViolations $lines[$idx] -IncludeTechnicalTerms)
+            foreach ($message in $hits) {
+                if ($message) { $copyViolations.Add("${file}:$($idx + 1): $message") }
+            }
+        }
+    }
+    $bridgeSources = @($rustSources | Where-Object {
+            $_ -match '^crates/workbench/src/.*\.rs$' -and
+            $_ -notmatch '(^|/)tests\.rs$' -and
+            $_ -notmatch '(^|/)tests/'
+        })
+    foreach ($file in $bridgeSources) {
+        $lines = @(Get-Content -LiteralPath $file -Encoding UTF8)
+        $inTestModule = $false
+        for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+            $trimmed = $lines[$idx].Trim()
+            if (-not $inTestModule -and $trimmed -eq '#[cfg(test)]') {
+                for ($look = $idx + 1; $look -lt $lines.Count; $look++) {
+                    $next = $lines[$look].Trim()
+                    if ($next.Length -eq 0) { continue }
+                    if ($next -match '^mod tests?\b') { $inTestModule = $true }
+                    break
+                }
+            }
+            if ($inTestModule) { continue }
+            if ($lines[$idx] -match '^\s*(log::|eprintln!)') { continue }
+            $hits = @(Get-CopyLintViolations $lines[$idx])
+            foreach ($message in $hits) {
+                if ($message) { $copyViolations.Add("${file}:$($idx + 1): $message") }
+            }
+        }
+    }
+    if ($copyViolations.Count) {
+        $copyViolations | ForEach-Object { Write-Host $_ }
+        throw "检测到 $($copyViolations.Count) 处注释性或实现泄露玩家文案"
     }
 
     Write-Host '测试与脚本真实数据目录隔离检查'

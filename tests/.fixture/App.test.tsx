@@ -339,9 +339,7 @@ test("automatically completes and persists today's game sign-in alongside commun
   expect(app.texts()).toContain("原石 × 20");
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain("签到请求次数：1");
-  expect(app.texts()).toContain(
-    "自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。",
-  );
+  expect(app.texts().join("\n")).not.toContain("自动签到策略");
 
   await app.press("重新打开启动器");
   await app.press("id:nav-account");
@@ -414,7 +412,7 @@ test("keeps game sign-in history isolated when the authorized account changes", 
   await app.press("管理授权");
   await app.press("移除账号：10001");
   await app.press("account-removal-confirm");
-  await app.waitFor("已移除米游社授权，已保留 UID 数据");
+  await app.waitFor("已移除米游社授权，游戏记录已保留。");
   expect(app.texts()).not.toContain("原神游戏签到");
 
   await app.press("模拟另一米哈游账号");
@@ -553,9 +551,7 @@ test("pauses automatic game sign-in after verification without affecting communi
   await app.waitFor("社区签到：已签到");
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain("重试游戏签到");
-  expect(app.texts()).toContain(
-    "米游社要求完成安全验证，已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。",
-  );
+  expect(app.texts()).toContain("需在米游社完成安全验证后重试。");
 
   await app.press("模拟休眠恢复");
   await app.waitFor("签到请求次数：2");
@@ -581,9 +577,7 @@ test("pauses game sign-in when authorization expires and resumes after the share
   expect(app.texts()).not.toContain("已开启");
   expect(app.texts()).not.toContain("重试游戏签到");
   expect(app.texts()).toContain("游戏签到请求次数：1");
-  expect(app.texts()).toContain(
-    "米游社授权已失效，已暂停社区签到与游戏签到自动执行。请在页面上方点击「重新扫码续期」续期共享授权。",
-  );
+  expect(app.texts()).toContain("米游社授权已失效，请重新扫码续期。");
 
   await app.press("模拟休眠恢复");
   await app.waitFor("签到请求次数：2");
@@ -723,7 +717,7 @@ test("explains the existing data space when creating with an empty UID after a s
   await app.waitFor("当前游戏 UID：123456789");
 
   await app.press("创建 UID 数据空间");
-  await app.waitFor("扫码验证的 UID 123456789 已有数据空间。添加其他角色时，请输入游戏 UID。");
+  await app.waitFor("UID 123456789 已存在");
   expect(app.texts()).not.toContain("请输入 9 或 10 位有效游戏 UID");
 
   await app.type("game-uid", "987654321");
@@ -1956,14 +1950,14 @@ test("restores a repair waiting for elevation after the elevated restart", async
 test("persists the administrator launch switch and records a declined UAC once", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("id:nav-settings");
-  await app.waitFor("当前为普通权限运行；开启后启动器会通过 Windows UAC 提权重启自身。");
+  await app.waitFor("当前以普通权限运行。");
   expect(app.texts()).toContain("以管理员身份启动");
   expect(app.texts()).toContain("管理员重启次数：0");
 
   await app.press("模拟取消管理员启动");
   await app.press("id:startup-launch-as-admin");
   await app.press("id:nav-settings");
-  await app.waitFor("已取消管理员权限请求：本次仍以普通权限运行，不会自动重试；重新启动启动器或点击“以管理员身份重启”可重试。");
+  await app.waitFor("已取消提权，当前以普通权限运行。");
   expect(app.texts()).toContain("管理员重启次数：1");
   await app.wait(500);
   expect(app.texts()).toContain("管理员重启次数：1");
@@ -1992,7 +1986,7 @@ test("keeps login-item starts non-elevated and allows an explicit manual restart
   await app.press("模拟开机自启启动");
   await app.press("重新打开启动器");
   await app.press("id:nav-settings");
-  await app.waitFor("检测到开机自启启动：登录项以普通权限启动，不会在登录时弹出 UAC；手动启动启动器或点击“以管理员身份重启”可提权。");
+  await app.waitFor("开机自启时保持普通权限，可手动重启提权。");
   expect(app.texts()).toContain("管理员重启次数：1");
 
   await app.press("id:startup-admin-restart");
@@ -2006,6 +2000,6 @@ test("does not prompt when the launcher is already elevated", async () => {
   await app.press("id:nav-settings");
   await app.press("id:startup-launch-as-admin");
   await app.press("id:nav-settings");
-  await app.waitFor("当前已以管理员身份运行，无需重复提权。");
+  await app.waitFor("当前已以管理员身份运行。");
   expect(app.texts()).toContain("管理员重启次数：0");
 });

@@ -105,6 +105,7 @@ $testData = Join-Path $tempRoot ('genshin-go-shots-' + [guid]::NewGuid())
 $createdDirectory = New-Item -ItemType Directory -Path $testData
 
 $previousDataDir = $env:GENSHIN_GO_DATA_DIR
+$previousAppData = $env:APPDATA
 $previousPluginCatalog = $env:GENSHIN_GO_PLUGIN_CATALOG
 $previousGameData = $env:GENSHIN_GO_GAME_DATA
 $previousEncyclopedia = $env:GENSHIN_GO_ENCYCLOPEDIA
@@ -198,6 +199,9 @@ try {
     $utf8NoBom = [Text.UTF8Encoding]::new($false)
     [IO.File]::WriteAllText($tempTestPath, $tsx, $utf8NoBom)
 
+    $isolatedRoaming = Join-Path $createdDirectory.FullName 'roaming'
+    New-Item -ItemType Directory -Path $isolatedRoaming -Force | Out-Null
+    $env:APPDATA = $isolatedRoaming
     $env:GENSHIN_GO_DATA_DIR = $createdDirectory.FullName
     $env:GENSHIN_GO_PLUGIN_CATALOG = $pluginCatalog
     $env:GENSHIN_GO_GAME_DATA = $gameData
@@ -292,6 +296,7 @@ try {
         Remove-Item -LiteralPath $tempTestPath -Force
     }
     $env:GENSHIN_GO_DATA_DIR = $previousDataDir
+    $env:APPDATA = $previousAppData
     $env:GENSHIN_GO_PLUGIN_CATALOG = $previousPluginCatalog
     $env:GENSHIN_GO_GAME_DATA = $previousGameData
     $env:GENSHIN_GO_ENCYCLOPEDIA = $previousEncyclopedia

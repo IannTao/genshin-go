@@ -466,11 +466,15 @@ export function EncyclopediaPager(props: {
   );
 }
 
-/** Empty/unavailable state card shared by list, search and pack errors. */
+/**
+ * Empty/unavailable state card shared by list, search and pack errors.
+ * `message` is optional and limited to a short actionable reason; never use
+ * it to restate the title or teach filtering controls.
+ */
 export function EmptyPanel(props: {
   testID?: string;
   title: string;
-  message: string;
+  message?: string;
   action?: JSX.Element;
 }) {
   return (
@@ -495,16 +499,18 @@ export function EmptyPanel(props: {
       >
         {props.title}
       </Text>
-      <Text
-        style={{
-          width: "100%",
-          minWidth: 0,
-          fontSize: BODY,
-          color: p().mutedInk,
-        }}
-      >
-        {props.message}
-      </Text>
+      {props.message ? (
+        <Text
+          style={{
+            width: "100%",
+            minWidth: 0,
+            fontSize: BODY,
+            color: p().mutedInk,
+          }}
+        >
+          {props.message}
+        </Text>
+      ) : null}
       {props.action ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{props.action}</View>
       ) : null}

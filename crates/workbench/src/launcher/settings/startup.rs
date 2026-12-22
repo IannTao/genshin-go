@@ -28,9 +28,9 @@ impl From<LoginItemState> for LoginItemView {
 fn status_text(view: LoginItemView) -> &'static str {
     match view {
         LoginItemView::Loading => "正在读取 Windows 登录项…",
-        LoginItemView::Enabled => "已开启：登录 Windows 后会自动启动 Genshin-Go。",
+        LoginItemView::Enabled => "已开启：登录 Windows 后自动启动。",
         LoginItemView::Disabled => "未开启。",
-        LoginItemView::Unavailable => "不可用：开发宿主或隔离数据目录不支持设置开机自启。",
+        LoginItemView::Unavailable => "不可用：当前运行方式不支持开机自启。",
     }
 }
 
@@ -252,11 +252,13 @@ mod tests {
         );
         assert_eq!(
             status_text(LoginItemView::Enabled),
-            "已开启：登录 Windows 后会自动启动 Genshin-Go。"
+            "已开启：登录 Windows 后自动启动。"
         );
         assert_eq!(status_text(LoginItemView::Disabled), "未开启。");
-        assert!(status_text(LoginItemView::Unavailable).contains("不可用"));
-        assert!(status_text(LoginItemView::Unavailable).contains("隔离数据目录"));
+        assert_eq!(
+            status_text(LoginItemView::Unavailable),
+            "不可用：当前运行方式不支持开机自启。"
+        );
     }
 
     #[test]

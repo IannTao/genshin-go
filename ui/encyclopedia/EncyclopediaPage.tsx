@@ -451,7 +451,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                 <EmptyPanel
                   testID="encyclopedia-unavailable"
                   title="游戏资料暂时不可用"
-                  message="可以稍后重新打开本页；游戏管理、祈愿与成就记录不受影响。"
+                  message="请稍后重试。"
                 />
               </View>
             }
@@ -750,7 +750,6 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                     ? `没有符合当前筛选条件的${activeTab()}`
                                     : `暂无${activeTab()}资料`
                                 }
-                                message="可以调整筛选条件，或换一个分类继续浏览。"
                                 action={
                                   <If when={filtersActive()}>
                                     <BaseButton
@@ -851,9 +850,6 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                               }}
                             >
                               {`没有找到与「${queryText()}」相关的资料`}
-                            </Text>
-                            <Text style={{ fontSize: META, color: p().mutedInk }}>
-                              可以换个中文名称、称号、材料或效果关键词再试一次。
                             </Text>
                           </View>
                         }

@@ -99,7 +99,6 @@ export function ProfilePage(props: ProfilePageProps) {
               <EmptyState
                 testID="profile-empty-state"
                 title="请先在账号管理中选择游戏 UID"
-                description="切换或创建游戏 UID 数据空间后，可在此查看已拥有角色与养成计划。"
                 action={
                   <Button
                     label="前往账号管理"

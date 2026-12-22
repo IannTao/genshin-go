@@ -4,8 +4,8 @@
 
 .DESCRIPTION
     默认执行全量检查，顺序固定为：check-static.ps1（格式、零宽字符、架构分层、
-    UI 规范、数据目录隔离、文档链接）、Rust Clippy、Rust 单元测试、脚本离线测试、
-    NSH 根项目 nsh check / nsh test、NSH 隔离夹具 nsh check / nsh test。
+    UI 规范、玩家文案反注释性/反实现泄露、数据目录隔离、文档链接）、Rust Clippy、
+    Rust 单元测试、脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具 nsh check / nsh test。
     全量只在合并前跑一次。
 
     -Fast 是开发中的默认快检：只跑 Rust Clippy 与 cargo test --lib，跳过
@@ -124,7 +124,7 @@ if (-not (Test-Path -LiteralPath $captureFixture -PathType Leaf)) {
 
 if ($Fast) {
     Write-Host '快速检查模式（-Fast）：只运行 Rust Clippy 与 cargo test --lib'
-    Write-Host '已跳过：check-static.ps1（格式/零宽字符/架构分层/UI 规范/隔离/版本与文档链接）、资料包与脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具'
+    Write-Host '已跳过：check-static.ps1（格式/零宽字符/架构分层/UI 规范/玩家文案/隔离/版本与文档链接）、资料包与脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具'
     if ($ParallelNsh) {
         Write-Host '参数 -ParallelNsh 在 -Fast 下不生效：-Fast 跳过全部 NSH 阶段'
     }
@@ -510,6 +510,9 @@ try {
         cargo test --locked --lib
         if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib 失败（退出码 $LASTEXITCODE）" }
         if (-not $Fast) {
+            Write-Host '静态门禁玩家文案规则离线自测'
+            ./scripts/check-static.ps1 -SelfTest
+            if ($LASTEXITCODE -ne 0) { throw "静态门禁玩家文案规则离线自测失败（退出码 $LASTEXITCODE）" }
             Write-Host 'Issue 同步脚本离线测试'
             ./docs/specs/test-launcher-ticket-sync.ps1
             Write-Host '通用子任务发布脚本离线测试'

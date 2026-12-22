@@ -854,7 +854,7 @@ fn helper_inner_with_isolation(
     if isolated_data_dir {
         return Err(UpdateError::with_detail(
             UpdateFailureKind::UnsupportedInstall,
-            "隔离数据目录下拒绝执行应用更新助手",
+            "当前运行方式不支持应用更新助手",
         ));
     }
     let resolved = current_installation().ok_or_else(|| {

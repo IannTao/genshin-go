@@ -130,8 +130,7 @@ impl Default for BuiltinAgentSnapshot {
             version: AGENT_VERSION.to_owned(),
             enabled: true,
             status_text: "注入总开关已关闭，代理未加载".to_owned(),
-            description: "随启动器分发的游戏内代理，只执行角色与圣遗物读取及穿戴命令，不可卸载。"
-                .to_owned(),
+            description: "读取角色与圣遗物并执行穿戴命令。".to_owned(),
         }
     }
 }

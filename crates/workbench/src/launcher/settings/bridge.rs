@@ -640,7 +640,7 @@ impl NativeSettings {
                 preferences
                     .window_size_message()
                     .set(Some(Notice::success(format!(
-                        "窗口大小已保存为 {} × {}，下次启动应用时生效。",
+                        "窗口大小已保存为 {} × {}，下次启动生效。",
                         next.width, next.height
                     ))));
             }
@@ -664,12 +664,12 @@ impl NativeSettings {
                             .set(next.height.to_string());
                         let text = if clamped {
                             format!(
-                                "窗口大小已按允许范围调整为 {} × {} 并保存，下次启动应用时生效。",
+                                "窗口大小已按允许范围调整为 {} × {} 并保存，下次启动生效。",
                                 next.width, next.height
                             )
                         } else {
                             format!(
-                                "窗口大小已保存为 {} × {}，下次启动应用时生效。",
+                                "窗口大小已保存为 {} × {}，下次启动生效。",
                                 next.width, next.height
                             )
                         };

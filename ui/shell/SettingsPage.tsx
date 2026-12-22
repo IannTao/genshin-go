@@ -42,8 +42,6 @@ interface SettingsActions {
   setWidthDraft: (value: string) => void;
   heightDraft: () => string;
   setHeightDraft: (value: string) => void;
-  learnMoreOpen: () => boolean;
-  setLearnMoreOpen: (open: boolean) => void;
   resetUpdateOpen: () => boolean;
   setResetUpdateOpen: (open: boolean) => void;
   betaOpen: () => boolean;
@@ -119,15 +117,11 @@ function Hairline() {
 function SettingsCard(props: {
   testID?: string;
   title: string;
-  description?: string;
   children: JSX.Element;
 }) {
   return (
     <Card testID={props.testID} style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
       <CardHeading>{props.title}</CardHeading>
-      {props.description ? (
-        <Text style={{ fontSize: BODY, color: p().mutedInk }}>{props.description}</Text>
-      ) : null}
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>{props.children}</View>
     </Card>
   );
@@ -261,13 +255,6 @@ function SettingsInput(props: {
     />
   );
 }
-
-const LOG_LEVEL_LABELS: Record<string, string> = {
-  error: "错误",
-  warn: "警告",
-  info: "信息",
-  debug: "调试",
-};
 
 const ABOUT_LICENSES: readonly {
   testID: string;
@@ -454,11 +441,6 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
               onChange={(value) => actions.setCloseBehavior(value)}
             />
           </SettingsRow>
-          <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            {snap().general.closeBehavior === "tray"
-              ? "关闭主窗口会隐藏到托盘，可在托盘菜单恢复或退出。"
-              : "关闭主窗口即结束应用。"}
-          </Text>
         </View>
         <Hairline />
         <SettingsRow label="窗口大小">
@@ -514,7 +496,7 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
               />
             </View>
             <Text testID="window-size-note" style={{ fontSize: BODY, color: p().mutedInk }}>
-              默认 1920 × 1080，最小 760 × 600；保存后下次启动应用时生效，屏幕工作区较小时窗口会自动适配。
+              默认 1920 × 1080，最小 760 × 600；下次启动生效。
             </Text>
             <NoticeBanner testID="window-size-message" notice={snap().general.windowMessage} />
           </View>
@@ -549,16 +531,10 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
               onPress={actions.requestLoginRefresh}
             />
           </ActionRow>
-          <Text style={{ fontSize: META, color: p().mutedInk }}>
-            切换回窗口或点击“刷新状态”时会重新读取系统登录项。
-          </Text>
         </View>
         <Hairline />
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
           <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>管理员权限</Text>
-          <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            手动启动时若当前不是管理员，会通过 Windows UAC 提权重启；适合写入 Program Files 下的游戏目录。
-          </Text>
           <SettingsRow label="以管理员身份启动">
             <ToggleSwitch
               testID="startup-launch-as-admin"
@@ -585,38 +561,9 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
             />
           </ActionRow>
         </View>
-        <Hairline />
-        <Button
-          testID="settings-startup-learn-more-toggle"
-          label={actions.learnMoreOpen() ? "收起了解更多" : "了解更多"}
-          variant="ghost"
-          expanded={actions.learnMoreOpen()}
-          onPress={() => actions.setLearnMoreOpen(!actions.learnMoreOpen())}
-        />
-        {actions.learnMoreOpen() ? (
-          <View
-            testID="settings-startup-learn-more"
-            style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
-          >
-            <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>开机自启</Text>
-            <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-              隔离数据目录或开发宿主下不会注册系统登录项，需在真实数据目录的打包独立应用中使用。
-            </Text>
-            <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>管理员权限</Text>
-            <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-              手动启动会保留原命令行参数与工作目录；已是管理员时不会重复提示，UAC 被拒绝或失败时保留当前普通权限实例且不会自动反复弹窗。
-            </Text>
-            <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-              开机自启登录项本身不提权：登录启动时保持普通权限，不会在登录时弹出 UAC；手动启动或点击“以管理员身份重启”才会请求管理员权限。游戏修复失败时的“以管理员身份重启启动器”提示与此开关共用同一套提权逻辑。
-            </Text>
-          </View>
-        ) : null}
       </SettingsCard>
 
-      <SettingsCard
-        title="数据与缓存"
-        description="数据目录包含数据库、缓存与日志，仅保存在本机。"
-      >
+      <SettingsCard title="数据与缓存">
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
           <DetailRow label="数据库体积" testID="settings-database-size" value={snap().general.databaseSize} />
           <PathRow label="数据目录" testID="settings-data-directory" value={snap().general.dataDir} />
@@ -642,9 +589,6 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
               onPress={actions.exportDiagnostics}
             />
           </ActionRow>
-          <Text testID="settings-diagnostics-note" style={{ fontSize: BODY, color: p().mutedInk }}>
-            诊断包包含最近日志与环境信息（版本、系统、数据目录体积、资料包版本、更新状态），保存位置由你选择。
-          </Text>
           <NoticeBanner testID="settings-data-message" notice={snap().general.dataMessage} />
         </View>
       </SettingsCard>
@@ -673,9 +617,6 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                 ]}
                 onChange={actions.setLogLevel}
               />
-              <Text testID="settings-log-level-note" style={{ fontSize: BODY, color: p().mutedInk }}>
-                {`当前：${LOG_LEVEL_LABELS[snap().general.logLevel] ?? snap().general.logLevel}。开发调试时可用环境变量覆盖此设置。`}
-              </Text>
               {snap().general.advancedMessage ? (
                 <View testID="settings-advanced-message" style={{ width: "100%", minWidth: 0 }}>
                   <Text style={{ fontSize: BODY, color: p().mutedInk }}>
@@ -699,9 +640,6 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                   onPress={() => actions.setResetUpdateOpen(true)}
                 />
               </ActionRow>
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                重置更新状态只清除更新状态文件；已下载的安装包、数据库、日志与游戏文件都不受影响。正在下载时请在下载结束后再重置。
-              </Text>
               <ConfirmDialog
                 testID="update-state-reset-dialog"
                 cancelTestID="update-state-reset-cancel"
@@ -833,9 +771,6 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                     >
                       {update().notesPreview}
                     </Text>
-                    <Text style={{ fontSize: META, color: p().mutedInk }}>
-                      更新说明仅显示前 6 行。
-                    </Text>
                   </View>
                 ) : null}
               </View>
@@ -897,12 +832,15 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
           </View>
         </SettingsCard>
       ) : (
-        <SettingsCard title="应用更新" description="当前环境无法读取应用更新状态。">
+        <SettingsCard title="应用更新">
           <View testID="update-version">
             <Text style={{ fontSize: BODY, color: p().ink, fontVariant: ["tabular-nums"] }}>
               {`当前版本 ${snap().appVersion}`}
             </Text>
           </View>
+          <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+            当前环境无法读取应用更新状态。
+          </Text>
         </SettingsCard>
       )}
       {update().available && update().rollbackVersion ? (
@@ -934,14 +872,6 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
           </View>
         </SettingsCard>
       ) : null}
-      <SettingsCard
-        title="游戏资料包"
-        description="资料包会自动检查更新；需要立即检查时，可在资料库手动检查。"
-      >
-        <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-          资料包自动检查开关位于「资料库」页，更新下载也只在资料库触发。
-        </Text>
-      </SettingsCard>
       <ConfirmDialog
         testID="update-beta-dialog"
         cancelTestID="update-beta-cancel"
@@ -1033,9 +963,6 @@ function LibraryTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                   onPress={() => actions.setResetEncyclopediaOpen(true)}
                 />
               </ActionRow>
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                重置会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。
-              </Text>
               <NoticeBanner notice={library().refreshMessage} />
               <ConfirmDialog
                 testID="encyclopedia-reset-dialog"
@@ -1112,20 +1039,14 @@ function LibraryTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
 function AboutTab(snap: () => SettingsSnapshot) {
   return (
     <View testID="settings-about" style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-      <SettingsCard
-        title="Genshin-Go"
-        description="本地优先的原神记录与养成工作台：祈愿、成就、背包与养成数据保存在本机，无需登录即可使用。"
-      >
+      <SettingsCard title="Genshin-Go">
         <View testID="about-version">
           <Text style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}>
             {`版本 ${snap().appVersion}`}
           </Text>
         </View>
       </SettingsCard>
-      <SettingsCard
-        title="开源许可与数据致谢"
-        description="本应用的部分游戏资料与组件参考了以下社区项目，感谢原作者与贡献者；未标注许可的项目仅作数据来源致谢。"
-      >
+      <SettingsCard title="开源许可与数据致谢">
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
           {ABOUT_LICENSES.map((entry) => (
             <View
@@ -1176,7 +1097,6 @@ export function SettingsPage(props: { collapsed: boolean }) {
   const draftsReady = signal(false);
   const widthDraft = signal("1920");
   const heightDraft = signal("1080");
-  const learnMoreOpen = signal(false);
   const resetUpdateOpen = signal(false);
   const betaOpen = signal(false);
   const rollbackOpen = signal(false);
@@ -1204,8 +1124,6 @@ export function SettingsPage(props: { collapsed: boolean }) {
     setWidthDraft: (value) => widthDraft.set(value),
     heightDraft: () => heightDraft(),
     setHeightDraft: (value) => heightDraft.set(value),
-    learnMoreOpen: () => learnMoreOpen(),
-    setLearnMoreOpen: (open) => learnMoreOpen.set(open),
     resetUpdateOpen: () => resetUpdateOpen(),
     setResetUpdateOpen: (open) => resetUpdateOpen.set(open),
     betaOpen: () => betaOpen(),

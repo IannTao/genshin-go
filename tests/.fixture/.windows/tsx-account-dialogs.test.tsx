@@ -90,5 +90,5 @@ test("TSX account removal keeps the keyboard contract in a real Windows window",
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitFor("尚未保存米哈游账号");
-  expect(app.texts()).toContain("已移除米游社授权，已保留 UID 数据");
+  expect(app.texts()).toContain("已移除米游社授权，游戏记录已保留。");
 });

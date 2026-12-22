@@ -667,7 +667,7 @@ fn sync_json(bridge: &InventoryState, profile: &Profile) -> Value {
     match matching {
         None => json!({
             "available": false,
-            "unavailableText": "只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。",
+            "unavailableText": "当前游戏 UID 与授权账号不一致，无法同步材料。",
             "running": false,
             "message": Value::Null,
         }),
@@ -681,7 +681,7 @@ fn sync_json(bridge: &InventoryState, profile: &Profile) -> Value {
             json!({
                 "available": true,
                 "accountUid": account.uid,
-                "description": "通过当前米游社授权的养成计算器同步角色与武器培养材料，自动备份并保留已有武器与圣遗物记录。",
+                "description": "",
                 "running": state.running,
                 "message": message,
             })
@@ -962,15 +962,7 @@ impl InventoryBridge {
             "rows": page_rows,
             "emptyKind": empty_kind,
             "emptyTitle": empty_title,
-            "emptyMessage": if total == 0 {
-                Some(if query_empty {
-                    "该快照未包含这一类别的条目；可切换类别或导入覆盖该类别的快照。"
-                } else {
-                    "请调整名称、类型或品质关键词；也可以清除当前搜索条件。"
-                })
-            } else {
-                None
-            },
+            "emptyMessage": Value::Null,
             "sync": sync_json(&bridge, &profile),
         })
     }
@@ -1056,7 +1048,7 @@ impl InventoryBridge {
         let declared_uid = archive.uid.clone();
         let target_label = match archive.uid.as_deref() {
             Some(uid) if uids.iter().any(|candidate| candidate == uid) => {
-                format!("文件声明游戏 UID：{uid}（仅写入该 UID）")
+                format!("文件声明游戏 UID：{uid}")
             }
             Some(uid) => format!("请先创建文件声明的 UID {uid} 数据空间"),
             None if uids.is_empty() => "请先创建导入目标的 UID 数据空间".to_owned(),
@@ -1095,13 +1087,13 @@ impl InventoryBridge {
             "coverageText": format!("覆盖类别：{}", categories_label(archive.coverage)),
             "partialCoverage": archive.coverage != ALL,
             "partialText": format!(
-                "文件包含：{}。未提供的类别保留本机记录。",
+                "文件包含：{}；其他类别保留。",
                 categories_label(archive.coverage)
             ),
             "omittedCategories": archive.omitted_categories,
             "omittedText": (!archive.omitted_categories.is_empty()).then(|| {
                 format!(
-                    "文件未列出{}。请核对游戏内库存和扫描范围。",
+                    "文件未列出{}，请核对扫描范围。",
                     archive.omitted_categories.join("、")
                 )
             }),
@@ -1209,12 +1201,8 @@ impl InventoryBridge {
             )),
         };
         let (effect, effect_text, can_confirm) = match plan.effect {
-            ImportEffect::Latest => ("latest", "导入后，各类别按采集时间显示最新记录。", true),
-            ImportEffect::Historical => (
-                "historical",
-                "这份快照较旧，导入后可在历史中主动选择。",
-                true,
-            ),
+            ImportEffect::Latest => ("latest", "将覆盖对应类别的最新记录。", true),
+            ImportEffect::Historical => ("historical", "旧快照，导入后可在历史中选择。", true),
             ImportEffect::Duplicate => ("duplicate", "这份背包快照已保存。", false),
         };
         let confirm_label = if plan.coverage == ALL {
@@ -1223,9 +1211,9 @@ impl InventoryBridge {
             "备份并确认导入所含类别"
         };
         let confirm_hint = if plan.coverage == ALL {
-            "请确认三类数据均已完整采集，且扫描时未筛掉装备。"
+            "请确认三类数据完整采集且未筛选装备。"
         } else {
-            "请确认文件提供的类别已经完整采集。"
+            "请确认文件提供的类别已完整采集。"
         };
         let preview_token = bridge.next_token.get();
         bridge.next_token.set(preview_token.saturating_add(1));

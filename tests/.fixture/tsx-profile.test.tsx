@@ -61,7 +61,7 @@ test(
     expectText(
       app,
       "profile-preset-editor-slot-flower-summary",
-      "生之花：空位（穿戴时保留当前装备）",
+      "生之花：空位",
     );
     await app.press("id:profile-preset-editor-warehouse-flower");
     await app.waitFor("id:profile-preset-picker-title >> text:从仓库选择：生之花");
@@ -109,7 +109,7 @@ test(
 
     await app.press("id:profile-character-detail-preset-0-auto-toggle");
     await app.waitFor(
-      "id:profile-character-detail-preset-0-automation >> text:自动穿戴：已开启（等待首页开启全局总开关）",
+      "id:profile-character-detail-preset-0-automation >> text:自动穿戴：已开启（等待全局自动穿戴开启）",
     );
     await app.press("id:profile-character-detail-preset-0-auto-config");
     expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(true);
@@ -119,7 +119,7 @@ test(
     );
     await app.press("id:profile-character-detail-preset-0-team-member-0");
     await app.waitFor(
-      "id:profile-character-detail-preset-0-auto-team >> text:队伍条件：旅行者 + 安柏（完整集合，顺序无关）",
+      "id:profile-character-detail-preset-0-auto-team >> text:队伍条件：旅行者 + 安柏",
     );
 
     await app.press("id:profile-character-detail-preset-0-wear");

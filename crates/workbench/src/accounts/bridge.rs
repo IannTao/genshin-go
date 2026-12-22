@@ -408,7 +408,7 @@ impl AccountBridge {
                 "未登录账号",
             ),
             subtitle: overview::target_profile_uid(&state)
-                .map_or_else(|| "点击添加账号".to_owned(), |uid| format!("UID {uid}")),
+                .map_or_else(|| "添加账号".to_owned(), |uid| format!("UID {uid}")),
             tone: tone.to_owned(),
             status_title: status_title.to_owned(),
             status_subtitle: status_subtitle.to_owned(),
@@ -478,8 +478,8 @@ impl AccountBridge {
         let uid = overview::target_profile_uid(state).unwrap_or_else(|| "—".to_owned());
         let relation = match state.account.as_ref() {
             Some(_) if overview::is_bound_uid(state) => "已关联米哈游账号",
-            Some(_) => "当前为本地游戏数据空间（未绑定当前米哈游账号）",
-            None => "当前仅使用本地游戏数据空间",
+            Some(_) => "未绑定米哈游账号",
+            None => "本地游戏数据",
         };
         let hero = HeroSnapshot {
             display_name: overview::account_display_name(
@@ -675,9 +675,9 @@ fn data_overview_snapshot(
         title: "祈愿记录".to_owned(),
         value: overview::format_grouped_usize(metrics.wish_count),
         delta: if metrics.wish_count > 0 {
-            "本地已保存 · 查看详情".to_owned()
+            "已保存".to_owned()
         } else {
-            "点击导入 UIGF 记录".to_owned()
+            "导入 UIGF 记录".to_owned()
         },
         card_test_id: "account-metric-wishes-card".to_owned(),
         value_test_id: "account-metric-wishes-value".to_owned(),
@@ -692,11 +692,11 @@ fn data_overview_snapshot(
         .or(metrics.local_character_count)
         .map_or_else(|| "—".to_owned(), overview::format_grouped_usize);
     let characters_delta = if metrics.local_character_count.is_some_and(|count| count > 0) {
-        "点击查看已拥有角色"
+        "查看已拥有角色"
     } else if cached.and_then(|cache| cache.avatar_number).is_some() {
-        "来自米游社资料 · 查看详情"
+        "米游社资料"
     } else {
-        "前往已拥有角色"
+        "查看已拥有角色"
     };
     let characters = DataMetricSnapshot {
         title: "已拥有角色".to_owned(),
@@ -716,7 +716,7 @@ fn data_overview_snapshot(
         delta: overview::format_count_delta(
             metrics.weapon_delta,
             metrics.snapshot_count,
-            "导入背包快照后显示",
+            "暂无快照",
         ),
         card_test_id: "account-metric-weapons-card".to_owned(),
         value_test_id: "account-metric-weapons-value".to_owned(),
@@ -732,7 +732,7 @@ fn data_overview_snapshot(
         delta: overview::format_count_delta(
             metrics.artifact_delta,
             metrics.snapshot_count,
-            "导入背包快照后显示",
+            "暂无快照",
         ),
         card_test_id: "account-metric-artifacts-card".to_owned(),
         value_test_id: "account-metric-artifacts-value".to_owned(),
@@ -756,7 +756,7 @@ fn data_overview_snapshot(
     };
     DataOverviewSnapshot {
         source_text: format!("来源：{source} · 已存 {} 份快照", metrics.snapshot_count),
-        source_tooltip: "汇总米游社账号资料与本机保存的记录和背包快照。".to_owned(),
+        source_tooltip: "米游社资料与本机记录".to_owned(),
         metrics: vec![mora, wishes, characters, weapons, artifacts, low_artifacts],
     }
 }
@@ -935,10 +935,9 @@ impl NativeAccount {
             if uid.is_empty()
                 && let Some(account) = bridge.profile.get_untracked().account
             {
-                bridge.spaces_message.set(Some(Notice::info(format!(
-                    "扫码验证的 UID {} 已有数据空间。添加其他角色时，请输入游戏 UID。",
-                    account.uid
-                ))));
+                bridge
+                    .spaces_message
+                    .set(Some(Notice::info(format!("UID {} 已存在", account.uid))));
                 return;
             }
             match validate_uid(uid).and_then(|()| {

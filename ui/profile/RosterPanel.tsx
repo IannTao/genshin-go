@@ -132,7 +132,7 @@ function RosterList(props: {
             <EmptyState
               testID="roster-empty-state"
               title="已拥有角色尚未同步"
-              description="当前游戏 UID 暂无已拥有角色记录。下一步：前往「首页」点击「启动游戏」并登录游戏，内置抓包会自动同步已拥有角色。同步完成后，每个角色会显示为一张卡片，并保留详情与资料库入口。"
+              description="当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。"
               action={
                 <Button
                   testID="roster-empty-cta"

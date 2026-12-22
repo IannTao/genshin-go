@@ -44,7 +44,6 @@ interface GrowthPanelProps {
 interface KindMeta {
   subject: string;
   prefix: string;
-  emptyStep: string;
   searchPlaceholder: string;
 }
 
@@ -52,13 +51,11 @@ const KIND_META: Record<GrowthKind, KindMeta> = {
   character: {
     subject: "角色",
     prefix: "growth",
-    emptyStep: "在下方搜索角色名称或 ID，点击「规划」填写等级、突破与天赋后保存。",
     searchPlaceholder: "搜索角色名称或 ID",
   },
   weapon: {
     subject: "武器",
     prefix: "weapon-growth",
-    emptyStep: "在下方搜索武器名称或 ID，点击「规划」填写等级与突破阶段后保存。",
     searchPlaceholder: "搜索武器名称或 ID",
   },
 };
@@ -284,7 +281,6 @@ export function GrowthPanel(props: GrowthPanelProps) {
         else={
           <EmptyState
             title={`尚未选择游戏 UID，暂无${meta().subject}养成计划`}
-            description={`下一步：在上方输入 9 至 10 位游戏 UID 并点击「创建 UID 数据空间」，即可为该 UID 创建${meta().subject}养成计划。`}
           />
         }
       >
@@ -308,9 +304,11 @@ export function GrowthPanel(props: GrowthPanelProps) {
                 {(plan) => (
                   <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
                     <CardHeading>{`${plan().name}的养成计划`}</CardHeading>
-                    <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                      {plan().description}
-                    </Text>
+                    <If when={plan().description}>
+                      <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                        {plan().description}
+                      </Text>
+                    </If>
                     <ProgressFieldRow
                       prefix={meta().prefix}
                       stateKey="current"
@@ -444,10 +442,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                   </View>
                 }
               >
-                <EmptyState
-                  title={`暂无${meta().subject}养成计划`}
-                  description={`UID ${uid()} 暂无${meta().subject}养成计划。下一步：${meta().emptyStep}`}
-                />
+                <EmptyState title={`暂无${meta().subject}养成计划`} />
               </If>
             </View>
             <View
@@ -530,7 +525,6 @@ export function GrowthPanel(props: GrowthPanelProps) {
                 >
                   <EmptyState
                     title={`没有匹配的${meta().subject}`}
-                    description="可以调整名称或 ID 关键词后重试。"
                     action={
                       queryValue().trim().length > 0 ? (
                         <Button
@@ -638,9 +632,11 @@ function StockSource(props: {
                   {stock().emptyTitle ?? ""}
                 </Text>
               </View>
-              <Text style={{ fontSize: META, color: p().mutedInk }}>
-                {stock().emptyHint ?? ""}
-              </Text>
+              <If when={stock().emptyHint}>
+                <Text style={{ fontSize: META, color: p().mutedInk }}>
+                  {stock().emptyHint ?? ""}
+                </Text>
+              </If>
               <Button
                 label={stock().actionLabel ?? "前往背包仓库"}
                 variant="secondary"
@@ -751,9 +747,11 @@ function GrowthMaterials(props: {
                 />
               )}
             </Each>
-            <Text style={{ fontSize: META, color: p().mutedInk }}>
-              {experience().instruction}
-            </Text>
+            <If when={experience().instruction}>
+              <Text style={{ fontSize: META, color: p().mutedInk }}>
+                {experience().instruction}
+              </Text>
+            </If>
             <View
               style={{
                 width: "100%",

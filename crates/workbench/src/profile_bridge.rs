@@ -382,13 +382,13 @@ impl ProfileBridge {
         let mut presets = json!({
             "writable": writable,
             "warehouseError": warehouse_error.as_ref().map(notice_json),
-            "readonlyText": if writable { Value::Null } else { json!("代理离线或版本不匹配：已有预设仅可浏览，新建、编辑与删除已禁用。") },
+            "readonlyText": if writable { Value::Null } else { json!("代理离线或版本不匹配，当前只读。") },
             "createLabel": "新建圣遗物预设",
             "disabledLabel": "新建圣遗物预设（代理未连接，只读）",
             "error": self.0.error.borrow().as_ref().map(notice_json),
             "notice": self.0.notice.borrow().as_ref().map(notice_json),
             "emptyTitle": "暂无圣遗物预设",
-            "emptyDescription": "预设会按五件圣遗物保存部位绑定；空位在穿戴时保留该部位当前装备。",
+            "emptyDescription": "",
             "cards": [],
             "editor": null,
             "confirmDelete": null,
@@ -832,7 +832,7 @@ fn slot_summary(preset: &Preset, data: Option<&Data>, warehouse: &[ArtifactEntry
                 slot.label(),
                 binding_text(data, binding, warehouse)
             ),
-            None => format!("{}：空位（穿戴时保留当前装备）", slot.label()),
+            None => format!("{}：空位", slot.label()),
         })
         .collect::<Vec<_>>()
         .join(" ｜ ")
@@ -845,10 +845,10 @@ fn automation_status_text(
 ) -> &'static str {
     match (enabled, writable, global_auto_enabled) {
         (true, true, true) => "自动穿戴：已开启",
-        (true, true, false) => "自动穿戴：已开启（等待首页开启全局总开关）",
-        (true, false, _) => "自动穿戴：已开启（代理离线，仅可关闭）",
+        (true, true, false) => "自动穿戴：已开启（等待全局自动穿戴开启）",
+        (true, false, _) => "自动穿戴：已开启（代理离线）",
         (false, true, _) => "自动穿戴：未开启",
-        (false, false, _) => "自动穿戴：未开启（代理离线不可开启）",
+        (false, false, _) => "自动穿戴：未开启（代理离线）",
     }
 }
 
@@ -886,7 +886,7 @@ fn team_summary(
         "队伍条件：不限制".into()
     } else {
         format!(
-            "队伍条件：{} + {}（完整集合，顺序无关）",
+            "队伍条件：{} + {}",
             display_name(character, data),
             teammates.join("、")
         )
@@ -1046,9 +1046,9 @@ fn automation_team_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> V
         })
         .collect::<Vec<_>>();
     json!({
-        "title": "队伍条件（完整集合匹配，顺序无关）",
+        "title": "队伍条件",
         "description": format!(
-            "预设角色「{owner_name}」固定包含在队伍中；最多再选 {} 名队友，未选队友时不限制队伍。",
+            "「{owner_name}」固定入队；最多再选 {} 名队友。",
             auto_wear::MAX_TEAMMATES
         ),
         "candidates": candidates,
@@ -1063,7 +1063,7 @@ fn automation_team_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> V
 
 fn automation_panel_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> Value {
     let scene = json!({
-        "title": "场景编号条件（留空表示不限制）",
+        "title": "场景编号条件",
         "currentSceneId": ctx.current_scene_id,
         "addCurrentLabel": format!(
             "加入当前场景（{}）",
@@ -1308,7 +1308,7 @@ fn editor_json(
             let test_id = format!("profile-preset-editor-slot-{}", slot.key());
             let binding = state.slots.get(&slot);
             let summary = binding.map_or_else(
-                || format!("{}：空位（穿戴时保留当前装备）", slot.label()),
+                || format!("{}：空位", slot.label()),
                 |binding| {
                     format!(
                         "{}：{}",

@@ -416,7 +416,7 @@ function AuthorizationCard(props: { snap: SnapshotAccessor; actions: AccountActi
           <CardHeading>米游社授权</CardHeading>
           <Text style={{ fontSize: CONTROL, color: p().ink }}>尚未保存米哈游账号</Text>
           <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            请点击上方「扫码添加米哈游账号」；授权后将自动检查社区签到与游戏签到，并同步米游社资料。
+            请扫码添加米哈游账号。
           </Text>
         </View>
       }
@@ -459,9 +459,6 @@ function AuthorizationCard(props: { snap: SnapshotAccessor; actions: AccountActi
             }}
           >
             {`已验证游戏 UID：${props.snap().authorization.verifiedUid ?? ""}`}
-          </Text>
-          <Text style={{ fontSize: META, color: p().mutedInk }}>
-            自动签到策略：启动器打开、北京跨日与系统唤醒时检查社区签到与已开启的游戏签到。
           </Text>
           <View
             style={{
@@ -717,11 +714,6 @@ function OverviewSection(props: {
           }}
         >
           <CardHeading>尚未保存米哈游账号</CardHeading>
-          <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            {
-              "扫码添加米哈游账号后，会自动创建绑定的游戏 UID 数据空间并同步资料；也可以打开 UID 管理先使用本地游戏数据空间。"
-            }
-          </Text>
           <View
             style={{
               width: "100%",
@@ -863,9 +855,6 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
         style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
       >
         <CardHeading>游戏 UID 数据空间</CardHeading>
-        <Text style={{ fontSize: META, color: p().mutedInk }}>
-          每个游戏 UID 拥有独立的已拥有角色记录、祈愿记录、背包快照、成就与养成计划。
-        </Text>
         <View testID="account-active-uid-label">
           <Text
             style={{
@@ -921,7 +910,7 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
           <Input
             testID="game-uid"
             accessibilityLabel="游戏 UID"
-            placeholder="输入要添加的游戏 UID"
+            placeholder="9–10 位数字 UID"
             value={uidDraft()}
             onChange={({ value }) => uidDraft.set(value)}
             style={{
@@ -1051,7 +1040,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
           >
             <If when={props.snap().community.needsRenewal}>
               <Text style={{ fontSize: META, color: p().mutedInk }}>
-                请在页面上方点击「重新扫码续期」完成续期。
+                请重新扫码续期。
               </Text>
             </If>
             <If when={props.snap().community.retryLabel}>
@@ -1318,7 +1307,7 @@ function GameSignInSection(props: { snap: SnapshotAccessor; actions: AccountActi
             )}
           </If>
           <Text style={{ fontSize: META, color: p().mutedInk }}>
-            与社区签到独立执行；本机保留近 7 个北京日期记录，漏签日期无法事后领取。
+            保留近 7 个北京日期记录，漏签无法补领。
           </Text>
           <Disclosure
             testID="game-sign-in-disclosure"
@@ -1330,9 +1319,6 @@ function GameSignInSection(props: { snap: SnapshotAccessor; actions: AccountActi
             onToggle={() => historyOpen.update((open) => !open)}
           >
             <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-              <Text style={{ fontSize: META, color: p().mutedInk }}>
-                北京日期（UTC+08:00） · 签到状态 · 当日奖励 · 本月累计
-              </Text>
               <View
                 testID="game-sign-in-history"
                 style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}

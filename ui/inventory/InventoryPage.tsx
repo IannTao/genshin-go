@@ -444,9 +444,6 @@ function InventoryImportPanel(props: {
       }}
     >
       <CardHeading>导入背包快照</CardHeading>
-      <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-        读取背包快照文件，核对 UID、采集时间、时区与覆盖类别；确认后先备份再写入。
-      </Text>
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
         <Text style={{ fontSize: BODY, color: p().mutedInk }}>背包快照文件路径</Text>
         <Input
@@ -498,7 +495,7 @@ function InventoryImportPanel(props: {
       <If when={metadata() && !captured()}>
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
           <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            请输入原始采集时间及其时区。Inventory Kamera 或 GGScanner 的原始文件名可提供本地时间。
+            原始采集时间（含时区）
           </Text>
           <Input
             testID="inventory-captured-at"
@@ -751,22 +748,18 @@ function InventorySyncPanel(props: {
           <View testID="inventory-sync-unavailable" style={{ width: "100%", minWidth: 0 }}>
             <Text style={{ fontSize: BODY, color: p().mutedInk }}>
               {props.sync?.unavailableText ??
-                "只有浏览 UID 与米游社授权 UID 一致时，才能同步材料。武器和圣遗物仍可从快照独立查看。"}
+                "当前游戏 UID 与授权账号不一致，无法同步材料。"}
             </Text>
           </View>
         }
       >
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            {props.sync?.description ??
-              "通过当前米游社授权的养成计算器同步角色与武器培养材料，自动备份并保留已有武器与圣遗物记录。"}
-          </Text>
           <View testID="inventory-sync-status" style={{ width: "100%", minWidth: 0 }}>
             <If
               when={message()}
               else={
                 <Text style={{ fontSize: BODY, color: p().ink }}>
-                  {props.syncing ? "正在同步养成材料…" : "尚未同步养成材料。"}
+                  {props.syncing ? "正在同步养成材料…" : "尚未同步。"}
                 </Text>
               }
             >
@@ -1153,9 +1146,6 @@ export function InventoryPage(props: InventoryPageProps) {
                           {`UID ${data()?.uid ?? ""} 的背包仓库`}
                         </Text>
                       </View>
-                      <Text style={{ fontSize: META, color: p().mutedInk }}>
-                        按类别读取最新可用快照；旧快照保留原采集时间与来源。
-                      </Text>
                     </View>
 
                     <If
@@ -1195,7 +1185,6 @@ export function InventoryPage(props: InventoryPageProps) {
                       <EmptyState
                         testID="inventory-empty-snapshot"
                         title="暂无背包快照"
-                        message="下一步：点击「导入背包快照」读取背包快照文件，或在「首页」启动游戏交给内置抓包同步。"
                         action={
                           <Button
                             testID="inventory-empty-import"
@@ -1212,7 +1201,6 @@ export function InventoryPage(props: InventoryPageProps) {
                 <EmptyState
                   testID="inventory-empty-state"
                   title="请在账号管理中选择游戏 UID"
-                  message="选择游戏 UID 后，才能查看该 UID 的背包仓库快照。"
                   action={
                     <Button
                       testID="inventory-empty-cta"
@@ -1509,7 +1497,7 @@ function InventoryBrowser(props: {
         <EmptyState
           testID={data()?.emptyKind === "no-match" ? "inventory-empty-filter" : "inventory-empty-category"}
           title={data()?.emptyTitle ?? ""}
-          message={data()?.emptyMessage ?? ""}
+          message={data()?.emptyMessage || undefined}
           action={
             data()?.emptyKind === "no-match" ? (
               <Button

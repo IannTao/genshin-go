@@ -634,7 +634,10 @@ fn isolated_data_dir_refuses_install_rollback_and_helper_without_touching_instal
         panic!("隔离数据目录不得替换启动器程序目录");
     };
     assert_eq!(error.kind(), UpdateFailureKind::UnsupportedInstall);
-    assert!(error.detail().contains("隔离数据目录"), "{error}");
+    assert!(
+        error.detail().contains("当前运行方式不支持应用内更新"),
+        "{error}"
+    );
     assert_eq!(
         fs::read(app_root.join("Genshin-Go.exe"))?,
         b"old executable"
@@ -656,7 +659,10 @@ fn isolated_data_dir_refuses_install_rollback_and_helper_without_touching_instal
         panic!("隔离数据目录不得执行回滚");
     };
     assert_eq!(error.kind(), UpdateFailureKind::UnsupportedInstall);
-    assert!(error.detail().contains("隔离数据目录"), "{error}");
+    assert!(
+        error.detail().contains("当前运行方式不支持应用内更新"),
+        "{error}"
+    );
 
     let Err(error) = helper_inner_with_isolation(999_999, &archive, true) else {
         panic!("隔离数据目录不得运行应用更新助手");

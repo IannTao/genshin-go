@@ -424,10 +424,10 @@ export function AppShell() {
   const theme = signal<ThemeKey>("system");
   const account = signal<AccountSummary>({
     title: "未登录账号",
-    subtitle: "点击添加账号",
+    subtitle: "添加账号",
     tone: "neutral",
     statusTitle: "未授权",
-    statusSubtitle: "扫码开启自动签到",
+    statusSubtitle: "扫码授权",
   });
   const uid = signal<string | null>(null);
   const encyclopediaBrowse = createEncyclopediaBrowseState();

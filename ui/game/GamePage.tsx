@@ -222,9 +222,6 @@ function PlaytimeCard(props: {
           />
         </View>
       </View>
-      <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-        自动记录本机游戏运行时长（自动扣除系统休眠），独立于 UID 数据空间。
-      </Text>
       <NoticeBanner testID="playtime-error" notice={play().error} />
       <If when={!play().empty}>
         <View
@@ -280,7 +277,7 @@ function PlaytimeCard(props: {
             暂无游玩记录
           </Text>
           <Text testID="playtime-empty-text" style={{ fontSize: BODY, color: p().mutedInk }}>
-            启动《原神》（含外部直接启动）后将自动记录时长，不足 10 秒的瞬时退出不计入历史。
+            启动游戏后自动记录。
           </Text>
         </View>
       </If>
@@ -312,7 +309,7 @@ function PlaytimeCard(props: {
               }}
             >
               <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-                近 7 天每日时长（按本地自然日）
+                近 7 天每日时长
               </Text>
               <Each of={play().days} key="index">
                 {(day, index) => (
@@ -385,12 +382,6 @@ function PlaytimeCard(props: {
               >
                 <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
                   近期游玩会话（最近 20 条）
-                </Text>
-                <View style={{ flex: 1, minWidth: 0 }} />
-                <Text
-                  style={{ fontSize: EYEBROW, fontWeight: "600", color: p().mutedInk }}
-                >
-                  过滤 &lt; 10 秒瞬时退出 · 每 60 秒自动保存
                 </Text>
               </View>
               <Scroll
@@ -576,7 +567,7 @@ function FreshInstallSection(props: {
       </Text>
       <ProgressBar value={fresh().progressRatio} />
       <Text style={{ fontSize: META, color: p().mutedInk }}>
-        仅国服官服 · 退出游戏后才应用更新
+        退出游戏后应用更新
       </Text>
       <If when={fresh().phaseInterrupted}>
         <AlertBanner tone="danger" message={fresh().phaseMessageGame} />
@@ -734,7 +725,7 @@ function UpdateSection(props: {
       </If>
       <If when={update().offerFull}>
         <Text style={{ fontSize: CONTROL, color: p().ink }}>
-          增量更新不可用，可使用上方全量下载重新安装最新版本（需选择新的安装位置）
+          增量更新不可用，请使用全量下载重新安装。
         </Text>
       </If>
     </View>
@@ -830,7 +821,7 @@ function VerifySection(props: {
                     fontVariant: ["tabular-nums"],
                   }}
                 >
-                  {`其余 ${verify().report!.remainder} 个问题文件未显示，可直接修复`}
+                  {`另有 ${verify().report!.remainder} 个问题文件未显示`}
                 </Text>
               </If>
             </View>
@@ -1237,7 +1228,6 @@ function InstallTaskCard(props: {
             toggleTestID="game-install-fresh-toggle"
             contentTestID="game-install-fresh-content"
             title="全新下载安装"
-            summary="选择新目录下载国服官服"
             open={props.freshOpen()}
             onToggle={() => props.freshOpen.set(!props.freshOpen())}
           >

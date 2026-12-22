@@ -463,10 +463,10 @@ pub(crate) fn sidebar_auth_status(
     game_sign_in: &crate::game_sign_in::GameSignIn,
 ) -> (&'static str, &'static str, &'static str) {
     if profile.account.is_none() {
-        return ("neutral", "未授权", "扫码开启自动签到");
+        return ("neutral", "未授权", "扫码授权");
     }
     if community_sign_in.needs_renewal().get() || game_sign_in.needs_renewal().get() {
-        return ("danger", "授权失效", "打开账号页续期");
+        return ("danger", "授权失效", "请重新扫码续期");
     }
     let community_signed = community_sign_in.signed();
     let game_visible = game_sign_in.visible();
@@ -532,8 +532,8 @@ pub(crate) fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> St
             let formatted = format_mora_value(value.unsigned_abs());
             format!("-{formatted} 较上一份")
         }
-        None if snapshot_count == 1 => "需 2 份快照对比".into(),
-        None => "导入背包快照后显示".into(),
+        None if snapshot_count == 1 => "需 2 份快照".into(),
+        None => "暂无快照".into(),
     }
 }
 
@@ -550,7 +550,7 @@ pub(crate) fn format_count_delta(
         Some(value) => {
             format!("-{} 较上一份", format_grouped_u64(value.unsigned_abs()))
         }
-        None if snapshot_count == 1 => "需 2 份快照对比".into(),
+        None if snapshot_count == 1 => "需 2 份快照".into(),
         None => empty_hint.into(),
     }
 }
@@ -571,7 +571,7 @@ pub(crate) fn format_pair_delta(
         (Some(four), Some(three)) => {
             format!("{} / {} 较上一份", signed(four), signed(three))
         }
-        _ if snapshot_count == 1 => "需 2 份快照对比".into(),
-        _ => "导入背包快照后显示".into(),
+        _ if snapshot_count == 1 => "需 2 份快照".into(),
+        _ => "暂无快照".into(),
     }
 }

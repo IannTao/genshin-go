@@ -131,10 +131,10 @@ struct GameSignInBoard {
     save_error: Option<Notice>,
 }
 
-const OFF_HINT: &str = "关闭后启动器不再自动发起游戏签到请求（不影响社区签到），可随时点击「立即游戏签到」手动执行一次。";
-const VERIFICATION_HINT: &str = "米游社要求完成安全验证，已暂停今日游戏签到自动重试（不影响社区签到）。请在米游社完成验证或签到后点击「重试游戏签到」。启动器不内置验证码网页或打码服务。";
+const OFF_HINT: &str = "自动游戏签到已关闭，可手动签到。";
+const VERIFICATION_HINT: &str = "需在米游社完成安全验证后重试。";
 
-const AUTHORIZATION_HINT: &str = "米游社授权已失效，已暂停社区签到与游戏签到自动执行。请在页面上方点击「重新扫码续期」续期共享授权。";
+const AUTHORIZATION_HINT: &str = "米游社授权已失效，请重新扫码续期。";
 #[cfg(test)]
 const GAME_SIGN_IN_TITLE: &str = "游戏签到";
 

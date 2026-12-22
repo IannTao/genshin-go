@@ -86,10 +86,6 @@ const DETAIL_KIND_WIDTH = 72;
 const DETAIL_RARITY_WIDTH = 72;
 const DETAIL_WATERMARK_WIDTH = 104;
 const DETAIL_TIME_WIDTH = 170;
-const PITY_ESTIMATE_NOTE =
-  "保底估算要求最近一次对应星级至今的同池记录完整；历史缺失或存在星级未知记录时，仅能确定已导入末尾至少未出货的抽数范围，无法确认是否漏抽或漏导入。";
-const CHRONICLED_PITY_NOTE =
-  "集录祈愿与溯光祈愿共享 90 抽保底，估算需要两个祈愿的完整近期记录。";
 
 type CardRarity = "five" | "four";
 
@@ -898,7 +894,6 @@ export function WishesPage(props: WishesPageProps) {
   const query = signal("");
   const page = signal(0);
   const detailOpen = signal(false);
-  const estimateOpen = signal(false);
   const statsOpen = signal<Record<string, boolean>>({});
   const cardRarity = signal<Record<string, CardRarity>>({
     standard: "five",
@@ -940,7 +935,6 @@ export function WishesPage(props: WishesPageProps) {
     query.set("");
     page.set(0);
     detailOpen.set(false);
-    estimateOpen.set(false);
     statsOpen.set({});
     cardRarity.set({
       standard: "five",
@@ -1491,9 +1485,6 @@ export function WishesPage(props: WishesPageProps) {
                         >
                           尚未选择游戏 UID
                         </Text>
-                        <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                          下一步：前往「账号管理」创建或选择 9 至 10 位游戏 UID 数据空间，再返回此页导入祈愿记录。
-                        </Text>
                         <Button
                           testID="wish-open-account"
                           label="前往账号管理"
@@ -1527,9 +1518,6 @@ export function WishesPage(props: WishesPageProps) {
                           }}
                         >
                           {`UID ${snap().activeUid ?? ""} 暂无祈愿记录`}
-                        </Text>
-                        <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                          导入祈愿记录后，这里会显示卡池总览、当次水位与抽卡明细；导入前会自动备份该 UID 的现有记录。
                         </Text>
                         <Button
                           testID="wish-import-empty-open"
@@ -1568,36 +1556,6 @@ export function WishesPage(props: WishesPageProps) {
                           >
                             {`UID ${overview().uid} 的祈愿统计 · 共 ${overview().total} 抽`}
                           </Text>
-                          <DisclosureSection
-                            toggleTestID="wish-estimate-toggle"
-                            contentTestID="wish-estimate-content"
-                            title="保底估算说明"
-                            open={estimateOpen}
-                            onToggle={() =>
-                              estimateOpen.update((open) => !open)
-                            }
-                          >
-                            <Text
-                              style={{
-                                width: "100%",
-                                minWidth: 0,
-                                fontSize: BODY,
-                                color: p().mutedInk,
-                              }}
-                            >
-                              {PITY_ESTIMATE_NOTE}
-                            </Text>
-                            <Text
-                              style={{
-                                width: "100%",
-                                minWidth: 0,
-                                fontSize: BODY,
-                                color: p().mutedInk,
-                              }}
-                            >
-                              {CHRONICLED_PITY_NOTE}
-                            </Text>
-                          </DisclosureSection>
                           <View
                             testID="wish-overview-grid"
                             style={{
@@ -1833,14 +1791,6 @@ export function WishesPage(props: WishesPageProps) {
                                       }}
                                     >
                                       当前筛选条件下没有匹配的祈愿记录
-                                    </Text>
-                                    <Text
-                                      style={{
-                                        fontSize: BODY,
-                                        color: p().mutedInk,
-                                      }}
-                                    >
-                                      可以清除筛选条件，或调整关键词后重试。
                                     </Text>
                                     <Button
                                       testID="wish-detail-clear"
@@ -2182,7 +2132,7 @@ export function WishesPage(props: WishesPageProps) {
                     color: p().mutedInk,
                   }}
                 >
-                  确认后将先备份目标 UID 的现有祈愿记录，再直接写入新增记录。
+                  确认后将先备份目标 UID 的现有祈愿记录，再写入新增记录。
                 </Text>
               </View>
             </View>

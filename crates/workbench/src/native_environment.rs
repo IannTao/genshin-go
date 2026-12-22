@@ -535,8 +535,7 @@ fn login_item_allowed(is_isolated: bool, development_host: bool, packaged: bool)
 }
 
 #[cfg(target_os = "windows")]
-const LOGIN_ITEM_UNAVAILABLE: &str =
-    "当前运行方式或隔离数据目录不支持开机自启：只有真实数据目录下的打包独立应用可以设置。";
+const LOGIN_ITEM_UNAVAILABLE: &str = "当前运行方式不支持开机自启。";
 
 /// Login-item commands start this executable with a marker so the app knows
 /// the launch came from Windows logon and keeps it non-elevated.

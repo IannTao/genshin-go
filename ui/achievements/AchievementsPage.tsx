@@ -1194,7 +1194,6 @@ export function AchievementsPage(props: AchievementsPageProps) {
                   <EmptyState
                     testID="achievements-empty-state"
                     title="请在账号管理中创建或选择游戏 UID"
-                    message="选择游戏 UID 后，才能查看并记录该 UID 的成就进度。"
                     action={
                       <Button
                         testID="achievements-empty-cta"
@@ -1236,7 +1235,6 @@ export function AchievementsPage(props: AchievementsPageProps) {
                             <EmptyState
                               testID="achievements-no-records-empty"
                               title="暂无成就进度"
-                              message="下一步：点击成就右侧勾选框标记完成，或选择一个已有的 UIAF 文件导入进度。"
                               action={
                                 <Button
                                   testID="achievements-no-records-cta"

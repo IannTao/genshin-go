@@ -481,7 +481,7 @@ impl PluginsSession {
         match result {
             Ok(outcome) => {
                 let message = if outcome.updated {
-                    format!("已更新「{}」，本机已有配置偏好已保留", outcome.name)
+                    format!("已更新「{}」", outcome.name)
                 } else {
                     format!("已安装「{}」并默认启用", outcome.name)
                 };

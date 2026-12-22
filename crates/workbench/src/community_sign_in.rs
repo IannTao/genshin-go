@@ -512,9 +512,7 @@ impl SignInDriver for CommunitySignInDriver {
             }
             (Err(Failure::Timeout | Failure::Other(_)), Some(_)) => {
                 self.calendar.update(|calendar| {
-                    calendar.notice = Some(Notice::warning(
-                        "今日已签到，但奖励领取状态检查未完成；稍后会自动重试。",
-                    ));
+                    calendar.notice = Some(Notice::warning("今日已签到，奖励领取待确认。"));
                 });
             }
             (Err(error), _) => {

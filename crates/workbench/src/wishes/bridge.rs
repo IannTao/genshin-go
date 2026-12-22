@@ -331,7 +331,7 @@ impl WishesBridge {
                 Some(uid) if profile.uids.iter().any(|candidate| candidate == uid) => (
                     "fixed",
                     Value::String(uid.to_owned()),
-                    format!("目标 UID：{uid}（仅写入该 UID，不影响其他 UID）"),
+                    format!("目标 UID：{uid}"),
                     Vec::new(),
                 ),
                 Some(uid) => (

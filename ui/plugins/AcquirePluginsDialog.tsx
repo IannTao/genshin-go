@@ -72,7 +72,6 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
     <ContentDialog
       open={props.open}
       title="获取插件"
-      description="从预置插件仓库下载，或通过直链与本地压缩包导入游戏插件。"
       testID="plugins-get-dialog"
       cardTestID="plugins-get-card"
       closeTestID="plugins-get-close"

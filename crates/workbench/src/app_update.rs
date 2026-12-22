@@ -664,7 +664,7 @@ impl AppUpdateService {
             if state.version.as_deref() == Some(version) {
                 state.phase = UpdatePhase::UpToDate;
                 state.failure = None;
-                state.message = Some(format!("已忽略版本 {version}，手动检查仍会显示已跳过"));
+                state.message = Some(format!("已忽略版本 {version}"));
             }
         });
     }
@@ -1386,7 +1386,7 @@ impl AppUpdateService {
 fn isolated_install_error() -> UpdateError {
     UpdateError::with_detail(
         UpdateFailureKind::UnsupportedInstall,
-        "隔离数据目录下拒绝替换启动器程序目录；请使用真实数据目录下的安装版，或从发布页手动下载新版本",
+        "当前运行方式不支持应用内更新，请从发布页手动下载新版本",
     )
 }
 

@@ -3,10 +3,7 @@
 //! The catalog, per-level requirement math, stock comparison and persistence all
 //! remain in Rust; TSX receives only computed display rows and link identities.
 
-use super::{
-    CapturedStock, Catalog, Experience, Growth, Item, Kind, Plan, Progress, requirements, store,
-    weapon,
-};
+use super::{CapturedStock, Catalog, Experience, Item, Kind, Plan, Progress, requirements, store};
 use crate::encyclopedia::{Data, EntryRef};
 use crate::error_text::{danger, local_db};
 use crate::local_db::LocalDb;
@@ -97,32 +94,6 @@ fn parse_progress(kind: Kind, state: &str, fields: &[String; 5]) -> Result<Progr
 fn display_progress(state: Progress) -> [String; 5] {
     let [normal, skill, burst] = state.talents.unwrap_or_default();
     [state.level, state.phase, normal, skill, burst].map(|number| number.to_string())
-}
-
-fn description(item: &Item) -> String {
-    match &item.growth {
-        Growth::Character {
-            wonderland: true, ..
-        } => "达到千星奇域等级 10 后可突破奇偶，各阶段自动提升至对应等级与天赋。".to_owned(),
-        Growth::Character { .. } => "突破阶段填已完成的次数（0 至 6）。天赋填基础等级。".to_owned(),
-        Growth::Weapon { quest_levels, .. } if !quest_levels.is_empty() => format!(
-            "随魔神任务与至冬七天神像解锁等级。阶段 0 至 {} 依次对应等级 {}。",
-            quest_levels.len() - 1,
-            quest_levels
-                .iter()
-                .map(u8::to_string)
-                .collect::<Vec<_>>()
-                .join("、"),
-        ),
-        Growth::Weapon { rarity, .. } => {
-            let caps = weapon::level_caps(*rarity);
-            let phase = caps.len() - 1;
-            format!(
-                "突破阶段填已完成的次数（0 至 {phase}）。最高等级为 {}。",
-                caps[phase]
-            )
-        }
-    }
 }
 
 fn item_plan(item: &Item) -> Plan {
@@ -249,7 +220,7 @@ pub(crate) fn editor(db: &LocalDb, data: &Data, uid: &str, kind_key: &str, key: 
         "kind": kind_key,
         "key": item.key,
         "name": item.name,
-        "description": description(item),
+        "description": "",
         "current": display_progress(plan.current),
         "target": display_progress(plan.target),
         "fieldKeys": field_labels(kind).iter().map(|(key, _)| *key).collect::<Vec<_>>(),
@@ -304,9 +275,7 @@ fn stock_json(db: &LocalDb, uid: &str, data: &Data) -> (Value, Option<CapturedSt
                 "sourceLabel": "库存来源",
                 "sourceValue": "最新材料快照",
                 "emptyTitle": "当前 UID 暂无可用的材料快照",
-                "emptyHint": format!(
-                    "UID {uid} 暂无可用的材料快照。下一步：前往「背包仓库」导入或同步材料。"
-                ),
+                "emptyHint": "",
                 "actionLabel": "前往背包仓库",
             }),
             None,
@@ -407,20 +376,9 @@ fn experience_json(
     experience: Experience,
     stock: Option<&CapturedStock>,
 ) -> Value {
-    let (label, unit, instruction) = match kind {
-        Kind::Character => (
-            "经验书",
-            "本",
-            "跨突破按各段向上取整到 1000 经验（摩拉按折算量估算）。".to_owned(),
-        ),
-        Kind::Weapon => (
-            "强化矿",
-            "个",
-            format!(
-                "跨突破按各段向上取整到 {} 经验（摩拉按折算量估算）。",
-                weapon::ORE_EXP_UNIT
-            ),
-        ),
+    let (label, unit) = match kind {
+        Kind::Character => ("经验书", "本"),
+        Kind::Weapon => ("强化矿", "个"),
     };
     let materials = kind.experience_materials();
     let shortfall = experience
@@ -454,7 +412,7 @@ fn experience_json(
                 "value": format!("{label}折算 · 需求 {} · 缺口 {shortfall}", experience.rounded),
             },
         ],
-        "instruction": instruction,
+        "instruction": "",
         "rows": rows,
     })
 }

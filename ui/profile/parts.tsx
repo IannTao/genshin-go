@@ -188,11 +188,11 @@ export function PropertyLine(props: {
   );
 }
 
-/** Empty-state card with one optional primary action. */
+/** Empty-state card with one concise reason and optional primary action. */
 export function EmptyState(props: {
   testID?: string;
   title: string;
-  description: string;
+  description?: string;
   action?: JSX.Element;
 }) {
   return (
@@ -213,7 +213,9 @@ export function EmptyState(props: {
       <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
         {props.title}
       </Text>
-      <Text style={{ fontSize: BODY, color: p().mutedInk }}>{props.description}</Text>
+      {props.description ? (
+        <Text style={{ fontSize: BODY, color: p().mutedInk }}>{props.description}</Text>
+      ) : null}
       {props.action}
     </View>
   );

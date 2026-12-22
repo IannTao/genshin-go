@@ -451,14 +451,6 @@ function SignInCard(props: {
           />
         </View>
       </If>
-      <If when={!signIn().accountBound}>
-        <Text
-          testID="home-signin-unbound-hint"
-          style={{ width: "100%", minWidth: 0, fontSize: BODY, color: p().mutedInk }}
-        >
-          绑定米哈游账号后可查看社区签到与游戏签到状态。
-        </Text>
-      </If>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
         <Button
           testID="home-signin-open"
@@ -577,7 +569,7 @@ function PresetCard(props: {
               color: preset().writable ? p().ink : p().mutedInk,
             }}
           >
-            全局自动穿戴（默认关闭）
+            全局自动穿戴
           </Text>
           <ToggleSwitch
             testID="home-preset-auto-wear"
@@ -763,7 +755,7 @@ function HomeBody(props: {
         confirmTestID="home-auto-wear-confirm-accept"
         open={snap().preset.autoWearConfirming}
         title="开启全局自动穿戴？"
-        description="开启全局自动穿戴后，启动器会在实际登录 UID 可读以及场景或队伍变化时自动写入游戏内装备状态。该操作可能移动其他角色正在使用的圣遗物，也可能因实例缺失或指纹不符仅部分成功；并且仅在启动器与游戏同时运行且游戏内代理可用时生效。此确认独立于插件注入，确认后将按本机数据目录保存。"
+        description="开启后，启动器会在登录后及场景或队伍变化时自动写入游戏内装备；可能移动其他角色正在使用的圣遗物，也可能仅部分成功。仅在启动器与游戏同时运行且游戏内代理可用时生效。"
         confirmLabel="开启"
         destructive={false}
         onCancel={() => props.apply(NativeHomeGame.cancelAutoWear())}

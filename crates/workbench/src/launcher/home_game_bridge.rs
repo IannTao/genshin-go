@@ -485,9 +485,9 @@ impl HomeGameBridge {
             snapshot.auto_wear_switch_enabled = enabled || available;
             snapshot.auto_wear_state = match (enabled, writable) {
                 (true, true) => "已开启".into(),
-                (true, false) => "已开启（等待代理连接，可关闭）".into(),
+                (true, false) => "已开启（等待代理连接）".into(),
                 (false, true) => "已关闭".into(),
-                (false, false) => "已关闭（代理离线不可开启）".into(),
+                (false, false) => "已关闭（代理离线）".into(),
             };
             snapshot.auto_wear_result = auto_wear
                 .last_summary()

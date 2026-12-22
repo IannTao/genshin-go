@@ -308,7 +308,7 @@ export function Avatar(props: { size?: number; src?: string | null; testID?: str
   );
 }
 
-/** 16px semibold card or section heading. */
+/** 16px semibold card or section heading. No subtitle slot: headings stand alone. */
 export function CardHeading(props: { children: string; testID?: string }) {
   return (
     <Text testID={props.testID} style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}>
@@ -475,7 +475,11 @@ export function RarityBadge(props: { rarity: number; testID?: string }) {
   );
 }
 
-/** Inline alert banner for failures, warnings and contextual feedback. */
+/**
+ * Inline alert banner for failures, warnings and contextual feedback.
+ * Keep text to a concise actionable reason; never use it for tutorials or
+ * implementation notes.
+ */
 export function AlertBanner(props: {
   tone: Tone;
   title?: string;
@@ -558,7 +562,11 @@ export function ProgressBar(props: {
   );
 }
 
-/** Controlled disclosure section with a chevron header and collapsible content. */
+/**
+ * Controlled disclosure section with a chevron header and collapsible content.
+ * `summary` is only for compact metadata such as counts or timestamps, never
+ * for descriptions of what the section does.
+ */
 export function DisclosureSection(props: {
   title: string;
   summary?: string;
@@ -752,10 +760,12 @@ export function ToggleSwitch(props: {
   );
 }
 
-/** Switch row with a visible label, compact 36x20 or regular 48x24 track and themed thumb. */
+/**
+ * Switch row with a visible label, compact 36x20 or regular 48x24 track and themed thumb.
+ * Deliberately has no description slot: labels and live state must be self-explanatory.
+ */
 export function SwitchRow(props: {
   label: string;
-  description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -783,9 +793,6 @@ export function SwitchRow(props: {
           compact={props.compact}
         />
       </View>
-      {props.description ? (
-        <Text style={{ fontSize: META, color: p().mutedInk }}>{props.description}</Text>
-      ) : null}
     </View>
   );
 }
@@ -844,10 +851,13 @@ export function Pagination(props: {
   );
 }
 
-/** Labeled form row with a fixed 96px label spine and bounded control area. */
+/**
+ * Labeled form row with a fixed 96px label spine and bounded control area.
+ * Do not add tutorial/hint copy here; use field labels, format placeholders,
+ * or a short actionable `error` only.
+ */
 export function FormRow(props: {
   label: string;
-  hint?: string;
   error?: string;
   children?: JSX.Element;
 }) {
@@ -869,18 +879,11 @@ export function FormRow(props: {
       </View>
       {props.error ? (
         <Text style={{ fontSize: META, color: p().dangerInk }}>{props.error}</Text>
-      ) : props.hint ? (
-        <Text style={{ fontSize: META, color: p().mutedInk }}>{props.hint}</Text>
       ) : null}
     </View>
   );
 }
 
-/**
- * High-risk confirmation dialog. It traps focus with the native dialog scope,
- * focuses the safe Cancel button first, cancels on Escape/Enter by default,
- * and restores focus to the trigger when it closes.
- */
 /** Shared modal shell for content dialogs outside the high-risk confirm flow. */
 export function ModalDialog(props: {
   open: boolean;
@@ -980,11 +983,15 @@ export function ModalDialog(props: {
   );
 }
 
-/** Empty or unavailable state card with a title, explanation and optional action. */
+/**
+ * Empty or unavailable state card. The title carries the concise reason;
+ * optional `message` is only for one short actionable sentence and must never
+ * restate the title, teach controls, or mention implementation details.
+ */
 export function EmptyState(props: {
   testID?: string;
   title: string;
-  message: string;
+  message?: string;
   action?: JSX.Element;
 }) {
   return (
@@ -1009,16 +1016,18 @@ export function EmptyState(props: {
       >
         {props.title}
       </Text>
-      <Text
-        style={{
-          width: "100%",
-          minWidth: 0,
-          fontSize: BODY,
-          color: p().mutedInk,
-        }}
-      >
-        {props.message}
-      </Text>
+      {props.message ? (
+        <Text
+          style={{
+            width: "100%",
+            minWidth: 0,
+            fontSize: BODY,
+            color: p().mutedInk,
+          }}
+        >
+          {props.message}
+        </Text>
+      ) : null}
       {props.action ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
           {props.action}
@@ -1028,6 +1037,13 @@ export function EmptyState(props: {
   );
 }
 
+/**
+ * High-risk confirmation dialog that traps focus, focuses Cancel first,
+ * cancels on Escape/Enter by default, and restores trigger focus on close.
+ * `description` is reserved for irreversible consequences, exact targets
+ * (such as full UIDs), and retained-data guarantees; never use it to restate
+ * the title or explain obvious controls.
+ */
 export function ConfirmDialog(props: {
   open: boolean;
   title: string;
@@ -1174,12 +1190,12 @@ export function ConfirmDialog(props: {
 /**
  * Content dialog shell for import and acquisition forms. It traps focus in the
  * native dialog scope, focuses the safe close button first, closes on Escape
- * and restores focus to the trigger when dismissed.
+ * and restores focus to the trigger when dismissed. Deliberately has no
+ * description/subtitle slot; titles and form labels must stand on their own.
  */
 export function ContentDialog(props: {
   open: boolean;
   title: string;
-  description?: string;
   testID?: string;
   cardTestID?: string;
   closeTestID?: string;
@@ -1194,7 +1210,6 @@ export function ContentDialog(props: {
       open={props.open}
       role="dialog"
       accessibilityLabel={props.title}
-      accessibilityDescription={props.description}
       closeOnEscape
       closeOnBackdropPress={false}
       autoFocus
@@ -1241,9 +1256,6 @@ export function ContentDialog(props: {
             >
               {props.title}
             </Text>
-            {props.description ? (
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>{props.description}</Text>
-            ) : null}
           </View>
           <Button
             testID={props.closeTestID}

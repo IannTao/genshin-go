@@ -159,7 +159,7 @@ impl AccountControls {
                 self.managing.set(false);
                 self.profile.set(state);
                 self.message
-                    .set(Some(Notice::success("已移除米游社授权，已保留 UID 数据")));
+                    .set(Some(Notice::success("已移除米游社授权，游戏记录已保留。")));
             }
             Err(error) => {
                 self.message

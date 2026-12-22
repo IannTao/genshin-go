@@ -269,6 +269,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 ### `ui/design/` API 约定
 
 - **强类型与语义 Props**：共享组件通过显式 Props 暴露语义变体与状态（如 `Button variant/icon/tooltip`、`IconButton icon/label/tooltip`、`ConfirmDialog open/title/description/confirmLabel/destructive/restoreFocus`、`ContentDialog`、`ToggleSwitch checked/label`、`SegmentedControl value/options`），不向页面透传裸色值或裸圆角数值。
+- **防注释性文案的槽位收口**：共享原语不提供复述标题的 `subtitle` 槽位，也不提供诱导“说明书”的常驻描述槽位：`ContentDialog` 与 `SwitchRow` 不设 `description`；`FormRow` 只保留短 `error` 不设 `hint`；`EmptyState.message` 可选，仅允许一句可操作原因，禁止教程或背景科普；`ConfirmDialog.description` **只保留给高危/不可逆确认**（删除对象如完整 UID、不可逆范围、是否保留本地数据/授权）；`CardHeading` / `Card` 不提供页头副标题参数。开发新原语时同样不得新增复述型或教学型文案槽位。
 - **扩展而非页内重塑**：遇到新变体或新徽章/进度/弹窗样式时，先在 `ui/design/` 增加语义令牌与原语并补相应 TSX 测试与截图证据，再供 `ui/` 页面调用，禁止在业务页临时拼装样式覆盖。
 - **常量单源**：字号只从 [ui/design/typography.ts](ui/design/typography.ts) 导入 `PAGE_TITLE`（30）、`DETAIL_TITLE`（20）、`CARD_HEADING`（16）、`CONTROL`（14）、`BODY`（13）、`META`（12）、`EYEBROW`（11）；间距/圆角/断点只从 [ui/design/spacing.ts](ui/design/spacing.ts) 导入；颜色只从 [ui/design/tokens.ts](ui/design/tokens.ts) 的 `p()` 读取。
 
@@ -358,8 +359,31 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 ### 4. 玩家文案与格式合同
 
+#### 零注释性 UI 文案硬规则（No Commentary Copy）
+
+界面文字只承载**不可推断的信息**：真实数据/状态元信息、可操作错误与禁用/只读原因、高危操作的对象与后果。任何“补充说明”式文字一律删除，不因页面看起来空或控件含义“需要解释”而添加。具体红线：
+
+1. **禁止复述型副标题**：左侧导航或页面主标题已经具名的页面/卡片/区块，不再用副标题重复概括标题、罗列控件或写区域职责；页头只保留标题与操作按钮，卡片只保留标题与真实内容。
+2. **禁止控件说明书**：开关、按钮、输入框、列表不写“点击后可……”“开启后将……”“保存后立即生效”“保存位置由你选择”“留空表示不限制”等显而易见的操作教程；控件标签与当前状态自身必须表意清晰，必要的格式只放在极简占位符（如 `9–10 位数字 UID`）。
+3. **禁止实现细节泄露**：不解释 UID 隔离/数据空间存储原理、不随 UID 切换、缓存/懒加载/离线占位、默认折叠、自动保存周期、截断行数、后台重试、环境变量或开发宿主/隔离数据目录机制；玩家只看得到可感知状态、计数与动作结果。内部术语（`GOOD`、`GUID`、`goodKey`、`内部 ID`、`SQLite`、`DPAPI`、`普通启动`、`补签`、`保底上限` 等）零出现。
+4. **禁止说教型空态/引导段落**：空态 = 简洁原因 + 唯一明确主 CTA（如「尚未选择游戏 UID」+「前往账号管理」）；不得写“下一步：点击……并登录……同步完成后……”等大段教程、科普或结果预告。无动作或一切就绪的空闲态直接返回 `None`，禁止渲染占位提示框。
+5. **必须保留的必要文案**：
+   - 高危/不可逆 `ConfirmDialog.description`：删除对象（完整 UID/名称）、不可逆范围、是否保留本地数据/授权/其他记录；不重复标题；
+   - 可操作错误态、禁用态与只读原因：一短句直陈失败/禁用原因 + 下一步动作（如「代理离线，当前只读」），不写说教；
+   - 真实数据与状态元信息：时间戳、版本号、计数、已垫/当次水位、进度阶段与必要极简输入格式占位。
+
+**正反对照示例**：
+
+| 反例（禁止） | 正例（允许/推荐） |
+| --- | --- |
+| 页头标题「游戏管理」+ 副标题「在这里管理你的游戏目录、更新与校验」 | 只保留标题「游戏管理」与页面操作/内容 |
+| 开关下方「开启后将自动记录本机游戏运行时长（自动扣除系统休眠），独立于 UID 数据空间。」 | 标签「游玩时间」+ 真实时长指标；空态仅「启动游戏后自动记录。」 |
+| 「数据按 UID 隔离存储，不随 UID 切换；图片按需懒加载，离线显示占位。」 | 直接展示当前 UID、数量/状态与真实采集时间，不写实现原理 |
+| 空态「下一步：前往账号管理创建或选择 UID 并返回本页导入……」 | 标题「尚未选择游戏 UID」+ 主按钮「前往账号管理」 |
+| 确认弹窗正文「确认要删除吗？点击确认后将执行删除操作。」 | 「确认删除 UID 123456789 的历史记录？」+「将清除该 UID 在本机保存的祈愿、成就等；其他 UID 记录与米游社授权会保留。」 |
+
 - **术语一致**：严格遵守 [GLOSSARY.md](GLOSSARY.md) 规范名称（如区分「米哈游账号」与「游戏角色」、「社区签到」与「游戏签到」、「内置抓包」与「游戏内代理」、「背包快照文件」），严禁出现其 `_Avoid_` 排除词；导航项、页面标题与空态统一使用「已拥有角色」，涉及账号与角色时分行展示「米哈游账号」与「游戏角色 / 游戏 UID」，不混写。
-- **技术词零泄露**：界面面向普通玩家，只陈述可感知的状态与动作；严禁出现 `GOOD`（含「GOOD 文件」「GOOD v3」等组合）、`GUID`、`goodKey`、`内部 ID`、`SQLite`、`DPAPI`、`按需懒加载`、`已缓存图片`、`离线占位`、`普通启动`、`补签`、`保底上限` 等开发/内部实现或已废除词汇。上述禁词由 [App.test.tsx](App.test.tsx) 与 `scripts/check-static.ps1` 在 TSX 文案与测试中自动校验。
+- **技术词零泄露**：界面面向普通玩家，只陈述可感知的状态与动作；严禁出现 `GOOD`（含「GOOD 文件」「GOOD v3」等组合）、`GUID`、`goodKey`、`内部 ID`、`SQLite`、`DPAPI`、`按需懒加载`、`已缓存图片`、`离线占位`、`普通启动`、`补签`、`保底上限` 等开发/内部实现或已废除词汇。上述禁词由 [App.test.tsx](App.test.tsx) 与 `scripts/check-static.ps1` 在 `ui/` TSX 文案、桥接用户文案与测试中自动校验。
 - **按钮动词化与确认弹窗结构**：
   - 按钮直接陈述动作对象（如「删除」「导入背包快照」「检查更新」），不写冗余「确认删除」；需要文件选择或二次输入时可配 `…`，弹窗内取消按钮统一写「取消」；
   - 确认弹窗标题以问句具名操作对象（如「确认删除 UID 123456789 的历史记录？」），正文只交代影响范围、不可逆后果与是否自动备份，不重复标题。
@@ -427,6 +451,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 对比度与非文本可见性 | 双主题文本/徽标 WCAG AA ≥ `4.5:1`，焦点环/开关/进度/状态点 WCAG 1.4.11 ≥ `3.0:1` | `ui/design/tokens.ts` 调色板审校 + 双主题真实截图 |
 | 视口、防拉伸与限宽 | 弹性节点加 `flex: 1, minWidth: 0` / `flexWrap: "wrap"`；一级内容走 3 档居中 `CONTENT_*_MAX_WIDTH`（`880/1120/1280`），覆盖 `760×600`、`1040×720` 与 `1920×1080` 最大化；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `App.test.tsx` 多宽窄/双主题断言 + `.windows/*.test.tsx` + 真实截图 |
 | 防错原语与渐进披露 | 主/危险按钮使用 `Button variant` / `ConfirmDialog destructive`；明细/日历/历史列表默认折叠（`DisclosureSection`）；空闲态不渲染占位横幅；列表条目遵守 3 级字号层级 | `scripts/check-static.ps1` 自动门禁 + 代码评审 + 截图审校 |
+| 零注释性文案 | 禁止复述型副标题、控件说明书、实现细节泄露与说教型空态；空态只保留简洁原因 + 唯一主 CTA；`ConfirmDialog.description` 仅限高危后果/数据保留说明；`crates/workbench` 桥接用户文案同步遵守 | `scripts/check-static.ps1` 零豁免文案门禁（含 `-SelfTest` 正反用例）+ `App.test.tsx` 技术词检查 + Design Review 必检项 |
 | 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduceMotion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 + 真实截图/交互验证 |
 | UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并逐张审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后输出 `1040×720`、`760×600` 与 `1920×1080` 双主题六视图截图） |
 
@@ -434,7 +459,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 
 每次涉及 `ui/` 或 `ui/design/` 联动 `crates/workbench/src/` 原生桥接的界面改动，均须走完以下核验闭环（仅跑无头单测不能证明视觉排版正确；完整快检与合并前全量验收命令见 [AGENTS.md](AGENTS.md)）：
 
-1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 TSX 颜色/字号/间距/圆角/伪图标逃逸、业务 TSX 直接 `AlertDialog`/`Dialog`、架构分层与文档断链）。
+1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 TSX 颜色/字号/间距/圆角/伪图标逃逸、业务 TSX 直接 `AlertDialog`/`Dialog`、注释性/实现泄露玩家文案、架构分层与文档断链；离线自测 `./scripts/check-static.ps1 -SelfTest` 覆盖正反用例）。
 2. **类型与桥接单测**：`nsh check` 与 `cargo test --locked --workspace --lib`（Rust/TSX 类型检查、`genshin-go/native` 桥接投影、核心领域与夹具契约）。
 3. **TSX 交互契约**：`nsh test` 与 `.windows/*.test.tsx`（覆盖 `1040×720` 宽窗、`760×600` 窄窗、`1920×1080` 最大化、双主题、键盘默认取消/焦点归还、玩家文案与 `testId` 稳定性；所有测试使用隔离 `GENSHIN_GO_DATA_DIR` / `APPDATA`）。
 4. **真机全视口有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow`、`light-max`、`dark-max` 六张截图（覆盖 `1040×720`、`760×600` 与 `1920×1080` 最大化视口；涉及侧栏或错误态时另行截图核验），对照本文档逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
