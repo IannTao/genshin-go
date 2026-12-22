@@ -15,10 +15,19 @@
 改版本用：
 
 ```powershell
-./scripts/set-version.ps1 -Version 1.0.1 -Build 2
+./scripts/set-version.ps1 -Version 1.1.0-20261223 -Build 2
 ```
 
 脚本会同时改写 `nsh.json`、两个 `Cargo.toml` 与 `Cargo.lock`，并回读确认。需要提交到仓库的版本变更（例如准备下一条稳定版产品线）在本地运行后再提交；`app-release.yml` 只在构建工作区临时改写，构建结束后恢复仓库文件，仓库基线不会因一次发布自动变化。
+
+### 统一应用版本号规则
+
+应用更新发布统一使用固定主版本前缀 `1.1.0` 与 Asia/Shanghai 日期 `YYYYMMDD`，不再递增 `1.0.x` / `1.1.x`：
+
+- **稳定版（`app` 通道）**：`1.1.0-YYYYMMDD`（例如 `1.1.0-20261223`）；同日重跑或热修为 `1.1.0-YYYYMMDD.2`、`.3` …（手动触发留空版本时由 `scripts/semver.ps1` 的 `Get-NextAppStableVersion` 按当日日期自动推导；同日已有基版本时从 `.2` 开始）。
+- **体验版（`app-beta` 通道）**：`1.1.0-YYYYMMDD.1`（例如 `1.1.0-20261223.1`）；同日重跑递增为 `.2`、`.3` …。推导取当日、现有 `app` 与 `app-beta` 两个清单中较晚的日期，并在该日期已有最大序号上递增，保证严格高于两个清单版本。
+- SemVer 顺序固定为 `1.0.6 < 1.0.7-beta.20261222.1 < 1.1.0-20261223 < 1.1.0-20261223.1 < 1.1.0-20261223.2 < 1.1.0-20261224`，因此同日先发稳定版后再发体验版仍严格更高，次日也自然递增；旧客户端可按 SemVer 直接识别并升级。
+- 通道由 `latest.json` 的 `channel` 字段表达，而不是根据版本号中是否含 `-` 猜测；稳定通道同样接受 `1.1.0-YYYYMMDD` 这类带连字符的统一日期版本。
 
 ## 通道与固定标签
 
@@ -38,15 +47,15 @@
 
 | 输入 | 说明 |
 | --- | --- |
-| `version` | 要发布的 semver，例如 `1.0.0`、`1.0.1-beta.20261211.1`；稳定通道不接受预发布版本 |
+| `version` | 按统一日期版本规则填写：稳定版 `1.1.0-YYYYMMDD`（同日重跑 `.2`、`.3` …），体验版 `1.1.0-YYYYMMDD.N`；稳定版留空时按 Asia/Shanghai 当日自动推导 `1.1.0-YYYYMMDD`（同日已有版本则自动递增），体验版必须显式提供 |
 | `channel` | `stable` 或 `beta` |
 | `notes_path` | 仓库内发布说明文件，默认 `docs/release-notes/app-beta.md`；稳定版用 `docs/release-notes/app.md` |
 | `source_commit` | 可选；写入 `source-commit.txt` 的提交号，自动体验版发布传入 `main` 的提交 |
 
 流水线依次做：
 
-1. 校验 semver；稳定通道拒绝预发布版本；发布说明文件必须存在且非空。
-2. 下载同通道现有 `latest.json`（404 视为首次发布）并比较版本：新版本必须严格更高。体验版还必须高于稳定通道当前版本，避免体验通道落后于稳定版。
+1. 校验统一日期版本规则（固定前缀 `1.1.0`）：稳定版接受 `1.1.0-YYYYMMDD[.N]`（留空按 Asia/Shanghai 当日自动推导，旧版“禁止包含 `-`”的限制已移除），体验版要求 `1.1.0-YYYYMMDD.N`；发布说明文件必须存在且非空。
+2. 下载同通道现有 `latest.json`（404 视为首次发布）并比较版本：新版本必须严格高于同通道现有版本。体验版还必须严格高于稳定通道当前版本，避免体验通道落后于稳定版；稳定版自动推导的版本也必须严格高于现有稳定版清单，非法格式或非递增版本直接拒绝。
 3. `scripts/set-version.ps1 -Version <version> -Build <run_number>` 临时同步四处版本。
 4. 以正式 TSX 入口 `nsh package App.tsx --target windows`（启用与 nightly 相同的 release 体积优化：`opt-level=s`、`fat` LTO、单 codegen unit、strip symbols）→ `scripts/build-agent.ps1 -Release` → `Compress-Archive` 生成 `Genshin-Go-<version>-windows-x86_64.zip`。
 5. `scripts/assert-app-package.ps1` 断言：zip 只有单一根目录 `Genshin-Go/`，没有 `..`、绝对路径、重复条目、符号链接或重解析点，条目数与解压体积有上限，且包内存在
@@ -75,7 +84,7 @@ gh release list -R IannTao/genshin-go
 
 1. `resolve-beta` 读取 `app/latest.json`、`app-beta/latest.json` 与 `app-beta` Release 的 `source-commit.txt` 标记。
 2. 仅当 `main` HEAD 等于上次体验版发布的 `source-commit`、现有体验版版本严格高于稳定版且未 `force` 时跳过，不占用构建缓存；标记缺失（兼容旧体验版或手动发版）、有新提交，或稳定版追上/超过体验版时发布。
-3. 版本由 `scripts/resolve-app-beta-version.ps1`（复用 `scripts/semver.ps1` 的 `Get-NextAppBetaVersion`）推导为 `<next-patch>-beta.<yyyyMMdd>.<n>`：以稳定版 `major.minor.(patch+1)` 与现有体验版 `major.minor.patch` 的较高者为基线，日期取 Asia/Shanghai，`n` 在同一基线同一日期递增；候选必须严格高于 `app` 与现有 `app-beta`。`-SelfTest` 由 `scripts/check-windows.ps1` 的脚本离线测试运行。
+3. 版本由 `scripts/resolve-app-beta-version.ps1`（复用 `scripts/semver.ps1` 的 `Get-NextAppBetaVersion`）推导为固定前缀 `1.1.0-<yyyyMMdd>.<n>`：日期取 Asia/Shanghai 当日、现有 `app` 与 `app-beta` 清单统一日期中较晚者，序号在该日期已有最大序号（稳定版基版本视为 0）上递增，保证候选严格高于 `app` 与现有 `app-beta`；同日稳定版 `1.1.0-YYYYMMDD` 后发体验版为 `1.1.0-YYYYMMDD.1`，同日重跑为 `.2`、`.3` …，跨日归零为次日 `.1`；旧清单 `1.0.6` / `1.0.7-beta.20261222.1` 平滑过渡到 `1.1.0-YYYYMMDD.1`。`-SelfTest` 覆盖上述边界与 `source-commit` 跳过、强制发布，由 `scripts/check-windows.ps1` 的脚本离线测试运行。
 4. `publish-beta` 以 `contents: write` 调用同一 `app-release.yml`，自动复用 `shared-key: app-release` 构建缓存、release profile、包结构断言、`latest.json`、`--latest=false` 与含 `releases/latest` 断言及 `source-commit.txt` 回读；版本文件在结束时恢复。自动发布不抢占 `Latest`，`genshin-db` / `game-data` 保持 Latest。
 
 ## `latest.json` 格式（schema 1，未签名）
@@ -84,13 +93,13 @@ gh release list -R IannTao/genshin-go
 {
   "schema": 1,
   "id": "com.example.genshingo",
-  "version": "1.0.1-beta.20261211.1",
+  "version": "1.1.0-20261223.1",
   "channel": "beta",
   "published_at": "2026-12-11T09:30:00Z",
   "notes": "本次更新……（简体中文纯文本）",
   "assets": {
     "windows-x86_64": {
-      "url": "Genshin-Go-1.0.1-beta.20261211.1-windows-x86_64.zip",
+      "url": "Genshin-Go-1.1.0-20261223.1-windows-x86_64.zip",
       "sha256": "<64 位小写十六进制>",
       "size": 14475291
     }
@@ -102,7 +111,7 @@ gh release list -R IannTao/genshin-go
 | --- | --- | --- |
 | `schema` | 整数 | 首版固定为 `1`；客户端必须拒绝未知值 |
 | `id` | 字符串 | 必须等于 `nsh.json` 的 `id`（`com.example.genshingo`） |
-| `version` | 字符串 | semver 2.0.0；客户端只接受严格高于当前版本的版本，不做降级 |
+| `version` | 字符串 | 统一日期版本 semver 2.0.0（固定前缀 `1.1.0`：稳定 `1.1.0-YYYYMMDD[.N]`、体验 `1.1.0-YYYYMMDD.N`）；客户端只接受严格高于当前版本的版本，不做降级；通道由 `channel` 字段决定，不因版本号含 `-` 误判通道 |
 | `channel` | 字符串 | `stable` 或 `beta`，必须等于客户端所请求的通道 |
 | `published_at` | 字符串 | UTC ISO 8601，秒级，形如 `2026-12-11T09:30:00Z` |
 | `notes` | 字符串 | 简体中文纯文本，直接来自发布说明文件 |

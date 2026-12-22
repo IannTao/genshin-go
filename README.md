@@ -171,14 +171,16 @@ exact paths, uninstall behavior and build commands are documented in
 The launcher itself is published from the fixed `app` (stable) and `app-beta`
 (beta) release tags, each with a rolling `latest.json` and one versioned
 `Genshin-Go-<version>-windows-x86_64.zip` plus `Genshin-Go-Setup-<version>.exe`.
-Version changes go through
+Both channels use a fixed `1.1.0` prefix with Asia/Shanghai dates: stable
+builds are `1.1.0-<yyyyMMdd>` (same-day reruns `.2`, `.3`, …) and beta builds
+are `1.1.0-<yyyyMMdd>.<n>`. Version changes go through
 `scripts/set-version.ps1`, and `scripts/check-static.ps1` keeps `nsh.json`,
 both package manifests and `Cargo.lock` in sync. The nightly workflow
-automatically publishes `main` to `app-beta` with a strictly increasing
-`<next-patch>-beta.<yyyyMMdd>.<n>` version when needed, reusing the release
-pipeline and never taking the repository's Latest release. The release
-workflow, manifest format, read-back checks and the residual risk of unsigned
-builds are documented in [docs/app-update.md](docs/app-update.md).
+automatically publishes `main` to `app-beta` with the next strictly higher
+`1.1.0-<yyyyMMdd>.<n>` version when needed, reusing the release pipeline and
+never taking the repository's Latest release. The release workflow, manifest
+format, read-back checks and the residual risk of unsigned builds are
+documented in [docs/app-update.md](docs/app-update.md).
 
 ## Windows achievement progress
 

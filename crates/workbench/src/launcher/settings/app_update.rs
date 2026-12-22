@@ -626,6 +626,29 @@ mod tests {
     }
 
     #[test]
+    fn update_status_text_keeps_unified_date_versions_complete() {
+        let stable = UpdateState {
+            phase: UpdatePhase::Available,
+            version: Some("1.1.0-20261223".into()),
+            total_bytes: Some(12 * 1024 * 1024),
+            ..UpdateState::default()
+        };
+        assert_eq!(
+            update_status_text(&stable),
+            "发现新版本 1.1.0-20261223（12 MB）"
+        );
+        let beta = UpdateState {
+            phase: UpdatePhase::Ready,
+            version: Some("1.1.0-20261223.1".into()),
+            ..UpdateState::default()
+        };
+        assert_eq!(
+            update_status_text(&beta),
+            "版本 1.1.0-20261223.1 已下载，重启后更新"
+        );
+    }
+
+    #[test]
     fn skip_candidate_only_offers_available_or_ready_unskipped_versions() {
         let available = UpdateState {
             phase: UpdatePhase::Available,

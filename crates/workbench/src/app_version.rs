@@ -77,6 +77,19 @@ mod tests {
     }
 
     #[test]
+    fn reads_unified_date_version_from_a_packaged_manifest()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("date-manifest")?;
+        let manifest = root.join("app.json");
+        fs::write(
+            &manifest,
+            br#"{"name":"Genshin-Go","version":"1.1.0-20261223.1","build":2}"#,
+        )?;
+        assert_eq!(version_from(&manifest).as_deref(), Some("1.1.0-20261223.1"));
+        Ok(())
+    }
+
+    #[test]
     fn missing_or_invalid_manifests_fall_back_without_a_version()
     -> Result<(), Box<dyn std::error::Error>> {
         let root = sandbox("fallback")?;

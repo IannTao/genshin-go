@@ -15,9 +15,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '应用版本（semver，例如 1.0.0 或 1.0.1-beta.20261211.1）'
-        required: true
+        description: '应用版本（稳定版 1.1.0-YYYYMMDD[.N]，留空自动推导当日版本；体验版 1.1.0-YYYYMMDD.N）'
+        required: false
         type: string
+        default: ''
       channel:
         description: '更新通道'
         required: true
@@ -39,7 +40,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: '应用版本（semver）'
+        description: '应用版本（1.1.0-YYYYMMDD[.N] 或 1.1.0-YYYYMMDD.N）'
         required: true
         type: string
       channel:
@@ -106,22 +107,19 @@ jobs:
           Write-Host "Inno Setup $installed：$iscc"
 
       - name: Validate version and channel
+        id: validate
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
           . ./scripts/semver.ps1
 
-          $version = $env:APP_VERSION
+          $version = if ($null -eq $env:APP_VERSION) { '' } else { $env:APP_VERSION.Trim() }
           $channel = $env:APP_CHANNEL
           $notesPath = $env:APP_NOTES_PATH
-          Assert-SemVer -Version $version
 
           if ($channel -notin @('stable', 'beta')) {
             throw "更新通道无效：$channel"
-          }
-          if ($channel -eq 'stable' -and $version -match '-') {
-            throw "稳定通道不能发布预发布版本：$version"
           }
           if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) {
             throw "发布说明文件不存在：$notesPath"
@@ -130,17 +128,12 @@ jobs:
             throw "发布说明文件为空：$notesPath"
           }
 
-          # A beta must also be newer than the stable manifest, otherwise beta
-          # users switching channels would never see it.
-          $checks = @(@{ Tag = $(if ($channel -eq 'stable') { 'app' } else { 'app-beta' }); Label = $channel })
-          if ($channel -eq 'beta') { $checks += @{ Tag = 'app'; Label = 'stable' } }
-
-          foreach ($check in $checks) {
-            $url = "https://github.com/IannTao/genshin-go/releases/download/$($check.Tag)/latest.json"
+          function Get-RemoteManifestVersion([string]$Tag, [string]$Label) {
+            $url = "https://github.com/IannTao/genshin-go/releases/download/$Tag/latest.json"
             $response = Invoke-WebRequest -Uri $url -MaximumRedirection 5 -TimeoutSec 30 -SkipHttpErrorCheck
             if ($response.StatusCode -eq 404) {
-              Write-Host "$($check.Label) 通道（$($check.Tag)）还没有更新清单，按首次发布处理"
-              continue
+              Write-Host "$Label 通道（$Tag）还没有更新清单，按首次发布处理"
+              return $null
             }
             if ($response.StatusCode -ne 200) {
               throw "读取 $url 失败：HTTP $($response.StatusCode)"
@@ -149,12 +142,49 @@ jobs:
             if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
             $existing = $content | ConvertFrom-Json
             $existingVersion = [string]$existing.version
-            Assert-SemVer -Version $existingVersion -Label "$($check.Label) 通道现有清单版本"
+            Assert-SemVer -Version $existingVersion -Label "$Label 通道现有清单版本"
+            return $existingVersion
+          }
+
+          # A beta must also be newer than the stable manifest, otherwise beta
+          # users switching channels would never see it.
+          $checks = @(@{ Tag = $(if ($channel -eq 'stable') { 'app' } else { 'app-beta' }); Label = $channel })
+          if ($channel -eq 'beta') { $checks += @{ Tag = 'app'; Label = 'stable' } }
+          $existingVersions = @{}
+          foreach ($check in $checks) {
+            $existingVersions[$check.Tag] = Get-RemoteManifestVersion -Tag $check.Tag -Label $check.Label
+          }
+
+          if ($channel -eq 'stable') {
+            if ([string]::IsNullOrWhiteSpace($version)) {
+              $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId(
+                [DateTime]::UtcNow,
+                'China Standard Time').ToString('yyyyMMdd')
+              $version = Get-NextAppStableVersion -StableVersion ([string]$existingVersions['app']) -Date $date
+              Write-Host "稳定版未指定版本，按 Asia/Shanghai $date 自动推导为 $version"
+            } else {
+              Assert-AppDateVersion -Version $version -Channel stable
+            }
+          } else {
+            if ([string]::IsNullOrWhiteSpace($version)) {
+              throw '体验版发布必须显式指定版本（1.1.0-YYYYMMDD.N）'
+            }
+            Assert-AppDateVersion -Version $version -Channel beta
+          }
+
+          foreach ($check in $checks) {
+            $existingVersion = [string]$existingVersions[$check.Tag]
+            if ([string]::IsNullOrWhiteSpace($existingVersion)) { continue }
             if ((Compare-SemVer -Left $version -Right $existingVersion) -le 0) {
               throw "版本 $version 不高于 $($check.Label) 通道现有版本 $existingVersion"
             }
             Write-Host "$($check.Label) 通道现有版本 $existingVersion，可以发布 $version"
           }
+
+          if ($version -ne $env:APP_VERSION) {
+            "APP_VERSION=$version" >> $env:GITHUB_ENV
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -173,6 +203,8 @@ jobs:
 
       - name: Set application version
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.validate.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           ./scripts/set-version.ps1 -Version $env:APP_VERSION -Build $env:GITHUB_RUN_NUMBER
@@ -180,6 +212,8 @@ jobs:
       - name: Build launcher, agent and zip
         id: package
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.validate.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           # `nsh package` builds its generated runner in `.nsh/rust`, a workspace
@@ -217,6 +251,8 @@ jobs:
 
       - name: Assert package layout
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.validate.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           ./scripts/assert-app-package.ps1 -ZipPath '${{ steps.package.outputs.zip }}' -Version $env:APP_VERSION
@@ -224,6 +260,8 @@ jobs:
       - name: Build installer
         id: installer
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.validate.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           # NSH's generated Inno script is the installer definition. It is
@@ -271,6 +309,8 @@ jobs:
       - name: Write latest.json
         id: manifest
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.validate.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $manifestPath = Join-Path $env:RUNNER_TEMP 'latest.json'

@@ -485,6 +485,37 @@ fn production_assets_must_stay_on_the_manifest_origin() {
 }
 
 #[test]
+fn manifest_parsing_accepts_unified_date_versions() -> Result<(), Box<dyn Error>> {
+    for (channel, version) in [
+        (UpdateChannel::Stable, "1.1.0-20261223"),
+        (UpdateChannel::Stable, "1.1.0-20261223.2"),
+        (UpdateChannel::Beta, "1.1.0-20261223.1"),
+    ] {
+        let mut value = benign_manifest();
+        let channel_name = match channel {
+            UpdateChannel::Stable => "stable",
+            UpdateChannel::Beta => "beta",
+        };
+        value["channel"] = serde_json::json!(channel_name);
+        value["version"] = serde_json::json!(version);
+        let manifest_url = match channel {
+            UpdateChannel::Stable => STABLE_MANIFEST_URL,
+            UpdateChannel::Beta => BETA_MANIFEST_URL,
+        };
+        let parsed = parse_manifest(
+            &value.to_string(),
+            DEFAULT_APP_ID,
+            channel,
+            manifest_url,
+            false,
+        )?;
+        assert_eq!(parsed.version, Version::parse(version)?);
+        assert_eq!(parsed.version.to_string(), version);
+    }
+    Ok(())
+}
+
+#[test]
 fn beta_channel_manifest_is_bound_to_the_beta_channel() -> Result<(), Box<dyn Error>> {
     let mut value = benign_manifest();
     value["channel"] = serde_json::json!("beta");
@@ -514,6 +545,180 @@ fn semver_comparison_handles_prereleases() -> Result<(), Box<dyn Error>> {
     assert!(!newer("1.0.0", "1.0.1-beta.1")?);
     assert!(newer("1.0.0-beta.2", "1.0.0-beta.1")?);
     assert!(!newer("1.0.0-beta.1", "1.0.0")?);
+    Ok(())
+}
+
+#[test]
+fn unified_date_versions_order_strictly_across_legacy_and_beta() -> Result<(), Box<dyn Error>> {
+    let chain = [
+        "1.0.6",
+        "1.0.7-beta.20261222.1",
+        "1.1.0-20261223",
+        "1.1.0-20261223.1",
+        "1.1.0-20261223.2",
+        "1.1.0-20261224",
+    ];
+    for pair in chain.windows(2) {
+        let older = Version::parse(pair[0])?;
+        let newer = Version::parse(pair[1])?;
+        assert!(newer > older, "期望 {} > {}", pair[1], pair[0]);
+        assert!(older < newer, "期望 {} < {}", pair[0], pair[1]);
+    }
+    assert_eq!(
+        Version::parse("1.1.0-20261223")?.to_string(),
+        "1.1.0-20261223"
+    );
+    assert_eq!(
+        Version::parse("1.1.0-20261223.1")?.to_string(),
+        "1.1.0-20261223.1"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_clients_recognize_and_upgrade_to_unified_date_versions()
+-> Result<(), Box<dyn Error>> {
+    let _env = ENV_LOCK.lock().await;
+    let asset = b"unified date archive".to_vec();
+    let sha = sha256_hex(&asset);
+    let cases = [
+        ("1.0.6", "1.1.0-20261223", UpdateChannel::Stable, "stable"),
+        (
+            "1.0.7-beta.20261222.1",
+            "1.1.0-20261223",
+            UpdateChannel::Stable,
+            "stable",
+        ),
+        ("1.0.6", "1.1.0-20261223.1", UpdateChannel::Beta, "beta"),
+        (
+            "1.0.7-beta.20261222.1",
+            "1.1.0-20261223.1",
+            UpdateChannel::Beta,
+            "beta",
+        ),
+    ];
+    for (index, (current, target, channel, channel_name)) in cases.into_iter().enumerate() {
+        let root = sandbox(&format!("unified-upgrade-{index}"))?;
+        let manifest = manifest_json(target, channel_name, "asset.zip", &sha, len_u64(&asset));
+        let handler = {
+            let manifest = manifest.clone();
+            let asset = asset.clone();
+            move |request: Request| {
+                let manifest = manifest.clone();
+                let asset = asset.clone();
+                async move {
+                    match request.path.as_str() {
+                        "/latest.json" => Reply::ok(manifest),
+                        "/asset.zip" => Reply::ok(asset),
+                        _ => Reply::status(404, Vec::new()),
+                    }
+                }
+            }
+        };
+        let server = start_server(handler).await?;
+        let service =
+            AppUpdateService::for_tests(&root, current, &format!("{}/latest.json", server.base))?;
+        assert_eq!(
+            service.check_now(channel).await?,
+            CheckOutcome::Ready,
+            "{current} 应识别并升级到 {target}"
+        );
+        let state = service.state();
+        assert_eq!(state.phase, UpdatePhase::Ready, "{current} -> {target}");
+        assert_eq!(state.channel, Some(channel));
+        assert_eq!(state.version.as_deref(), Some(target));
+        assert_eq!(state.version_relation, VersionRelation::Newer);
+        assert_eq!(state.downloaded_version.as_deref(), Some(target));
+        let archive = root.join("updates").join(format!("{target}.zip"));
+        assert!(archive.is_file(), "应当下载 {target} 更新包");
+        assert_eq!(fs::read(archive)?, asset);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn stable_channel_accepts_unified_date_current_and_target_versions()
+-> Result<(), Box<dyn Error>> {
+    let _env = ENV_LOCK.lock().await;
+    let asset = b"stable date archive".to_vec();
+    let sha = sha256_hex(&asset);
+
+    let root = sandbox("stable-date-newer")?;
+    let manifest = manifest_json(
+        "1.1.0-20261223.2",
+        "stable",
+        "asset.zip",
+        &sha,
+        len_u64(&asset),
+    );
+    let handler = {
+        let manifest = manifest.clone();
+        let asset = asset.clone();
+        move |request: Request| {
+            let manifest = manifest.clone();
+            let asset = asset.clone();
+            async move {
+                match request.path.as_str() {
+                    "/latest.json" => Reply::ok(manifest),
+                    "/asset.zip" => Reply::ok(asset),
+                    _ => Reply::status(404, Vec::new()),
+                }
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service = AppUpdateService::for_tests(
+        &root,
+        "1.1.0-20261223",
+        &format!("{}/latest.json", server.base),
+    )?;
+    assert_eq!(
+        service.check_now(UpdateChannel::Stable).await?,
+        CheckOutcome::Ready
+    );
+    assert_eq!(
+        service.state().downloaded_version.as_deref(),
+        Some("1.1.0-20261223.2")
+    );
+
+    let root = sandbox("stable-date-older")?;
+    let asset_requests = std::sync::Arc::new(AtomicUsize::new(0));
+    let manifest = manifest_json(
+        "1.1.0-20261223",
+        "stable",
+        "asset.zip",
+        &sha,
+        len_u64(&asset),
+    );
+    let handler = {
+        let asset_requests = asset_requests.clone();
+        move |request: Request| {
+            let asset_requests = asset_requests.clone();
+            let manifest = manifest.clone();
+            async move {
+                if request.path == "/latest.json" {
+                    Reply::ok(manifest)
+                } else {
+                    asset_requests.fetch_add(1, Ordering::SeqCst);
+                    Reply::status(404, Vec::new())
+                }
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service = AppUpdateService::for_tests(
+        &root,
+        "1.1.0-20261223.2",
+        &format!("{}/latest.json", server.base),
+    )?;
+    assert_eq!(
+        service.check_now(UpdateChannel::Stable).await?,
+        CheckOutcome::UpToDate
+    );
+    let state = service.state();
+    assert_eq!(state.version_relation, VersionRelation::Older);
+    assert_eq!(state.version.as_deref(), Some("1.1.0-20261223"));
+    assert_eq!(asset_requests.load(Ordering::SeqCst), 0);
     Ok(())
 }
 

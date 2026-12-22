@@ -51,10 +51,10 @@
 
 ## 版本号
 
-`nsh.json` 的 `version` / `build` 仍是单一事实源（见 [app-update.md](app-update.md#版本号单一事实源)）：
+`nsh.json` 的 `version` / `build` 仍是单一事实源（见 [app-update.md](app-update.md#版本号单一事实源)）。当前应用版本统一为固定前缀 `1.1.0` 的日期版本：稳定版 `1.1.0-YYYYMMDD`（同日重跑 `.2`、`.3` …），体验版 `1.1.0-YYYYMMDD.N`；规则与 SemVer 顺序见 [app-update.md](app-update.md#统一应用版本号规则)。
 
-- `nsh package` 把 `version` 写进生成的 `.iss`（`AppVersion` / `AppVerName`）与 `nsh/app.json`；安装器的 `ProductVersion` 与关于页版本相同。
-- `scripts/build-installer.ps1` 默认从 `nsh.json` 读取版本，并断言 `.iss` 的 `AppId` / `AppVersion`、包内 `nsh/app.json` 与 `nsh/assets/nsh-updater.json` 的 id/version 与之一致。
+- `nsh package` 把 `version` 写进生成的 `.iss`（`AppVersion` / `AppVerName`）与 `nsh/app.json`；安装器的 `ProductVersion` 与关于页版本相同，完整保留日期版本的 `-YYYYMMDD` / `.N` 后缀。
+- `scripts/build-installer.ps1` 默认从 `nsh.json` 读取版本，并断言 `.iss` 的 `AppId` / `AppVersion`、包内 `nsh/app.json` 与 `nsh/assets/nsh-updater.json` 的 id/version 与之一致；`1.1.0-YYYYMMDD` 与 `1.1.0-YYYYMMDD.N` 均可正常解析、命名 `Genshin-Go-Setup-<version>.exe` 并回读 `ProductVersion`。
 - Inno 生成的 setup 的 `ProductVersion` 会按固定宽度补空格，读取时先 `Trim()`；它没有 `FileVersion` 资源（NSIS 版本才有），发布回读只校验 `ProductVersion`。
 
 ## 构建
@@ -86,11 +86,11 @@ nsh package App.tsx --target windows -o <临时目录>/out
 ./scripts/build-installer.ps1 `
   -AppDir <临时目录>/out `
   -IssPath <临时目录>/out/Genshin-Go.iss `
-  -OutputPath <临时目录>/Genshin-Go-Setup-1.0.0.exe `
-  -ChecksumPath <临时目录>/Genshin-Go-Setup-1.0.0.exe.sha256
+  -OutputPath <临时目录>/Genshin-Go-Setup-1.1.0-20261223.exe `
+  -ChecksumPath <临时目录>/Genshin-Go-Setup-1.1.0-20261223.exe.sha256
 ```
 
-`-AppDir` 既接受 `Genshin-Go/` 本身，也接受包含它的 `nsh package` 输出根目录。脚本会：
+同一命令也支持体验版 `1.1.0-YYYYMMDD.N`（例如 `-OutputPath <临时目录>/Genshin-Go-Setup-1.1.0-20261223.1.exe`）。`-AppDir` 既接受 `Genshin-Go/` 本身，也接受包含它的 `nsh package` 输出根目录。脚本会：
 
 1. 校验程序目录含主程序 `Genshin-Go.exe`、字节码包 `nsh/bundle.nshc`、元数据 `nsh/app.json` / `nsh/assets/nsh-updater.json`、图标 `nsh/icon.ico` 与游戏内代理 `GenshinGoAgent/GenshinGoAgent.dll`（条目清单与 `scripts/package-layout.ps1` 共用）。
 2. 校验 `nsh.json`、`app.json`、`nsh-updater.json`、`.iss` 的 id/version 一致，并拒绝缺少补丁锚点的旧脚本。
@@ -133,10 +133,10 @@ Inno 卸载器与 NSIS 一样会把自身复制到 `%TEMP%\is-*-uninstall.tmp` �
 
 ```powershell
 # 安装到固定目录（/DIR= 建议加引号）
-Genshin-Go-Setup-1.0.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+Genshin-Go-Setup-1.1.0-20261223.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 
 # 验收用：安装到隔离目录（最后一段仍须是 Genshin-Go），并创建桌面快捷方式
-Genshin-Go-Setup-1.0.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `
+Genshin-Go-Setup-1.1.0-20261223.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `
   /TASKS="desktopicon" /DIR="C:\temp\issue-189\Programs\Genshin-Go"
 
 # 卸载，保留用户数据

@@ -76,8 +76,105 @@ function Assert-SemVerDate([string]$Date) {
     }
 }
 
-# Derives the next beta version from the stable manifest and the previous beta
-# manifest: <next-patch>-beta.<yyyyMMdd>.<n>, strictly higher than both.
+# Unified app version line: a fixed 1.1.0 core with an Asia/Shanghai date
+# (YYYYMMDD) and an optional same-day sequence. Stable releases use
+# 1.1.0-YYYYMMDD (reruns .2, .3, ...); beta releases use 1.1.0-YYYYMMDD.N.
+$script:AppVersionPrefix = '1.1.0'
+$script:AppVersionPattern = '^1\.1\.0-(?<date>\d{8})(?:\.(?<sequence>[1-9]\d*))?$'
+
+function ConvertTo-AppVersionParts([string]$Version) {
+    $match = [regex]::Match($Version, $script:AppVersionPattern)
+    if (-not $match.Success) {
+        throw "版本号不符合应用日期版本规则（1.1.0-YYYYMMDD[.N]）：$Version"
+    }
+    $date = $match.Groups['date'].Value
+    Assert-SemVerDate $date
+    $hasSequence = $match.Groups['sequence'].Success
+    $sequence = if ($hasSequence) { [long]$match.Groups['sequence'].Value } else { [long]0 }
+    return @{
+        Date        = $date
+        HasSequence = [bool]$hasSequence
+        Sequence    = $sequence
+    }
+}
+
+function Assert-AppDateVersion {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Version,
+
+        [ValidateSet('stable', 'beta')]
+        [string]$Channel = 'stable',
+
+        [string]$Label = '版本号'
+    )
+
+    Assert-SemVer -Version $Version -Label $Label
+    $parts = ConvertTo-AppVersionParts $Version
+    if ($Channel -eq 'beta' -and -not $parts.HasSequence) {
+        throw "$Label 不符合体验版日期版本规则（1.1.0-YYYYMMDD.N）：$Version"
+    }
+}
+
+# Derives the next stable version 1.1.0-YYYYMMDD (reruns .2, .3, ...) from the
+# current stable manifest, or returns the base date version on the legacy line.
+function Get-NextAppStableVersion {
+    [CmdletBinding()]
+    param(
+        [string]$StableVersion,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Date
+    )
+
+    Assert-SemVerDate $Date
+    $targetDate = $Date
+    $nextSequence = [long]0
+
+    if (-not [string]::IsNullOrWhiteSpace($StableVersion)) {
+        Assert-SemVer -Version $StableVersion -Label '稳定版现有版本'
+        $match = [regex]::Match($StableVersion, $script:AppVersionPattern)
+        if ($match.Success) {
+            $parts = ConvertTo-AppVersionParts $StableVersion
+            $dateComparison = [string]::CompareOrdinal($parts.Date, $targetDate)
+            if ($dateComparison -gt 0) {
+                $targetDate = $parts.Date
+                $nextSequence = if ($parts.HasSequence) { $parts.Sequence + 1 } else { [long]2 }
+            } elseif ($dateComparison -eq 0) {
+                $nextSequence = if ($parts.HasSequence) { $parts.Sequence + 1 } else { [long]2 }
+            }
+        } else {
+            $stableParts = ConvertTo-SemVerParts $StableVersion
+            if ($stableParts.Prerelease -ne '') {
+                throw "稳定版版本不能是预发布版本：$StableVersion"
+            }
+            $stableCore = "$($stableParts.Major).$($stableParts.Minor).$($stableParts.Patch)"
+            if ((Compare-SemVer -Left $stableCore -Right $script:AppVersionPrefix) -ge 0) {
+                throw "稳定版现有版本高于固定前缀 1.1.0，无法推导日期版本：$StableVersion"
+            }
+        }
+    }
+
+    $candidate = if ($nextSequence -eq 0) {
+        "$($script:AppVersionPrefix)-$targetDate"
+    } else {
+        "$($script:AppVersionPrefix)-$targetDate.$nextSequence"
+    }
+    if (-not (Test-SemVer $candidate)) {
+        throw "推导出的稳定版版本不是合法 semver：$candidate"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($StableVersion) -and
+        (Compare-SemVer -Left $candidate -Right $StableVersion) -le 0) {
+        throw "推导版本 $candidate 不高于稳定版现有版本 $StableVersion"
+    }
+    return $candidate
+}
+
+# Derives the next beta version 1.1.0-YYYYMMDD.N, strictly higher than both the
+# stable manifest and the previous beta manifest. The date follows the later of
+# today and the existing unified manifests, and the sequence increments on the
+# same date so 1.1.0-D < 1.1.0-D.1 < 1.1.0-D.2 < 1.1.0-(D+1).
 function Get-NextAppBetaVersion {
     [CmdletBinding()]
     param(
@@ -96,38 +193,55 @@ function Get-NextAppBetaVersion {
     }
     Assert-SemVerDate $Date
 
-    $stableParts = ConvertTo-SemVerParts $StableVersion
-    if ($stableParts.Prerelease -ne '') {
-        throw "稳定版版本不能是预发布版本：$StableVersion"
+    $stableMatch = [regex]::Match($StableVersion, $script:AppVersionPattern)
+    $stableParts = $null
+    if ($stableMatch.Success) {
+        $stableParts = ConvertTo-AppVersionParts $StableVersion
+    } else {
+        $semverParts = ConvertTo-SemVerParts $StableVersion
+        if ($semverParts.Prerelease -ne '') {
+            throw "稳定版版本不能是预发布版本：$StableVersion"
+        }
+        $stableCore = "$($semverParts.Major).$($semverParts.Minor).$($semverParts.Patch)"
+        if ((Compare-SemVer -Left $stableCore -Right $script:AppVersionPrefix) -ge 0) {
+            throw "稳定版现有版本高于固定前缀 1.1.0，无法推导日期版本：$StableVersion"
+        }
     }
 
-    $targetBase = "$($stableParts.Major).$($stableParts.Minor).$($stableParts.Patch + 1)"
-    $targetDate = $Date
-    $sequence = [long]1
-
+    $betaParts = $null
     if (-not [string]::IsNullOrWhiteSpace($BetaVersion)) {
-        $betaParts = ConvertTo-SemVerParts $BetaVersion
-        $betaBase = "$($betaParts.Major).$($betaParts.Minor).$($betaParts.Patch)"
-        if ((Compare-SemVer -Left $betaBase -Right $targetBase) -gt 0) {
-            $targetBase = $betaBase
-        }
-        if ($betaBase -eq $targetBase) {
-            $match = [regex]::Match($betaParts.Prerelease, '^beta\.(?<date>\d{8})\.(?<seq>\d+)$')
-            if (-not $match.Success) {
-                throw "体验版现有版本格式无法推导递增序号：$BetaVersion"
-            }
-            $existingDate = $match.Groups['date'].Value
-            $existingSequence = [long]$match.Groups['seq'].Value
-            if ([string]::CompareOrdinal($existingDate, $targetDate) -gt 0) {
-                $targetDate = $existingDate
-                $sequence = $existingSequence + 1
-            } elseif ($existingDate -eq $targetDate) {
-                $sequence = $existingSequence + 1
+        $betaMatch = [regex]::Match($BetaVersion, $script:AppVersionPattern)
+        if ($betaMatch.Success) {
+            $betaParts = ConvertTo-AppVersionParts $BetaVersion
+        } else {
+            $semverParts = ConvertTo-SemVerParts $BetaVersion
+            $betaCore = "$($semverParts.Major).$($semverParts.Minor).$($semverParts.Patch)"
+            if ((Compare-SemVer -Left $betaCore -Right $script:AppVersionPrefix) -ge 0) {
+                throw "体验版现有版本无法推导为固定前缀日期版本：$BetaVersion"
             }
         }
     }
 
-    $candidate = "$targetBase-beta.$targetDate.$sequence"
+    $targetDate = $Date
+    if ($null -ne $stableParts -and [string]::CompareOrdinal($stableParts.Date, $targetDate) -gt 0) {
+        $targetDate = $stableParts.Date
+    }
+    if ($null -ne $betaParts -and [string]::CompareOrdinal($betaParts.Date, $targetDate) -gt 0) {
+        $targetDate = $betaParts.Date
+    }
+
+    [long]$maxExistingSequence = -1
+    if ($null -ne $stableParts -and $stableParts.Date -eq $targetDate -and
+        $stableParts.Sequence -gt $maxExistingSequence) {
+        $maxExistingSequence = $stableParts.Sequence
+    }
+    if ($null -ne $betaParts -and $betaParts.Date -eq $targetDate -and
+        $betaParts.Sequence -gt $maxExistingSequence) {
+        $maxExistingSequence = $betaParts.Sequence
+    }
+    $sequence = if ($maxExistingSequence -lt 0) { [long]1 } else { $maxExistingSequence + 1 }
+
+    $candidate = "$($script:AppVersionPrefix)-$targetDate.$sequence"
     if (-not (Test-SemVer $candidate)) {
         throw "推导出的体验版版本不是合法 semver：$candidate"
     }
@@ -140,7 +254,7 @@ function Get-NextAppBetaVersion {
             if ($sequence -gt 999999) {
                 throw "无法推导严格高于 $BetaVersion 的体验版版本"
             }
-            $candidate = "$targetBase-beta.$targetDate.$sequence"
+            $candidate = "$($script:AppVersionPrefix)-$targetDate.$sequence"
         }
     }
     return $candidate

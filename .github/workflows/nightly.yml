@@ -1,9 +1,10 @@
 name: Nightly beta release
 
 # Every night at 03:00 Asia/Shanghai, publish main as the daily app-beta build
-# through the same release pipeline as App release, unless main still matches
-# the last published beta source-commit and beta is already ahead of stable.
-# The data-pack verification job keeps checking the Latest release packs.
+# (1.1.0-<yyyyMMdd>.<n>, Asia/Shanghai) through the same release pipeline as
+# App release, unless main still matches the last published beta source-commit
+# and beta is already ahead of stable. The data-pack verification job keeps
+# checking the Latest release packs.
 
 on:
   schedule:
