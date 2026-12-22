@@ -2003,3 +2003,100 @@ test("does not prompt when the launcher is already elevated", async () => {
   await app.waitFor("当前已以管理员身份运行。");
   expect(app.texts()).toContain("管理员重启次数：0");
 });
+test("syncs wish records from the cache with progress, cancel and dedupe refresh", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await createUidSpace(app, "123450888");
+  await app.press("祈愿分析");
+  await app.waitFor("UID 123450888 暂无祈愿记录");
+  expect(app.shows("id:wish-sync")).toBe(true);
+
+  await app.press("id:wish-sync");
+  await app.waitFor("id:wish-sync-progress");
+  await app.waitUntil(() =>
+    app.texts().some(text =>
+      text.startsWith("正在同步") && text.includes("/5）") && text.includes("已获取"),
+    ),
+  );
+  await app.press("id:wish-sync-cancel");
+  await app.waitUntil(() =>
+    app.texts().includes("已取消同步祈愿记录，本次结果未写入"),
+  );
+  expect(app.shows("id:wish-sync-progress")).toBe(false);
+  expect(app.shows("id:wish-overview")).toBe(false);
+
+  await app.press("id:wish-sync");
+  await app.waitUntil(() =>
+    app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
+  );
+  expect(app.shows("id:wish-overview")).toBe(true);
+  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.shows("id:wish-pool-character >> text:2 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:1 抽")).toBe(true);
+  expect(app.shows("id:wish-sync-progress")).toBe(false);
+
+  await app.press("id:wish-detail-toggle");
+  expect(app.shows("id:wish-detail-row-9000000000000000001 >> text:神里绫华")).toBe(true);
+  expect(app.shows("id:wish-detail-row-9000000000000000001 >> text:2025-10-05 10:00:00")).toBe(true);
+
+  await app.press("id:wish-sync");
+  await app.waitUntil(() =>
+    app.texts().includes("已同步 UID 123450888 的祈愿记录：没有新增记录"),
+  );
+  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.texts().join("\n")).not.toContain("authkey");
+});
+
+test("auto-creates the cached UID and surfaces concise sync error states", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await app.press("祈愿分析");
+  await app.waitFor("尚未选择游戏 UID");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() =>
+    app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
+  );
+  await app.waitFor("当前游戏 UID：123450888");
+  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+
+  await app.press("模拟祈愿同步未找到目录");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("未找到游戏目录，请在游戏管理中选择正确的游戏目录"));
+
+  await app.press("模拟祈愿同步未打开历史");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("未在游戏内打开祈愿历史记录，请在游戏内打开祈愿历史记录后重试"));
+
+  await app.press("模拟祈愿同步链接过期");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("祈愿记录链接已过期，请在游戏内重新打开祈愿历史记录后重试"));
+
+  await app.press("模拟祈愿同步请求频繁");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("请求过于频繁，请稍后重试"));
+
+  await app.press("模拟祈愿同步网络异常");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("网络连接异常，请检查网络后重试"));
+
+  await app.press("模拟祈愿同步UID不一致");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().some(text =>
+    text.includes("UID 123450999") && text.includes("UID 123450888") && text.includes("请先切换"),
+  ));
+  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.texts().join("\n")).not.toContain("authkey");
+  await app.press("模拟祈愿同步成功");
+});
+
+test("keeps wish sync progress across page switches and releases subscriptions", async () => {
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await createUidSpace(app, "123450888");
+  await app.press("祈愿分析");
+  await app.press("id:wish-sync");
+  await app.waitFor("id:wish-sync-progress");
+  await app.press("id:nav-home");
+  await app.press("id:nav-wishes");
+  await app.waitUntil(() =>
+    app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
+  );
+  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+});

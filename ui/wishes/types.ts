@@ -89,6 +89,31 @@ export interface WishesSnapshot {
   overviewError: string | null;
   overview: WishesOverview | null;
   poolCounts: PoolCount[];
+  sync: WishSyncProgress;
+}
+
+export interface WishSyncProgress {
+  running: boolean;
+  cancelling: boolean;
+  stage: "idle" | "cache" | "fetching";
+  poolKey: string;
+  poolLabel: string;
+  poolIndex: number;
+  poolTotal: number;
+  fetched: number;
+}
+
+export interface WishSyncOutcome {
+  status: "completed" | "cancelled" | "error" | "busy";
+  notice: BridgeNotice | null;
+  added?: number;
+  uid?: string | null;
+  snapshot?: WishesSnapshot;
+}
+
+export interface WishesSubscription {
+  token: number;
+  snapshot: WishesSnapshot;
 }
 
 export interface DetailRow {

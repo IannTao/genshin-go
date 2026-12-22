@@ -11,6 +11,7 @@ import {
   CardHeading,
   ConfirmDialog,
   Icon,
+  ProgressBar,
   SegmentedControl,
 } from "../design/components";
 import {
@@ -46,6 +47,7 @@ import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
 import {
   cancelImport,
+  cancelWishSync,
   clearImport,
   confirmImport,
   detailWishes,
@@ -58,7 +60,9 @@ import {
   selectImportGroup,
   selectImportTarget,
   startImport,
+  startWishSync,
   subscribeWishes,
+  unsubscribeWishes,
 } from "./bridge";
 import type {
   BridgeNotice,
@@ -75,6 +79,8 @@ import type {
   ProgressRecord,
   TierKey,
   WishesSnapshot,
+  WishSyncOutcome,
+  WishSyncProgress,
 } from "./types";
 
 const PROGRESS_MAX_HEIGHT = 240;
@@ -906,6 +912,7 @@ export function WishesPage(props: WishesPageProps) {
   const importInput = signal("");
   const pending = signal<PendingImport | null>(null);
   const exportOpen = signal(false);
+  const syncPending = signal(false);
 
   let lastDataKey = "";
   let lastUid: string | null | undefined = undefined;
@@ -950,23 +957,50 @@ export function WishesPage(props: WishesPageProps) {
   };
 
   effect(() => {
+    if (!props.active()) return;
     let active = true;
     let delivered = false;
+    let token: number | null = null;
     subscribeWishes((next) => {
       delivered = true;
       if (active) applySnapshot(next);
     })
-      .then((initial) => {
-        if (active && !delivered) applySnapshot(initial);
+      .then((subscription) => {
+        if (!active) {
+          unsubscribeWishes(subscription.token);
+          return;
+        }
+        token = subscription.token;
+        if (!delivered) applySnapshot(subscription.snapshot);
       })
       .catch(() => {});
     return () => {
       active = false;
+      if (token !== null) {
+        const current = token;
+        token = null;
+        unsubscribeWishes(current);
+      }
     };
   });
 
   effect(() => {
     if (props.active()) refreshSnapshot();
+  });
+
+  const syncState = computed<WishSyncProgress | null>(() => snapshot()?.sync ?? null);
+  const syncBusy = computed(() => syncPending() || syncState()?.running === true);
+  const syncProgressLabel = computed(() => {
+    const state = syncState();
+    if (state?.stage === "fetching" && state.poolLabel !== "") {
+      return `正在同步${state.poolLabel}（${state.poolIndex}/${state.poolTotal}）· 已获取 ${state.fetched} 条`;
+    }
+    return "正在查找游戏内祈愿记录…";
+  });
+  const syncProgressRatio = computed(() => {
+    const state = syncState();
+    if (state?.stage !== "fetching" || state.poolTotal <= 0) return 0;
+    return Math.max(0, Math.min(1, (state.poolIndex - 1) / state.poolTotal));
   });
 
   const narrow = computed(() => contentWidth() < NARROW_CONTENT_WIDTH);
@@ -1175,6 +1209,34 @@ export function WishesPage(props: WishesPageProps) {
   };
   const openAccount = () => props.onNavigate("account");
 
+  const startSync = () => {
+    if (syncBusy()) return;
+    syncPending.set(true);
+    message.set(null);
+    startWishSync()
+      .then((result: WishSyncOutcome) => {
+        syncPending.set(false);
+        if (result.snapshot) {
+          applySnapshot(result.snapshot);
+        } else {
+          refreshSnapshot();
+        }
+        if (result.notice) message.set(result.notice);
+      })
+      .catch(() => {
+        syncPending.set(false);
+        message.set({
+          tone: "danger",
+          message: "祈愿记录同步失败，请稍后重试",
+        });
+      });
+  };
+
+  const cancelSync = () => {
+    if (!syncBusy()) return;
+    cancelWishSync().catch(() => {});
+  };
+
   const toggleStats = (key: string) => {
     statsOpen.update((current) => ({ ...current, [key]: current[key] !== true }));
   };
@@ -1317,6 +1379,13 @@ export function WishesPage(props: WishesPageProps) {
                               UIGF 规范
                             </Text>
                           </BaseButton>
+                          <Button
+                            testID="wish-sync"
+                            label="同步祈愿记录"
+                            variant={snap().activeUid ? "primary" : "secondary"}
+                            disabled={syncBusy()}
+                            onPress={startSync}
+                          />
                           <If when={snap().hasRecords}>
                             <Button
                               testID="wish-export-open"
@@ -1327,12 +1396,67 @@ export function WishesPage(props: WishesPageProps) {
                             <Button
                               testID="wish-import-open"
                               label="导入 UIGF"
-                              variant="primary"
+                              variant="secondary"
                               onPress={toggleImportPanel}
                             />
                           </If>
                         </View>
                       </View>
+                      <If when={syncBusy()}>
+                        <Card
+                          testID="wish-sync-progress"
+                          style={{
+                            width: "100%",
+                            minWidth: 0,
+                            padding: SPACE_3,
+                            gap: SPACE_2,
+                            alignItems: "stretch",
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: "100%",
+                              minWidth: 0,
+                              flexDirection: "row",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: SPACE_2,
+                            }}
+                          >
+                            <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+                              <Text
+                                testID="wish-sync-progress-label"
+                                style={{
+                                  width: "100%",
+                                  minWidth: 0,
+                                  fontSize: BODY,
+                                  color: p().ink,
+                                  fontVariant: ["tabular-nums"],
+                                }}
+                              >
+                                {syncProgressLabel()}
+                              </Text>
+                              <ProgressBar
+                                testID="wish-sync-bar"
+                                label="祈愿记录同步进度"
+                                value={syncProgressRatio()}
+                              />
+                            </View>
+                            <Button
+                              testID="wish-sync-cancel"
+                              label={
+                                syncState()?.cancelling === true
+                                  ? "正在取消…"
+                                  : "取消"
+                              }
+                              variant="secondary"
+                              disabled={syncState()?.cancelling === true}
+                              onPress={cancelSync}
+                            />
+                          </View>
+                        </Card>
+                      </If>
                       <If when={exportOpen() && snap().hasRecords}>
                         <Card
                           testID="wish-export-menu"
@@ -1522,7 +1646,7 @@ export function WishesPage(props: WishesPageProps) {
                         <Button
                           testID="wish-import-empty-open"
                           label="导入 UIGF 记录"
-                          variant="primary"
+                          variant="secondary"
                           onPress={() => importOpen.set(true)}
                         />
                       </View>

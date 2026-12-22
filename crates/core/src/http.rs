@@ -168,11 +168,7 @@ impl Transport for Client {
         let url = url.to_owned();
         async move {
             let client = build_client(&config)?;
-            let response = client
-                .get(&url)
-                .send()
-                .await
-                .map_err(|error| classify(&error))?;
+            let response = client.get(&url).send().await.map_err(classify)?;
             let status = response.status().as_u16();
             if !(200..300).contains(&status) {
                 return Err(Error::from_status(status));
@@ -186,7 +182,7 @@ impl Transport for Client {
             let mut stream = response.bytes_stream();
             let mut bytes = Vec::new();
             while let Some(chunk) = stream.next().await {
-                let chunk = chunk.map_err(|error| classify(&error))?;
+                let chunk = chunk.map_err(classify)?;
                 if bytes.len().saturating_add(chunk.len()) > max_bytes {
                     return Err(Error::TooLarge { limit: max_bytes });
                 }
@@ -215,7 +211,7 @@ impl StreamTransport for Client {
             if let Some(offset) = range_start {
                 request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
             }
-            let response = request.send().await.map_err(|error| classify(&error))?;
+            let response = request.send().await.map_err(classify)?;
             let status = response.status().as_u16();
             if !(200..300).contains(&status) {
                 return Err(Error::from_status(status));
@@ -235,7 +231,7 @@ impl StreamTransport for Client {
                 .bytes_stream()
                 .map(|chunk| match chunk {
                     Ok(chunk) => Ok(chunk.to_vec()),
-                    Err(error) => Err(classify(&error)),
+                    Err(error) => Err(classify(error)),
                 })
                 .scan(0_usize, move |seen, chunk| {
                     let next = match chunk {
@@ -269,13 +265,15 @@ fn content_range_start(value: &str) -> Option<u64> {
 }
 
 #[cfg(target_os = "windows")]
-fn classify(error: &reqwest::Error) -> Error {
+fn classify(error: reqwest::Error) -> Error {
     if error.is_timeout() {
         Error::Timeout
     } else if error.is_connect() {
         Error::Connect
     } else {
-        log::warn!("网络请求失败：{error}");
+        // Never log the request URL here: wish-history requests carry the
+        // in-memory `authkey` query credential.
+        log::warn!("网络请求失败：{}", error.without_url());
         Error::Response
     }
 }

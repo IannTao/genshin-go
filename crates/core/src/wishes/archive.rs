@@ -360,6 +360,11 @@ impl Wish {
         &self.item_id
     }
 
+    /// Returns the UIGF pool mapping stored alongside the banner code.
+    pub fn uigf_gacha_type(&self) -> &str {
+        &self.uigf_gacha_type
+    }
+
     pub fn display_name(&self) -> String {
         self.name
             .as_deref()

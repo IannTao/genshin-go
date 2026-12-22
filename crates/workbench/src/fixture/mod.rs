@@ -29,6 +29,8 @@ use std::{
 pub mod profile;
 pub use profile::{ProfileHost, ProfileHostEvent};
 
+mod wishes;
+
 const CONFIRMED_WITH_NEW_COOKIE: u32 = 7;
 const RENEWED_COOKIE: &str = "fixture-renewed-cookie";
 
@@ -126,6 +128,8 @@ struct Environment {
     preload_complete: Rc<Cell<bool>>,
     preload_progress: Rc<Cell<u64>>,
     previous_preload: RefCell<Option<DirectoryTaskControl>>,
+    wish_sync_mode: Signal<u32>,
+    wish_sync_uid: Signal<String>,
 }
 
 impl MiyoushePort for Environment {
@@ -806,6 +810,8 @@ fn fixture_runtime(
     environment: Rc<Environment>,
     settings: Settings,
 ) -> WorkbenchRuntime {
+    let wish_sync: Rc<dyn crate::wishes::port::WishSyncPort> =
+        Rc::new(wishes::FixtureWishSync::new(Rc::clone(&environment)));
     WorkbenchRuntime {
         app_data: Ok(app_data),
         local_db: db,
@@ -813,6 +819,7 @@ fn fixture_runtime(
         desktop: Some(environment),
         game_proxy: Rc::new(NoopGameProxyPort),
         settings,
+        wish_sync: Some(wish_sync),
     }
 }
 
@@ -922,6 +929,8 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
         preload_complete: Rc::default(),
         preload_progress: Rc::default(),
         previous_preload: RefCell::new(None),
+        wish_sync_mode: signal(wishes::SUCCESS),
+        wish_sync_uid: signal("123450888".to_owned()),
     });
     let runtime_owner = Rc::new(RefCell::new(None::<Owner>));
     {
@@ -966,6 +975,7 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
     let total_launches = environment.launches;
     let normal_launches = environment.normal_launches;
     let plugin_launch_controls = signal(false);
+    let wish_sync_mode = environment.wish_sync_mode;
     #[cfg(target_os = "windows")]
     let plugin_launches = environment.plugin_launches;
     #[cfg(target_os = "windows")]
@@ -1601,6 +1611,47 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                     wish_seed_status.set(result.err().unwrap_or_else(|| "已写入祈愿样本".into()));
                 })
                 .child(text("模拟祈愿记录")),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::SUCCESS))
+                        .child(text("模拟祈愿同步成功")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::NO_DIRECTORY))
+                        .child(text("模拟祈愿同步未找到目录")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::NOT_OPENED))
+                        .child(text("模拟祈愿同步未打开历史")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::EXPIRED))
+                        .child(text("模拟祈愿同步链接过期")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::RATE_LIMITED))
+                        .child(text("模拟祈愿同步请求频繁")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::NETWORK))
+                        .child(text("模拟祈愿同步网络异常")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::UID_MISMATCH))
+                        .child(text("模拟祈愿同步UID不一致")),
+                ),
         )
         .child(when(
             move || !wish_seed_status.get().is_empty(),

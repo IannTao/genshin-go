@@ -6,8 +6,12 @@
 //! wish history is never handed to TSX.
 
 use super::archive::{Archive, Group, ItemKind, Pool, Rarity, Wish};
+use super::port::{
+    KnownIdsLoader, SyncCancelFlag, SyncProgressSink, WishSyncPort, WishSyncRequest,
+};
 use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
+use super::sync::SyncError;
 use crate::encyclopedia::{Category, Data, Encyclopedia};
 use crate::error_text::{Notice, danger};
 use crate::image_cache::ImageCache;
@@ -42,6 +46,48 @@ struct PendingImport {
     target: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SyncView {
+    running: bool,
+    cancelling: bool,
+    stage: &'static str,
+    pool_key: &'static str,
+    pool_label: String,
+    pool_index: usize,
+    pool_total: usize,
+    fetched: usize,
+}
+
+impl Default for SyncView {
+    fn default() -> Self {
+        Self {
+            running: false,
+            cancelling: false,
+            stage: "idle",
+            pool_key: "",
+            pool_label: String::new(),
+            pool_index: 0,
+            pool_total: 0,
+            fetched: 0,
+        }
+    }
+}
+
+impl SyncView {
+    fn projection(&self) -> Value {
+        json!({
+            "running": self.running,
+            "cancelling": self.cancelling,
+            "stage": self.stage,
+            "poolKey": self.pool_key,
+            "poolLabel": self.pool_label,
+            "poolIndex": self.pool_index,
+            "poolTotal": self.pool_total,
+            "fetched": self.fetched,
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct WishesBridge {
     db: Result<LocalDb, String>,
@@ -49,6 +95,9 @@ pub(crate) struct WishesBridge {
     revision: Signal<u64>,
     encyclopedia: Option<Encyclopedia>,
     image_cache: Option<ImageCache>,
+    wish_sync: Rc<dyn WishSyncPort>,
+    sync_view: Signal<SyncView>,
+    sync_cancel: Rc<RefCell<Option<Rc<Cell<bool>>>>>,
     loaded: Rc<RefCell<Option<LoadedRecords>>>,
     pending: Rc<RefCell<Option<PendingImport>>>,
     snapshot_revision: Rc<Cell<u64>>,
@@ -56,9 +105,21 @@ pub(crate) struct WishesBridge {
     revision_mirror: Rc<Cell<u64>>,
 }
 
+#[derive(Default)]
+struct ListenerSlot {
+    token: u32,
+    listener: Option<Callback<Value>>,
+}
+
 thread_local! {
     static BRIDGE: RefCell<Option<WishesBridge>> = const { RefCell::new(None) };
-    static LISTENER: RefCell<Option<Callback<Value>>> = const { RefCell::new(None) };
+    static LISTENER: RefCell<ListenerSlot> = const {
+        RefCell::new(ListenerSlot {
+            token: 0,
+            listener: None,
+        })
+    };
+    static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
 }
 
 impl WishesBridge {
@@ -68,6 +129,7 @@ impl WishesBridge {
         revision: Signal<u64>,
         encyclopedia: Option<Encyclopedia>,
         image_cache: Option<ImageCache>,
+        wish_sync: Rc<dyn WishSyncPort>,
     ) -> Self {
         Self {
             db,
@@ -75,6 +137,9 @@ impl WishesBridge {
             revision,
             encyclopedia,
             image_cache,
+            wish_sync,
+            sync_view: signal(SyncView::default()),
+            sync_cancel: Rc::new(RefCell::new(None)),
             loaded: Rc::new(RefCell::new(None)),
             pending: Rc::new(RefCell::new(None)),
             snapshot_revision: Rc::new(Cell::new(0)),
@@ -127,6 +192,7 @@ impl WishesBridge {
         *self.profile_mirror.borrow_mut() = profile.clone();
         self.revision_mirror.set(revision);
         let snapshot_revision = self.next_snapshot_revision();
+        let sync = self.sync_view.get().projection();
         let Some(uid) = profile.active_uid.clone() else {
             return json!({
                 "revision": snapshot_revision,
@@ -138,6 +204,7 @@ impl WishesBridge {
                 "overviewError": Value::Null,
                 "overview": Value::Null,
                 "poolCounts": [],
+                "sync": sync,
             });
         };
         if let Err(error) = &self.db {
@@ -151,6 +218,7 @@ impl WishesBridge {
                 "overviewError": Value::Null,
                 "overview": Value::Null,
                 "poolCounts": [],
+                "sync": sync,
             });
         }
         let loaded = match self.load_records(&uid, revision) {
@@ -166,6 +234,7 @@ impl WishesBridge {
                     "overviewError": Value::Null,
                     "overview": Value::Null,
                     "poolCounts": [],
+                    "sync": sync,
                 });
             }
         };
@@ -194,6 +263,7 @@ impl WishesBridge {
                 "overviewError": Value::Null,
                 "overview": Value::Null,
                 "poolCounts": pool_counts,
+                "sync": sync,
             });
         }
         let data = self.data();
@@ -218,6 +288,7 @@ impl WishesBridge {
                         "pools": cards,
                     },
                     "poolCounts": pool_counts,
+                    "sync": sync,
                 })
             }
             Err(error) => json!({
@@ -230,6 +301,7 @@ impl WishesBridge {
                 "overviewError": danger(error).message(),
                 "overview": Value::Null,
                 "poolCounts": pool_counts,
+                "sync": sync,
             }),
         }
     }
@@ -655,6 +727,172 @@ impl WishesBridge {
         let folder = db.app_data().bucket_dir(ArchiveBucket::WishExports);
         json!({ "notice": export_notice(db, &uid, &folder) })
     }
+
+    fn cancel_sync(&self) -> Value {
+        if !self.sync_view.get_untracked().running {
+            return json!({ "ok": false });
+        }
+        if let Some(flag) = self.sync_cancel.borrow().as_ref() {
+            flag.set(true);
+        }
+        self.sync_view.update(|view| view.cancelling = true);
+        json!({ "ok": true })
+    }
+
+    fn finish_sync(&self) {
+        *self.sync_cancel.borrow_mut() = None;
+        self.sync_view.set(SyncView::default());
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one sync orchestration keeps progress, UID isolation, storage and notices together"
+    )]
+    async fn start_sync(&self) -> Value {
+        if self.sync_view.get_untracked().running {
+            return json!({
+                "status": "busy",
+                "notice": notice_json(&Notice::warning("正在同步祈愿记录，请稍候")),
+                "snapshot": self.snapshot(),
+            });
+        }
+        let db = match &self.db {
+            Ok(db) => db.clone(),
+            Err(error) => {
+                return json!({
+                    "status": "error",
+                    "notice": notice_json(&danger(error)),
+                    "snapshot": self.snapshot(),
+                });
+            }
+        };
+        let cancel = Rc::new(Cell::new(false));
+        *self.sync_cancel.borrow_mut() = Some(Rc::clone(&cancel));
+        self.sync_view.set(SyncView {
+            running: true,
+            stage: "cache",
+            ..SyncView::default()
+        });
+        let active_uid = self.profile.get_untracked().active_uid.clone();
+        let known_db = db.clone();
+        let known_ids: KnownIdsLoader = Rc::new(move |uid| {
+            store::load_uid(&known_db, uid)
+                .map(|records| records.into_iter().map(|wish| wish.id).collect::<Vec<_>>())
+        });
+        let progress_signal = self.sync_view;
+        let progress: SyncProgressSink = Rc::new(move |update| {
+            let key = pool_key(update.pool);
+            let label = update.pool.meta().label.to_owned();
+            progress_signal.update(|view| {
+                view.running = true;
+                view.stage = "fetching";
+                view.pool_key = key;
+                view.pool_label = label;
+                view.pool_index = update.pool_index;
+                view.pool_total = update.pool_total;
+                view.fetched = update.fetched;
+            });
+        });
+        let cancel_for_request: SyncCancelFlag = {
+            let flag = Rc::clone(&cancel);
+            Rc::new(move || flag.get())
+        };
+        let request = WishSyncRequest {
+            active_uid,
+            known_ids,
+            progress,
+            cancel: cancel_for_request,
+        };
+        let result = self.wish_sync.sync(request).await;
+        *self.sync_cancel.borrow_mut() = None;
+        if cancel.get() {
+            self.finish_sync();
+            let notice = Notice::info("已取消同步祈愿记录，本次结果未写入");
+            return json!({
+                "status": "cancelled",
+                "notice": notice_json(&notice),
+                "snapshot": self.snapshot(),
+            });
+        }
+        let fetched = match result {
+            Ok(fetched) => fetched,
+            Err(error) => {
+                self.finish_sync();
+                let status = if matches!(error, SyncError::Cancelled) {
+                    "cancelled"
+                } else {
+                    "error"
+                };
+                let notice = super::port::failure_notice(&error);
+                return json!({
+                    "status": status,
+                    "notice": notice_json(&notice),
+                    "snapshot": self.snapshot(),
+                });
+            }
+        };
+        let Some(uid) = fetched.uid.clone() else {
+            self.finish_sync();
+            let notice = Notice::info("没有可同步的祈愿记录");
+            return json!({
+                "status": "completed",
+                "added": 0,
+                "uid": Value::Null,
+                "notice": notice_json(&notice),
+                "snapshot": self.snapshot(),
+            });
+        };
+        let current_profile = self.profile.get_untracked();
+        if let Some(active) = current_profile.active_uid.as_deref()
+            && active != uid
+        {
+            self.finish_sync();
+            let error = SyncError::UidMismatch {
+                active_uid: active.to_owned(),
+                cached_uid: uid,
+            };
+            let notice = super::port::failure_notice(&error);
+            return json!({
+                "status": "error",
+                "notice": notice_json(&notice),
+                "snapshot": self.snapshot(),
+            });
+        }
+        match store::insert_synced(&db, &uid, &fetched.wishes) {
+            Ok(added) => {
+                self.finish_sync();
+                if let Ok(profile) = db.load_profile() {
+                    self.profile.set(profile);
+                }
+                self.revision.update(|revision| *revision += 1);
+                let notice = if added == 0 {
+                    Notice::info(format!("已同步 UID {uid} 的祈愿记录：没有新增记录"))
+                } else {
+                    Notice::success(format!("已同步 UID {uid} 的祈愿记录：新增 {added} 条"))
+                };
+                json!({
+                    "status": "completed",
+                    "added": added,
+                    "uid": uid,
+                    "notice": notice_json(&notice),
+                    "snapshot": self.snapshot(),
+                })
+            }
+            Err(error) => {
+                self.finish_sync();
+                let notice = if error.contains("不一致") {
+                    Notice::danger(error)
+                } else {
+                    danger(format!("保存祈愿记录失败：{error}"))
+                };
+                json!({
+                    "status": "error",
+                    "notice": notice_json(&notice),
+                    "snapshot": self.snapshot(),
+                })
+            }
+        }
+    }
 }
 
 fn current_bridge() -> Option<WishesBridge> {
@@ -672,6 +910,7 @@ fn default_snapshot() -> Value {
         "overviewError": Value::Null,
         "overview": Value::Null,
         "poolCounts": [],
+        "sync": SyncView::default().projection(),
     })
 }
 
@@ -680,7 +919,7 @@ fn default_snapshot() -> Value {
 pub(crate) fn mount_notifications() {
     let last = stored(Option::<Value>::None);
     effect(move || {
-        let listener = LISTENER.with(|slot| slot.borrow().clone());
+        let listener = LISTENER.with(|slot| slot.borrow().listener.clone());
         let Some(bridge) = current_bridge() else {
             return;
         };
@@ -1049,11 +1288,32 @@ pub struct NativeWishes;
     reason = "native module actions receive values from TSX"
 )]
 impl NativeWishes {
-    /// Subscribes to profile, revision and statistics changes, returning the
-    /// current snapshot.
+    /// Subscribes to profile, revision, sync and statistics changes, returning
+    /// the subscription token and current snapshot.
     pub(crate) fn subscribe(listener: Callback<Value>, _cx: &mut ModuleCx) -> Value {
-        LISTENER.with(|slot| *slot.borrow_mut() = Some(listener));
-        current_bridge().map_or_else(default_snapshot, |bridge| bridge.snapshot())
+        let token = NEXT_TOKEN.with(|next| {
+            let token = next.get();
+            next.set(token.wrapping_add(1).max(1));
+            token
+        });
+        LISTENER.with(|slot| {
+            *slot.borrow_mut() = ListenerSlot {
+                token,
+                listener: Some(listener),
+            };
+        });
+        let snapshot = current_bridge().map_or_else(default_snapshot, |bridge| bridge.snapshot());
+        json!({"token": token, "snapshot": snapshot})
+    }
+
+    /// Releases the listener registered under `token`.
+    pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
+        LISTENER.with(|slot| {
+            let mut current = slot.borrow_mut();
+            if current.token == token {
+                *current = ListenerSlot::default();
+            }
+        });
     }
 
     /// Returns the current overview snapshot.
@@ -1220,6 +1480,24 @@ impl NativeWishes {
                 })
             }
         }
+    }
+
+    /// Starts an incremental wish-history sync from the game web cache and
+    /// returns the terminal outcome plus refreshed snapshot.
+    pub(crate) async fn start_sync() -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({
+                "status": "error",
+                "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                "snapshot": default_snapshot(),
+            });
+        };
+        bridge.start_sync().await
+    }
+
+    /// Requests cancellation of the active wish-history sync.
+    pub(crate) fn cancel_sync(_cx: &mut ModuleCx) -> Value {
+        current_bridge().map_or_else(|| json!({ "ok": false }), |bridge| bridge.cancel_sync())
     }
 
     /// Opens the UIGF standard page in the default browser.

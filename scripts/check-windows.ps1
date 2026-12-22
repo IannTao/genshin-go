@@ -105,9 +105,15 @@ $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $previousAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
 $previousAppUpdateUrl = $env:GENSHIN_GO_APP_UPDATE_URL
 $previousAppUpdateApply = $env:GENSHIN_GO_APP_UPDATE_APPLY
+$previousWishCacheFile = $env:GENSHIN_GO_WISH_CACHE_FILE
+$previousWishApiUrl = $env:GENSHIN_GO_WISH_API_URL
 $pluginCatalog = Join-Path $PSScriptRoot '..' 'tests' 'data' 'plugin-catalog.json'
 if (-not (Test-Path -LiteralPath $pluginCatalog -PathType Leaf)) {
     throw "未找到插件仓库测试目录：$pluginCatalog"
+}
+$wishCacheFile = Join-Path $PSScriptRoot '..' 'tests' 'data' 'wish-cache' 'data_2'
+if (-not (Test-Path -LiteralPath $wishCacheFile -PathType Leaf)) {
+    throw "未找到祈愿缓存测试夹具：$wishCacheFile"
 }
 $gameData = Join-Path $PSScriptRoot '..' 'assets' 'game-data-v2.json'
 if (-not (Test-Path -LiteralPath $gameData -PathType Leaf)) {
@@ -352,6 +358,36 @@ public sealed class GenshinGoLoopbackFixture : IDisposable
                         }
                     }
                 }
+                else if (path == "/gacha_info/api/getGachaLog")
+                {
+                    string gachaType = "";
+                    int queryIndex = target.IndexOf('?');
+                    if (queryIndex >= 0)
+                    {
+                        foreach (string pair in target.Substring(queryIndex + 1).Split('&'))
+                        {
+                            if (pair.StartsWith("gacha_type=", StringComparison.Ordinal))
+                            {
+                                gachaType = pair.Substring("gacha_type=".Length);
+                                break;
+                            }
+                        }
+                    }
+                    string json;
+                    if (gachaType == "301")
+                    {
+                        Thread.Sleep(250);
+                        json = "{\"retcode\":0,\"message\":\"OK\",\"data\":{\"uid\":\"123450888\",\"page\":\"1\",\"size\":\"20\",\"total\":\"2\",\"list\":[" +
+                            "{\"uid\":\"123450888\",\"gacha_type\":\"301\",\"item_id\":\"10000002\",\"count\":\"1\",\"time\":\"2025-10-05 12:00:00\",\"name\":\"Ayaka\",\"lang\":\"zh-cn\",\"item_type\":\"角色\",\"rank_type\":\"5\",\"id\":\"1700000000000000002\"}," +
+                            "{\"uid\":\"123450888\",\"gacha_type\":\"301\",\"item_id\":\"10000042\",\"count\":\"1\",\"time\":\"2025-10-05 11:59:00\",\"name\":\"Keqing\",\"lang\":\"zh-cn\",\"item_type\":\"角色\",\"rank_type\":\"5\",\"id\":\"1700000000000000001\"}" +
+                            "]}}";
+                    }
+                    else
+                    {
+                        json = "{\"retcode\":0,\"message\":\"OK\",\"data\":{\"uid\":\"123450888\",\"page\":\"1\",\"size\":\"20\",\"total\":\"0\",\"list\":[]}}";
+                    }
+                    body = Encoding.UTF8.GetBytes(json);
+                }
                 else if (path == "/asset.zip")
                 {
                     contentType = "application/octet-stream";
@@ -595,6 +631,8 @@ try {
                 GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
                 GENSHIN_GO_APP_UPDATE_URL = "$($parallelFixtureServer.BaseUrl)/latest.json"
                 GENSHIN_GO_APP_UPDATE_APPLY = 'noop'
+                GENSHIN_GO_WISH_CACHE_FILE = [IO.Path]::GetFullPath($wishCacheFile)
+                GENSHIN_GO_WISH_API_URL = "$($parallelFixtureServer.BaseUrl)/gacha_info/api/getGachaLog"
             }
             $fixtureEnvironment = [ordered]@{
                 APPDATA = $parallelFixtureRoamingDir
@@ -730,6 +768,9 @@ try {
             $env:GENSHIN_GO_APP_UPDATE_URL = "$($fixtureServer.BaseUrl)/latest.json"
             # 安装只做校验与模拟，绝不替换测试进程或真实应用文件。
             $env:GENSHIN_GO_APP_UPDATE_APPLY = 'noop'
+            # 祈愿缓存与接口均指向仓库夹具与本地回环服务器，测试不读取真实游戏目录或联网。
+            $env:GENSHIN_GO_WISH_CACHE_FILE = [IO.Path]::GetFullPath($wishCacheFile)
+            $env:GENSHIN_GO_WISH_API_URL = "$($fixtureServer.BaseUrl)/gacha_info/api/getGachaLog"
             if ([string]::IsNullOrWhiteSpace($Filter)) {
                 nsh test
                 if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
@@ -752,6 +793,8 @@ try {
             $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousAppUpdateAutoCheck
             $env:GENSHIN_GO_APP_UPDATE_URL = $previousAppUpdateUrl
             $env:GENSHIN_GO_APP_UPDATE_APPLY = $previousAppUpdateApply
+            $env:GENSHIN_GO_WISH_CACHE_FILE = $previousWishCacheFile
+            $env:GENSHIN_GO_WISH_API_URL = $previousWishApiUrl
             $env:APPDATA = $previousAppData
             if ($null -ne $fixtureServer) {
                 $fixtureServer.Dispose()

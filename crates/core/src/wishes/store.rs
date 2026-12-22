@@ -152,6 +152,38 @@ pub fn all(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Wish>, DbError> {
     records(tx, uid, -1, 0)
 }
 
+/// Transactionally deduplicates and inserts synced wishes for one UID.
+///
+/// Refuses to write into a different active UID space; when no UID is active
+/// it creates the UID space and activates it in the same transaction. Returns
+/// the number of newly inserted records.
+pub fn insert_synced(db: &LocalDb, uid: &str, incoming: &[Wish]) -> Result<usize, String> {
+    crate::model::validate_uid(uid)?;
+    db.write(|tx| {
+        let profile = tx.snapshot()?;
+        if let Some(active) = profile.active_uid.as_deref()
+            && active != uid
+        {
+            return Err(DbError::from(format!(
+                "当前已选 UID {active} 与同步记录所属 UID {uid} 不一致"
+            )));
+        }
+        if profile.active_uid.is_none() {
+            tx.ensure_uid_space(uid)?;
+            tx.ensure_active_uid(uid)?;
+        }
+        if !tx.uid_exists(uid)? {
+            return Err(DbError::from("该 UID 数据空间不存在，请先创建"));
+        }
+        let before = all(tx, uid)?;
+        let plan = plan(uid, incoming, &before);
+        if plan.has_changes() {
+            insert(tx, &plan)?;
+        }
+        Ok(plan.additions.len())
+    })
+}
+
 pub fn load_uid(db: &LocalDb, uid: &str) -> Result<Vec<Wish>, String> {
     db.read(|tx| all(tx, uid))
 }
@@ -306,6 +338,36 @@ mod tests {
             .ok_or("expected stale preview error")?;
         assert_eq!(stale, "本机祈愿记录已变更，请重新预览");
         assert_eq!(load_uid(&db, uid)?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn synced_insert_auto_activates_uid_dedupes_and_blocks_cross_uid() -> Result<(), String> {
+        let uid = "100000001";
+        let other = "100000002";
+        let db = TempDb::open("genshin-go-wishes-sync")?;
+        let first = sample_wish("200", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
+        let second = sample_wish("201", "2025-10-09 09:00:00", "10000042", "刻晴")?;
+
+        assert_eq!(
+            insert_synced(&db, uid, &[first.clone(), second.clone()])?,
+            2
+        );
+        let profile = db.load_profile()?;
+        assert_eq!(profile.active_uid.as_deref(), Some(uid));
+        assert_eq!(load_uid(&db, uid)?.len(), 2);
+
+        assert_eq!(insert_synced(&db, uid, std::slice::from_ref(&second))?, 0);
+        assert_eq!(load_uid(&db, uid)?.len(), 2);
+
+        let switched = db.select_uid(other, true)?;
+        assert_eq!(switched.active_uid.as_deref(), Some(other));
+        let rejected = insert_synced(&db, uid, &[first])
+            .err()
+            .ok_or("expected cross-uid refusal")?;
+        assert!(rejected.contains(uid) && rejected.contains(other));
+        assert_eq!(load_uid(&db, uid)?.len(), 2);
+        assert_eq!(load_uid(&db, other)?, []);
         Ok(())
     }
 }

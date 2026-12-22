@@ -534,6 +534,9 @@ pub struct WorkbenchRuntime {
     pub game_proxy: Rc<dyn GameProxyPort>,
     /// Single writer of `settings.json` shared by the shell and install tasks.
     pub settings: Settings,
+    #[cfg(target_os = "windows")]
+    /// Optional scripted wish-sync port installed by the isolated fixture host.
+    pub(crate) wish_sync: Option<Rc<dyn crate::wishes::port::WishSyncPort>>,
 }
 
 impl WorkbenchRuntime {
@@ -564,6 +567,8 @@ impl WorkbenchRuntime {
             desktop,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
             settings,
+            #[cfg(target_os = "windows")]
+            wish_sync: None,
         }
     }
 
@@ -578,6 +583,8 @@ impl WorkbenchRuntime {
             desktop: None,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
             settings,
+            #[cfg(target_os = "windows")]
+            wish_sync: None,
         }
     }
 
@@ -599,6 +606,8 @@ impl WorkbenchRuntime {
             desktop: None,
             game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
             settings,
+            #[cfg(target_os = "windows")]
+            wish_sync: None,
         }
     }
 
@@ -854,6 +863,8 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         desktop,
         game_proxy: proxy_port,
         settings: settings_module,
+        #[cfg(target_os = "windows")]
+            wish_sync: fixture_wish_sync,
     } = runtime;
     let library = open_library(&app_data);
     let mut settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
@@ -905,12 +916,21 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
     let desktop_host = desktop.clone();
     let settings_bridge = SettingsBridge::new(settings.clone(), desktop_host.clone());
     #[cfg(target_os = "windows")]
+    let wish_sync_port: Rc<dyn crate::wishes::port::WishSyncPort> = fixture_wish_sync
+        .unwrap_or_else(|| {
+            Rc::new(crate::wishes::port::RealWishSync::new(
+                settings_module.clone(),
+                desktop.clone(),
+            ))
+        });
+    #[cfg(target_os = "windows")]
     let wishes_bridge = crate::wishes::bridge::WishesBridge::new(
         local_db.clone(),
         profile,
         revisions.wishes,
         encyclopedia.clone(),
         image_cache.clone(),
+        wish_sync_port,
     );
     settings
         .preferences()

@@ -181,6 +181,8 @@ pub fn ProfileHost(cx: Scope<ProfileHostEvent>) -> impl IntoElement {
         desktop: Some(Rc::new(ProfileDesktop)),
         game_proxy: Rc::new(ProfileProxy::new(SEED_UID)),
         settings,
+        #[cfg(target_os = "windows")]
+        wish_sync: None,
     };
     crate::launcher::install_bridge_runtime(runtime);
     effect(move || cx.emit(ProfileHostEvent::Ready));

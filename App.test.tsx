@@ -2332,3 +2332,49 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   const offColor = app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor;
   expect(offColor).not.toBe(app.viewStyle("id:plugins-injection-switch")?.backgroundColor);
 }, 60000);
+
+windowsTest("syncs wish records from the local game cache with progress, cancel, UID isolation and dedupe", async () => {
+  const app = await open(".", { width: 1024, height: 1000 });
+  await createUidSpace(app, "123450889");
+  await app.press("祈愿分析");
+  await app.waitFor("UID 123450889 暂无祈愿记录");
+  expect(app.shows("id:wish-sync")).toBe(true);
+
+  // Mismatched selected UID is refused instead of silently mixing records.
+  await app.press("id:wish-sync");
+  await app.waitFor("id:wish-sync-progress");
+  await app.waitUntil(() => app.texts().some(t =>
+    t.includes("UID 123450888") && t.includes("UID 123450889") && t.includes("请先切换至 UID 123450888"),
+  ));
+  expect(app.shows("id:wish-overview")).toBe(false);
+
+  await createUidSpace(app, "123450888");
+  await app.press("祈愿分析");
+  await app.waitFor("UID 123450888 暂无祈愿记录");
+
+  // Cancellation during the first pool discards the run without writing.
+  await app.press("id:wish-sync");
+  await app.waitFor("id:wish-sync-progress");
+  await app.waitUntil(() => app.texts().some(t => t.startsWith("正在同步角色活动祈愿（1/5）")));
+  await app.press("id:wish-sync-cancel");
+  await app.waitUntil(() => app.texts().includes("已取消同步祈愿记录，本次结果未写入"));
+  expect(app.shows("id:wish-sync-progress")).toBe(false);
+  expect(app.shows("id:wish-overview")).toBe(false);
+
+  // Successful sync immediately refreshes totals, pools and details.
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 2 条"));
+  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 2 抽");
+  expect(app.shows("id:wish-pool-character >> text:2 抽")).toBe(true);
+  await app.press("id:wish-detail-toggle");
+  expect(app.shows("id:wish-detail-row-1700000000000000002 >> text:神里绫华")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1700000000000000002 >> text:2025-10-05 12:00:00")).toBe(true);
+
+  // A second sync stops at existing records and adds nothing.
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("已同步 UID 123450888 的祈愿记录：没有新增记录"));
+  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 2 抽");
+  const allText = app.texts().join("\n");
+  expect(allText).not.toContain("fixture-wish-token");
+  expect(allText).not.toContain("authkey");
+}, 60000);

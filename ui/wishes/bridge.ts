@@ -10,14 +10,20 @@ import type {
   PendingSelection,
   PickFileResponse,
   WishesSnapshot,
+  WishesSubscription,
+  WishSyncOutcome,
 } from "./types";
 
 export function subscribeWishes(
   listener: (snapshot: WishesSnapshot) => void,
-): Promise<WishesSnapshot> {
+): Promise<WishesSubscription> {
   return NativeWishes.subscribe((value: unknown) => {
     listener(value as WishesSnapshot);
-  }) as Promise<WishesSnapshot>;
+  }) as Promise<WishesSubscription>;
+}
+
+export function unsubscribeWishes(token: number): void {
+  NativeWishes.unsubscribe(token);
 }
 
 export function getWishesSnapshot(): Promise<WishesSnapshot> {
@@ -70,4 +76,12 @@ export function exportWithPicker(): Promise<ExportOutcome> {
 
 export function openUigfStandard(): Promise<boolean> {
   return NativeWishes.openStandard() as Promise<boolean>;
+}
+
+export function startWishSync(): Promise<WishSyncOutcome> {
+  return NativeWishes.startSync() as Promise<WishSyncOutcome>;
+}
+
+export function cancelWishSync(): Promise<{ ok: boolean }> {
+  return NativeWishes.cancelSync() as Promise<{ ok: boolean }>;
 }
