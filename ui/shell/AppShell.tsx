@@ -106,6 +106,10 @@ function TopBar(props: {
 }) {
   const dark = () =>
     props.theme === "dark" || (props.theme === "system" && colorScheme() === "dark");
+  // `TitleBar` reserves the window controls' own width at the left/right
+  // edge where it meets them (Windows' minimize/maximize/close buttons).
+  // Do not set `paddingLeft` / `paddingRight` on it: the app's own edge
+  // spacing goes on the inner row so the platform inset stays intact.
   return (
     <TitleBar
       testID="launcher-topbar"
@@ -113,44 +117,53 @@ function TopBar(props: {
         height: TOPBAR_HEIGHT,
         minHeight: TOPBAR_HEIGHT,
         flexShrink: 0,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE_3,
-        paddingLeft: SPACE_3,
-        paddingRight: SPACE_3,
         backgroundColor: p().surface,
       }}
     >
-      <IconButton
-        testID="launcher-sidebar-toggle"
-        icon={props.collapsed ? ICON_PANEL_LEFT_OPEN : ICON_PANEL_LEFT_CLOSE}
-        label={props.collapsed ? "展开侧栏" : "收起侧栏"}
-        tooltip={props.collapsed ? "展开侧栏" : "收起侧栏"}
-        expanded={!props.collapsed}
-        onPress={props.onToggleSidebar}
-      />
       <View
-        testID="launcher-brand"
+        testID="launcher-topbar-content"
         style={{
+          flex: 1,
+          minWidth: 0,
+          height: TOPBAR_HEIGHT,
           flexDirection: "row",
           alignItems: "center",
-          gap: SPACE_2,
-          minWidth: 0,
+          gap: SPACE_3,
+          paddingLeft: SPACE_3,
+          paddingRight: SPACE_3,
         }}
       >
-        <Icon markup={ICON_COMPASS} color={p().ink} size={20} />
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-          Genshin-Go
-        </Text>
+        <IconButton
+          testID="launcher-sidebar-toggle"
+          icon={props.collapsed ? ICON_PANEL_LEFT_OPEN : ICON_PANEL_LEFT_CLOSE}
+          label={props.collapsed ? "展开侧栏" : "收起侧栏"}
+          tooltip={props.collapsed ? "展开侧栏" : "收起侧栏"}
+          expanded={!props.collapsed}
+          onPress={props.onToggleSidebar}
+        />
+        <View
+          testID="launcher-brand"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE_2,
+            minWidth: 0,
+          }}
+        >
+          <Icon markup={ICON_COMPASS} color={p().ink} size={20} />
+          <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+            Genshin-Go
+          </Text>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }} />
+        <IconButton
+          testID="launcher-theme-toggle"
+          icon={dark() ? ICON_SUN : ICON_MOON}
+          label={dark() ? "切换浅色模式" : "切换深色模式"}
+          tooltip={dark() ? "切换浅色模式" : "切换深色模式"}
+          onPress={props.onToggleTheme}
+        />
       </View>
-      <View style={{ flex: 1, minWidth: 0 }} />
-      <IconButton
-        testID="launcher-theme-toggle"
-        icon={dark() ? ICON_SUN : ICON_MOON}
-        label={dark() ? "切换浅色模式" : "切换深色模式"}
-        tooltip={dark() ? "切换浅色模式" : "切换深色模式"}
-        onPress={props.onToggleTheme}
-      />
     </TitleBar>
   );
 }

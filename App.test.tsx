@@ -266,6 +266,44 @@ windowsTest("syncs light/dark theme and sidebar state between the topbar and Set
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(400);
 });
 
+windowsTest("keeps the topbar content row clear of platform inset overrides across viewports", async () => {
+  const app = await open(".", { width: 1040, height: 720, colorScheme: "light" });
+  const viewports = [
+    [760, 600],
+    [1040, 720],
+    [1920, 1080],
+  ] as const;
+  for (const [width, height] of viewports) {
+    await app.setViewport(width, height);
+    await app.wait(120);
+    const root = app.layout("id:launcher-root");
+    const topbar = app.layout("id:launcher-topbar");
+    const content = app.layout("id:launcher-topbar-content");
+    const sidebar = app.layout("id:launcher-sidebar-toggle");
+    const theme = app.layout("id:launcher-theme-toggle");
+    if (!root || !topbar || !content || !sidebar || !theme) {
+      throw new Error(`topbar layout missing at ${width}x${height}`);
+    }
+    expect(topbar.width).toBe(root.width);
+    expect(topbar.height).toBe(48);
+    expect(content.height).toBe(48);
+    // The content row starts at the window's left edge on Windows, and its
+    // right edge either reaches the window (headless / no caption buttons)
+    // or stops exactly at NSH's 3 * 46pt caption button reserve. Anything in
+    // between means app padding overrode the platform title-bar inset.
+    expect(Math.abs(content.x)).toBeLessThanOrEqual(0.5);
+    const contentRightGap = root.width - (content.x + content.width);
+    expect(contentRightGap <= 0.5 || contentRightGap >= 3 * 46 - 0.5).toBe(true);
+    // The 12px design edge spacing lives inside the content row.
+    expect(content.x + content.width - (theme.x + theme.width)).toBeGreaterThanOrEqual(
+      12 - 0.5,
+    );
+    expect(sidebar.x).toBeGreaterThanOrEqual(12 - 0.5);
+    expect(theme.y).toBeGreaterThanOrEqual(0);
+    expect(theme.y + theme.height).toBeLessThanOrEqual(48);
+  }
+});
+
 windowsTest("rebuilds Settings with General, Updates, Library and About tabs and no backup entry", async () => {
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await app.press("id:nav-settings");

@@ -459,6 +459,11 @@ isolated data directory with
 `cargo run --locked -p genshin-go-workbench --example seed_ui_fixture -- <dir>`
 before running `nsh test .windows/playtime-dialog.test.tsx --target windows` to
 verify the same contracts on the TSX Game Management playtime clear dialog.
+Run `nsh test .windows/topbar-controls.test.tsx --target windows` to verify the
+48px hidden custom title bar keeps the theme toggle and sidebar toggle clear of
+NSH's drawn Windows minimize/maximize/close caption buttons at `760×600`,
+`1040×720` and `1920×1080` in both color schemes, with both controls remaining
+independently clickable.
 Run the [live account validation](docs/validation/t02.md#重跑验证) separately.
 
 Windows storage tests create their own temporary databases and use DPAPI under
