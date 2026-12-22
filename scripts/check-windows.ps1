@@ -170,9 +170,19 @@ function New-LoopbackFixtureBodies([string]$encyclopediaPath, [string]$appId, [s
         notes = '当前已是最新版本'
         assets = @{ 'windows-x86_64' = @{ url = 'asset.zip'; sha256 = $assetHash; size = $asset.Length } }
     } | ConvertTo-Json -Depth 6 -Compress)
+    $betaVersion = '0.0.1-beta.20261201.1'
+    $betaManifest = ([ordered]@{
+        schema = 1
+        id = $appId
+        version = $betaVersion
+        channel = 'beta'
+        notes = '离线夹具旧体验版说明'
+        assets = @{ 'windows-x86_64' = @{ url = 'asset.zip'; sha256 = $assetHash; size = $asset.Length } }
+    } | ConvertTo-Json -Depth 6 -Compress)
     [pscustomobject]@{
         Encyclopedia = [byte[][]]@($validEncyclopedia, $corruptEncyclopedia, $null)
         Updates = [byte[][]]@($utf8.GetBytes($validManifest), $utf8.GetBytes('{"schema":1,"broken":"#'), $null, $utf8.GetBytes($upToDateManifest))
+        Beta = [byte[]]$utf8.GetBytes($betaManifest)
         Asset = $asset
     }
 }
@@ -194,6 +204,7 @@ public sealed class GenshinGoLoopbackFixture : IDisposable
     private volatile bool running = true;
     private readonly byte[][] encyclopedia;
     private readonly byte[][] updates;
+    private readonly byte[] betaManifest;
     private readonly byte[] asset;
     private int encyclopediaIndex;
     private int updateIndex;
@@ -201,11 +212,12 @@ public sealed class GenshinGoLoopbackFixture : IDisposable
 
     public string BaseUrl { get; private set; }
 
-    public GenshinGoLoopbackFixture(byte[][] encyclopedia, byte[][] updates, byte[] asset)
+    public GenshinGoLoopbackFixture(byte[][] encyclopedia, byte[][] updates, byte[] asset, byte[] betaManifest)
     {
         this.encyclopedia = encyclopedia;
         this.updates = updates;
         this.asset = asset;
+        this.betaManifest = betaManifest;
         this.listener = new TcpListener(IPAddress.Loopback, 0);
         this.listener.Start();
         int port = ((IPEndPoint)this.listener.LocalEndpoint).Port;
@@ -266,7 +278,8 @@ public sealed class GenshinGoLoopbackFixture : IDisposable
                 {
                     return;
                 }
-                string path = first[1].Split('?')[0];
+                string target = first[1];
+                string path = target.Split('?')[0];
                 int? rangeStart = null;
                 foreach (string line in lines)
                 {
@@ -312,24 +325,31 @@ public sealed class GenshinGoLoopbackFixture : IDisposable
                 }
                 else if (path == "/latest.json")
                 {
-                    int index;
-                    lock (gate)
+                    if (target.IndexOf("channel=beta", StringComparison.Ordinal) >= 0)
                     {
-                        index = updateIndex++;
-                    }
-                    if (index >= updates.Length)
-                    {
-                        index = updates.Length - 1;
-                    }
-                    byte[] item = updates[index];
-                    if (item == null)
-                    {
-                        status = 504;
-                        body = new byte[0];
+                        body = betaManifest;
                     }
                     else
                     {
-                        body = item;
+                        int index;
+                        lock (gate)
+                        {
+                            index = updateIndex++;
+                        }
+                        if (index >= updates.Length)
+                        {
+                            index = updates.Length - 1;
+                        }
+                        byte[] item = updates[index];
+                        if (item == null)
+                        {
+                            status = 504;
+                            body = new byte[0];
+                        }
+                        else
+                        {
+                            body = item;
+                        }
                     }
                 }
                 else if (path == "/asset.zip")
@@ -521,6 +541,9 @@ try {
             ./scripts/test-dev-launch.ps1
             Write-Host '每日游戏数据更新脚本离线自测'
             ./scripts/update-game-data.ps1 -SelfTest
+            Write-Host '体验版版本解析与发布判定离线自测'
+            ./scripts/resolve-app-beta-version.ps1 -SelfTest
+            if ($LASTEXITCODE -ne 0) { throw "体验版版本解析与发布判定离线自测失败（退出码 $LASTEXITCODE）" }
         }
     }
 
@@ -558,7 +581,7 @@ try {
             $parallelFixtureRoamingDir = New-CheckTempDirectory 'genshin-go-check-appdata-fixture-'
             $parallelFixtureDataDir = New-CheckTempDirectory 'genshin-go-check-fixture-data-'
             $parallelLogDir = New-CheckTempDirectory 'genshin-go-check-logs-'
-            $parallelFixtureServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset)
+            $parallelFixtureServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset, $fixtureBodies.Beta)
             $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
             $rootEnvironment = [ordered]@{
                 APPDATA = $parallelRootRoamingDir
@@ -686,7 +709,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
             $rootManifest = Get-Content -LiteralPath 'nsh.json' -Raw -Encoding UTF8 | ConvertFrom-Json
             $fixtureBodies = New-LoopbackFixtureBodies $encyclopedia ([string]$rootManifest.id) ([string]$rootManifest.version)
-            $fixtureServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset)
+            $fixtureServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset, $fixtureBodies.Beta)
             $env:GENSHIN_GO_DATA_DIR = $createdDirectory.FullName
             # 预置插件仓库指向本地夹具，保持根组件测试离线且可复现。
             $env:GENSHIN_GO_PLUGIN_CATALOG = [IO.Path]::GetFullPath($pluginCatalog)

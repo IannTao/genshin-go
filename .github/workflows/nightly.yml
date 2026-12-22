@@ -1,37 +1,103 @@
-name: Nightly package
+name: Nightly beta release
+
+# Every night at 03:00 Asia/Shanghai, publish main as the daily app-beta build
+# through the same release pipeline as App release, unless main still matches
+# the last published beta source-commit and beta is already ahead of stable.
+# The data-pack verification job keeps checking the Latest release packs.
 
 on:
   schedule:
     # 03:00 Asia/Shanghai (UTC+8) is 19:00 UTC on the previous day.
     - cron: '0 19 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: '即使 main 无新提交或体验版已领先也强制重新发布'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  package:
+  resolve-beta:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.resolve.outputs.publish }}
+      version: ${{ steps.resolve.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - name: Install NSH
-        uses: ./.github/actions/install-nsh
-      - name: Package nightly build
-        id: package
-        shell: pwsh
-        run: |
-          $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyyMMdd')
-          $zip = Join-Path $env:RUNNER_TEMP "genshin-go-nightly-$date-${{ github.run_number }}.zip"
-          ./scripts/package-nightly.ps1 -ZipPath $zip
-          "zip=$zip" >> $env:GITHUB_OUTPUT
-      - name: Upload nightly artifact
-        uses: actions/upload-artifact@v7
         with:
-          name: genshin-go-nightly
-          path: ${{ steps.package.outputs.zip }}
-          retention-days: 14
-          if-no-files-found: error
+          ref: main
+          fetch-depth: 1
+      - name: Resolve next beta version
+        id: resolve
+        shell: pwsh
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+          function Get-ManifestVersion([string]$Url) {
+            $response = Invoke-WebRequest -Uri $Url -MaximumRedirection 5 -TimeoutSec 30 -SkipHttpErrorCheck
+            if ($response.StatusCode -eq 404) { return $null }
+            if ($response.StatusCode -ne 200) {
+              throw "读取 $Url 失败：HTTP $($response.StatusCode)"
+            }
+            $content = $response.Content
+            if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
+            $version = [string]($content | ConvertFrom-Json).version
+            if ([string]::IsNullOrWhiteSpace($version)) { throw "更新清单缺少 version：$Url" }
+            return $version
+          }
+
+          $stable = Get-ManifestVersion 'https://github.com/IannTao/genshin-go/releases/download/app/latest.json'
+          if ([string]::IsNullOrWhiteSpace($stable)) { throw '缺少 app/latest.json 稳定版更新清单' }
+          $beta = Get-ManifestVersion 'https://github.com/IannTao/genshin-go/releases/download/app-beta/latest.json'
+
+          $marker = Invoke-WebRequest `
+            -Uri 'https://github.com/IannTao/genshin-go/releases/download/app-beta/source-commit.txt' `
+            -MaximumRedirection 5 -TimeoutSec 30 -SkipHttpErrorCheck
+          if ($marker.StatusCode -eq 404) {
+            $lastCommit = ''
+          } elseif ($marker.StatusCode -eq 200) {
+            $markerContent = $marker.Content
+            if ($markerContent -is [byte[]]) { $markerContent = [Text.Encoding]::UTF8.GetString($markerContent) }
+            $lastCommit = ([string]$markerContent).Trim()
+          } else {
+            throw "读取 app-beta source-commit.txt 失败：HTTP $($marker.StatusCode)"
+          }
+
+          $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId(
+            [DateTime]::UtcNow,
+            'China Standard Time').ToString('yyyyMMdd')
+          $force = ([string]$env:FORCE).Trim().ToLowerInvariant() -eq 'true'
+          $result = & ./scripts/resolve-app-beta-version.ps1 `
+            -StableVersion $stable `
+            -BetaVersion $beta `
+            -Date $date `
+            -CurrentCommit '${{ github.sha }}' `
+            -LastPublishedCommit $lastCommit `
+            -Force:$force
+          Write-Host "稳定版=$stable 体验版=$beta 上次提交=$lastCommit 当前提交=${{ github.sha }}"
+          Write-Host "体验版发布判定=$($result.Publish) 版本=$($result.Version) 原因=$($result.Reason)"
+          "publish=$($result.Publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "version=$($result.Version)" >> $env:GITHUB_OUTPUT
+
+  publish-beta:
+    needs: resolve-beta
+    if: needs.resolve-beta.outputs.publish == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/app-release.yml
+    with:
+      version: ${{ needs.resolve-beta.outputs.version }}
+      channel: beta
+      notes_path: docs/release-notes/app-beta.md
+      source_commit: ${{ github.sha }}
 
   verify-data-packs:
     runs-on: windows-latest
@@ -83,4 +149,3 @@ jobs:
             }
             Write-Host "旧版兼容资产仍在：$url"
           }
-

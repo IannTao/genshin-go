@@ -464,12 +464,20 @@ windowsTest("drives the Updates tab through ready, skipped, failed and up-to-dat
   await app.waitUntil(
     () => app.spanStyle("id:update-channel-beta >> text:体验版").fontWeight === 600,
   );
+  await app.waitUntil(
+    () => app.texts().some(text => text === "通道最新版本 0.0.1-beta.20261201.1 低于当前版本"),
+  );
+  expect(app.shows("id:update-install")).toBe(false);
+  expect(app.shows("id:update-notes-toggle")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("离线夹具旧体验版说明");
   // Let the confirmation modal finish its fade-out before clicking the page beneath it.
   await app.wait(300);
   await app.press("id:update-channel-stable");
   await app.waitUntil(
     () => app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight === 600,
   );
+  await app.waitUntil(() => app.texts().some(text => text === "已是最新版本"));
+  expect(app.shows("id:update-notes-toggle")).toBe(false);
   await app.wait(300);
 
   const enabledColor = app.viewStyle("id:update-auto-check")?.backgroundColor;

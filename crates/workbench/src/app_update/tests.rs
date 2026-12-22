@@ -129,6 +129,7 @@ impl Drop for TestServer {
 
 struct Request {
     path: String,
+    target: String,
     range: Option<u64>,
 }
 
@@ -212,20 +213,19 @@ async fn read_request(socket: &mut TcpStream) -> Option<Request> {
     }
     let text = String::from_utf8_lossy(&buffer);
     let mut lines = text.lines();
-    let path = lines
-        .next()?
-        .split_whitespace()
-        .nth(1)?
-        .split('?')
-        .next()?
-        .to_owned();
+    let target = lines.next()?.split_whitespace().nth(1)?.to_owned();
+    let path = target.split('?').next()?.to_owned();
     let range = lines.find_map(|line| {
         let lower = line.to_ascii_lowercase();
         let rest = lower.strip_prefix("range:")?.trim();
         let value = rest.strip_prefix("bytes=")?;
         value.split('-').next()?.parse::<u64>().ok()
     });
-    Some(Request { path, range })
+    Some(Request {
+        path,
+        target,
+        range,
+    })
 }
 
 fn reason(status: u16) -> &'static str {
@@ -548,7 +548,11 @@ fn channel_selects_a_fixed_manifest_url() -> Result<(), Box<dyn Error>> {
     let overridden = AppUpdateConfig::for_tests("1.0.0", "http://127.0.0.1:9/latest.json")?;
     assert_eq!(
         overridden.manifest_url(UpdateChannel::Beta),
-        "http://127.0.0.1:9/latest.json"
+        "http://127.0.0.1:9/latest.json?channel=beta"
+    );
+    assert_eq!(
+        overridden.manifest_url(UpdateChannel::Stable),
+        "http://127.0.0.1:9/latest.json?channel=stable"
     );
     Ok(())
 }
@@ -1032,6 +1036,175 @@ async fn channel_switch_check_uses_the_new_channel() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+async fn beta_manifest_older_than_current_reports_older_relation_without_download()
+-> Result<(), Box<dyn Error>> {
+    let _env = ENV_LOCK.lock().await;
+    let root = sandbox("older-beta")?;
+    let asset = b"old beta archive".to_vec();
+    let sha = sha256_hex(&asset);
+    let manifest = manifest_json(
+        "1.0.1-beta.20261215.1",
+        "beta",
+        "asset.zip",
+        &sha,
+        len_u64(&asset),
+    );
+    let asset_requests = std::sync::Arc::new(AtomicUsize::new(0));
+    let handler = {
+        let manifest = manifest.clone();
+        let asset_requests = asset_requests.clone();
+        move |request: Request| {
+            let manifest = manifest.clone();
+            let asset_requests = asset_requests.clone();
+            async move {
+                if request.path == "/latest.json" {
+                    Reply::ok(manifest)
+                } else {
+                    asset_requests.fetch_add(1, Ordering::SeqCst);
+                    Reply::status(404, Vec::new())
+                }
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service =
+        AppUpdateService::for_tests(&root, "1.0.6", &format!("{}/latest.json", server.base))?;
+    assert_eq!(
+        service
+            .check_after_channel_switch(UpdateChannel::Beta)
+            .await?,
+        CheckOutcome::UpToDate
+    );
+    let state = service.state();
+    assert_eq!(state.phase, UpdatePhase::UpToDate);
+    assert_eq!(state.channel, Some(UpdateChannel::Beta));
+    assert_eq!(state.version_relation, VersionRelation::Older);
+    assert_eq!(state.version.as_deref(), Some("1.0.1-beta.20261215.1"));
+    assert_eq!(asset_requests.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn channel_switch_clears_old_skip_and_stale_download() -> Result<(), Box<dyn Error>> {
+    let _env = ENV_LOCK.lock().await;
+    let root = sandbox("channel-cleanup")?;
+    let updates = root.join("updates");
+    fs::create_dir_all(&updates)?;
+    let stale = updates.join("1.0.1.zip");
+    let part = updates.join("1.0.1.zip.part");
+    fs::write(&stale, b"old archive")?;
+    fs::write(&part, b"old part")?;
+    let asset = b"old beta archive".to_vec();
+    let sha = sha256_hex(&asset);
+    let manifest = manifest_json(
+        "1.0.1-beta.20261215.1",
+        "beta",
+        "asset.zip",
+        &sha,
+        len_u64(&asset),
+    );
+    let handler = move |request: Request| {
+        let manifest = manifest.clone();
+        async move {
+            if request.path == "/latest.json" {
+                Reply::ok(manifest)
+            } else {
+                Reply::status(404, Vec::new())
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service =
+        AppUpdateService::for_tests(&root, "1.0.6", &format!("{}/latest.json", server.base))?;
+    service.set_state(UpdateState {
+        phase: UpdatePhase::Ready,
+        channel: Some(UpdateChannel::Stable),
+        version: Some("1.0.1".into()),
+        skipped_version: Some("1.0.1-beta.20261215.1".into()),
+        downloaded_version: Some("1.0.1".into()),
+        downloaded_path: Some(stale.to_string_lossy().into_owned()),
+        sha256: Some("a".repeat(64)),
+        downloaded_bytes: 3,
+        ..UpdateState::default()
+    });
+    assert_eq!(
+        service
+            .check_after_channel_switch(UpdateChannel::Beta)
+            .await?,
+        CheckOutcome::UpToDate
+    );
+    let channel_state = service.state();
+    assert_eq!(channel_state.channel, Some(UpdateChannel::Beta));
+    assert_eq!(channel_state.phase, UpdatePhase::UpToDate);
+    assert_eq!(channel_state.version_relation, VersionRelation::Older);
+    assert!(channel_state.skipped_version.is_none());
+    assert!(channel_state.downloaded_version.is_none());
+    assert!(channel_state.downloaded_path.is_none());
+    assert!(channel_state.sha256.is_none());
+    assert_eq!(channel_state.downloaded_bytes, 0);
+    assert!(!stale.exists());
+    assert!(!part.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn channel_switch_cancels_running_check_and_applies_new_channel() -> Result<(), Box<dyn Error>>
+{
+    let _env = ENV_LOCK.lock().await;
+    let root = sandbox("channel-race")?;
+    let asset = b"archive".to_vec();
+    let sha = sha256_hex(&asset);
+    let stable_manifest = manifest_json("1.0.7", "stable", "asset.zip", &sha, len_u64(&asset));
+    let beta_manifest = manifest_json(
+        "1.0.1-beta.20261215.1",
+        "beta",
+        "asset.zip",
+        &sha,
+        len_u64(&asset),
+    );
+    let handler = {
+        let stable_manifest = stable_manifest.clone();
+        let beta_manifest = beta_manifest.clone();
+        move |request: Request| {
+            let stable_manifest = stable_manifest.clone();
+            let beta_manifest = beta_manifest.clone();
+            async move {
+                if request.path != "/latest.json" {
+                    return Reply::status(404, Vec::new());
+                }
+                if request.target.ends_with("channel=stable") {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    Reply::ok(stable_manifest)
+                } else {
+                    Reply::ok(beta_manifest)
+                }
+            }
+        }
+    };
+    let server = start_server(handler).await?;
+    let service =
+        AppUpdateService::for_tests(&root, "1.0.6", &format!("{}/latest.json", server.base))?;
+    let first = tokio::spawn({
+        let service = service.clone();
+        async move { service.check_now(UpdateChannel::Stable).await }
+    });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(
+        service
+            .check_after_channel_switch(UpdateChannel::Beta)
+            .await?,
+        CheckOutcome::UpToDate
+    );
+    assert_eq!(first.await??, CheckOutcome::Cancelled);
+    let state = service.state();
+    assert_eq!(state.channel, Some(UpdateChannel::Beta));
+    assert_eq!(state.phase, UpdatePhase::UpToDate);
+    assert_eq!(state.version_relation, VersionRelation::Older);
+    assert_eq!(state.version.as_deref(), Some("1.0.1-beta.20261215.1"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn second_check_while_running_is_busy() -> Result<(), Box<dyn Error>> {
     let _env = ENV_LOCK.lock().await;
     let root = sandbox("busy")?;
@@ -1329,9 +1502,11 @@ async fn startup_cleanup_expires_parts_and_forgets_missing_archives() -> Result<
     fs::create_dir_all(&updates)?;
     let old_part = updates.join("1.0.1.zip.part");
     let fresh_part = updates.join("1.0.2.zip.part");
+    let orphan_zip = updates.join("1.0.0.zip");
     let state_temp = updates.join(".state.json.999.123.1.tmp");
     fs::write(&old_part, b"old")?;
     fs::write(&fresh_part, b"fresh")?;
+    fs::write(&orphan_zip, b"orphan")?;
     fs::write(&state_temp, b"killed mid-write")?;
     let old_time = SystemTime::now()
         .checked_sub(Duration::from_secs(PART_RETENTION_SECS + 60))
@@ -1360,6 +1535,7 @@ async fn startup_cleanup_expires_parts_and_forgets_missing_archives() -> Result<
     let service = AppUpdateService::open(&AppDataDir::new(&root)?)?;
     assert!(!old_part.exists(), "7 天前的 .part 应被清理");
     assert!(fresh_part.exists(), "新 .part 应保留");
+    assert!(!orphan_zip.exists(), "状态未引用的旧完整包应被清理");
     assert!(!state_temp.exists(), "被杀进程留下的状态临时文件应被清理");
     let state = service.state();
     assert_eq!(state.phase, UpdatePhase::Idle);

@@ -5,7 +5,7 @@ use super::super::DesktopHost;
 use super::SettingsStore;
 use crate::app_update::{
     AppUpdateService, CheckOutcome, InstallOutcome, UpdateError, UpdateFailureKind, UpdatePhase,
-    UpdateState,
+    UpdateState, VersionRelation,
 };
 use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::UpdateChannel;
@@ -369,7 +369,10 @@ pub(super) fn update_status_text(state: &UpdateState) -> String {
         ),
         UpdatePhase::Checking => "正在检查更新…".to_owned(),
         UpdatePhase::UpToDate => {
-            if state.skipped_version.is_some()
+            if state.version_relation == VersionRelation::Older {
+                format!("通道最新版本 {version} 低于当前版本")
+            } else if state.version_relation == VersionRelation::Newer
+                && state.skipped_version.is_some()
                 && state.skipped_version.as_deref() == state.version.as_deref()
             {
                 format!("已跳过版本 {version}")
@@ -390,6 +393,9 @@ pub(super) fn update_status_text(state: &UpdateState) -> String {
 }
 
 pub(super) fn update_skip_version(state: &UpdateState) -> Option<String> {
+    if state.version_relation != VersionRelation::Newer {
+        return None;
+    }
     let version = state.version.clone()?;
     if state.skipped_version.as_deref() == Some(version.as_str()) {
         return None;
@@ -586,10 +592,29 @@ mod tests {
         let skipped = UpdateState {
             phase: UpdatePhase::UpToDate,
             version: Some("1.0.1".into()),
+            version_relation: VersionRelation::Newer,
             skipped_version: Some("1.0.1".into()),
             ..UpdateState::default()
         };
         assert_eq!(update_status_text(&skipped), "已跳过版本 1.0.1");
+        let older = UpdateState {
+            phase: UpdatePhase::UpToDate,
+            version: Some("1.0.1-beta.20261215.1".into()),
+            version_relation: VersionRelation::Older,
+            skipped_version: Some("1.0.1-beta.20261215.1".into()),
+            ..UpdateState::default()
+        };
+        assert_eq!(
+            update_status_text(&older),
+            "通道最新版本 1.0.1-beta.20261215.1 低于当前版本"
+        );
+        let equal_with_old_skip = UpdateState {
+            phase: UpdatePhase::UpToDate,
+            version: Some("1.0.1".into()),
+            skipped_version: Some("1.0.1".into()),
+            ..UpdateState::default()
+        };
+        assert_eq!(update_status_text(&equal_with_old_skip), "已是最新版本");
         assert_eq!(
             update_status_text(&UpdateState {
                 phase: UpdatePhase::Ready,
@@ -605,6 +630,7 @@ mod tests {
         let available = UpdateState {
             phase: UpdatePhase::Available,
             version: Some("1.0.1".into()),
+            version_relation: VersionRelation::Newer,
             ..UpdateState::default()
         };
         assert_eq!(update_skip_version(&available), Some("1.0.1".into()));
@@ -618,9 +644,18 @@ mod tests {
             update_skip_version(&UpdateState {
                 phase: UpdatePhase::Ready,
                 version: Some("1.0.2".into()),
+                version_relation: VersionRelation::Newer,
                 ..UpdateState::default()
             }),
             Some("1.0.2".into())
+        );
+        assert_eq!(
+            update_skip_version(&UpdateState {
+                phase: UpdatePhase::Available,
+                version: Some("1.0.0".into()),
+                ..UpdateState::default()
+            }),
+            None
         );
     }
 

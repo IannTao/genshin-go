@@ -28,6 +28,7 @@
 | 体验版 `beta` | `app-beta` | `https://github.com/IannTao/genshin-go/releases/download/app-beta/latest.json` |
 
 - 每次发布覆盖同标签下的 `latest.json`、新的版本 zip 与 `Genshin-Go-Setup-<version>.exe`（`gh release upload --clobber`）；旧版本资产保留在标签里。安装器只是另一种安装方式，不进入 `latest.json`，应用内更新仍下载便携 zip（[安装器说明](app-installer.md)）。
+- 自动体验版发布额外写入 `source-commit.txt` 标记资产（仅用于判断 `main` 是否有新提交，不进入 `latest.json`，也不影响客户端）。
 - Release 一律用 `gh release create <tag> --latest=false` 创建，保持 `genshin-db` / `game-data` 的 Latest 语义；应用更新不读 `releases/latest`。
 - 不使用 workflow artifact：它需要登录、14 天过期、没有稳定 URL。
 
@@ -40,6 +41,7 @@
 | `version` | 要发布的 semver，例如 `1.0.0`、`1.0.1-beta.20261211.1`；稳定通道不接受预发布版本 |
 | `channel` | `stable` 或 `beta` |
 | `notes_path` | 仓库内发布说明文件，默认 `docs/release-notes/app-beta.md`；稳定版用 `docs/release-notes/app.md` |
+| `source_commit` | 可选；写入 `source-commit.txt` 的提交号，自动体验版发布传入 `main` 的提交 |
 
 流水线依次做：
 
@@ -51,8 +53,8 @@
    `Genshin-Go/Genshin-Go.exe`、`Genshin-Go/nsh/bundle.nshc`、`Genshin-Go/nsh/app.json`、`Genshin-Go/nsh/assets/nsh-updater.json`、`Genshin-Go/nsh/icon.ico`、`GenshinGoAgent/GenshinGoAgent.dll`，主程序/字节码/代理/图标均非空；`app.json` 与 `nsh-updater.json` 的 id/version 必须与本次发布一致。
 6. `scripts/build-installer.ps1` 用同一份 `Genshin-Go/` 目录与 `nsh package` 生成的 Inno Setup 脚本（Inno Setup 6.7.3）生成 `Genshin-Go-Setup-<version>.exe` 和 sha256sum 格式的 `.sha256`；安装器版本必须等于 `nsh.json` 与包内 `app.json` / `nsh-updater.json` 的版本。
 7. `scripts/write-app-manifest.ps1` 计算 zip 的 SHA-256 与字节数，写出 `latest.json`。清单只描述便携 zip，不随安装器改变。
-8. 创建或更新固定标签 Release（`--latest=false`），上传 `latest.json`、zip、`Genshin-Go-Setup-<version>.exe` 与其 `.sha256`（`--clobber`）。
-9. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；再下载安装器与 `.sha256`，比对哈希、体积与 ProductVersion；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
+8. 创建或更新固定标签 Release（`--latest=false`），上传 `latest.json`、zip、`Genshin-Go-Setup-<version>.exe` 与其 `.sha256`（`--clobber`）；提供 `source_commit` 时同时写并上传 `source-commit.txt`。
+9. **回读**：重新下载 `latest.json`，逐项比对 version/id/channel/published_at/url/sha256/size；再下载 zip 计算 SHA-256 与大小；再下载安装器与 `.sha256`，比对哈希、体积与 ProductVersion；有 `source-commit.txt` 时校验其内容；并确认仓库的 Latest Release 不是该标签。任一不一致即整批失败。
 10. 无论成功失败，最后一步用 `git checkout --` 恢复被临时改写的版本文件。
 
 构建前用 `Swatinem/rust-cache@v2`（`shared-key: app-release`）缓存仓库根 `target/`，同时覆盖 `scripts/build-agent.ps1` 的 `target/release` 与 `nsh package` 生成的 `.nsh/rust` 工作区（`target/describe`、`target/runner`）。缓存步骤在版本改写前，只保存依赖 crate；首次发布冷构建并上传缓存，之后同一工具链与 `Cargo.lock` 的发布命中缓存，版本号变化时工作区产物仍由 Cargo 重新编译，不会复用旧版本产物。
@@ -66,6 +68,15 @@ gh release list -R IannTao/genshin-go
 ```
 
 `genshin-db` 应仍是 Latest。
+
+## 体验版（`app-beta`）自动发布
+
+`.github/workflows/nightly.yml` 每日 03:00 CST（`0 19 * * *`）先解析版本，再通过 `app-release.yml` 的 `workflow_call` 入口复用同一套构建、安装器冒烟、发布与回读流水线；保留 `verify-data-packs` 校验资料包。`workflow_dispatch` 可传 `force=true` 强制重发。
+
+1. `resolve-beta` 读取 `app/latest.json`、`app-beta/latest.json` 与 `app-beta` Release 的 `source-commit.txt` 标记。
+2. 仅当 `main` HEAD 等于上次体验版发布的 `source-commit`、现有体验版版本严格高于稳定版且未 `force` 时跳过，不占用构建缓存；标记缺失（兼容旧体验版或手动发版）、有新提交，或稳定版追上/超过体验版时发布。
+3. 版本由 `scripts/resolve-app-beta-version.ps1`（复用 `scripts/semver.ps1` 的 `Get-NextAppBetaVersion`）推导为 `<next-patch>-beta.<yyyyMMdd>.<n>`：以稳定版 `major.minor.(patch+1)` 与现有体验版 `major.minor.patch` 的较高者为基线，日期取 Asia/Shanghai，`n` 在同一基线同一日期递增；候选必须严格高于 `app` 与现有 `app-beta`。`-SelfTest` 由 `scripts/check-windows.ps1` 的脚本离线测试运行。
+4. `publish-beta` 以 `contents: write` 调用同一 `app-release.yml`，自动复用 `shared-key: app-release` 构建缓存、release profile、包结构断言、`latest.json`、`--latest=false` 与含 `releases/latest` 断言及 `source-commit.txt` 回读；版本文件在结束时恢复。自动发布不抢占 `Latest`，`genshin-db` / `game-data` 保持 Latest。
 
 ## `latest.json` 格式（schema 1，未签名）
 
@@ -167,12 +178,13 @@ gh release list -R IannTao/genshin-go
 
 测试绝不真正安装：用临时目录，并设置 `GENSHIN_GO_APP_UPDATE_APPLY=noop`，此时只 `stage` 校验并丢弃，不执行 `finish`；`cargo test -p genshin-go-workbench --lib app_update` 还覆盖在临时目录内真实同批次替换主程序与字节码包、回滚恢复二者、改名半途失败完整恢复旧状态，以及损坏/缺字节码/版本或 id 错配/重复条目的归档拒绝。
 
-回环夹具覆盖成功下载（含中文说明）、Range 续传、资产被改、清单超时、版本不高于当前、清单损坏/字段缺失/通道不符、404/500，以及 zip 穿越路径在 stage 前拒绝；生产包不再携带全局 env 序列夹具，`scripts/check-windows.ps1` 启动的临时 `127.0.0.1` HTTP 夹具按「有效包 → 坏包 → 504 超时 → 已是最新」驱动端到端测试，失败文案由类型化错误映射生成。实机替换与回滚记录见 [validation/issue-158.md](validation/issue-158.md)，TSX 打包与自更新验证见 [validation/issue-245.md](validation/issue-245.md)。
+回环夹具覆盖成功下载（含中文说明）、Range 续传、资产被改、清单超时、版本不高于当前（含体验版远端低于当前版本时只报旧版本且不下载）、清单损坏/字段缺失/通道不符、404/500，以及 zip 穿越路径在 stage 前拒绝；生产包不再携带全局 env 序列夹具，`scripts/check-windows.ps1` 启动的临时 `127.0.0.1` HTTP 夹具按「有效包 → 坏包 → 504 超时 → 已是最新」和体验版旧清单驱动端到端测试，失败文案由类型化错误映射生成。实机替换与回滚记录见 [validation/issue-158.md](validation/issue-158.md)，TSX 打包与自更新验证见 [validation/issue-245.md](validation/issue-245.md)。
 
 ## 本地自检
 
 ```powershell
 ./scripts/check-static.ps1
+./scripts/resolve-app-beta-version.ps1 -SelfTest
 ./scripts/assert-app-package.ps1 -ZipPath <zip> -Version <version>
 ./scripts/write-app-manifest.ps1 -ZipPath <zip> -Version <version> -Channel beta -Notes (Get-Content docs/release-notes/app-beta.md -Raw) -OutputPath latest.json
 ./scripts/test-packaged-app.ps1 -AppDir <临时目录>/Genshin-Go

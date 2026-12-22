@@ -484,6 +484,18 @@ fn notes_preview(notes: Option<&str>) -> String {
     shown
 }
 
+#[cfg(target_os = "windows")]
+fn update_notes_preview(state: &crate::app_update::UpdateState) -> String {
+    if matches!(
+        state.phase,
+        UpdatePhase::Available | UpdatePhase::Downloading | UpdatePhase::Ready
+    ) {
+        notes_preview(state.notes.as_deref())
+    } else {
+        String::new()
+    }
+}
+
 fn update_snapshot(runtime: &SettingsRuntime) -> UpdateSnapshot {
     #[cfg(target_os = "windows")]
     if let Some(update) = runtime.update() {
@@ -495,7 +507,7 @@ fn update_snapshot(runtime: &SettingsRuntime) -> UpdateSnapshot {
             phase: phase_key(state.phase).to_owned(),
             status: update.status_text(),
             message: update.message().as_ref().map(bridge_notice),
-            notes_preview: notes_preview(state.notes.as_deref()),
+            notes_preview: update_notes_preview(&state),
             notes_expanded: update.notes_expanded(),
             skip_version: update_skip_version(&state),
             failure_requires_release: state.phase == UpdatePhase::Failed

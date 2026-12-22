@@ -106,6 +106,19 @@ pub(crate) enum InstallOutcome {
     Simulated,
 }
 
+/// How the last manifest version compares with the running version.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum VersionRelation {
+    /// The manifest version matches the running version.
+    #[default]
+    Same,
+    /// The manifest version is newer than the running version.
+    Newer,
+    /// The manifest version is older than the running version.
+    Older,
+}
+
 /// Persisted and in-memory application update state.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -128,6 +141,8 @@ pub(crate) struct UpdateState {
     pub failure_count: u32,
     /// Manifest version from the last successful check.
     pub version: Option<String>,
+    /// Comparison of the last manifest version with the running version.
+    pub version_relation: VersionRelation,
     /// Release notes from the last manifest.
     pub notes: Option<String>,
     /// Archive size from the last manifest.
@@ -403,13 +418,24 @@ impl AppUpdateConfig {
     }
 
     fn manifest_url(&self, channel: UpdateChannel) -> String {
-        self.manifest_override.clone().unwrap_or_else(|| {
-            match channel {
-                UpdateChannel::Stable => STABLE_MANIFEST_URL,
-                UpdateChannel::Beta => BETA_MANIFEST_URL,
+        if let Some(base) = &self.manifest_override {
+            if let Ok(mut url) = Url::parse(base) {
+                url.query_pairs_mut().append_pair(
+                    "channel",
+                    match channel {
+                        UpdateChannel::Stable => "stable",
+                        UpdateChannel::Beta => "beta",
+                    },
+                );
+                return url.to_string();
             }
-            .to_owned()
-        })
+            return base.clone();
+        }
+        match channel {
+            UpdateChannel::Stable => STABLE_MANIFEST_URL,
+            UpdateChannel::Beta => BETA_MANIFEST_URL,
+        }
+        .to_owned()
     }
 
     fn user_agent(&self) -> String {
@@ -526,11 +552,74 @@ impl AppUpdateService {
     }
 
     /// Checks immediately after the player switches update channels.
+    ///
+    /// Any check or download still running for the previous channel is
+    /// cancelled and allowed to settle before this channel's state is cleared
+    /// and the new check starts, so an old result can never land in the new
+    /// channel's session.
     pub(crate) async fn check_after_channel_switch(
         &self,
         channel: UpdateChannel,
     ) -> Result<CheckOutcome, UpdateError> {
-        self.check_now(channel).await
+        if !self.wait_until_idle().await {
+            return Ok(CheckOutcome::Busy);
+        }
+        self.clear_channel_state();
+        self.check(channel).await
+    }
+
+    async fn wait_until_idle(&self) -> bool {
+        const IDLE_WAIT: Duration = Duration::from_secs(30);
+        const IDLE_POLL: Duration = Duration::from_millis(10);
+        let deadline = Instant::now() + IDLE_WAIT;
+        while self.inner.busy.load(Ordering::SeqCst) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            let _ = self.cancel();
+            tokio::time::sleep(IDLE_POLL).await;
+        }
+        true
+    }
+
+    fn clear_channel_state(&self) {
+        let mut stale_path = None;
+        self.update_state(|state| {
+            state.skipped_version = None;
+            state.downloaded_version = None;
+            stale_path = state.downloaded_path.take();
+            state.sha256 = None;
+            state.downloaded_bytes = 0;
+        });
+        if let Some(path) = stale_path {
+            self.remove_stale_download(Path::new(&path));
+        }
+        self.remove_stale_parts();
+    }
+
+    fn remove_stale_download(&self, path: &Path) {
+        if path.parent() == Some(self.inner.updates_dir.as_path())
+            && path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    fn remove_stale_parts(&self) {
+        let Ok(entries) = fs::read_dir(&self.inner.updates_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.ends_with(".zip.part"))
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
 
     /// Replaces the installed app with the verified archive.
@@ -832,6 +921,7 @@ impl AppUpdateService {
             state.failure = None;
             state.message = None;
             state.version = None;
+            state.version_relation = VersionRelation::Same;
             state.notes = None;
             state.total_bytes = None;
             state.downloaded_bytes = 0;
@@ -913,6 +1003,13 @@ impl AppUpdateService {
 
         let version_text = manifest.version.to_string();
         let newer = manifest.version > self.inner.config.current_version;
+        let relation = if newer {
+            VersionRelation::Newer
+        } else if manifest.version < self.inner.config.current_version {
+            VersionRelation::Older
+        } else {
+            VersionRelation::Same
+        };
         let skipped = self.state().skipped_version.as_deref() == Some(version_text.as_str());
         self.update_state(|state| {
             state.last_check_at = Some(now);
@@ -925,6 +1022,7 @@ impl AppUpdateService {
                 UpdatePhase::UpToDate
             };
             state.version = Some(version_text.clone());
+            state.version_relation = relation;
             state.notes.clone_from(&manifest.notes);
             state.total_bytes = Some(manifest.asset.size);
             state.downloaded_bytes = 0;
@@ -1281,6 +1379,7 @@ impl AppUpdateService {
         }
         install::cleanup_rollbacks(&dir.join("rollback"));
         install::remove_stale_lock(&dir.join(".lock"));
+        let retained_download = self.state().downloaded_path;
         if let Ok(entries) = fs::read_dir(dir) {
             let now = u64::try_from(unix_now().max(0)).unwrap_or_default();
             for entry in entries.flatten() {
@@ -1295,6 +1394,19 @@ impl AppUpdateService {
                             .is_some_and(|extension| extension.eq_ignore_ascii_case("tmp"))
                 }) {
                     let _ = fs::remove_file(path);
+                    continue;
+                }
+                if name.is_some_and(|name| {
+                    std::path::Path::new(name)
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+                }) {
+                    let retained = retained_download
+                        .as_deref()
+                        .is_some_and(|stored| Path::new(stored).file_name() == path.file_name());
+                    if !retained {
+                        let _ = fs::remove_file(path);
+                    }
                     continue;
                 }
                 if !name.is_some_and(|name| name.ends_with(".zip.part")) {

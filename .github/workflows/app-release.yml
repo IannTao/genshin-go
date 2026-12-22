@@ -31,6 +31,31 @@ on:
         required: true
         type: string
         default: 'docs/release-notes/app-beta.md'
+      source_commit:
+        description: '可选：写入 source-commit.txt 的提交号'
+        required: false
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        description: '应用版本（semver）'
+        required: true
+        type: string
+      channel:
+        description: '更新通道'
+        required: true
+        type: string
+      notes_path:
+        description: '发布说明文件（仓库内相对路径）'
+        required: false
+        type: string
+        default: 'docs/release-notes/app-beta.md'
+      source_commit:
+        description: '可选：写入 source-commit.txt 的提交号'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -47,6 +72,7 @@ jobs:
       APP_VERSION: ${{ inputs.version }}
       APP_CHANNEL: ${{ inputs.channel }}
       APP_NOTES_PATH: ${{ inputs.notes_path }}
+      APP_SOURCE_COMMIT: ${{ inputs.source_commit }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -91,6 +117,9 @@ jobs:
           $notesPath = $env:APP_NOTES_PATH
           Assert-SemVer -Version $version
 
+          if ($channel -notin @('stable', 'beta')) {
+            throw "更新通道无效：$channel"
+          }
           if ($channel -eq 'stable' -and $version -match '-') {
             throw "稳定通道不能发布预发布版本：$version"
           }
@@ -272,7 +301,18 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "更新 Release $tag 说明失败（退出码 $LASTEXITCODE）" }
           }
 
-          gh release upload $tag '${{ steps.manifest.outputs.manifest }}' '${{ steps.package.outputs.zip }}' '${{ steps.installer.outputs.setup }}' '${{ steps.installer.outputs.checksum }}' --clobber
+          $assets = @(
+            '${{ steps.manifest.outputs.manifest }}',
+            '${{ steps.package.outputs.zip }}',
+            '${{ steps.installer.outputs.setup }}',
+            '${{ steps.installer.outputs.checksum }}'
+          )
+          if (-not [string]::IsNullOrWhiteSpace($env:APP_SOURCE_COMMIT)) {
+            $marker = Join-Path $env:RUNNER_TEMP 'source-commit.txt'
+            [IO.File]::WriteAllText($marker, $env:APP_SOURCE_COMMIT.Trim() + "`n", [Text.UTF8Encoding]::new($false))
+            $assets += $marker
+          }
+          & gh release upload $tag @assets --clobber
           if ($LASTEXITCODE -ne 0) { throw "上传 Release $tag 资产失败（退出码 $LASTEXITCODE）" }
 
       - name: Read back and verify
@@ -328,6 +368,23 @@ jobs:
           $latestTag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
           if ($LASTEXITCODE -ne 0) { throw '读取仓库 Latest Release 失败' }
           if ($latestTag.Trim() -eq $tag) { throw "Release $tag 不应成为 Latest" }
+
+          if (-not [string]::IsNullOrWhiteSpace($env:APP_SOURCE_COMMIT)) {
+            $markerFile = Join-Path $readback 'source-commit.txt'
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              gh release download $tag --pattern source-commit.txt --dir $readback --clobber 2>$null
+              if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $markerFile -PathType Leaf)) { break }
+              Start-Sleep -Seconds 10
+            }
+            if (-not (Test-Path -LiteralPath $markerFile -PathType Leaf)) {
+              throw "回读 source-commit.txt 失败：$tag"
+            }
+            $remoteCommit = (Get-Content -LiteralPath $markerFile -Raw -Encoding UTF8).Trim()
+            $expectedCommit = $env:APP_SOURCE_COMMIT.Trim()
+            if ($remoteCommit -ne $expectedCommit) {
+              throw "回读 source-commit 不一致：$remoteCommit != $expectedCommit"
+            }
+          }
 
           # The installer is a separate asset: it must be downloadable, match its
           # published checksum, and never replace the zip that latest.json names.

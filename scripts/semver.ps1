@@ -63,3 +63,85 @@ function Compare-SemVer([string]$Left, [string]$Right) {
     }
     return Compare-SemVerPrerelease $leftParts.Prerelease $rightParts.Prerelease
 }
+
+function Assert-SemVerDate([string]$Date) {
+    $parsed = [datetime]::MinValue
+    if ($Date -notmatch '^\d{8}$' -or -not [datetime]::TryParseExact(
+            $Date,
+            'yyyyMMdd',
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::None,
+            [ref]$parsed)) {
+        throw "日期不是有效的 yyyyMMdd：$Date"
+    }
+}
+
+# Derives the next beta version from the stable manifest and the previous beta
+# manifest: <next-patch>-beta.<yyyyMMdd>.<n>, strictly higher than both.
+function Get-NextAppBetaVersion {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$StableVersion,
+
+        [string]$BetaVersion,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Date
+    )
+
+    Assert-SemVer -Version $StableVersion -Label '稳定版版本'
+    if (-not [string]::IsNullOrWhiteSpace($BetaVersion)) {
+        Assert-SemVer -Version $BetaVersion -Label '体验版现有版本'
+    }
+    Assert-SemVerDate $Date
+
+    $stableParts = ConvertTo-SemVerParts $StableVersion
+    if ($stableParts.Prerelease -ne '') {
+        throw "稳定版版本不能是预发布版本：$StableVersion"
+    }
+
+    $targetBase = "$($stableParts.Major).$($stableParts.Minor).$($stableParts.Patch + 1)"
+    $targetDate = $Date
+    $sequence = [long]1
+
+    if (-not [string]::IsNullOrWhiteSpace($BetaVersion)) {
+        $betaParts = ConvertTo-SemVerParts $BetaVersion
+        $betaBase = "$($betaParts.Major).$($betaParts.Minor).$($betaParts.Patch)"
+        if ((Compare-SemVer -Left $betaBase -Right $targetBase) -gt 0) {
+            $targetBase = $betaBase
+        }
+        if ($betaBase -eq $targetBase) {
+            $match = [regex]::Match($betaParts.Prerelease, '^beta\.(?<date>\d{8})\.(?<seq>\d+)$')
+            if (-not $match.Success) {
+                throw "体验版现有版本格式无法推导递增序号：$BetaVersion"
+            }
+            $existingDate = $match.Groups['date'].Value
+            $existingSequence = [long]$match.Groups['seq'].Value
+            if ([string]::CompareOrdinal($existingDate, $targetDate) -gt 0) {
+                $targetDate = $existingDate
+                $sequence = $existingSequence + 1
+            } elseif ($existingDate -eq $targetDate) {
+                $sequence = $existingSequence + 1
+            }
+        }
+    }
+
+    $candidate = "$targetBase-beta.$targetDate.$sequence"
+    if (-not (Test-SemVer $candidate)) {
+        throw "推导出的体验版版本不是合法 semver：$candidate"
+    }
+    if ((Compare-SemVer -Left $candidate -Right $StableVersion) -le 0) {
+        throw "推导版本 $candidate 不高于稳定版版本 $StableVersion"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($BetaVersion)) {
+        while ((Compare-SemVer -Left $candidate -Right $BetaVersion) -le 0) {
+            $sequence += 1
+            if ($sequence -gt 999999) {
+                throw "无法推导严格高于 $BetaVersion 的体验版版本"
+            }
+            $candidate = "$targetBase-beta.$targetDate.$sequence"
+        }
+    }
+    return $candidate
+}
