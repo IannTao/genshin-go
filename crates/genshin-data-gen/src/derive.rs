@@ -38,10 +38,13 @@ enum KeyException {
 /// The complete exception table: official shared keys plus reviewed same-name
 /// variant families that `genshin-db` distinguishes through `dupealias`.
 ///
-/// The material block covers every upstream family whose entries share one
-/// display name but are distinct items. `genshin-db` publishes a `dupealias`
-/// such as `"Key Sigil 3"` for exactly these rows; the keys below are that
-/// alias run through [`derive_key`]. Without them the fail-closed gate would
+/// The material block covers upstream families whose entries share one display
+/// name but are distinct items. `genshin-db` publishes a `dupealias` such as
+/// `"Key Sigil 3"` for most of these rows; the keys below are that alias run
+/// through [`derive_key`]. A newly introduced duplicate that has no `dupealias`
+/// (such as the 7.3 `Festive Cheer` row) keeps the already shipped key on the
+/// older ID and registers an ID-suffixed fixed key for the new ID, matching
+/// [`material_variant_key`]. Without these entries the fail-closed gate would
 /// reject the family, and inventing a suffix from rarity or region would
 /// silently change whenever upstream reorders the variants.
 const EXCEPTIONS: &[KeyException] = &[
@@ -56,6 +59,40 @@ const EXCEPTIONS: &[KeyException] = &[
     KeyException::Material {
         id: 202,
         key: "Mora",
+    },
+    // 7.3 adds second/third same-name variants after older IDs already shipped
+    // with the unsuffixed key. Keep every existing key stable and give only
+    // the newly added IDs traceable ID-suffixed fixed keys instead of re-keying
+    // the existing entries through the duplicate-base allowlist.
+    // "Festive Cheer": ID 402 already keys as `FestiveCheer`; ID 408 is new.
+    KeyException::Material {
+        id: 408,
+        key: "FestiveCheer408",
+    },
+    // "Happy Days": ID 318203 already keys as `HappyDays`; ID 318221 is new.
+    KeyException::Material {
+        id: 318_221,
+        key: "HappyDays318221",
+    },
+    // "Linnea": ID 4130 already keys as `Linnea`; the three TCG card faces
+    // (platinum, normal, golden) are new.
+    KeyException::Material {
+        id: 326_148,
+        key: "Linnea326148",
+    },
+    KeyException::Material {
+        id: 330_148,
+        key: "Linnea330148",
+    },
+    KeyException::Material {
+        id: 334_148,
+        key: "Linnea334148",
+    },
+    // "Ready and Relaxed": ID 318205 already keys as `ReadyAndRelaxed`;
+    // ID 318224 is new.
+    KeyException::Material {
+        id: 318_224,
+        key: "ReadyAndRelaxed318224",
     },
     // Enkanomiya Key Sigils: five consumables all named "Key Sigil".
     KeyException::Material {
@@ -307,6 +344,30 @@ mod tests {
         assert_eq!(character_key("Aether"), "Traveler");
         assert_eq!(character_key("Lumine"), "Traveler");
         assert_eq!(character_key("Hu Tao"), "HuTao");
+    }
+
+    #[test]
+    fn festive_cheer_keeps_the_existing_key_and_fixes_the_new_variant() {
+        assert_eq!(material_key(402, "Festive Cheer"), "FestiveCheer");
+        assert_eq!(material_key(408, "Festive Cheer"), "FestiveCheer408");
+    }
+
+    #[test]
+    fn late_same_name_variants_keep_existing_keys_and_fix_only_new_ids() {
+        assert_eq!(material_key(318_203, "Happy Days"), "HappyDays");
+        assert_eq!(material_key(318_221, "Happy Days"), "HappyDays318221");
+        assert_eq!(material_key(4130, "Linnea"), "Linnea");
+        assert_eq!(material_key(326_148, "Linnea"), "Linnea326148");
+        assert_eq!(material_key(330_148, "Linnea"), "Linnea330148");
+        assert_eq!(material_key(334_148, "Linnea"), "Linnea334148");
+        assert_eq!(
+            material_key(318_205, "Ready and Relaxed"),
+            "ReadyAndRelaxed"
+        );
+        assert_eq!(
+            material_key(318_224, "Ready and Relaxed"),
+            "ReadyAndRelaxed318224"
+        );
     }
 
     #[test]

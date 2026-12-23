@@ -86,7 +86,7 @@ cargo run -p genshin-data-gen -- fetch `
 
 1. **检测更新**：读取 `assets/game-data-v2.json` 与 `assets/encyclopedia-v3.json` 头部记录的 `gameVersion` 与 `sourceRevision`（`animeGameData@<sha>;genshinDb@<sha>;snapMetadata@<sha>`），再用 `git ls-remote <上游> HEAD` 对比三个上游默认分支 HEAD：`DimbreathBot/AnimeGameData`、`SnapHutaoRemasteringProject/Snap.Metadata` 与 `theBowja/genshin-db`。
 2. **无更新直接结束更新阶段**：三个 SHA 全部与仓库记录一致时不构建、不克隆、不产生提交；但仍会执行下文第 5 步的 Release 资产核对，因此也能自动修复历史上“已提交 `assets/` 但漏发资产”（例如缺少 `.deflate`）的漂移。
-3. **有更新时重新生成**：脚本 `scripts/update-game-data.ps1` 用 blobless + sparse checkout 只检出生成器需要的路径（AnimeGameData 的 `ExcelBinOutput` 必要文件与四个 CHS/EN TextMap，Snap.Metadata 的 `Genshin/CHS` 与所需 `Genshin/EN` 文件，genshin-db 的 12 类简中/英文资料及 `stats`、`version`），避免下载上游仓库中与生成无关的数 GB 资源。随后以 `cargo build --locked --release -p genshin-data-gen` 构建，并用当前 `assets` 的 `gameVersion` 与当前 UTC `generatedAt` 依次运行 `build` → `verify --repository` → `pack` → `verify --dist --release-minimums`（不读取观测枢快照）。
+3. **有更新时重新生成**：脚本 `scripts/update-game-data.ps1` 用 blobless + sparse checkout 只检出生成器需要的路径（AnimeGameData 的 `ExcelBinOutput` 必要文件与四个 CHS/EN TextMap，Snap.Metadata 的 `Genshin/CHS` 与所需 `Genshin/EN` 文件，genshin-db 的 12 类简中/英文资料及 `stats`、`version`），避免下载上游仓库中与生成无关的数 GB 资源。随后以 `cargo build --locked --release -p genshin-data-gen` 构建；`gameVersion` 默认从 `genshin-db` 的 `src/data/version/*.json` 自动识别最高 `major.minor`（可用 `-GameVersion` 显式覆盖），`generatedAt` 取当前 UTC，依次运行 `build` → `verify --repository` → `pack` → `verify --dist --release-minimums`（不读取观测枢快照）。
 4. **提交与推送**：将四个 `dist/` 产物复制到 `assets/`；只有 `git diff` 确认内容实际变化时才用 `github-actions[bot]` 身份提交到 `main`（提交信息包含上游旧/新 SHA、`gameVersion`、`generatedAt` 与四个产物的字节数/SHA-256）。推送前 `fetch` + `rebase origin/main`，推送失败最多重试 3 次；rebase 冲突、校验失败或推送失败都会中止并以非零退出码使工作流失败。同一时间只运行一个更新任务（`concurrency.group = update-game-data`）。工作流拥有 `contents: write` 权限，通过仓库默认 `GITHUB_TOKEN` 直接推送到 `main`。
 5. **自动发布版本化 Release 资产**：推送成功之后（以及上游无更新或生成产物与现有 `assets/` 一致时），`scripts/update-game-data.ps1` 调用 `Sync-ReleaseAssets` 核对两个固定标签 Release 的版本化资产与仓库 `assets/` 的 SHA-256：
    - `genshin-db`：`encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate`；
@@ -192,10 +192,11 @@ dist/
 - 显式例外表（`src/derive.rs` 的 `EXCEPTIONS`）登记官方共用键与同名变体：
   - 空/荧共享 `Traveler`；摩拉固定 `Mora`；
   - Enkanomiya 五种「键纹」共享英文名 `Key Sigil`，按 genshin-db 的 `dupealias` 固定为 `KeySigil0`…`KeySigil4`（ID 100934–100938）；
+  - 新版本新增同名变体但旧 ID 已发布无后缀键时（7.3 的 `FestiveCheer` ID 402/408、`HappyDays` ID 318203/318221、`Linnea` ID 4130 与 326148/330148/334148、`ReadyAndRelaxed` ID 318205/318224），保留旧 ID 的既有键，只在例外表为新 ID 登记 `material_variant_key` 风格的固定键（如 `FestiveCheer408`）；
   - 生日蛋糕 `CakeForTraveler0`…`6`、恒月/虹月/霜月印磐 `EvermoonSeal0`…`2`、`IrismoonSeal0`…`2`、`FrostMoonSeal0`…`2`；
   - 剧情武器「一心传」名刀 `PrizedIsshinBlade0`…`2`（ID 11419–11421）。
 - 材料英文名缺失（或名称无 ASCII 字符）时使用稳定合成键 `VirtualMaterial<内部 ID>`，并在 `reports/coverage.json` 逐条记录；不编造英文名。
-- 材料英文名被多个内部 ID 共享时，只有基键出现在 `src/material_collision_allowlist.rs` 的已审阅清单中才追加内部 ID（`material_variant_key`），例如 `AncientIronCoin145`、`AncientIronCoin168`、TCG 卡面 `HuTao326037`。清单按 7.2 三源全量生成；新增基键必须先审阅上游条目并登记，否则 `build` 仍以 `GOOD 键碰撞` 失败。登记步骤：先让 `build` 报出冲突键与两个 ID，确认它们确实是不同物品后，把 `derive_key` 后的基键名追加到清单。
+- 材料英文名被多个内部 ID 共享时，只有基键出现在 `src/material_collision_allowlist.rs` 的已审阅清单中才追加内部 ID（`material_variant_key`），例如 `AncientIronCoin145`、`AncientIronCoin168`、TCG 卡面 `HuTao326037`。清单由 7.2 三源全量生成并随 7.3 新同名家族扩展；新增基键必须先审阅上游条目并登记，否则 `build` 仍以 `GOOD 键碰撞` 失败。登记步骤：先让 `build` 报出冲突键与多个 ID，确认它们确实是不同物品；若所有 ID 都是新条目，把 `derive_key` 后的基键名追加到清单，若其中已有旧条目发布过无后缀键，则保留旧键并只在 `derive.rs` 例外表为新 ID 登记固定键。
 - 角色、武器、圣遗物与其他领域不做 ID 后缀兜底：未登记撞键一律 fail-closed。唯一例外是显式登记的重复行（空/荧与版本旅行者、Ineffa/Columbina 的 1009xxx 测试行、无独立 genshin-db 条目的 11429/11506），以及没有天赋/命座库的奇偶人偶 10000117/10000118；它们会跳过并写入覆盖率报告。
 - 冲突错误固定输出「冲突键 + 两个来源 + 两个内部 ID + 建议修复」，不静默覆盖。
 

@@ -2,10 +2,14 @@
 //! several internal IDs.
 //!
 //! Generated from the 7.2 upstream merge (`AnimeGameData` `CNRELWin7.2.0`,
-//! `Snap.Metadata` `5acafba`, `genshin-db` `8e5badd`). A base key in this list is
-//! disambiguated by appending the internal ID (`material_variant_key`); a
-//! collision whose base key is missing still fails closed. Append names here
-//! only after reviewing the new upstream rows.
+//! `Snap.Metadata` `5acafba`, `genshin-db` `8e5badd`) and extended from the 7.3
+//! upstream merge (`AnimeGameData` `69b2f47`, `Snap.Metadata` `2aec653`,
+//! `genshin-db` `9388a11`) for new same-name families that have no shipped
+//! unsuffixed key. A base key in this list is disambiguated by appending the
+//! internal ID (`material_variant_key`); a collision whose base key is missing
+//! still fails closed. Append names here only after reviewing the new upstream
+//! rows; if an older ID already shipped under the unsuffixed key, register only
+//! the new IDs in `derive.rs` instead so existing keys never change.
 
 pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "ABagOfMora",
@@ -51,6 +55,7 @@ pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "AnAdventureThroughTheMorningMist",
     "ANamelessAdventurersNotes",
     "AnAncientSacrificeOfSacredBrocade",
+    "AnastasyasStellaFortuna",
     "AncientCourtyard",
     "AncientEngravings",
     "AncientHandwriting",
@@ -207,6 +212,7 @@ pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "DanceVestmentsBillowLikeRainbowJade",
     "DandelionSeed",
     "DangoMilk",
+    "DanicasStellaFortuna",
     "DarkShatteringFlame",
     "DatesMedalOfRecognition",
     "DawnsReturn",
@@ -270,6 +276,7 @@ pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "ElementalTransfigurationAquabreezeBlessing",
     "ElementalTransfigurationBloomBlessing",
     "ElementalTransfigurationBurningBlessing",
+    "ElementalTransfigurationFrozenBlessing",
     "ElementalTransfigurationLavaBlessing",
     "ElementalTransfigurationOverloadBlessing",
     "ElementalTransfigurationRimegrassBlessing",
@@ -581,6 +588,7 @@ pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "MarechausseeHunterJudgmentDayCharacterAlbum",
     "MaskOfMemories",
     "MaskOfSolitudeBasalt",
+    "MasterAdventurer",
     "MasterOfWeaponry",
     "MastersOfTheNightWind",
     "MasterZhang",
@@ -611,6 +619,7 @@ pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "Moonpiercer",
     "MoonPrayerCandyFromColumbina",
     "MoonsignAscendantGleam",
+    "MorozovasNotes",
     "Mualani",
     "MualanisStellaFortuna",
     "MuningsNote",
@@ -903,6 +912,7 @@ pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "TheBoarPrincess",
     "TheBurdenOfCreativeGenius",
     "TheDockhandsAssistant",
+    "TheEyeOfIbniBelum",
     "TheFiveKasensSplendorSumizome",
     "TheIsleOfDarklingClouds",
     "TheLegendOfVennessa",
@@ -941,6 +951,7 @@ pub(crate) const DUPLICATE_MATERIAL_BASE_KEYS: &[&str] = &[
     "Timmie",
     "TomeOfTheEternalFlow",
     "TossUp",
+    "ToTheMoon",
     "TourOfTepeilhuitl",
     "ToWardWeakness",
     "TrailsAmidstTheForestFog",

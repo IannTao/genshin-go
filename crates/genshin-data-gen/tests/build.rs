@@ -570,6 +570,73 @@ fn key_sigil_family_uses_distinct_official_keys() {
 }
 
 #[test]
+fn festive_cheer_family_keeps_existing_key_and_fixes_the_new_variant() {
+    let source = temp_root("festive-cheer-source");
+    copy_dir(&fixture("anime"), &source);
+    append_array_rows(
+        &source.join("ExcelBinOutput/MaterialExcelConfigData.json"),
+        &[
+            serde_json::json!({
+                "id": 402,
+                "nameTextMapHash": 7_301,
+                "descTextMapHash": 7_311,
+                "rankLevel": 3,
+                "itemType": "ITEM_VIRTUAL",
+                "icon": "UI_ItemIcon_402"
+            }),
+            serde_json::json!({
+                "id": 408,
+                "nameTextMapHash": 7_302,
+                "descTextMapHash": 7_312,
+                "rankLevel": 3,
+                "itemType": "ITEM_VIRTUAL",
+                "icon": "UI_ItemIcon_408"
+            }),
+        ],
+    );
+    append_text_entries(
+        &source.join("TextMap/TextMapCHS.json"),
+        &[
+            ("7301".to_owned(), "庆典氛围".to_owned()),
+            ("7302".to_owned(), "庆典氛围".to_owned()),
+            ("7311".to_owned(), "旧版活动氛围。".to_owned()),
+            ("7312".to_owned(), "新版活动氛围。".to_owned()),
+        ],
+    );
+    append_text_entries(
+        &source.join("TextMap/TextMapEN.json"),
+        &[
+            ("7301".to_owned(), "Festive Cheer".to_owned()),
+            ("7302".to_owned(), "Festive Cheer".to_owned()),
+            ("7311".to_owned(), "Older event cheer.".to_owned()),
+            ("7312".to_owned(), "Newer event cheer.".to_owned()),
+        ],
+    );
+
+    let output = temp_root("festive-cheer-output");
+    let mut build_options = options(&output);
+    build_options.anime_game_data = source;
+    build(&build_options).expect("Festive Cheer family builds");
+
+    let materials = read_json(&output.join("locales/zh-CN/materials.json"));
+    let keys: BTreeMap<u64, String> = materials["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .filter_map(|entry| {
+            let id = entry["id"].as_u64()?;
+            if id == 402 || id == 408 {
+                Some((id, entry["key"].as_str()?.to_owned()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(keys.get(&402).map(String::as_str), Some("FestiveCheer"));
+    assert_eq!(keys.get(&408).map(String::as_str), Some("FestiveCheer408"));
+}
+
+#[test]
 fn unregistered_material_name_collision_still_fails_closed() {
     let source = temp_root("material-collision-source");
     copy_dir(&fixture("anime"), &source);

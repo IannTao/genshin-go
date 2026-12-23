@@ -30,7 +30,8 @@
     创建本地提交但不 fetch/rebase/push，并跳过 Release 资产核对与发布；仅用于本地演练。
 
 .PARAMETER GameVersion
-    写入产物的 gameVersion；默认沿用 assets/game-data-v2.json 的当前值。
+    写入产物的 gameVersion（major.minor）；默认从 genshin-db 的 src/data/version/*.json
+    自动识别最高版本，不再沿用 assets/game-data-v2.json 的旧值。
 
 .PARAMETER GeneratedAt
     写入产物的 generatedAt（RFC3339 UTC 秒精度）；默认当前 UTC 时间。
@@ -252,6 +253,67 @@ function Get-AssetHeader {
         GeneratedAt = $match.Groups[5].Value
         Revisions = ConvertFrom-SourceRevision $match.Groups[4].Value
     }
+}
+
+function Get-UpstreamGameVersion {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$GenshinDbPath
+    )
+
+    $versionDirectory = Join-Path $GenshinDbPath 'src' 'data' 'version'
+    if (-not (Test-Path -LiteralPath $versionDirectory -PathType Container)) {
+        throw "genshin-db 缺少版本元数据目录：$versionDirectory"
+    }
+    $files = @(Get-ChildItem -LiteralPath $versionDirectory -Filter '*.json' -File | Sort-Object Name)
+    if ($files.Count -eq 0) {
+        throw "genshin-db 版本元数据目录为空：$versionDirectory"
+    }
+    $best = $null
+    foreach ($file in $files) {
+        $document = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) |
+            ConvertFrom-Json -AsHashtable
+        if ($document -isnot [System.Collections.IDictionary]) { continue }
+        foreach ($value in $document.Values) {
+            if ($value -isnot [string]) { continue }
+            $match = [regex]::Match($value.Trim(), '^(\d+)\.(\d+)$')
+            if (-not $match.Success) { continue }
+            $candidate = [pscustomobject]@{
+                Text = $match.Value
+                Major = [int]$match.Groups[1].Value
+                Minor = [int]$match.Groups[2].Value
+            }
+            if ($null -eq $best -or $candidate.Major -gt $best.Major -or
+                ($candidate.Major -eq $best.Major -and $candidate.Minor -gt $best.Minor)) {
+                $best = $candidate
+            }
+        }
+    }
+    if ($null -eq $best) {
+        throw "genshin-db 版本文件未提供任何 major.minor 版本号：$versionDirectory"
+    }
+    return $best.Text
+}
+
+function Resolve-GameVersion {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()]
+        [string]$Requested = '',
+        [Parameter(Mandatory)]
+        [string]$GenshinDbPath
+    )
+
+    $resolved = if ([string]::IsNullOrWhiteSpace($Requested)) {
+        Get-UpstreamGameVersion -GenshinDbPath $GenshinDbPath
+    } else {
+        $Requested.Trim()
+    }
+    if ($resolved -notmatch '^\d+\.\d+$') {
+        throw "gameVersion 格式非法（应为 major.minor）：$resolved"
+    }
+    return $resolved
 }
 
 function Get-UpstreamHead {
@@ -635,6 +697,47 @@ function Invoke-SelfTest {
             Get-AssetHeader (Join-Path $work 'missing.json')
         } '缺失资产文件应被拒绝'
 
+        $fakeDb = Join-Path $work 'genshin-db'
+        $fakeVersionDir = Join-Path $fakeDb 'src/data/version'
+        New-Item -ItemType Directory -Path $fakeVersionDir -Force | Out-Null
+        $utf8 = [Text.UTF8Encoding]::new($false)
+        [IO.File]::WriteAllText(
+            (Join-Path $fakeVersionDir 'characters.json'),
+            '{"a":"7.2","b":"7.3","c":"1.0"}',
+            $utf8
+        )
+        [IO.File]::WriteAllText(
+            (Join-Path $fakeVersionDir 'materials.json'),
+            '{"x":"7.3","y":"","z":{"nested":"9.9"}}',
+            $utf8
+        )
+        if ((Get-UpstreamGameVersion -GenshinDbPath $fakeDb) -ne '7.3') {
+            throw '自测失败：应从 genshin-db 版本元数据识别最高 major.minor 版本 7.3'
+        }
+        if ((Resolve-GameVersion -GenshinDbPath $fakeDb) -ne '7.3') {
+            throw '自测失败：未显式指定 gameVersion 时应自动识别为 7.3'
+        }
+        if ((Resolve-GameVersion -Requested ' 7.2 ' -GenshinDbPath $fakeDb) -ne '7.2') {
+            throw '自测失败：显式 -GameVersion 应覆盖自动识别结果'
+        }
+        Assert-SelfTestRejects {
+            Resolve-GameVersion -Requested '7' -GenshinDbPath $fakeDb
+        } '非法 gameVersion 应被拒绝'
+        Assert-SelfTestRejects {
+            Get-UpstreamGameVersion -GenshinDbPath (Join-Path $work 'missing-db')
+        } '缺少 genshin-db 版本目录应被拒绝'
+        $emptyDb = Join-Path $work 'empty-db'
+        $emptyVersionDir = Join-Path $emptyDb 'src/data/version'
+        New-Item -ItemType Directory -Path $emptyVersionDir -Force | Out-Null
+        [IO.File]::WriteAllText(
+            (Join-Path $emptyVersionDir 'characters.json'),
+            '{"a":""}',
+            $utf8
+        )
+        Assert-SelfTestRejects {
+            Get-UpstreamGameVersion -GenshinDbPath $emptyDb
+        } '版本文件没有合法 major.minor 时应被拒绝'
+
         $latest = @{
             animeGameData = $shaD
             genshinDb = $shaB
@@ -790,7 +893,7 @@ function Invoke-SelfTest {
             Remove-Item -LiteralPath $work -Recurse -Force
         }
     }
-    Write-Host '自测通过：sourceRevision 解析、资产头部读取、上游变更比较、Release 资产核对与自动发布编排（离线 stub）。'
+    Write-Host '自测通过：sourceRevision 解析、资产头部读取、gameVersion 自动识别、上游变更比较、Release 资产核对与自动发布编排（离线 stub）。'
 }
 
 if ($SelfTest) {
@@ -853,13 +956,9 @@ if ($CheckOnly) {
     return
 }
 
-$resolvedGameVersion = if ([string]::IsNullOrWhiteSpace($GameVersion)) {
-    $gameDataHeader.GameVersion
-} else {
-    $GameVersion.Trim()
-}
-if ($resolvedGameVersion -notmatch '^\d+\.\d+$') {
-    throw "gameVersion 格式非法（应为 major.minor）：$resolvedGameVersion"
+if (-not [string]::IsNullOrWhiteSpace($GameVersion) -and
+    $GameVersion.Trim() -notmatch '^\d+\.\d+$') {
+    throw "gameVersion 格式非法（应为 major.minor）：$($GameVersion.Trim())"
 }
 $resolvedGeneratedAt = if ([string]::IsNullOrWhiteSpace($GeneratedAt)) {
     [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
@@ -891,6 +990,10 @@ try {
         Write-Host '检出后的上游 HEAD 与仓库记录一致：跳过生成与提交。'
         return
     }
+
+    $resolvedGameVersion = Resolve-GameVersion -Requested $GameVersion `
+        -GenshinDbPath (Join-Path $workRoot 'genshin-db')
+    Write-Host "识别 gameVersion：$resolvedGameVersion"
 
     Push-Location $repository
     try {
