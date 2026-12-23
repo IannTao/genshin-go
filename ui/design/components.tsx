@@ -395,21 +395,21 @@ function badgeColors(tone: BadgeTone) {
   const c = p();
   switch (tone) {
     case "accent":
-      return { background: c.navActiveBg, foreground: c.navActiveInk };
+      return { background: c.navActiveBg, border: c.border, foreground: c.navActiveInk };
     case "positive":
-      return { background: c.positiveBadgeBg, foreground: c.positiveBadgeInk };
+      return { background: c.positiveBadgeBg, border: c.border, foreground: c.positiveBadgeInk };
     case "negative":
-      return { background: c.negativeBadgeBg, foreground: c.negativeBadgeInk };
+      return { background: c.negativeBadgeBg, border: c.border, foreground: c.negativeBadgeInk };
     case "info":
-      return { background: c.infoBadgeBg, foreground: c.infoBadgeInk };
+      return { background: c.infoBadgeBg, border: c.infoBorder, foreground: c.infoBadgeInk };
     case "warning":
-      return { background: c.warningBadgeBg, foreground: c.warningBadgeInk };
+      return { background: c.warningBadgeBg, border: c.warningBorder, foreground: c.warningBadgeInk };
     case "highlight":
-      return { background: c.highlightBadgeBg, foreground: c.highlightBadgeInk };
+      return { background: c.highlightBadgeBg, border: c.border, foreground: c.highlightBadgeInk };
     case "danger":
-      return { background: c.dangerBg, foreground: c.dangerInk };
+      return { background: c.dangerBg, border: c.dangerBorder, foreground: c.dangerInk };
     default:
-      return { background: c.subtleBadgeBg, foreground: c.mutedInk };
+      return { background: c.subtleBadgeBg, border: c.border, foreground: c.mutedInk };
   }
 }
 
@@ -420,7 +420,7 @@ export function PillBadge(props: {
   testID?: string;
   textTestID?: string;
 }) {
-  const colors = badgeColors(props.tone ?? "neutral");
+  const colors = () => badgeColors(props.tone ?? "neutral");
   return (
     <View
       testID={props.testID}
@@ -428,12 +428,14 @@ export function PillBadge(props: {
         borderRadius: RADIUS_CAPSULE,
         paddingHorizontal: SPACE_2,
         paddingVertical: 2,
-        backgroundColor: colors.background,
+        borderWidth: 1,
+        borderColor: colors().border,
+        backgroundColor: colors().background,
       }}
     >
       <Text
         testID={props.textTestID}
-        style={{ fontSize: META, fontWeight: "600", color: colors.foreground }}
+        style={{ fontSize: META, fontWeight: "600", color: colors().foreground }}
       >
         {props.label}
       </Text>
@@ -443,13 +445,14 @@ export function PillBadge(props: {
 
 /** Capsule rarity badge using the shared five/four/other rarity tokens. */
 export function RarityBadge(props: { rarity: number; testID?: string }) {
-  const c = p();
-  const colors =
-    props.rarity >= 5
+  const colors = () => {
+    const c = p();
+    return props.rarity >= 5
       ? { background: c.rarityFiveBg, foreground: c.rarityFiveInk }
       : props.rarity === 4
         ? { background: c.rarityFourBg, foreground: c.rarityFourInk }
         : { background: c.rarityOtherBg, foreground: c.rarityOtherInk };
+  };
   return (
     <View
       testID={props.testID}
@@ -458,14 +461,14 @@ export function RarityBadge(props: { rarity: number; testID?: string }) {
         borderRadius: RADIUS_CAPSULE,
         paddingHorizontal: SPACE_2,
         paddingVertical: 2,
-        backgroundColor: colors.background,
+        backgroundColor: colors().background,
       }}
     >
       <Text
         style={{
           fontSize: META,
           fontWeight: "600",
-          color: colors.foreground,
+          color: colors().foreground,
           fontVariant: ["tabular-nums"],
         }}
       >
@@ -486,7 +489,7 @@ export function AlertBanner(props: {
   message: string;
   testID?: string;
 }) {
-  const colors = alertColors(p(), props.tone);
+  const colors = () => alertColors(p(), props.tone);
   return (
     <View
       testID={props.testID}
@@ -499,8 +502,8 @@ export function AlertBanner(props: {
         paddingVertical: SPACE_2,
         borderRadius: RADIUS_CONTROL,
         borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.background,
+        borderColor: colors().border,
+        backgroundColor: colors().background,
         minWidth: 0,
       }}
     >
@@ -512,16 +515,16 @@ export function AlertBanner(props: {
               ? ICON_CHECK_CIRCLE
               : ICON_INFO
         }
-        color={colors.foreground}
+        color={colors().foreground}
         size={ICON_MEDIUM}
       />
       <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
         {props.title ? (
-          <Text style={{ fontSize: BODY, fontWeight: "600", color: colors.foreground }}>
+          <Text style={{ fontSize: BODY, fontWeight: "600", color: colors().foreground }}>
             {props.title}
           </Text>
         ) : null}
-        <Text style={{ fontSize: BODY, color: colors.foreground }}>{props.message}</Text>
+        <Text style={{ fontSize: BODY, color: colors().foreground }}>{props.message}</Text>
       </View>
     </View>
   );

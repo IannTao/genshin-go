@@ -3,6 +3,7 @@
 // (`nsh.json` "root").
 import { expect, open, test } from "nsh/test";
 import { platform } from "process";
+import { DARK, LIGHT, type Palette } from "./ui/design/tokens";
 
 const windowsTest = platform === "windows" ? test : test.skip;
 
@@ -2381,3 +2382,145 @@ windowsTest("syncs wish records from the local game cache with progress, cancel,
   expect(allText).not.toContain("fixture-wish-token");
   expect(allText).not.toContain("authkey");
 }, 60000);
+
+function channelLuminance(hex: string): number {
+  const value = hex.replace("#", "");
+  const channels = [0, 2, 4].map((index) => {
+    const channel = parseInt(value.slice(index, index + 2), 16) / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : Math.pow((channel + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const a = channelLuminance(foreground);
+  const b = channelLuminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+test("light palette separates surface, paper, card and border planes without weakening text contrast", () => {
+  expect(contrastRatio(LIGHT.card, LIGHT.paper)).toBeGreaterThanOrEqual(1.08);
+  expect(contrastRatio(LIGHT.paper, LIGHT.surface)).toBeGreaterThanOrEqual(1.06);
+  expect(contrastRatio(LIGHT.card, LIGHT.surface)).toBeGreaterThanOrEqual(1.15);
+  expect(contrastRatio(LIGHT.border, LIGHT.card)).toBeGreaterThanOrEqual(1.4);
+  expect(contrastRatio(LIGHT.border, LIGHT.paper)).toBeGreaterThanOrEqual(1.3);
+  expect(contrastRatio(LIGHT.control, LIGHT.card)).toBeGreaterThanOrEqual(1.2);
+  expect(contrastRatio(LIGHT.ink, LIGHT.surface)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(LIGHT.bodyInk, LIGHT.surface)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(LIGHT.mutedInk, LIGHT.surface)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(LIGHT.mutedInk, LIGHT.control)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(LIGHT.accent, LIGHT.progressTrack)).toBeGreaterThanOrEqual(3.0);
+  // Dark theme stays unchanged and keeps its established hairlines and planes.
+  expect(contrastRatio(DARK.border, DARK.card)).toBeGreaterThanOrEqual(1.5);
+  expect(contrastRatio(DARK.card, DARK.surface)).toBeGreaterThanOrEqual(1.03);
+  expect(contrastRatio(DARK.mutedInk, DARK.control)).toBeGreaterThanOrEqual(4.5);
+});
+
+type BadgeExpectation = {
+  background: string;
+  border: string;
+  foreground: string;
+};
+
+function badgeExpectations(palette: Palette): Record<string, BadgeExpectation> {
+  return {
+    neutral: { background: palette.subtleBadgeBg, border: palette.border, foreground: palette.mutedInk },
+    accent: { background: palette.navActiveBg, border: palette.border, foreground: palette.navActiveInk },
+    positive: { background: palette.positiveBadgeBg, border: palette.border, foreground: palette.positiveBadgeInk },
+    negative: { background: palette.negativeBadgeBg, border: palette.border, foreground: palette.negativeBadgeInk },
+    info: { background: palette.infoBadgeBg, border: palette.infoBorder, foreground: palette.infoBadgeInk },
+    warning: { background: palette.warningBadgeBg, border: palette.warningBorder, foreground: palette.warningBadgeInk },
+    highlight: { background: palette.highlightBadgeBg, border: palette.border, foreground: palette.highlightBadgeInk },
+    danger: { background: palette.dangerBg, border: palette.dangerBorder, foreground: palette.dangerInk },
+  };
+}
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
+
+function expectProbePillStyles(
+  app: TestApp,
+  palette: Palette,
+  scheme: "light" | "dark",
+) {
+  const expectations = badgeExpectations(palette);
+  for (const [tone, expected] of Object.entries(expectations)) {
+    const viewStyle = app.viewStyle(`id:badge-pill-${tone}`);
+    const textStyle = app.spanStyle(`id:badge-pill-${tone} >> text:${tone}`);
+    expect(viewStyle?.backgroundColor?.toLowerCase()).toBe(resolvedColor(expected.background));
+    expect(viewStyle?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+    ]);
+    expect(textStyle?.color?.toLowerCase()).toBe(resolvedColor(expected.foreground));
+    const lum = channelLuminance(expected.background);
+    expect(lum).toBeGreaterThan(scheme === "light" ? 0.6 : 0);
+    expect(lum).toBeLessThan(scheme === "light" ? 1 : 0.15);
+    expect(contrastRatio(expected.foreground, expected.background)).toBeGreaterThanOrEqual(4.5);
+  }
+  const rarityFive = app.viewStyle("id:badge-rarity-5");
+  const rarityFour = app.viewStyle("id:badge-rarity-4");
+  const rarityThree = app.viewStyle("id:badge-rarity-3");
+  expect(rarityFive?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.rarityFiveBg));
+  expect(app.spanStyle("id:badge-rarity-5 >> text:5 星")?.color?.toLowerCase()).toBe(
+    resolvedColor(palette.rarityFiveInk),
+  );
+  expect(rarityFour?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.rarityFourBg));
+  expect(app.spanStyle("id:badge-rarity-4 >> text:4 星")?.color?.toLowerCase()).toBe(
+    resolvedColor(palette.rarityFourInk),
+  );
+  expect(rarityThree?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.rarityOtherBg));
+  expect(app.spanStyle("id:badge-rarity-3 >> text:3 星")?.color?.toLowerCase()).toBe(
+    resolvedColor(palette.rarityOtherInk),
+  );
+  const alertWarning = app.viewStyle("id:badge-alert-warning");
+  const alertNeutral = app.viewStyle("id:badge-alert-neutral");
+  expect(alertWarning?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.warningBg));
+  expect(alertWarning?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+    resolvedColor(palette.warningBorder),
+    resolvedColor(palette.warningBorder),
+    resolvedColor(palette.warningBorder),
+    resolvedColor(palette.warningBorder),
+  ]);
+  expect(alertNeutral?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.infoBadgeBg));
+  expect(alertNeutral?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+    resolvedColor(palette.infoBorder),
+    resolvedColor(palette.infoBorder),
+    resolvedColor(palette.infoBorder),
+    resolvedColor(palette.infoBorder),
+  ]);
+}
+
+windowsTest("PillBadge tone tokens resolve softly in light start and follow runtime theme switches", async () => {
+  const app = await open("ui/dev/BadgeThemeProbe.tsx", {
+    width: 760,
+    height: 600,
+    colorScheme: "light",
+  });
+  await app.wait(60);
+  expectProbePillStyles(app, LIGHT, "light");
+  await app.setColorScheme("dark");
+  await app.wait(60);
+  expectProbePillStyles(app, DARK, "dark");
+  await app.setColorScheme("light");
+  await app.wait(60);
+  expectProbePillStyles(app, LIGHT, "light");
+});
+
+windowsTest("PillBadge tone tokens resolve correctly from a dark start and switch back to light", async () => {
+  const app = await open("ui/dev/BadgeThemeProbe.tsx", {
+    width: 760,
+    height: 600,
+    colorScheme: "dark",
+  });
+  await app.wait(60);
+  expectProbePillStyles(app, DARK, "dark");
+  await app.setColorScheme("light");
+  await app.wait(60);
+  expectProbePillStyles(app, LIGHT, "light");
+});
