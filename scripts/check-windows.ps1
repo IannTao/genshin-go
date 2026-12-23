@@ -378,8 +378,8 @@ public sealed class GenshinGoLoopbackFixture : IDisposable
                     {
                         Thread.Sleep(250);
                         json = "{\"retcode\":0,\"message\":\"OK\",\"data\":{\"uid\":\"123450888\",\"page\":\"1\",\"size\":\"20\",\"total\":\"2\",\"list\":[" +
-                            "{\"uid\":\"123450888\",\"gacha_type\":\"301\",\"item_id\":\"10000002\",\"count\":\"1\",\"time\":\"2025-10-05 12:00:00\",\"name\":\"Ayaka\",\"lang\":\"zh-cn\",\"item_type\":\"角色\",\"rank_type\":\"5\",\"id\":\"1700000000000000002\"}," +
-                            "{\"uid\":\"123450888\",\"gacha_type\":\"301\",\"item_id\":\"10000042\",\"count\":\"1\",\"time\":\"2025-10-05 11:59:00\",\"name\":\"Keqing\",\"lang\":\"zh-cn\",\"item_type\":\"角色\",\"rank_type\":\"5\",\"id\":\"1700000000000000001\"}" +
+                            "{\"uid\":\"123450888\",\"gacha_type\":\"301\",\"item_id\":\"\",\"count\":\"1\",\"time\":\"2025-10-05 12:00:00\",\"name\":\"神里绫华\",\"lang\":\"zh-cn\",\"item_type\":\"角色\",\"rank_type\":\"5\",\"id\":\"1700000000000000002\"}," +
+                            "{\"uid\":\"123450888\",\"gacha_type\":\"301\",\"item_id\":\"\",\"count\":\"1\",\"time\":\"2025-10-05 11:59:00\",\"name\":\"刻晴\",\"lang\":\"zh-cn\",\"item_type\":\"角色\",\"rank_type\":\"5\",\"id\":\"1700000000000000001\"}" +
                             "]}}";
                     }
                     else

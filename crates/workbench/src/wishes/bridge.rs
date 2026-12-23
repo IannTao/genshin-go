@@ -814,10 +814,11 @@ impl WishesBridge {
                 "snapshot": self.snapshot(),
             });
         }
-        let fetched = match result {
+        let mut fetched = match result {
             Ok(fetched) => fetched,
             Err(error) => {
                 self.finish_sync();
+                log::warn!("祈愿记录同步失败：{error:?}");
                 let status = if matches!(error, SyncError::Cancelled) {
                     "cancelled"
                 } else {
@@ -857,6 +858,9 @@ impl WishesBridge {
                 "notice": notice_json(&notice),
                 "snapshot": self.snapshot(),
             });
+        }
+        if let Some(data) = self.data() {
+            enrich_synced_item_ids(data.as_ref(), &mut fetched.wishes);
         }
         match store::insert_synced(&db, &uid, &fetched.wishes) {
             Ok(added) => {
@@ -951,6 +955,22 @@ const fn tone_key(tone: Tone) -> &'static str {
         Tone::Accent => "accent",
         Tone::Warning => "warning",
         Tone::Danger => "danger",
+    }
+}
+
+fn enrich_synced_item_ids(data: &Data, wishes: &mut [Wish]) {
+    for wish in wishes {
+        if !wish.item_id().is_empty() {
+            continue;
+        }
+        let Some(entry) =
+            crate::item_icon::resolve_wish_entry(data, "", wish.name(), wish.item_kind())
+        else {
+            continue;
+        };
+        if let Some(item_id) = data.internal_id(entry) {
+            wish.set_item_id_if_empty(&item_id.to_string());
+        }
     }
 }
 
@@ -1566,6 +1586,23 @@ mod tests {
         assert_eq!(row["watermark"], "2/90");
         assert_eq!(row["timeUtc8"], "2025-10-01 16:02:00");
         assert!(row["target"].is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn enriches_empty_item_ids_from_localized_names_and_keeps_unknowns() -> Result<(), String> {
+        let data = Data::parse(&crate::encyclopedia::bundled_bytes()?)?;
+        let mut records: Vec<Wish> = serde_json::from_str(
+            r#"[
+                {"id":"2","time":"2025-10-01 08:01:00","item_id":"","name":"神里绫华","gacha_type":"301","uigf_gacha_type":"301","rank_type":"5","item_type":"角色"},
+                {"id":"1","time":"2025-10-01 08:00:00","item_id":"","name":"未收录角色","gacha_type":"301","uigf_gacha_type":"301","rank_type":"4","item_type":"角色"}
+            ]"#,
+        )
+        .map_err(|error| error.to_string())?;
+        enrich_synced_item_ids(&data, &mut records);
+        assert_eq!(records[0].item_id(), "10000002");
+        assert_eq!(records[1].item_id(), "");
+        assert_eq!(records[1].display_name(), "未收录角色");
         Ok(())
     }
 

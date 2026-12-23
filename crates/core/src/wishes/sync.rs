@@ -45,10 +45,15 @@ pub enum SyncError {
     RateLimited,
     /// The bounded HTTP transport failed.
     Network(HttpError),
+    /// The official response body was not valid JSON.
+    InvalidJson,
     /// The official response did not match the wish protocol.
     Malformed,
-    /// The official service rejected the request for another reason.
-    Rejected,
+    /// The official service rejected the request with a non-zero `retcode`.
+    Rejected {
+        /// Safe numeric `retcode` returned by the official service.
+        retcode: i64,
+    },
     /// The cache record belongs to another UID than the selected data space.
     UidMismatch {
         /// UID currently selected by the user.
@@ -69,8 +74,18 @@ impl std::fmt::Display for SyncError {
             Self::HistoryNotOpened => "未在游戏中打开祈愿历史记录",
             Self::AuthExpired => "祈愿记录链接已过期",
             Self::RateLimited => "请求过于频繁",
-            Self::Network(_) => "网络连接异常",
-            Self::Malformed | Self::Rejected => "祈愿服务返回异常",
+            Self::Network(error) => match error {
+                HttpError::Timeout => "连接祈愿服务超时",
+                HttpError::Connect => "网络连接异常",
+                HttpError::Status(_) => "祈愿服务返回非成功状态码",
+                HttpError::TooLarge { .. } => "祈愿服务响应内容过大",
+                HttpError::Response => "祈愿服务响应读取失败",
+                HttpError::Client => "网络客户端初始化失败",
+                HttpError::Unsupported => "当前平台不支持网络同步祈愿记录",
+            },
+            Self::InvalidJson => "祈愿服务响应无法解析",
+            Self::Malformed => "祈愿服务响应格式异常",
+            Self::Rejected { .. } => "祈愿服务返回异常",
             Self::UidMismatch { .. } => "祈愿记录 UID 与当前 UID 不一致",
             Self::LocalData => "无法读取本机祈愿记录",
         })
@@ -309,7 +324,7 @@ async fn fetch_page<T: Transport>(
         if cancel() {
             return Err(SyncError::Cancelled);
         }
-        let value: Value = serde_json::from_slice(&body).map_err(|_| SyncError::Malformed)?;
+        let value: Value = serde_json::from_slice(&body).map_err(|_| SyncError::InvalidJson)?;
         let retcode = retcode_of(&value).ok_or(SyncError::Malformed)?;
         match retcode {
             0 => return Ok(value),
@@ -324,7 +339,7 @@ async fn fetch_page<T: Transport>(
                 sleep_cancellable(options.rate_limit_backoff.saturating_mul(factor), cancel)
                     .await?;
             }
-            _ => return Err(SyncError::Rejected),
+            retcode => return Err(SyncError::Rejected { retcode }),
         }
     }
 }
@@ -379,10 +394,14 @@ fn parse_item(_uid: &str, item: &Value) -> Result<(Wish, String), SyncError> {
     } else {
         gacha_type.as_str()
     };
+    let item_id = object
+        .get("item_id")
+        .and_then(text_or_number)
+        .unwrap_or_default();
     let mut value = json!({
         "id": raw_id,
         "time": object.get("time").and_then(text_or_number).ok_or(SyncError::Malformed)?,
-        "item_id": object.get("item_id").and_then(text_or_number).ok_or(SyncError::Malformed)?,
+        "item_id": item_id,
         "gacha_type": gacha_type,
         "uigf_gacha_type": uigf_gacha_type,
     });
@@ -414,8 +433,22 @@ pub fn player_message(error: &SyncError) -> String {
             "祈愿记录链接已过期，请在游戏内重新打开祈愿历史记录后重试".to_owned()
         }
         SyncError::RateLimited => "请求过于频繁，请稍后重试".to_owned(),
-        SyncError::Network(_) => "网络连接异常，请检查网络后重试".to_owned(),
-        SyncError::Malformed | SyncError::Rejected => "祈愿服务返回异常，请稍后重试".to_owned(),
+        SyncError::Network(error) => match error {
+            HttpError::Timeout => "连接祈愿服务超时，请检查网络后重试".to_owned(),
+            HttpError::Connect => "网络连接异常，请检查网络后重试".to_owned(),
+            HttpError::Status(status) => {
+                format!("祈愿服务返回 HTTP {status}，请稍后重试")
+            }
+            HttpError::TooLarge { .. } => "祈愿服务响应内容过大，请稍后重试".to_owned(),
+            HttpError::Response => "祈愿服务响应读取失败，请检查网络后重试".to_owned(),
+            HttpError::Client => "网络客户端初始化失败，请稍后重试".to_owned(),
+            HttpError::Unsupported => "当前平台不支持网络同步祈愿记录".to_owned(),
+        },
+        SyncError::InvalidJson => "祈愿服务返回内容无法解析，请稍后重试".to_owned(),
+        SyncError::Malformed => "祈愿服务响应格式异常，请稍后重试".to_owned(),
+        SyncError::Rejected { retcode } => {
+            format!("祈愿服务返回异常（错误码 {retcode}），请稍后重试")
+        }
         SyncError::UidMismatch {
             active_uid,
             cached_uid,
@@ -841,11 +874,119 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn accepts_official_items_with_empty_item_id() -> Result<(), String> {
+        let uid = "123456789";
+        let mut official = item(
+            uid,
+            "1000000000000000001",
+            "2025-10-09 16:00:00",
+            "301",
+            "5",
+        );
+        if let Some(object) = official.as_object_mut() {
+            object.insert("item_id".to_owned(), Value::String(String::new()));
+        }
+        let empty = page_json(uid, Vec::new());
+        let transport = ScriptedTransport::new([
+            Ok(page_json(uid, vec![official])),
+            Ok(empty.clone()),
+            Ok(empty.clone()),
+            Ok(empty.clone()),
+            Ok(empty),
+        ]);
+        let result = sync_gacha(
+            &transport,
+            &link()?,
+            Some(uid),
+            &|_| Ok(Vec::new()),
+            &|| false,
+            &|_| {},
+            &SyncOptions {
+                interval: Duration::ZERO,
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        assert_eq!(result.wishes.len(), 1);
+        assert_eq!(result.wishes[0].item_id(), "");
+        assert_eq!(result.wishes[0].name(), Some("神里绫华"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn classifies_invalid_json_rejected_retcode_and_http_status_without_secret()
+    -> Result<(), String> {
+        let options = SyncOptions {
+            interval: Duration::ZERO,
+            rate_limit_backoff: Duration::ZERO,
+            max_pages_per_pool: 1,
+            ..Default::default()
+        };
+        let invalid = ScriptedTransport::new([Ok(b"<html>bad gateway</html>".to_vec())]);
+        let error = sync_gacha(
+            &invalid,
+            &link()?,
+            None,
+            &|_| Ok(Vec::new()),
+            &|| false,
+            &|_| {},
+            &options,
+        )
+        .await
+        .err()
+        .ok_or("expected invalid json")?;
+        assert_eq!(error, SyncError::InvalidJson);
+        let message = player_message(&error);
+        assert!(message.contains("无法解析"), "{message}");
+        assert!(!message.contains("test-secret-token"));
+
+        let rejected_body = serde_json::to_vec(&json!({
+            "retcode": 400_001,
+            "message": "request rejected"
+        }))
+        .map_err(|error| error.to_string())?;
+        let rejected = ScriptedTransport::new([Ok(rejected_body)]);
+        let error = sync_gacha(
+            &rejected,
+            &link()?,
+            None,
+            &|_| Ok(Vec::new()),
+            &|| false,
+            &|_| {},
+            &options,
+        )
+        .await
+        .err()
+        .ok_or("expected rejected retcode")?;
+        assert_eq!(error, SyncError::Rejected { retcode: 400_001 });
+        let message = player_message(&error);
+        assert!(message.contains("400001"), "{message}");
+        assert!(!message.contains("test-secret-token"));
+        assert!(!message.contains("http"));
+
+        let status = SyncError::Network(HttpError::Status(503));
+        let message = player_message(&status);
+        assert!(message.contains("HTTP 503"), "{message}");
+        assert!(!message.contains("test-secret-token"));
+        assert_ne!(
+            message,
+            player_message(&SyncError::Network(HttpError::Connect))
+        );
+        assert_ne!(
+            message,
+            player_message(&SyncError::Network(HttpError::Timeout))
+        );
+        Ok(())
+    }
+
     #[test]
     fn maps_network_and_malformed_errors_without_secret() {
         let error = SyncError::Network(HttpError::Connect);
         assert!(!player_message(&error).contains("test-secret-token"));
         let error = SyncError::Malformed;
         assert!(!player_message(&error).contains("http"));
+        assert!(!player_message(&error).contains("test-secret-token"));
     }
 }

@@ -127,10 +127,10 @@ pub(crate) fn failure_notice(error: &SyncError) -> Notice {
             Notice::danger("祈愿记录链接已过期，请在游戏内重新打开祈愿历史记录后重试")
         }
         SyncError::RateLimited => Notice::danger("请求过于频繁，请稍后重试"),
-        SyncError::Network(_) => Notice::danger("网络连接异常，请检查网络后重试"),
-        SyncError::Malformed | SyncError::Rejected => {
-            Notice::danger("祈愿服务返回异常，请稍后重试")
-        }
+        SyncError::Network(_)
+        | SyncError::InvalidJson
+        | SyncError::Malformed
+        | SyncError::Rejected { .. } => Notice::danger(engine::player_message(error)),
         SyncError::UidMismatch {
             active_uid,
             cached_uid,
@@ -161,5 +161,18 @@ mod tests {
         assert!(!expired.message().contains("authkey"));
         let cancelled = failure_notice(&SyncError::Cancelled);
         assert!(cancelled.message().contains("未写入"));
+        let status = failure_notice(&SyncError::Network(http::Error::Status(503)));
+        assert!(status.message().contains("HTTP 503"));
+        assert!(!status.message().contains("http://"));
+        let rejected = failure_notice(&SyncError::Rejected { retcode: 400_001 });
+        assert!(rejected.message().contains("400001"));
+        assert!(!rejected.message().contains("authkey"));
+        assert!(!rejected.message().contains("http://"));
+        let invalid = failure_notice(&SyncError::InvalidJson);
+        assert!(invalid.message().contains("无法解析"));
+        let malformed = failure_notice(&SyncError::Malformed);
+        assert!(malformed.message().contains("格式异常"));
+        assert_ne!(status.message(), invalid.message());
+        assert_ne!(invalid.message(), malformed.message());
     }
 }

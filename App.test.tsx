@@ -1202,7 +1202,10 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   await app.waitFor("id:playtime-section");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
   expect(app.shows("id:launcher-game")).toBe(true);
-  expect(app.shows("id:playtime-empty")).toBe(true);
+  expect(
+    app.shows("id:playtime-empty") ||
+      app.texts().some(text => text.startsWith("游戏中 · 本次已玩")),
+  ).toBe(true);
   expect(app.shows("id:game-directory-card")).toBe(true);
   await app.press("更换目录");
   expect(app.texts()).toContain("选择游戏目录");

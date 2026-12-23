@@ -1651,6 +1651,21 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                     view()
                         .on_press(move || wish_sync_mode.set(wishes::UID_MISMATCH))
                         .child(text("模拟祈愿同步UID不一致")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::REJECTED))
+                        .child(text("模拟祈愿同步服务拒绝")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::INVALID_RESPONSE))
+                        .child(text("模拟祈愿同步响应异常")),
+                )
+                .child(
+                    view()
+                        .on_press(move || wish_sync_mode.set(wishes::HTTP_STATUS))
+                        .child(text("模拟祈愿同步HTTP异常")),
                 ),
         )
         .child(when(

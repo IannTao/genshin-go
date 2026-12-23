@@ -19,6 +19,9 @@ pub(super) const EXPIRED: u32 = 3;
 pub(super) const RATE_LIMITED: u32 = 4;
 pub(super) const NETWORK: u32 = 5;
 pub(super) const UID_MISMATCH: u32 = 6;
+pub(super) const REJECTED: u32 = 7;
+pub(super) const INVALID_RESPONSE: u32 = 8;
+pub(super) const HTTP_STATUS: u32 = 9;
 
 pub(super) struct FixtureWishSync {
     environment: Rc<Environment>,
@@ -45,6 +48,9 @@ impl WishSyncPort for FixtureWishSync {
                 EXPIRED => return Err(SyncError::AuthExpired),
                 RATE_LIMITED => return Err(SyncError::RateLimited),
                 NETWORK => return Err(SyncError::Network(http::Error::Connect)),
+                REJECTED => return Err(SyncError::Rejected { retcode: 400_001 }),
+                INVALID_RESPONSE => return Err(SyncError::InvalidJson),
+                HTTP_STATUS => return Err(SyncError::Network(http::Error::Status(503))),
                 _ => {}
             }
             let uid = if mode == UID_MISMATCH {

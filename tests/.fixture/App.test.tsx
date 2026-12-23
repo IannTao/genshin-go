@@ -2082,8 +2082,22 @@ test("auto-creates the cached UID and surfaces concise sync error states", async
   await app.waitUntil(() => app.texts().some(text =>
     text.includes("UID 123450999") && text.includes("UID 123450888") && text.includes("请先切换"),
   ));
+
+  await app.press("模拟祈愿同步服务拒绝");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("祈愿服务返回异常（错误码 400001），请稍后重试"));
+
+  await app.press("模拟祈愿同步响应异常");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("祈愿服务返回内容无法解析，请稍后重试"));
+
+  await app.press("模拟祈愿同步HTTP异常");
+  await app.press("id:wish-sync");
+  await app.waitUntil(() => app.texts().includes("祈愿服务返回 HTTP 503，请稍后重试"));
+
   expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
   expect(app.texts().join("\n")).not.toContain("authkey");
+  expect(app.texts().join("\n")).not.toContain("fixture-wish-token");
   await app.press("模拟祈愿同步成功");
 });
 

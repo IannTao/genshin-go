@@ -271,8 +271,8 @@ impl Wish {
             .parse::<u64>()
             .map_err(|error| error.to_string())?
             .to_string();
-        if !is_decimal(&self.item_id) {
-            return Err("item_id 必须是数字字符串".into());
+        if !self.item_id.is_empty() && !is_decimal(&self.item_id) {
+            return Err("item_id 必须为空或数字字符串".into());
         }
         self.pool().ok_or("gacha_type 无效")?;
         if self.uigf_gacha_type != self.pool_code() {
@@ -360,6 +360,20 @@ impl Wish {
         &self.item_id
     }
 
+    /// Returns the localized item name returned by the wish service.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Fills an empty item ID after resolving it against local item data.
+    pub fn set_item_id_if_empty(&mut self, item_id: &str) -> bool {
+        if !self.item_id.is_empty() || !is_decimal(item_id) {
+            return false;
+        }
+        item_id.clone_into(&mut self.item_id);
+        true
+    }
+
     /// Returns the UIGF pool mapping stored alongside the banner code.
     pub fn uigf_gacha_type(&self) -> &str {
         &self.uigf_gacha_type
@@ -370,7 +384,16 @@ impl Wish {
             .as_deref()
             .map(str::trim)
             .filter(|name| !name.is_empty())
-            .map_or_else(|| format!("物品 {}", self.item_id), str::to_owned)
+            .map_or_else(
+                || {
+                    if self.item_id.is_empty() {
+                        "未知物品".to_owned()
+                    } else {
+                        format!("物品 {}", self.item_id)
+                    }
+                },
+                str::to_owned,
+            )
     }
 
     /// Draw times are stored in UTC; the workbench shows them as UTC+8.
@@ -709,6 +732,13 @@ mod tests {
 
         let nameless = sample_wish("1000000000000000002", "11401", None, Some("   "));
         assert_eq!(nameless.display_name(), "物品 11401");
+
+        let mut unresolved = sample_wish("1000000000000000003", "", None, None);
+        unresolved.normalize(0)?;
+        assert_eq!(unresolved.display_name(), "未知物品");
+        assert!(unresolved.set_item_id_if_empty("10000002"));
+        assert_eq!(unresolved.item_id(), "10000002");
+        assert!(!unresolved.set_item_id_if_empty("10000003"));
 
         assert_eq!(Pool::ALL.len(), 5);
         assert_eq!(Pool::Weapon.meta().five_star_limit, Some(80));
