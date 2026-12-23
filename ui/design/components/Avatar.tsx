@@ -1,0 +1,41 @@
+import { Image, View } from "nsh";
+import { ICON_USER } from "../icons";
+import { Icon, ICON_MEDIUM, ICON_SMALL } from "./Icon";
+import { RADIUS_CAPSULE } from "../spacing";
+import { p } from "../tokens";
+
+/** Circular shared avatar primitive (the only place besides pills a capsule radius is allowed). */
+export function Avatar(props: { size?: number; src?: string | null; testID?: string }) {
+  const size = props.size ?? 32;
+  return (
+    <View
+      testID={props.testID}
+      accessibilityLabel="账号头像"
+      style={{
+        width: size,
+        height: size,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "hidden",
+        borderRadius: RADIUS_CAPSULE,
+        backgroundColor: p().control,
+        borderWidth: 1,
+        borderColor: p().border,
+      }}
+    >
+      {props.src ? (
+        <Image
+          src={props.src}
+          style={{ width: size, height: size, objectFit: "cover" }}
+        />
+      ) : (
+        <Icon
+          markup={ICON_USER}
+          color={p().mutedInk}
+          size={size >= 32 ? ICON_MEDIUM : ICON_SMALL}
+        />
+      )}
+    </View>
+  );
+}

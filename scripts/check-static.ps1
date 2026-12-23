@@ -299,7 +299,7 @@ try {
     foreach ($file in $tsxSources) {
         $lines = Get-Content -LiteralPath $file -Encoding UTF8
         $isTokenSource = $file -eq 'ui/design/tokens.ts'
-        $isSharedComponent = $file -eq 'ui/design/components.tsx'
+        $isSharedComponent = $file -eq 'ui/design/components.tsx' -or $file -match '^ui/design/components/[^/]+\.tsx$'
         $isIconSet = $file -eq 'ui/design/icons.ts'
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
             $code = $lines[$idx]
@@ -346,11 +346,11 @@ try {
                 }
             }
 
-            # 4. 圆角 <= 6px；胶囊 999px 仅共享设计系统原语（ui/design/components.tsx）可声明。
+            # 4. 圆角 <= 6px；胶囊 999px 仅共享设计系统原语（ui/design/components.tsx 与 ui/design/components/）可声明。
             foreach ($rm in [regex]::Matches($code, '\b(?:borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius)\s*:\s*([0-9]+(?:\.[0-9]+)?)')) {
                 $radius = [double]$rm.Groups[1].Value
                 if ($radius -gt 6 -and -not ($isSharedComponent -and $radius -eq 999)) {
-                    $tsxViolations.Add("${file}:${lineNo}: TSX 圆角 ${radius}px 超过 6px 上限（胶囊仅限 ui/design/components.tsx 共享原语）")
+                    $tsxViolations.Add("${file}:${lineNo}: TSX 圆角 ${radius}px 超过 6px 上限（胶囊仅限 ui/design/components.tsx 与 ui/design/components/ 共享原语）")
                 }
             }
             if ($code -match '\brounded-(?:lg|xl|2xl|3xl)\b') {

@@ -2497,7 +2497,7 @@ function expectProbePillStyles(
 }
 
 windowsTest("PillBadge tone tokens resolve softly in light start and follow runtime theme switches", async () => {
-  const app = await open("ui/dev/BadgeThemeProbe.tsx", {
+  const app = await open("tests/.fixture/BadgeThemeProbe.tsx", {
     width: 760,
     height: 600,
     colorScheme: "light",
@@ -2513,7 +2513,7 @@ windowsTest("PillBadge tone tokens resolve softly in light start and follow runt
 });
 
 windowsTest("PillBadge tone tokens resolve correctly from a dark start and switch back to light", async () => {
-  const app = await open("ui/dev/BadgeThemeProbe.tsx", {
+  const app = await open("tests/.fixture/BadgeThemeProbe.tsx", {
     width: 760,
     height: 600,
     colorScheme: "dark",

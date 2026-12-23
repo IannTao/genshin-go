@@ -2,7 +2,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts", async () => {
-  const app = await open("../ui/dev/ConfirmDialogProbe.tsx", { width: 760, height: 600 });
+  const app = await open("../tests/.fixture/ConfirmDialogProbe.tsx", { width: 760, height: 600 });
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.shows("id:confirm-dialog")).toBe(true);

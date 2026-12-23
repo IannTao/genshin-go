@@ -1,10 +1,10 @@
 //! Isolated probe entry for theme-reactive shared badges and alerts.
 import { Text, View, mount } from "nsh";
 import { Window } from "nsh/desktop";
-import { AlertBanner, PillBadge, RarityBadge, type BadgeTone } from "../design/components";
-import { SPACE_2, SPACE_4 } from "../design/spacing";
-import { p } from "../design/tokens";
-import { META } from "../design/typography";
+import { AlertBanner, PillBadge, RarityBadge, type BadgeTone } from "../../ui/design/components";
+import { SPACE_2, SPACE_4 } from "../../ui/design/spacing";
+import { p } from "../../ui/design/tokens";
+import { META } from "../../ui/design/typography";
 
 function ProbeBadge(props: { tone: BadgeTone }) {
   return (

@@ -183,7 +183,7 @@
 | 细件指示条 | `2px` | `RADIUS_INDICATOR` | 页签底部分割指示条、极小进度微件（**不用于**侧栏或列表的选中竖条，见下文「选中态表达」） |
 | 同心内圆角 | `4px` | `RADIUS_INNER` | 嵌套在 `RADIUS_CONTROL (6px)` 外框内且缩进 `MICRO (2px)` 的子按钮（如 `segment_button`） |
 | 标准容器 | `6px` | `RADIUS_CONTROL` | 卡片、主/次/危险/图标按钮、输入框、弹窗面板、警示条（**严禁 > 6px**） |
-| 胶囊 | `999px` | — | **仅限**共享原语 `ui/design/components.tsx` 内的开关、徽章、进度条与状态点/头像；业务页面禁止自造胶囊形状 |
+| 胶囊 | `999px` | — | **仅限**共享原语 `ui/design/components/`（经 `ui/design/components.tsx` barrel 导出）内的开关、徽章、进度条与状态点/头像；业务页面禁止自造胶囊形状 |
 
 ### 选中态表达
 
@@ -255,10 +255,13 @@ ui/ (全部 TSX/TS 界面源码)
   ├── design/spacing.ts             4px 网格步进、<= 6px 圆角、侧栏/顶栏与响应式断点常量
   ├── design/typography.ts          7 档桌面字号白名单（11/12/13/14/16/20/30px）
   ├── design/icons.ts               Lucide 风格 SVG 图标集（stroke-width="2"）
-  ├── design/components.tsx         共享 Button / IconButton / Card / StatusStrip / SegmentedControl /
-  │                                 ToggleSwitch / Pagination / FormRow / AlertBanner / ProgressBar /
-  │                                 DisclosureSection / ConfirmDialog / ContentDialog 等原语
-  ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory / dev
+  ├── design/components.tsx         共享原语 barrel（保持 ./components 导入契约）
+  ├── design/components/            按组件拆分的单文件原语：Icon / Button / IconButton / Card / Avatar /
+  │                                 CardHeading / BodyText / StatusDot / StatusStrip / PillBadge / RarityBadge /
+  │                                 AlertBanner / ProgressBar / DisclosureSection / SegmentedControl /
+  │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / ModalDialog / EmptyState /
+  │                                 ConfirmDialog / ContentDialog 与共享私有辅助 internal.ts
+  ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory
   └── shell/notifications.tsx       全局通知栏
         │
         ▼  业务页只组合 ui/design 语义原语与桥接快照
@@ -395,7 +398,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 ### 5. 图片/头像、数据可视化与系统通知
 
-- **图片与头像**：角色/物品头像保持固定宽高比容器避免加载抖动；圆形头像或徽标仅在 `ui/design/components.tsx` 的共享原语中封装；图片未下载或离线加载失败时显示中性底色/通用 SVG 占位，严禁向玩家展示「离线占位」「按需懒加载」等内部说明。
+- **图片与头像**：角色/物品头像保持固定宽高比容器避免加载抖动；圆形头像或徽标仅在 `ui/design/components/`（经 `ui/design/components.tsx` barrel 导出）的共享原语中封装；图片未下载或离线加载失败时显示中性底色/通用 SVG 占位，严禁向玩家展示「离线占位」「按需懒加载」等内部说明。
 - **数据可视化边界**：祈愿分布条按有利/中段/高水位固定消费 `METER_GOOD_FILL` / `METER_MID_FILL` / `METER_HIGH_FILL`；合辑/分组配色按索引顺序消费 `CATEGORY_PALETTE` 并配 `SOLID_BADGE_INK`，不得与星级稀有度色（`RARITY_*`）混用。
 - **Windows 系统通知（[ADR 0008](docs/adr/0008-role-data-notifications.md)）**：仅在用户开启角色实时便笺提醒时触发，文案直陈角色与当前阈值/状态（如洞天宝钱/树脂/探索派遣提醒），同事件周期内去重防刷屏，禁止发送广告、引导评分或非必要重复提示。
 
@@ -420,7 +423,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 
 - **常规 UI `< 300ms`**：悬停着色 ≤ `120ms`（`MICRO_MS`），按压反馈 `100–160ms`（`PRESS_MS = 150ms`），Tooltip/小 Popover `125–200ms`（同组连续悬浮后续项跳过延迟与动画），下拉菜单 `150–220ms`，确认弹窗/抽屉常规 `200ms` 进 / `150ms` 出（例外上限 `350ms`，绝不超过 `400ms`），退场必须快于进场。
 - **禁用 `ease-in`**：进场与退场统一使用 `ease-out`（推荐强曲线 `cubic-bezier(0.23, 1, 0.32, 1)` 或软着陆 `cubic-bezier(0.22, 1, 0.36, 1)`）；同屏位移用 `ease-in-out`（`cubic-bezier(0.77, 0, 0.175, 1)`）；悬停着色用 `ease`；持续进度条用 `linear`。
-- **物理真实与 GPU 通道**：禁用 `scale(0)`——浮层统一从 `scale(0.95) + opacity: 0` 起步；Popover 锚定触发源角落，居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起等明确用户操作除外）；全局响应 `reduceMotion()`（全部退化为 `0ms` 即时切换），时长与守卫见 `ui/design/components.tsx` 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)。
+- **物理真实与 GPU 通道**：禁用 `scale(0)`——浮层统一从 `scale(0.95) + opacity: 0` 起步；Popover 锚定触发源角落，居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起等明确用户操作除外）；全局响应 `reduceMotion()`（全部退化为 `0ms` 即时切换），时长与守卫见 `ui/design/components/` 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)。
 
 ### 3. 工作台基线 Motion Inventory
 
@@ -445,7 +448,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 规则 | 要求（✓ DO / × DON'T） | 把关层级 |
 |---|---|---|
 | 颜色单源 | 只使用 [ui/design/tokens.ts](ui/design/tokens.ts) 的 `p()` 语义令牌；禁止在业务 TSX 硬编码十六进制/`rgb()`/`hsl()` 颜色（`ui/design/tokens.ts` 的调色板定义除外） | `scripts/check-static.ps1` 自动门禁 |
-| 间距与圆角 | 间距/内边距严格走 `4px` 网格（`0/1/2` 仅边线/微调）；容器圆角 ≤ `6px`（仅 `2/4/6` 常量与 `2/6` 字面量）；胶囊 `999` 仅限 `ui/design/components.tsx` 共享原语 | `scripts/check-static.ps1` 自动门禁（拦截非 4px 间距、超 6px 圆角与共享原语外胶囊）+ 截图审校 |
+| 间距与圆角 | 间距/内边距严格走 `4px` 网格（`0/1/2` 仅边线/微调）；容器圆角 ≤ `6px`（仅 `2/4/6` 常量与 `2/6` 字面量）；胶囊 `999` 仅限 `ui/design/components/` 共享原语 | `scripts/check-static.ps1` 自动门禁（拦截非 4px 间距、超 6px 圆角与共享原语外胶囊）+ 截图审校 |
 | 选中态 | 选中只用 `navActiveBg` / `navActiveInk` 表面表达；禁止前缘竖条/单侧边框；声明 `selected` 无障碍状态 | 代码评审 + 截图审校 |
 | 字号与排版原语 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号常量；数字与统计列使用 `fontVariant: ["tabular-nums"]`，中文不用负字距 | `scripts/check-static.ps1` 自动门禁（TSX 字号白名单与伪图标）+ 代码评审（等宽数字与字距） |
 | 键盘与模态安全 | 所有按钮复用 `Button` / `IconButton` 等共享原语；高危弹窗复用 `ConfirmDialog`，内容弹窗复用 `ContentDialog` / `ModalDialog`；`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1` 自动门禁（禁业务 TSX 直接 `AlertDialog` / `Dialog`）+ [.windows/*.test.tsx](.windows) Windows 键盘合同测试 |
