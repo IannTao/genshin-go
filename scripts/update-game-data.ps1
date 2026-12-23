@@ -392,20 +392,22 @@ function Initialize-UpstreamCheckout {
         'clone', '--depth', '1', '--filter=blob:none', '--no-checkout',
         $Upstream.Url, $Path
     )
-    & git @cloneArgs
+    # 丢弃 git 的 stdout：git checkout 等命令会向 stdout 打印分支状态，
+    # 若未捕获会混入函数返回值，导致调用方把提示文本当成 HEAD。
+    $null = & git @cloneArgs
     if ($LASTEXITCODE -ne 0) {
         throw "克隆上游 $($Upstream.Label) 失败（退出码 $LASTEXITCODE）"
     }
-    & git -C $Path sparse-checkout init --no-cone
+    $null = & git -C $Path sparse-checkout init --no-cone
     if ($LASTEXITCODE -ne 0) {
         throw "初始化上游 $($Upstream.Label) 的 sparse checkout 失败（退出码 $LASTEXITCODE）"
     }
     $sparseArgs = @('-C', $Path, 'sparse-checkout', 'set', '--no-cone') + $Upstream.SparsePaths
-    & git @sparseArgs
+    $null = & git @sparseArgs
     if ($LASTEXITCODE -ne 0) {
         throw "配置上游 $($Upstream.Label) 的 sparse checkout 失败（退出码 $LASTEXITCODE）"
     }
-    & git -C $Path checkout
+    $null = & git -C $Path checkout
     if ($LASTEXITCODE -ne 0) {
         throw "检出上游 $($Upstream.Label) 工作树失败（退出码 $LASTEXITCODE）"
     }
@@ -427,6 +429,31 @@ function Initialize-UpstreamCheckout {
     }
     Write-Host "  $($Upstream.Label) HEAD = $head"
     return $head
+}
+
+function Assert-GeneratedUpstreamHeads {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]$Revisions,
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]$ExpectedHeads
+    )
+
+    foreach ($upstream in $script:Upstreams) {
+        $key = $upstream.Key
+        if (-not $Revisions.Contains($key)) {
+            throw "新生成产物缺少 $($upstream.Label) 修订"
+        }
+        if (-not $ExpectedHeads.Contains($key)) {
+            throw "检出结果缺少 $($upstream.Label) HEAD"
+        }
+        $generated = [string]$Revisions[$key]
+        $expected = [string]$ExpectedHeads[$key]
+        if ($generated -ne $expected) {
+            throw "新生成产物记录的 $($upstream.Label) 修订与检出 HEAD 不一致：产物 $generated，HEAD $expected"
+        }
+    }
 }
 
 function Get-Sha256Hex {
@@ -761,6 +788,57 @@ function Invoke-SelfTest {
             throw '自测失败：相同修订不应报告更新'
         }
 
+        Assert-GeneratedUpstreamHeads -Revisions $header.Revisions -ExpectedHeads @{
+            animeGameData = $shaA
+            genshinDb = $shaB
+            snapMetadata = $shaC
+        }
+        Assert-SelfTestRejects {
+            Assert-GeneratedUpstreamHeads -Revisions $header.Revisions -ExpectedHeads @{
+                animeGameData = $shaD
+                genshinDb = $shaB
+                snapMetadata = $shaC
+            }
+        } '产物修订与检出 HEAD 不一致时应拒绝'
+        Assert-SelfTestRejects {
+            Assert-GeneratedUpstreamHeads -Revisions $header.Revisions -ExpectedHeads @{
+                animeGameData = $shaA
+                genshinDb = $shaB
+            }
+        } '检出结果缺少上游 HEAD 时应拒绝'
+
+        $fixtureUpstream = Join-Path $work 'fixture-upstream'
+        New-Item -ItemType Directory -Path $fixtureUpstream -Force | Out-Null
+        $fixtureGit = {
+            param([string[]]$Arguments)
+            $result = & git @Arguments 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                throw "自测失败：git $($Arguments -join ' ') 失败（退出码 $LASTEXITCODE）：$($result -join ' ')"
+            }
+            return $result
+        }
+        $null = & $fixtureGit @('init', '-q', '-b', 'main', $fixtureUpstream)
+        [IO.File]::WriteAllText((Join-Path $fixtureUpstream 'a.txt'), 'a', $utf8)
+        [IO.File]::WriteAllText((Join-Path $fixtureUpstream 'b.txt'), 'b', $utf8)
+        $null = & $fixtureGit @('-C', $fixtureUpstream, 'add', '--', 'a.txt', 'b.txt')
+        $null = & $fixtureGit @('-C', $fixtureUpstream, '-c', 'user.name=selftest',
+            '-c', 'user.email=selftest@example.invalid', 'commit', '-q', '-m', 'fixture')
+        $fixtureHead = ((& git -C $fixtureUpstream rev-parse HEAD) | Out-String).Trim()
+        $fixtureCheckout = Join-Path $work 'fixture-checkout'
+        $fixtureResult = @(Initialize-UpstreamCheckout -Upstream ([pscustomobject]@{
+                    Key = 'fixture'
+                    Label = 'Fixture'
+                    Url = $fixtureUpstream
+                    Directory = 'Fixture'
+                    SparsePaths = @('/a.txt')
+                    RequiredFiles = @('a.txt')
+                    RequiredDirectories = @()
+                }) -Path $fixtureCheckout)
+        if ($fixtureResult.Count -ne 1 -or $fixtureResult[0] -isnot [string] -or
+            $fixtureResult[0] -ne $fixtureHead) {
+            throw "自测失败：检出函数应只返回检出后的 HEAD，实际：$($fixtureResult -join ' | ')"
+        }
+
         $sampleJson = '{"assets":[{"name":"a.json","digest":"sha256:' + ('A' * 64) +
             '"},{"name":"b.json","digest":null}]}'
         $parsedAssets = ConvertFrom-ReleaseAssetsJson -Json $sampleJson
@@ -1065,11 +1143,7 @@ try {
         $newGameDataHeader.GeneratedAt -ne $resolvedGeneratedAt) {
         throw '新生成产物的 gameVersion/generatedAt 与请求参数不一致'
     }
-    foreach ($upstream in $script:Upstreams) {
-        if ($newGameDataHeader.Revisions[$upstream.Key] -ne $actualHeads[$upstream.Key]) {
-            throw "新生成产物记录的 $($upstream.Label) 修订与检出 HEAD 不一致"
-        }
-    }
+    Assert-GeneratedUpstreamHeads -Revisions $newGameDataHeader.Revisions -ExpectedHeads $actualHeads
 
     Write-Host ''
     Write-Host '上游版本变更摘要：'
