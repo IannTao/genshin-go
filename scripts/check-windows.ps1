@@ -144,8 +144,10 @@ function New-LoopbackFixtureBodies([string]$encyclopediaPath, [string]$appId, [s
     if ($markerIndex -lt 0) {
         throw "游戏资料包缺少校验字段：$encyclopediaPath"
     }
-    $prefix = [regex]::new('"gameVersion":"[^"]*"').Replace($raw.Substring(0, $markerIndex), '"gameVersion":"7.3"', 1)
-    if (-not $prefix.Contains('"gameVersion":"7.3"')) {
+    # 固定合成版本号，避免内置资料包随上游同步升级后夹具更新变成同版本或降级。
+    $fixtureVersion = '9.9-fixture'
+    $prefix = [regex]::new('"gameVersion":"[^"]*"').Replace($raw.Substring(0, $markerIndex), '"gameVersion":"' + $fixtureVersion + '"', 1)
+    if (-not $prefix.Contains('"gameVersion":"' + $fixtureVersion + '"')) {
         throw "游戏资料包缺少 gameVersion 字段：$encyclopediaPath"
     }
     $payloadBytes = $utf8.GetBytes($prefix + '}')

@@ -81,6 +81,30 @@ fn bundled_document() -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
+fn bundled_game_version() -> Result<String, String> {
+    let value = bundled_value()?;
+    value
+        .get("gameVersion")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| "内置资料包缺少 gameVersion".to_owned())
+}
+
+fn assert_major_minor(version: &str) {
+    let mut parts = version.split('.');
+    let major = parts.next().unwrap_or_default();
+    let minor = parts.next().unwrap_or_default();
+    assert!(
+        parts.next().is_none()
+            && !major.is_empty()
+            && major.chars().all(|ch| ch.is_ascii_digit())
+            && major != "0"
+            && !minor.is_empty()
+            && minor.chars().all(|ch| ch.is_ascii_digit()),
+        "版本号应为 major.minor 数字格式，实际为 {version:?}"
+    );
+}
+
 fn http_transport(timeout: Duration) -> Client {
     Client::new(HttpConfig {
         timeout: Some(timeout),
@@ -126,7 +150,7 @@ fn bundled_pack_is_a_typed_v3_document() -> Result<(), String> {
     assert_eq!(document["format"], "genshin-go-encyclopedia");
     assert_eq!(document["version"], 3);
     let data = bundled_data()?;
-    assert_eq!(data.game_version(), "7.2");
+    assert_major_minor(data.game_version());
     assert_ne!(data.source_revision(), "");
     assert_ne!(data.generated_at(), "");
     for category in Category::ALL {
@@ -152,16 +176,56 @@ fn bundled_pack_passes_generator_verification() -> Result<(), String> {
         "raw deflate baseline must inflate to the plain document"
     );
     let data = Data::parse(&bytes)?;
-    assert_eq!(data.catalog().characters.len(), 123);
-    assert_eq!(data.catalog().weapons.len(), 256);
-    assert_eq!(data.catalog().artifact_sets.len(), 65);
-    assert_eq!(data.catalog().materials.len(), 10_673);
-    assert_eq!(data.catalog().domains.len(), 284);
-    assert_eq!(data.catalog().enemies.len(), 493);
-    assert_eq!(data.catalog().achievements.len(), 1_909);
-    assert_eq!(data.catalog().achievement_groups.len(), 75);
-    assert_eq!(data.catalog().foods.len(), 409);
-    assert_eq!(data.catalog().crafts.len(), 297);
+    let catalog = data.catalog();
+    for (label, actual, minimum) in [
+        (
+            "characters",
+            catalog.characters.len(),
+            Category::Characters.minimum(),
+        ),
+        (
+            "weapons",
+            catalog.weapons.len(),
+            Category::Weapons.minimum(),
+        ),
+        (
+            "artifact-sets",
+            catalog.artifact_sets.len(),
+            Category::ArtifactSets.minimum(),
+        ),
+        (
+            "materials",
+            catalog.materials.len(),
+            Category::Materials.minimum(),
+        ),
+        (
+            "domains",
+            catalog.domains.len(),
+            Category::Domains.minimum(),
+        ),
+        (
+            "enemies",
+            catalog.enemies.len(),
+            Category::Enemies.minimum(),
+        ),
+        (
+            "achievements",
+            catalog.achievements.len(),
+            Category::Achievements.minimum(),
+        ),
+        (
+            "achievement-groups",
+            catalog.achievement_groups.len(),
+            Category::AchievementGroups.minimum(),
+        ),
+        ("foods", catalog.foods.len(), Category::Foods.minimum()),
+        ("crafts", catalog.crafts.len(), Category::Crafts.minimum()),
+    ] {
+        assert!(
+            actual >= minimum,
+            "{label} 条目 {actual} 少于最低要求 {minimum}"
+        );
+    }
     Ok(())
 }
 
@@ -462,7 +526,7 @@ async fn reset_cache_returns_to_bundled_and_keeps_unrelated_files() -> Result<()
     let document = bundled_document()?;
     write_cache(&dir.cache_path(), 1_000, &document)?;
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
-    assert_eq!(encyclopedia.data()?.game_version(), "7.2");
+    assert_eq!(encyclopedia.data()?.game_version(), bundled_game_version()?);
 
     let settings = dir.root.join("settings.json");
     let database = dir.root.join("launcher.sqlite3");
@@ -702,14 +766,15 @@ async fn loopback_update_atomically_switches_or_keeps_the_previous_pack() -> Res
         panic!("坏包应返回 Failed");
     };
     assert!(detail.contains("无法读取"), "错误详情：{detail}");
+    let baseline_version = bundled_game_version()?;
     let status = encyclopedia.status();
     assert_eq!(status.source, Source::Cache);
-    assert_eq!(status.game_version, "7.2");
+    assert_eq!(status.game_version, baseline_version);
     assert_eq!(encyclopedia.revision(), 0);
     let warning = status.warning.ok_or("坏包后缺少状态提示")?;
     assert!(warning.contains("新资料包暂时不可用"), "提示：{warning}");
     assert!(warning.contains("本地缓存"), "提示：{warning}");
-    assert!(warning.contains("7.2"), "提示：{warning}");
+    assert!(warning.contains(&baseline_version), "提示：{warning}");
     assert_eq!(
         fs::read(bad.cache_path()).map_err(|error| error.to_string())?,
         before,
@@ -732,7 +797,7 @@ async fn loopback_update_atomically_switches_or_keeps_the_previous_pack() -> Res
     assert!(detail.contains("超时"), "错误详情：{detail}");
     let status = encyclopedia.status();
     assert_eq!(status.source, Source::Cache);
-    assert_eq!(status.game_version, "7.2");
+    assert_eq!(status.game_version, baseline_version);
     assert_eq!(encyclopedia.revision(), 0);
     let warning = status.warning.ok_or("超时后缺少状态提示")?;
     assert!(warning.contains("检查更新超时"), "提示：{warning}");
@@ -808,7 +873,7 @@ fn open_defers_parsing_until_the_first_page_asks() -> Result<(), String> {
     let dir = TempDir::new("lazy-open")?;
     let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
     assert_eq!(encyclopedia.status().source, Source::Bundled);
-    assert_eq!(encyclopedia.status().game_version, "7.2");
+    assert_eq!(encyclopedia.status().game_version, bundled_game_version()?);
     let data = encyclopedia.data()?;
     assert_eq!(data.game_version(), encyclopedia.status().game_version);
     // A second ask hands out the same parsed snapshot instead of parsing again.

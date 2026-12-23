@@ -522,31 +522,35 @@ windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts
 });
 
 windowsTest("checks encyclopedia updates through the local fixture and keeps offline data on failure", async () => {
+  const fixtureVersion = "9.9-fixture";
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-settings");
   await app.press("id:settings-tab-library");
   expect(app.texts()).toContain("内置资料包");
-  expect(app.texts()).toContain("7.2");
+  const bundledVersion = app.texts().find((line) => /^\d+\.\d+$/.test(line)) ?? "";
+  expect(bundledVersion).not.toBe("");
+  expect(bundledVersion).not.toBe(fixtureVersion);
+  expect(app.texts()).toContain(bundledVersion);
   await app.press("id:encyclopedia-refresh");
-  await app.waitFor("资料包已更新到版本 7.3");
+  await app.waitFor(`资料包已更新到版本 ${fixtureVersion}`);
   expect(app.texts()).toContain("在线更新");
-  expect(app.texts()).toContain("7.3");
-  expect(app.texts()).not.toContain("7.2");
+  expect(app.texts()).toContain(fixtureVersion);
+  expect(app.texts()).not.toContain(bundledVersion);
   expect(app.texts()).not.toContain("尚未检查");
   expect(app.shows("id:encyclopedia-warning")).toBe(false);
 
   await app.press("id:encyclopedia-refresh");
   await app.waitUntil(() => app.texts().some(t => t.includes("新资料包暂时不可用")));
-  expect(app.texts().join("\n")).toContain("已继续使用在线更新（版本 7.3）");
+  expect(app.texts().join("\n")).toContain(`已继续使用在线更新（版本 ${fixtureVersion}）`);
   expect(app.texts().join("\n")).not.toContain("SHA-256");
   expect(app.texts()).toContain("在线更新");
-  expect(app.texts()).toContain("7.3");
+  expect(app.texts()).toContain(fixtureVersion);
 
   await app.press("id:encyclopedia-refresh");
   await app.waitUntil(() => app.texts().some(t => t.includes("检查更新超时")));
-  expect(app.texts().join("\n")).toContain("已继续使用在线更新（版本 7.3）");
+  expect(app.texts().join("\n")).toContain(`已继续使用在线更新（版本 ${fixtureVersion}）`);
   expect(app.texts()).toContain("在线更新");
-  expect(app.texts()).toContain("7.3");
+  expect(app.texts()).toContain(fixtureVersion);
 
   await app.press("id:encyclopedia-reset");
   expect(app.shows("id:encyclopedia-reset-dialog")).toBe(true);
@@ -554,17 +558,17 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
   expect(app.texts()).toContain(
     "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
   );
-  expect(app.texts()).toContain("7.3");
+  expect(app.texts()).toContain(fixtureVersion);
   await app.press("id:encyclopedia-reset-cancel");
   expect(app.shows("id:encyclopedia-reset-dialog")).toBe(false);
-  expect(app.texts()).toContain("7.3");
+  expect(app.texts()).toContain(fixtureVersion);
 
   await app.press("id:encyclopedia-reset");
   await app.press("id:encyclopedia-reset-confirm");
   await app.waitFor("已重置资料包缓存，当前使用内置资料");
   expect(app.texts()).toContain("内置资料包");
-  expect(app.texts()).toContain("7.2");
-  expect(app.texts()).not.toContain("7.3");
+  expect(app.texts()).toContain(bundledVersion);
+  expect(app.texts()).not.toContain(fixtureVersion);
 });
 
 windowsTest("persists custom window size, clamps and explains launch effect through TSX settings", async () => {
@@ -1248,7 +1252,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   const app = await open(".", { width: 1040, height: 720 });
   await createUidSpace(app, "123450017");
   await app.press("成就管理");
-  expect(app.texts().some(line => line === "成就目录 · 原神 7.2" || line === "成就目录 · 原神 7.3")).toBe(true);
+  expect(app.texts().some(line => /^成就目录 · 原神 \d+\.\d+$/.test(line))).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   await app.press("id:achievement-collection-1");
@@ -1297,7 +1301,11 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
   await createUidSpace(app, "123450217");
   await app.press("成就管理");
   await app.press("下一页");
-  expect(app.texts().some(line => line.startsWith("已完成 0 项 · 共 1909 项 · 第 2/"))).toBe(true);
+  const pageTwoLine = app.texts().find(line =>
+    /^已完成 0 项 · 共 \d+ 项 · 第 2\/\d+ 页$/.test(line),
+  );
+  expect(pageTwoLine).toBeDefined();
+  expect(Number(pageTwoLine?.match(/共 (\d+) 项/)?.[1])).toBeGreaterThanOrEqual(1200);
   await app.type("achievement-search", "寒冬的冒险家");
   expect(app.shows("id:achievement-row-86102 >> text:寒冬的冒险家·其二")).toBe(true);
   expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(false);

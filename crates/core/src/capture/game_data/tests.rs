@@ -85,6 +85,21 @@ fn first_id<T>(table: &BTreeMap<TableId, T>) -> u32 {
     table.keys().next().map_or(0, |id| id.get())
 }
 
+fn assert_major_minor(version: &str) {
+    let mut parts = version.split('.');
+    let major = parts.next().unwrap_or_default();
+    let minor = parts.next().unwrap_or_default();
+    assert!(
+        parts.next().is_none()
+            && !major.is_empty()
+            && major.chars().all(|ch| ch.is_ascii_digit())
+            && major != "0"
+            && !minor.is_empty()
+            && minor.chars().all(|ch| ch.is_ascii_digit()),
+        "版本号应为 major.minor 数字格式，实际为 {version:?}"
+    );
+}
+
 fn corrupted(case: &str) -> Vec<u8> {
     match case {
         "checksum" => {
@@ -118,7 +133,7 @@ fn embedded_baseline_inflates_to_the_plain_asset_byte_for_byte() -> Result<(), S
 #[test]
 fn bundled_document_passes_production_validation_and_exposes_v2_rows() {
     let data = bundled();
-    assert_eq!(data.meta().game_version, "7.2");
+    assert_major_minor(&data.meta().game_version);
     assert!(data.tables().characters.len() >= MINIMUMS.characters);
     assert!(data.tables().skills.len() >= MINIMUMS.skills);
     assert!(data.tables().weapons.len() >= MINIMUMS.weapons);
