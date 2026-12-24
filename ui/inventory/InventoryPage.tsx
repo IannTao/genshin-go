@@ -19,6 +19,8 @@ import {
   CardHeading,
   DisclosureSection,
   EmptyState,
+  PageHeader,
+  PageToolbar,
   Pagination,
   PillBadge,
   QuietLink,
@@ -47,7 +49,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
+import { BODY, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { LinkRef } from "../encyclopedia/types";
 import {
@@ -198,7 +200,7 @@ function StatusField(props: { label: string; value: string; relative?: string | 
       <Text
         style={{
           fontSize: BODY,
-          fontWeight: "600",
+          fontWeight: "500",
           color: p().ink,
           fontVariant: ["tabular-nums"],
         }}
@@ -231,7 +233,6 @@ function ItemCard(props: {
       style={{
         width: "100%",
         minWidth: 0,
-        minHeight: 196,
         padding: SPACE_3,
         gap: SPACE_2,
         alignItems: "stretch",
@@ -255,14 +256,7 @@ function ItemCard(props: {
         />
         <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
           <View testID={row().titleTestId} style={{ width: "100%", minWidth: 0 }}>
-            <Text
-              style={{
-                fontSize: CARD_HEADING,
-                fontWeight: "600",
-                color: p().ink,
-                minWidth: 0,
-              }}
-            >
+            <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink, minWidth: 0 }}>
               {row().name}
             </Text>
           </View>
@@ -270,7 +264,7 @@ function ItemCard(props: {
             <Text
               style={{
                 fontSize: BODY,
-                color: p().ink,
+                color: p().bodyInk,
                 fontVariant: ["tabular-nums"],
                 minWidth: 0,
               }}
@@ -280,20 +274,21 @@ function ItemCard(props: {
           </View>
         </View>
       </View>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
-        <PillBadge label={row().tag} tone="neutral" />
-        <PillBadge label={row().typeLabel} tone="neutral" />
+      <PageToolbar>
+        <Text
+          style={{
+            fontSize: META,
+            color: p().mutedInk,
+            fontVariant: ["tabular-nums"],
+            minWidth: 0,
+          }}
+        >
+          {`${row().tag} · ${row().typeLabel}`}
+        </Text>
         <If when={row().rarity > 0}>
           <RarityBadge rarity={row().rarity} />
         </If>
-      </View>
+      </PageToolbar>
       <View testID={row().detailTestId} style={{ width: "100%", minWidth: 0 }}>
         <Text
           style={{
@@ -306,7 +301,6 @@ function ItemCard(props: {
           {row().detail}
         </Text>
       </View>
-      <View style={{ flex: 1, minHeight: SPACE_1 }} />
       <If
         when={row().link}
         else={
@@ -535,7 +529,7 @@ function InventoryImportPanel(props: {
             </If>
             <If when={preview()}>
               {(plan) => (
-                <Card
+                <View
                   testID="inventory-import-preview"
                   style={{
                     width: "100%",
@@ -543,6 +537,8 @@ function InventoryImportPanel(props: {
                     padding: SPACE_3,
                     gap: SPACE_2,
                     alignItems: "stretch",
+                    borderRadius: RADIUS_CONTROL,
+                    backgroundColor: p().subtleCellBg,
                   }}
                 >
                   <Text
@@ -595,7 +591,7 @@ function InventoryImportPanel(props: {
                       </View>
                     </View>
                   </If>
-                </Card>
+                </View>
               )}
             </If>
             <View
@@ -974,45 +970,26 @@ export function InventoryPage(props: InventoryPageProps) {
             gap: SPACE_3,
           }}
         >
-          <View
-            testID="launcher-page-title"
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "flex-start",
-              gap: SPACE_3,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ fontSize: PAGE_TITLE, color: p().ink }}>背包仓库</Text>
-            </View>
-          </View>
-
-          <View
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: SPACE_2,
-            }}
-          >
-            <Button
-              testID="inventory-import-toggle"
-              label="导入背包快照"
-              variant="secondary"
-              onPress={() => importOpen.update((open) => !open)}
-            />
-            <Button
-              testID="inventory-sync-toggle"
-              label="同步养成材料"
-              variant="secondary"
-              onPress={() => syncOpen.update((open) => !open)}
-            />
-          </View>
+          <PageHeader
+            title="背包仓库"
+            actions={
+              <>
+                <Button
+                  testID="inventory-import-toggle"
+                  label="导入背包快照"
+                  variant="secondary"
+                  onPress={() => importOpen.update((open) => !open)}
+                />
+                <Button
+                  testID="inventory-sync-toggle"
+                  label="同步养成材料"
+                  variant="secondary"
+                  disabled={data()?.uid == null}
+                  onPress={() => syncOpen.update((open) => !open)}
+                />
+              </>
+            }
+          />
 
           <If when={importOpen()}>
             <InventoryImportPanel
@@ -1052,21 +1029,6 @@ export function InventoryPage(props: InventoryPageProps) {
                 when={data()?.uid == null}
                 else={
                   <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-                    <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-                      <View testID="inventory-heading">
-                        <Text
-                          style={{
-                            fontSize: CARD_HEADING,
-                            fontWeight: "600",
-                            color: p().ink,
-                            fontVariant: ["tabular-nums"],
-                          }}
-                        >
-                          {`UID ${data()?.uid ?? ""} 的背包仓库`}
-                        </Text>
-                      </View>
-                    </View>
-
                     <If
                       when={data()?.hasHistory === false}
                       else={
@@ -1168,64 +1130,7 @@ function InventoryBrowser(props: {
   const historyItems = () => history()?.items ?? [];
   return (
     <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-      <If when={(data()?.historyTotal ?? 0) > 1}>
-        <DisclosureSection
-          toggleTestID="inventory-history-toggle"
-          contentTestID="inventory-history-panel"
-          title="背包快照历史"
-          summary={`共 ${data()?.historyTotal ?? 0} 份快照`}
-          open={props.historyOpen}
-          onToggle={props.onToggleHistory}
-        >
-          <Card
-            style={{
-              width: "100%",
-              minWidth: 0,
-              padding: SPACE_3,
-              gap: SPACE_2,
-              alignItems: "stretch",
-            }}
-          >
-            <Each of={historyItems()} key={(item) => String(item.index)}>
-              {(item) => (
-                <Button
-                  testID={`inventory-history-${item().index}`}
-                  label={item().label}
-                  variant="secondary"
-                  onPress={() => props.onSelectHistory(item().index)}
-                  style={{ alignSelf: "stretch", justifyContent: "flex-start" }}
-                />
-              )}
-            </Each>
-            <If when={(history()?.pageCount ?? 1) > 1}>
-              <Pagination
-                page={history()?.page ?? 0}
-                pageCount={history()?.pageCount ?? 1}
-                prevTestID="inventory-history-prev"
-                nextTestID="inventory-history-next"
-                prevLabel="上一页快照"
-                nextLabel="下一页快照"
-                statusTestID="inventory-history-status"
-                status={history()?.status ?? ""}
-                showStatus={(history()?.status ?? "") !== ""}
-                hideDisabled
-                onChange={props.onHistoryPage}
-              />
-            </If>
-          </Card>
-        </DisclosureSection>
-      </If>
-
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
+      <PageToolbar testID="inventory-toolbar">
         <SegmentedControl
           label="背包分类"
           testID="inventory-category"
@@ -1244,31 +1149,31 @@ function InventoryBrowser(props: {
           }))}
           onChange={props.onOrder}
         />
-      </View>
-
-      <Input
-        testID="inventory-search"
-        accessibilityLabel="查找背包物品"
-        placeholder="按名称、类型或品质查找"
-        value={props.query}
-        onChange={({ value }) => props.onQuery(value)}
-        style={{
-          width: "100%",
-          maxWidth: 320,
-          height: 36,
-          minWidth: 0,
-          paddingHorizontal: SPACE_3,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().border,
-          backgroundColor: p().card,
-          fontSize: CONTROL,
-          color: p().ink,
-          placeholderColor: p().mutedInk,
-          caretColor: p().ink,
-        }}
-        focusVisibleStyle={focusRing()}
-      />
+        <View style={{ flex: 1, minWidth: 180, maxWidth: 320 }}>
+          <Input
+            testID="inventory-search"
+            accessibilityLabel="查找背包物品"
+            placeholder="按名称、类型或品质查找"
+            value={props.query}
+            onChange={({ value }) => props.onQuery(value)}
+            style={{
+              width: "100%",
+              height: 36,
+              minWidth: 0,
+              paddingHorizontal: SPACE_3,
+              borderRadius: RADIUS_CONTROL,
+              borderWidth: 1,
+              borderColor: p().border,
+              backgroundColor: p().card,
+              fontSize: CONTROL,
+              color: p().ink,
+              placeholderColor: p().mutedInk,
+              caretColor: p().ink,
+            }}
+            focusVisibleStyle={focusRing()}
+          />
+        </View>
+      </PageToolbar>
 
       <If when={data()?.categoryRecordsMissing || data()?.missingText != null}>
         <Text style={{ fontSize: CONTROL, color: p().ink }}>
@@ -1294,13 +1199,11 @@ function InventoryBrowser(props: {
               flexWrap: "wrap",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: SPACE_3,
+              gap: SPACE_2,
               paddingHorizontal: SPACE_3,
-              paddingVertical: SPACE_2,
+              paddingVertical: SPACE_1,
               borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().card,
+              backgroundColor: p().subtleCellBg,
             }}
           >
             <View
@@ -1337,6 +1240,56 @@ function InventoryBrowser(props: {
             </If>
           </View>
         )}
+      </If>
+
+      <If when={(data()?.historyTotal ?? 0) > 1}>
+        <DisclosureSection
+          toggleTestID="inventory-history-toggle"
+          contentTestID="inventory-history-panel"
+          title="背包快照历史"
+          summary={`共 ${data()?.historyTotal ?? 0} 份快照`}
+          open={props.historyOpen}
+          onToggle={props.onToggleHistory}
+        >
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              padding: SPACE_3,
+              gap: SPACE_2,
+              alignItems: "stretch",
+              borderRadius: RADIUS_CONTROL,
+              backgroundColor: p().subtleCellBg,
+            }}
+          >
+            <Each of={historyItems()} key={(item) => String(item.index)}>
+              {(item) => (
+                <Button
+                  testID={`inventory-history-${item().index}`}
+                  label={item().label}
+                  variant="secondary"
+                  onPress={() => props.onSelectHistory(item().index)}
+                  style={{ alignSelf: "stretch", justifyContent: "flex-start" }}
+                />
+              )}
+            </Each>
+            <If when={(history()?.pageCount ?? 1) > 1}>
+              <Pagination
+                page={history()?.page ?? 0}
+                pageCount={history()?.pageCount ?? 1}
+                prevTestID="inventory-history-prev"
+                nextTestID="inventory-history-next"
+                prevLabel="上一页快照"
+                nextLabel="下一页快照"
+                statusTestID="inventory-history-status"
+                status={history()?.status ?? ""}
+                showStatus={(history()?.status ?? "") !== ""}
+                hideDisabled
+                onChange={props.onHistoryPage}
+              />
+            </If>
+          </View>
+        </DisclosureSection>
       </If>
 
       <If when={data()?.error != null && status() != null}>

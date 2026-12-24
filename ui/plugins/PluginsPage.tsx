@@ -27,6 +27,7 @@ import {
   ConfirmDialog,
   EmptyState,
   Icon,
+  PageHeader,
   PillBadge,
   ToggleSwitch,
 } from "../design/components";
@@ -50,13 +51,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import {
-  BODY,
-  CARD_HEADING,
-  CONTROL,
-  META,
-  PAGE_TITLE,
-} from "../design/typography";
+import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import {
   AcquirePluginsDialog,
   type AcquirePluginActions,
@@ -578,8 +573,6 @@ function SettingRow(props: {
         justifyContent: "space-between",
         gap: SPACE_2,
         borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
         backgroundColor: p().card,
       }}
     >
@@ -764,7 +757,7 @@ function PluginCard(props: {
             <Text
               style={{
                 fontSize: CONTROL,
-                fontWeight: props.plugin().settingsOpen ? "600" : "400",
+                fontWeight: props.plugin().settingsOpen ? "500" : "400",
                 color: props.plugin().settingsOpen ? p().navActiveInk : p().ink,
               }}
             >
@@ -800,8 +793,6 @@ function PluginCard(props: {
             minWidth: 0,
             padding: SPACE_3,
             borderRadius: RADIUS_CONTROL,
-            borderWidth: 1,
-            borderColor: p().border,
             backgroundColor: p().surface,
           }}
         >
@@ -1080,23 +1071,7 @@ export function PluginsPage(props: {
                     gap: SPACE_3,
                   }}
                 >
-                  <View
-                    testID="launcher-page-title"
-                    style={{
-                      width: "100%",
-                      minWidth: 0,
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      alignItems: "flex-start",
-                      gap: SPACE_3,
-                    }}
-                  >
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: PAGE_TITLE, color: p().ink }}>
-                        插件管理
-                      </Text>
-                    </View>
-                  </View>
+                  <PageHeader title="插件管理" />
                   <PluginsContent state={state} actions={actions} />
                 </View>
               </Scroll>

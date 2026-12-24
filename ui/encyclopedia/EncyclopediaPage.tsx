@@ -10,6 +10,9 @@ import {
   EmptyState,
   FilterChip,
   Icon,
+  PageHeader,
+  PageTabs,
+  PageToolbar,
   Pagination,
   PillBadge,
   RarityBadge,
@@ -31,13 +34,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p } from "../design/tokens";
-import {
-  BODY,
-  CARD_HEADING,
-  CONTROL,
-  META,
-  PAGE_TITLE,
-} from "../design/typography";
+import { BODY, CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import {
   browseEncyclopedia,
@@ -186,6 +183,8 @@ function EntryCardButton(props: {
             fontSize: META,
             color: p().mutedInk,
             minWidth: 0,
+            numberOfLines: 2,
+            textOverflow: "ellipsis",
           }}
         >
           {card.blurb}
@@ -400,28 +399,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
             gap: SPACE_3,
           }}
         >
-          <View
-            testID="launcher-page-title"
-            style={{
-              width: "100%",
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "flex-start",
-              gap: SPACE_3,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
-              <Text
-                style={{
-                  fontSize: PAGE_TITLE,
-                  fontWeight: "400",
-                  color: p().ink,
-                }}
-              >
-                游戏资料库
-              </Text>
-            </View>
-          </View>
+          <PageHeader title="游戏资料库" />
 
           <If
             when={status().available}
@@ -439,64 +417,22 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
               testID="encyclopedia-page"
               style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
             >
-              <View
-                testID="encyclopedia-header"
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: SPACE_2,
-                }}
-              >
-                <PillBadge
-                  testID="encyclopedia-version"
-                  label={`资料版本 ${status().gameVersion}`}
-                />
-              </View>
-
               <If when={stackLength() === 0}>
                 <View
                   testID="encyclopedia-controls"
                   style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
                 >
-                  <View
-                    testID="encyclopedia-tabs"
-                    style={{
-                      width: "100%",
-                      minWidth: 0,
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      gap: SPACE_2,
-                      padding: SPACE_2,
-                      borderRadius: RADIUS_CONTROL,
-                      borderWidth: 1,
-                      borderColor: p().border,
-                      backgroundColor: p().card,
-                    }}
-                  >
-                    <Each of={status().tabs} key={(tab) => tab.key}>
-                      {(tab) => (
-                        <FilterChip
-                          label={tab().label}
-                          testID={`encyclopedia-tab-${tab().key}`}
-                          selected={props.browse.tab() === tab().key}
-                          onPress={() => selectTab(tab().key)}
-                        />
-                      )}
-                    </Each>
-                  </View>
-                  <View
-                    testID="encyclopedia-search-row"
-                    style={{
-                      width: "100%",
-                      minWidth: 0,
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      gap: SPACE_2,
-                    }}
-                  >
+                  <PageTabs
+                    label="资料分类"
+                    testIDPrefix="encyclopedia-tab"
+                    value={props.browse.tab()}
+                    options={status().tabs.map((tab) => ({
+                      value: tab.key,
+                      label: tab.label,
+                    }))}
+                    onChange={(value) => selectTab(value as EncyclopediaTabKey)}
+                  />
+                  <PageToolbar testID="encyclopedia-search-row">
                     <BaseInput
                       testID="encyclopedia-search"
                       accessibilityLabel="搜索中文名称、称号、材料或效果关键词"
@@ -529,7 +465,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                         props.browse.expandedGroups.set({});
                       }} />
                     </If>
-                  </View>
+                  </PageToolbar>
                 </View>
               </If>
 
@@ -544,17 +480,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                           testID="encyclopedia-browse"
                           style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
                         >
-                          <View
-                            testID="encyclopedia-browse-toolbar"
-                            style={{
-                              width: "100%",
-                              minWidth: 0,
-                              flexDirection: "row",
-                              flexWrap: "wrap",
-                              alignItems: "center",
-                              gap: SPACE_2,
-                            }}
-                          >
+                          <PageToolbar testID="encyclopedia-browse-toolbar">
                             <Text
                               testID="encyclopedia-count"
                               style={{
@@ -566,6 +492,10 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                               {`共 ${browseData()?.total ?? 0} ${tabMeta()?.unit ?? ""}`}
                             </Text>
                             <View style={{ flex: 1, minWidth: 0 }} />
+                            <PillBadge
+                              testID="encyclopedia-version"
+                              label={`资料版本 ${status().gameVersion}`}
+                            />
                             <If when={browseData()?.hasFilters ?? false}>
                               <BaseButton
                                 testID="encyclopedia-filter-toggle"
@@ -598,7 +528,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                 <Text
                                   style={{
                                     fontSize: CONTROL,
-                                    fontWeight: "600",
+                                    fontWeight: "500",
                                     color: p().ink,
                                   }}
                                 >
@@ -615,7 +545,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                 />
                               </BaseButton>
                             </If>
-                          </View>
+                          </PageToolbar>
 
                           <If when={filtersActive()}>
                             <View
@@ -645,7 +575,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                           </If>
 
                           <If when={props.browse.filterOpen()}>
-                            <Card
+                            <View
                               testID="encyclopedia-filters"
                               style={{
                                 width: "100%",
@@ -653,6 +583,8 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                 padding: SPACE_3,
                                 gap: SPACE_2,
                                 alignItems: "stretch",
+                                borderRadius: RADIUS_CONTROL,
+                                backgroundColor: p().subtleCellBg,
                               }}
                             >
                               <Each of={filterGroups()} key={(group) => group.field}>
@@ -695,7 +627,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                   </View>
                                 )}
                               </Each>
-                            </Card>
+                            </View>
                           </If>
 
                           <If
@@ -746,14 +678,9 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                           </If>
 
                           <If when={(browseData()?.pageCount ?? 0) > 1}>
-                            <Card
+                            <View
                               testID="encyclopedia-pagination"
-                              style={{
-                                width: "100%",
-                                minWidth: 0,
-                                padding: SPACE_3,
-                                alignItems: "stretch",
-                              }}
+                              style={{ width: "100%", minWidth: 0 }}
                             >
                               <Pagination
                                 testID="encyclopedia-pager"
@@ -765,7 +692,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                 nextTestID="encyclopedia-next"
                                 onChange={(page) => props.browse.page.set(page)}
                               />
-                            </Card>
+                            </View>
                           </If>
                         </View>
                       </If>
@@ -782,7 +709,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                             <Text
                               style={{
                                 fontSize: CONTROL,
-                                fontWeight: "600",
+                                fontWeight: "500",
                                 color: p().ink,
                               }}
                             >

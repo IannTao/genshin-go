@@ -66,7 +66,7 @@ export function SelectableButton(props: {
           minWidth: 0,
           flexShrink: 1,
           fontSize: CONTROL,
-          fontWeight: selected() ? "600" : "400",
+          fontWeight: selected() ? "500" : "400",
           color: selected() ? p().navActiveInk : p().ink,
           fontVariant: ["tabular-nums"],
         }}

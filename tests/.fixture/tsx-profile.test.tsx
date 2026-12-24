@@ -37,10 +37,14 @@ test(
     await app.press("id:roster-character-open-Traveler-Anemo");
     expect(app.shows("id:profile-character-detail")).toBe(true);
     expect(app.texts()).toContain("角色详情：空");
-    expect(app.texts()).toContain("元素：风 · 稀有度：5 星");
-    expect(app.texts()).toContain("等级 80 · 突破 5");
-    expect(app.texts()).toContain("命座 4");
-    expect(app.texts()).toContain("天赋 6/7/8");
+    expectText(app, "profile-character-detail-element", "元素");
+    expectText(app, "profile-character-detail-element", "风 · 稀有度：5 星");
+    expectText(app, "profile-character-detail-level", "等级");
+    expectText(app, "profile-character-detail-level", "80 · 突破 5");
+    expectText(app, "profile-character-detail-constellation", "命座");
+    expectText(app, "profile-character-detail-constellation", "4");
+    expectText(app, "profile-character-detail-talents", "天赋");
+    expectText(app, "profile-character-detail-talents", "6/7/8");
     expectText(
       app,
       "profile-character-detail-artifact-flower",

@@ -73,7 +73,7 @@ test("Settings confirmation dialogs keep the keyboard focus contract in a real W
   );
   await app.keyboard.press("escape");
   expect(app.shows("id:update-beta-dialog")).toBe(false);
-  expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(600);
+  expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(500);
 
   await app.press("id:settings-tab-general");
   await app.scroll("id:launcher-settings-scroll", 1600);

@@ -138,8 +138,9 @@ export function Button(props: {
         <Text
           style={{
             fontSize: CONTROL,
-            fontWeight: "600",
+            fontWeight: "500",
             color: buttonColors(props.variant ?? "secondary").text,
+            fontVariant: ["tabular-nums"],
           }}
         >
           {props.label}

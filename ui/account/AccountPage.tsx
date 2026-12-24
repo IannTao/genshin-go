@@ -23,6 +23,7 @@ import {
   EmptyState,
   Icon,
   IconButton,
+  PageHeader,
   PillBadge,
   SelectableButton,
   ToggleSwitch,
@@ -50,12 +51,11 @@ import {
   SPACE_1,
   SPACE_2,
   SPACE_3,
-  SPACE_4,
   SPACE_6,
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
+import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 
 interface AccountActions {
   run: (action: Promise<AccountSnapshot>) => void;
@@ -476,8 +476,10 @@ function DataMetricCard(props: {
   metric: DataMetricSnapshot;
   onNavigate: (page: PageKey) => void;
 }) {
+  const actionable = () =>
+    Boolean(props.metric.actionTarget && props.metric.actionLabel);
   const body = (
-    <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
       <Text style={{ fontSize: META, color: p().mutedInk }}>{props.metric.title}</Text>
       <View
         style={{
@@ -492,7 +494,8 @@ function DataMetricCard(props: {
         <View testID={props.metric.valueTestId}>
           <Text
             style={{
-              fontSize: CONTROL,
+              fontSize: CARD_HEADING,
+              fontWeight: "600",
               color: p().ink,
               fontVariant: ["tabular-nums"],
             }}
@@ -519,9 +522,9 @@ function DataMetricCard(props: {
     minWidth: 168,
     minHeight: 0,
     paddingHorizontal: SPACE_2,
-    paddingVertical: SPACE_1,
+    paddingVertical: SPACE_2,
     borderRadius: RADIUS_CONTROL,
-    alignItems: "flex-start",
+    alignItems: "stretch",
   };
   if (props.metric.actionTarget && props.metric.actionLabel) {
     const target = props.metric.actionTarget;
@@ -531,12 +534,20 @@ function DataMetricCard(props: {
         role="button"
         accessibilityLabel={props.metric.actionLabel}
         onPress={() => props.onNavigate(target as PageKey)}
-        style={style}
+        style={{
+          ...style,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE_2,
+        }}
         hoverStyle={{ backgroundColor: p().navHoverBg }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}
         focusVisibleStyle={focusRing()}
       >
         {body}
+        <If when={actionable()}>
+          <Icon markup={ICON_CHEVRON_RIGHT} color={p().mutedInk} size={16} />
+        </If>
       </BaseButton>
     );
   }
@@ -983,8 +994,6 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                 width: "100%",
                 minWidth: 0,
                 borderRadius: RADIUS_CONTROL,
-                borderWidth: 1,
-                borderColor: p().border,
                 overflow: "hidden",
               }}
             >
@@ -1006,7 +1015,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                     minWidth: 0,
                     flexShrink: 1,
                     fontSize: META,
-                    fontWeight: "600",
+                    fontWeight: "500",
                     color: p().mutedInk,
                   }}
                 >
@@ -1018,7 +1027,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                     minWidth: 0,
                     flexShrink: 1,
                     fontSize: META,
-                    fontWeight: "600",
+                    fontWeight: "500",
                     color: p().mutedInk,
                   }}
                 >
@@ -1029,7 +1038,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                     flex: 1,
                     minWidth: 0,
                     fontSize: META,
-                    fontWeight: "600",
+                    fontWeight: "500",
                     color: p().mutedInk,
                   }}
                 >
@@ -1330,35 +1339,11 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
                   gap: SPACE_3,
                 }}
               >
-                <View
-                  testID="launcher-page-title"
-                  style={{
-                    width: "100%",
-                    minWidth: 0,
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "flex-start",
-                    gap: SPACE_3,
-                  }}
-                >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      style={{
-                        fontSize: PAGE_TITLE,
-                        color: p().ink,
-                        fontVariant: ["tabular-nums"],
-                      }}
-                    >
-                      账号管理
-                    </Text>
-                  </View>
-                  <HeaderActions snap={snap} actions={actions} />
-                </View>
+                <PageHeader
+                  title="账号管理"
+                  actions={<HeaderActions snap={snap} actions={actions} />}
+                />
                 <OverviewSection snap={snap} actions={actions} onNavigate={props.onNavigate} />
-                <FeedbackSection snap={snap} actions={actions} />
-                <SpacesPanel snap={snap} actions={actions} />
-                <CommunitySection snap={snap} actions={actions} />
-                <GameSignInSection snap={snap} actions={actions} />
                 <If when={snap().overview.dataOverview}>
                   {(data) => (
                     <DataOverview
@@ -1369,6 +1354,28 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
                     />
                   )}
                 </If>
+                <FeedbackSection snap={snap} actions={actions} />
+                <SpacesPanel snap={snap} actions={actions} />
+                <View
+                  testID="account-sign-in-columns"
+                  style={{
+                    width: "100%",
+                    minWidth: 0,
+                    display: "grid",
+                    gridTemplateColumns:
+                      windowSize().width -
+                        (props.collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_EXPANDED_WIDTH) -
+                        1 >=
+                      720
+                        ? "repeat(2, minmax(0, 1fr))"
+                        : "minmax(0, 1fr)",
+                    alignItems: "start",
+                    gap: SPACE_3,
+                  }}
+                >
+                  <CommunitySection snap={snap} actions={actions} />
+                  <GameSignInSection snap={snap} actions={actions} />
+                </View>
               </View>
             </Scroll>
           );

@@ -291,16 +291,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
               testID="profile-growth-planner"
               style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
             >
-              <Text
-                style={{
-                  fontSize: CARD_HEADING,
-                  fontWeight: "600",
-                  color: p().ink,
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {`UID ${uid()} 的${meta().subject}养成计划`}
-              </Text>
+              <CardHeading>{`UID ${uid()} 的${meta().subject}养成计划`}</CardHeading>
               <If when={selected()}>
                 {(plan) => (
                   <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
@@ -386,6 +377,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                   </View>
                 )}
               </If>
+              <CardHeading>已保存计划</CardHeading>
               <If
                 when={planData().total === 0}
                 else={
@@ -438,6 +430,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
               testID="growth-picker"
               style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
             >
+              <CardHeading>{`添加${meta().subject}`}</CardHeading>
               <Input
                 testID={`${meta().prefix}-search`}
                 accessibilityLabel={meta().searchPlaceholder}
@@ -547,7 +540,7 @@ function ProgressFieldRow(props: {
           return (
             <View style={{ gap: SPACE_1, minWidth: 0 }}>
               <Text
-                style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}
+                style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
               >
                 {label()}
               </Text>
@@ -575,11 +568,6 @@ function StockSource(props: {
   const stock = () => props.stock();
   return (
     <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-      <PropertyLine
-        testID="growth-stock-source"
-        label={stock().sourceLabel}
-        value={stock().sourceValue}
-      />
       <If
         when={stock().state === "available"}
         else={

@@ -43,7 +43,14 @@ export function QuietLink(props: {
       activeStyle={{ backgroundColor: p().buttonPressBg }}
       focusVisibleStyle={focusRing()}
     >
-      <Text style={{ fontSize: META, fontWeight: "600", color: p().ink }}>
+      <Text
+        style={{
+          fontSize: META,
+          fontWeight: "500",
+          color: p().ink,
+          fontVariant: ["tabular-nums"],
+        }}
+      >
         {props.label}
       </Text>
       <Icon markup={ICON_CHEVRON_RIGHT} color={p().mutedInk} size={ICON_SMALL} />

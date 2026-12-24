@@ -1,6 +1,12 @@
 //! TSX owned-character page: roster, growth plans, artifact presets and wear.
 
-import { AlertBanner, Button, EmptyState, SegmentedControl } from "../design/components";
+import {
+  AlertBanner,
+  Button,
+  EmptyState,
+  PageHeader,
+  SegmentedControl,
+} from "../design/components";
 import { Scroll, Text, View, cleanup, signal, windowSize } from "nsh";
 import {
   CONTENT_WIDE_MAX_WIDTH,
@@ -13,7 +19,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p } from "../design/tokens";
-import { CONTROL, PAGE_TITLE } from "../design/typography";
+import { CONTROL } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { subscribeProfile, unsubscribeProfile } from "./bridge";
 import { GrowthPanel } from "./GrowthPanel";
@@ -72,23 +78,7 @@ export function ProfilePage(props: ProfilePageProps) {
             gap: SPACE_3,
           }}
         >
-          <View
-            testID="launcher-page-title"
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "flex-start",
-              gap: SPACE_3,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ fontSize: PAGE_TITLE, color: p().ink }}>
-                已拥有角色
-              </Text>
-            </View>
-          </View>
+          <PageHeader title="已拥有角色" />
           <If when={snapshot().loadError}>
             {(error) => <AlertBanner tone="danger" message={error()} />}
           </If>

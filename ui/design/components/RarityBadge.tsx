@@ -27,7 +27,7 @@ export function RarityBadge(props: { rarity: number; testID?: string }) {
       <Text
         style={{
           fontSize: META,
-          fontWeight: "600",
+          fontWeight: "500",
           color: colors().foreground,
           fontVariant: ["tabular-nums"],
         }}

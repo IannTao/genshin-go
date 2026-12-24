@@ -9,12 +9,13 @@ import {
   Card,
   CardHeading,
   ConfirmDialog,
+  PageHeader,
   PillBadge,
+  QuietLink,
   StatusDot,
   ToggleSwitch,
   type BadgeTone,
 } from "../design/components";
-import { ICON_GAMEPAD, ICON_SETTINGS } from "../design/icons";
 import {
   CONTENT_MAX_WIDTH,
   HERO_MAX_HEIGHT,
@@ -174,7 +175,7 @@ function CandidateButton(props: {
         style={{
           fontSize: CONTROL,
           color: props.selected ? p().navActiveInk : p().mutedInk,
-          fontWeight: props.selected ? "600" : "400",
+          fontWeight: props.selected ? "500" : "400",
         }}
       >
         {`选择：${props.path}`}
@@ -232,7 +233,7 @@ function PlaytimeSummary(props: {
           style={{
             fontSize: META,
             color: textColor(),
-            fontWeight: running() ? "700" : "400",
+            fontWeight: running() ? "600" : "400",
             fontVariant: ["tabular-nums"],
           }}
         >
@@ -246,7 +247,7 @@ function PlaytimeSummary(props: {
                 style={{
                   fontSize: META,
                   color: textColor(),
-                  fontWeight: running() ? "700" : "400",
+                  fontWeight: running() ? "600" : "400",
                   fontVariant: ["tabular-nums"],
                 }}
               >
@@ -409,7 +410,10 @@ function SignInCard(props: {
 }) {
   const signIn = () => props.snap().signIn;
   return (
-    <Card testID="home-signin-card" style={{ flex: 1, minWidth: 220, gap: SPACE_2 }}>
+    <Card
+      testID="home-signin-card"
+      style={{ flex: 1, minWidth: 220, gap: SPACE_2, alignItems: "stretch" }}
+    >
       <CardHeader
         title="每日签到"
         titleID="home-signin-title"
@@ -421,7 +425,13 @@ function SignInCard(props: {
       <If when={signIn().accountBound}>
         <View
           testID="home-signin-bound-details"
-          style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+          style={{
+            width: "100%",
+            minWidth: 0,
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: SPACE_2,
+          }}
         >
           <PropertyRow
             testID="home-signin-account"
@@ -451,11 +461,11 @@ function SignInCard(props: {
           />
         </View>
       </If>
+      <View style={{ flex: 1, minHeight: SPACE_1 }} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
-        <Button
+        <QuietLink
           testID="home-signin-open"
           label="前往账号管理"
-          variant="secondary"
           onPress={() => props.onNavigate("account")}
         />
       </View>
@@ -469,7 +479,10 @@ function CurrentSpaceCard(props: {
 }) {
   const space = () => props.snap().currentSpace;
   return (
-    <Card testID="home-current-space-card" style={{ flex: 1, minWidth: 220, gap: SPACE_2 }}>
+    <Card
+      testID="home-current-space-card"
+      style={{ flex: 1, minWidth: 220, gap: SPACE_2, alignItems: "stretch" }}
+    >
       <CardHeader
         title="当前数据空间"
         titleID="home-current-space-title"
@@ -484,17 +497,16 @@ function CurrentSpaceCard(props: {
         valueID="home-current-uid-value"
         value={space().uidLabel}
       />
+      <View style={{ flex: 1, minHeight: SPACE_1 }} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
-        <Button
+        <QuietLink
           testID="home-current-profile"
           label="管理游戏 UID"
-          variant="secondary"
           onPress={() => props.onNavigate("account")}
         />
-        <Button
+        <QuietLink
           testID="home-current-library"
           label="打开游戏资料库"
-          variant="secondary"
           onPress={() => props.onNavigate("encyclopedia")}
         />
       </View>
@@ -616,17 +628,15 @@ function PresetCard(props: {
         )}
       </If>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
-        <Button
+        <QuietLink
           testID="home-preset-open"
           label="打开已拥有角色"
-          variant="secondary"
           onPress={() => props.onNavigate("profile")}
         />
         <If when={!preset().writable}>
-          <Button
+          <QuietLink
             testID="home-preset-open-plugins"
             label="打开插件管理"
-            variant="secondary"
             onPress={() => props.onNavigate("plugins")}
           />
         </If>
@@ -678,7 +688,7 @@ function HomeBody(props: {
             maxWidth: "100%",
             minWidth: 0,
             flexShrink: 0,
-            minHeight: narrow() ? 220 : 280,
+            minHeight: narrow() ? 180 : 220,
             padding: copyPadding(),
             gap: SPACE_3,
             justifyContent: "center",
@@ -688,8 +698,8 @@ function HomeBody(props: {
         >
           <Text style={{ fontSize: BODY, color: p().mutedInk }}>Windows · 国服官服</Text>
           <NoticeBanner notice={ins().message} />
-          <PlaytimeSummary snap={snap} onNavigate={props.onNavigate} />
           <HomeActions snap={snap} apply={props.apply} onNavigate={props.onNavigate} />
+          <PlaytimeSummary snap={snap} onNavigate={props.onNavigate} />
         </View>
         <Image
           testID="launcher-home-landscape"
@@ -733,20 +743,6 @@ function HomeBody(props: {
         >
           {ins().savedText}
         </Text>
-        <Button
-          testID="home-install-game"
-          label="打开游戏管理"
-          icon={ICON_GAMEPAD}
-          variant="secondary"
-          onPress={() => props.onNavigate("game")}
-        />
-        <Button
-          testID="home-install-plugins"
-          label="打开插件管理"
-          icon={ICON_SETTINGS}
-          variant="secondary"
-          onPress={() => props.onNavigate("plugins")}
-        />
       </View>
       <PresetCard snap={snap} apply={props.apply} onNavigate={props.onNavigate} />
       <ConfirmDialog
@@ -793,26 +789,16 @@ export function HomePage(props: HomePageProps) {
           gap: SPACE_3,
         }}
       >
-        <View
-          testID="launcher-page-title"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "flex-start",
-            gap: SPACE_3,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ fontSize: PAGE_TITLE, color: p().ink }}>首页</Text>
-          </View>
-          <Button
-            label="管理游戏"
-            variant="secondary"
-            onPress={() => props.onNavigate("game")}
-          />
-        </View>
+        <PageHeader
+          title="首页"
+          actions={
+            <Button
+              label="管理游戏"
+              variant="secondary"
+              onPress={() => props.onNavigate("game")}
+            />
+          }
+        />
         <HomeBody
           snap={controller.snapshot}
           collapsed={props.collapsed}

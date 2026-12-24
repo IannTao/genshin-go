@@ -151,7 +151,7 @@ function TopBar(props: {
           }}
         >
           <Icon markup={ICON_COMPASS} color={p().ink} size={20} />
-          <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+          <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
             Genshin-Go
           </Text>
         </View>
@@ -233,7 +233,7 @@ function NavItem(props: {
         <Text
           style={{
             fontSize: CONTROL,
-            fontWeight: props.page === props.meta.key ? 700 : 400,
+            fontWeight: props.page === props.meta.key ? "500" : "400",
             color: props.page === props.meta.key ? p().navActiveInk : p().ink,
           }}
         >
@@ -278,7 +278,7 @@ function AccountCard(props: {
       style={{
         width: "100%",
         minWidth: 0,
-        gap: SPACE_2,
+        gap: SPACE_1,
         padding: props.collapsed ? SPACE_1 : SPACE_2,
         alignItems: props.collapsed ? "center" : "stretch",
         borderRadius: RADIUS_CONTROL,
@@ -308,7 +308,7 @@ function AccountCard(props: {
       {props.collapsed ? (
         <Avatar size={32} />
       ) : (
-        <View style={{ gap: SPACE_2, minWidth: 0 }}>
+        <View style={{ gap: SPACE_1, minWidth: 0 }}>
           <View
             style={{
               flexDirection: "row",
@@ -317,25 +317,18 @@ function AccountCard(props: {
               minWidth: 0,
             }}
           >
-            <Avatar size={32} />
+            <Avatar size={28} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={{
                   fontSize: CONTROL,
-                  fontWeight: 600,
+                  fontWeight: "500",
                   color: props.page === "account" ? p().navActiveInk : p().ink,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
                 }}
               >
                 {props.account.title}
-              </Text>
-              <Text
-                style={{
-                  fontSize: META,
-                  color: props.page === "account" ? p().navActiveInk : p().mutedInk,
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {props.account.subtitle}
               </Text>
             </View>
             <Icon
@@ -344,27 +337,46 @@ function AccountCard(props: {
               size={16}
             />
           </View>
-          <View style={{ height: 1, backgroundColor: p().border }} />
-          <View style={{ gap: SPACE_1, minWidth: 0 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_2 }}>
-              <StatusDot tone={props.account.tone} size={6} />
-              <Text
-                style={{
-                  fontSize: CONTROL,
-                  fontWeight: 600,
-                  color: props.page === "account" ? p().navActiveInk : p().ink,
-                }}
-              >
-                {props.account.statusTitle}
-              </Text>
-            </View>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE_1,
+              minWidth: 0,
+            }}
+          >
+            <StatusDot tone={props.account.tone} size={6} />
             <Text
               style={{
+                flexShrink: 0,
+                fontSize: META,
+                fontWeight: "500",
+                color: props.page === "account" ? p().navActiveInk : p().ink,
+              }}
+            >
+              {props.account.statusTitle}
+            </Text>
+            <Text
+              style={{
+                flexShrink: 0,
                 fontSize: META,
                 color: props.page === "account" ? p().navActiveInk : p().mutedInk,
               }}
             >
-              {props.account.statusSubtitle}
+              ·
+            </Text>
+            <Text
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: META,
+                color: props.page === "account" ? p().navActiveInk : p().mutedInk,
+                fontVariant: ["tabular-nums"],
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {props.account.subtitle}
             </Text>
           </View>
         </View>

@@ -9,6 +9,8 @@ import {
   Icon,
   Pagination,
   RarityBadge,
+  SegmentedControl,
+  SelectControl,
 } from "../design/components";
 import { ICON_CHEVRON_RIGHT } from "../design/icons";
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
@@ -17,7 +19,6 @@ import { BODY, CONTROL, DETAIL_TITLE, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { PAGES } from "../shell/navigation";
 import {
-  ChipButton,
   ChipRow,
   EntryImage,
   LinkChip,
@@ -237,7 +238,7 @@ function LevelSelector(props: { ctx: DetailViewProps; caps: number[] }) {
         testID="encyclopedia-stats-status"
         style={{
           fontSize: CONTROL,
-          fontWeight: "600",
+          fontWeight: "500",
           color: p().ink,
           fontVariant: ["tabular-nums"],
         }}
@@ -247,52 +248,52 @@ function LevelSelector(props: { ctx: DetailViewProps; caps: number[] }) {
       <View
         testID="encyclopedia-level-options"
         style={{
+          width: "100%",
+          minWidth: 0,
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "center",
           gap: SPACE_2,
         }}
       >
-        <ChipButton
-          label="−1 级"
+        <Button
+          label="−1"
+          variant="secondary"
           testID="encyclopedia-level-prev"
+          disabled={ctx.state().level <= phaseBounds(props.caps, ctx.state().phase)[0]}
           onPress={() => stepLevel(-1)}
         />
-        <Each of={LEVELS} key="index">
-          {(level) => (
-            <ChipButton
-              label={String(level())}
-              testID={`encyclopedia-level-${level()}`}
-              selected={ctx.state().level === level()}
-              onPress={() => selectLevel(level())}
-            />
-          )}
-        </Each>
-        <ChipButton
-          label="+1 级"
+        <SelectControl
+          label="等级"
+          testID="encyclopedia-level-select"
+          value={String(ctx.state().level)}
+          options={LEVELS.map((level) => ({
+            value: String(level),
+            label: `${level} 级`,
+            testID: `encyclopedia-level-${level}`,
+          }))}
+          onChange={(value) => selectLevel(Number(value))}
+        />
+        <Button
+          label="+1"
+          variant="secondary"
           testID="encyclopedia-level-next"
+          disabled={ctx.state().level >= phaseBounds(props.caps, ctx.state().phase)[1]}
           onPress={() => stepLevel(1)}
         />
       </View>
-      <View
-        testID="encyclopedia-phase-options"
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
-        <Each of={props.caps.map((_, index) => index)} key="index">
-          {(phase) => (
-            <ChipButton
-              label={`${phase()} 阶`}
-              testID={`encyclopedia-phase-${phase()}`}
-              selected={ctx.state().phase === phase()}
-              onPress={() => selectPhase(phase())}
-            />
-          )}
-        </Each>
+      <View testID="encyclopedia-phase-options" style={{ width: "100%", minWidth: 0 }}>
+        <SegmentedControl
+          label="突破阶段"
+          testID="encyclopedia-phase"
+          value={String(ctx.state().phase)}
+          options={props.caps.map((_, index) => ({
+            value: String(index),
+            label: `${index} 阶`,
+            testID: `encyclopedia-phase-${index}`,
+          }))}
+          onChange={(value) => selectPhase(Number(value))}
+        />
       </View>
     </View>
   );
@@ -406,16 +407,44 @@ function CharacterDetail(props: { ctx: DetailViewProps }) {
                     }}
                   >
                     <Text style={{ fontSize: META, color: p().mutedInk }}>天赋等级</Text>
-                    <Each of={TALENT_LEVELS} key="index">
-                      {(level) => (
-                        <ChipButton
-                          label={String(level())}
-                          testID={`encyclopedia-talent-level-${level()}`}
-                          selected={data().talents.level === level()}
-                          onPress={() => ctx.onUpdateState({ talentLevel: level() })}
-                        />
-                      )}
-                    </Each>
+                    <Button
+                      label="−1"
+                      variant="secondary"
+                      testID="encyclopedia-talent-level-prev"
+                      disabled={data().talents.level <= TALENT_LEVELS[0]}
+                      onPress={() =>
+                        ctx.onUpdateState({
+                          talentLevel: Math.max(TALENT_LEVELS[0], data().talents.level - 1),
+                        })
+                      }
+                    />
+                    <Text
+                      testID="encyclopedia-talent-level-value"
+                      style={{
+                        fontSize: CONTROL,
+                        fontWeight: "500",
+                        color: p().ink,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {`${data().talents.level} 级`}
+                    </Text>
+                    <Button
+                      label="+1"
+                      variant="secondary"
+                      testID="encyclopedia-talent-level-next"
+                      disabled={
+                        data().talents.level >= TALENT_LEVELS[TALENT_LEVELS.length - 1]
+                      }
+                      onPress={() =>
+                        ctx.onUpdateState({
+                          talentLevel: Math.min(
+                            TALENT_LEVELS[TALENT_LEVELS.length - 1],
+                            data().talents.level + 1,
+                          ),
+                        })
+                      }
+                    />
                   </View>
                   <Each of={data().talents.groups} key={(group) => group.name}>
                     {(group) => (
@@ -430,7 +459,7 @@ function CharacterDetail(props: { ctx: DetailViewProps }) {
                           {group().name}
                         </Text>
                         <If when={group().description.length > 0}>
-                          <Text style={{ fontSize: META, color: p().mutedInk }}>
+                          <Text style={{ fontSize: BODY, color: p().bodyInk }}>
                             {group().description}
                           </Text>
                         </If>
@@ -445,19 +474,13 @@ function CharacterDetail(props: { ctx: DetailViewProps }) {
                                 gap: SPACE_2,
                               }}
                             >
-                              <Text
-                                style={{
-                                  fontSize: META,
-                                  color: p().mutedInk,
-                                  minWidth: 0,
-                                }}
-                              >
+                              <Text style={{ fontSize: BODY, color: p().bodyInk, minWidth: 0 }}>
                                 {row().label}
                               </Text>
                               <Text
                                 style={{
-                                  fontSize: META,
-                                  color: p().mutedInk,
+                                  fontSize: BODY,
+                                  color: p().bodyInk,
                                   fontVariant: ["tabular-nums"],
                                 }}
                               >
@@ -486,7 +509,7 @@ function CharacterDetail(props: { ctx: DetailViewProps }) {
                         >
                           {`固有天赋 · ${passive().name}`}
                         </Text>
-                        <Text style={{ fontSize: META, color: p().mutedInk }}>
+                        <Text style={{ fontSize: BODY, color: p().bodyInk }}>
                           {passive().description}
                         </Text>
                       </NestedCard>
@@ -524,7 +547,7 @@ function CharacterDetail(props: { ctx: DetailViewProps }) {
                     >
                       {item().title}
                     </Text>
-                    <Text style={{ fontSize: META, color: p().mutedInk }}>
+                    <Text style={{ fontSize: BODY, color: p().bodyInk }}>
                       {item().description}
                     </Text>
                   </NestedCard>
@@ -571,24 +594,20 @@ function WeaponDetail(props: { ctx: DetailViewProps }) {
               <SectionCard testID="encyclopedia-detail-refinement" title="精炼效果">
                 <View
                   testID="encyclopedia-refinement-levels"
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: SPACE_2,
-                  }}
+                  style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
                 >
                   <Text style={{ fontSize: META, color: p().mutedInk }}>精炼阶数</Text>
-                  <Each of={REFINEMENT_RANKS} key="index">
-                    {(rank) => (
-                      <ChipButton
-                        label={`${rank()} 阶`}
-                        testID={`encyclopedia-refinement-${rank()}`}
-                        selected={ctx.state().rank === rank()}
-                        onPress={() => ctx.onUpdateState({ rank: rank() })}
-                      />
-                    )}
-                  </Each>
+                  <SegmentedControl
+                    label="精炼阶数"
+                    testID="encyclopedia-refinement"
+                    value={String(ctx.state().rank)}
+                    options={REFINEMENT_RANKS.map((rank) => ({
+                      value: String(rank),
+                      label: `${rank} 阶`,
+                      testID: `encyclopedia-refinement-${rank}`,
+                    }))}
+                    onChange={(value) => ctx.onUpdateState({ rank: Number(value) })}
+                  />
                 </View>
                 <If
                   when={data().refinement.ok}
@@ -749,7 +768,7 @@ function MaterialDetail(props: { ctx: DetailViewProps }) {
                   <If when={data().domain.days}>
                     <Text
                       testID="encyclopedia-material-days"
-                      style={{ fontSize: META, color: p().mutedInk }}
+                      style={{ fontSize: BODY, color: p().bodyInk, fontVariant: ["tabular-nums"] }}
                     >
                       {data().domain.days ?? ""}
                     </Text>
@@ -896,7 +915,7 @@ function TextSection(props: {
       >
         <Each of={props.lines()} key="index">
           {(line) => (
-            <Text style={{ fontSize: META, color: p().mutedInk }}>{`· ${line()}`}</Text>
+            <Text style={{ fontSize: BODY, color: p().bodyInk }}>{`· ${line()}`}</Text>
           )}
         </Each>
       </If>
@@ -933,7 +952,7 @@ function DomainDetail(props: { ctx: DetailViewProps }) {
               </Text>
             </If>
             <If when={data().recommended}>
-              <Text style={{ fontSize: META, color: p().mutedInk }}>
+              <Text style={{ fontSize: BODY, color: p().bodyInk }}>
                 {data().recommended ?? ""}
               </Text>
             </If>
@@ -1032,10 +1051,10 @@ function FoodDetail(props: { ctx: DetailViewProps }) {
                     >
                       {variant().label}
                     </Text>
-                    <Text style={{ fontSize: META, color: p().ink }}>
+                    <Text style={{ fontSize: BODY, color: p().bodyInk }}>
                       {variant().effect}
                     </Text>
-                    <Text style={{ fontSize: META, color: p().mutedInk }}>
+                    <Text style={{ fontSize: BODY, color: p().bodyInk }}>
                       {variant().description}
                     </Text>
                   </NestedCard>

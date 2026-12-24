@@ -125,7 +125,7 @@ export function ChipButton(props: {
   );
 }
 
-/** One nested detail block with hairline border. */
+/** One borderless nested detail block using the shared subtle cell surface. */
 export function NestedCard(props: { children?: JSX.Element }) {
   return (
     <View
@@ -136,8 +136,6 @@ export function NestedCard(props: { children?: JSX.Element }) {
         padding: SPACE_2,
         borderRadius: RADIUS_CONTROL,
         backgroundColor: p().subtleCellBg,
-        borderWidth: 1,
-        borderColor: p().subtleCellBorder,
       }}
     >
       {props.children}
@@ -242,10 +240,10 @@ export function PlainChip(props: { label: string; testID?: string | null }) {
         paddingHorizontal: SPACE_2,
         paddingVertical: SPACE_1,
         borderRadius: RADIUS_CONTROL,
-        backgroundColor: p().control,
+        backgroundColor: p().subtleCellBg,
       }}
     >
-      <Text style={{ fontSize: META, color: p().ink }}>{props.label}</Text>
+      <Text style={{ fontSize: META, color: p().mutedInk }}>{props.label}</Text>
     </View>
   );
 }
@@ -265,7 +263,9 @@ export function LinkChip(props: {
         paddingHorizontal: SPACE_2,
         paddingVertical: SPACE_1,
         borderRadius: RADIUS_CONTROL,
-        backgroundColor: p().control,
+        borderWidth: 1,
+        borderColor: p().border,
+        backgroundColor: p().card,
         transitionProperty: "background-color",
         transitionDuration: motionMs(120),
       }}
@@ -273,7 +273,9 @@ export function LinkChip(props: {
       activeStyle={{ backgroundColor: p().buttonPressBg }}
       focusVisibleStyle={focusRing()}
     >
-      <Text style={{ fontSize: META, color: p().ink }}>{props.label}</Text>
+      <Text style={{ fontSize: META, fontWeight: "500", color: p().ink }}>
+        {props.label}
+      </Text>
     </BaseButton>
   );
 }

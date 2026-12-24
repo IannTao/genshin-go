@@ -51,7 +51,7 @@ export function FilterChip(props: {
       <Text
         style={{
           fontSize: BODY,
-          fontWeight: selected() ? "600" : "400",
+          fontWeight: selected() ? "500" : "400",
           color: selected() ? p().navActiveInk : p().mutedInk,
           fontVariant: ["tabular-nums"],
         }}

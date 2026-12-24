@@ -78,8 +78,9 @@ export function SegmentedControl(props: {
             <Text
               style={{
                 fontSize: BODY,
-                fontWeight: props.value === option.value ? "600" : "400",
+                fontWeight: props.value === option.value ? "500" : "400",
                 color: props.value === option.value ? p().navActiveInk : p().bodyInk,
+                fontVariant: ["tabular-nums"],
               }}
             >
               {option.label}

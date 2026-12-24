@@ -3,7 +3,7 @@
 
 import type { JSX } from "nsh";
 import { Scroll, Text, View, effect, signal, windowSize } from "nsh";
-import { Input, Tab, Tabs } from "nsh/base";
+import { Input } from "nsh/base";
 import { NativeSettings, type SettingsSnapshot } from "genshin-go/native";
 import {
   AlertBanner,
@@ -11,6 +11,8 @@ import {
   Card,
   CardHeading,
   ConfirmDialog,
+  PageHeader,
+  PageTabs,
   PillBadge,
   ProgressBar,
   SegmentedControl,
@@ -21,18 +23,16 @@ import {
   LABEL_SPINE,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
-  RADIUS_INDICATOR,
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPANDED_WIDTH,
   SPACE_1,
   SPACE_2,
   SPACE_3,
-  SPACE_4,
   SPACE_6,
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
+import { BODY, CONTROL, META } from "../design/typography";
 
 type TabKey = "general" | "update" | "library" | "about";
 type NoticeValue = { tone: string; message: string } | null | undefined;
@@ -333,67 +333,19 @@ const CACHE_LIMIT_OPTIONS = [
 ] as const;
 
 function TabBar(props: { actions: SettingsActions }) {
-  const tabs: readonly { key: TabKey; label: string }[] = [
-    { key: "general", label: "常规" },
-    { key: "update", label: "更新" },
-    { key: "library", label: "资料库" },
-    { key: "about", label: "关于" },
-  ];
   return (
-    <View testID="settings-tabs" style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-      <Tabs
-        accessibilityLabel="设置页签"
-        orientation="horizontal"
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "flex-end",
-          gap: SPACE_4,
-        }}
-      >
-        {tabs.map((item) => (
-          <Tab
-            testID={`settings-tab-${item.key}`}
-            selected={props.actions.tab() === item.key}
-            onPress={() => props.actions.setTab(item.key)}
-            style={{
-              paddingTop: SPACE_2,
-              gap: SPACE_2,
-              alignItems: "stretch",
-              borderRadius: RADIUS_CONTROL,
-            }}
-            hoverStyle={{ backgroundColor: p().control }}
-            focusVisibleStyle={{
-              outlineWidth: 2,
-              outlineColor: p().focusRing,
-              outlineStyle: "solid",
-              outlineOffset: 1,
-            }}
-          >
-            <Text
-              style={{
-                paddingHorizontal: SPACE_3,
-                fontSize: CONTROL,
-                fontWeight: props.actions.tab() === item.key ? "600" : "400",
-                color: props.actions.tab() === item.key ? p().ink : p().mutedInk,
-              }}
-            >
-              {item.label}
-            </Text>
-            <View
-              testID={`settings-tab-indicator-${item.key}`}
-              style={{
-                height: 2,
-                width: "100%",
-                borderRadius: RADIUS_INDICATOR,
-                backgroundColor: props.actions.tab() === item.key ? p().accent : "transparent",
-              }}
-            />
-          </Tab>
-        ))}
-      </Tabs>
-      <Hairline />
-    </View>
+    <PageTabs
+      label="设置页签"
+      testIDPrefix="settings-tab"
+      value={props.actions.tab()}
+      options={[
+        { value: "general", label: "常规" },
+        { value: "update", label: "更新" },
+        { value: "library", label: "资料库" },
+        { value: "about", label: "关于" },
+      ]}
+      onChange={(value) => props.actions.setTab(value as TabKey)}
+    />
   );
 }
 
@@ -548,7 +500,7 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
         </View>
         <Hairline />
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>管理员权限</Text>
+          <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>管理员权限</Text>
           <SettingsRow label="以管理员身份启动">
             <ToggleSwitch
               testID="startup-launch-as-admin"
@@ -1052,42 +1004,42 @@ function AboutTab(snap: () => SettingsSnapshot) {
         </View>
       </SettingsCard>
       <SettingsCard title="开源许可与数据致谢">
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-          {ABOUT_LICENSES.map((entry) => (
+        <View style={{ width: "100%", minWidth: 0, gap: 0 }}>
+          {ABOUT_LICENSES.map((entry, index) => (
             <View
-              testID={entry.testID}
-              style={{
-                width: "100%",
-                minWidth: 0,
-                gap: SPACE_1,
-                padding: SPACE_3,
-                borderRadius: RADIUS_CONTROL,
-                backgroundColor: p().control,
-                borderWidth: 1,
-                borderColor: p().border,
-              }}
+              style={{ width: "100%", minWidth: 0, paddingVertical: SPACE_2, gap: SPACE_2 }}
             >
+              {index > 0 ? <Hairline /> : null}
               <View
+                testID={entry.testID}
                 style={{
                   width: "100%",
                   minWidth: 0,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE_2,
+                  gap: SPACE_1,
                 }}
               >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-                    {entry.name}
-                  </Text>
+                <View
+                  style={{
+                    width: "100%",
+                    minWidth: 0,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: SPACE_2,
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+                      {entry.name}
+                    </Text>
+                  </View>
+                  <PillBadge
+                    testID={entry.badgeTestID}
+                    label={entry.badge}
+                    tone={entry.licensed ? "positive" : "neutral"}
+                  />
                 </View>
-                <PillBadge
-                  testID={entry.badgeTestID}
-                  label={entry.badge}
-                  tone={entry.licensed ? "positive" : "neutral"}
-                />
+                <Text style={{ fontSize: META, color: p().mutedInk }}>{entry.description}</Text>
               </View>
-              <Text style={{ fontSize: META, color: p().mutedInk }}>{entry.description}</Text>
             </View>
           ))}
         </View>
@@ -1240,29 +1192,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
                   gap: SPACE_3,
                 }}
               >
-                <View
-                  testID="launcher-page-title"
-                  style={{
-                    width: "100%",
-                    minWidth: 0,
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "flex-start",
-                    gap: SPACE_3,
-                  }}
-                >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      style={{
-                        fontSize: PAGE_TITLE,
-                        color: p().ink,
-                        fontVariant: ["tabular-nums"],
-                      }}
-                    >
-                      系统设置
-                    </Text>
-                  </View>
-                </View>
+                <PageHeader title="系统设置" />
                 <TabBar actions={actions} />
                 <If when={actions.tab() === "general"}>
                   {GeneralTab(snap, actions)}

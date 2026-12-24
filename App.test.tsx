@@ -50,7 +50,7 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
     expect(app.shows(`id:launcher-page-title >> text:${page}`)).toBe(true);
     for (const item of pages) {
       expect(app.spanStyle(`id:launcher-sidebar >> text:${item}`).fontWeight)
-        .toBe(item === page ? 700 : 400);
+        .toBe(item === page ? 500 : 400);
     }
   }
   // Before any UID exists, the achievement operation bar stays hidden behind the empty state.
@@ -162,6 +162,7 @@ windowsTest("opens encyclopedia details with live calculations and a nested retu
   expect(app.shows("id:encyclopedia-detail-trail")).toBe(true);
   expect(app.texts().join("\n")).toContain("角色 胡桃");
   expect(app.texts()).toContain("1210.7");
+  await app.press("id:encyclopedia-level-select");
   await app.press("id:encyclopedia-level-90");
   await app.press("id:encyclopedia-phase-6");
   expect(app.texts()).toContain("15552.3");
@@ -207,6 +208,7 @@ windowsTest("opens encyclopedia details with live calculations and a nested retu
   await app.press("id:encyclopedia-result-weapons-staffofhoma");
   expect(app.shows("id:encyclopedia-detail-weapons-staffofhoma")).toBe(true);
   expect(app.texts()).toContain("45.9");
+  await app.press("id:encyclopedia-level-select");
   await app.press("id:encyclopedia-level-90");
   await app.press("id:encyclopedia-phase-6");
   expect(app.texts()).toContain("608.1");
@@ -258,25 +260,25 @@ windowsTest("syncs light/dark theme and sidebar state between the topbar and Set
 
   await app.press("id:launcher-sidebar >> text:系统设置");
   expect(app.shows("id:launcher-page-title >> text:系统设置")).toBe(true);
-  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(500);
   expect(app.spanStyle("id:theme-option-light >> text:浅色").fontWeight).toBe(400);
-  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(600);
+  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(500);
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(400);
 
   await app.press("id:theme-option-light");
   expect(app.shows("id:launcher-topbar >> label:切换深色模式")).toBe(true);
-  expect(app.spanStyle("id:theme-option-light >> text:浅色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:theme-option-light >> text:浅色").fontWeight).toBe(500);
   expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(400);
   expect(app.spanStyle("id:launcher-page-title >> text:系统设置").color).toBe(lightTitleColor);
 
   await app.press("id:launcher-sidebar-toggle");
   expect(app.shows("id:launcher-topbar >> label:展开侧栏")).toBe(true);
-  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
+  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(500);
   expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(400);
 
   await app.press("id:sidebar-option-expanded");
   expect(app.shows("id:launcher-topbar >> label:收起侧栏")).toBe(true);
-  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(600);
+  expect(app.spanStyle("id:sidebar-option-expanded >> text:展开").fontWeight).toBe(500);
   expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(400);
 });
 
@@ -471,12 +473,12 @@ windowsTest("drives the Updates tab through ready, skipped, failed and up-to-dat
   expect(app.texts()).toContain("体验版可能不稳定，遇到问题时可以回滚或切回稳定版；切回稳定版要等稳定版版本追上体验版。");
   await app.press("id:update-beta-cancel");
   expect(app.shows("id:update-beta-dialog")).toBe(false);
-  expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(600);
+  expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(500);
 
   await app.press("id:update-channel-beta");
   await app.press("id:update-beta-accept");
   await app.waitUntil(
-    () => app.spanStyle("id:update-channel-beta >> text:体验版").fontWeight === 600,
+    () => app.spanStyle("id:update-channel-beta >> text:体验版").fontWeight === 500,
   );
   await app.waitUntil(
     () => app.texts().some(text => text === "通道最新版本 0.0.1-beta.20261201.1 低于当前版本"),
@@ -488,7 +490,7 @@ windowsTest("drives the Updates tab through ready, skipped, failed and up-to-dat
   await app.wait(300);
   await app.press("id:update-channel-stable");
   await app.waitUntil(
-    () => app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight === 600,
+    () => app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight === 500,
   );
   await app.waitUntil(() => app.texts().some(text => text === "已是最新版本"));
   expect(app.shows("id:update-notes-toggle")).toBe(false);
@@ -598,7 +600,7 @@ windowsTest("persists custom window size, clamps and explains launch effect thro
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("窗口大小已保存为 1280 × 720")),
   );
-  expect(app.spanStyle("id:window-size-1280x720 >> text:1280 × 720").fontWeight).toBe(600);
+  expect(app.spanStyle("id:window-size-1280x720 >> text:1280 × 720").fontWeight).toBe(500);
 
   await app.clear("window-size-width-input");
   await app.type("window-size-width-input", "100");
@@ -654,7 +656,7 @@ windowsTest("expands advanced options, updates log level and resets update state
   await app.press("id:settings-advanced-toggle");
   await app.press("id:log-level-debug");
   await app.waitUntil(() =>
-    app.spanStyle("id:log-level-debug >> text:调试").fontWeight === 600,
+    app.spanStyle("id:log-level-debug >> text:调试").fontWeight === 500,
   );
 
   await app.press("id:settings-reset-update-state");
@@ -679,7 +681,7 @@ windowsTest("expands advanced options, updates log level and resets update state
 
   await app.press("id:log-level-info");
   await app.waitUntil(() =>
-    app.spanStyle("id:log-level-info >> text:信息").fontWeight === 600,
+    app.spanStyle("id:log-level-info >> text:信息").fontWeight === 500,
   );
   expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
   await app.press("id:settings-advanced-toggle");
@@ -734,8 +736,8 @@ windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Sett
     expect(app.shows("id:launcher-topbar >> label:切换浅色模式")).toBe(true);
   }
 
-  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(600);
-  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(600);
+  expect(app.spanStyle("id:theme-option-dark >> text:深色").fontWeight).toBe(500);
+  expect(app.spanStyle("id:sidebar-option-collapsed >> text:仅图标").fontWeight).toBe(500);
 
   // Leave shared test data expanded and light for later tests.
   await app.press("id:launcher-theme-toggle");
@@ -765,7 +767,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(500);
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
@@ -777,7 +779,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
-  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(500);
   expect(app.texts()).toContain("已拥有角色尚未同步");
   expect(app.texts()).toContain("当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。");
   expect(app.texts()).not.toContain("UID 123450531 的已拥有角色");
@@ -786,13 +788,13 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await switchUidSpace(app, "1234505320");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(500);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
 
   await app.press("养成计划");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
   expect(app.texts()).not.toContain("已拥有角色尚未同步");
   expect(app.texts()).toContain("UID 1234505320 的角色养成计划");
   expect(app.texts()).toContain("暂无角色养成计划");
@@ -801,7 +803,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
   expect(app.texts()).toContain("UID 123450531 的角色养成计划");
 
   await app.type("growth-search", "安柏");
@@ -839,8 +841,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await switchUidSpace(app, "1234505320");
   await app.press("id:nav-profile");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
-  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(500);
   expect(app.texts()).toContain("UID 1234505320 的武器养成计划");
   expect(app.texts()).toContain("暂无武器养成计划");
   expect(app.texts().join("\n")).not.toContain("下一步：");
@@ -848,8 +850,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
-  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(600);
-  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(500);
   expect(app.texts()).toContain("查看白缨枪的计划（等级 1 → 21）");
   await app.press("角色养成计划");
   expect(app.texts()).toContain("查看安柏的计划（等级 40 → 41）");

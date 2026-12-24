@@ -57,7 +57,12 @@ export function PillBadge(props: {
     >
       <Text
         testID={props.textTestID}
-        style={{ fontSize: META, fontWeight: "600", color: colors().foreground }}
+        style={{
+          fontSize: META,
+          fontWeight: "500",
+          color: colors().foreground,
+          fontVariant: ["tabular-nums"],
+        }}
       >
         {props.label}
       </Text>

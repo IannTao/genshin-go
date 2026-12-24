@@ -13,6 +13,7 @@ import {
   DisclosureSection,
   EmptyState,
   FilterChip,
+  PageHeader,
   Pagination,
   PillBadge,
   ProgressBar,
@@ -39,13 +40,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import {
-  BODY,
-  CARD_HEADING,
-  CONTROL,
-  META,
-  PAGE_TITLE,
-} from "../design/typography";
+import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
 import {
@@ -257,7 +252,7 @@ function PityBar(props: { pity: () => PityProjection }) {
             paddingHorizontal: SPACE_2,
           }}
         >
-          <Text style={{ fontSize: BODY, fontWeight: "600", color: p().ink }}>已垫</Text>
+          <Text style={{ fontSize: BODY, fontWeight: "500", color: p().ink }}>已垫</Text>
           <Text
             style={{
               fontSize: BODY,
@@ -1076,29 +1071,7 @@ export function WishesPage(props: WishesPageProps) {
             gap: SPACE_3,
           }}
         >
-          <View
-            testID="launcher-page-title"
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "flex-start",
-              gap: SPACE_3,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={{
-                  fontSize: PAGE_TITLE,
-                  fontWeight: "400",
-                  color: p().ink,
-                }}
-              >
-                祈愿分析
-              </Text>
-            </View>
-          </View>
+          <PageHeader title="祈愿分析" />
 
           <If when={snapshot()}>
             {(snap) => (
@@ -1321,7 +1294,7 @@ export function WishesPage(props: WishesPageProps) {
                       <Text
                         style={{
                           fontSize: CONTROL,
-                          fontWeight: "600",
+                          fontWeight: "500",
                           color: p().ink,
                           fontVariant: ["tabular-nums"],
                         }}
@@ -1716,7 +1689,7 @@ export function WishesPage(props: WishesPageProps) {
                                             flex: 1,
                                             minWidth: DETAIL_ITEM_MIN_WIDTH,
                                             fontSize: META,
-                                            fontWeight: "600",
+                                            fontWeight: "500",
                                             color: p().mutedInk,
                                           }}
                                         >
@@ -1727,7 +1700,7 @@ export function WishesPage(props: WishesPageProps) {
                                             width: DETAIL_KIND_WIDTH,
                                             flexShrink: 0,
                                             fontSize: META,
-                                            fontWeight: "600",
+                                            fontWeight: "500",
                                             color: p().mutedInk,
                                           }}
                                         >
@@ -1738,7 +1711,7 @@ export function WishesPage(props: WishesPageProps) {
                                             width: DETAIL_RARITY_WIDTH,
                                             flexShrink: 0,
                                             fontSize: META,
-                                            fontWeight: "600",
+                                            fontWeight: "500",
                                             color: p().mutedInk,
                                           }}
                                         >
@@ -1749,7 +1722,7 @@ export function WishesPage(props: WishesPageProps) {
                                             width: DETAIL_WATERMARK_WIDTH,
                                             flexShrink: 0,
                                             fontSize: META,
-                                            fontWeight: "600",
+                                            fontWeight: "500",
                                             color: p().mutedInk,
                                           }}
                                         >
@@ -1760,7 +1733,7 @@ export function WishesPage(props: WishesPageProps) {
                                             width: DETAIL_TIME_WIDTH,
                                             flexShrink: 0,
                                             fontSize: META,
-                                            fontWeight: "600",
+                                            fontWeight: "500",
                                             color: p().mutedInk,
                                           }}
                                         >
@@ -1838,7 +1811,7 @@ export function WishesPage(props: WishesPageProps) {
                 </Text>
               </If>
               <Text
-                style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}
+                style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
               >
                 原神记录组
               </Text>
@@ -1881,7 +1854,7 @@ export function WishesPage(props: WishesPageProps) {
                 {view().timezoneLabel}
               </Text>
               <Text
-                style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}
+                style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
               >
                 目标游戏 UID
               </Text>

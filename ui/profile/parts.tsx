@@ -128,6 +128,59 @@ export function Labeled(props: {
   );
 }
 
+function splitDetailLine(line: string): { label: string; value: string } {
+  const colon = line.indexOf("：");
+  if (colon > 0) {
+    return { label: line.slice(0, colon), value: line.slice(colon + 1) };
+  }
+  const space = line.indexOf(" ");
+  if (space > 0) {
+    return { label: line.slice(0, space), value: line.slice(space + 1) };
+  }
+  return { label: "", value: line };
+}
+
+/** Aligned 12px muted label + 14px ink value field for character detail rows. */
+export function DetailField(props: { testID: string; line: string }) {
+  const parts = () => splitDetailLine(props.line);
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        flexDirection: "row",
+        alignItems: "baseline",
+        gap: SPACE_2,
+      }}
+    >
+      <If when={parts().label.length > 0}>
+        <Text
+          style={{
+            width: 56,
+            flexShrink: 0,
+            fontSize: META,
+            color: p().mutedInk,
+          }}
+        >
+          {parts().label}
+        </Text>
+      </If>
+      <Text
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: CONTROL,
+          color: p().ink,
+          fontVariant: ["tabular-nums"],
+        }}
+      >
+        {parts().value}
+      </Text>
+    </View>
+  );
+}
+
 export function PropertyLine(props: {
   testID?: string;
   label: string;

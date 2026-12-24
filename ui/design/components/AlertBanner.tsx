@@ -47,7 +47,7 @@ export function AlertBanner(props: {
       />
       <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
         {props.title ? (
-          <Text style={{ fontSize: BODY, fontWeight: "600", color: colors().foreground }}>
+          <Text style={{ fontSize: BODY, fontWeight: "500", color: colors().foreground }}>
             {props.title}
           </Text>
         ) : null}

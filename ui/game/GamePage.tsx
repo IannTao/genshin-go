@@ -11,6 +11,7 @@ import {
   CardHeading,
   ConfirmDialog,
   DisclosureSection,
+  PageHeader,
   PillBadge,
   ProgressBar,
   SelectableButton,
@@ -29,7 +30,13 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import { BODY, CONTROL, META, PAGE_TITLE } from "../design/typography";
+import {
+  BODY,
+  CARD_HEADING,
+  CONTROL,
+  DETAIL_TITLE,
+  META,
+} from "../design/typography";
 import { createHomeGameController } from "../home-game/store";
 
 export interface GamePageProps {
@@ -135,8 +142,14 @@ function PlaytimeMetric(props: {
   testID: string;
   label: string;
   value: string;
-  accent?: boolean;
+  emphasis?: "total" | "today";
 }) {
+  const fontSize = () =>
+    props.emphasis === "total"
+      ? DETAIL_TITLE
+      : props.emphasis === "today"
+        ? CARD_HEADING
+        : CONTROL;
   return (
     <View
       testID={props.testID}
@@ -146,9 +159,9 @@ function PlaytimeMetric(props: {
       <Text
         testID={`${props.testID}-value`}
         style={{
-          fontSize: CONTROL,
-          fontWeight: "600",
-          color: props.accent ? p().accent : p().ink,
+          fontSize: fontSize(),
+          fontWeight: props.emphasis ? "600" : "500",
+          color: props.emphasis ? p().ink : p().bodyInk,
           fontVariant: ["tabular-nums"],
         }}
       >
@@ -205,12 +218,13 @@ function PlaytimeCard(props: {
             testID="playtime-metric-total"
             label="累计总时长"
             value={play().totalLabel}
+            emphasis="total"
           />
           <PlaytimeMetric
             testID="playtime-metric-today"
             label="今日时长"
             value={play().todayLabel}
-            accent
+            emphasis="today"
           />
           <PlaytimeMetric
             testID="playtime-metric-week"
@@ -240,7 +254,7 @@ function PlaytimeCard(props: {
             gap: SPACE_2,
           }}
         >
-          <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+          <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
             暂无游玩记录
           </Text>
           <Text testID="playtime-empty-text" style={{ fontSize: BODY, color: p().mutedInk }}>
@@ -275,7 +289,7 @@ function PlaytimeCard(props: {
                 gap: SPACE_2,
               }}
             >
-              <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+              <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
                 近 7 天每日时长
               </Text>
               <Each of={play().days} key="index">
@@ -347,7 +361,7 @@ function PlaytimeCard(props: {
                   gap: SPACE_2,
                 }}
               >
-                <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+                <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
                   近期游玩会话（最近 20 条）
                 </Text>
               </View>
@@ -374,7 +388,7 @@ function PlaytimeCard(props: {
                         flex: 1,
                         minWidth: 0,
                         fontSize: META,
-                        fontWeight: "600",
+                        fontWeight: "500",
                         color: p().mutedInk,
                       }}
                     >
@@ -385,7 +399,7 @@ function PlaytimeCard(props: {
                         flex: 1,
                         minWidth: 0,
                         fontSize: META,
-                        fontWeight: "600",
+                        fontWeight: "500",
                         color: p().mutedInk,
                       }}
                     >
@@ -396,7 +410,7 @@ function PlaytimeCard(props: {
                         width: 140,
                         flexShrink: 0,
                         fontSize: META,
-                        fontWeight: "600",
+                        fontWeight: "500",
                         color: p().mutedInk,
                       }}
                     >
@@ -423,7 +437,7 @@ function PlaytimeCard(props: {
                             minWidth: 0,
                             fontSize: BODY,
                             color: row().running ? p().accent : p().ink,
-                            fontWeight: row().running ? "700" : "400",
+                            fontWeight: row().running ? "600" : "400",
                             fontVariant: ["tabular-nums"],
                           }}
                         >
@@ -1272,21 +1286,7 @@ export function GamePage(props: GamePageProps) {
           gap: SPACE_3,
         }}
       >
-        <View
-          testID="launcher-page-title"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "flex-start",
-            gap: SPACE_3,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ fontSize: PAGE_TITLE, color: p().ink }}>游戏管理</Text>
-          </View>
-        </View>
+        <PageHeader title="游戏管理" />
         <GameBody
           snap={controller.snapshot}
           apply={controller.apply}

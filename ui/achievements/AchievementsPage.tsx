@@ -14,6 +14,7 @@ import {
   FilterChip,
   Icon,
   ModalDialog,
+  PageHeader,
   Pagination,
   PillBadge,
   ProgressBar,
@@ -38,7 +39,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
+import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { LinkRef } from "../encyclopedia/types";
 import {
@@ -350,7 +351,7 @@ function AchievementGroup(props: {
           <Text
             style={{
               fontSize: CONTROL,
-              fontWeight: "600",
+              fontWeight: "500",
               color: p().ink,
               fontVariant: ["tabular-nums"],
               minWidth: 0,
@@ -443,16 +444,14 @@ function CollectionSidebar(props: {
 }) {
   const collection = () => props.collection();
   return (
-    <Card
+    <View
       testID="achievement-collection-sidebar"
       style={{
         width: 268,
         flexShrink: 0,
         minWidth: 0,
-        padding: SPACE_3,
         gap: SPACE_2,
         alignItems: "stretch",
-        overflow: "hidden",
       }}
     >
       <CardHeading>成就合辑</CardHeading>
@@ -465,26 +464,24 @@ function CollectionSidebar(props: {
         )}
       </If>
       <CollectionPager collection={collection} onPage={props.onPage} />
-      <Scroll style={{ width: "100%", minWidth: 0, maxHeight: 520 }}>
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-          <Each of={collection()?.items ?? []} key={(item) => item.key}>
-            {(item) => (
-              <CollectionButton
-                item={() => item()}
-                onSelect={() =>
-                  props.onSelect(
-                    item().key === "all"
-                      ? "all"
-                      : item().key === "outside"
-                        ? "outside"
-                        : Number(item().key),
-                  )
-                }
-              />
-            )}
-          </Each>
-        </View>
-      </Scroll>
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+        <Each of={collection()?.items ?? []} key={(item) => item.key}>
+          {(item) => (
+            <CollectionButton
+              item={() => item()}
+              onSelect={() =>
+                props.onSelect(
+                  item().key === "all"
+                    ? "all"
+                    : item().key === "outside"
+                      ? "outside"
+                      : Number(item().key),
+                )
+              }
+            />
+          )}
+        </Each>
+      </View>
       <If when={collection()?.outside}>
         {(outside) => (
           <CollectionButton
@@ -493,7 +490,7 @@ function CollectionSidebar(props: {
           />
         )}
       </If>
-    </Card>
+    </View>
   );
 }
 
@@ -550,16 +547,15 @@ function CollectionSwitch(props: {
       <If when={props.open}>
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
           <CollectionPager collection={collection} onPage={props.onPage} />
-          <Scroll style={{ width: "100%", minWidth: 0, maxHeight: 240 }}>
-            <View
-              style={{
-                width: "100%",
-                minWidth: 0,
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: SPACE_1,
-              }}
-            >
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: SPACE_1,
+            }}
+          >
               <If when={collection()?.all}>
                 {(all) => (
                   <CollectionButton
@@ -592,8 +588,7 @@ function CollectionSwitch(props: {
                   />
                 )}
               </If>
-            </View>
-          </Scroll>
+          </View>
         </View>
       </If>
     </Card>
@@ -1083,21 +1078,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
               gap: SPACE_3,
             }}
           >
-            <View
-              testID="launcher-page-title"
-              style={{
-                width: "100%",
-                minWidth: 0,
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "flex-start",
-                gap: SPACE_3,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ fontSize: PAGE_TITLE, color: p().ink }}>成就管理</Text>
-              </View>
-            </View>
+            <PageHeader title="成就管理" />
 
             <If when={currentData()?.available === true && currentData()?.uid != null}>
               <OperationBar

@@ -58,7 +58,7 @@ export function DisclosureSection(props: {
           color={p().mutedInk}
           size={ICON_SMALL}
         />
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+        <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {props.title}
         </Text>
         {props.summary ? (

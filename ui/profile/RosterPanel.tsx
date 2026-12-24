@@ -55,6 +55,7 @@ import {
   selectProfileCharacter,
 } from "./bridge";
 import {
+  DetailField,
   Labeled,
   NoticeBanner,
   ProfileIcon,
@@ -259,11 +260,9 @@ function RosterCardButton(props: {
           minWidth: 0,
           flexDirection: "row",
           alignItems: "center",
-          justifyContent: "space-between",
-          gap: SPACE_2,
+          justifyContent: "flex-end",
         }}
       >
-        <Text style={{ fontSize: META, color: p().mutedInk }}>查看详情</Text>
         <Icon markup={ICON_CHEVRON_RIGHT} color={p().mutedInk} size={16} />
       </View>
     </BaseButton>
@@ -421,34 +420,48 @@ function CharacterDetailView(props: {
         status={() => detail().status}
         onNavigate={props.onNavigate}
       />
-      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-        <Labeled testID="profile-character-detail-element">
-          {detail().elementLine}
-        </Labeled>
-        <Labeled testID="profile-character-detail-level">
-          {detail().levelLine}
-        </Labeled>
-        <Labeled testID="profile-character-detail-constellation">
-          {detail().constellationLine}
-        </Labeled>
-        <Labeled testID="profile-character-detail-talents">
-          {detail().talentsLine}
-        </Labeled>
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          display: "grid",
+          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+          gap: SPACE_2,
+        }}
+      >
+        <DetailField
+          testID="profile-character-detail-element"
+          line={detail().elementLine}
+        />
+        <DetailField
+          testID="profile-character-detail-level"
+          line={detail().levelLine}
+        />
+        <DetailField
+          testID="profile-character-detail-constellation"
+          line={detail().constellationLine}
+        />
+        <DetailField
+          testID="profile-character-detail-talents"
+          line={detail().talentsLine}
+        />
       </View>
       <View
         testID="profile-character-detail-proxy"
         style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
       >
         <CardHeading>游戏内代理</CardHeading>
-        <Labeled testID="profile-character-detail-proxy-status">
-          {detail().proxy.statusLine}
-        </Labeled>
-        <Labeled testID="profile-character-detail-proxy-detail">
-          {detail().proxy.detailLine}
-        </Labeled>
+        <DetailField
+          testID="profile-character-detail-proxy-status"
+          line={detail().proxy.statusLine}
+        />
+        <DetailField
+          testID="profile-character-detail-proxy-detail"
+          line={detail().proxy.detailLine}
+        />
         <If when={detail().proxy.readOnlyHint}>
           {(hint) => (
-            <Labeled testID="profile-character-detail-readonly">{hint()}</Labeled>
+            <DetailField testID="profile-character-detail-readonly" line={hint()} />
           )}
         </If>
       </View>
@@ -556,7 +569,7 @@ function ArtifactsSection(props: { artifacts: () => ArtifactsSnapshot }) {
       <If when={artifacts().refreshed}>
         {(refreshed) => (
           <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-            <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+            <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
               {refreshed().title}
             </Text>
             <Each of={refreshed().slots} key={(slot) => slot.slotKey}>
@@ -679,9 +692,7 @@ function panelStyle(): ViewStyle {
     gap: SPACE_2,
     padding: SPACE_3,
     borderRadius: RADIUS_CONTROL,
-    borderWidth: 1,
-    borderColor: p().border,
-    backgroundColor: p().card,
+    backgroundColor: p().subtleCellBg,
   };
 }
 
@@ -800,7 +811,7 @@ function PresetCardView(props: {
           <View testID={picker().testId} style={panelStyle()}>
             <View testID={picker().titleTestId}>
               <Text
-                style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}
+                style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
               >
                 {picker().title}
               </Text>
@@ -898,7 +909,7 @@ function AutomationPanelView(props: {
   return (
     <View testID={panel().testId} style={panelStyle()}>
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+        <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {scene().title}
         </Text>
         <If
@@ -983,7 +994,7 @@ function AutomationPanelView(props: {
         </If>
       </View>
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+        <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {team().title}
         </Text>
         <Text style={{ fontSize: BODY, color: p().mutedInk }}>
@@ -1166,7 +1177,7 @@ function PickerView(props: {
   return (
     <View testID={picker().testId} style={panelStyle()}>
       <View testID={picker().titleTestId}>
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+        <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {picker().title}
         </Text>
       </View>
@@ -1229,8 +1240,6 @@ function PickerView(props: {
                 gap: SPACE_1,
                 padding: SPACE_2,
                 borderRadius: RADIUS_CONTROL,
-                borderWidth: 1,
-                borderColor: p().border,
                 backgroundColor: p().card,
               }}
             >
