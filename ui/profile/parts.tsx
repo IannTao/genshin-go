@@ -1,10 +1,16 @@
 //! Shared presentation primitives for the TSX owned-character page.
 
 import type { JSX } from "nsh";
-import { Image, Text, View, effect, signal } from "nsh";
-import { AlertBanner, Button, Icon } from "../design/components";
+import { Text, View, effect, signal } from "nsh";
+import { AlertBanner, Button, RarityIcon } from "../design/components";
 import { ICON_LAYERS, ICON_USER } from "../design/icons";
-import { LABEL_SPINE, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
+import {
+  LABEL_SPINE,
+  RADIUS_CONTROL,
+  SPACE_1,
+  SPACE_2,
+  SPACE_3,
+} from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import { loadProfileIcon } from "./bridge";
@@ -32,12 +38,18 @@ export function alertTone(tone: string): Tone {
   }
 }
 
-/** Official cached icon with the shared neutral placeholder fallback. */
+export function iconLabel(name: string, icon: IconRef | null | undefined): string {
+  const rarity = icon?.rarity;
+  return rarity != null ? `${name} · ${rarity} 星` : name;
+}
+
+/** Official cached icon with a rarity-tinted shared placeholder fallback. */
 export function ProfileIcon(props: {
   icon: () => IconRef | null;
   testId: string;
   size: number;
   artifact?: boolean;
+  accessibilityLabel?: string;
 }) {
   const cached = signal<string | null>(null);
   let lastKey = "";
@@ -63,55 +75,18 @@ export function ProfileIcon(props: {
       active = false;
     };
   });
-  const iconSize = props.size >= 48 ? 24 : props.size >= 32 ? 20 : 16;
+  const rarity = () => props.icon()?.rarity ?? null;
   return (
-    <View
+    <RarityIcon
+      rarity={rarity()}
+      size={props.size}
+      src={cached()}
+      placeholder={props.artifact ? ICON_LAYERS : ICON_USER}
       testID={props.testId}
-      style={{
-        width: props.size,
-        height: props.size,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <If
-        when={cached()}
-        else={
-          <View
-            testID={`${props.testId}-placeholder`}
-            style={{
-              width: props.size,
-              height: props.size,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: RADIUS_CONTROL,
-              backgroundColor: p().control,
-              borderWidth: 1,
-              borderColor: p().border,
-            }}
-          >
-            <Icon
-              markup={props.artifact ? ICON_LAYERS : ICON_USER}
-              color={p().mutedInk}
-              size={iconSize}
-            />
-          </View>
-        }
-      >
-        {(path) => (
-          <Image
-            testID={`${props.testId}-image`}
-            src={path()}
-            style={{
-              width: props.size,
-              height: props.size,
-              borderRadius: RADIUS_CONTROL,
-            }}
-          />
-        )}
-      </If>
-    </View>
+      imageTestID={`${props.testId}-image`}
+      placeholderTestID={`${props.testId}-placeholder`}
+      accessibilityLabel={props.accessibilityLabel}
+    />
   );
 }
 

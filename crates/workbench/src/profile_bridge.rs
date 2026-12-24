@@ -349,6 +349,7 @@ impl ProfileBridge {
                 "kind": "character",
                 "key": view.character.key,
                 "configId": view.character.config_id,
+                "rarity": character_rarity(view.data, &view.character.key),
             },
             "libraryLink": library_link,
             "proxy": {
@@ -645,8 +646,16 @@ fn roster_card_json(character: &Character, data: Option<&Data>) -> Value {
             "kind": "character",
             "key": character.key,
             "configId": character.config_id,
+            "rarity": character_rarity(data, &character.key),
         },
     })
+}
+
+fn character_rarity(data: Option<&Data>, key: &str) -> Option<u8> {
+    let data = data?;
+    let entry = crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, key)?;
+    data.rarity(entry)
+        .map(crate::encyclopedia::entities::Rarity::value)
 }
 
 #[expect(
@@ -1262,6 +1271,12 @@ fn picker_json(
                 "containerTestId": format!("profile-preset-picker-artifact-{index}"),
                 "summaryTestId": format!("profile-preset-picker-artifact-{index}-summary"),
                 "summary": summary,
+                "icon": {
+                    "kind": "artifact",
+                    "setKey": artifact.set_key,
+                    "slot": slot.key(),
+                    "rarity": artifact.rarity,
+                },
                 "selectTestId": format!("profile-preset-picker-artifact-{index}-select"),
                 "selectLabel": if selected { "已选择" } else { "选择" },
                 "selected": selected,
@@ -1321,6 +1336,14 @@ fn editor_json(
                 || "尚未选择圣遗物".to_owned(),
                 |binding| format!("已选：{}", binding_text(view.data, binding, warehouse)),
             );
+            let icon = binding.map_or(Value::Null, |binding| {
+                json!({
+                    "kind": "artifact",
+                    "setKey": binding.set_key,
+                    "slot": slot.key(),
+                    "rarity": binding.rarity,
+                })
+            });
             json!({
                 "slotKey": slot.key(),
                 "label": slot.label(),
@@ -1329,6 +1352,7 @@ fn editor_json(
                 "summary": summary,
                 "selectedTestId": format!("{test_id}-selected"),
                 "selected": selected,
+                "icon": icon,
                 "warehouseTestId": format!("profile-preset-editor-warehouse-{}", slot.key()),
                 "warehouseLabel": "从圣遗物仓库选择",
                 "currentTestId": format!("profile-preset-editor-current-{}", slot.key()),

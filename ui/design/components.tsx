@@ -16,6 +16,14 @@ export { StatusStrip } from "./components/StatusStrip";
 export { PillBadge } from "./components/PillBadge";
 export type { BadgeTone } from "./components/PillBadge";
 export { RarityBadge } from "./components/RarityBadge";
+export {
+  RARITY_ICON_HERO,
+  RARITY_ICON_LARGE,
+  RARITY_ICON_MEDIUM,
+  RARITY_ICON_SMALL,
+  RarityIcon,
+} from "./components/RarityIcon";
+export type { RarityIconProps } from "./components/RarityIcon";
 export { AlertBanner } from "./components/AlertBanner";
 export { ProgressBar } from "./components/ProgressBar";
 export { DisclosureSection } from "./components/DisclosureSection";

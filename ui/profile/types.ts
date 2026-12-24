@@ -17,7 +17,12 @@ export interface ProfileStatus {
 }
 
 export type IconRef =
-  | { kind: "character"; key: string; configId?: string | null }
+  | {
+      kind: "character";
+      key: string;
+      configId?: string | null;
+      rarity?: number | null;
+    }
   | { kind: "artifact"; setKey: string; slot: string; rarity: number };
 
 export interface RosterCard {
@@ -198,6 +203,7 @@ export interface PickerArtifact {
   containerTestId: string;
   summaryTestId: string;
   summary: string;
+  icon: IconRef | null;
   selectTestId: string;
   selectLabel: string;
   selected: boolean;
@@ -225,6 +231,7 @@ export interface EditorSlot {
   summary: string;
   selectedTestId: string;
   selected: string;
+  icon: IconRef | null;
   warehouseTestId: string;
   warehouseLabel: string;
   currentTestId: string;

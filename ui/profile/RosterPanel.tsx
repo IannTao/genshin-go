@@ -59,6 +59,7 @@ import {
   NoticeBanner,
   ProfileIcon,
   focusRing,
+  iconLabel,
   inputStyle,
 } from "./parts";
 import type {
@@ -229,6 +230,7 @@ function RosterCardButton(props: {
           icon={() => props.card().icon}
           testId={props.card().testIdIcon}
           size={44}
+          accessibilityLabel={iconLabel(props.card().name, props.card().icon)}
         />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
@@ -392,6 +394,7 @@ function CharacterDetailView(props: {
           icon={() => detail().icon}
           testId="profile-character-detail-icon"
           size={72}
+          accessibilityLabel={iconLabel(detail().name, detail().icon)}
         />
         <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
           <View testID="profile-character-detail-name">
@@ -1070,8 +1073,29 @@ function PresetEditorView(props: {
             testID={slot().testId}
             style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
           >
-            <Labeled testID={slot().summaryTestId}>{slot().summary}</Labeled>
-            <Labeled testID={slot().selectedTestId}>{slot().selected}</Labeled>
+            <View
+              style={{
+                width: "100%",
+                minWidth: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE_2,
+              }}
+            >
+              <If when={slot().icon}>
+                <ProfileIcon
+                  icon={() => slot().icon}
+                  testId={`${slot().testId}-icon`}
+                  size={28}
+                  artifact
+                  accessibilityLabel={iconLabel(slot().label, slot().icon)}
+                />
+              </If>
+              <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+                <Labeled testID={slot().summaryTestId}>{slot().summary}</Labeled>
+                <Labeled testID={slot().selectedTestId}>{slot().selected}</Labeled>
+              </View>
+            </View>
             <View
               style={{
                 width: "100%",
@@ -1210,9 +1234,28 @@ function PickerView(props: {
                 backgroundColor: p().card,
               }}
             >
-              <Labeled testID={artifact().summaryTestId}>
-                {artifact().summary}
-              </Labeled>
+              <View
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: SPACE_2,
+                }}
+              >
+                <ProfileIcon
+                  icon={() => artifact().icon}
+                  testId={`${artifact().containerTestId}-icon`}
+                  size={32}
+                  artifact
+                  accessibilityLabel={iconLabel(artifact().summary, artifact().icon)}
+                />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Labeled testID={artifact().summaryTestId}>
+                    {artifact().summary}
+                  </Labeled>
+                </View>
+              </View>
               <View style={{ width: "100%", minWidth: 0, flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
                 <Button
                   testID={artifact().selectTestId}

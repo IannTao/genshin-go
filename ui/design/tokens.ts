@@ -69,6 +69,21 @@ export interface Palette {
   rarityThreeInk: string;
   rarityOtherBg: string;
   rarityOtherInk: string;
+  rarityIconOneBg: string;
+  rarityIconOneBorder: string;
+  rarityIconOneInk: string;
+  rarityIconTwoBg: string;
+  rarityIconTwoBorder: string;
+  rarityIconTwoInk: string;
+  rarityIconThreeBg: string;
+  rarityIconThreeBorder: string;
+  rarityIconThreeInk: string;
+  rarityIconFourBg: string;
+  rarityIconFourBorder: string;
+  rarityIconFourInk: string;
+  rarityIconFiveBg: string;
+  rarityIconFiveBorder: string;
+  rarityIconFiveInk: string;
   meterGoodFill: string;
   meterMidFill: string;
   meterHighFill: string;
@@ -140,6 +155,21 @@ export const LIGHT: Palette = {
   rarityThreeInk: "#2563eb",
   rarityOtherBg: "#e8eef5",
   rarityOtherInk: "#485b73",
+  rarityIconOneBg: "#e8ebee",
+  rarityIconOneBorder: "#b9c1c8",
+  rarityIconOneInk: "#3f4a55",
+  rarityIconTwoBg: "#dcebd8",
+  rarityIconTwoBorder: "#a6c4a0",
+  rarityIconTwoInk: "#1f5a30",
+  rarityIconThreeBg: "#d6e4f5",
+  rarityIconThreeBorder: "#9fbcdd",
+  rarityIconThreeInk: "#194b85",
+  rarityIconFourBg: "#e9dcf7",
+  rarityIconFourBorder: "#c0a4dc",
+  rarityIconFourInk: "#5a2a9e",
+  rarityIconFiveBg: "#fbe6b4",
+  rarityIconFiveBorder: "#dfb864",
+  rarityIconFiveInk: "#7a4308",
   meterGoodFill: "#cfe8d9",
   meterMidFill: "#ccd8e8",
   meterHighFill: "#f0d3d3",
@@ -220,6 +250,21 @@ export const DARK: Palette = {
   rarityThreeInk: "#60a5fa",
   rarityOtherBg: "#283545",
   rarityOtherInk: "#a9bdd6",
+  rarityIconOneBg: "#2a3541",
+  rarityIconOneBorder: "#4a5b6a",
+  rarityIconOneInk: "#c7d3dd",
+  rarityIconTwoBg: "#223d2c",
+  rarityIconTwoBorder: "#446a50",
+  rarityIconTwoInk: "#a8dbb0",
+  rarityIconThreeBg: "#1e3a56",
+  rarityIconThreeBorder: "#3c607f",
+  rarityIconThreeInk: "#a3caf5",
+  rarityIconFourBg: "#382a52",
+  rarityIconFourBorder: "#614d80",
+  rarityIconFourInk: "#d6c5ff",
+  rarityIconFiveBg: "#4a3a15",
+  rarityIconFiveBorder: "#7c6328",
+  rarityIconFiveInk: "#fbd06b",
   meterGoodFill: "#1f4a37",
   meterMidFill: "#29405c",
   meterHighFill: "#552e34",
@@ -267,4 +312,60 @@ export function alertColors(p: Palette, tone: Tone): ToneColors {
     return { background: p.infoBadgeBg, border: p.infoBorder, foreground: p.infoBadgeInk };
   }
   return toneColors(p, tone);
+}
+
+export type RarityLevel = 1 | 2 | 3 | 4 | 5;
+
+export function normalizeRarity(
+  rarity: number | null | undefined,
+): RarityLevel | null {
+  if (rarity == null || !Number.isFinite(rarity)) return null;
+  const rounded = Math.trunc(rarity);
+  if (rounded < 1 || rounded > 5) return null;
+  return rounded as RarityLevel;
+}
+
+/** Flat icon-slot rarity tokens shared by character, weapon, artifact and item icons. */
+export function rarityIconColors(
+  palette: Palette,
+  rarity: number | null | undefined,
+): ToneColors {
+  switch (normalizeRarity(rarity)) {
+    case 1:
+      return {
+        background: palette.rarityIconOneBg,
+        border: palette.rarityIconOneBorder,
+        foreground: palette.rarityIconOneInk,
+      };
+    case 2:
+      return {
+        background: palette.rarityIconTwoBg,
+        border: palette.rarityIconTwoBorder,
+        foreground: palette.rarityIconTwoInk,
+      };
+    case 3:
+      return {
+        background: palette.rarityIconThreeBg,
+        border: palette.rarityIconThreeBorder,
+        foreground: palette.rarityIconThreeInk,
+      };
+    case 4:
+      return {
+        background: palette.rarityIconFourBg,
+        border: palette.rarityIconFourBorder,
+        foreground: palette.rarityIconFourInk,
+      };
+    case 5:
+      return {
+        background: palette.rarityIconFiveBg,
+        border: palette.rarityIconFiveBorder,
+        foreground: palette.rarityIconFiveInk,
+      };
+    default:
+      return {
+        background: palette.control,
+        border: palette.border,
+        foreground: palette.mutedInk,
+      };
+  }
 }

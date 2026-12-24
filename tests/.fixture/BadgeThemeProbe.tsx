@@ -1,10 +1,19 @@
 //! Isolated probe entry for theme-reactive shared badges and alerts.
 import { Text, View, mount } from "nsh";
 import { Window } from "nsh/desktop";
-import { AlertBanner, PillBadge, RarityBadge, type BadgeTone } from "../../ui/design/components";
+import {
+  AlertBanner,
+  PillBadge,
+  RarityBadge,
+  RarityIcon,
+  type BadgeTone,
+} from "../../ui/design/components";
+import { ICON_STAR } from "../../ui/design/icons";
 import { SPACE_2, SPACE_4 } from "../../ui/design/spacing";
-import { p } from "../../ui/design/tokens";
+import { p, type RarityLevel } from "../../ui/design/tokens";
 import { META } from "../../ui/design/typography";
+
+const RARITIES: readonly RarityLevel[] = [1, 2, 3, 4, 5];
 
 function ProbeBadge(props: { tone: BadgeTone }) {
   return (
@@ -40,6 +49,20 @@ function Probe() {
       <RarityBadge rarity={5} testID="badge-rarity-5" />
       <RarityBadge rarity={4} testID="badge-rarity-4" />
       <RarityBadge rarity={3} testID="badge-rarity-3" />
+      <View style={{ flexDirection: "row", gap: SPACE_2 }}>
+        <Each of={RARITIES} key="index">
+          {(rarity) => (
+            <RarityIcon
+              rarity={rarity()}
+              size={40}
+              placeholder={ICON_STAR}
+              testID={`rarity-icon-${rarity()}`}
+              placeholderTestID={`rarity-icon-${rarity()}-placeholder`}
+              accessibilityLabel={`${rarity()} 星图标`}
+            />
+          )}
+        </Each>
+      </View>
       <AlertBanner testID="badge-alert-warning" tone="warning" message="warning" />
       <AlertBanner testID="badge-alert-neutral" tone="neutral" message="neutral" />
       <Text testID="badge-probe-label" style={{ fontSize: META, color: p().mutedInk }}>

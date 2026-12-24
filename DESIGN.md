@@ -119,6 +119,11 @@
 | 星级稀有度 | `RARITY_FOUR_BG` / `RARITY_FOUR_INK` | `#f3e8ff` / `#7c3aed` | `#362548` / `#c4b5fd` | 4 星徽章底与文字（实心指示器 `RARITY_FOUR_SOLID`：`#7c3aed` / `#c4b5fd`） |
 | 星级稀有度 | `RARITY_THREE_INK` / `RARITY_THREE_SOLID` | `#2563eb` / `#2563eb` | `#60a5fa` / `#60a5fa` | 3 星文本与实心指示器 |
 | 星级稀有度 | `RARITY_OTHER_BG` / `RARITY_OTHER_INK` | `#e8eef5` / `#485b73` | `#283545` / `#a9bdd6` | 低星级或无星级中性徽章 |
+| 星级图标槽位 | `RARITY_ICON_ONE_BG` / `BORDER` / `INK` | `#e8ebee` / `#b9c1c8` / `#3f4a55` | `#2a3541` / `#4a5b6a` / `#c7d3dd` | 1 星中性灰图标底、发丝边与前景 |
+| 星级图标槽位 | `RARITY_ICON_TWO_BG` / `BORDER` / `INK` | `#dcebd8` / `#a6c4a0` / `#1f5a30` | `#223d2c` / `#446a50` / `#a8dbb0` | 2 星鼠尾草绿图标底、发丝边与前景 |
+| 星级图标槽位 | `RARITY_ICON_THREE_BG` / `BORDER` / `INK` | `#d6e4f5` / `#9fbcdd` / `#194b85` | `#1e3a56` / `#3c607f` / `#a3caf5` | 3 星岩蓝图标底、发丝边与前景 |
+| 星级图标槽位 | `RARITY_ICON_FOUR_BG` / `BORDER` / `INK` | `#e9dcf7` / `#c0a4dc` / `#5a2a9e` | `#382a52` / `#614d80` / `#d6c5ff` | 4 星薰衣草紫图标底、发丝边与前景 |
+| 星级图标槽位 | `RARITY_ICON_FIVE_BG` / `BORDER` / `INK` | `#fbe6b4` / `#dfb864` / `#7a4308` | `#4a3a15` / `#7c6328` / `#fbd06b` | 5 星暖金/琥珀图标底、发丝边与前景 |
 | 抽数分段填充 | `METER_GOOD_FILL` / `METER_MID_FILL` / `METER_HIGH_FILL` | `#cfe8d9` / `#ccd8e8` / `#f0d3d3` | `#1f4a37` / `#29405c` / `#552e34` | 仅限祈愿抽数分段柱/进度指示（配显式数字标签） |
 | 合辑色板 | `CATEGORY_PALETTE[0..7]` | `#377d6a` `#466a9e` `#705a9b` `#855a2d` `#823b45` `#4b6b36` `#734b23` `#3d5e7d` | `#6bc4aa` `#7fb0d8` `#b19cd6` `#d4a46c` `#d88a92` `#97bd74` `#c99a66` `#8aa9c4` | 按合辑索引取色，前景固定配 `SOLID_BADGE_INK` |
 

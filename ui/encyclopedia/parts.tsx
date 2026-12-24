@@ -1,13 +1,13 @@
 //! Shared encyclopedia presentation primitives composed from the design system.
 
 import type { JSX, StyleProp, ViewStyle } from "nsh";
-import { Image, Text, View, effect, reduceMotion, signal } from "nsh";
+import { Text, View, effect, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
   Card,
   CardHeading,
   FilterChip,
-  Icon,
+  RarityIcon,
 } from "../design/components";
 import {
   ICON_ALERT_TRIANGLE,
@@ -72,11 +72,13 @@ export function placeholderIcon(category: string): string {
   }
 }
 
-/** Entry image slot with the official cached icon or a neutral shared placeholder. */
+/** Entry image slot with the official cached icon or a rarity-tinted placeholder. */
 export function EntryImage(props: {
   category: EncyclopediaCategoryKey;
   slug: string;
   size: number;
+  rarity?: number | null;
+  accessibilityLabel?: string;
 }) {
   const cached = signal<string | null>(null);
   effect(() => {
@@ -90,56 +92,18 @@ export function EntryImage(props: {
       active = false;
     };
   });
-  const iconSize = props.size >= 48 ? 24 : props.size >= 32 ? 20 : 16;
   const suffix = `${props.category}-${props.slug}`;
   return (
-    <View
+    <RarityIcon
+      rarity={props.rarity}
+      size={props.size}
+      src={cached()}
+      placeholder={placeholderIcon(props.category)}
       testID={`encyclopedia-image-${suffix}`}
-      style={{
-        width: props.size,
-        height: props.size,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <If
-        when={cached()}
-        else={
-          <View
-            testID={`encyclopedia-image-placeholder-${suffix}`}
-            style={{
-              width: props.size,
-              height: props.size,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: RADIUS_CONTROL,
-              backgroundColor: p().control,
-              borderWidth: 1,
-              borderColor: p().border,
-            }}
-          >
-            <Icon
-              markup={placeholderIcon(props.category)}
-              color={p().mutedInk}
-              size={iconSize}
-            />
-          </View>
-        }
-      >
-        {(path) => (
-          <Image
-            src={path()}
-            testID={`encyclopedia-image-loaded-${suffix}`}
-            style={{
-              width: props.size,
-              height: props.size,
-              borderRadius: RADIUS_CONTROL,
-            }}
-          />
-        )}
-      </If>
-    </View>
+      imageTestID={`encyclopedia-image-loaded-${suffix}`}
+      placeholderTestID={`encyclopedia-image-placeholder-${suffix}`}
+      accessibilityLabel={props.accessibilityLabel}
+    />
   );
 }
 

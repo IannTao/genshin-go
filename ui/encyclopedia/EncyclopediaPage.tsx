@@ -131,7 +131,13 @@ function EntryCardButton(props: {
           gap: SPACE_3,
         }}
       >
-        <EntryImage category={card.category} slug={card.slug} size={56} />
+        <EntryImage
+          category={card.category}
+          slug={card.slug}
+          size={56}
+          rarity={card.rarity}
+          accessibilityLabel={`${card.name}${card.rarity != null ? ` · ${card.rarity} 星` : ""}`}
+        />
         <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
           <Text
             testID={`encyclopedia-title-${suffix}`}
@@ -214,7 +220,13 @@ function SearchRow(props: { entry: SearchEntry; onPress: () => void }) {
       activeStyle={{ backgroundColor: p().buttonPressBg }}
       focusVisibleStyle={focusRing()}
     >
-      <EntryImage category={entry.category} slug={entry.slug} size={32} />
+      <EntryImage
+        category={entry.category}
+        slug={entry.slug}
+        size={32}
+        rarity={entry.rarity}
+        accessibilityLabel={`${entry.name}${entry.rarity != null ? ` · ${entry.rarity} 星` : ""}`}
+      />
       <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
         <Text
           style={{

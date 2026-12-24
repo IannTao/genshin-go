@@ -3,7 +3,14 @@
 // (`nsh.json` "root").
 import { expect, open, test } from "nsh/test";
 import { platform } from "process";
-import { DARK, LIGHT, type Palette } from "./ui/design/tokens";
+import {
+  DARK,
+  LIGHT,
+  normalizeRarity,
+  rarityIconColors,
+  type Palette,
+  type RarityLevel,
+} from "./ui/design/tokens";
 
 const windowsTest = platform === "windows" ? test : test.skip;
 
@@ -2448,6 +2455,41 @@ test("light palette separates surface, paper, card and border planes without wea
   expect(contrastRatio(DARK.mutedInk, DARK.control)).toBeGreaterThanOrEqual(4.5);
 });
 
+test("icon rarity tokens cover 1-5 stars with dual-theme contrast and neutral fallback", () => {
+  const rarities: readonly RarityLevel[] = [1, 2, 3, 4, 5];
+  for (const palette of [LIGHT, DARK]) {
+    const backgrounds = new Set<string>();
+    for (const rarity of rarities) {
+      const colors = rarityIconColors(palette, rarity);
+      expect(contrastRatio(colors.foreground, colors.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(1.3);
+      expect(colors.background.toLowerCase()).not.toBe(palette.card.toLowerCase());
+      expect(backgrounds.has(colors.background)).toBe(false);
+      backgrounds.add(colors.background);
+    }
+    const neutral = rarityIconColors(palette, null);
+    expect(neutral.background).toBe(palette.control);
+    expect(neutral.border).toBe(palette.border);
+    expect(neutral.foreground).toBe(palette.mutedInk);
+    expect(rarityIconColors(palette, 0).background).toBe(palette.control);
+    expect(rarityIconColors(palette, 6).background).toBe(palette.control);
+  }
+  for (const rarity of rarities) {
+    const light = rarityIconColors(LIGHT, rarity);
+    const dark = rarityIconColors(DARK, rarity);
+    expect(light.background).not.toBe(dark.background);
+    expect(light.foreground).not.toBe(dark.foreground);
+    expect(channelLuminance(light.background)).toBeGreaterThan(0.6);
+    expect(channelLuminance(dark.background)).toBeLessThan(0.15);
+  }
+  expect(normalizeRarity(1)).toBe(1);
+  expect(normalizeRarity(5)).toBe(5);
+  expect(normalizeRarity(0)).toBeNull();
+  expect(normalizeRarity(6)).toBeNull();
+  expect(normalizeRarity(null)).toBeNull();
+  expect(normalizeRarity(undefined)).toBeNull();
+});
+
 type BadgeExpectation = {
   background: string;
   border: string;
@@ -2508,6 +2550,27 @@ function expectProbePillStyles(
   expect(app.spanStyle("id:badge-rarity-3 >> text:3 星")?.color?.toLowerCase()).toBe(
     resolvedColor(palette.rarityOtherInk),
   );
+  for (const rarity of [1, 2, 3, 4, 5] as const) {
+    const expected = rarityIconColors(palette, rarity);
+    const icon = app.viewStyle(`id:rarity-icon-${rarity}`);
+    expect(icon?.backgroundColor?.toLowerCase()).toBe(resolvedColor(expected.background));
+    expect(icon?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+    ]);
+    const placeholder = app.viewStyle(`id:rarity-icon-${rarity}-placeholder`);
+    expect(placeholder?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(expected.background),
+    );
+    expect(placeholder?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+      resolvedColor(expected.border),
+    ]);
+  }
   const alertWarning = app.viewStyle("id:badge-alert-warning");
   const alertNeutral = app.viewStyle("id:badge-alert-neutral");
   expect(alertWarning?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.warningBg));

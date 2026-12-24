@@ -1,6 +1,11 @@
 import { expect, open, test } from "nsh/test";
+import { LIGHT, rarityIconColors } from "../../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
 
 function expectText(app: TestApp, testId: string, text: string) {
   expect(app.shows(`id:${testId} >> text:${text}`)).toBe(true);
@@ -20,6 +25,14 @@ test(
     expect(app.texts()).toContain("当前游戏 UID：123450991");
     expect(app.shows("id:roster-character-open-Traveler-Anemo")).toBe(true);
     expect(app.shows("id:roster-character-open-Amber-Pyro")).toBe(true);
+    expect(
+      app
+        .viewStyle("id:roster-character-icon-Traveler-Anemo-placeholder")
+        ?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(rarityIconColors(LIGHT, 5).background));
+    expect(
+      app.viewStyle("id:roster-character-icon-Amber-Pyro-placeholder")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(rarityIconColors(LIGHT, 4).background));
 
     await app.press("id:roster-character-open-Traveler-Anemo");
     expect(app.shows("id:profile-character-detail")).toBe(true);
@@ -35,6 +48,11 @@ test(
     );
     expect(app.shows("id:profile-character-detail-artifact-plume")).toBe(true);
     expect(app.shows("id:profile-character-detail-artifact-icon-flower")).toBe(true);
+    expect(
+      app
+        .viewStyle("id:profile-character-detail-artifact-icon-flower-placeholder")
+        ?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(rarityIconColors(LIGHT, 5).background));
     expectText(app, "profile-character-detail-preset-0-name", "混合配装");
     expectText(
       app,

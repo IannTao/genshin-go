@@ -2,7 +2,6 @@
 //! sorting, paged item cards, snapshot import and authorized material sync.
 
 import {
-  Image,
   Scroll,
   Text,
   View,
@@ -20,11 +19,11 @@ import {
   CardHeading,
   DisclosureSection,
   EmptyState,
-  Icon,
   Pagination,
   PillBadge,
   QuietLink,
   RarityBadge,
+  RarityIcon,
   SegmentedControl,
 } from "../design/components";
 import {
@@ -148,8 +147,14 @@ function kindIcon(kind: string): string {
   }
 }
 
-/** Fixed-size official item image with a neutral shared placeholder. */
-function ItemIcon(props: { icon: InventoryIconRequest | null; testId: string; kind: string }) {
+/** Fixed-size official item image with a rarity-tinted shared placeholder. */
+function ItemIcon(props: {
+  icon: InventoryIconRequest | null;
+  testId: string;
+  kind: string;
+  rarity: number;
+  accessibilityLabel?: string;
+}) {
   const cached = signal<string | null>(null);
   effect(() => {
     const icon = props.icon;
@@ -165,45 +170,16 @@ function ItemIcon(props: { icon: InventoryIconRequest | null; testId: string; ki
     };
   });
   return (
-    <View
+    <RarityIcon
+      rarity={props.rarity}
+      size={40}
+      src={cached()}
+      placeholder={kindIcon(props.kind)}
       testID={props.testId}
-      style={{
-        width: 40,
-        height: 40,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <If
-        when={cached()}
-        else={
-          <View
-            testID={`${props.testId}-placeholder`}
-            style={{
-              width: 40,
-              height: 40,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: RADIUS_CONTROL,
-              backgroundColor: p().control,
-              borderWidth: 1,
-              borderColor: p().border,
-            }}
-          >
-            <Icon markup={kindIcon(props.kind)} color={p().mutedInk} size={20} />
-          </View>
-        }
-      >
-        {(path) => (
-          <Image
-            src={path()}
-            testID={`${props.testId}-image`}
-            style={{ width: 40, height: 40, borderRadius: RADIUS_CONTROL }}
-          />
-        )}
-      </If>
-    </View>
+      imageTestID={`${props.testId}-image`}
+      placeholderTestID={`${props.testId}-placeholder`}
+      accessibilityLabel={props.accessibilityLabel}
+    />
   );
 }
 
@@ -270,7 +246,13 @@ function ItemCard(props: {
           gap: SPACE_2,
         }}
       >
-        <ItemIcon icon={row().icon} testId={row().iconTestId} kind={row().kind} />
+        <ItemIcon
+          icon={row().icon}
+          testId={row().iconTestId}
+          kind={row().kind}
+          rarity={row().rarity}
+          accessibilityLabel={`${row().name}${row().rarity > 0 ? ` · ${row().rarity} 星` : ""}`}
+        />
         <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
           <View testID={row().titleTestId} style={{ width: "100%", minWidth: 0 }}>
             <Text

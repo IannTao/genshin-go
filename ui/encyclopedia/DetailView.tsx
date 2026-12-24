@@ -162,6 +162,8 @@ function ArchiveCard(props: { ctx: DetailViewProps }) {
               category={archive().category}
               slug={archive().slug}
               size={72}
+              rarity={archive().rarity}
+              accessibilityLabel={`${archive().name}${archive().rarity != null ? ` · ${archive().rarity} 星` : ""}`}
             />
           )}
         </If>

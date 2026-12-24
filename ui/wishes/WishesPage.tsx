@@ -2,7 +2,7 @@
 //! UIGF archive import/export and cross-page encyclopedia links.
 
 import type { JSX } from "nsh";
-import { Image, List, Scroll, Text, View, computed, effect, signal } from "nsh";
+import { List, Scroll, Text, View, computed, effect, signal } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import {
   AlertBanner,
@@ -13,12 +13,12 @@ import {
   DisclosureSection,
   EmptyState,
   FilterChip,
-  Icon,
   Pagination,
   PillBadge,
   ProgressBar,
   QuietLink,
   RarityBadge,
+  RarityIcon,
   SegmentedControl,
 } from "../design/components";
 import {
@@ -183,6 +183,8 @@ function WishIcon(props: {
   placeholderTestID: string;
   target: LinkProjection | null;
   kind: string;
+  rarity: number;
+  accessibilityLabel?: string;
   size?: number;
 }) {
   const cached = signal<{ key: string; path: string } | null>(null);
@@ -208,43 +210,16 @@ function WishIcon(props: {
   });
   const size = props.size ?? 20;
   return (
-    <View
+    <RarityIcon
+      rarity={props.rarity}
+      size={size}
+      src={displayed()}
+      placeholder={kindIcon(props.kind)}
       testID={props.iconTestID}
-      style={{ width: size, height: size, flexShrink: 0 }}
-    >
-      <If
-        when={displayed()}
-        else={
-          <View
-            testID={props.placeholderTestID}
-            style={{
-              width: size,
-              height: size,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: RADIUS_CONTROL,
-              backgroundColor: p().control,
-              borderWidth: 1,
-              borderColor: p().border,
-            }}
-          >
-            <Icon markup={kindIcon(props.kind)} color={p().mutedInk} size={16} />
-          </View>
-        }
-      >
-        {(path) => (
-          <Image
-            testID={props.imageTestID}
-            src={path()}
-            style={{
-              width: size,
-              height: size,
-              borderRadius: RADIUS_CONTROL,
-            }}
-          />
-        )}
-      </If>
-    </View>
+      imageTestID={props.imageTestID}
+      placeholderTestID={props.placeholderTestID}
+      accessibilityLabel={props.accessibilityLabel}
+    />
   );
 }
 
@@ -332,6 +307,7 @@ function ProgressRow(props: {
   record: () => ProgressRecord;
   index: () => number;
   poolKey: string;
+  rarity: number;
   onOpenTarget: (target: LinkProjection) => void;
 }) {
   return (
@@ -373,6 +349,8 @@ function ProgressRow(props: {
           placeholderTestID={`wish-progress-placeholder-${props.poolKey}-${props.index()}`}
           target={props.record().target}
           kind={props.record().kind}
+          rarity={props.rarity}
+          accessibilityLabel={`${props.record().name} · ${props.rarity} 星`}
           size={20}
         />
         <Text
@@ -558,6 +536,7 @@ function PoolCardView(props: {
                 record={record}
                 index={index}
                 poolKey={props.pool().key}
+                rarity={props.rarity() === "four" ? 4 : 5}
                 onOpenTarget={props.onOpenTarget}
               />
             )}
@@ -632,6 +611,12 @@ function DetailRowView(props: {
           placeholderTestID={`wish-detail-placeholder-${props.row().id}`}
           target={props.row().target}
           kind={props.row().kind}
+          rarity={
+            props.row().rarity > 0
+              ? props.row().rarity
+              : rarityNumber(props.row().rarityKey)
+          }
+          accessibilityLabel={`${props.row().name} · ${props.row().rarity > 0 ? props.row().rarity : rarityNumber(props.row().rarityKey)} 星`}
           size={20}
         />
         <Text
