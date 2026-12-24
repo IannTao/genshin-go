@@ -382,7 +382,15 @@ impl GameSignIn {
         miyoushe: &Rc<dyn MiyoushePort>,
         profile: Signal<Profile>,
     ) -> Self {
-        let account = computed(move || profile.get().account);
+        let account = computed(move || {
+            let profile = profile.get();
+            let account = profile.account?;
+            profile
+                .uids
+                .iter()
+                .any(|uid| uid == &account.uid)
+                .then_some(account)
+        });
         let supported = miyoushe.sign_in_clock().is_some();
         let board = signal(GameSignInBoard::default());
         let manual = signal(None);

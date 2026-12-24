@@ -92,6 +92,10 @@ impl AccountOverviewSession {
             let Some(account) = state.account else {
                 return;
             };
+            if !state.uids.iter().any(|uid| uid == &account.uid) {
+                auto_refresh.auto_refreshed_key.set(None);
+                return;
+            }
             let key = format!(
                 "{}:{}:{}",
                 account.account_id, account.uid, account.revision
@@ -258,13 +262,23 @@ impl AccountOverviewSession {
     }
 
     fn prepare_refresh_request(&self, manual: bool) -> Option<(LocalDb, GameRecordRequest)> {
-        let Some(account) = self.profile.get_untracked().account else {
+        let profile = self.profile.get_untracked();
+        let Some(account) = profile.account else {
             if manual {
                 self.refresh_notice
                     .set(Some(Notice::warning("请先扫码添加米哈游账号后刷新资料")));
             }
             return None;
         };
+        if !profile.uids.iter().any(|uid| uid == &account.uid) {
+            if manual {
+                self.refresh_notice.set(Some(Notice::warning(format!(
+                    "请先创建 UID {} 数据空间后刷新资料",
+                    account.uid
+                ))));
+            }
+            return None;
+        }
         let Ok(db) = self.db.as_ref().cloned() else {
             if manual {
                 self.refresh_notice
@@ -305,6 +319,15 @@ impl AccountOverviewSession {
     ) {
         match outcome {
             Ok(cache) => {
+                if !self
+                    .profile
+                    .get_untracked()
+                    .uids
+                    .iter()
+                    .any(|uid| uid == &cache.uid)
+                {
+                    return;
+                }
                 if let Err(error) = db.save_account_profile_cache(&cache) {
                     if manual {
                         self.refresh_notice.set(Some(danger(error)));
@@ -353,9 +376,13 @@ impl AccountOverviewSession {
     }
 
     async fn fallback_role_merge(&self, db: &LocalDb) -> bool {
-        let Some(account) = self.profile.get_untracked().account else {
+        let profile = self.profile.get_untracked();
+        let Some(account) = profile.account else {
             return false;
         };
+        if !profile.uids.iter().any(|uid| uid == &account.uid) {
+            return false;
+        }
         let Ok(grant) = db.grant(GrantScope::VerifiedWeb(&account)) else {
             return false;
         };
@@ -363,14 +390,10 @@ impl AccountOverviewSession {
             return false;
         };
         if let Ok(role) = self.miyoushe.verify_role(auth, grant.device_id).await {
-            let still_matches =
-                self.profile
-                    .get_untracked()
-                    .account
-                    .as_ref()
-                    .is_some_and(|current| {
-                        current.uid == account.uid && current.revision == account.revision
-                    });
+            let profile = self.profile.get_untracked();
+            let still_matches = profile.account.as_ref().is_some_and(|current| {
+                current.uid == account.uid && current.revision == account.revision
+            }) && profile.uids.iter().any(|uid| uid == &account.uid);
             if !still_matches {
                 return false;
             }

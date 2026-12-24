@@ -63,6 +63,7 @@ interface AccountActions {
   run: (action: Promise<AccountSnapshot>) => void;
   apply: (next: AccountSnapshot) => void;
   deleteHistory: (uid: string) => void;
+  deleteUidSpace: (uid: string) => void;
 }
 
 type SnapshotAccessor = () => AccountSnapshot;
@@ -746,6 +747,7 @@ function FeedbackSection(props: { snap: SnapshotAccessor; actions: AccountAction
 function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions }) {
   const uidDraft = signal("");
   const pendingDelete = signal<string | null>(null);
+  const pendingRemove = signal<string | null>(null);
   const createUid = () => {
     NativeAccount.createUid(uidDraft())
       .then((next) => {
@@ -812,10 +814,41 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
                   }
                 />
                 {space().bound ? <PillBadge label="已绑定" tone="accent" /> : null}
+                <Button
+                  testID={space().removeTestId}
+                  label="移除"
+                  variant="dangerQuiet"
+                  accessibilityLabel={`移除 UID ${space().uid} 数据空间`}
+                  tooltip={`移除 UID ${space().uid} 数据空间`}
+                  onPress={() => {
+                    props.actions.run(NativeAccount.clearSpacesMessage());
+                    pendingRemove.set(space().uid);
+                  }}
+                />
               </View>
             )}
           </Each>
         </View>
+        <ConfirmDialog
+          testID="account-uid-space-delete-dialog"
+          cancelTestID="account-uid-space-delete-cancel"
+          confirmTestID="account-uid-space-delete-confirm"
+          open={pendingRemove() !== null}
+          title={`移除 UID ${pendingRemove() ?? ""} 的数据空间？`}
+          description={`将永久删除 UID ${pendingRemove() ?? ""} 的数据空间及其中在本机保存的已拥有角色、祈愿记录、背包快照、成就、养成计划与圣遗物预设，且无法恢复。其他 UID 的数据空间和米游社授权会保留。${
+            pendingRemove() !== null &&
+            pendingRemove() === props.snap().spaces.historyUid
+              ? "当前游戏 UID 将切换到剩余 UID 或清空选择。"
+              : ""
+          }`}
+          confirmLabel="移除 UID 数据空间"
+          onCancel={() => pendingRemove.set(null)}
+          onConfirm={() => {
+            const target = pendingRemove();
+            pendingRemove.set(null);
+            if (target) props.actions.deleteUidSpace(target);
+          }}
+        />
         <View
           style={{
             width: "100%",
@@ -1272,6 +1305,9 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
     apply,
     deleteHistory: (uid) => {
       run(NativeAccount.deleteHistory(uid));
+    },
+    deleteUidSpace: (uid) => {
+      run(NativeAccount.deleteUidSpace(uid));
     },
   };
   effect(() => {

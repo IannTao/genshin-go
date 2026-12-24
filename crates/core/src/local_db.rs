@@ -119,7 +119,7 @@ struct LocalDbInner {
 /// Thread-safe, cheaply cloneable handle to the local `SQLite` store.
 ///
 /// Constructing via [`LocalDb::open`] guarantees that the data directory, legacy `.dpapi` cleanup,
-/// and versioned `SQLite` migrations `v1..=v21` have completed before any operation runs.
+/// and versioned `SQLite` migrations up to [`SCHEMA_VERSION`] have completed before any operation runs.
 #[derive(Clone)]
 pub struct LocalDb {
     inner: Arc<LocalDbInner>,
@@ -127,7 +127,7 @@ pub struct LocalDb {
 
 impl LocalDb {
     /// Opens `app_data` and immediately runs directory creation, legacy `.dpapi` cleanup, and
-    /// `SQLite` migrations `v1..=v21`.
+    /// `SQLite` migrations up to [`SCHEMA_VERSION`].
     pub fn open(app_data: AppDataDir) -> Result<Self, String> {
         #[cfg(target_os = "windows")]
         {
@@ -252,6 +252,66 @@ impl LocalDb {
         {
             let _ = uid;
             Err("本期仅支持在 Windows 删除 UID 历史记录".into())
+        }
+    }
+
+    /// Atomically deletes one UID data space and every UID-scoped record while preserving
+    /// other UID spaces, the saved `MiHoYo` authorization, and machine-wide data.
+    ///
+    /// When `uid` is the active space, the active pointer switches to the lowest remaining
+    /// UID or clears to the empty state. All statements run in one immediate transaction.
+    pub fn delete_uid_space(&self, uid: &str) -> Result<Profile, String> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::model::validate_uid(uid)?;
+            self.write(|tx| {
+                let exists: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM uid_spaces WHERE uid = ?1)",
+                    [uid],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Err("该 UID 数据空间不存在".into());
+                }
+                // Deleting the UID history entry cascades to wishes, achievements, roster,
+                // inventory snapshots/materials, growth plans, artifact presets and auto-wear.
+                tx.execute("DELETE FROM uid_history WHERE uid = ?1", [uid])?;
+                tx.execute("DELETE FROM game_sign_in_records WHERE uid = ?1", [uid])?;
+                let active: Option<String> = tx.query_optional(
+                    "SELECT uid FROM active_uid WHERE singleton = 1",
+                    [],
+                    |row| row.get(0),
+                )?;
+                if active.as_deref() == Some(uid) {
+                    let next: Option<String> = tx.query_optional(
+                        "SELECT uid FROM uid_spaces WHERE uid <> ?1 ORDER BY uid LIMIT 1",
+                        [uid],
+                        |row| row.get(0),
+                    )?;
+                    match next {
+                        Some(next) => {
+                            tx.execute(
+                                "UPDATE active_uid SET uid = ?1 WHERE singleton = 1",
+                                [next],
+                            )?;
+                        }
+                        None => {
+                            tx.execute("DELETE FROM active_uid WHERE singleton = 1", [])?;
+                        }
+                    }
+                }
+                // account_profile_cache references uid_spaces with ON DELETE CASCADE.
+                let deleted = tx.execute("DELETE FROM uid_spaces WHERE uid = ?1", [uid])?;
+                if deleted == 0 {
+                    return Err("该 UID 数据空间不存在".into());
+                }
+                tx.snapshot()
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = uid;
+            Err("本期仅支持在 Windows 移除 UID 数据空间".into())
         }
     }
 

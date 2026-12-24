@@ -173,6 +173,8 @@ pub(crate) struct UidSpaceSnapshot {
     pub label: String,
     /// Switch button test id.
     pub test_id: String,
+    /// Remove-space button test id.
+    pub remove_test_id: String,
     /// Whether this is the active space.
     pub active: bool,
     /// Whether this UID is bound to the saved `MiYouShe` account.
@@ -407,8 +409,16 @@ impl AccountBridge {
                 self.overview.is_refreshing(),
                 "未登录账号",
             ),
-            subtitle: overview::target_profile_uid(&state)
-                .map_or_else(|| "添加账号".to_owned(), |uid| format!("UID {uid}")),
+            subtitle: state.active_uid.as_deref().map_or_else(
+                || {
+                    if state.account.is_some() {
+                        "未选择 UID".to_owned()
+                    } else {
+                        "添加账号".to_owned()
+                    }
+                },
+                |uid| format!("UID {uid}"),
+            ),
             tone: tone.to_owned(),
             status_title: status_title.to_owned(),
             status_subtitle: status_subtitle.to_owned(),
@@ -556,6 +566,7 @@ impl AccountBridge {
                             format!("切换至 UID：{uid}")
                         },
                         test_id: format!("account-switch-uid-{uid}"),
+                        remove_test_id: format!("account-remove-uid-{uid}"),
                         active,
                         bound,
                     }
@@ -995,6 +1006,31 @@ impl NativeAccount {
                 Err(error) => bridge
                     .spaces_message
                     .set(Some(danger(format!("删除历史记录失败：{error}")))),
+            }
+        })
+    }
+
+    /// Atomically removes one UID data space and refreshes shared account and UID state.
+    pub(crate) fn delete_uid_space(uid: String, _cx: &mut ModuleCx) -> AccountSnapshot {
+        with_bridge(|bridge| {
+            match bridge
+                .db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| db.delete_uid_space(&uid))
+            {
+                Ok(state) => {
+                    bridge.history_managing.set(false);
+                    bridge.profile.set(state);
+                    bridge.overview.reload_now();
+                    bridge.revisions.notify(RoleDataChanges::all());
+                    bridge.spaces_message.set(Some(Notice::success(format!(
+                        "已移除 UID {uid} 的数据空间"
+                    ))));
+                }
+                Err(error) => bridge
+                    .spaces_message
+                    .set(Some(danger(format!("移除 UID 数据空间失败：{error}")))),
             }
         })
     }

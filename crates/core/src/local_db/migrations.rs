@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: u32 = 24;
+pub const SCHEMA_VERSION: u32 = 25;
 
 pub fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error {
@@ -229,6 +229,29 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
     if version < 24 {
         migration
             .execute_batch(crate::schema::ACCOUNT_PROFILE_CACHE)
+            .map_err(|error| database_error(&error))?;
+    }
+    if version < 25 {
+        migration
+            .execute_batch(
+                "CREATE TABLE account_authorization_v25 (
+                     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                     account_id TEXT NOT NULL,
+                     uid TEXT NOT NULL,
+                     protected_cookie BLOB NOT NULL,
+                     protected_community_cookie BLOB,
+                     revision TEXT NOT NULL DEFAULT ''
+                 );
+                 INSERT INTO account_authorization_v25
+                     (singleton, account_id, uid, protected_cookie,
+                      protected_community_cookie, revision)
+                 SELECT singleton, account_id, uid, protected_cookie,
+                        protected_community_cookie, revision
+                 FROM account_authorization;
+                 DROP TABLE account_authorization;
+                 ALTER TABLE account_authorization_v25
+                     RENAME TO account_authorization;",
+            )
             .map_err(|error| database_error(&error))?;
     }
     migration

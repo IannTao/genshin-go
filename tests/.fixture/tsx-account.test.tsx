@@ -282,3 +282,106 @@ test(
   },
   60000,
 );
+
+test(
+  "removes UID data spaces after confirmation while keeping other UIDs and MiYouShe authorization",
+  async () => {
+    const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });
+    await openSpaces(app);
+    await app.type("game-uid", "123456789");
+    await app.press("创建 UID 数据空间");
+    await app.waitFor("当前游戏 UID：123456789");
+    await app.type("game-uid", "9876543210");
+    await app.press("创建 UID 数据空间");
+    await app.waitFor("当前游戏 UID：9876543210");
+
+    await app.press("扫码添加米哈游账号");
+    await app.press("模拟扫码确认");
+    await app.waitFor("米游社授权已保存");
+    expect(app.texts()).toContain("米哈游账号：10001");
+    expect(app.texts()).toContain("已验证游戏 UID：123456789");
+    await openSpaces(app);
+    expect(app.texts()).toContain("已绑定");
+
+    // Cancel keeps the active UID space untouched.
+    await app.press("id:account-remove-uid-9876543210");
+    expect(app.shows("id:account-uid-space-delete-dialog")).toBe(true);
+    expect(app.texts()).toContain("移除 UID 9876543210 的数据空间？");
+    expect(app.texts()).toContain(
+      "将永久删除 UID 9876543210 的数据空间及其中在本机保存的已拥有角色、祈愿记录、背包快照、成就、养成计划与圣遗物预设，且无法恢复。其他 UID 的数据空间和米游社授权会保留。当前游戏 UID 将切换到剩余 UID 或清空选择。",
+    );
+    await app.press("account-uid-space-delete-cancel");
+    expect(app.shows("id:account-uid-space-delete-dialog")).toBe(false);
+    expect(app.texts()).not.toContain("已移除 UID 9876543210 的数据空间");
+    expect(app.texts()).toContain("当前游戏 UID：9876543210");
+
+    // Confirming the active removal switches to the remaining UID and keeps auth.
+    await app.press("id:account-remove-uid-9876543210");
+    await app.press("account-uid-space-delete-confirm");
+    await app.waitFor("已移除 UID 9876543210 的数据空间");
+    expect(app.texts()).toContain("当前游戏 UID：123456789");
+    expect(app.texts()).not.toContain("切换至 UID：9876543210");
+    expect(app.texts()).toContain("UID 123456789（当前）");
+    expect(app.texts()).toContain("米哈游账号：10001");
+    expect(app.texts()).toContain("已验证游戏 UID：123456789");
+    await app.press("id:nav-profile");
+    expect(app.texts()).toContain("当前游戏 UID：123456789");
+    expect(app.texts().join("\n")).not.toContain("9876543210");
+
+    // Removing the last bound UID clears the active UID and keeps MiYouShe auth.
+    await openSpaces(app);
+    await app.press("id:account-remove-uid-123456789");
+    expect(app.texts()).toContain("移除 UID 123456789 的数据空间？");
+    expect(app.texts()).toContain(
+      "将永久删除 UID 123456789 的数据空间及其中在本机保存的已拥有角色、祈愿记录、背包快照、成就、养成计划与圣遗物预设，且无法恢复。其他 UID 的数据空间和米游社授权会保留。当前游戏 UID 将切换到剩余 UID 或清空选择。",
+    );
+    await app.press("account-uid-space-delete-confirm");
+    await app.waitFor("已移除 UID 123456789 的数据空间");
+    expect(app.texts()).toContain("尚未选择游戏 UID");
+    expect(app.texts()).not.toContain("切换至 UID：123456789");
+    expect(app.texts()).toContain("米哈游账号：10001");
+    expect(app.texts()).toContain("已验证游戏 UID：123456789");
+    await app.waitFor("id:nav-account >> text:未选择 UID");
+    await app.press("id:nav-profile");
+    expect(app.texts()).toContain("请先在账号管理中选择游戏 UID");
+    expect(app.texts()).not.toContain("当前游戏 UID：123456789");
+    await app.press("id:nav-achievements");
+    expect(app.texts()).toContain("请在账号管理中创建或选择游戏 UID");
+    expect(app.texts().join("\n")).not.toContain("当前游戏 UID：123456789");
+
+    // The retained authorization can recreate a clean space for the same UID.
+    await openSpaces(app);
+    await app.type("game-uid", "123456789");
+    await app.press("创建 UID 数据空间");
+    await app.waitFor("当前游戏 UID：123456789");
+    expect(app.texts()).toContain("米哈游账号：10001");
+    expect(app.texts()).not.toContain("切换至 UID：9876543210");
+  },
+  60000,
+);
+
+test(
+  "keeps the active UID when a non-active data space is removed",
+  async () => {
+    const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });
+    await openSpaces(app);
+    await app.type("game-uid", "123456789");
+    await app.press("创建 UID 数据空间");
+    await app.waitFor("当前游戏 UID：123456789");
+    await app.type("game-uid", "987654321");
+    await app.press("创建 UID 数据空间");
+    await app.waitFor("当前游戏 UID：987654321");
+
+    await app.press("id:account-remove-uid-123456789");
+    expect(app.texts()).toContain("移除 UID 123456789 的数据空间？");
+    expect(app.texts()).toContain(
+      "将永久删除 UID 123456789 的数据空间及其中在本机保存的已拥有角色、祈愿记录、背包快照、成就、养成计划与圣遗物预设，且无法恢复。其他 UID 的数据空间和米游社授权会保留。",
+    );
+    await app.press("account-uid-space-delete-confirm");
+    await app.waitFor("已移除 UID 123456789 的数据空间");
+    expect(app.texts()).toContain("当前游戏 UID：987654321");
+    expect(app.texts()).not.toContain("切换至 UID：123456789");
+    expect(app.texts()).toContain("UID 987654321（当前）");
+  },
+  60000,
+);

@@ -1297,3 +1297,371 @@ fn overview_metrics_track_counts_snapshot_deltas_and_history_reset()
     assert_eq!(cleared.local_achievement_count, 0);
     Ok(())
 }
+
+fn seed_complete_uid_data(temp: &TempDb, uid: &str, marker: &str) -> Result<i64, String> {
+    let mut snapshot_id = 0;
+    temp.write(|tx| {
+        tx.execute(
+            "INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
+             VALUES (?1, ?2, '2026-10-01 08:00:00', '{}')",
+            rusqlite::params![uid, format!("{uid}-wish")],
+        )?;
+        tx.execute(
+            "INSERT INTO achievement_records (uid, achievement_id, record_json)
+             VALUES (?1, 80001, '{}')",
+            [uid],
+        )?;
+        tx.execute(
+            "INSERT INTO owned_characters
+                (uid, session, revision, source_ms, received_ms, characters, source)
+             VALUES (?1, 'builtin-capture', 1, 1, 1, '[]', 'builtin-capture')",
+            [uid],
+        )?;
+        let nanos: i64 = if uid == "123456789" { 100 } else { 200 };
+        tx.execute(
+            "INSERT INTO inventory_snapshots
+                (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
+             VALUES (?1, '2026-10-10T07:50:00+08:00', ?2, 'Genshin-Go', 3, '[]', '[]', 7)",
+            rusqlite::params![uid, nanos],
+        )?;
+        snapshot_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO material_catalog (good_key) VALUES ('Mora') ON CONFLICT(good_key) DO NOTHING",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO inventory_materials (snapshot_id, good_key, quantity) VALUES (?1, 'Mora', 42)",
+            [snapshot_id],
+        )?;
+        tx.execute(
+            "INSERT INTO character_growth_plans (uid, character_key, plan_json) VALUES (?1, 'Amber', '{}')",
+            [uid],
+        )?;
+        tx.execute(
+            "INSERT INTO weapon_growth_plans (uid, weapon_key, plan_json) VALUES (?1, 'DullBlade', '{}')",
+            [uid],
+        )?;
+        tx.execute(
+            "INSERT INTO artifact_presets
+                (uid, character_guid, config_id, character_name, name)
+             VALUES (?1, ?2, '10000021', '安柏', ?3)",
+            rusqlite::params![uid, format!("char-{uid}"), format!("preset-{uid}")],
+        )?;
+        let preset_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO artifact_preset_slots
+                (preset_id, slot, instance_guid, set_key, rarity, level, main_stat_key, fingerprint)
+             VALUES (?1, 'flower', ?2, 'AlphaSet', 5, 20, 'hp', 'fp')",
+            rusqlite::params![preset_id, format!("instance-{uid}")],
+        )?;
+        tx.execute(
+            "INSERT INTO artifact_preset_automation
+                (preset_id, enabled, scene_ids, team_members)
+             VALUES (?1, 1, '[]', '[]')",
+            [preset_id],
+        )?;
+        tx.execute(
+            "INSERT INTO artifact_preset_results
+                (preset_id, outcome, slots_json, affected_json, conflicts_json, recorded_at)
+             VALUES (?1, 'complete', '[]', '[]', '[]', 1)",
+            [preset_id],
+        )?;
+        tx.execute(
+            "INSERT INTO artifact_auto_wear (uid, enabled, risk_confirmed) VALUES (?1, 1, 1)",
+            [uid],
+        )?;
+        tx.execute(
+            "INSERT INTO account_profile_cache
+                (uid, nickname, region_name, avatar_url, adventure_rank, active_days,
+                 achievement_number, avatar_number, full_fetter_avatar_num, spiral_abyss,
+                 role_combat_round, updated_at)
+             VALUES (?1, ?2, '天空岛', NULL, 60, 100, 200, 30, 10, '12-3', 10, 1)",
+            rusqlite::params![uid, marker],
+        )?;
+        tx.execute(
+            "INSERT INTO game_sign_in_records
+                (account_id, uid, beijing_day, status, reward_name, reward_count,
+                 month_signed_days, updated_at)
+             VALUES ('10001', ?1, 20500, 'signed', '原石', 20, 1, 1)",
+            [uid],
+        )?;
+        Ok(())
+    })?;
+    Ok(snapshot_id)
+}
+
+fn uid_scoped_counts(temp: &TempDb, uid: &str) -> Result<Vec<i64>, String> {
+    temp.read(|tx| {
+        let count = |sql: &str| -> Result<i64, super::DbError> {
+            tx.query_row(sql, [uid], |row| row.get(0))
+        };
+        Ok(vec![
+            count("SELECT COUNT(*) FROM uid_spaces WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM uid_history WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM wish_records WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM achievement_records WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM owned_characters WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM inventory_snapshots WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM character_growth_plans WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM weapon_growth_plans WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM artifact_presets WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM artifact_auto_wear WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM account_profile_cache WHERE uid = ?1")?,
+            count("SELECT COUNT(*) FROM game_sign_in_records WHERE uid = ?1")?,
+        ])
+    })
+}
+
+fn child_preset_counts(temp: &TempDb) -> Result<Vec<i64>, String> {
+    temp.read(|tx| {
+        Ok(vec![
+            tx.query_row("SELECT COUNT(*) FROM artifact_preset_slots", [], |row| {
+                row.get(0)
+            })?,
+            tx.query_row(
+                "SELECT COUNT(*) FROM artifact_preset_automation",
+                [],
+                |row| row.get(0),
+            )?,
+            tx.query_row("SELECT COUNT(*) FROM artifact_preset_results", [], |row| {
+                row.get(0)
+            })?,
+        ])
+    })
+}
+
+#[test]
+fn deleting_non_active_uid_space_removes_only_target_data_and_keeps_authorization()
+-> Result<(), Box<dyn std::error::Error>> {
+    const TARGET: &str = "123456789";
+    const OTHER: &str = "987654321";
+    let temp = TempDb::with_uids("genshin-go-delete-space-non-active", &[TARGET, OTHER])?;
+    let initial = temp.save_authorization(grant("10001", "test-auth-cookie"), TARGET, None)?;
+    assert_eq!(initial.active_uid.as_deref(), Some(OTHER));
+    let target_snapshot = seed_complete_uid_data(&temp, TARGET, "目标角色")?;
+    seed_complete_uid_data(&temp, OTHER, "相邻角色")?;
+    seed_example_history(&temp)?;
+    temp.write(|tx| {
+        tx.execute("UPDATE artifact_auto_wear_global SET enabled = 1, risk_confirmed = 1, last_result_json = 'keep'", [])?;
+        tx.execute("UPDATE plugin_injection SET injection_enabled = 1", [])?;
+        tx.execute("INSERT INTO plugin_toggles (dir_name, enabled) VALUES ('KeepPlugin', 1)", [])?;
+        Ok(())
+    })?;
+    let session = temp.playtime_begin(1_000, 1_000)?;
+    temp.playtime_finish(session, 1_100, 100, 1_100)?;
+    let playtime_before = temp.playtime_sessions()?;
+    let device_before = temp.grant(GrantScope::DeviceOnly)?.device_id;
+    let global_before: (i64, i64, String, i64) = temp.read(|tx| {
+        let auto = tx.query_row(
+            "SELECT enabled, risk_confirmed, last_result_json FROM artifact_auto_wear_global WHERE singleton = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let injection: i64 = tx.query_row(
+            "SELECT injection_enabled FROM plugin_injection WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        let toggles: i64 = tx.query_row("SELECT COUNT(*) FROM plugin_toggles", [], |row| row.get(0))?;
+        Ok((auto.0, auto.1, auto.2, injection.max(toggles)))
+    })?;
+
+    let next = temp.delete_uid_space(TARGET)?;
+    assert_eq!(next.uids, [OTHER]);
+    assert_eq!(next.active_uid.as_deref(), Some(OTHER));
+    assert_eq!(next.account, initial.account);
+    let kept_auth = temp
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing preserved authorization")?;
+    assert_eq!(kept_auth.cookie_header, "test-auth-cookie");
+    assert_eq!(temp.grant(GrantScope::DeviceOnly)?.device_id, device_before);
+    assert_eq!(uid_scoped_counts(&temp, TARGET)?, vec![0; 12]);
+    assert_eq!(uid_scoped_counts(&temp, OTHER)?, vec![1; 12]);
+    let child_counts = child_preset_counts(&temp)?;
+    assert_eq!(child_counts, vec![1, 1, 1]);
+    let target_materials: i64 = temp.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM inventory_materials WHERE snapshot_id = ?1",
+            [target_snapshot],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(target_materials, 0);
+    let history: String = temp.read(|tx| {
+        tx.query_row(
+            "SELECT group_concat(entry, ',' ORDER BY uid) FROM example_history",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(history, "second");
+    let remaining_catalog: i64 = temp.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM material_catalog WHERE good_key = 'Mora'",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(remaining_catalog, 1);
+    assert_eq!(temp.playtime_sessions()?, playtime_before);
+    let global_after: (i64, i64, String, i64) = temp.read(|tx| {
+        let auto = tx.query_row(
+            "SELECT enabled, risk_confirmed, last_result_json FROM artifact_auto_wear_global WHERE singleton = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let injection: i64 = tx.query_row(
+            "SELECT injection_enabled FROM plugin_injection WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        let toggles: i64 = tx.query_row("SELECT COUNT(*) FROM plugin_toggles", [], |row| row.get(0))?;
+        Ok((auto.0, auto.1, auto.2, injection.max(toggles)))
+    })?;
+    assert_eq!(global_after, global_before);
+    assert_eq!(temp.load_account_profile_cache(TARGET)?, None);
+    assert!(temp.load_account_profile_cache(OTHER)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn deleting_active_bound_uid_space_switches_active_and_preserves_authorization_without_recreation()
+-> Result<(), Box<dyn std::error::Error>> {
+    const OTHER: &str = "123456789";
+    const TARGET: &str = "987654321";
+    let temp = TempDb::with_uids("genshin-go-delete-space-active", &[OTHER, TARGET])?;
+    let initial = temp.save_authorization(grant("10001", "test-auth-cookie"), TARGET, None)?;
+    assert_eq!(initial.active_uid.as_deref(), Some(TARGET));
+    seed_complete_uid_data(&temp, OTHER, "相邻角色")?;
+    seed_complete_uid_data(&temp, TARGET, "目标角色")?;
+
+    let next = temp.delete_uid_space(TARGET)?;
+    assert_eq!(next.uids, [OTHER]);
+    assert_eq!(next.active_uid.as_deref(), Some(OTHER));
+    assert_eq!(next.account, initial.account);
+    assert_eq!(uid_scoped_counts(&temp, TARGET)?, vec![0; 12]);
+    assert_eq!(uid_scoped_counts(&temp, OTHER)?, vec![1; 12]);
+    assert_eq!(child_preset_counts(&temp)?, vec![1, 1, 1]);
+    let kept_auth = temp
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing preserved authorization")?;
+    assert_eq!(kept_auth.cookie_header, "test-auth-cookie");
+
+    let reopened = LocalDb::open(temp.app_data().clone())?;
+    assert!(reopened.load_profile()? == next);
+    assert_eq!(uid_scoped_counts(&temp, OTHER)?, vec![1; 12]);
+    Ok(())
+}
+
+#[test]
+fn deleting_last_uid_space_returns_to_empty_state() -> Result<(), Box<dyn std::error::Error>> {
+    const TARGET: &str = "123456789";
+    let temp = TempDb::with_uids("genshin-go-delete-space-last", &[TARGET])?;
+    seed_complete_uid_data(&temp, TARGET, "目标角色")?;
+    let next = temp.delete_uid_space(TARGET)?;
+    assert!(next == super::Profile::default());
+    assert_eq!(uid_scoped_counts(&temp, TARGET)?, vec![0; 12]);
+    assert_eq!(child_preset_counts(&temp)?, vec![0, 0, 0]);
+    let active_rows: i64 =
+        temp.read(|tx| tx.query_row("SELECT COUNT(*) FROM active_uid", [], |row| row.get(0)))?;
+    assert_eq!(active_rows, 0);
+    Ok(())
+}
+
+#[test]
+fn deleting_last_bound_uid_space_clears_active_pointer_and_keeps_authorization()
+-> Result<(), Box<dyn std::error::Error>> {
+    const TARGET: &str = "123456789";
+    let temp = TempDb::with_uids("genshin-go-delete-space-last-bound", &[TARGET])?;
+    let initial = temp.save_authorization(grant("10001", "test-auth-cookie"), TARGET, None)?;
+    seed_complete_uid_data(&temp, TARGET, "目标角色")?;
+    let next = temp.delete_uid_space(TARGET)?;
+    assert_eq!(next.uids.len(), 0);
+    assert_eq!(next.active_uid, None);
+    assert_eq!(next.account, initial.account);
+    assert_eq!(uid_scoped_counts(&temp, TARGET)?, vec![0; 12]);
+    let kept_auth = temp
+        .grant(GrantScope::WebAccountById("10001"))?
+        .authorization
+        .ok_or("missing preserved authorization")?;
+    assert_eq!(kept_auth.cookie_header, "test-auth-cookie");
+    let active_rows: i64 =
+        temp.read(|tx| tx.query_row("SELECT COUNT(*) FROM active_uid", [], |row| row.get(0)))?;
+    assert_eq!(active_rows, 0);
+    let account_authorization_fk: i64 = temp.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM pragma_foreign_key_list('account_authorization')",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(account_authorization_fk, 0);
+    Ok(())
+}
+
+#[test]
+fn deleting_uid_space_rejects_invalid_or_missing_uids_without_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    const EXISTING: &str = "123456789";
+    let temp = TempDb::with_uids("genshin-go-delete-space-invalid", &[EXISTING])?;
+    seed_complete_uid_data(&temp, EXISTING, "目标角色")?;
+    let before = temp.load_profile()?;
+    for invalid in ["", "invalid", "12345678", "012345678", "12345678901"] {
+        let error = temp
+            .delete_uid_space(invalid)
+            .err()
+            .ok_or("expected invalid UID error")?;
+        assert_eq!(error, "请输入 9 或 10 位有效游戏 UID");
+    }
+    let missing = temp
+        .delete_uid_space("555555555")
+        .err()
+        .ok_or("expected missing UID error")?;
+    assert_eq!(missing, "该 UID 数据空间不存在");
+    assert!(temp.load_profile()? == before);
+    assert_eq!(uid_scoped_counts(&temp, EXISTING)?, vec![1; 12]);
+    Ok(())
+}
+
+#[test]
+fn deleting_uid_space_rolls_back_all_changes_when_a_delete_fails()
+-> Result<(), Box<dyn std::error::Error>> {
+    const TARGET: &str = "123456789";
+    const OTHER: &str = "987654321";
+    let temp = TempDb::with_uids("genshin-go-delete-space-rollback", &[TARGET, OTHER])?;
+    let initial = temp.save_authorization(grant("10001", "test-auth-cookie"), OTHER, None)?;
+    seed_complete_uid_data(&temp, TARGET, "目标角色")?;
+    seed_complete_uid_data(&temp, OTHER, "相邻角色")?;
+    seed_example_history(&temp)?;
+    temp.write(|tx| {
+        tx.execute(
+            "CREATE TRIGGER fail_space_delete BEFORE DELETE ON uid_spaces
+             WHEN OLD.uid = '123456789'
+             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+            [],
+        )?;
+        Ok(())
+    })?;
+    assert!(temp.delete_uid_space(TARGET).is_err());
+    assert!(temp.load_profile()? == initial);
+    assert_eq!(uid_scoped_counts(&temp, TARGET)?, vec![1; 12]);
+    assert_eq!(uid_scoped_counts(&temp, OTHER)?, vec![1; 12]);
+    assert_eq!(child_preset_counts(&temp)?, vec![2, 2, 2]);
+    let history: String = temp.read(|tx| {
+        tx.query_row(
+            "SELECT group_concat(entry, ',' ORDER BY uid) FROM example_history",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(history, "first,second");
+    temp.write(|tx| {
+        tx.execute("DROP TRIGGER fail_space_delete", [])?;
+        Ok(())
+    })?;
+    let next = temp.delete_uid_space(TARGET)?;
+    assert_eq!(next.uids, [OTHER]);
+    Ok(())
+}
