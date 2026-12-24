@@ -23,7 +23,13 @@ export function PageHeader(props: {
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: PAGE_TITLE, color: p().ink }}>{props.title}</Text>
+        <Text
+          role="header"
+          accessibilityLevel={1}
+          style={{ fontSize: PAGE_TITLE, color: p().ink }}
+        >
+          {props.title}
+        </Text>
       </View>
       {props.actions ? (
         <View

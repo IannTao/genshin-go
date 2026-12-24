@@ -1,5 +1,23 @@
 import { expect, open, test } from "nsh/test";
 
+type TestApp = Awaited<ReturnType<typeof open>>;
+type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
+
+function accessibilityNodes(node: AccessibilityNode | null): AccessibilityNode[] {
+  if (!node) return [];
+  return [node, ...node.children.flatMap(accessibilityNodes)];
+}
+
+function findAccessibilityNode(
+  app: TestApp,
+  role: string,
+  name: string,
+): AccessibilityNode | undefined {
+  return accessibilityNodes(app.accessibility()).find(
+    (node) => node.role === role && node.name === name,
+  );
+}
+
 function expectCalendar(
   app: Awaited<ReturnType<typeof open>>,
   date: string,
@@ -1415,6 +1433,25 @@ test("shows all seven Beijing dates including unchecked days on the sign-in cale
   await app.waitFor("本月签到日历与奖励");
   await app.waitFor("社区签到：已签到");
   await openCommunityCalendar(app);
+  const calendarTable = findAccessibilityNode(app, "table", "本月签到日历");
+  expect(calendarTable?.role).toBe("table");
+  const calendarNodes = accessibilityNodes(calendarTable ?? null);
+  for (const column of ["北京日期", "签到状态", "当日奖励"]) {
+    expect(
+      calendarNodes.some(
+        (node) => node.role === "columnheader" && node.name === column,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    calendarNodes.some(
+      (node) =>
+        node.role === "row" &&
+        accessibilityNodes(node).some(
+          (cell) => cell.role === "cell" && cell.name.includes("1970-01-02"),
+        ),
+    ),
+  ).toBe(true);
   for (const [date, status, reward] of [
     ["1970-01-02", "已领取", "30 米游币"],
     ["1970-01-01", "未检查", "未知"],
@@ -1462,6 +1499,7 @@ test("opens removal and history dialogs and keeps cancel safe", async () => {
   await app.press("移除账号：10001");
   expect(app.shows("id:account-removal-dialog")).toBe(true);
   expect(app.texts()).toContain("移除米哈游账号 10001？");
+  expect(findAccessibilityNode(app, "header", "移除米哈游账号 10001？")?.level).toBe(2);
   expect(app.texts()).toContain("米哈游账号：10001");
   await app.keyboard.press("enter");
   expect(app.shows("id:account-removal-dialog")).toBe(false);
@@ -1591,6 +1629,25 @@ test("keeps playtime after removing the account and deleting a UID's history", a
   await app.waitFor("未运行");
   await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
+  await app.press("id:playtime-details-toggle");
+  await app.waitFor("id:playtime-sessions-table");
+  const playtimeTable = findAccessibilityNode(app, "table", "近期游玩会话");
+  expect(playtimeTable?.role).toBe("table");
+  const playtimeNodes = accessibilityNodes(playtimeTable ?? null);
+  for (const column of ["开始时间", "结束时间", "持续时长"]) {
+    expect(
+      playtimeNodes.some(
+        (node) => node.role === "columnheader" && node.name === column,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    playtimeNodes.some(
+      (node) =>
+        node.role === "row" &&
+        accessibilityNodes(node).some((cell) => cell.role === "cell"),
+    ),
+  ).toBe(true);
 
   await app.press("id:nav-account");
   await app.press("管理授权");

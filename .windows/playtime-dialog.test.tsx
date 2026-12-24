@@ -6,6 +6,24 @@
 //   cargo run --locked -p genshin-go-workbench --example seed_ui_fixture -- <dir>
 import { expect, open, test } from "nsh/test";
 
+type TestApp = Awaited<ReturnType<typeof open>>;
+type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
+
+function accessibilityNodes(node: AccessibilityNode | null): AccessibilityNode[] {
+  if (!node) return [];
+  return [node, ...node.children.flatMap(accessibilityNodes)];
+}
+
+function findAccessibilityNode(
+  app: TestApp,
+  role: string,
+  name: string,
+): AccessibilityNode | undefined {
+  return accessibilityNodes(app.accessibility()).find(
+    (node) => node.role === role && node.name === name,
+  );
+}
+
 test("TSX playtime clear dialog keeps the five Windows keyboard focus contracts", async () => {
   const app = await open("../App.tsx", {
     width: 1040,
@@ -21,9 +39,27 @@ test("TSX playtime clear dialog keeps the five Windows keyboard focus contracts"
   }
   await app.waitFor("id:playtime-details-toggle");
   await app.press("id:playtime-details-toggle");
+  const playtimeTable = findAccessibilityNode(app, "table", "近期游玩会话");
+  expect(playtimeTable?.role).toBe("table");
+  const playtimeNodes = accessibilityNodes(playtimeTable ?? null);
+  for (const column of ["开始时间", "结束时间", "持续时长"]) {
+    expect(
+      playtimeNodes.some(
+        (node) => node.role === "columnheader" && node.name === column,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    playtimeNodes.some(
+      (node) =>
+        node.role === "row" &&
+        accessibilityNodes(node).some((cell) => cell.role === "cell"),
+    ),
+  ).toBe(true);
   await app.press("id:playtime-clear");
   expect(app.shows("id:playtime-clear-dialog")).toBe(true);
   expect(app.texts()).toContain("确认清空全部游玩记录？");
+  expect(findAccessibilityNode(app, "header", "确认清空全部游玩记录？")?.level).toBe(2);
 
   // Default focus lands on 取消: Enter cancels and restores focus to the trigger.
   await app.keyboard.press("enter");

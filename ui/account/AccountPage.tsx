@@ -1003,6 +1003,8 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
           >
             <View
               testID="community-sign-in-calendar"
+              role="table"
+              accessibilityLabel="本月签到日历"
               style={{
                 width: "100%",
                 minWidth: 0,
@@ -1011,6 +1013,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
               }}
             >
               <View
+                role="row"
                 style={{
                   width: "100%",
                   minWidth: 0,
@@ -1023,6 +1026,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                 }}
               >
                 <Text
+                  role="columnheader"
                   style={{
                     width: 144,
                     minWidth: 0,
@@ -1035,6 +1039,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                   北京日期
                 </Text>
                 <Text
+                  role="columnheader"
                   style={{
                     width: 88,
                     minWidth: 0,
@@ -1047,6 +1052,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                   签到状态
                 </Text>
                 <Text
+                  role="columnheader"
                   style={{
                     flex: 1,
                     minWidth: 0,
@@ -1065,6 +1071,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                     {index() > 0 ? <Hairline /> : null}
                     <View
                       testID={day().testId}
+                      role="row"
                       style={{
                         width: "100%",
                         minWidth: 0,
@@ -1076,6 +1083,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                       }}
                     >
                       <View
+                        role="cell"
                         style={{
                           width: 144,
                           minWidth: 0,
@@ -1096,7 +1104,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                         </Text>
                         {day().today ? <PillBadge label="今日" tone="neutral" /> : null}
                       </View>
-                      <View style={{ width: 88, minWidth: 0, flexShrink: 1 }}>
+                      <View role="cell" style={{ width: 88, minWidth: 0, flexShrink: 1 }}>
                         <Text
                           style={{
                             fontSize: BODY,
@@ -1107,7 +1115,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                           {day().status}
                         </Text>
                       </View>
-                      <View style={{ flex: 1, minWidth: 0 }}>
+                      <View role="cell" style={{ flex: 1, minWidth: 0 }}>
                         <Text
                           style={{
                             fontSize: BODY,

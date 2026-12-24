@@ -71,6 +71,7 @@ export function ContentDialog(props: {
           <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
             <Text
               role="header"
+              accessibilityLevel={2}
               style={{ fontSize: CARD_HEADING, fontWeight: "500", color: p().ink }}
             >
               {props.title}

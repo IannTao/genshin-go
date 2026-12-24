@@ -16,6 +16,22 @@ import {
 const windowsTest = platform === "windows" ? test : test.skip;
 
 type TestApp = Awaited<ReturnType<typeof open>>;
+type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
+
+function accessibilityNodes(node: AccessibilityNode | null): AccessibilityNode[] {
+  if (!node) return [];
+  return [node, ...node.children.flatMap(accessibilityNodes)];
+}
+
+function findAccessibilityNode(
+  app: TestApp,
+  role: string,
+  name: string,
+): AccessibilityNode | undefined {
+  return accessibilityNodes(app.accessibility()).find(
+    (node) => node.role === role && node.name === name,
+  );
+}
 
 async function openAccountSpaces(app: TestApp) {
   await app.press("id:nav-account");
@@ -44,11 +60,25 @@ async function deleteUidHistoryOnAccount(app: TestApp) {
 
 windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   const app = await open(".", { width: 1040, height: 720 });
+  expect(
+    accessibilityNodes(app.accessibility()).some(
+      (node) => node.role === "navigation" && node.name === "主导航",
+    ),
+  ).toBe(true);
+  expect(
+    accessibilityNodes(app.accessibility()).some(
+      (node) => node.role === "region" && node.name === "主内容",
+    ),
+  ).toBe(true);
+  expect(findAccessibilityNode(app, "header", "首页")?.level).toBe(1);
+  expect(findAccessibilityNode(app, "header", "每日签到")?.level).toBe(2);
+  expect(findAccessibilityNode(app, "header", "当前数据空间")?.level).toBe(2);
   const pages = ["首页", "游戏管理", "已拥有角色", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
   expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页"]);
   for (const page of pages) {
     await app.press(`id:launcher-sidebar >> text:${page}`);
     expect(app.shows(`id:launcher-page-title >> text:${page}`)).toBe(true);
+    expect(findAccessibilityNode(app, "header", page)?.level).toBe(1);
     for (const item of pages) {
       expect(app.spanStyle(`id:launcher-sidebar >> text:${item}`).fontWeight)
         .toBe(item === page ? 500 : 400);
@@ -62,6 +92,7 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
 
   await app.press("id:nav-account");
   expect(app.shows("id:launcher-page-title >> text:账号管理")).toBe(true);
+  expect(findAccessibilityNode(app, "header", "尚未保存米哈游账号")?.level).toBe(2);
 
   // Before any UID exists, the wishes page guides to the account page without old tabs.
   await app.press("id:nav-wishes");
@@ -1677,6 +1708,8 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
   await app.press("id:achievement-uiaf-import");
   expect(app.texts()).toContain("文件未声明 UID，请选择导入目标");
+  expect(findAccessibilityNode(app, "dialog", "导入 UIAF")?.role).toBe("dialog");
+  expect(findAccessibilityNode(app, "header", "导入 UIAF")?.level).toBe(2);
   expect(app.texts()).not.toContain("备份并确认导入");
   await app.press("id:uiaf-import-cancel");
   expect(app.texts().some(line => line.startsWith("暂无成就进度"))).toBe(true);
@@ -2078,6 +2111,25 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-content")).toBe(false);
   await app.press("id:wish-detail-toggle");
   expect(app.shows("id:wish-detail-content")).toBe(true);
+  const wishTable = findAccessibilityNode(app, "table", "抽卡明细");
+  expect(wishTable).toBeDefined();
+  const wishTableNodes = accessibilityNodes(wishTable ?? null);
+  for (const column of ["物品", "类型", "星级", "当次水位", "祈愿时间"]) {
+    expect(
+      wishTableNodes.some(
+        (node) => node.role === "columnheader" && node.name === column,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    wishTableNodes.some(
+      (node) =>
+        node.role === "row" &&
+        accessibilityNodes(node).some(
+          (cell) => cell.role === "cell" && cell.name.includes("神里绫华"),
+        ),
+    ),
+  ).toBe(true);
   expect(app.shows("id:wish-search-label >> text:筛选抽卡明细")).toBe(true);
   expect(app.shows("id:wish-search-field >> label:筛选抽卡明细")).toBe(true);
   expect(app.texts()).toContain("UID 123450541 的抽卡明细");

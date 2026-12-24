@@ -648,6 +648,8 @@ export function AppShell() {
           <View style={{ width: 1, flexShrink: 0, backgroundColor: p().border }} />
           <View
             testID="launcher-content-area"
+            role="region"
+            accessibilityLabel="主内容"
             style={{
               flex: 1,
               minHeight: 0,

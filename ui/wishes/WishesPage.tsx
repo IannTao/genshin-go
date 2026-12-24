@@ -573,6 +573,7 @@ function DetailRowView(props: {
   return (
     <View
       testID={`wish-detail-row-${props.row().id}`}
+      role="row"
       style={{
         width: "100%",
         minWidth: DETAIL_TABLE_MIN_WIDTH,
@@ -586,6 +587,7 @@ function DetailRowView(props: {
       }}
     >
       <View
+        role="cell"
         style={{
           flex: 1,
           minWidth: DETAIL_ITEM_MIN_WIDTH,
@@ -644,6 +646,7 @@ function DetailRowView(props: {
         </If>
       </View>
       <Text
+        role="cell"
         style={{
           width: DETAIL_KIND_WIDTH,
           flexShrink: 0,
@@ -653,13 +656,14 @@ function DetailRowView(props: {
       >
         {props.row().kindLabel}
       </Text>
-      <View style={{ width: DETAIL_RARITY_WIDTH, flexShrink: 0 }}>
+      <View role="cell" style={{ width: DETAIL_RARITY_WIDTH, flexShrink: 0 }}>
         <View style={{ alignSelf: "flex-start" }}>
           <RarityBadge rarity={rarityNumber(props.row().rarityKey)} />
         </View>
       </View>
       <Text
         testID={`wish-detail-watermark-${props.row().id}`}
+        role="cell"
         style={{
           width: DETAIL_WATERMARK_WIDTH,
           flexShrink: 0,
@@ -671,6 +675,7 @@ function DetailRowView(props: {
         {props.row().watermark}
       </Text>
       <Text
+        role="cell"
         style={{
           width: DETAIL_TIME_WIDTH,
           flexShrink: 0,
@@ -1750,6 +1755,8 @@ export function WishesPage(props: WishesPageProps) {
                                   >
                                     <View
                                       testID="wish-detail-table"
+                                      role="table"
+                                      accessibilityLabel="抽卡明细"
                                       style={{
                                         width: "100%",
                                         minWidth: DETAIL_TABLE_MIN_WIDTH,
@@ -1757,6 +1764,7 @@ export function WishesPage(props: WishesPageProps) {
                                       }}
                                     >
                                       <View
+                                        role="row"
                                         style={{
                                           width: "100%",
                                           height: 36,
@@ -1771,6 +1779,7 @@ export function WishesPage(props: WishesPageProps) {
                                         }}
                                       >
                                         <Text
+                                          role="columnheader"
                                           style={{
                                             flex: 1,
                                             minWidth: DETAIL_ITEM_MIN_WIDTH,
@@ -1782,6 +1791,7 @@ export function WishesPage(props: WishesPageProps) {
                                           物品
                                         </Text>
                                         <Text
+                                          role="columnheader"
                                           style={{
                                             width: DETAIL_KIND_WIDTH,
                                             flexShrink: 0,
@@ -1793,6 +1803,7 @@ export function WishesPage(props: WishesPageProps) {
                                           类型
                                         </Text>
                                         <Text
+                                          role="columnheader"
                                           style={{
                                             width: DETAIL_RARITY_WIDTH,
                                             flexShrink: 0,
@@ -1804,6 +1815,7 @@ export function WishesPage(props: WishesPageProps) {
                                           星级
                                         </Text>
                                         <Text
+                                          role="columnheader"
                                           style={{
                                             width: DETAIL_WATERMARK_WIDTH,
                                             flexShrink: 0,
@@ -1815,6 +1827,7 @@ export function WishesPage(props: WishesPageProps) {
                                           当次水位
                                         </Text>
                                         <Text
+                                          role="columnheader"
                                           style={{
                                             width: DETAIL_TIME_WIDTH,
                                             flexShrink: 0,

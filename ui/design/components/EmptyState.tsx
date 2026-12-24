@@ -31,6 +31,8 @@ export function EmptyState(props: {
     >
       {props.icon ? <Icon markup={props.icon} color={p().mutedInk} size={ICON_LARGE} /> : null}
       <Text
+        role="header"
+        accessibilityLevel={2}
         style={{
           width: "100%",
           minWidth: 0,

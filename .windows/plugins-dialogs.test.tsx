@@ -3,6 +3,22 @@
 import { expect, open, test } from "nsh/test";
 
 type App = Awaited<ReturnType<typeof open>>;
+type AccessibilityNode = NonNullable<ReturnType<App["accessibility"]>>;
+
+function accessibilityNodes(node: AccessibilityNode | null): AccessibilityNode[] {
+  if (!node) return [];
+  return [node, ...node.children.flatMap(accessibilityNodes)];
+}
+
+function findAccessibilityNode(
+  app: App,
+  role: string,
+  name: string,
+): AccessibilityNode | undefined {
+  return accessibilityNodes(app.accessibility()).find(
+    (node) => node.role === role && node.name === name,
+  );
+}
 
 async function verifyCancelContract(
   app: App,
@@ -63,6 +79,8 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   // Install one fixture plugin so the delete dialog has a real target.
   await app.press("id:plugins-empty-cta");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
+  expect(findAccessibilityNode(app, "dialog", "获取插件")?.role).toBe("dialog");
+  expect(findAccessibilityNode(app, "header", "获取插件")?.level).toBe(2);
   expect(app.shows("id:plugins-url-label >> text:直链地址")).toBe(true);
   expect(app.shows("id:plugins-url-field >> label:直链地址")).toBe(true);
   expect(app.shows("id:plugins-local-label >> text:本地路径")).toBe(true);

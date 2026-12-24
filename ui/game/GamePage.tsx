@@ -362,9 +362,12 @@ function PlaytimeCard(props: {
               >
                 <View
                   testID="playtime-sessions-table"
+                  role="table"
+                  accessibilityLabel="近期游玩会话"
                   style={{ width: "100%", minWidth: 420, gap: 0 }}
                 >
                   <View
+                    role="row"
                     style={{
                       width: "100%",
                       minWidth: 0,
@@ -374,6 +377,7 @@ function PlaytimeCard(props: {
                     }}
                   >
                     <Text
+                      role="columnheader"
                       style={{
                         flex: 1,
                         minWidth: 0,
@@ -385,6 +389,7 @@ function PlaytimeCard(props: {
                       开始时间
                     </Text>
                     <Text
+                      role="columnheader"
                       style={{
                         flex: 1,
                         minWidth: 0,
@@ -396,6 +401,7 @@ function PlaytimeCard(props: {
                       结束时间
                     </Text>
                     <Text
+                      role="columnheader"
                       style={{
                         width: 140,
                         flexShrink: 0,
@@ -411,6 +417,7 @@ function PlaytimeCard(props: {
                     {(row, index) => (
                       <View
                         testID={`playtime-session-${index()}`}
+                        role="row"
                         style={{
                           width: "100%",
                           minWidth: 0,
@@ -422,6 +429,7 @@ function PlaytimeCard(props: {
                       >
                         <Text
                           testID={`playtime-session-${index()}-start`}
+                          role="cell"
                           style={{
                             flex: 1,
                             minWidth: 0,
@@ -435,6 +443,7 @@ function PlaytimeCard(props: {
                         </Text>
                         <Text
                           testID={`playtime-session-${index()}-end`}
+                          role="cell"
                           style={{
                             flex: 1,
                             minWidth: 0,
@@ -446,6 +455,7 @@ function PlaytimeCard(props: {
                           {row().endLabel}
                         </Text>
                         <View
+                          role="cell"
                           style={{
                             width: 140,
                             flexShrink: 0,

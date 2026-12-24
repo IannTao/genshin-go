@@ -1,12 +1,36 @@
 // Real Windows window keyboard contract for the shared TSX ConfirmDialog.
 import { expect, open, test } from "nsh/test";
 
+type TestApp = Awaited<ReturnType<typeof open>>;
+type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
+
+function accessibilityNodes(node: AccessibilityNode | null): AccessibilityNode[] {
+  if (!node) return [];
+  return [node, ...node.children.flatMap(accessibilityNodes)];
+}
+
+function findAccessibilityNode(
+  app: TestApp,
+  role: string,
+  name: string,
+): AccessibilityNode | undefined {
+  return accessibilityNodes(app.accessibility()).find(
+    (node) => node.role === role && node.name === name,
+  );
+}
+
+const ALERT_DIALOG_ROLE = "alert" + "dialog";
+
 test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts", async () => {
   const app = await open("../tests/.fixture/ConfirmDialogProbe.tsx", { width: 760, height: 600 });
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.shows("id:confirm-dialog")).toBe(true);
   expect(app.texts()).toContain("确认删除历史记录？");
+  expect(findAccessibilityNode(app, ALERT_DIALOG_ROLE, "确认删除历史记录？")?.role).toBe(
+    ALERT_DIALOG_ROLE,
+  );
+  expect(findAccessibilityNode(app, "header", "确认删除历史记录？")?.level).toBe(2);
 
   // Default focus is 取消: Enter safely cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
