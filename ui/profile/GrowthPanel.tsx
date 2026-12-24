@@ -7,6 +7,7 @@ import {
   Button,
   CardHeading,
   EmptyState,
+  FormRow,
   Pagination,
   PillBadge,
   SegmentedControl,
@@ -431,15 +432,17 @@ export function GrowthPanel(props: GrowthPanelProps) {
               style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
             >
               <CardHeading>{`添加${meta().subject}`}</CardHeading>
-              <Input
-                testID={`${meta().prefix}-search`}
-                accessibilityLabel={meta().searchPlaceholder}
-                placeholder={meta().searchPlaceholder}
-                value={queryValue()}
-                onChange={({ value }) => setQuery(value)}
-                style={inputStyle(320)}
-                focusStyle={{ borderColor: p().focusRing }}
-              />
+              <FormRow label={`搜索${meta().subject}`}>
+                <Input
+                  testID={`${meta().prefix}-search`}
+                  accessibilityLabel={meta().searchPlaceholder}
+                  placeholder={meta().searchPlaceholder}
+                  value={queryValue()}
+                  onChange={({ value }) => setQuery(value)}
+                  style={inputStyle(320)}
+                  focusStyle={{ borderColor: p().focusRing }}
+                />
+              </FormRow>
               <If
                 when={search().ok}
                 else={

@@ -218,17 +218,7 @@ function PlaytimeSummary(props: {
       {running() ? (
         <StatusDot testID="home-playtime-dot" tone="accent" size={8} />
       ) : null}
-      <View
-        testID="home-playtime-text"
-        style={{
-          flex: 1,
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_1,
-        }}
-      >
+      <View testID="home-playtime-text" style={{ flex: 1, minWidth: 0 }}>
         <Text
           style={{
             fontSize: META,
@@ -237,25 +227,10 @@ function PlaytimeSummary(props: {
             fontVariant: ["tabular-nums"],
           }}
         >
-          {play().summaryFirst}
+          {play().summarySecond
+            ? `${play().summaryFirst}\u00A0· ${play().summarySecond}`
+            : play().summaryFirst}
         </Text>
-        <If when={play().summarySecond}>
-          {(second) => (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_1 }}>
-              <Text style={{ fontSize: META, color: textColor() }}>·</Text>
-              <Text
-                style={{
-                  fontSize: META,
-                  color: textColor(),
-                  fontWeight: running() ? "600" : "400",
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {second()}
-              </Text>
-            </View>
-          )}
-        </If>
       </View>
     </BaseButton>
   );
@@ -570,32 +545,42 @@ function PresetCard(props: {
             flexDirection: "row",
             flexWrap: "wrap",
             alignItems: "center",
-            gap: SPACE_2,
+            gap: SPACE_3,
           }}
         >
           <Text
             style={{
               flex: 1,
-              minWidth: 160,
+              minWidth: 120,
               fontSize: BODY,
               color: preset().writable ? p().ink : p().mutedInk,
             }}
           >
             全局自动穿戴
           </Text>
-          <ToggleSwitch
-            testID="home-preset-auto-wear"
-            label="全局自动穿戴"
-            checked={preset().autoWearEnabled}
-            disabled={!preset().autoWearSwitchEnabled}
-            onChange={() => props.apply(NativeHomeGame.toggleAutoWear())}
-          />
-          <Text
-            testID="home-preset-auto-wear-state"
-            style={{ fontSize: META, color: p().mutedInk }}
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: SPACE_2,
+              flexShrink: 0,
+            }}
           >
-            {preset().autoWearState}
-          </Text>
+            <ToggleSwitch
+              testID="home-preset-auto-wear"
+              label="全局自动穿戴"
+              checked={preset().autoWearEnabled}
+              disabled={!preset().autoWearSwitchEnabled}
+              onChange={() => props.apply(NativeHomeGame.toggleAutoWear())}
+            />
+            <Text
+              testID="home-preset-auto-wear-state"
+              style={{ fontSize: META, color: p().mutedInk, flexShrink: 0 }}
+            >
+              {preset().autoWearState}
+            </Text>
+          </View>
         </View>
       </If>
       <If when={preset().autoWearResult}>
@@ -614,7 +599,7 @@ function PresetCard(props: {
             testID="home-preset-auto-error"
             style={{ width: "100%", minWidth: 0 }}
           >
-            <Text style={{ width: "100%", minWidth: 0, fontSize: META, color: p().mutedInk }}>
+            <Text style={{ width: "100%", minWidth: 0, fontSize: META, color: p().dangerInk }}>
               {error()}
             </Text>
           </View>
@@ -671,9 +656,9 @@ function HomeBody(props: {
         testID="launcher-home-hero"
         style={{
           width: "100%",
-          maxHeight: HERO_MAX_HEIGHT,
+          maxHeight: narrow() ? undefined : HERO_MAX_HEIGHT,
           minWidth: 0,
-          flexDirection: "row",
+          flexDirection: narrow() ? "column" : "row",
           borderRadius: RADIUS_CONTROL,
           overflow: "hidden",
           backgroundColor: p().card,
@@ -684,11 +669,11 @@ function HomeBody(props: {
         <View
           testID="launcher-home-copy"
           style={{
-            width: copyWidth(),
+            width: narrow() ? "100%" : copyWidth(),
             maxWidth: "100%",
             minWidth: 0,
             flexShrink: 0,
-            minHeight: narrow() ? 180 : 220,
+            minHeight: narrow() ? undefined : 180,
             padding: copyPadding(),
             gap: SPACE_3,
             justifyContent: "center",
@@ -704,7 +689,14 @@ function HomeBody(props: {
         <Image
           testID="launcher-home-landscape"
           src={props.landscape}
-          style={{ flex: 1, minWidth: 0, objectFit: "cover" }}
+          style={{
+            flex: narrow() ? undefined : 1,
+            width: narrow() ? "100%" : undefined,
+            height: narrow() ? 168 : undefined,
+            minWidth: 0,
+            flexShrink: 0,
+            objectFit: "cover",
+          }}
         />
       </View>
       <View

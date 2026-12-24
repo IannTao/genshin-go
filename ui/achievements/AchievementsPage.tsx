@@ -348,17 +348,6 @@ function AchievementGroup(props: {
             gap: SPACE_2,
           }}
         >
-          <Text
-            style={{
-              fontSize: CONTROL,
-              fontWeight: "500",
-              color: p().ink,
-              fontVariant: ["tabular-nums"],
-              minWidth: 0,
-            }}
-          >
-            {group().headerText ?? ""}
-          </Text>
           <CheckboxToggle
             testID={group().toggleTestId ?? `achievement-group-toggle-${group().id}`}
             label={group().toggleLabel ?? ""}
@@ -373,11 +362,23 @@ function AchievementGroup(props: {
               props.onToggle(group().toggleIds ?? [], group().toggleCompleted ?? !group().allCompleted)
             }
           />
+          <Text
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: CONTROL,
+              fontWeight: "500",
+              color: p().ink,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {group().headerText ?? ""}
+          </Text>
           <If when={group().hidden}>
             <PillBadge label="隐藏" tone="highlight" />
           </If>
         </View>
-        <View style={{ width: "100%", minWidth: 0, paddingLeft: SPACE_3, gap: SPACE_1 }}>
+        <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
           <Each of={group().rows} key={(row) => row.id}>
             {(row, index) => (
               <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
@@ -911,6 +912,14 @@ export function AchievementsPage(props: AchievementsPageProps) {
     selectorPage.set(0);
   };
 
+  const clearFilters = () => {
+    query.set("");
+    filters.set({ category: "all", version: null, completed: null, hiddenOnly: false });
+    resetPaging();
+    selectorOpen.set(false);
+    versionOpen.set(false);
+  };
+
   const changeFilter = (update: (current: FilterState) => FilterState) => {
     filters.update((current) => update(current));
     resetPaging();
@@ -1246,6 +1255,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                     </View>
                                   </View>
                                   <View
+                                    testID="achievement-overview-badges"
                                     style={{
                                       width: "100%",
                                       minWidth: 0,
@@ -1258,10 +1268,6 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                     <PillBadge
                                       label={`原石 ${currentOverview()?.earnedReward ?? 0}/${currentOverview()?.totalReward ?? 0}`}
                                       tone="info"
-                                    />
-                                    <PillBadge
-                                      label={`隐藏成就 ${currentOverview()?.hiddenCompleted ?? 0}/${currentOverview()?.hiddenTotal ?? 0}`}
-                                      tone="highlight"
                                     />
                                   </View>
                                   <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
@@ -1509,9 +1515,18 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                   <If
                                     when={currentPage()?.hasGroups ?? false}
                                     else={
-                                      <Text style={{ fontSize: CONTROL, color: p().ink }}>
-                                        未找到匹配的成就
-                                      </Text>
+                                      <EmptyState
+                                        testID="achievement-empty-results"
+                                        title="未找到匹配的成就"
+                                        action={
+                                          <Button
+                                            testID="achievement-clear-filters"
+                                            label="清除筛选"
+                                            variant="primary"
+                                            onPress={clearFilters}
+                                          />
+                                        }
+                                      />
                                     }
                                   >
                                     <Pagination

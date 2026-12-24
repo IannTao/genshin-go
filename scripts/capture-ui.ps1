@@ -154,7 +154,16 @@ test("capture ui four-state screenshots", async () => {
     }
     if (seeded && target.key === "home") {
       const copy = app.layout("id:launcher-home-copy");
-      if (!copy || copy.width > 260) {
+      const image = app.layout("id:launcher-home-landscape");
+      if (!copy || !image) {
+        throw new Error("home: 760x600 hero copy or landscape layout missing");
+      }
+      const stacked = image.y >= copy.y + copy.height - 0.5;
+      if (stacked) {
+        if (copy.width < 320 || image.width < 320) {
+          throw new Error("home: 760x600 stacked hero should span the narrow card, got copy=" + JSON.stringify(copy) + ", image=" + JSON.stringify(image));
+        }
+      } else if (copy.width > 260) {
         throw new Error("home: 760x600 narrow hero copy width should stay near 236px, got " + JSON.stringify(copy));
       }
     }

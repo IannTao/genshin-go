@@ -9,7 +9,6 @@ import {
   View,
   effect,
   lifecycle,
-  reduceMotion,
   signal,
   windowSize,
 } from "nsh";
@@ -38,9 +37,9 @@ import {
 } from "../design/icons";
 import {
   CONTENT_MAX_WIDTH,
-  CONTROL_HEIGHT,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
+  RADIUS_INNER,
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPANDED_WIDTH,
   SPACE_1,
@@ -527,21 +526,35 @@ function EnumSetting(props: {
                     minWidth: 0,
                     paddingHorizontal: SPACE_2,
                     paddingVertical: SPACE_1,
-                    borderRadius: RADIUS_CONTROL,
-                    borderWidth: 1,
-                    borderColor: p().border,
+                    borderRadius: RADIUS_INNER,
                     backgroundColor:
                       props.entry().value === option().value
-                        ? p().subtleBadgeBg
-                        : p().card,
+                        ? p().navActiveBg
+                        : "transparent",
                     flexDirection: "row",
                     alignItems: "center",
                   }}
-                  hoverStyle={{ backgroundColor: p().controlHoverBg }}
+                  hoverStyle={{
+                    backgroundColor:
+                      props.entry().value === option().value
+                        ? p().navActiveBg
+                        : p().controlHoverBg,
+                  }}
                   activeStyle={{ backgroundColor: p().buttonPressBg }}
                   focusVisibleStyle={focusRing()}
                 >
-                  <Text style={{ fontSize: META, color: p().ink, minWidth: 0 }}>
+                  <Text
+                    style={{
+                      fontSize: META,
+                      fontWeight:
+                        props.entry().value === option().value ? "500" : "400",
+                      color:
+                        props.entry().value === option().value
+                          ? p().navActiveInk
+                          : p().ink,
+                      minWidth: 0,
+                    }}
+                  >
                     {option().label}
                   </Text>
                 </BaseButton>
@@ -724,51 +737,19 @@ function PluginCard(props: {
             flexShrink: 0,
           }}
         >
-          <BaseButton
+          <Button
             testID={`plugin-settings-toggle-${dirName()}`}
-            role="button"
-            accessibilityLabel="插件设置"
+            label="插件设置"
+            variant="secondary"
+            icon={
+              props.plugin().settingsOpen
+                ? ICON_CHEVRON_UP
+                : ICON_CHEVRON_DOWN
+            }
             expanded={props.plugin().settingsOpen}
-            accessibilityState={{ expanded: props.plugin().settingsOpen }}
+            accessibilityLabel={`插件设置：${props.plugin().name}`}
             onPress={() => props.actions.toggleSettings(dirName())}
-            style={{
-              minHeight: CONTROL_HEIGHT,
-              paddingHorizontal: SPACE_3,
-              paddingVertical: SPACE_2,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: props.plugin().settingsOpen ? p().navActiveBg : p().border,
-              backgroundColor: props.plugin().settingsOpen ? p().navActiveBg : p().card,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: SPACE_1,
-              transitionProperty: "background-color",
-              transitionDuration: reduceMotion() ? 0 : 120,
-            }}
-            hoverStyle={{
-              backgroundColor: props.plugin().settingsOpen
-                ? p().navActiveBg
-                : p().controlHoverBg,
-            }}
-            activeStyle={{ backgroundColor: p().buttonPressBg }}
-            focusVisibleStyle={focusRing()}
-          >
-            <Text
-              style={{
-                fontSize: CONTROL,
-                fontWeight: props.plugin().settingsOpen ? "500" : "400",
-                color: props.plugin().settingsOpen ? p().navActiveInk : p().ink,
-              }}
-            >
-              插件设置
-            </Text>
-            <Icon
-              markup={props.plugin().settingsOpen ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN}
-              color={props.plugin().settingsOpen ? p().navActiveInk : p().ink}
-              size={16}
-            />
-          </BaseButton>
+          />
           <Button
             testID={`plugin-delete-${dirName()}`}
             label="删除"

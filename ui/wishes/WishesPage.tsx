@@ -1138,9 +1138,10 @@ export function WishesPage(props: WishesPageProps) {
                             gap: SPACE_2,
                           }}
                         >
-                          <QuietLink
+                          <Button
                             testID="wish-standard-link"
                             label="UIGF 规范"
+                            variant="secondary"
                             onPress={openStandard}
                           />
                           <If when={snap().hasRecords || snap().activeUid === null}>
@@ -1332,7 +1333,7 @@ export function WishesPage(props: WishesPageProps) {
                       >
                         <Button
                           testID="wish-import-browse"
-                          label="UIGF"
+                          label="选择文件…"
                           variant="secondary"
                           onPress={browseImportFile}
                         />
@@ -1481,102 +1482,171 @@ export function WishesPage(props: WishesPageProps) {
                               alignItems: "flex-start",
                             }}
                           >
-                            <Text style={{ fontSize: META, color: p().mutedInk }}>
-                              卡池
-                            </Text>
                             <View
+                              testID="wish-filter-pool-group"
                               style={{
+                                width: "100%",
+                                minWidth: 0,
                                 flexDirection: "row",
                                 flexWrap: "wrap",
-                                alignItems: "center",
+                                alignItems: "flex-start",
                                 gap: SPACE_2,
                               }}
                             >
-                              <FilterChip
-                                testID="wish-filter-pool-all"
-                                label={`全部卡池 · ${snap().totalRecords} 抽`}
-                                selected={poolFilter() === null}
-                                onPress={() => setPoolFilter(null)}
-                              />
-                              <Each
-                                of={snap().poolCounts}
-                                key={(pool) => pool.key}
+                              <View
+                                style={{
+                                  width: 56,
+                                  height: 28,
+                                  flexShrink: 0,
+                                  justifyContent: "center",
+                                }}
                               >
-                                {(pool) => (
-                                  <FilterChip
-                                    testID={pool().testId}
-                                    label={`${pool().label} · ${pool().count} 抽`}
-                                    selected={poolFilter() === pool().key}
-                                    onPress={() => setPoolFilter(pool().key)}
-                                  />
-                                )}
-                              </Each>
+                                <Text style={{ fontSize: META, color: p().mutedInk }}>
+                                  卡池
+                                </Text>
+                              </View>
+                              <View
+                                style={{
+                                  flex: 1,
+                                  minWidth: 0,
+                                  flexDirection: "row",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  gap: SPACE_2,
+                                }}
+                              >
+                                <FilterChip
+                                  testID="wish-filter-pool-all"
+                                  label={`全部卡池 · ${snap().totalRecords} 抽`}
+                                  selected={poolFilter() === null}
+                                  onPress={() => setPoolFilter(null)}
+                                />
+                                <Each
+                                  of={snap().poolCounts}
+                                  key={(pool) => pool.key}
+                                >
+                                  {(pool) => (
+                                    <FilterChip
+                                      testID={pool().testId}
+                                      label={`${pool().label} · ${pool().count} 抽`}
+                                      selected={poolFilter() === pool().key}
+                                      onPress={() => setPoolFilter(pool().key)}
+                                    />
+                                  )}
+                                </Each>
+                              </View>
                             </View>
-                            <Text style={{ fontSize: META, color: p().mutedInk }}>
-                              星级
-                            </Text>
                             <View
+                              testID="wish-filter-rarity-group"
                               style={{
+                                width: "100%",
+                                minWidth: 0,
                                 flexDirection: "row",
                                 flexWrap: "wrap",
-                                alignItems: "center",
+                                alignItems: "flex-start",
                                 gap: SPACE_2,
                               }}
                             >
-                              <FilterChip
-                                testID="wish-filter-rarity-all"
-                                label="全部星级"
-                                selected={rarityFilter() === null}
-                                onPress={() => setRarityFilter(null)}
-                              />
-                              <FilterChip
-                                testID="wish-filter-rarity-5"
-                                label="5 星"
-                                selected={rarityFilter() === "5"}
-                                onPress={() => setRarityFilter("5")}
-                              />
-                              <FilterChip
-                                testID="wish-filter-rarity-4"
-                                label="4 星"
-                                selected={rarityFilter() === "4"}
-                                onPress={() => setRarityFilter("4")}
-                              />
-                              <FilterChip
-                                testID="wish-filter-rarity-3"
-                                label="3 星"
-                                selected={rarityFilter() === "3"}
-                                onPress={() => setRarityFilter("3")}
-                              />
+                              <View
+                                style={{
+                                  width: 56,
+                                  height: 28,
+                                  flexShrink: 0,
+                                  justifyContent: "center",
+                                }}
+                              >
+                                <Text style={{ fontSize: META, color: p().mutedInk }}>
+                                  星级
+                                </Text>
+                              </View>
+                              <View
+                                style={{
+                                  flex: 1,
+                                  minWidth: 0,
+                                  flexDirection: "row",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  gap: SPACE_2,
+                                }}
+                              >
+                                <FilterChip
+                                  testID="wish-filter-rarity-all"
+                                  label="全部星级"
+                                  selected={rarityFilter() === null}
+                                  onPress={() => setRarityFilter(null)}
+                                />
+                                <FilterChip
+                                  testID="wish-filter-rarity-5"
+                                  label="5 星"
+                                  selected={rarityFilter() === "5"}
+                                  onPress={() => setRarityFilter("5")}
+                                />
+                                <FilterChip
+                                  testID="wish-filter-rarity-4"
+                                  label="4 星"
+                                  selected={rarityFilter() === "4"}
+                                  onPress={() => setRarityFilter("4")}
+                                />
+                                <FilterChip
+                                  testID="wish-filter-rarity-3"
+                                  label="3 星"
+                                  selected={rarityFilter() === "3"}
+                                  onPress={() => setRarityFilter("3")}
+                                />
+                              </View>
                             </View>
-                            <Text style={{ fontSize: META, color: p().mutedInk }}>
-                              物品类型
-                            </Text>
                             <View
+                              testID="wish-filter-kind-group"
                               style={{
+                                width: "100%",
+                                minWidth: 0,
                                 flexDirection: "row",
                                 flexWrap: "wrap",
-                                alignItems: "center",
+                                alignItems: "flex-start",
                                 gap: SPACE_2,
                               }}
                             >
-                              <FilterChip
-                                testID="wish-filter-kind-all"
-                                label="全部类型"
-                                selected={kindFilter() === null}
-                                onPress={() => setKindFilter(null)}
-                              />
-                              <FilterChip
-                                testID="wish-filter-kind-character"
-                                label="角色"
-                                selected={kindFilter() === "character"}
-                                onPress={() => setKindFilter("character")}
-                              />
-                              <FilterChip
-                                testID="wish-filter-kind-weapon"
-                                label="武器"
-                                selected={kindFilter() === "weapon"}
-                                onPress={() => setKindFilter("weapon")}
-                              />
+                              <View
+                                style={{
+                                  width: 56,
+                                  height: 28,
+                                  flexShrink: 0,
+                                  justifyContent: "center",
+                                }}
+                              >
+                                <Text style={{ fontSize: META, color: p().mutedInk }}>
+                                  物品类型
+                                </Text>
+                              </View>
+                              <View
+                                style={{
+                                  flex: 1,
+                                  minWidth: 0,
+                                  flexDirection: "row",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  gap: SPACE_2,
+                                }}
+                              >
+                                <FilterChip
+                                  testID="wish-filter-kind-all"
+                                  label="全部类型"
+                                  selected={kindFilter() === null}
+                                  onPress={() => setKindFilter(null)}
+                                />
+                                <FilterChip
+                                  testID="wish-filter-kind-character"
+                                  label="角色"
+                                  selected={kindFilter() === "character"}
+                                  onPress={() => setKindFilter("character")}
+                                />
+                                <FilterChip
+                                  testID="wish-filter-kind-weapon"
+                                  label="武器"
+                                  selected={kindFilter() === "weapon"}
+                                  onPress={() => setKindFilter("weapon")}
+                                />
+                              </View>
                             </View>
                             <Input
                               testID="wish-search"

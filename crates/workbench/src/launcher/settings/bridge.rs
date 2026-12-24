@@ -676,7 +676,7 @@ impl NativeSettings {
                             .set(next.height.to_string());
                         let text = if clamped {
                             format!(
-                                "窗口大小已按允许范围调整为 {} × {} 并保存，下次启动生效。",
+                                "窗口大小已按允许范围调整为 {} × {}，下次启动生效。",
                                 next.width, next.height
                             )
                         } else {
@@ -694,7 +694,7 @@ impl NativeSettings {
                     preferences
                         .window_size_message()
                         .set(Some(Notice::danger(format!(
-                            "{reason}，请输入整数像素（例如 1920 × 1080）。"
+                            "{reason}（例如 1920 × 1080）"
                         ))));
                 }
             }

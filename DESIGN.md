@@ -170,6 +170,8 @@
 3. **文本颜色不染色**：除错误（`DANGER_INK`）、成功/强调（`ACCENT`）与限定业务语义外，正文只在 `INK` / `BODY_INK` / `MUTED_INK` 三档内选色。
 4. **列表条目三层视觉层级**：列表行、成就条目与结构化记录严禁标题/描述/元信息同字号同字重扁平堆砌，须明确区分：① `item_title`（`14px` `SemiBold` `INK`）+ 语义徽标 → ② `muted_text`（`13px` `MUTED_INK`）→ ③ `meta_text`（`12px` `MUTED_INK` `.tabular_nums()`）。
 5. **去复读与克制提示**：左侧导航已具名的页面不写复读标题的页头副标题；无动作或一切就绪的空闲态直接返回 `None`，禁止渲染「暂无操作结果」「默认目录已载入」等占位提示框。
+6. **字重分层（仅 `600 / 500 / 400` 三档）**：禁止回潮 `700` 或更重字重。`600`（SemiBold）用于页面/卡片/详情/列表条目标题、强调型主数值与关键状态；`500`（Medium）用于按钮、页签、筛选芯片、导航选中项、分节小标题与字段标签；`400`（Regular）用于正文、描述、元信息、未选中选项与 `30px` 页标题。
+7. **可见字段标签与 `LABEL_SPINE`**：搜索框、路径输入、窗口尺寸与插件数值等表单控件必须有可见字段标签（`FormRow` 或页面标签行），不得只依赖 `placeholder` 或 `accessibilityLabel`；标签列统一使用 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `LABEL_SPINE = 96px`（配合 `SPACE_3 = 12px` 列间距），窄窗可换行但不隐藏标签。
 
 ### 字体族、行高与 Windows DPI 缩放
 
@@ -205,12 +207,19 @@
   - `IconSize::Medium` (`20px`)：顶栏、侧栏导航与纯图标按钮标准图标；
   - `IconSize::Large` (`24px`)：独立空态/详情显著图标。
 - **取色与纯图标按钮**：图标默认跟随 `INK` / `MUTED_INK`，选中态跟随 `NAV_ACTIVE_INK`；纯图标按钮统一调用 `icon_button`（固定 `36×36px`，内置 `IconSize::Medium` 图标，必配动态 `.label(...)` 与 `.tooltip(...)`）。
-- **禁止字符伪图标**：严禁使用 Unicode 字符（如 `✓ ▾ ⋯ × →`）或 emoji 替代功能按钮图标或状态符号。
+- **禁用字符伪图标**：严禁使用 Unicode 字符（如 `✓ ▾ ⋯ × →`）或 emoji 替代功能按钮图标或状态符号。
+
+### 三级容器语义与去卡套卡
+
+纯平终端界面靠三层稳定表面建立层级，**禁止卡片套卡片**（`Card` 内不得再嵌 `Card` 或带边框的浮层卡片）：
+1. **画布层（`PAPER`）**：一级 `Scroll` 页面背景，只承载 `launcher-page-shell` 内边距与居上限宽。
+2. **卡片层（`Card`）**：`CARD` 底色 + `1px BORDER` 发丝边 + `6px` 圆角 + `SPACE_4` 卡片内边距，承载一个语义区块；卡片标题用 `CardHeading`，操作放 `ActionRow` / `PageToolbar`。
+3. **卡内分组层**：卡片内部不再起第二张卡片，改用 `SURFACE` / `CONTROL` / `SUBTLE_CELL_BG` 平面底色分组，组间用共享 `Hairline`（`1px BORDER`）分隔；可点击行用 `SelectableButton` / `FilterChip` 的选中表面，不再叠加第二层描边卡片。
 
 ### 4px 间距网格与控件尺寸刻度
 
 以 [ui/design/spacing.ts](ui/design/spacing.ts) 为唯一常量源：
-- 间距常量：`HAIRLINE = 1.0`（发丝边/分隔线）、`MICRO = 2.0`（分段控件等微内距）、`SPACE_1 = 4.0`、`SPACE_2 = 8.0`、`SPACE_3 = 12.0`、`SPACE_4 = 16.0`、`SPACE_5 = 20.0`、`SPACE_6 = 24.0`、`SPACE_7 = 28.0`。
+- 间距常量：`HAIRLINE = 1.0`（发丝边/分隔线）、`MICRO = 2.0`（分段控件等微内距）、`SPACE_1 = 4.0`、`SPACE_2 = 8.0`、`SPACE_3 = 12.0`、`SPACE_4 = 16.0`、`SPACE_5 = 20.0`、`SPACE_6 = 24.0`、`SPACE_7 = 28.0`、`LABEL_SPINE = 96.0`（`FormRow` / `SettingsRow` / `PropertyLine` 等表单与键值列的统一可见标签列宽）。
 - 所有 `.p()`、`.px()`、`.py()`、`.gap()` 必须使用 `4` 的倍数（`0 / 1 / 2px` 仅限边线与微内距）。
 - 常用标准节奏：页面内边距宽窗 `28px`（`SPACE_7`）/ 窄窗 `12px`（`SPACE_3`），区块间距 `12–16px`（`gap_3` / `gap_4`），卡片内边距 `16px`（`SPACE_4`），弹窗内边距 `24px`（`SPACE_6`）。
 
@@ -239,7 +248,7 @@
 | 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮；窗口隐藏系统标题栏（`TitleBarStyle::Hidden`）后，应用顶栏按 `title_bar()` 报告的系统控制区宽度留出左右安全留白，整条可拖拽，最小化/最大化/关闭由平台绘制并响应 |
 | `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度；状态持久化至本地配置 `appearance.sidebar_collapsed`，由用户点击顶栏按钮或设置项手动切换（不做视口自动折起） |
 | `CONTENT_NARROW_MAX_WIDTH` / `CONTENT_MAX_WIDTH` / `CONTENT_WIDE_MAX_WIDTH` | `880px` / `1120px` / `1280px` | 三档内容区居中最大宽度上限（`launcher-page-shell`），滚动条贴窗右缘，避免 `1920×1080` 最大化后整行失控拉伸；窄单栏表单页用 `880`、标准页用 `1120`、高密度筛选/图鉴/记录页用 `1280` |
-| `HERO_MAX_HEIGHT` | `320px` | 首页启动 Hero 卡片高度上限，防止超宽/全屏下纵向膨胀 |
+| `HERO_MAX_HEIGHT` | `320px` | 首页启动 Hero 卡片在宽窗并排布局时的最大高度，防止超宽/全屏下纵向膨胀；内容区窄于 `NARROW_CONTENT_WIDTH` 时改为文案在上、立绘在下的纵向布局并允许高度自适应，避免窄窗立绘被压窄裁切 |
 | `NARROW_CONTENT_WIDTH` | `560px` | 内容区宽度低于 `560px` 触发窄窗布局（页边距降为 `12px`，多栏切换为单栏或堆叠） |
 | `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `960px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换（其中祈愿分析在 `< NARROW_CONTENT_WIDTH` 即 `< 560px` 时提前切换为 1 列，避免保底卡片内容在 `760×600` 窄窗拥挤或裁切） |
 | `TIGHT_CONTENT_WIDTH` | `280px` | 极窄内容区保护阈值 |
@@ -263,9 +272,10 @@ ui/ (全部 TSX/TS 界面源码)
   ├── design/components.tsx         共享原语 barrel（保持 ./components 导入契约）
   ├── design/components/            按组件拆分的单文件原语：Icon / Button / IconButton / Card / Avatar /
   │                                 CardHeading / BodyText / StatusDot / StatusStrip / PillBadge / RarityBadge /
-  │                                 AlertBanner / ProgressBar / DisclosureSection / SegmentedControl /
+  │                                 RarityIcon / AlertBanner / ProgressBar / DisclosureSection / SegmentedControl /
   │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / ModalDialog / EmptyState /
-  │                                 ConfirmDialog / ContentDialog 与共享私有辅助 internal.ts
+  │                                 ConfirmDialog / ContentDialog / FilterChip / SelectableButton / QuietLink /
+  │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline 与共享私有辅助 internal.ts
   ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory
   └── shell/notifications.tsx       全局通知栏
         │
@@ -299,22 +309,24 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 | 语义角色 | 权威原语（`ui/design/components.tsx` 与 `ui/design/icons.ts`） | 使用约束 |
 |---|---|---|
-| 页面容器与页头 | `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` + `PAGE_TITLE` | 唯一页头（标题 + 可选右侧操作）与自适应 `Scroll` 内容区；窄窗保留 4px 网格内边距 |
+| 页面容器与页头 | `PageHeader` / `PageToolbar` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、筛选/搜索/次级操作工具栏（`PageToolbar`）与 2px 底部指示条页签（`PageTabs`）；窄窗内容保留 4px 网格内边距 |
 | 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景） |
 | 次操作按钮 | `Button variant="secondary"` / `ghost` | 辅助动作、取消、切换与跳转直接使用；图标按钮用 `IconButton` 并带 `label` + `tooltip` |
 | 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
 | 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
 | 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |
 | 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
-| 分段单选切换 | `SegmentedControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮 |
-| 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | `Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
+| 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中 |
+| 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级操作优先有边界的 `Button variant="secondary"` |
+| 表单行与字段标签 | `FormRow` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
+| 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
 | 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠，只在标题条给出摘要计数 |
 | 警示横幅与语义输入框 | `AlertBanner` / `nsh/base` `Input` | 警示/降级反馈使用带语义图标的 `AlertBanner`；输入框按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
-| 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理 |
+| 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyLine` / `DetailRow` | 展示当前 UID、来源、采集时间与数量；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；保持既有 `testId` 契约 |
-| 轻量状态徽章与进度原语 | `PillBadge` / `RarityBadge` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性进度条统一封装于共享原语，业务页禁止自造胶囊形状 |
-| 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `1px` 水平/垂直发丝分隔线、统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
+| 轻量状态徽章与进度原语 | `PillBadge` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性进度条统一封装于共享原语，业务页禁止自造胶囊形状；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），角色/武器/圣遗物/物品图标统一复用 |
+| 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供 `1px BORDER` 水平/垂直发丝分隔线（更新设置与状态操作、列表行间等）；统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
 
 ### 高频复合模式规范与待收敛原语
 

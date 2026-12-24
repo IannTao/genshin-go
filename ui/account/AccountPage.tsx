@@ -3,7 +3,7 @@
 
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Image, Scroll, Text, View, effect, signal, windowSize } from "nsh";
-import { Button as BaseButton, Input, Tooltip } from "nsh/base";
+import { Button as BaseButton, Input } from "nsh/base";
 import {
   NativeAccount,
   type AccountSnapshot,
@@ -21,6 +21,7 @@ import {
   ConfirmDialog,
   DisclosureSection,
   EmptyState,
+  Hairline,
   Icon,
   IconButton,
   PageHeader,
@@ -37,6 +38,7 @@ import {
   ICON_EYE,
   ICON_EYE_OFF,
   ICON_HEART,
+  ICON_INFO,
   ICON_LAYERS,
   ICON_STAR,
   ICON_TROPHY,
@@ -102,10 +104,6 @@ function focusRing() {
 
 function qrUri(svg: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
-function Hairline() {
-  return <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />;
 }
 
 function NoticeBanner(props: { testID?: string; notice: NoticeSnapshot | null | undefined }) {
@@ -583,24 +581,13 @@ function DataOverview(props: {
         <View style={{ flex: 1, minWidth: 0 }} />
         <View
           testID="account-source-summary"
-          tooltip={
-            <Tooltip
-              delay={150}
-              placement="bottom"
-              style={{
-                backgroundColor: p().tooltipBg,
-                borderRadius: RADIUS_CONTROL,
-                paddingHorizontal: SPACE_2,
-                paddingVertical: SPACE_1,
-                borderWidth: 1,
-                borderColor: p().border,
-              }}
-            >
-              <Text style={{ fontSize: META, color: p().tooltipInk }}>
-                {props.sourceTooltip}
-              </Text>
-            </Tooltip>
-          }
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_1,
+            minWidth: 0,
+          }}
         >
           <Text
             style={{
@@ -611,6 +598,12 @@ function DataOverview(props: {
           >
             {props.sourceText}
           </Text>
+          <IconButton
+            testID="account-source-info"
+            icon={ICON_INFO}
+            label="数据来源说明"
+            tooltip={props.sourceTooltip}
+          />
         </View>
       </View>
       <View

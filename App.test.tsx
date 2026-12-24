@@ -1229,6 +1229,7 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   expect(app.shows("id:game-directory-card")).toBe(true);
   await app.press("更换目录");
   expect(app.texts()).toContain("选择游戏目录");
+  expect(app.texts()).toContain("目录路径");
   await app.type("game-directory", "Z:/not-a-game");
   await app.press("使用此目录");
   await app.waitUntil(() => app.texts().some(text => text.includes("无法选择目录")));
@@ -1466,12 +1467,14 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   await app.press("成就管理");
   await app.press("id:achievement-collection-17");
   expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
-  expect(app.texts()).toContain("隐藏成就 0/38");
+  expect(app.texts()).toContain("隐藏成就");
+  expect(app.texts()).toContain("0/38");
   await app.press("id:achievement-hide-filter");
   expect(app.texts()).toContain("全部 (38)");
   await app.press("标记完成：辣椒英雄");
   expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
-  expect(app.texts()).toContain("隐藏成就 1/38");
+  expect(app.texts()).toContain("隐藏成就");
+  expect(app.texts()).toContain("1/38");
 
   await app.press("全选本合辑");
   expect(app.shows("id:achievement-batch-dialog")).toBe(true);
@@ -1774,10 +1777,17 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   expect(app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor)
     .toBe(app.viewStyle("id:plugins-injection-switch")?.backgroundColor);
 
-  // 自定义直链：v2 压缩包以同名外置目录更新插件，程序文件替换为 2.0.0。
+  // 直链导入只接受 http(s) 直链，本地路径走本地导入；避免两个入口职责重叠。
   await app.press("id:plugins-get");
   await app.type("plugins-url-input", "tests/data/plugin-fufu-v2.zip");
   await app.press("id:plugins-url-install");
+  await app.waitUntil(() => app.texts().some(t => t.includes("http(s) 直链")));
+  expect(app.texts()).not.toContain("2.0.0");
+  await app.clear("plugins-url-input");
+
+  // 本地导入：v2 压缩包以同名外置目录更新插件，程序文件替换为 2.0.0。
+  await app.type("plugins-local-input", "tests/data/plugin-fufu-v2.zip");
+  await app.press("id:plugins-local-install");
   await app.waitUntil(() => app.texts().some(t => t.startsWith("已更新「UnlockerIsland」")));
   expect(app.texts()).toContain("2.0.0");
   expect(app.texts()).not.toContain("1.0.0");
@@ -1788,22 +1798,23 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
 
   // 本地导入：单层外置目录压缩包安装为独立插件。
   await app.press("id:plugins-get");
+  await app.clear("plugins-local-input");
   await app.type("plugins-local-input", "tests/data/plugin-fufu-wrapped.zip");
   await app.press("id:plugins-local-install");
   await app.waitUntil(() => app.texts().some(t => t.startsWith("已安装「WrappedTool」")));
 
   // 非法包：缺少入口 dll、路径穿越与损坏压缩包均给出明确提示，不污染插件列表。
-  await app.clear("plugins-url-input");
-  await app.type("plugins-url-input", "tests/data/plugin-fufu-broken.zip");
-  await app.press("id:plugins-url-install");
+  await app.clear("plugins-local-input");
+  await app.type("plugins-local-input", "tests/data/plugin-fufu-broken.zip");
+  await app.press("id:plugins-local-install");
   await app.waitUntil(() => app.texts().some(t => t.includes("缺少入口 .dll 或 config.ini")));
-  await app.clear("plugins-url-input");
-  await app.type("plugins-url-input", "tests/data/plugin-fufu-traversal.zip");
-  await app.press("id:plugins-url-install");
+  await app.clear("plugins-local-input");
+  await app.type("plugins-local-input", "tests/data/plugin-fufu-traversal.zip");
+  await app.press("id:plugins-local-install");
   await app.waitUntil(() => app.texts().some(t => t.includes("不安全路径")));
-  await app.clear("plugins-url-input");
-  await app.type("plugins-url-input", "tests/data/plugin-fufu-corrupt.zip");
-  await app.press("id:plugins-url-install");
+  await app.clear("plugins-local-input");
+  await app.type("plugins-local-input", "tests/data/plugin-fufu-corrupt.zip");
+  await app.press("id:plugins-local-install");
   await app.waitUntil(() => app.texts().some(t => t.includes("已损坏")));
   await app.press("id:plugins-get-close");
   expect(app.shows("id:plugin-card-FufuWrappedPlugin")).toBe(true);
@@ -1991,6 +2002,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
 
   // Single recognized group with an existing UID: skip preview, back up, and import directly.
   await app.press("导入 UIGF 记录");
+  expect(app.texts()).toContain("选择文件…");
   await app.type("uigf-file", "tests/data/uigf-v4.0-initial.json");
   await app.press("开始导入");
   await app.waitUntil(() =>

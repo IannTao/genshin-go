@@ -11,6 +11,9 @@ import {
   CardHeading,
   ConfirmDialog,
   DisclosureSection,
+  EmptyState,
+  FormRow,
+  Hairline,
   PageHeader,
   PillBadge,
   ProgressBar,
@@ -26,7 +29,6 @@ import {
   SPACE_2,
   SPACE_3,
   SPACE_4,
-  SPACE_5,
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
@@ -244,23 +246,11 @@ function PlaytimeCard(props: {
         </View>
       </If>
       <If when={play().empty}>
-        <View
+        <EmptyState
           testID="playtime-empty"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            paddingVertical: SPACE_5,
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
-            暂无游玩记录
-          </Text>
-          <Text testID="playtime-empty-text" style={{ fontSize: BODY, color: p().mutedInk }}>
-            启动游戏后自动记录。
-          </Text>
-        </View>
+          title="暂无游玩记录"
+          message="启动游戏后自动记录。"
+        />
       </If>
       <If when={!play().empty}>
         <DisclosureSection
@@ -481,7 +471,7 @@ function PlaytimeCard(props: {
               </Scroll>
             </View>
           </View>
-          <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
+          <Hairline />
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
             <Button
               testID="playtime-clear"
@@ -547,9 +537,11 @@ function FreshInstallSection(props: {
         {fresh().destination === "" ? "尚未选择安装位置" : fresh().destination}
       </Text>
       <ProgressBar value={fresh().progressRatio} />
-      <Text style={{ fontSize: META, color: p().mutedInk }}>
-        退出游戏后应用更新
-      </Text>
+      <If when={fresh().phaseLabel.includes("等待退出")}>
+        <Text style={{ fontSize: META, color: p().mutedInk }}>
+          退出游戏后应用更新
+        </Text>
+      </If>
       <If when={fresh().phaseInterrupted}>
         <AlertBanner tone="danger" message={fresh().phaseMessageGame} />
       </If>
@@ -1109,27 +1101,29 @@ function DirectoryCard(props: {
               onPress={() => props.apply(NativeHomeGame.pickGameDirectory())}
             />
           </View>
-          <Input
-            testID="game-directory"
-            accessibilityLabel="游戏目录"
-            placeholder="游戏目录（含 YuanShen.exe）"
-            value={props.manualDir()}
-            onChange={({ value }) => props.manualDir.set(value)}
-            style={{
-              width: 520,
-              maxWidth: "100%",
-              height: 36,
-              paddingHorizontal: SPACE_3,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().card,
-              color: p().ink,
-              fontSize: CONTROL,
-              placeholderColor: p().mutedInk,
-            }}
-            focusStyle={{ borderColor: p().focusRing }}
-          />
+          <FormRow label="目录路径">
+            <Input
+              testID="game-directory"
+              accessibilityLabel="游戏目录"
+              placeholder="游戏目录（含 YuanShen.exe）"
+              value={props.manualDir()}
+              onChange={({ value }) => props.manualDir.set(value)}
+              style={{
+                width: 520,
+                maxWidth: "100%",
+                height: 36,
+                paddingHorizontal: SPACE_3,
+                borderRadius: RADIUS_CONTROL,
+                borderWidth: 1,
+                borderColor: p().border,
+                backgroundColor: p().card,
+                color: p().ink,
+                fontSize: CONTROL,
+                placeholderColor: p().mutedInk,
+              }}
+              focusStyle={{ borderColor: p().focusRing }}
+            />
+          </FormRow>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
             <Button
               label="使用此目录"
@@ -1167,7 +1161,7 @@ function InstallTaskCard(props: {
           testID="game-maintenance-secondary"
           style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_3 }}
         >
-          <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
+          <Hairline />
           <View
             style={{
               width: "100%",

@@ -388,8 +388,15 @@ impl PluginsSession {
         let source = self.acquire_url.get_untracked();
         let source = source.trim().to_owned();
         if source.is_empty() {
+            self.acquire_notice
+                .set(Some(Notice::warning("请输入插件压缩包 http(s) 直链")));
+            return;
+        }
+        let is_http = url::Url::parse(&source)
+            .is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https"));
+        if !is_http {
             self.acquire_notice.set(Some(Notice::warning(
-                "请输入插件压缩包的 http(s) 直链或本地路径",
+                "请输入 http(s) 直链；本地压缩包请在本地导入中安装",
             )));
             return;
         }
@@ -403,6 +410,14 @@ impl PluginsSession {
         if source.is_empty() {
             self.acquire_notice
                 .set(Some(Notice::warning("请输入或选择本地插件压缩包")));
+            return;
+        }
+        let is_http = url::Url::parse(&source)
+            .is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https"));
+        if is_http {
+            self.acquire_notice.set(Some(Notice::warning(
+                "本地导入仅支持本地 .zip 路径；直链地址请在直链导入中安装",
+            )));
             return;
         }
         if !Path::new(&source).is_file() {

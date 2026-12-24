@@ -38,6 +38,7 @@ export { PageHeader } from "./components/PageHeader";
 export { PageToolbar } from "./components/PageToolbar";
 export { PageTabs } from "./components/PageTabs";
 export { SelectControl } from "./components/SelectControl";
+export { Hairline } from "./components/Hairline";
 export { FormRow } from "./components/FormRow";
 export { ModalDialog } from "./components/ModalDialog";
 export { EmptyState } from "./components/EmptyState";

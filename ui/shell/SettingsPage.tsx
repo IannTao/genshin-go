@@ -11,6 +11,7 @@ import {
   Card,
   CardHeading,
   ConfirmDialog,
+  Hairline,
   PageHeader,
   PageTabs,
   PillBadge,
@@ -110,10 +111,6 @@ function NoticeBanner(props: { testID?: string; notice: NoticeValue }) {
       )}
     </If>
   );
-}
-
-function Hairline() {
-  return <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />;
 }
 
 function SettingsCard(props: {
@@ -462,7 +459,7 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
               />
             </View>
             <Text testID="window-size-note" style={{ fontSize: BODY, color: p().mutedInk }}>
-              默认 1920 × 1080，最小 760 × 600；下次启动生效。
+              默认 1920 × 1080，最小 760 × 600，下次启动生效。
             </Text>
             <NoticeBanner testID="window-size-message" notice={snap().general.windowMessage} />
           </View>
@@ -678,6 +675,7 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                 onChange={actions.toggleUpdateAutoCheck}
               />
             </View>
+            <Hairline />
             <Text
               testID="update-status"
               style={{

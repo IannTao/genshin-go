@@ -79,18 +79,43 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
       width={560}
       onClose={props.actions.close}
     >
-      <Scroll
-        testID="plugins-get-scroll"
-        style={{
-          width: "100%",
-          minWidth: 0,
-          minHeight: 0,
-          maxHeight: 360,
-          flexShrink: 1,
-        }}
-        contentStyle={{ width: "100%", minWidth: 0 }}
-      >
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+        <If when={props.snapshot().acquireBusy || props.snapshot().acquireNotice}>
+          <View
+            testID="plugins-get-status"
+            style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
+          >
+            <If when={props.snapshot().acquireBusy}>
+              <Text
+                testID="plugins-get-busy"
+                style={{ fontSize: BODY, color: p().mutedInk }}
+              >
+                正在处理，请稍候…
+              </Text>
+            </If>
+            <If when={props.snapshot().acquireNotice}>
+              {(notice) => (
+                <AlertBanner
+                  testID="plugins-get-notice"
+                  tone={noticeTone(notice().tone)}
+                  message={notice().message}
+                />
+              )}
+            </If>
+          </View>
+        </If>
+        <Scroll
+          testID="plugins-get-scroll"
+          style={{
+            width: "100%",
+            minWidth: 0,
+            minHeight: 0,
+            maxHeight: 360,
+            flexShrink: 1,
+          }}
+          contentStyle={{ width: "100%", minWidth: 0 }}
+        >
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
           <View
             testID="plugins-catalog-area"
             style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
@@ -171,8 +196,8 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
             </Text>
             <BaseInput
               testID="plugins-url-input"
-              accessibilityLabel="插件压缩包直链或本地路径"
-              placeholder="https://…/plugin.zip 或本地 .zip 路径"
+              accessibilityLabel="插件压缩包 http(s) 直链"
+              placeholder="https://…/plugin.zip"
               value={props.urlDraft()}
               onChange={({ value }) => props.setUrlDraft(value)}
               style={inputStyle()}
@@ -233,31 +258,9 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
               />
             </View>
           </View>
-
-          <View
-            testID="plugins-get-status"
-            style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
-          >
-            <If when={props.snapshot().acquireBusy}>
-              <Text
-                testID="plugins-get-busy"
-                style={{ fontSize: BODY, color: p().mutedInk }}
-              >
-                正在处理，请稍候…
-              </Text>
-            </If>
-            <If when={props.snapshot().acquireNotice}>
-              {(notice) => (
-                <AlertBanner
-                  testID="plugins-get-notice"
-                  tone={noticeTone(notice().tone)}
-                  message={notice().message}
-                />
-              )}
-            </If>
           </View>
-        </View>
-      </Scroll>
+        </Scroll>
+      </View>
     </ContentDialog>
   );
 }
