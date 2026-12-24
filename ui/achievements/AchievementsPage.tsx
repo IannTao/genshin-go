@@ -3,15 +3,17 @@
 
 import { Scroll, Text, View, computed, linkedSignal, reduceMotion, signal } from "nsh";
 import type { ViewRef } from "nsh";
-import { Button as BaseButton, Input } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
   Button,
   Card,
   CardHeading,
+  CompactField,
   ConfirmDialog,
   EmptyState,
   FilterChip,
+  FormRow,
   Icon,
   ModalDialog,
   PageHeader,
@@ -20,6 +22,8 @@ import {
   ProgressBar,
   QuietLink,
   SelectableButton,
+  TextInput,
+  focusRing,
 } from "../design/components";
 import {
   ICON_CHECK_SQUARE,
@@ -95,15 +99,6 @@ interface NoticeRecord {
 }
 
 const PAGE_SIZE = 30;
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
-}
 
 function motionMs(ms: number): number {
   return reduceMotion() ? 0 : ms;
@@ -685,28 +680,19 @@ function OperationBar(props: {
               maxWidth: 520,
             }}
           >
-            <Input
-              testID="uiaf-file"
-              accessibilityLabel="UIAF 文件路径"
-              placeholder="UIAF 文件路径"
-              value={props.path()}
-              onChange={({ value }) => props.onPathChange(value)}
-              style={{
-                width: "100%",
-                height: 36,
-                minWidth: 0,
-                paddingHorizontal: SPACE_3,
-                borderRadius: RADIUS_CONTROL,
-                borderWidth: 1,
-                borderColor: p().border,
-                backgroundColor: p().card,
-                fontSize: CONTROL,
-                color: p().ink,
-                placeholderColor: p().mutedInk,
-                caretColor: p().ink,
-              }}
-              focusVisibleStyle={focusRing()}
-            />
+            <FormRow
+              label="UIAF 文件路径"
+              testID="uiaf-file-field"
+              labelTestID="uiaf-file-label"
+            >
+              <TextInput
+                testID="uiaf-file"
+                accessibilityLabel="UIAF 文件路径"
+                placeholder="选择或输入 UIAF 文件路径"
+                value={props.path()}
+                onChange={({ value }) => props.onPathChange(value)}
+              />
+            </FormRow>
           </View>
           <Button
             testID="achievement-uiaf-pick"
@@ -1433,32 +1419,23 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                     </If>
                                   </View>
 
-                                  <Input
-                                    testID="achievement-search"
-                                    accessibilityLabel="搜索成就名称或描述"
-                                    placeholder="搜索成就名称或描述"
-                                    value={query()}
-                                    onChange={({ value }) => {
-                                      query.set(value);
-                                      resetPaging();
-                                    }}
-                                    style={{
-                                      width: "100%",
-                                      maxWidth: 320,
-                                      height: 36,
-                                      minWidth: 0,
-                                      paddingHorizontal: SPACE_3,
-                                      borderRadius: RADIUS_CONTROL,
-                                      borderWidth: 1,
-                                      borderColor: p().border,
-                                      backgroundColor: p().card,
-                                      fontSize: CONTROL,
-                                      color: p().ink,
-                                      placeholderColor: p().mutedInk,
-                                      caretColor: p().ink,
-                                    }}
-                                    focusVisibleStyle={focusRing()}
-                                  />
+                                  <CompactField
+                                    label="搜索成就"
+                                    testID="achievement-search-field"
+                                    labelTestID="achievement-search-label"
+                                    style={{ width: "100%", maxWidth: 320 }}
+                                  >
+                                    <TextInput
+                                      testID="achievement-search"
+                                      accessibilityLabel="搜索成就"
+                                      placeholder="搜索成就名称或描述"
+                                      value={query()}
+                                      onChange={({ value }) => {
+                                        query.set(value);
+                                        resetPaging();
+                                      }}
+                                    />
+                                  </CompactField>
 
                                   <If when={versionOpen()}>
                                     <View

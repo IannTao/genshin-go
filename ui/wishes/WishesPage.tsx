@@ -3,7 +3,7 @@
 
 import type { JSX, ViewRef } from "nsh";
 import { List, Scroll, Text, View, computed, effect, signal } from "nsh";
-import { Button as BaseButton, Input } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
   Button,
@@ -13,6 +13,7 @@ import {
   DisclosureSection,
   EmptyState,
   FilterChip,
+  FormRow,
   PageHeader,
   Pagination,
   PillBadge,
@@ -21,6 +22,8 @@ import {
   RarityBadge,
   RarityIcon,
   SegmentedControl,
+  TextInput,
+  focusRing,
 } from "../design/components";
 import {
   ICON_PACKAGE,
@@ -104,15 +107,6 @@ function noticeTone(tone: NoticeTone): Tone {
     default:
       return "neutral";
   }
-}
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
 }
 
 function tierColor(tier: TierKey): string {
@@ -1318,6 +1312,7 @@ export function WishesPage(props: WishesPageProps) {
                       style={{
                         width: "100%",
                         minWidth: 0,
+                        flexDirection: "column",
                         padding: SPACE_3,
                         borderRadius: RADIUS_CONTROL,
                         borderWidth: 1,
@@ -1337,27 +1332,20 @@ export function WishesPage(props: WishesPageProps) {
                       >
                         导入 UIGF
                       </Text>
-                      <Input
-                        testID="uigf-file"
-                        accessibilityLabel="UIGF 文件路径"
-                        placeholder="选择或输入 UIGF 文件路径"
-                        value={importInput()}
-                        onChange={({ value }) => onImportInputChange(value)}
-                        style={{
-                          width: 360,
-                          maxWidth: "100%",
-                          height: 36,
-                          paddingHorizontal: SPACE_3,
-                          borderRadius: RADIUS_CONTROL,
-                          borderWidth: 1,
-                          borderColor: p().border,
-                          backgroundColor: p().card,
-                          color: p().ink,
-                          fontSize: CONTROL,
-                          placeholderColor: p().mutedInk,
-                        }}
-                        focusStyle={{ borderColor: p().focusRing }}
-                      />
+                      <FormRow
+                        label="UIGF 文件路径"
+                        testID="uigf-file-field"
+                        labelTestID="uigf-file-label"
+                      >
+                        <TextInput
+                          testID="uigf-file"
+                          accessibilityLabel="UIGF 文件路径"
+                          placeholder="选择或输入 UIGF 文件路径"
+                          value={importInput()}
+                          onChange={({ value }) => onImportInputChange(value)}
+                          style={{ width: 360, maxWidth: "100%" }}
+                        />
+                      </FormRow>
                       <View
                         style={{
                           flexDirection: "row",
@@ -1683,27 +1671,20 @@ export function WishesPage(props: WishesPageProps) {
                                 />
                               </View>
                             </View>
-                            <Input
-                              testID="wish-search"
-                              accessibilityLabel="筛选抽卡明细"
-                              placeholder="按名称、物品 ID 或记录 ID 搜索"
-                              value={query()}
-                              onChange={({ value }) => setQuery(value)}
-                              style={{
-                                width: 320,
-                                maxWidth: "100%",
-                                height: 36,
-                                paddingHorizontal: SPACE_3,
-                                borderRadius: RADIUS_CONTROL,
-                                borderWidth: 1,
-                                borderColor: p().border,
-                                backgroundColor: p().card,
-                                color: p().ink,
-                                fontSize: CONTROL,
-                                placeholderColor: p().mutedInk,
-                              }}
-                              focusStyle={{ borderColor: p().focusRing }}
-                            />
+                            <FormRow
+                              label="筛选抽卡明细"
+                              testID="wish-search-field"
+                              labelTestID="wish-search-label"
+                            >
+                              <TextInput
+                                testID="wish-search"
+                                accessibilityLabel="筛选抽卡明细"
+                                placeholder="按名称、物品 ID 或记录 ID 搜索"
+                                value={query()}
+                                onChange={({ value }) => setQuery(value)}
+                                style={{ width: 320, maxWidth: "100%" }}
+                              />
+                            </FormRow>
                             <If when={hasFilters()}>
                               <Button
                                 testID="wish-filter-clear"

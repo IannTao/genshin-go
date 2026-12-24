@@ -377,6 +377,23 @@ try {
                     $tsxViolations.Add("${file}:${lineNo}: 禁止业务 TSX 直接挂载 Dialog，请复用 ui/design/components.tsx 的 ConfirmDialog")
                 }
             }
+
+            # 6b. 输入框与焦点环单源：业务 TSX 必须经共享 TextInput 与 design/components 导出的 focusRing。
+            $isBusinessTsx = $file.StartsWith('ui/') -and $file -ne 'ui/design/components.tsx' -and $file -notmatch '^ui/design/components/'
+            if ($isBusinessTsx) {
+                if ($code -match '<\s*Input\b') {
+                    $tsxViolations.Add("${file}:${lineNo}: 业务 TSX 禁止直接挂载 Input，请复用 ui/design/components.tsx 的 TextInput")
+                }
+                if ($code -match '\bfunction\s+focusRing\s*\(') {
+                    $tsxViolations.Add("${file}:${lineNo}: 业务 TSX 禁止复制 focusRing 实现，请使用 ui/design/components.tsx 导出的 focusRing")
+                }
+                if ($code -match 'outlineColor\s*:\s*p\(\)\.focusRing') {
+                    $tsxViolations.Add("${file}:${lineNo}: 业务 TSX 禁止手写焦点环 outline，请使用共享原语与 focusRing()")
+                }
+                if ($code -match '\bfocusStyle\s*=\s*\{\{\s*borderColor\s*:\s*p\(\)\.focusRing') {
+                    $tsxViolations.Add("${file}:${lineNo}: 输入焦点环禁止仅改 1px 边框色，请复用共享 TextInput 的 2px FOCUS_RING")
+                }
+            }
         }
 
         # 7. TSX 共享图标集的每个 SVG 必须统一 stroke-width="2"。

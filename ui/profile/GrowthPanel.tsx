@@ -1,16 +1,17 @@
 //! Character and weapon growth planners over the native profile bridge.
 
-import { Input } from "nsh/base";
 import { Text, View, computed, effect, signal, untracked } from "nsh";
 import {
   AlertBanner,
   Button,
   CardHeading,
+  CompactField,
   EmptyState,
   FormRow,
   Pagination,
   PillBadge,
   SegmentedControl,
+  TextInput,
 } from "../design/components";
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
@@ -24,7 +25,7 @@ import {
   growthSave,
   growthSearch,
 } from "./bridge";
-import { NoticeBanner, PropertyLine, inputStyle } from "./parts";
+import { NoticeBanner, PropertyLine } from "./parts";
 import type {
   GrowthExperience,
   GrowthKind,
@@ -433,14 +434,13 @@ export function GrowthPanel(props: GrowthPanelProps) {
             >
               <CardHeading>{`添加${meta().subject}`}</CardHeading>
               <FormRow label={`搜索${meta().subject}`}>
-                <Input
+                <TextInput
                   testID={`${meta().prefix}-search`}
-                  accessibilityLabel={meta().searchPlaceholder}
+                  accessibilityLabel={`搜索${meta().subject}`}
                   placeholder={meta().searchPlaceholder}
                   value={queryValue()}
                   onChange={({ value }) => setQuery(value)}
-                  style={inputStyle(320)}
-                  focusStyle={{ borderColor: p().focusRing }}
+                  style={{ width: 320, maxWidth: "100%" }}
                 />
               </FormRow>
               <If
@@ -540,23 +540,22 @@ function ProgressFieldRow(props: {
         {(key, index) => {
           const label = () =>
             `${props.stateLabel}${plan().fieldLabels[index()]}`;
+          const testID = `${props.prefix}-${props.stateKey}-${key()}`;
           return (
-            <View style={{ gap: SPACE_1, minWidth: 0 }}>
-              <Text
-                style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
-              >
-                {label()}
-              </Text>
-              <Input
-                testID={`${props.prefix}-${props.stateKey}-${key()}`}
+            <CompactField
+              label={label()}
+              testID={`${testID}-field`}
+              labelTestID={`${testID}-label`}
+            >
+              <TextInput
+                testID={testID}
                 accessibilityLabel={label()}
                 placeholder={label()}
                 value={plan()[props.stateKey][index()]}
                 onChange={({ value }) => props.onUpdate(index(), value)}
-                style={inputStyle(112)}
-                focusStyle={{ borderColor: p().focusRing }}
+                style={{ width: 112 }}
               />
-            </View>
+            </CompactField>
           );
         }}
       </Each>

@@ -11,14 +11,16 @@ import {
   reduceMotion,
   signal,
 } from "nsh";
-import { Button as BaseButton, Input } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
   Button,
   Card,
   CardHeading,
+  CompactField,
   DisclosureSection,
   EmptyState,
+  FormRow,
   PageHeader,
   PageToolbar,
   Pagination,
@@ -27,6 +29,8 @@ import {
   RarityBadge,
   RarityIcon,
   SegmentedControl,
+  TextInput,
+  focusRing,
 } from "../design/components";
 import {
   ICON_CHEVRON_DOWN,
@@ -97,15 +101,6 @@ const CATEGORY_OPTIONS = [
   { value: "artifacts", label: "圣遗物" },
   { value: "materials", label: "材料" },
 ] as const;
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
-}
 
 function motionMs(ms: number): number {
   return reduceMotion() ? 0 : ms;
@@ -357,83 +352,57 @@ function InventoryImportPanel(props: {
       }}
     >
       <CardHeading>导入背包快照</CardHeading>
-      <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-        <Text style={{ fontSize: BODY, color: p().mutedInk }}>背包快照文件路径</Text>
-        <Input
+      <FormRow
+        label="快照文件路径"
+        testID="inventory-file-field"
+        labelTestID="inventory-file-label"
+      >
+        <TextInput
           testID="inventory-file"
-          accessibilityLabel="背包快照文件路径"
+          accessibilityLabel="快照文件路径"
           placeholder="背包快照文件路径"
           value={props.path}
           onChange={({ value }) => props.onPathChange(value)}
-          style={{
-            width: "100%",
-            maxWidth: 520,
-            height: 36,
-            minWidth: 0,
-            paddingHorizontal: SPACE_3,
-            borderRadius: RADIUS_CONTROL,
-            borderWidth: 1,
-            borderColor: p().border,
-            backgroundColor: p().card,
-            fontSize: CONTROL,
-            color: p().ink,
-            placeholderColor: p().mutedInk,
-            caretColor: p().ink,
-          }}
-          focusVisibleStyle={focusRing()}
+          style={{ maxWidth: 520 }}
         />
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <Button
-            testID="inventory-file-pick"
-            label="选择文件…"
-            variant="secondary"
-            onPress={props.onPick}
-          />
-          <Button
-            testID="inventory-import-read"
-            label="读取文件"
-            variant="secondary"
-            onPress={props.onRead}
-          />
-        </View>
+      </FormRow>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: SPACE_2,
+        }}
+      >
+        <Button
+          testID="inventory-file-pick"
+          label="选择文件…"
+          variant="secondary"
+          onPress={props.onPick}
+        />
+        <Button
+          testID="inventory-import-read"
+          label="读取文件"
+          variant="secondary"
+          onPress={props.onRead}
+        />
       </View>
 
       <If when={metadata() && !captured()}>
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            原始采集时间（含时区）
-          </Text>
-          <Input
+        <FormRow
+          label="原始采集时间"
+          testID="inventory-captured-field"
+          labelTestID="inventory-captured-label"
+        >
+          <TextInput
             testID="inventory-captured-at"
             accessibilityLabel="原始采集时间（含时区）"
             placeholder="2026-10-09T08:00:00+08:00"
             value={props.pending?.timestamp ?? ""}
             onChange={({ value }) => props.onTimestampChange(value)}
-            style={{
-              width: "100%",
-              maxWidth: 360,
-              height: 36,
-              minWidth: 0,
-              paddingHorizontal: SPACE_3,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().card,
-              fontSize: CONTROL,
-              color: p().ink,
-              placeholderColor: p().mutedInk,
-              caretColor: p().ink,
-            }}
-            focusVisibleStyle={focusRing()}
+            style={{ maxWidth: 360 }}
           />
-        </View>
+        </FormRow>
       </If>
 
       <If when={metadata()}>
@@ -1150,28 +1119,19 @@ function InventoryBrowser(props: {
           onChange={props.onOrder}
         />
         <View style={{ flex: 1, minWidth: 180, maxWidth: 320 }}>
-          <Input
-            testID="inventory-search"
-            accessibilityLabel="查找背包物品"
-            placeholder="按名称、类型或品质查找"
-            value={props.query}
-            onChange={({ value }) => props.onQuery(value)}
-            style={{
-              width: "100%",
-              height: 36,
-              minWidth: 0,
-              paddingHorizontal: SPACE_3,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().card,
-              fontSize: CONTROL,
-              color: p().ink,
-              placeholderColor: p().mutedInk,
-              caretColor: p().ink,
-            }}
-            focusVisibleStyle={focusRing()}
-          />
+          <CompactField
+            label="查找背包物品"
+            testID="inventory-search-field"
+            labelTestID="inventory-search-label"
+          >
+            <TextInput
+              testID="inventory-search"
+              accessibilityLabel="查找背包物品"
+              placeholder="按名称、类型或品质查找"
+              value={props.query}
+              onChange={({ value }) => props.onQuery(value)}
+            />
+          </CompactField>
         </View>
       </PageToolbar>
 

@@ -69,6 +69,8 @@ test(
 
     await app.press("id:profile-character-detail-preset-create");
     expectText(app, "profile-preset-editor", "新建圣遗物预设");
+    expectText(app, "profile-preset-editor-name-label", "预设名称");
+    expect(app.shows("id:profile-preset-editor-name-field >> label:预设名称")).toBe(true);
     await app.type("profile-preset-editor-name", "测试配装");
     await app.press("id:profile-preset-editor-save");
     await app.waitUntil(() =>
@@ -135,6 +137,10 @@ test(
     );
     await app.press("id:profile-character-detail-preset-0-auto-config");
     expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(true);
+    expectText(app, "profile-character-detail-preset-0-scene-input-label", "场景编号");
+    expect(
+      app.shows("id:profile-character-detail-preset-0-scene-input-field >> label:手动输入场景编号"),
+    ).toBe(true);
     await app.press("id:profile-character-detail-preset-0-scene-add-current");
     await app.waitFor(
       "id:profile-character-detail-preset-0-auto-scenes >> text:场景条件：2001",
@@ -209,7 +215,10 @@ test(
     await app.press("id:nav-profile");
     await app.press("id:profile-tab-growth");
     await app.type("growth-search", "安柏");
+    expect(app.shows("id:growth-picker >> text:搜索角色")).toBe(true);
     await app.press("规划安柏");
+    expectText(app, "growth-target-level-label", "目标等级");
+    expect(app.shows("id:growth-target-level-field >> label:目标等级")).toBe(true);
     await app.clear("growth-target-level");
     await app.type("growth-target-level", "2");
     await app.waitUntil(() =>

@@ -70,7 +70,7 @@
 | `DANGER_SOLID_BG` | `#b83c36` | `#a3453f` | 二次确认弹窗中的不可逆删除主按钮底色 |
 | `DANGER_SOLID_INK` | `#fff0ee` | `#fff0ee` | 实心危险按钮文字色 |
 
-- **键盘焦点环**：[ui/design/tokens.ts](ui/design/tokens.ts) 定义的 `focusRing`（`#297a3a` / `#83dfc3`）由 `ui/design/components.tsx` 的共享原语统一绘制 `2px` 环与 `1px` 偏移，业务页不另起焦点环颜色。
+- **键盘焦点环**：[ui/design/tokens.ts](ui/design/tokens.ts) 定义的 `focusRing`（`#297a3a` / `#83dfc3`）由 `ui/design/components.tsx` 导出的单一 `focusRing()` 实现统一绘制 `2px` 环与 `1px` 偏移；输入框统一经共享 `TextInput` 原语提供 1px `BORDER` + 该焦点环，业务页不得复制 `focusRing` 实现或另起焦点环颜色。
 
 ### 交互状态与禁用态令牌
 
@@ -171,7 +171,7 @@
 4. **列表条目三层视觉层级**：列表行、成就条目与结构化记录严禁标题/描述/元信息同字号同字重扁平堆砌，须明确区分：① `item_title`（`14px` `SemiBold` `INK`）+ 语义徽标 → ② `muted_text`（`13px` `MUTED_INK`）→ ③ `meta_text`（`12px` `MUTED_INK` `.tabular_nums()`）。
 5. **去复读与克制提示**：左侧导航已具名的页面不写复读标题的页头副标题；无动作或一切就绪的空闲态直接返回 `None`，禁止渲染「暂无操作结果」「默认目录已载入」等占位提示框。
 6. **字重分层（仅 `600 / 500 / 400` 三档）**：禁止回潮 `700` 或更重字重。`600`（SemiBold）用于页面/卡片/详情/列表条目标题、强调型主数值与关键状态；`500`（Medium）用于按钮、页签、筛选芯片、导航选中项、分节小标题与字段标签；`400`（Regular）用于正文、描述、元信息、未选中选项与 `30px` 页标题。
-7. **可见字段标签与 `LABEL_SPINE`**：搜索框、路径输入、窗口尺寸与插件数值等表单控件必须有可见字段标签（`FormRow` 或页面标签行），不得只依赖 `placeholder` 或 `accessibilityLabel`；标签列统一使用 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `LABEL_SPINE = 96px`（配合 `SPACE_3 = 12px` 列间距），窄窗可换行但不隐藏标签。
+7. **可见字段标签与 `LABEL_SPINE`**：搜索框、路径输入、窗口尺寸与插件数值等表单控件必须有可见字段标签（`FormRow` 或 `ui/design/components.tsx` 登记的紧凑标签行 `CompactField`），不得只依赖 `placeholder` 或 `accessibilityLabel`；标签列统一使用 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `LABEL_SPINE = 96px`（配合 `SPACE_3 = 12px` 列间距），窄窗可换行但不隐藏标签。`CompactField` 是唯一登记的紧凑例外：仅用于工具栏与高密度内联行无法容纳 96px 标签脊的搜索/路径/条件输入，可见 `12px` 标签位于输入上方且与输入 `accessibilityLabel` 一致。
 
 ### 字体族、行高与 Windows DPI 缩放
 
@@ -273,7 +273,8 @@ ui/ (全部 TSX/TS 界面源码)
   ├── design/components/            按组件拆分的单文件原语：Icon / Button / IconButton / Card / Avatar /
   │                                 CardHeading / BodyText / StatusDot / StatusStrip / PillBadge / RarityBadge /
   │                                 RarityIcon / AlertBanner / ProgressBar / DisclosureSection / SegmentedControl /
-  │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / ModalDialog / EmptyState /
+  │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / CompactField / TextInput /
+  │                                 ModalDialog / EmptyState /
   │                                 ConfirmDialog / ContentDialog / FilterChip / SelectableButton / QuietLink /
   │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline 与共享私有辅助 internal.ts
   ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory
@@ -318,10 +319,10 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
 | 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中 |
 | 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级操作优先有边界的 `Button variant="secondary"` |
-| 表单行与字段标签 | `FormRow` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
+| 表单行与字段标签 | `FormRow` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；`CompactField` 仅用于工具栏/内联行的登记紧凑例外（可见标签在输入上方）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
 | 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
 | 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠，只在标题条给出摘要计数 |
-| 警示横幅与语义输入框 | `AlertBanner` / `nsh/base` `Input` | 警示/降级反馈使用带语义图标的 `AlertBanner`；输入框按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
+| 警示横幅与语义输入框 | `AlertBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyLine` / `DetailRow` | 展示当前 UID、来源、采集时间与数量；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；保持既有 `testId` 契约 |

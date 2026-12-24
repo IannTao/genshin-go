@@ -361,6 +361,24 @@ test(
 );
 
 test(
+  "labels the game UID field and keeps its bounded width aligned",
+  async () => {
+    const app = await open("./AccountApp.tsx", { clock: {}, width: 1040, height: 800 });
+    await openSpaces(app);
+    expect(app.shows("id:game-uid-label >> text:游戏 UID")).toBe(true);
+    expect(app.shows("id:game-uid-field >> label:游戏 UID")).toBe(true);
+    const label = app.layout("id:game-uid-label");
+    const input = app.layout("id:game-uid");
+    if (!label || !input) {
+      throw new Error("game-uid label or input layout missing");
+    }
+    expect(input.width).toBeLessThanOrEqual(220.5);
+    expect(input.x).toBeGreaterThanOrEqual(label.x + label.width + 7.5);
+  },
+  60000,
+);
+
+test(
   "keeps the active UID when a non-active data space is removed",
   async () => {
     const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });

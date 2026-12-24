@@ -2,11 +2,12 @@
 //! filters, grouped Chinese search, detail stack and live calculations.
 
 import { Scroll, Text, View, computed, signal } from "nsh";
-import { Button as BaseButton, Input as BaseInput } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import {
   Button,
   Card,
   CardHeading,
+  CompactField,
   EmptyState,
   FilterChip,
   Icon,
@@ -16,6 +17,8 @@ import {
   Pagination,
   PillBadge,
   RarityBadge,
+  TextInput,
+  focusRing,
 } from "../design/components";
 import {
   ICON_CHEVRON_DOWN,
@@ -44,7 +47,7 @@ import {
   searchEncyclopediaGroup,
 } from "./bridge";
 import { DetailView } from "./DetailView";
-import { EntryImage, focusRing, motionMs } from "./parts";
+import { EntryImage, motionMs } from "./parts";
 import type { EncyclopediaBrowseState } from "./state";
 import type {
   DetailResponse,
@@ -433,32 +436,24 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                     onChange={(value) => selectTab(value as EncyclopediaTabKey)}
                   />
                   <PageToolbar testID="encyclopedia-search-row">
-                    <BaseInput
-                      testID="encyclopedia-search"
-                      accessibilityLabel="搜索中文名称、称号、材料或效果关键词"
-                      placeholder="搜索中文名称、称号、材料或效果关键词"
-                      value={props.browse.query()}
-                      onChange={(event) => {
-                        props.browse.query.set(event.value);
-                        props.browse.expandedGroups.set({});
-                      }}
-                      style={{
-                        width: "100%",
-                        maxWidth: 320,
-                        height: 36,
-                        minWidth: 0,
-                        paddingHorizontal: SPACE_3,
-                        borderRadius: RADIUS_CONTROL,
-                        borderWidth: 1,
-                        borderColor: p().border,
-                        backgroundColor: p().card,
-                        fontSize: CONTROL,
-                        color: p().ink,
-                        placeholderColor: p().mutedInk,
-                        caretColor: p().ink,
-                      }}
-                      focusVisibleStyle={focusRing()}
-                    />
+                    <View style={{ flex: 1, minWidth: 180, maxWidth: 320 }}>
+                      <CompactField
+                        label="搜索资料"
+                        testID="encyclopedia-search-field"
+                        labelTestID="encyclopedia-search-label"
+                      >
+                        <TextInput
+                          testID="encyclopedia-search"
+                          accessibilityLabel="搜索资料"
+                          placeholder="搜索中文名称、称号、材料或效果关键词"
+                          value={props.browse.query()}
+                          onChange={(event) => {
+                            props.browse.query.set(event.value);
+                            props.browse.expandedGroups.set({});
+                          }}
+                        />
+                      </CompactField>
+                    </View>
                     <If when={queryText().length > 0}>
                       <ButtonClearSearch onPress={() => {
                         props.browse.query.set("");

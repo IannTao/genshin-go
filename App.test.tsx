@@ -3,6 +3,7 @@
 // (`nsh.json` "root").
 import { expect, open, test } from "nsh/test";
 import { platform } from "process";
+import { focusRing } from "./ui/design/components/internal";
 import {
   DARK,
   LIGHT,
@@ -77,6 +78,8 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   expect(app.shows("id:launcher-page-title >> text:游戏资料库")).toBe(true);
   expect(app.texts()).not.toContain("尚未选择游戏 UID");
   expect(app.shows("id:encyclopedia-tab-characters")).toBe(true);
+  expect(app.shows("id:encyclopedia-search-label >> text:搜索资料")).toBe(true);
+  expect(app.shows("id:encyclopedia-search-field >> label:搜索资料")).toBe(true);
 
   const tabs = [
     ["characters", "characters-aether"],
@@ -1131,6 +1134,8 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
   await app.press("背包仓库");
   expect(app.texts()).toContain("暂无背包快照");
   await app.press("id:inventory-import-toggle");
+  expect(app.shows("id:inventory-file-label >> text:快照文件路径")).toBe(true);
+  expect(app.shows("id:inventory-file-field >> label:快照文件路径")).toBe(true);
   await app.type("inventory-file", "tests/data/good-v3-inventory.json");
   await app.press("id:inventory-import-read");
   expect(app.texts()).toContain("来源：导入的背包快照文件");
@@ -1148,6 +1153,8 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
     app.texts().some(t => t.startsWith("已导入 UID 123450901 的背包快照。导入前备份：")),
   ).toBe(true);
   expect(app.shows("id:inventory-status-strip >> text:导入的背包快照文件")).toBe(true);
+  expect(app.shows("id:inventory-search-label >> text:查找背包物品")).toBe(true);
+  expect(app.shows("id:inventory-search-field >> label:查找背包物品")).toBe(true);
   expect(app.shows("id:inventory-stale-badge")).toBe(true);
   expect(app.texts()).toContain("武器 · 共 4 项 · 第 1/1 页 · 品质");
   expect(app.texts()).toContain("赦罪");
@@ -1230,6 +1237,8 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   await app.press("更换目录");
   expect(app.texts()).toContain("选择游戏目录");
   expect(app.texts()).toContain("目录路径");
+  expect(app.shows("id:game-directory-label >> text:目录路径")).toBe(true);
+  expect(app.shows("id:game-directory-field >> label:目录路径")).toBe(true);
   await app.type("game-directory", "Z:/not-a-game");
   await app.press("使用此目录");
   await app.waitUntil(() => app.texts().some(text => text.includes("无法选择目录")));
@@ -1240,6 +1249,38 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
 });
 
+windowsTest("keeps visible field labels and bounded inputs aligned at the 760px narrow viewport", async () => {
+  const app = await open(".", { width: 760, height: 600 });
+  await createUidSpace(app, "123450275");
+  await openAccountSpaces(app);
+  expect(app.shows("id:game-uid-label >> text:游戏 UID")).toBe(true);
+  expect(app.shows("id:game-uid-field >> label:游戏 UID")).toBe(true);
+  const uidLabel = app.layout("id:game-uid-label");
+  const uidInput = app.layout("id:game-uid");
+  const accountShell = app.layout("id:launcher-page-shell");
+  if (!uidLabel || !uidInput || !accountShell) {
+    throw new Error("account UID field layout missing at 760x600");
+  }
+  expect(uidInput.width).toBeLessThanOrEqual(220.5);
+  expect(uidInput.x).toBeGreaterThanOrEqual(uidLabel.x + uidLabel.width + 7.5);
+  expect(uidInput.x + uidInput.width).toBeLessThanOrEqual(
+    accountShell.x + accountShell.width + 0.5,
+  );
+
+  await app.press("id:nav-encyclopedia");
+  expect(app.shows("id:encyclopedia-search-label >> text:搜索资料")).toBe(true);
+  expect(app.shows("id:encyclopedia-search-field >> label:搜索资料")).toBe(true);
+  const search = app.layout("id:encyclopedia-search");
+  const encyclopediaShell = app.layout("id:launcher-page-shell");
+  if (!search || !encyclopediaShell) {
+    throw new Error("encyclopedia search layout missing at 760x600");
+  }
+  expect(search.width).toBeLessThanOrEqual(320.5);
+  expect(search.x + search.width).toBeLessThanOrEqual(
+    encyclopediaShell.x + encyclopediaShell.width + 0.5,
+  );
+}, 60000);
+
 windowsTest("opens a separate achievement tab from the launcher sidebar", async () => {
   const app = await open(".");
   await createUidSpace(app, "123450001");
@@ -1247,6 +1288,10 @@ windowsTest("opens a separate achievement tab from the launcher sidebar", async 
   expect(app.texts()).toContain("导入 UIAF");
   expect(app.texts()).not.toContain("读取 UIAF 文件");
   expect(app.texts()).not.toContain("读取 UIGF 文件");
+  expect(app.shows("id:uiaf-file-label >> text:UIAF 文件路径")).toBe(true);
+  expect(app.shows("id:uiaf-file-field >> label:UIAF 文件路径")).toBe(true);
+  expect(app.shows("id:achievement-search-label >> text:搜索成就")).toBe(true);
+  expect(app.shows("id:achievement-search-field >> label:搜索成就")).toBe(true);
 });
 
 windowsTest("opens achievement details from the achievement page and returns to its search state", async () => {
@@ -1765,6 +1810,10 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   // 预置仓库：夹具目录列出 .zip 资产，一键下载安装，独立开关默认开启。
   await app.press("id:plugins-empty-cta");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
+  expect(app.shows("id:plugins-url-label >> text:直链地址")).toBe(true);
+  expect(app.shows("id:plugins-url-field >> label:直链地址")).toBe(true);
+  expect(app.shows("id:plugins-local-label >> text:本地路径")).toBe(true);
+  expect(app.shows("id:plugins-local-field >> label:本地路径")).toBe(true);
   await app.waitUntil(() => app.shows("id:plugins-asset-0"));
   expect(app.texts()).toContain("FufuUnlockerIsland.zip");
   expect(app.texts()).toContain("FufuWrappedPlugin.zip");
@@ -2003,6 +2052,8 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   // Single recognized group with an existing UID: skip preview, back up, and import directly.
   await app.press("导入 UIGF 记录");
   expect(app.texts()).toContain("选择文件…");
+  expect(app.shows("id:uigf-file-label >> text:UIGF 文件路径")).toBe(true);
+  expect(app.shows("id:uigf-file-field >> label:UIGF 文件路径")).toBe(true);
   await app.type("uigf-file", "tests/data/uigf-v4.0-initial.json");
   await app.press("开始导入");
   await app.waitUntil(() =>
@@ -2027,6 +2078,8 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.shows("id:wish-detail-content")).toBe(false);
   await app.press("id:wish-detail-toggle");
   expect(app.shows("id:wish-detail-content")).toBe(true);
+  expect(app.shows("id:wish-search-label >> text:筛选抽卡明细")).toBe(true);
+  expect(app.shows("id:wish-search-field >> label:筛选抽卡明细")).toBe(true);
   expect(app.texts()).toContain("UID 123450541 的抽卡明细");
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
@@ -2450,6 +2503,14 @@ function contrastRatio(foreground: string, background: string): number {
   const b = channelLuminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
+
+test("shared focus ring is a 2px outline with a 1px offset in both themes", () => {
+  const ring = focusRing();
+  expect(ring.outlineWidth).toBe(2);
+  expect(ring.outlineOffset).toBe(1);
+  expect(ring.outlineStyle).toBe("solid");
+  expect([LIGHT.focusRing, DARK.focusRing]).toContain(ring.outlineColor);
+});
 
 test("light palette separates surface, paper, card and border planes without weakening text contrast", () => {
   expect(contrastRatio(LIGHT.card, LIGHT.paper)).toBeGreaterThanOrEqual(1.08);

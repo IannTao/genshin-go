@@ -1,17 +1,21 @@
 //! Owned roster list, character detail, artifact slots and preset editor.
 
-import { Input, Button as BaseButton } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import { Text, View, effect, reduceMotion, signal, untracked, type Signal, type ViewStyle } from "nsh";
 import {
   AlertBanner,
   Button,
   CardHeading,
+  CompactField,
   ConfirmDialog,
   EmptyState,
+  FormRow,
   Icon,
   PillBadge,
   SelectableButton,
+  TextInput,
   ToggleSwitch,
+  focusRing,
 } from "../design/components";
 import { ICON_CHEVRON_RIGHT } from "../design/icons";
 import {
@@ -59,9 +63,7 @@ import {
   Labeled,
   NoticeBanner,
   ProfileIcon,
-  focusRing,
   iconLabel,
-  inputStyle,
 } from "./parts";
 import type {
   ArtifactsSnapshot,
@@ -931,41 +933,46 @@ function AutomationPanelView(props: {
             />
           </View>
         </If>
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
+        <FormRow
+          label="场景编号"
+          testID={`${scene().inputTestId}-field`}
+          labelTestID={`${scene().inputTestId}-label`}
         >
-          <Input
-            testID={scene().inputTestId}
-            accessibilityLabel={scene().inputLabel}
-            placeholder={scene().inputPlaceholder}
-            value={props.sceneInput()}
-            onChange={({ value }) => props.sceneInput.set(value)}
-            style={inputStyle(220)}
-            focusStyle={{ borderColor: p().focusRing }}
-          />
-          <Button
-            testID={scene().addTestId}
-            label={scene().addLabel}
-            variant="secondary"
-            onPress={() => {
-              presetSceneAdd(props.presetId(), props.sceneInput())
-                .then((next) => {
-                  props.run(Promise.resolve(next));
-                  if (!next.detail?.presets.error) {
-                    props.sceneInput.set("");
-                  }
-                })
-                .catch(() => {});
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: SPACE_2,
             }}
-          />
-        </View>
+          >
+            <TextInput
+              testID={scene().inputTestId}
+              accessibilityLabel={scene().inputLabel}
+              placeholder={scene().inputPlaceholder}
+              value={props.sceneInput()}
+              onChange={({ value }) => props.sceneInput.set(value)}
+              style={{ width: 220, maxWidth: "100%" }}
+            />
+            <Button
+              testID={scene().addTestId}
+              label={scene().addLabel}
+              variant="secondary"
+              onPress={() => {
+                presetSceneAdd(props.presetId(), props.sceneInput())
+                  .then((next) => {
+                    props.run(Promise.resolve(next));
+                    if (!next.detail?.presets.error) {
+                      props.sceneInput.set("");
+                    }
+                  })
+                  .catch(() => {});
+              }}
+            />
+          </View>
+        </FormRow>
         <If when={scene().chips.length > 0}>
           <View
             style={{
@@ -1061,11 +1068,12 @@ function PresetEditorView(props: {
   return (
     <View testID="profile-preset-editor" style={panelStyle()}>
       <CardHeading>{editor().title}</CardHeading>
-      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-        <Text style={{ fontSize: CONTROL, color: p().ink }}>
-          {editor().nameLabel}
-        </Text>
-        <Input
+      <CompactField
+        label={editor().nameLabel}
+        testID={`${editor().nameTestId}-field`}
+        labelTestID={`${editor().nameTestId}-label`}
+      >
+        <TextInput
           testID={editor().nameTestId}
           accessibilityLabel={editor().nameLabel}
           placeholder={editor().namePlaceholder}
@@ -1074,10 +1082,9 @@ function PresetEditorView(props: {
             nameDraft.set(value);
             presetSetName(value);
           }}
-          style={inputStyle(360)}
-          focusStyle={{ borderColor: p().focusRing }}
+          style={{ width: 360, maxWidth: "100%" }}
         />
-      </View>
+      </CompactField>
       <Each of={editor().slots} key={(slot) => slot.slotKey}>
         {(slot) => (
           <View

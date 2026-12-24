@@ -3,7 +3,6 @@
 
 import type { JSX } from "nsh";
 import { Scroll, Text, View, effect, signal, windowSize } from "nsh";
-import { Input } from "nsh/base";
 import { NativeSettings, type SettingsSnapshot } from "genshin-go/native";
 import {
   AlertBanner,
@@ -17,6 +16,7 @@ import {
   PillBadge,
   ProgressBar,
   SegmentedControl,
+  TextInput,
   ToggleSwitch,
 } from "../design/components";
 import {
@@ -244,25 +244,13 @@ function SettingsInput(props: {
   onChange: (value: string) => void;
 }) {
   return (
-    <Input
+    <TextInput
       testID={props.testID}
       accessibilityLabel={props.label}
       placeholder={props.placeholder}
       value={props.value}
       onChange={({ value }) => props.onChange(value)}
-      style={{
-        width: 112,
-        height: 36,
-        paddingHorizontal: SPACE_3,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-        color: p().ink,
-        fontSize: CONTROL,
-        placeholderColor: p().mutedInk,
-      }}
-      focusStyle={{ borderColor: p().focusRing }}
+      style={{ width: 112 }}
     />
   );
 }

@@ -34,6 +34,8 @@ async function submitImportFile(app: App, uid: string) {
   } else {
     await app.press("id:wish-import-open");
   }
+  expect(app.shows("id:uigf-file-label >> text:UIGF 文件路径")).toBe(true);
+  expect(app.shows("id:uigf-file-field >> label:UIGF 文件路径")).toBe(true);
   await app.clear("uigf-file");
   await app.type("uigf-file", SOURCE_FILE);
   await app.press("id:wish-import-start");

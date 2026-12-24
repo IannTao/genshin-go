@@ -14,6 +14,7 @@ import {
   QuietLink,
   StatusDot,
   ToggleSwitch,
+  focusRing,
   type BadgeTone,
 } from "../design/components";
 import {
@@ -39,15 +40,6 @@ export interface HomePageProps {
   active: () => boolean;
   collapsed: boolean;
   onNavigate: (page: PageKey) => void;
-}
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
 }
 
 function toBadgeTone(tone: string): BadgeTone {

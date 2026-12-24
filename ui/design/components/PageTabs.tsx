@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { Tab, Tabs } from "nsh/base";
+import { focusRing } from "./internal";
 import { RADIUS_CONTROL, RADIUS_INDICATOR, SPACE_2, SPACE_3, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
 import { CONTROL } from "../typography";
@@ -41,12 +42,7 @@ export function PageTabs(props: {
                 borderRadius: RADIUS_CONTROL,
               }}
               hoverStyle={{ backgroundColor: p().control }}
-              focusVisibleStyle={{
-                outlineWidth: 2,
-                outlineColor: p().focusRing,
-                outlineStyle: "solid",
-                outlineOffset: 1,
-              }}
+              focusVisibleStyle={focusRing()}
             >
               <Text
                 style={{

@@ -3,7 +3,7 @@
 
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Image, Scroll, Text, View, effect, signal, windowSize } from "nsh";
-import { Button as BaseButton, Input } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import {
   NativeAccount,
   type AccountSnapshot,
@@ -21,13 +21,16 @@ import {
   ConfirmDialog,
   DisclosureSection,
   EmptyState,
+  FormRow,
   Hairline,
   Icon,
   IconButton,
   PageHeader,
   PillBadge,
   SelectableButton,
+  TextInput,
   ToggleSwitch,
+  focusRing,
   type BadgeTone,
 } from "../design/components";
 import {
@@ -92,15 +95,6 @@ function gameTone(tone: string): BadgeTone {
     default:
       return "neutral";
   }
-}
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
 }
 
 function qrUri(svg: string): string {
@@ -851,6 +845,16 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
             if (target) props.actions.deleteUidSpace(target);
           }}
         />
+        <FormRow label="游戏 UID" testID="game-uid-field" labelTestID="game-uid-label">
+          <TextInput
+            testID="game-uid"
+            accessibilityLabel="游戏 UID"
+            placeholder="9–10 位数字 UID"
+            value={uidDraft()}
+            onChange={({ value }) => uidDraft.set(value)}
+            style={{ width: 220, maxWidth: "100%" }}
+          />
+        </FormRow>
         <View
           style={{
             width: "100%",
@@ -859,26 +863,6 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
             alignItems: "flex-start",
           }}
         >
-          <Input
-            testID="game-uid"
-            accessibilityLabel="游戏 UID"
-            placeholder="9–10 位数字 UID"
-            value={uidDraft()}
-            onChange={({ value }) => uidDraft.set(value)}
-            style={{
-              width: 220,
-              height: 36,
-              paddingHorizontal: SPACE_3,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().card,
-              color: p().ink,
-              fontSize: CONTROL,
-              placeholderColor: p().mutedInk,
-            }}
-            focusStyle={{ borderColor: p().focusRing }}
-          />
           <Button
             testID="account-create-uid"
             label="创建 UID 数据空间"

@@ -1,18 +1,14 @@
 //! TSX plugin acquisition dialog: preset catalog, direct link and local ZIP.
 
 import { Scroll, Text, View } from "nsh";
-import { Input as BaseInput } from "nsh/base";
 import {
   AlertBanner,
   Button,
   ContentDialog,
+  FormRow,
+  TextInput,
 } from "../design/components";
-import {
-  RADIUS_CONTROL,
-  SPACE_1,
-  SPACE_2,
-  SPACE_3,
-} from "../design/spacing";
+import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CONTROL } from "../design/typography";
 import type { PluginsSnapshot } from "genshin-go/native";
@@ -47,24 +43,6 @@ function noticeTone(tone: string): Tone {
     default:
       return "neutral";
   }
-}
-
-function inputStyle() {
-  return {
-    width: "100%" as const,
-    maxWidth: 520,
-    height: 36,
-    minWidth: 0,
-    paddingHorizontal: SPACE_3,
-    borderRadius: RADIUS_CONTROL,
-    borderWidth: 1,
-    borderColor: p().border,
-    backgroundColor: p().card,
-    color: p().ink,
-    fontSize: CONTROL,
-    placeholderColor: p().mutedInk,
-    caretColor: p().ink,
-  };
 }
 
 export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
@@ -194,15 +172,20 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
             <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
               直链导入
             </Text>
-            <BaseInput
-              testID="plugins-url-input"
-              accessibilityLabel="插件压缩包 http(s) 直链"
-              placeholder="https://…/plugin.zip"
-              value={props.urlDraft()}
-              onChange={({ value }) => props.setUrlDraft(value)}
-              style={inputStyle()}
-              focusStyle={{ borderColor: p().focusRing }}
-            />
+            <FormRow
+              label="直链地址"
+              testID="plugins-url-field"
+              labelTestID="plugins-url-label"
+            >
+              <TextInput
+                testID="plugins-url-input"
+                accessibilityLabel="直链地址"
+                placeholder="https://…/plugin.zip"
+                value={props.urlDraft()}
+                onChange={({ value }) => props.setUrlDraft(value)}
+                style={{ maxWidth: 520 }}
+              />
+            </FormRow>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
               <Button
                 testID="plugins-url-install"
@@ -221,33 +204,38 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
             <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
               本地导入
             </Text>
-            <View
-              style={{
-                width: "100%",
-                minWidth: 0,
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: SPACE_2,
-              }}
+            <FormRow
+              label="本地路径"
+              testID="plugins-local-field"
+              labelTestID="plugins-local-label"
             >
-              <BaseInput
-                testID="plugins-local-input"
-                accessibilityLabel="本地插件压缩包路径"
-                placeholder="本地 .zip 压缩包路径"
-                value={props.localDraft()}
-                onChange={({ value }) => props.setLocalDraft(value)}
-                style={{ ...inputStyle(), flex: 1, minWidth: 160 }}
-                focusStyle={{ borderColor: p().focusRing }}
-              />
-              <Button
-                testID="plugins-local-pick"
-                label="选择 ZIP 文件"
-                variant="secondary"
-                disabled={props.snapshot().acquireBusy}
-                onPress={props.actions.pickLocal}
-              />
-            </View>
+              <View
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: SPACE_2,
+                }}
+              >
+                <TextInput
+                  testID="plugins-local-input"
+                  accessibilityLabel="本地路径"
+                  placeholder="本地 .zip 压缩包路径"
+                  value={props.localDraft()}
+                  onChange={({ value }) => props.setLocalDraft(value)}
+                  style={{ flex: 1, minWidth: 160, maxWidth: 520 }}
+                />
+                <Button
+                  testID="plugins-local-pick"
+                  label="选择 ZIP 文件"
+                  variant="secondary"
+                  disabled={props.snapshot().acquireBusy}
+                  onPress={props.actions.pickLocal}
+                />
+              </View>
+            </FormRow>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
               <Button
                 testID="plugins-local-install"

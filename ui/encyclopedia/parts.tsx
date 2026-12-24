@@ -8,6 +8,7 @@ import {
   CardHeading,
   FilterChip,
   RarityIcon,
+  focusRing,
 } from "../design/components";
 import {
   ICON_ALERT_TRIANGLE,
@@ -32,15 +33,6 @@ import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { loadEncyclopediaIcon } from "./bridge";
 import type { ChipRef, EncyclopediaCategoryKey, LinkRef } from "./types";
-
-export function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
-}
 
 export function motionMs(ms: number): number {
   return reduceMotion() ? 0 : ms;

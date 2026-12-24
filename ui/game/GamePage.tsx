@@ -2,7 +2,6 @@
 
 import type { Signal } from "nsh";
 import { Scroll, Text, View, signal, windowSize } from "nsh";
-import { Input } from "nsh/base";
 import { NativeHomeGame, type HomeGameSnapshot } from "genshin-go/native";
 import {
   AlertBanner,
@@ -18,6 +17,7 @@ import {
   PillBadge,
   ProgressBar,
   SelectableButton,
+  TextInput,
 } from "../design/components";
 import {
   CONTENT_MAX_WIDTH,
@@ -1101,27 +1101,18 @@ function DirectoryCard(props: {
               onPress={() => props.apply(NativeHomeGame.pickGameDirectory())}
             />
           </View>
-          <FormRow label="目录路径">
-            <Input
+          <FormRow
+            label="目录路径"
+            testID="game-directory-field"
+            labelTestID="game-directory-label"
+          >
+            <TextInput
               testID="game-directory"
-              accessibilityLabel="游戏目录"
+              accessibilityLabel="目录路径"
               placeholder="游戏目录（含 YuanShen.exe）"
               value={props.manualDir()}
               onChange={({ value }) => props.manualDir.set(value)}
-              style={{
-                width: 520,
-                maxWidth: "100%",
-                height: 36,
-                paddingHorizontal: SPACE_3,
-                borderRadius: RADIUS_CONTROL,
-                borderWidth: 1,
-                borderColor: p().border,
-                backgroundColor: p().card,
-                color: p().ink,
-                fontSize: CONTROL,
-                placeholderColor: p().mutedInk,
-              }}
-              focusStyle={{ borderColor: p().focusRing }}
+              style={{ maxWidth: 520 }}
             />
           </FormRow>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>

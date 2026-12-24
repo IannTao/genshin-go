@@ -14,6 +14,7 @@ import {
   Icon,
   IconButton,
   StatusDot,
+  focusRing,
 } from "../design/components";
 import {
   ICON_CHEVRON_DOWN,
@@ -87,15 +88,6 @@ function asTone(tone: string): Tone {
     default:
       return "neutral";
   }
-}
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
 }
 
 function TopBar(props: {

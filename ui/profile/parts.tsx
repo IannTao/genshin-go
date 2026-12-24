@@ -4,26 +4,11 @@ import type { JSX } from "nsh";
 import { Text, View, effect, signal } from "nsh";
 import { AlertBanner, Button, RarityIcon } from "../design/components";
 import { ICON_LAYERS, ICON_USER } from "../design/icons";
-import {
-  LABEL_SPINE,
-  RADIUS_CONTROL,
-  SPACE_1,
-  SPACE_2,
-  SPACE_3,
-} from "../design/spacing";
+import { LABEL_SPINE, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import { loadProfileIcon } from "./bridge";
 import type { IconRef, ProfileNotice } from "./types";
-
-export function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
-}
 
 export function alertTone(tone: string): Tone {
   switch (tone) {
@@ -216,17 +201,3 @@ export function PropertyLine(props: {
   );
 }
 
-export function inputStyle(width: number) {
-  return {
-    width,
-    height: 36,
-    paddingHorizontal: SPACE_3,
-    borderRadius: RADIUS_CONTROL,
-    borderWidth: 1,
-    borderColor: p().border,
-    backgroundColor: p().card,
-    color: p().ink,
-    fontSize: CONTROL,
-    placeholderColor: p().mutedInk,
-  };
-}

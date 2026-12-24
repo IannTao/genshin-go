@@ -12,7 +12,7 @@ import {
   signal,
   windowSize,
 } from "nsh";
-import { Button as BaseButton, Input as BaseInput, Tooltip } from "nsh/base";
+import { Button as BaseButton, Tooltip } from "nsh/base";
 import {
   NativePlugins,
   type InstalledPluginSnapshot,
@@ -28,7 +28,9 @@ import {
   Icon,
   PageHeader,
   PillBadge,
+  TextInput,
   ToggleSwitch,
+  focusRing,
 } from "../design/components";
 import {
   ICON_CHEVRON_DOWN,
@@ -83,15 +85,6 @@ function noticeTone(tone: string): Tone {
     default:
       return "neutral";
   }
-}
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
 }
 
 function tooltipFor(text: string) {
@@ -356,7 +349,7 @@ function NumericSetting(props: {
 }) {
   const draft = signal(props.entry().value);
   return (
-    <BaseInput
+    <TextInput
       testID={`plugin-setting-input-${props.dir}-${props.index}`}
       accessibilityLabel={settingLabel(props.entry())}
       placeholder={props.integer ? "整数" : "数值"}
@@ -369,21 +362,8 @@ function NumericSetting(props: {
           props.onCommit(next);
         }
       }}
-      style={{
-        width: 68,
-        height: 26,
-        minWidth: 0,
-        paddingHorizontal: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-        color: p().ink,
-        fontSize: BODY,
-        placeholderColor: p().mutedInk,
-        caretColor: p().ink,
-      }}
-      focusStyle={{ borderColor: p().focusRing }}
+      dense
+      style={{ width: 68 }}
     />
   );
 }
@@ -397,7 +377,7 @@ function TextSetting(props: {
 }) {
   const draft = signal(props.entry().value);
   return (
-    <BaseInput
+    <TextInput
       testID={`plugin-setting-input-${props.dir}-${props.index}`}
       accessibilityLabel={settingLabel(props.entry())}
       placeholder={props.placeholder()}
@@ -406,21 +386,8 @@ function TextSetting(props: {
         draft.set(value);
         props.onCommit(value);
       }}
-      style={{
-        width: 96,
-        height: 26,
-        minWidth: 0,
-        paddingHorizontal: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-        color: p().ink,
-        fontSize: BODY,
-        placeholderColor: p().mutedInk,
-        caretColor: p().ink,
-      }}
-      focusStyle={{ borderColor: p().focusRing }}
+      dense
+      style={{ width: 96 }}
     />
   );
 }
