@@ -52,7 +52,7 @@
 | 6 | `gate.mjs`（audit → fmt → clippy → nextest/test → doctest → deny → machete） | **不适合** | 本仓库验收脚本的严格子集：不跑 `nsh check` / `nsh test`、不跑资料包与 Issue 脚本测试、不做零宽字符与文档链接检查，还用未安装的 `nextest` 与 `--all-features` | 不引入 |
 | 7 | `references/build-and-cache.md` | **部分适合** | `Swatinem/rust-cache@v2` 正好补上 Windows CI 缺失的缓存；`mold` / `lld` 与 Windows MSVC 无关；`kache` / `cargo-steward` 未在 Windows 验证 | 只取 CI 缓存一条 |
 | 8 | `references/fast-iteration.md` | **不适合** | `blaze` 明确不支持 Windows，`relax` 仅 Linux/macOS，`cranelift` 需 nightly；`nextest` / `bacon` 与本仓库 `cargo test --locked --lib` + `nsh test` 的工作流不接 | 不引入 |
-| 9 | `references/idiomatic-and-lints.md` + `assets/clippy.toml` / `lints.toml` | **部分适合** | `max-fn-params-bools = 0` 是本仓库缺的唯一旋钮（对应 33 处 raw bool 形参）；`allow-unwrap-in-tests` 反而会**放松**现有零 `unwrap` 纪律；`lints.toml` 已被 `[workspace.lints]` 覆盖且更弱 | 只评估 `max-fn-params-bools`，其余不取 |
+| 9 | `references/idiomatic-and-lints.md` + `assets/clippy.toml` / `lints.toml` | **部分适合** | `max-fn-params-bools = 0` 经全量实测命中 95 处（71 处生产），已决定不启用；`allow-unwrap-in-tests` 反而会**放松**现有零 `unwrap` 纪律；`lints.toml` 已被 `[workspace.lints]` 覆盖且更弱 | 不启用 `max-fn-params-bools`（见 [评估](clippy-max-fn-params-bools.md)），其余不取 |
 | 10 | `references/agent-pitfalls.md` | **适合（仅当改写）** | borrow-first、`let _ =` 丢弃可失败 I/O、`thiserror` / `anyhow` 分层、覆盖错误分支——5 条都是判断性纪律，与 `CODING_STANDARDS.md` 的定位一致 | 5 条并入 `CODING_STANDARDS.md` |
 | 11 | `references/crate-stack.md` | **不适合** | `anomalyco/rune` 是 NSH 的替代方案；`axum` / `thiserror 2` 与仓库现状（`reqwest 0.13`、`thiserror 1.0.36`、无 `axum`）不一致，只制造换栈冲动 | 不引入 |
 | 12 | `references/porting-to-rust.md`（`fast-anything` / `rust-anything`） | **不适合** | 本项目已是 Rust，没有待迁移的非 Rust 主体；两个工具都要全局 npm/cargo 安装 | 不引入 |
@@ -178,7 +178,7 @@
 |---|---|---|---|
 | `audit` 的 `UNPINNED_GIT_DEP`、`TOKIO_FULL_IN_LIB`、`SILENT_ERROR_DROP`、`BLOCKING_IN_ASYNC_FILE` | 4 条规则名与判定口径 | `CODING_STANDARDS.md` 的「Rust 模块与接口」或后续 `check-static.ps1` 守卫 | 本仓库无等价物；后两条当前几乎全为误报，更适合作为人评审时的提问（「这个 `let _ =` 是 Drop 清理还是数据丢失路径？」「这个文件里的 `std::fs` 在 `async fn` 里吗？」），而不是正则门禁 |
 | `agent-pitfalls.md` 的 5 条 | borrow-first、async 内不阻塞、`thiserror`/`anyhow` 分层、禁 `Box<dyn Error>` 公开 API、错误分支测试 | `CODING_STANDARDS.md`「Rust 模块与接口」新增小节 | 属于「clippy 无法替代的判断性标准」，与该文件定位完全一致 |
-| `assets/clippy.toml` 的 1 个键 | `max-fn-params-bools = 0` | 新建根 `clippy.toml`（独立工单，需先跑一次全量 clippy 评估 33 处 bool 形参的改造成本）；**不要**同时抄 `allow-unwrap-in-tests` / `allow-expect-in-tests` | 是唯一能补上现有 `[workspace.lints]` 的机械缺口；但会一次性产生大量告警，必须单独立项 |
+| `assets/clippy.toml` 的 1 个键 | `max-fn-params-bools = 0` | 2026-12-25 完成全量评估后决定**不启用**：实测 95 处 / 54 个文件（71 处生产代码），见 [clippy-max-fn-params-bools.md](clippy-max-fn-params-bools.md)；不新建根 `clippy.toml`，**不要**同时抄 `allow-unwrap-in-tests` / `allow-expect-in-tests` | 全量实测显示绝大多数为单 bool setter/开关/谓词，默认阈值 3 已覆盖多 bool 超限；保持现状 |
 
 - **worker 怎么用**：`CODING_STANDARDS.md` 在 `code-review` 阶段被读取（`AGENTS.md` 已指定）；`clippy.toml` 由编译器自动生效，无需任何 skill 加载。
 

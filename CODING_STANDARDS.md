@@ -28,7 +28,7 @@
 - **`SILENT_ERROR_DROP`**：这个 `let _ =` 是 Drop 中的尽力清理，还是吞掉了可失败的数据路径？若是后者，错误去了哪里？
 - **`BLOCKING_IN_ASYNC_FILE`**：被 `async fn` 触达的 `std::fs` 或阻塞等待，是否该改用异步 API 或 `spawn_blocking`？
 
-根 `clippy.toml` 的 `max-fn-params-bools` 暂不启用；启用前需按 Issue [#133](https://github.com/IannTao/genshin-go/issues/133) 评估全量 clippy 受影响的 bool 形参处数与改造量。
+根 `clippy.toml` 不启用 `max-fn-params-bools = 0`：按 [Issue #133 评估](docs/agents/clippy-max-fn-params-bools.md) 实测全量 clippy 命中 95 处 / 54 个文件（其中 71 处生产代码，63 处为单 bool 形参）；继续依赖 `pedantic = "warn"` 下的 Clippy 默认阈值 3。若出现超过 3 个 bool 形参的函数或多 bool 标志位扩散，先评估 `max-fn-params-bools = 1`（13 处多 bool 位置）而不是直接启用 0；无论何时都不采纳 `allow-unwrap-in-tests` / `allow-expect-in-tests`。
 
 ## TSX 界面、原生桥接与测试
 
