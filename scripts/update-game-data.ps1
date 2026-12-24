@@ -56,7 +56,7 @@ $script:ReleasePacks = @(
     [pscustomobject]@{
         Tag = 'genshin-db'
         Publisher = 'publish-encyclopedia-v3.ps1'
-        Assets = @('encyclopedia-v3.json', 'encyclopedia-v3.json.deflate')
+        Assets = @('encyclopedia-v3.json', 'encyclopedia-v3.json.deflate', 'official-icon-overrides.json')
     }
     [pscustomobject]@{
         Tag = 'game-data'
@@ -485,6 +485,86 @@ function Get-LocalAssetHashes {
     return $hashes
 }
 
+function Invoke-IconOverrideRefresh {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Repository,
+        [scriptblock]$Runner = $null
+    )
+
+    $scriptPath = Join-Path $Repository 'scripts' 'refresh-official-icon-overrides.mjs'
+    Write-Host '刷新官方图标覆盖表（HoYoWiki；失败时保留现有已验证覆盖项）...'
+    $result = if ($null -eq $Runner) {
+        $node = Get-Command node -ErrorAction SilentlyContinue
+        if ($null -eq $node) {
+            [pscustomobject]@{ ExitCode = 127; Lines = @('未找到 node') }
+        } elseif (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+            [pscustomobject]@{ ExitCode = 127; Lines = @("找不到刷新脚本：$scriptPath") }
+        } else {
+            $PSNativeCommandUseErrorActionPreference = $false
+            try {
+                $lines = @(& $node.Source $scriptPath 2>&1 | ForEach-Object { [string]$_ })
+                $exitCode = $LASTEXITCODE
+            } catch {
+                $lines = @($_.Exception.Message)
+                $exitCode = 1
+            }
+            [pscustomobject]@{ ExitCode = $exitCode; Lines = $lines }
+        }
+    } else {
+        & $Runner $scriptPath
+    }
+    if ($null -eq $result) {
+        Write-Warning '官方图标覆盖表刷新未返回结果，保留现有 assets/official-icon-overrides.json'
+        return $false
+    }
+    $lines = @($result.Lines | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ([int]$result.ExitCode -ne 0) {
+        $detail = if ($lines.Count -gt 0) { $lines -join ' | ' } else { '无输出' }
+        Write-Warning "官方图标覆盖表刷新失败（退出码 $($result.ExitCode)），保留现有 assets/official-icon-overrides.json：$detail"
+        return $false
+    }
+    foreach ($line in $lines) {
+        Write-Host "  [icon-overrides] $line"
+    }
+    return $true
+}
+
+function Publish-DataCommit {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Repository
+    )
+
+    $pushed = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        & git -C $Repository fetch origin main
+        if ($LASTEXITCODE -ne 0) {
+            throw "git fetch origin main 失败（退出码 $LASTEXITCODE）"
+        }
+        & git -C $Repository rebase FETCH_HEAD
+        if ($LASTEXITCODE -ne 0) {
+            & git -C $Repository rebase --abort *> $null
+            throw '数据提交 rebase 到 origin/main 时发生冲突：已中止 rebase，请人工合并后重跑'
+        }
+        & git -C $Repository push origin HEAD:main
+        if ($LASTEXITCODE -eq 0) {
+            $pushed = $true
+            Write-Host "已推送数据提交到 origin/main（第 $attempt 次尝试）。"
+            break
+        }
+        if ($attempt -lt 3) {
+            Write-Host "推送 origin/main 失败（退出码 $LASTEXITCODE），5 秒后重试..."
+            Start-Sleep -Seconds 5
+        }
+    }
+    if (-not $pushed) {
+        throw '推送数据提交到 origin/main 失败（已重试 3 次）'
+    }
+}
+
 function ConvertFrom-ReleaseAssetsJson {
     [CmdletBinding()]
     param(
@@ -863,6 +943,9 @@ function Invoke-SelfTest {
         $localHashes = Get-LocalAssetHashes -AssetsDirectory $fakeAssetsDir -Names $allAssetNames
         $encyclopediaPack = $script:ReleasePacks | Where-Object { $_.Tag -eq 'genshin-db' }
         $gameDataPack = $script:ReleasePacks | Where-Object { $_.Tag -eq 'game-data' }
+        if (-not ($encyclopediaPack.Assets -contains 'official-icon-overrides.json')) {
+            throw '自测失败：genshin-db 发布包应包含 official-icon-overrides.json 覆盖表资产'
+        }
 
         $consistentRemote = @{}
         foreach ($name in $allAssetNames) { $consistentRemote[$name] = $localHashes[$name] }
@@ -966,12 +1049,27 @@ function Invoke-SelfTest {
             $verifyMessage -notmatch 'game-data-v2\.json\.deflate 缺失') {
             throw "自测失败：发布后复核不一致应明确报错，实际：$verifyMessage"
         }
+
+        $refreshSuccess = {
+            param($scriptPath)
+            [pscustomobject]@{ ExitCode = 0; Lines = @("wrote $scriptPath", 'changes added=2 updated=0 retained=10 removed=0') }
+        }.GetNewClosure()
+        if (-not (Invoke-IconOverrideRefresh -Repository $work -Runner $refreshSuccess)) {
+            throw '自测失败：图标覆盖表刷新成功时应返回 true'
+        }
+        $refreshFailure = {
+            param($scriptPath)
+            [pscustomobject]@{ ExitCode = 2; Lines = @('模拟 wiki 网络失败') }
+        }.GetNewClosure()
+        if (Invoke-IconOverrideRefresh -Repository $work -Runner $refreshFailure) {
+            throw '自测失败：图标覆盖表刷新失败时应返回 false 而不是中止日更'
+        }
     } finally {
         if (Test-Path -LiteralPath $work) {
             Remove-Item -LiteralPath $work -Recurse -Force
         }
     }
-    Write-Host '自测通过：sourceRevision 解析、资产头部读取、gameVersion 自动识别、上游变更比较、Release 资产核对与自动发布编排（离线 stub）。'
+    Write-Host '自测通过：sourceRevision 解析、资产头部读取、gameVersion 自动识别、上游变更比较、Release 资产核对与自动发布编排、官方图标覆盖表刷新失败告警（离线 stub）。'
 }
 
 if ($SelfTest) {
@@ -1024,6 +1122,48 @@ if ($changedRows.Count -eq 0) {
     if ($NoPush) {
         Write-Host '已指定 -NoPush：跳过 Release 资产核对与发布。'
         return
+    }
+    $overridePath = Join-Path $repository 'assets' 'official-icon-overrides.json'
+    $overrideBefore = if (Test-Path -LiteralPath $overridePath -PathType Leaf) {
+        Get-Sha256Hex $overridePath
+    } else {
+        ''
+    }
+    $refreshSucceeded = Invoke-IconOverrideRefresh -Repository $repository
+    $overrideAfter = if (Test-Path -LiteralPath $overridePath -PathType Leaf) {
+        Get-Sha256Hex $overridePath
+    } else {
+        ''
+    }
+    if (-not $refreshSucceeded) {
+        Write-Host '官方图标覆盖表刷新失败：保留现有 assets/official-icon-overrides.json，继续核对 Release 资产。'
+    }
+    if ([string]::IsNullOrWhiteSpace($overrideAfter) -or $overrideBefore -eq $overrideAfter) {
+        Write-Host '官方图标覆盖表无变化：不创建提交。'
+    } else {
+        $overrideBytes = (Get-Item -LiteralPath $overridePath).Length
+        $commitDate = [DateTime]::UtcNow.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        $title = "chore(data): 刷新官方图标覆盖表（$commitDate）"
+        $message = $title + "`n`n每日官方图标覆盖表刷新：`n" +
+            "- assets/official-icon-overrides.json: $overrideBytes 字节，SHA-256 $overrideAfter`n"
+        $messageFile = Join-Path ([IO.Path]::GetTempPath()) ('genshin-go-icon-overrides-' + [guid]::NewGuid().ToString('N') + '.txt')
+        try {
+            [IO.File]::WriteAllText($messageFile, $message, [Text.UTF8Encoding]::new($false))
+            & git -C $repository add -- 'assets/official-icon-overrides.json'
+            if ($LASTEXITCODE -ne 0) {
+                throw "git add 官方图标覆盖表失败（退出码 $LASTEXITCODE）"
+            }
+            & git -C $repository -c 'user.name=github-actions[bot]' `
+                -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' `
+                commit -F $messageFile
+            if ($LASTEXITCODE -ne 0) {
+                throw "git commit 官方图标覆盖表失败（退出码 $LASTEXITCODE）"
+            }
+            Write-Host "已创建提交：$title"
+        } finally {
+            Remove-Item -LiteralPath $messageFile -Force -ErrorAction SilentlyContinue
+        }
+        Publish-DataCommit -Repository $repository
     }
     Sync-ReleaseAssets -Repository $repository
     return
@@ -1166,8 +1306,32 @@ try {
     foreach ($name in $artifactNames) {
         Copy-Item -LiteralPath (Join-Path $dist $name) -Destination (Join-Path $assetsDirectory $name) -Force
     }
+    $overrideRelative = 'assets/official-icon-overrides.json'
+    $overridePath = Join-Path $assetsDirectory 'official-icon-overrides.json'
+    $overrideBefore = if (Test-Path -LiteralPath $overridePath -PathType Leaf) {
+        Get-Sha256Hex $overridePath
+    } else {
+        ''
+    }
+    $refreshSucceeded = Invoke-IconOverrideRefresh -Repository $repository
+    $overrideAfter = if (Test-Path -LiteralPath $overridePath -PathType Leaf) {
+        Get-Sha256Hex $overridePath
+    } else {
+        ''
+    }
+    if (-not $refreshSucceeded) {
+        Write-Host '官方图标覆盖表刷新失败：保留现有覆盖项，继续生成提交流程。'
+    }
+    $overrideChanged = -not [string]::IsNullOrWhiteSpace($overrideAfter) -and $overrideBefore -ne $overrideAfter
+    if ($overrideChanged) {
+        Write-Host "  官方图标覆盖表已刷新：$((Get-Item -LiteralPath $overridePath).Length) 字节，SHA-256 $overrideAfter"
+    }
     $assetRelative = @($artifactNames | ForEach-Object { "assets/$_" })
-    $diffArgs = @('-C', $repository, 'diff', '--quiet', '--') + $assetRelative
+    $trackedRelative = @($assetRelative)
+    if (Test-Path -LiteralPath $overridePath -PathType Leaf) {
+        $trackedRelative += $overrideRelative
+    }
+    $diffArgs = @('-C', $repository, 'diff', '--quiet', '--') + $trackedRelative
     & git @diffArgs
     $diffCode = $LASTEXITCODE
     if ($diffCode -eq 0) {
@@ -1201,11 +1365,14 @@ try {
     foreach ($artifact in $artifactSummary) {
         $messageLines += "- $($artifact.Name): $($artifact.Bytes) 字节，SHA-256 $($artifact.Sha256)"
     }
+    if ($overrideChanged) {
+        $messageLines += "- official-icon-overrides.json: $((Get-Item -LiteralPath $overridePath).Length) 字节，SHA-256 $overrideAfter（官方图标覆盖表刷新）"
+    }
     $message = $title + "`n`n" + ($messageLines -join "`n") + "`n"
     $messageFile = Join-Path $workRoot 'commit-message.txt'
     [IO.File]::WriteAllText($messageFile, $message, [Text.UTF8Encoding]::new($false))
 
-    $addArgs = @('-C', $repository, 'add', '--') + $assetRelative
+    $addArgs = @('-C', $repository, 'add', '--') + $trackedRelative
     & git @addArgs
     if ($LASTEXITCODE -ne 0) {
         throw "git add 失败（退出码 $LASTEXITCODE）"
@@ -1223,31 +1390,7 @@ try {
         return
     }
 
-    $pushed = $false
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        & git -C $repository fetch origin main
-        if ($LASTEXITCODE -ne 0) {
-            throw "git fetch origin main 失败（退出码 $LASTEXITCODE）"
-        }
-        & git -C $repository rebase FETCH_HEAD
-        if ($LASTEXITCODE -ne 0) {
-            & git -C $repository rebase --abort *> $null
-            throw '数据提交 rebase 到 origin/main 时发生冲突：已中止 rebase，请人工合并后重跑'
-        }
-        & git -C $repository push origin HEAD:main
-        if ($LASTEXITCODE -eq 0) {
-            $pushed = $true
-            Write-Host "已推送数据提交到 origin/main（第 $attempt 次尝试）。"
-            break
-        }
-        if ($attempt -lt 3) {
-            Write-Host "推送 origin/main 失败（退出码 $LASTEXITCODE），5 秒后重试..."
-            Start-Sleep -Seconds 5
-        }
-    }
-    if (-not $pushed) {
-        throw '推送数据提交到 origin/main 失败（已重试 3 次）'
-    }
+    Publish-DataCommit -Repository $repository
 
     Sync-ReleaseAssets -Repository $repository
 } finally {

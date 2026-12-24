@@ -28,6 +28,15 @@ jobs:
         with:
           # 独立于 windows-checks / app-release，避免日更生成构建占用检查缓存额度。
           shared-key: update-game-data
+      - name: Check Node.js for icon override refresh
+        shell: pwsh
+        run: |
+          $node = Get-Command node -ErrorAction SilentlyContinue
+          if ($null -eq $node) {
+            Write-Warning '未找到 Node.js：update-game-data.ps1 将跳过官方图标覆盖表刷新并保留现有覆盖表，不中止日更。'
+            exit 0
+          }
+          node --version
       - name: Update game data from upstream and publish releases
         shell: pwsh
         env:

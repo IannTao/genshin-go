@@ -31,8 +31,9 @@
 - 仅接受 `https` 且主机属于 `mihoyo.com`、`hoyoverse.com`、`hoyolab.com`、`yuanshen.com` 及其子域的地址；重定向直接视为失败。未设置 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` 时使用该生产白名单；设置为 `http(s)://127.0.0.1:端口`（或 `localhost` / `::1`）时改为只允许该回环源；设置为空、`off`、`none` 或无效值时完全禁用图片请求，供离线测试静默回退占位图标。
 - 成功响应需通过 PNG/JPEG/GIF/WebP 容器与尺寸校验，随后写入 `<应用数据目录>/image-cache/objects/`；`<应用数据目录>/image-cache/index.json` 记录来源 URL、字节数与最近访问时间，重复访问直接命中磁盘缓存。
 - 资料包中的 `iconUrl` 优先；缺失时，共享图标解析 `crates/workbench/src/item_icon.rs` 按强类型 `iconName` 推导官方 game-record CDN 地址——角色使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/<iconName>.png`，武器、圣遗物与材料使用 `https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/<iconName>.png`。圣遗物单件图标按 `UI_RelicIcon_<setId>_<slot>` 推导（花 `4`、羽 `2`、沙 `5`、杯 `1`、冠 `3`；若数据包提供 `flowerIconUrl` 等单件字段则优先使用）。推导仅接受字母、数字与下划线组成的资源名，未映射分类或非法名称继续回退占位图标。
-- game-record CDN 的素材大约停留在 3.7 版本（4.0 起角色、武器、圣遗物与部分材料返回 404）。对这些缺失资产，`assets/official-icon-overrides.json` 按 GOOD 键提供官方 HoYoWiki（`wiki.hoyolab.com` 的 `sg-wiki-api.hoyolab.com` 人物志/装备图鉴/物产志/生物志条目）图标地址；这些地址只落在既有白名单内的 `hoyoverse.com`（`upload-static` / `act-webstatic` / `act-upload`）与 `hoyolab.com`（`bbs`）子域，没有放宽白名单。覆盖表只保存缺失项；较旧资产仍优先使用 game-record CDN。`scripts/refresh-official-icon-overrides.mjs` 可重新生成并核对映射，回归测试验证键均存在、地址均为白名单 HTTPS 图片、旧 CDN 可用项不改变，以及 4.0+ 角色/武器/圣遗物单件/材料（含不同品质料理）解析正确。
-- 已记录但官方两处 CDN 均未收录的条目：3 个剧情武器「一心传」名刀（`UI_EquipIcon_Sword_Youtou*`）；祭火/祭水/祭雷/祭冰/祭风系列仅冠部的 4 件缺失槽位与 2 套未上线套装（`GlacierAndSnowfield`、`PrayersToTheFirmament`）；以及非背包类材料条目（名片、七圣召唤卡面、头像框、摆设图纸、合成测试/任务/活动代币等 4800 个键）保持占位并记录日志，不影响可持有物品。材料中 10 条上游 `iconName` 为空的条目同样保持占位。
+- game-record CDN 的素材大约停留在 3.7 版本（4.0 起角色、武器、圣遗物与部分材料返回 404）。对这些缺失资产，`assets/official-icon-overrides.json` 按 GOOD 键提供官方 HoYoWiki（`wiki.hoyolab.com` 的 `sg-wiki-api.hoyolab.com` 人物志/装备图鉴/物产志/生物志条目）图标地址；这些地址只落在既有白名单内的 `hoyoverse.com`（`upload-static` / `act-webstatic` / `act-upload`）与 `hoyolab.com`（`bbs`）子域，没有放宽白名单。覆盖表只保存缺失项；较旧资产仍优先使用 game-record CDN。`scripts/refresh-official-icon-overrides.mjs` 可重新生成并核对映射，回归测试验证键均存在、地址均为白名单 HTTPS 图片、旧 CDN 可用项不改变，以及 4.0+ 角色/武器/圣遗物单件/材料（含不同品质料理）解析正确。该脚本在每日 `update-game-data` 流程中自动运行：仅新增缺失项或更新经 `HEAD` 实测 `200 image/*` 的新地址；刷新失败或单条暂未命中时保留既有已验证覆盖项，并输出明确的失败原因与缺口统计。
+- 覆盖表位于 `crates/workbench/src/item_icon.rs` 的编译期内嵌资源（`include_str!("../../../assets/official-icon-overrides.json")`），随应用构建与安装包分发；`genshin-db` 资料包 Release 同时发布同名 `official-icon-overrides.json` 版本化资产供分发与核对，在线自动更新仍只拉取 `encyclopedia-v3.json` 及其 deflate 基线以保持既有热更新协议；已安装的旧客户端需升级应用版本获得新覆盖表（不改变既有版本号规则）。
+- 已记录但官方两处 CDN 均未收录的条目：7.3 新武器「炎烈狮牙」（`BlazingLionfang`，HoYoWiki 尚未收录）；3 个剧情武器「一心传」名刀（`UI_EquipIcon_Sword_Youtou*`）；祭火/祭水/祭雷/祭冰/祭风系列仅冠部的 4 件缺失槽位与 2 套未上线套装（`GlacierAndSnowfield`、`PrayersToTheFirmament`）；以及非背包类材料条目（名片、七圣召唤卡面、头像框、摆设图纸、合成测试/任务/活动代币与部分尚未收录的消耗品/食谱等，约 4800 个键）保持占位并记录日志，不影响可持有物品。材料中 10 条上游 `iconName` 为空的条目同样保持占位。7.3 新增的 `Anastasya`、`Danica`、`TorrentsOfSpring`、`Silverdawn`、`EpochalAdvent`、`EmpyreanSojourn` 及 HoYoWiki 已收录的新材料均已写入覆盖表。
 - 容量上限支持 `128 MB / 256 MB（默认）/ 512 MB / 1 GB`，随索引持久化。写入或调低上限导致超限时按最近访问时间淘汰最久未访问的图片，直到总占用回到上限以内。
 - 非白名单、非 HTTPS、网络错误、超时、非图片或损坏响应、缓存写入失败时回退固定尺寸的中性 Lucide/内置 SVG 占位图标，并在应用日志记录图片地址与失败原因；加载中与离线缓存命中分别显示占位与磁盘缓存图片，不阻塞界面或改变卡片/行高。
 
@@ -64,18 +65,18 @@ cargo run --release -p genshin-data-gen -- verify `
 
 `dist/` 中的 `encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate` 复制到 `assets/` 后提交；`game-data-v2.json` 及其 deflate 同样提交。`pack` 生成的四个产物不再需要额外的 PowerShell 压缩步骤。
 
-上游 AnimeGameData、Snap.Metadata 与 genshin-db 的每日自动检查、`assets/` 提交与版本化 Release 资产发布由 `.github/workflows/update-game-data.yml`（每天 18:00 Asia/Shanghai，含手动触发）与 `scripts/update-game-data.ps1` 负责，规则与手动触发方式见 [genshin-data-repository.md](genshin-data-repository.md)。
+上游 AnimeGameData、Snap.Metadata 与 genshin-db 的每日自动检查、`assets/` 提交与版本化 Release 资产发布由 `.github/workflows/update-game-data.yml`（每天 18:00 Asia/Shanghai，含手动触发）与 `scripts/update-game-data.ps1` 负责：上游有更新时生成并提交四个数据产物后自动调用 `scripts/refresh-official-icon-overrides.mjs` 刷新 `assets/official-icon-overrides.json` 并随数据提交一并推送；上游无更新时也尝试每日刷新覆盖表，仅在有变化时创建 `chore(data): 刷新官方图标覆盖表` 提交。刷新失败、缺少 Node.js 或个别条目暂未命中只输出明确告警并保留现有已验证覆盖项，不会让每日任务硬失败。规则与手动触发方式见 [genshin-data-repository.md](genshin-data-repository.md)。
 
 ## 发布（当前 v3）
 
-`genshin-db` 是一个固定标签的 GitHub Release；当前运行时资料包按 `tag = genshin-db`、`asset = encyclopedia-v3.json`（及 `.deflate`）发布。旧 `encyclopedia.json` 保留。发布脚本先调用生成器复验整套打包产物，再上传版本化资产：
+`genshin-db` 是一个固定标签的 GitHub Release；当前运行时资料包按 `tag = genshin-db`、`asset = encyclopedia-v3.json`（及 `.deflate`）发布，并同时发布 `official-icon-overrides.json` 覆盖表资产。旧 `encyclopedia.json` 保留。发布脚本先调用生成器复验整套打包产物，再上传版本化资产（覆盖表优先取 `-Dist` 内文件，缺失时回退仓库 `assets/official-icon-overrides.json`）：
 
 ```powershell
 pwsh -NoProfile -File ./scripts/publish-encyclopedia-v3.ps1 -Dist dist          # 只读预览
 pwsh -NoProfile -File ./scripts/publish-encyclopedia-v3.ps1 -Dist dist -Apply   # 上传并回读 SHA-256
 ```
 
-脚本会运行 `genshin-data-gen verify --dist dist --release-minimums`，只覆盖 `encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate`，并断言发布前已有的资产在发布后仍全部存在（包括旧版 `encyclopedia.json`）。标签不存在时脚本会创建发布；下载地址在标签或资产缺失时稳定返回 404，因此每次改动基线后都必须执行发布步骤。每日更新工作流在推送 `assets/` 后或核对发现 Release 资产缺失/与 `assets/` SHA-256 不一致（含 `.deflate` 缺失）时，会自动以 `-Dist <暂存目录> -Apply` 调用本脚本补齐；已一致时日志输出“无需发布”且不重复上传。自动发布失败会非零中止并给出恢复指引，也可按上述手工命令补发（详见 [genshin-data-repository.md](genshin-data-repository.md)）。
+脚本会运行 `genshin-data-gen verify --dist dist --release-minimums`，覆盖 `encyclopedia-v3.json`、`encyclopedia-v3.json.deflate` 与 `official-icon-overrides.json`，并断言发布前已有的资产在发布后仍全部存在（包括旧版 `encyclopedia.json`）。标签不存在时脚本会创建发布；下载地址在标签或资产缺失时稳定返回 404，因此每次改动基线后都必须执行发布步骤。每日更新工作流在推送 `assets/` 后或核对发现 Release 资产缺失/与 `assets/` SHA-256 不一致（含 `.deflate` 或覆盖表缺失/不一致）时，会自动以 `-Dist <暂存目录> -Apply` 调用本脚本补齐；已一致时日志输出“无需发布”且不重复上传。自动发布失败会非零中止并给出恢复指引，也可按上述手工命令补发（详见 [genshin-data-repository.md](genshin-data-repository.md)）。
 
 发布后依次核对：
 
@@ -95,6 +96,6 @@ cargo test --locked --lib published_release_asset -- --ignored  # 真实网络�
 - `GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH`：启动自动检查的环境变量覆盖，优先级高于「系统设置 → 资料库」的「资料包自动检查」；设置为 `off`（或 `0` / `false`）时跳过启动时的后台检查更新。
 - `GENSHIN_GO_IMAGE_CACHE_ORIGIN`：图片加载源覆盖。设置为回环源时只允许该源；设置为空、`off`、`none` 或无效值时禁用图片请求并回退内置 SVG 占位图标；未设置时使用生产 HTTPS 白名单。
 - 「系统设置 → 资料库」的手动检查更新与启动后台更新共用 `Encyclopedia::refresh()`；「重置资料包缓存」先重命名缓存再删除，失败回滚原缓存，成功则回退内置资料包，不触碰数据库、图片缓存与其他设置。
-- `scripts/refresh-official-icon-overrides.mjs` 从官方 HoYoWiki 列表/页面与 game-record CDN HEAD 检查重新生成 `assets/official-icon-overrides.json`（仅人工维护映射时运行，不参与构建与测试）；产物键为 GOOD 键，圣遗物单件键为 `<setKey>:<slot>`。
+- `scripts/refresh-official-icon-overrides.mjs` 从官方 HoYoWiki 列表/页面与 game-record CDN HEAD 检查重新生成 `assets/official-icon-overrides.json`（上游更新后由 `update-game-data.ps1` 自动调用，也可手动运行；安全合并并探测新地址，失败保留既有验证项）；产物键为 GOOD 键，圣遗物单件键为 `<setKey>:<slot>`。`update-game-data.ps1 -SelfTest` 覆盖该刷新失败不中止日更的告警分支。
 - 生成器侧 `cargo test -p genshin-data-gen` 覆盖 `build → pack → verify` 离线夹具端到端、二次构建零 diff、哈希篡改、最低条目数与 deflate 逐字节往返。
 - `crates/core/src/encyclopedia.rs` 的单元测试覆盖缓存 TTL、成功原子替换、网络/校验失败保持旧缓存、覆盖路径离线、中文检索与静默反查、角色/武器成长与精炼、天赋倍率与 `growth` 养成规则。

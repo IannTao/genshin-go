@@ -321,6 +321,95 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
 }
 
 #[test]
+fn version_7_3_overrides_project_official_icons_and_keep_safe_fallback() -> Result<(), String> {
+    let data = data()?;
+    let overrides = icon_overrides();
+
+    for key in ["Anastasya", "Danica"] {
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing character {key}"))?;
+        let expected = overrides
+            .characters
+            .get(key)
+            .ok_or_else(|| format!("missing character override {key}"))?;
+        let url = character_icon_url(&data, entry, None).ok_or("missing character icon URL")?;
+        assert_eq!(&url, expected, "{key}");
+        assert!(
+            !url.starts_with(ORIGIN),
+            "{key} must use the official HoYoWiki fallback"
+        );
+        let parsed = url::Url::parse(&url).map_err(|error| format!("{key}: {error}"))?;
+        assert_eq!(parsed.scheme(), "https");
+        assert!(
+            crate::image_cache::is_trusted_host(
+                parsed.host_str().ok_or_else(|| format!("{key}: no host"))?
+            ),
+            "{key}: {url}"
+        );
+    }
+
+    for key in ["TorrentsOfSpring", "Silverdawn"] {
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing weapon {key}"))?;
+        assert_eq!(
+            entry_icon_url(&data, entry),
+            overrides.weapons.get(key).cloned(),
+            "{key}"
+        );
+    }
+
+    for key in ["EpochalAdvent", "EmpyreanSojourn"] {
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing artifact set {key}"))?;
+        assert_eq!(
+            entry_icon_url(&data, entry),
+            overrides.artifact_sets.get(&format!("{key}:set")).cloned(),
+            "{key}:set"
+        );
+        for slot in ["flower", "plume", "sands", "goblet", "circlet"] {
+            let url = entry_icon_url_for_slot(&data, entry, Some(slot))
+                .ok_or_else(|| format!("{key} {slot} has no icon URL"))?;
+            assert_eq!(
+                Some(&url),
+                overrides.artifact_sets.get(&format!("{key}:{slot}")),
+                "{key}:{slot}"
+            );
+        }
+    }
+
+    for key in [
+        "AnastasyaThemedIceCream",
+        "DanicaThemedIceCream",
+        "WinterlightFrostpane",
+    ] {
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing material {key}"))?;
+        assert_eq!(
+            entry_icon_url(&data, entry),
+            overrides.materials.get(key).cloned(),
+            "{key}"
+        );
+    }
+
+    let lion = data
+        .by_good_key("BlazingLionfang")
+        .ok_or("missing BlazingLionfang")?;
+    assert!(
+        !overrides.weapons.contains_key("BlazingLionfang"),
+        "an unreleased HoYoWiki weapon must stay without an override"
+    );
+    assert_eq!(
+        entry_icon_url(&data, lion).as_deref(),
+        Some(format!("{ORIGIN}/equip/UI_EquipIcon_Claymore_NatlanEventVennessa.png").as_str())
+    );
+    Ok(())
+}
+
+#[test]
 fn artifact_slot_naming_handles_circlet_only_sets_and_explicit_fields() -> Result<(), String> {
     assert_eq!(
         artifact_slot_icon_name("UI_RelicIcon_10001_4", "goblet").as_deref(),

@@ -85,15 +85,15 @@ cargo run -p genshin-data-gen -- fetch `
 `.github/workflows/update-game-data.yml` 每天 **18:00 Asia/Shanghai**（cron `0 10 * * *`，GitHub 调度使用 UTC）自动检查上游并同步版本化 Release 资产，也支持手动 `workflow_dispatch`：
 
 1. **检测更新**：读取 `assets/game-data-v2.json` 与 `assets/encyclopedia-v3.json` 头部记录的 `gameVersion` 与 `sourceRevision`（`animeGameData@<sha>;genshinDb@<sha>;snapMetadata@<sha>`），再用 `git ls-remote <上游> HEAD` 对比三个上游默认分支 HEAD：`DimbreathBot/AnimeGameData`、`SnapHutaoRemasteringProject/Snap.Metadata` 与 `theBowja/genshin-db`。
-2. **无更新直接结束更新阶段**：三个 SHA 全部与仓库记录一致时不构建、不克隆、不产生提交；但仍会执行下文第 5 步的 Release 资产核对，因此也能自动修复历史上“已提交 `assets/` 但漏发资产”（例如缺少 `.deflate`）的漂移。
+2. **无更新时仍刷新覆盖表与核对 Release**：三个 SHA 全部与仓库记录一致时不构建、不克隆、不生成数据产物；但未指定 `-CheckOnly`/`-NoPush` 时仍会运行 `scripts/refresh-official-icon-overrides.mjs` 每日刷新 `assets/official-icon-overrides.json`（有变化时用 `github-actions[bot]` 身份创建 `chore(data): 刷新官方图标覆盖表（YYYY-MM-DD）` 提交并推送；无变化或刷新失败则不提交），随后仍执行下文第 5 步的 Release 资产核对，因此也能自动修复历史上“已提交 `assets/` 但漏发资产”（例如缺少 `.deflate`）的漂移。
 3. **有更新时重新生成**：脚本 `scripts/update-game-data.ps1` 用 blobless + sparse checkout 只检出生成器需要的路径（AnimeGameData 的 `ExcelBinOutput` 必要文件与四个 CHS/EN TextMap，Snap.Metadata 的 `Genshin/CHS` 与所需 `Genshin/EN` 文件，genshin-db 的 12 类简中/英文资料及 `stats`、`version`），避免下载上游仓库中与生成无关的数 GB 资源。随后以 `cargo build --locked --release -p genshin-data-gen` 构建；`gameVersion` 默认从 `genshin-db` 的 `src/data/version/*.json` 自动识别最高 `major.minor`（可用 `-GameVersion` 显式覆盖），`generatedAt` 取当前 UTC，依次运行 `build` → `verify --repository` → `pack` → `verify --dist --release-minimums`（不读取观测枢快照）。
-4. **提交与推送**：将四个 `dist/` 产物复制到 `assets/`；只有 `git diff` 确认内容实际变化时才用 `github-actions[bot]` 身份提交到 `main`（提交信息包含上游旧/新 SHA、`gameVersion`、`generatedAt` 与四个产物的字节数/SHA-256）。推送前 `fetch` + `rebase origin/main`，推送失败最多重试 3 次；rebase 冲突、校验失败或推送失败都会中止并以非零退出码使工作流失败。同一时间只运行一个更新任务（`concurrency.group = update-game-data`）。工作流拥有 `contents: write` 权限，通过仓库默认 `GITHUB_TOKEN` 直接推送到 `main`。
+4. **刷新图标覆盖表、提交与推送**：将四个 `dist/` 产物复制到 `assets/` 后，自动运行 `node scripts/refresh-official-icon-overrides.mjs` 刷新 `assets/official-icon-overrides.json`：只追加缺失项或更新经 `HEAD` 实测 `200 image/*` 的新地址，刷新失败、缺少 Node.js 或单条暂未命中时输出明确日志并保留既有已验证覆盖项（不破坏、不清空、不中止日更）；脚本输出变更/保留/缺口统计与未命中详情。随后只有 `git diff` 确认四个产物或覆盖表内容实际变化时才用 `github-actions[bot]` 身份提交到 `main`（提交信息包含上游旧/新 SHA、`gameVersion`、`generatedAt`、四个产物的字节数/SHA-256，以及覆盖表变化摘要）。推送前 `fetch` + `rebase origin/main`，推送失败最多重试 3 次；rebase 冲突、校验失败或推送失败都会中止并以非零退出码使工作流失败。同一时间只运行一个更新任务（`concurrency.group = update-game-data`）。工作流拥有 `contents: write` 权限，通过仓库默认 `GITHUB_TOKEN` 直接推送到 `main`；更新步骤前会检查 `node` 可用性，缺失时仅告警。
 5. **自动发布版本化 Release 资产**：推送成功之后（以及上游无更新或生成产物与现有 `assets/` 一致时），`scripts/update-game-data.ps1` 调用 `Sync-ReleaseAssets` 核对两个固定标签 Release 的版本化资产与仓库 `assets/` 的 SHA-256：
-   - `genshin-db`：`encyclopedia-v3.json` 与 `encyclopedia-v3.json.deflate`；
+   - `genshin-db`：`encyclopedia-v3.json`、`encyclopedia-v3.json.deflate` 与 `official-icon-overrides.json`；
    - `game-data`：`game-data-v2.json` 与 `game-data-v2.json.deflate`。
 
-   脚本通过 `gh release view <tag> --repo IannTao/genshin-go --json assets` 读取 Release 资产的 SHA-256 摘要（工作流步骤注入 `GH_TOKEN: ${{ github.token }}`，`contents: write` 即可）。任意资产**缺失**（含 `.deflate` 缺失）、**摘要缺失**或**SHA-256 与 `assets/` 不一致**时，才把仓库 `assets/` 的四个产物暂存到独立临时 `dist` 并调用对应发布脚本补发：`scripts/publish-encyclopedia-v3.ps1 -Dist <stage> -Apply` 或 `scripts/publish-game-data.ps1 -Dist <stage> -Apply`；已经一致的包不会重复上传，全部一致时日志会输出“无需发布，Release 资产与 assets 一致”。发布脚本继续作为单一事实源，负责 `genshin-data-gen verify --dist ... --release-minimums`、上传、回读 SHA-256 校验与旧资产并存保护（`encyclopedia.json`、`game-data.json` 永不删除）。发布完成后脚本再次读取 Release 摘要复核两个资产均与 `assets/` 一致。发布或复核失败会带发布包名与恢复指引非零退出，不会静默成功。
-6. **日志摘要**：运行日志会打印每个上游的旧版本 → 新版本、`sourceRevision`、生成分类计数、四个产物的字节数和 SHA-256，以及每个 Release 包的无需发布/需要发布原因与发布后复核结果。
+   脚本通过 `gh release view <tag> --repo IannTao/genshin-go --json assets` 读取 Release 资产的 SHA-256 摘要（工作流步骤注入 `GH_TOKEN: ${{ github.token }}`，`contents: write` 即可）。任意资产**缺失**（含 `.deflate` 或覆盖表缺失）、**摘要缺失**或**SHA-256 与仓库 `assets/` 不一致**时，才会把对应发布包的资产暂存到独立临时 `dist` 并调用发布脚本补发：`scripts/publish-encyclopedia-v3.ps1 -Dist <stage> -Apply`（含 `official-icon-overrides.json`）或 `scripts/publish-game-data.ps1 -Dist <stage> -Apply`；已经一致的包不会重复上传，全部一致时日志会输出“无需发布，Release 资产与 assets 一致”。发布脚本继续作为单一事实源，负责 `genshin-data-gen verify --dist ... --release-minimums`、上传、回读 SHA-256 校验与旧资产并存保护（`encyclopedia.json`、`game-data.json` 永不删除）。发布完成后脚本再次读取 Release 摘要复核各资产均与仓库 `assets/` 一致。发布或复核失败会带发布包名与恢复指引非零退出，不会静默成功。`assets/official-icon-overrides.json` 同时编译期内嵌进工作台二进制随新客户端应用构建分发；在线自动更新仍只拉取 `encyclopedia-v3.json`，旧客户端需升级应用版本获得新内嵌覆盖表（详见 [genshin-db.md](genshin-db.md)）。
+6. **日志摘要**：运行日志会打印每个上游的旧版本 → 新版本、`sourceRevision`、生成分类计数、四个产物的字节数和 SHA-256、官方图标覆盖表刷新摘要（新增/更新/保留/移除与缺口计数、未命中详情；失败告警），以及每个 Release 包的无需发布/需要发布原因与发布后复核结果。
 
 `publish-encyclopedia-v3.ps1` 与 `publish-game-data.ps1` 的手动入口保持原样（默认只预览，`-Apply` 才上传）；需要人工补发或发布例外数据时仍可单独运行。自动流程失败后，可按错误日志中的包名在本地复验并手动补发，再用 `gh release view <tag> --repo IannTao/genshin-go --json assets` 与 Nightly 的 `verify-data-packs` 确认。脚本入口：
 
@@ -101,7 +101,7 @@ cargo run -p genshin-data-gen -- fetch `
 # 只读检测上游是否有更新（不克隆、不生成、不提交，也不检查或发布 Release）
 pwsh -NoProfile -File ./scripts/update-game-data.ps1 -CheckOnly
 
-# 离线自测（sourceRevision 解析、资产头读取、变更比较、Release 资产核对与自动发布编排）
+# 离线自测（sourceRevision 解析、资产头读取、变更比较、Release 资产核对与自动发布编排、图标覆盖表刷新失败告警）
 pwsh -NoProfile -File ./scripts/update-game-data.ps1 -SelfTest
 
 # 本地完整演练：生成、校验并在本地提交，但不 push，也不核对或发布 Release

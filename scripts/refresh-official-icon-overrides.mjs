@@ -7,11 +7,19 @@
 // from the official HoYoWiki (wiki.hoyolab.com), and records a GOOD-key
 // override only for missing assets. Override hosts are all inside the existing
 // ImageCache trusted suffixes (hoyoverse.com / hoyolab.com); no whitelist is
-// relaxed. Run manually when refreshing the encyclopedia pack:
+// relaxed.
+//
+// Refreshes are safe by default: an existing verified override is never cleared
+// just because the wiki lookup or URL probe failed this run. New or changed
+// wiki URLs are probed for HTTP 200 image/* before they replace anything, and
+// unresolved entries are counted and logged. The file is written atomically
+// only after the whole refresh succeeds.
 //
 //   node scripts/refresh-official-icon-overrides.mjs
 //
-// Optional --cache-dir <dir> keeps intermediate wiki/HEAD responses for reruns.
+// Options:
+//   --cache-dir <dir>  keep intermediate wiki/HEAD responses for reruns.
+//   --report <path>    write the full gap summary as JSON for diagnostics.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,15 +28,20 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packPath = path.join(repoRoot, 'assets', 'encyclopedia-v3.json');
 const outputPath = path.join(repoRoot, 'assets', 'official-icon-overrides.json');
-const cacheDirArg = process.argv.indexOf('--cache-dir');
-const cacheDir = cacheDirArg > 0 && process.argv[cacheDirArg + 1]
-  ? path.resolve(process.argv[cacheDirArg + 1])
-  : null;
+function argumentValue(flag) {
+  const index = process.argv.indexOf(flag);
+  return index > 0 && process.argv[index + 1] ? path.resolve(process.argv[index + 1]) : null;
+}
+const cacheDir = argumentValue('--cache-dir');
+const reportPath = argumentValue('--report');
 const memoryCache = new Map();
 
 const enc = JSON.parse(fs.readFileSync(packPath, 'utf8'));
 const ORIGIN = 'https://upload-os-bbs.mihoyo.com/game_record/genshin';
 const WIKI_API = 'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi';
+const TRUSTED_HOST_SUFFIXES = ['mihoyo.com', 'miyoushe.com', 'hoyoverse.com', 'hoyolab.com', 'yuanshen.com'];
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
+const SECTIONS = ['characters', 'weapons', 'artifactSets', 'materials'];
 const wikiHeaders = {
   'x-rpc-language': 'zh-cn',
   'x-rpc-wiki_app': 'genshin',
@@ -38,6 +51,33 @@ const wikiHeaders = {
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function loadExistingOverrides() {
+  if (!fs.existsSync(outputPath)) return Object.fromEntries(SECTIONS.map((section) => [section, {}]));
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`无法解析现有覆盖表 ${outputPath}：${error.message}；已中止刷新并保留原文件`);
+  }
+  if (!raw || typeof raw !== 'object' || raw.format !== 'genshin-go-official-icon-overrides') {
+    throw new Error(`现有覆盖表 ${outputPath} 的 format 不匹配；已中止刷新并保留原文件`);
+  }
+  const maps = {};
+  for (const section of SECTIONS) {
+    const value = raw[section];
+    if (value === undefined) {
+      maps[section] = {};
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      maps[section] = { ...value };
+    } else {
+      throw new Error(`现有覆盖表 ${outputPath} 的 ${section} 不是对象；已中止刷新并保留原文件`);
+    }
+  }
+  return maps;
+}
+
+const existing = loadExistingOverrides();
 
 async function cachedJson(name, loader) {
   if (memoryCache.has(name)) return memoryCache.get(name);
@@ -119,10 +159,12 @@ async function fetchMenu9All() {
   });
 }
 
+const nonEmpty = (value) => typeof value === 'string' && value.trim().length > 0;
 const norm = (value) => value
   .trim()
   .replace(/\s+/g, ' ')
   .replace(/[「」『』“”"']/g, '')
+  .replace(/[・·•‧]/g, '')
   .replace(/\s+/g, '');
 const cleanUrl = (raw) => {
   if (!raw) return null;
@@ -132,6 +174,18 @@ const cleanUrl = (raw) => {
     return null;
   }
 };
+function isTrustedHost(host) {
+  const lowered = host.toLowerCase();
+  return TRUSTED_HOST_SUFFIXES.some((suffix) => lowered === suffix || lowered.endsWith(`.${suffix}`));
+}
+function isAllowedIconUrl(raw) {
+  const clean = cleanUrl(raw);
+  if (!clean) return false;
+  const parsed = new URL(clean);
+  if (parsed.protocol !== 'https:' || !parsed.hostname || !isTrustedHost(parsed.hostname)) return false;
+  const extension = path.posix.extname(parsed.pathname).slice(1).toLowerCase();
+  return IMAGE_EXTENSIONS.has(extension);
+}
 function byName(list) {
   const exact = new Map();
   const normalized = new Map();
@@ -175,6 +229,44 @@ async function headMany(items) {
   return missing;
 }
 
+async function probeImage(url) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: 'HEAD',
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://wiki.hoyolab.com/' },
+        signal: AbortSignal.timeout(15000),
+      });
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (response.status === 200 && contentType.startsWith('image/')) {
+        return { ok: true, status: response.status, contentType };
+      }
+      return { ok: false, status: response.status, contentType };
+    } catch (error) {
+      if (attempt === 0) {
+        await sleep(200);
+        continue;
+      }
+      return { ok: false, status: 'ERR', contentType: error.message };
+    }
+  }
+  return { ok: false, status: 'ERR', contentType: '' };
+}
+
+async function probeMany(urls) {
+  const unique = [...new Set(urls)];
+  const results = new Map();
+  let index = 0;
+  async function worker() {
+    while (index < unique.length) {
+      const url = unique[index++];
+      results.set(url, await probeImage(url));
+    }
+  }
+  await Promise.all(Array.from({ length: 12 }, worker));
+  return results;
+}
+
 const suffixToSlotSuffix = { flower: '4', plume: '2', sands: '5', goblet: '1', circlet: '3' };
 const suffixToWikiSlot = {
   1: 'goblet_of_eonothem',
@@ -184,8 +276,47 @@ const suffixToWikiSlot = {
   5: 'sands_of_eon',
 };
 
+const packCharacters = new Map(enc.characters.map((character) => [character.key, character]));
+const packWeapons = new Map(enc.weapons.map((weapon) => [weapon.key, weapon]));
+const packArtifactSets = new Map(enc.artifactSets.map((set) => [set.key, set]));
+const packMaterials = new Map(enc.materials.map((material) => [material.key, material]));
+const packMaterialById = new Map(enc.materials.map((material) => [material.id, material]));
+const validArtifactSlots = new Set(['flower', 'plume', 'sands', 'goblet', 'circlet', 'set']);
+const slotIconUrlField = {
+  flower: 'flowerIconUrl',
+  plume: 'plumeIconUrl',
+  sands: 'sandsIconUrl',
+  goblet: 'gobletIconUrl',
+  circlet: 'circletIconUrl',
+};
+
+function overrideKeyStillRelevant(section, key) {
+  if (section === 'characters') {
+    const character = packCharacters.get(key);
+    return Boolean(character) && !nonEmpty(character.iconUrl) && nonEmpty(character.iconName);
+  }
+  if (section === 'weapons') {
+    const weapon = packWeapons.get(key);
+    return Boolean(weapon) && !nonEmpty(weapon.iconUrl) && nonEmpty(weapon.iconName);
+  }
+  if (section === 'materials') {
+    const material = packMaterials.get(key);
+    return Boolean(material) && !nonEmpty(material.iconUrl) && nonEmpty(material.iconName);
+  }
+  const separator = key.lastIndexOf(':');
+  if (separator <= 0) return false;
+  const setKey = key.slice(0, separator);
+  const slot = key.slice(separator + 1);
+  const set = packArtifactSets.get(setKey);
+  if (!set || !validArtifactSlots.has(slot) || nonEmpty(set.iconUrl)) return false;
+  if (slot === 'set') return nonEmpty(set.iconName);
+  if (!set.slots.includes(slot)) return false;
+  return !nonEmpty(set[slotIconUrlField[slot]]);
+}
+
 const coreUrls = [];
 for (const character of enc.characters) {
+  if (nonEmpty(character.iconUrl)) continue;
   coreUrls.push({
     cat: 'char',
     id: character.id,
@@ -196,6 +327,7 @@ for (const character of enc.characters) {
   });
 }
 for (const weapon of enc.weapons) {
+  if (nonEmpty(weapon.iconUrl)) continue;
   coreUrls.push({
     cat: 'weapon',
     id: weapon.id,
@@ -206,6 +338,7 @@ for (const weapon of enc.weapons) {
   });
 }
 for (const set of enc.artifactSets) {
+  if (nonEmpty(set.iconUrl)) continue;
   for (const slot of set.slots) {
     const suffix = suffixToSlotSuffix[slot];
     if (!suffix) continue;
@@ -222,7 +355,7 @@ for (const set of enc.artifactSets) {
   }
 }
 const materialUrls = enc.materials
-  .filter((material) => material.iconName && material.iconName.trim())
+  .filter((material) => !nonEmpty(material.iconUrl) && nonEmpty(material.iconName))
   .map((material) => ({
     id: material.id,
     key: material.key,
@@ -240,19 +373,19 @@ const wikiSets = await fetchMenuAll(5);
 const wikiMats = await fetchMenu9All();
 const wikiAnimals = await fetchMenuAll(15);
 
-const maps = { characters: {}, weapons: {}, artifactSets: {}, materials: {} };
+const resolved = Object.fromEntries(SECTIONS.map((section) => [section, {}]));
 const gaps = [];
 function put(section, key, url, context) {
   const clean = cleanUrl(url);
-  if (!clean || !clean.startsWith('https://')) {
-    gaps.push({ context, key, reason: 'invalid wiki URL' });
+  if (!clean || !isAllowedIconUrl(clean)) {
+    gaps.push({ context, key, reason: 'invalid or non-whitelisted wiki URL', url: url || null });
     return false;
   }
-  if (maps[section][key] && maps[section][key] !== clean) {
+  if (resolved[section][key] && resolved[section][key] !== clean) {
     gaps.push({ context, key, reason: 'conflicting wiki URL' });
     return false;
   }
-  maps[section][key] = clean;
+  resolved[section][key] = clean;
   return true;
 }
 
@@ -312,7 +445,6 @@ for (const entry of missingArtifact) {
   else put('artifactSets', slotKey, url, `artifact ${entry.name} ${entry.slot}`);
 }
 
-const packMatById = new Map(enc.materials.map((material) => [material.id, material]));
 const matMap = byName(wikiMats.concat(wikiAnimals));
 function scoreCandidate(item) {
   const url = item.icon_url || '';
@@ -338,6 +470,7 @@ const normalCategories = new Set([
   '角色天赋素材', '武器突破素材', '圣遗物强化素材', '武器强化素材',
   '枫丹区域特产', '须弥区域特产', '纳塔区域特产', '挪德卡莱区域特产',
   '至冬区域特产', '蒙德区域特产', '璃月区域特产', '稻妻区域特产', '鱼',
+  '消耗品', '小道具', '精炼材料',
 ]);
 async function searchWiki(name) {
   const url = `${WIKI_API}/search?keyword=${encodeURIComponent(name.trim())}&lang=zh-cn&size=5`;
@@ -352,8 +485,9 @@ async function searchWiki(name) {
   }
 }
 const missingMats = [...new Map(missingMaterials.map((item) => [item.id, item])).values()];
+const searchQueue = [];
 for (const entry of missingMats) {
-  const material = packMatById.get(entry.id);
+  const material = packMaterialById.get(entry.id);
   if (!material) {
     gaps.push({ context: `material ${entry.id} ${entry.name}`, key: String(entry.id) });
     continue;
@@ -367,6 +501,15 @@ for (const entry of missingMats) {
   if (normalCategories.has(material.categoryText)
     && !entry.name.includes('test')
     && !entry.name.includes('测试')) {
+    searchQueue.push({ entry, material });
+    continue;
+  }
+  gaps.push({ context: `material ${entry.id} ${entry.name}`, key: material.key });
+}
+let searchIndex = 0;
+async function searchWorker() {
+  while (searchIndex < searchQueue.length) {
+    const { entry, material } = searchQueue[searchIndex++];
     const searched = await searchWiki(entry.name);
     if (searched.length > 0) {
       const sorted = searched.slice().sort((left, right) => scoreCandidate(right) - scoreCandidate(left));
@@ -374,8 +517,56 @@ for (const entry of missingMats) {
         continue;
       }
     }
+    gaps.push({ context: `material ${entry.id} ${entry.name}`, key: material.key });
   }
-  gaps.push({ context: `material ${entry.id} ${entry.name}`, key: material.key });
+}
+await Promise.all(Array.from({ length: 6 }, searchWorker));
+
+const merged = Object.fromEntries(SECTIONS.map((section) => [section, {}]));
+const removedBeforeProbe = [];
+for (const section of SECTIONS) {
+  for (const [key, url] of Object.entries(existing[section])) {
+    if (!overrideKeyStillRelevant(section, key)) {
+      removedBeforeProbe.push({ section, key, reason: 'key no longer matches a pack entry missing an icon URL' });
+      continue;
+    }
+    if (!isAllowedIconUrl(url)) {
+      removedBeforeProbe.push({ section, key, reason: 'existing URL is not a whitelisted HTTPS image' });
+      gaps.push({ context: `${section}/${key}`, key, reason: 'dropped existing non-whitelisted URL', url });
+      continue;
+    }
+    merged[section][key] = cleanUrl(url);
+  }
+}
+
+const pending = [];
+for (const section of SECTIONS) {
+  for (const [key, url] of Object.entries(resolved[section])) {
+    if (!overrideKeyStillRelevant(section, key)) {
+      gaps.push({ context: `${section}/${key}`, key, reason: 'resolved URL does not map to a pack entry missing an icon URL' });
+      continue;
+    }
+    const oldUrl = merged[section][key];
+    if (oldUrl === url) continue;
+    pending.push({ section, key, url, oldUrl });
+  }
+}
+const probes = await probeMany(pending.map((item) => item.url));
+const probeFailures = [];
+for (const item of pending) {
+  const probe = probes.get(item.url);
+  if (probe.ok) {
+    merged[item.section][item.key] = item.url;
+    continue;
+  }
+  const reason = `new URL probe failed (${probe.status} ${probe.contentType || 'unknown content-type'})`;
+  probeFailures.push({ context: `${item.section}/${item.key}`, key: item.key, url: item.url, oldRetained: Boolean(item.oldUrl), reason });
+  gaps.push({
+    context: `${item.section}/${item.key}`,
+    key: item.key,
+    url: item.url,
+    reason: item.oldUrl ? `${reason}; retained existing verified URL` : `${reason}; skipped`,
+  });
 }
 
 const sortMap = (map) => Object.fromEntries(Object.keys(map).sort().map((key) => [key, map[key]]));
@@ -383,11 +574,73 @@ const document = {
   format: 'genshin-go-official-icon-overrides',
   version: 2,
   source: 'Official HoYoWiki (wiki.hoyolab.com / sg-wiki-api.hoyolab.com) icons, used only when the official game-record CDN lacks that asset. All URLs stay within the existing ImageCache trusted hosts.',
-  characters: sortMap(maps.characters),
-  weapons: sortMap(maps.weapons),
-  artifactSets: sortMap(maps.artifactSets),
-  materials: sortMap(maps.materials),
+  characters: sortMap(merged.characters),
+  weapons: sortMap(merged.weapons),
+  artifactSets: sortMap(merged.artifactSets),
+  materials: sortMap(merged.materials),
 };
-fs.writeFileSync(outputPath, JSON.stringify(document, null, 2) + '\n');
-console.log('wrote', outputPath, Object.fromEntries(Object.entries(maps).map(([key, value]) => [key, Object.keys(value).length])));
-console.log('gaps', gaps.length);
+
+const changes = { added: 0, updated: 0, retained: 0, removed: 0 };
+const changeDetails = { added: [], updated: [], removed: [...removedBeforeProbe] };
+for (const section of SECTIONS) {
+  for (const [key, url] of Object.entries(document[section])) {
+    const oldUrl = existing[section][key];
+    if (!oldUrl) {
+      changes.added++;
+      changeDetails.added.push(`${section}/${key}`);
+    } else if (oldUrl !== url) {
+      changes.updated++;
+      changeDetails.updated.push(`${section}/${key}`);
+    } else {
+      changes.retained++;
+    }
+  }
+  for (const key of Object.keys(existing[section])) {
+    if (!(key in document[section])) changes.removed++;
+  }
+}
+
+const counts = Object.fromEntries(SECTIONS.map((section) => [section, Object.keys(document[section]).length]));
+const gapCounts = { characters: 0, weapons: 0, artifactSets: 0, materials: 0, other: 0 };
+for (const gap of gaps) {
+  const context = String(gap.context || '');
+  if (context.startsWith('character ') || context.startsWith('characters/')) gapCounts.characters++;
+  else if (context.startsWith('weapon ') || context.startsWith('weapons/')) gapCounts.weapons++;
+  else if (context.startsWith('artifact') || context.startsWith('artifactSets/')) gapCounts.artifactSets++;
+  else if (context.startsWith('material')) gapCounts.materials++;
+  else gapCounts.other++;
+}
+
+const tempPath = `${outputPath}.tmp-${process.pid}`;
+fs.writeFileSync(tempPath, JSON.stringify(document, null, 2) + '\n');
+fs.renameSync(tempPath, outputPath);
+
+if (reportPath) {
+  fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+  fs.writeFileSync(reportPath, JSON.stringify({
+    format: 'genshin-go-official-icon-overrides-report',
+    version: 1,
+    counts,
+    changes,
+    changeDetails,
+    validated: pending.length,
+    probeFailures,
+    gapCounts,
+    gaps,
+  }, null, 2) + '\n');
+}
+
+console.log('wrote', outputPath, counts);
+console.log(`changes added=${changes.added} updated=${changes.updated} retained=${changes.retained} removed=${changes.removed}`);
+console.log(`validated new/changed URLs: ${pending.length} ok=${pending.length - probeFailures.length} failed=${probeFailures.length}`);
+for (const failure of probeFailures) {
+  console.log('  probe-failed', JSON.stringify(failure));
+}
+for (const gap of gaps.filter((item) => {
+  const context = String(item.context || '');
+  return !context.startsWith('material ');
+})) {
+  console.log('  gap', JSON.stringify(gap));
+}
+console.log('gaps', gaps.length, JSON.stringify(gapCounts));
+if (reportPath) console.log('report', reportPath);
