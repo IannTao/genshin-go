@@ -457,6 +457,7 @@ function AuthorizationCard(props: { snap: SnapshotAccessor; actions: AccountActi
                 title={`移除米哈游账号 ${accountId()}？`}
                 description={`移除后，米哈游账号 ${accountId()} 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地已拥有角色记录会保留。`}
                 confirmLabel="移除米哈游账号"
+                destructive
                 onCancel={() => removalOpen.set(false)}
                 onConfirm={() => {
                   removalOpen.set(false);
@@ -842,6 +843,7 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
               : ""
           }`}
           confirmLabel="移除 UID 数据空间"
+          destructive
           onCancel={() => pendingRemove.set(null)}
           onConfirm={() => {
             const target = pendingRemove();
@@ -921,6 +923,7 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
                 title={`删除 UID ${pendingDelete() ?? uid()} 的历史记录？`}
                 description={`将清除 UID ${pendingDelete() ?? uid()} 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。`}
                 confirmLabel="删除历史记录"
+                destructive
                 onCancel={() => pendingDelete.set(null)}
                 onConfirm={() => {
                   const target = pendingDelete();

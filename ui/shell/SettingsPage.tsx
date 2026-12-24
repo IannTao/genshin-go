@@ -934,6 +934,7 @@ function LibraryTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                 title="确认重置资料包缓存？"
                 description="会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。"
                 confirmLabel="重置资料包缓存"
+                destructive={false}
                 onCancel={() => actions.setResetEncyclopediaOpen(false)}
                 onConfirm={() => {
                   actions.setResetEncyclopediaOpen(false);

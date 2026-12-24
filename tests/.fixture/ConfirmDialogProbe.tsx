@@ -36,6 +36,7 @@ function Probe() {
         title="确认删除历史记录？"
         description="删除后无法恢复，本机保存的抽卡记录将被清空。"
         confirmLabel="删除"
+        destructive
         onCancel={() => {
           open.set(false);
           result.set("已取消");

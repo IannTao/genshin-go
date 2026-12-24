@@ -1,5 +1,5 @@
 import type { JSX, ViewRef } from "nsh";
-import { Text, View, effect, keymap, reduceMotion } from "nsh";
+import { Text, View, computed, effect, keymap, platform, reduceMotion } from "nsh";
 import { Dialog } from "nsh/base";
 import { Button } from "./Button";
 import { RADIUS_CONTROL, SPACE_2, SPACE_4, SPACE_6 } from "../spacing";
@@ -7,8 +7,17 @@ import { p } from "../tokens";
 import { BODY, CARD_HEADING } from "../typography";
 
 /**
- * High-risk confirmation dialog that traps focus, focuses Cancel first,
- * cancels on Escape/Enter by default, and restores trigger focus on close.
+ * High-risk confirmation dialog that traps focus in the native dialog modal
+ * scope, focuses Cancel first, cancels on Escape/Enter by default, and restores
+ * trigger focus on close. Tab/Shift+Tab cycle every enabled control inside the
+ * dialog (Cancel, any interactive children, then Confirm) in both directions,
+ * skipping hidden/disabled stops and revealing the focused control in scroll
+ * content; with no interactive children this keeps the Cancel↔Confirm loop.
+ * The grid places Cancel first in tree order and Confirm last while keeping
+ * the button row visually bottom-right, so Tab starts with Cancel and reaches
+ * children before the confirming action. `destructive` is explicit at every
+ * call site: only irreversible delete/clear/injection actions use Danger;
+ * maintenance, import and channel/settings changes use Primary.
  * `description` is reserved for irreversible consequences, exact targets
  * (such as full UIDs), and retained-data guarantees; never use it to restate
  * the title or explain obvious controls.
@@ -19,7 +28,7 @@ export function ConfirmDialog(props: {
   description?: string;
   confirmLabel: string;
   cancelLabel?: string;
-  destructive?: boolean;
+  destructive: boolean;
   testID?: string;
   cardTestID?: string;
   bodyTestID?: string;
@@ -33,25 +42,38 @@ export function ConfirmDialog(props: {
   onConfirm: () => void;
 }) {
   const cancelLabel = props.cancelLabel ?? "取消";
-  const refs: Array<ViewRef | null> = [];
+  const isOpen = computed(() => props.open);
+  const cancelRef: Array<ViewRef | null> = [];
+  const confirmRef: Array<ViewRef | null> = [];
   effect(() => {
-    if (!props.open) return;
+    if (!isOpen()) return;
+    if (platform.desktop) {
+      // The native dialog modal scope keeps Tab/Shift+Tab across every
+      // enabled control in tree order, skipping disabled or hidden stops.
+      cancelRef[0]?.focus();
+      return () => {
+        props.restoreFocus?.();
+      };
+    }
+    // Non-desktop hosts (including NSH's phone-like headless test engine)
+    // do not stop Tab on pressable views, so keep the explicit two-button
+    // safe loop there; the product target is Windows desktop.
     let active = 0;
     const focusActive = () => {
-      const target = refs[active];
-      if (target) target.focus();
+      if (active === 0) cancelRef[0]?.focus();
+      else confirmRef[0]?.focus();
     };
-    focusActive();
-    const cycle = () => {
-      active = props.confirmDisabled ? 0 : active === 0 ? 1 : 0;
+    const step = (delta: number) => {
+      active = props.confirmDisabled ? 0 : (active + delta + 2) % 2;
       focusActive();
     };
-    const removeTab = keymap.bind("tab", cycle, {
+    focusActive();
+    const removeTab = keymap.bind("tab", () => step(1), {
       when: "notEditing",
       repeat: true,
       scope: "app",
     });
-    const removeShiftTab = keymap.bind("shift+tab", cycle, {
+    const removeShiftTab = keymap.bind("shift+tab", () => step(-1), {
       when: "notEditing",
       repeat: true,
       scope: "app",
@@ -63,8 +85,37 @@ export function ConfirmDialog(props: {
     };
   });
   const body = (
-    <>
-      <View style={{ gap: SPACE_2, minWidth: 0 }}>
+    <View
+      style={{
+        width: "100%",
+        minWidth: 0,
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr) auto auto",
+        alignItems: "center",
+        columnGap: SPACE_2,
+        rowGap: SPACE_4,
+      }}
+    >
+      <Button
+        label={cancelLabel}
+        variant="secondary"
+        testID={
+          props.cancelTestID ?? (props.testID ? `${props.testID}-cancel` : undefined)
+        }
+        style={{ gridRowStart: 2, gridColumnStart: 2, justifySelf: "end" }}
+        controlRef={(node) => {
+          cancelRef[0] = node;
+        }}
+        onPress={props.onCancel}
+      />
+      <View
+        style={{
+          gridColumn: "1 / -1",
+          gridRowStart: 1,
+          gap: SPACE_2,
+          minWidth: 0,
+        }}
+      >
         <Text
           role="header"
           style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}
@@ -78,39 +129,20 @@ export function ConfirmDialog(props: {
         ) : null}
         {props.children}
       </View>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          justifyContent: "flex-end",
-          gap: SPACE_2,
+      <Button
+        label={props.confirmLabel}
+        variant={props.destructive ? "danger" : "primary"}
+        disabled={props.confirmDisabled}
+        testID={
+          props.confirmTestID ?? (props.testID ? `${props.testID}-confirm` : undefined)
+        }
+        style={{ gridRowStart: 2, gridColumnStart: 3, justifySelf: "end" }}
+        controlRef={(node) => {
+          confirmRef[0] = node;
         }}
-      >
-        <Button
-          label={cancelLabel}
-          variant="secondary"
-          testID={
-            props.cancelTestID ?? (props.testID ? `${props.testID}-cancel` : undefined)
-          }
-          controlRef={(node) => {
-            refs[0] = node;
-          }}
-          onPress={props.onCancel}
-        />
-        <Button
-          label={props.confirmLabel}
-          variant={props.destructive === false ? "primary" : "danger"}
-          disabled={props.confirmDisabled}
-          testID={
-            props.confirmTestID ?? (props.testID ? `${props.testID}-confirm` : undefined)
-          }
-          controlRef={(node) => {
-            refs[1] = node;
-          }}
-          onPress={props.onConfirm}
-        />
-      </View>
-    </>
+        onPress={props.onConfirm}
+      />
+    </View>
   );
   return (
     <Dialog

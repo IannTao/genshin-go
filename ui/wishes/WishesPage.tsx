@@ -1,7 +1,7 @@
 //! TSX wishes page: pool overview, pity bars, virtualized record details,
 //! UIGF archive import/export and cross-page encyclopedia links.
 
-import type { JSX } from "nsh";
+import type { JSX, ViewRef } from "nsh";
 import { List, Scroll, Text, View, computed, effect, signal } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import {
@@ -719,6 +719,12 @@ export function WishesPage(props: WishesPageProps) {
   const pending = signal<PendingImport | null>(null);
   const exportOpen = signal(false);
   const syncPending = signal(false);
+  const groupRefs = new Map<number, ViewRef | null>();
+  const targetRefs = new Map<string, ViewRef | null>();
+  let pendingFocus:
+    | { kind: "group"; index: number }
+    | { kind: "target"; uid: string }
+    | null = null;
 
   let lastDataKey = "";
   let lastUid: string | null | undefined = undefined;
@@ -730,6 +736,7 @@ export function WishesPage(props: WishesPageProps) {
   };
 
   const clearPendingState = () => {
+    pendingFocus = null;
     pending.set(null);
     clearImport();
   };
@@ -792,6 +799,20 @@ export function WishesPage(props: WishesPageProps) {
 
   effect(() => {
     if (props.active()) refreshSnapshot();
+  });
+
+  // Pending-selection projection refreshes can replace option controls, so
+  // return focus to the option the user just activated instead of dropping it.
+  effect(() => {
+    const view = pending();
+    const request = pendingFocus;
+    pendingFocus = null;
+    if (!view || !request) return;
+    if (request.kind === "group") {
+      groupRefs.get(request.index)?.focus();
+    } else {
+      targetRefs.get(request.uid)?.focus();
+    }
   });
 
   const syncState = computed<WishSyncProgress | null>(() => snapshot()?.sync ?? null);
@@ -964,18 +985,32 @@ export function WishesPage(props: WishesPageProps) {
       .catch(() => {});
   };
   const selectPendingGroup = (index: number) => {
+    pendingFocus = { kind: "group", index };
     selectImportGroup(index)
       .then((result: PendingSelection) => {
-        if (result.ok && result.pending) pending.set(result.pending);
+        if (result.ok && result.pending) {
+          pending.set(result.pending);
+        } else {
+          pendingFocus = null;
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        pendingFocus = null;
+      });
   };
   const selectPendingTarget = (uid: string) => {
+    pendingFocus = { kind: "target", uid };
     selectImportTarget(uid)
       .then((result: PendingSelection) => {
-        if (result.ok && result.pending) pending.set(result.pending);
+        if (result.ok && result.pending) {
+          pending.set(result.pending);
+        } else {
+          pendingFocus = null;
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        pendingFocus = null;
+      });
   };
   const confirmPendingImport = () => {
     confirmImport()
@@ -1864,173 +1899,169 @@ export function WishesPage(props: WishesPageProps) {
         title="选择 UIGF 导入归属"
         cancelLabel="取消导入"
         confirmLabel="备份并导入"
+        destructive={false}
         confirmDisabled={pending()?.plan.hasChanges !== true}
         width={560}
         onCancel={cancelPendingImport}
         onConfirm={confirmPendingImport}
       >
-        <If when={pending()}>
-          {(view) => (
-            <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                {`来源文件：${view().sourcePath}`}
-              </Text>
-              <If when={view().skipped.length > 0}>
-                <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                  {`已跳过其他游戏数据：${view().skipped.join("、")}`}
-                </Text>
-              </If>
-              <Text
-                style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
-              >
-                原神记录组
-              </Text>
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: SPACE_2,
-                }}
-              >
-                <Each of={view().groups} key={(group) => group.index}>
-                  {(group) => (
-                    <If
-                      when={group().selected}
-                      else={
-                        <Button
-                          label={group().label}
-                          variant="secondary"
-                          onPress={() => selectPendingGroup(group().index)}
-                        />
-                      }
-                    >
-                      <View style={{ paddingHorizontal: SPACE_1 }}>
-                        <Text style={{ fontSize: BODY, color: p().ink }}>
-                          {`已选${group().label}`}
-                        </Text>
-                      </View>
-                    </If>
-                  )}
-                </Each>
-              </View>
-              <Text
-                style={{
-                  fontSize: META,
-                  color: p().mutedInk,
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {view().timezoneLabel}
-              </Text>
-              <Text
-                style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
-              >
-                目标游戏 UID
-              </Text>
+        <If when={pending() !== null}>
+          {() => {
+            const view = () => pending()!;
+            return (
               <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+                <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                  {`来源文件：${view().sourcePath}`}
+                </Text>
+                <If when={view().skipped.length > 0}>
+                  <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                    {`已跳过其他游戏数据：${view().skipped.join("、")}`}
+                  </Text>
+                </If>
+                <Text
+                  style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
+                >
+                  原神记录组
+                </Text>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: SPACE_2,
+                  }}
+                >
+                  <Each of={view().groups} key={(group) => group.index}>
+                    {(group) => (
+                      <Button
+                        testID={`wish-import-group-${group().index}`}
+                        label={
+                          group().selected
+                            ? `已选${group().label}`
+                            : group().label
+                        }
+                        variant="secondary"
+                        selected={group().selected}
+                        controlRef={(node) => {
+                          groupRefs.set(group().index, node);
+                        }}
+                        onPress={() => selectPendingGroup(group().index)}
+                      />
+                    )}
+                  </Each>
+                </View>
                 <Text
                   style={{
-                    fontSize: BODY,
-                    color: p().ink,
+                    fontSize: META,
+                    color: p().mutedInk,
                     fontVariant: ["tabular-nums"],
                   }}
                 >
-                  {view().targetText}
+                  {view().timezoneLabel}
                 </Text>
-                <If when={view().targetMode === "needs-space" || view().targetMode === "no-spaces"}>
-                  <Button
-                    label="前往账号管理"
-                    variant="secondary"
-                    onPress={openAccountFromImport}
-                  />
-                </If>
-                <If when={view().targetMode === "choose"}>
-                  <View
+                <Text
+                  style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
+                >
+                  目标游戏 UID
+                </Text>
+                <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+                  <Text
                     style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      gap: SPACE_2,
+                      fontSize: BODY,
+                      color: p().ink,
+                      fontVariant: ["tabular-nums"],
                     }}
                   >
-                    <Each
-                      of={view().targetOptions}
-                      key={(option) => option.uid}
-                    >
-                      {(option) => (
-                        <If
-                          when={option().selected}
-                          else={
-                            <Button
-                              label={`导入至 UID ${option().uid}`}
-                              variant="secondary"
-                              onPress={() => selectPendingTarget(option().uid)}
-                            />
-                          }
-                        >
-                          <Text
-                            style={{
-                              fontSize: CONTROL,
-                              color: p().ink,
-                              fontVariant: ["tabular-nums"],
-                            }}
-                          >
-                            {`已选目标 UID ${option().uid}`}
-                          </Text>
-                        </If>
-                      )}
-                    </Each>
-                  </View>
-                </If>
-              </View>
-              <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-                <If when={view().plan.note}>
-                  {(note) => (
-                    <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                      {note()}
-                    </Text>
-                  )}
-                </If>
-                <If when={view().plan.error}>
-                  {(error) => <AlertBanner tone="danger" message={error()} />}
-                </If>
-                <If when={view().plan.summary}>
-                  {(summary) => (
-                    <Text
+                    {view().targetText}
+                  </Text>
+                  <If when={view().targetMode === "needs-space" || view().targetMode === "no-spaces"}>
+                    <Button
+                      label="前往账号管理"
+                      variant="secondary"
+                      onPress={openAccountFromImport}
+                    />
+                  </If>
+                  <If when={view().targetMode === "choose"}>
+                    <View
                       style={{
-                        fontSize: CONTROL,
-                        color: p().ink,
-                        fontVariant: ["tabular-nums"],
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: SPACE_2,
                       }}
                     >
-                      {summary()}
+                      <Each
+                        of={view().targetOptions}
+                        key={(option) => option.uid}
+                      >
+                        {(option) => (
+                          <Button
+                            testID={`wish-import-target-${option().uid}`}
+                            label={
+                              option().selected
+                                ? `已选目标 UID ${option().uid}`
+                                : `导入至 UID ${option().uid}`
+                            }
+                            variant="secondary"
+                            selected={option().selected}
+                            controlRef={(node) => {
+                              targetRefs.set(option().uid, node);
+                            }}
+                            onPress={() => selectPendingTarget(option().uid)}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+                <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+                  <If when={view().plan.note}>
+                    {(note) => (
+                      <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                        {note()}
+                      </Text>
+                    )}
+                  </If>
+                  <If when={view().plan.error}>
+                    {(error) => <AlertBanner tone="danger" message={error()} />}
+                  </If>
+                  <If when={view().plan.summary}>
+                    {(summary) => (
+                      <Text
+                        style={{
+                          fontSize: CONTROL,
+                          color: p().ink,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {summary()}
+                      </Text>
+                    )}
+                  </If>
+                  <If when={view().plan.conflicts}>
+                    <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                      冲突记录将跳过，已保存记录会保留
                     </Text>
-                  )}
-                </If>
-                <If when={view().plan.conflicts}>
-                  <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                    冲突记录将跳过，已保存记录会保留
+                  </If>
+                  <If when={view().plan.hasTarget && !view().plan.hasChanges}>
+                    <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                      没有可导入的新增记录
+                    </Text>
+                  </If>
+                  <Text
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      fontSize: BODY,
+                      color: p().mutedInk,
+                    }}
+                  >
+                    确认后将先备份目标 UID 的现有祈愿记录，再写入新增记录。
                   </Text>
-                </If>
-                <If when={view().plan.hasTarget && !view().plan.hasChanges}>
-                  <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                    没有可导入的新增记录
-                  </Text>
-                </If>
-                <Text
-                  style={{
-                    width: "100%",
-                    minWidth: 0,
-                    fontSize: BODY,
-                    color: p().mutedInk,
-                  }}
-                >
-                  确认后将先备份目标 UID 的现有祈愿记录，再写入新增记录。
-                </Text>
+                </View>
               </View>
-            </View>
-          )}
+            );
+          }}
         </If>
       </ConfirmDialog>
     </Scroll>

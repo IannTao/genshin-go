@@ -888,7 +888,7 @@ function PresetCardView(props: {
           <Button
             testID={card().deleteTestId}
             label={card().deleteLabel}
-            variant="secondary"
+            variant="dangerQuiet"
             onPress={() => props.run(presetDeleteRequest(card().id))}
           />
         </View>

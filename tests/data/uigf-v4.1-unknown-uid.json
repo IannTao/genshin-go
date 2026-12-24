@@ -1,0 +1,37 @@
+{
+  "info": {
+    "version": "v4.1",
+    "export_timestamp": 1760100000,
+    "export_app": "Genshin-Go tests",
+    "export_app_version": "1"
+  },
+  "hkrpg": [],
+  "nap": [],
+  "hk4e": [
+    {
+      "timezone": 8,
+      "list": [
+        {
+          "id": "4101",
+          "item_id": "10000022",
+          "name": "温迪",
+          "time": "2025-10-07 08:00:00",
+          "gacha_type": "301",
+          "uigf_gacha_type": "301",
+          "rank_type": "5",
+          "item_type": "角色"
+        },
+        {
+          "id": "4102",
+          "item_id": "15501",
+          "name": "天空之翼",
+          "time": "2025-10-07 08:01:00",
+          "gacha_type": "302",
+          "uigf_gacha_type": "302",
+          "rank_type": "5",
+          "item_type": "武器"
+        }
+      ]
+    }
+  ]
+}

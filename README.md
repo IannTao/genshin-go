@@ -455,7 +455,14 @@ run `nsh test .windows/confirm-dialog.test.tsx --target windows` to verify the
 shared TSX `ConfirmDialog` satisfies the five Windows keyboard focus contracts:
 Escape and default-Enter cancel, the default focus lands on 「取消」, Tab reaches
 the confirm button, two Tabs stay trapped back on 「取消」, and closing restores
-focus to the trigger. With `GENSHIN_GO_PLUGIN_CATALOG` pointing at
+focus to the trigger. Run `nsh test .windows/wishes-import-dialog.test.tsx --target windows` from the
+repository root (with an isolated `GENSHIN_GO_DATA_DIR` and `APPDATA`) to verify
+the UIGF ownership `ConfirmDialog` keeps Cancel as the default focus, cycles
+its interactive record-group and target-UID children in both Tab directions,
+activates them with Enter, cancels safely with Enter/Escape with focus restored
+to the trigger, presents the primary confirm action, and completes a keyboard
+import using `tests/data/uigf-v4.1-unknown-uid.json`.
+With `GENSHIN_GO_PLUGIN_CATALOG` pointing at
 `tests/data/plugin-catalog.json`, run
 `nsh test .windows/plugins-dialogs.test.tsx --target windows` to verify the
 Plugins page injection confirmation, plugin acquisition and plugin deletion

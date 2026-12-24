@@ -39,3 +39,16 @@ test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts",
   expect(app.shows("id:confirm-dialog")).toBe(false);
   expect(app.texts()).toContain("已删除");
 });
+
+test("shared ConfirmDialog wraps Shift+Tab backwards inside the two-button contract", async () => {
+  const app = await open("../tests/.fixture/ConfirmDialogProbe.tsx", { width: 760, height: 600 });
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(true);
+
+  // Default focus is 取消; Shift+Tab wraps backwards to 删除 and Enter confirms.
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  expect(app.texts()).toContain("已删除");
+});
