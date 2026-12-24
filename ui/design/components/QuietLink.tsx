@@ -1,0 +1,52 @@
+import { Text, reduceMotion } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { ICON_CHEVRON_RIGHT } from "../icons";
+import { Icon, ICON_SMALL } from "./Icon";
+import { focusRing } from "./internal";
+import { RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
+import { p } from "../tokens";
+import { META } from "../typography";
+
+/**
+ * Borderless inline navigation link with a right arrow and 28/32px hit area.
+ * Replaces repeated outlined list-row buttons.
+ */
+export function QuietLink(props: {
+  label: string;
+  onPress: () => void;
+  testID?: string;
+  accessibilityLabel?: string;
+  size?: "compact" | "regular";
+}) {
+  const compact = props.size !== "regular";
+  return (
+    <BaseButton
+      testID={props.testID}
+      role="link"
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={props.onPress}
+      style={{
+        alignSelf: "flex-start",
+        flexShrink: 0,
+        minHeight: compact ? 28 : 32,
+        paddingHorizontal: SPACE_1,
+        paddingVertical: SPACE_1,
+        borderRadius: RADIUS_CONTROL,
+        backgroundColor: "transparent",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE_1,
+        transitionProperty: "background-color",
+        transitionDuration: reduceMotion() ? 0 : 120,
+      }}
+      hoverStyle={{ backgroundColor: p().buttonHoverBg }}
+      activeStyle={{ backgroundColor: p().buttonPressBg }}
+      focusVisibleStyle={focusRing()}
+    >
+      <Text style={{ fontSize: META, fontWeight: "600", color: p().ink }}>
+        {props.label}
+      </Text>
+      <Icon markup={ICON_CHEVRON_RIGHT} color={p().mutedInk} size={ICON_SMALL} />
+    </BaseButton>
+  );
+}

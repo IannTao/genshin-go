@@ -4,7 +4,7 @@ import type { JSX } from "nsh";
 import { Image, Text, View, effect, signal } from "nsh";
 import { AlertBanner, Button, Icon } from "../design/components";
 import { ICON_LAYERS, ICON_USER } from "../design/icons";
-import { RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, SPACE_4 } from "../design/spacing";
+import { LABEL_SPINE, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import { loadProfileIcon } from "./bridge";
@@ -170,7 +170,7 @@ export function PropertyLine(props: {
         gap: SPACE_3,
       }}
     >
-      <Text style={{ width: 96, flexShrink: 0, fontSize: META, color: p().mutedInk }}>
+      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: META, color: p().mutedInk }}>
         {props.label}
       </Text>
       <Text
@@ -184,91 +184,6 @@ export function PropertyLine(props: {
       >
         {props.value}
       </Text>
-    </View>
-  );
-}
-
-/** Empty-state card with one concise reason and optional primary action. */
-export function EmptyState(props: {
-  testID?: string;
-  title: string;
-  description?: string;
-  action?: JSX.Element;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        alignItems: "flex-start",
-        gap: SPACE_2,
-        padding: SPACE_4,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-      }}
-    >
-      <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-        {props.title}
-      </Text>
-      {props.description ? (
-        <Text style={{ fontSize: BODY, color: p().mutedInk }}>{props.description}</Text>
-      ) : null}
-      {props.action}
-    </View>
-  );
-}
-
-/** Compact pager status and available navigation buttons. */
-export function PagerRow(props: {
-  testID?: string;
-  statusTestID: string;
-  status: string;
-  previous?: { label: string; testID: string; onPress: () => void };
-  next?: { label: string; testID: string; onPress: () => void };
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_2,
-      }}
-    >
-      <Text
-        testID={props.statusTestID}
-        style={{
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.status}
-      </Text>
-      {props.previous ? (
-        <Button
-          testID={props.previous.testID}
-          label={props.previous.label}
-          variant="secondary"
-          onPress={props.previous.onPress}
-          style={{ minHeight: 32, paddingHorizontal: SPACE_3, paddingVertical: SPACE_1 }}
-        />
-      ) : null}
-      {props.next ? (
-        <Button
-          testID={props.next.testID}
-          label={props.next.label}
-          variant="secondary"
-          onPress={props.next.onPress}
-          style={{ minHeight: 32, paddingHorizontal: SPACE_3, paddingVertical: SPACE_1 }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -287,9 +202,3 @@ export function inputStyle(width: number) {
     placeholderColor: p().mutedInk,
   };
 }
-
-export const SMALL_BUTTON_STYLE = {
-  minHeight: 32,
-  paddingHorizontal: SPACE_2,
-  paddingVertical: SPACE_1,
-};

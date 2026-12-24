@@ -25,6 +25,7 @@ import {
   AlertBanner,
   Button,
   ConfirmDialog,
+  EmptyState,
   Icon,
   PillBadge,
   ToggleSwitch,
@@ -775,30 +776,13 @@ function PluginCard(props: {
               size={16}
             />
           </BaseButton>
-          <BaseButton
+          <Button
             testID={`plugin-delete-${dirName()}`}
-            role="button"
+            label="删除"
+            variant="dangerQuiet"
             accessibilityLabel={`删除插件：${props.plugin().name}`}
             onPress={() => props.actions.requestDelete(props.plugin())}
-            style={{
-              minHeight: CONTROL_HEIGHT,
-              paddingHorizontal: SPACE_3,
-              paddingVertical: SPACE_2,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().dangerBorder,
-              backgroundColor: p().card,
-              alignItems: "center",
-              justifyContent: "center",
-              transitionProperty: "background-color",
-              transitionDuration: reduceMotion() ? 0 : 120,
-            }}
-            hoverStyle={{ backgroundColor: p().dangerBg }}
-            activeStyle={{ backgroundColor: p().dangerBg }}
-            focusVisibleStyle={focusRing()}
-          >
-            <Text style={{ fontSize: CONTROL, color: p().dangerInk }}>删除</Text>
-          </BaseButton>
+          />
           <ToggleSwitch
             testID={`plugin-toggle-${dirName()}`}
             label={`启用插件：${props.plugin().name}`}
@@ -883,12 +867,14 @@ function ManagementArea(props: {
           gap: SPACE_2,
         }}
       >
-        <Button
-          testID="plugins-get"
-          label="获取插件"
-          variant={hasPlugins() ? "primary" : "secondary"}
-          onPress={props.actions.openAcquire}
-        />
+        <If when={hasPlugins()}>
+          <Button
+            testID="plugins-get"
+            label="获取插件"
+            variant="primary"
+            onPress={props.actions.openAcquire}
+          />
+        </If>
         <Button
           testID="plugins-open-folder"
           label="打开文件夹"
@@ -901,31 +887,19 @@ function ManagementArea(props: {
         style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
       >
         <If when={!hasPlugins()}>
-          <View
+          <EmptyState
             testID="plugins-empty-state"
-            style={{
-              width: "100%",
-              minWidth: 0,
-              padding: SPACE_6,
-              gap: SPACE_2,
-              alignItems: "center",
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().card,
-            }}
-          >
-            <Icon markup={ICON_PUZZLE} color={p().mutedInk} size={24} />
-            <Text style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}>
-              暂未发现游戏插件
-            </Text>
-            <Button
-              testID="plugins-empty-cta"
-              label="获取插件"
-              variant="primary"
-              onPress={props.actions.openAcquire}
-            />
-          </View>
+            icon={ICON_PUZZLE}
+            title="暂未发现游戏插件"
+            action={
+              <Button
+                testID="plugins-empty-cta"
+                label="获取插件"
+                variant="primary"
+                onPress={props.actions.openAcquire}
+              />
+            }
+          />
         </If>
         <Each of={props.state().plugins} key={(plugin) => plugin.dirName}>
           {(plugin) => (
@@ -950,9 +924,15 @@ function PluginsContent(props: {
       <RiskCard state={props.state} actions={props.actions} />
       <BuiltinAgentCard state={props.state} actions={props.actions} />
       <NoticeBanner testID="plugins-status" notice={props.state().status} />
-      <If when={props.state().injectionEnabled}>
-        <ManagementArea state={props.state} actions={props.actions} />
+      <If when={!props.state().injectionEnabled}>
+        <Text
+          testID="plugins-readonly-hint"
+          style={{ width: "100%", minWidth: 0, fontSize: META, color: p().mutedInk }}
+        >
+          注入已关闭，仅可查看与删除已装插件。
+        </Text>
       </If>
+      <ManagementArea state={props.state} actions={props.actions} />
     </View>
   );
 }

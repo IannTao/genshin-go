@@ -30,6 +30,7 @@ export const TIGHT_CONTENT_WIDTH = 280;
 
 export const CONTROL_HEIGHT = 36;
 export const NAV_ITEM_HEIGHT = 40;
+export const LABEL_SPINE = 96;
 
 export function isSpacingStep(value: number): boolean {
   return value === 0 || value === HAIRLINE || value === MICRO || value % SPACE_1 === 0;

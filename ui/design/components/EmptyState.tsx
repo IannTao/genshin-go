@@ -1,6 +1,7 @@
 import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { Card } from "./Card";
+import { Icon, ICON_LARGE } from "./Icon";
 import { SPACE_2, SPACE_3, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
 import { BODY, CARD_HEADING } from "../typography";
@@ -12,6 +13,7 @@ import { BODY, CARD_HEADING } from "../typography";
  */
 export function EmptyState(props: {
   testID?: string;
+  icon?: string;
   title: string;
   message?: string;
   action?: JSX.Element;
@@ -27,6 +29,7 @@ export function EmptyState(props: {
         alignItems: "flex-start",
       }}
     >
+      {props.icon ? <Icon markup={props.icon} color={p().mutedInk} size={ICON_LARGE} /> : null}
       <Text
         style={{
           width: "100%",

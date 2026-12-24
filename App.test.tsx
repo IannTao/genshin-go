@@ -46,6 +46,12 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
         .toBe(item === page ? 700 : 400);
     }
   }
+  // Before any UID exists, the achievement operation bar stays hidden behind the empty state.
+  await app.press("id:nav-achievements");
+  expect(app.shows("id:achievements-empty-state")).toBe(true);
+  expect(app.shows("id:achievement-operation-bar")).toBe(false);
+  expect(app.texts()).not.toContain("尚未选择游戏 UID");
+
   await app.press("id:nav-account");
   expect(app.shows("id:launcher-page-title >> text:账号管理")).toBe(true);
 
@@ -752,7 +758,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(600);
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
@@ -764,7 +770,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123450531");
-  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(600);
   expect(app.texts()).toContain("已拥有角色尚未同步");
   expect(app.texts()).toContain("当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。");
   expect(app.texts()).not.toContain("UID 123450531 的已拥有角色");
@@ -773,7 +779,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await switchUidSpace(app, "1234505320");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:已拥有角色").fontWeight).toBe(600);
+  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(600);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
 
@@ -1226,6 +1232,7 @@ windowsTest("renders Home and Game Management with the TSX design system and val
 
 windowsTest("opens a separate achievement tab from the launcher sidebar", async () => {
   const app = await open(".");
+  await createUidSpace(app, "123450001");
   await app.press("成就管理");
   expect(app.texts()).toContain("导入 UIAF");
   expect(app.texts()).not.toContain("读取 UIAF 文件");
@@ -1684,7 +1691,10 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   await app.press("id:nav-plugins");
   expect(app.shows("id:launcher-page-title >> text:插件管理")).toBe(true);
   expect(app.shows("id:plugins-risk-card")).toBe(true);
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
+  expect(app.shows("id:plugins-get")).toBe(false);
+  expect(app.shows("id:plugins-empty-state")).toBe(true);
   expect(app.texts()).toContain("在游戏启动时注入插件需管理员权限，可能存在反作弊拦截或账号封禁风险，请谨慎开启。");
 
   const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
@@ -1701,7 +1711,8 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
 
   await app.press("id:plugins-confirm-cancel");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
   await app.wait(300);
 
@@ -1711,7 +1722,8 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
   await app.press("id:plugins-confirm-accept");
-  await app.waitUntil(() => app.shows("id:plugins-management-area"));
+  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
+  expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.shows("id:plugins-open-folder")).toBe(true);
   expect(app.texts()).toContain("暂未发现游戏插件");
 
@@ -1720,12 +1732,14 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   await reopenedOn.waitUntil(() => reopenedOn.shows("id:plugins-management-area"));
 
   await reopenedOn.press("id:plugins-injection-switch");
-  await reopenedOn.waitUntil(() => !reopenedOn.shows("id:plugins-management-area"));
+  await reopenedOn.waitUntil(() => reopenedOn.shows("id:plugins-readonly-hint"));
+  expect(reopenedOn.shows("id:plugins-management-area")).toBe(true);
   expect(reopenedOn.shows("id:plugins-confirm-dialog")).toBe(false);
 
   const reopenedOff = await open(".", { width: 1040, height: 800 });
   await reopenedOff.press("id:nav-plugins");
-  expect(reopenedOff.shows("id:plugins-management-area")).toBe(false);
+  await reopenedOff.waitUntil(() => reopenedOff.shows("id:plugins-readonly-hint"));
+  expect(reopenedOff.shows("id:plugins-management-area")).toBe(true);
 });
 
 windowsTest("installs plugins from the preset catalog, direct link, and local zips with safe rejection", async () => {
@@ -1733,11 +1747,11 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   await app.press("id:nav-plugins");
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
-  await app.waitUntil(() => app.shows("id:plugins-management-area"));
+  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
   await app.wait(300);
 
   // 预置仓库：夹具目录列出 .zip 资产，一键下载安装，独立开关默认开启。
-  await app.press("id:plugins-get");
+  await app.press("id:plugins-empty-cta");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
   await app.waitUntil(() => app.shows("id:plugins-asset-0"));
   expect(app.texts()).toContain("FufuUnlockerIsland.zip");
@@ -1799,13 +1813,17 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
 windowsTest("edits and persists dynamic plugin configuration values", async () => {
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-plugins");
-  if (!app.shows("id:plugins-management-area")) {
+  if (app.shows("id:plugins-readonly-hint")) {
     await app.press("id:plugins-injection-switch");
     await app.press("id:plugins-confirm-accept");
-    await app.waitUntil(() => app.shows("id:plugins-management-area"));
+    await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
     await app.wait(300);
   }
-  await app.press("id:plugins-get");
+  if (app.shows("id:plugins-get")) {
+    await app.press("id:plugins-get");
+  } else {
+    await app.press("id:plugins-empty-cta");
+  }
   await app.waitUntil(() => app.shows("id:plugins-asset-0"), { timeout: 15000 });
   await app.type("plugins-local-input", "tests/data/plugin-config-probe.zip");
   await app.press("id:plugins-local-install");
@@ -1978,7 +1996,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   const backupPath = directLine?.split("导入前备份：")[1] ?? "";
   expect(backupPath).not.toBe("");
 
-  expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 11 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 11 抽");
   expect(app.shows("id:wish-import-open")).toBe(true);
   expect(app.shows("id:wish-export-open")).toBe(true);
   expect(app.shows("id:wish-estimate-toggle")).toBe(false);
@@ -2112,7 +2130,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
     app.texts().some(t => t.startsWith("已导入 UID 123450541 的祈愿记录：新增 2，重复 1，冲突 1。导入前备份：")),
   );
   expect(app.shows("id:wish-import-dialog")).toBe(false);
-  expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 13 抽");
   expect(app.shows("id:wish-pool-character >> text:6 抽")).toBe(true);
   await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
@@ -2144,7 +2162,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   await app.keyboard.press("escape");
   expect(app.shows("id:wish-import-dialog")).toBe(false);
   expect(app.texts()).toContain("已取消 UIGF 导入，本机祈愿记录未变更");
-  expect(app.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 13 抽");
   await app.press("取消");
 
   // The detail table combines pool, rarity, item-kind, and keyword filters.
@@ -2183,7 +2201,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain("共 6 条 · 第 1/1 页 · 时间 UTC+8");
   await switchUidSpace(app, "123450542");
   await app.press("祈愿分析");
-  expect(app.texts()).toContain("UID 123450542 的祈愿统计 · 共 2 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
   await app.press("id:wish-detail-toggle");
   expect(app.texts()).toContain("UID 123450542 的抽卡明细");
   expect(app.texts()).toContain("共 2 条 · 第 1/1 页 · 时间 UTC+8");
@@ -2197,7 +2215,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("祈愿分析");
   expect(reopened.texts()).toContain("当前游戏 UID：123450542");
-  expect(reopened.texts()).toContain("UID 123450542 的祈愿统计 · 共 2 抽");
+  expect(reopened.texts()).toContain("祈愿统计 · 共 2 抽");
   expect(reopened.shows("id:wish-export-menu")).toBe(false);
   await reopened.press("导出 UIGF");
   expect(reopened.shows("id:wish-export-menu")).toBe(true);
@@ -2219,7 +2237,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
 
   await switchUidSpace(reopened, "123450541");
   await reopened.press("祈愿分析");
-  expect(reopened.texts()).toContain("UID 123450541 的祈愿统计 · 共 13 抽");
+  expect(reopened.texts()).toContain("祈愿统计 · 共 13 抽");
 }, 60000);
 
 windowsTest("keeps every wish pity record in the scrollable pool card", async () => {
@@ -2301,13 +2319,17 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   const app = await open(".", { width: 1040, height: 800 });
 
   await app.press("id:nav-plugins");
-  if (!app.shows("id:plugins-management-area")) {
+  if (app.shows("id:plugins-readonly-hint")) {
     await app.press("id:plugins-injection-switch");
     await app.press("id:plugins-confirm-accept");
-    await app.waitUntil(() => app.shows("id:plugins-management-area"));
+    await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
     await app.wait(300);
   }
-  await app.press("id:plugins-get");
+  if (app.shows("id:plugins-get")) {
+    await app.press("id:plugins-get");
+  } else {
+    await app.press("id:plugins-empty-cta");
+  }
   await app.waitUntil(() => app.shows("id:plugins-asset-0"), { timeout: 15000 });
   await app.press("id:plugins-asset-install-0");
   await app.waitUntil(() => app.texts().some(t => t.includes("「UnlockerIsland」")));
@@ -2327,7 +2349,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.press("id:nav-plugins");
   await app.press("id:plugin-toggle-FufuUnlockerIsland");
   await app.press("id:plugins-injection-switch");
-  await app.waitUntil(() => !app.shows("id:plugins-management-area"));
+  await app.waitUntil(() => app.shows("id:plugins-readonly-hint"));
 
   await deleteUidHistoryOnAccount(app);
   await app.waitFor("已清除 UID 123450631 的本机历史记录");
@@ -2337,7 +2359,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 
   await app.press("id:nav-plugins");
-  await app.waitUntil(() => !app.shows("id:plugins-management-area"));
+  await app.waitUntil(() => app.shows("id:plugins-readonly-hint"));
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
   await app.waitUntil(() => app.shows("id:plugin-card-FufuUnlockerIsland"));
@@ -2376,7 +2398,7 @@ windowsTest("syncs wish records from the local game cache with progress, cancel,
   // Successful sync immediately refreshes totals, pools and details.
   await app.press("id:wish-sync");
   await app.waitUntil(() => app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 2 条"));
-  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 2 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
   expect(app.shows("id:wish-pool-character >> text:2 抽")).toBe(true);
   await app.press("id:wish-detail-toggle");
   expect(app.shows("id:wish-detail-row-1700000000000000002 >> text:神里绫华")).toBe(true);
@@ -2385,7 +2407,7 @@ windowsTest("syncs wish records from the local game cache with progress, cancel,
   // A second sync stops at existing records and adds nothing.
   await app.press("id:wish-sync");
   await app.waitUntil(() => app.texts().includes("已同步 UID 123450888 的祈愿记录：没有新增记录"));
-  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 2 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
   const allText = app.texts().join("\n");
   expect(allText).not.toContain("fixture-wish-token");
   expect(allText).not.toContain("authkey");

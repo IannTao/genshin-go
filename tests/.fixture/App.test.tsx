@@ -1210,12 +1210,15 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.press("id:nav-plugins");
   expect(app.shows("id:launcher-page-title >> text:插件管理")).toBe(true);
   expect(app.shows("id:plugins-risk-card")).toBe(true);
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
+  expect(app.shows("id:plugins-get")).toBe(false);
+  expect(app.shows("id:plugins-empty-state")).toBe(true);
 
   const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   expect(offSwitchColor).toBeTruthy();
   const initialCopy = app.texts().join("\n");
-  for (const forbidden of ["跨重启保持", "[General]", "plugins-state.json", "扩展", "获取插件", "插件设置"]) {
+  for (const forbidden of ["跨重启保持", "[General]", "plugins-state.json", "扩展", "插件设置"]) {
     expect(initialCopy).not.toContain(forbidden);
   }
 
@@ -1226,7 +1229,8 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
 
   await app.keyboard.press("enter");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
 
   // Re-open from the master switch; Esc cancels without enabling.
@@ -1234,7 +1238,8 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
   await app.keyboard.press("escape");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
 
   // Re-open, verify Tab loop between Cancel and Accept, then confirm.
   await app.press("id:plugins-injection-switch");
@@ -1243,6 +1248,7 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.shows("id:plugins-open-folder")).toBe(true);
@@ -1300,19 +1306,24 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
 
-  // Toggling master OFF hides area immediately without confirmation and persists across restarts.
+  // Toggling master OFF keeps the read-only plugin list without confirmation and persists across restarts.
   await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
+  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
 
   await app.press("重新打开启动器");
   await app.press("id:nav-plugins");
-  expect(app.shows("id:plugins-management-area")).toBe(false);
+  expect(app.shows("id:plugins-management-area")).toBe(true);
+  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
+  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
 
   // Re-enabling master via confirmation keeps prior per-plugin toggle states.
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
+  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
   expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
@@ -2029,7 +2040,7 @@ test("syncs wish records from the cache with progress, cancel and dedupe refresh
     app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
   );
   expect(app.shows("id:wish-overview")).toBe(true);
-  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
   expect(app.shows("id:wish-pool-character >> text:2 抽")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:1 抽")).toBe(true);
   expect(app.shows("id:wish-sync-progress")).toBe(false);
@@ -2042,7 +2053,7 @@ test("syncs wish records from the cache with progress, cancel and dedupe refresh
   await app.waitUntil(() =>
     app.texts().includes("已同步 UID 123450888 的祈愿记录：没有新增记录"),
   );
-  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
   expect(app.texts().join("\n")).not.toContain("authkey");
 });
 
@@ -2055,7 +2066,7 @@ test("auto-creates the cached UID and surfaces concise sync error states", async
     app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
   );
   await app.waitFor("当前游戏 UID：123450888");
-  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
 
   await app.press("模拟祈愿同步未找到目录");
   await app.press("id:wish-sync");
@@ -2095,7 +2106,7 @@ test("auto-creates the cached UID and surfaces concise sync error states", async
   await app.press("id:wish-sync");
   await app.waitUntil(() => app.texts().includes("祈愿服务返回 HTTP 503，请稍后重试"));
 
-  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
   expect(app.texts().join("\n")).not.toContain("authkey");
   expect(app.texts().join("\n")).not.toContain("fixture-wish-token");
   await app.press("模拟祈愿同步成功");
@@ -2112,5 +2123,5 @@ test("keeps wish sync progress across page switches and releases subscriptions",
   await app.waitUntil(() =>
     app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
   );
-  expect(app.texts()).toContain("UID 123450888 的祈愿统计 · 共 3 抽");
+  expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
 });

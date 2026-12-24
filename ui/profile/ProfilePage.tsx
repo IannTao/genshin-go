@@ -1,6 +1,6 @@
 //! TSX owned-character page: roster, growth plans, artifact presets and wear.
 
-import { AlertBanner, Button, SegmentedControl } from "../design/components";
+import { AlertBanner, Button, EmptyState, SegmentedControl } from "../design/components";
 import { Scroll, Text, View, cleanup, signal, windowSize } from "nsh";
 import {
   CONTENT_WIDE_MAX_WIDTH,
@@ -17,7 +17,6 @@ import { CONTROL, PAGE_TITLE } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { subscribeProfile, unsubscribeProfile } from "./bridge";
 import { GrowthPanel } from "./GrowthPanel";
-import { EmptyState } from "./parts";
 import { RosterPanel } from "./RosterPanel";
 import { emptyProfileSnapshot, type ProfileSnapshot } from "./types";
 
@@ -153,7 +152,7 @@ export function ProfilePage(props: ProfilePageProps) {
                   testID="profile-tab"
                   value={tab()}
                   options={[
-                    { value: "roster", label: "已拥有角色" },
+                    { value: "roster", label: "角色列表" },
                     { value: "growth", label: "养成计划" },
                   ]}
                   onChange={(value) => tab.set(value as ProfileTab)}

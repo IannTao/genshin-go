@@ -6,7 +6,7 @@ import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
 import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_2, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
-import { BODY, META } from "../typography";
+import { CONTROL, META } from "../typography";
 
 /**
  * Controlled disclosure section with a chevron header and collapsible content.
@@ -14,6 +14,7 @@ import { BODY, META } from "../typography";
  * for descriptions of what the section does.
  */
 export function DisclosureSection(props: {
+  testID?: string;
   title: string;
   summary?: string;
   open: boolean;
@@ -23,17 +24,19 @@ export function DisclosureSection(props: {
   children?: JSX.Element;
 }) {
   return (
-    <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+    <View testID={props.testID} style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
       <BaseButton
         testID={props.toggleTestID}
         expanded={props.open}
         accessibilityLabel={props.title}
+        accessibilityState={{ expanded: props.open }}
         onPress={props.onToggle}
         style={{
           width: "100%",
           minWidth: 0,
           minHeight: CONTROL_HEIGHT,
           flexDirection: "row",
+          flexWrap: "wrap",
           alignItems: "center",
           gap: SPACE_2,
           paddingHorizontal: SPACE_3,
@@ -41,7 +44,9 @@ export function DisclosureSection(props: {
           borderRadius: RADIUS_CONTROL,
           borderWidth: 1,
           borderColor: p().border,
-          backgroundColor: p().card,
+          backgroundColor: p().surface,
+          transitionProperty: "background-color",
+          transitionDuration: 120,
         }}
         hoverStyle={{ backgroundColor: p().buttonHoverBg }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}
@@ -53,11 +58,19 @@ export function DisclosureSection(props: {
           color={p().mutedInk}
           size={ICON_SMALL}
         />
-        <Text style={{ fontSize: BODY, fontWeight: "600", color: p().ink }}>
+        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
           {props.title}
         </Text>
         {props.summary ? (
-          <Text style={{ fontSize: META, color: p().mutedInk }}>{props.summary}</Text>
+          <Text
+            style={{
+              fontSize: META,
+              color: p().mutedInk,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {props.summary}
+          </Text>
         ) : null}
       </BaseButton>
       <If when={props.open}>

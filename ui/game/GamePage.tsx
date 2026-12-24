@@ -2,7 +2,7 @@
 
 import type { Signal } from "nsh";
 import { Scroll, Text, View, signal, windowSize } from "nsh";
-import { Button as BaseButton, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import { NativeHomeGame, type HomeGameSnapshot } from "genshin-go/native";
 import {
   AlertBanner,
@@ -13,6 +13,7 @@ import {
   DisclosureSection,
   PillBadge,
   ProgressBar,
+  SelectableButton,
 } from "../design/components";
 import {
   CONTENT_MAX_WIDTH,
@@ -28,21 +29,12 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
-import { BODY, CONTROL, EYEBROW, META, PAGE_TITLE } from "../design/typography";
+import { BODY, CONTROL, META, PAGE_TITLE } from "../design/typography";
 import { createHomeGameController } from "../home-game/store";
 
 export interface GamePageProps {
   active: () => boolean;
   collapsed: boolean;
-}
-
-function focusRing() {
-  return {
-    outlineWidth: 2,
-    outlineColor: p().focusRing,
-    outlineStyle: "solid" as const,
-    outlineOffset: 1,
-  };
 }
 
 function toAlertTone(tone: string): Tone {
@@ -129,38 +121,13 @@ function CandidateButton(props: {
   onPress: () => void;
 }) {
   return (
-    <BaseButton
-      accessibilityLabel={`选择：${props.path}`}
-      accessibilityState={{ selected: props.selected }}
+    <SelectableButton
+      label={`选择：${props.path}`}
       selected={props.selected}
+      fullWidth
+      align="start"
       onPress={props.onPress}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        minHeight: 36,
-        flexDirection: "row",
-        alignItems: "center",
-        paddingHorizontal: SPACE_3,
-        paddingVertical: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: props.selected ? p().navActiveBg : p().border,
-        backgroundColor: props.selected ? p().navActiveBg : p().card,
-      }}
-      hoverStyle={{ backgroundColor: p().controlHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text
-        style={{
-          fontSize: CONTROL,
-          color: props.selected ? p().navActiveInk : p().mutedInk,
-          fontWeight: props.selected ? "600" : "400",
-        }}
-      >
-        {`选择：${props.path}`}
-      </Text>
-    </BaseButton>
+    />
   );
 }
 
@@ -406,7 +373,7 @@ function PlaytimeCard(props: {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        fontSize: EYEBROW,
+                        fontSize: META,
                         fontWeight: "600",
                         color: p().mutedInk,
                       }}
@@ -417,7 +384,7 @@ function PlaytimeCard(props: {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        fontSize: EYEBROW,
+                        fontSize: META,
                         fontWeight: "600",
                         color: p().mutedInk,
                       }}
@@ -428,7 +395,7 @@ function PlaytimeCard(props: {
                       style={{
                         width: 140,
                         flexShrink: 0,
-                        fontSize: EYEBROW,
+                        fontSize: META,
                         fontWeight: "600",
                         color: p().mutedInk,
                       }}
@@ -754,9 +721,7 @@ function VerifySection(props: {
           gap: SPACE_2,
         }}
       >
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-          校验并修复游戏文件
-        </Text>
+        <CardHeading>校验并修复游戏文件</CardHeading>
         <If when={verify().badgeVisible}>
           <PillBadge
             testID="game-verify-badge"
@@ -942,9 +907,7 @@ function PreloadSection(props: {
           gap: SPACE_2,
         }}
       >
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-          预下载更新
-        </Text>
+        <CardHeading>预下载更新</CardHeading>
         <If when={preload().badgeVisible}>
           <PillBadge
             testID="game-preload-badge"
@@ -1117,7 +1080,7 @@ function DirectoryCard(props: {
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
                 <Button
                   label="确认保存目录"
-                  variant="primary"
+                  variant="secondary"
                   disabled={!dir().canConfirmCandidate}
                   onPress={() => props.apply(NativeHomeGame.confirmCandidate())}
                 />

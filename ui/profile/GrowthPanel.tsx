@@ -2,7 +2,15 @@
 
 import { Input } from "nsh/base";
 import { Text, View, computed, effect, signal, untracked } from "nsh";
-import { AlertBanner, Button, CardHeading, PillBadge, SegmentedControl } from "../design/components";
+import {
+  AlertBanner,
+  Button,
+  CardHeading,
+  EmptyState,
+  Pagination,
+  PillBadge,
+  SegmentedControl,
+} from "../design/components";
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
@@ -15,14 +23,7 @@ import {
   growthSave,
   growthSearch,
 } from "./bridge";
-import {
-  EmptyState,
-  NoticeBanner,
-  PagerRow,
-  PropertyLine,
-  SMALL_BUTTON_STYLE,
-  inputStyle,
-} from "./parts";
+import { NoticeBanner, PropertyLine, inputStyle } from "./parts";
 import type {
   GrowthExperience,
   GrowthKind,
@@ -413,30 +414,18 @@ export function GrowthPanel(props: GrowthPanelProps) {
                       </Each>
                     </View>
                     <If when={planData().pages > 1}>
-                      <PagerRow
+                      <Pagination
                         testID="growth-plan-pager"
                         statusTestID="growth-plan-status"
                         status={`第 ${planData().page + 1} / ${planData().pages} 页 · 共 ${planData().total} 项`}
-                        previous={
-                          planData().page > 0
-                            ? {
-                                label: "上一页计划",
-                                testID: "growth-plan-prev",
-                                onPress: () =>
-                                  setPlanPage(planData().page - 1),
-                              }
-                            : undefined
-                        }
-                        next={
-                          planData().page + 1 < planData().pages
-                            ? {
-                                label: "下一页计划",
-                                testID: "growth-plan-next",
-                                onPress: () =>
-                                  setPlanPage(planData().page + 1),
-                              }
-                            : undefined
-                        }
+                        page={planData().page}
+                        pageCount={planData().pages}
+                        prevLabel="上一页计划"
+                        nextLabel="下一页计划"
+                        prevTestID="growth-plan-prev"
+                        nextTestID="growth-plan-next"
+                        hideDisabled
+                        onChange={(next) => setPlanPage(next)}
                       />
                     </If>
                   </View>
@@ -493,31 +482,18 @@ export function GrowthPanel(props: GrowthPanelProps) {
                         </Each>
                       </View>
                       <If when={(search().pageCount ?? 1) > 1}>
-                        <PagerRow
+                        <Pagination
                           testID={`${meta().prefix}-picker-pager`}
                           statusTestID={`${meta().prefix}-picker-page-status`}
                           status={`第 ${(search().page ?? 0) + 1} / ${search().pageCount ?? 1} 页`}
-                          previous={
-                            (search().page ?? 0) > 0
-                              ? {
-                                  label: `上一页${meta().subject}`,
-                                  testID: `${meta().prefix}-picker-prev`,
-                                  onPress: () =>
-                                    setSearchPage((search().page ?? 0) - 1),
-                                }
-                              : undefined
-                          }
-                          next={
-                            (search().page ?? 0) + 1 <
-                            (search().pageCount ?? 1)
-                              ? {
-                                  label: `下一页${meta().subject}`,
-                                  testID: `${meta().prefix}-picker-next`,
-                                  onPress: () =>
-                                    setSearchPage((search().page ?? 0) + 1),
-                                }
-                              : undefined
-                          }
+                          page={search().page ?? 0}
+                          pageCount={search().pageCount ?? 1}
+                          prevLabel={`上一页${meta().subject}`}
+                          nextLabel={`下一页${meta().subject}`}
+                          prevTestID={`${meta().prefix}-picker-prev`}
+                          nextTestID={`${meta().prefix}-picker-next`}
+                          hideDisabled
+                          onChange={(next) => setSearchPage(next)}
                         />
                       </If>
                     </View>
@@ -683,7 +659,6 @@ function MaterialLinkButton(props: { link: () => MaterialLink }) {
       testID={link().testId}
       label={link().linkLabel}
       variant="secondary"
-      style={SMALL_BUTTON_STYLE}
       onPress={() =>
         openEncyclopediaDetail(
           { category: link().category, slug: link().slug },

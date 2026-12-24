@@ -10,13 +10,18 @@ import {
   Card,
   CardHeading,
   ConfirmDialog,
+  DisclosureSection,
+  EmptyState,
+  FilterChip,
   Icon,
+  Pagination,
+  PillBadge,
   ProgressBar,
+  QuietLink,
+  RarityBadge,
   SegmentedControl,
 } from "../design/components";
 import {
-  ICON_CHEVRON_DOWN,
-  ICON_CHEVRON_UP,
   ICON_PACKAGE,
   ICON_SWORD,
   ICON_USER,
@@ -27,7 +32,6 @@ import {
   OVERVIEW_ONE_COLUMN_WIDTH,
   OVERVIEW_TWO_COLUMN_WIDTH,
   RADIUS_CONTROL,
-  RADIUS_INDICATOR,
   SPACE_1,
   SPACE_2,
   SPACE_3,
@@ -39,7 +43,6 @@ import {
   BODY,
   CARD_HEADING,
   CONTROL,
-  EYEBROW,
   META,
   PAGE_TITLE,
 } from "../design/typography";
@@ -141,16 +144,16 @@ function rarityInk(rarityKey: string): string {
   }
 }
 
-function raritySolidBg(rarityKey: string): string {
+function rarityNumber(rarityKey: string): number {
   switch (rarityKey) {
     case "five":
-      return p().rarityFiveInk;
+      return 5;
     case "four":
-      return p().rarityFourInk;
+      return 4;
     case "three":
-      return p().rarityThreeInk;
+      return 3;
     default:
-      return p().rarityOtherInk;
+      return 0;
   }
 }
 
@@ -172,117 +175,6 @@ function clampRatio(ratio: number): number {
 
 function percentWidth(ratio: number): `${number}%` {
   return `${Math.round(clampRatio(ratio) * 1000) / 10}%` as `${number}%`;
-}
-
-function DisclosureSection(props: {
-  toggleTestID: string;
-  contentTestID: string;
-  title: string;
-  summary?: string;
-  open: () => boolean;
-  onToggle: () => void;
-  children?: JSX.Element;
-}) {
-  return (
-    <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-      <BaseButton
-        testID={props.toggleTestID}
-        accessibilityLabel={props.title}
-        expanded={props.open()}
-        accessibilityState={{ expanded: props.open() }}
-        onPress={props.onToggle}
-        style={{
-          width: "100%",
-          minWidth: 0,
-          paddingHorizontal: SPACE_3,
-          paddingVertical: SPACE_2,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().border,
-          backgroundColor: p().surface,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-        hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-        activeStyle={{ backgroundColor: p().buttonPressBg }}
-        focusVisibleStyle={focusRing()}
-      >
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-          {props.title}
-        </Text>
-        {props.summary ? (
-          <Text
-            style={{
-              fontSize: META,
-              color: p().mutedInk,
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {props.summary}
-          </Text>
-        ) : null}
-        <View style={{ flex: 1, minWidth: 0 }} />
-        <Icon
-          markup={props.open() ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN}
-          color={p().mutedInk}
-          size={16}
-        />
-      </BaseButton>
-      <If when={props.open()}>
-        <View
-          testID={props.contentTestID}
-          style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
-        >
-          {props.children}
-        </View>
-      </If>
-    </View>
-  );
-}
-
-function FilterChip(props: {
-  label: string;
-  testID: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <BaseButton
-      testID={props.testID}
-      role="button"
-      selected={props.selected}
-      accessibilityLabel={props.label}
-      accessibilityState={{ selected: props.selected }}
-      onPress={props.onPress}
-      style={{
-        minHeight: 28,
-        paddingHorizontal: SPACE_2,
-        paddingVertical: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: props.selected ? p().navActiveBg : p().card,
-        transitionProperty: "background-color",
-        transitionDuration: 120,
-      }}
-      hoverStyle={{ backgroundColor: p().controlHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text
-        style={{
-          fontSize: BODY,
-          fontWeight: props.selected ? "600" : "400",
-          color: props.selected ? p().navActiveInk : p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.label}
-      </Text>
-    </BaseButton>
-  );
 }
 
 function WishIcon(props: {
@@ -497,51 +389,19 @@ function ProgressRow(props: {
         </Text>
         <If when={props.record().target}>
           {(target) => (
-            <BaseButton
+            <QuietLink
               testID={`wish-progress-link-${props.poolKey}-${props.index()}`}
-              accessibilityLabel="资料"
+              label="资料"
               onPress={() => props.onOpenTarget(target())}
-              style={{
-                minHeight: 24,
-                paddingHorizontal: SPACE_1,
-                paddingVertical: 1,
-                borderRadius: RADIUS_CONTROL,
-                borderWidth: 1,
-                borderColor: p().border,
-                backgroundColor: p().card,
-              }}
-              hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-              activeStyle={{ backgroundColor: p().buttonPressBg }}
-              focusVisibleStyle={focusRing()}
-            >
-              <Text style={{ fontSize: META, fontWeight: "600", color: p().ink }}>
-                资料
-              </Text>
-            </BaseButton>
+            />
           )}
         </If>
         <If when={props.record().upLabel}>
           {(label) => (
-            <View
-              style={{
-                flexShrink: 0,
-                paddingHorizontal: SPACE_1,
-                paddingVertical: 1,
-                borderRadius: RADIUS_INDICATOR,
-                backgroundColor:
-                  label() === "up!" ? p().positiveBadgeBg : p().negativeBadgeBg,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: EYEBROW,
-                  fontWeight: "600",
-                  color: label() === "up!" ? p().positiveBadgeInk : p().negativeBadgeInk,
-                }}
-              >
-                {label()}
-              </Text>
-            </View>
+            <PillBadge
+              label={label()}
+              tone={label() === "up!" ? "positive" : "negative"}
+            />
           )}
         </If>
         <Text
@@ -709,7 +569,7 @@ function PoolCardView(props: {
         toggleTestID={`${props.pool().cardTestId}-stats-toggle`}
         contentTestID={`${props.pool().cardTestId}-stats`}
         title="详细统计"
-        open={props.statsOpen}
+        open={props.statsOpen()}
         onToggle={props.onToggleStats}
       >
         <Text
@@ -792,7 +652,7 @@ function DetailRowView(props: {
             <Text
               style={{
                 flexShrink: 0,
-                fontSize: EYEBROW,
+                fontSize: META,
                 color: p().mutedInk,
               }}
             >
@@ -801,28 +661,11 @@ function DetailRowView(props: {
           }
         >
           {(target) => (
-            <BaseButton
+            <QuietLink
               testID={`wish-detail-link-${props.row().id}`}
-              accessibilityLabel="查看资料"
+              label="查看资料"
               onPress={() => props.onOpenTarget(target())}
-              style={{
-                minHeight: 24,
-                flexShrink: 0,
-                paddingHorizontal: SPACE_2,
-                paddingVertical: 1,
-                borderRadius: RADIUS_CONTROL,
-                borderWidth: 1,
-                borderColor: p().border,
-                backgroundColor: p().card,
-              }}
-              hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-              activeStyle={{ backgroundColor: p().buttonPressBg }}
-              focusVisibleStyle={focusRing()}
-            >
-              <Text style={{ fontSize: META, fontWeight: "600", color: p().ink }}>
-                查看资料
-              </Text>
-            </BaseButton>
+            />
           )}
         </If>
       </View>
@@ -837,25 +680,8 @@ function DetailRowView(props: {
         {props.row().kindLabel}
       </Text>
       <View style={{ width: DETAIL_RARITY_WIDTH, flexShrink: 0 }}>
-        <View
-          style={{
-            alignSelf: "flex-start",
-            paddingHorizontal: SPACE_2,
-            paddingVertical: 1,
-            borderRadius: RADIUS_INDICATOR,
-            backgroundColor: raritySolidBg(props.row().rarityKey),
-          }}
-        >
-          <Text
-            style={{
-              fontSize: EYEBROW,
-              fontWeight: "600",
-              color: p().solidBadgeInk,
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {props.row().rarityLabel}
-          </Text>
+        <View style={{ alignSelf: "flex-start" }}>
+          <RarityBadge rarity={rarityNumber(props.row().rarityKey)} />
         </View>
       </View>
       <Text
@@ -1317,75 +1143,57 @@ export function WishesPage(props: WishesPageProps) {
                           gap: SPACE_2,
                         }}
                       >
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            alignItems: "center",
-                            gap: SPACE_2,
-                            minWidth: 0,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: CONTROL,
-                              color: p().ink,
-                              fontVariant: ["tabular-nums"],
-                            }}
-                          >
-                            {snap().activeUid
-                              ? `当前游戏 UID：${snap().activeUid}`
-                              : "尚未选择游戏 UID"}
-                          </Text>
-                          <If when={snap().activeUid}>
-                            <Button
-                              testID="wish-switch-uid"
-                              label="切换 UID"
-                              variant="secondary"
-                              onPress={openAccount}
-                            />
-                          </If>
-                        </View>
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            alignItems: "center",
-                            gap: SPACE_2,
-                          }}
-                        >
-                          <BaseButton
-                            testID="wish-standard-link"
-                            role="link"
-                            accessibilityLabel="UIGF 规范"
-                            onPress={openStandard}
-                            style={{
-                              minHeight: 24,
-                              paddingHorizontal: SPACE_1,
-                              paddingVertical: SPACE_1,
-                              borderRadius: RADIUS_CONTROL,
-                              backgroundColor: "transparent",
-                            }}
-                            hoverStyle={{ backgroundColor: p().navHoverBg }}
-                            focusVisibleStyle={focusRing()}
-                          >
-                            <Text
+                        <If when={snap().activeUid}>
+                          {(uid) => (
+                            <View
                               style={{
-                                fontSize: META,
-                                fontWeight: "600",
-                                color: p().ink,
+                                flexDirection: "row",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                gap: SPACE_2,
+                                minWidth: 0,
                               }}
                             >
-                              UIGF 规范
-                            </Text>
-                          </BaseButton>
-                          <Button
-                            testID="wish-sync"
-                            label="同步祈愿记录"
-                            variant={snap().activeUid ? "primary" : "secondary"}
-                            disabled={syncBusy()}
-                            onPress={startSync}
+                              <Text
+                                style={{
+                                  fontSize: CONTROL,
+                                  color: p().ink,
+                                  fontVariant: ["tabular-nums"],
+                                }}
+                              >
+                                {`当前游戏 UID：${uid()}`}
+                              </Text>
+                              <Button
+                                testID="wish-switch-uid"
+                                label="切换 UID"
+                                variant="secondary"
+                                onPress={openAccount}
+                              />
+                            </View>
+                          )}
+                        </If>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: SPACE_2,
+                          }}
+                        >
+                          <QuietLink
+                            testID="wish-standard-link"
+                            label="UIGF 规范"
+                            onPress={openStandard}
                           />
+                          <If when={snap().hasRecords || snap().activeUid === null}>
+                            <Button
+                              testID="wish-sync"
+                              label="同步祈愿记录"
+                              variant={snap().hasRecords ? "primary" : "secondary"}
+                              disabled={syncBusy()}
+                              onPress={startSync}
+                            />
+                          </If>
                           <If when={snap().hasRecords}>
                             <Button
                               testID="wish-export-open"
@@ -1586,70 +1394,42 @@ export function WishesPage(props: WishesPageProps) {
                     </View>
 
                     <If when={snap().activeUid === null}>
-                      <View
+                      <EmptyState
                         testID="wishes-empty-state"
-                        style={{
-                          width: "100%",
-                          minWidth: 0,
-                          padding: SPACE_4,
-                          gap: SPACE_3,
-                          alignItems: "flex-start",
-                          borderRadius: RADIUS_CONTROL,
-                          borderWidth: 1,
-                          borderColor: p().border,
-                          backgroundColor: p().card,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: CARD_HEADING,
-                            fontWeight: "600",
-                            color: p().ink,
-                          }}
-                        >
-                          尚未选择游戏 UID
-                        </Text>
-                        <Button
-                          testID="wish-open-account"
-                          label="前往账号管理"
-                          variant="primary"
-                          onPress={openAccount}
-                        />
-                      </View>
+                        title="尚未选择游戏 UID"
+                        action={
+                          <Button
+                            testID="wish-open-account"
+                            label="前往账号管理"
+                            variant="primary"
+                            onPress={openAccount}
+                          />
+                        }
+                      />
                     </If>
 
                     <If when={snap().activeUid !== null && !snap().hasRecords}>
-                      <View
+                      <EmptyState
                         testID="wishes-empty-state"
-                        style={{
-                          width: "100%",
-                          minWidth: 0,
-                          padding: SPACE_4,
-                          gap: SPACE_3,
-                          alignItems: "flex-start",
-                          borderRadius: RADIUS_CONTROL,
-                          borderWidth: 1,
-                          borderColor: p().border,
-                          backgroundColor: p().card,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: CARD_HEADING,
-                            fontWeight: "600",
-                            color: p().ink,
-                            fontVariant: ["tabular-nums"],
-                          }}
-                        >
-                          {`UID ${snap().activeUid ?? ""} 暂无祈愿记录`}
-                        </Text>
-                        <Button
-                          testID="wish-import-empty-open"
-                          label="导入 UIGF 记录"
-                          variant="secondary"
-                          onPress={() => importOpen.set(true)}
-                        />
-                      </View>
+                        title={`UID ${snap().activeUid ?? ""} 暂无祈愿记录`}
+                        action={
+                          <>
+                            <Button
+                              testID="wish-sync"
+                              label="同步祈愿记录"
+                              variant="primary"
+                              disabled={syncBusy()}
+                              onPress={startSync}
+                            />
+                            <Button
+                              testID="wish-import-empty-open"
+                              label="导入 UIGF 记录"
+                              variant="secondary"
+                              onPress={() => importOpen.set(true)}
+                            />
+                          </>
+                        }
+                      />
                     </If>
 
                     <If when={snap().overviewError}>
@@ -1678,7 +1458,7 @@ export function WishesPage(props: WishesPageProps) {
                               fontVariant: ["tabular-nums"],
                             }}
                           >
-                            {`UID ${overview().uid} 的祈愿统计 · 共 ${overview().total} 抽`}
+                            {`祈愿统计 · 共 ${overview().total} 抽`}
                           </Text>
                           <View
                             testID="wish-overview-grid"
@@ -1730,7 +1510,7 @@ export function WishesPage(props: WishesPageProps) {
                           contentTestID="wish-detail-content"
                           title={`UID ${snap().activeUid ?? ""} 的抽卡明细`}
                           summary={`共 ${snap().totalRecords} 条`}
-                          open={detailOpen}
+                          open={detailOpen()}
                           onToggle={() =>
                             detailOpen.update((open) => !open)
                           }
@@ -1893,36 +1673,18 @@ export function WishesPage(props: WishesPageProps) {
                                     data().total === 0
                                   }
                                 >
-                                  <View
+                                  <EmptyState
                                     testID="wish-detail-empty"
-                                    style={{
-                                      width: "100%",
-                                      minWidth: 0,
-                                      padding: SPACE_4,
-                                      gap: SPACE_3,
-                                      alignItems: "flex-start",
-                                      borderRadius: RADIUS_CONTROL,
-                                      borderWidth: 1,
-                                      borderColor: p().border,
-                                      backgroundColor: p().card,
-                                    }}
-                                  >
-                                    <Text
-                                      style={{
-                                        fontSize: CARD_HEADING,
-                                        fontWeight: "600",
-                                        color: p().ink,
-                                      }}
-                                    >
-                                      当前筛选条件下没有匹配的祈愿记录
-                                    </Text>
-                                    <Button
-                                      testID="wish-detail-clear"
-                                      label="清除筛选"
-                                      variant="secondary"
-                                      onPress={clearFilters}
-                                    />
-                                  </View>
+                                    title="当前筛选条件下没有匹配的祈愿记录"
+                                    action={
+                                      <Button
+                                        testID="wish-detail-clear"
+                                        label="清除筛选"
+                                        variant="secondary"
+                                        onPress={clearFilters}
+                                      />
+                                    }
+                                  />
                                 </If>
                                 <If when={data().ok && data().total > 0}>
                                   <Text
@@ -2042,36 +1804,16 @@ export function WishesPage(props: WishesPageProps) {
                                       </List>
                                     </View>
                                   </Scroll>
-                                  <View
+                                  <Pagination
                                     testID="wish-detail-pager"
-                                    style={{
-                                      flexDirection: "row",
-                                      flexWrap: "wrap",
-                                      alignItems: "center",
-                                      gap: SPACE_2,
-                                    }}
-                                  >
-                                    <If when={data().page > 0}>
-                                      <Button
-                                        testID="wish-detail-prev"
-                                        label="上一页"
-                                        variant="secondary"
-                                        onPress={() => page.set(data().page - 1)}
-                                      />
-                                    </If>
-                                    <If
-                                      when={
-                                        data().page + 1 < data().pageCount
-                                      }
-                                    >
-                                      <Button
-                                        testID="wish-detail-next"
-                                        label="下一页"
-                                        variant="secondary"
-                                        onPress={() => page.set(data().page + 1)}
-                                      />
-                                    </If>
-                                  </View>
+                                    page={data().page}
+                                    pageCount={data().pageCount}
+                                    prevTestID="wish-detail-prev"
+                                    nextTestID="wish-detail-next"
+                                    showStatus={false}
+                                    hideDisabled
+                                    onChange={(next) => page.set(next)}
+                                  />
                                 </If>
                               </View>
                             )}

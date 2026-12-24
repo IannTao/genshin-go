@@ -5,7 +5,9 @@ import { Text, View } from "nsh";
 import {
   AlertBanner,
   Button,
+  EmptyState,
   Icon,
+  Pagination,
   RarityBadge,
 } from "../design/components";
 import { ICON_CHEVRON_RIGHT } from "../design/icons";
@@ -17,7 +19,6 @@ import { PAGES } from "../shell/navigation";
 import {
   ChipButton,
   ChipRow,
-  EmptyPanel,
   EntryImage,
   LinkChip,
   NestedCard,
@@ -101,11 +102,6 @@ function BackBar(props: { ctx: DetailViewProps }) {
         variant="secondary"
         testID="encyclopedia-detail-back"
         onPress={ctx.onBack}
-        style={{
-          minHeight: 32,
-          paddingHorizontal: SPACE_3,
-          paddingVertical: SPACE_1,
-        }}
       />
       <View
         testID="encyclopedia-detail-trail"
@@ -641,59 +637,17 @@ function PagerRow(props: {
   status: string;
   onChange: (page: number) => void;
 }) {
-  const current = () => {
-    const count = Math.max(1, props.pageCount);
-    return Math.min(Math.max(props.page, 0), count - 1);
-  };
   return (
-    <View
+    <Pagination
       testID={`${props.scope}-pager`}
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_2,
-      }}
-    >
-      <Button
-        label="上一页"
-        variant="secondary"
-        disabled={current() <= 0}
-        testID={`${props.scope}-prev`}
-        onPress={() => props.onChange(Math.max(0, current() - 1))}
-        style={{
-          minHeight: 28,
-          paddingHorizontal: SPACE_3,
-          paddingVertical: SPACE_1,
-        }}
-      />
-      <Text
-        testID={`${props.scope}-status`}
-        style={{
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.status}
-      </Text>
-      <Button
-        label="下一页"
-        variant="secondary"
-        disabled={current() >= Math.max(1, props.pageCount) - 1}
-        testID={`${props.scope}-next`}
-        onPress={() =>
-          props.onChange(
-            Math.min(Math.max(1, props.pageCount) - 1, current() + 1),
-          )
-        }
-        style={{
-          minHeight: 28,
-          paddingHorizontal: SPACE_3,
-          paddingVertical: SPACE_1,
-        }}
-      />
-    </View>
+      page={props.page}
+      pageCount={props.pageCount}
+      status={props.status}
+      statusTestID={`${props.scope}-status`}
+      prevTestID={`${props.scope}-prev`}
+      nextTestID={`${props.scope}-next`}
+      onChange={props.onChange}
+    />
   );
 }
 
@@ -1268,7 +1222,7 @@ export function DetailView(props: DetailViewProps) {
         else={
           <>
             <BackBar ctx={props} />
-            <EmptyPanel
+            <EmptyState
               title="资料暂不可用"
               message={detail().error ?? "无法读取该资料详情。"}
             />

@@ -1,6 +1,6 @@
 import type { JSX } from "nsh";
 import { Text, View } from "nsh";
-import { SPACE_1, SPACE_2 } from "../spacing";
+import { LABEL_SPINE, SPACE_1, SPACE_2 } from "../spacing";
 import { p } from "../tokens";
 import { BODY, META } from "../typography";
 
@@ -25,7 +25,7 @@ export function FormRow(props: {
           minWidth: 0,
         }}
       >
-        <Text style={{ width: 96, fontSize: BODY, color: p().mutedInk }}>{props.label}</Text>
+        <Text style={{ width: LABEL_SPINE, fontSize: BODY, color: p().mutedInk }}>{props.label}</Text>
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center" }}>
           {props.children}
         </View>

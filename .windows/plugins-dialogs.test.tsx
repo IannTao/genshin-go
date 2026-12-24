@@ -61,7 +61,7 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   expect(app.texts()).toContain("暂未发现游戏插件");
 
   // Install one fixture plugin so the delete dialog has a real target.
-  await app.press("id:plugins-get");
+  await app.press("id:plugins-empty-cta");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
   await app.waitUntil(() => app.shows("id:plugins-asset-0"), { timeout: 15000 });
   await app.press("id:plugins-asset-install-0");

@@ -7,7 +7,9 @@ import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_4 } from "../sp
 import { p } from "../tokens";
 import { CONTROL, META } from "../typography";
 
-function buttonColors(variant: "primary" | "secondary" | "danger" | "ghost") {
+type ButtonVariant = "primary" | "secondary" | "danger" | "dangerQuiet" | "ghost";
+
+function buttonColors(variant: ButtonVariant) {
   const c = p();
   switch (variant) {
     case "primary":
@@ -25,6 +27,14 @@ function buttonColors(variant: "primary" | "secondary" | "danger" | "ghost") {
         text: c.dangerSolidInk,
         hover: c.dangerHoverBg,
         active: c.dangerPressBg,
+      };
+    case "dangerQuiet":
+      return {
+        background: "transparent",
+        border: "transparent",
+        text: c.dangerInk,
+        hover: c.dangerBg,
+        active: c.dangerBg,
       };
     case "ghost":
       return {
@@ -45,11 +55,11 @@ function buttonColors(variant: "primary" | "secondary" | "danger" | "ghost") {
   }
 }
 
-/** Standard 36px desktop button (`primary`, `secondary`, `danger` or `ghost`). */
+/** Standard 36px desktop button (`primary`, `secondary`, `danger`, `dangerQuiet` or `ghost`). */
 export function Button(props: {
   label?: string;
   icon?: string;
-  variant?: "primary" | "secondary" | "danger" | "ghost";
+  variant?: ButtonVariant;
   disabled?: boolean;
   selected?: boolean;
   expanded?: boolean;

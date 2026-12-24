@@ -7,8 +7,10 @@ import {
   Button,
   CardHeading,
   ConfirmDialog,
+  EmptyState,
   Icon,
   PillBadge,
+  SelectableButton,
   ToggleSwitch,
 } from "../design/components";
 import { ICON_CHEVRON_RIGHT } from "../design/icons";
@@ -53,11 +55,9 @@ import {
   selectProfileCharacter,
 } from "./bridge";
 import {
-  EmptyState,
   Labeled,
   NoticeBanner,
   ProfileIcon,
-  SMALL_BUTTON_STYLE,
   focusRing,
   inputStyle,
 } from "./parts";
@@ -125,14 +125,11 @@ function RosterList(props: {
       when={roster().state === "list"}
       else={
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-          <If when={roster().state !== "noUid"}>
-            <CardHeading>已拥有角色</CardHeading>
-          </If>
           <If when={roster().state === "empty"}>
             <EmptyState
               testID="roster-empty-state"
               title="已拥有角色尚未同步"
-              description="当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。"
+              message="当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。"
               action={
                 <Button
                   testID="roster-empty-cta"
@@ -154,7 +151,6 @@ function RosterList(props: {
           testID="roster-list"
           style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
         >
-          <CardHeading>已拥有角色</CardHeading>
           <SnapshotStatusStrip
             testID="roster-status-strip"
             resyncTestID="roster-status-resync"
@@ -246,7 +242,7 @@ function RosterCardButton(props: {
           </Text>
         </View>
         <If when={props.card().elementBadge}>
-          {(badge) => <PillBadge label={badge()} tone="accent" />}
+          {(badge) => <PillBadge label={badge()} tone="neutral" />}
         </If>
       </View>
       <Text style={{ fontSize: BODY, color: p().bodyInk, fontVariant: ["tabular-nums"] }}>
@@ -636,7 +632,7 @@ function PresetsSection(props: {
         <EmptyState
           testID="profile-character-detail-preset-empty"
           title={presets().emptyTitle}
-          description={presets().emptyDescription}
+          message={presets().emptyDescription}
         />
       </If>
       <Each of={presets().cards} key={(card) => String(card.id)}>
@@ -746,7 +742,6 @@ function PresetCardView(props: {
             testID={automation().configTestId}
             label={automation().configLabel}
             variant="secondary"
-            style={SMALL_BUTTON_STYLE}
             onPress={() => {
               const wasOpen = card().automation.configOpen;
               if (!wasOpen) sceneInput.set("");
@@ -809,18 +804,10 @@ function PresetCardView(props: {
             </View>
             <Each of={picker().targets} key={(target) => target.identity}>
               {(target) => (
-                <Button
+                <SelectableButton
                   testID={target().testId}
                   label={target().label}
-                  variant="secondary"
-                  style={{
-                    backgroundColor: target().selected
-                      ? p().navActiveBg
-                      : p().card,
-                    borderColor: target().selected
-                      ? p().navActiveInk
-                      : p().border,
-                  }}
+                  selected={target().selected}
                   onPress={() =>
                     props.run(presetWearTarget(card().id, target().identity))
                   }
@@ -981,7 +968,6 @@ function AutomationPanelView(props: {
                   testID={chip().testId}
                   label={chip().label}
                   variant="secondary"
-                  style={SMALL_BUTTON_STYLE}
                   onPress={() =>
                     props.run(
                       presetSceneRemove(props.presetId(), chip().sceneId),
@@ -1019,18 +1005,10 @@ function AutomationPanelView(props: {
           >
             <Each of={team().candidates} key={(candidate) => candidate.identity}>
               {(candidate) => (
-                <Button
+                <SelectableButton
                   testID={candidate().testId}
                   label={candidate().label}
-                  variant="secondary"
-                  style={{
-                    backgroundColor: candidate().selected
-                      ? p().navActiveBg
-                      : p().card,
-                    borderColor: candidate().selected
-                      ? p().navActiveInk
-                      : p().border,
-                  }}
+                  selected={candidate().selected}
                   onPress={() =>
                     props.run(
                       presetTeamToggle(props.presetId(), candidate().identity),
@@ -1107,7 +1085,6 @@ function PresetEditorView(props: {
                 testID={slot().warehouseTestId}
                 label={slot().warehouseLabel}
                 variant="secondary"
-                style={SMALL_BUTTON_STYLE}
                 onPress={() =>
                   props.run(presetSlotWarehouse(slot().slotKey))
                 }
@@ -1116,14 +1093,12 @@ function PresetEditorView(props: {
                 testID={slot().currentTestId}
                 label={slot().currentLabel}
                 variant="secondary"
-                style={SMALL_BUTTON_STYLE}
                 onPress={() => props.run(presetSlotCurrent(slot().slotKey))}
               />
               <Button
                 testID={slot().clearTestId}
                 label={slot().clearLabel}
                 variant="secondary"
-                style={SMALL_BUTTON_STYLE}
                 onPress={() => props.run(presetSlotClear(slot().slotKey))}
               />
             </View>
@@ -1182,14 +1157,10 @@ function PickerView(props: {
       >
         <Each of={picker().filters} key={(filter) => filter.testId}>
           {(filter) => (
-            <Button
+            <SelectableButton
               testID={filter().testId}
               label={filter().label}
-              variant="secondary"
-              style={{
-                backgroundColor: filter().active ? p().navActiveBg : p().card,
-                borderColor: filter().active ? p().navActiveInk : p().border,
-              }}
+              selected={filter().active}
               onPress={() => props.run(presetPickerFilter(filter().setKey))}
             />
           )}
@@ -1247,7 +1218,6 @@ function PickerView(props: {
                   testID={artifact().selectTestId}
                   label={artifact().selectLabel}
                   variant="secondary"
-                  style={SMALL_BUTTON_STYLE}
                   onPress={() =>
                     props.run(presetPickerSelect(artifact().index))
                   }

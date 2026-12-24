@@ -3,7 +3,7 @@
 
 import type { JSX } from "nsh";
 import { Scroll, Text, View, effect, signal, windowSize } from "nsh";
-import { Input, Progress, Tab, Tabs } from "nsh/base";
+import { Input, Tab, Tabs } from "nsh/base";
 import { NativeSettings, type SettingsSnapshot } from "genshin-go/native";
 import {
   AlertBanner,
@@ -12,11 +12,13 @@ import {
   CardHeading,
   ConfirmDialog,
   PillBadge,
+  ProgressBar,
   SegmentedControl,
   ToggleSwitch,
 } from "../design/components";
 import {
   CONTENT_NARROW_MAX_WIDTH,
+  LABEL_SPINE,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
   RADIUS_INDICATOR,
@@ -127,7 +129,11 @@ function SettingsCard(props: {
   );
 }
 
-function SettingsRow(props: { label: string; children: JSX.Element }) {
+function SettingsRow(props: {
+  label: string;
+  alignTop?: boolean;
+  children: JSX.Element;
+}) {
   return (
     <View
       style={{
@@ -135,11 +141,19 @@ function SettingsRow(props: { label: string; children: JSX.Element }) {
         minWidth: 0,
         flexDirection: "row",
         flexWrap: "wrap",
-        alignItems: "center",
+        alignItems: props.alignTop ? "flex-start" : "center",
         gap: SPACE_2,
       }}
     >
-      <Text style={{ width: 120, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
+      <Text
+        style={{
+          width: LABEL_SPINE,
+          flexShrink: 0,
+          paddingTop: props.alignTop ? SPACE_1 : 0,
+          fontSize: BODY,
+          color: p().mutedInk,
+        }}
+      >
         {props.label}
       </Text>
       <View
@@ -148,7 +162,7 @@ function SettingsRow(props: { label: string; children: JSX.Element }) {
           minWidth: 0,
           flexDirection: "row",
           flexWrap: "wrap",
-          alignItems: "center",
+          alignItems: props.alignTop ? "flex-start" : "center",
         }}
       >
         {props.children}
@@ -169,7 +183,7 @@ function DetailRow(props: { label: string; testID: string; value: string; tabula
         gap: SPACE_3,
       }}
     >
-      <Text style={{ width: 96, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
+      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
         {props.label}
       </Text>
       <View testID={props.testID} style={{ flex: 1, minWidth: 0 }}>
@@ -198,7 +212,7 @@ function PathRow(props: { label: string; testID: string; value: string }) {
         gap: SPACE_3,
       }}
     >
-      <Text style={{ width: 96, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
+      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
         {props.label}
       </Text>
       <View testID={props.testID} style={{ flex: 1, minWidth: 0 }}>
@@ -443,7 +457,7 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
           </SettingsRow>
         </View>
         <Hairline />
-        <SettingsRow label="窗口大小">
+        <SettingsRow label="窗口大小" alignTop>
           <View
             testID="settings-window-size"
             style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
@@ -732,21 +746,14 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                 <Text style={{ fontSize: BODY, color: p().mutedInk, fontVariant: ["tabular-nums"] }}>
                   {`已下载 ${formatMegabytes(update().downloadedBytes)} / ${formatMegabytes(update().totalBytes)}`}
                 </Text>
-                <Progress
+                <ProgressBar
+                  testID="update-progress-bar"
+                  label="更新下载进度"
                   value={
                     update().totalBytes > 0
-                      ? Math.min(100, (update().downloadedBytes / update().totalBytes) * 100)
+                      ? Math.min(1, update().downloadedBytes / update().totalBytes)
                       : 0
                   }
-                  accessibilityLabel="更新下载进度"
-                  style={{ width: "100%", minWidth: 0 }}
-                  trackStyle={{
-                    width: "100%",
-                    height: 8,
-                    borderRadius: RADIUS_INDICATOR,
-                    backgroundColor: p().progressTrack,
-                  }}
-                  indicatorStyle={{ backgroundColor: p().accent, borderRadius: RADIUS_INDICATOR }}
                 />
               </View>
             ) : null}
@@ -789,7 +796,7 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                   <Button
                     testID="update-install"
                     label="立即重启并更新"
-                    variant="secondary"
+                    variant="primary"
                     onPress={() => actions.installUpdate(true)}
                   />
                 ) : null}
@@ -813,7 +820,7 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                   <Button
                     testID="update-open-release"
                     label="打开发布页"
-                    variant="secondary"
+                    variant="primary"
                     onPress={actions.openUpdateRelease}
                   />
                 ) : null}
@@ -824,7 +831,12 @@ function UpdateTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
               <Button
                 testID="update-check"
                 label="检查更新"
-                variant="secondary"
+                variant={
+                  update().phase === "ready" ||
+                  (update().phase === "failed" && update().failureRequiresRelease)
+                    ? "secondary"
+                    : "primary"
+                }
                 disabled={!update().checkEnabled}
                 onPress={actions.checkUpdate}
               />
@@ -986,17 +998,10 @@ function LibraryTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
                 {library().imageUsedText}
               </Text>
               <View testID="image-cache-progress" style={{ width: "100%", minWidth: 0 }}>
-                <Progress
-                  value={library().imageProgress}
-                  accessibilityLabel="图片缓存占用"
-                  style={{ width: "100%", minWidth: 0 }}
-                  trackStyle={{
-                    width: "100%",
-                    height: 8,
-                    borderRadius: RADIUS_INDICATOR,
-                    backgroundColor: p().progressTrack,
-                  }}
-                  indicatorStyle={{ backgroundColor: p().accent, borderRadius: RADIUS_INDICATOR }}
+                <ProgressBar
+                  testID="image-cache-progress-bar"
+                  label="图片缓存占用"
+                  value={Math.min(1, Math.max(0, library().imageProgress / 100))}
                 />
               </View>
               <Text style={{ fontSize: BODY, color: p().mutedInk }}>缓存空间上限</Text>

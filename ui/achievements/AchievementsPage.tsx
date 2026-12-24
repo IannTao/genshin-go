@@ -11,10 +11,14 @@ import {
   CardHeading,
   ConfirmDialog,
   EmptyState,
+  FilterChip,
   Icon,
   ModalDialog,
+  Pagination,
   PillBadge,
   ProgressBar,
+  QuietLink,
+  SelectableButton,
 } from "../design/components";
 import {
   ICON_CHECK_SQUARE,
@@ -152,8 +156,8 @@ function CheckboxToggle(props: {
       accessibilityState={{ checked: props.checked }}
       onPress={props.onPress}
       style={{
-        width: 28,
-        height: 28,
+        width: 36,
+        height: 36,
         flexShrink: 0,
         alignItems: "center",
         justifyContent: "center",
@@ -287,17 +291,10 @@ function AchievementRow(props: {
         }
       >
         {(link) => (
-          <Button
+          <QuietLink
             testID={link().testId}
             label="查看资料"
-            variant="secondary"
             onPress={() => props.onOpenDetail(link())}
-            style={{
-              alignSelf: "flex-start",
-              minHeight: 28,
-              paddingHorizontal: SPACE_2,
-              paddingVertical: SPACE_1,
-            }}
           />
         )}
       </If>
@@ -402,39 +399,15 @@ function CollectionButton(props: {
 }) {
   const item = () => props.item();
   return (
-    <BaseButton
+    <SelectableButton
       testID={item().testId}
-      role="button"
+      label={item().label}
       selected={item().selected}
-      accessibilityLabel={item().label}
-      accessibilityState={{ selected: item().selected }}
+      fullWidth
+      align="start"
+      style={{ borderColor: "transparent" }}
       onPress={props.onSelect}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        paddingHorizontal: SPACE_3,
-        paddingVertical: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        backgroundColor: item().selected ? p().navActiveBg : "transparent",
-        transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
-      }}
-      hoverStyle={{ backgroundColor: p().navActiveBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text
-        style={{
-          fontSize: BODY,
-          fontWeight: item().selected ? "600" : "400",
-          color: item().selected ? p().navActiveInk : p().ink,
-          fontVariant: ["tabular-nums"],
-          minWidth: 0,
-        }}
-      >
-        {item().label}
-      </Text>
-    </BaseButton>
+    />
   );
 }
 
@@ -447,45 +420,18 @@ function CollectionPager(props: {
   const pages = () => collection()?.pageCount ?? 1;
   return (
     <If when={pages() > 1}>
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
-        <If when={page() > 0}>
-          <Button
-            testID={collection()?.prevTestId ?? "achievement-collection-prev"}
-            label="上一页合辑"
-            variant="secondary"
-            onPress={() => props.onPage(Math.max(0, page() - 1))}
-            style={{ minHeight: 28, paddingHorizontal: SPACE_2, paddingVertical: SPACE_1 }}
-          />
-        </If>
-        <Text
-          testID={collection()?.statusTestId ?? "achievement-collection-page-status"}
-          style={{
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {collection()?.status ?? ""}
-        </Text>
-        <If when={page() + 1 < pages()}>
-          <Button
-            testID={collection()?.nextTestId ?? "achievement-collection-next"}
-            label="下一页合辑"
-            variant="secondary"
-            onPress={() => props.onPage(page() + 1)}
-            style={{ minHeight: 28, paddingHorizontal: SPACE_2, paddingVertical: SPACE_1 }}
-          />
-        </If>
-      </View>
+      <Pagination
+        page={page()}
+        pageCount={pages()}
+        status={collection()?.status ?? ""}
+        statusTestID={collection()?.statusTestId ?? "achievement-collection-page-status"}
+        prevTestID={collection()?.prevTestId ?? "achievement-collection-prev"}
+        nextTestID={collection()?.nextTestId ?? "achievement-collection-next"}
+        prevLabel="上一页合辑"
+        nextLabel="下一页合辑"
+        hideDisabled
+        onChange={props.onPage}
+      />
     </If>
   );
 }
@@ -1153,7 +1099,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
               </View>
             </View>
 
-            <If when={currentData() != null}>
+            <If when={currentData()?.available === true && currentData()?.uid != null}>
               <OperationBar
                 uid={currentUid}
                 hasRecords={currentData()?.hasRecords === true}
@@ -1337,25 +1283,76 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                       tone="highlight"
                                     />
                                   </View>
-                                  <ProgressBar
-                                    testID="achievement-progress"
-                                    label="成就完成进度"
-                                    value={
-                                      (currentOverview()?.total ?? 0) > 0
-                                        ? (currentOverview()?.completed ?? 0) / (currentOverview()?.total ?? 1)
-                                        : 0
-                                    }
-                                  />
-                                  <ProgressBar
-                                    testID="achievement-hidden-progress"
-                                    label="隐藏成就完成进度"
-                                    value={
-                                      (currentOverview()?.hiddenTotal ?? 0) > 0
-                                        ? (currentOverview()?.hiddenCompleted ?? 0) /
-                                          (currentOverview()?.hiddenTotal ?? 1)
-                                        : 0
-                                    }
-                                  />
+                                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+                                    <View
+                                      style={{
+                                        width: "100%",
+                                        minWidth: 0,
+                                        flexDirection: "row",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: SPACE_2,
+                                      }}
+                                    >
+                                      <Text style={{ fontSize: META, color: p().mutedInk }}>
+                                        总进度
+                                      </Text>
+                                      <Text
+                                        style={{
+                                          fontSize: META,
+                                          color: p().mutedInk,
+                                          fontVariant: ["tabular-nums"],
+                                        }}
+                                      >
+                                        {`${currentOverview()?.percent ?? 0}%`}
+                                      </Text>
+                                    </View>
+                                    <ProgressBar
+                                      testID="achievement-progress"
+                                      label="总进度"
+                                      value={
+                                        (currentOverview()?.total ?? 0) > 0
+                                          ? (currentOverview()?.completed ?? 0) / (currentOverview()?.total ?? 1)
+                                          : 0
+                                      }
+                                    />
+                                  </View>
+                                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+                                    <View
+                                      style={{
+                                        width: "100%",
+                                        minWidth: 0,
+                                        flexDirection: "row",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: SPACE_2,
+                                      }}
+                                    >
+                                      <Text style={{ fontSize: META, color: p().mutedInk }}>
+                                        隐藏成就
+                                      </Text>
+                                      <Text
+                                        style={{
+                                          fontSize: META,
+                                          color: p().mutedInk,
+                                          fontVariant: ["tabular-nums"],
+                                        }}
+                                      >
+                                        {`${currentOverview()?.hiddenCompleted ?? 0}/${currentOverview()?.hiddenTotal ?? 0}`}
+                                      </Text>
+                                    </View>
+                                    <ProgressBar
+                                      testID="achievement-hidden-progress"
+                                      label="隐藏成就进度"
+                                      tone="muted"
+                                      value={
+                                        (currentOverview()?.hiddenTotal ?? 0) > 0
+                                          ? (currentOverview()?.hiddenCompleted ?? 0) /
+                                            (currentOverview()?.hiddenTotal ?? 1)
+                                          : 0
+                                      }
+                                    />
+                                  </View>
                                 </Card>
 
                                 <Card
@@ -1389,64 +1386,33 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                         gap: SPACE_2,
                                       }}
                                     >
-                                      <Button
+                                      <FilterChip
                                         testID="achievement-status-all"
                                         label={`全部 (${currentFilters()?.counts.total ?? 0})`}
-                                        variant="secondary"
                                         selected={currentFilters()?.selected === "all"}
                                         onPress={() =>
                                           changeFilter((current) => ({ ...current, completed: null }))
                                         }
-                                        style={{
-                                          minHeight: 28,
-                                          paddingHorizontal: SPACE_2,
-                                          paddingVertical: SPACE_1,
-                                          backgroundColor:
-                                            currentFilters()?.selected === "all"
-                                              ? p().navActiveBg
-                                              : p().card,
-                                        }}
                                       />
-                                      <Button
+                                      <FilterChip
                                         testID="achievement-status-incomplete"
                                         label={`未完成 (${currentFilters()?.counts.incomplete ?? 0})`}
-                                        variant="secondary"
                                         selected={currentFilters()?.selected === "incomplete"}
                                         onPress={() =>
                                           changeFilter((current) => ({ ...current, completed: false }))
                                         }
-                                        style={{
-                                          minHeight: 28,
-                                          paddingHorizontal: SPACE_2,
-                                          paddingVertical: SPACE_1,
-                                          backgroundColor:
-                                            currentFilters()?.selected === "incomplete"
-                                              ? p().navActiveBg
-                                              : p().card,
-                                        }}
                                       />
-                                      <Button
+                                      <FilterChip
                                         testID="achievement-status-complete"
                                         label={`已完成 (${currentFilters()?.counts.completed ?? 0})`}
-                                        variant="secondary"
                                         selected={currentFilters()?.selected === "complete"}
                                         onPress={() =>
                                           changeFilter((current) => ({ ...current, completed: true }))
                                         }
-                                        style={{
-                                          minHeight: 28,
-                                          paddingHorizontal: SPACE_2,
-                                          paddingVertical: SPACE_1,
-                                          backgroundColor:
-                                            currentFilters()?.selected === "complete"
-                                              ? p().navActiveBg
-                                              : p().card,
-                                        }}
                                       />
-                                      <Button
+                                      <FilterChip
                                         testID="achievement-hide-filter"
                                         label="仅隐藏成就"
-                                        variant="secondary"
                                         selected={currentFilters()?.hiddenOnly ?? false}
                                         onPress={() =>
                                           changeFilter((current) => ({
@@ -1454,26 +1420,15 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                             hiddenOnly: !current.hiddenOnly,
                                           }))
                                         }
-                                        style={{
-                                          minHeight: 28,
-                                          paddingHorizontal: SPACE_2,
-                                          paddingVertical: SPACE_1,
-                                          backgroundColor: currentFilters()?.hiddenOnly
-                                            ? p().navActiveBg
-                                            : p().card,
-                                        }}
                                       />
-                                      <Button
+                                      <FilterChip
                                         testID="achievement-version-toggle"
                                         label={`版本：${currentFilters()?.versionLabel ?? "全部版本"}`}
-                                        variant="secondary"
-                                        expanded={versionOpen()}
+                                        selected={
+                                          versionOpen() ||
+                                          currentFilter().version != null
+                                        }
                                         onPress={() => versionOpen.update((open) => !open)}
-                                        style={{
-                                          minHeight: 28,
-                                          paddingHorizontal: SPACE_2,
-                                          paddingVertical: SPACE_1,
-                                        }}
                                       />
                                     </View>
                                     <If when={currentBatch()}>
@@ -1486,11 +1441,6 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                             batchTrigger = node;
                                           }}
                                           onPress={() => pendingBatch.set(currentBatch())}
-                                          style={{
-                                            minHeight: 28,
-                                            paddingHorizontal: SPACE_2,
-                                            paddingVertical: SPACE_1,
-                                          }}
                                         />
                                       )}
                                     </If>
@@ -1535,29 +1485,22 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                         gap: SPACE_2,
                                       }}
                                     >
-                                      <Button
+                                      <FilterChip
                                         testID="achievement-version-all"
                                         label="全部版本"
-                                        variant="secondary"
                                         selected={currentFilter().version == null}
                                         onPress={() =>
                                           changeFilter((current) => ({ ...current, version: null }))
                                         }
-                                        style={{
-                                          minHeight: 28,
-                                          paddingHorizontal: SPACE_2,
-                                          paddingVertical: SPACE_1,
-                                        }}
                                       />
                                       <Each
                                         of={currentFilters()?.versions ?? []}
                                         key={(version) => version.value}
                                       >
                                         {(version) => (
-                                          <Button
+                                          <FilterChip
                                             testID={`achievement-version-${version().value}`}
                                             label={version().label}
-                                            variant="secondary"
                                             selected={currentFilter().version === version().value}
                                             onPress={() =>
                                               changeFilter((current) => ({
@@ -1565,11 +1508,6 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                                 version: version().value,
                                               }))
                                             }
-                                            style={{
-                                              minHeight: 28,
-                                              paddingHorizontal: SPACE_2,
-                                              paddingVertical: SPACE_1,
-                                            }}
                                           />
                                         )}
                                       </Each>
@@ -1595,53 +1533,27 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                       </Text>
                                     }
                                   >
-                                    <Text
-                                      testID={currentPage()?.statusTestId ?? "achievement-page-status"}
-                                      style={{
-                                        fontSize: META,
-                                        color: p().mutedInk,
-                                        fontVariant: ["tabular-nums"],
-                                      }}
-                                    >
-                                      {currentPage()?.status ?? ""}
-                                    </Text>
-                                    <View
-                                      style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        flexDirection: "row",
-                                        flexWrap: "wrap",
-                                        alignItems: "center",
-                                        gap: SPACE_2,
-                                      }}
-                                    >
-                                      <If when={currentPage()?.hasPrev ?? false}>
-                                        <Button
-                                          testID={currentPage()?.prevTestId ?? "achievement-page-prev"}
-                                          label="上一页"
-                                          variant="secondary"
-                                          onPress={() => page.set(Math.max(0, (currentPage()?.page ?? 1) - 1))}
-                                          style={{
-                                            minHeight: 28,
-                                            paddingHorizontal: SPACE_2,
-                                            paddingVertical: SPACE_1,
-                                          }}
-                                        />
-                                      </If>
-                                      <If when={currentPage()?.hasNext ?? false}>
-                                        <Button
-                                          testID={currentPage()?.nextTestId ?? "achievement-page-next"}
-                                          label="下一页"
-                                          variant="secondary"
-                                          onPress={() => page.set((currentPage()?.page ?? 0) + 1)}
-                                          style={{
-                                            minHeight: 28,
-                                            paddingHorizontal: SPACE_2,
-                                            paddingVertical: SPACE_1,
-                                          }}
-                                        />
-                                      </If>
-                                    </View>
+                                    <Pagination
+                                      testID="achievement-pager"
+                                      page={currentPage()?.page ?? 0}
+                                      pageCount={
+                                        (currentPage()?.hasNext ?? false)
+                                          ? (currentPage()?.page ?? 0) + 2
+                                          : (currentPage()?.page ?? 0) + 1
+                                      }
+                                      status={currentPage()?.status ?? ""}
+                                      statusTestID={
+                                        currentPage()?.statusTestId ?? "achievement-page-status"
+                                      }
+                                      prevTestID={
+                                        currentPage()?.prevTestId ?? "achievement-page-prev"
+                                      }
+                                      nextTestID={
+                                        currentPage()?.nextTestId ?? "achievement-page-next"
+                                      }
+                                      hideDisabled
+                                      onChange={(next) => page.set(next)}
+                                    />
                                     <Each of={currentData()?.groups ?? []} key={(group) => group.id}>
                                       {(group) => (
                                         <AchievementGroup

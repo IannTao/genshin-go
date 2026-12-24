@@ -19,9 +19,12 @@ import {
   Card,
   CardHeading,
   ConfirmDialog,
+  DisclosureSection,
+  EmptyState,
   Icon,
   IconButton,
   PillBadge,
+  SelectableButton,
   ToggleSwitch,
   type BadgeTone,
 } from "../design/components";
@@ -39,6 +42,7 @@ import {
 } from "../design/icons";
 import {
   CONTENT_WIDE_MAX_WIDTH,
+  LABEL_SPINE,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
   SIDEBAR_COLLAPSED_WIDTH,
@@ -130,7 +134,7 @@ function PropertyLine(props: { label: string; value: string; tabular?: boolean }
         gap: SPACE_3,
       }}
     >
-      <Text style={{ width: 96, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
+      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
         {props.label}
       </Text>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -171,79 +175,6 @@ function CompactStat(props: { icon: string; label: string; value: string; testID
           {props.value}
         </Text>
       </View>
-    </View>
-  );
-}
-
-function Disclosure(props: {
-  testID: string;
-  toggleTestID: string;
-  contentTestID: string;
-  title: string;
-  summary: string;
-  open: boolean;
-  onToggle: () => void;
-  children?: JSX.Element;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-        overflow: "hidden",
-      }}
-    >
-      <BaseButton
-        testID={props.toggleTestID}
-        role="button"
-        accessibilityLabel={props.title}
-        accessibilityState={{ expanded: props.open }}
-        expanded={props.open}
-        onPress={props.onToggle}
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-          paddingHorizontal: SPACE_3,
-          paddingVertical: SPACE_2,
-          backgroundColor: p().card,
-        }}
-        hoverStyle={{ backgroundColor: p().navHoverBg }}
-        activeStyle={{ backgroundColor: p().buttonPressBg }}
-        focusVisibleStyle={focusRing()}
-      >
-        <Icon
-          markup={props.open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT}
-          color={p().mutedInk}
-          size={16}
-        />
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-          {props.title}
-        </Text>
-        <Text style={{ fontSize: META, color: p().mutedInk }}>{props.summary}</Text>
-      </BaseButton>
-      <If when={props.open}>
-        <View
-          testID={props.contentTestID}
-          style={{
-            width: "100%",
-            minWidth: 0,
-            padding: SPACE_3,
-            borderTopWidth: 1,
-            borderColor: p().border,
-          }}
-        >
-          {props.children}
-        </View>
-      </If>
     </View>
   );
 }
@@ -330,7 +261,8 @@ function HeroContent(props: { hero: HeroSnapshot; masked: boolean; onToggleMaske
           <View testID="account-active-uid">
             <Text
               style={{
-                fontSize: META,
+                fontSize: CONTROL,
+                fontWeight: "600",
                 color: p().ink,
                 fontVariant: ["tabular-nums"],
               }}
@@ -514,7 +446,7 @@ function AuthorizationCard(props: { snap: SnapshotAccessor; actions: AccountActi
                 />
                 <Button
                   label={`移除账号：${accountId()}`}
-                  variant="secondary"
+                  variant="dangerQuiet"
                   onPress={() => removalOpen.set(true)}
                 />
               </View>
@@ -699,46 +631,27 @@ function OverviewSection(props: {
     <If
       when={!props.snap().overview.empty}
       else={
-        <View
+        <EmptyState
           testID="account-overview-empty"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            gap: SPACE_2,
-            padding: SPACE_4,
-            borderRadius: RADIUS_CONTROL,
-            borderWidth: 1,
-            borderColor: p().border,
-            backgroundColor: p().card,
-            alignItems: "flex-start",
-          }}
-        >
-          <CardHeading>尚未保存米哈游账号</CardHeading>
-          <View
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: SPACE_2,
-            }}
-          >
-            <If when={props.snap().scan.kind === "idle"}>
+          title="尚未保存米哈游账号"
+          action={
+            <>
+              <If when={props.snap().scan.kind === "idle"}>
+                <Button
+                  testID="account-primary-cta"
+                  label="扫码添加米哈游账号"
+                  variant="primary"
+                  onPress={() => props.actions.run(NativeAccount.startScan())}
+                />
+              </If>
               <Button
-                testID="account-primary-cta"
-                label="扫码添加米哈游账号"
-                variant="primary"
-                onPress={() => props.actions.run(NativeAccount.startScan())}
+                label="打开 UID 管理"
+                variant="secondary"
+                onPress={() => props.actions.run(NativeAccount.openUidPanel())}
               />
-            </If>
-            <Button
-              label="打开 UID 管理"
-              variant="secondary"
-              onPress={() => props.actions.run(NativeAccount.openUidPanel())}
-            />
-          </View>
-        </View>
+            </>
+          }
+        />
       }
     >
       {() => (
@@ -886,10 +799,10 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
                   minWidth: 0,
                 }}
               >
-                <Button
+                <SelectableButton
                   testID={space().testId}
                   label={space().label}
-                  variant="secondary"
+                  selected={space().active}
                   onPress={() =>
                     props.actions.run(NativeAccount.selectUid(space().uid))
                   }
@@ -1055,7 +968,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
           </View>
         </Card>
         <View testID="community-sign-in-history" style={{ width: "100%", minWidth: 0 }}>
-          <Disclosure
+          <DisclosureSection
             testID="community-sign-in-disclosure"
             toggleTestID="community-sign-in-calendar-toggle"
             contentTestID="community-sign-in-calendar-content"
@@ -1188,7 +1101,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
                 )}
               </Each>
             </View>
-          </Disclosure>
+          </DisclosureSection>
         </View>
       </View>
     </If>
@@ -1309,7 +1222,7 @@ function GameSignInSection(props: { snap: SnapshotAccessor; actions: AccountActi
           <Text style={{ fontSize: META, color: p().mutedInk }}>
             保留近 7 个北京日期记录，漏签无法补领。
           </Text>
-          <Disclosure
+          <DisclosureSection
             testID="game-sign-in-disclosure"
             toggleTestID="game-sign-in-history-toggle"
             contentTestID="game-sign-in-history-content"
@@ -1338,7 +1251,7 @@ function GameSignInSection(props: { snap: SnapshotAccessor; actions: AccountActi
                 </Each>
               </View>
             </View>
-          </Disclosure>
+          </DisclosureSection>
         </View>
       </Card>
     </If>

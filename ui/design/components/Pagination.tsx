@@ -15,15 +15,31 @@ export function pageWindow(page: number, pageCount: number, radius = 2): number[
   return pages;
 }
 
-/** Pager with previous/next buttons and a tabular current-page readout. */
+/**
+ * Shared pager with previous/next buttons and a tabular page readout. Callers
+ * can keep their established labels and test ids while sharing the 36px
+ * button geometry and boundary clamping.
+ */
 export function Pagination(props: {
   page: number;
   pageCount: number;
   onChange: (page: number) => void;
   testID?: string;
+  status?: string;
+  statusTestID?: string;
+  showStatus?: boolean;
+  hideDisabled?: boolean;
+  prevLabel?: string;
+  nextLabel?: string;
+  prevTestID?: string;
+  nextTestID?: string;
 }) {
-  const count = Math.max(1, props.pageCount);
-  const current = Math.min(Math.max(props.page, 0), count - 1);
+  // Read props inside closures so every binding updates with `page` / `pageCount`.
+  const count = () => Math.max(1, props.pageCount);
+  const current = () => Math.min(Math.max(props.page, 0), count() - 1);
+  const defaultStatus = () => `第 ${current() + 1}/${count()} 页`;
+  const prevTestID = () => props.prevTestID ?? (props.testID ? `${props.testID}-prev` : undefined);
+  const nextTestID = () => props.nextTestID ?? (props.testID ? `${props.testID}-next` : undefined);
   return (
     <View
       testID={props.testID}
@@ -31,29 +47,36 @@ export function Pagination(props: {
       accessibilityLabel="分页"
       style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE_2 }}
     >
-      <Button
-        label="上一页"
-        variant="secondary"
-        disabled={current <= 0}
-        testID={props.testID ? `${props.testID}-prev` : undefined}
-        onPress={() => props.onChange(Math.max(0, current - 1))}
-      />
-      <Text
-        style={{
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {`第 ${current + 1}/${count} 页`}
-      </Text>
-      <Button
-        label="下一页"
-        variant="secondary"
-        disabled={current >= count - 1}
-        testID={props.testID ? `${props.testID}-next` : undefined}
-        onPress={() => props.onChange(Math.min(count - 1, current + 1))}
-      />
+      {!props.hideDisabled || current() > 0 ? (
+        <Button
+          label={props.prevLabel ?? "上一页"}
+          variant="secondary"
+          disabled={current() <= 0}
+          testID={prevTestID()}
+          onPress={() => props.onChange(Math.max(0, current() - 1))}
+        />
+      ) : null}
+      {props.showStatus !== false ? (
+        <Text
+          testID={props.statusTestID}
+          style={{
+            fontSize: META,
+            color: p().mutedInk,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {props.status ?? defaultStatus()}
+        </Text>
+      ) : null}
+      {!props.hideDisabled || current() < count() - 1 ? (
+        <Button
+          label={props.nextLabel ?? "下一页"}
+          variant="secondary"
+          disabled={current() >= count() - 1}
+          testID={nextTestID()}
+          onPress={() => props.onChange(Math.min(count() - 1, current() + 1))}
+        />
+      ) : null}
     </View>
   );
 }

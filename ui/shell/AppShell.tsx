@@ -215,9 +215,13 @@ function NavItem(props: {
         transitionDuration: 120,
       }}
       hoverStyle={{
-        backgroundColor: p().navHoverBg,
+        backgroundColor:
+          props.page === props.meta.key ? p().navActiveBg : p().navHoverBg,
       }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
+      activeStyle={{
+        backgroundColor:
+          props.page === props.meta.key ? p().navActiveBg : p().buttonPressBg,
+      }}
       focusVisibleStyle={focusRing()}
     >
       <Icon
@@ -291,8 +295,14 @@ function AccountCard(props: {
         transitionProperty: "background-color",
         transitionDuration: 120,
       }}
-      hoverStyle={{ backgroundColor: p().navHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
+      hoverStyle={{
+        backgroundColor:
+          props.page === "account" ? p().navActiveBg : p().navHoverBg,
+      }}
+      activeStyle={{
+        backgroundColor:
+          props.page === "account" ? p().navActiveBg : p().buttonPressBg,
+      }}
       focusVisibleStyle={focusRing()}
     >
       {props.collapsed ? (

@@ -18,9 +18,13 @@ import {
   Button,
   Card,
   CardHeading,
+  DisclosureSection,
   EmptyState,
   Icon,
+  Pagination,
   PillBadge,
+  QuietLink,
+  RarityBadge,
   SegmentedControl,
 } from "../design/components";
 import {
@@ -305,10 +309,7 @@ function ItemCard(props: {
         <PillBadge label={row().tag} tone="neutral" />
         <PillBadge label={row().typeLabel} tone="neutral" />
         <If when={row().rarity > 0}>
-          <PillBadge
-            label={`${row().rarity} 星`}
-            tone={row().rarity >= 5 ? "highlight" : "neutral"}
-          />
+          <RarityBadge rarity={row().rarity} />
         </If>
       </View>
       <View testID={row().detailTestId} style={{ width: "100%", minWidth: 0 }}>
@@ -333,78 +334,14 @@ function ItemCard(props: {
         }
       >
         {(link) => (
-          <Button
+          <QuietLink
             testID={link().testId}
             label="查看资料"
-            variant="secondary"
             onPress={() => props.onOpenDetail(link())}
-            style={{
-              alignSelf: "flex-start",
-              minHeight: 28,
-              paddingHorizontal: SPACE_2,
-              paddingVertical: SPACE_1,
-            }}
           />
         )}
       </If>
     </Card>
-  );
-}
-
-function PagerButtons(props: {
-  prevTestID: string;
-  nextTestID: string;
-  prevLabel: string;
-  nextLabel: string;
-  hasPrev: boolean;
-  hasNext: boolean;
-  statusTestID?: string;
-  status?: string | null;
-  onPrev: () => void;
-  onNext: () => void;
-}) {
-  return (
-    <View
-      role="navigation"
-      accessibilityLabel="分页"
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_2,
-      }}
-    >
-      <If when={props.hasPrev}>
-        <Button
-          testID={props.prevTestID}
-          label={props.prevLabel}
-          variant="secondary"
-          onPress={props.onPrev}
-          style={{ minHeight: 32, paddingHorizontal: SPACE_3, paddingVertical: SPACE_1 }}
-        />
-      </If>
-      <If when={props.status != null && props.status !== ""}>
-        <Text
-          testID={props.statusTestID}
-          style={{
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {props.status ?? ""}
-        </Text>
-      </If>
-      <If when={props.hasNext}>
-        <Button
-          testID={props.nextTestID}
-          label={props.nextLabel}
-          variant="secondary"
-          onPress={props.onNext}
-          style={{ minHeight: 32, paddingHorizontal: SPACE_3, paddingVertical: SPACE_1 }}
-        />
-      </If>
-    </View>
   );
 }
 
@@ -1250,83 +1187,51 @@ function InventoryBrowser(props: {
   return (
     <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
       <If when={(data()?.historyTotal ?? 0) > 1}>
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <BaseButton
-            testID="inventory-history-toggle"
-            accessibilityLabel="背包快照历史"
-            expanded={props.historyOpen}
-            accessibilityState={{ expanded: props.historyOpen }}
-            onPress={props.onToggleHistory}
+        <DisclosureSection
+          toggleTestID="inventory-history-toggle"
+          contentTestID="inventory-history-panel"
+          title="背包快照历史"
+          summary={`共 ${data()?.historyTotal ?? 0} 份快照`}
+          open={props.historyOpen}
+          onToggle={props.onToggleHistory}
+        >
+          <Card
             style={{
-              alignSelf: "flex-start",
-              minHeight: 32,
-              paddingHorizontal: SPACE_3,
-              paddingVertical: SPACE_1,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().card,
-              flexDirection: "row",
-              alignItems: "center",
+              width: "100%",
+              minWidth: 0,
+              padding: SPACE_3,
               gap: SPACE_2,
-              transitionProperty: "background-color",
-              transitionDuration: motionMs(120),
+              alignItems: "stretch",
             }}
-            hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-            activeStyle={{ backgroundColor: p().buttonPressBg }}
-            focusVisibleStyle={focusRing()}
           >
-            <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-              背包快照历史
-            </Text>
-            <Text style={{ fontSize: META, color: p().mutedInk }}>
-              {`共 ${data()?.historyTotal ?? 0} 份快照`}
-            </Text>
-            <Icon
-              markup={props.historyOpen ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN}
-              color={p().mutedInk}
-              size={16}
-            />
-          </BaseButton>
-          <If when={props.historyOpen}>
-            <Card
-              testID="inventory-history-panel"
-              style={{
-                width: "100%",
-                minWidth: 0,
-                padding: SPACE_3,
-                gap: SPACE_2,
-                alignItems: "stretch",
-              }}
-            >
-              <Each of={historyItems()} key={(item) => String(item.index)}>
-                {(item) => (
-                  <Button
-                    testID={`inventory-history-${item().index}`}
-                    label={item().label}
-                    variant="secondary"
-                    onPress={() => props.onSelectHistory(item().index)}
-                    style={{ alignSelf: "stretch", justifyContent: "flex-start" }}
-                  />
-                )}
-              </Each>
-              <If when={(history()?.pageCount ?? 1) > 1}>
-                <PagerButtons
-                  prevTestID="inventory-history-prev"
-                  nextTestID="inventory-history-next"
-                  prevLabel="上一页快照"
-                  nextLabel="下一页快照"
-                  hasPrev={(history()?.page ?? 0) > 0}
-                  hasNext={(history()?.page ?? 0) + 1 < (history()?.pageCount ?? 1)}
-                  statusTestID="inventory-history-status"
-                  status={history()?.status ?? null}
-                  onPrev={() => props.onHistoryPage(Math.max(0, (history()?.page ?? 1) - 1))}
-                  onNext={() => props.onHistoryPage((history()?.page ?? 0) + 1)}
+            <Each of={historyItems()} key={(item) => String(item.index)}>
+              {(item) => (
+                <Button
+                  testID={`inventory-history-${item().index}`}
+                  label={item().label}
+                  variant="secondary"
+                  onPress={() => props.onSelectHistory(item().index)}
+                  style={{ alignSelf: "stretch", justifyContent: "flex-start" }}
                 />
-              </If>
-            </Card>
-          </If>
-        </View>
+              )}
+            </Each>
+            <If when={(history()?.pageCount ?? 1) > 1}>
+              <Pagination
+                page={history()?.page ?? 0}
+                pageCount={history()?.pageCount ?? 1}
+                prevTestID="inventory-history-prev"
+                nextTestID="inventory-history-next"
+                prevLabel="上一页快照"
+                nextLabel="下一页快照"
+                statusTestID="inventory-history-status"
+                status={history()?.status ?? ""}
+                showStatus={(history()?.status ?? "") !== ""}
+                hideDisabled
+                onChange={props.onHistoryPage}
+              />
+            </If>
+          </Card>
+        </DisclosureSection>
       </If>
 
       <View
@@ -1346,53 +1251,17 @@ function InventoryBrowser(props: {
           options={CATEGORY_OPTIONS}
           onChange={props.onCategory}
         />
-        <View
-          role="tablist"
-          accessibilityLabel="背包排序"
-          style={{
-            alignSelf: "flex-start",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 2,
-            padding: 2,
-            borderRadius: RADIUS_CONTROL,
-            borderWidth: 1,
-            borderColor: p().border,
-            backgroundColor: p().control,
-          }}
-        >
-          <Each of={orders()} key={(option) => option.key}>
-            {(option) => (
-              <BaseButton
-                testID={option().testId}
-                role="tab"
-                selected={props.order === option().key}
-                accessibilityLabel={option().label}
-                accessibilityState={{ selected: props.order === option().key }}
-                onPress={() => props.onOrder(option().key)}
-                style={{
-                  minHeight: 28,
-                  paddingHorizontal: SPACE_3,
-                  paddingVertical: SPACE_1,
-                  borderRadius: RADIUS_INNER,
-                }}
-                selectedStyle={{ backgroundColor: p().navActiveBg }}
-                hoverStyle={{ backgroundColor: p().controlHoverBg }}
-                focusVisibleStyle={focusRing()}
-              >
-                <Text
-                  style={{
-                    fontSize: BODY,
-                    fontWeight: props.order === option().key ? "600" : "400",
-                    color: props.order === option().key ? p().navActiveInk : p().bodyInk,
-                  }}
-                >
-                  {option().label}
-                </Text>
-              </BaseButton>
-            )}
-          </Each>
-        </View>
+        <SegmentedControl
+          label="背包排序"
+          testID="inventory-order"
+          value={props.order}
+          options={orders().map((option) => ({
+            value: option.key,
+            label: option.label,
+            testID: option.testId,
+          }))}
+          onChange={props.onOrder}
+        />
       </View>
 
       <Input
@@ -1482,7 +1351,6 @@ function InventoryBrowser(props: {
                 label="导入新快照"
                 variant="secondary"
                 onPress={props.onOpenImport}
-                style={{ minHeight: 32, paddingHorizontal: SPACE_3, paddingVertical: SPACE_1 }}
               />
             </If>
           </View>
@@ -1539,15 +1407,16 @@ function InventoryBrowser(props: {
             {(row) => <ItemCard row={row()} onOpenDetail={props.onOpenDetail} />}
           </Each>
         </View>
-        <PagerButtons
+        <Pagination
+          page={data()?.page ?? 0}
+          pageCount={data()?.pageCount ?? 1}
           prevTestID="inventory-page-prev"
           nextTestID="inventory-page-next"
           prevLabel="上一页背包"
           nextLabel="下一页背包"
-          hasPrev={(data()?.page ?? 0) > 0}
-          hasNext={(data()?.page ?? 0) + 1 < (data()?.pageCount ?? 1)}
-          onPrev={() => props.onPage(Math.max(0, (data()?.page ?? 1) - 1))}
-          onNext={() => props.onPage((data()?.page ?? 0) + 1)}
+          showStatus={false}
+          hideDisabled
+          onChange={props.onPage}
         />
       </If>
     </View>

@@ -6,6 +6,7 @@ import { Button as BaseButton } from "nsh/base";
 import {
   Card,
   CardHeading,
+  FilterChip,
   Icon,
 } from "../design/components";
 import {
@@ -151,42 +152,12 @@ export function ChipButton(props: {
   style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <BaseButton
+    <FilterChip
+      label={props.label}
       testID={props.testID}
-      role="button"
       selected={props.selected}
-      accessibilityLabel={props.label}
-      accessibilityState={props.selected === undefined ? undefined : { selected: props.selected }}
       onPress={props.onPress}
-      style={[
-        {
-          minHeight: 28,
-          paddingHorizontal: SPACE_2,
-          paddingVertical: SPACE_1,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().border,
-          backgroundColor: props.selected ? p().navActiveBg : p().card,
-          transitionProperty: "background-color",
-          transitionDuration: motionMs(120),
-        },
-        props.style,
-      ]}
-      hoverStyle={{ backgroundColor: p().controlHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text
-        style={{
-          fontSize: BODY,
-          fontWeight: props.selected ? "600" : "400",
-          color: props.selected ? p().navActiveInk : p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.label}
-      </Text>
-    </BaseButton>
+    />
   );
 }
 
@@ -378,142 +349,5 @@ export function ChipRow(props: {
         {(chip) => <ChipItem chip={chip()} onLink={props.onLink} />}
       </Each>
     </View>
-  );
-}
-
-/** Pagination bar with prev/next buttons and tabular status text. */
-export function EncyclopediaPager(props: {
-  page: number;
-  pageCount: number;
-  status: string;
-  testID?: string;
-  statusTestID?: string;
-  prevTestID?: string;
-  nextTestID?: string;
-  onChange: (page: number) => void;
-}) {
-  const count = Math.max(1, props.pageCount);
-  const current = Math.min(Math.max(props.page, 0), count - 1);
-  return (
-    <View
-      testID={props.testID}
-      role="navigation"
-      accessibilityLabel="分页"
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_2,
-      }}
-    >
-      <BaseButton
-        testID={props.prevTestID}
-        disabled={current <= 0}
-        accessibilityLabel="上一页"
-        onPress={() => props.onChange(Math.max(0, current - 1))}
-        style={{
-          minHeight: CONTROL_HEIGHT,
-          paddingHorizontal: SPACE_4,
-          paddingVertical: SPACE_2,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().border,
-          backgroundColor: p().card,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-        hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-        activeStyle={{ backgroundColor: p().buttonPressBg }}
-        disabledStyle={{ opacity: 0.5 }}
-        focusVisibleStyle={focusRing()}
-      >
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>上一页</Text>
-      </BaseButton>
-      <Text
-        testID={props.statusTestID}
-        style={{
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.status}
-      </Text>
-      <BaseButton
-        testID={props.nextTestID}
-        disabled={current >= count - 1}
-        accessibilityLabel="下一页"
-        onPress={() => props.onChange(Math.min(count - 1, current + 1))}
-        style={{
-          minHeight: CONTROL_HEIGHT,
-          paddingHorizontal: SPACE_4,
-          paddingVertical: SPACE_2,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().border,
-          backgroundColor: p().card,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-        hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-        activeStyle={{ backgroundColor: p().buttonPressBg }}
-        disabledStyle={{ opacity: 0.5 }}
-        focusVisibleStyle={focusRing()}
-      >
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>下一页</Text>
-      </BaseButton>
-    </View>
-  );
-}
-
-/**
- * Empty/unavailable state card shared by list, search and pack errors.
- * `message` is optional and limited to a short actionable reason; never use
- * it to restate the title or teach filtering controls.
- */
-export function EmptyPanel(props: {
-  testID?: string;
-  title: string;
-  message?: string;
-  action?: JSX.Element;
-}) {
-  return (
-    <Card
-      testID={props.testID}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        padding: SPACE_4,
-        gap: SPACE_3,
-        alignItems: "flex-start",
-      }}
-    >
-      <Text
-        style={{
-          width: "100%",
-          minWidth: 0,
-          fontSize: CARD_HEADING,
-          fontWeight: "600",
-          color: p().ink,
-        }}
-      >
-        {props.title}
-      </Text>
-      {props.message ? (
-        <Text
-          style={{
-            width: "100%",
-            minWidth: 0,
-            fontSize: BODY,
-            color: p().mutedInk,
-          }}
-        >
-          {props.message}
-        </Text>
-      ) : null}
-      {props.action ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{props.action}</View>
-      ) : null}
-    </Card>
   );
 }

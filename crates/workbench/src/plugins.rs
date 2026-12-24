@@ -110,19 +110,15 @@ impl PluginsSession {
                 "当前环境不可管理本机插件状态".into(),
             ),
         };
-        let initial_plugins = if initial_state.injection_enabled {
-            match plugins_root.as_deref() {
-                Some(root) => match store::discover_plugins(root) {
-                    Ok(list) => list,
-                    Err(error) => {
-                        initial_error = error;
-                        Vec::new()
-                    }
-                },
-                None => Vec::new(),
-            }
-        } else {
-            Vec::new()
+        let initial_plugins = match plugins_root.as_deref() {
+            Some(root) => match store::discover_plugins(root) {
+                Ok(list) => list,
+                Err(error) => {
+                    initial_error = error;
+                    Vec::new()
+                }
+            },
+            None => Vec::new(),
         };
         let builtin_agent = crate::game_proxy::launcher_install_dir()
             .and_then(|directory| crate::game_proxy::resolve_builtin_agent_dll(&directory))
@@ -176,9 +172,7 @@ impl PluginsSession {
                 self.refresh();
             }
         } else if self.persist_state(|state| state.injection_enabled = false) {
-            if !self.plugins.get_untracked().is_empty() {
-                self.plugins.set(Vec::new());
-            }
+            // Keep the discovered plugin list for the read-only management view.
             self.clear_plugin_settings();
         }
     }
@@ -215,29 +209,30 @@ impl PluginsSession {
     }
 
     fn refresh(&self) {
-        if !self.plugin_state.get_untracked().injection_enabled {
-            if !self.plugins.get_untracked().is_empty() {
-                self.plugins.set(Vec::new());
-            }
-            self.clear_plugin_settings();
-            return;
-        }
+        let enabled = self.plugin_state.get_untracked().injection_enabled;
         let Some(root) = self.plugins_root.as_deref() else {
-            self.status_message
-                .set(Some(Notice::danger("当前环境不可管理本机插件目录")));
+            if enabled {
+                self.status_message
+                    .set(Some(Notice::danger("当前环境不可管理本机插件目录")));
+            }
             return;
         };
         match store::discover_plugins(root) {
             Ok(discovered) => {
-                self.prune_plugin_settings(&discovered);
+                if enabled {
+                    self.prune_plugin_settings(&discovered);
+                }
                 if self.plugins.get_untracked() != discovered {
                     self.plugins.set(discovered);
                 }
-                if self.status_message.get_untracked().is_some() {
+                if enabled && self.status_message.get_untracked().is_some() {
                     self.status_message.set(None);
                 }
             }
             Err(error) => self.status_message.set(Some(danger(error))),
+        }
+        if !enabled {
+            self.clear_plugin_settings();
         }
     }
 

@@ -4,9 +4,13 @@
 import { Scroll, Text, View, computed, signal } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import {
+  Button,
   Card,
   CardHeading,
+  EmptyState,
+  FilterChip,
   Icon,
+  Pagination,
   PillBadge,
   RarityBadge,
 } from "../design/components";
@@ -43,13 +47,7 @@ import {
   searchEncyclopediaGroup,
 } from "./bridge";
 import { DetailView } from "./DetailView";
-import {
-  EntryImage,
-  EmptyPanel,
-  EncyclopediaPager,
-  focusRing,
-  motionMs,
-} from "./parts";
+import { EntryImage, focusRing, motionMs } from "./parts";
 import type { EncyclopediaBrowseState } from "./state";
 import type {
   DetailResponse,
@@ -85,45 +83,12 @@ function defaultDetailState(): DetailState {
   };
 }
 
-function FilterChip(props: {
-  label: string;
-  selected: boolean;
-  testID?: string;
-  onPress: () => void;
-}) {
-  return (
-    <BaseButton
-      testID={props.testID}
-      selected={props.selected}
-      accessibilityLabel={props.label}
-      accessibilityState={{ selected: props.selected }}
-      onPress={props.onPress}
-      style={{
-        minHeight: 28,
-        paddingHorizontal: SPACE_2,
-        paddingVertical: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: props.selected ? p().navActiveBg : p().card,
-        transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
-      }}
-      hoverStyle={{ backgroundColor: p().controlHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text
-        style={{
-          fontSize: BODY,
-          fontWeight: props.selected ? "600" : "400",
-          color: props.selected ? p().navActiveInk : p().mutedInk,
-        }}
-      >
-        {props.label}
-      </Text>
-    </BaseButton>
-  );
+function factsWithoutRarity(facts: string, rarity: number | null | undefined): string {
+  if (rarity == null) return facts;
+  const prefix = `${rarity} 星`;
+  if (facts === prefix) return "";
+  if (facts.startsWith(`${prefix} · `)) return facts.slice(prefix.length + 3);
+  return facts;
 }
 
 function EntryCardButton(props: {
@@ -193,16 +158,18 @@ function EntryCardButton(props: {
             <If when={card.rarity != null}>
               <RarityBadge rarity={card.rarity ?? 0} />
             </If>
-            <Text
-              style={{
-                fontSize: META,
-                color: p().mutedInk,
-                fontVariant: ["tabular-nums"],
-                minWidth: 0,
-              }}
-            >
-              {card.facts}
-            </Text>
+            <If when={factsWithoutRarity(card.facts, card.rarity).length > 0}>
+              <Text
+                style={{
+                  fontSize: META,
+                  color: p().mutedInk,
+                  fontVariant: ["tabular-nums"],
+                  minWidth: 0,
+                }}
+              >
+                {factsWithoutRarity(card.facts, card.rarity)}
+              </Text>
+            </If>
           </View>
         </View>
       </View>
@@ -448,7 +415,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
             when={status().available}
             else={
               <View testID="encyclopedia-page" style={{ width: "100%", minWidth: 0 }}>
-                <EmptyPanel
+                <EmptyState
                   testID="encyclopedia-unavailable"
                   title="游戏资料暂时不可用"
                   message="请稍后重试。"
@@ -656,33 +623,12 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                               <Each of={summaryValues()} key="index">
                                 {(summary) => <PillBadge label={summary()} />}
                               </Each>
-                              <BaseButton
+                              <Button
                                 testID="encyclopedia-filter-clear"
-                                accessibilityLabel="清除筛选"
+                                label="清除筛选"
+                                variant="secondary"
                                 onPress={clearFilters}
-                                style={{
-                                  minHeight: 28,
-                                  paddingHorizontal: SPACE_2,
-                                  paddingVertical: SPACE_1,
-                                  borderRadius: RADIUS_CONTROL,
-                                  borderWidth: 1,
-                                  borderColor: p().border,
-                                  backgroundColor: p().card,
-                                }}
-                                hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-                                activeStyle={{ backgroundColor: p().buttonPressBg }}
-                                focusVisibleStyle={focusRing()}
-                              >
-                                <Text
-                                  style={{
-                                    fontSize: BODY,
-                                    fontWeight: "600",
-                                    color: p().ink,
-                                  }}
-                                >
-                                  清除筛选
-                                </Text>
-                              </BaseButton>
+                              />
                             </View>
                           </If>
 
@@ -743,7 +689,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                           <If
                             when={(browseData()?.total ?? 0) > 0}
                             else={
-                              <EmptyPanel
+                              <EmptyState
                                 testID="encyclopedia-empty"
                                 title={
                                   filtersActive()
@@ -752,33 +698,12 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                 }
                                 action={
                                   <If when={filtersActive()}>
-                                    <BaseButton
+                                    <Button
                                       testID="encyclopedia-clear-filters"
-                                      accessibilityLabel="清除筛选"
+                                      label="清除筛选"
+                                      variant="secondary"
                                       onPress={clearFilters}
-                                      style={{
-                                        minHeight: 28,
-                                        paddingHorizontal: SPACE_2,
-                                        paddingVertical: SPACE_1,
-                                        borderRadius: RADIUS_CONTROL,
-                                        borderWidth: 1,
-                                        borderColor: p().border,
-                                        backgroundColor: p().card,
-                                      }}
-                                      hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-                                      activeStyle={{ backgroundColor: p().buttonPressBg }}
-                                      focusVisibleStyle={focusRing()}
-                                    >
-                                      <Text
-                                        style={{
-                                          fontSize: BODY,
-                                          fontWeight: "600",
-                                          color: p().ink,
-                                        }}
-                                      >
-                                        清除筛选
-                                      </Text>
-                                    </BaseButton>
+                                    />
                                   </If>
                                 }
                               />
@@ -818,7 +743,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                 alignItems: "stretch",
                               }}
                             >
-                              <EncyclopediaPager
+                              <Pagination
                                 testID="encyclopedia-pager"
                                 page={browseData()?.page ?? 0}
                                 pageCount={browseData()?.pageCount ?? 1}
@@ -883,40 +808,17 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                 {`${group().label} · ${group().total} 项`}
                               </CardHeading>
                               <If when={group().total > group().entries.length}>
-                                <BaseButton
+                                <Button
                                   testID={`encyclopedia-search-expand-${group().key}`}
-                                  accessibilityLabel={
+                                  label={
                                     props.browse.expandedGroups()[group().key]
                                       ? "收起搜索结果"
                                       : `查看全部 ${group().total} 条`
                                   }
+                                  variant="secondary"
                                   onPress={() => toggleSearchGroup(group().key)}
-                                  style={{
-                                    alignSelf: "flex-start",
-                                    minHeight: 32,
-                                    paddingHorizontal: SPACE_3,
-                                    paddingVertical: SPACE_1,
-                                    borderRadius: RADIUS_CONTROL,
-                                    borderWidth: 1,
-                                    borderColor: p().border,
-                                    backgroundColor: p().card,
-                                  }}
-                                  hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-                                  activeStyle={{ backgroundColor: p().buttonPressBg }}
-                                  focusVisibleStyle={focusRing()}
-                                >
-                                  <Text
-                                    style={{
-                                      fontSize: BODY,
-                                      fontWeight: "600",
-                                      color: p().ink,
-                                    }}
-                                  >
-                                    {props.browse.expandedGroups()[group().key]
-                                      ? "收起搜索结果"
-                                      : `查看全部 ${group().total} 条`}
-                                  </Text>
-                                </BaseButton>
+                                  style={{ alignSelf: "flex-start" }}
+                                />
                               </If>
                               <If
                                 when={props.browse.expandedGroups()[group().key] != null}
@@ -1003,26 +905,11 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
 
 function ButtonClearSearch(props: { onPress: () => void }) {
   return (
-    <BaseButton
+    <Button
       testID="encyclopedia-search-clear"
-      accessibilityLabel="清除搜索"
+      label="清除搜索"
+      variant="secondary"
       onPress={props.onPress}
-      style={{
-        minHeight: 36,
-        paddingHorizontal: SPACE_4,
-        paddingVertical: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-      }}
-      hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-        清除搜索
-      </Text>
-    </BaseButton>
+    />
   );
 }
