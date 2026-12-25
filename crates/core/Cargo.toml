@@ -14,6 +14,7 @@ fixture = []
 workspace = true
 
 [dependencies]
+artifact-engine = { path = "../artifact-engine" }
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
 genshin-data = { path = "../genshin-data" }
 genshin-go-proxy-protocol = { path = "../proxy-protocol" }

@@ -181,6 +181,26 @@ try {
         }
     }
 
+    # 2b. crates/artifact-engine 保持纯计算层：只允许纯计算基础依赖，不得依赖 UI、核心、数据库或平台 crate
+    $artifactEngineManifest = 'crates/artifact-engine/Cargo.toml'
+    if (Test-Path -LiteralPath $artifactEngineManifest -PathType Leaf) {
+        $artifactEngineRaw = Get-Content -LiteralPath $artifactEngineManifest -Raw -Encoding UTF8
+        $forbiddenArtifactDependencies = '(?m)^\s*(nsh-[a-z0-9-]+|genshin-go-core|rusqlite|libsqlite3-sys|reqwest|hyper|tokio|winit|windows|winapi|objc2|cocoa|gtk4?|glib|webkit2gtk|zbus)\s*='
+        if ($artifactEngineRaw -match $forbiddenArtifactDependencies) {
+            $archViolations.Add('crates/artifact-engine 只允许纯计算基础依赖，不得依赖 UI、核心、数据库或平台特定 crate（见 crates/artifact-engine/README.md）')
+        }
+        if ($artifactEngineRaw -match '(?m)^\s*\[target\.') {
+            $archViolations.Add('crates/artifact-engine 不得声明平台特定的 [target.*] 依赖')
+        }
+        $artifactTree = (& cargo tree --locked -p artifact-engine -e normal --prefix none 2>$null | Out-String)
+        if ($LASTEXITCODE -ne 0) {
+            $archViolations.Add('cargo tree -p artifact-engine 失败，无法确认纯计算依赖边界')
+        }
+        elseif ($artifactTree -match '(?m)^(nsh-[a-z0-9-]+|genshin-go-core|rusqlite|windows|winapi|tokio|reqwest)\s') {
+            $archViolations.Add('artifact-engine 的运行时依赖图包含被禁止的 UI、核心、数据库或平台 crate')
+        }
+    }
+
     # 2c. genshin-data-gen 保持独立：桌面启动器与工作台不得依赖生成器
     $generatorManifest = 'crates/genshin-data-gen/Cargo.toml'
     if (Test-Path -LiteralPath $generatorManifest -PathType Leaf) {
@@ -223,6 +243,7 @@ try {
         $isLocalDb = $file -eq 'crates/core/src/local_db.rs' -or $file.StartsWith('crates/core/src/local_db/')
         $isGameInstall = $file -eq 'crates/workbench/src/game_install.rs' -or $file.StartsWith('crates/workbench/src/game_install/')
         $isGenshinData = $file.StartsWith('crates/genshin-data/')
+        $isArtifactEngine = $file.StartsWith('crates/artifact-engine/')
 
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
             $code = Strip-RustLineComment $lines[$idx]
@@ -238,6 +259,12 @@ try {
             }
             if ($isGenshinData -and $code -match '\bstd::(fs|net|process)\b') {
                 $archViolations.Add("${file}:${lineNo}: genshin-data 是纯数据层，不得使用 std::fs / std::net / std::process（见 crates/genshin-data/README.md）")
+            }
+            if ($isArtifactEngine -and $code -match '\bstd::(fs|net|process)\b') {
+                $archViolations.Add("${file}:${lineNo}: artifact-engine 是纯计算层，不得使用 std::fs / std::net / std::process（见 crates/artifact-engine/README.md）")
+            }
+            if ($isArtifactEngine -and $code -match '\b(rusqlite|Connection\b|std::os::)') {
+                $archViolations.Add("${file}:${lineNo}: artifact-engine 不得依赖 SQLite 或操作系统 API")
             }
         }
     }

@@ -205,3 +205,36 @@ pub const ACCOUNT_PROFILE_CACHE: &str = "
         role_combat_round INTEGER,
         updated_at INTEGER NOT NULL DEFAULT 0
     );";
+
+/// Artifact build targets, simultaneous-use scenarios, triage settings, and
+/// resource-planning state scoped per UID.
+pub const ARTIFACT_ENGINE_CONFIG: &str = "
+    CREATE TABLE artifact_build_targets (
+        uid TEXT NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
+        target_id TEXT NOT NULL,
+        character_key TEXT NOT NULL,
+        priority INTEGER NOT NULL,
+        config_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (uid, target_id)
+    );
+    CREATE INDEX artifact_build_targets_by_priority
+        ON artifact_build_targets (uid, priority, target_id);
+    CREATE TABLE artifact_scenarios (
+        uid TEXT NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
+        scenario_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        policy_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (uid, scenario_id)
+    );
+    CREATE TABLE artifact_triage_settings (
+        uid TEXT PRIMARY KEY NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
+        settings_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE artifact_resource_state (
+        uid TEXT PRIMARY KEY NOT NULL REFERENCES uid_history(uid) ON DELETE CASCADE,
+        state_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    );";

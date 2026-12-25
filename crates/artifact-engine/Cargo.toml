@@ -1,0 +1,19 @@
+[package]
+name = "artifact-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "artifact_engine"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Pure calculation layer only: no UI, database, network, or platform crate
+# belongs here. `scripts/check-static.ps1` enforces this boundary.
+genshin-data = { path = "../genshin-data" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"

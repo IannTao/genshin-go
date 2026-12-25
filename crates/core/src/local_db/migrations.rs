@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: u32 = 25;
+pub const SCHEMA_VERSION: u32 = 26;
 
 pub fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error {
@@ -252,6 +252,11 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                  ALTER TABLE account_authorization_v25
                      RENAME TO account_authorization;",
             )
+            .map_err(|error| database_error(&error))?;
+    }
+    if version < 26 {
+        migration
+            .execute_batch(crate::schema::ARTIFACT_ENGINE_CONFIG)
             .map_err(|error| database_error(&error))?;
     }
     migration

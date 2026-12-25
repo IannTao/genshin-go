@@ -158,6 +158,32 @@ fn latest_artifacts(
 }
 
 fn artifact_entries(artifacts: &[Artifact]) -> Vec<ArtifactEntry> {
+    artifacts
+        .iter()
+        .zip(artifact_identities(artifacts))
+        .map(|(artifact, instance_guid)| ArtifactEntry {
+            instance_guid,
+            slot_key: artifact.slot_key.clone(),
+            set_key: artifact.set_key.clone(),
+            rarity: artifact.rarity,
+            level: artifact.level,
+            main_stat_key: artifact.main_stat_key.clone(),
+            substats: artifact
+                .substats
+                .iter()
+                .map(|stat| ArtifactSubstat {
+                    key: stat.key.clone(),
+                    value: stat.value,
+                })
+                .collect(),
+            location: artifact.location.clone(),
+        })
+        .collect()
+}
+
+/// Returns one stable content identity per artifact, suffixing exact duplicates
+/// by occurrence so every row keeps a unique local identifier.
+pub(crate) fn artifact_identities(artifacts: &[Artifact]) -> Vec<String> {
     let mut occurrences: HashMap<String, usize> = HashMap::new();
     artifacts
         .iter()
@@ -170,23 +196,7 @@ fn artifact_entries(artifacts: &[Artifact]) -> Vec<ArtifactEntry> {
                 format!("{base}-{occurrence}")
             };
             *occurrence += 1;
-            ArtifactEntry {
-                instance_guid,
-                slot_key: artifact.slot_key.clone(),
-                set_key: artifact.set_key.clone(),
-                rarity: artifact.rarity,
-                level: artifact.level,
-                main_stat_key: artifact.main_stat_key.clone(),
-                substats: artifact
-                    .substats
-                    .iter()
-                    .map(|stat| ArtifactSubstat {
-                        key: stat.key.clone(),
-                        value: stat.value,
-                    })
-                    .collect(),
-                location: artifact.location.clone(),
-            }
+            instance_guid
         })
         .collect()
 }

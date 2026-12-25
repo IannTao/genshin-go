@@ -902,10 +902,14 @@ fn fresh_database_creates_artifact_preset_schema_and_reopens_idempotently()
     let expected: Vec<String> = [
         "artifact_auto_wear",
         "artifact_auto_wear_global",
+        "artifact_build_targets",
         "artifact_preset_automation",
         "artifact_preset_results",
         "artifact_preset_slots",
         "artifact_presets",
+        "artifact_resource_state",
+        "artifact_scenarios",
+        "artifact_triage_settings",
     ]
     .into_iter()
     .map(String::from)
@@ -933,7 +937,7 @@ fn upgrades_v18_database_with_artifact_presets_without_losing_existing_history()
     let db = LocalDb::open(app_data.clone())?;
     let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
     assert_eq!(version, super::migrations::SCHEMA_VERSION);
-    assert_eq!(preset_tables(&db)?.len(), 6);
+    assert_eq!(preset_tables(&db)?.len(), 10);
     let snapshots: i64 = db.read(|tx| {
         tx.query_row("SELECT COUNT(*) FROM inventory_snapshots", [], |row| {
             row.get(0)
@@ -961,6 +965,145 @@ fn upgrades_v18_database_with_artifact_presets_without_losing_existing_history()
         })
     })?;
     assert_eq!(presets, 1);
+    drop(reopened);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+fn seed_v25_without_artifact_config(path: &Path) -> rusqlite::Result<()> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch(
+        "PRAGMA user_version = 25;
+         CREATE TABLE uid_spaces (uid TEXT NOT NULL PRIMARY KEY);
+         CREATE TABLE active_uid (singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             uid TEXT NOT NULL REFERENCES uid_spaces(uid));
+         CREATE TABLE account_authorization (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             account_id TEXT NOT NULL,
+             uid TEXT NOT NULL,
+             protected_cookie BLOB NOT NULL,
+             protected_community_cookie BLOB,
+             revision TEXT NOT NULL DEFAULT ''
+         );
+         CREATE TABLE uid_history (uid TEXT NOT NULL PRIMARY KEY REFERENCES uid_spaces(uid));
+         CREATE TRIGGER initialize_uid_history AFTER INSERT ON uid_spaces BEGIN
+             INSERT INTO uid_history (uid) VALUES (NEW.uid);
+         END;
+         CREATE TABLE passport_device (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             device_id TEXT NOT NULL
+         );
+         INSERT INTO passport_device (singleton, device_id) VALUES (1, 'LEGACY-DEVICE-V25');",
+    )?;
+    conn.execute_batch(crate::schema::WISHES)?;
+    conn.execute_batch(crate::schema::ACHIEVEMENTS)?;
+    conn.execute_batch(crate::schema::ROSTER)?;
+    conn.execute_batch(crate::schema::INVENTORY)?;
+    conn.execute_batch(crate::schema::INVENTORY_COVERAGE)?;
+    conn.execute_batch(crate::schema::GROWTH)?;
+    conn.execute_batch(crate::schema::GROWTH_WEAPON)?;
+    conn.execute_batch(crate::schema::PRESETS)?;
+    conn.execute_batch(
+        "INSERT INTO uid_spaces (uid) VALUES ('123456789');
+         INSERT INTO active_uid (singleton, uid) VALUES (1, '123456789');
+         INSERT INTO account_authorization
+             (singleton, account_id, uid, protected_cookie, protected_community_cookie, revision)
+         VALUES (1, '10001', '123456789', X'0102', NULL, 'legacy-revision');
+         INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
+         VALUES ('123456789', 'legacy-wish', '2026-10-01 08:00:00', '{}');
+         INSERT INTO inventory_snapshots
+             (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
+         VALUES ('123456789', '2026-10-10T07:50:00+08:00', 100, 'Genshin-Go', 3, '[]', '[]', 7);
+         INSERT INTO material_catalog (good_key) VALUES ('Mora');
+         INSERT INTO inventory_materials (snapshot_id, good_key, quantity)
+         VALUES (1, 'Mora', 1234);
+         INSERT INTO artifact_presets
+             (uid, character_guid, config_id, character_name, name)
+         VALUES ('123456789', 'legacy-guid', '10000021', '安柏', '旧库预设');",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("genshin-go-v25-artifact-{}", random_uuid()));
+    fs::create_dir_all(&dir)?;
+    let app_data = AppDataDir::new(&dir)?;
+    seed_v25_without_artifact_config(&app_data.database_path())?;
+
+    let db = LocalDb::open(app_data.clone())?;
+    let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
+    assert_eq!(version, 26);
+    assert_eq!(version, super::migrations::SCHEMA_VERSION);
+    let new_tables: i64 = db.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'table' AND name IN (
+                 'artifact_build_targets', 'artifact_scenarios',
+                 'artifact_triage_settings', 'artifact_resource_state')",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(new_tables, 4);
+    let (wishes, snapshots, mora, presets): (i64, i64, i64, i64) = db.read(|tx| {
+        Ok((
+            tx.query_row("SELECT COUNT(*) FROM wish_records", [], |row| row.get(0))?,
+            tx.query_row("SELECT COUNT(*) FROM inventory_snapshots", [], |row| {
+                row.get(0)
+            })?,
+            tx.query_row(
+                "SELECT quantity FROM inventory_materials WHERE good_key = 'Mora'",
+                [],
+                |row| row.get(0),
+            )?,
+            tx.query_row("SELECT COUNT(*) FROM artifact_presets", [], |row| {
+                row.get(0)
+            })?,
+        ))
+    })?;
+    assert_eq!((wishes, snapshots, mora, presets), (1, 1, 1234, 1));
+    let profile = db.load_profile()?;
+    assert_eq!(profile.active_uid.as_deref(), Some("123456789"));
+    assert_eq!(
+        profile
+            .account
+            .as_ref()
+            .map(|account| account.revision.as_str()),
+        Some("legacy-revision")
+    );
+    assert_eq!(
+        crate::artifact::list_build_targets(&db, "123456789")?.len(),
+        0
+    );
+    assert_eq!(
+        crate::artifact::load_resource_state(&db, "123456789")?,
+        artifact_engine::ResourceState::default()
+    );
+    let state = artifact_engine::ResourceState {
+        enlightenment_progress: 2,
+        ..artifact_engine::ResourceState::default()
+    };
+    crate::artifact::save_resource_state(&db, "123456789", &state)?;
+    drop(db);
+
+    let reopened = LocalDb::open(app_data)?;
+    let version: u32 =
+        reopened.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
+    assert_eq!(version, 26);
+    assert_eq!(
+        crate::artifact::load_resource_state(&reopened, "123456789")?,
+        state
+    );
+    let preserved: i64 = reopened.read(|tx| {
+        tx.query_row(
+            "SELECT COUNT(*) FROM wish_records WHERE record_id = 'legacy-wish'",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+    assert_eq!(preserved, 1);
     drop(reopened);
     fs::remove_dir_all(&dir)?;
     Ok(())

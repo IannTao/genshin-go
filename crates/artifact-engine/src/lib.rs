@@ -1,0 +1,83 @@
+//! Pure implementation layer for artifact scoring, build targets, and planning.
+//!
+//! The crate is deliberately independent of `nsh-*`, `genshin-go-core`, `SQLite`,
+//! and every platform API. It consumes the bundled game tables and entity catalog
+//! from `genshin-data`, so the same deterministic calculations can run in the
+//! desktop launcher, tests, or a future companion client.
+//!
+//! Module map and extension seams for the artifact workspace:
+//!
+//! - [`model`]: immutable artifact snapshots with derived substat upgrade state,
+//!   including conservative fallback for imported snapshots without `rolls`.
+//! - [`builds`]: character build targets, set constraints, main/substat weights,
+//!   crit-rate caps, energy-recharge floors, and priority.
+//! - [`templates`]: lightweight built-in build templates plus element/role
+//!   fallbacks validated against the loaded catalog.
+//! - [`scoring`]: deterministic weighted effective rolls and a 0–100 normalized
+//!   score combining main-stat match with substat rolls.
+//! - [`config`]: typed scenario, triage, and resource-planning configuration
+//!   persisted as JSON by `genshin-go-core`.
+//!
+//! The module boundaries are intentional seams for later phases: `#289` can add
+//! `triage` and `builds::filters` on top of [`builds`] and [`scoring`], `#290`
+//! can add `optimizer` and `evaluation` consuming [`builds::BuildTarget`] and
+//! [`scoring::SetScore`], `#292` can add `enhance` consuming [`model::Artifact`]
+//! roll tiers, and `#293` can add `resource` consuming [`config::ResourceState`]
+//! and [`config::ScenarioPolicy`] without replacing these input/output models.
+//!
+//! # Scoring contract
+//!
+//! Model values use GOOD display units: percentage stats are expressed in
+//! percentage points (for example `3.9` for a `3.9%` crit-rate roll) and flat
+//! stats keep their integer-like game values. [`scoring::ScoringEngine`] converts
+//! the fractional tier values from `genshin-data` into the same display units
+//! before calculating.
+//!
+//! [`scoring::ScoringEngine::score_artifact`] and
+//! [`scoring::ScoringEngine::score_set`] return two transparent measures:
+//!
+//! 1. `weighted_rolls`: every active substat roll is expressed in 5★
+//!    maximum-tier equivalents (a maximum 5★ roll is `1.0`; 4★ roll values are
+//!    rescaled with the 4★ tier table), multiplied by the target weight in
+//!    `0..=100` and divided by `100`. The sum is the weighted effective roll
+//!    count. A 5★ level-20 four-initial-substat artifact has nine rolls total,
+//!    so `9.0` is the theoretical full substat score.
+//! 2. `normalized_score`: a `0..=100` score where main-stat match contributes
+//!    `30` points (`accepted main weight / best accepted main weight`) and
+//!    substat rolls contribute `70` points (`weighted_rolls / 9.0`, clamped to
+//!    `1.0`). The same 0–100 scale is used for every build target; a set score
+//!    averages the five slots with missing slots counted as zero, so builds and
+//!    artifact combinations compare directly without hardcoded tier constants.
+//!
+//! Both scores apply the optional crit-rate cap to the artifact-or-contributed
+//! crit-rate share and report whether the optional energy-recharge floor is met.
+
+#![expect(
+    clippy::must_use_candidate,
+    reason = "pure calculation helpers are named for their return value; callers explicitly consume them"
+)]
+
+pub mod builds;
+pub mod config;
+pub mod error;
+pub mod model;
+pub mod scoring;
+pub mod templates;
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "test fixtures fail fast with their context"
+)]
+mod test_support;
+
+pub use builds::{
+    ArtifactCatalog, BuildRole, BuildTarget, MainStatWeight, SetConstraint, SetEffects,
+};
+pub use config::{
+    AllocationPolicy, ArtifactScenario, EquipmentPolicy, ResourceState, ScenarioPolicy,
+    TriageSettings,
+};
+pub use error::EngineError;
+pub use model::{Artifact, ArtifactId, ArtifactSubstat, UpgradeState};
+pub use scoring::{ArtifactScore, ScoringEngine, SetScore, SubstatContribution};
+pub use templates::default_targets_for;

@@ -17,6 +17,8 @@ pub mod achievements;
 #[doc(hidden)]
 pub mod archive_json;
 #[doc(hidden)]
+pub mod artifact;
+#[doc(hidden)]
 pub mod capture;
 #[doc(hidden)]
 pub mod encyclopedia;
