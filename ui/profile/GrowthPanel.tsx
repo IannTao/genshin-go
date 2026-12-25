@@ -4,20 +4,21 @@ import { Text, View, computed, effect, signal, untracked } from "nsh";
 import {
   AlertBanner,
   Button,
-  CardHeading,
   CompactField,
   EmptyState,
   FormRow,
+  Hairline,
   NoticeBanner,
   Pagination,
   PillBadge,
   PropertyRow,
+  SelectableButton,
   SegmentedControl,
   TextInput,
 } from "../design/components";
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
+import { BODY, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
 import {
@@ -27,6 +28,7 @@ import {
   growthSave,
   growthSearch,
 } from "./bridge";
+import { ProfileNestedCard, ProfileSectionCard } from "./parts";
 import type {
   GrowthExperience,
   GrowthKind,
@@ -298,21 +300,42 @@ export function GrowthPanel(props: GrowthPanelProps) {
         }
       >
         {(uid) => (
-          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-            <View
-              testID="profile-growth-planner"
-              style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
-            >
-              <CardHeading>{`UID ${uid()} 的${meta().subject}养成计划`}</CardHeading>
-              <If when={selected()}>
-                {(plan) => (
-                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-                    <CardHeading>{`${plan().name}的养成计划`}</CardHeading>
-                    <If when={plan().description}>
-                      <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                        {plan().description}
-                      </Text>
-                    </If>
+          <View
+            testID="profile-growth-planner"
+            style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
+          >
+            <If when={selected()}>
+              {(plan) => (
+                <ProfileSectionCard
+                  testID="profile-growth-editor"
+                  title={`${plan().name}的养成计划`}
+                  titleTestID="profile-growth-editor-title"
+                  gap={SPACE_3}
+                >
+                  <Text
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      fontSize: BODY,
+                      color: p().mutedInk,
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    {`UID ${uid()} · ${meta().subject}`}
+                  </Text>
+                  <If when={plan().description}>
+                    <Text
+                      style={{
+                        width: "100%",
+                        minWidth: 0,
+                        fontSize: BODY,
+                        color: p().mutedInk,
+                      }}
+                    >
+                      {plan().description}
+                    </Text>
+                  </If>
+                  <ProfileNestedCard testID="profile-growth-progress">
                     <ProgressFieldRow
                       prefix={meta().prefix}
                       stateKey="current"
@@ -322,6 +345,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                         updateField("current", index, value)
                       }
                     />
+                    <Hairline />
                     <ProgressFieldRow
                       prefix={meta().prefix}
                       stateKey="target"
@@ -331,194 +355,235 @@ export function GrowthPanel(props: GrowthPanelProps) {
                         updateField("target", index, value)
                       }
                     />
-                    <If when={preview()}>
-                      {(pv) => (
-                        <View
-                          style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
-                        >
-                          <If when={pv().stock}>
-                            {(stock) => (
-                              <StockSource
-                                stock={stock}
-                                onNavigate={props.onNavigate}
-                              />
-                            )}
-                          </If>
-                          <If when={pv().error}>
-                            {(error) => (
-                              <AlertBanner
-                                tone="danger"
-                                message={error() ?? ""}
-                              />
-                            )}
-                          </If>
-                          <If when={!pv().error}>
-                            <GrowthMaterials
-                              rows={() => pv().materials ?? []}
-                              noMaterials={() => pv().noMaterials ?? false}
-                              experience={() => pv().experience ?? null}
+                  </ProfileNestedCard>
+                  <If when={preview()}>
+                    {(pv) => (
+                      <ProfileNestedCard testID="profile-growth-preview">
+                        <If when={pv().stock}>
+                          {(stock) => (
+                            <StockSource
+                              stock={stock}
+                              onNavigate={props.onNavigate}
                             />
-                          </If>
-                        </View>
-                      )}
-                    </If>
-                    <View
-                      style={{
-                        width: "100%",
-                        minWidth: 0,
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        gap: SPACE_2,
-                      }}
-                    >
-                      <Button
-                        label="保存养成计划"
-                        variant="secondary"
-                        onPress={savePlan}
-                      />
-                      <Button
-                        label="关闭计划编辑"
-                        variant="secondary"
-                        onPress={() => {
-                          selected.set(null);
-                          notice.set(null);
-                        }}
-                      />
-                    </View>
-                    <NoticeBanner notice={notice()} />
-                  </View>
-                )}
-              </If>
-              <CardHeading>已保存计划</CardHeading>
-              <If
-                when={planData().total === 0}
-                else={
-                  <View
-                    testID="growth-saved-plans"
-                    style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
-                  >
-                    <View
-                      style={{
-                        width: "100%",
-                        minWidth: 0,
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        gap: SPACE_2,
-                      }}
-                    >
-                      <Each of={planData().items} key={(item) => item.key}>
-                        {(item) => (
-                          <Button
-                            testID={item().testId}
-                            label={item().label}
-                            variant="secondary"
-                            onPress={() => openPlan(kind(), item().key)}
+                          )}
+                        </If>
+                        <If when={pv().error}>
+                          {(error) => (
+                            <AlertBanner
+                              tone="danger"
+                              message={error() ?? ""}
+                            />
+                          )}
+                        </If>
+                        <If when={!pv().error}>
+                          <GrowthMaterials
+                            rows={() => pv().materials ?? []}
+                            noMaterials={() => pv().noMaterials ?? false}
+                            experience={() => pv().experience ?? null}
                           />
-                        )}
-                      </Each>
-                    </View>
-                    <If when={planData().pages > 1}>
-                      <Pagination
-                        testID="growth-plan-pager"
-                        statusTestID="growth-plan-status"
-                        status={`第 ${planData().page + 1} / ${planData().pages} 页 · 共 ${planData().total} 项`}
-                        page={planData().page}
-                        pageCount={planData().pages}
-                        prevLabel="上一页计划"
-                        nextLabel="下一页计划"
-                        prevTestID="growth-plan-prev"
-                        nextTestID="growth-plan-next"
-                        hideDisabled
-                        onChange={(next) => setPlanPage(next)}
-                      />
-                    </If>
+                        </If>
+                      </ProfileNestedCard>
+                    )}
+                  </If>
+                  <View
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <Button
+                      label="保存养成计划"
+                      variant="primary"
+                      onPress={savePlan}
+                    />
+                    <Button
+                      label="关闭计划编辑"
+                      variant="secondary"
+                      onPress={() => {
+                        selected.set(null);
+                        notice.set(null);
+                      }}
+                    />
                   </View>
-                }
-              >
-                <EmptyState title={`暂无${meta().subject}养成计划`} />
-              </If>
-            </View>
+                  <NoticeBanner notice={notice()} />
+                </ProfileSectionCard>
+              )}
+            </If>
             <View
-              testID="growth-picker"
-              style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+              testID="profile-growth-browse"
+              style={{
+                width: "100%",
+                minWidth: 0,
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "flex-start",
+                gap: SPACE_3,
+              }}
             >
-              <CardHeading>{`添加${meta().subject}`}</CardHeading>
-              <FormRow label={`搜索${meta().subject}`}>
-                <TextInput
-                  testID={`${meta().prefix}-search`}
-                  accessibilityLabel={`搜索${meta().subject}`}
-                  placeholder={meta().searchPlaceholder}
-                  value={queryValue()}
-                  onChange={({ value }) => setQuery(value)}
-                  style={{ width: 320, maxWidth: "100%" }}
-                />
-              </FormRow>
-              <If
-                when={search().ok}
-                else={
-                  <AlertBanner
-                    tone="danger"
-                    message={search().error ?? ""}
-                  />
-                }
-              >
+              <View style={{ flex: 1, minWidth: 280, minHeight: 0 }}>
                 <If
-                  when={search().items.length === 0}
+                  when={planData().total === 0}
                   else={
-                    <View
-                      style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+                    <ProfileSectionCard
+                      testID="growth-saved-plans-card"
+                      title="已保存计划"
+                      gap={SPACE_2}
                     >
                       <View
-                        style={{
-                          width: "100%",
-                          minWidth: 0,
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: SPACE_2,
-                        }}
+                        testID="growth-saved-plans"
+                        style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
                       >
-                        <Each of={search().items} key={(item) => item.key}>
+                        <Each of={planData().items} key={(item) => item.key}>
                           {(item) => (
-                            <Button
-                              label={item().label}
-                              variant="secondary"
+                            <SelectableButton
+                              testID={item().testId}
+                              label={item().name}
+                              meta={`等级 ${item().currentLevel} → ${item().targetLevel}`}
+                              accessibilityLabel={item().label}
+                              selected={
+                                selected()?.kind === kind() &&
+                                selected()?.key === item().key
+                              }
+                              fullWidth
+                              align="start"
                               onPress={() => openPlan(kind(), item().key)}
                             />
                           )}
                         </Each>
+                        <If when={planData().pages > 1}>
+                          <Pagination
+                            testID="growth-plan-pager"
+                            statusTestID="growth-plan-status"
+                            status={`第 ${planData().page + 1} / ${planData().pages} 页 · 共 ${planData().total} 项`}
+                            page={planData().page}
+                            pageCount={planData().pages}
+                            prevLabel="上一页计划"
+                            nextLabel="下一页计划"
+                            prevTestID="growth-plan-prev"
+                            nextTestID="growth-plan-next"
+                            hideDisabled
+                            onChange={(next) => setPlanPage(next)}
+                          />
+                        </If>
                       </View>
-                      <If when={(search().pageCount ?? 1) > 1}>
-                        <Pagination
-                          testID={`${meta().prefix}-picker-pager`}
-                          statusTestID={`${meta().prefix}-picker-page-status`}
-                          status={`第 ${(search().page ?? 0) + 1} / ${search().pageCount ?? 1} 页`}
-                          page={search().page ?? 0}
-                          pageCount={search().pageCount ?? 1}
-                          prevLabel={`上一页${meta().subject}`}
-                          nextLabel={`下一页${meta().subject}`}
-                          prevTestID={`${meta().prefix}-picker-prev`}
-                          nextTestID={`${meta().prefix}-picker-next`}
-                          hideDisabled
-                          onChange={(next) => setSearchPage(next)}
-                        />
-                      </If>
-                    </View>
+                    </ProfileSectionCard>
                   }
                 >
-                  <EmptyState
-                    title={`没有匹配的${meta().subject}`}
-                    action={
-                      queryValue().trim().length > 0 ? (
-                        <Button
-                          label="清除搜索"
-                          variant="secondary"
-                          onPress={() => setQuery("")}
-                        />
-                      ) : undefined
-                    }
-                  />
+                  <EmptyState title={`暂无${meta().subject}养成计划`} />
                 </If>
-              </If>
+              </View>
+              <View style={{ flex: 1, minWidth: 280, minHeight: 0 }}>
+                <ProfileSectionCard
+                  testID="growth-picker"
+                  title={`添加${meta().subject}`}
+                  gap={SPACE_2}
+                >
+                  <FormRow label={`搜索${meta().subject}`}>
+                    <TextInput
+                      testID={`${meta().prefix}-search`}
+                      accessibilityLabel={`搜索${meta().subject}`}
+                      placeholder={meta().searchPlaceholder}
+                      value={queryValue()}
+                      onChange={({ value }) => setQuery(value)}
+                      style={{ width: 320, maxWidth: "100%" }}
+                    />
+                  </FormRow>
+                  <If
+                    when={search().ok}
+                    else={
+                      <AlertBanner
+                        tone="danger"
+                        message={search().error ?? ""}
+                      />
+                    }
+                  >
+                    <If
+                      when={search().items.length === 0}
+                      else={
+                        <View
+                          style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+                        >
+                          <View
+                            style={{
+                              width: "100%",
+                              minWidth: 0,
+                              flexDirection: "row",
+                              flexWrap: "wrap",
+                              alignItems: "stretch",
+                              gap: SPACE_2,
+                            }}
+                          >
+                            <Each of={search().items} key={(item) => item.key}>
+                              {(item) => (
+                                <View
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 160,
+                                    minHeight: 0,
+                                  }}
+                                >
+                                  <SelectableButton
+                                    testID={`${meta().prefix}-search-item-${item().key}`}
+                                    label={item().name}
+                                    accessibilityLabel={item().label}
+                                    selected={
+                                      selected()?.kind === kind() &&
+                                      selected()?.key === item().key
+                                    }
+                                    fullWidth
+                                    align="start"
+                                    onPress={() => openPlan(kind(), item().key)}
+                                  />
+                                </View>
+                              )}
+                            </Each>
+                          </View>
+                          <If when={(search().pageCount ?? 1) > 1}>
+                            <Pagination
+                              testID={`${meta().prefix}-picker-pager`}
+                              statusTestID={`${meta().prefix}-picker-page-status`}
+                              status={`第 ${(search().page ?? 0) + 1} / ${search().pageCount ?? 1} 页`}
+                              page={search().page ?? 0}
+                              pageCount={search().pageCount ?? 1}
+                              prevLabel={`上一页${meta().subject}`}
+                              nextLabel={`下一页${meta().subject}`}
+                              prevTestID={`${meta().prefix}-picker-prev`}
+                              nextTestID={`${meta().prefix}-picker-next`}
+                              hideDisabled
+                              onChange={(next) => setSearchPage(next)}
+                            />
+                          </If>
+                        </View>
+                      }
+                    >
+                      <View
+                        testID={`${meta().prefix}-picker-empty`}
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          gap: SPACE_2,
+                          alignItems: "flex-start",
+                          paddingVertical: SPACE_2,
+                        }}
+                      >
+                        <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                          {`没有匹配的${meta().subject}`}
+                        </Text>
+                        {queryValue().trim().length > 0 ? (
+                          <Button
+                            label="清除搜索"
+                            variant="secondary"
+                            onPress={() => setQuery("")}
+                          />
+                        ) : null}
+                      </View>
+                    </If>
+                  </If>
+                </ProfileSectionCard>
+              </View>
             </View>
           </View>
         )}

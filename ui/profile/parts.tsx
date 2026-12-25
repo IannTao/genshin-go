@@ -1,12 +1,17 @@
 //! Shared presentation primitives for the TSX owned-character page.
 
-import type { JSX } from "nsh";
+import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Text, View, effect, signal } from "nsh";
-import { Button, RarityIcon } from "../design/components";
+import {
+  Card,
+  CardHeading,
+  PropertyRow,
+  RarityIcon,
+} from "../design/components";
 import { ICON_LAYERS, ICON_USER } from "../design/icons";
-import { SPACE_2 } from "../design/spacing";
+import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
-import { CONTROL, META } from "../design/typography";
+import { BODY, CONTROL, META } from "../design/typography";
 import { loadProfileIcon } from "./bridge";
 import type { IconRef } from "./types";
 
@@ -62,6 +67,78 @@ export function ProfileIcon(props: {
   );
 }
 
+/**
+ * Full-width profile section card: shared `Card` surface with an optional
+ * heading/actions row and consistent stretch/gap defaults.
+ */
+export function ProfileSectionCard(props: {
+  testID?: string;
+  title?: string;
+  titleTestID?: string;
+  actions?: JSX.Element;
+  gap?: number;
+  style?: StyleProp<ViewStyle>;
+  children?: JSX.Element;
+}) {
+  return (
+    <Card
+      testID={props.testID}
+      style={[
+        {
+          width: "100%",
+          minWidth: 0,
+          alignItems: "stretch",
+          gap: props.gap ?? SPACE_3,
+        },
+        props.style,
+      ]}
+    >
+      {props.title ? (
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: SPACE_2,
+          }}
+        >
+          <CardHeading testID={props.titleTestID}>{props.title}</CardHeading>
+          {props.actions}
+        </View>
+      ) : null}
+      {props.children}
+    </Card>
+  );
+}
+
+/** Borderless in-card subgroup using the shared subtle cell surface. */
+export function ProfileNestedCard(props: {
+  testID?: string;
+  gap?: number;
+  style?: StyleProp<ViewStyle>;
+  children?: JSX.Element;
+}) {
+  return (
+    <Card
+      nested
+      testID={props.testID}
+      style={[
+        {
+          width: "100%",
+          minWidth: 0,
+          gap: props.gap ?? SPACE_2,
+        },
+        props.style,
+      ]}
+    >
+      {props.children}
+    </Card>
+  );
+}
+
 /** Labeled 14px value line used across the detail and preset summaries. */
 export function Labeled(props: {
   testID: string;
@@ -95,43 +172,35 @@ function splitDetailLine(line: string): { label: string; value: string } {
   return { label: "", value: line };
 }
 
-/** Aligned 12px muted label + 14px ink value field for character detail rows. */
+/** Detail field delegating to the shared compact stacked PropertyRow. */
 export function DetailField(props: { testID: string; line: string }) {
   const parts = () => splitDetailLine(props.line);
   return (
     <View
       testID={props.testID}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        alignItems: "baseline",
-        gap: SPACE_2,
-      }}
+      style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
     >
       <If when={parts().label.length > 0}>
+        <PropertyRow
+          variant="compact"
+          layout="stacked"
+          label={parts().label}
+          value={parts().value}
+        />
+      </If>
+      <If when={parts().label.length === 0 && parts().value.length > 0}>
         <Text
           style={{
-            width: 56,
-            flexShrink: 0,
-            fontSize: META,
-            color: p().mutedInk,
+            width: "100%",
+            minWidth: 0,
+            fontSize: BODY,
+            color: p().ink,
+            fontVariant: ["tabular-nums"],
           }}
         >
-          {parts().label}
+          {parts().value}
         </Text>
       </If>
-      <Text
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: CONTROL,
-          color: p().ink,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {parts().value}
-      </Text>
     </View>
   );
 }

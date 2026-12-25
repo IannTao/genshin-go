@@ -10,6 +10,7 @@ import {
   ConfirmDialog,
   EmptyState,
   FormRow,
+  Hairline,
   Icon,
   NoticeBanner,
   PillBadge,
@@ -18,12 +19,7 @@ import {
   ToggleSwitch,
 } from "../design/components";
 import { ICON_CHEVRON_RIGHT } from "../design/icons";
-import {
-  RADIUS_CONTROL,
-  SPACE_1,
-  SPACE_2,
-  SPACE_3,
-} from "../design/spacing";
+import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, DETAIL_TITLE, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
@@ -62,6 +58,8 @@ import {
   DetailField,
   Labeled,
   ProfileIcon,
+  ProfileNestedCard,
+  ProfileSectionCard,
   iconLabel,
 } from "./parts";
 import type {
@@ -375,117 +373,136 @@ function CharacterDetailView(props: {
           onPress={() => props.run(backToRoster())}
         />
       </View>
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_3,
-        }}
+      <ProfileSectionCard
+        testID="profile-character-detail-summary"
+        gap={SPACE_3}
       >
-        <ProfileIcon
-          icon={() => detail().icon}
-          testId="profile-character-detail-icon"
-          size={72}
-          accessibilityLabel={iconLabel(detail().name, detail().icon)}
-        />
-        <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
-          <View testID="profile-character-detail-name">
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_3,
+          }}
+        >
+          <ProfileIcon
+            icon={() => detail().icon}
+            testId="profile-character-detail-icon"
+            size={72}
+            accessibilityLabel={iconLabel(detail().name, detail().icon)}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+            <View testID="profile-character-detail-name">
+              <Text
+                role="header"
+                accessibilityLevel={2}
+                style={{
+                  fontSize: DETAIL_TITLE,
+                  fontWeight: "600",
+                  color: p().ink,
+                }}
+              >
+                {detail().title}
+              </Text>
+            </View>
             <Text
-              style={{ fontSize: DETAIL_TITLE, fontWeight: "600", color: p().ink }}
+              style={{
+                fontSize: BODY,
+                color: p().mutedInk,
+                fontVariant: ["tabular-nums"],
+              }}
             >
-              {detail().title}
+              {detail().muted}
             </Text>
           </View>
-          <Text
-            style={{
-              fontSize: BODY,
-              color: p().mutedInk,
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {detail().muted}
-          </Text>
         </View>
-      </View>
+        <Hairline />
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: SPACE_3,
+          }}
+        >
+          <DetailField
+            testID="profile-character-detail-element"
+            line={detail().elementLine}
+          />
+          <DetailField
+            testID="profile-character-detail-level"
+            line={detail().levelLine}
+          />
+          <DetailField
+            testID="profile-character-detail-constellation"
+            line={detail().constellationLine}
+          />
+          <DetailField
+            testID="profile-character-detail-talents"
+            line={detail().talentsLine}
+          />
+        </View>
+        <Hairline />
+        <View
+          testID="profile-character-detail-proxy"
+          style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+        >
+          <CardHeading>游戏内代理</CardHeading>
+          <DetailField
+            testID="profile-character-detail-proxy-status"
+            line={detail().proxy.statusLine}
+          />
+          <DetailField
+            testID="profile-character-detail-proxy-detail"
+            line={detail().proxy.detailLine}
+          />
+          <If when={detail().proxy.readOnlyHint}>
+            {(hint) => (
+              <DetailField
+                testID="profile-character-detail-readonly"
+                line={hint()}
+              />
+            )}
+          </If>
+        </View>
+        <If when={detail().libraryLink}>
+          {(link) => (
+            <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+              <Hairline />
+              <View
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: SPACE_2,
+                }}
+              >
+                <Button
+                  testID={link().testId}
+                  label={link().label}
+                  variant="secondary"
+                  onPress={() =>
+                    openEncyclopediaDetail(
+                      { category: link().category, slug: link().slug },
+                      { trailName: link().name },
+                    )
+                  }
+                />
+              </View>
+            </View>
+          )}
+        </If>
+      </ProfileSectionCard>
       <SnapshotStatusStrip
         testID="profile-character-detail-status-strip"
         resyncTestID="profile-character-detail-resync"
         status={() => detail().status}
         onNavigate={props.onNavigate}
       />
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          display: "grid",
-          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-          gap: SPACE_2,
-        }}
-      >
-        <DetailField
-          testID="profile-character-detail-element"
-          line={detail().elementLine}
-        />
-        <DetailField
-          testID="profile-character-detail-level"
-          line={detail().levelLine}
-        />
-        <DetailField
-          testID="profile-character-detail-constellation"
-          line={detail().constellationLine}
-        />
-        <DetailField
-          testID="profile-character-detail-talents"
-          line={detail().talentsLine}
-        />
-      </View>
-      <View
-        testID="profile-character-detail-proxy"
-        style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
-      >
-        <CardHeading>游戏内代理</CardHeading>
-        <DetailField
-          testID="profile-character-detail-proxy-status"
-          line={detail().proxy.statusLine}
-        />
-        <DetailField
-          testID="profile-character-detail-proxy-detail"
-          line={detail().proxy.detailLine}
-        />
-        <If when={detail().proxy.readOnlyHint}>
-          {(hint) => (
-            <DetailField testID="profile-character-detail-readonly" line={hint()} />
-          )}
-        </If>
-      </View>
-      <If when={detail().libraryLink}>
-        {(link) => (
-          <View
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: SPACE_2,
-            }}
-          >
-            <Button
-              testID={link().testId}
-              label={link().label}
-              variant="secondary"
-              onPress={() =>
-                openEncyclopediaDetail(
-                  { category: link().category, slug: link().slug },
-                  { trailName: link().name },
-                )
-              }
-            />
-          </View>
-        )}
-      </If>
       <ArtifactsSection artifacts={() => detail().artifacts} />
       <PresetsSection presets={() => detail().presets} run={props.run} />
     </View>
@@ -495,32 +512,34 @@ function CharacterDetailView(props: {
 function ArtifactsSection(props: { artifacts: () => ArtifactsSnapshot }) {
   const artifacts = () => props.artifacts();
   return (
-    <View
+    <ProfileSectionCard
       testID="profile-character-detail-artifacts"
-      style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+      gap={SPACE_2}
     >
-      <CardHeading>当前圣遗物（最近快照）</CardHeading>
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+        <CardHeading>当前圣遗物（最近快照）</CardHeading>
+        <If when={!artifacts().error && artifacts().hasSnapshot}>
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: SPACE_2,
+            }}
+          >
+            <Labeled testID="profile-character-detail-artifact-time">
+              {artifacts().capturedText ?? ""}
+            </Labeled>
+            <If when={artifacts().staleLabel || null}>
+              {(label) => <PillBadge label={label()} tone="warning" />}
+            </If>
+          </View>
+        </If>
+      </View>
       <If when={artifacts().error}>
         {(error) => <AlertBanner tone="danger" message={error()} />}
-      </If>
-      <If when={!artifacts().error && artifacts().hasSnapshot}>
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <Labeled testID="profile-character-detail-artifact-time">
-            {artifacts().capturedText ?? ""}
-          </Labeled>
-          <If when={artifacts().staleLabel || null}>
-            {(label) => <PillBadge label={label()} tone="warning" />}
-          </If>
-        </View>
       </If>
       <If when={!artifacts().error && !artifacts().hasSnapshot}>
         <Labeled testID="profile-character-detail-artifact-empty">
@@ -528,55 +547,72 @@ function ArtifactsSection(props: { artifacts: () => ArtifactsSnapshot }) {
         </Labeled>
       </If>
       <If when={!artifacts().error && artifacts().hasSnapshot}>
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+        <ProfileNestedCard
+          testID="profile-character-detail-artifact-list"
+          gap={SPACE_2}
+        >
           <Each of={artifacts().slots} key={(slot) => slot.slotKey}>
-            {(slot) => (
-              <If
-                when={slot().hasArtifact}
-                else={
-                  <Labeled testID={slot().testId}>{slot().content}</Labeled>
-                }
-              >
-                <View
-                  testID={slot().testId}
-                  style={{
-                    width: "100%",
-                    minWidth: 0,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: SPACE_2,
-                  }}
+            {(slot, index) => (
+              <>
+                <If when={index() > 0}>
+                  <Hairline />
+                </If>
+                <If
+                  when={slot().hasArtifact}
+                  else={
+                    <Labeled testID={slot().testId}>{slot().content}</Labeled>
+                  }
                 >
-                  <ProfileIcon
-                    icon={() => slot().icon}
-                    testId={slot().iconTestId ?? `${slot().testId}-icon`}
-                    size={28}
-                    artifact
-                  />
-                  <Labeled testID={`${slot().testId}-text`}>
-                    {slot().content}
-                  </Labeled>
-                </View>
-              </If>
+                  <View
+                    testID={slot().testId}
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <ProfileIcon
+                      icon={() => slot().icon}
+                      testId={slot().iconTestId ?? `${slot().testId}-icon`}
+                      size={28}
+                      artifact
+                    />
+                    <Labeled testID={`${slot().testId}-text`}>
+                      {slot().content}
+                    </Labeled>
+                  </View>
+                </If>
+              </>
             )}
           </Each>
-        </View>
+        </ProfileNestedCard>
       </If>
       <If when={artifacts().refreshed}>
         {(refreshed) => (
-          <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-            <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
-              {refreshed().title}
-            </Text>
-            <Each of={refreshed().slots} key={(slot) => slot.slotKey}>
-              {(slot) => (
-                <Labeled testID={slot().testId}>{slot().content}</Labeled>
-              )}
-            </Each>
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+            <Hairline />
+            <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+              <Text
+                style={{
+                  fontSize: CONTROL,
+                  fontWeight: "500",
+                  color: p().ink,
+                }}
+              >
+                {refreshed().title}
+              </Text>
+              <Each of={refreshed().slots} key={(slot) => slot.slotKey}>
+                {(slot) => (
+                  <Labeled testID={slot().testId}>{slot().content}</Labeled>
+                )}
+              </Each>
+            </View>
           </View>
         )}
       </If>
-    </View>
+    </ProfileSectionCard>
   );
 }
 
@@ -695,91 +731,124 @@ function PresetCardView(props: {
       style={{
         width: "100%",
         minWidth: 0,
-        gap: SPACE_1,
+        gap: SPACE_3,
         padding: SPACE_3,
         alignItems: "stretch",
       }}
     >
-      <View testID={card().nameTestId}>
-        <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-          {card().name}
-        </Text>
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+        <View testID={card().nameTestId}>
+          <Text
+            style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}
+          >
+            {card().name}
+          </Text>
+        </View>
+        <Labeled testID={card().slotsTestId}>{card().slots}</Labeled>
       </View>
-      <Labeled testID={card().slotsTestId}>{card().slots}</Labeled>
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
-        <Labeled testID={automation().statusTestId}>
-          {automation().statusText}
-        </Labeled>
-        <ToggleSwitch
-          testID={automation().toggleTestId}
-          label={`切换预设「${card().name}」自动穿戴`}
-          compact
-          checked={automation().enabled}
-          disabled={automation().toggleDisabled}
-          onChange={() => props.run(presetAutoToggle(card().id))}
-        />
-      </View>
-      <Labeled testID={automation().scenesTestId}>
-        {automation().scenesText}
-      </Labeled>
-      <Labeled testID={automation().teamTestId}>{automation().teamText}</Labeled>
-      <If when={props.writable()}>
-        <View style={{ width: "100%", minWidth: 0, flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
-          <Button
-            testID={automation().configTestId}
-            label={automation().configLabel}
-            variant="secondary"
-            onPress={() => {
-              const wasOpen = card().automation.configOpen;
-              if (!wasOpen) sceneInput.set("");
-              props.run(presetAutoConfig(card().id));
-            }}
+      <Hairline />
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: SPACE_2,
+          }}
+        >
+          <Labeled testID={automation().statusTestId}>
+            {automation().statusText}
+          </Labeled>
+          <ToggleSwitch
+            testID={automation().toggleTestId}
+            label={`切换预设「${card().name}」自动穿戴`}
+            compact
+            checked={automation().enabled}
+            disabled={automation().toggleDisabled}
+            onChange={() => props.run(presetAutoToggle(card().id))}
           />
         </View>
-      </If>
-      <If when={automation().panel}>
-        {(panel) => (
-          <AutomationPanelView
-            panel={panel}
-            presetId={() => card().id}
-            run={props.run}
-            sceneInput={sceneInput}
-          />
-        )}
-      </If>
+        <Labeled testID={automation().scenesTestId}>
+          {automation().scenesText}
+        </Labeled>
+        <Labeled testID={automation().teamTestId}>
+          {automation().teamText}
+        </Labeled>
+        <If when={props.writable()}>
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: SPACE_2,
+            }}
+          >
+            <Button
+              testID={automation().configTestId}
+              label={automation().configLabel}
+              variant="secondary"
+              onPress={() => {
+                const wasOpen = card().automation.configOpen;
+                if (!wasOpen) sceneInput.set("");
+                props.run(presetAutoConfig(card().id));
+              }}
+            />
+          </View>
+        </If>
+        <If when={automation().panel}>
+          {(panel) => (
+            <AutomationPanelView
+              panel={panel}
+              presetId={() => card().id}
+              run={props.run}
+              sceneInput={sceneInput}
+            />
+          )}
+        </If>
+      </View>
       <If when={card().result}>
         {(result) => (
-          <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-            <Labeled testID={result().testId}>{result().line}</Labeled>
-            <Each of={result().slots} key={(slot) => slot.slotKey}>
-              {(slot) => (
-                <Labeled testID={slot().testId}>{slot().text}</Labeled>
-              )}
-            </Each>
-            <If when={result().affected}>
-              {(affected) => (
-                <Labeled testID={affected().testId}>{affected().text}</Labeled>
-              )}
-            </If>
-            <If when={result().conflicts}>
-              {(conflicts) => (
-                <Labeled testID={conflicts().testId}>{conflicts().text}</Labeled>
-              )}
-            </If>
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+            <Hairline />
+            <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+              <Labeled testID={result().testId}>{result().line}</Labeled>
+              <Each of={result().slots} key={(slot) => slot.slotKey}>
+                {(slot) => (
+                  <Labeled testID={slot().testId}>{slot().text}</Labeled>
+                )}
+              </Each>
+              <If when={result().affected}>
+                {(affected) => (
+                  <Labeled testID={affected().testId}>
+                    {affected().text}
+                  </Labeled>
+                )}
+              </If>
+              <If when={result().conflicts}>
+                {(conflicts) => (
+                  <Labeled testID={conflicts().testId}>
+                    {conflicts().text}
+                  </Labeled>
+                )}
+              </If>
+            </View>
           </View>
         )}
       </If>
       <If when={card().gateEnabled}>
-        <View style={{ width: "100%", minWidth: 0, flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: SPACE_2,
+          }}
+        >
           <Button
             testID={card().wearTestId}
             label={card().wearLabel}
@@ -790,7 +859,7 @@ function PresetCardView(props: {
       </If>
       <If when={card().wearPicker}>
         {(picker) => (
-          <Card nested testID={picker().testId}>
+          <ProfileNestedCard testID={picker().testId}>
             <View testID={picker().titleTestId}>
               <Text
                 style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
@@ -804,6 +873,8 @@ function PresetCardView(props: {
                   testID={target().testId}
                   label={target().label}
                   selected={target().selected}
+                  fullWidth
+                  align="start"
                   onPress={() =>
                     props.run(presetWearTarget(card().id, target().identity))
                   }
@@ -841,7 +912,7 @@ function PresetCardView(props: {
                 onPress={() => props.run(presetWearCancel())}
               />
             </View>
-          </Card>
+          </ProfileNestedCard>
         )}
       </If>
       <If when={!card().gateEnabled}>
@@ -852,27 +923,30 @@ function PresetCardView(props: {
         </View>
       </If>
       <If when={card().canEdit}>
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: SPACE_2,
-          }}
-        >
-          <Button
-            testID={card().editTestId}
-            label={card().editLabel}
-            variant="secondary"
-            onPress={() => props.run(presetEdit(card().id))}
-          />
-          <Button
-            testID={card().deleteTestId}
-            label={card().deleteLabel}
-            variant="dangerQuiet"
-            onPress={() => props.run(presetDeleteRequest(card().id))}
-          />
+        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+          <Hairline />
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: SPACE_2,
+            }}
+          >
+            <Button
+              testID={card().editTestId}
+              label={card().editLabel}
+              variant="secondary"
+              onPress={() => props.run(presetEdit(card().id))}
+            />
+            <Button
+              testID={card().deleteTestId}
+              label={card().deleteLabel}
+              variant="dangerQuiet"
+              onPress={() => props.run(presetDeleteRequest(card().id))}
+            />
+          </View>
         </View>
       </If>
     </Card>
@@ -889,7 +963,7 @@ function AutomationPanelView(props: {
   const scene = () => panel().scene;
   const team = () => panel().team;
   return (
-    <Card nested testID={panel().testId}>
+    <ProfileNestedCard testID={panel().testId} gap={SPACE_3}>
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
         <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {scene().title}
@@ -980,6 +1054,7 @@ function AutomationPanelView(props: {
           </View>
         </If>
       </View>
+      <Hairline />
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
         <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {team().title}
@@ -1031,7 +1106,7 @@ function AutomationPanelView(props: {
           </View>
         </If>
       </View>
-    </Card>
+    </ProfileNestedCard>
   );
 }
 
@@ -1046,8 +1121,11 @@ function PresetEditorView(props: {
     untracked(() => nameDraft.set(nextName));
   });
   return (
-    <Card nested testID="profile-preset-editor">
-      <CardHeading>{editor().title}</CardHeading>
+    <ProfileSectionCard
+      testID="profile-preset-editor"
+      title={editor().title}
+      gap={SPACE_3}
+    >
       <CompactField
         label={editor().nameLabel}
         testID={`${editor().nameTestId}-field`}
@@ -1065,68 +1143,78 @@ function PresetEditorView(props: {
           style={{ width: 360, maxWidth: "100%" }}
         />
       </CompactField>
-      <Each of={editor().slots} key={(slot) => slot.slotKey}>
-        {(slot) => (
-          <View
-            testID={slot().testId}
-            style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
-          >
+      <Hairline />
+      <ProfileNestedCard testID="profile-preset-editor-slots" gap={SPACE_2}>
+        <Each of={editor().slots} key={(slot) => slot.slotKey}>
+          {(slot, index) => (
             <View
-              style={{
-                width: "100%",
-                minWidth: 0,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: SPACE_2,
-              }}
+              testID={slot().testId}
+              style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
             >
-              <If when={slot().icon}>
-                <ProfileIcon
-                  icon={() => slot().icon}
-                  testId={`${slot().testId}-icon`}
-                  size={28}
-                  artifact
-                  accessibilityLabel={iconLabel(slot().label, slot().icon)}
-                />
+              <If when={index() > 0}>
+                <Hairline />
               </If>
-              <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
-                <Labeled testID={slot().summaryTestId}>{slot().summary}</Labeled>
-                <Labeled testID={slot().selectedTestId}>{slot().selected}</Labeled>
+              <View
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: SPACE_2,
+                }}
+              >
+                <If when={slot().icon}>
+                  <ProfileIcon
+                    icon={() => slot().icon}
+                    testId={`${slot().testId}-icon`}
+                    size={28}
+                    artifact
+                    accessibilityLabel={iconLabel(slot().label, slot().icon)}
+                  />
+                </If>
+                <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+                  <Labeled testID={slot().summaryTestId}>
+                    {slot().summary}
+                  </Labeled>
+                  <Labeled testID={slot().selectedTestId}>
+                    {slot().selected}
+                  </Labeled>
+                </View>
+              </View>
+              <View
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: SPACE_2,
+                }}
+              >
+                <Button
+                  testID={slot().warehouseTestId}
+                  label={slot().warehouseLabel}
+                  variant="secondary"
+                  onPress={() =>
+                    props.run(presetSlotWarehouse(slot().slotKey))
+                  }
+                />
+                <Button
+                  testID={slot().currentTestId}
+                  label={slot().currentLabel}
+                  variant="secondary"
+                  onPress={() => props.run(presetSlotCurrent(slot().slotKey))}
+                />
+                <Button
+                  testID={slot().clearTestId}
+                  label={slot().clearLabel}
+                  variant="secondary"
+                  onPress={() => props.run(presetSlotClear(slot().slotKey))}
+                />
               </View>
             </View>
-            <View
-              style={{
-                width: "100%",
-                minWidth: 0,
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: SPACE_2,
-              }}
-            >
-              <Button
-                testID={slot().warehouseTestId}
-                label={slot().warehouseLabel}
-                variant="secondary"
-                onPress={() =>
-                  props.run(presetSlotWarehouse(slot().slotKey))
-                }
-              />
-              <Button
-                testID={slot().currentTestId}
-                label={slot().currentLabel}
-                variant="secondary"
-                onPress={() => props.run(presetSlotCurrent(slot().slotKey))}
-              />
-              <Button
-                testID={slot().clearTestId}
-                label={slot().clearLabel}
-                variant="secondary"
-                onPress={() => props.run(presetSlotClear(slot().slotKey))}
-              />
-            </View>
-          </View>
-        )}
-      </Each>
+          )}
+        </Each>
+      </ProfileNestedCard>
       <View
         style={{
           width: "100%",
@@ -1139,7 +1227,7 @@ function PresetEditorView(props: {
         <Button
           testID={editor().saveTestId}
           label={editor().saveLabel}
-          variant="secondary"
+          variant="primary"
           onPress={() => props.run(presetSave())}
         />
         <Button
@@ -1152,7 +1240,7 @@ function PresetEditorView(props: {
       <If when={editor().picker}>
         {(picker) => <PickerView picker={picker} run={props.run} />}
       </If>
-    </Card>
+    </ProfileSectionCard>
   );
 }
 
@@ -1162,7 +1250,7 @@ function PickerView(props: {
 }) {
   const picker = () => props.picker();
   return (
-    <Card nested testID={picker().testId}>
+    <ProfileNestedCard testID={picker().testId} gap={SPACE_2}>
       <View testID={picker().titleTestId}>
         <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {picker().title}
@@ -1210,31 +1298,29 @@ function PickerView(props: {
           onPress={() => props.run(presetPickerClose())}
         />
       </View>
+      <Hairline />
       <View
         testID={picker().listTestId}
-        style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
+        style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
       >
-        <Text style={{ fontSize: CONTROL, color: p().ink }}>
+        <Text style={{ fontSize: BODY, color: p().mutedInk }}>
           {picker().listText}
         </Text>
         <Each of={picker().artifacts} key={(artifact) => artifact.index}>
-          {(artifact) => (
+          {(artifact, index) => (
             <View
               testID={artifact().containerTestId}
-              style={{
-                width: "100%",
-                minWidth: 0,
-                gap: SPACE_1,
-                padding: SPACE_2,
-                borderRadius: RADIUS_CONTROL,
-                backgroundColor: p().card,
-              }}
+              style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
             >
+              <If when={index() > 0}>
+                <Hairline />
+              </If>
               <View
                 style={{
                   width: "100%",
                   minWidth: 0,
                   flexDirection: "row",
+                  flexWrap: "wrap",
                   alignItems: "center",
                   gap: SPACE_2,
                 }}
@@ -1244,15 +1330,16 @@ function PickerView(props: {
                   testId={`${artifact().containerTestId}-icon`}
                   size={32}
                   artifact
-                  accessibilityLabel={iconLabel(artifact().summary, artifact().icon)}
+                  accessibilityLabel={iconLabel(
+                    artifact().summary,
+                    artifact().icon,
+                  )}
                 />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Labeled testID={artifact().summaryTestId}>
                     {artifact().summary}
                   </Labeled>
                 </View>
-              </View>
-              <View style={{ width: "100%", minWidth: 0, flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
                 <Button
                   testID={artifact().selectTestId}
                   label={artifact().selectLabel}
@@ -1266,6 +1353,6 @@ function PickerView(props: {
           )}
         </Each>
       </View>
-    </Card>
+    </ProfileNestedCard>
   );
 }

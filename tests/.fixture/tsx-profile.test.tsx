@@ -72,15 +72,24 @@ test(
     expect(app.shows("id:profile-character-detail-preset-create")).toBe(true);
     expect(app.shows("id:profile-preset-error")).toBe(false);
     expect(app.shows("id:profile-character-detail-preset-readonly")).toBe(false);
+    expect(app.viewStyle("id:profile-character-detail-summary")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
     expect(app.viewStyle("id:profile-character-detail-preset-0")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
     );
+    expect(
+      app.viewStyle("id:profile-character-detail-artifact-list")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.subtleCellBg));
 
     await app.press("id:profile-character-detail-preset-create");
     expectText(app, "profile-preset-editor", "新建圣遗物预设");
     expect(app.viewStyle("id:profile-preset-editor")?.backgroundColor?.toLowerCase()).toBe(
-      resolvedColor(LIGHT.subtleCellBg),
+      resolvedColor(LIGHT.card),
     );
+    expect(
+      app.viewStyle("id:profile-preset-editor-slots")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.subtleCellBg));
     expectText(app, "profile-preset-editor-name-label", "预设名称");
     expect(app.shows("id:profile-preset-editor-name-field >> label:预设名称")).toBe(true);
     await app.type("profile-preset-editor-name", "测试配装");
@@ -232,9 +241,20 @@ test(
     });
     await app.press("id:nav-profile");
     await app.press("id:profile-tab-growth");
+    expect(app.viewStyle("id:growth-picker")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
     await app.type("growth-search", "安柏");
     expect(app.shows("id:growth-picker >> text:搜索角色")).toBe(true);
-    await app.press("规划安柏");
+    await app.press("id:growth-search-item-10000021");
+    expect(app.viewStyle("id:profile-growth-editor")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
+    expect(app.shows("id:profile-growth-editor-title")).toBe(true);
+    expect(app.texts()).toContain("安柏的养成计划");
+    expect(app.viewStyle("id:profile-growth-progress")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.subtleCellBg),
+    );
     expectText(app, "growth-target-level-label", "目标等级");
     expect(app.shows("id:growth-target-level-field >> label:目标等级")).toBe(true);
     await app.clear("growth-target-level");
