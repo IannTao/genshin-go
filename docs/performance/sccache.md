@@ -159,6 +159,8 @@ winget install Mozilla.sccache
 
 ./scripts/with-sccache.ps1 clippy -p genshin-go-workbench --all-targets
 ./scripts/with-sccache.ps1 test -p genshin-go-workbench --lib
+# #286 起也可对完整门禁显式启用：未安装时默认路径不受影响，CI 仍不接入
+./scripts/check-windows.ps1 -UseSccache
 ```
 
 脚本只在当前进程设置 `RUSTC_WRAPPER=sccache`、默认 `CARGO_INCREMENTAL=0`，缓存沿用

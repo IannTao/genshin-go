@@ -388,9 +388,17 @@ On Windows, run the local checks in PowerShell 7.2 or later:
 
 The script runs formatting, Clippy, the offline ticket synchronization tests,
 and the NSH checks and tests for both the root project and the interaction fixture.
-During development use `./scripts/check-windows.ps1 -Fast`, which runs only Clippy
-and `cargo test --locked --lib` and prints the stages it skipped; run the full script
-once locally before merging. Optionally pass `-ParallelNsh` (for example
+It prints each stage's duration and a summary table at the end. During development
+use `./scripts/check-windows.ps1 -Fast`, which runs only Clippy and
+`cargo test --locked --lib` and prints the stages it skipped. Use
+`./scripts/check-windows.ps1 -Changed` (optionally with `-BaseRef origin/main`) to
+classify the diff against `origin/main` plus working-tree changes: documentation or
+`scripts/` changes run static checks and offline script self-tests only; pure `ui/`
+TS/TSX changes skip Rust Clippy/unit tests and run static checks plus NSH stages;
+Rust, Cargo, bridge, fixture changes or unknown scope fall back to the full gate.
+`-Changed -PlanOnly` prints the plan without building. Run the explicit full script
+(without `-Changed`) once locally before merging; CI uses the same full command.
+Optionally pass `-ParallelNsh` (for example
 `./scripts/check-windows.ps1 -OnlyNsh -ParallelNsh`) to run the root NSH
 `check`/`test` stage and the isolated fixture NSH `check`/`test` stage concurrently
 in separate child processes, each with its own working directory, environment,
@@ -398,7 +406,15 @@ temporary `APPDATA` directory and log files; the script replays both logs, check
 both exit codes, and removes child processes, temporary directories and the
 loopback HTTP fixture on both success and failure. The default remains serial;
 `-Fast` skips all NSH stages so `-ParallelNsh` does not apply, and `-Filter` only
-runs the root project's `nsh test` and never parallelizes with the fixture.
+runs the root project's `nsh test` and never parallelizes with the fixture. When
+`tests/.fixture/target/` does not exist yet and the run is serial without a user
+`CARGO_TARGET_DIR`, the fixture stage reuses the root `target/` compile cache;
+`-ParallelNsh` keeps separate target directories to avoid Cargo build locks.
+Optional local tools degrade gracefully: `cargo-nextest`, `sccache` and `lld-link`
+are detected and shown but never required; `-UseSccache` opts into an installed
+`sccache` explicitly (absent tools make that flag fail with installation guidance),
+while CI and machines without them run the unchanged default toolchain. Measurements
+and rationale are in [docs/performance/check-windows.md](docs/performance/check-windows.md).
 Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR`
 that the script removes after the run, point `GENSHIN_GO_PLUGIN_CATALOG` at
 `tests/data/plugin-catalog.json` so the preset plugin repository stays offline

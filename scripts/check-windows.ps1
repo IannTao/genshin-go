@@ -6,11 +6,19 @@
     默认执行全量检查，顺序固定为：check-static.ps1（格式、零宽字符、架构分层、
     UI 规范、玩家文案反注释性/反实现泄露、数据目录隔离、文档链接）、Rust Clippy、
     Rust 单元测试、脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具 nsh check / nsh test。
-    全量只在合并前跑一次。
+    全量只在合并前跑一次，结束时打印各阶段耗时汇总。
 
     -Fast 是开发中的默认快检：只跑 Rust Clippy 与 cargo test --lib，跳过
     check-static.ps1、脚本离线测试与全部 NSH 阶段；启动时会打印被跳过的阶段。
     -Fast 与 -OnlyNsh 互斥。
+
+    -Changed 按 git 改动面分级后端到端缩小门禁范围（纯文档/脚本只跑静态与脚本
+    自测，纯 ui/ TS/TSX 跳过 Rust Clippy/单测，Rust/Cargo/夹具或未知范围回退全量）。
+    串行且未设置 CARGO_TARGET_DIR、tests/.fixture/target 尚不存在时，隔离夹具复用
+    根项目 target/ 编译缓存（冷工作区实测更省时）；-ParallelNsh 保持各用独立 target/。
+    cargo-nextest/sccache/lld-link 仅按存在性探测并优雅降级：cargo test 保持默认
+    （nextest 在本仓库进程开销更慢），sccache 通过 -UseSccache 显式启用，lld-link
+    不自动启用（切换链接器会改变 Cargo 指纹导致热 target 重建），CI 行为不变。
 
 .PARAMETER OnlyNsh
     只跑 NSH 根项目与隔离夹具的检查及测试，跳过 Rust 与脚本阶段。
@@ -49,6 +57,10 @@
 .PARAMETER SelfTest
     只运行 -Changed 改动面分类的离线自测并退出，供脚本门禁回归使用。
 
+.PARAMETER UseSccache
+    显式启用本机已安装的 sccache 作为 RUSTC_WRAPPER；未安装时给出安装提示并失败。
+    默认不启用，避免空缓存首跑变慢或关闭增量编译影响热工作区；CI 不受影响。
+
 .PARAMETER NshWorker
     内部参数：仅由 -ParallelNsh 启动的子进程传入（Root 或 Fixture），
     用于执行单个 NSH 阶段；普通调用请不要使用。
@@ -63,6 +75,7 @@ param(
     [string]$BaseRef,
     [switch]$PlanOnly,
     [switch]$SelfTest,
+    [switch]$UseSccache,
     [string]$NshWorker
 )
 
@@ -271,6 +284,44 @@ if (-not [string]::IsNullOrWhiteSpace($NshWorker)) {
             throw "未知的 NshWorker 值：$NshWorker"
         }
     }
+}
+
+function Resolve-OptionalExecutable([string[]]$Names) {
+    foreach ($name in $Names) {
+        $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($command -and -not [string]::IsNullOrWhiteSpace($command.Source)) {
+            return $command.Source
+        }
+    }
+    return $null
+}
+
+function Find-RustLld {
+    $rustc = Resolve-OptionalExecutable @('rustc')
+    if (-not $rustc) { return $null }
+    $versionOutput = & $rustc -vV 2>$null
+    $hostTriple = ''
+    foreach ($line in @($versionOutput)) {
+        if ([string]$line -match '^host:\s*(\S+)') {
+            $hostTriple = $Matches[1]
+            break
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($hostTriple)) { return $null }
+    $sysrootOutput = & $rustc --print sysroot 2>$null
+    $sysroot = @($sysrootOutput | Select-Object -First 1)[0]
+    if ([string]::IsNullOrWhiteSpace($sysroot)) { return $null }
+    $candidate = Join-Path ([string]$sysroot).Trim() "lib/rustlib/$hostTriple/bin/rust-lld.exe"
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    return $null
+}
+
+$optionalTools = [ordered]@{
+    Sccache      = Resolve-OptionalExecutable @('sccache', 'sccache.exe')
+    LldLink      = Resolve-OptionalExecutable @('lld-link', 'lld-link.exe')
+    RustLld      = Find-RustLld
+    CargoNextest = Resolve-OptionalExecutable @('cargo-nextest', 'cargo-nextest.exe')
 }
 
 $overallClock = [Diagnostics.Stopwatch]::StartNew()
@@ -802,8 +853,16 @@ function Import-IsolatedNshStageResults($Worker) {
 }
 
 $suppressStageSummary = $false
+$previousRustcWrapper = $env:RUSTC_WRAPPER
+$previousCargoIncremental = $env:CARGO_INCREMENTAL
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
+    Write-Host ("本地工具链：sccache={0}；lld-link={1}；rust-lld={2}；cargo-nextest={3}" -f `
+            $(if ($optionalTools.Sccache) { $optionalTools.Sccache } else { '未安装' }), `
+            $(if ($optionalTools.LldLink) { $optionalTools.LldLink } else { '未安装' }), `
+            $(if ($optionalTools.RustLld) { $optionalTools.RustLld } else { '未安装' }), `
+            $(if ($optionalTools.CargoNextest) { $optionalTools.CargoNextest } else { '未安装' }))
+
     $scope = 'Full'
     $scopeReason = '显式全量模式'
     $scopeBase = ''
@@ -863,6 +922,15 @@ try {
         $suppressStageSummary = $true
         Write-Host '只打印范围计划（-PlanOnly），未执行任何构建或测试'
         return
+    }
+
+    if ($UseSccache) {
+        if (-not $optionalTools.Sccache) {
+            throw '未找到 sccache（-UseSccache 需要本机安装）；安装方式见 docs/performance/sccache.md'
+        }
+        $env:RUSTC_WRAPPER = $optionalTools.Sccache
+        if (-not $env:CARGO_INCREMENTAL) { $env:CARGO_INCREMENTAL = '0' }
+        Write-Host "已启用 sccache：$($optionalTools.Sccache)（CARGO_INCREMENTAL=$($env:CARGO_INCREMENTAL)）"
     }
 
     if ($runStatic) {
@@ -1179,11 +1247,27 @@ try {
             $previousFixtureAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
             $previousFixtureAppData = $env:APPDATA
             $previousFixtureDataDir = $env:GENSHIN_GO_DATA_DIR
+            $previousFixtureTargetDir = $env:CARGO_TARGET_DIR
             $fixtureRoamingDir = $null
             $fixtureDataDir = $null
+            $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+            $projectTargetDir = Join-Path $repositoryRoot 'target'
+            $fixtureOwnTargetDir = Join-Path $repositoryRoot 'tests/.fixture/target'
+            $sharedFixtureTarget = $false
+            if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR) -and
+                (Test-Path -LiteralPath $projectTargetDir -PathType Container) -and
+                -not (Test-Path -LiteralPath $fixtureOwnTargetDir -PathType Container)) {
+                $sharedFixtureTarget = $true
+            }
+            $fixtureTargetNote = if ($sharedFixtureTarget) { '复用根项目 target/ 编译缓存' } else { '' }
             Push-Location tests/.fixture
             try {
-                Write-Host 'NSH 隔离夹具检查及测试'
+                if ($sharedFixtureTarget) {
+                    Write-Host 'NSH 隔离夹具检查及测试（复用根项目 target/ 编译缓存，未启用 -ParallelNsh 时无并发构建锁）'
+                    $env:CARGO_TARGET_DIR = $projectTargetDir
+                } else {
+                    Write-Host 'NSH 隔离夹具检查及测试'
+                }
                 $fixtureRoamingDir = New-CheckTempDirectory 'genshin-go-check-appdata-fixture-'
                 $env:APPDATA = $fixtureRoamingDir
                 $fixtureDataDir = New-CheckTempDirectory 'genshin-go-check-fixture-data-'
@@ -1193,11 +1277,11 @@ try {
                 $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
                 $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
                 $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
-                Invoke-TimedStage -Name 'NSH 隔离夹具 nsh check' -Body {
+                Invoke-TimedStage -Name 'NSH 隔离夹具 nsh check' -Note $fixtureTargetNote -Body {
                     nsh check
                     if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
                 }
-                Invoke-TimedStage -Name 'NSH 隔离夹具 nsh test' -Body {
+                Invoke-TimedStage -Name 'NSH 隔离夹具 nsh test' -Note $fixtureTargetNote -Body {
                     nsh test
                     if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
                 }
@@ -1208,6 +1292,11 @@ try {
                 $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousFixtureAppUpdateAutoCheck
                 $env:APPDATA = $previousFixtureAppData
                 $env:GENSHIN_GO_DATA_DIR = $previousFixtureDataDir
+                if ($null -eq $previousFixtureTargetDir) {
+                    Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+                } else {
+                    $env:CARGO_TARGET_DIR = $previousFixtureTargetDir
+                }
                 Pop-Location
                 Remove-CheckTempDirectory $fixtureRoamingDir
                 Remove-CheckTempDirectory $fixtureDataDir
@@ -1216,6 +1305,16 @@ try {
     }
 } finally {
     Pop-Location
+    if ($null -eq $previousRustcWrapper) {
+        Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
+    } else {
+        $env:RUSTC_WRAPPER = $previousRustcWrapper
+    }
+    if ($null -eq $previousCargoIncremental) {
+        Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
+    } else {
+        $env:CARGO_INCREMENTAL = $previousCargoIncremental
+    }
     if (-not $suppressStageSummary) {
         Write-StageSummary
     }

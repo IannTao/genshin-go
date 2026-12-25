@@ -62,4 +62,6 @@ target 体积；这组数字反映的主要是并行度限制（10 vs 20）的�
 `debug = 1` 同样作用于依赖 crate，所以省下的是整个开发 target。耗时反而少 15.0 s（3.8%），落在共享机器的
 噪声范围内，至少可以确认 `jobs = 10` 没有让这次冷编译明显变慢。
 
-跨工作区复用编译产物（sccache）的评估、可选脚本与 CI 结论见 [sccache.md](sccache.md)。
+跨工作区复用编译产物（sccache）的评估、可选脚本与 CI 结论见 [sccache.md](sccache.md)；
+`check-windows.ps1` 的阶段耗时、`-Changed` 增量模式、隔离夹具 target 复用与本地工具链降级见
+[check-windows.md](check-windows.md)。
