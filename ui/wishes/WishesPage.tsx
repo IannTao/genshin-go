@@ -86,7 +86,7 @@ import type {
   WishSyncProgress,
 } from "./types";
 
-const PROGRESS_MAX_HEIGHT = 240;
+const PROGRESS_VISIBLE_COUNT = 6;
 const EMPTY_PROGRESS_HEIGHT = 88;
 const DETAIL_TABLE_MIN_WIDTH = 720;
 const DETAIL_LIST_HEIGHT = 460;
@@ -304,6 +304,7 @@ function ProgressRow(props: {
 }) {
   return (
     <View
+      testID={`wish-progress-row-${props.poolKey}-${props.index()}`}
       style={{
         position: "relative",
         width: "100%",
@@ -346,6 +347,7 @@ function ProgressRow(props: {
           size={20}
         />
         <Text
+          testID={`wish-progress-name-${props.poolKey}-${props.index()}`}
           style={{
             flex: 1,
             minWidth: 0,
@@ -368,14 +370,19 @@ function ProgressRow(props: {
         </If>
         <If when={props.record().upLabel}>
           {(label) => (
-            <PillBadge
-              label={label()}
-              tone={label() === "up!" ? "positive" : "negative"}
-            />
+            <View style={{ flexShrink: 0 }}>
+              <PillBadge
+                testID={`wish-progress-up-${props.poolKey}-${props.index()}`}
+                label={label()}
+                tone={label() === "up!" ? "positive" : "negative"}
+              />
+            </View>
           )}
         </If>
         <Text
+          testID={`wish-progress-draws-${props.poolKey}-${props.index()}`}
           style={{
+            flexShrink: 0,
             fontSize: BODY,
             fontWeight: "600",
             color: p().ink,
@@ -424,10 +431,16 @@ function PoolCardView(props: {
   onRarityChange: (rarity: CardRarity) => void;
   statsOpen: () => boolean;
   onToggleStats: () => void;
+  progressOpen: () => boolean;
+  onToggleProgress: () => void;
   onOpenTarget: (target: LinkProjection) => void;
 }) {
   const records = () =>
     props.rarity() === "four" ? props.pool().fourRecords : props.pool().fiveRecords;
+  const visibleRecords = () =>
+    props.progressOpen()
+      ? records()
+      : records().slice(0, PROGRESS_VISIBLE_COUNT);
   const pity = () =>
     props.rarity() === "four" ? props.pool().pity.four : props.pool().pity.five;
   return (
@@ -479,32 +492,33 @@ function PoolCardView(props: {
             </View>
           }
         >
-          <List
-            testID={props.pool().progressTestId}
-            each={records()}
-            keyExtractor={(record, index) =>
-              `${props.pool().key}-${props.rarity()}-${index}-${record.itemId}`
-            }
-            estimatedItemSize={36}
-            style={{
-              width: "100%",
-              height: Math.min(
-                PROGRESS_MAX_HEIGHT,
-                Math.max(36, records().length * 36 - SPACE_1),
-              ),
-            }}
-            separator={<View style={{ height: SPACE_1 }} />}
-          >
-            {(record, index) => (
-              <ProgressRow
-                record={record}
-                index={index}
-                poolKey={props.pool().key}
-                rarity={props.rarity() === "four" ? 4 : 5}
-                onOpenTarget={props.onOpenTarget}
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+            <View
+              testID={props.pool().progressTestId}
+              style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
+            >
+              <Each of={visibleRecords()} key="index">
+                {(record, index) => (
+                  <ProgressRow
+                    record={record}
+                    index={index}
+                    poolKey={props.pool().key}
+                    rarity={props.rarity() === "four" ? 4 : 5}
+                    onOpenTarget={props.onOpenTarget}
+                  />
+                )}
+              </Each>
+            </View>
+            <If when={records().length > PROGRESS_VISIBLE_COUNT}>
+              <Button
+                testID={`${props.pool().cardTestId}-progress-toggle`}
+                label={props.progressOpen() ? "收起" : "展开全部"}
+                variant="secondary"
+                onPress={props.onToggleProgress}
+                style={{ alignSelf: "flex-start" }}
               />
-            )}
-          </List>
+            </If>
+          </View>
         </If>
       </View>
       <View style={{ flex: 1 }} />
@@ -685,6 +699,7 @@ export function WishesPage(props: WishesPageProps) {
   const page = signal(0);
   const detailOpen = signal(false);
   const statsOpen = signal<Record<string, boolean>>({});
+  const progressOpen = signal<Record<string, boolean>>({});
   const cardRarity = signal<Record<string, CardRarity>>({
     standard: "five",
     character: "five",
@@ -737,6 +752,7 @@ export function WishesPage(props: WishesPageProps) {
     page.set(0);
     detailOpen.set(false);
     statsOpen.set({});
+    progressOpen.set({});
     cardRarity.set({
       standard: "five",
       character: "five",
@@ -1080,6 +1096,9 @@ export function WishesPage(props: WishesPageProps) {
 
   const toggleStats = (key: string) => {
     statsOpen.update((current) => ({ ...current, [key]: current[key] !== true }));
+  };
+  const toggleProgress = (key: string) => {
+    progressOpen.update((current) => ({ ...current, [key]: current[key] !== true }));
   };
   const setPoolRarity = (key: string, rarity: CardRarity) => {
     cardRarity.update((current) => ({ ...current, [key]: rarity }));
@@ -1492,6 +1511,16 @@ export function WishesPage(props: WishesPageProps) {
                                   }
                                   statsOpen={() => statsOpen()[pool().key] === true}
                                   onToggleStats={() => toggleStats(pool().key)}
+                                  progressOpen={() =>
+                                    progressOpen()[
+                                      `${pool().key}-${cardRarity()[pool().key] ?? "five"}`
+                                    ] === true
+                                  }
+                                  onToggleProgress={() =>
+                                    toggleProgress(
+                                      `${pool().key}-${cardRarity()[pool().key] ?? "five"}`,
+                                    )
+                                  }
                                   onOpenTarget={openEncyclopediaTarget}
                                 />
                               )}

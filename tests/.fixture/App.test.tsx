@@ -1944,6 +1944,10 @@ test("classifies character banner five stars from the game pack schedule", async
   await app.press("祈愿分析");
   await app.waitFor("id:wish-overview-grid");
   await app.waitFor("id:wish-pool-character-progress");
+  if (app.shows("id:wish-pool-character-progress-toggle")) {
+    await app.press("id:wish-pool-character-progress-toggle");
+  }
+  await app.waitFor("id:wish-progress-row-character-6");
 
   const texts = app.texts();
   // Historical single UP: 刻晴 inside 1.3, plus the standard 琴 in the same

@@ -23,6 +23,7 @@ import {
 import {
   CONTENT_MAX_WIDTH,
   NARROW_CONTENT_WIDTH,
+  OVERVIEW_TWO_COLUMN_WIDTH,
   RADIUS_CONTROL,
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPANDED_WIDTH,
@@ -133,10 +134,10 @@ function PlaytimeCard(props: {
   apply: (action: Promise<HomeGameSnapshot>) => void;
   detailsOpen: Signal<boolean>;
   clearOpen: Signal<boolean>;
-  collapsed: boolean;
+  stacked: () => boolean;
 }) {
   const play = () => props.snap().playtime;
-  const stacked = () => windowSize().width < 900;
+  const stacked = () => props.stacked();
   return (
     <Card testID="playtime-section" style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
       <View
@@ -1176,7 +1177,7 @@ function InstallTaskCard(props: {
 function GameBody(props: {
   snap: () => HomeGameSnapshot;
   apply: (action: Promise<HomeGameSnapshot>) => void;
-  collapsed: boolean;
+  stacked: () => boolean;
   detailsOpen: Signal<boolean>;
   clearOpen: Signal<boolean>;
   issuesOpen: Signal<boolean>;
@@ -1193,7 +1194,7 @@ function GameBody(props: {
           apply={props.apply}
           detailsOpen={props.detailsOpen}
           clearOpen={props.clearOpen}
-          collapsed={props.collapsed}
+          stacked={props.stacked}
         />
       </If>
       <If when={snap().install.available}>
@@ -1227,6 +1228,7 @@ export function GamePage(props: GamePageProps) {
       CONTENT_MAX_WIDTH,
     );
   const narrow = () => contentWidth() < NARROW_CONTENT_WIDTH;
+  const stacked = () => contentWidth() < OVERVIEW_TWO_COLUMN_WIDTH;
   return (
     <Scroll
       testID="launcher-game-scroll"
@@ -1247,7 +1249,7 @@ export function GamePage(props: GamePageProps) {
         <GameBody
           snap={controller.snapshot}
           apply={controller.apply}
-          collapsed={props.collapsed}
+          stacked={stacked}
           detailsOpen={detailsOpen}
           clearOpen={clearOpen}
           issuesOpen={issuesOpen}

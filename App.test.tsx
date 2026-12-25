@@ -2494,7 +2494,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(reopened.texts()).toContain("祈愿统计 · 共 13 抽");
 }, 60000);
 
-windowsTest("keeps every wish pity record in the scrollable pool card", async () => {
+windowsTest("shows every wish pity record without nested scrolling", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
 
   await createUidSpace(app, "123450543");
@@ -2503,12 +2503,51 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   await app.type("uigf-file", "tests/data/uigf-v4.2-pity-history.json");
   await app.press("开始导入");
   await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("已导入 UID 123450543 的祈愿记录：新增 22，重复 0，冲突 0")),
+    app.texts().some(t => t.startsWith("已导入 UID 123450543 的祈愿记录：新增 30，重复 0，冲突 0")),
   );
 
+  // 10 five-star records: the card shows the first six with an explicit
+  // expand toggle instead of a nested scroll area that clips later rows.
   expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
-  await app.scroll("id:wish-pool-character-progress", 800);
-  expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(false);
+  expect(app.shows("id:wish-pool-character-progress >> text:歪")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
+  const collapsedFive = app.layout("id:wish-pool-character-progress");
+  if (!collapsedFive) {
+    throw new Error("five-star progress layout missing");
+  }
+  expect(Math.abs(collapsedFive.height - (6 * 32 + 5 * 4))).toBeLessThanOrEqual(1);
+  expect(app.shows("id:wish-progress-row-character-6")).toBe(false);
+  const lastCollapsedFive = app.layout("id:wish-progress-row-character-5");
+  if (!lastCollapsedFive) {
+    throw new Error("collapsed five-star row layout missing");
+  }
+  expect(lastCollapsedFive.y + lastCollapsedFive.height).toBeLessThanOrEqual(
+    collapsedFive.y + collapsedFive.height + 0.5,
+  );
+
+  await app.press("id:wish-pool-character-progress-toggle");
+  await app.waitFor("id:wish-pool-character-progress >> text:测试五星一");
+  expect(app.shows("id:wish-pool-character-progress-toggle >> text:收起")).toBe(true);
+  const expandedFive = app.layout("id:wish-pool-character-progress");
+  if (!expandedFive) {
+    throw new Error("expanded five-star progress layout missing");
+  }
+  expect(Math.abs(expandedFive.height - (10 * 32 + 9 * 4))).toBeLessThanOrEqual(1);
+  for (let index = 0; index < 10; index++) {
+    const row = app.layout(`id:wish-progress-row-character-${index}`);
+    if (!row) {
+      throw new Error(`five-star row ${index} layout missing`);
+    }
+    expect(row.y).toBeGreaterThanOrEqual(expandedFive.y - 0.5);
+    expect(row.y + row.height).toBeLessThanOrEqual(
+      expandedFive.y + expandedFive.height + 0.5,
+    );
+  }
+  await app.press("id:wish-pool-character-progress-toggle");
+  expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(false);
+  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
+
   await app.press("id:wish-detail-toggle");
   await app.scroll("id:wish-detail-list", 1600);
   expect(app.shows("id:wish-detail-row-5001 >> text:测试五星一")).toBe(true);
@@ -2517,9 +2556,34 @@ windowsTest("keeps every wish pity record in the scrollable pool card", async ()
   await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character >> text:1.00 / - (0)")).toBe(true);
 
+  // 20 four-star records use the same toggle and grow to the full adaptive
+  // height without an internal scrollbar or clipped final row.
   await app.press("wish-pool-character-four-star");
   expect(app.shows("id:wish-pool-character-progress >> text:西风剑")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:距上次四星：0 / 10 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
+  expect(app.shows("id:wish-progress-row-character-6")).toBe(false);
+  const collapsedFour = app.layout("id:wish-pool-character-progress");
+  if (!collapsedFour) {
+    throw new Error("four-star progress layout missing");
+  }
+  expect(Math.abs(collapsedFour.height - (6 * 32 + 5 * 4))).toBeLessThanOrEqual(1);
+
+  await app.press("id:wish-pool-character-progress-toggle");
+  await app.waitFor("id:wish-progress-row-character-19");
+  expect(app.shows("id:wish-pool-character-progress-toggle >> text:收起")).toBe(true);
+  const expandedFour = app.layout("id:wish-pool-character-progress");
+  if (!expandedFour) {
+    throw new Error("expanded four-star progress layout missing");
+  }
+  expect(Math.abs(expandedFour.height - (20 * 32 + 19 * 4))).toBeLessThanOrEqual(1);
+  const lastExpandedFour = app.layout("id:wish-progress-row-character-19");
+  if (!lastExpandedFour) {
+    throw new Error("last four-star row layout missing");
+  }
+  expect(lastExpandedFour.y + lastExpandedFour.height).toBeLessThanOrEqual(
+    expandedFour.y + expandedFour.height + 0.5,
+  );
 }, 60000);
 
 windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times", async () => {
