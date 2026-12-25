@@ -28,9 +28,12 @@
 //! - [`evaluation`]: priority-ordered waterfall completion evaluation with
 //!   per-slot scores, target gaps, short-slot markers, and the whole-inventory
 //!   baseline objective `F(I)`.
+//! - [`enhance`]: exact discrete-convolution sequential enhancement prediction
+//!   with `rolls` / `unactivated_substats` consumption, per-character baseline
+//!   thresholds (including 4+1 / 2+2 off-piece rearrangement), starter
+//!   estimates, cross-character merge, `excluded_ids`, paging, and cancellation.
 //!
-//! The module boundaries remain seams for later phases: `#292` can add
-//! `enhance` consuming [`model::Artifact`] roll tiers, and `#293` can add
+//! The module boundaries remain seams for later phases: `#293` can add
 //! `resource` consuming [`config::ResourceState`] and
 //! [`config::ScenarioPolicy`] without replacing these input/output models.
 //!
@@ -68,6 +71,7 @@
 
 pub mod builds;
 pub mod config;
+pub mod enhance;
 pub mod error;
 pub mod evaluation;
 pub mod model;
@@ -88,6 +92,11 @@ pub use builds::{
 pub use config::{
     AllocationPolicy, ArtifactScenario, EquipmentPolicy, ResourceState, ScenarioPolicy,
     TriageSettings,
+};
+pub use enhance::{
+    EnhanceAnalysis, EnhanceBounds, EnhanceCandidate, EnhanceConfig, EnhanceDistribution,
+    EnhanceEngine, EnhanceOutcome, EnhancePage, EnhancePrediction, EnhanceQuery, EnhanceSort,
+    EnhanceTargetSummary, substat_distribution,
 };
 pub use error::EngineError;
 pub use evaluation::{

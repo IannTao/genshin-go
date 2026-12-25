@@ -269,6 +269,15 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.screenshot(target.dir + "/inventory-filters-dark.png");
       await app.setColorScheme("light");
       await app.wait(120);
+      await app.press("id:inventory-artifact-view-enhance");
+      await app.waitFor("id:inventory-enhance-list");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/inventory-enhance-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/inventory-enhance-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
     }
   }
 }, 300000);

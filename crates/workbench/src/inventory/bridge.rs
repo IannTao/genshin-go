@@ -6,7 +6,7 @@
 
 use super::{
     ALL, ARTIFACTS, MATERIALS, WEAPONS,
-    analysis::{self, CachedAnalysis, TriageCache},
+    analysis::{self, CachedAnalysis, CachedEnhancement, EnhanceCache, TriageCache},
     archive::{Archive, Artifact, CaptureTime, Inventory, Weapon},
     slot_label, stat_label,
     store::{self, Header, ImportEffect},
@@ -22,7 +22,8 @@ use crate::{
     profile::{Profile, snapshot_time_from_raw},
 };
 use artifact_engine::{
-    BuildTarget, TriageCategory, TriageLabels, TriageRuleKind, TriageSettings,
+    BuildTarget, EnhanceQuery, EnhanceSort, TriageCategory, TriageLabels, TriageRuleKind,
+    TriageSettings,
     builds::filters::FilterPlan,
     triage::{purpose_label, slot_label as engine_slot_label, stat_label as engine_stat_label},
 };
@@ -84,6 +85,7 @@ struct InventoryState {
     preview: Rc<RefCell<Option<PendingPreview>>>,
     sync: Rc<RefCell<SyncState>>,
     triage_cache: Rc<RefCell<TriageCache>>,
+    enhance_cache: Rc<RefCell<EnhanceCache>>,
 }
 
 thread_local! {
@@ -104,6 +106,7 @@ pub(crate) fn install(services: BridgeServices) {
         preview: Rc::new(RefCell::new(None)),
         sync: Rc::new(RefCell::new(SyncState::default())),
         triage_cache: Rc::new(RefCell::new(TriageCache::default())),
+        enhance_cache: Rc::new(RefCell::new(EnhanceCache::default())),
     };
     BRIDGE.with(|slot| {
         *slot.borrow_mut() = Some(bridge);
@@ -125,6 +128,7 @@ fn bridge() -> InventoryState {
             preview: Rc::new(RefCell::new(None)),
             sync: Rc::new(RefCell::new(SyncState::default())),
             triage_cache: Rc::new(RefCell::new(TriageCache::default())),
+            enhance_cache: Rc::new(RefCell::new(EnhanceCache::default())),
         })
 }
 
@@ -1183,6 +1187,296 @@ fn build_analysis_projection(
     })
 }
 
+fn target_display_label(
+    labels: &TriageLabels,
+    summary: &artifact_engine::EnhanceTargetSummary,
+) -> String {
+    format!(
+        "{}·{}",
+        labels.character_name(&summary.character_key),
+        purpose_label(&summary.purpose)
+    )
+}
+
+fn prediction_display_label(
+    labels: &TriageLabels,
+    prediction: &artifact_engine::EnhancePrediction,
+) -> String {
+    format!(
+        "{}·{}",
+        labels.character_name(&prediction.character_key),
+        purpose_label(&prediction.purpose)
+    )
+}
+
+fn enhance_main_stat_text(key: &str) -> String {
+    if key.ends_with('_') {
+        let label = stat_label(key);
+        if label.ends_with("百分比") || label.ends_with("加成") || label.ends_with("效率") {
+            label.to_owned()
+        } else {
+            format!("{label}%")
+        }
+    } else {
+        stat_label(key).to_owned()
+    }
+}
+
+fn enhance_artifact_detail_json(artifact: &artifact_engine::Artifact) -> Value {
+    let substats = artifact
+        .substats
+        .iter()
+        .filter(|stat| stat.value > 0.0 || !stat.rolls.is_empty())
+        .map(|stat| {
+            let key = stat.key.as_key();
+            let label = stat_label(key);
+            let value = artifact_value_text(key, stat.value);
+            let growth_count = (!stat.rolls.is_empty()).then_some(stat.rolls.len());
+            let text = match growth_count {
+                Some(count) => format!("{label} {value} · 成长 {count} 次"),
+                None => format!("{label} {value}"),
+            };
+            json!({
+                "key": key,
+                "label": label,
+                "value": value,
+                "growthCount": growth_count,
+                "text": text,
+            })
+        })
+        .collect::<Vec<_>>();
+    let unactivated = artifact
+        .unactivated_substats
+        .iter()
+        .filter(|stat| !stat.key.as_key().trim().is_empty())
+        .map(|stat| {
+            let key = stat.key.as_key();
+            let label = stat_label(key);
+            let value = artifact_value_text(key, stat.value);
+            let text = if stat.value > 0.0 {
+                format!("待激活 {label} {value}")
+            } else {
+                format!("待激活 {label}")
+            };
+            json!({
+                "key": key,
+                "label": label,
+                "value": value,
+                "growthCount": Value::Null,
+                "text": text,
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "initialLabel": Value::Null,
+        "substats": substats,
+        "unactivated": unactivated,
+    })
+}
+
+fn parse_enhance_target(request: &Value) -> Option<String> {
+    request
+        .get("targetId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "all")
+        .map(str::to_owned)
+}
+
+fn parse_enhance_sort(request: &Value) -> EnhanceSort {
+    match request.get("sort").and_then(Value::as_str) {
+        Some("probability") => EnhanceSort::Probability,
+        _ => EnhanceSort::ExpectedGain,
+    }
+}
+
+fn parse_excluded_ids(request: &Value) -> std::collections::BTreeSet<artifact_engine::ArtifactId> {
+    let mut excluded = std::collections::BTreeSet::new();
+    if let Some(items) = request.get("excludedIds").and_then(Value::as_array) {
+        for raw in items.iter().filter_map(Value::as_str) {
+            if let Ok(id) = artifact_engine::ArtifactId::new(raw) {
+                excluded.insert(id);
+            }
+        }
+    }
+    excluded
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one projection keeps target options, paged rows, labels and artifact detail fields together"
+)]
+fn build_enhance_projection(
+    entry: &CachedEnhancement,
+    resolved_index: usize,
+    request: &Value,
+    labels: &TriageLabels,
+    data: Option<&Data>,
+) -> Value {
+    let target_id = parse_enhance_target(request);
+    let sort = parse_enhance_sort(request);
+    let excluded_ids = parse_excluded_ids(request);
+    let page = request
+        .get("page")
+        .and_then(Value::as_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .unwrap_or(0);
+    let query = EnhanceQuery {
+        target_id: target_id.clone(),
+        sort,
+        excluded_ids: excluded_ids.clone(),
+        page,
+        page_size: PAGE_SIZE,
+    };
+    let page_result = entry.analysis.query(&query);
+    let targets = entry
+        .analysis
+        .targets
+        .iter()
+        .map(|summary| {
+            let count = entry
+                .analysis
+                .candidates
+                .iter()
+                .filter(|candidate| !excluded_ids.contains(&candidate.artifact_id))
+                .filter(|candidate| {
+                    candidate
+                        .predictions
+                        .iter()
+                        .any(|prediction| prediction.target_id == summary.target_id)
+                })
+                .count();
+            json!({
+                "targetId": summary.target_id,
+                "label": target_display_label(labels, summary),
+                "characterKey": summary.character_key.as_str(),
+                "purpose": summary.purpose,
+                "priority": summary.priority,
+                "baselineAvailable": summary.baseline_available,
+                "baselineScore": summary.baseline_score,
+                "count": count,
+            })
+        })
+        .collect::<Vec<_>>();
+    let rows_start = page_result.page.saturating_mul(page_result.page_size);
+    let rows = page_result
+        .candidates
+        .iter()
+        .enumerate()
+        .map(|(offset, candidate)| {
+            let position = rows_start + offset;
+            let source = entry
+                .artifacts
+                .iter()
+                .enumerate()
+                .find(|(_, artifact)| artifact.id == candidate.artifact_id);
+            let source_index = source.map_or(position, |(index, _)| index);
+            let prediction = target_id
+                .as_deref()
+                .and_then(|wanted| {
+                    candidate
+                        .predictions
+                        .iter()
+                        .find(|prediction| prediction.target_id == wanted)
+                })
+                .or_else(|| candidate.predictions.first());
+            let source_artifact = source.map(|(_, artifact)| artifact);
+            let (name, target_entry) = resolved(data, candidate.set_key.as_str(), DisplayCategory::Artifacts);
+            let icon = icon_projection(
+                data,
+                target_entry,
+                "artifact",
+                candidate.set_key.as_str(),
+                Some(candidate.slot.as_key()),
+            );
+            let link = link_projection(data, target_entry, "artifact", source_index);
+            let detail = source_artifact.map(enhance_artifact_detail_json);
+            let target_labels: Vec<String> = candidate
+                .predictions
+                .iter()
+                .map(|item| prediction_display_label(labels, item))
+                .collect();
+            let primary_label = prediction.map(|item| prediction_display_label(labels, item));
+            let other_labels: Vec<String> = primary_label.as_ref().map_or_else(
+                Vec::new,
+                |primary| {
+                    let mut others = Vec::new();
+                    let mut seen = std::collections::BTreeSet::new();
+                    seen.insert(primary.clone());
+                    for item in &candidate.predictions {
+                        let label = prediction_display_label(labels, item);
+                        if seen.insert(label.clone()) {
+                            others.push(label);
+                        }
+                    }
+                    others
+                },
+            );
+            json!({
+                "position": position,
+                "index": source_index,
+                "artifactId": candidate.artifact_id.as_str(),
+                "kind": "artifact",
+                "key": candidate.set_key.as_str(),
+                "name": name,
+                "subtitle": format!(
+                    "{} · {} 星 · +{}",
+                    engine_slot_label(candidate.slot),
+                    candidate.rarity,
+                    candidate.level
+                ),
+                "rarity": candidate.rarity,
+                "level": candidate.level,
+                "slotLabel": engine_slot_label(candidate.slot),
+                "mainStatText": format!("主词条 {}", enhance_main_stat_text(candidate.main_stat.as_key())),
+                "nextCheckpoint": candidate.next_checkpoint,
+                "maxLevel": candidate.max_level,
+                "exactRolls": candidate.exact_rolls,
+                "missingRolls": candidate.missing_rolls,
+                "starter": prediction.is_some_and(|item| !item.baseline_available),
+                "improvementProbability": prediction.and_then(|item| item.improvement_probability),
+                "expectedPositiveGain": prediction.and_then(|item| item.expected_positive_gain),
+                "starterProbability": prediction.and_then(|item| item.starter_probability),
+                "starterThreshold": prediction.map(|item| item.starter_threshold),
+                "maxGain": prediction.map_or(0.0, |item| item.max_gain),
+                "targetLabel": primary_label,
+                "otherTargetLabels": other_labels,
+                "targetLabels": target_labels,
+                "artifact": detail,
+                "icon": icon,
+                "link": link,
+                "missingText": target_entry.map_or(Some("暂无对应资料"), |_| None),
+                "cardTestId": format!("inventory-enhance-card-{position}"),
+                "titleTestId": format!("inventory-enhance-title-{position}"),
+                "subtitleTestId": format!("inventory-enhance-subtitle-{position}"),
+                "probabilityTestId": format!("inventory-enhance-chance-{position}"),
+                "gainTestId": format!("inventory-enhance-gain-{position}"),
+                "checkpointTestId": format!("inventory-enhance-checkpoint-{position}"),
+                "targetsTestId": format!("inventory-enhance-targets-{position}"),
+                "removeTestId": format!("inventory-enhance-remove-{position}"),
+                "iconTestId": format!("inventory-enhance-icon-{position}"),
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "available": true,
+        "uid": entry.uid,
+        "selectedIndex": resolved_index,
+        "targetId": target_id.unwrap_or_else(|| "all".to_owned()),
+        "sort": match sort {
+            EnhanceSort::ExpectedGain => "expectedGain",
+            EnhanceSort::Probability => "probability",
+        },
+        "targets": targets,
+        "total": page_result.total,
+        "page": page_result.page,
+        "pageCount": page_result.page_count,
+        "pageSize": page_result.page_size,
+        "excludedCount": page_result.excluded_count,
+        "rows": rows,
+    })
+}
+
 async fn run_blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
@@ -1599,6 +1893,86 @@ impl InventoryBridge {
             data.as_deref(),
         );
         bridge.triage_cache.borrow_mut().insert(entry);
+        projection
+    }
+
+    /// Computes paged enhancement recommendations off the UI thread, caching one
+    /// bounded analysis per `(uid, snapshot_id)` and applying session exclusions
+    /// without touching inventory or lock state.
+    #[must_use]
+    pub async fn enhance(request: Value) -> Value {
+        let bridge = bridge();
+        if let Some(error) = snapshot_error(&bridge) {
+            return analysis_error(error);
+        }
+        let Ok(db) = bridge.db.clone() else {
+            return analysis_error("背包数据服务尚未就绪");
+        };
+        let profile = match db.load_profile() {
+            Ok(profile) => profile,
+            Err(error) => {
+                return analysis_error(format!("无法读取本机数据：{}", local_db(&error)));
+            }
+        };
+        let Some(uid) = profile.active_uid.clone() else {
+            return json!({ "available": true, "uid": Value::Null });
+        };
+        let selected_index = request
+            .get("selectedIndex")
+            .and_then(Value::as_u64)
+            .and_then(|value| usize::try_from(value).ok())
+            .unwrap_or(0);
+        let (resolved_index, snapshot_id) =
+            match resolve_artifact_snapshot(&db, &uid, selected_index) {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    return analysis_error(format!("无法读取背包快照：{}", local_db(&error)));
+                }
+            };
+        let data = bridge
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok());
+        let targets = match resolve_triage_targets(&db, &uid, data.as_deref()) {
+            Ok(targets) => targets,
+            Err(error) => return analysis_error(format!("无法载入配装目标：{}", local_db(&error))),
+        };
+        let labels = triage_labels(data.as_deref());
+        let cached = {
+            let cache = bridge.enhance_cache.borrow();
+            cache.get(&uid, snapshot_id).map(|entry| {
+                build_enhance_projection(entry, resolved_index, &request, &labels, data.as_deref())
+            })
+        };
+        if let Some(value) = cached {
+            return value;
+        }
+        let db_clone = db.clone();
+        let uid_clone = uid.clone();
+        let targets_clone = targets.clone();
+        let computed = run_blocking(move || {
+            analysis::analyze_enhance_snapshot(&db_clone, &uid_clone, snapshot_id, &targets_clone)
+        })
+        .await;
+        let computed = match computed {
+            Ok(Ok(computed)) => computed,
+            Ok(Err(error)) => {
+                return analysis_error(format!("无法计算强化推荐：{}", local_db(&error)));
+            }
+            Err(error) => return analysis_error(error),
+        };
+        let estimated_bytes =
+            analysis::estimate_enhance_bytes(&computed.artifacts, &computed.analysis);
+        let entry = CachedEnhancement {
+            uid: uid.clone(),
+            snapshot_id,
+            artifacts: computed.artifacts,
+            analysis: computed.analysis,
+            estimated_bytes,
+        };
+        let projection =
+            build_enhance_projection(&entry, resolved_index, &request, &labels, data.as_deref());
+        bridge.enhance_cache.borrow_mut().insert(entry);
         projection
     }
 
@@ -2270,14 +2644,15 @@ fn profile_uids_contains(uids: &[String], uid: &str) -> bool {
 #[cfg(all(test, target_os = "windows"))]
 #[expect(
     clippy::expect_used,
+    clippy::too_many_lines,
     reason = "bridge projection and persistence tests fail fast with their context"
 )]
 mod tests {
     use std::collections::BTreeMap;
 
     use artifact_engine::{
-        ArtifactId, TriageCategory, TriageReport, TriageResult, TriageRule, TriageRuleKind,
-        TriageSummary,
+        ArtifactId, EnhanceCandidate, EnhancePrediction, EnhanceTargetSummary, TriageCategory,
+        TriageReport, TriageResult, TriageRule, TriageRuleKind, TriageSummary,
         builds::filters::{FilterPlan, SetFilter, SlotFilter},
     };
     use genshin_go_core::encyclopedia::keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey};
@@ -2473,6 +2848,222 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn enhance_projection_pages_filters_sorts_and_excludes() {
+        let hu_tao = CharacterKey::from_key("HuTao").expect("char");
+        let xiangling = CharacterKey::from_key("Xiangling").expect("char");
+        let labels = TriageLabels::default()
+            .with_character(hu_tao.clone(), "胡桃")
+            .with_character(xiangling.clone(), "香菱");
+        let target_a = EnhanceTargetSummary {
+            target_id: "hu-tao-main".into(),
+            character_key: hu_tao.clone(),
+            purpose: "main-dps".into(),
+            priority: 10,
+            baseline_available: true,
+            baseline_score: Some(80.0),
+        };
+        let target_b = EnhanceTargetSummary {
+            target_id: "xiangling-sub".into(),
+            character_key: xiangling.clone(),
+            purpose: "sub-dps".into(),
+            priority: 20,
+            baseline_available: false,
+            baseline_score: None,
+        };
+        let mut artifacts = Vec::new();
+        let mut candidates = Vec::new();
+        for index in 0..45_usize {
+            let id = format!("enhance-{index}");
+            let mut artifact = engine_artifact(index);
+            artifact.id = ArtifactId::new(id.clone()).expect("id");
+            artifact.level = 0;
+            artifact.substats = vec![
+                artifact_engine::ArtifactSubstat {
+                    key: StatKey::CritRate,
+                    value: 3.11,
+                    initial_value: Some(3.11),
+                    rolls: vec![3.11],
+                },
+                artifact_engine::ArtifactSubstat {
+                    key: StatKey::CritDamage,
+                    value: 6.22,
+                    initial_value: Some(6.22),
+                    rolls: vec![6.22],
+                },
+                artifact_engine::ArtifactSubstat {
+                    key: StatKey::HpPercent,
+                    value: 4.66,
+                    initial_value: Some(4.66),
+                    rolls: vec![4.66],
+                },
+            ];
+            artifact.unactivated_substats = vec![artifact_engine::ArtifactSubstat {
+                key: StatKey::ElementalMastery,
+                value: 16.32,
+                initial_value: None,
+                rolls: Vec::new(),
+            }];
+            let mut predictions = vec![EnhancePrediction {
+                target_id: target_a.target_id.clone(),
+                character_key: hu_tao.clone(),
+                purpose: "main-dps".into(),
+                baseline_available: true,
+                baseline_score: Some(80.0),
+                improvement_probability: Some(
+                    0.5 - f64::from(u32::try_from(index).unwrap_or(0)) * 0.001,
+                ),
+                expected_positive_gain: Some(
+                    2.0 - f64::from(u32::try_from(index).unwrap_or(0)) * 0.02,
+                ),
+                starter_probability: None,
+                starter_threshold: 60.0,
+                threshold_slot_score: 70.0,
+                max_gain: 3.0,
+                next_checkpoint: 4,
+                distribution_states: 16,
+                bounds: None,
+            }];
+            if index % 2 == 0 {
+                predictions.push(EnhancePrediction {
+                    target_id: target_b.target_id.clone(),
+                    character_key: xiangling.clone(),
+                    purpose: "sub-dps".into(),
+                    baseline_available: false,
+                    baseline_score: None,
+                    improvement_probability: None,
+                    expected_positive_gain: None,
+                    starter_probability: Some(
+                        0.4 + f64::from(u32::try_from(index).unwrap_or(0)) * 0.002,
+                    ),
+                    starter_threshold: 60.0,
+                    threshold_slot_score: 60.0,
+                    max_gain: 2.0,
+                    next_checkpoint: 4,
+                    distribution_states: 16,
+                    bounds: None,
+                });
+            }
+            let primary = predictions[0].clone();
+            candidates.push(EnhanceCandidate {
+                artifact_id: artifact.id.clone(),
+                set_key: artifact.set_key.clone(),
+                slot: artifact.slot,
+                rarity: artifact.rarity,
+                level: 0,
+                main_stat: artifact.main_stat,
+                max_level: 20,
+                next_checkpoint: 4,
+                exact_rolls: true,
+                missing_rolls: false,
+                predictions,
+                primary_target_id: primary.target_id,
+                primary_expected_gain: 2.0,
+                primary_probability: 0.5,
+                primary_starter: false,
+            });
+            artifacts.push(artifact);
+        }
+        let analysis = artifact_engine::EnhanceAnalysis {
+            cancelled: false,
+            targets: vec![target_a, target_b],
+            candidates,
+            excluded_count: 0,
+            total_candidates: 45,
+        };
+        let bytes = analysis::estimate_enhance_bytes(&artifacts, &analysis);
+        assert!(bytes > 0 && bytes < 12 * 1024 * 1024);
+        let entry = CachedEnhancement {
+            uid: "123456789".into(),
+            snapshot_id: 7,
+            artifacts,
+            analysis,
+            estimated_bytes: bytes,
+        };
+        let first = build_enhance_projection(
+            &entry,
+            0,
+            &json!({ "page": 0, "sort": "expectedGain", "targetId": "all", "excludedIds": [] }),
+            &labels,
+            None,
+        );
+        assert_eq!(first["available"], true);
+        assert_eq!(first["total"], 45);
+        assert_eq!(first["page"], 0);
+        assert_eq!(first["pageCount"], 2);
+        assert_eq!(first["pageSize"], 30);
+        assert_eq!(first["rows"].as_array().expect("rows").len(), 30);
+        assert_eq!(first["rows"][0]["cardTestId"], "inventory-enhance-card-0");
+        assert_eq!(first["rows"][0]["targetLabel"], "胡桃·主C");
+        assert_eq!(first["rows"][0]["nextCheckpoint"], 4);
+        assert_eq!(
+            first["rows"][0]["artifact"]["substats"]
+                .as_array()
+                .expect("subs")
+                .len(),
+            3
+        );
+        assert_eq!(
+            first["rows"][0]["artifact"]["unactivated"][0]["text"],
+            "待激活 元素精通 16.32"
+        );
+        assert_eq!(first["targets"].as_array().expect("targets").len(), 2);
+        assert_eq!(first["targets"][1]["count"], 23);
+
+        let second = build_enhance_projection(
+            &entry,
+            0,
+            &json!({ "page": 1, "sort": "expectedGain" }),
+            &labels,
+            None,
+        );
+        assert_eq!(second["page"], 1);
+        assert_eq!(second["rows"].as_array().expect("rows").len(), 15);
+
+        let filtered = build_enhance_projection(
+            &entry,
+            0,
+            &json!({ "page": 0, "sort": "probability", "targetId": "xiangling-sub" }),
+            &labels,
+            None,
+        );
+        assert_eq!(filtered["total"], 23);
+        assert_eq!(filtered["targetId"], "xiangling-sub");
+        let filtered_rows = filtered["rows"].as_array().expect("rows");
+        assert!(
+            filtered_rows
+                .iter()
+                .all(|row| row["targetLabel"] == "香菱·副C")
+        );
+        assert_eq!(filtered_rows[0]["starter"], true);
+        assert_eq!(filtered_rows[0]["improvementProbability"], Value::Null);
+        assert!(filtered_rows[0]["starterProbability"].as_f64().is_some());
+
+        let excluded = build_enhance_projection(
+            &entry,
+            0,
+            &json!({
+                "page": 0,
+                "sort": "expectedGain",
+                "excludedIds": ["enhance-0", "enhance-1", "enhance-44"],
+            }),
+            &labels,
+            None,
+        );
+        assert_eq!(excluded["excludedCount"], 3);
+        assert_eq!(excluded["total"], 42);
+        assert_eq!(excluded["rows"][0]["artifactId"], "enhance-2");
+        let restored = build_enhance_projection(
+            &entry,
+            0,
+            &json!({ "page": 0, "sort": "expectedGain", "excludedIds": [] }),
+            &labels,
+            None,
+        );
+        assert_eq!(restored["excludedCount"], 0);
+        assert_eq!(restored["total"], 45);
     }
 
     #[test]

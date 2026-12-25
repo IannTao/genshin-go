@@ -4,6 +4,7 @@ import { InventoryBridge } from "genshin-go/native";
 import type {
   InventoryArtifactAnalysisResponse,
   InventoryBrowseResponse,
+  InventoryEnhanceResponse,
   InventoryExportResponse,
   InventoryIconRequest,
   InventoryImportCommitResponse,
@@ -80,6 +81,20 @@ export function loadInventoryTriage(
   request: InventoryTriageRequest,
 ): Promise<InventoryArtifactAnalysisResponse> {
   return InventoryBridge.triage(request) as Promise<InventoryArtifactAnalysisResponse>;
+}
+
+export interface InventoryEnhanceRequest {
+  selectedIndex: number;
+  targetId: string;
+  sort: "expectedGain" | "probability";
+  excludedIds: string[];
+  page: number;
+}
+
+export function loadInventoryEnhance(
+  request: InventoryEnhanceRequest,
+): Promise<InventoryEnhanceResponse> {
+  return InventoryBridge.enhance(request) as Promise<InventoryEnhanceResponse>;
 }
 
 export function saveInventoryTriageSettings(

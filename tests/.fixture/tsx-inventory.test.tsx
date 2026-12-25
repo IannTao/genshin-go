@@ -33,4 +33,52 @@ test("drives isolated fixture inventory triage settings and merged filter rules"
   expect(app.texts()).toContain("炽烈的炎之魔女");
   expect(app.texts().some((text) => text.includes("主词条："))).toBe(true);
   expect(app.texts().some((text) => text.includes("关键副词条："))).toBe(true);
+
+  await app.press("id:inventory-artifact-view-enhance");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("强化推荐 · 共")),
+  );
+  expect(app.shows("id:inventory-enhance-toolbar")).toBe(true);
+  expect(app.shows("id:inventory-enhance-target")).toBe(true);
+  expect(app.shows("id:inventory-enhance-sort")).toBe(true);
+  expect(app.shows("id:inventory-enhance-card-0")).toBe(true);
+  expect(app.enabled("id:inventory-enhance-restore-all")).toBe(false);
+  expect(app.texts()).toContain("下一检查点");
+  expect(app.texts()).toContain("移出本轮");
+  expect(app.texts()).toContain("恢复全部移出");
+  const initialSummary = app.texts().find((text) => text.includes("强化推荐 · 共")) ?? "";
+  const initialTotal = Number(initialSummary.match(/共 (\d+) 件/)?.[1] ?? "0");
+  expect(initialTotal).toBeGreaterThan(0);
+
+  await app.press("id:inventory-enhance-sort-probability");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("强化推荐 · 共")),
+  );
+  expect(app.shows("id:inventory-enhance-card-0")).toBe(true);
+
+  await app.press("id:inventory-enhance-target");
+  await app.waitFor("id:inventory-enhance-target-option-default:HuTao:main-dps");
+  await app.press("id:inventory-enhance-target-option-default:HuTao:main-dps");
+  await app.waitFor("id:inventory-enhance-target >> text:胡桃·主C (3)");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("强化推荐 · 共") || text.includes("当前角色没有可强化的圣遗物")),
+  );
+  if (app.shows("id:inventory-enhance-list")) {
+    expect(app.shows("id:inventory-enhance-list >> text:胡桃·主C")).toBe(true);
+    expect(app.texts().some((text) => text.includes("整套期望增分") || text.includes("起手达标"))).toBe(true);
+  }
+
+  await app.press("id:inventory-enhance-remove-0");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("已移出 1 件")),
+  );
+  expect(app.enabled("id:inventory-enhance-restore-all")).toBe(true);
+  await app.press("id:inventory-enhance-restore-all");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("已移出 0 件")),
+  );
+  expect(app.enabled("id:inventory-enhance-restore-all")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("GOOD");
+  expect(app.texts().join("\n")).not.toContain("GUID");
+  expect(app.texts().join("\n")).not.toContain("SQLite");
 }, 90000);

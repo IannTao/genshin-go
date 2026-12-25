@@ -72,7 +72,21 @@ test("keeps inventory artifact cards, triage rows and farm rules inside the wide
   const filterSlot = required(app, "id:inventory-filter-slot-0-0");
   expect(filterSlot.x + filterSlot.width).toBeLessThanOrEqual(filterList.x + filterList.width + 0.5);
 
+  await app.press("id:inventory-artifact-view-enhance");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("强化推荐 · 共")),
+  );
+  const enhanceToolbar = required(app, "id:inventory-enhance-toolbar");
+  expect(enhanceToolbar.x + enhanceToolbar.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  const enhanceList = required(app, "id:inventory-enhance-list");
+  expect(enhanceList.x + enhanceList.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  const enhanceCard = required(app, "id:inventory-enhance-card-0");
+  expect(enhanceCard.x + enhanceCard.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  expect(enhanceCard.width).toBeLessThanOrEqual(500.5);
+  const enhanceRemove = required(app, "id:inventory-enhance-remove-0");
+  expect(enhanceRemove.x + enhanceRemove.width).toBeLessThanOrEqual(enhanceCard.x + enhanceCard.width + 0.5);
+
   await app.setColorScheme("dark");
   await app.wait(120);
-  expect(app.shows("id:inventory-filter-slot-0-0")).toBe(true);
+  expect(app.shows("id:inventory-enhance-card-0")).toBe(true);
 });

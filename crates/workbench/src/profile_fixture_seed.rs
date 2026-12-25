@@ -20,13 +20,49 @@ pub fn seed_ui_profile(db: &LocalDb, uid: &str) -> Result<(), String> {
         rarity,
         main_stat_key: main_stat_key.to_owned(),
         level,
-        substats: vec![Substat {
-            key: "critRate_".to_owned(),
-            value: 6.6,
-            initial_value: None,
-            rolls: Vec::new(),
-            extra: BTreeMap::default(),
-        }],
+        substats: {
+            let max_level = rarity.min(5) * 4;
+            if rarity < 5 || level >= max_level {
+                vec![Substat {
+                    key: "critRate_".to_owned(),
+                    value: 6.6,
+                    initial_value: None,
+                    rolls: Vec::new(),
+                    extra: BTreeMap::default(),
+                }]
+            } else {
+                let pool = [
+                    ("critRate_", 3.1),
+                    ("critDMG_", 6.2),
+                    ("hp_", 4.7),
+                    ("atk_", 5.8),
+                    ("eleMas", 16.32),
+                    ("enerRech_", 5.2),
+                ];
+                let selected: Vec<(&str, f64)> = pool
+                    .into_iter()
+                    .filter(|(key, _)| *key != main_stat_key)
+                    .take(4)
+                    .collect();
+                let used = usize::from(level / 4);
+                selected
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (key, value))| {
+                        let extra = if index == 0 { used } else { 0 };
+                        let roll_count = 1 + extra;
+                        let rolls = vec![value; roll_count];
+                        Substat {
+                            key: key.to_owned(),
+                            value: value * roll_count as f64,
+                            initial_value: Some(value),
+                            rolls,
+                            extra: BTreeMap::default(),
+                        }
+                    })
+                    .collect()
+            }
+        },
         unactivated_substats: Vec::new(),
         location: location.map(str::to_owned),
         lock: Some(false),

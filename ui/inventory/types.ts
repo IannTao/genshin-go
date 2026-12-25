@@ -4,8 +4,7 @@ import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
 
 export type InventoryCategoryKey = "weapons" | "artifacts" | "materials";
 export type InventoryOrderKey = "rarity" | "name" | "level" | "quantity";
-// Future enhancement view can extend the artifact view union naturally.
-export type InventoryArtifactViewKey = "all" | "triage" | "filters";
+export type InventoryArtifactViewKey = "all" | "triage" | "filters" | "enhance";
 
 export interface InventoryNotice {
   tone: "neutral" | "accent" | "warning" | "danger";
@@ -315,6 +314,73 @@ export interface InventoryTriageSettingsResponse {
   ok: boolean;
   settings?: InventoryTriageSettings;
   message?: InventoryNotice | null;
+}
+
+export interface InventoryEnhanceTarget {
+  targetId: string;
+  label: string;
+  characterKey: string;
+  purpose: string;
+  priority: number;
+  baselineAvailable: boolean;
+  baselineScore: number | null;
+  count: number;
+}
+
+export interface InventoryEnhanceRow {
+  position: number;
+  index: number;
+  artifactId: string;
+  kind: "artifact";
+  key: string;
+  name: string;
+  subtitle: string;
+  rarity: number;
+  level: number;
+  slotLabel: string;
+  mainStatText: string;
+  nextCheckpoint: number;
+  maxLevel: number;
+  exactRolls: boolean;
+  missingRolls: boolean;
+  starter: boolean;
+  improvementProbability: number | null;
+  expectedPositiveGain: number | null;
+  starterProbability: number | null;
+  starterThreshold: number | null;
+  maxGain: number;
+  targetLabel: string | null;
+  otherTargetLabels: string[];
+  targetLabels: string[];
+  artifact: InventoryArtifactDetail | null;
+  icon: InventoryIconRequest | null;
+  link: InventoryLinkRef | null;
+  missingText: string | null;
+  cardTestId: string;
+  titleTestId: string;
+  subtitleTestId: string;
+  probabilityTestId: string;
+  gainTestId: string;
+  checkpointTestId: string;
+  targetsTestId: string;
+  removeTestId: string;
+  iconTestId: string;
+}
+
+export interface InventoryEnhanceResponse {
+  available: boolean;
+  error?: string;
+  uid?: string | null;
+  selectedIndex?: number;
+  targetId?: string;
+  sort?: "expectedGain" | "probability";
+  targets?: InventoryEnhanceTarget[];
+  total?: number;
+  page?: number;
+  pageCount?: number;
+  pageSize?: number;
+  excludedCount?: number;
+  rows?: InventoryEnhanceRow[];
 }
 
 export interface InventoryExportResponse {

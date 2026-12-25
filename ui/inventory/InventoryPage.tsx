@@ -71,6 +71,7 @@ import {
   cancelInventorySync,
   commitInventoryImport,
   exportInventorySnapshot,
+  loadInventoryEnhance,
   loadInventoryIcon,
   loadInventoryTriage,
   pickInventoryFile,
@@ -84,6 +85,8 @@ import type {
   InventoryArtifactViewKey,
   InventoryBrowseResponse,
   InventoryCategoryKey,
+  InventoryEnhanceResponse,
+  InventoryEnhanceRow,
   InventoryIconRequest,
   InventoryImportMetadata,
   InventoryImportPreviewResponse,
@@ -121,6 +124,7 @@ const ARTIFACT_VIEW_OPTIONS = [
   { value: "all", label: "全部圣遗物" },
   { value: "triage", label: "整理清单" },
   { value: "filters", label: "刷本规则" },
+  { value: "enhance", label: "强化推荐" },
 ] as const;
 
 function motionMs(ms: number): number {
@@ -855,6 +859,26 @@ export function InventoryPage(props: InventoryPageProps) {
     props.uid();
     return null;
   });
+  const enhanceTarget = linkedSignal(() => {
+    props.uid();
+    return "all";
+  });
+  const enhanceSort = linkedSignal<"expectedGain" | "probability">(() => {
+    props.uid();
+    return "expectedGain";
+  });
+  const enhancePage = linkedSignal(() => {
+    props.uid();
+    return 0;
+  });
+  const enhanceExcluded = linkedSignal<string[]>(() => {
+    props.uid();
+    return [];
+  });
+  const enhanceData = linkedSignal<InventoryEnhanceResponse | null>(() => {
+    props.uid();
+    return null;
+  });
   const exporting = linkedSignal(() => {
     props.uid();
     return false;
@@ -910,10 +934,49 @@ export function InventoryPage(props: InventoryPageProps) {
     };
   });
 
+  let enhanceRequestToken = 0;
+  effect(() => {
+    if (!props.active()) return;
+    const uid = props.uid();
+    const currentCategory = category();
+    const view = artifactView();
+    if (uid == null || currentCategory !== "artifacts" || view !== "enhance") {
+      return;
+    }
+    const selected = selectedIndex();
+    const target = enhanceTarget();
+    const sort = enhanceSort();
+    const excluded = enhanceExcluded();
+    const currentPage = enhancePage();
+    enhanceRequestToken += 1 + revision();
+    const token = enhanceRequestToken;
+    let active = true;
+    loadInventoryEnhance({
+      selectedIndex: selected,
+      targetId: target,
+      sort,
+      excludedIds: excluded,
+      page: currentPage,
+    })
+      .then((response) => {
+        if (!active || token !== enhanceRequestToken) return;
+        if (response.uid != null && response.uid !== uid) return;
+        enhanceData.set(response);
+      })
+      .catch(() => {
+        if (!active || token !== enhanceRequestToken) return;
+        enhanceData.set({ available: false, error: "无法读取强化推荐" });
+      });
+    return () => {
+      active = false;
+    };
+  });
+
   const selectCategory = (next: string) => {
     category.set(next as InventoryCategoryKey);
     page.set(0);
     triageData.set(null);
+    enhanceData.set(null);
     if (next === "materials") {
       if (order() === "level") order.set("rarity");
     } else if (order() === "quantity") {
@@ -925,6 +988,33 @@ export function InventoryPage(props: InventoryPageProps) {
     artifactView.set(next as InventoryArtifactViewKey);
     triagePage.set(0);
     triageData.set(null);
+    enhancePage.set(0);
+    enhanceData.set(null);
+  };
+
+  const selectEnhanceTarget = (next: string) => {
+    enhanceTarget.set(next);
+    enhancePage.set(0);
+    enhanceData.set(null);
+  };
+
+  const selectEnhanceSort = (next: string) => {
+    enhanceSort.set(next === "probability" ? "probability" : "expectedGain");
+    enhancePage.set(0);
+    enhanceData.set(null);
+  };
+
+  const removeEnhanceCandidate = (artifactId: string) => {
+    if (enhanceExcluded().includes(artifactId)) return;
+    enhanceExcluded.set([...enhanceExcluded(), artifactId]);
+    enhancePage.set(0);
+    enhanceData.set(null);
+  };
+
+  const restoreEnhanceCandidates = () => {
+    enhanceExcluded.set([]);
+    enhancePage.set(0);
+    enhanceData.set(null);
   };
 
   const selectTriageFilter = (next: string) => {
@@ -1218,6 +1308,9 @@ export function InventoryPage(props: InventoryPageProps) {
                             page.set(0);
                             triagePage.set(0);
                             triageData.set(null);
+                            enhancePage.set(0);
+                            enhanceExcluded.set([]);
+                            enhanceData.set(null);
                           }}
                           onCategory={selectCategory}
                           artifactView={artifactView()}
@@ -1228,6 +1321,14 @@ export function InventoryPage(props: InventoryPageProps) {
                           onTriageFilter={selectTriageFilter}
                           onTriagePage={(next) => triagePage.set(next)}
                           onSaveTriageSettings={updateTriageSettings}
+                          enhanceData={enhanceData()}
+                          enhanceTarget={enhanceTarget()}
+                          enhanceSort={enhanceSort()}
+                          onEnhanceTarget={selectEnhanceTarget}
+                          onEnhanceSort={selectEnhanceSort}
+                          onEnhancePage={(next) => enhancePage.set(next)}
+                          onRemoveEnhance={removeEnhanceCandidate}
+                          onRestoreEnhance={restoreEnhanceCandidates}
                           onOrder={(next) => {
                             order.set(next);
                             page.set(0);
@@ -1295,6 +1396,9 @@ function InventoryBrowser(props: {
   triageData: InventoryArtifactAnalysisResponse | null;
   triageFilter: string;
   triagePage: number;
+  enhanceData: InventoryEnhanceResponse | null;
+  enhanceTarget: string;
+  enhanceSort: "expectedGain" | "probability";
   onToggleHistory: () => void;
   onHistoryPage: (page: number) => void;
   onSelectHistory: (index: number) => void;
@@ -1303,6 +1407,11 @@ function InventoryBrowser(props: {
   onTriageFilter: (filter: string) => void;
   onTriagePage: (page: number) => void;
   onSaveTriageSettings: (patch: Partial<InventoryTriageSettings>) => void;
+  onEnhanceTarget: (targetId: string) => void;
+  onEnhanceSort: (sort: string) => void;
+  onEnhancePage: (page: number) => void;
+  onRemoveEnhance: (artifactId: string) => void;
+  onRestoreEnhance: () => void;
   onOrder: (order: string) => void;
   onQuery: (query: string) => void;
   onPage: (page: number) => void;
@@ -1506,6 +1615,21 @@ function InventoryBrowser(props: {
 
       <If when={props.category === "artifacts" && props.artifactView === "filters"}>
         <InventoryFilterRules data={props.triageData} />
+      </If>
+
+      <If when={props.category === "artifacts" && props.artifactView === "enhance"}>
+        <InventoryEnhanceView
+          data={props.enhanceData}
+          columns={props.columns}
+          targetId={props.enhanceTarget}
+          sort={props.enhanceSort}
+          onTarget={props.onEnhanceTarget}
+          onSort={props.onEnhanceSort}
+          onPage={props.onEnhancePage}
+          onRemove={props.onRemoveEnhance}
+          onRestore={props.onRestoreEnhance}
+          onOpenDetail={props.onOpenDetail}
+        />
       </If>
 
       <If when={props.category !== "artifacts" || props.artifactView === "all"}>
@@ -1908,6 +2032,413 @@ function InventoryTriageView(props: {
             ) : undefined
           }
         />
+      </If>
+    </View>
+  );
+}
+
+function EnhanceCard(props: {
+  row: InventoryEnhanceRow;
+  onRemove: (artifactId: string) => void;
+  onOpenDetail: (link: LinkRef) => void;
+}) {
+  const row = () => props.row;
+  const substatText = () =>
+    (row().artifact?.substats ?? []).map((item) => item.text).join(" · ");
+  const unactivatedText = () =>
+    (row().artifact?.unactivated ?? []).map((item) => item.text).join(" · ");
+  const probabilityLabel = () => (row().starter ? "起手达标" : "提升概率");
+  const probabilityValue = () => {
+    const value = row().starter ? row().starterProbability : row().improvementProbability;
+    return value == null ? "—" : `${(value * 100).toFixed(1)}%`;
+  };
+  const gainValue = () => {
+    const value = row().expectedPositiveGain;
+    return value == null ? null : `+${value.toFixed(2)}`;
+  };
+  return (
+    <Card
+      testID={row().cardTestId}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        padding: SPACE_3,
+        gap: SPACE_2,
+        alignItems: "stretch",
+      }}
+    >
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: SPACE_2,
+        }}
+      >
+        <ItemIcon
+          icon={row().icon}
+          testId={row().iconTestId}
+          kind="artifact"
+          rarity={row().rarity}
+          accessibilityLabel={`${row().name} · ${row().slotLabel}`}
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+          <View testID={row().titleTestId} style={{ width: "100%", minWidth: 0 }}>
+            <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink, minWidth: 0 }}>
+              {row().name}
+            </Text>
+          </View>
+          <View testID={row().subtitleTestId} style={{ width: "100%", minWidth: 0 }}>
+            <Text
+              style={{
+                fontSize: BODY,
+                color: p().bodyInk,
+                fontVariant: ["tabular-nums"],
+                minWidth: 0,
+              }}
+            >
+              {row().subtitle}
+            </Text>
+          </View>
+        </View>
+      </View>
+      <View
+        testID={row().targetsTestId}
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: SPACE_1,
+        }}
+      >
+        <If when={row().targetLabel != null}>
+          <PillBadge label={row().targetLabel ?? ""} tone="accent" />
+        </If>
+        <Each of={row().otherTargetLabels} key={(label) => label}>
+          {(label) => <PillBadge label={label()} />}
+        </Each>
+        <RarityBadge rarity={row().rarity} />
+      </View>
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+        <Text
+          style={{
+            fontSize: BODY,
+            color: p().bodyInk,
+            fontVariant: ["tabular-nums"],
+            minWidth: 0,
+          }}
+        >
+          {row().mainStatText}
+        </Text>
+        <If when={substatText() !== ""}>
+          <Text
+            style={{
+              fontSize: BODY,
+              color: p().bodyInk,
+              fontVariant: ["tabular-nums"],
+              minWidth: 0,
+            }}
+          >
+            {substatText()}
+          </Text>
+        </If>
+        <If when={unactivatedText() !== ""}>
+          <Text
+            style={{
+              fontSize: BODY,
+              color: p().mutedInk,
+              fontVariant: ["tabular-nums"],
+              minWidth: 0,
+            }}
+          >
+            {unactivatedText()}
+          </Text>
+        </If>
+      </View>
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          padding: SPACE_2,
+          gap: SPACE_3,
+          borderRadius: RADIUS_INNER,
+          backgroundColor: p().subtleCellBg,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "flex-start",
+        }}
+      >
+        <View style={{ minWidth: 88, gap: SPACE_1 }}>
+          <Text style={{ fontSize: META, color: p().mutedInk }}>下一检查点</Text>
+          <Text
+            testID={row().checkpointTestId}
+            style={{
+              fontSize: CONTROL,
+              fontWeight: "600",
+              color: p().ink,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {`+${row().nextCheckpoint}`}
+          </Text>
+        </View>
+        <View style={{ minWidth: 96, gap: SPACE_1 }}>
+          <Text style={{ fontSize: META, color: p().mutedInk }}>{probabilityLabel()}</Text>
+          <Text
+            testID={row().probabilityTestId}
+            style={{
+              fontSize: CONTROL,
+              fontWeight: "600",
+              color: p().ink,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {probabilityValue()}
+          </Text>
+        </View>
+        <If when={gainValue() !== null}>
+          <View style={{ minWidth: 112, gap: SPACE_1 }}>
+            <Text style={{ fontSize: META, color: p().mutedInk }}>整套期望增分</Text>
+            <Text
+              testID={row().gainTestId}
+              style={{
+                fontSize: CONTROL,
+                fontWeight: "600",
+                color: p().ink,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {gainValue() ?? ""}
+            </Text>
+          </View>
+        </If>
+      </View>
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: SPACE_2,
+        }}
+      >
+        <If
+          when={row().link}
+          else={
+            <Text style={{ fontSize: META, color: p().mutedInk }}>
+              {row().missingText ?? "暂无对应资料"}
+            </Text>
+          }
+        >
+          {(link) => (
+            <QuietLink
+              testID={link().testId}
+              label="查看资料"
+              onPress={() => props.onOpenDetail(link())}
+            />
+          )}
+        </If>
+        <Button
+          testID={row().removeTestId}
+          label="移出本轮"
+          variant="secondary"
+          onPress={() => props.onRemove(row().artifactId)}
+        />
+      </View>
+    </Card>
+  );
+}
+
+function InventoryEnhanceView(props: {
+  data: InventoryEnhanceResponse | null;
+  columns: number;
+  targetId: string;
+  sort: "expectedGain" | "probability";
+  onTarget: (targetId: string) => void;
+  onSort: (sort: string) => void;
+  onPage: (page: number) => void;
+  onRemove: (artifactId: string) => void;
+  onRestore: () => void;
+  onOpenDetail: (link: LinkRef) => void;
+}) {
+  const response = () => props.data;
+  const rows = () => response()?.rows ?? [];
+  const targets = () => response()?.targets ?? [];
+  const visibleColumns = () =>
+    Math.max(1, Math.min(props.columns, rows().length));
+  const gridMaxWidth = () =>
+    visibleColumns() * 500 + (visibleColumns() - 1) * SPACE_3;
+  const targetOptions = () => [
+    { value: "all", label: "全部角色" },
+    ...targets().map((target) => ({
+      value: target.targetId,
+      label: `${target.label} (${target.count})`,
+      testID: `inventory-enhance-target-option-${target.targetId}`,
+    })),
+  ];
+  const emptyTitle = () => {
+    if (props.targetId !== "all") return "当前角色没有可强化的圣遗物";
+    if ((response()?.excludedCount ?? 0) > 0) return "本轮推荐已全部移出";
+    return "当前快照没有可强化的圣遗物";
+  };
+  return (
+    <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+      <If when={props.data == null}>
+        <LoadingNote
+          testID="inventory-enhance-loading"
+          label="正在计算强化推荐…"
+        />
+      </If>
+      <If when={response()?.error != null}>
+        <AlertBanner
+          tone="danger"
+          message={response()?.error ?? "无法读取强化推荐"}
+        />
+      </If>
+      <If when={props.data != null && response()?.error == null}>
+        <PageToolbar testID="inventory-enhance-toolbar">
+          <CompactField
+            label="目标角色"
+            testID="inventory-enhance-target-field"
+            labelTestID="inventory-enhance-target-label"
+          >
+            <SelectControl
+              label="目标角色"
+              dense
+              testID="inventory-enhance-target"
+              menuTestID="inventory-enhance-target-menu"
+              value={props.targetId}
+              options={targetOptions()}
+              onChange={props.onTarget}
+              style={{ width: 220 }}
+              menuWidth={280}
+            />
+          </CompactField>
+          <CompactField
+            label="排序方式"
+            testID="inventory-enhance-sort-field"
+            labelTestID="inventory-enhance-sort-label"
+          >
+            <SegmentedControl
+              label="排序方式"
+              testID="inventory-enhance-sort"
+              value={props.sort}
+              options={[
+                { value: "expectedGain", label: "期望增分" },
+                { value: "probability", label: "提升概率" },
+              ]}
+              onChange={props.onSort}
+            />
+          </CompactField>
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              gap: SPACE_2,
+            }}
+          >
+            <Text
+              testID="inventory-enhance-excluded-count"
+              style={{
+                fontSize: META,
+                color: p().mutedInk,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {`已移出 ${response()?.excludedCount ?? 0} 件`}
+            </Text>
+            <Button
+              testID="inventory-enhance-restore-all"
+              label="恢复全部移出"
+              variant="secondary"
+              disabled={(response()?.excludedCount ?? 0) === 0}
+              onPress={props.onRestore}
+            />
+          </View>
+        </PageToolbar>
+        <If when={(response()?.total ?? 0) > 0}>
+          <View
+            testID="inventory-enhance-summary"
+            style={{ width: "100%", minWidth: 0 }}
+          >
+            <Text
+              style={{
+                fontSize: META,
+                color: p().mutedInk,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {`强化推荐 · 共 ${response()?.total ?? 0} 件 · 第 ${(response()?.page ?? 0) + 1}/${response()?.pageCount ?? 1} 页`}
+            </Text>
+          </View>
+          <View style={{ width: "100%", minWidth: 0, alignItems: "center" }}>
+            <View
+              testID="inventory-enhance-list"
+              style={{
+                width: "100%",
+                maxWidth: gridMaxWidth(),
+                minWidth: 0,
+                display: "grid",
+                gridTemplateColumns: `repeat(${visibleColumns()}, minmax(0, 1fr))`,
+                gap: SPACE_3,
+              }}
+            >
+              <Each of={rows()} key={(row) => row.cardTestId}>
+                {(row) => (
+                  <EnhanceCard
+                    row={row()}
+                    onRemove={props.onRemove}
+                    onOpenDetail={props.onOpenDetail}
+                  />
+                )}
+              </Each>
+            </View>
+          </View>
+          <Pagination
+            testID="inventory-enhance-pager"
+            page={response()?.page ?? 0}
+            pageCount={response()?.pageCount ?? 1}
+            prevTestID="inventory-enhance-prev"
+            nextTestID="inventory-enhance-next"
+            prevLabel="上一页推荐"
+            nextLabel="下一页推荐"
+            showStatus={false}
+            hideDisabled
+            onChange={props.onPage}
+          />
+        </If>
+        <If when={(response()?.total ?? 0) === 0}>
+          <EmptyState
+            testID="inventory-enhance-empty"
+            title={emptyTitle()}
+            action={
+              props.targetId !== "all" ? (
+                <Button
+                  testID="inventory-enhance-empty-all"
+                  label="查看全部角色"
+                  variant="secondary"
+                  onPress={() => props.onTarget("all")}
+                />
+              ) : (response()?.excludedCount ?? 0) > 0 ? (
+                <Button
+                  testID="inventory-enhance-empty-restore"
+                  label="恢复全部移出"
+                  variant="primary"
+                  onPress={props.onRestore}
+                />
+              ) : undefined
+            }
+          />
+        </If>
       </If>
     </View>
   );

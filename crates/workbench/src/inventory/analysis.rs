@@ -3,7 +3,8 @@
 use std::{collections::VecDeque, mem::size_of};
 
 use artifact_engine::{
-    Artifact, BuildTarget, TriageEngine, TriageLabels, TriageReport, TriageSettings,
+    Artifact, BuildTarget, EnhanceAnalysis, EnhanceEngine, TriageEngine, TriageLabels,
+    TriageReport, TriageSettings,
     builds::filters::{FilterPlan, merge_filters},
     scoring::ScoringEngine,
 };
@@ -96,6 +97,128 @@ pub(crate) fn analyze_snapshot(
 ) -> Result<AnalysisResult, String> {
     let artifacts = genshin_go_core::artifact::artifacts_from_snapshot(db, uid, snapshot_id)?;
     analyze_artifacts(artifacts, targets, settings, labels)
+}
+
+/// Fully computed enhancement recommendation data for one snapshot.
+pub(crate) struct CachedEnhancement {
+    pub(crate) uid: String,
+    pub(crate) snapshot_id: i64,
+    pub(crate) artifacts: Vec<Artifact>,
+    pub(crate) analysis: EnhanceAnalysis,
+    pub(crate) estimated_bytes: usize,
+}
+
+/// Loaded artifacts paired with their computed enhancement analysis.
+pub(crate) struct EnhancementSnapshot {
+    pub(crate) artifacts: Vec<Artifact>,
+    pub(crate) analysis: EnhanceAnalysis,
+}
+
+/// Bounded cache holding at most two enhancement analyses and under 8 MiB
+/// estimated resident data, keyed by `(uid, snapshot_id)`.
+#[derive(Default)]
+pub(crate) struct EnhanceCache {
+    entries: VecDeque<CachedEnhancement>,
+    total_bytes: usize,
+}
+
+impl EnhanceCache {
+    /// Returns one cached analysis when UID and snapshot both match.
+    pub(crate) fn get(&self, uid: &str, snapshot_id: i64) -> Option<&CachedEnhancement> {
+        self.entries
+            .iter()
+            .find(|entry| entry.uid == uid && entry.snapshot_id == snapshot_id)
+    }
+
+    /// Inserts or replaces one `(uid, snapshot_id)` entry and evicts LRU
+    /// entries until both the entry and byte bounds hold.
+    pub(crate) fn insert(&mut self, entry: CachedEnhancement) {
+        self.remove(&entry.uid, entry.snapshot_id);
+        self.total_bytes = self.total_bytes.saturating_add(entry.estimated_bytes);
+        self.entries.push_front(entry);
+        while self.entries.len() > MAX_CACHE_ENTRIES
+            || (self.entries.len() > 1 && self.total_bytes > MAX_CACHE_BYTES)
+        {
+            let Some(evicted) = self.entries.pop_back() else {
+                break;
+            };
+            self.total_bytes = self.total_bytes.saturating_sub(evicted.estimated_bytes);
+        }
+    }
+
+    /// Removes every cached entry for one snapshot.
+    pub(crate) fn remove(&mut self, uid: &str, snapshot_id: i64) {
+        let mut removed_bytes = 0_usize;
+        self.entries.retain(|entry| {
+            let matches = entry.uid == uid && entry.snapshot_id == snapshot_id;
+            if matches {
+                removed_bytes = removed_bytes.saturating_add(entry.estimated_bytes);
+            }
+            !matches
+        });
+        self.total_bytes = self.total_bytes.saturating_sub(removed_bytes);
+    }
+}
+
+/// Loads one snapshot's artifacts and computes enhancement recommendations.
+pub(crate) fn analyze_enhance_snapshot(
+    db: &LocalDb,
+    uid: &str,
+    snapshot_id: i64,
+    targets: &[BuildTarget],
+) -> Result<EnhancementSnapshot, String> {
+    let artifacts = genshin_go_core::artifact::artifacts_from_snapshot(db, uid, snapshot_id)?;
+    let analysis = analyze_enhance_artifacts(&artifacts, targets)?;
+    Ok(EnhancementSnapshot {
+        artifacts,
+        analysis,
+    })
+}
+
+/// Computes enhancement recommendations for already loaded artifacts.
+pub(crate) fn analyze_enhance_artifacts(
+    artifacts: &[Artifact],
+    targets: &[BuildTarget],
+) -> Result<EnhanceAnalysis, String> {
+    let engine =
+        EnhanceEngine::baseline().map_err(|error| format!("无法载入强化预测引擎：{error}"))?;
+    engine
+        .analyze(artifacts, targets, &std::collections::BTreeSet::new())
+        .map_err(|error| format!("无法计算强化推荐：{error}"))
+}
+
+/// Estimates resident bytes for one cached enhancement analysis.
+pub(crate) fn estimate_enhance_bytes(artifacts: &[Artifact], analysis: &EnhanceAnalysis) -> usize {
+    let mut total = artifacts.len().saturating_mul(size_of::<Artifact>() + 160);
+    for artifact in artifacts {
+        total = total.saturating_add(
+            artifact
+                .substats
+                .len()
+                .saturating_add(artifact.unactivated_substats.len())
+                .saturating_mul(size_of::<artifact_engine::ArtifactSubstat>() + 24),
+        );
+    }
+    total = total
+        .saturating_add(size_of::<EnhanceAnalysis>())
+        .saturating_add(
+            analysis
+                .targets
+                .len()
+                .saturating_mul(size_of::<artifact_engine::EnhanceTargetSummary>() + 96),
+        );
+    for candidate in &analysis.candidates {
+        total = total
+            .saturating_add(size_of::<artifact_engine::EnhanceCandidate>())
+            .saturating_add(candidate.artifact_id.as_str().len().saturating_add(120))
+            .saturating_add(
+                candidate
+                    .predictions
+                    .len()
+                    .saturating_mul(size_of::<artifact_engine::EnhancePrediction>() + 120),
+            );
+    }
+    total
 }
 
 /// Computes triage and filter rules for loaded artifacts.
@@ -268,6 +391,47 @@ mod tests {
         cache.remove("123456789", 3);
         assert_eq!(cache.entries.len(), 1);
         assert!(cache.total_bytes > 0);
+    }
+
+    #[test]
+    fn enhance_cache_keeps_recent_entries_and_evicts_by_count_and_bytes() {
+        fn entry(uid: &str, snapshot_id: i64, bytes: usize) -> CachedEnhancement {
+            CachedEnhancement {
+                uid: uid.to_owned(),
+                snapshot_id,
+                artifacts: Vec::new(),
+                analysis: artifact_engine::EnhanceAnalysis {
+                    cancelled: false,
+                    targets: Vec::new(),
+                    candidates: Vec::new(),
+                    excluded_count: 0,
+                    total_candidates: 0,
+                },
+                estimated_bytes: bytes,
+            }
+        }
+        let mut cache = EnhanceCache::default();
+        cache.insert(entry("123456789", 1, 1024));
+        cache.insert(entry("123456789", 2, 1024));
+        assert_eq!(cache.entries.len(), 2);
+        assert!(cache.get("123456789", 1).is_some());
+        assert!(cache.get("123456789", 9).is_none());
+        cache.insert(entry("123456789", 3, 1024));
+        assert_eq!(cache.entries.len(), 2);
+        assert!(cache.get("123456789", 1).is_none());
+        assert!(cache.get("123456789", 2).is_some());
+        assert!(cache.get("123456789", 3).is_some());
+        cache.remove("123456789", 3);
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache.get("123456789", 3).is_none());
+
+        let mut bounded = EnhanceCache::default();
+        bounded.insert(entry("123456789", 10, MAX_CACHE_BYTES / 2 + 1));
+        bounded.insert(entry("123456789", 11, MAX_CACHE_BYTES / 2 + 1));
+        assert_eq!(bounded.entries.len(), 1);
+        assert!(bounded.get("123456789", 10).is_none());
+        assert!(bounded.get("123456789", 11).is_some());
+        assert!(bounded.total_bytes <= MAX_CACHE_BYTES);
     }
 
     #[test]

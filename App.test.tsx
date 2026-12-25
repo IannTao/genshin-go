@@ -1261,6 +1261,31 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   expect(app.texts().some((text) => text.includes("关键副词条：暴击率、暴击伤害"))).toBe(true);
   expect(app.texts().some((text) => text.includes("适用角色：雷电将军·主C、行秋·副C、夜兰·副C"))).toBe(true);
 
+  await app.press("id:inventory-artifact-view-enhance");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("强化推荐 · 共")),
+  );
+  expect(app.shows("id:inventory-enhance-toolbar")).toBe(true);
+  expect(app.shows("id:inventory-enhance-card-0")).toBe(true);
+  expect(app.texts()).toContain("下一检查点");
+  await app.press("id:inventory-enhance-remove-0");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("已移出 1 件")),
+  );
+  expect(app.enabled("id:inventory-enhance-restore-all")).toBe(true);
+  await app.press("id:inventory-enhance-restore-all");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("已移出 0 件")),
+  );
+  expect(app.enabled("id:inventory-enhance-restore-all")).toBe(false);
+  await app.press("id:inventory-enhance-sort-probability");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("强化推荐 · 共")),
+  );
+  expect(app.texts().join("\n")).not.toContain("GOOD");
+  expect(app.texts().join("\n")).not.toContain("GUID");
+  expect(app.texts().join("\n")).not.toContain("SQLite");
+
   const reopened = await open(".", { width: 1280, height: 1000 });
   await reopened.press("id:nav-inventory");
   await reopened.press("id:inventory-category-artifacts");
